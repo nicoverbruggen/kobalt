@@ -184,6 +184,7 @@ struct Values
     // are known. chapterPercentTenths is the same for the chapter, or
     // negative when it is not known.
     int percentTenths = -1, chapterPercentTenths = -1;
+    bool chapterPagesPending = false;
     int battery = -1;
     bool charging = false;
     // False on hosts that hide device status, such as the desktop app. It

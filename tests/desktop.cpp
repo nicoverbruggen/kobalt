@@ -12227,6 +12227,110 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.press("headerFooterFieldsClose"));
     }
 
+    // A chapter split across EPUB files keeps its chapter count through Hybrid adoption.
+    void hybridFooterAfterMarginReflow()
+    {
+        using namespace headerfooter;
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        selectPreview(fixture, 1);
+        auto layout = presetLayout(Preset::Default);
+        layout.slotFields[3] = Field::BookPage;
+        layout.slotFields[4] = Field::ChapterPage;
+        auto preferences = storage::readJson(fixture.paths.preferences());
+        preferences[presetKey] = presetValue(Preset::Custom);
+        preferences[customKey] = toJson(layout);
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+
+        const auto paragraphs = [](int count) {
+            const QByteArray text =
+                    "<p>The reader keeps a place within the chapter while the book reflows. "
+                    "Each paragraph marks another point within the same section.</p>";
+            return test::publisherHtml(text.repeated(count));
+        };
+        auto files = test::publisherPackage(
+                "en", "Split Chapter",
+                { { "first.xhtml", paragraphs(12) },
+                  { "middle.xhtml", paragraphs(85) },
+                  { "continuation.xhtml", paragraphs(16) },
+                  { "later.xhtml", paragraphs(160) },
+                  { "last.xhtml", paragraphs(12) },
+                  { "nav.xhtml",
+                    test::publisherHtml("<nav epub:type='toc'><ol>"
+                                        "<li><a href='first.xhtml'>First</a></li>"
+                                        "<li><a href='middle.xhtml'>Middle</a></li>"
+                                        "<li><a href='last.xhtml'>Last</a></li>"
+                                        "</ol></nav>") } },
+                "<itemref idref='first.xhtml'/><itemref idref='middle.xhtml'/>"
+                "<itemref idref='continuation.xhtml'/><itemref idref='later.xhtml'/>"
+                "<itemref idref='last.xhtml'/>");
+        files["book.opf"].replace("id=\"nav.xhtml\"", "id=\"nav.xhtml\" properties=\"nav\"");
+        QVERIFY(writeBook(fixture.directory.path(), "split.epub", files));
+
+        renderingMode::setOverride(2);
+        const int quiet = renderingMode::buildQuietMilliseconds();
+        renderingMode::setBuildQuietMilliseconds(500);
+        const auto restore = qScopeGuard([quiet] {
+            renderingMode::setOverride(-1);
+            renderingMode::setBuildQuietMilliseconds(quiet);
+        });
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(fixture.directory.filePath("split.epub"));
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("navigationChapters"));
+        QVERIFY(fixture.press("navigationChapters"));
+        QTRY_VERIFY(fixture.visible("chapter1"));
+        QVERIFY(fixture.press("chapter1"));
+        QTRY_VERIFY(!fixture.visible("contents") && !fixture.state().value("busy").toBool());
+        const auto atContinuation = [&] {
+            return fixture.state().value("position").toString().contains("/DocFragment[3]/");
+        };
+        for (int step = 0; step < 100 && !atContinuation(); ++step)
+            QVERIFY(fixture.turnPage(1));
+        QVERIFY(atContinuation());
+
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        QVERIFY(page);
+        const auto chapterCount = [page] { return page->slotContents[4].text; };
+        const auto before = fixture.state();
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("navigationLayout"));
+        QVERIFY(fixture.press("navigationLayout"));
+        QTRY_VERIFY(fixture.visible("appearanceNarrower"));
+        QVERIFY(fixture.press("appearanceNarrower"));
+        QTRY_VERIFY(previewSettled(fixture));
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool()
+                    && fixture.state().value("margin_pixels") != before.value("margin_pixels"));
+        QCOMPARE(fixture.state().value("position"), before.value("position"));
+        if (!fixture.state().value("whole_book_ready").toBool())
+            QCOMPARE(chapterCount(), strings::get("header_footer.calculating"));
+
+        renderingMode::setBuildQuietMilliseconds(0);
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("navigationLayout"));
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.state().value("whole_book_ready").toBool(), 30000);
+        QVERIFY(fixture.press("readingPage"));
+        QCOMPARE(fixture.state().value("position"), before.value("position"));
+        const auto chapter = chapterCount();
+        const auto book = page->slotContents[3].text;
+        const QRegularExpression count(QStringLiteral("^(\\d+) / (\\d+)$"));
+        const auto atPassage = count.match(chapter);
+        QVERIFY2(atPassage.hasMatch(), qPrintable(chapter));
+        QVERIFY(atPassage.captured(1).toInt() > 1);
+        QVERIFY(fixture.turnPage(1));
+        const auto afterTurn = count.match(chapterCount());
+        QVERIFY2(afterTurn.hasMatch(), qPrintable(chapterCount()));
+        QCOMPARE(afterTurn.captured(1).toInt(), atPassage.captured(1).toInt() + 1);
+        QCOMPARE(afterTurn.captured(2), atPassage.captured(2));
+        QVERIFY(fixture.turnPage(-1));
+        QCOMPARE(chapterCount(), chapter);
+        QCOMPARE(page->slotContents[3].text, book);
+        QCOMPARE(fixture.state().value("position"), before.value("position"));
+    }
+
     // Opening Chapters starts Hybrid pagination and returns the status label when it finishes.
     void menuCountsPagesWithoutTurn()
     {

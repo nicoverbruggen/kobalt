@@ -1964,6 +1964,8 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
                      { "from_cache", next->openedFromCache() },
                      { "parks", parks } },
                    false);
+    if (externalChapters_)
+        next->setChapters(contents_, graph_);
     full_ = std::move(next);
     fullKey_ = key;
     fullSize_ = size_;

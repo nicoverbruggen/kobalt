@@ -507,6 +507,14 @@ public:
     virtual QVector<ChapterLink> chapterGraph() const = 0;
     virtual ChapterSelection chapterSelection(const QVector<ChapterLink> &links) const = 0;
     virtual ChapterProgress chapterProgress() const = 0;
+
+    // The displayed chapter keeps its own page geometry. Page labels can use
+    // the prepared whole book before the reader adopts that layout.
+    virtual ChapterProgress chapterPageCount(const std::function<bool()> & = {}) const
+    {
+        return {};
+    }
+
     // The title of the chapter that contains `position`, chosen like the
     // header's chapter. Empty when the book has no usable contents.
     virtual QString chapterTitle(const QString &position) const = 0;

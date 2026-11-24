@@ -306,6 +306,37 @@ void midColumnChapterProgress(bool twoColumns, bool rtl, bool startsOnNewColumn 
     }
 }
 
+void chapterEstimateAtSpineStart()
+{
+    using Paging = kobalt::ChapterProgress::Paging;
+    for (const bool precedingText : { false, true }) {
+        auto files = chapterBook(2, false);
+        files["toc.ncx"].replace("src='b.xhtml'", "src='b.xhtml#chapter'");
+        files["b.xhtml"].replace(
+                "<body>",
+                precedingText ? "<body><p>Before the heading.</p><h2 id='chapter'>Heading</h2>"
+                              : "<body><h2 id='chapter'>Heading</h2>");
+        files["b.xhtml"].replace("<p style='page-break-before:always'>B0", "<p>B0");
+        kobalt::EngineDocument reader(kobalt::test::readerFonts());
+        openResources(reader, files, {}, { 800, 1000 });
+        require(reader.showSpineItems(0, 1) && reader.go(0),
+                "Cannot open the chapter estimate fixture");
+        while (reader.refinePageEstimate()) { }
+        require(reader.roughPages().pages > 0, "The fixture must have a complete page estimate");
+        const auto chapters = reader.chapters();
+        require(chapters.size() == 2, "The fixture must provide both chapter anchors");
+        if (precedingText) {
+            const int earlierPage =
+                    reader.pagesOf({ "/body/DocFragment[2]/body/p[1]" }).value(0, -1);
+            require(earlierPage >= 0 && earlierPage == chapters[1].page,
+                    "The heading must share its first screen with preceding text");
+        }
+        const auto count = reader.chapterPageCount();
+        require(count.paging == (precedingText ? Paging::Pending : Paging::SpineItem),
+                "The chapter estimate must distinguish the first text from a later heading on the same screen");
+    }
+}
+
 // A cached two-column layout keeps the hanging-punctuation allowance it was
 // laid out with. Both settings give 420-pixel columns, so only the allowance
 // (40 or 2 pixels) tells the two layouts apart.
@@ -393,6 +424,7 @@ int main(int argc, char **argv)
     chapterBreakInsideSpineItem();
     nonLinearColumns();
     chapterProgress();
+    chapterEstimateAtSpineStart();
     for (bool rtl : { false, true })
         for (bool twoColumns : { false, true })
             midColumnChapterProgress(twoColumns, rtl);

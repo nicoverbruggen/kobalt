@@ -36,8 +36,11 @@ inline int openingProgressPercent(OpeningStage stage, int percent)
 
 struct ChapterProgress
 {
+    enum class Paging { SpineItem, Pending, Exact };
+
     QString title;
     int page = 0, pages = 0;
+    Paging paging = Paging::SpineItem;
 };
 
 struct SearchHit

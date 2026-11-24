@@ -2193,6 +2193,19 @@ const EngineDocument::ChapterIndex &EngineDocument::chapterIndex(ChapterIndex &i
     index.positions = std::make_shared<ChapterPositions>();
     index.links =
             toc ? tocChapters(index.positions.get()) : chapterPages(source, index.positions.get());
+    if (&index == &contentsIndex_ && windowFirst_ >= 0 && !index.links.isEmpty()) {
+        constexpr int noEntry = -1, several = -2;
+        index.spineChapters.fill(noEntry, spineItemCount_);
+        for (int i = 0; i < index.links.size(); ++i) {
+            const int item = spineItemIndex(index.links[i].position);
+            if (item < 0 || item >= spineItemCount_) {
+                index.spineChapters.clear();
+                break;
+            }
+            auto &chapter = index.spineChapters[item];
+            chapter = chapter == noEntry ? i : several;
+        }
+    }
     const auto &pointers = *index.positions;
     index.sorted = true;
     for (int i = 0; i < index.links.size(); ++i) {
@@ -2354,6 +2367,8 @@ void EngineDocument::setChapters(QVector<ChapterLink> contents, QVector<ChapterL
     externalChapters_ = !contents.isEmpty() || !graph.isEmpty();
     contents_ = std::move(contents);
     graph_ = std::move(graph);
+    if (full_)
+        full_->setChapters(contents_, graph_);
 }
 
 QVector<ChapterLink> EngineDocument::chapterPages(QVector<ChapterLink> links,
@@ -2396,12 +2411,18 @@ int EngineDocument::chapterEndPage(const ChapterLink &next) const
 
 ChapterSelection EngineDocument::chapterSelection(const QVector<ChapterLink> &links) const
 {
-    auto result = chapterAround(links, anchor_);
+    return chapterSelectionAt(links, anchor_, page());
+}
+
+ChapterSelection EngineDocument::chapterSelectionAt(const QVector<ChapterLink> &links,
+                                                    const QString &position, int page) const
+{
+    auto result = chapterAround(links, position);
     if (result.current >= 0) {
         const int first = links[result.current].page;
         const int last =
                 result.next < 0 ? pages() - 1 : qMax(first, chapterEndPage(links[result.next]) - 1);
-        result.page = qBound(1, page() - first + 1, last - first + 1);
+        result.page = qBound(1, page - first + 1, last - first + 1);
         result.pages = last - first + 1;
         estimateChapterPages(links, result);
     }
@@ -2523,8 +2544,61 @@ qint64 EngineDocument::chapterLoadMilliseconds() const
 
 ChapterProgress EngineDocument::chapterProgress() const
 {
+    return chapterProgressAt(anchor_, page());
+}
+
+ChapterProgress EngineDocument::chapterPageCount(const std::function<bool()> &current) const
+{
+    if (windowFirst_ < 0)
+        return {};
+    if (fullDocumentReady()) {
+        const int page = full_->pagesOf({ anchor_ }, false, nullptr, current).value(0, -1);
+        if (page >= 0) {
+            auto chapter = full_->chapterProgressAt(anchor_, page);
+            if (chapter.pages > 0) {
+                chapter.paging = ChapterProgress::Paging::Exact;
+                return chapter;
+            }
+        }
+    }
+    if (chapters().isEmpty())
+        return {};
+
+    const ChapterProgress pending{ {}, 0, 0, ChapterProgress::Paging::Pending };
+    // The chapter must start at the beginning of its item. A heading
+    // lower on the first screen of the next item can share that screen
+    // with this chapter, even when both anchors map to spine-start pages.
+    const int item = spineItemIndex(anchor_);
+    const auto &index = contentsIndex_;
+    const int entry = index.spineChapters.value(item, -1);
+    const int next = index.spineChapters.value(item + 1, -1);
+    if (entry < 0 || (next < 0 && item + 1 < spineItemCount_))
+        return pending;
+    const auto &map = pageMap();
+    if (!map.complete())
+        return pending;
+    const auto chapterStart = [&](int indexInContents) {
+        const auto &link = index.links[indexInContents];
+        return link.page >= 0 ? link.position
+                              : chapterBoundaryPosition(index.links, indexInContents);
+    };
+    QStringList starts{ chapterStart(entry) };
+    if (next >= 0)
+        starts.append(chapterStart(next));
+    for (int i = 0; i < starts.size(); ++i)
+        if (starts[i].isEmpty() || textFraction(item + i, starts[i], false, current) != 0)
+            return pending;
+    const auto bounds = chapterBookPages(starts, current);
+    if (bounds.value(0, 0) != qRound(map.pagesBefore(item)) + 1
+        || (next >= 0 && bounds.value(1, 0) != qRound(map.pagesBefore(item + 1)) + 1))
+        return pending;
+    return {};
+}
+
+ChapterProgress EngineDocument::chapterProgressAt(const QString &position, int page) const
+{
     const auto links = chapters();
-    const auto selected = chapterSelection(links);
+    const auto selected = chapterSelectionAt(links, position, page);
     if (selected.current >= 0) {
         auto title = links[selected.current].title.trimmed();
         if (title.isEmpty())
@@ -2532,7 +2606,7 @@ ChapterProgress EngineDocument::chapterProgress() const
         return { title, selected.page, selected.pages };
     }
     if (selected.next >= 0)
-        return { strings::get("reader.front_matter"), page() + 1,
+        return { strings::get("reader.front_matter"), page + 1,
                  qMax(1, chapterEndPage(links[selected.next])) };
     return {};
 }

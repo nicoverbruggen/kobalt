@@ -449,7 +449,7 @@ Content content(Field field, const Values &values, bool uppercase)
         result.text = values.chapter;
         break;
     case Field::ChapterPage:
-        result.text = values.percentTenths >= 0
+        result.text = values.percentTenths >= 0 || values.chapterPagesPending
                 ? calculating()
                 : pageFraction(values.chapterPage, values.chapterPages,
                                values.chapterPagesEstimated, values.useScreens);
@@ -460,7 +460,7 @@ Content content(Field field, const Values &values, bool uppercase)
                 : pageFraction(values.page, values.pages, values.pagesEstimated, values.useScreens);
         break;
     case Field::ChapterPagesLeft:
-        if (values.percentTenths >= 0) {
+        if (values.percentTenths >= 0 || values.chapterPagesPending) {
             result.text = calculating();
         } else if (values.chapterPages > 0) {
             // The current page is still to be read, as in Stats: the last page shows 1.
@@ -472,7 +472,7 @@ Content content(Field field, const Values &values, bool uppercase)
         break;
     case Field::ChapterAndPage:
         result.chapterTitle = values.chapter;
-        result.chapterPosition = values.percentTenths >= 0
+        result.chapterPosition = values.percentTenths >= 0 || values.chapterPagesPending
                 ? calculating()
                 : pageOf(values.chapterPage, values.chapterPages, values.chapterPagesEstimated,
                          values.useScreens);
@@ -513,9 +513,11 @@ Content content(Field field, const Values &values, bool uppercase)
                 timeLeft(values.bookMilliseconds, values.learningPace, values.approximateTime);
         break;
     case Field::ChapterPercent:
-        result.text = values.percentTenths >= 0
-                ? percent(values.chapterPercentTenths, values.decimalPercentages)
-                : percentDone(values.chapterPage, values.chapterPages, values.decimalPercentages);
+        if (!values.chapterPagesPending)
+            result.text = values.percentTenths >= 0
+                    ? percent(values.chapterPercentTenths, values.decimalPercentages)
+                    : percentDone(values.chapterPage, values.chapterPages,
+                                  values.decimalPercentages);
         break;
     case Field::BookPercent:
         result.text = values.percentTenths >= 0

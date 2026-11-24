@@ -242,6 +242,7 @@ void captureChapters(ReaderFrame &result, Engine &engine, const std::function<bo
     result.state["main_text_last"] = lastPage;
     result.chapterTicks = wholeBookTicks(engine, first, after, deferred, current);
     if (fraction >= 0) {
+        result.chapterPageCount = engine.chapterPageCount(current);
         result.state["book_fraction"] = fraction;
         result.state["whole_book_failed"] = engine.fullDocumentFailed();
         result.state["whole_book_ready"] = wholeBookReady;
@@ -465,10 +466,12 @@ bool ReaderSession::publishPageEstimate(Engine &engine, const std::function<bool
                 // estimate goes with the next save.
                 // Ticks come once, from the prepared whole book: show them then.
                 const bool newTicks = frame.chapterTicks != estimate.chapterTicks;
+                const bool newChapterPaging =
+                        frame.chapterPageCount.paging != estimate.chapterPageCount.paging;
                 const bool mainPagePrecisionChanged =
                         frame.mainTextPagesEstimated != estimate.mainTextPagesEstimated;
                 bool changed = mainPagePrecisionChanged || frame.chapters != estimate.chapters
-                        || newTicks
+                        || newTicks || newChapterPaging
                         || frame.chapterGraph != estimate.chapterGraph
                         || frame.totalWords != estimate.totalWords
                         || frame.mainWords != estimate.mainWords
@@ -482,6 +485,7 @@ bool ReaderSession::publishPageEstimate(Engine &engine, const std::function<bool
                 }
                 frame.chapters = estimate.chapters;
                 frame.chapterTicks = estimate.chapterTicks;
+                frame.chapterPageCount = estimate.chapterPageCount;
                 frame.chapterGraph = estimate.chapterGraph;
                 frame.totalWords = estimate.totalWords;
                 frame.mainWords = estimate.mainWords;
@@ -505,7 +509,7 @@ bool ReaderSession::publishPageEstimate(Engine &engine, const std::function<bool
                     guard->showFullDocument(job);
                 // Saved locations can move to another spread even if both totals are the same.
                 if (changed
-                    && (shownCounts == 0 || step || newBookPages || newTicks
+                    && (shownCounts == 0 || step || newBookPages || newTicks || newChapterPaging
                         || mainPagePrecisionChanged || wasCounting != guard->paginationPending())
                     && guard->updated)
                     guard->updated();
@@ -3277,6 +3281,7 @@ void ReaderSession::setChapters(QVector<ChapterTarget> contents, QVector<Chapter
                                 || guard->revision != job || guard->running)
                                 return;
                             guard->frame.chapters = result.chapters;
+                            guard->frame.chapterPageCount = result.chapterPageCount;
                             guard->frame.chapterGraph = result.chapterGraph;
                             guard->frame.totalWords = result.totalWords;
                             guard->frame.mainWords = result.mainWords;

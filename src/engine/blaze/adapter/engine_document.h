@@ -376,6 +376,7 @@ public:
     QVector<ChapterLink> chapterGraph() const override;
     ChapterSelection chapterSelection(const QVector<ChapterLink> &links) const override;
     ChapterProgress chapterProgress() const override;
+    ChapterProgress chapterPageCount(const std::function<bool()> &current = {}) const override;
     // The title of the chapter that contains `position`, chosen like the
     // header's chapter. Empty when the book has no usable contents.
     QString chapterTitle(const QString &position) const override;
@@ -392,6 +393,9 @@ private:
     ChapterSelection chapterAround(const QVector<ChapterLink> &links,
                                    const QString &position) const;
     int chapterEndPage(const ChapterLink &next) const;
+    ChapterSelection chapterSelectionAt(const QVector<ChapterLink> &links, const QString &position,
+                                        int page) const;
+    ChapterProgress chapterProgressAt(const QString &position, int page) const;
     struct OffPageLink;
     LinkDetails inspectLink(const QString &source, bool preview,
                             const std::function<bool()> &current, OffPageLink *offPage);
@@ -768,6 +772,8 @@ private:
         std::shared_ptr<ChapterPositions> positions;
         // Indexes into `links`, in source order. Equal positions keep list order.
         QVector<int> order;
+        // A sole contents entry in each spine item, or -1 for ambiguous items.
+        QVector<int> spineChapters;
         // CREngine places an element position with a child offset before every
         // position inside that element, and an earlier child can also compare
         // before it. Such a list has no consistent order, so it is scanned.

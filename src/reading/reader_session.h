@@ -90,6 +90,7 @@ struct ReaderFrame
     QVector<double> chapterTicks;
     QVector<PageLink> links;
     ChapterSelection contentsSelection, graphSelection;
+    ChapterProgress chapterPageCount;
 };
 
 enum class RenderReason { Appearance, EnableBionic, DisableBionic, PageLayout };
@@ -591,6 +592,8 @@ public:
     int chapterPage() const { return frame.state.value("chapter_page").toInt(); }
 
     int chapterPages() const { return frame.state.value("chapter_pages").toInt(); }
+
+    const ChapterProgress &chapterPageCount() const { return frame.chapterPageCount; }
 
     QStringList fontFaces() const { return frame.fonts; }
 

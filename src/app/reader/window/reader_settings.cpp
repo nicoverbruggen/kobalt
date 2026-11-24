@@ -92,23 +92,34 @@ kobalt::headerfooter::Values Reader::chromeValues(ChromeFields fields)
     values.chapterPages = session->chapterPages();
     values.page = session->page() + 1;
     values.pages = session->pages();
-    // An engine with the text of only a part of the book shows rough page
-    // numbers from its page estimate. The chapter is the spine item. Before
-    // the estimate has a total, each page field shows its percent form.
+    // Until the whole layout is ready, a spine item gives the chapter count
+    // if the contents show that the two cover the same range.
     const auto &state = session->state();
+    const auto &chapter = session->chapterPageCount();
+    const bool chapterPending = chapter.paging == ChapterProgress::Paging::Pending
+            && renderingMode::countsInBackground();
+    values.chapterPagesPending = chapterPending && !state.value("whole_book_failed").toBool();
     if (state.contains("book_fraction") && state.value("rough_pages").toInt() > 0
         && state.value("rough_item_pages").toInt() > 0) {
         values.page = state.value("rough_page").toInt();
         values.pages = state.value("rough_pages").toInt();
-        values.chapterPage = state.value("rough_item_page").toInt();
-        values.chapterPages = state.value("rough_item_pages").toInt();
         values.pagesEstimated = state.value("rough_pages_estimated").toBool();
-        values.chapterPagesEstimated = state.value("rough_item_pages_estimated").toBool();
+        if (chapter.paging == ChapterProgress::Paging::Exact) {
+            values.chapter = chapter.title;
+            values.chapterPage = chapter.page;
+            values.chapterPages = chapter.pages;
+        } else if (chapterPending) {
+            values.chapterPage = values.chapterPages = 0;
+        } else {
+            values.chapterPage = state.value("rough_item_page").toInt();
+            values.chapterPages = state.value("rough_item_pages").toInt();
+            values.chapterPagesEstimated = state.value("rough_item_pages_estimated").toBool();
+        }
     } else if (state.contains("book_fraction")) {
         values.page = values.pages = values.chapterPage = values.chapterPages = 0;
         values.percentTenths = int(session->progressFraction() * 1000);
         const int itemPages = session->state().value("rough_item_pages").toInt();
-        if (itemPages > 0)
+        if (itemPages > 0 && !chapterPending)
             values.chapterPercentTenths =
                     int(1000LL * qBound(1, state.value("rough_item_page").toInt(), itemPages)
                         / itemPages);

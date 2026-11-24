@@ -41,6 +41,7 @@ public:
     // built. The rebuilt library starts on its first page, outside search.
     void applyTextSize();
     void setKeyboardFactory(KeyboardFactory factory);
+    void setLibraryExitAction(std::function<void()> action);
     // Follows the reader's dark mode setting.
     void applyLibraryTheme(const QJsonObject &preferences, const FontSources &sources);
     void setDark(bool dark, const QString &palette = {});
@@ -90,6 +91,7 @@ private:
     library::LibraryView *view = nullptr;
     std::function<qreal()> textScale;
     KeyboardFactory keyboard;
+    std::function<void()> libraryExitAction;
     std::function<QStringList()> resourceFolderLabels;
     std::function<void(int, bool)> chooseResourceFolder;
     // The text scale the library was built with.

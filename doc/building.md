@@ -130,7 +130,7 @@ Kobo verifies the complete runtime asset bundle on the engine worker from the fi
 
 `assets/manifest.json` records the runtime file selection, version, sizes and SHA-256 checksums. Font metadata records upstream sources and revisions. The selected eBook font collection is checked in under `assets/fonts/ebook-core/` and `assets/fonts/ebook-supplemental/`; builds do not fetch fonts. Keep the manifest consistent when changing runtime assets. All platforms include bundled hyphenation pattern names and contents in the cache policy. Pattern changes rebuild disposable book caches without changing saved reading data.
 
-The desktop, Kobo and Android projects include `platforms/shared-inputs.cmake` for the inputs they share: the generated `reader_styles.h` and `reader_hyphenation.h`, the cache policy, the default of the annotation store, the list of notice resources and the definitions of every target that compiles shared sources (`kobalt_shared_definitions`). The file sets variables and runs steps. Each project keeps its own targets, resource code and source lists. Change a shared input there, not in one project.
+The desktop, Kobo, Android and Kindle projects include `platforms/shared-inputs.cmake` for the inputs they share: the generated `reader_styles.h` and `reader_hyphenation.h`, the cache policy, the default of the annotation store, the list of notice resources and the definitions of every target that compiles shared sources (`kobalt_shared_definitions`). The file sets variables and runs steps. Each project keeps its own targets, resource code and source lists. Change a shared input there, not in one project.
 
 Each platform uses `assets/CMakeLists.txt` to verify and stage the selected files under its own output directory. CMake tracks these inputs and removes retired files from the staging directory. The Mac app copies the runtime bundle into its Resources directory; Kobo packages it under `.adds/kobalt/assets`; Android embeds it as Qt resources. After verifying its current extracted bundle, Android removes old digest-named bundle directories. Failed installation keeps old bundles. Cleanup preserves unrelated entries and does not follow sibling symlinks. Artwork, notices and the two Styling sample HTML files are compiled from root `assets/`. Source metadata and unused font files are not copied into the runtime bundle.
 
@@ -191,6 +191,31 @@ bash platforms/android/build.sh
 The launcher pins the released image by digest. Set `KOBALT_ANDROID_IMAGE` only to select another prepared image for SDK validation. Host architectures use separate `build/android-amd64/` and `build/android-arm64/` outputs, so Qt host-tool caches cannot cross between them. The SDK bundles Gradle, and Qt's wrapper reads its checksum-pinned archive locally. Gradle plugin and application dependency downloads stay under `build/gradle/`. The launcher rejects concurrent use of one Android output and removes its container when finished. Compiler parallelism defaults to two; set `JOBS` to change it.
 
 The APK is `build/android-HOST/android-build/build/outputs/apk/debug/android-build-debug.apk`. It appears as **Kobalt Dev** in the Android launcher; release APKs appear as **Kobalt**. It uses `com.nicoverbruggen.kobalt.debug`, the public debug key under `platforms/android/app/` and a version ending in `-debug`. Android 9 or later and ARM64 are required. Release signing uses the explicit mode described below. BOOX selects Qt's SurfaceView container before creating windows so partial refresh metadata can reach the submitted buffers. Partial and full cleaning refreshes use BOOX's `Surface.addEpdc` API before Qt flushes the frame, as in beta 6. Text regions request REGAL, other partial regions request GU and cleaning requests GC for the whole surface. This path does not call `View.refreshScreen` or change the system waveform policy. Pending requests retry while the app is active, and the surface target is cleared when the activity loses focus or pauses. `KobaltBOOX` logs identify the selected transport and report initialization or submission failures. Successful submission does not prove a physical cleaning flash. Other Android devices keep Qt's default container. Library, book-opening and reader canvases share the BOOX frame transport. Returning to the Library retains a captured reader frame until its final system-bar insets are ready, then requests GC cleanup. The Android window follows the activity's laid-out bounds at startup and after rotation. Only the Library canvas draws rules below Android's status bar and above its navigation controls; the fullscreen reader has neither rule.
+
+## Kindle
+
+Kobalt for Kindle is a standalone reader for a jailbroken Paperwhite 5 running firmware 5.19.2. It uses the Kindle's MediaTek e-ink controller, touch input and stock power and light services. Run it through a compatible extension launcher, such as KUALA on the target firmware. The launcher returns to the stock interface when Kobalt exits.
+
+The launcher pins the kobuild `kindle-v0.6.0` SDK by digest. It provides Qt 6.8.3 and an ARM hard-float toolchain for glibc 2.20. The image runs as Linux amd64 and needs emulation on ARM64 hosts. From the Kobalt root, pull the image and build:
+
+```sh
+docker pull --platform linux/amd64 "$(sh platforms/sdk-image.sh kindle)"
+bash platforms/kindle/build.sh
+bash platforms/kindle/sdk/prepare-runtime.sh
+bash platforms/kindle/verify-package.sh
+```
+
+The launcher uses the [shared dependency cache](#dependency-cache) and writes the installation ZIP to `build/kindle/Kobalt-kindle-prototype.zip`. Set `KOBALT_KINDLE_SDK_IMAGE` to test another prepared image. Runtime preparation extracts the stock libraries from checksum-pinned PW5 firmware. Verification checks the ARM ABI and dependency closure, then runs the packaged reader against those libraries in a native-architecture QEMU userspace container.
+
+For a supervised device test, extract the ZIP to the Kindle USB root and preserve any existing `kobalt/data/` directory. Open Kobalt from a compatible extension launcher, or tap the Kobalt tile in the Kindle Library if your jailbreak supports scriptlets. When updating the runtime, also copy the bundled `documents/Kobalt.sh` if you use the tile. Kobalt scans DRM-free EPUBs in `documents/`. To restore the stock interface, close the book with the Library button and select Exit Kobalt from the Library menu. Wait for Home before transferring files. Stock services can take time to restore. A restart recovers the stock interface if the supervisor itself is interrupted.
+
+For a headless host check, run the following from `platforms/kindle/`. See [Kindle validation](validation.md#kindle) for coverage.
+
+```sh
+cmake --preset kindle-native -DCMAKE_PREFIX_PATH="$HOME/Qt/6.11.3/macos"
+cmake --build --preset kindle-native
+ctest --preset kindle-native
+```
 
 ## Code formatting
 

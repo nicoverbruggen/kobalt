@@ -79,6 +79,7 @@ void StartScreen::buildLibrary()
     view->singleBooksAreCopies = singleBooksAreCopies;
     view->resourceFolderLabels = resourceFolderLabels;
     view->chooseResourceFolder = chooseResourceFolder;
+    view->exitApp = libraryExitAction;
     view->setKeyboardFactory(keyboard);
     view->setProperty("kobalt_icon_style", property("kobalt_icon_style"));
     view->setProperty("kobalt_palette", property("kobalt_palette"));
@@ -128,6 +129,13 @@ void StartScreen::setKeyboardFactory(KeyboardFactory factory)
     keyboard = std::move(factory);
     if (view)
         view->setKeyboardFactory(keyboard);
+}
+
+void StartScreen::setLibraryExitAction(std::function<void()> action)
+{
+    libraryExitAction = std::move(action);
+    if (view)
+        view->exitApp = libraryExitAction;
 }
 
 library::LibraryView *StartScreen::library()

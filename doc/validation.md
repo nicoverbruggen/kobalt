@@ -64,6 +64,12 @@ CI does not run the sanitizer checks. Run them when you evaluate a release candi
 
 Use `ctest --preset mac -N` to list registered tests. Use `-R` to select a test name. Use `-L` with a group label to select a group: `model`, `engine`, `session`, `desktop`, `resource`, `component`, `ui`, `platform` or `corpus`. Use `-L` with an area label from [Area checks](#area-checks) to select a feature area. CTest does not build tests automatically. A failed test prints its assertion and captured output. CTest keeps the latest run in `build/desktop-mac/Testing/Temporary/LastTest.log`.
 
+## Kindle
+
+Use the [Kindle build commands](building.md#kindle) for native headless testing and stock-runtime package verification. Native checks exercise the standalone reader, profile persistence, touch handling, display refresh requests and launcher recovery with simulated services. Package verification runs the ARM application against the PW5 firmware's stock libraries.
+
+Verify touch, panel refresh, sleep and wake, and return to the stock interface on physical hardware. USB transfer and standby power also require physical checks.
+
 ## Area checks
 
 Each test has one area label in addition to its group and lane labels. An area run is the short loop while you work on one feature. Build `mac-tests`, then run `ctest --preset mac -L <area>` from `platforms/desktop/`. `ctest --preset mac -N -L <area>` lists the tests of the area. `-L` takes a regular expression. No area label contains another label, so the plain name selects only its area.

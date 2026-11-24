@@ -303,6 +303,11 @@ static void checkUpdateChannels()
     require(beta && nightly && button && beta->isChecked(), "Beta is selected on a new profile");
     button->click();
     require(bool(pending), "checking requests a release");
+    pending("You have the latest version", {});
+    require(button->accessibleDescription() == "You have the latest version" && button->isEnabled(),
+            "the manual check row shows the result and allows another check");
+    button->click();
+    require(button->accessibleDescription().isEmpty(), "checking again clears the last result");
     auto *channelRow = sheet->findChild<QPushButton *>("updateChannels");
     require(channelRow && !nightly->isVisible(), "channel choices appear only in the picker");
     channelRow->click();

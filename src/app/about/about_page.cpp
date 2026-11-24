@@ -250,15 +250,12 @@ UpdateSettingsModal::UpdateSettingsModal(QWidget *parent, CheckForUpdate check,
     const auto picker = ui::makeChoiceSheet(this, "updateChannel", channelTitle);
     auto *channelRow =
             addPickerRow(picker, "updateChannels", channelTitle, ui::ControlIcon::Download);
-    auto *button = reader::listAction(panel, panel->rows(), "checkForUpdate",
-                                      strings::get("about.check_update_now"), [] { });
+    auto *button = reader::listAction(
+            panel, panel->rows(), "checkForUpdate", strings::get("about.check_update_now"), [] { },
+            true);
     button->setIconVisible(true);
     ui::buttonIcon(button, ui::ControlIcon::Refresh);
     button->setChevron(false);
-    auto *status = panel->message({}, "updateCheckStatus");
-    status->setContentsMargins(chrome::inset, 0, chrome::inset,
-                               metrics::notice::cardMargins.bottom());
-    status->hide();
     auto *done = ui::makeModalButton(panel, { strings::get("common.done"), "closeUpdateSettings" },
                                      true);
     panel->adaptiveActions({ done });
@@ -288,8 +285,7 @@ UpdateSettingsModal::UpdateSettingsModal(QWidget *parent, CheckForUpdate check,
                "about.channel_beta_detail");
     addChannel(UpdateChannel::Nightly, "updateNightly", "about.channel_nightly",
                "about.channel_nightly_detail");
-    picker.list->chosen = [this, picker, channels, channelRow, button, preference,
-                           status](int index) {
+    picker.list->chosen = [this, picker, channels, channelRow, button, preference](int index) {
         picker.overlay->dismissed();
         const auto channel = channels.at(index);
         if (channel == selectedChannel)
@@ -298,14 +294,14 @@ UpdateSettingsModal::UpdateSettingsModal(QWidget *parent, CheckForUpdate check,
         channelRow->setCaption(picker.list->options().at(index)->text().toUpper());
         ++checkGeneration;
         installUpdate = {};
-        status->hide();
+        button->setDescription({});
         button->setText(strings::get("about.check_update_now"));
         button->setEnabled(true);
         fitCard();
         if (preference.write)
             preference.write(channel);
     };
-    connect(button, &QPushButton::clicked, this, [this, check, button, status] {
+    connect(button, &QPushButton::clicked, this, [this, check, button] {
         if (installUpdate) {
             auto confirmed = std::move(installUpdate);
             if (dismissed)
@@ -314,20 +310,19 @@ UpdateSettingsModal::UpdateSettingsModal(QWidget *parent, CheckForUpdate check,
             return;
         }
         button->setEnabled(false);
-        status->hide();
+        button->setDescription({});
         button->setText(strings::get("about.checking_update"));
         fitCard();
         check(selectedChannel, UpdateCheckMode::Manual,
-              [guard = QPointer<UpdateSettingsModal>(this), generation = ++checkGeneration, button,
-               status](QString label, std::function<void()> action) {
+              [guard = QPointer<UpdateSettingsModal>(this), generation = ++checkGeneration,
+               button](QString label, std::function<void()> action) {
                   if (!guard || !guard->isVisible() || guard->checkGeneration != generation)
                       return;
                   guard->installUpdate = std::move(action);
                   if (guard->installUpdate) {
                       button->setText(strings::get("about.install_restart").arg(label));
                   } else {
-                      status->setText(label);
-                      status->show();
+                      button->setDescription(label);
                       button->setText(strings::get("about.check_update_now"));
                   }
                   button->setEnabled(true);

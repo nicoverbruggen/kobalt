@@ -2379,16 +2379,19 @@ QVector<ChapterLink> EngineDocument::chapterGraph() const
 
 int EngineDocument::chapterEndPage(const ChapterLink &next) const
 {
-    if (columns_ == 1)
+    ldomXPointerEx position(engine_->getDocument()->createXPointer(cre(next.position)));
+    if (position.isNull())
         return next.page;
-    const auto pointer = engine_->getDocument()->createXPointer(cre(next.position));
-    const int column = pointer.isNull() ? -1 : engine_->getBookmarkPage(pointer, true);
-    // A chapter starting in the second column shares this screen with the
-    // preceding chapter. Round its exclusive end up before counting screens.
+    const int column = engine_->getBookmarkPage(position, true);
     if (column < 0)
         return next.page;
     const int screen = engine_->screenOfColumn(column);
-    return screen + (engine_->firstColumn(screen) != column);
+    // A chapter starting in the second column or below earlier text
+    // shares its first screen with the preceding chapter.
+    const bool shared = engine_->firstColumn(screen) != column
+            || (position.prevVisibleChar() && position.toPoint().y >= 0
+                && engine_->getBookmarkPage(position, true) == column);
+    return screen + shared;
 }
 
 ChapterSelection EngineDocument::chapterSelection(const QVector<ChapterLink> &links) const

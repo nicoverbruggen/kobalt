@@ -1,6 +1,7 @@
 #include "engine/blaze/adapter/engine_document.h"
 #include "check.h"
 #include "reader_inputs.h"
+#include "support/strings.h"
 #include <QGuiApplication>
 #include <QDir>
 #include <QTemporaryDir>
@@ -235,6 +236,76 @@ void chapterProgress()
         }
 }
 
+void midColumnChapterProgress(bool twoColumns, bool rtl, bool startsOnNewColumn = false)
+{
+    auto book = chapterBook(2, rtl);
+    book["toc.ncx"].replace("src='a.xhtml'", "src='b.xhtml#first'");
+    book["toc.ncx"].replace("src='b.xhtml'", "src='b.xhtml#next'");
+    book["b.xhtml"] =
+            "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>p,h2{margin:0;text-indent:0;line-height:1}</style></head><body>"
+            "<p>Front one</p><p style='page-break-before:always'>Front two</p>"
+            "<p style='page-break-before:always'>Front three</p><h2 id='first'>First TOC</h2>"
+            "<p>Chapter one</p><p style='page-break-before:always'>Chapter one second column</p>"
+            "<p style='page-break-before:always'>Shared before</p><h2 id='next'>Last TOC</h2>"
+            "<p>Shared after</p><p style='page-break-before:always'>Last column</p>"
+            "</body></html>";
+    if (startsOnNewColumn)
+        book["b.xhtml"].replace("<h2 ", "<h2 style='page-break-before:always' ");
+    const QJsonObject options{ { "two_columns_landscape", twoColumns } };
+    const QSize size(1000, 800), smaller(900, 510);
+    kobalt::EngineDocument whole(kobalt::test::readerFonts()), partial(kobalt::test::readerFonts());
+    openResources(whole, book, options, size);
+    openResources(partial, book, options, size);
+    const auto paragraphPosition = [](int paragraph) {
+        return QString("/body/DocFragment[2]/body/p[%1]/text().0").arg(paragraph);
+    };
+    const auto front = kobalt::strings::get("reader.front_matter");
+    for (const auto viewport : { size, smaller }) {
+        if (viewport != size)
+            require(whole.applyAppearance({}, viewport) && partial.applyAppearance({}, viewport),
+                    "Cannot change the chapter fixture layout");
+        const auto links = whole.chapters();
+        require(links.size() == 2 && whole.goTo(paragraphPosition(3)),
+                "The fixture lost the first contents entry or its preceding text");
+        const int frontPages = whole.page() + 1;
+        require(whole.goTo(paragraphPosition(6)),
+                "The fixture lost the paragraph before the final contents entry");
+        const int firstPages = whole.page() - links[0].page + 1;
+        const int lastPages = whole.pages() - links[1].page;
+        if (!startsOnNewColumn && viewport == size)
+            require(frontPages > links[0].page && firstPages > links[1].page - links[0].page,
+                    "The headings must share a screen with their preceding text");
+        if (startsOnNewColumn)
+            require(frontPages == links[0].page && firstPages == links[1].page - links[0].page,
+                    "The headings must start on a screen without preceding text");
+        partial.setChapterSlices(25);
+        require(partial.showSpineItems(1, 1) && partial.goTo(paragraphPosition(3)),
+                "Cannot open the chapter fixture window");
+        require(partial.prepareFullDocument({}) == kobalt::Engine::FullDocument::Ready,
+                "Cannot prepare the chapter fixture whole layout");
+        require(partial.setChapterMode(false, {}, viewport),
+                "Cannot adopt the chapter fixture whole layout");
+        require(partial.position() == paragraphPosition(3), "Adoption moved the reading position");
+        for (const int paragraph : { 1, 3, 4, 6, 7, 8 }) {
+            const auto position = paragraphPosition(paragraph);
+            require(whole.goTo(position) && partial.goTo(position),
+                    "The layouts did not open the same text");
+            const int firstPage =
+                    paragraph < 4 ? 0 : (paragraph < 7 ? links[0].page : links[1].page);
+            const int total = paragraph < 4 ? frontPages : (paragraph < 7 ? firstPages : lastPages);
+            const auto title =
+                    paragraph < 4 ? front : (paragraph < 7 ? links[0].title : links[1].title);
+            const int chapterPage = whole.page() - firstPage + 1;
+            for (auto *reader : { &whole, &partial }) {
+                const auto progress = reader->chapterProgress();
+                require(progress.title == title && progress.pages == total
+                                && progress.page == chapterPage && chapterPage <= total,
+                        "The contents heading excluded a screen shared with earlier text");
+            }
+        }
+    }
+}
+
 // A cached two-column layout keeps the hanging-punctuation allowance it was
 // laid out with. Both settings give 420-pixel columns, so only the allowance
 // (40 or 2 pixels) tells the two layouts apart.
@@ -322,6 +393,10 @@ int main(int argc, char **argv)
     chapterBreakInsideSpineItem();
     nonLinearColumns();
     chapterProgress();
+    for (bool rtl : { false, true })
+        for (bool twoColumns : { false, true })
+            midColumnChapterProgress(twoColumns, rtl);
+    midColumnChapterProgress(false, false, true);
     cachedColumns();
     for (bool rtl : { false, true })
         for (bool dark : { false, true })

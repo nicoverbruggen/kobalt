@@ -1697,7 +1697,7 @@ void EngineDocument::estimateChapterPages(const QVector<ChapterLink> &links,
     int last = qRound(pageMap().total());
     if (result.next >= 0) {
         const auto &next = links[result.next];
-        const bool shared = columns_ == 2 && next.page >= 0 && chapterEndPage(next) > next.page;
+        const bool shared = next.page >= 0 && chapterEndPage(next) > next.page;
         last = pages[2] > 0 ? pages[2] - (shared ? 0 : 1) : pages[0];
     }
     last = qMax(first, last);

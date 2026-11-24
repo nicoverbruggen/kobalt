@@ -1262,6 +1262,22 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
             nickel::bootTimeClock());
     auto services = readerHostServices();
 #ifdef KOBALT_PACKAGE_READER
+    if (!environment_.presentationTrial.isEmpty()) {
+        const auto epoch = generation;
+        services.firstPagePainted = [this, epoch](std::function<void()> afterAcceptance) {
+            if (generation != epoch || lifecycle->blocked() || !run.reader)
+                return;
+            environment_.acceptTrial(this, [this, epoch, afterAcceptance](bool accepted) {
+                if (accepted) {
+                    environment_.recordSuccessfulLaunch(NativeLifecycle::stockStorageGeneration);
+                    if (generation == epoch && !lifecycle->blocked())
+                        afterAcceptance();
+                } else if (generation == epoch && !lifecycle->blocked()) {
+                    recoverFailedTrial();
+                }
+            });
+        };
+    }
     if (update::hasUpdateApi()) {
         services.checkForUpdate = [this](UpdateChannel channel, UpdateCheckMode mode,
                                          UpdateOffer offer) {
@@ -1538,16 +1554,7 @@ void ReaderCoordinator::showReader()
             guard->recoverFailedTrial();
             return;
         }
-        if (!ready || guard->lifecycle->blocked() || !guard->sameBook()) {
-            present(false);
-            return;
-        }
-        const bool trial = !guard->environment_.presentationTrial.isEmpty();
-        guard->environment_.acceptTrial(guard, [guard, trial, present](bool accepted) {
-            if (guard && trial && accepted)
-                guard->environment_.recordSuccessfulLaunch(NativeLifecycle::stockStorageGeneration);
-            present(accepted);
-        });
+        present(ready);
     });
 #else
     reader->preparePresentation(std::move(present));

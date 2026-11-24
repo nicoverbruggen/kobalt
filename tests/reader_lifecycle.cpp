@@ -12026,9 +12026,11 @@ private slots:
         QVERIFY(storage::writePreferences(paths.preferences(), prefs));
         ReaderFixture host(paths, testFonts, testPlaceholder);
         CloseHost cleanup{ host };
+        std::function<void()> acceptTrial;
         int checks = 0;
         bool installed = false;
         host.configureServices = [&](ReaderHostServices &services) {
+            services.firstPagePainted = [&](std::function<void()> done) { acceptTrial = done; };
             if (!requests)
                 services.startupNotice = { "Reader opened", "First page painted",
                                            "firstPagePainted" };
@@ -12047,10 +12049,14 @@ private slots:
         QSignalSpy opened(&host, &ReaderFixture::opened);
         host.open(textBook, nativeSize);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        QVERIFY(!acceptTrial);
         Canvas canvas(host.window(), nativeSize);
         canvas.resize(900, 900);
         canvas.show();
         QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        QTRY_VERIFY(acceptTrial);
+        QCOMPARE(checks, 0);
+        acceptTrial();
         if (!requests)
             QTRY_VERIFY(host.window()->findChild<QWidget *>("firstPagePainted"));
         QTRY_COMPARE(checks, requests);

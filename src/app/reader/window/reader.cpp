@@ -1592,7 +1592,14 @@ void Reader::showEvent(QShowEvent *event)
             if (!recordedOpening)
                 recordOpening();
             showStartupNotice();
-            checkForAutomaticUpdate();
+            if (services.firstPagePainted) {
+                services.firstPagePainted([guard = QPointer<Reader>(this)] {
+                    if (guard)
+                        guard->checkForAutomaticUpdate();
+                });
+            } else {
+                checkForAutomaticUpdate();
+            }
         });
     }
     // A modal window still lets Nickel repaint its library behind us.

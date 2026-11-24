@@ -192,6 +192,8 @@ struct ReaderHostServices
     // Optional notice the reader shows once its first page has painted, for
     // example after profile preparation reset unusable saved data.
     ReaderNotice startupNotice;
+    // A trial build must finish acceptance before running its first update check.
+    std::function<void(std::function<void()> accepted)> firstPagePainted;
     CheckForUpdate checkForUpdate;
 
     bool complete() const

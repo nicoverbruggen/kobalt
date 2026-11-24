@@ -80,7 +80,7 @@ System starts with System integration, which contains Open books automatically i
     - Choosing a custom dictionary font adds another 20 percent to the automatic line height at every size, including its preview. Existing wider dictionary spacing is preserved. Changes apply across books when Settings closes.
     - The selected word in the dictionary header keeps the book font.
   - Hide labels in tabs sits at the top of User interface. It hides the bottom tab labels and centers their icons while retaining their size and accessible names. Unsupported options remain visible and explain why they are disabled.
-- About: version and Qt build, such as "Version 1.0-beta.1 (Qt5)", the short commit of the sources, with `*` when they had uncommitted changes, the description of Blaze and acknowledgments.
+- About: version, such as **v1.0** (beta 11), followed by the Qt major version and platform on a smaller line, the short commit of the sources, with `*` when they had uncommitted changes, acknowledgments and an author credit.
 
 ## Settings dialogs and formatting
 

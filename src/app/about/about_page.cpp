@@ -5,10 +5,13 @@
 #include "ui/controls/text.h"
 #include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
+#include "ui/style/private_text.h"
 #include "ui/style/styles.h"
 #include "support/strings.h"
 #include "build_info.h"
 #include <QGridLayout>
+#include <QPainter>
+#include <QPainterPath>
 #include <QVBoxLayout>
 
 namespace kobalt {
@@ -17,11 +20,86 @@ namespace chrome = ui::metrics::chrome;
 namespace styles = ui::styles;
 using ui::readerStyle;
 
-QString AboutPage::versionText()
+namespace {
+class AuthorCredit final : public QWidget
 {
-    const auto release = QStringLiteral(KOBALT_VERSION);
-    const auto displayRelease = release.mid(release.startsWith('v') ? 1 : 0);
-    return strings::get("about.version").arg(displayRelease).arg(QT_VERSION >> 16);
+public:
+    explicit AuthorCredit(QWidget *parent) : QWidget(parent)
+    {
+        setAccessibleName(before + " " + strings::get("bookmarks.icon_heart") + " " + after);
+    }
+
+    QSize sizeHint() const override
+    {
+        return { ui::interfaceTextWidth(line, font()) + ui::px(2),
+                 ui::interfaceLineHeight(font()) };
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        const auto ink = ui::labelInk(this);
+        painter.setPen(ink);
+        // Draw both halves in a single run. Centering them independently lifts the
+        // author's name because its descenders extend below the baseline.
+        ui::drawOpticalText(painter, rect(), line, true, { 0, QStringLiteral("off") });
+        const auto bounds = ui::interfaceInkBounds(line, font());
+        const auto cap = ui::interfaceInkBounds(QStringLiteral("H"), font());
+        const int left = (width() - bounds.width()) / 2 - bounds.left();
+        const int x = left + ui::interfaceTextWidth(before, font())
+                + ui::interfaceTextWidth(space, font()) / 2;
+        const int y = height() / 2 - bounds.center().y() + cap.center().y();
+        const int side = cap.height() + ui::px(2);
+        // The credit uses the solid silhouette of the Phosphor heart.
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.translate(x, y);
+        painter.scale(side / 224.0, side / 224.0);
+        QPainterPath heart;
+        heart.moveTo(0, -72);
+        heart.cubicTo(-35, -119, -112, -96, -112, -34);
+        heart.cubicTo(-112, 36, -8, 93, -4, 95);
+        heart.quadTo(0, 97, 4, 95);
+        heart.cubicTo(8, 93, 112, 36, 112, -34);
+        heart.cubicTo(112, -96, 35, -119, 0, -72);
+        heart.closeSubpath();
+        painter.fillPath(heart, ink);
+    }
+
+private:
+    const QString before = strings::get("about.made_with");
+    const QString after = strings::get("about.by_author");
+    const QString space = QStringLiteral(" \u2003 ");
+    const QString line = before + space + after;
+};
+
+QString buildPlatform()
+{
+#if defined(KOBALT_CONFIG_DIR)
+    return QStringLiteral("Kobo");
+#elif defined(Q_OS_ANDROID)
+    return QStringLiteral("Android");
+#elif defined(Q_OS_MACOS)
+    return QStringLiteral("macOS");
+#elif defined(Q_OS_LINUX)
+    return QStringLiteral("Linux");
+#else
+    return QStringLiteral("desktop");
+#endif
+}
+} // namespace
+
+QString AboutPage::versionText(Qt::TextFormat format)
+{
+    const QString release = QStringLiteral(KOBALT_VERSION);
+    const int separator = release.indexOf('-');
+    const auto number = release.left(separator);
+    const auto display = format == Qt::RichText ? QStringLiteral("<b>%1</b>").arg(number) : number;
+    if (separator < 0)
+        return display;
+    auto stage = release.mid(separator + 1);
+    stage.replace('.', ' ').replace('-', ' ');
+    return strings::get("about.version_stage").arg(display, stage);
 }
 
 AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
@@ -44,7 +122,7 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
     wordmark->setAlignment(Qt::AlignCenter);
     readerStyle(wordmark, styles::brand(metrics::about::wordmarkText));
     aboutRows->addWidget(wordmark);
-    // A short rule above and below sets the build apart from the name and the description.
+    // A short rule above and below sets the build apart from the name and the actions.
     const auto buildRule = [&](const char *name) {
         auto *rule = new QFrame(this);
         rule->setObjectName(name);
@@ -59,11 +137,17 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
     auto *build = new QVBoxLayout;
     build->setSpacing(metrics::about::buildGap);
     aboutRows->addLayout(build);
-    // "Version 0.4 (Qt6)", then the short commit with "*" for uncommitted changes.
-    auto *version = new ui::InterfaceLabel(versionText(), this);
+    auto *version = new ui::InterfaceLabel(versionText(Qt::RichText), this);
+    version->setTextFormat(Qt::RichText);
     version->setObjectName("aboutVersion");
     version->setAlignment(Qt::AlignCenter);
-    build->addWidget(version);
+    build->addWidget(version, 0, Qt::AlignHCenter);
+    auto *platform = new ui::InterfaceLabel(
+            strings::get("about.platform").arg(QT_VERSION >> 16).arg(buildPlatform()), this);
+    platform->setObjectName("aboutPlatform");
+    platform->setAlignment(Qt::AlignCenter);
+    readerStyle(platform, styles::font(metrics::chrome::captionText));
+    build->addWidget(platform);
     auto *commit = new ui::InterfaceLabel(
             QString::fromLatin1(kobaltCommit) + (KOBALT_COMMIT_MODIFIED ? "*" : ""), this);
     commit->setObjectName("aboutCommit");
@@ -72,18 +156,6 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
     commit->setVisible(kobaltCommit[0] != '\0');
     buildRule("aboutBuildBottom");
     aboutRows->addSpacing(metrics::about::sectionGap);
-    description = new ui::InterfaceLabel(strings::get("about.description"), this);
-    description->setObjectName("aboutDescription");
-    description->setWordWrap(true);
-    description->setAlignment(Qt::AlignCenter);
-    description->setFixedWidth(metrics::about::textWidth);
-    readerStyle(description, styles::font(metrics::text::body));
-    description->ensurePolished();
-    // Measure at the displayed width so Qt cannot clip wrapped lines.
-    description->setFixedHeight(description->heightForWidth(metrics::about::textWidth));
-    aboutRows->addWidget(description, 0, Qt::AlignHCenter);
-    // The paragraph sits evenly between the rule and the button.
-    aboutRows->addSpacing(metrics::about::buttonGap);
     auto *aboutActions = kobalt::ui::horizontalRow();
     aboutRows->addLayout(aboutActions);
     aboutActions->addStretch(1);
@@ -92,37 +164,35 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
     acknowledgmentsButton->setFocusPolicy(Qt::NoFocus);
     aboutActions->addWidget(acknowledgmentsButton);
     aboutActions->addStretch(1);
-    ui::readerStyle(description, styles::font(chrome::labelText));
+    // The credit line already has space above its ink. Match the gap above the button.
+    aboutRows->addSpacing(ui::px(12));
+    auto *credit = new AuthorCredit(this);
+    credit->setObjectName("aboutAuthorCredit");
+    readerStyle(credit, styles::font(metrics::about::commitText));
+    aboutRows->addWidget(credit, 0, Qt::AlignHCenter);
     ui::readerStyle(version, styles::font(chrome::labelText));
-    ui::readerStyle(commit, styles::font(metrics::about::commitText));
+    commit->setFont(ui::chromeFont(metrics::about::commitText));
+    ui::readerStyle(commit,
+                    QStringLiteral("font-family:'@ui-caption-family@';")
+                            + styles::font(metrics::about::commitText));
     ui::readerStyle(acknowledgmentsButton,
                     styles::outlined() + "QPushButton{" + styles::font(chrome::labelText) + "}");
 }
 
-int AboutPage::fitWidth(int width)
+int AboutPage::actionsTop() const
 {
-    description->setFixedWidth(qMax(1, qMin<int>(metrics::about::textWidth, width - ui::px(32))));
-    description->setMinimumHeight(0);
-    description->setMaximumHeight(QWIDGETSIZE_MAX);
-    description->setFixedHeight(description->heightForWidth(description->width()));
-    description->parentWidget()->layout()->activate();
-    return layout()->minimumSize().height();
-}
-
-int AboutPage::descriptionTop() const
-{
-    return description->mapTo(this, QPoint()).y();
+    return acknowledgmentsButton->mapTo(this, QPoint()).y();
 }
 
 QVector<int> AboutPage::pageStarts(int availableHeight) const
 {
     const int buildTop = buildStart->mapTo(this, QPoint()).y() - int(metrics::about::sectionGap);
-    const int descriptionStart = descriptionTop() - int(metrics::about::sectionGap);
+    const int actionsStart = actionsTop() - int(metrics::about::sectionGap);
     QVector<int> starts{ 0 };
     int start = 0, previous = 0;
-    // Keep the build lines together. The description and its action also stay
+    // Keep the build lines together. The button and its credit also stay
     // together when they fit, just as they do in reader Settings.
-    for (int end : { buildTop, descriptionStart, height() }) {
+    for (int end : { buildTop, actionsStart, height() }) {
         if (end - start > availableHeight && previous > start) {
             start = previous;
             starts.append(start);

@@ -108,7 +108,7 @@ void AboutScreen::arrange()
     title->setGeometry(chrome::cellWidth + chrome::inset, 0,
                        qMax(1, width() - chrome::cellWidth - 2 * chrome::inset), bar);
     const int top = chrome::actionHeight;
-    const int natural = content->fitWidth(width());
+    const int natural = content->layout()->minimumSize().height();
     const bool overflow = natural > height() - top;
     const int room = qMax(1, height() - top - (overflow ? int(chrome::actionHeight) : 0));
     const int body = qMax(natural, room);

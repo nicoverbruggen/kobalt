@@ -2,8 +2,6 @@
 #include <QWidget>
 #include <QVector>
 
-class QLabel;
-
 class QPushButton;
 
 namespace kobalt {
@@ -13,14 +11,12 @@ class AboutPage final : public QWidget
 {
 public:
     explicit AboutPage(QWidget *parent = nullptr);
-    static QString versionText();
-    int fitWidth(int width);
-    int descriptionTop() const;
+    static QString versionText(Qt::TextFormat format = Qt::PlainText);
+    int actionsTop() const;
     QVector<int> pageStarts(int availableHeight) const;
     QPushButton *acknowledgmentsButton;
 
 private:
-    QLabel *description;
     QWidget *buildStart;
 };
 

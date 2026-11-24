@@ -142,12 +142,9 @@ namespace about {
 inline constexpr PxMargins margins{ 16, 16, 16, 16 };
 inline constexpr Px logoSize{ 112 }, wordmarkText{ 72 };
 inline constexpr TextPx exitText{ 40 };
-inline constexpr Px gap{ 20 }, textWidth{ 760 }, actionHeight{ 48 };
+inline constexpr Px gap{ 20 }, actionHeight{ 48 };
 // Version, Qt build and commit form one block with tighter lines, between two rules.
-// sectionGap is the extra room outside the rules. The description's line box
-// keeps 5 px more above its capitals than below its descenders, so the button
-// needs 5 px more for the drawn gaps around the description to match.
-inline constexpr Px buildGap{ 6 }, ruleWidth{ 420 }, sectionGap{ 16 }, buttonGap{ 21 };
+inline constexpr Px buildGap{ 6 }, ruleWidth{ 420 }, sectionGap{ 16 };
 inline constexpr TextPx commitText{ 26 };
 } // namespace about
 
@@ -199,11 +196,11 @@ inline constexpr Px returnLabelGap{ 25 }; // 6 points at 300 ppi.
 inline constexpr Px returnArrowOffset{ 2 }, returnTitleOffset{ 1 };
 inline constexpr TextPx labelText{ 30 }, descriptionText{ 25 }, countText{ 28 }, tabText{ 26 },
         titleText{ about::exitText };
-inline constexpr Px bottomTabHeight{ 118 }, bottomTabGap{ 13 };
-inline constexpr TextPx bottomTabText{ 25 };
 // A bottom tab centers its icon and label as one group.
 inline constexpr IconPx tabIcon{ 48 };
 inline constexpr Px tabGap{ 10 };
+inline constexpr Px bottomTabHeight{ 118 }, bottomTabGap{ 13 };
+inline constexpr TextPx bottomTabText{ 25 };
 inline constexpr TextPx captionText{ 22 }, numberText{ 22 };
 // The small label above a caption dropdown's value.
 inline constexpr TextPx captionLabelText{ 17 };

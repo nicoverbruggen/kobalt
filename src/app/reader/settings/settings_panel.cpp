@@ -1764,11 +1764,7 @@ int SettingsPanel::fitContent(QSize availableSize)
     content->ensurePolished();
     auto *rows = content->layout();
     const auto measure = [&](int width) {
-        // These two pages wrap their text to the width. The others measure
-        // their rows on their own. A page is fitted again when it opens.
-        if (content == aboutPage)
-            aboutPage->fitWidth(width);
-        else if (content == kosync)
+        if (content == kosync)
             kosync->fitWidth(width);
         return qMax(rows->minimumSize().height(),
                     rows->hasHeightForWidth() ? rows->totalHeightForWidth(width)
@@ -1819,11 +1815,11 @@ int SettingsPanel::fitContent(QSize availableSize)
         }
     }
     optionPages.append({ start, overflow ? qMax(start + 1, contentHeight) : pageHeight });
-    // Keep the About description off the logo/build page on short screens.
+    // Keep the About button and credit together on short screens.
     // Tall screens retain the existing centered layout.
     if (overflow && settingsPages->currentIndex() == int(SettingsPage::About)) {
         const int split =
-                aboutPage->descriptionTop() + aboutPage->y() - int(metrics::about::sectionGap);
+                aboutPage->actionsTop() + aboutPage->y() - int(metrics::about::sectionGap);
         if (split > 0 && split <= pageHeight && contentHeight - split <= pageHeight)
             optionPages = { { 0, split }, { split, contentHeight } };
     }

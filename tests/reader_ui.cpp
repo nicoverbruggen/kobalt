@@ -1944,7 +1944,7 @@ private slots:
             }
             AboutPage reference;
             reference.ensurePolished();
-            for (const auto *name : { "aboutVersion", "aboutCommit" }) {
+            for (const auto *name : { "aboutVersion", "aboutPlatform", "aboutCommit" }) {
                 auto *shown = about->findChild<QLabel *>(name);
                 auto *expected = reference.findChild<QLabel *>(name);
                 QVERIFY(shown && expected);

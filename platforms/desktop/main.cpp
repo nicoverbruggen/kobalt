@@ -1,5 +1,6 @@
 #include "platform/posix/diagnostics.h"
 #include "window.h"
+#include <QIcon>
 #include "engine_monitor.h"
 #include "assets/assets.h"
 #include "assets/bundled_fonts.h"
@@ -49,6 +50,10 @@ int main(int argc, char **argv)
     app.setApplicationName(QStringLiteral(KOBALT_PROFILE_NAME));
     app.setOrganizationName("Kobalt");
     app.setStyle("Fusion");
+#ifdef Q_OS_MACOS
+    const auto iconPath = QCoreApplication::applicationDirPath() + "/../Resources/Kobalt.icns";
+    app.setWindowIcon(QIcon(iconPath));
+#endif
     AssetBundle assets(QDir(QCoreApplication::applicationDirPath())
                                .absoluteFilePath(QStringLiteral(KOBALT_RUNTIME_ASSET_PATH)),
                        QStringLiteral(KOBALT_VERSION));

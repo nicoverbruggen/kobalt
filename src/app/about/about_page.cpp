@@ -202,6 +202,32 @@ bool UpdateSettingsModal::stableChannelAvailable()
                     || !version.contains('-')));
 }
 
+ui::ChoiceModal *makeUpdateOffer(QWidget *parent, const QString &version)
+{
+    return new ui::ChoiceModal(parent,
+                               { strings::get("about.available_notice").arg(version),
+                                 strings::get("about.available_title"),
+                                 {} },
+                               { strings::get("about.update_not_now"), "updateNotNow" },
+                               { strings::get("about.update_now"), "updateNow" });
+}
+
+void UpdateSettingsModal::showResult(ui::ModalOverlay *modal, QPushButton *focus)
+{
+    card()->hide();
+    modal->setPalette(card()->palette());
+    modal->setDimmed(false);
+    modal->dismissed = [this, modal] {
+        modal->hide();
+        modal->deleteLater();
+        card()->show();
+        setFocus();
+    };
+    modal->show();
+    modal->fitCard();
+    focus->setFocus();
+}
+
 UpdateSettingsModal::UpdateSettingsModal(QWidget *parent, CheckForUpdate check,
                                          UpdateChannelPreference preference)
     : ui::ModalOverlay(parent)
@@ -232,6 +258,7 @@ UpdateSettingsModal::UpdateSettingsModal(QWidget *parent, CheckForUpdate check,
     const auto schedule = ui::makeChoiceSheet(this, "automaticUpdateSchedule", automaticTitle);
     auto *automatic =
             addPickerRow(schedule, "automaticUpdateChecks", automaticTitle, ui::ControlIcon::Clock);
+    automatic->setRule(ui::Edges(Qt::TopEdge) | Qt::BottomEdge);
     schedule.list->add("automaticUpdatesOff", strings::get("common.off"),
                        strings::get("about.automatic_updates_off_detail"));
     schedule.list->add("automaticUpdatesDaily", strings::get("about.daily"),
@@ -250,9 +277,8 @@ UpdateSettingsModal::UpdateSettingsModal(QWidget *parent, CheckForUpdate check,
     const auto picker = ui::makeChoiceSheet(this, "updateChannel", channelTitle);
     auto *channelRow =
             addPickerRow(picker, "updateChannels", channelTitle, ui::ControlIcon::Download);
-    auto *button = reader::listAction(
-            panel, panel->rows(), "checkForUpdate", strings::get("about.check_update_now"), [] { },
-            true);
+    auto *button = reader::listAction(panel, panel->rows(), "checkForUpdate",
+                                      strings::get("about.check_update_now"), [] { });
     button->setIconVisible(true);
     ui::buttonIcon(button, ui::ControlIcon::Refresh);
     button->setChevron(false);
@@ -285,48 +311,51 @@ UpdateSettingsModal::UpdateSettingsModal(QWidget *parent, CheckForUpdate check,
                "about.channel_beta_detail");
     addChannel(UpdateChannel::Nightly, "updateNightly", "about.channel_nightly",
                "about.channel_nightly_detail");
-    picker.list->chosen = [this, picker, channels, channelRow, button, preference](int index) {
+    picker.list->chosen = [this, picker, channels, channelRow, preference](int index) {
         picker.overlay->dismissed();
         const auto channel = channels.at(index);
         if (channel == selectedChannel)
             return;
         selectedChannel = channel;
         channelRow->setCaption(picker.list->options().at(index)->text().toUpper());
-        ++checkGeneration;
-        installUpdate = {};
-        button->setDescription({});
-        button->setText(strings::get("about.check_update_now"));
-        button->setEnabled(true);
         fitCard();
         if (preference.write)
             preference.write(channel);
     };
-    connect(button, &QPushButton::clicked, this, [this, check, button] {
-        if (installUpdate) {
-            auto confirmed = std::move(installUpdate);
-            if (dismissed)
-                dismissed();
-            confirmed();
-            return;
-        }
-        button->setEnabled(false);
-        button->setDescription({});
-        button->setText(strings::get("about.checking_update"));
-        fitCard();
+    connect(button, &QPushButton::clicked, this, [this, check] {
+        const auto title = strings::get("about.check_update");
+        auto *checking =
+                new ui::NoticeModal(this, { strings::get("about.checking_update"), title, {} },
+                                    { strings::get("common.cancel"), "cancelUpdateCheck" });
+        showResult(checking, checking->primaryButton());
+        connect(checking->primaryButton(), &QPushButton::clicked, checking, checking->dismissed);
         check(selectedChannel, UpdateCheckMode::Manual,
-              [guard = QPointer<UpdateSettingsModal>(this), generation = ++checkGeneration,
-               button](QString label, std::function<void()> action) {
-                  if (!guard || !guard->isVisible() || guard->checkGeneration != generation)
+              [guard = QPointer<UpdateSettingsModal>(this),
+               checking = QPointer<ui::NoticeModal>(checking),
+               title](QString label, std::function<void()> install) {
+                  if (!guard || !checking || !checking->isVisible())
                       return;
-                  guard->installUpdate = std::move(action);
-                  if (guard->installUpdate) {
-                      button->setText(strings::get("about.install_restart").arg(label));
-                  } else {
-                      button->setDescription(label);
-                      button->setText(strings::get("about.check_update_now"));
+                  checking->hide();
+                  checking->deleteLater();
+                  if (!install) {
+                      auto *notice = new ui::NoticeModal(
+                              guard, { label, title, {} },
+                              { strings::get("common.ok"), "closeUpdateResult" });
+                      guard->showResult(notice, notice->primaryButton());
+                      connect(notice->primaryButton(), &QPushButton::clicked, notice,
+                              notice->dismissed);
+                      return;
                   }
-                  button->setEnabled(true);
-                  guard->fitCard();
+                  auto *offer = makeUpdateOffer(guard, label);
+                  guard->showResult(offer, offer->secondaryButton());
+                  connect(offer->secondaryButton(), &QPushButton::clicked, offer, offer->dismissed);
+                  connect(offer->primaryButton(), &QPushButton::clicked, offer,
+                          [guard, offer, install] {
+                              offer->dismissed();
+                              if (guard && guard->dismissed)
+                                  guard->dismissed();
+                              install();
+                          });
               });
     });
     fitCard();

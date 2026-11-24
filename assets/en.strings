@@ -286,9 +286,9 @@
 "about.check_update" = "Check for updates";
 "about.checking_update" = "Checking for updates…";
 "about.installing_update" = "Installing update…";
-"about.update_current" = "You have the latest version";
-"about.update_wifi_failed" = "Couldn’t connect to Wi-Fi. Tap to retry.";
-"about.update_failed" = "Check failed · Try again";
+"about.update_current" = "No update needed, you are using the latest version!";
+"about.update_wifi_failed" = "Couldn’t connect to Wi-Fi. Connect to a network and check again.";
+"about.update_failed" = "Couldn’t check for updates. Please try again.";
 "about.install_update" = "Install %1";
 "about.install_restart" = "Install %1 and restart";
 "about.made_with" = "Made with";

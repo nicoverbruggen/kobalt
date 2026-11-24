@@ -1,3 +1,4 @@
+#include "app/about/about_page.h"
 #include "reading/header_footer.h"
 #include "app/reader/settings/sleep_editor.h"
 #include "app/reader/settings/sleep_gallery.h"
@@ -725,12 +726,7 @@ void Reader::showUpdateOffer(const QString &version, std::function<void()> insta
         || book->deviceTransition() || !isVisible())
         return;
     session->cancelPendingTurn();
-    auto *choice = new ui::ChoiceModal(this,
-                                       { strings::get("about.available_notice").arg(version),
-                                         strings::get("about.available_title"),
-                                         {} },
-                                       { strings::get("about.update_not_now"), "updateNotNow" },
-                                       { strings::get("about.update_now"), "updateNow" });
+    auto *choice = makeUpdateOffer(this, version);
     annotationErrorDialog = choice;
     choice->setObjectName("automaticUpdateAvailable");
     const auto dismiss = [this, choice] {

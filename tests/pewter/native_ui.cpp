@@ -301,13 +301,22 @@ static void checkUpdateChannels()
     auto *nightly = sheet->findChild<QCheckBox *>("updateNightly");
     auto *button = sheet->findChild<QPushButton *>("checkForUpdate");
     require(beta && nightly && button && beta->isChecked(), "Beta is selected on a new profile");
+    const auto action = [&](const char *name) {
+        for (auto *item : sheet->findChildren<QPushButton *>(name))
+            if (item->isVisible())
+                return item;
+        return static_cast<QPushButton *>(nullptr);
+    };
+    require(button->height() == scheduleRow->height(), "all update actions have the same row height");
     button->click();
-    require(bool(pending), "checking requests a release");
+    require(pending && action("cancelUpdateCheck") && !button->isVisible(),
+            "checking opens a cancellable modal");
     pending("You have the latest version", {});
-    require(button->accessibleDescription() == "You have the latest version" && button->isEnabled(),
-            "the manual check row shows the result and allows another check");
+    require(action("closeUpdateResult") && !button->isVisible(), "results open in a notice");
+    action("closeUpdateResult")->click();
+    require(button->isVisible(), "closing the notice restores Manage updates");
     button->click();
-    require(button->accessibleDescription().isEmpty(), "checking again clears the last result");
+    action("cancelUpdateCheck")->click();
     auto *channelRow = sheet->findChild<QPushButton *>("updateChannels");
     require(channelRow && !nightly->isVisible(), "channel choices appear only in the picker");
     channelRow->click();
@@ -321,9 +330,13 @@ static void checkUpdateChannels()
     button->click();
     require(!installed && checked == UpdateChannel::Nightly && saved == checked,
             "changing channel discards the earlier offer and checks the selected channel");
-    pending("v1.2.3", [&] { installed = true; });
-    require(button->text().contains("v1.2.3"), "manual confirmation names the offered version");
+    pending("v1.0-beta.12", [&] { installed = true; });
+    require(action("updateNotNow") && action("updateNow"), "manual and automatic offers use the same actions");
+    action("updateNotNow")->click();
+    require(!installed && button->isVisible(), "Not Now returns without installing");
     button->click();
+    pending("v1.0-beta.12", [&] { installed = true; });
+    action("updateNow")->click();
     require(installed, "the current offer installs after confirmation");
     require(!sheet->isVisible(), "confirmation dismisses the sheet before installing");
     manage->click();

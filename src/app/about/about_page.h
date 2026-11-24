@@ -22,6 +22,8 @@ private:
     QWidget *buildStart;
 };
 
+ui::ChoiceModal *makeUpdateOffer(QWidget *parent, const QString &version);
+
 class UpdateSettingsModal final : public ui::ModalOverlay
 {
 public:
@@ -29,8 +31,7 @@ public:
     UpdateSettingsModal(QWidget *parent, CheckForUpdate check, UpdateChannelPreference preference);
 
 private:
-    std::function<void()> installUpdate;
-    unsigned checkGeneration = 0;
+    void showResult(ui::ModalOverlay *modal, QPushButton *focus);
     UpdateChannel selectedChannel = UpdateChannel::Beta;
 };
 

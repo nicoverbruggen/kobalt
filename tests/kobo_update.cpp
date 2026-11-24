@@ -1,6 +1,7 @@
 // Run the device verifier and downloader against the loopback release fixture.
 #include "download.h"
 #include "stage.h"
+#include "transaction.h"
 #include "reader_image.h"
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -13,6 +14,16 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     const auto args = app.arguments();
+    if (args.size() == 3 && args[1] == "interrupt-prepare") {
+        using namespace kobalt::update;
+        const QString root = args[2];
+        const auto interrupt = [&](Phase phase, qint64, qint64) {
+            if (phase == Phase::Install
+                && !QDir().rename(root + "/releases/incoming", root + "/detached"))
+                qFatal("Cannot interrupt installation");
+        };
+        return transact(root, Operation::Prepare, {}, {}, interrupt).state == State::Restart ? 0 : 1;
+    }
     if (args.size() == 4 && args[1] == "image") {
         QString error;
         const auto image = kobalt::update::verifiedImage(args[3], args[2].toInt(), error);

@@ -37,7 +37,7 @@ if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     target_link_libraries(kobalt-update-probe PRIVATE kobalt-update-fixture)
     find_program(node node REQUIRED)
     add_test(NAME kobo.update-recovery COMMAND "${node}" "${root}/tests/kobo_update_recovery.mjs"
-        "$<TARGET_FILE:kobalt-update-transaction>" "${CMAKE_CURRENT_BINARY_DIR}")
+        "$<TARGET_FILE:kobalt-update-transaction>" "${CMAKE_CURRENT_BINARY_DIR}" "$<TARGET_FILE:kobalt-update-probe>")
     add_test(NAME kobo.manifest-update COMMAND "${node}" "${root}/tests/kobo_update.mjs"
         "$<TARGET_FILE:kobalt-update-probe>" "${CMAKE_CURRENT_BINARY_DIR}")
 endif()

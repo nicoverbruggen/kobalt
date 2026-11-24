@@ -134,6 +134,20 @@ struct ReaderEnvironment
 
     // Called after the stock workflow revokes storage. Workers check availability
     // under the same lock before touching files.
+    static void afterStockStorageWork(std::function<void()> finished)
+    {
+        std::unique_lock<std::mutex> lock(stockStorageWork(), std::try_to_lock);
+        if (lock.owns_lock()) {
+            lock.unlock();
+            finished();
+            return;
+        }
+        qt::invoke(engineWorker(), [finished] {
+            finishStockStorageWork();
+            qt::invoke(qApp, finished, Qt::QueuedConnection);
+        }, Qt::QueuedConnection);
+    }
+
     static void finishStockStorageWork()
     {
         mainthread::blocking("stock storage work");

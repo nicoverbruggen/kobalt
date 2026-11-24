@@ -264,9 +264,24 @@ bool Download::fetch(QIODevice &destination, QString &error, const Progress &pro
     if (progress)
         progress(Phase::Verify, 0, 0);
     QCryptographicHash hash(QCryptographicHash::Sha256);
-    if (destination.size() != verified.size || !destination.seek(0)
-        || (!verified.sha256.isEmpty()
-            && (!hash.addData(&destination) || hash.result() != verified.sha256))) {
+    if (destination.size() != verified.size || !destination.seek(0)) {
+        error = QStringLiteral("Invalid update archive size");
+        return false;
+    }
+    QByteArray buffer(64 * 1024, '\0');
+    while (!verified.sha256.isEmpty() && !destination.atEnd()) {
+        if (available && !available()) {
+            error = QStringLiteral("Kobo storage is no longer available");
+            return false;
+        }
+        const auto count = destination.read(buffer.data(), buffer.size());
+        if (count <= 0) {
+            error = destination.errorString();
+            return false;
+        }
+        hash.addData(QByteArray::fromRawData(buffer.constData(), int(count)));
+    }
+    if (!verified.sha256.isEmpty() && hash.result() != verified.sha256) {
         error = QStringLiteral("ZIP does not match the GitHub release asset");
         return false;
     }

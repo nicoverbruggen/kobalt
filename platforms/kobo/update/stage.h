@@ -7,5 +7,5 @@ namespace kobalt::update {
 // Run in the offline update worker, after Download has verified the complete ZIP.
 // Publish the incoming directory only after every selected member has been written.
 bool stagePackage(QIODevice &archive, const QString &releases, const Package &release,
-                  QString &error, const Progress &progress = {});
+                  QString &error, const Progress &progress = {}, const std::function<bool()> &available = {});
 } // namespace kobalt::update

@@ -40,7 +40,7 @@ struct Transaction
     const Progress &progress;
     QByteArray releases, current, incoming, rollback, trial, data;
     Result result{ State::Done, {} };
-    bool prepare();
+    bool prepare(const std::function<bool()> &available = {});
     bool update(UpdateChannel channel, Operation operation, const QString &confirmation,
                 const std::function<bool()> &available);
     bool recover();
@@ -93,12 +93,23 @@ bool move(const QByteArray &from, const QByteArray &to)
 
 // Enumerate with readdir: an unreadable directory must fail the snapshot, even
 // when it happens to be the last directory in a profile.
-bool copyTree(const QByteArray &from, const QByteArray &to)
+bool copyTree(const QByteArray &from, const QByteArray &to, const std::function<bool()> &available = {})
 {
+    if (available && !available())
+        return false;
     if (kind(from) == Kind::File) {
-        if (!QFile::copy(QFile::decodeName(from), QFile::decodeName(to)))
+        QFile source(QFile::decodeName(from)), target(QFile::decodeName(to));
+        if (kind(to) != Kind::Missing || !source.open(QIODevice::ReadOnly) || !target.open(QIODevice::WriteOnly))
             return false;
-        return syncPath(to);
+        QByteArray buffer(64 * 1024, '\0');
+        while (!available || available()) {
+            const auto n = source.read(buffer.data(), buffer.size());
+            if (n == 0)
+                return target.flush() && fsync(target.handle()) == 0;
+            if (n < 0 || target.write(buffer.constData(), n) != n)
+                return false;
+        }
+        return false;
     }
     if (kind(from) != Kind::Directory || mkdir(to.constData(), 0700))
         return false;
@@ -115,7 +126,7 @@ bool copyTree(const QByteArray &from, const QByteArray &to)
         }
         const QByteArray name(entry->d_name);
         if (name != "." && name != "..")
-            ok = copyTree(from + '/' + name, to + '/' + name);
+            ok = copyTree(from + '/' + name, to + '/' + name, available);
     }
     closedir(dir);
     return ok && syncPath(to);
@@ -129,7 +140,7 @@ bool discard(const QByteArray &path)
             && syncPath(parent(path));
 }
 
-bool Transaction::prepare()
+bool Transaction::prepare(const std::function<bool()> &available)
 {
     const QByteArray scratch = releases + "/.preparing";
     if (kind(trial) != Kind::Missing || kind(current) != Kind::Directory
@@ -141,15 +152,24 @@ bool Transaction::prepare()
         return false;
     if (progress)
         progress(Phase::Backup, 0, 0);
-    if (!copyTree(data, scratch + '/' + snapshot) || !syncPath(scratch) || !discard(rollback)
-        || !move(scratch, trial))
+    if (!copyTree(data, scratch + '/' + snapshot, available) || !syncPath(scratch)
+        || (available && !available()) || !discard(rollback))
         return false;
     // From here every exit before acceptance is recoverable by inspecting the
     // completed renames. The old package moves back last during recovery.
-    if (progress)
-        progress(Phase::Install, 0, 0);
-    return move(current, rollback) && move(trial + '/' + snapshot, rollback + '/' + snapshot)
-            && move(incoming, current);
+    if (move(scratch, trial)) {
+        if (progress)
+            progress(Phase::Install, 0, 0);
+        if (move(current, rollback) && move(trial + '/' + snapshot, rollback + '/' + snapshot)
+            && move(incoming, current))
+            return true;
+    }
+    // A rename can succeed before its directory sync fails. Keep the reader
+    // stopped until the bootstrap reconciles the published trial.
+    if (kind(trial) == Kind::Missing)
+        return false;
+    result.state = State::Restart;
+    return true;
 }
 
 bool Transaction::update(UpdateChannel channel, Operation operation, const QString &confirmation,
@@ -189,11 +209,11 @@ bool Transaction::update(UpdateChannel channel, Operation operation, const QStri
     QTemporaryFile archive(QFile::decodeName(releases + "/.archive-XXXXXX"));
     if (!archive.open() || !client.fetch(archive, error, progress) || !discard(incoming)
         || !kobalt::update::stagePackage(archive, QFile::decodeName(releases), release, error,
-                                         progress)) {
+                                         progress, available)) {
         result.detail = error;
         return false;
     }
-    if ((available && !available()) || !prepare())
+    if ((available && !available()) || !prepare(available))
         return false;
     result = { State::Restart, release.tag };
     return true;
@@ -336,7 +356,7 @@ Result transact(const QString &root, Operation operation, const QString &confirm
             ok = tx.update(channel, operation, confirmation, storageAvailable);
             break;
         case Operation::Prepare:
-            ok = tx.prepare();
+            ok = tx.prepare(storageAvailable);
             break;
         case Operation::Start:
             ok = tx.startReader();

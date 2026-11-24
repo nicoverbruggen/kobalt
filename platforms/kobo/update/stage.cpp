@@ -25,7 +25,7 @@ bool permitted(const QString &path)
 } // namespace
 
 bool stagePackage(QIODevice &archive, const QString &releases, const Package &release,
-                  QString &error, const Progress &progress)
+                  QString &error, const Progress &progress, const std::function<bool()> &available)
 {
     error = QStringLiteral("Could not stage the Kobo package");
     const QString prefix = QStringLiteral(".adds/kobalt/releases/current/package/");
@@ -90,6 +90,10 @@ bool stagePackage(QIODevice &archive, const QString &releases, const Package &re
             return false;
         QCryptographicHash hash(QCryptographicHash::Sha256);
         while (!stream.finished() && stream.valid()) {
+            if (available && !available()) {
+                error = QStringLiteral("Kobo storage is no longer available");
+                return false;
+            }
             const auto bytes = stream.next();
             hash.addData(bytes);
             if (file.write(bytes) != bytes.size())

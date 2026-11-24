@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-const [worker, build] = process.argv.slice(2);
+const [worker, build, probe] = process.argv.slice(2);
 const root = await mkdtemp(join(build, 'ota-recovery-'));
 const dir = path => mkdir(join(root, path), { recursive: true });
 const read = path => readFile(join(root, path), 'utf8');
@@ -45,6 +45,11 @@ try {
     assert.throws(() => run('prepare'));
     assert.equal(await read('releases/current/' + library), 'old');
     await rm(join(root, 'userdata/link'));
+    execFileSync(probe, ['interrupt-prepare', root]);
+    assert.equal(run('start'), 'recovered');
+    assert.equal(await read('releases/current/' + library), 'old');
+    assert.equal(sql('SELECT page FROM progress'), '14');
+    await rename(join(root, 'detached'), join(root, 'releases/incoming'));
     run('prepare');
     assert.equal(await read('releases/current/' + library), 'new');
     assert.throws(() => run('prepare'));

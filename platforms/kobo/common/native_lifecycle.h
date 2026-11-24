@@ -146,6 +146,7 @@ private:
          poweringOff = false;
     bool storageReady = false, remounting = false;
     QPointer<QObject> pendingGadget, pendingWorkflow;
+    void drainForUsb(quint64 request, std::function<void()> handoff);
     void finishUsb();
     void finishWake();
     QTimer wakeRetry;

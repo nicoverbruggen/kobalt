@@ -638,6 +638,21 @@ bool NativeLifecycle::interceptShutdown(QObject *manager, Shutdown mode)
     return true;
 }
 
+void NativeLifecycle::drainForUsb(quint64 request, std::function<void()> handoff)
+{
+    const QPointer<NativeLifecycle> guard(this);
+    prepareUsb([guard, request, handoff] {
+        storage::afterSleepSnapshotWork([guard, request, handoff] {
+            if (!guard || request != guard->generation || !guard->usbPending || guard->storageReady)
+                return;
+            sessionStorageAvailable.store(false);
+            // The update worker can still own an open archive or be rotating releases.
+            // Revoke its permit first, then drain off the GUI thread before Nickel exports.
+            nickel::ReaderEnvironment::afterStockStorageWork(handoff);
+        });
+    });
+}
+
 bool NativeLifecycle::interceptUsbWorkflow(QObject *manager)
 {
     if (!active || !active->prepareUsb || stockStorageBlocked()) {
@@ -669,7 +684,6 @@ bool NativeLifecycle::interceptUsbWorkflow(QObject *manager)
         }
         // Only a current USB request may close the profile. The reader drain can
         // finish after disconnect has cancelled it and reopened the profile.
-        sessionStorageAvailable.store(false);
         storage::closeProfile(true);
         guard->storageReady = true;
         diagnostic("usb-release-complete");
@@ -683,7 +697,7 @@ bool NativeLifecycle::interceptUsbWorkflow(QObject *manager)
         // can now clear its views and databases after releasing our files.
         nativeUsbWorkflow(manager);
     };
-    active->prepareUsb([handoff] { storage::afterSleepSnapshotWork(handoff); });
+    active->drainForUsb(request, handoff);
     return true;
 }
 
@@ -711,7 +725,6 @@ void NativeLifecycle::beginUsb()
     const auto handoff = [guard, request] {
         if (!guard || request != guard->generation || !guard->usbPending || guard->storageReady)
             return;
-        sessionStorageAvailable.store(false);
         storage::closeProfile(true);
         diagnostic("usb-release-complete");
         guard->storageReady = true;
@@ -720,7 +733,7 @@ void NativeLifecycle::beginUsb()
         if (guard && request == guard->generation)
             guard->finishUsb();
     };
-    active->prepareUsb([handoff] { storage::afterSleepSnapshotWork(handoff); });
+    active->drainForUsb(request, handoff);
 }
 
 bool NativeLifecycle::interceptUsb(QObject *manager)
@@ -857,7 +870,7 @@ void NativeLifecycle::restartForPackageUpdate(bool progressWindowVisible)
         return;
     retry = new QTimer(qApp);
     const auto restart = [progressWindowVisible] {
-        if (stockStorageBlocked()
+        if (stockStorageBlocked() || (active && active->storageBlocked())
             || !QFile::exists(QStringLiteral("/usr/local/Kobo/imageformats/libkobalt.so")))
             return;
         const auto manager =

@@ -1,5 +1,6 @@
 #include "nickel.h"
 #include "app/about/about_page.h"
+#include <QCheckBox>
 #include <QPushButton>
 #include "platforms/kobo/common/native_light.h"
 #include "platforms/kobo/common/native_ui.h"
@@ -255,35 +256,79 @@ static void checkUpdateChannels()
     UpdateChannel saved = UpdateChannel::Beta;
     UpdateOffer pending;
     UpdateChannel checked = saved;
-    const CheckForUpdate check = [&](UpdateChannel channel, UpdateOffer offer) {
+    const CheckForUpdate check = [&](UpdateChannel channel, UpdateCheckMode mode,
+                                     UpdateOffer offer) {
+        require(mode == UpdateCheckMode::Manual, "the check button requests an interactive check");
         checked = channel;
         pending = std::move(offer);
     };
+    bool automatic = false;
     const UpdateChannelPreference preference{ [&] { return saved; },
-                                              [&](UpdateChannel value) { saved = value; } };
+                                              [&](UpdateChannel value) { saved = value; },
+                                              [&] { return automatic; },
+                                              [&](bool value) { automatic = value; } };
     AboutPage withoutUpdater;
-    require(!withoutUpdater.findChild<QWidget *>("updateChannels")
+    require(!withoutUpdater.findChild<QWidget *>("manageUpdates")
                     && !withoutUpdater.findChild<QPushButton *>("checkForUpdate"),
             "About hides both controls when the updater is unavailable");
-    AboutPage about(nullptr, check, preference);
-    auto *beta = about.findChild<QPushButton *>("updateBeta");
-    auto *nightly = about.findChild<QPushButton *>("updateNightly");
-    auto *button = about.findChild<QPushButton *>("checkForUpdate");
+    QWidget host;
+    host.resize(1024, 1100);
+    host.show();
+    UpdateSettingsModal *sheet = nullptr;
+    AboutPage about(&host, [&] {
+        sheet = new UpdateSettingsModal(&host, check, preference);
+        sheet->dismissed = [&] { sheet->hide(); };
+        sheet->show();
+    });
+    auto *manage = about.findChild<QPushButton *>("manageUpdates");
+    require(manage && !about.findChild<QWidget *>("updateChannels"),
+            "About has a separate Manage updates button");
+    manage->click();
+    require(sheet && !pending, "opening the sheet does not check for a release");
+    auto *scheduleRow = sheet->findChild<QPushButton *>("automaticUpdateChecks");
+    auto *off = sheet->findChild<QCheckBox *>("automaticUpdatesOff");
+    auto *daily = sheet->findChild<QCheckBox *>("automaticUpdatesDaily");
+    require(scheduleRow && off && daily && !daily->isVisible(),
+            "schedule choices are in a separate picker");
+    scheduleRow->click();
+    require(off->isVisible() && off->isChecked() && !off->accessibleDescription().isEmpty()
+                    && !daily->accessibleDescription().isEmpty(),
+            "the picker explains both choices and defaults to Off");
+    daily->click();
+    require(automatic && !pending && scheduleRow->isVisible(),
+            "Daily saves the preference and returns without checking");
+    auto *beta = sheet->findChild<QCheckBox *>("updateBeta");
+    auto *nightly = sheet->findChild<QCheckBox *>("updateNightly");
+    auto *button = sheet->findChild<QPushButton *>("checkForUpdate");
     require(beta && nightly && button && beta->isChecked(), "Beta is selected on a new profile");
     button->click();
     require(bool(pending), "checking requests a release");
+    auto *channelRow = sheet->findChild<QPushButton *>("updateChannels");
+    require(channelRow && !nightly->isVisible(), "channel choices appear only in the picker");
+    channelRow->click();
+    require(nightly->isVisible() && !button->isVisible(),
+            "the radio picker replaces the management card");
     nightly->click();
+    require(!nightly->isVisible() && button->isVisible(),
+            "choosing a channel returns to Manage updates");
     bool installed = false;
-    pending("Install previous offer", [&] { installed = true; });
+    pending("v1.2.2", [&] { installed = true; });
     button->click();
     require(!installed && checked == UpdateChannel::Nightly && saved == checked,
             "changing channel discards the earlier offer and checks the selected channel");
-    pending("Install selected update", [&] { installed = true; });
+    pending("v1.2.3", [&] { installed = true; });
+    require(button->text().contains("v1.2.3"), "manual confirmation names the offered version");
     button->click();
     require(installed, "the current offer installs after confirmation");
-    AboutPage reopened(nullptr, check, preference);
-    require(reopened.findChild<QPushButton *>("updateNightly")->isChecked(),
+    require(!sheet->isVisible(), "confirmation dismisses the sheet before installing");
+    manage->click();
+    require(sheet->findChild<QCheckBox *>("automaticUpdatesDaily")->isChecked(),
+            "About restores automatic checks");
+    require(sheet->findChild<QCheckBox *>("updateNightly")->isChecked(),
             "About restores the saved channel");
+    sheet->findChild<QPushButton *>("automaticUpdateChecks")->click();
+    sheet->findChild<QCheckBox *>("automaticUpdatesOff")->click();
+    require(!automatic, "Off disables the saved daily check");
 }
 
 int main(int argc, char **argv)

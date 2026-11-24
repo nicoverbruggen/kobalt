@@ -398,6 +398,10 @@ private:
     // Until then general, kosyncPage and the Settings controls are null.
     // Builds Settings into `parent`; ensureSettings moves it into the window.
     void buildSettings(QWidget *parent);
+    bool wifiConnected = false;
+    UpdateChannel savedUpdateChannel() const;
+    void checkForAutomaticUpdate();
+    void showUpdateOffer(const QString &version, std::function<void()> install);
     void connectSettingsPage(SettingsPage section);
     void prepareNewWidgets(QWidget *root);
     void showZenSettings();

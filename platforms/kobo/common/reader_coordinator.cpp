@@ -1263,11 +1263,12 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
     auto services = readerHostServices();
 #ifdef KOBALT_PACKAGE_READER
     if (update::hasUpdateApi()) {
-        services.checkForUpdate = [this](UpdateChannel channel, UpdateOffer offer) {
+        services.checkForUpdate = [this](UpdateChannel channel, UpdateCheckMode mode,
+                                         UpdateOffer offer) {
             const auto epoch = generation;
             auto *network = new NativeSyncNetwork;
             network->setParent(run.reader);
-            network->prepare(true, [this, network, epoch, offer, channel](bool connected) {
+            auto ready = [this, network, epoch, offer, channel](bool connected) {
                 network->deleteLater();
                 if (epoch != generation || !run.reader)
                     return;
@@ -1291,7 +1292,7 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
                                       {});
                                 return;
                             }
-                            offer(strings::get("about.install_restart").arg(result.detail),
+                            offer(result.detail,
                                   [this, epoch, channel, receipt = result.releaseId] {
                                       qt::later(0, this, [this, epoch, receipt, channel] {
                                           if (epoch == generation && run.reader)
@@ -1300,7 +1301,11 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
                                   });
                         },
                         {}, channel);
-            });
+            };
+            if (mode == UpdateCheckMode::Automatic)
+                ready(network->connected());
+            else
+                network->prepare(true, std::move(ready));
         };
     }
 #endif

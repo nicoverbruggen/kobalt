@@ -15,7 +15,7 @@ Choose the ZIP for your Kobo’s firmware version.
 
 You can update through the Kobalt website. Follow its installation steps with your Kobo connected over USB.
 
-To update directly on a Kobo with OTA support, open **Settings → About → Check for updates** in Kobalt. Installing an update saves your progress and restarts the Kobo.
+To update directly on a Kobo with OTA support, open **Settings → About → Manage updates... → Check for updates now** in Kobalt. To check once a day when you open a book on Wi-Fi, choose **Daily** under **Automatically check for updates**. Installing an update saves your progress and restarts the Kobo.
 
 ## Uninstall
 

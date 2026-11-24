@@ -1592,6 +1592,7 @@ void Reader::showEvent(QShowEvent *event)
             if (!recordedOpening)
                 recordOpening();
             showStartupNotice();
+            checkForAutomaticUpdate();
         });
     }
     // A modal window still lets Nickel repaint its library behind us.

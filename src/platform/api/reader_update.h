@@ -6,13 +6,17 @@
 namespace kobalt {
 // The host checks the release and supplies an install action only when it
 // has verified the release. The reader calls it after a second, explicit tap.
-using UpdateOffer = std::function<void(QString label, std::function<void()> install)>;
+// A result with an install action carries the version. Other results carry a status message.
+using UpdateOffer = std::function<void(QString versionOrStatus, std::function<void()> install)>;
 
 struct UpdateChannelPreference
 {
     std::function<UpdateChannel()> read;
     std::function<void(UpdateChannel)> write;
+    std::function<bool()> automatic;
+    std::function<void(bool)> setAutomatic;
 };
 
-using CheckForUpdate = std::function<void(UpdateChannel, UpdateOffer)>;
+enum class UpdateCheckMode { Manual, Automatic };
+using CheckForUpdate = std::function<void(UpdateChannel, UpdateCheckMode, UpdateOffer)>;
 } // namespace kobalt

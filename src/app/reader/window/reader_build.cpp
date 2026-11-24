@@ -11,6 +11,7 @@
 #include "reading/rendering_mode.h"
 #include "assets/bundled_fonts.h"
 #include "reader_p.h"
+#include "app/about/about_page.h"
 #include "dictionaries/manager.h"
 #include "support/qt_compat.h"
 #include "support/strings.h"
@@ -481,6 +482,7 @@ void Reader::startDeviceObservers()
         services.holdWifiOff(this, [this] { return !closing && wifiPowerSaverApplies(); });
     if (services.observeWifi)
         services.observeWifi(this, [this](WifiStatus state) {
+            wifiConnected = state.connected;
             if (menuWifi->setStatus(state.enabled, state.connected, state.strength)
                 && topControls->isVisible() && !lifecycleHidden)
                 syncNavigation();
@@ -1656,17 +1658,42 @@ void Reader::prepareNewWidgets(QWidget *root)
         prepare(widget);
 }
 
+UpdateChannel Reader::savedUpdateChannel() const
+{
+    const auto value = preferences.value("update_channel").toString();
+    return value == "nightly" ? UpdateChannel::Nightly
+            : value == "stable" && UpdateSettingsModal::stableChannelAvailable()
+            ? UpdateChannel::Stable
+            : UpdateChannel::Beta;
+}
+
+void Reader::checkForAutomaticUpdate()
+{
+    if (!services.checkForUpdate || !wifiConnected
+        || !preferences.value("automatic_update_checks").toBool())
+        return;
+    const auto today = localDateTime().date().toString(Qt::ISODate);
+    const QString key = QStringLiteral("last_automatic_update_check");
+    if (preferences.value(key).toString() == today)
+        return;
+    persistAppliedSetting(qt::object({ { key, preferences.value(key) } }),
+                          qt::object({ { key, today } }));
+    const auto channel = savedUpdateChannel();
+    services.checkForUpdate(channel, UpdateCheckMode::Automatic,
+                            [guard = QPointer<Reader>(this),
+                             channel](QString version, std::function<void()> install) {
+                                if (guard && install && guard->savedUpdateChannel() == channel
+                                    && guard->preferences.value("automatic_update_checks").toBool())
+                                    guard->showUpdateOffer(version, std::move(install));
+                            });
+}
+
 void Reader::buildSettings(QWidget *parent)
 {
     kobalt::reader::SettingsPanelInputs settingsInputs;
     settingsInputs.window = this;
     settingsInputs.checkForUpdate = services.checkForUpdate;
-    settingsInputs.updateChannel.read = [this] {
-        const auto value = preferences.value("update_channel").toString();
-        return value == "nightly"   ? UpdateChannel::Nightly
-                : value == "stable" ? UpdateChannel::Stable
-                                    : UpdateChannel::Beta;
-    };
+    settingsInputs.updateChannel.read = [this] { return savedUpdateChannel(); };
     settingsInputs.updateChannel.write = [this](UpdateChannel channel) {
         const QString key = QStringLiteral("update_channel");
         const QString value = channel == UpdateChannel::Nightly ? QStringLiteral("nightly")
@@ -1676,6 +1703,14 @@ void Reader::buildSettings(QWidget *parent)
         before.insert(key, preferences.value(key));
         next.insert(key, value);
         persistAppliedSetting(before, next);
+    };
+    settingsInputs.updateChannel.automatic = [this] {
+        return preferences.value("automatic_update_checks").toBool();
+    };
+    settingsInputs.updateChannel.setAutomatic = [this](bool enabled) {
+        const QString key = QStringLiteral("automatic_update_checks");
+        persistAppliedSetting(qt::object({ { key, preferences.value(key) } }),
+                              qt::object({ { key, enabled } }));
     };
     settingsInputs.keyboard = services.keyboard;
     settingsInputs.downloadableDictionaries = services.downloadableDictionaries;

@@ -517,8 +517,10 @@ ui::ListHeader *section(QWidget *parent, QBoxLayout *rows, const char *name, con
     return header;
 }
 
+} // namespace
+
 ui::CaptionButton *listAction(QWidget *parent, QBoxLayout *rows, const char *name,
-                              const QString &label, std::function<void()> action, bool wrap = false)
+                              const QString &label, std::function<void()> action, bool wrap)
 {
     auto *button = ui::makeCaptionButton(parent, rows, name, label, std::move(action));
     button->setRule(Qt::BottomEdge);
@@ -540,6 +542,7 @@ ui::CaptionButton *listAction(QWidget *parent, QBoxLayout *rows, const char *nam
     return button;
 }
 
+namespace {
 QPushButton *actionButton(QWidget *parent, QBoxLayout *layout, const char *name,
                           const QString &text)
 {
@@ -771,11 +774,14 @@ void SettingsPanel::ensurePage(SettingsPage page)
     case SettingsPage::System:
         buildSystem(content);
         break;
-    case SettingsPage::About:
-        content = aboutPage =
-                new AboutPage(settingsPages, inputs.checkForUpdate, inputs.updateChannel);
+    case SettingsPage::About: {
+        std::function<void()> manage;
+        if (inputs.checkForUpdate)
+            manage = [this] { showUpdateSettings(); };
+        content = aboutPage = new AboutPage(settingsPages, std::move(manage));
         buildAbout();
         break;
+    }
     case SettingsPage::Kosync:
         content = kosync =
                 new KosyncPage(settingsPages, inputs.window ? inputs.window : parentWidget(),
@@ -2502,6 +2508,17 @@ void SettingsPanel::showRenderingModes(const QString &current,
                                               ? "settings.rendering_fast_description"
                                               : "settings.rendering_hybrid_description"));
     presentChoices(modes.indexOf(current), [chosen, modes](int index) { chosen(modes[index]); });
+}
+
+void SettingsPanel::showUpdateSettings()
+{
+    if (sheet)
+        return;
+    sheet = new UpdateSettingsModal(parentWidget(), inputs.checkForUpdate, inputs.updateChannel);
+    sheet->dismissed = [this] { dismissSheet(); };
+    if (widgetCreated)
+        widgetCreated(sheet);
+    presentSheet();
 }
 
 void SettingsPanel::showColumns(bool landscape, bool alignChapters, int spacing,

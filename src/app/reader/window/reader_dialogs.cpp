@@ -719,6 +719,46 @@ bool Reader::showNotice(const ReaderNotice &notice)
     return true;
 }
 
+void Reader::showUpdateOffer(const QString &version, std::function<void()> install)
+{
+    if (annotationErrorDialog || closing || lifecycleHidden || services.suspended()
+        || book->deviceTransition() || !isVisible())
+        return;
+    session->cancelPendingTurn();
+    auto *choice = new ui::ChoiceModal(this,
+                                       { strings::get("about.available_notice").arg(version),
+                                         strings::get("about.update_title"),
+                                         {} },
+                                       { strings::get("about.update_not_now"), "updateNotNow" },
+                                       { strings::get("about.update_now"), "updateNow" });
+    annotationErrorDialog = choice;
+    choice->setObjectName("automaticUpdateAvailable");
+    const auto dismiss = [this, choice] {
+        choice->hide();
+        annotationErrorDialog.clear();
+        choice->deleteLater();
+        updateOrientationBlock();
+        refresh();
+    };
+    choice->dismissed = dismiss;
+    connect(choice->secondaryButton(), &QPushButton::clicked, choice, dismiss);
+    connect(choice->primaryButton(), &QPushButton::clicked, choice,
+            [this, choice, dismiss, install] {
+                if (annotationErrorDialog != choice || closing || lifecycleHidden
+                    || services.suspended() || book->deviceTransition() || !choice->isVisible())
+                    return;
+                dismiss();
+                install();
+            });
+    choice->show();
+    choice->raise();
+    choice->secondaryButton()->setFocus();
+    updateOrientationBlock();
+    for (auto *widget : choice->findChildren<QWidget *>())
+        textRefresh(widget);
+    textRefresh(choice);
+}
+
 void Reader::showStartupNotice()
 {
     if (showNotice(services.startupNotice))

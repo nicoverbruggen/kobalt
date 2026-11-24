@@ -11998,6 +11998,85 @@ private slots:
         QCOMPARE(settings.readAll(), future);
     }
 
+    void automaticUpdateOnOpen_data()
+    {
+        QTest::addColumn<bool>("enabled");
+        QTest::addColumn<bool>("connected");
+        QTest::addColumn<QString>("lastCheck");
+        QTest::addColumn<int>("requests");
+        QTest::newRow("default-off") << false << true << QString() << 0;
+        QTest::newRow("offline") << true << false << QString() << 0;
+        QTest::newRow("already-checked") << true << true << QStringLiteral("2026-11-24") << 0;
+        QTest::newRow("not-now") << true << true << QStringLiteral("2026-11-23") << 1;
+        QTest::newRow("update-now") << true << true << QStringLiteral("2026-11-23") << 1;
+    }
+
+    // Check that a connected reader only checks once a day after opt-in and never installs automatically.
+    void automaticUpdateOnOpen()
+    {
+        QFETCH(bool, enabled);
+        QFETCH(bool, connected);
+        QFETCH(QString, lastCheck);
+        QFETCH(int, requests);
+        const auto paths = testPaths();
+        QJsonObject prefs{ { "update_channel", "nightly" },
+                           { "last_automatic_update_check", lastCheck } };
+        if (enabled)
+            prefs.insert("automatic_update_checks", true);
+        QVERIFY(storage::writePreferences(paths.preferences(), prefs));
+        ReaderFixture host(paths, testFonts, testPlaceholder);
+        CloseHost cleanup{ host };
+        int checks = 0;
+        bool installed = false;
+        host.configureServices = [&](ReaderHostServices &services) {
+            if (!requests)
+                services.startupNotice = { "Reader opened", "First page painted",
+                                           "firstPagePainted" };
+            services.localDateTime = [] { return QDateTime(QDate(2026, 11, 24), QTime(10, 0)); };
+            services.observeWifi = [&](QObject *, std::function<void(WifiStatus)> changed) {
+                changed({ connected, connected, -1 });
+            };
+            services.checkForUpdate = [&](UpdateChannel channel, UpdateCheckMode mode,
+                                          UpdateOffer offer) {
+                ++checks;
+                QCOMPARE(channel, UpdateChannel::Nightly);
+                QCOMPARE(mode, UpdateCheckMode::Automatic);
+                offer("v1.2.3", [&] { installed = true; });
+            };
+        };
+        QSignalSpy opened(&host, &ReaderFixture::opened);
+        host.open(textBook, nativeSize);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        Canvas canvas(host.window(), nativeSize);
+        canvas.resize(900, 900);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        if (!requests)
+            QTRY_VERIFY(host.window()->findChild<QWidget *>("firstPagePainted"));
+        QTRY_COMPARE(checks, requests);
+        if (requests) {
+            QTRY_COMPARE(storage::readPreferences(paths.preferences())
+                                 .object.value("last_automatic_update_check")
+                                 .toString(),
+                         QStringLiteral("2026-11-24"));
+            auto *choice = host.window()->findChild<QWidget *>("automaticUpdateAvailable");
+            QVERIFY(choice && choice->isVisible());
+            QVERIFY(!installed);
+            const bool accept = QByteArray(QTest::currentDataTag()) == "update-now";
+            auto *action = choice->findChild<QPushButton *>(accept ? "updateNow" : "updateNotNow");
+            QVERIFY(action);
+            action->click();
+            QCOMPARE(installed, accept);
+            QCOMPARE(checks, 1);
+            QVERIFY(!choice->isVisible());
+            QVERIFY(storage::readPreferences(paths.preferences())
+                            .object.value("automatic_update_checks")
+                            .toBool());
+        } else {
+            QVERIFY(!installed);
+        }
+    }
+
     // Checks that the profile-reset notice shows in the open reader with the backup folder and closes on confirm.
     void recoveryNoticeAfterFirstPage()
     {

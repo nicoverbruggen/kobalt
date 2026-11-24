@@ -28,6 +28,10 @@ class AboutPage;
 namespace kobalt::reader {
 QString fontSectionLabel(FontSection section);
 
+ui::CaptionButton *listAction(QWidget *parent, QBoxLayout *rows, const char *name,
+                              const QString &label, std::function<void()> action,
+                              bool wrap = false);
+
 // The brand-face title of a full-screen settings page. It sits where the
 // word "Settings" sits, so every page title shares one baseline.
 class SettingsTitle final : public ui::InterfaceLabel
@@ -126,6 +130,7 @@ public:
     static QString percentageFormatLabel(const QString &format);
     void showRenderingModes(const QString &current, std::function<void(const QString &)> chosen);
     static QString renderingModeLabel(const QString &mode);
+    void showUpdateSettings();
     void showColumns(bool landscape, bool alignChapters, int spacing,
                      std::function<void(bool, bool, int)> chosen);
     static QString columnSpacingLabel(int percent);

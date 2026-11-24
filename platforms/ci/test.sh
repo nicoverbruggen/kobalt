@@ -343,9 +343,13 @@ if tar --version 2>/dev/null | head -n 1 | grep -q 'GNU tar'; then
         else member=imageformats/libkobalt.so; installer=Kobo.tgz; fi
         mkdir -p "$scratch/package/$(dirname "$member")" "$scratch/zip/.kobo"
         printf 'fixture\n' > "$scratch/package/$member"
+        current="$scratch/zip/.adds/kobalt/releases/current"
+        mkdir -p "$current/package/libraries"
+        printf '%s\n' '{}' > "$current/manifest.json"
+        cp "$scratch/package/$member" "$current/package/libraries/kobalt.so"
         for owner in 0 501; do
             tar --format=gnu --owner="$owner" --group="$owner" --mode=0755 -czf "$scratch/zip/.kobo/$installer" -C "$scratch/package" "$member"
-            (cd "$scratch/zip" && cmake -E tar cf "$scratch/package-$target.zip" --format=zip .kobo)
+            (cd "$scratch/zip" && cmake -E tar cf "$scratch/package-$target.zip" --format=zip .kobo .adds)
             if bash platforms/kobo/check-package.sh "$scratch/package-$target.zip" "$target" > "$scratch/package.log" 2>&1; then
                 [[ $owner == 0 ]] || { echo 'Accepted a non-root package' >&2; exit 1; }
             else

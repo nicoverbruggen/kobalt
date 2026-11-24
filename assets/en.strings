@@ -1691,6 +1691,8 @@
 "settings.primary_typography" = "Primary typography";
 "settings.secondary_typography" = "Secondary typography";
 "settings.icon_default" = "Default";
+"settings.icon_nickel_red" = "Nickel Red";
+"settings.icon_nickel_blue" = "Nickel Blue";
 "settings.icon_monochrome" = "Monochrome";
 "settings.icon_color" = "Color Variety";
 "settings.icon_plain" = "Plain";

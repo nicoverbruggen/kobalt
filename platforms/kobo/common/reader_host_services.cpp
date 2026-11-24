@@ -251,7 +251,9 @@ ReaderHostServices readerHostServices()
     // Tolino can cache the first reading page as the full-size book cover.
     const auto isTolino =
             reinterpret_cast<bool (*)(const void *)>(dlsym(RTLD_DEFAULT, "_ZNK6Device8isTolinoEv"));
-    result.preferEmbeddedSleepCover = device && isTolino && isTolino(device);
+    const bool tolino = device && isTolino && isTolino(device);
+    result.preferEmbeddedSleepCover = tolino;
+    result.brand = tolino ? ReaderBrand::Tolino : ReaderBrand::Kobo;
     result.colorDisplay = [] { return pageAnimationPanel() == AnimationPanel::Color; };
     result.downloadableDictionaries = false;
     result.browserAvailable = nativeReaderBrowserAvailable;

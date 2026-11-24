@@ -1,5 +1,6 @@
 #pragma once
 #include <QJsonObject>
+#include "platform/api/reader_brand.h"
 #include "ui/controls/icons.h"
 
 namespace kobalt::reader {
@@ -10,6 +11,19 @@ struct InterfaceStyle
     ui::IconColor iconColor = ui::IconColor::Default;
     QString palette = QStringLiteral("grayscale");
 };
+
+inline ui::IconColor displayIconColor(ui::IconColor choice, bool colorDisplay, ReaderBrand brand)
+{
+    if (!colorDisplay)
+        return ui::IconColor::Monochrome;
+    if (choice == ui::IconColor::Default) {
+        if (brand == ReaderBrand::Kobo)
+            return ui::IconColor::NickelRed;
+        if (brand == ReaderBrand::Tolino)
+            return ui::IconColor::NickelBlue;
+    }
+    return choice;
+}
 
 inline InterfaceStyle themePreset(const QString &id)
 {

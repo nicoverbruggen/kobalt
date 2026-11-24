@@ -15406,49 +15406,62 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
     void defaultIconTheme_data()
     {
         QTest::addColumn<bool>("color");
-        QTest::newRow("color") << true;
-        QTest::newRow("monochrome") << false;
+        QTest::addColumn<int>("brand");
+        QTest::addColumn<int>("expected");
+        QTest::newRow("other") << true << int(ReaderBrand::Other) << int(ui::IconColor::Default);
+        QTest::newRow("kobo") << true << int(ReaderBrand::Kobo) << int(ui::IconColor::NickelRed);
+        QTest::newRow("tolino") << true << int(ReaderBrand::Tolino)
+                                << int(ui::IconColor::NickelBlue);
+        QTest::newRow("monochrome-kobo")
+                << false << int(ReaderBrand::Kobo) << int(ui::IconColor::Monochrome);
+        QTest::newRow("monochrome-tolino")
+                << false << int(ReaderBrand::Tolino) << int(ui::IconColor::Monochrome);
     }
 
     void defaultIconTheme()
     {
         QFETCH(bool, color);
-        Fixture fixture(false, false, false, true, false, false, [color](ReaderHostServices &host) {
-            host.colorDisplay = [color] { return color; };
-        });
+        QFETCH(int, brand);
+        QFETCH(int, expected);
+        Fixture fixture(false, false, false, true, false, false,
+                        [color, brand](ReaderHostServices &host) {
+                            host.brand = static_cast<ReaderBrand>(brand);
+                            host.colorDisplay = [color] { return color; };
+                        });
         selectPreview(fixture, 1);
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
         fixture.window.openBook(book);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         QVERIFY(fixture.press("readingPage"));
-        const auto hasBlueInk = [](QWidget *widget) {
+        const auto hasColoredInk = [](QWidget *widget) {
             const auto image = widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
             for (int y = 0; y < image.height(); ++y) {
                 const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
                 for (int x = 0; x < image.width(); ++x)
-                    if (qBlue(line[x]) > qRed(line[x]) + 40)
+                    if (qAbs(qBlue(line[x]) - qRed(line[x])) > 40)
                         return true;
             }
             return false;
         };
         for (const auto *name : { "readingMenuSearchOpen", "readingMenuSettings" }) {
             QVERIFY2(fixture.visible(name), name);
-            QVERIFY2(!hasBlueInk(fixture.widget(name)), name);
+            QVERIFY2(!hasColoredInk(fixture.widget(name)), name);
         }
         for (const auto *name : { "navigationChapters", "navigationLayout" }) {
             QVERIFY(fixture.visible(name));
-            QCOMPARE(hasBlueInk(fixture.widget(name)), color);
+            QCOMPARE(int(ui::tabIconColor(fixture.widget(name))), expected);
+            QCOMPARE(hasColoredInk(fixture.widget(name)), color);
         }
         QVERIFY(fixture.press("navigationSeek"));
         for (const auto *name : { "navigationPrevious", "navigationNext" }) {
             QTRY_VERIFY(fixture.visible(name));
-            QVERIFY(!hasBlueInk(fixture.widget(name)));
+            QVERIFY(!hasColoredInk(fixture.widget(name)));
         }
         QVERIFY(fixture.press("navigationSeek"));
         QVERIFY(fixture.press("readingMenuSettings"));
         QVERIFY(fixture.visible("settingsSystem"));
-        QCOMPARE(hasBlueInk(fixture.widget("settingsSystem")), color);
+        QCOMPARE(hasColoredInk(fixture.widget("settingsSystem")), color);
         QVERIFY(fixture.press("settingsSystem"));
         QVERIFY(revealSettingsOption(fixture, "settingsTheming")
                 && fixture.press("settingsTheming"));
@@ -15479,11 +15492,11 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         if (!color) {
             colorRow->click();
             QVERIFY(!fixture.visible("settingsIconColor_default"));
-            QVERIFY(!hasBlueInk(colorRow->sample()));
+            QVERIFY(!hasColoredInk(colorRow->sample()));
         } else {
             QVERIFY(fixture.press("settingsIconColor"));
             QVERIFY(fixture.visible("settingsIconColor_default"));
-            QCOMPARE(hasBlueInk(fixture.widget("settingsIconColor_default")), true);
+            QCOMPARE(hasColoredInk(fixture.widget("settingsIconColor_default")), true);
             auto *variety =
                     static_cast<ui::DescribedOption *>(fixture.widget("settingsIconColor_color"));
             QVERIFY(variety && variety->previewWidget());
@@ -15506,6 +15519,16 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(qBlue(dots[2]) > qGreen(dots[2]));
             QVERIFY(fixture.press("settingsIconColor_monochrome"));
             QVERIFY(fixture.press("settingsIconColor"));
+            for (const auto *id : { "nickel_red", "nickel_blue" }) {
+                const auto name = QByteArray("settingsIconColor_") + id;
+                if (!fixture.visible(name.constData()))
+                    QVERIFY(fixture.press("settingsIconColorNext"));
+                QVERIFY(fixture.press(name.constData()));
+                QCOMPARE(ui::iconColorId(ui::tabIconColor(colorRow)), QString::fromLatin1(id));
+                QVERIFY(fixture.press("settingsIconColor"));
+            }
+            if (!fixture.visible("settingsIconColor_default"))
+                QVERIFY(fixture.press("settingsIconColorPrevious"));
             QVERIFY(fixture.press("settingsIconColor_default"));
         }
         QVERIFY(fixture.press("settingsClose"));

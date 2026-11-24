@@ -1,5 +1,6 @@
 #pragma once
 #include "page_animation_support.h"
+#include "reader_brand.h"
 #include "annotation_export.h"
 #include "reading/reading_progress.h"
 #include "reading/sleep_screen.h"
@@ -70,6 +71,7 @@ struct ReaderHostServices
     ReaderDevelopment development;
     // Human-readable model used for the default sync device name.
     QString deviceName;
+    ReaderBrand brand = ReaderBrand::Other;
     // Standalone hosts return to their Library; Kobo uses the default exit label.
     QString backButtonLabel;
     // Desktop-only presentation preferences; fixtures retain device chrome.

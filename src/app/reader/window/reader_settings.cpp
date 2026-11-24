@@ -1226,7 +1226,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     if (!ui::interfaceFontsMatch(themeDraft.mainFace, settingsMonoFace, settingsStripFace,
                                  settingsStripWeight)
         || ui::tabIconColor(this)
-                != (hasColorDisplay() ? themeDraft.iconColor : ui::IconColor::Monochrome)
+                != displayIconColor(themeDraft.iconColor, hasColorDisplay(), services.brand)
         || property("kobalt_icon_style").toInt() != int(themeDraft.icons)
         || property("kobalt_palette").toString() != themeDraft.palette)
         applyInterfaceFonts();
@@ -1763,7 +1763,7 @@ void Reader::markThemeCustom()
 void Reader::applyThemeFonts()
 {
     setProperty("kobalt_icon_color",
-                int(hasColorDisplay() ? themeDraft.iconColor : ui::IconColor::Monochrome));
+                int(displayIconColor(themeDraft.iconColor, hasColorDisplay(), services.brand)));
     setProperty("kobalt_icon_style", int(themeDraft.icons));
     ui::setInterfaceFontFamily(themeDraft.mainFace);
     ui::setInterfaceMonoFontFamily(settingsMonoFace);
@@ -1791,8 +1791,7 @@ void Reader::applyInterfaceFonts()
     if (themeReady)
         applyTheme(darkTheme);
     applyThemeFonts();
-    if (previousUi == ui::interfaceFont().family()
-        && previousMono == ui::chromeFont().family()) {
+    if (previousUi == ui::interfaceFont().family() && previousMono == ui::chromeFont().family()) {
         if (previousStrip != ui::headerFooterFont().family()
             || previousStripWeight != ui::headerFooterAddedWeight()) {
             readerStyle(page, page->property("reader_style").toString());

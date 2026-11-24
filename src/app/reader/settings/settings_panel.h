@@ -69,6 +69,7 @@ struct SettingsPanelInputs
     bool lightSupported = false, warmthSupported = false;
     bool screenBrightness = false;
     bool colorDisplay = false;
+    ReaderBrand brand = ReaderBrand::Other;
     bool showNativeReaderOptions = true;
     bool debugProgressAvailable = false;
     bool downloadableDictionaries = true;

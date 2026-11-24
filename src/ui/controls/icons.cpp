@@ -53,6 +53,10 @@ IconStyle iconStyleFromId(const QString &id)
 
 QString iconColorId(IconColor color)
 {
+    if (color == IconColor::NickelRed)
+        return QStringLiteral("nickel_red");
+    if (color == IconColor::NickelBlue)
+        return QStringLiteral("nickel_blue");
     if (color == IconColor::Variety)
         return QStringLiteral("color");
     if (color == IconColor::Monochrome)
@@ -62,6 +66,10 @@ QString iconColorId(IconColor color)
 
 IconColor iconColorFromId(const QString &id)
 {
+    if (id == "nickel_red")
+        return IconColor::NickelRed;
+    if (id == "nickel_blue")
+        return IconColor::NickelBlue;
     if (id == "color")
         return IconColor::Variety;
     if (id == "monochrome")
@@ -135,6 +143,12 @@ IconPaintColors iconPaintColors(IconStyle style, ControlIcon icon, const QColor 
     if (color == IconColor::Monochrome) {
         ink = normalInk;
         paper = lightInk ? QColor(62, 62, 62) : QColor(225, 225, 225);
+    } else if (color == IconColor::NickelRed) {
+        ink = QColor(192, 0, 0);
+        paper = QColor(255, 174, 174);
+    } else if (color == IconColor::NickelBlue) {
+        ink = QColor(0, 106, 172);
+        paper = QColor(154, 219, 255);
     } else if (color == IconColor::Default) {
         ink = QColor(35, 86, 156);
         paper = QColor(169, 208, 255);

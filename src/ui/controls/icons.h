@@ -172,7 +172,7 @@ enum class ControlIcon {
     Power
 };
 enum class IconStyle { Plain, Tiles, Rings, SoftDisc, Keyline, InsetBadge };
-enum class IconColor { Monochrome, Default, Variety };
+enum class IconColor { Monochrome, Default, Variety, NickelRed, NickelBlue };
 QStringList iconStyleIds();
 QString iconStyleId(IconStyle style);
 IconStyle iconStyleFromId(const QString &id);

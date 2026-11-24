@@ -1672,6 +1672,7 @@ void Reader::buildSettings(QWidget *parent)
             services.automaticBookOpening && services.setAutomaticBookOpening;
     settingsInputs.wifiPowerSaverSupported = bool(services.turnOffWifi);
     settingsInputs.colorDisplay = hasColorDisplay();
+    settingsInputs.brand = services.brand;
     settingsInputs.readerStandbySupported = services.readerStandbySupported;
     settingsInputs.debugProgressAvailable = bool(services.development.simulateProgress);
     auto *settings = new kobalt::reader::SettingsPanel(parent, settingsInputs);

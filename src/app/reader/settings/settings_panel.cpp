@@ -1567,8 +1567,7 @@ void SettingsPanel::selectTheme(const QString &theme, const InterfaceStyle &styl
     if (!iconThemeButton)
         return;
     auto preview = style;
-    if (!inputs.colorDisplay)
-        preview.iconColor = ui::IconColor::Monochrome;
+    preview.iconColor = displayIconColor(preview.iconColor, inputs.colorDisplay, inputs.brand);
     const auto setSample = [&preview](ui::CaptionButton *button, ThemeChoice kind) {
         if (auto *sample = static_cast<ThemeSample *>(button->sample()))
             sample->setAppearance(preview);
@@ -1585,7 +1584,10 @@ void SettingsPanel::selectTheme(const QString &theme, const InterfaceStyle &styl
     }
     iconThemeButton->setCaption(iconStyleName(ui::iconStyleId(style.icons)).toUpper());
     setSample(iconThemeButton, ThemeChoice::Icons);
-    iconColorButton->setCaption(iconStyleName(ui::iconColorId(preview.iconColor)).toUpper());
+    iconColorButton->setCaption(
+            iconStyleName(
+                    ui::iconColorId(inputs.colorDisplay ? style.iconColor : preview.iconColor))
+                    .toUpper());
     setSample(iconColorButton, ThemeChoice::IconColor);
     themingPage->update();
 }
@@ -1609,7 +1611,7 @@ void SettingsPanel::showThemeChoices(ThemeChoice kind, const InterfaceStyle &sty
     case ThemeChoice::IconColor:
         name = QStringLiteral("settingsIconColor");
         title = strings::get("settings.icon_colors");
-        ids = QStringList{ "default", "monochrome", "color" };
+        ids = QStringList{ "default", "monochrome", "color", "nickel_red", "nickel_blue" };
         current = ui::iconColorId(style.iconColor);
         break;
     case ThemeChoice::Palette:
@@ -1639,8 +1641,7 @@ void SettingsPanel::showThemeChoices(ThemeChoice kind, const InterfaceStyle &sty
             preview.icons = ui::iconStyleFromId(id);
         if (colors)
             preview.iconColor = ui::iconColorFromId(id);
-        if (!inputs.colorDisplay)
-            preview.iconColor = ui::IconColor::Monochrome;
+        preview.iconColor = displayIconColor(preview.iconColor, inputs.colorDisplay, inputs.brand);
         if (palette)
             preview.palette = id;
         if (buildRows) {

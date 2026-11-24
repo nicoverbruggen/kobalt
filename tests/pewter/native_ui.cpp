@@ -304,7 +304,11 @@ int main(int argc, char **argv)
     for (bool tolino : { false, true }) {
         pewter::options().tolino = tolino;
         require(kobalt::nativeReaderSleepScreenAvailable(), "sleep screens support both brands");
-        require(kobalt::nickel::readerHostServices().preferEmbeddedSleepCover == tolino,
+        const auto services = kobalt::nickel::readerHostServices();
+        require(services.brand
+                        == (tolino ? kobalt::ReaderBrand::Tolino : kobalt::ReaderBrand::Kobo),
+                "host reports the active Nickel brand");
+        require(services.preferEmbeddedSleepCover == tolino,
                 "Tolino prefers the embedded sleep cover");
         require(kobalt::nativeReaderCoverPath(nullptr).isEmpty(), "missing volume has no cover");
         require(kobalt::nativeReaderCoverPath(&volume).isEmpty(), "empty image ID has no cover");

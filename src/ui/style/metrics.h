@@ -199,6 +199,8 @@ inline constexpr Px returnLabelGap{ 25 }; // 6 points at 300 ppi.
 inline constexpr Px returnArrowOffset{ 2 }, returnTitleOffset{ 1 };
 inline constexpr TextPx labelText{ 30 }, descriptionText{ 25 }, countText{ 28 }, tabText{ 26 },
         titleText{ about::exitText };
+inline constexpr Px bottomTabHeight{ 118 }, bottomTabGap{ 13 };
+inline constexpr TextPx bottomTabText{ 25 };
 // A bottom tab centers its icon and label as one group.
 inline constexpr IconPx tabIcon{ 48 };
 inline constexpr Px tabGap{ 10 };

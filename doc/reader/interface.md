@@ -61,6 +61,7 @@ The reader's return control combines the arrow and optically centered title in o
   - Appearance changes finish applying before the panel closes. Panel switches and taps that hide all controls keep their separate refresh policy.
 
 - Reader buttons keep their keyboard focus behavior without drawing a native focus frame.
+  - Bottom tab labels use the monospace typeface selected in Theming.
   - A held bottom tab uses the same continuous fill as a selected tab. Pressing or cancelling a tab repaints only that tab and its adjoining rule, without refreshing the whole navigation bar.
   - In the light theme on MediaTek Kobo displays, the tabs keep partial refresh when a panel opens, so an unchanged selected tab does not receive a full flashing refresh.
 

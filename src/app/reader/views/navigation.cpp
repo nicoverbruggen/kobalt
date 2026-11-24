@@ -24,7 +24,7 @@ namespace {
 // The tab labels are capitals, so the cap height is their ink.
 int tabCapital(int pixels)
 {
-    return ui::interfaceInkBounds(QStringLiteral("H"), ui::interfaceFont(pixels)).height();
+    return ui::interfaceInkBounds(QStringLiteral("H"), ui::chromeFont(pixels)).height();
 }
 
 constexpr ui::Px toolbarBorder = chrome::heavyRule;
@@ -415,7 +415,7 @@ public:
         : ui::Button(label, parent), glyph(icon)
     {
         setCheckable(true);
-        setFont(ui::interfaceFont(chrome::tabText));
+        setFont(ui::chromeFont(chrome::bottomTabText));
         setAccessibleName(label);
         setToolTip(label);
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
@@ -470,10 +470,11 @@ protected:
         const auto color = active ? paper : ink;
         // Centering the icon box and the label's ink as one group lines every
         // tab up.
-        const auto label = ui::interfaceFont(chrome::tabText);
-        const int capital = tabCapital(chrome::tabText);
-        const int top = labelsHidden ? (height() - chrome::tabIcon) / 2
-                                     : (height() - chrome::tabIcon - chrome::tabGap - capital) / 2;
+        const auto label = ui::chromeFont(chrome::bottomTabText);
+        const int capital = tabCapital(chrome::bottomTabText);
+        const int top = labelsHidden
+                ? (height() - chrome::tabIcon) / 2
+                : (height() - chrome::tabIcon - chrome::bottomTabGap - capital) / 2;
         const QRect icon((width() - chrome::tabIcon) / 2, top, chrome::tabIcon, chrome::tabIcon);
         const auto style = ui::widgetIconStyle(this);
         if (glyph == ui::ControlIcon::Typography) {
@@ -491,10 +492,10 @@ protected:
             return;
         painter.setPen(color);
         painter.setFont(label);
-        ui::drawOpticalText(
-                painter,
-                QRect(ui::px(2), icon.bottom() + 1 + chrome::tabGap, width() - ui::px(4), capital),
-                text(), true);
+        ui::drawOpticalText(painter,
+                            QRect(ui::px(2), icon.bottom() + 1 + chrome::bottomTabGap,
+                                  width() - ui::px(4), capital),
+                            text(), true);
     }
 
 private:
@@ -763,7 +764,7 @@ void BottomNavigation::updateLabels()
     for (auto *tab : tabs)
         shown += !tab->isHidden();
     bool fit = shown > 0;
-    const auto font = ui::interfaceFont(chrome::tabText);
+    const auto font = ui::chromeFont(chrome::bottomTabText);
     for (auto *tab : tabs)
         if (!tab->isHidden()
             && ui::interfaceTextWidth(tab->text(), font)
@@ -789,10 +790,11 @@ void BottomNavigation::setReturnLabel(const QString &label, const QString &note)
 int BottomNavigation::barHeight()
 {
     if (ui::textScale() == 1)
-        return chrome::actionHeight;
+        return chrome::bottomTabHeight;
     const int icon = chrome::tabIcon - ui::px(chrome::tabIcon.design());
-    const int label = tabCapital(chrome::tabText) - tabCapital(ui::px(chrome::tabText.design()));
-    return chrome::actionHeight + icon + label;
+    const int label =
+            tabCapital(chrome::bottomTabText) - tabCapital(ui::px(chrome::bottomTabText.design()));
+    return chrome::bottomTabHeight + icon + label;
 }
 
 int BottomNavigation::navigationHeight() const

@@ -198,9 +198,27 @@ void captureChapters(ReaderFrame &result, Engine &engine, const std::function<bo
     } else
         engine.mainTextMarks = marks;
     result.state["main_text_marks"] = engine.mainTextMarks;
+    const double fraction = engine.bookFraction();
+    const auto rough = fraction >= 0 ? engine.roughPages() : Engine::RoughPages{};
+    const bool wholeBookReady = fraction >= 0 && engine.fullDocumentReady();
     QVector<int> bounds;
-    if (!first.isEmpty() || !after.isEmpty())
-        bounds = engine.bookPages({ first, after }, current, true);
+    if (!first.isEmpty() || !after.isEmpty()) {
+        const QStringList positions{ first, after };
+        // Once the chapter shows the exact whole-book page, measure its main-text
+        // offset and total in the same layout.
+        if (wholeBookReady && rough.pages > 0 && !rough.pagesEstimated)
+            bounds = engine.wholeBookPages(positions, current, true);
+        if (bounds.size() != positions.size() || (!first.isEmpty() && bounds[0] <= 0)
+            || (!after.isEmpty() && bounds[1] <= 0)) {
+            auto chapterBounds = engine.bookPages(positions, current, true);
+            for (int i = 0; i < qMin(bounds.size(), chapterBounds.size()); ++i) {
+                if (bounds[i] > 0)
+                    chapterBounds[i] = bounds[i];
+            }
+            if (!chapterBounds.isEmpty())
+                bounds = std::move(chapterBounds);
+        }
+    }
     const int firstPage = first.isEmpty() ? -1 : bounds.value(0, -1);
     int lastPage = after.isEmpty() ? -1 : bounds.value(1, -1);
     // A short interval can round to a single estimated page. Keep its source anchors.
@@ -217,12 +235,11 @@ void captureChapters(ReaderFrame &result, Engine &engine, const std::function<bo
     result.state["main_text_first"] = firstPage;
     result.state["main_text_last"] = lastPage;
     result.chapterTicks = wholeBookTicks(engine, first, after, deferred, current);
-    if (const double fraction = engine.bookFraction(); fraction >= 0) {
+    if (fraction >= 0) {
         result.state["book_fraction"] = fraction;
         result.state["whole_book_failed"] = engine.fullDocumentFailed();
-        result.state["whole_book_ready"] = engine.fullDocumentReady();
+        result.state["whole_book_ready"] = wholeBookReady;
         result.state["slice_start"] = engine.pageStart(0);
-        const auto rough = engine.roughPages();
         result.state["rough_page"] = rough.page;
         result.state["rough_pages"] = rough.pages;
         result.state["rough_item_page"] = rough.itemPage;

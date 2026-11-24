@@ -247,6 +247,7 @@ The reader's return control combines the arrow and optically centered title in o
 
 - With the Hybrid rendering engine, the page fields show Calculating… while the book has no page numbers, for example just after it opens or after a text change.
   - They then show the estimate as soon as every chapter is measured, marked with ~ before the total, and the exact count once the whole book is laid out.
+  - Page in book uses the main-text boundaries from the same layout as the exact page count.
   - Both appear without a page turn, and the header and footer refresh only for those two steps. The percentage fields always show a percentage.
 
 - Customize header and footer fills the space below the reader status bar. The font button beside Close selects the typeface for both strips and saves the same preference as Settings. Close returns to Layout. The desktop preview toolbar remains available.

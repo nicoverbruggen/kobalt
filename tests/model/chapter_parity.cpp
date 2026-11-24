@@ -1957,6 +1957,53 @@ Book loadBook(const QString &name)
     return { name, readFile(name), {} };
 }
 
+// The exact Book Page field keeps its main-text offset when Hybrid adopts the whole book.
+void mainTextPagesAfterMarginChange()
+{
+    const auto book = loadBook("trevelyan");
+    EngineDocument reader(test::readerFonts()), whole(test::readerFonts());
+    QString error;
+    setChapterModeOverride(0);
+    require(book.open(whole, settings, &error), qPrintable(error));
+    setChapterModeOverride(1);
+    require(book.open(reader, settings, &error), qPrintable(error));
+    setChapterModeOverride(-1);
+
+    require(reader.goTo(whole.pageStart(whole.pages() / 2)),
+            "Cannot jump to the middle of the book");
+    require(reader.prepareFullDocument({}) == Engine::FullDocument::Ready,
+            "Cannot prepare the initial whole book");
+    const appearance::Patch margins(QJsonObject{ { "margin_pixels", 96 } });
+    require(reader.applyAppearance(margins) && whole.applyAppearance(margins)
+                    && !reader.fullDocumentReady(),
+            "A margin change must invalidate the old pagination");
+    while (reader.refinePageEstimate()) { }
+    require(reader.prepareFullDocument({}) == Engine::FullDocument::Ready,
+            "Cannot prepare the whole book with the new margins");
+
+    const auto first = whole.pageStart(8);
+    const auto after = whole.pageStart(whole.pages() - 8);
+    reader.mainTextMarks = { { "start", QJsonObject{ { "anchor", first } } },
+                             { "end", QJsonObject{ { "anchor", after } } } };
+    ReaderFrame chapter;
+    captureChapters(chapter, reader);
+    const auto page = chapter.state.value("rough_page").toInt();
+    const auto total = chapter.state.value("rough_pages").toInt();
+    require(chapter.state.value("whole_book_ready").toBool()
+                    && !chapter.state.value("rough_pages_estimated").toBool() && total > 0,
+            "The chapter must show exact book pages before adoption");
+
+    require(reader.setChapterMode(false, {}, viewport), "Cannot adopt the prepared whole book");
+    ReaderFrame adopted;
+    captureChapters(adopted, reader);
+    require(page == reader.page() + 1 && total == reader.pages(),
+            "Adoption changed the exact page or total");
+    require(chapter.state.value("main_text_first") == adopted.state.value("main_text_first")
+                    && chapter.state.value("main_text_last")
+                            == adopted.state.value("main_text_last"),
+            "Adoption changed the exact main-text page boundaries");
+}
+
 void reversePreparedGroups()
 {
     const auto book =
@@ -2007,6 +2054,8 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
 #if __has_include(<koblaze.h>)
     const QString only = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
+    if (only.isEmpty() || only == QLatin1String("main text pages after margins"))
+        mainTextPagesAfterMarginChange();
     if (only.isEmpty() || only == QLatin1String("reverse groups"))
         reversePreparedGroups();
     if (only.isEmpty() || only == QLatin1String("non-linear")) {

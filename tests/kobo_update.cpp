@@ -80,7 +80,7 @@ int main(int argc, char **argv)
     };
     QTemporaryFile file;
     if (!file.open() || !client.fetch(file, error, progress)) {
-        fprintf(stderr, "%s\n", qPrintable(error));
+        fprintf(stderr, "%s: %s\n", client.transferFailed() ? "retry download" : "failed", qPrintable(error));
         return 1;
     }
     if (args.size() == 5 && !nightly

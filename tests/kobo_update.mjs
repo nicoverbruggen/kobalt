@@ -138,10 +138,15 @@ try {
     await writeFile(join(pkg, 'package/libraries/kobalt.so'), 'firmware lane X');
     await invalid();
     entries = [release];
-    const damaged = Buffer.from(files.get(base + '5.zip'));
+    const payload = files.get(base + '5.zip');
+    files.delete(base + '5.zip');
+    await assert.rejects(check(5), /retry download:/);
+    files.set(base + '5.zip', payload);
+    assert.equal(await check(5), tag + ' Kobalt-qt5.zip');
+    const damaged = Buffer.from(payload);
     damaged[0] ^= 1;
     files.set(base + '5.zip', damaged);
-    await assert.rejects(check(5), /does not match/);
+    await assert.rejects(check(5), /failed: ZIP does not match/);
     entries = [{ ...release, assets: [{ name: 'Kobalt-qt5.zip' }] }];
     assert.equal(await check(5), 'current');
 } finally {

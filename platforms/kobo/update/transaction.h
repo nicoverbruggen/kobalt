@@ -14,6 +14,7 @@ struct Result
     State state = State::Failed;
     QString detail;
     QString releaseId;
+    bool retryDownload = false;
 };
 
 // Called off the GUI thread with exclusive access to the reader profile.

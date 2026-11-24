@@ -2,13 +2,41 @@
 #include "../update/progress.h"
 #include "support/strings.h"
 #include "ui/style/fonts.h"
+#include "ui/dialogs/modals.h"
+#include "ui/controls/text.h"
+#include <QPainterPath>
 #include <QDialog>
 #include <QLabel>
 #include <QProgressBar>
+#include <QPainter>
 #include <QPushButton>
 #include <QVBoxLayout>
 
 namespace kobalt::nickel {
+// Qt's busy indicator animates. A static hatch needs only one e-ink refresh.
+class UpdateProgressBar final : public QProgressBar
+{
+public:
+    using QProgressBar::QProgressBar;
+
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        if (value() >= minimum()) {
+            QProgressBar::paintEvent(event);
+            return;
+        }
+        QPainter painter(this);
+        painter.fillRect(rect(), Qt::black);
+        const QRect inside = rect().adjusted(2, 2, -2, -2);
+        painter.setClipRect(inside);
+        painter.fillRect(inside, Qt::white);
+        painter.setPen(QPen(Qt::black, ui::px(3)));
+        for (int x = inside.left() - inside.height(); x <= inside.right(); x += ui::px(14))
+            painter.drawLine(x, inside.bottom(), x + inside.height(), inside.top());
+    }
+};
+
 // The reader window closes before the profile backup. This dialog belongs to
 // the update and stays visible over Nickel until reboot or a terminal error.
 class UpdateWindow final : public QDialog
@@ -23,28 +51,58 @@ public:
                       "QDialog, QLabel, QPushButton { background: white; color: black; }"
                       "QProgressBar { background: white; border: 2px solid black; }"
                       "QProgressBar::chunk { background: black; }");
-        auto *layout = new QVBoxLayout(this);
+        auto *frame = new QVBoxLayout(this);
+        frame->setContentsMargins(3, 3, 3, 3);
+        frame->setSpacing(0);
+        auto *layout = new QVBoxLayout;
+        frame->addLayout(layout);
         const int margin = ui::metrics::spacing::gutter;
         layout->setContentsMargins(margin, margin, margin, margin);
         layout->setSpacing(ui::metrics::spacing::section);
-        title = new QLabel(strings::get("about.update_title"), this);
-        title->setFont(ui::chromeFont(ui::metrics::text::pageHeading));
-        layout->addWidget(title);
-        label = new QLabel(strings::get("about.update_prepare"), this);
-        label->setFont(ui::interfaceFont(ui::metrics::text::body));
+        auto *title = new ui::InterfaceLabel(strings::get("about.update_title"), this);
+        title->setFont(ui::brandFont(ui::px(60)));
+        auto *heading = new QHBoxLayout;
+        heading->setSpacing(ui::metrics::spacing::row);
+        auto *icon = new QLabel(this);
+        icon->setPixmap(packageIcon(ui::px(60)));
+        heading->addWidget(icon, 0, Qt::AlignVCenter);
+        heading->addWidget(title, 1);
+        layout->addLayout(heading);
+        label = new ui::InterfaceLabel(strings::get("about.update_prepare"), this);
+        label->setFont(ui::interfaceFont(ui::metrics::chrome::descriptionText));
         label->setWordWrap(true);
         layout->addWidget(label);
-        bar = new QProgressBar(this);
+        bar = new UpdateProgressBar(this);
         bar->setTextVisible(false);
         bar->setFixedHeight(ui::px(22));
         layout->addWidget(bar);
-        bar->hide();
-        closeButton = new QPushButton(strings::get("about.update_close"), this);
-        closeButton->setFont(ui::chromeFont(ui::metrics::text::body));
-        layout->addWidget(closeButton, 0, Qt::AlignRight);
+        bar->reset();
+        auto *actions = new QHBoxLayout;
+        actions->setContentsMargins(0, 0, 0, 0);
+        actions->setSpacing(0);
+        frame->addLayout(actions);
+        closeButton = ui::makeModalButton(
+                this, { strings::get("about.update_close"), "closeUpdate" }, true);
+        retryButton = ui::makeModalButton(
+                this, { strings::get("about.retry_download"), "retryDownload" }, true);
+        retryButton->setProperty("reader_modal_left_rule", true);
+        actions->addWidget(closeButton, 1);
+        actions->addWidget(retryButton, 1);
         closeButton->hide();
-        connect(closeButton, &QPushButton::clicked, this, &QDialog::accept);
+        retryButton->hide();
+        connect(closeButton, &QPushButton::clicked, this, &QDialog::reject);
+        connect(retryButton, &QPushButton::clicked, this, [this] {
+            closeButton->hide();
+            retryButton->hide();
+            bar->reset();
+            bar->show();
+            setMessage(strings::get("about.update_prepare"));
+            if (retry)
+                retry();
+        });
     }
+
+    std::function<void()> retry;
 
     void progress(update::Phase phase, int percent)
     {
@@ -66,19 +124,23 @@ public:
             key = "about.update_install";
             break;
         }
-        label->setText(strings::get(key));
-        bar->setVisible(percent >= 0);
+        if (percent < 0)
+            bar->reset();
+        setMessage(strings::get(key));
         if (percent >= 0)
             bar->setValue(percent);
     }
 
-    void finish(const QString &text, bool failed)
+    void finish(const QString &text, bool failed, bool canRetry = false)
     {
-        bar->hide();
-        if (!failed)
-            title->setText(strings::get("about.update_restart"));
-        label->setText(text);
+        bar->reset();
+        bar->setVisible(!failed);
+        setMessage(canRetry ? strings::get("about.update_download_failed") : text);
+        closeButton->setText(strings::get(canRetry ? "about.cancel_update" : "about.update_close"));
+        ui::setModalActionPrimary(closeButton, !canRetry);
+        retryButton->setVisible(canRetry);
         closeButton->setVisible(failed);
+        adjustSize();
     }
 
     void reject() override
@@ -88,7 +150,42 @@ public:
     }
 
 private:
-    QLabel *title;
+    static QPixmap packageIcon(int size)
+    {
+        QPixmap icon(size, size);
+        icon.fill(Qt::transparent);
+        QPainter painter(&icon);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.scale(size / 60.0, size / 60.0);
+        painter.setPen(QPen(Qt::black, 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+
+        QPainterPath box;
+        box.moveTo(8, 18);
+        box.lineTo(30, 7);
+        box.lineTo(52, 18);
+        box.lineTo(52, 42);
+        box.lineTo(30, 53);
+        box.lineTo(8, 42);
+        box.closeSubpath();
+        painter.drawPath(box);
+        painter.drawLine(8, 18, 30, 29);
+        painter.drawLine(30, 29, 52, 18);
+        painter.drawLine(30, 29, 30, 53);
+        painter.drawLine(19, 12, 41, 23);
+        return icon;
+    }
+
+    void setMessage(const QString &message)
+    {
+        if (label->text() == message)
+            return;
+        label->setText(message);
+        const int padding = 2 * (3 + int(ui::metrics::spacing::gutter));
+        label->setFixedHeight(label->heightForWidth(qMax(1, width() - padding)));
+        adjustSize();
+    }
+
+    QPushButton *retryButton;
     QLabel *label;
     QProgressBar *bar;
     QPushButton *closeButton;

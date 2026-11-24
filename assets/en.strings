@@ -254,15 +254,17 @@
 
 /* about */
 "about.update_recovered" = "The new reader could not start. Your previous reader and reading data have been restored.";
-"about.update_title" = "Kobalt update";
+"about.update_title" = "Kobalt Updater";
+"about.update_download_failed" = "Kobalt couldn’t finish downloading the update. Check your Wi-Fi connection and try again.";
+"about.cancel_update" = "Cancel Update";
+"about.retry_download" = "Retry Download";
 "about.update_prepare" = "Preparing update…";
-"about.update_download" = "Downloading update";
+"about.update_download" = "Downloading update...";
 "about.update_verify" = "Verifying download…";
-"about.update_unpack" = "Unpacking update";
+"about.update_unpack" = "Unpacking update...";
 "about.update_backup" = "Backing up reader data…";
 "about.update_install" = "Installing update…";
-"about.update_restart" = "Kobalt is restarting";
-"about.update_restart_detail" = "This can take a while, please wait...";
+"about.update_restart_detail" = "Kobalt is restarting your device. This can take a few seconds, please wait...";
 "about.update_close" = "Close";
 "about.update_cancelled" = "Update cancelled. Open your book and try again.";
 "about.manage_updates_button" = "Manage updates...";

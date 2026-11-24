@@ -189,6 +189,7 @@ bool Transaction::update(UpdateChannel channel, Operation operation, const QStri
     kobalt::update::Package release;
     QString error;
     if (!client.check(version, release, error, channel)) {
+        result.retryDownload = operation == Operation::Update && client.transferFailed();
         result.detail = error;
         return false;
     }
@@ -207,7 +208,14 @@ bool Transaction::update(UpdateChannel channel, Operation operation, const QStri
         return false;
     }
     QTemporaryFile archive(QFile::decodeName(releases + "/.archive-XXXXXX"));
-    if (!archive.open() || !client.fetch(archive, error, progress) || !discard(incoming)
+    if (!archive.open())
+        return false;
+    if (!client.fetch(archive, error, progress)) {
+        result.detail = error;
+        result.retryDownload = client.transferFailed();
+        return false;
+    }
+    if (!discard(incoming)
         || !kobalt::update::stagePackage(archive, QFile::decodeName(releases), release, error,
                                          progress, available)) {
         result.detail = error;

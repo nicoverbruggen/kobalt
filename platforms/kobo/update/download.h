@@ -22,7 +22,10 @@ public:
     void useDeviceFixture();
 #endif
 
+    bool transferFailed() const { return networkFailure; }
+
 private:
+    bool networkFailure = false;
     bool get(QUrl url, QIODevice &sink, qint64 limit, QString &error,
              const Progress &progress = {});
     QUrl assetUrl(const QString &tag, const QString &filename) const;

@@ -49,6 +49,7 @@ QUrl Download::assetUrl(const QString &tag, const QString &filename) const
 bool Download::get(QUrl url, QIODevice &sink, qint64 limit, QString &error,
                    const Progress &progress)
 {
+    networkFailure = false;
     // Keep redirect policy identical on Qt 5.2 and Qt 6. Never downgrade TLS.
     for (int hop = 0; hop <= 5; ++hop) {
         if (url.scheme() != "https"
@@ -95,6 +96,7 @@ bool Download::get(QUrl url, QIODevice &sink, qint64 limit, QString &error,
         QObject::connect(reply, &QIODevice::readyRead, &loop, drain);
         QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
         QObject::connect(&timer, &QTimer::timeout, &loop, [&] {
+            networkFailure = true;
             error = QStringLiteral("Update transfer timed out");
             reply->abort();
         });
@@ -116,8 +118,10 @@ bool Download::get(QUrl url, QIODevice &sink, qint64 limit, QString &error,
             drain();
         const auto redirect = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (error.isEmpty() && reply->error() != QNetworkReply::NoError)
+        if (error.isEmpty() && reply->error() != QNetworkReply::NoError) {
+            networkFailure = true;
             error = reply->errorString();
+        }
         delete reply;
         if (!error.isEmpty())
             return false;

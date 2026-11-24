@@ -1388,23 +1388,33 @@ void ReaderCoordinator::installUpdate(const QString &receipt, UpdateChannel chan
         connect(this, &QObject::destroyed, window, &QObject::deleteLater);
         window->show();
         window->raise();
-        environment_.updatePackage(
-                this, update::Operation::Update, receipt,
-                [this, window](update::Result result) {
-                    if (result.state == update::State::Restart) {
-                        window->finish(strings::get("about.update_restart_detail"), false);
-                        NativeLifecycle::restartForPackageUpdate(true);
-                        return;
-                    }
-                    updating = false;
-                    const auto message = result.state == update::State::Current
-                            ? strings::get("about.update_current")
-                            : result.detail.isEmpty() ? strings::get("about.update_failed")
-                                                      : result.detail;
-                    window->finish(message, true);
-                },
-                [window](update::Phase phase, int percent) { window->progress(phase, percent); },
-                channel);
+        connect(window, &QDialog::finished, this, [this] { updating = false; });
+        window->retry = [this, window, receipt, channel] {
+            if (lifecycle->blocked() || lifecycle->draining) {
+                window->finish(strings::get("about.update_cancelled"), true);
+                return;
+            }
+            environment_.updatePackage(
+                    window, update::Operation::Update, receipt,
+                    [window](update::Result result) {
+                        if (result.state == update::State::Restart) {
+                            window->finish(strings::get("about.update_restart_detail"), false);
+                            NativeLifecycle::restartForPackageUpdate(true);
+                            return;
+                        }
+
+                        const auto message = result.state == update::State::Current
+                                ? strings::get("about.update_current")
+                                : result.detail.isEmpty() ? strings::get("about.update_failed")
+                                                          : result.detail;
+                        window->finish(message, true, result.retryDownload);
+                    },
+                    [window](update::Phase phase, int percent) {
+                        window->progress(phase, percent);
+                    },
+                    channel);
+        };
+        window->retry();
     });
 }
 #endif

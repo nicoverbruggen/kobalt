@@ -742,6 +742,26 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     open->setShortcut(QKeySequence::Open);
     auto *folder = file->addAction(tr("Add Library Folder…"), this, &Window::chooseFolder);
     folder->setObjectName("desktopAddFolder");
+    file->addSeparator();
+    auto *reset = file->addAction(tr("Reset Kobalt Profile…"), this, [this] {
+        QMessageBox confirmation(QMessageBox::Warning, tr("Reset Kobalt Profile"),
+                                 tr("Permanently delete this Kobalt profile and start fresh?"),
+                                 QMessageBox::Cancel, this);
+        confirmation.setInformativeText(
+                tr("This removes your library catalog, reading progress, "
+                   "annotations, settings, and all files inside this profile. "
+                   "Books and folders outside the profile are kept."));
+        auto *confirm = confirmation.addButton(tr("Reset Profile"), QMessageBox::DestructiveRole);
+        confirmation.setDefaultButton(QMessageBox::Cancel);
+        confirmation.setEscapeButton(QMessageBox::Cancel);
+        confirmation.exec();
+        if (confirmation.clickedButton() == confirm) {
+            resetOnClose = true;
+            close();
+        }
+    });
+    reset->setMenuRole(QAction::NoRole);
+    reset->setObjectName("desktopResetProfile");
     auto *quit = file->addAction(tr("Quit Kobalt"), this, &QWidget::close);
     quit->setShortcut(QKeySequence::Quit);
     quit->setMenuRole(QAction::QuitRole);
@@ -1352,6 +1372,8 @@ void Window::closeEvent(QCloseEvent *event)
     setTouchCursor(false);
     if (controller.idle()) {
         event->accept();
+        if (resetOnClose)
+            emit profileResetConfirmed();
         return;
     }
     event->ignore();

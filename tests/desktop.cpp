@@ -96,6 +96,7 @@
 #include <cerrno>
 #include <QAction>
 #include <QMenu>
+#include <QMessageBox>
 #include <QCheckBox>
 #include <QBuffer>
 #include <QComboBox>
@@ -15401,7 +15402,6 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         gate->release.release();
     }
 
-    // Settings from the theme prototype select the theme they described.
     // Default follows the host display in both the reader and the icon picker.
     void defaultIconTheme_data()
     {
@@ -15558,6 +15558,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             checkTile(start->library()->findChild<QWidget *>(name));
     }
 
+    // Settings from the theme prototype select the theme they described.
     void prototypeThemeKeys()
     {
         QCOMPARE(reader::savedThemeId({}), QStringLiteral("classic"));
@@ -18949,6 +18950,67 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(sleep->isHidden() && power->isHidden());
     }
 
+    // Reset requires confirmation, drains an open book, and removes only the active profile.
+    void desktopProfileReset()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString parent = QFileInfo(temporary.path()).canonicalFilePath();
+        const QString root = parent + "/Kobalt";
+        const storage::Paths paths{ root + "/config" };
+        const QString outside = parent + "/book.epub";
+        QVERIFY(QFile::copy(book, outside));
+        QVERIFY(QDir().mkpath(root + "/fonts"));
+        QVERIFY(QFile::link(outside, root + "/fonts/external-link"));
+        {
+            desktop::Window window(paths, fixtureFonts(), fixturePlaceholder());
+            window.show();
+            const QJsonObject marker{ { "reset_marker", true } };
+            QVERIFY(storage::writeJson(paths.preferences(), marker));
+            auto *reset = window.findChild<QAction *>("desktopResetProfile");
+            QVERIFY(reset && reset->shortcut().isEmpty());
+            QVERIFY(qobject_cast<QMenu *>(reset->parent()));
+            QSignalSpy confirmed(&window, &desktop::Window::profileResetConfirmed);
+            const auto choose = [&window, reset](bool accept) {
+                QTimer::singleShot(0, &window, [accept] {
+                    auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                    QVERIFY(box);
+                    QCOMPARE(box->defaultButton(), box->button(QMessageBox::Cancel));
+                    if (!accept) {
+                        box->reject();
+                        return;
+                    }
+                    for (auto *button : box->buttons()) {
+                        if (box->buttonRole(button) == QMessageBox::DestructiveRole) {
+                            button->click();
+                            return;
+                        }
+                    }
+                    box->reject();
+                    QFAIL("Reset confirmation is missing");
+                });
+                reset->trigger();
+            };
+            choose(false);
+            QCOMPARE(confirmed.count(), 0);
+            QCOMPARE(storage::readJson(paths.preferences()), marker);
+            QSignalSpy opened(&window, &desktop::Window::bookOpened);
+            window.openBook(outside);
+            QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+            choose(true);
+            QTRY_COMPARE_WITH_TIMEOUT(confirmed.count(), 1, 30000);
+            QVERIFY(window.idle());
+        }
+        QVERIFY(QFileInfo::exists(paths.database()));
+        QCOMPARE(desktop::removeDesktopProfile(root), QString());
+        QVERIFY(!QFileInfo::exists(root));
+        QVERIFY(QFileInfo::exists(outside));
+        desktop::Window fresh(paths, fixtureFonts(), fixturePlaceholder());
+        QVERIFY(QFileInfo::exists(paths.database()));
+        QVERIFY(!storage::readJson(paths.preferences()).contains("reset_marker"));
+        QVERIFY(!QFileInfo::exists(root + "/fonts/external-link"));
+    }
+
     // Checks the desktop preview controls: resolution and rotation keep the position, and the return divider at each gap.
     void desktopControls()
     {
@@ -20528,6 +20590,9 @@ private slots:
         };
         QVERIFY(fixture.press("readingPage"));
         QVERIFY(showTheme());
+        QVERIFY(fixture.press("settingsIconTheme"));
+        QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-theme-styles"));
+        QVERIFY(fixture.press("settingsIconTheme_plain"));
         if (!ui::colorThemes) {
             // The presets pause with color themes. The icon style picker and
             // the typeface rows stay, so capture those.
@@ -20590,9 +20655,6 @@ private slots:
         const QString secondBook = fixture.paths.directory + "/second.epub";
         QVERIFY(QFile::copy(book, secondBook));
         fixture.window.openBook(secondBook);
-        QVERIFY(fixture.press("settingsIconTheme"));
-        QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-theme-styles"));
-        QVERIFY(fixture.press("settingsIconTheme_plain"));
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         QCOMPARE(ui::interfaceFont().family(), QStringLiteral("Kalam"));

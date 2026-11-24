@@ -3,7 +3,7 @@
 The Mac app uses the same reader controls and renderer as the mobile app.
 
 - The title bar is blank and keeps the standard window controls.
-  - The app opens in the [library](library.md#library). Open an unprotected EPUB from there, File → Open EPUB, Command-O, Finder's Open With, or by dropping one EPUB onto the window. Each opened book joins the library. File → Add Library Folder scans a folder.
+  - The app opens in the [library](library.md#library). Open an unprotected EPUB from there, File → Open EPUB, Command-O, Finder's Open With, or by dropping one EPUB onto the window. Each opened book joins the library. File → Add Library Folder scans a folder. File → Reset Kobalt Profile asks for confirmation, closes the reader, deletes the desktop profile, and restarts Kobalt with an empty library. Books and folders outside the profile are kept.
   - Removing a book from the library never deletes the file. Opening another book saves and closes the current book. The reader's Exit Kobalt button returns to the library.
 
 - The app starts with the six-inch e-reader preview at 300 DPI. The toolbar shows the Kobalt icon on the left, the screen and rendering-resolution pickers in the center and the application version on the right. The picker selects Fill window, 6-inch e-reader, 7-inch e-reader with buttons or 5.8-inch smartphone.

@@ -43,6 +43,7 @@ public:
     bool idle() const { return controller.idle(); }
 
 signals:
+    void profileResetConfirmed();
     void engineMonitorRequested();
     void bookOpened();
     void bookFailed(QString error);
@@ -81,6 +82,7 @@ private:
     bool overStage(QPoint global) const;
     QTimer resizeTimer;
     QMetaObject::Connection screenChanged, logicalDpiChanged, physicalDpiChanged;
+    bool resetOnClose = false;
     bool closing = false, repairPending = false, failed = false;
     bool phonePreview() const;
     // An e-reader preview can sleep, wake and power off as a Kobo does. The

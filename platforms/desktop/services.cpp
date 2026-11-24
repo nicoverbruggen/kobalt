@@ -1,5 +1,10 @@
 #include "app/reader/views/annotation_exporter.h"
 #include "services.h"
+#include "storage/profile_database.h"
+#include "support/main_thread.h"
+#include <QDir>
+#include <QFileInfo>
+#include <QTemporaryDir>
 #include "ui/controls/keyboard.h"
 #include "ui/style/fonts.h"
 #include <QGuiApplication>
@@ -83,6 +88,29 @@ public:
     void acceptHandoff(QDialog &, const std::function<void()> &accept) override { accept(); }
 };
 } // namespace
+
+QString removeDesktopProfile(const QString &root)
+{
+    mainthread::AllowBlocking closing("desktop profile reset");
+    mainthread::blocking("desktop profile reset");
+    const QFileInfo profile(root);
+    if (!profile.isAbsolute() || !profile.isDir() || profile.isSymLink()
+        || profile.canonicalFilePath() != QDir::cleanPath(root) || QDir(root).isRoot())
+        return QObject::tr("Cannot reset this profile folder: %1").arg(root);
+    const auto database = storage::inspectProfileDatabase(root + "/config");
+    if (database == storage::ProfileDatabaseState::InUse
+        || database == storage::ProfileDatabaseState::Unavailable)
+        return QObject::tr("The profile database is unavailable or in use.");
+    storage::closeProfile();
+    // Move the whole profile first so a failed deletion cannot leave a partly reset profile.
+    QTemporaryDir retired(profile.dir().filePath(".kobalt-reset-XXXXXX"));
+    if (!retired.isValid() || !QDir().rename(root, retired.filePath("profile")))
+        return QObject::tr("Cannot move the old profile out of %1.").arg(root);
+    if (!retired.remove())
+        return QObject::tr("The profile was reset, but some old files remain in %1.")
+                .arg(retired.path());
+    return {};
+}
 
 ReaderHostServices readerHostServices()
 {

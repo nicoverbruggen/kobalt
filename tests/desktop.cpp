@@ -15402,6 +15402,162 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
     }
 
     // Settings from the theme prototype select the theme they described.
+    // Default follows the host display in both the reader and the icon picker.
+    void defaultIconTheme_data()
+    {
+        QTest::addColumn<bool>("color");
+        QTest::newRow("color") << true;
+        QTest::newRow("monochrome") << false;
+    }
+
+    void defaultIconTheme()
+    {
+        QFETCH(bool, color);
+        Fixture fixture(false, false, false, true, false, false, [color](ReaderHostServices &host) {
+            host.colorDisplay = [color] { return color; };
+        });
+        selectPreview(fixture, 1);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(fixture.press("readingPage"));
+        const auto hasBlueInk = [](QWidget *widget) {
+            const auto image = widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
+            for (int y = 0; y < image.height(); ++y) {
+                const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+                for (int x = 0; x < image.width(); ++x)
+                    if (qBlue(line[x]) > qRed(line[x]) + 40)
+                        return true;
+            }
+            return false;
+        };
+        for (const auto *name : { "readingMenuSearchOpen", "readingMenuSettings" }) {
+            QVERIFY2(fixture.visible(name), name);
+            QVERIFY2(!hasBlueInk(fixture.widget(name)), name);
+        }
+        for (const auto *name : { "navigationChapters", "navigationLayout" }) {
+            QVERIFY(fixture.visible(name));
+            QCOMPARE(hasBlueInk(fixture.widget(name)), color);
+        }
+        QVERIFY(fixture.press("navigationSeek"));
+        for (const auto *name : { "navigationPrevious", "navigationNext" }) {
+            QTRY_VERIFY(fixture.visible(name));
+            QVERIFY(!hasBlueInk(fixture.widget(name)));
+        }
+        QVERIFY(fixture.press("navigationSeek"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.visible("settingsSystem"));
+        QCOMPARE(hasBlueInk(fixture.widget("settingsSystem")), color);
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(revealSettingsOption(fixture, "settingsTheming")
+                && fixture.press("settingsTheming"));
+        auto *styleRow = static_cast<ui::CaptionButton *>(fixture.widget("settingsIconTheme"));
+        QVERIFY(styleRow && styleRow->sample());
+        styleRow->setDown(true);
+        const auto pressedRow = styleRow->grab();
+        const auto image = pressedRow.toImage();
+        const auto corner = styleRow->sample()->geometry().topLeft();
+        const qreal scale = pressedRow.devicePixelRatio();
+        QCOMPARE(image.pixelColor(qRound(corner.x() * scale), qRound(corner.y() * scale)),
+                 ui::themeColors(styleRow).pressedPaper);
+        styleRow->setDown(false);
+        for (const auto *id : { "soft_disc", "keyline", "inset_badge" }) {
+            QVERIFY(fixture.press("settingsIconTheme"));
+            const auto name = QByteArray("settingsIconTheme_") + id;
+            if (!fixture.visible(name.constData()))
+                QVERIFY(fixture.press("settingsIconThemeNext"));
+            QVERIFY(fixture.press(name.constData()));
+            QCOMPARE(ui::widgetIconStyle(styleRow), ui::iconStyleFromId(id));
+        }
+        auto *colorRow = static_cast<ui::CaptionButton *>(fixture.widget("settingsIconColor"));
+        QVERIFY(colorRow && colorRow->isVisible());
+        QCOMPARE(colorRow->isEnabled(), color);
+        QCOMPARE(colorRow->caption(),
+                 strings::get(color ? "settings.icon_default" : "settings.icon_monochrome")
+                         .toUpper());
+        if (!color) {
+            colorRow->click();
+            QVERIFY(!fixture.visible("settingsIconColor_default"));
+            QVERIFY(!hasBlueInk(colorRow->sample()));
+        } else {
+            QVERIFY(fixture.press("settingsIconColor"));
+            QVERIFY(fixture.visible("settingsIconColor_default"));
+            QCOMPARE(hasBlueInk(fixture.widget("settingsIconColor_default")), true);
+            auto *variety =
+                    static_cast<ui::DescribedOption *>(fixture.widget("settingsIconColor_color"));
+            QVERIFY(variety && variety->previewWidget());
+            const auto swatches = variety->previewWidget()->grab().toImage();
+            QVector<QRgb> dots;
+            QRgb previous = 0;
+            const int y = swatches.height() / 2;
+            for (int x = 1; x < swatches.width() - 1; ++x) {
+                const auto pixel = swatches.pixel(x, y);
+                // Sample solid interiors and skip antialiased edges and the row background.
+                if (pixel != swatches.pixel(x, 0) && pixel == swatches.pixel(x - 1, y)
+                    && pixel == swatches.pixel(x + 1, y) && pixel != previous) {
+                    dots.append(pixel);
+                    previous = pixel;
+                }
+            }
+            QCOMPARE(dots.size(), 3);
+            QVERIFY(qRed(dots[0]) > qGreen(dots[0]));
+            QVERIFY(qGreen(dots[1]) > qRed(dots[1]));
+            QVERIFY(qBlue(dots[2]) > qGreen(dots[2]));
+            QVERIFY(fixture.press("settingsIconColor_monochrome"));
+            QVERIFY(fixture.press("settingsIconColor"));
+            QVERIFY(fixture.press("settingsIconColor_default"));
+        }
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_COMPARE(
+                storage::readJson(fixture.paths.preferences()).value("ui_icon_style").toString(),
+                QStringLiteral("inset_badge"));
+        QTRY_COMPARE(
+                storage::readJson(fixture.paths.preferences()).value("ui_icon_color").toString(),
+                QStringLiteral("default"));
+    }
+
+    // An old pastel profile keeps its tiles on every toolbar, with color confined to the tabs.
+    void zenToolbarIconStyle()
+    {
+        Fixture fixture;
+        auto saved = storage::readJson(fixture.paths.preferences());
+        saved["zen_mode"] = true;
+        saved["ui_theme"] = QStringLiteral("custom");
+        saved["ui_icon_style"] = QStringLiteral("pastel");
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), saved));
+        selectPreview(fixture, 1);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        openPrologueBody(fixture);
+        if (!fixture.visible("zenStats"))
+            QVERIFY(fixture.press("readingPage"));
+        const auto checkTile = [](QWidget *widget) {
+            QVERIFY(widget && widget->isVisible());
+            const auto image = widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
+            int tilePixels = 0;
+            for (int y = 0; y < image.height(); ++y) {
+                const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+                for (int x = 0; x < image.width(); ++x) {
+                    QVERIFY2(qIsGray(line[x]), qPrintable(widget->objectName()));
+                    tilePixels += line[x] == qRgb(225, 225, 225) || line[x] == qRgb(62, 62, 62);
+                }
+            }
+            QVERIFY2(tilePixels > 16, qPrintable(widget->objectName()));
+        };
+        for (const auto *name : { "readingMenuReturn", "zenStats", "readingMenuSettings" })
+            checkTile(fixture.widget(name));
+        fixture.window.readerWindow()->close();
+        QTRY_VERIFY(fixture.window.idle());
+        auto *start = fixture.window.findChild<standalone::StartScreen *>();
+        QVERIFY(start && start->libraryShown());
+        for (const auto *name : { "librarySearch", "libraryMore", "libraryViewHome",
+                                  "libraryViewList", "libraryViewGrid" })
+            checkTile(start->library()->findChild<QWidget *>(name));
+    }
+
     void prototypeThemeKeys()
     {
         QCOMPARE(reader::savedThemeId({}), QStringLiteral("classic"));
@@ -15409,7 +15565,14 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(reader::savedThemeId({ { "ui_font_face", "Bitter" } }), QStringLiteral("custom"));
         const QJsonObject colorful{ { "ui_colorful_icons", true } };
         QCOMPARE(reader::savedThemeId(colorful), QStringLiteral("custom"));
-        QVERIFY(reader::savedInterfaceStyle(colorful).icons == ui::iconStyleFromId("pastel"));
+        QCOMPARE(reader::savedInterfaceStyle(colorful).icons, ui::IconStyle::Tiles);
+        QCOMPARE(reader::savedInterfaceStyle(colorful).iconColor, ui::IconColor::Variety);
+        const QJsonObject rings{ { "ui_theme", "custom" }, { "ui_icon_style", "rings" } };
+        QCOMPARE(reader::savedInterfaceStyle(rings).iconColor, ui::IconColor::Variety);
+        auto custom = rings;
+        custom["ui_icon_color"] = QStringLiteral("default");
+        QCOMPARE(reader::savedInterfaceStyle(custom).icons, ui::IconStyle::Rings);
+        QCOMPARE(reader::savedInterfaceStyle(custom).iconColor, ui::IconColor::Default);
         QCOMPARE(
                 reader::savedThemeId({ { "ui_theme", "notebook" }, { "ui_colorful_icons", true } }),
                 QStringLiteral("notebook"));
@@ -20369,9 +20532,9 @@ private slots:
             // The presets pause with color themes. The icon style picker and
             // the typeface rows stay, so capture those.
             QVERIFY(!fixture.widget("settingsThemePreset"));
-            QVERIFY(fixture.press("settingsIconTheme"));
+            QVERIFY(fixture.press("settingsIconColor"));
             QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-theme-icons"));
-            QVERIFY(fixture.press("settingsIconTheme_color"));
+            QVERIFY(fixture.press("settingsIconColor_color"));
             QVERIFY(revealSettingsOption(fixture, "settingsUiFont"));
             QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-custom-theme"));
             QVERIFY(fixture.press("settingsClose"));
@@ -20427,6 +20590,9 @@ private slots:
         const QString secondBook = fixture.paths.directory + "/second.epub";
         QVERIFY(QFile::copy(book, secondBook));
         fixture.window.openBook(secondBook);
+        QVERIFY(fixture.press("settingsIconTheme"));
+        QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-theme-styles"));
+        QVERIFY(fixture.press("settingsIconTheme_plain"));
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         QCOMPARE(ui::interfaceFont().family(), QStringLiteral("Kalam"));
@@ -20447,9 +20613,9 @@ private slots:
         QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-playful-menu"));
         QVERIFY(showTheme());
         QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-playful-settings"));
-        QVERIFY(fixture.press("settingsIconTheme"));
+        QVERIFY(fixture.press("settingsIconColor"));
         QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-theme-icons"));
-        QVERIFY(fixture.press("settingsIconTheme_color"));
+        QVERIFY(fixture.press("settingsIconColor_color"));
         if (ui::colorThemes) {
             QVERIFY(fixture.press("settingsColorTheme"));
             QVERIFY(fixture.press("settingsColorTheme_sage"));
@@ -20480,7 +20646,7 @@ private slots:
         if (ui::colorThemes)
             QCOMPARE(storage::readJson(fixture.paths.preferences()).value("ui_palette"),
                      QJsonValue("sage"));
-        QCOMPARE(storage::readJson(fixture.paths.preferences()).value("ui_icon_style"),
+        QCOMPARE(storage::readJson(fixture.paths.preferences()).value("ui_icon_color"),
                  QJsonValue("color"));
         if (!fixture.visible("readingMenuSettings"))
             QVERIFY(fixture.press("readingPage"));
@@ -20552,7 +20718,7 @@ private slots:
             QVERIFY(start && start->libraryShown());
             auto *toolbar = start->library()->findChild<QPushButton *>("librarySearch");
             QVERIFY(toolbar);
-            QCOMPARE(ui::widgetIconStyle(toolbar), ui::IconStyle::Monochrome);
+            QCOMPARE(ui::widgetIconStyle(toolbar), ui::IconStyle::Plain);
             QCOMPARE(ui::interfacePalette(toolbar), QString::fromLatin1(palette));
             QCOMPARE(toolbar->window()->font().family(), QStringLiteral("Playpen Sans"));
             QVERIFY(capture(fixture, prefix + "-library"));

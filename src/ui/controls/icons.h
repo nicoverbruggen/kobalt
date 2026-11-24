@@ -171,15 +171,21 @@ enum class ControlIcon {
     Camera,
     Power
 };
-enum class IconStyle { Monochrome, Color, Pastel, Rings };
+enum class IconStyle { Plain, Tiles, Rings, SoftDisc, Keyline, InsetBadge };
+enum class IconColor { Monochrome, Default, Variety };
+QStringList iconStyleIds();
 QString iconStyleId(IconStyle style);
 IconStyle iconStyleFromId(const QString &id);
+QString iconColorId(IconColor color);
+IconColor iconColorFromId(const QString &id);
 IconStyle widgetIconStyle(const QWidget *widget);
-// Paint the tile when needed and return the ink for the glyph or live Aa sample.
+IconColor tabIconColor(const QWidget *widget);
+QColor tabIconSwatch(ControlIcon icon, const QColor &normalInk, IconColor color);
+// Paint the decoration and return the ink for the glyph or live Aa sample.
 QColor paintIconBackground(QPainter &painter, IconStyle style, ControlIcon icon, const QRect &area,
-                           const QColor &normalInk);
+                           const QColor &normalInk, IconColor color);
 void paintStyledIcon(QPainter &painter, IconStyle style, ControlIcon icon, const QRect &area,
-                     const QColor &normalInk);
+                     const QColor &normalInk, IconColor color = IconColor::Monochrome);
 // Paint vectors at the target resolution without an intermediate icon bitmap.
 void paintOpeningIcon(QPainter &painter, ControlIcon icon, const QRectF &bounds, QColor color);
 // Use 90% of Bluetooth's visible height, centered on its intersection.

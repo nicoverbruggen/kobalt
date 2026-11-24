@@ -1067,6 +1067,7 @@ void Reader::applySettings()
     next["dictionary_font_size"] = settingsDictionaryFontSize;
     next["header_footer_added_weight"] = settingsStripWeight;
     next["ui_palette"] = customTheme.palette;
+    next["ui_icon_color"] = ui::iconColorId(customTheme.iconColor);
     next["ui_icon_style"] = ui::iconStyleId(customTheme.icons);
     next.remove("ui_colorful_icons");
     next["ui_theme"] = static_cast<SettingsPanel *>(general)->selectedTheme;
@@ -1224,6 +1225,8 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     // that was unavailable when Settings opened can still need applying.
     if (!ui::interfaceFontsMatch(themeDraft.mainFace, settingsMonoFace, settingsStripFace,
                                  settingsStripWeight)
+        || ui::tabIconColor(this)
+                != (hasColorDisplay() ? themeDraft.iconColor : ui::IconColor::Monochrome)
         || property("kobalt_icon_style").toInt() != int(themeDraft.icons)
         || property("kobalt_palette").toString() != themeDraft.palette)
         applyInterfaceFonts();
@@ -1759,6 +1762,8 @@ void Reader::markThemeCustom()
 
 void Reader::applyThemeFonts()
 {
+    setProperty("kobalt_icon_color",
+                int(hasColorDisplay() ? themeDraft.iconColor : ui::IconColor::Monochrome));
     setProperty("kobalt_icon_style", int(themeDraft.icons));
     ui::setInterfaceFontFamily(themeDraft.mainFace);
     ui::setInterfaceMonoFontFamily(settingsMonoFace);
@@ -1782,7 +1787,6 @@ void Reader::applyInterfaceFonts()
     // Apply the palette before the fonts. A new palette replaces the colors
     // that style sheets gave each widget. A new interface font then changes
     // the reader's sheet, and its one repolish gives those colors back.
-    setProperty("kobalt_icon_style", int(themeDraft.icons));
     const auto previousPalette = property("kobalt_palette").toString();
     if (themeReady)
         applyTheme(darkTheme);

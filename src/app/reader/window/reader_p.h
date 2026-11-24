@@ -274,7 +274,7 @@ private:
                               std::function<void(QString)> styleChanged = {},
                               const QString &note = {});
 
-    bool colorAnnotations() const { return services.colorDisplay && services.colorDisplay(); }
+    bool hasColorDisplay() const { return services.colorDisplay && services.colorDisplay(); }
 
     QString annotationColor = "yellow", annotationSelectedColor = "yellow";
     QString annotationStyle = "shaded", annotationSelectedStyle = "shaded";

@@ -360,7 +360,7 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
         rows->addWidget(noteRow);
         desiredWidth = qMax(desiredWidth, ui::px(700));
     }
-    if (colorAnnotations() && colorChanged) {
+    if (hasColorDisplay() && colorChanged) {
         auto *palette = new ui::HighlightPalette(paletteColor, colorChanged, card);
         rows->addWidget(palette);
         palette->show();
@@ -386,7 +386,7 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
                              strings::get("annotations.close"), [this] { leaveAnnotations(); } });
     }
     const int paletteHeight =
-            colorAnnotations() && colorChanged ? ui::HighlightPalette::compactHeight() : 0;
+            hasColorDisplay() && colorChanged ? ui::HighlightPalette::compactHeight() : 0;
     const int rowHeight =
             qBound(ui::px(56),
                    (height() - 2 * int(metrics::notice::sideClearance) - paletteHeight)
@@ -1031,7 +1031,7 @@ void Reader::syncAnnotationAppearance()
     if (auto *picker = dynamic_cast<ui::HighlightStylePicker *>(
                 annotationPopover->findChild<QWidget *>("annotationStyles"))) {
         picker->setSelectedStyle(annotationStyle);
-        picker->setColor(colorAnnotations() ? annotationColor : QString("gray"));
+        picker->setColor(hasColorDisplay() ? annotationColor : QString("gray"));
     }
 }
 
@@ -1092,7 +1092,7 @@ void Reader::saveAnnotation(bool leave, std::function<void()> after)
             },
             annotationDraft->range().chosenEnd, annotationDraft->endpoints().endPolicy,
             annotationDraft->range().chosenStart, annotationDraft->endpoints().startPolicy,
-            colorAnnotations() && (annotationDraft->editingId().isEmpty() || annotationColorChosen)
+            hasColorDisplay() && (annotationDraft->editingId().isEmpty() || annotationColorChosen)
                     ? annotationColor
                     : QString(),
             annotationDraft->editingId().isEmpty() || annotationStyleChosen ? annotationStyle
@@ -1146,7 +1146,7 @@ void Reader::syncMarkupRequest()
     const quint64 generation = highlights->generation();
     const auto &editingId = annotationDraft->editingId();
     const auto &items = highlights->highlights();
-    const bool inColor = !items.isEmpty() && colorAnnotations();
+    const bool inColor = !items.isEmpty() && hasColorDisplay();
     const bool savedChanged = !savedMarkupReady || savedMarkupGeneration != generation
             || savedMarkupEditingId != editingId || savedMarkupInColor != inColor;
     const auto &start = annotationDraft->range().start;
@@ -1304,7 +1304,7 @@ void Reader::syncAnnotations()
         });
     }
     syncMarkupRequest();
-    const QString tintFrame = frame + (colorAnnotations() ? ":color" : ":mono");
+    const QString tintFrame = frame + (hasColorDisplay() ? ":color" : ":mono");
     const auto imageKey = page->image.cacheKey();
     // Decoding an image changes pixels, not text geometry. Keep a pending
     // selection and its actions; the viewport key above invalidates stale text.
@@ -1374,8 +1374,8 @@ void Reader::syncAnnotations()
         if (items[i].id != annotationDraft->editingId() && start >= 0 && start <= session->page()
             && end >= session->page()) {
             ranges.append(qMakePair(items[i].start, items[i].end));
-            colors.append(colorAnnotations() ? highlightDisplayColor(items[i].color)
-                                             : QString("gray"));
+            colors.append(hasColorDisplay() ? highlightDisplayColor(items[i].color)
+                                            : QString("gray"));
             styles.append(highlightDisplayStyle(items[i].style));
         }
     }
@@ -1533,7 +1533,7 @@ void Reader::showSavedAnnotationAt(const QString &id, QRect anchor, bool navigat
             { { "annotationEditNote", ui::ControlIcon::Note, strings::get("annotations.edit_note"),
                 [this, id] { openNoteEditor(id); } },
               { "annotationAppearance", ui::ControlIcon::Styling,
-                strings::get(colorAnnotations() ? "annotations.color" : "annotations.style"),
+                strings::get(hasColorDisplay() ? "annotations.color" : "annotations.style"),
                 [this, id, anchor, navigate] { showSavedAppearance(id, anchor, navigate, true); } },
               { "annotationEdit", ui::ControlIcon::EditHighlight, strings::get("annotations.edit"),
                 [this, id, navigate, anchor] {
@@ -1563,7 +1563,7 @@ void Reader::showSavedAppearance(const QString &id, QRect anchor, bool navigate,
         { "annotationApply", ui::ControlIcon::SaveHighlight,
           strings::get("annotations.apply_changes"),
           [this, id, anchor] {
-              if (highlights->updateAppearance(id, colorAnnotations() ? annotationColor : QString(),
+              if (highlights->updateAppearance(id, hasColorDisplay() ? annotationColor : QString(),
                                                annotationStyle)) {
                   annotationSelectedColor = annotationColor;
                   annotationSelectedStyle = annotationStyle;
@@ -1635,8 +1635,8 @@ void Reader::openNoteEditor(const QString &id)
     annotationPopover->hide();
     bookmarkList->setExcerptFont(bookFace());
     const NotePassage passage{ detail.text, detail.chapter, highlightDisplayStyle(detail.style),
-                               colorAnnotations() ? highlightDisplayColor(detail.color)
-                                                  : QStringLiteral("gray"),
+                               hasColorDisplay() ? highlightDisplayColor(detail.color)
+                                                 : QStringLiteral("gray"),
                                bookmarkList->excerptFont() };
     noteEditor = new NoteEditor(this, services.keyboard,
                                 strings::get(detail.note.isEmpty() ? "annotations.add_note_title"

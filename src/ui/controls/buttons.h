@@ -263,13 +263,6 @@ public:
     // Typeface rows reserve an Aa sample before their chevron.
     void setTypefacePreview(const QString &face);
 
-    void setIconStylePreview(IconStyle style)
-    {
-        previewIcons = true;
-        previewStyle = style;
-        update();
-    }
-
     void setSample(QWidget *sample);
 
     QWidget *sample() const { return rowSample; }
@@ -309,8 +302,6 @@ private:
     ControlIcon glyph = ControlIcon::Link;
     QString note, previewFace, description;
     QWidget *rowSample = nullptr;
-    bool previewIcons = false;
-    IconStyle previewStyle = IconStyle::Monochrome;
     QFont previewFont;
     int previewDensity = 0;
     Edges rule;

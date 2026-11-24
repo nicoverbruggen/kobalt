@@ -6,7 +6,8 @@ namespace kobalt::reader {
 struct InterfaceStyle
 {
     QString mainFace;
-    ui::IconStyle icons = ui::IconStyle::Monochrome;
+    ui::IconStyle icons = ui::IconStyle::Plain;
+    ui::IconColor iconColor = ui::IconColor::Default;
     QString palette = QStringLiteral("grayscale");
 };
 
@@ -15,11 +16,12 @@ inline InterfaceStyle themePreset(const QString &id)
     InterfaceStyle style;
     if (id == "playful") {
         style.mainFace = QStringLiteral("Kalam");
-        style.icons = ui::IconStyle::Pastel;
+        style.icons = ui::IconStyle::Tiles;
+        style.iconColor = ui::IconColor::Variety;
         style.palette = QStringLiteral("blue");
     } else if (id == "notebook") {
         style.mainFace = QStringLiteral("Playpen Sans");
-        style.icons = ui::IconStyle::Color;
+        style.iconColor = ui::IconColor::Variety;
         style.palette = QStringLiteral("blue");
     }
     return style;
@@ -43,10 +45,14 @@ inline InterfaceStyle customInterfaceStyle(const QJsonObject &preferences)
 {
     InterfaceStyle style;
     style.mainFace = preferences.value("ui_font_face").toString();
-    style.icons = ui::iconStyleFromId(
+    const auto savedStyle =
             preferences.value("ui_icon_style")
                     .toString(preferences.value("ui_colorful_icons").toBool() ? "pastel"
-                                                                              : "monochrome"));
+                                                                              : "default");
+    style.icons = ui::iconStyleFromId(savedStyle);
+    // Older profiles stored both choices in ui_icon_style.
+    const auto legacyColor = savedStyle == "pastel" || savedStyle == "rings" ? "color" : savedStyle;
+    style.iconColor = ui::iconColorFromId(preferences.value("ui_icon_color").toString(legacyColor));
     style.palette = preferences.value("ui_palette").toString("grayscale");
     if (style.palette == "plum")
         style.palette = QStringLiteral("grayscale");

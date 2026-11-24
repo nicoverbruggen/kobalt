@@ -1277,6 +1277,9 @@ void SettingsPanel::buildTheming()
             strings::get("settings.theme_details"));
     iconThemeButton = listAction(themingPage, themeRows, "settingsIconTheme",
                                  strings::get("settings.icon_theme"), [] { });
+    iconColorButton = listAction(themingPage, themeRows, "settingsIconColor",
+                                 strings::get("settings.icon_colors"), [] { });
+    iconColorButton->setEnabled(inputs.colorDisplay);
     if (ui::colorThemes)
         paletteButton = listAction(themingPage, themeRows, "settingsColorTheme",
                                    strings::get("settings.palette"), [] { });
@@ -1479,6 +1482,7 @@ public:
     ThemeSample(QWidget *parent, const InterfaceStyle &initial, Kind kind)
         : QWidget(parent), kind(kind)
     {
+        setAttribute(Qt::WA_NoSystemBackground);
         setAppearance(initial);
     }
 
@@ -1487,7 +1491,7 @@ public:
         setFixedSize((kind == Kind::Preset ? 4 : 2) * chrome::tabIcon + chrome::tabGap,
                      chrome::tabIcon);
         if (style.mainFace == next.mainFace && style.icons == next.icons
-            && style.palette == next.palette)
+            && style.iconColor == next.iconColor && style.palette == next.palette)
             return;
         style = next;
         update();
@@ -1497,6 +1501,23 @@ public:
     {
         QPainter painter(this);
         const auto &colors = ui::themeColors(ui::darkTheme(this), style.palette);
+        if (kind == Kind::IconColor) {
+            // Sample the palette from warm to cool.
+            const ui::ControlIcon tabs[] = { ui::ControlIcon::Layout, ui::ControlIcon::Compass,
+                                             ui::ControlIcon::Graph };
+            const int count = style.iconColor == ui::IconColor::Variety ? 3 : 1;
+            const int gap = height() / 8;
+            const int diameter = qMin(height() * 3 / 5, (width() - 2 * gap) / 3);
+            int x = width() - count * diameter - (count - 1) * gap;
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(Qt::NoPen);
+            for (int i = 0; i < count; ++i) {
+                painter.setBrush(ui::tabIconSwatch(tabs[i], ui::labelInk(this), style.iconColor));
+                painter.drawEllipse(x, (height() - diameter) / 2, diameter, diameter);
+                x += diameter + gap;
+            }
+            return;
+        }
         if (kind == Kind::Palette) {
             int x = 0;
             for (const auto &ink : { colors.pressedPaper, colors.divider, colors.ink }) {
@@ -1511,7 +1532,8 @@ public:
         if (kind == Kind::Preset)
             painter.fillRect(rect(), colors.pressedPaper);
         for (auto icon : { ui::ControlIcon::Compass, ui::ControlIcon::Bookmark }) {
-            ui::paintStyledIcon(painter, style.icons, icon, QRect(x, 0, side, side), ink);
+            ui::paintStyledIcon(painter, style.icons, icon, QRect(x, 0, side, side), ink,
+                                style.iconColor);
             x += side + chrome::tabGap;
         }
         if (kind == Kind::Preset) {
@@ -1544,11 +1566,14 @@ void SettingsPanel::selectTheme(const QString &theme, const InterfaceStyle &styl
         themingButton->setCaption(caption);
     if (!iconThemeButton)
         return;
-    const auto setSample = [&style](ui::CaptionButton *button, ThemeChoice kind) {
+    auto preview = style;
+    if (!inputs.colorDisplay)
+        preview.iconColor = ui::IconColor::Monochrome;
+    const auto setSample = [&preview](ui::CaptionButton *button, ThemeChoice kind) {
         if (auto *sample = static_cast<ThemeSample *>(button->sample()))
-            sample->setAppearance(style);
+            sample->setAppearance(preview);
         else
-            button->setSample(new ThemeSample(button, style, kind));
+            button->setSample(new ThemeSample(button, preview, kind));
     };
     if (presetButton) {
         presetButton->setCaption(caption);
@@ -1559,7 +1584,9 @@ void SettingsPanel::selectTheme(const QString &theme, const InterfaceStyle &styl
         setSample(paletteButton, ThemeChoice::Palette);
     }
     iconThemeButton->setCaption(iconStyleName(ui::iconStyleId(style.icons)).toUpper());
-    iconThemeButton->setIconStylePreview(style.icons);
+    setSample(iconThemeButton, ThemeChoice::Icons);
+    iconColorButton->setCaption(iconStyleName(ui::iconColorId(preview.iconColor)).toUpper());
+    setSample(iconColorButton, ThemeChoice::IconColor);
     themingPage->update();
 }
 
@@ -1569,30 +1596,51 @@ void SettingsPanel::showThemeChoices(ThemeChoice kind, const InterfaceStyle &sty
     if (sheet)
         return;
     const bool icons = kind == ThemeChoice::Icons, palette = kind == ThemeChoice::Palette;
-    const QString name = icons ? "settingsIconTheme"
-            : palette          ? "settingsColorTheme"
-                               : "settingsTheme";
-    auto *choices = openChoiceSheet(name,
-                                    strings::get(icons             ? "settings.icon_theme"
-                                                         : palette ? "settings.palette"
-                                                                   : "settings.theme_preset"));
-    const QStringList ids = icons ? QStringList{ "monochrome", "color", "pastel", "rings" }
-            : palette             ? QStringList{ "grayscale", "blue", "sage", "sepia" }
-                                  : QStringList{ "classic", "playful", "notebook", "custom" };
-    const QString current = icons ? ui::iconStyleId(style.icons)
-            : palette             ? style.palette
-                                  : selectedTheme;
+    const bool colors = kind == ThemeChoice::IconColor;
+    QString name, current, title;
+    QStringList ids;
+    switch (kind) {
+    case ThemeChoice::Icons:
+        name = QStringLiteral("settingsIconTheme");
+        title = strings::get("settings.icon_theme");
+        ids = ui::iconStyleIds();
+        current = ui::iconStyleId(style.icons);
+        break;
+    case ThemeChoice::IconColor:
+        name = QStringLiteral("settingsIconColor");
+        title = strings::get("settings.icon_colors");
+        ids = QStringList{ "default", "monochrome", "color" };
+        current = ui::iconColorId(style.iconColor);
+        break;
+    case ThemeChoice::Palette:
+        name = QStringLiteral("settingsColorTheme");
+        title = strings::get("settings.palette");
+        ids = QStringList{ "grayscale", "blue", "sage", "sepia" };
+        current = style.palette;
+        break;
+    case ThemeChoice::Preset:
+        name = QStringLiteral("settingsTheme");
+        title = strings::get("settings.theme_preset");
+        ids = QStringList{ "classic", "playful", "notebook", "custom" };
+        current = selectedTheme;
+        break;
+    }
+    auto *choices = openChoiceSheet(name, title);
     const bool buildRows = choices->options().isEmpty();
     for (int index = 0; index < ids.size(); ++index) {
         const auto &id = ids[index];
         auto *option = buildRows ? choices->add(name + "_" + id,
-                                                icons             ? iconStyleName(id)
+                                                (icons || colors) ? iconStyleName(id)
                                                         : palette ? paletteName(id)
                                                                   : themeName(id))
                                  : choices->options()[index];
         auto preview = kind == ThemeChoice::Preset && id != "custom" ? themePreset(id) : style;
         if (icons)
             preview.icons = ui::iconStyleFromId(id);
+        if (colors)
+            preview.iconColor = ui::iconColorFromId(id);
+        if (!inputs.colorDisplay)
+            preview.iconColor = ui::IconColor::Monochrome;
         if (palette)
             preview.palette = id;
         if (buildRows) {

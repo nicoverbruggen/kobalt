@@ -288,8 +288,8 @@ protected:
         const int icon = chrome::cellIcon, chevron = chrome::selectorIcon, gap = ui::px(10);
         const int left = (width() - icon - gap - chevron) / 2;
         const auto color = pressed ? paper : ink;
-        ui::controlIcon(ui::ControlIcon::Graph, color)
-                .paint(&painter, QRect(left, (height() - icon) / 2, icon, icon));
+        ui::paintStyledIcon(painter, ui::widgetIconStyle(this), ui::ControlIcon::Graph,
+                            QRect(left, (height() - icon) / 2, icon, icon), color);
         ui::controlIcon(isChecked() ? ui::ControlIcon::Up : ui::ControlIcon::Down, color)
                 .paint(&painter,
                        QRect(left + icon + gap, (height() - chevron) / 2, chevron, chevron));
@@ -479,14 +479,15 @@ protected:
         const auto style = ui::widgetIconStyle(this);
         if (glyph == ui::ControlIcon::Typography) {
             auto face = sample;
-            painter.setPen(ui::paintIconBackground(painter, style, glyph, icon, color));
-            if (style == ui::IconStyle::Pastel || style == ui::IconStyle::Rings)
+            painter.setPen(ui::paintIconBackground(painter, style, glyph, icon, color,
+                                                   ui::tabIconColor(this)));
+            if (style != ui::IconStyle::Plain)
                 face.setPixelSize(qMax(1, face.pixelSize() * 3 / 4));
             painter.setFont(face);
             ui::drawOpticalText(painter, QRect(0, icon.top(), width(), icon.height()),
                                 QStringLiteral("Aa"), true, {});
         } else {
-            ui::paintStyledIcon(painter, style, glyph, icon, color);
+            ui::paintStyledIcon(painter, style, glyph, icon, color, ui::tabIconColor(this));
         }
         if (labelsHidden)
             return;

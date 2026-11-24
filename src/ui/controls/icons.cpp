@@ -15,29 +15,58 @@
 #include "reader_icon_vectors.h"
 
 namespace kobalt::ui {
+namespace {
+constexpr struct
+{
+    IconStyle style;
+    const char *id;
+} iconStyles[] = { { IconStyle::Plain, "plain" },     { IconStyle::Tiles, "tiles" },
+                   { IconStyle::Rings, "rings" },     { IconStyle::SoftDisc, "soft_disc" },
+                   { IconStyle::Keyline, "keyline" }, { IconStyle::InsetBadge, "inset_badge" } };
+} // namespace
+
+QStringList iconStyleIds()
+{
+    QStringList ids;
+    for (const auto &entry : iconStyles)
+        ids.append(QString::fromLatin1(entry.id));
+    return ids;
+}
+
 QString iconStyleId(IconStyle style)
 {
-    switch (style) {
-    case IconStyle::Rings:
-        return QStringLiteral("rings");
-    case IconStyle::Color:
-        return QStringLiteral("color");
-    case IconStyle::Pastel:
-        return QStringLiteral("pastel");
-    default:
-        return QStringLiteral("monochrome");
-    }
+    for (const auto &entry : iconStyles)
+        if (entry.style == style)
+            return QString::fromLatin1(entry.id);
+    return QStringLiteral("plain");
 }
 
 IconStyle iconStyleFromId(const QString &id)
 {
-    if (id == "rings")
-        return IconStyle::Rings;
-    if (id == "color")
-        return IconStyle::Color;
     if (id == "pastel")
-        return IconStyle::Pastel;
-    return IconStyle::Monochrome;
+        return IconStyle::Tiles;
+    for (const auto &entry : iconStyles)
+        if (id == QLatin1String(entry.id))
+            return entry.style;
+    return IconStyle::Plain;
+}
+
+QString iconColorId(IconColor color)
+{
+    if (color == IconColor::Variety)
+        return QStringLiteral("color");
+    if (color == IconColor::Monochrome)
+        return QStringLiteral("monochrome");
+    return QStringLiteral("default");
+}
+
+IconColor iconColorFromId(const QString &id)
+{
+    if (id == "color")
+        return IconColor::Variety;
+    if (id == "monochrome")
+        return IconColor::Monochrome;
+    return IconColor::Default;
 }
 
 IconStyle widgetIconStyle(const QWidget *widget)
@@ -47,14 +76,30 @@ IconStyle widgetIconStyle(const QWidget *widget)
         if (value.isValid())
             return static_cast<IconStyle>(value.toInt());
     }
-    return IconStyle::Monochrome;
+    return IconStyle::Plain;
 }
 
-QColor paintIconBackground(QPainter &painter, IconStyle style, ControlIcon icon, const QRect &area,
-                           const QColor &normalInk)
+IconColor tabIconColor(const QWidget *widget)
 {
-    if (style == IconStyle::Monochrome)
-        return normalInk;
+    for (; widget; widget = widget->parentWidget()) {
+        const auto value = widget->property("kobalt_icon_color");
+        if (value.isValid())
+            return static_cast<IconColor>(value.toInt());
+    }
+    return IconColor::Monochrome;
+}
+
+namespace {
+struct IconPaintColors
+{
+    QColor paper;
+    QColor ink;
+};
+
+IconPaintColors iconPaintColors(IconStyle style, ControlIcon icon, const QColor &normalInk,
+                                IconColor color)
+{
+    const bool lightInk = normalInk.lightness() > 128;
     QColor paper, ink;
     switch (icon) {
     case ControlIcon::Chapters:
@@ -87,35 +132,77 @@ QColor paintIconBackground(QPainter &painter, IconStyle style, ControlIcon icon,
         ink = QColor(35, 77, 129);
         break;
     }
-    if (style == IconStyle::Color)
-        return normalInk.lightness() > 128 ? paper : ink.lighter(128);
+    if (color == IconColor::Monochrome) {
+        ink = normalInk;
+        paper = lightInk ? QColor(62, 62, 62) : QColor(225, 225, 225);
+    } else if (color == IconColor::Default) {
+        ink = QColor(35, 86, 156);
+        paper = QColor(169, 208, 255);
+    }
+    if (color != IconColor::Monochrome) {
+        if (lightInk && style != IconStyle::Tiles)
+            ink = paper;
+        else if (style != IconStyle::Tiles && style != IconStyle::Rings
+                 && color == IconColor::Variety)
+            ink = ink.lighter(128);
+    }
+    return { paper, ink };
+}
+} // namespace
+
+QColor tabIconSwatch(ControlIcon icon, const QColor &normalInk, IconColor color)
+{
+    return iconPaintColors(IconStyle::Plain, icon, normalInk, color).ink;
+}
+
+QColor paintIconBackground(QPainter &painter, IconStyle style, ControlIcon icon, const QRect &area,
+                           const QColor &normalInk, IconColor color)
+{
+    const auto colors = iconPaintColors(style, icon, normalInk, color);
+    if (style == IconStyle::Plain)
+        return colors.ink;
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(paper);
+    painter.setBrush(colors.paper);
     const int side = qMin(area.width(), area.height());
     QRectF tile(0, 0, side, side);
     tile.moveCenter(QRectF(area).center());
-    if (style == IconStyle::Rings) {
-        ink = normalInk.lightness() > 128 ? paper : ink;
+    if (style == IconStyle::Rings || style == IconStyle::Keyline) {
         const qreal stroke = qMax(1, side / 18);
-        painter.setPen(QPen(ink, stroke));
+        painter.setPen(QPen(colors.ink, stroke));
         painter.setBrush(Qt::NoBrush);
-        painter.drawEllipse(tile.adjusted(stroke / 2, stroke / 2, -stroke / 2, -stroke / 2));
+        const auto frame = tile.adjusted(stroke / 2, stroke / 2, -stroke / 2, -stroke / 2);
+        if (style == IconStyle::Rings)
+            painter.drawEllipse(frame);
+        else
+            painter.drawRoundedRect(frame, side * .16, side * .16);
+    } else if (style == IconStyle::SoftDisc) {
+        auto tint = colors.ink;
+        tint.setAlphaF(.18);
+        painter.setBrush(tint);
+        painter.drawEllipse(tile);
+    } else if (style == IconStyle::InsetBadge) {
+        painter.setBrush(colors.ink);
+        painter.drawRoundedRect(tile, side * .18, side * .18);
     } else {
         painter.drawRoundedRect(tile, side * .28, side * .28);
     }
     painter.restore();
-    return ink;
+    if (style == IconStyle::InsetBadge)
+        return normalInk.lightness() > 128 ? Qt::black : Qt::white;
+    return colors.ink;
 }
 
 void paintStyledIcon(QPainter &painter, IconStyle style, ControlIcon icon, const QRect &area,
-                     const QColor &normalInk)
+                     const QColor &normalInk, IconColor color)
 {
-    const auto ink = paintIconBackground(painter, style, icon, area, normalInk);
-    const int pad = style == IconStyle::Rings ? qMin(area.width(), area.height()) / 5
-            : style == IconStyle::Pastel      ? qMin(area.width(), area.height()) / 9
-                                              : 0;
+    const auto ink = paintIconBackground(painter, style, icon, area, normalInk, color);
+    const int side = qMin(area.width(), area.height());
+    const int pad = style == IconStyle::Plain ? 0
+            : style == IconStyle::Rings       ? side / 5
+            : style == IconStyle::Tiles       ? side / 9
+                                              : qRound(side * .135);
     paintOpeningIcon(painter, icon, area.adjusted(pad, pad, -pad, -pad), ink);
 }
 

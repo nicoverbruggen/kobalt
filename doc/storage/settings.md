@@ -16,7 +16,8 @@ Every key below is optional and keeps settings schema 1. Missing or invalid valu
 | Key | Values | Default | Notes |
 | --- | --- | --- | --- |
 | `ui_theme` | `classic`, `playful`, `notebook`, `custom` | see notes | A missing value selects Playful for the prototype's `playful_theme: true`, Custom for a primary font override or `ui_colorful_icons: true`, and Classic otherwise. Saving replaces the prototype flag and keeps the custom primary typeface. The monospace typeface and the header and footer typeface and weight do not depend on the theme. |
-| `ui_icon_style` | `monochrome`, `color`, `pastel`, `rings` | `monochrome` | A missing value uses `pastel` when the prototype's `ui_colorful_icons` is true. |
+| `ui_icon_style` | `plain`, `tiles`, `rings`, `soft_disc`, `keyline`, `inset_badge` | `plain` | The older `pastel` style selects tiles. |
+| `ui_icon_color` | `default`, `monochrome`, `color` | `default` | A missing color uses the previous combined selection. Old colored icons, tiles and rings use Color Variety. |
 | `ui_palette` | `grayscale`, `blue`, `sage`, `sepia` | `grayscale` | Editing a theme preset replaces the saved custom font, weight and icon values together. |
 | `dark_mode` | Boolean | `false` | Dark theme for the reader and its pages. |
 | `ui_font_face` | font name | theme font | Sans-serif interface typeface, used by the Custom theme. This is the primary font override that `ui_theme` checks. At most 512 characters, as for every font key. |

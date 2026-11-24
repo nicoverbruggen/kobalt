@@ -71,7 +71,6 @@ ReaderHostServices readerHostServices()
             model.startsWith(maker, Qt::CaseInsensitive) ? model : (maker + " " + model).trimmed();
     if (result.deviceName.isEmpty())
         result.deviceName = QStringLiteral("Android");
-    result.colorDisplay = [] { return true; };
     result.systemRotation = true;
     result.showNativeReaderOptions = false;
     result.browserAvailable = [] { return true; };
@@ -123,14 +122,29 @@ ReaderHostServices readerHostServices()
         return configuration.isValid() ? qreal(configuration.getField<jfloat>("fontScale"))
                                        : qreal(1);
     };
-    const auto manufacturer = QJniObject::getStaticObjectField("android/os/Build", "MANUFACTURER",
-                                                               "Ljava/lang/String;")
-                                      .toString();
     const auto brand =
             QJniObject::getStaticObjectField("android/os/Build", "BRAND", "Ljava/lang/String;")
                     .toString();
-    result.softwarePageAnimations = manufacturer.compare("ONYX", Qt::CaseInsensitive) != 0
-            && brand.compare("ONYX", Qt::CaseInsensitive) != 0;
+    const bool boox = maker.compare("ONYX", Qt::CaseInsensitive) == 0
+            || brand.compare("ONYX", Qt::CaseInsensitive) == 0;
+    bool colorDisplay = true;
+    if (boox) {
+        // BOOX uses RGB surfaces even on grayscale panels. Some firmware identifies the
+        // commercial model in PRODUCT instead of MODEL.
+        const auto colorPanel = [](QString id) {
+            id = id.toLower().remove(' ');
+            return id.contains("color") || id == "faraday2" || id == "leaf5c" || id == "novaairc"
+                    || id == "noteair3c" || id == "noteair4c" || id == "noteair5c"
+                    || id == "tabultrac" || id == "tabultracpro" || id == "tabxc"
+                    || id == "palma2_pro_c" || id == "palma2pro";
+        };
+        const auto product = QJniObject::getStaticObjectField("android/os/Build", "PRODUCT",
+                                                              "Ljava/lang/String;")
+                                     .toString();
+        colorDisplay = colorPanel(model) || colorPanel(product);
+    }
+    result.colorDisplay = [colorDisplay] { return colorDisplay; };
+    result.softwarePageAnimations = !boox;
     result.animationSupport = [curl = result.softwarePageAnimations] {
         return curl ? PageAnimationSupport::Supported : PageAnimationSupport::Unavailable;
     };

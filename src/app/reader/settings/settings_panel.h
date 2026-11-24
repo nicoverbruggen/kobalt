@@ -68,6 +68,7 @@ struct SettingsPanelInputs
     PageAnimationSupport animationSupport = PageAnimationSupport::Unavailable;
     bool lightSupported = false, warmthSupported = false;
     bool screenBrightness = false;
+    bool colorDisplay = false;
     bool showNativeReaderOptions = true;
     bool debugProgressAvailable = false;
     bool downloadableDictionaries = true;
@@ -184,10 +185,10 @@ public:
     ui::DescribedOption *publisherPageOption = nullptr, *sideloadedFontsFirstOption = nullptr,
                         *hideTabLabelsOption = nullptr, *saveWordsOption = nullptr;
     ui::CaptionButton *themingButton = nullptr, *presetButton = nullptr, *iconThemeButton = nullptr,
-                      *paletteButton = nullptr;
+                      *iconColorButton = nullptr, *paletteButton = nullptr;
     QString selectedTheme;
     void selectTheme(const QString &theme, const InterfaceStyle &style);
-    enum class ThemeChoice { Preset, Icons, Palette };
+    enum class ThemeChoice { Preset, Icons, IconColor, Palette };
     void showThemeChoices(ThemeChoice kind, const InterfaceStyle &style,
                           std::function<void(const QString &)> chosen);
     ui::DescribedOption *wifiPowerSaverOption = nullptr;

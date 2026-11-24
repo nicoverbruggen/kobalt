@@ -180,7 +180,14 @@ protected:
                                - (arrowInk.top() + arrowInk.bottom()) / 2.0)
                 + int(metrics::chrome::returnArrowOffset);
         const QRect bounds((iconCell.width() - glyph) / 2, top, glyph, glyph);
-        ui::controlIcon(ControlIcon::Back, pressed ? paper : ink).paint(&painter, bounds);
+        if (arrowOnly) {
+            const int side = metrics::chrome::cellIcon;
+            ui::paintStyledIcon(painter, ui::widgetIconStyle(this), ControlIcon::Back,
+                                QRect((width() - side) / 2, (height() - side) / 2, side, side),
+                                pressed ? paper : ink);
+        } else {
+            ui::controlIcon(ControlIcon::Back, pressed ? paper : ink).paint(&painter, bounds);
+        }
     }
 
 private:
@@ -1664,6 +1671,7 @@ void Reader::buildSettings(QWidget *parent)
     settingsInputs.automaticBookOpeningSupported =
             services.automaticBookOpening && services.setAutomaticBookOpening;
     settingsInputs.wifiPowerSaverSupported = bool(services.turnOffWifi);
+    settingsInputs.colorDisplay = hasColorDisplay();
     settingsInputs.readerStandbySupported = services.readerStandbySupported;
     settingsInputs.debugProgressAvailable = bool(services.development.simulateProgress);
     auto *settings = new kobalt::reader::SettingsPanel(parent, settingsInputs);
@@ -1943,6 +1951,16 @@ void Reader::connectSettingsPage(SettingsPage section)
                                            const auto icons = ui::iconStyleFromId(id);
                                            if (themeDraft.icons != icons) {
                                                themeDraft.icons = icons;
+                                               markThemeCustom();
+                                           }
+                                       });
+        });
+        connect(settings->iconColorButton, &QPushButton::clicked, this, [this, settings] {
+            settings->showThemeChoices(SettingsPanel::ThemeChoice::IconColor, themeDraft,
+                                       [this](const QString &id) {
+                                           const auto color = ui::iconColorFromId(id);
+                                           if (themeDraft.iconColor != color) {
+                                               themeDraft.iconColor = color;
                                                markThemeCustom();
                                            }
                                        });

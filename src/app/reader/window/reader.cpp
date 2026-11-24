@@ -785,7 +785,7 @@ void Reader::sleepReader(bool externalScreenVisible)
     sleepSave = SleepSave::Waiting;
     sleepSavePosition = session->state().value("position").toString();
     clearPendingExit();
-    const bool color = colorAnnotations();
+    const bool color = hasColorDisplay();
     if (externalScreenVisible)
         sleepNeedsImageCleanup = true;
     else if (viewingImage)

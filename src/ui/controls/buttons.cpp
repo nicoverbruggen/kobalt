@@ -94,10 +94,10 @@ void Button::paintEvent(QPaintEvent *)
                     : (iconLabelGap ? iconLabelGap : px(12));
             const auto paintIcon = [&](const QRect &area) {
                 const auto tab = property("reader_tab_icon");
-                const auto style = tab.isValid() ? widgetIconStyle(this) : IconStyle::Monochrome;
-                if (isEnabled() && style != IconStyle::Monochrome) {
+                const auto style = tab.isValid() ? widgetIconStyle(this) : IconStyle::Plain;
+                if (isEnabled() && tab.isValid()) {
                     paintStyledIcon(painter, style, ControlIcon(tab.toInt()), area,
-                                    painter.pen().color());
+                                    painter.pen().color(), tabIconColor(this));
                     return;
                 }
                 icon().paint(&painter, area, Qt::AlignCenter,
@@ -192,9 +192,8 @@ void Button::paintEvent(QPaintEvent *)
         const QSize glyph = toolbar ? iconSize() * detail::iconScale : iconSize();
         const QRect bounds((width() - glyph.width()) / 2, (height() - glyph.height()) / 2,
                            glyph.width(), glyph.height());
-        const auto style =
-                toolbar && hasConfiguredIcon ? widgetIconStyle(this) : IconStyle::Monochrome;
-        if (style != IconStyle::Monochrome) {
+        const auto style = toolbar && hasConfiguredIcon ? widgetIconStyle(this) : IconStyle::Plain;
+        if (style != IconStyle::Plain) {
             paintStyledIcon(painter, style, configuredIcon.glyph, bounds, active ? paper : ink);
         } else {
             icon().paint(&painter, bounds, Qt::AlignCenter, QIcon::Normal,
@@ -622,7 +621,6 @@ void CaptionButton::paintEvent(QPaintEvent *)
                          QRect(chrome::inset - px(7), (height() - chrome::cellIcon) / 2 + px(1),
                                chrome::cellIcon, chrome::cellIcon));
         const int previewWidth = rowSample ? rowSample->width()
-                : previewIcons             ? 2 * chrome::tabIcon + chrome::tabGap
                 : previewFace.isEmpty()    ? 0
                                            : int(px(88));
         const int textWidth = qMax(0,
@@ -662,15 +660,7 @@ void CaptionButton::paintEvent(QPaintEvent *)
                     painter, QRect(left, top + titleHeight + px(12), textWidth, descriptionHeight),
                     description);
         }
-        if (previewIcons) {
-            int x = width() - chrome::actionRight - previewWidth;
-            for (auto glyph : { ControlIcon::Compass, ControlIcon::Bookmark }) {
-                const int side = chrome::tabIcon;
-                paintStyledIcon(painter, previewStyle, glyph,
-                                QRect(x, (height() - side) / 2, side, side), labelInk(this));
-                x += side + chrome::tabGap;
-            }
-        } else if (!rowSample && previewWidth) {
+        if (!rowSample && previewWidth) {
             painter.setFont(previewFont);
             drawOpticalText(
                     painter,
@@ -864,9 +854,9 @@ void CellButton::paintCell(bool fillWhenChecked, int glyphOffset)
     const auto paintGlyph = [this, &painter, glyphOffset](const QRect &bounds,
                                                           const QColor &color) {
         if (glyphMask.isNull()) {
-            const auto style = property("themed_icon").toBool() ? widgetIconStyle(this)
-                                                                : IconStyle::Monochrome;
-            if (style == IconStyle::Monochrome)
+            const auto style =
+                    property("themed_icon").toBool() ? widgetIconStyle(this) : IconStyle::Plain;
+            if (style == IconStyle::Plain)
                 controlIcon(glyph, color).paint(&painter, bounds.translated(glyphOffset, 0));
             else
                 paintStyledIcon(painter, style, glyph, bounds.translated(glyphOffset, 0), color);

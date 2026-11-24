@@ -5895,8 +5895,14 @@ private slots:
             QTRY_VERIFY(fixture.visible(popup.constData()));
             auto *overlay = static_cast<ui::ModalOverlay *>(fixture.widget(popup.constData()));
             auto *card = overlay->card();
+            auto *titleLabel = fixture.widget(title.constData());
+            QVERIFY(titleLabel);
             QVERIFY(fixture.press(title.constData()));
-            QVERIFY(fixture.click(card, QPoint(card->width() / 2, 1)));
+            QVERIFY(fixture.visible(popup.constData()));
+            // Tap inside the heading padding so the preview's scaling cannot round outside the card.
+            const QPoint padding(card->rect().center().x(),
+                                 titleLabel->mapTo(card, QPoint()).y() / 2);
+            QVERIFY(fixture.click(card, padding));
             QCoreApplication::processEvents();
             QVERIFY(fixture.visible(popup.constData()));
             const QPoint backdrop(card->x() / 2, card->y() / 2);
@@ -8923,8 +8929,12 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(fixture.visible("navigationText"));
         QVERIFY(fixture.press("navigationText"));
         QTRY_VERIFY(fixture.visible("textSize"));
-        auto *size = fixture.widget("textSize");
-        QVERIFY(fixture.click(size, { 0, size->height() / 2 }));
+        auto *size = qobject_cast<QSlider *>(fixture.widget("textSize"));
+        QVERIFY(size);
+        // Tap the first stop, clear of the widget edge after preview scaling.
+        const QPoint minimum(ui::metrics::control::sliderInset, size->rect().center().y());
+        QVERIFY(fixture.click(size, minimum));
+        QCOMPARE(size->value(), size->minimum());
         QVERIFY(fixture.press("readingPage"));
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         QTRY_VERIFY(fixture.state().value("font_pixels").toInt() < originalSize);

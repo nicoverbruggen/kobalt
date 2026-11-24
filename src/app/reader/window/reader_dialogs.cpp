@@ -727,7 +727,7 @@ void Reader::showUpdateOffer(const QString &version, std::function<void()> insta
     session->cancelPendingTurn();
     auto *choice = new ui::ChoiceModal(this,
                                        { strings::get("about.available_notice").arg(version),
-                                         strings::get("about.update_title"),
+                                         strings::get("about.available_title"),
                                          {} },
                                        { strings::get("about.update_not_now"), "updateNotNow" },
                                        { strings::get("about.update_now"), "updateNow" });

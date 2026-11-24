@@ -271,6 +271,7 @@
 "about.daily" = "Daily";
 "about.automatic_updates_off_detail" = "Only check when you tap “Check for updates now”.";
 "about.automatic_updates_detail" = "Check once a day when you open a book with Wi-Fi connected.";
+"about.available_title" = "An update for Kobalt is available";
 "about.available_notice" = "Kobalt %1 is available. Updating saves your reading progress and restarts your Kobo.";
 "about.update_not_now" = "Not Now";
 "about.update_now" = "Update Now";

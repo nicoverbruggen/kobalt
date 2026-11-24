@@ -447,7 +447,7 @@ void forgetHomeSleepScreen()
     if (activeCoordinator)
         activeCoordinator->forgetSleepScreen();
     else if (!NativeLifecycle::suspended() && NativeLifecycle::nativeSessionSaveAllowed()) {
-        const auto path = storage::Paths{ QString::fromLatin1(configDir) }.sleepScreen();
+        const auto path = storage::Paths{ QString::fromLatin1(profileDir) }.sleepScreen();
         storage::queueSleepSnapshotWork(path, [path] { storage::removeSleepSnapshot(path); });
     }
 }

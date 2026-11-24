@@ -15,9 +15,9 @@ Tap the left or right third of the page to turn pages, or swipe. Tap the
 middle or the title for the menus. The bottom tabs open Chapters, Text,
 Layout, Light, Stats and Search. Settings is at the top.
 
-Fonts and their manifest are in assets/. Global preferences are in
-reader-settings.json. Book settings, positions, bookmarks and annotations
-are in kobalt.sqlite. Kobalt also saves your position to Nickel when you
+Fonts and their manifest are in releases/current/package/assets/. Global
+preferences are in userdata/settings.json. Book settings, positions,
+bookmarks and annotations are in userdata/kobalt.sqlite. Kobalt also saves your position to Nickel when you
 leave a book. Existing saved data is imported after an upgrade. Original
 files are kept in migration-backup/; keep that backup until you have
 checked your books. If saved data is damaged or comes from a newer

@@ -74,7 +74,7 @@ struct ReaderEnvironment
         }
 #endif
 #ifdef KOBALT_SCENARIO_PLAYER
-        const auto checks = scenario::checkProfile(paths.directory);
+        const auto checks = scenario::checkProfile(QString::fromLatin1(configDir));
         if (!checks.isEmpty())
             paths.directory = checks;
 #endif

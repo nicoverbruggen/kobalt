@@ -79,6 +79,7 @@ struct ReaderFrame
     // Source identity of the painted page, independent of later slice preparation.
     QString pageStart, printedPage, printedPosition;
     qint64 totalWords = -1, mainWords = -1;
+    bool mainTextPagesEstimated = false;
     QString nativePosition, nativePositionError;
     QImage cover;
     QStringList fonts;
@@ -469,6 +470,8 @@ public:
     QString currentPrintedPage() const { return frame.printedPage; }
     QString displayPageLabel(int absolute, const QString &style) const;
     QString displayBookPosition(const QString &style) const;
+
+    bool mainPagesEstimated() const { return frame.mainTextPagesEstimated || bookPagesEstimated(); }
 
     int mainPages() const { return qMax(0, lastMainPage() - firstMainPage() + 1); }
 

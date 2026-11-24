@@ -201,15 +201,21 @@ void captureChapters(ReaderFrame &result, Engine &engine, const std::function<bo
     const double fraction = engine.bookFraction();
     const auto rough = fraction >= 0 ? engine.roughPages() : Engine::RoughPages{};
     const bool wholeBookReady = fraction >= 0 && engine.fullDocumentReady();
+    result.mainTextPagesEstimated = false;
     QVector<int> bounds;
     if (!first.isEmpty() || !after.isEmpty()) {
         const QStringList positions{ first, after };
         // Once the chapter shows the exact whole-book page, measure its main-text
         // offset and total in the same layout.
-        if (wholeBookReady && rough.pages > 0 && !rough.pagesEstimated)
-            bounds = engine.wholeBookPages(positions, current, true);
+        if (rough.pages > 0 && !rough.pagesEstimated) {
+            bounds = wholeBookReady ? engine.wholeBookPages(positions, current, true)
+                                    : engine.countedSpineBoundaryPages(first, after);
+        }
         if (bounds.size() != positions.size() || (!first.isEmpty() && bounds[0] <= 0)
             || (!after.isEmpty() && bounds[1] <= 0)) {
+            // A saved page map can know the whole total before the full layout
+            // is ready to place the main-text anchors on their exact pages.
+            result.mainTextPagesEstimated = fraction >= 0;
             auto chapterBounds = engine.bookPages(positions, current, true);
             for (int i = 0; i < qMin(bounds.size(), chapterBounds.size()); ++i) {
                 if (bounds[i] > 0)
@@ -459,7 +465,10 @@ bool ReaderSession::publishPageEstimate(Engine &engine, const std::function<bool
                 // estimate goes with the next save.
                 // Ticks come once, from the prepared whole book: show them then.
                 const bool newTicks = frame.chapterTicks != estimate.chapterTicks;
-                bool changed = frame.chapters != estimate.chapters || newTicks
+                const bool mainPagePrecisionChanged =
+                        frame.mainTextPagesEstimated != estimate.mainTextPagesEstimated;
+                bool changed = mainPagePrecisionChanged || frame.chapters != estimate.chapters
+                        || newTicks
                         || frame.chapterGraph != estimate.chapterGraph
                         || frame.totalWords != estimate.totalWords
                         || frame.mainWords != estimate.mainWords
@@ -476,6 +485,7 @@ bool ReaderSession::publishPageEstimate(Engine &engine, const std::function<bool
                 frame.chapterGraph = estimate.chapterGraph;
                 frame.totalWords = estimate.totalWords;
                 frame.mainWords = estimate.mainWords;
+                frame.mainTextPagesEstimated = estimate.mainTextPagesEstimated;
                 frame.contentsSelection = estimate.contentsSelection;
                 frame.graphSelection = estimate.graphSelection;
                 // Refresh for the first count, the exact count, or new spread labels.
@@ -496,7 +506,7 @@ bool ReaderSession::publishPageEstimate(Engine &engine, const std::function<bool
                 // Saved locations can move to another spread even if both totals are the same.
                 if (changed
                     && (shownCounts == 0 || step || newBookPages || newTicks
-                        || wasCounting != guard->paginationPending())
+                        || mainPagePrecisionChanged || wasCounting != guard->paginationPending())
                     && guard->updated)
                     guard->updated();
             },
@@ -3129,7 +3139,7 @@ QString ReaderSession::displayBookPosition(const QString &style) const
         return screenLabel(label, usePublisherPageNumbers);
     return strings::get(usePublisherPageNumbers ? "stats.screen_of" : "stats.page_of")
             .arg(label)
-            .arg(headerfooter::pageTotal(mainPages(), bookPagesEstimated()));
+            .arg(headerfooter::pageTotal(mainPages(), mainPagesEstimated()));
 }
 
 void ReaderSession::chapterBoundaryActions(
@@ -3270,6 +3280,7 @@ void ReaderSession::setChapters(QVector<ChapterTarget> contents, QVector<Chapter
                             guard->frame.chapterGraph = result.chapterGraph;
                             guard->frame.totalWords = result.totalWords;
                             guard->frame.mainWords = result.mainWords;
+                            guard->frame.mainTextPagesEstimated = result.mainTextPagesEstimated;
                             guard->frame.contentsSelection = result.contentsSelection;
                             guard->frame.graphSelection = result.graphSelection;
                             for (auto it = result.state.begin(); it != result.state.end(); ++it)

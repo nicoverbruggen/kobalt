@@ -231,6 +231,8 @@ public:
     QVector<int> wholeBookPages(const QStringList &positions,
                                 const std::function<bool()> &current = {},
                                 bool rangeEndpoints = false) const override;
+    QVector<int> countedSpineBoundaryPages(const QString &first,
+                                           const QString &after) const override;
     int wholeBookPageCount() const override;
     QVector<ChapterLink> wholeBookChapters() const override;
     void prepareWholeBookText(const QString &first, const QString &after,

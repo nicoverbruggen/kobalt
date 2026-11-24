@@ -1446,6 +1446,29 @@ QVector<int> EngineDocument::wholeBookPages(const QStringList &positions,
     return {};
 }
 
+QVector<int> EngineDocument::countedSpineBoundaryPages(const QString &first,
+                                                        const QString &after) const
+{
+    // Two spine items can share a spread, so per-item counts do not identify
+    // the exact page of both sides of a boundary in two-column reading.
+    if (windowFirst_ < 0 || columns_ != 1 || !source_)
+        return {};
+    const auto &map = pageMap();
+    if (!map.counted())
+        return {};
+    const auto boundary = [&map](const QString &position, bool end) {
+        bool atStart = false;
+        const int item = spineItemIndex(position, &atStart);
+        if (!atStart || item < 0 || item >= map.items())
+            return -1;
+        const int before = qRound(map.pagesBefore(item));
+        if (end)
+            return before > 0 ? before : -1;
+        return map.itemPages(item) > 0 ? before + 1 : -1;
+    };
+    return { boundary(first, false), boundary(after, true) };
+}
+
 int EngineDocument::wholeBookPageCount() const
 {
     if (windowFirst_ < 0)

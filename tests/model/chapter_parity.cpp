@@ -1993,6 +1993,32 @@ void mainTextPagesAfterMarginChange()
                     && !chapter.state.value("rough_pages_estimated").toBool() && total > 0,
             "The chapter must show exact book pages before adoption");
 
+    // A reopen can restore the exact whole-book total while the chapter
+    // still only has estimated pages for the custom main-text boundaries.
+    EngineDocument reopened(test::readerFonts());
+    setChapterModeOverride(1);
+    require(book.open(reopened, reader.state(), &error), qPrintable(error));
+    setChapterModeOverride(-1);
+    reopened.mainTextMarks = reader.mainTextMarks;
+    ReaderFrame restored;
+    captureChapters(restored, reopened);
+    require(restored.state.value("rough_pages").toInt() == total
+                    && !restored.state.value("rough_pages_estimated").toBool()
+                    && !restored.state.value("whole_book_ready").toBool(),
+            "Reopening must restore the exact whole-book count without its full layout");
+    require(restored.mainTextPagesEstimated,
+            "An exact whole-book count cannot make estimated main-text boundaries exact");
+    require(reopened.prepareFullDocument({}) == Engine::FullDocument::Ready,
+            "Cannot prepare the whole book after reopening");
+    ReaderFrame prepared;
+    captureChapters(prepared, reopened);
+    require(!prepared.mainTextPagesEstimated
+                    && prepared.state.value("main_text_first")
+                            == chapter.state.value("main_text_first")
+                    && prepared.state.value("main_text_last")
+                            == chapter.state.value("main_text_last"),
+            "The reopened main-text count must become exact when the layout is ready");
+
     require(reader.setChapterMode(false, {}, viewport), "Cannot adopt the prepared whole book");
     ReaderFrame adopted;
     captureChapters(adopted, reader);

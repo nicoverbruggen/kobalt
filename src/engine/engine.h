@@ -346,6 +346,14 @@ public:
         return partOfBook() ? QVector<int>{} : bookPages(positions, current, rangeEndpoints);
     }
 
+    // Exact pages recoverable from a counted spine map without the whole layout.
+    // A start names the first page of its item. An exclusive end names the
+    // last page before its item. Unset or unresolved boundaries return -1.
+    virtual QVector<int> countedSpineBoundaryPages(const QString &, const QString &) const
+    {
+        return {};
+    }
+
     // The page count of that layout, or 0 when there is none.
     virtual int wholeBookPageCount() const { return partOfBook() ? 0 : pages(); }
 

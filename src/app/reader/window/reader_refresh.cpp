@@ -911,10 +911,11 @@ void Reader::updateGraph()
     const bool volume = statsUseWholeVolume();
     const int pages = volume ? session->bookPages() : session->mainPages();
     const int page = volume ? session->bookPage() : session->mainPage();
-    chapterGraph->setProgress(session->chapterTitle(), session->chapterPage(),
-                              session->chapterPages(), nextPages, qBound(0, page, qMax(0, pages)),
-                              pages, session->statsPercent(volume), session->bookPagesEstimated(),
-                              publisherPagesEnabled());
+    chapterGraph->setProgress(
+            session->chapterTitle(), session->chapterPage(), session->chapterPages(), nextPages,
+            qBound(0, page, qMax(0, pages)), pages, session->statsPercent(volume),
+            volume ? session->bookPagesEstimated() : session->mainPagesEstimated(),
+            publisherPagesEnabled());
 }
 
 void Reader::updateBatteryIndicators(const BatteryStatus &battery)

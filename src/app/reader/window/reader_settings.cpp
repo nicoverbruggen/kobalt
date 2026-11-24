@@ -116,6 +116,7 @@ kobalt::headerfooter::Values Reader::chromeValues(ChromeFields fields)
     if (values.pages > 0) {
         values.page = session->mainPage() + 1;
         values.pages = session->mainPages();
+        values.pagesEstimated = session->mainPagesEstimated();
         if (values.page <= 0 || values.page > values.pages)
             values.matterPage =
                     session->displayPageLabel(session->bookPage(), secondaryNumberStyle());

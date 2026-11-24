@@ -23573,6 +23573,26 @@ int main(int argc, char **argv)
     const bool watching = argc == 2 && qstrcmp(argv[1], "--watch") == 0;
     if (!watching)
         qputenv("QT_QPA_PLATFORM", "minimal:enable_fonts:freetype");
+    QString perfCpus;
+    if (argc == 3 && qstrcmp(argv[1], "--perf") == 0) {
+#ifdef Q_OS_LINUX
+        QProcess pin;
+        pin.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+        pin.start(QStringLiteral("sh"),
+                  { QStringLiteral(KOBALT_SOURCE_ROOT "/platforms/eval/perf-cpus.sh"),
+                    QStringLiteral("--pin-parent") });
+        if (!pin.waitForFinished() || pin.exitStatus() != QProcess::NormalExit || pin.exitCode())
+            return 2;
+        perfCpus = QString::fromLatin1(pin.readAllStandardOutput()).trimmed();
+        if (perfCpus.isEmpty())
+            return 2;
+#else
+        if (!qEnvironmentVariableIsEmpty("KOBALT_PERF_CPUS")) {
+            qCritical() << "Exact benchmark CPU selection requires Linux";
+            return 2;
+        }
+#endif
+    }
     FontCopies fontCopies;
     copies = &fontCopies;
     GuardedApplication app(argc, argv);
@@ -23633,7 +23653,7 @@ int main(int argc, char **argv)
             return 2;
         }
         // The event loop's end stops the engine worker before the process exits.
-        QTimer::singleShot(0, &app, [&] { app.exit(perf::run(arguments.at(2))); });
+        QTimer::singleShot(0, &app, [&] { app.exit(perf::run(arguments.at(2), perfCpus)); });
         return app.exec();
     }
     if (arguments.size() == 3 && arguments.at(1) == "--regression") {

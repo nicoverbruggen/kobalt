@@ -922,8 +922,8 @@ if(BUILD_TESTING)
             -P "${KOBALT_ROOT}/platforms/validation-record.cmake"
         DEPENDS kobalt-desktop-tests USES_TERMINAL VERBATIM)
     # Timings come from one process at a time; KOBALT_PERF_FILTER and
-    # KOBALT_PERF_REPETITIONS narrow or lengthen a run. taskpolicy keeps the
-    # process on one kind of core, so repeated runs agree.
+    # KOBALT_PERF_REPETITIONS narrow or lengthen a run. macOS taskpolicy reduces
+    # scheduling variation. Linux --perf sets affinity before starting Qt.
     set(perf_executable "$<TARGET_FILE:kobalt-desktop-tests>")
     set(perf_arguments "--perf;${CMAKE_BINARY_DIR}/perf/perf.json")
     if(APPLE)

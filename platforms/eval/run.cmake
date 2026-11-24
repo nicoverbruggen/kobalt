@@ -56,6 +56,19 @@ endif()
 if(NOT DEFINED PARTS)
     set(PARTS ${default_parts})
 endif()
+# Launch historical subjects under the same affinity as current binaries.
+set(perf_command)
+set(perf_cpus "")
+if("perf" IN_LIST PARTS)
+    if(desktop_platform STREQUAL "linux")
+        set(pin sh "${CMAKE_CURRENT_LIST_DIR}/perf-cpus.sh")
+        execute_process(COMMAND ${pin} OUTPUT_VARIABLE perf_cpus
+            OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+        set(perf_command "${CMAKE_COMMAND}" -E env "KOBALT_PERF_CPUS=${perf_cpus}" ${pin})
+    elseif(NOT "$ENV{KOBALT_PERF_CPUS}" STREQUAL "")
+        message(FATAL_ERROR "Exact benchmark CPU selection requires Linux")
+    endif()
+endif()
 if(NOT DEFINED RUNS)
     set(RUNS ${default_runs})
 endif()
@@ -343,7 +356,7 @@ if("perf" IN_LIST PARTS)
     set(output "${source}/build/desktop-${desktop_platform}-perf/perf/perf.json")
     foreach(index RANGE 1 ${RUNS})
         file(REMOVE "${output}")
-        execute_process(COMMAND "${CMAKE_COMMAND}" --build --preset ${desktop_platform}-perf WORKING_DIRECTORY "${desktop}"
+        execute_process(COMMAND ${perf_command} "${CMAKE_COMMAND}" --build --preset ${desktop_platform}-perf WORKING_DIRECTORY "${desktop}"
             RESULT_VARIABLE result OUTPUT_FILE "${partial}/perf-${index}.log" ERROR_FILE "${partial}/perf-${index}.log")
         if(result STREQUAL "0" AND EXISTS "${output}")
             file(RENAME "${output}" "${partial}/perf-${index}.json")
@@ -401,7 +414,7 @@ file(WRITE "${partial}/meta.json" "{
   \"perf_failures\": ${perf_failures}, \"device_failures\": [${device_failures_json}],
   \"device_filter\": ${DEVICE_FILTER_json}, \"qt\": ${QT_PREFIX_json},
   \"host\": {\"hw_model\": ${model_json}, \"cpu\": ${cpu_json}, \"cores\": \"${cores}\", \"os\": ${os_json},
-            \"power\": \"${power}\", \"low_power_mode\": ${low_power}, \"load_start\": ${load_json}},
+            \"power\": \"${power}\", \"low_power_mode\": ${low_power}, \"perf_cpus\": \"${perf_cpus}\", \"load_start\": ${load_json}},
   \"durations_s\": {${durations}}
 }
 ")

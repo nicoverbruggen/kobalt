@@ -59,7 +59,9 @@ The report compares each timing metric as the median of the process medians. A s
 
 `touched_by` lists the changed files under a metric's source paths. A flagged metric that no changed file touches is reported as unexpected.
 
-Each performance process runs under `taskpolicy -t 0 -l 0`. Without it, macOS moves whole processes between fast and slow cores, and medians of the same build differed by up to 70% on the measured Mac. With it, they stayed within about 20%, mostly within 10%. Timings compare only on the same machine. The report tells you to measure again when the machine model, the power source or Low Power Mode differs between the runs. Do not run builds or other heavy work during a run.
+Linux pins each performance process and its worker threads to the first logical CPU allowed by the host. To select CPUs, set `KOBALT_PERF_CPUS=2` or a list such as `KOBALT_PERF_CPUS=2-3,6` on both runs. The runner checks the effective CPU list and records it in the run metadata. The comparator skips timings from different CPU lists and fails the resource gate for those comparisons. In a virtual machine the IDs identify guest CPUs.
+
+On macOS each performance process launched by the preset runs under `taskpolicy -t 0 -l 0`. This leaves individual core placement to macOS. Without it, macOS moves whole processes between fast and slow cores, and medians of the same build differed by up to 70% on the measured Mac. With it, they stayed within about 20%, mostly within 10%. Timings compare only on the same machine. The report tells you to measure again when the machine model, the power source or Low Power Mode differs between the runs. Do not run builds or other heavy work during a run.
 
 ## Machine load
 

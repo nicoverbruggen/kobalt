@@ -382,7 +382,7 @@ int watch()
 }
 
 // Writes OUTPUT only when every selected scenario completed.
-int run(const QString &output)
+int run(const QString &output, const QString &perfCpus)
 {
     QTemporaryDir logs(QDir::tempPath() + "/kobalt-perf-XXXXXX");
     if (!logs.isValid())
@@ -435,6 +435,7 @@ int run(const QString &output)
                               { "version", KOBALT_VERSION },
                               { "qt", qVersion() },
                               { "build_type", KOBALT_BUILD_TYPE },
+                              { "perf_cpus", perfCpus },
                               { "repetitions", repetitions },
                               { "filter", filter },
                               { "duration_s", timer.elapsed() / 1000.0 },

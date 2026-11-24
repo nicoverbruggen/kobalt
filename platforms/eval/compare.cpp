@@ -546,6 +546,9 @@ QJsonObject resourceGate(const Run &base, const Run &target, const QJsonObject &
 {
     const auto before = resourceScenarios(base), after = resourceScenarios(target);
     QStringList failures;
+    const auto comparisonError = perf["comparison_error"].toString();
+    if (!comparisonError.isEmpty())
+        failures << comparisonError;
     int checked = 0;
     for (auto it = before.begin(); it != before.end(); ++it)
         if (!after.contains(it.key()))
@@ -618,6 +621,19 @@ QJsonObject compareMetrics(const Run &base, const Run &target, bool device,
                         + " results."
               << "";
         return { { "compared", false } };
+    }
+    if (!device) {
+        const auto baseCpus = base.meta["host"].toObject()["perf_cpus"].toString();
+        const auto targetCpus = target.meta["host"].toObject()["perf_cpus"].toString();
+        if (baseCpus != targetCpus) {
+            const auto label = [](const QString &cpus) {
+                return cpus.isEmpty() ? QStringLiteral("unrecorded or unpinned") : cpus;
+            };
+            const auto error = QString("Performance CPU affinity differs: base %1, target %2.")
+                                       .arg(label(baseCpus), label(targetCpus));
+            lines << error << "";
+            return { { "compared", false }, { "comparison_error", error } };
+        }
     }
     lines << "| Metric | Base | Target | Ratio | Spread | Verdict | Touched by |"
           << "|---|---:|---:|---:|---:|---|---|";
@@ -854,19 +870,23 @@ int main(int argc, char **argv)
         summary << "- " + flag.toString();
     const bool timed = report["perf"].toObject()["compared"].toBool()
             || report["device"].toObject()["compared"].toBool();
+    const auto perfError = report["perf"].toObject()["comparison_error"].toString();
     const auto gate = report["gate"].toObject()["verdict"].toString();
     if (gate != "not measured")
         lines.insert(5, QString("Resource gate: %1.\n").arg(gate));
     lines.insert(5,
-                 !failed.isEmpty() ? "Evaluation contains failed or missing results.\n"
-                         : !timed  ? "Timings were not compared: a run has no timing results.\n"
-                         : summary.isEmpty() ? "No timing changes beyond the noise bands.\n"
-                                             : "Metrics to review:\n\n" + summary.join('\n') + "\n");
+                 !failed.isEmpty()              ? "Evaluation contains failed or missing results.\n"
+                         : !perfError.isEmpty() ? perfError + "\n"
+                         : !timed ? "Timings were not compared: a run has no timing results.\n"
+                         : summary.isEmpty()
+                         ? "No timing changes beyond the noise bands.\n"
+                         : "Metrics to review:\n\n" + summary.join('\n') + "\n");
     report["flags"] = flags;
     // Two runs of the same subject show how far each metric moves by itself.
     // Each band allows 1.5 times the largest such move on a ratio scale, and at
     // least 5%. Comparisons use the bands once three pairs are recorded.
-    if (parser.isSet("record-calibration") && !parser.value("calibration").isEmpty()) {
+    if (parser.isSet("record-calibration") && !parser.value("calibration").isEmpty()
+        && perfError.isEmpty()) {
         auto observed = calibration["observed"].toObject();
         QJsonObject bands;
         for (const auto *section : { "perf", "device" })

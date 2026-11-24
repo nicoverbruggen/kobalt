@@ -38,7 +38,7 @@ QString child(const QString &directory, const QString &name)
 
 QString Paths::preferences() const
 {
-    return child(directory, "reader-settings.json");
+    return child(directory, preferencesFile);
 }
 
 QString Paths::syncAccount() const

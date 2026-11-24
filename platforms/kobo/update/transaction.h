@@ -1,0 +1,23 @@
+#pragma once
+#include "progress.h"
+#include "platform/api/update_channel.h"
+#include <QString>
+#include <functional>
+
+namespace kobalt::update {
+bool hasUpdateApi();
+enum class Operation { Check, Update, Prepare, Start, Accept, Recover };
+enum class State { Failed, Current, Available, Restart, Trial, Recovered, Done };
+
+struct Result
+{
+    State state = State::Failed;
+    QString detail;
+    QString releaseId;
+};
+
+// Called off the GUI thread with exclusive access to the reader profile.
+Result transact(const QString &root, Operation operation, const QString &confirmation = {},
+                const std::function<bool()> &storageAvailable = {}, const Progress &progress = {},
+                UpdateChannel channel = UpdateChannel::Beta);
+} // namespace kobalt::update

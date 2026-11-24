@@ -1,3 +1,4 @@
+#include "../common/uninstall_marker.h"
 #include "display_format.h"
 #include "../common/diagnostics.h"
 #include "../common/sync_exclusion.h"
@@ -34,6 +35,15 @@
 #  include <cerrno>
 #  include <fcntl.h>
 #  include <unistd.h>
+#endif
+
+#ifdef KOBALT_PACKAGE_READER
+static bool coreInitialized = false;
+
+extern "C" Q_DECL_EXPORT bool kobaltCoreReady()
+{
+    return coreInitialized;
+}
 #endif
 
 namespace {
@@ -105,7 +115,7 @@ void kobalt_unplugged(void *manager)
 bool enabled()
 {
 #ifdef KOBALT_READER_HARDWARE
-    return QFile::exists(KOBALT_CONFIG_DIR "/uninstall");
+    return QFile::exists(KOBALT_CONFIG_DIR "/" KOBALT_UNINSTALL_MARKER);
 #else
     return QFile::exists("/instance/kobalt-enabled");
 #endif
@@ -269,7 +279,7 @@ bool uninstall()
     const bool startup = remove(startupPath);
     // Give Kobalt's folder back to Nickel's library scan.
     kobalt::nickel::excludeKobaltFolder(false);
-    return remove(KOBALT_CONFIG_DIR "/uninstall") && active && startup;
+    return remove(KOBALT_CONFIG_DIR "/" KOBALT_UNINSTALL_MARKER) && active && startup;
 }
 #endif
 // Startup owns no book request. An opener retries on its original stack, so
@@ -360,6 +370,10 @@ public:
                     },
                     kobalt::NativeLifecycle::stockStorageGeneration);
         }
+#ifdef KOBALT_PACKAGE_READER
+        if (!environment().interface())
+            return;
+#endif
         if (controller)
             return;
         if (!nativeInitialized && !nativeFinishing && kobalt::nickel::nativeStartupReady()) {
@@ -602,6 +616,11 @@ int initialize()
                               alternativeEnabled);
     environment().assetsChanged = updatePrerendering;
     startup->start();
+#ifdef KOBALT_PACKAGE_READER
+    // The bootstrap can now leave recovery to the core, even if the reader
+    // package fails its separate startup check.
+    coreInitialized = true;
+#endif
     kobalt::diagnostic("startup-listening");
     return 0;
 }

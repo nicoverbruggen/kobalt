@@ -1,3 +1,4 @@
+#include "../common/uninstall_marker.h"
 #include "private_functions.h"
 #include "hooks.h"
 #include "platforms/kobo/common/nickelfix.h"
@@ -292,7 +293,7 @@ static nh_hook readerHooks[] = {
 static nh_info info = { .name = "Kobalt",
                         .desc = "Native CREngine reader",
                         .uninstall_flag = KOBALT_CONFIG_DIR "/uninstall-now",
-                        .uninstall_xflag = KOBALT_CONFIG_DIR "/uninstall",
+                        .uninstall_xflag = KOBALT_CONFIG_DIR "/" KOBALT_UNINSTALL_MARKER,
                         .failsafe_delay = 3 };
 NickelHook(.init = initializeReaderHooks, .info = &info, .hook = readerHooks,
            .uninstall = uninstallReader);

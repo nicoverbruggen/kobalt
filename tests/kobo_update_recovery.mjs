@@ -1,0 +1,107 @@
+// Each worker exits before the next starts, as it would across a Nickel restart.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+const [worker, build] = process.argv.slice(2);
+const root = await mkdtemp(join(build, 'ota-recovery-'));
+const dir = path => mkdir(join(root, path), { recursive: true });
+const read = path => readFile(join(root, path), 'utf8');
+const put = (path, contents) => writeFile(join(root, path), contents);
+const run = (op, ...args) => execFileSync(worker, [op, root, ...args], { encoding: 'utf8' }).trim();
+const database = join(root, 'userdata/kobalt.sqlite');
+const sql = statement => execFileSync('sqlite3', [database, statement], { encoding: 'utf8' }).trim();
+const library = 'package/libraries/reader';
+const stage = async version => {
+    await dir('releases/incoming/package/libraries');
+    await put('releases/incoming/' + library, version);
+};
+try {
+    await dir('releases/current');
+    await dir('cache');
+    await put('cache/obsolete', 'cached data');
+    await put('reader-settings.json', '{"fontSize":22}');
+    await put('last-boot.json', '{"book":"first"}');
+    await symlink('missing-target', join(root, 'broken-profile-entry'));
+    assert.throws(() => run('start'));
+    await assert.rejects(read('userdata/settings.json'), { code: 'ENOENT' });
+    await rm(join(root, 'broken-profile-entry'));
+    assert.equal(run('start'), 'current');
+    assert.equal(await read('userdata/settings.json'), await read('reader-settings.json'));
+    assert.equal(await read('userdata/last-boot.json'), await read('last-boot.json'));
+    await assert.rejects(read('userdata/cache/obsolete'), { code: 'ENOENT' });
+    await put('userdata/settings.json', '{"fontSize":24}');
+    assert.equal(run('start'), 'current');
+    assert.equal(await read('userdata/settings.json'), '{"fontSize":24}');
+    await rm(join(root, 'releases/current'), { recursive: true });
+    await stage('old');
+    await rename(join(root, 'releases/incoming'), join(root, 'releases/current'));
+    await stage('new');
+    sql("CREATE TABLE progress(page INTEGER); INSERT INTO progress VALUES (14)");
+    await put('userdata/.settings', 'original');
+    // Reject a partial snapshot without replacing the working reader.
+    await symlink('missing-target', join(root, 'userdata/link'));
+    assert.throws(() => run('prepare'));
+    assert.equal(await read('releases/current/' + library), 'old');
+    await rm(join(root, 'userdata/link'));
+    run('prepare');
+    assert.equal(await read('releases/current/' + library), 'new');
+    assert.throws(() => run('prepare'));
+    const failedAttempt = run('start').split(' ')[1];
+    assert.ok(failedAttempt);
+    sql('DROP TABLE progress; PRAGMA user_version=17');
+    await put('userdata/.settings', 'migrated');
+    assert.equal(run('start'), 'recovered');
+    assert.equal(run('start'), 'current');
+    assert.equal(await read('releases/current/' + library), 'old');
+    assert.equal(await read('userdata/.settings'), 'original');
+    assert.equal(sql('SELECT page FROM progress'), '14');
+    assert.equal(sql('PRAGMA user_version'), '0');
+    await stage('new');
+    run('prepare');
+    assert.throws(() => run('accept', failedAttempt));
+    const nextAttempt = run('start').split(' ')[1];
+    assert.ok(nextAttempt);
+    assert.throws(() => run('accept', failedAttempt));
+    run('accept', nextAttempt);
+    sql('UPDATE progress SET page=23');
+    run('recover');
+    assert.equal(await read('releases/current/' + library), 'new');
+    assert.equal(sql('SELECT page FROM progress'), '23');
+
+    // Reconstruct each on-disk boundary between renames, then launch a fresh
+    // recovery process. This also covers a restart during recovery itself.
+    const moves = [
+        ['releases/current', 'releases/rollback'],
+        ['releases/.trial/userdata_backup', 'releases/rollback/userdata_backup'],
+        ['releases/incoming', 'releases/current'],
+        ['releases/current', 'releases/.trial/failed-release'],
+        ['userdata', 'releases/.trial/failed-profile'],
+        ['releases/rollback/userdata_backup', 'userdata'],
+        ['releases/rollback', 'releases/current'],
+    ];
+    for (let count = 0; count <= moves.length; count++) {
+        const device = await mkdtemp(join(root, 'restart-'));
+        for (const [path, name, value] of [
+            ['releases/current/package', 'version', 'old'],
+            ['releases/incoming/package', 'version', 'new'],
+            ['releases/.trial/userdata_backup', 'settings', 'original'],
+            ['userdata', 'settings', 'original'],
+        ]) {
+            await mkdir(join(device, path), { recursive: true });
+            await writeFile(join(device, path, name), value);
+        }
+        for (const [from, to] of moves.slice(0, count)) {
+            await rename(join(device, from), join(device, to));
+            if (from === 'releases/incoming')
+                await writeFile(join(device, 'userdata/settings'), 'migrated');
+        }
+        execFileSync(worker, ['recover', device]);
+        execFileSync(worker, ['recover', device]);
+        assert.equal(await readFile(join(device, 'releases/current/package/version'), 'utf8'), 'old');
+        assert.equal(await readFile(join(device, 'userdata/settings'), 'utf8'), 'original');
+    }
+} finally {
+    await rm(root, { recursive: true, force: true });
+}

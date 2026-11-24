@@ -1,0 +1,67 @@
+#include "manifest.h"
+
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <array>
+#include <cmath>
+
+namespace kobalt::update {
+namespace {
+using Version = std::array<int, 5>;
+
+bool parseVersion(const QString &tag, Version &version)
+{
+    static const QRegularExpression pattern(
+            QStringLiteral("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:\\.(0|[1-9][0-9]*))?"
+                           "(?:-(nightly|alpha|beta|RC)\\.(0|[1-9][0-9]*))?\\z"));
+    const auto match = pattern.match(tag);
+    if (!match.hasMatch())
+        return false;
+    version = {};
+    for (const int i : { 0, 1, 2, 4 }) {
+        const auto digits = match.captured(i + 1);
+        if (digits.isEmpty())
+            continue;
+        bool ok;
+        version[i] = digits.toInt(&ok);
+        if (!ok)
+            return false;
+    }
+    const auto stage = match.captured(4);
+    version[3] = stage == "nightly" ? -1
+            : stage == "alpha"      ? 0
+            : stage == "beta"       ? 1
+            : stage == "RC"         ? 2
+                                    : 3;
+    return true;
+}
+
+} // namespace
+
+bool newerRelease(const QString &tag, const QString &installed)
+{
+    Version a, b;
+    return parseVersion(tag, a) && parseVersion(installed, b) && a > b;
+}
+
+bool readManifest(const QByteArray &bytes, const QString &tag, int qtMajor, QJsonObject &files)
+{
+    const auto root = QJsonDocument::fromJson(bytes).object();
+    files = root.value("files").toObject();
+    if (root.value("format").toInt() != 1 || root.value("product").toString() != "kobalt-kobo"
+        || root.value("target").toString() != QStringLiteral("qt%1").arg(qtMajor) || tag.isEmpty()
+        || root.value("tag").toString() != tag || !files.contains("libraries/kobalt.so")
+        || !files.contains("assets/manifest.json"))
+        return false;
+    static const QRegularExpression sha(QStringLiteral("^[0-9a-f]{64}\\z"));
+    for (auto it = files.begin(); it != files.end(); ++it) {
+        const auto entry = it.value().toObject();
+        const auto size = entry.value("size").toDouble(-1);
+        if (size < 0 || size > 512 * 1024 * 1024 || size != std::floor(size)
+            || !sha.match(entry.value("sha256").toString()).hasMatch())
+            return false;
+    }
+    return true;
+}
+} // namespace kobalt::update

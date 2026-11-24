@@ -1660,6 +1660,23 @@ void Reader::buildSettings(QWidget *parent)
 {
     kobalt::reader::SettingsPanelInputs settingsInputs;
     settingsInputs.window = this;
+    settingsInputs.checkForUpdate = services.checkForUpdate;
+    settingsInputs.updateChannel.read = [this] {
+        const auto value = preferences.value("update_channel").toString();
+        return value == "nightly"   ? UpdateChannel::Nightly
+                : value == "stable" ? UpdateChannel::Stable
+                                    : UpdateChannel::Beta;
+    };
+    settingsInputs.updateChannel.write = [this](UpdateChannel channel) {
+        const QString key = QStringLiteral("update_channel");
+        const QString value = channel == UpdateChannel::Nightly ? QStringLiteral("nightly")
+                : channel == UpdateChannel::Stable              ? QStringLiteral("stable")
+                                                                : QStringLiteral("beta");
+        QJsonObject before, next;
+        before.insert(key, preferences.value(key));
+        next.insert(key, value);
+        persistAppliedSetting(before, next);
+    };
     settingsInputs.keyboard = services.keyboard;
     settingsInputs.downloadableDictionaries = services.downloadableDictionaries;
     settingsInputs.animationSupport = services.animationSupport();

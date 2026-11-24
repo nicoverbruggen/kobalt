@@ -1,5 +1,6 @@
 #pragma once
 #include "app/reader_interface.h"
+#include "platform/api/update_channel.h"
 #include "native_dialog_overlay.h"
 #include "engine/blaze/adapter/engine_document.h"
 #include "reading/reading_progress.h"
@@ -147,6 +148,12 @@ private:
     void updateOpening(kobalt::OpeningStage stage, int percent);
     unsigned generation = 0;
     bool busy = false;
+    bool updating = false;
+#ifdef KOBALT_PACKAGE_READER
+    bool updateSaveFailed = false;
+    void installUpdate(const QString &receipt, UpdateChannel channel);
+    void recoverFailedTrial();
+#endif
     bool profilePrepared = false;
     // The interface fonts are registered; the Home sleep screen reuses them.
     bool interfaceFontsLoaded = false;

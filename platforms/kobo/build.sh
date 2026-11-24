@@ -54,7 +54,7 @@ if [[ -z "$cpus" ]]; then
     engine_cpus=$("$engine" info --format '{{.NCPU}}' 2> /dev/null || true)
     [[ ! "$engine_cpus" =~ ^[1-9][0-9]*$ || "$engine_cpus" -ge "$cpus" ]] || cpus=$engine_cpus
 fi
-"$engine" run --cpus "$cpus" --cidfile "$container_run_dir/container.cid" --pull=never --user "$(id -u):$(id -g)" -e HOME=/tmp -e KOBALT_RELEASE_VERSION \
+"$engine" run --cpus "$cpus" --cidfile "$container_run_dir/container.cid" --pull=never --user "$(id -u):$(id -g)" -e HOME=/tmp -e KOBALT_RELEASE_VERSION -e KOBALT_UPDATE_TEST_SERVER -e KOBALT_UPDATE_API_URL \
     --volume "$root:/work" \
     --volume "$cache:/dependency-cache" \
     --workdir /work/platforms/kobo "$image" bash -euc '
@@ -63,7 +63,8 @@ fi
         [[ "$7" != --check ]] || tests=(-DKOBALT_BUILD_TESTS=ON)
         cmake --preset "$1" ${tests[@]+"${tests[@]}"} \
             -DKOBALT_SDK_ID="$5" -DKOBALT_DEPENDENCY_JOBS="$2" -DKOBALT_COMMIT="$3" -DKOBALT_COMMIT_MODIFIED="$4" \
-            -DKOBALT_VERBOSE_DIAGNOSTICS="$6" -DKOBALT_DEPENDENCY_CACHE=/dependency-cache
+            -DKOBALT_VERBOSE_DIAGNOSTICS="$6" -DKOBALT_DEPENDENCY_CACHE=/dependency-cache \
+            -DKOBALT_UPDATE_TEST_SERVER="${KOBALT_UPDATE_TEST_SERVER:-OFF}"
         echo "Configure: $((SECONDS - started)) seconds"
         started=$SECONDS
         if [[ "$7" == --check ]]; then

@@ -13,6 +13,7 @@ struct Paths
     QString directory{};
     QString startup{}, active{}, stateReport{}, sessionReport{};
     QString bookPrefix{};
+    QString preferencesFile = QStringLiteral("reader-settings.json");
     QString preferences() const;
     QString syncAccount() const;
     QString readingSpeed() const;

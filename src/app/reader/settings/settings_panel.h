@@ -1,4 +1,5 @@
 #pragma once
+#include "platform/api/reader_update.h"
 #include "platform/api/page_animation_support.h"
 #include "platform/api/page_buttons.h"
 #include "ui/controls/buttons.h"
@@ -78,6 +79,8 @@ struct SettingsPanelInputs
     // The host can turn Wi-Fi off when a book opens, or previews a host that can.
     bool wifiPowerSaverSupported = false;
     bool readerStandbySupported = false;
+    CheckForUpdate checkForUpdate;
+    UpdateChannelPreference updateChannel;
 };
 
 // Qt parents own every widget. Reader installs policy callbacks after construction.

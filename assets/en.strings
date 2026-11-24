@@ -253,6 +253,30 @@
 "library.folder_unavailable" = "This folder cannot be read. Add it again to give Kobalt access.";
 
 /* about */
+"about.update_recovered" = "The new reader could not start. Your previous reader and reading data have been restored.";
+"about.update_title" = "Kobalt update";
+"about.update_prepare" = "Preparing update…";
+"about.update_download" = "Downloading update";
+"about.update_verify" = "Verifying download…";
+"about.update_unpack" = "Unpacking update";
+"about.update_backup" = "Backing up reader data…";
+"about.update_install" = "Installing update…";
+"about.update_restart" = "Kobalt is restarting";
+"about.update_restart_detail" = "This can take a while, please wait...";
+"about.update_close" = "Close";
+"about.update_cancelled" = "Update cancelled. Open your book and try again.";
+"about.update_channel" = "Update channel";
+"about.channel_stable" = "Stable";
+"about.channel_beta" = "Beta";
+"about.channel_nightly" = "Nightly";
+"about.check_update" = "Check for updates";
+"about.checking_update" = "Checking for updates…";
+"about.installing_update" = "Installing update…";
+"about.update_current" = "You have the latest version";
+"about.update_wifi_failed" = "Couldn’t connect to Wi-Fi. Tap to retry.";
+"about.update_failed" = "Check failed · Try again";
+"about.install_update" = "Install %1";
+"about.install_restart" = "Install %1 and restart";
 "about.made_with" = "Made with";
 "about.by_author" = "by Nico Verbruggen";
 /* Arguments: %1, %2 */

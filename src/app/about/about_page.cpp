@@ -12,6 +12,7 @@
 #include <QGridLayout>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
 #include <QVBoxLayout>
 
 namespace kobalt {
@@ -102,7 +103,8 @@ QString AboutPage::versionText(Qt::TextFormat format)
     return strings::get("about.version_stage").arg(display, stage);
 }
 
-AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
+AboutPage::AboutPage(QWidget *parent, CheckForUpdate check, UpdateChannelPreference preference)
+    : QWidget(parent)
 {
     setObjectName("about");
     auto *aboutLayout = new QGridLayout(this);
@@ -163,6 +165,63 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent)
     acknowledgmentsButton->setObjectName("openAcknowledgments");
     acknowledgmentsButton->setFocusPolicy(Qt::NoFocus);
     aboutActions->addWidget(acknowledgmentsButton);
+    if (check) {
+        auto *button = new ui::Button(strings::get("about.check_update"), this);
+        button->setObjectName("checkForUpdate");
+        button->setFocusPolicy(Qt::NoFocus);
+        readerStyle(button,
+                    styles::outlined() + "QPushButton{" + styles::font(chrome::labelText) + "}");
+        ui::SegmentedRow channels(this, aboutRows, "updateChannels",
+                                  strings::get("about.update_channel"));
+        selectedChannel = preference.read ? preference.read() : UpdateChannel::Beta;
+        const auto version = QStringLiteral(KOBALT_VERSION).mid(1);
+        const auto numbers = version.section('-', 0, 0).split('.');
+        const bool stableAvailable = numbers.value(0).toInt() > 1
+                || (numbers.value(0).toInt() == 1
+                    && (numbers.value(1).toInt() > 0 || numbers.value(2).toInt() > 0
+                        || !version.contains('-')));
+        if (!stableAvailable && selectedChannel == UpdateChannel::Stable)
+            selectedChannel = UpdateChannel::Beta;
+        const auto addChannel = [&](UpdateChannel channel, const char *id, const char *key) {
+            auto *option = channels.add(QString::fromLatin1(id), strings::get(key));
+            option->setChecked(channel == selectedChannel);
+            connect(option, &QPushButton::clicked, this, [this, channel, button, preference] {
+                if (channel == selectedChannel)
+                    return;
+                ++checkGeneration;
+                selectedChannel = channel;
+                installUpdate = {};
+                button->setText(strings::get("about.check_update"));
+                button->setEnabled(true);
+                if (preference.write)
+                    preference.write(channel);
+            });
+        };
+        if (stableAvailable)
+            addChannel(UpdateChannel::Stable, "updateStable", "about.channel_stable");
+        addChannel(UpdateChannel::Beta, "updateBeta", "about.channel_beta");
+        addChannel(UpdateChannel::Nightly, "updateNightly", "about.channel_nightly");
+        aboutRows->addWidget(button, 0, Qt::AlignHCenter);
+        connect(button, &QPushButton::clicked, this, [this, check, button]() {
+            button->setEnabled(false);
+            if (installUpdate) {
+                auto confirmed = std::move(installUpdate);
+                button->setText(strings::get("about.installing_update"));
+                confirmed();
+                return;
+            }
+            button->setText(strings::get("about.checking_update"));
+            check(selectedChannel,
+                  [this, generation = ++checkGeneration, guard = QPointer<QPushButton>(button)](
+                          QString label, std::function<void()> action) {
+                      if (guard && generation == checkGeneration) {
+                          installUpdate = std::move(action);
+                          guard->setText(label);
+                          guard->setEnabled(true);
+                      }
+                  });
+        });
+    }
     aboutActions->addStretch(1);
     // The credit line already has space above its ink. Match the gap above the button.
     aboutRows->addSpacing(ui::px(12));

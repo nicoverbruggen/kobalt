@@ -1,4 +1,11 @@
 #pragma once
+#include "app/reader_interface.h"
+#ifdef KOBALT_PACKAGE_READER
+#  include "platforms/kobo/update/transaction.h"
+#  include "native_lifecycle.h"
+#  include <QRunnable>
+#  include <QThreadPool>
+#endif
 #include "assets/assets.h"
 #include "assets/bundled_fonts.h"
 #include "assets/system_fonts.h"
@@ -22,6 +29,11 @@
 
 namespace kobalt::nickel {
 inline constexpr auto configDir = KOBALT_CONFIG_DIR;
+#ifdef KOBALT_PACKAGE_READER
+inline constexpr auto profileDir = KOBALT_CONFIG_DIR "/userdata";
+#else
+inline constexpr auto profileDir = configDir;
+#endif
 inline constexpr auto selectionPath = KOBALT_CONFIG_DIR "/config.json";
 #ifdef KOBALT_READER_HARDWARE
 inline constexpr auto startupPath = KOBALT_CONFIG_DIR "/startup-session";
@@ -38,11 +50,24 @@ inline constexpr auto sessionReport = "/instance/artifacts/kobalt-session.json";
 // values from it; engine and UI code do not look up a platform environment.
 struct ReaderEnvironment
 {
+#ifdef KOBALT_PACKAGE_READER
+    QString workerTrial = QString::fromLatin1(qgetenv("KOBALT_TRIAL_TOKEN"));
+    QString presentationTrial = workerTrial;
+
+    const ReaderInterface *interface() const { return &readerInterface(); }
+    explicit ReaderEnvironment(const QString &assetRoot = QStringLiteral(
+                                       KOBALT_CONFIG_DIR "/releases/current/package/assets"))
+#else
+    const ReaderInterface *interface() const { return &readerInterface(); }
     explicit ReaderEnvironment(const QString &assetRoot = QStringLiteral(KOBALT_CONFIG_DIR
                                                                          "/assets"))
+#endif
         : assets(assetRoot, QStringLiteral(KOBALT_VERSION), AssetBundle::Verification::Explicit)
     {
 #ifdef KOBALT_READER_HARDWARE
+#  ifdef KOBALT_PACKAGE_READER
+        paths.preferencesFile = QStringLiteral("settings.json");
+#  endif
         if (!diagnosticsRequested(QString::fromLatin1(configDir))) {
             paths.stateReport.clear();
             paths.sessionReport.clear();
@@ -66,20 +91,30 @@ struct ReaderEnvironment
 
     void recordSuccessfulLaunch(quint64 (*storageGeneration)())
     {
-        if (!lastBoot.tryPost([this, directory = paths.directory, storageGeneration] {
+#ifdef KOBALT_PACKAGE_READER
+        if (!presentationTrial.isEmpty())
+            return;
+#endif
+        const auto release = QStringLiteral(KOBALT_VERSION);
+        const auto permit = storageGeneration();
+        if (!permit)
+            return;
+        if (!lastBoot.tryPost([this, directory = paths.directory, release, permit,
+                               storageGeneration] {
                 // USB revokes storage before draining this same lock.
                 std::lock_guard<std::mutex> storage(stockStorageWork());
-                if (lastBootRecorded || !storageGeneration())
+                if (lastRecordedRelease == release || storageGeneration() != permit)
                     return true;
                 QFile version(QStringLiteral("/mnt/onboard/.kobo/version"));
                 const auto firmware = version.open(QIODevice::ReadOnly)
                         ? diagnosticDeviceFields(version.read(512)).value("firmware").toString()
                         : QString();
-                lastBootRecorded =
-                        recordLastBoot(directory, QStringLiteral(KOBALT_VERSION), firmware);
-                if (!lastBootRecorded)
+                if (!recordLastBoot(directory, release, firmware)) {
                     diagnostic("last-boot-write-failed", {}, DiagnosticSeverity::Warning);
-                return lastBootRecorded;
+                    return false;
+                }
+                lastRecordedRelease = release;
+                return true;
             }))
             diagnostic("last-boot-worker-unavailable", {}, DiagnosticSeverity::Warning);
     }
@@ -171,11 +206,19 @@ struct ReaderEnvironment
                     if (generation != assetGeneration.load())
                         return;
                     DiagnosticOperation operation("asset-verification");
+#ifdef KOBALT_PACKAGE_READER
                     const bool valid = current() && assets.verify(current);
+                    const bool restartRequired = !valid && current() && !workerTrial.isEmpty();
+#else
+                    const bool valid = current() && assets.verify(current);
+#endif
                     auto fonts = valid ? ui::readOpeningFonts(assets, current) : ui::OpeningFonts{};
                     qt::invoke(
                             qApp,
                             [this, guard, generation, reason, valid, fonts, finished,
+#ifdef KOBALT_PACKAGE_READER
+                             restartRequired,
+#endif
                              storageGeneration, permit] {
                                 if (generation != assetGeneration.load())
                                     return;
@@ -195,6 +238,10 @@ struct ReaderEnvironment
                                     }
                                     return;
                                 }
+#ifdef KOBALT_PACKAGE_READER
+                                if (restartRequired)
+                                    NativeLifecycle::restartForPackageUpdate();
+#endif
                                 ui::setPreparedOpeningFonts(assets, fonts);
                                 preparingOpeningFonts = false;
                                 finishHomeFontWait(bool(fonts));
@@ -219,8 +266,106 @@ struct ReaderEnvironment
                 Qt::QueuedConnection);
     }
 
+#ifdef KOBALT_PACKAGE_READER
+    void updatePackage(QObject *context, update::Operation op, const QString &receipt,
+                       std::function<void(update::Result)> done,
+                       std::function<void(update::Phase, int)> showProgress = {},
+                       UpdateChannel channel = UpdateChannel::Beta)
+    {
+        struct Job final : QRunnable
+        {
+            std::function<void()> work;
+
+            void run() override { work(); }
+        };
+
+        auto *job = new Job;
+        const auto permit = requestedStorage;
+        const auto storage = stockStorage;
+        const QPointer<QObject> guard(context);
+        job->work = [this, op, receipt, permit, storage, guard, done, showProgress, channel] {
+            update::Result result;
+            {
+                mainthread::blocking("Kobo update transaction");
+                std::lock_guard<std::mutex> lock(stockStorageWork());
+                const auto available = [storage, permit] {
+                    return permit && (!storage || storage() == permit);
+                };
+                if (available()) {
+                    update::Progress progress;
+                    update::Phase lastPhase = update::Phase::Download;
+                    int lastPercent = -2;
+                    if (showProgress) {
+                        progress = [&](update::Phase phase, qint64 count, qint64 total) {
+                            const int percent =
+                                    total > 0 ? int(qMin(count, total) * 100 / total) : -1;
+                            if (phase == lastPhase && percent == lastPercent)
+                                return;
+                            lastPhase = phase;
+                            lastPercent = percent;
+                            qt::invoke(
+                                    qApp,
+                                    [guard, showProgress, phase, percent] {
+                                        if (guard)
+                                            showProgress(phase, percent);
+                                    },
+                                    Qt::QueuedConnection);
+                        };
+                    }
+                    result = update::transact(QStringLiteral(KOBALT_CONFIG_DIR), op, receipt,
+                                              available, progress, channel);
+                }
+            }
+            qt::invoke(
+                    qApp,
+                    [guard, result, done] {
+                        if (guard)
+                            done(result);
+                    },
+                    Qt::QueuedConnection);
+        };
+        QThreadPool::globalInstance()->start(job);
+    }
+
+    void acceptTrial(QObject *context, std::function<void(bool)> done)
+    {
+        if (presentationTrial.isEmpty()) {
+            done(true);
+            return;
+        }
+        const QPointer<QObject> guard(context);
+        const auto token = presentationTrial;
+        const auto permit = requestedStorage;
+        const auto storage = stockStorage;
+        qt::invoke(
+                engineWorker(),
+                [this, guard, token, permit, storage, done] {
+                    std::lock_guard<std::mutex> lock(stockStorageWork());
+                    bool accepted = false;
+                    if (token == workerTrial && permit && (!storage || storage() == permit)) {
+                        mainthread::blocking("accept Kobo package trial");
+                        const auto result = update::transact(QStringLiteral(KOBALT_CONFIG_DIR),
+                                                             update::Operation::Accept, token);
+                        accepted = result.state == update::State::Done;
+                        if (accepted)
+                            workerTrial.clear();
+                    }
+                    qt::invoke(
+                            qApp,
+                            [this, guard, token, accepted, done] {
+                                if (accepted && token == presentationTrial)
+                                    presentationTrial.clear();
+                                if (guard)
+                                    done(accepted);
+                            },
+                            Qt::QueuedConnection);
+                },
+                Qt::QueuedConnection);
+    }
+#endif
+
     FontCopies fontCopies;
-    storage::Paths paths{ QString::fromLatin1(configDir),
+    storage::Paths paths{ QString::fromLatin1(profileDir),
 #ifdef KOBALT_READER_HARDWARE
                           QString::fromLatin1(startupPath),
 #else
@@ -329,7 +474,7 @@ private:
 
     mutable storage::RecordWriter sessionReports;
     // Accessed on the writer thread while the stock storage lock is held.
-    bool lastBootRecorded = false;
+    QString lastRecordedRelease;
     storage::RecordWriter lastBoot;
     QString placeholder;
     QStringList systemFonts;

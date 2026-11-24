@@ -1,4 +1,5 @@
 #pragma once
+#include "platform/api/reader_update.h"
 #include "page_animation_support.h"
 #include "reader_brand.h"
 #include "annotation_export.h"
@@ -191,6 +192,7 @@ struct ReaderHostServices
     // Optional notice the reader shows once its first page has painted, for
     // example after profile preparation reset unusable saved data.
     ReaderNotice startupNotice;
+    CheckForUpdate checkForUpdate;
 
     bool complete() const
     {

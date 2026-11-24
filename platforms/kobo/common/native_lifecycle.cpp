@@ -1,3 +1,4 @@
+#include "uninstall_marker.h"
 #include "support/qt_compat.h"
 #include "platforms/kobo/common/native_symbol.h"
 #include "native_lifecycle.h"
@@ -648,8 +649,9 @@ bool NativeLifecycle::interceptUsbWorkflow(QObject *manager)
         return true;
     }
     const auto directory = QString::fromLatin1(nickel::configDir);
-    active->usbRemoval.begin(QFile::exists(directory + QStringLiteral("/.initialized")),
-                             QFile::exists(directory + QStringLiteral("/uninstall")));
+    active->usbRemoval.begin(
+            QFile::exists(directory + QStringLiteral("/.initialized")),
+            QFile::exists(directory + QStringLiteral("/" KOBALT_UNINSTALL_MARKER)));
     auto guard = active;
     const auto request = ++active->generation;
     active->pendingWorkflow = manager;
@@ -694,8 +696,9 @@ void NativeLifecycle::beginUsb()
     if (active->storageBlocked() || active->poweringOff)
         return;
     const auto directory = QString::fromLatin1(nickel::configDir);
-    active->usbRemoval.begin(QFile::exists(directory + QStringLiteral("/.initialized")),
-                             QFile::exists(directory + QStringLiteral("/uninstall")));
+    active->usbRemoval.begin(
+            QFile::exists(directory + QStringLiteral("/.initialized")),
+            QFile::exists(directory + QStringLiteral("/" KOBALT_UNINSTALL_MARKER)));
     auto guard = active;
     const auto request = ++active->generation;
     active->usbPending = true;
@@ -836,12 +839,50 @@ bool NativeLifecycle::restartAfterRemoval()
     // A read error must not look like an uninstall request. Nickel has already
     // remounted user storage and completed its USB processing at this point.
     struct stat marker;
-    const int result = ::lstat(
-            QFile::encodeName(QString::fromLatin1(nickel::configDir) + QStringLiteral("/uninstall"))
-                    .constData(),
-            &marker);
+    const int result = ::lstat(QFile::encodeName(QString::fromLatin1(nickel::configDir)
+                                                 + QStringLiteral("/" KOBALT_UNINSTALL_MARKER))
+                                       .constData(),
+                               &marker);
     const bool missing = result != 0 && errno == ENOENT;
-    if (!usbRemoval.finish(!missing) || removalPending)
+    return usbRemoval.finish(!missing) && requestRestart(strings::get("native_ui.removing_kobalt"));
+}
+
+#ifdef KOBALT_PACKAGE_READER
+void NativeLifecycle::restartForPackageUpdate(bool progressWindowVisible)
+{
+    // A reader trial can fail before it creates a coordinator. Let the core
+    // finish its startup safeguard before rebooting into the restored core.
+    static QTimer *retry = nullptr;
+    if (retry)
+        return;
+    retry = new QTimer(qApp);
+    const auto restart = [progressWindowVisible] {
+        if (stockStorageBlocked()
+            || !QFile::exists(QStringLiteral("/usr/local/Kobo/imageformats/libkobalt.so")))
+            return;
+        const auto manager =
+                symbol<QObject *(*)()>("_ZN22N3PowerWorkflowManager14sharedInstanceEv");
+        auto *power = manager ? manager() : nullptr;
+        if (!power || !nativeReboot)
+            return;
+        if (active) {
+            if (active->requestRestart(progressWindowVisible
+                                               ? QString()
+                                               : strings::get("about.installing_update")))
+                retry->stop();
+        } else {
+            retry->stop();
+            kobalt_reboot(power);
+        }
+    };
+    QObject::connect(retry, &QTimer::timeout, restart);
+    retry->start(1000);
+}
+#endif
+
+bool NativeLifecycle::requestRestart(const QString &message)
+{
+    if (removalPending)
         return false;
     const auto manager = symbol<QObject *(*)()>("_ZN22N3PowerWorkflowManager14sharedInstanceEv");
     auto *power = manager ? manager() : nullptr;
@@ -860,6 +901,8 @@ bool NativeLifecycle::restartAfterRemoval()
             resumed();
         }
     });
+    if (message.isEmpty())
+        return true;
     const auto window = symbol<void *(*)()>("_ZN20MainWindowController14sharedInstanceEv");
     const auto toast = symbol<void (*)(void *, const QString &, const QString &, int)>(
             "_ZN20MainWindowController5toastERK7QStringS2_i");
@@ -867,8 +910,7 @@ bool NativeLifecycle::restartAfterRemoval()
         // Nickel always starts a dismissal timer. Keep its native toast alive
         // through shutdown rather than letting it disappear at the reboot delay.
         if (auto *controller = window())
-            toast(controller, strings::get("native_ui.removing_kobalt"),
-                  strings::get("native_ui.restarting_device"), 10000);
+            toast(controller, message, strings::get("native_ui.restarting_device"), 10000);
     }
     return true;
 }

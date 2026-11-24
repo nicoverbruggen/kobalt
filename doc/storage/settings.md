@@ -11,6 +11,8 @@
 
 Every key below is optional and keeps settings schema 1. Missing or invalid values use the default. Older builds ignore keys they do not know, unless a row says otherwise.
 
+Kobo OTA stores the selected channel in `update_channel`. Values are `stable`, `beta` and `nightly`. Missing or invalid values use Beta.
+
 ## Display, theme and orientation
 
 | Key | Values | Default | Notes |

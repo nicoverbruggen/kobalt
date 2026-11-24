@@ -772,7 +772,8 @@ void SettingsPanel::ensurePage(SettingsPage page)
         buildSystem(content);
         break;
     case SettingsPage::About:
-        content = aboutPage = new AboutPage(settingsPages);
+        content = aboutPage =
+                new AboutPage(settingsPages, inputs.checkForUpdate, inputs.updateChannel);
         buildAbout();
         break;
     case SettingsPage::Kosync:

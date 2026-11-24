@@ -46,6 +46,10 @@ public:
     enum class Shutdown { PowerOff, BatteryLow, Reboot };
     explicit NativeLifecycle(QObject *parent);
     static bool powerAvailable();
+#ifdef KOBALT_PACKAGE_READER
+    static void restartForPackageUpdate(bool progressWindowVisible = false);
+#endif
+    bool requestRestart(const QString &message);
     static bool suspended();
     static bool deviceSleeping();
     // PIN entry can own native rotation while the reader remains suspended.

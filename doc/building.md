@@ -167,6 +167,14 @@ The build container has a CPU limit, so other work on the machine keeps its spee
 
 `bash platforms/kobo/build.sh qt5-eval` and `qt6-eval` build evaluation packages in `build/kobo-qt5-eval/` and `build/kobo-qt6-eval/`. They add the scenario player, the scenario file, the benchmark book and the diagnostics switch; see [Release evaluation](release-evaluation.md#device-scenarios).
 
+### Kobo update verification
+
+Set `KOBALT_UPDATE_API_URL` in the build environment to enable the Kobo self-updater. Use the HTTPS base of the channel API, for example `https://updates.example.org/ota`. Kobalt appends the channel and platform, for example `/beta/qt6`. An unset or empty value hides the update controls. For GitHub Actions, use a repository variable of the same name.
+
+Each Kobo ZIP includes an unsigned manifest at `.adds/kobalt/releases/current/manifest.json`. The package build records the version, firmware target, size and SHA-256 of each payload file. OTA downloads the matching GitHub release ZIP over HTTPS and verifies the manifest before installing it. Every update requires a reboot.
+
+Configure `platforms/kobo/update` into `build/update` with the native Qt SDK on `CMAKE_PREFIX_PATH`, build it, and run `ctest --test-dir build/update --output-on-failure`. For Kobo UI tests, build with `KOBALT_UPDATE_TEST_SERVER=ON` and `KOBALT_UPDATE_API_URL=https://sync.fixture.test:8443/ota`. Serve a channel response such as `{"source":"github"}` at `/ota/<channel>/qt5` and `/ota/<channel>/qt6`. Serve the release list at `https://sync.fixture.test:8443/ota/releases` and the matching files under `/ota/download/<tag>/`. The test device must resolve the fixture hostname and trust its HTTPS certificate.
+
 ### Page-turn diagnostic package
 
 Run `bash platforms/kobo/build.sh qt5-diagnostic` for firmware 4, or `qt6-diagnostic` for firmware 5 and 6. These use the regular reader with verbose diagnostics compiled on. They do not include the evaluation player or test books. Outputs stay in `build/kobo-qt5-diagnostic/` or `build/kobo-qt6-diagnostic/`; package names end in `-diagnostic.zip`. Set `KOBALT_RELEASE_VERSION` to give a test package a distinct displayed version. CI release packages keep verbose logging off unless the profile contains `.adds/kobalt/diagnostics-enabled` or `KOBALT_DIAGNOSTICS=1` is set at startup. See [page-turn diagnostics](validation/diagnostics.md#page-turn-diagnostics) for event meanings and limits.

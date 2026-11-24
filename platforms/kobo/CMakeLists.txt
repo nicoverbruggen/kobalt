@@ -72,7 +72,11 @@ foreach(name doc uninstall)
 endforeach()
 string(APPEND embedded "static const struct nh_resource nh_embedded_resources[] = {\n")
 foreach(name doc uninstall)
-    string(APPEND embedded "{\"${name}\", resource_${name}, sizeof(resource_${name})},\n")
+    set(resource_name "${name}")
+    if(name STREQUAL "uninstall")
+        set(resource_name "releases/uninstall")
+    endif()
+    string(APPEND embedded "{\"${resource_name}\", resource_${name}, sizeof(resource_${name})},\n")
 endforeach()
 string(APPEND embedded "{NULL, NULL, 0}};\n")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/embedded_resources.h" CONTENT "${embedded}" @ONLY)
@@ -80,12 +84,19 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/embedded_resources.h" CONTENT
 # The application objects are compiled once. The mod library links them, and
 # so do the Kobo adapter tests (KOBALT_BUILD_TESTS). NickelHook's loader stays
 # in the mod library only.
+set(kobo_targets kobalt-code kobalt)
+add_subdirectory(update)
+add_library(kobalt-bootstrap MODULE update/bootstrap.cpp "${CMAKE_CURRENT_BINARY_DIR}/nhplugin.h")
+set_target_properties(kobalt-bootstrap PROPERTIES OUTPUT_NAME kobalt)
+target_include_directories(kobalt-bootstrap PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_definitions(kobalt-bootstrap PRIVATE ${kobo_definitions})
+target_link_libraries(kobalt-bootstrap PRIVATE kobalt-update Qt${KOBALT_QT_MAJOR}::Gui)
 add_library(kobalt-code OBJECT ${kobo_shared_sources} ${kobo_adapter_sources} ${kobo_c_sources})
 add_library(kobalt MODULE ${kobo_hook_sources} "${CMAKE_CURRENT_BINARY_DIR}/nhplugin.h")
 option(KOBALT_WIFI_IDLE_DIAGNOSTICS "Record physical Wi-Fi state for an A/B test" OFF)
 option(KOBALT_WIFI_IDLE_FIX "Apply the verified firmware 4 idle correction" ON)
 option(KOBALT_PAGE_ANIMATIONS "Enable page animations on compatible display backends" ON)
-foreach(target kobalt-code kobalt)
+foreach(target IN LISTS kobo_targets)
     target_include_directories(${target} PRIVATE "${hooks}" "${CMAKE_CURRENT_BINARY_DIR}")
     target_include_directories(${target} SYSTEM PRIVATE "${CRENGINE_SOURCE}/crengine/include" "${CRENGINE_BUILD}"
         "${prefix}/include" "${prefix}/include/harfbuzz" "${prefix}/include/freetype2" "${prefix}/include/fribidi")
@@ -99,6 +110,11 @@ foreach(target kobalt-code kobalt)
     target_compile_definitions(${target} PRIVATE ${kobo_definitions}
         $<$<BOOL:${KOBALT_PAGE_ANIMATIONS}>:${kobo_animation_definitions}>)
 endforeach()
+
+set_target_properties(kobalt PROPERTIES PREFIX "" OUTPUT_NAME kobalt)
+target_compile_definitions(kobalt PRIVATE KOBALT_RELEASE_MARKER)
+target_compile_definitions(kobalt-code PRIVATE KOBALT_PACKAGE_READER KOBALT_RELEASE_MARKER)
+target_link_libraries(kobalt PRIVATE kobalt-update)
 
 if(KOBALT_QT_MAJOR EQUAL 5 AND NOT KOBALT_WIFI_IDLE_FIX)
     set_property(SOURCE
@@ -152,7 +168,8 @@ if(KOBALT_EVAL_PACKAGE)
     target_compile_definitions(kobalt PRIVATE ${kobo_eval_definitions})
     set(package_suffix "-eval")
 endif()
-target_link_options(kobalt PRIVATE -Wl,--no-undefined
+target_link_options(kobalt PRIVATE -Wl,--no-undefined)
+target_link_options(kobalt PRIVATE
     "LINKER:--whole-archive,${prefix}/lib/libfreetype.a,--no-whole-archive"
     "LINKER:--exclude-libs,libharfbuzz.a:libjpeg.a:libwebpdecoder.a:libwebpdemux.a:libbrotlidec.a:libbrotlicommon.a:liblunasvg.a:libutf8proc.a:libfribidi.a:libunibreak.a:libfreetype.a")
 
@@ -171,11 +188,11 @@ endif()
 target_sources(kobalt PRIVATE ${compiled_resources})
 set(package_file "${CMAKE_CURRENT_BINARY_DIR}/Kobalt-qt${KOBALT_QT_MAJOR}${package_suffix}.zip")
 add_custom_command(OUTPUT "${package_file}"
-    COMMAND "${CMAKE_COMMAND}" "-DLIBRARY=$<TARGET_FILE:kobalt>" "-DSTRIP=${CMAKE_STRIP}"
+    COMMAND "${CMAKE_COMMAND}" "-DLIBRARY=$<TARGET_FILE:kobalt-bootstrap>" "-DSTRIP=${CMAKE_STRIP}" "-DPAYLOAD=$<TARGET_FILE:kobalt>"
         "-DASSETS=${KOBALT_ASSETS}" "-DQT_MAJOR=${KOBALT_QT_MAJOR}" "-DOUTPUT=${package_file}"
         "-DEVAL=${KOBALT_EVAL_PACKAGE}" "-DROOT=${KOBALT_ROOT}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/package.cmake"
-    DEPENDS kobalt ${asset_inputs} "${CMAKE_CURRENT_SOURCE_DIR}/package.cmake"
+    DEPENDS kobalt-bootstrap ${kobo_targets} ${asset_inputs} "${CMAKE_CURRENT_SOURCE_DIR}/package.cmake"
         "${KOBALT_ROOT}/platforms/eval/scenarios.json" VERBATIM)
 add_custom_target(package DEPENDS "${package_file}")
 
@@ -199,10 +216,14 @@ if(KOBALT_BUILD_TESTS)
     get_filename_component(plugin_directory "${plugin_directory}" DIRECTORY)
     set(test_environment "QT_PLUGIN_PATH=${plugin_directory}" KOBALT_STRICT_MAIN_THREAD=1
         QT_QPA_PLATFORM=offscreen)
+    if(KOBALT_QT_MAJOR EQUAL 5)
+        list(APPEND test_environment "QT_QPA_FONTDIR=${KOBALT_ROOT}/assets/fonts")
+    endif()
 
     # The tests link the same application objects as the mod library. The
     # archive gives each test only the objects it uses.
     add_library(kobalt-test-code STATIC $<TARGET_OBJECTS:kobalt-code>)
+    target_link_libraries(kobalt-test-code PUBLIC kobalt-update)
     # Pewter, the fake Nickel: the shared functions and those of this SDK's
     # firmware. Nothing calls them directly; the adapter finds them with dlsym,
     # as it finds Nickel's. An object library keeps every one of them linked.

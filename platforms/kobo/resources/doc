@@ -24,7 +24,7 @@ checked your books. If saved data is damaged or comes from a newer
 version, Kobalt moves it to backups/, starts again from the defaults and
 tells you.
 
-To remove Kobalt, delete the file uninstall, or this whole folder, and
+To remove Kobalt, delete releases/uninstall (uninstall on legacy builds), or this whole folder, and
 restart the device. Saved positions and settings stay unless you delete
 the folder. A temporary test build creates uninstall-now and removes
 itself on the next restart. To install a new build over a temporary one,

@@ -16,3 +16,13 @@ mv "$scratch/.kobo/$installer" "$scratch/library.tgz"
 metadata=$(tar --numeric-owner -tvzf "$scratch/library.tgz" | awk '{print $1 " " $2}')
 [ "$metadata" = '-rwxr-xr-x 0/0' ] || { echo "Invalid library permissions or ownership: $metadata" >&2; exit 1; }
 echo "PASS: $installer contains only $member, mode 0755, owner 0:0"
+
+current=.adds/kobalt/releases/current
+cmake -E tar tf "$package" > "$scratch/members"
+awk -v path="$current/manifest.json" '$0 == path { count++ } END { exit count != 1 }' "$scratch/members" || {
+    echo 'Expected one release manifest' >&2
+    exit 1
+}
+libraries=$(awk -v prefix="$current/package/libraries/" 'index($0, prefix) == 1 && $0 !~ /\/$/' "$scratch/members")
+[ "$libraries" = "$current/package/libraries/kobalt.so" ] || { echo 'Unexpected SD library contents' >&2; exit 1; }
+echo 'PASS: release manifest and single SD payload'

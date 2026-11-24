@@ -163,6 +163,7 @@ jobs:
       - name: Run the adapter tests, then build and verify package
         env:
           TARGET: ${{ matrix.target }}
+          KOBALT_UPDATE_API_URL: ${{ vars.KOBALT_UPDATE_API_URL }}
           KOBALT_RELEASE_VERSION: ${{ needs.validation.outputs.version }}
         run: bash platforms/ci/build.sh "$TARGET"
       - uses: actions/upload-artifact@v7

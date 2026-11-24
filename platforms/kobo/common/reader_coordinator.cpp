@@ -37,6 +37,9 @@
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
 #include "reader_environment.h"
+#ifdef KOBALT_PACKAGE_READER
+#  include "update_window.h"
+#endif
 #include "reader_host_services.h"
 #include "ui/style/fonts.h"
 #include "app/reader_interface.h"
@@ -47,6 +50,7 @@
 #endif
 #include "platforms/kobo/display/screen_density.h"
 #include <NickelHook.h>
+#include "native_sync_network.h"
 #include <QDir>
 #include <QApplication>
 #include <QFile>
@@ -58,7 +62,6 @@
 #ifdef KOBALT_SCENARIO_PLAYER
 #  include "sync/kosync.h"
 #  include "scenario/player.h"
-#  include "native_sync_network.h"
 #  include "scenario/sleep_persistence.h"
 #  include <QJsonArray>
 #  include <QJsonDocument>
@@ -531,7 +534,9 @@ bool ReaderCoordinator::begin(const RetainOpening &retainOpening)
 {
     QElapsedTimer openingStarted;
     openingStarted.start();
-    if (!available() || !environment_.assetsAvailable())
+    if (updating)
+        return true;
+    if (!available() || !environment_.interface() || !environment_.assetsAvailable())
         return false;
     if (lifecycle->blocked() || lifecycle->draining)
         return true;
@@ -559,7 +564,7 @@ bool ReaderCoordinator::begin(const RetainOpening &retainOpening)
             background = window;
             break;
         }
-    run.interface = &kobalt::readerInterface();
+    run.interface = environment_.interface();
     run.loading = run.interface->createOpeningSurface(background, openingDark,
                                                       readerHostServices().presentation);
     ignoreNativeFontScale(run.loading->window());
@@ -739,6 +744,13 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
     if (!profilePrepared) {
         kobalt::storage::ProfileRecovery recovery;
         profilePrepared = kobalt::storage::prepareProfile(environment_.paths, &recovery);
+#ifdef KOBALT_PACKAGE_READER
+        if (!environment_.presentationTrial.isEmpty()
+            && (recovery.storageFailed || !profilePrepared || recovery.recovered())) {
+            recoverFailedTrial();
+            return;
+        }
+#endif
         if (recovery.storageFailed) {
             fail(strings::get("opening.storage_failed_detail"), kobalt::OpeningFallback::Storage);
             return;
@@ -907,6 +919,10 @@ void ReaderCoordinator::finishDisposal(const QString &finalStatus, bool nativeAl
                 return;
             // Reader completion means every in-flight write has ended, even
             // when the bounded save job failed. Do not renew its budget here.
+#ifdef KOBALT_PACKAGE_READER
+            if (guard->updating && !saved)
+                guard->updateSaveFailed = true;
+#endif
             if (!saved && !usb)
                 kobalt::diagnostic("reader-disposed-unsaved", {},
                                    kobalt::DiagnosticSeverity::Error);
@@ -1245,6 +1261,49 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
             run.baseline, run.diskBaseline, QString(), kobalt::ReadingHistory::UtcClock(),
             nickel::bootTimeClock());
     auto services = readerHostServices();
+#ifdef KOBALT_PACKAGE_READER
+    if (update::hasUpdateApi()) {
+        services.checkForUpdate = [this](UpdateChannel channel, UpdateOffer offer) {
+            const auto epoch = generation;
+            auto *network = new NativeSyncNetwork;
+            network->setParent(run.reader);
+            network->prepare(true, [this, network, epoch, offer, channel](bool connected) {
+                network->deleteLater();
+                if (epoch != generation || !run.reader)
+                    return;
+                if (!connected) {
+                    offer(strings::get("about.update_wifi_failed"), {});
+                    return;
+                }
+                environment_.updatePackage(
+                        this, update::Operation::Check, {},
+                        [this, epoch, offer, channel](update::Result result) {
+                            if (epoch != generation || !run.reader)
+                                return;
+                            if (result.state != update::State::Available) {
+                                if (result.state == update::State::Failed)
+                                    diagnostic("update-check-failed",
+                                               { { "error", result.detail } },
+                                               DiagnosticSeverity::Warning);
+                                offer(strings::get(result.state == update::State::Current
+                                                           ? "about.update_current"
+                                                           : "about.update_failed"),
+                                      {});
+                                return;
+                            }
+                            offer(strings::get("about.install_restart").arg(result.detail),
+                                  [this, epoch, channel, receipt = result.releaseId] {
+                                      qt::later(0, this, [this, epoch, receipt, channel] {
+                                          if (epoch == generation && run.reader)
+                                              installUpdate(receipt, channel);
+                                      });
+                                  });
+                        },
+                        {}, channel);
+            });
+        };
+    }
+#endif
     services.presentation = [this, identity = run.identity](QWidget *reader) {
         return makeWindowPresentation(
                 reader, nativeReaderSleepScreenAvailable(),
@@ -1264,11 +1323,70 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
         return NativeDialogOverlay::activeFor(run.reader) || suspended();
     };
     NativeFontScaleScope building;
-    auto *reader = kobalt::readerInterface().createWindow(std::move(book), run.orientation.get(),
-                                                          std::move(services));
+    auto *reader = run.interface->createWindow(std::move(book), run.orientation.get(),
+                                               std::move(services));
     ignoreNativeFontScale(reader);
     return reader;
 }
+
+#ifdef KOBALT_PACKAGE_READER
+void ReaderCoordinator::recoverFailedTrial()
+{
+    updating = true;
+    disposeForTransition([this] {
+        if (lifecycle->blocked()) {
+            updating = false;
+            return;
+        }
+        if (bindings_.goHome)
+            bindings_.goHome();
+        // Leave the attempt marker intact. The bootstrap restores both the
+        // package and the profile before loading any code on the next boot.
+        NativeLifecycle::restartForPackageUpdate();
+    });
+}
+
+void ReaderCoordinator::installUpdate(const QString &receipt, UpdateChannel channel)
+{
+    if (updating || lifecycle->blocked() || lifecycle->draining)
+        return;
+    updating = true;
+    updateSaveFailed = false;
+    disposeForTransition([this, receipt, channel] {
+        if (updateSaveFailed || lifecycle->blocked()) {
+            updating = false;
+            pendingNotice = { strings::get("about.check_update"),
+                              strings::get("about.update_cancelled"), "updateCancelled" };
+            return;
+        }
+        if (bindings_.goHome)
+            bindings_.goHome();
+        auto *window = new UpdateWindow;
+        window->setFixedWidth(QGuiApplication::primaryScreen()->availableGeometry().width() * 4
+                              / 5);
+        connect(this, &QObject::destroyed, window, &QObject::deleteLater);
+        window->show();
+        window->raise();
+        environment_.updatePackage(
+                this, update::Operation::Update, receipt,
+                [this, window](update::Result result) {
+                    if (result.state == update::State::Restart) {
+                        window->finish(strings::get("about.update_restart_detail"), false);
+                        NativeLifecycle::restartForPackageUpdate(true);
+                        return;
+                    }
+                    updating = false;
+                    const auto message = result.state == update::State::Current
+                            ? strings::get("about.update_current")
+                            : result.detail.isEmpty() ? strings::get("about.update_failed")
+                                                      : result.detail;
+                    window->finish(message, true);
+                },
+                [window](update::Phase phase, int percent) { window->progress(phase, percent); },
+                channel);
+    });
+}
+#endif
 
 void ReaderCoordinator::showReader()
 {
@@ -1357,7 +1475,7 @@ void ReaderCoordinator::showReader()
     const auto lease = run.sourceLease;
     QElapsedTimer waiting;
     waiting.start();
-    reader->preparePresentation([guard, reader, epoch, lease, created, waiting](bool ready) {
+    auto present = [guard, reader, epoch, lease, created, waiting](bool ready) {
         if (!guard || !reader || guard->generation != epoch || guard->run.reader != reader
             || guard->run.sourceLease != lease) {
             return;
@@ -1405,7 +1523,30 @@ void ReaderCoordinator::showReader()
 #ifdef KOBALT_SCENARIO_PLAYER
         guard->startScenarios();
 #endif
+    };
+#ifdef KOBALT_PACKAGE_READER
+    reader->preparePresentation([guard, reader, epoch, present](bool ready) {
+        if (!guard || !reader || guard->generation != epoch || guard->run.reader != reader)
+            return;
+        if (!ready && !guard->environment_.presentationTrial.isEmpty()
+            && !guard->lifecycle->blocked() && guard->sameBook()) {
+            guard->recoverFailedTrial();
+            return;
+        }
+        if (!ready || guard->lifecycle->blocked() || !guard->sameBook()) {
+            present(false);
+            return;
+        }
+        const bool trial = !guard->environment_.presentationTrial.isEmpty();
+        guard->environment_.acceptTrial(guard, [guard, trial, present](bool accepted) {
+            if (guard && trial && accepted)
+                guard->environment_.recordSuccessfulLaunch(NativeLifecycle::stockStorageGeneration);
+            present(accepted);
+        });
     });
+#else
+    reader->preparePresentation(std::move(present));
+#endif
 }
 
 QString ReaderCoordinator::lastBookPath() const
@@ -1430,7 +1571,7 @@ void ReaderCoordinator::rememberLastBook()
 
 void ReaderCoordinator::preloadLastBook()
 {
-    if (!bindings_.enabled() || busy || run.reader || run.session || preload.session
+    if (updating || !bindings_.enabled() || busy || run.reader || run.session || preload.session
         || lifecycle->blocked() || lifecycle->draining || NativeLifecycle::suspended()
         || !environment_.assetsAvailable())
         return;
@@ -1472,7 +1613,7 @@ void ReaderCoordinator::preloadLastBook()
 void ReaderCoordinator::startPreload(const QString &identity, const QString &path,
                                      QJsonObject saved, const QJsonObject &stored)
 {
-    if (!bindings_.enabled() || busy || run.reader || run.session || preload.session
+    if (updating || !bindings_.enabled() || busy || run.reader || run.session || preload.session
         || lifecycle->blocked() || lifecycle->draining || NativeLifecycle::suspended())
         return;
     if (saved.value("book").toString() != identity)
@@ -1485,7 +1626,9 @@ void ReaderCoordinator::startPreload(const QString &identity, const QString &pat
     saved["dark_mode"] = preferences.value("dark_mode").toBool(false);
     saved["bold_reading"] = preferences.value("bold_reading").toString("off");
     saved["avoid_wasteful_styling"] = preferences.value("avoid_wasteful_styling").toBool(true);
-    const auto size = kobalt::readerInterface().readingViewport(
+    if (!environment_.interface())
+        return;
+    const auto size = environment_.interface()->readingViewport(
             QGuiApplication::primaryScreen()->size(), preferences);
     // Kobalt's memory share counts from before the prepared book.
     markMemoryBase();

@@ -1,4 +1,6 @@
 #include "nickel.h"
+#include "app/about/about_page.h"
+#include <QPushButton>
 #include "platforms/kobo/common/native_light.h"
 #include "platforms/kobo/common/native_ui.h"
 #include "platforms/kobo/common/reader_host_services.h"
@@ -247,9 +249,47 @@ void checkSleepRefresh()
 }
 } // namespace
 
+static void checkUpdateChannels()
+{
+    using namespace kobalt;
+    UpdateChannel saved = UpdateChannel::Beta;
+    UpdateOffer pending;
+    UpdateChannel checked = saved;
+    const CheckForUpdate check = [&](UpdateChannel channel, UpdateOffer offer) {
+        checked = channel;
+        pending = std::move(offer);
+    };
+    const UpdateChannelPreference preference{ [&] { return saved; },
+                                              [&](UpdateChannel value) { saved = value; } };
+    AboutPage withoutUpdater;
+    require(!withoutUpdater.findChild<QWidget *>("updateChannels")
+                    && !withoutUpdater.findChild<QPushButton *>("checkForUpdate"),
+            "About hides both controls when the updater is unavailable");
+    AboutPage about(nullptr, check, preference);
+    auto *beta = about.findChild<QPushButton *>("updateBeta");
+    auto *nightly = about.findChild<QPushButton *>("updateNightly");
+    auto *button = about.findChild<QPushButton *>("checkForUpdate");
+    require(beta && nightly && button && beta->isChecked(), "Beta is selected on a new profile");
+    button->click();
+    require(bool(pending), "checking requests a release");
+    nightly->click();
+    bool installed = false;
+    pending("Install previous offer", [&] { installed = true; });
+    button->click();
+    require(!installed && checked == UpdateChannel::Nightly && saved == checked,
+            "changing channel discards the earlier offer and checks the selected channel");
+    pending("Install selected update", [&] { installed = true; });
+    button->click();
+    require(installed, "the current offer installs after confirmation");
+    AboutPage reopened(nullptr, check, preference);
+    require(reopened.findChild<QPushButton *>("updateNightly")->isChecked(),
+            "About restores the saved channel");
+}
+
 int main(int argc, char **argv)
 {
     QApplication application(argc, argv);
+    checkUpdateChannels();
     checkSleepRefresh();
     checkBattery();
     require(!kobalt::nativeLandscapeBezelOnLeft(), "other panels keep the standard landscape turn");

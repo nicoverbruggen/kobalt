@@ -4,6 +4,8 @@
 #include <QIODevice>
 #include <memory>
 
+class QFile;
+
 namespace kobalt {
 // One archive directory, bounded to 4 MiB and 4096 entries. It retains no
 // resource bytes or open files and is released with its publication owner.
@@ -46,6 +48,8 @@ public:
     bool finished() const;
 
 private:
+    void clear();
+    std::unique_ptr<QFile> ownedFile_;
     struct Data;
     std::unique_ptr<Data> data_;
 };

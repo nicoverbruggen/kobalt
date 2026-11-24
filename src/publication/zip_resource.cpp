@@ -1,4 +1,3 @@
-#include "support/diagnostics.h"
 #include "zip_resource.h"
 #include "zip_directory.h"
 #include "resource_cache.h"
@@ -134,7 +133,6 @@ bool ZipResourceIndex::prepare(QIODevice &source)
 
 struct ZipResource::Data
 {
-    std::unique_ptr<QFile> ownedFile;
     QIODevice *source = nullptr;
     qint64 packed = 0, size = 0, emitted = 0;
     quint32 expectedCrc = 0, crc = 0;
@@ -152,10 +150,10 @@ struct ZipResource::Data
 ZipResource::ZipResource() = default;
 ZipResource::~ZipResource() = default;
 
-bool ZipResource::open(const QString &path, const QString &name, qint64 limit)
+void ZipResource::clear()
 {
-    ZipResourceIndex index;
-    return open(path, name, index, limit);
+    data_.reset();
+    ownedFile_.reset();
 }
 
 bool ZipResource::open(QIODevice &source, const QString &name, qint64 limit)
@@ -164,25 +162,10 @@ bool ZipResource::open(QIODevice &source, const QString &name, qint64 limit)
     return open(source, name, index, limit);
 }
 
-bool ZipResource::open(const QString &path, const QString &name, ZipResourceIndex &index,
-                       qint64 limit)
-{
-    data_.reset();
-    auto file = std::make_unique<QFile>(path);
-    if (!file->open(QIODevice::ReadOnly)) {
-        reportDescriptorExhaustion("book-open");
-        return false;
-    }
-    if (!open(*file, name, index, limit))
-        return false;
-    data_->ownedFile = std::move(file);
-    return true;
-}
-
 bool ZipResource::open(QIODevice &source, const QString &name, ZipResourceIndex &index,
                        qint64 limit)
 {
-    data_.reset();
+    clear();
     if (!index.prepare(source)) {
         return false;
     }

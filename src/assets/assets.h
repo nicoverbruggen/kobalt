@@ -22,7 +22,7 @@ public:
     quint64 generation() const;
     // Explicit bundles remain unavailable until this full check succeeds.
     // Run at storage lifecycle boundaries, on a worker, never on book opening.
-    bool verify(const std::function<bool()> &current = {});
+    bool verify(const std::function<bool()> &current = {}, const QString &releaseVersion = {});
     bool hasFilesystemRecoveryFiles() const;
     void invalidate();
     // Whether this optional asset, named as in the manifest such as

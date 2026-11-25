@@ -13,6 +13,7 @@
 
 #include "crsetup.h"
 
+#include <algorithm>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -7307,20 +7308,37 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                         DrawDocument( *buf, node, x0, y0, dx, dy, doc_x_ib, doc_y_ib, page_height, absmarks, bookmarks );
                     }
                     else {
-                        // inline-block boxes with negative margins can overflow the
-                        // line height, and so possibly the page when that line is
-                        // at top or bottom of page.
-                        // When witnessed, that overflow was very small, and probably
-                        // aimed at vertically aligning the box vs the text, but enough
-                        // to have their glyphs truncated when clipped to the page rect.
-                        // So, to avoid that, we just drop that clip when drawing the
-                        // box, and restore it when done.
+                        // Blaze: allow glyph overhang, but keep the page boundary where
+                        // it cuts the line. Nested boxes and text also consult the overflow
+                        // clip, so give them the same limit for this draw.
                         lvRect curclip;
-                        buf->GetClipRect( &curclip ); // backup clip
-                        if ( draw_extra_info ) {
+                        buf->GetClipRect( &curclip );
+                        draw_extra_info_t fragment_info;
+                        const bool split_on_page = draw_extra_info && draw_extra_info->is_page_mode && !fully_in_clip;
+                        if ( split_on_page ) {
+                            fragment_info = *draw_extra_info;
+                            lvRect & overflow = fragment_info.content_overflow_clip;
+                            if ( is_vertical ) {
+                                if ( line_x > clip.right )
+                                    overflow.right = std::min(overflow.right, clip.right);
+                                if ( line_x - (int)frmline->height < clip.left )
+                                    overflow.left = std::max(overflow.left, clip.left);
+                            }
+                            else {
+                                if ( line_y < clip.top )
+                                    overflow.top = std::max(overflow.top, clip.top);
+                                if ( line_y + frmline->height > clip.bottom )
+                                    overflow.bottom = std::min(overflow.bottom, clip.bottom);
+                            }
+                            buf->SetDrawExtraInfo( &fragment_info );
+                            buf->SetClipRect( &overflow );
+                        }
+                        else if ( draw_extra_info ) {
                             buf->SetClipRect( &draw_extra_info->content_overflow_clip );
                         }
                         DrawDocument( *buf, node, x0, y0, dx, dy, doc_x_ib, doc_y_ib, page_height, absmarks, bookmarks );
+                        if ( split_on_page )
+                            buf->SetDrawExtraInfo( draw_extra_info );
                         buf->SetClipRect(&curclip); // restore original page clip
                     }
                 }

@@ -415,6 +415,18 @@ Reproduced in stock KOReader with two control EPUBs. In the first, the image are
 
 **Upstream:** present upstream.
 
+### A multi-page inline box repeats content at the page turn
+
+**Summary:** when a table or poem uses `display: inline-block` and spans pages, its first lines on the next page can also appear at the bottom of the previous page.
+
+The inline box painter widens the clip to allow glyphs with negative margins to extend outside their line. Blaze keeps the clip at each page edge that cuts the line and passes that limit to descendants during the draw. A box that fits can still paint its overhang. This changes painting only.
+
+Reproduced in stock KOReader v2026.07.1 with an EPUB containing a table inside an inline block. A row printed once in the book appeared on both pages. Changing the wrapper to `display: block` removed the repetition. The [synthetic table fixture in `inlineBoxAcrossPages`](../../../tests/model/page_layout.cpp#L97-L113) builds twelve numbered rows and compares their painted pixels across several pages with the same table on one tall page.
+
+**Code:** `LFormattedText::Draw` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
+
+**Upstream:** present upstream.
+
 ### An inherited odd-pixel text-indent becomes hanging
 
 **Summary:** an inherited `text-indent` with an odd pixel value can turn into a hanging indent.

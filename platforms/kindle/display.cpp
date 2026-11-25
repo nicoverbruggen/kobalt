@@ -1,4 +1,4 @@
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/display_refresh.h"
 #include "platform/api/loopback.h"
 #include <QApplication>
 #include <QWidget>
@@ -6,16 +6,9 @@
 #include <cerrno>
 
 namespace kobalt::platform {
-void textRefresh(QWidget *) { }
-
-void coverRefresh(QWidget *widget)
+void requestRefresh(QWidget *, RefreshIntent intent)
 {
-    pageRefresh(widget, true);
-}
-
-void pageRefresh(QWidget *, bool clean, bool)
-{
-    if (!clean)
+    if (intent != RefreshIntent::CleanPage && intent != RefreshIntent::Cover)
         return;
     // The visible canvas owns the native window; reader widgets are embedded
     // in a graphics proxy. The Kindle QPA consumes this at its next flush.

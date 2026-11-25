@@ -7,7 +7,7 @@
 #include "platforms/standalone/start_screen.h"
 #include "app/library/library_view.h"
 #include "app/reader/views/annotation_exporter.h"
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/reader_refresh.h"
 #include "ui/style/fonts.h"
 #include <QCloseEvent>
 #include <QDir>
@@ -102,19 +102,14 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     canvas->framePainted = [this](const QRegion &) {
         auto *reader = controller.window();
         int direction = 0;
-        if (reader) {
-            direction = reader->property("reader_animation_direction").toInt();
-            reader->setProperty("reader_animation_direction", 0);
-            if (!reader->property("reader_page_turn").toBool())
-                direction = 0;
-        }
         if (windowHandle()) {
-            // Forward the reader's cleaning request with the painted frame.
-            // Leave it pending until a native surface exists, and never clear
-            // a full refresh already waiting for the QPA flush.
-            if (reader && reader->property("reader_full_flash").toBool()) {
-                windowHandle()->setProperty("kobalt.fullRefresh", true);
-                reader->setProperty("reader_full_flash", false);
+            // Keep a full refresh pending until the QPA flush accepts it.
+            if (reader) {
+                const auto refresh = platform::takeReaderRefresh(reader);
+                if (refresh.pageTurn)
+                    direction = refresh.animationDirection;
+                if (refresh.clean)
+                    windowHandle()->setProperty("kobalt.fullRefresh", true);
             }
             if (closing || device->state().sleeping || stack->currentWidget() != canvas
                 || QApplication::activeModalWidget() || retirementView->isVisible())
@@ -165,7 +160,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             reader->sleepViewReady();
             updateSleepView();
         }
-        platform::pageRefresh(this, true);
+        platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
         emit bookOpened();
     });
     connect(&controller, &standalone::ReaderController::failed, this, [this](const QString &error) {
@@ -196,7 +191,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         sizeCanvas();
         retirementView->hide();
         retirementView->setPixmap({});
-        platform::pageRefresh(this, true);
+        platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
         repaint();
         emit bookClosed();
         if (closing)
@@ -206,7 +201,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         if (!pendingOpen.isEmpty())
             openBook(std::exchange(pendingOpen, {}), std::exchange(pendingPosition, {}));
         if (device->initialized()) {
-            platform::pageRefresh(this, true);
+            platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
             update();
         }
     });
@@ -259,7 +254,7 @@ void Window::updateSleepView()
     }
     sleepView->show();
     sleepView->raise();
-    platform::pageRefresh(this, true);
+    platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
 }
 
 void Window::sleepingChanged(bool sleeping)
@@ -286,7 +281,7 @@ void Window::sleepingChanged(bool sleeping)
             reader->wakeReader();
         }
         sizeCanvas();
-        platform::pageRefresh(this, true);
+        platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
         update();
     }
 }
@@ -407,7 +402,7 @@ void Window::closeEvent(QCloseEvent *event)
                 sleepView->raise();
                 windowHandle()->setProperty("kobalt.inputBlocked", true);
                 windowHandle()->setProperty("kobalt.exitRequested", true);
-                platform::pageRefresh(this, true);
+                platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
                 repaint();
                 // A failed driver must not prevent saved-state shutdown and
                 // launcher recovery. The kernel's refresh wait is five seconds.

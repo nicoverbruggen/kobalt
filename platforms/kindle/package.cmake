@@ -66,11 +66,4 @@ endforeach()
 # Remove retired runtime files from an incremental package stage.
 file(GLOB retired_fbink "${app}/lib/libfbink.so*")
 file(REMOVE ${retired_fbink} "${app}/licenses/FBInk-GPL.txt")
-configure_file("${CMAKE_CURRENT_LIST_DIR}/launcher/Kobalt.sh" "${stage}/documents/Kobalt.sh" COPYONLY)
-configure_file("${CMAKE_CURRENT_LIST_DIR}/launcher/kobalt-cover.png" "${app}/launcher/kobalt-cover.png" COPYONLY)
-file(CHMOD "${stage}/documents/Kobalt.sh"
-    PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
-execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${BUILD}/Kobalt-kindle-prototype.zip" --format=zip
-    kobalt extensions documents/Kobalt.sh
-    WORKING_DIRECTORY "${stage}" COMMAND_ERROR_IS_FATAL ANY)
-message(STATUS "Kindle prototype: ${BUILD}/Kobalt-kindle-prototype.zip")
+include("${CMAKE_CURRENT_LIST_DIR}/archive.cmake")

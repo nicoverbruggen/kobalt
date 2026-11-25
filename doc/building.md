@@ -194,7 +194,7 @@ The APK is `build/android-HOST/android-build/build/outputs/apk/debug/android-bui
 
 ## Kindle
 
-Kobalt for Kindle is a standalone reader for a jailbroken Paperwhite 5 running firmware 5.19.2. It uses the Kindle's MediaTek e-ink controller, touch input and stock power and light services. Run it through a compatible extension launcher, such as KUALA on the target firmware. The launcher returns to the stock interface when Kobalt exits.
+Kobalt for Kindle is a standalone reader for recent jailbroken Kindles. Its display adapter supports MediaTek and Rex controllers. It uses touch input and stock power and light services. Run it from the Kindle Library with its scriptlet or through an extension launcher such as KUALA. The launcher returns to the stock interface when Kobalt exits.
 
 The launcher pins the kobuild `kindle-v0.6.0` SDK by digest. It provides Qt 6.8.3 and an ARM hard-float toolchain for glibc 2.20. The image runs as Linux amd64 and needs emulation on ARM64 hosts. From the Kobalt root, pull the image and build:
 
@@ -205,9 +205,11 @@ bash platforms/kindle/sdk/prepare-runtime.sh
 bash platforms/kindle/verify-package.sh
 ```
 
-The launcher uses the [shared dependency cache](#dependency-cache) and writes the installation ZIP to `build/kindle/Kobalt-kindle-prototype.zip`. Set `KOBALT_KINDLE_SDK_IMAGE` to test another prepared image. Runtime preparation extracts the stock libraries from checksum-pinned PW5 firmware. Verification checks the ARM ABI and dependency closure, then runs the packaged reader against those libraries in a native-architecture QEMU userspace container.
+The launcher uses the [shared dependency cache](#dependency-cache) and writes `build/kindle/Kobalt-Kindle-experimental.zip` and its `.sha256` checksum. The ZIP includes [installation instructions](kindle-install.md) and `Kobalt-build.json` with the compiled source revision, modified flag and executable checksum. `platforms/kindle/archive.cmake` selects runtime files from the incremental installation, excludes user profiles, logs and asset-verification caches, and rejects symlinks. Entry order and modification times are fixed, but libarchive also records creation and access times, so regenerated ZIP checksums can differ. Neither archive bytes nor compiler output are guaranteed to match across runs. To regenerate only the ZIP after a successful build, run `cmake -DBUILD="$PWD/build/kindle" -P platforms/kindle/archive.cmake` from the repository root.
 
-For a supervised device test, extract the ZIP to the Kindle USB root and preserve any existing `kobalt/data/` directory. Open Kobalt from a compatible extension launcher, or tap the Kobalt tile in the Kindle Library if your jailbreak supports scriptlets. When updating the runtime, also copy the bundled `documents/Kobalt.sh` if you use the tile. Kobalt scans DRM-free EPUBs in `documents/`. To restore the stock interface, close the book with the Library button and select Exit Kobalt from the Library menu. Wait for Home before transferring files. Stock services can take time to restore. A restart recovers the stock interface if the supervisor itself is interrupted.
+Set `KOBALT_KINDLE_SDK_IMAGE` to test another prepared image. Runtime preparation extracts the stock libraries from checksum-pinned PW5 firmware. Verification checks the ARM ABI and dependency closure, then runs the packaged reader against those libraries in a native-architecture QEMU userspace container. A generated archive is not a verified release. Run package verification and record the result before sharing it.
+
+Follow the [installation instructions](kindle-install.md) for a supervised device test. The launcher checks the model code before stopping stock services and selects the display adapter and density from that code. See the [Kindle compatibility assessment](kindle-compatibility.md) for the remaining work on other Kindles.
 
 For a headless host check, run the following from `platforms/kindle/`. See [Kindle validation](validation.md#kindle) for coverage.
 

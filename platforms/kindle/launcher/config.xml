@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <extension>
     <information>
-        <name>Kobalt prototype</name>
+        <name>Kobalt experimental</name>
         <version>0.1</version>
         <author>Kobalt contributors</author>
         <id>kobalt.prototype</id>

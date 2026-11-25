@@ -1,0 +1,57 @@
+# Kobalt for Kindle: experimental test build
+
+This is an experimental reader for jailbroken Kindles. Keep a backup of your books and Kobalt profile. This ZIP does not install a jailbreak, launcher or firmware update.
+
+The launcher accepts these models. Earlier Kobalt builds were tested on a physical standard Paperwhite 5. The other models are experimental and need physical testing.
+
+| Model | Firmware target | Display adapter |
+| --- | --- | --- |
+| Paperwhite 5 (11th generation), standard edition | 5.19.2 | MediaTek |
+| Kindle Basic (2022) | 5.19.2 | MediaTek |
+| Paperwhite 4 (10th generation) | 5.18.1.1.1 | Rex |
+| Kindle Basic (2019) | 5.18.1.1.1 | Rex |
+
+Install on a listed model and firmware only. Rex models use ordinary page turns and have no warm light.
+
+## Before installation
+
+- Complete the jailbreak and its required post-install steps for your exact model and firmware. Follow the jailbreak project's instructions for update protection.
+- To launch from the Kindle Library, your jailbreak setup must support [scriptlets](https://kindlemodding.org/kindle-dev/scriptlets.html). You can also use an extension launcher. The tested PW5 setup uses KUALA on firmware 5.19.2.
+- Disable the stock device passcode before launching Kobalt. The launcher refuses to start while it is enabled.
+- Have enough free USB storage for the extracted package, books and reading data.
+- SSH is optional. Normal installation uses USB file transfer.
+
+Use the current [Kindle Modding guide](https://kindlemodding.org/) for jailbreak and launcher setup. KOReader's [Kindle installation guide](https://github.com/koreader/koreader/wiki/Installation-on-Kindle-devices) also explains launcher choices. Kobalt is not installed through KOReader's package-manager commands.
+
+## Install
+
+1. Exit any running Kobalt or KOReader session and wait for Kindle Home.
+2. Connect the Kindle for USB file transfer. If USB networking is enabled, switch to USB storage mode using your jailbreak's tools.
+3. Extract the ZIP on your computer. Copy the `kobalt` folder and the contents of `extensions` to the top level of the Kindle USB storage. Merge `extensions` with the existing folder. Do not replace or delete other launchers' folders.
+4. Confirm that `kobalt/bin/kobalt` and `extensions/kobalt/menu.json` are on the device. They must not be inside an extra ZIP-named folder. `INSTALL.md` and `Kobalt-build.json` are reference files and do not need to be copied.
+5. Copy `documents/Kobalt.sh` from the ZIP into your Kindle’s `documents` folder. Put any DRM-free EPUBs you want to read in that folder too.
+6. Eject the Kindle safely. Tap **Kobalt** in the Kindle Library. If your setup uses KUALA, open it and select **Start Kobalt experimental**. The Kobalt Library should appear.
+
+The package includes its own Qt libraries. It does not replace stock firmware libraries or KOReader files.
+
+## Use and exit
+
+Use **Rescan books** in the Library’s three-dot menu after adding EPUBs over USB. The Kindle scans its `documents` folder by default. Open a book from the Library. The Library arrow in the reader closes the book. The Library's three-dot menu contains **Exit Kobalt**. Wait for Kindle Home before copying files or launching another reader. Returning to the stock interface may take a few minutes.
+
+When you lock the Kindle from Kobalt’s Library, the selected sleep design uses the most recently opened book that has not been marked unread. A private book stays anonymous. Designs that need a reading page use the cached cover when available. A cover-only design with no eligible cover uses the plain Kobalt sleep screen.
+
+For a first test, check taps, page turns, a full refresh after closing a menu, brightness, warmth, battery, sleep and wake. Open and close a book several times, then exit to Kindle Home. Report the model, firmware, source revision from `Kobalt-build.json`, exact action and result. Remove private information before sharing logs from `kobalt/logs`.
+
+## Update, roll back or remove
+
+Exit Kobalt and wait for Kindle Home first. Back up the entire `kobalt` folder, especially `kobalt/data`, before an update. Copy the new package over the old runtime and preserve `kobalt/data`. If you launch from the Kindle Library, also update `documents/Kobalt.sh`. The ZIP contains no profile and should not replace it. Keep the ZIP and build manifest together so you can identify the installed version.
+
+To roll back, restore the previous runtime and its matching profile backup together. A newer profile is not guaranteed to work with an older build.
+
+To remove Kobalt, back up your profile, then delete `kobalt`, `extensions/kobalt` and `documents/Kobalt.sh` through USB storage. Leave all other extension folders and your books alone.
+
+## If the screen stops responding
+
+Allow a few minutes for normal exit recovery. If it does not recover, hold the power button until the Kindle restarts using its normal forced-restart procedure. The launcher does not install Kobalt as a boot service. After reboot, use USB storage to remove or replace the package before retrying. Do not repeatedly launch Kobalt while an earlier session is still exiting.
+
+Experimental builds can still freeze or fail to restore the stock interface. Emulator tests do not establish physical panel behavior, standby power use or USB recovery. Only install on a device whose normal restart and jailbreak recovery procedures you understand.

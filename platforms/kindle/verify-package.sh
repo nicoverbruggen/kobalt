@@ -55,7 +55,21 @@ exec 9>/work/build/kindle/application.lock
 flock -n 9 || fail 'the Kindle output is already in use'
 exec 8>/fixture/firmware-runtime.lock
 flock -n 8 || fail 'the stock runtime fixture is being prepared'
-app=/work/build/kindle/package/kobalt
+archive=/work/build/kindle/Kobalt-Kindle-experimental.zip
+[[ -f "$archive" && -f "$archive.sha256" ]] || fail 'generate the experimental ZIP first'
+(cd /work/build/kindle && sha256sum --check --status Kobalt-Kindle-experimental.zip.sha256) \
+    || fail 'experimental ZIP checksum mismatch'
+mkdir -p /work/build/kindle/test-tmp
+profile=$(mktemp -d /work/build/kindle/test-tmp/arm-smoke.XXXXXX)
+cleanup() { cmake "-DPATHS=$profile" -P /work/platforms/cleanup.cmake; }
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mkdir -p "$profile/package"
+(cd "$profile/package" && cmake -E tar xf "$archive") || fail 'cannot extract experimental ZIP'
+[[ -s "$profile/package/INSTALL.md" && -s "$profile/package/Kobalt-build.json" ]] \
+    || fail 'experimental instructions or provenance missing'
+app=$profile/package/kobalt
 sysroot=/fixture/firmware-runtime
 readelf=/usr/bin/readelf
 [[ -x "$readelf" ]] || fail 'SDK readelf missing'
@@ -102,12 +116,6 @@ bash /work/platforms/kindle/power-bridge-test.sh /work/build/kindle/test-tmp
 # The SDK offscreen plugin uses the same FreeType database as the device QPA.
 # qemu-user executes ARM userspace; it does not emulate a Kindle kernel or EPDC.
 [[ -f /work/build/kindle/sdk-platforms/libqoffscreen.so ]] || fail 'matching SDK offscreen plugin missing; rebuild the application'
-mkdir -p /work/build/kindle/test-tmp
-profile=$(mktemp -d /work/build/kindle/test-tmp/arm-smoke.XXXXXX)
-cleanup() { rm -rf "$profile"; }
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
 mkdir -p "$profile/tmp" "$profile/runtime"
 chmod 700 "$profile/runtime"
 log=/work/build/kindle/arm-smoke.log

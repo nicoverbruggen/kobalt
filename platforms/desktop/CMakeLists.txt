@@ -200,7 +200,7 @@ else()
     </dict></array>")
 endif()
 message(STATUS "Desktop app: ${KOBALT_BUNDLE_NAME}, ${KOBALT_BUNDLE_IDENTIFIER}")
-add_executable(Kobalt main.cpp)
+add_executable(Kobalt main.cpp screen_route.cpp)
 if(APPLE)
     set_target_properties(Kobalt PROPERTIES MACOSX_BUNDLE ON)
     set(runtime_asset_path "../Resources/assets")
@@ -210,7 +210,8 @@ endif()
 target_link_libraries(Kobalt PRIVATE kobalt-desktop kobalt-core)
 # The profile folder under Application Support follows the application name.
 target_compile_definitions(Kobalt PRIVATE KOBALT_PROFILE_NAME="${KOBALT_PROFILE_NAME}"
-    KOBALT_RUNTIME_ASSET_PATH="${runtime_asset_path}")
+    KOBALT_RUNTIME_ASSET_PATH="${runtime_asset_path}"
+    KOBALT_PREVIEW_BOOK="${KOBALT_ROOT}/tests/fixtures/trevelyans-type-tester.kepub.epub")
 set_target_properties(Kobalt PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in")
 set(resources "${KOBALT_ROOT}/assets")

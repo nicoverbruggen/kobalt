@@ -1,5 +1,7 @@
 #include "platform/posix/diagnostics.h"
 #include "window.h"
+#include "screen_route.h"
+#include <QCommandLineParser>
 #include "services.h"
 #include <QIcon>
 #include <QProcess>
@@ -52,6 +54,20 @@ int main(int argc, char **argv)
     Application app(argc, argv);
     app.setApplicationName(QStringLiteral(KOBALT_PROFILE_NAME));
     app.setOrganizationName("Kobalt");
+    QCommandLineParser parser;
+    parser.addHelpOption();
+    parser.addPositionalArgument("book", "EPUB to open", "[book]");
+    parser.addOption({ "screen", "Press widget IDs in order and stop at the last visible ID.",
+                       "library|reader/id/.../destination" });
+    parser.process(app);
+    const auto books = parser.positionalArguments();
+    const auto route = parser.value("screen").split('/');
+    if (books.size() > 1
+        || (parser.isSet("screen")
+            && (route.size() < 2 || route.contains(QString())
+                || (route.first() != "library" && route.first() != "reader")
+                || (route.first() == "library" && !books.isEmpty()))))
+        parser.showHelp(2);
     app.setStyle("Fusion");
 #ifdef Q_OS_MACOS
     const auto iconPath = QCoreApplication::applicationDirPath() + "/../Resources/Kobalt.icns";
@@ -109,12 +125,12 @@ int main(int argc, char **argv)
                     available.top() + 24);
             monitor.show();
         }
-        const auto args = app.arguments();
-        const auto path = !app.pending.isEmpty() ? app.pending
-                : args.size() > 1                ? args.at(1)
-                                                 : QString();
-        if (!path.isEmpty())
+        const auto path = app.pending.isEmpty() ? books.value(0) : app.pending;
+        if (parser.isSet("screen")) {
+            desktop::openScreen(window, route, path);
+        } else if (!path.isEmpty()) {
             QTimer::singleShot(0, &window, [&window, path] { window.openBook(path); });
+        }
         const int result = app.exec();
         app.open = {};
         setDiagnosticObserver({});

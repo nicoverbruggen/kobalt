@@ -1185,6 +1185,11 @@ void Window::recordProgress()
     store.setProgress(std::exchange(openedKey, {}), progress.percent, progress.finished);
 }
 
+QWidget *Window::libraryWidget()
+{
+    return start->library();
+}
+
 void Window::openBook(const QString &path, const QString &position)
 {
     const auto absolute = QFileInfo(path).absoluteFilePath();

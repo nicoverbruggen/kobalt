@@ -75,6 +75,8 @@ Run desktop CMake/CTest commands from `platforms/desktop/` and root-level CMake 
 
 ## UI integration and review
 
+- When the user asks for a Mac or Linux version, assume they want to test it. Build and launch the app from the current worktree unless they ask for a build only. After a requested change, rebuild, quit the running copy from that worktree, and launch the updated app. The original request covers the initial launch and these relaunches. If the user asks to keep the current build running until they say it is ready, wait for their go-ahead before replacing it. Visible UI tests still require separate confirmation.
+
 - Before editing UI, trace the closest existing control or screen: its construction, shared styling, metrics and later presentation adjustments, not just its widget class. Preserve existing typography, caption/value alignment, padding, dividers and interaction unless a change is requested. Use established preview content when suitable.
 - New layout controls must use understandable units and visibly demonstrate the setting in their preview.
 - Share an early screenshot (entry point and opened state) for new or substantially redesigned controls before broad polishing or gallery generation.

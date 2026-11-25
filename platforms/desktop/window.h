@@ -40,6 +40,8 @@ public:
 
     ReaderWindow *readerWindow() const { return controller.window(); }
 
+    QWidget *libraryWidget();
+
     bool idle() const { return controller.idle(); }
 
 signals:

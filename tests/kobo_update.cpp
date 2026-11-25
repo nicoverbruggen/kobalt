@@ -51,7 +51,8 @@ int main(int argc, char **argv)
     if (!client.check(args[3], release, error,
                       stable            ? UpdateChannel::Stable
                               : nightly ? UpdateChannel::Nightly
-                                        : UpdateChannel::Beta)) {
+                                        : UpdateChannel::Beta,
+                      qgetenv("KOBALT_TEST_INSTALLED_BUILD").toInt())) {
         fprintf(stderr, "%s\n", qPrintable(error));
         return 1;
     }

@@ -139,7 +139,7 @@ bool Download::get(QUrl url, QIODevice &sink, qint64 limit, QString &error,
 }
 
 bool Download::check(const QString &installed, Package &release, QString &error,
-                     UpdateChannel channel)
+                     UpdateChannel channel, int installedBuild)
 {
     release = {};
     verified = {};
@@ -169,7 +169,8 @@ bool Download::check(const QString &installed, Package &release, QString &error,
         const auto size = feed.value("size").toDouble(-1);
         const auto hex = feed.value("sha256").toString().toLatin1();
         const auto digest = QByteArray::fromHex(hex);
-        if (feed.value("target").toString() != QStringLiteral("qt%1").arg(qtMajor)
+        const int number = packageBuildNumber(feed);
+        if (number < 0 || feed.value("target").toString() != QStringLiteral("qt%1").arg(qtMajor)
             || ((upload || !hex.isEmpty()) && (digest.size() != 32 || digest.toHex() != hex))
             || (channel == UpdateChannel::Stable && tag.contains('-')) || size <= 0
             || size > 512 * 1024 * 1024 || size != qint64(size)) {
@@ -187,8 +188,8 @@ bool Download::check(const QString &installed, Package &release, QString &error,
             }
             selectedAsset = endpoint.resolved(QUrl(path));
         }
-        if (newerRelease(tag, installed))
-            verified = release = { tag, name, digest, qint64(size) };
+        if (newerPackage(tag, number, installed, installedBuild))
+            verified = release = { tag, name, digest, qint64(size), number };
         return true;
     }
     if (source != "github") {
@@ -196,6 +197,7 @@ bool Download::check(const QString &installed, Package &release, QString &error,
         return false;
     }
     QString candidate = installed;
+    int candidateBuild = installedBuild;
     // Include published betas. GitHub's /latest endpoint excludes prereleases.
     for (int page = 1; page <= 100; ++page) {
         QUrl url = releases;
@@ -214,8 +216,7 @@ bool Download::check(const QString &installed, Package &release, QString &error,
             const auto tag = entry.value("tag_name").toString();
             if (!entry.value("draft").isBool() || entry.value("draft").toBool()
                 || (channel == UpdateChannel::Stable
-                    && (entry.value("prerelease").toBool(true) || tag.contains('-')))
-                || !newerRelease(tag, candidate))
+                    && (entry.value("prerelease").toBool(true) || tag.contains('-'))))
                 continue;
             for (const auto &file : entry.value("assets").toArray()) {
                 const auto asset = file.toObject();
@@ -231,8 +232,17 @@ bool Download::check(const QString &installed, Package &release, QString &error,
                 const auto hash = QByteArray::fromHex(hex);
                 if (!digest.isEmpty() && (hash.size() != 32 || hash.toHex() != hex))
                     continue;
+                static const QRegularExpression buildLabel(
+                        QStringLiteral("^Build ([1-9][0-9]{0,9})\\z"));
+                const auto match = buildLabel.match(asset.value("label").toString());
+                bool valid = false;
+                const int number = match.hasMatch() ? match.captured(1).toInt(&valid) : 0;
+                if ((match.hasMatch() && (!valid || number > 2100000000))
+                    || !newerPackage(tag, number, candidate, candidateBuild))
+                    continue;
+                candidateBuild = number;
                 candidate = tag;
-                release = { tag, name, hash, qint64(size) };
+                release = { tag, name, hash, qint64(size), number };
             }
         }
         if (feed.array().size() < 30)
@@ -242,7 +252,7 @@ bool Download::check(const QString &installed, Package &release, QString &error,
             return false;
         }
     }
-    if (candidate == installed)
+    if (release.tag.isEmpty())
         return true;
     verified = release;
     return true;

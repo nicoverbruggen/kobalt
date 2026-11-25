@@ -64,13 +64,19 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
+      build_number: ${{ steps.version.outputs.build_number }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
       - id: version
-        run: echo "version=$(bash platforms/ci/version.sh)" >> "$GITHUB_OUTPUT"
+        run: |
+          set -e
+          version=$(bash platforms/ci/version.sh)
+          number=$(cmake -DPRINT_BUILD_NUMBER=ON -P platforms/source-info.cmake)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build_number=$number" >> "$GITHUB_OUTPUT"
       - name: Check release helpers
         run: |
           node platforms/ci/superseded.test.cjs
@@ -83,6 +89,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Cache compiled dependencies
         uses: actions/cache@v5
@@ -154,6 +161,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Cache compiled dependencies
         uses: actions/cache@v5
@@ -180,6 +188,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Cache compiled dependencies
         uses: actions/cache@v5
@@ -204,7 +213,6 @@ jobs:
       - name: Build, sign and verify release APK
         env:
           KOBALT_RELEASE_VERSION: ${{ needs.validation.outputs.version }}
-          KOBALT_ANDROID_VERSION_CODE: ${{ github.run_number }}
           KOBALT_ANDROID_KEYSTORE: ${{ runner.temp }}/kobalt-release.keystore
           KOBALT_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KOBALT_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -229,6 +237,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Cache verified source downloads
         uses: actions/cache@v5
@@ -269,6 +278,7 @@ jobs:
       - name: Create or update draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          KOBALT_BUILD_NUMBER: ${{ needs.validation.outputs.build_number }}
           GH_REPO: ${{ github.repository }}
           KOBALT_RELEASE_VERSION: ${{ needs.validation.outputs.version }}
         run: bash platforms/ci/draft-release.sh

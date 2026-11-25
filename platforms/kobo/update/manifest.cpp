@@ -45,6 +45,23 @@ bool newerRelease(const QString &tag, const QString &installed)
     return parseVersion(tag, a) && parseVersion(installed, b) && a > b;
 }
 
+int packageBuildNumber(const QJsonObject &metadata)
+{
+    if (!metadata.contains("buildNumber"))
+        return 0;
+    const int number = metadata.value("buildNumber").toInt(-1);
+    return number > 0 && number <= 2100000000 ? number : -1;
+}
+
+bool newerPackage(const QString &tag, int offered, const QString &installed, int current)
+{
+    if (offered < 0 || current < 0)
+        return false;
+    if (offered && current)
+        return offered > current;
+    return newerRelease(tag, installed) || (offered && tag == installed && !current);
+}
+
 bool readManifest(const QByteArray &bytes, const QString &tag, int qtMajor, QJsonObject &files)
 {
     const auto root = QJsonDocument::fromJson(bytes).object();

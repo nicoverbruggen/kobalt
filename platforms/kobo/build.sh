@@ -42,6 +42,8 @@ info=$("${CMAKE_COMMAND:-cmake}" -P "$root/platforms/source-info.cmake")
 # Containers mount it at one fixed path, the path stored in its CMake files.
 cache=$("${CMAKE_COMMAND:-cmake}" -P "$root/dependencies/cache.cmake")
 mkdir -p "$cache"
+KOBALT_BUILD_NUMBER=$(cmake -DPRINT_BUILD_NUMBER=ON -P "$root/platforms/source-info.cmake")
+export KOBALT_BUILD_NUMBER
 read -r commit modified KOBALT_RELEASE_VERSION <<< "$info"
 export KOBALT_RELEASE_VERSION
 mkdir -p "$root/build"
@@ -54,7 +56,7 @@ if [[ -z "$cpus" ]]; then
     engine_cpus=$("$engine" info --format '{{.NCPU}}' 2> /dev/null || true)
     [[ ! "$engine_cpus" =~ ^[1-9][0-9]*$ || "$engine_cpus" -ge "$cpus" ]] || cpus=$engine_cpus
 fi
-"$engine" run --cpus "$cpus" --cidfile "$container_run_dir/container.cid" --pull=never --user "$(id -u):$(id -g)" -e HOME=/tmp -e KOBALT_RELEASE_VERSION -e KOBALT_UPDATE_TEST_SERVER -e KOBALT_UPDATE_API_URL \
+"$engine" run --cpus "$cpus" --cidfile "$container_run_dir/container.cid" --pull=never --user "$(id -u):$(id -g)" -e KOBALT_BUILD_NUMBER -e HOME=/tmp -e KOBALT_RELEASE_VERSION -e KOBALT_UPDATE_TEST_SERVER -e KOBALT_UPDATE_API_URL \
     --volume "$root:/work" \
     --volume "$cache:/dependency-cache" \
     --workdir /work/platforms/kobo "$image" bash -euc '
@@ -62,7 +64,7 @@ fi
         tests=()
         [[ "$7" != --check ]] || tests=(-DKOBALT_BUILD_TESTS=ON)
         cmake --preset "$1" ${tests[@]+"${tests[@]}"} \
-            -DKOBALT_SDK_ID="$5" -DKOBALT_DEPENDENCY_JOBS="$2" -DKOBALT_COMMIT="$3" -DKOBALT_COMMIT_MODIFIED="$4" \
+            -DKOBALT_SDK_ID="$5" -DKOBALT_DEPENDENCY_JOBS="$2" -DKOBALT_BUILD_NUMBER="$KOBALT_BUILD_NUMBER" -DKOBALT_COMMIT="$3" -DKOBALT_COMMIT_MODIFIED="$4" \
             -DKOBALT_VERBOSE_DIAGNOSTICS="$6" -DKOBALT_DEPENDENCY_CACHE=/dependency-cache \
             -DKOBALT_UPDATE_TEST_SERVER="${KOBALT_UPDATE_TEST_SERVER:-OFF}"
         echo "Configure: $((SECONDS - started)) seconds"

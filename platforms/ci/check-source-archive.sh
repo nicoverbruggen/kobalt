@@ -20,7 +20,8 @@ image=$(sh "$root/platforms/sdk-image.sh" qt6)
         [[ ! -e /work/dependencies/crengine-patches.txt && ! -e /work/upstream/crengine.archive ]]
         info=$(cmake -P /work/platforms/source-info.cmake)
         read -r commit modified version <<< "$info"
-        cmake --preset qt6 -DKOBALT_COMMIT="$commit" -DKOBALT_COMMIT_MODIFIED="$modified"
+        number=$(cmake -DPRINT_BUILD_NUMBER=ON -P /work/platforms/source-info.cmake)
+        cmake --preset qt6 -DKOBALT_BUILD_NUMBER="$number" -DKOBALT_COMMIT="$commit" -DKOBALT_COMMIT_MODIFIED="$modified"
         grep -F "$commit" /work/build/kobo-qt6/build_info.h
         grep -F "$version" /work/build/kobo-qt6/assets/runtime/manifest.json > /dev/null
         mv /work/upstream/harfbuzz.archive /work/upstream/harfbuzz.saved

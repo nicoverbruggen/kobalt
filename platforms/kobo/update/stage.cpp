@@ -2,6 +2,7 @@
 #include "publication/zip_directory.h"
 #include "publication/zip_resource.h"
 #include <QDir>
+#include <QJsonDocument>
 #include <QCryptographicHash>
 #include <QFile>
 #include <QSet>
@@ -45,6 +46,9 @@ bool stagePackage(QIODevice &archive, const QString &releases, const Package &re
         bytes += manifest.next();
     QJsonObject files;
     if (!manifest.valid() || !readManifest(bytes, release.tag, QT_VERSION >> 16, files))
+        return false;
+    const int number = packageBuildNumber(QJsonDocument::fromJson(bytes).object());
+    if (number < 0 || (release.buildNumber && number != release.buildNumber))
         return false;
     qint64 remaining = 512 * 1024 * 1024;
     qint64 total = 0;

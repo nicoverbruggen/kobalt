@@ -256,6 +256,7 @@
 
 /* about */
 "about.update_recovered" = "The new reader could not start. Your previous reader and reading data have been restored.";
+"about.build_number" = "Build %1";
 "about.update_title" = "Kobalt Updater";
 "about.update_download_failed" = "Kobalt couldn’t finish downloading the update. Check your Wi-Fi connection and try again.";
 "about.cancel_update" = "Cancel Update";

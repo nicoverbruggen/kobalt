@@ -153,12 +153,25 @@ AboutPage::AboutPage(QWidget *parent, std::function<void()> manageUpdates) : QWi
     platform->setAlignment(Qt::AlignCenter);
     readerStyle(platform, styles::font(metrics::chrome::captionText));
     build->addWidget(platform);
-    auto *commit = new ui::InterfaceLabel(
-            QString::fromLatin1(kobaltCommit) + (KOBALT_COMMIT_MODIFIED ? "*" : ""), this);
+    const QString revision =
+            QString::fromLatin1(kobaltCommit) + (KOBALT_COMMIT_MODIFIED ? "*" : "");
+    auto *commit = new ui::InterfaceLabel(revision, this);
     commit->setObjectName("aboutCommit");
     commit->setAlignment(Qt::AlignCenter);
     build->addWidget(commit);
     commit->setVisible(kobaltCommit[0] != '\0');
+    if (kobaltBuildNumber[0]) {
+        auto *number = new ui::InterfaceLabel(
+                strings::get("about.build_number").arg(QString::fromLatin1(kobaltBuildNumber)),
+                this);
+        number->setObjectName("aboutBuildNumber");
+        number->setAlignment(Qt::AlignCenter);
+        number->setFont(ui::chromeFont(metrics::about::buildNumberText));
+        readerStyle(number,
+                    QStringLiteral("font-family:'@ui-caption-family@';")
+                            + styles::font(metrics::about::buildNumberText));
+        build->addWidget(number);
+    }
     buildRule("aboutBuildBottom");
     aboutRows->addSpacing(metrics::about::sectionGap);
     auto *aboutActions = kobalt::ui::horizontalRow();

@@ -20,6 +20,8 @@ info=$(cmake -P "$root/platforms/source-info.cmake")
 # Containers mount it at one fixed path, the path stored in its CMake files.
 cache=$(cmake -P "$root/dependencies/cache.cmake")
 mkdir -p "$cache"
+KOBALT_BUILD_NUMBER=$(cmake -DPRINT_BUILD_NUMBER=ON -P "$root/platforms/source-info.cmake")
+export KOBALT_BUILD_NUMBER
 read -r commit modified KOBALT_RELEASE_VERSION <<< "$info"
 export KOBALT_RELEASE_VERSION
 extra=(--pull=never)
@@ -35,7 +37,7 @@ own_build_container "$root/build/android-run.XXXXXX"
     "${extra[@]}" -e KOBALT_RELEASE_VERSION -e KOBALT_ANDROID_RELEASE="$release" \
     -e KOBALT_ANDROID_KEYSTORE=/signing/release.keystore -e KOBALT_ANDROID_KEY_ALIAS \
     -e KOBALT_ANDROID_KEYSTORE_PASSWORD -e KOBALT_ANDROID_KEY_PASSWORD -e KOBALT_ANDROID_CERT_SHA256 \
-    -e KOBALT_ANDROID_VERSION_CODE="${KOBALT_ANDROID_VERSION_CODE:-1}" \
+    -e KOBALT_BUILD_NUMBER \
     -e HOME=/tmp -e GRADLE_USER_HOME=/gradle -e ANDROID_USER_HOME="/work/build/android-$arch/user-home" -e KOBALT_ANDROID_HOST_ARCH="$arch" \
     --volume "$root:/work" \
     --volume "$root/build/gradle:/gradle" \
@@ -47,7 +49,7 @@ own_build_container "$root/build/android-run.XXXXXX"
         started=$SECONDS
         options=(-DKOBALT_ANDROID_RELEASE=OFF)
         if [[ $KOBALT_ANDROID_RELEASE == 1 ]]; then options=(-DKOBALT_ANDROID_RELEASE=ON -DCMAKE_BUILD_TYPE=Release); fi
-        cmake --preset android "${options[@]}" -DKOBALT_ANDROID_VERSION_CODE="$KOBALT_ANDROID_VERSION_CODE" \
+        cmake --preset android "${options[@]}" -DKOBALT_BUILD_NUMBER="$KOBALT_BUILD_NUMBER" \
             -DKOBALT_SDK_ID="$4" -DKOBALT_DEPENDENCY_JOBS="$1" -DKOBALT_DEPENDENCY_CACHE=/dependency-cache -DKOBALT_COMMIT="$2" -DKOBALT_COMMIT_MODIFIED="$3"
         echo "Configure: $((SECONDS - started)) seconds"
         started=$SECONDS

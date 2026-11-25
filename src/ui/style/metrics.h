@@ -145,7 +145,7 @@ inline constexpr TextPx exitText{ 40 };
 inline constexpr Px gap{ 20 }, actionHeight{ 48 };
 // Version, Qt build and commit form one block with tighter lines, between two rules.
 inline constexpr Px buildGap{ 6 }, ruleWidth{ 420 }, sectionGap{ 16 };
-inline constexpr TextPx commitText{ 26 };
+inline constexpr TextPx commitText{ 26 }, buildNumberText{ 22 };
 } // namespace about
 
 namespace navigation {

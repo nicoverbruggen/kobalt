@@ -189,7 +189,7 @@ target_sources(kobalt PRIVATE ${compiled_resources})
 set(package_file "${CMAKE_CURRENT_BINARY_DIR}/Kobalt-qt${KOBALT_QT_MAJOR}${package_suffix}.zip")
 add_custom_command(OUTPUT "${package_file}"
     COMMAND "${CMAKE_COMMAND}" "-DLIBRARY=$<TARGET_FILE:kobalt-bootstrap>" "-DSTRIP=${CMAKE_STRIP}" "-DPAYLOAD=$<TARGET_FILE:kobalt>"
-        "-DASSETS=${KOBALT_ASSETS}" "-DQT_MAJOR=${KOBALT_QT_MAJOR}" "-DOUTPUT=${package_file}"
+        "-DBUILD_NUMBER=${KOBALT_BUILD_NUMBER}" "-DASSETS=${KOBALT_ASSETS}" "-DQT_MAJOR=${KOBALT_QT_MAJOR}" "-DOUTPUT=${package_file}"
         "-DEVAL=${KOBALT_EVAL_PACKAGE}" "-DROOT=${KOBALT_ROOT}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/package.cmake"
     DEPENDS kobalt-bootstrap ${kobo_targets} ${asset_inputs} "${CMAKE_CURRENT_SOURCE_DIR}/package.cmake"

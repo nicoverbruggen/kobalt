@@ -17,4 +17,13 @@ else
     gh release create "$version" --verify-tag --draft "${prerelease[@]}" --title "Kobalt $version" --generate-notes
 fi
 rm -f build/release/draft-state.txt build/release/draft-query.log
-gh release upload "$version" build/release/Kobalt-* build/release/build-*.json build/release/SHA256SUMS --clobber
+number=${KOBALT_BUILD_NUMBER:?}
+[[ $number =~ ^[1-9][0-9]*$ ]] || exit 1
+packages=()
+for package in build/release/Kobalt-*; do
+    case "$package" in
+        *.zip|*.apk) packages+=("$package#Build $number");;
+        *) packages+=("$package");;
+    esac
+done
+gh release upload "$version" "${packages[@]}" build/release/build-*.json build/release/SHA256SUMS --clobber

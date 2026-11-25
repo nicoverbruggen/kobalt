@@ -1,4 +1,5 @@
 #pragma once
+constexpr auto kobaltBuildNumber = "@KOBALT_BUILD_NUMBER@";
 // Source revision reported by the platform build.
 constexpr auto kobaltCommit = "@KOBALT_COMMIT@";
 // Whether the sources had uncommitted changes.

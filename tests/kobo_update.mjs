@@ -60,9 +60,9 @@ try {
     const release = { tag_name: tag, draft: false, prerelease: true, assets };
     entries = [{ ...release, tag_name: 'v1.0', draft: true }, release,
                { ...release, tag_name: 'v1.0-beta.20', assets: [{ name: 'Kobalt-qt5.zip' }] }];
-    const check = async (lane, version = 'v1.0-beta.9', destination = []) =>
+    const check = async (lane, version = 'v1.0-beta.9', destination = [], installedBuild = 0) =>
         (await run(probe, [String(server.address().port), String(lane), version, ...destination],
-                   { env: { ...process.env, TMPDIR: dir } })).stdout.trim();
+                   { env: { ...process.env, TMPDIR: dir, KOBALT_TEST_INSTALLED_BUILD: String(installedBuild) } })).stdout.trim();
     noUpdates = true;
     for (const lane of [5, 6])
         for (const flags of [[], ['--check-stable'], ['--nightly']])
@@ -88,6 +88,13 @@ try {
     assert.equal(await check(6, 'v1.0-beta.9', ['--nightly']), tag + ' Kobalt-qt6.zip');
     assert.equal(await check(6, tag, ['--nightly']), 'current');
     assert.equal(await check(6, 'v1.0', ['--nightly']), 'current');
+    nightly.buildNumber = 100093;
+    assert.equal(await check(6, tag, ['--nightly'], 100092), tag + ' Kobalt-qt6.zip');
+    assert.equal(await check(6, tag, ['--nightly'], 100093), 'current');
+    assert.equal(await check(6, tag, ['--nightly'], 100094), 'current');
+    nightly.buildNumber = -1;
+    await assert.rejects(check(6, tag, ['--nightly']), /Invalid update release details/);
+    delete nightly.buildNumber;
     assert.equal(releaseChecks, checksBeforePin);
     nightly.tag = 'v1.1-nightly.10';
     assert.equal(await check(6, 'v1.1-nightly.9', ['--nightly']), nightly.tag + ' Kobalt-qt6.zip');

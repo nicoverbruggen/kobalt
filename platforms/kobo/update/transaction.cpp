@@ -7,6 +7,7 @@
 #include <QCryptographicHash>
 #include <QTemporaryFile>
 #include <QUuid>
+#include <QJsonDocument>
 #include <QDir>
 #include <QFile>
 #include <sys/file.h>
@@ -182,13 +183,23 @@ bool Transaction::update(UpdateChannel channel, Operation operation, const QStri
     if (!installed.open(QIODevice::ReadOnly) || installed.size() > 128)
         return false;
     const auto version = QString::fromLatin1(installed.readAll().trimmed());
+    QFile metadata(QFile::decodeName(current + "/manifest.json"));
+    int installedBuild = 0;
+    if (metadata.exists()) {
+        if (!metadata.open(QIODevice::ReadOnly) || metadata.size() > 1024 * 1024)
+            return false;
+        const auto document = QJsonDocument::fromJson(metadata.readAll());
+        installedBuild = packageBuildNumber(document.object());
+        if (!document.isObject() || installedBuild < 0)
+            return false;
+    }
     kobalt::update::Download client((QT_VERSION >> 16), available);
 #ifdef KOBALT_OTA_FIXTURE
     client.useDeviceFixture();
 #endif
     kobalt::update::Package release;
     QString error;
-    if (!client.check(version, release, error, channel)) {
+    if (!client.check(version, release, error, channel, installedBuild)) {
         result.retryDownload = operation == Operation::Update && client.transferFailed();
         result.detail = error;
         return false;
@@ -200,7 +211,10 @@ bool Transaction::update(UpdateChannel channel, Operation operation, const QStri
     const QString digest = release.tag + '/' + QString::number(release.size) + '/'
             + QString::fromLatin1(release.sha256.toHex());
     if (operation == Operation::Check) {
-        result = { State::Available, release.tag, digest };
+        const auto label = release.buildNumber
+                ? QStringLiteral("%1 (build %2)").arg(release.tag).arg(release.buildNumber)
+                : release.tag;
+        result = { State::Available, label, digest };
         return true;
     }
     if (!confirmation.isEmpty() && confirmation != digest) {

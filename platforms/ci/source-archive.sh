@@ -12,8 +12,8 @@ mkdir -p "$bundle/application"
 git archive HEAD | tar -xf - -C "$bundle/application"
 upstream="$bundle/application/upstream"
 mkdir -p "$upstream"
-jq -n --arg commit "$(git rev-parse HEAD)" --arg version "$version" \
-    '{commit:$commit,version:$version}' > "$bundle/application/source-info.json"
+jq -n --arg commit "$(git rev-parse HEAD)" --arg version "$version" --argjson number "$(cmake -DPRINT_BUILD_NUMBER=ON -P platforms/source-info.cmake)" \
+    '{commit:$commit,version:$version,buildNumber:$number}' > "$bundle/application/source-info.json"
 jq -s '.[0] + .[1]' dependencies/manifest.json dependencies/release-sources.json > "$upstream/manifest.json"
 while IFS=$'\t' read -r name url checksum; do
     archive="$root/build/release-source-cache/$checksum.archive"

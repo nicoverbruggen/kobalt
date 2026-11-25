@@ -193,7 +193,7 @@ cp platforms/source-info.cmake platforms/release-version.cmake platforms/sdk-ima
 cp platforms/android/build.sh "$exported/platforms/android/"
 cp platforms/kobo/build.sh "$exported/platforms/kobo/"
 printf '{"version":"v1.0-beta.1"}\n' > "$exported/assets/manifest.json"
-printf '{"commit":"ffffffffffffffffffffffffffffffffffffffff","version":"v9.8.7-beta.6"}\n' > "$exported/source-info.json"
+printf '{"commit":"ffffffffffffffffffffffffffffffffffffffff","version":"v9.8.7-beta.6","buildNumber":42001}\n' > "$exported/source-info.json"
 [[ $(env -u KOBALT_RELEASE_VERSION cmake -P "$exported/platforms/source-info.cmake") == 'fffffff OFF v9.8.7-beta.6' ]]
 [[ $(KOBALT_RELEASE_VERSION=v9.8.8 cmake -P "$exported/platforms/source-info.cmake") == 'fffffff OFF v9.8.8' ]]
 env -u KOBALT_RELEASE_VERSION CONTAINER_ENGINE="$scratch/container-engine" \
@@ -287,8 +287,14 @@ CMAKE
     check_stamp 0
     echo changed > source
     check_stamp 1
+    git tag v1.0-beta.1
+    git tag unrelated
+    [[ $(cmake -DPRINT_BUILD_NUMBER=ON -P platforms/source-info.cmake) == 10000 ]]
     git -c core.hooksPath=/dev/null commit -qam changed
     check_stamp 0
+    [[ $(cmake -DPRINT_BUILD_NUMBER=ON -P platforms/source-info.cmake) == 10001 ]]
+    git tag -a v1.0-beta.2 -m release
+    [[ $(cmake -DPRINT_BUILD_NUMBER=ON -P platforms/source-info.cmake) == 20000 ]]
 )
 # Release filenames stay fixed while the tag selects the release and version.
 mkdir -p "$scratch/bin" "$scratch/draft/build/release"
@@ -304,11 +310,11 @@ done
 for version in v1.0-beta.4 v1.2.3; do
     (
         cd "$scratch/draft"
-        PATH="$scratch/bin:$PATH" KOBALT_TEST_GH_LOG="$scratch/gh.log" \
+        KOBALT_BUILD_NUMBER=40000 PATH="$scratch/bin:$PATH" KOBALT_TEST_GH_LOG="$scratch/gh.log" \
             KOBALT_RELEASE_VERSION="$version" GITHUB_REF="refs/tags/$version" \
             bash "$root/platforms/ci/draft-release.sh"
     )
-    grep -F "release upload $version build/release/Kobalt-android-arm64.apk build/release/Kobalt-qt5.zip build/release/Kobalt-qt6.zip build/release/Kobalt-sources.tar.gz" "$scratch/gh.log" > /dev/null
+    grep -F "release upload $version build/release/Kobalt-android-arm64.apk#Build 40000 build/release/Kobalt-qt5.zip#Build 40000 build/release/Kobalt-qt6.zip#Build 40000 build/release/Kobalt-sources.tar.gz" "$scratch/gh.log" > /dev/null
 done
 echo 'PASS: release helper syntax, versions, source pins and missing signing key'
 # Changes to bundled native libraries require a fresh notice audit.

@@ -10285,7 +10285,29 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
                     const bool beside_float = spacing.avoidsFloats() &&
                         (flow->hasFloatRunningAtY(flow->flowPos(), lh) || flow->hasCarriedInitialLetterAtY(flow->flowPos()));
                     line_flags |= spacing.lineFlags(*line, i, count, beside_float);
-                    flow->addContentLine(lh, line_flags, line->baseline);
+                    // Blaze: paginate a solitary tall inline box at its inner line
+                    // boundaries, keeping its original baseline and total height.
+                    const auto inner = line->word_count == 1 && (line->words[0].flags & LTEXT_WORD_IS_INLINE_BOX)
+                        ? txform->GetSrcInfo(line->words[0].src_text_index)->o.lines : NULL;
+                    if ( inner && lh > flow->getPageHeight() && !flow->isVertical() ) {
+                        const auto & word = line->words[0];
+                        int offset = line->baseline - word.o.baseline + word.y;
+                        int start = 0;
+                        for ( int j=0; j<inner->length(); ++j ) {
+                            bool last = j == inner->length()-1;
+                            int end = last ? lh : std::min(lh, std::max(start, offset + (*inner)[j].end));
+                            int before = RN_GET_SPLIT_BEFORE((*inner)[j].flags);
+                            int after = RN_GET_SPLIT_AFTER((*inner)[j].flags);
+                            if ( j == 0 ) before = std::max(before, RN_GET_SPLIT_BEFORE(line_flags));
+                            if ( last ) after = std::max(after, RN_GET_SPLIT_AFTER(line_flags));
+                            int flags = (before << RN_SPLIT_BEFORE) | (after << RN_SPLIT_AFTER) | RN_LINE_FIXED_SPACING;
+                            flow->addContentLine(end-start, flags, last ? line->baseline-start : NO_BASELINE_UPDATE);
+                            start = end;
+                        }
+                    }
+                    else {
+                        flow->addContentLine(lh, line_flags, line->baseline);
+                    }
 
                     // See if there are links to footnotes in that line, and add
                     // a reference to it so page splitting can bring the footnotes

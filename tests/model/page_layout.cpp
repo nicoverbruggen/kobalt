@@ -120,6 +120,33 @@ void inlineBoxAcrossPages()
             "A fitting inline box lost its overhang into the top margin");
 }
 
+void inlineVerseBreaks()
+{
+    QByteArray body = "<section><blockquote>";
+    for (int i = 0; i < 20; ++i)
+        body += "<p>Morning glides gently</p>";
+    body += "</blockquote></section>";
+    const QByteArray css = "section{text-align:center}blockquote{display:inline-block;"
+                           "max-width:80%;margin:3em auto 0;text-align:left;font-style:italic}";
+    kobalt::EngineDocument whole(kobalt::test::readerFonts());
+    open(whole, body, css, {}, QSize(500, 1800));
+    require(whole.pages() == 1, "Verse reference spans pages");
+    const auto reference = paintedRows(whole);
+    for (int height : { 284, 297, 313 }) {
+        kobalt::EngineDocument doc(kobalt::test::readerFonts());
+        open(doc, body, css, {}, QSize(500, height));
+        require(doc.pages() > 2, "Verse fixture fits on too few pages");
+        require(paintedRows(doc) == reference, "Paginating verse changed its painted rows");
+        for (int i = 0; i + 1 < doc.pages(); ++i) {
+            const auto page = doc.image(i);
+            const auto next = doc.image(i + 1);
+            require(ink(page.copy(0, page.height() - 1, page.width(), 1)).isEmpty()
+                            || ink(next.copy(0, 0, next.width(), 1)).isEmpty(),
+                    "Page break bisected a verse line");
+        }
+    }
+}
+
 void flexRows()
 {
     kobalt::readingPpi.store(96);
@@ -352,6 +379,7 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     pageExcerptsKeepTheirLastLine();
     inlineBoxAcrossPages();
+    inlineVerseBreaks();
     flexRows();
     const QByteArray svg =
             "<svg xmlns='http://www.w3.org/2000/svg' width='100%' height='100%' viewBox='0 0 200 100' preserveAspectRatio='xMidYMid meet'><rect width='200' height='100' fill='red'/></svg>";

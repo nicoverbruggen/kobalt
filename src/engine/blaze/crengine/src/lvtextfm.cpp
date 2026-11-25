@@ -260,6 +260,8 @@ void lvtextFreeFormatter( formatted_text_fragment_t * pbuffer )
     {
         for (int i=0; i<pbuffer->srctextlen; i++)
         {
+            if (pbuffer->srctext[i].flags & LTEXT_SRC_IS_OBJECT)
+                delete pbuffer->srctext[i].o.lines;
             if (pbuffer->srctext[i].flags & LTEXT_FLAG_OWNTEXT)
                 free( (void*)pbuffer->srctext[i].t.text );
             if ( pbuffer->srctext[i].retained_font_ref )
@@ -393,6 +395,7 @@ void lvtextAddSourceObject(
     pline->retained_font_ref = NULL;
     pline->index = (lUInt16)(pbuffer->srctextlen-1);
     pline->flags = flags | LTEXT_SRC_IS_OBJECT;
+    pline->o.lines = NULL;
     pline->o.objflags = objflags;
     pline->o.width = width;
     pline->o.height = height;
@@ -2554,6 +2557,28 @@ public:
                             // overflow in it...)
 
                             RenderRectAccessor fmt( node );
+                            // Blaze: retain the measured lines for pagination before this
+                            // context goes away. Side-by-side boxes have no common breaks.
+                            delete src->o.lines;
+                            src->o.lines = NULL;
+                            if ( !vert_inline_box
+                                    && fmt.getHeight() > m_pbuffer->page_height
+                                    && alt_context.getLinkIds()->length() == 0 ) {
+                                auto lines = alt_context.getLines();
+                                int end = 0;
+                                LVArray<InlineBoxBreak> breaks;
+                                for ( int j=0; j<lines->length(); ++j ) {
+                                    auto inner = lines->get(j);
+                                    if ( inner->getStart() < end || inner->getHeight() < 0
+                                            || inner->flow || (inner->getFlags() & RN_SPLIT_FOOT_NOTE) )
+                                        break;
+                                    end = inner->getEnd();
+                                    breaks.add({end, (int)inner->getFlags()});
+                                }
+                                if ( breaks.length() == lines->length() && breaks.length() > 1
+                                        && end == fmt.getHeight() )
+                                    src->o.lines = new LVArray<InlineBoxBreak>(breaks);
+                            }
                             fmt.setBaseline(baseline);
                             RENDER_RECT_SET_FLAG(fmt, BOX_IS_RENDERED);
                             // We'll have alignLine() do the fmt.setX/Y once it is fully positioned

@@ -415,15 +415,17 @@ Reproduced in stock KOReader with two control EPUBs. In the first, the image are
 
 **Upstream:** present upstream.
 
-### A multi-page inline box repeats content at the page turn
+### Page breaks inside a multi-page inline box
 
 **Summary:** when a table or poem uses `display: inline-block` and spans pages, its first lines on the next page can also appear at the bottom of the previous page.
 
-The inline box painter widens the clip to allow glyphs with negative margins to extend outside their line. Blaze keeps the clip at each page edge that cuts the line and passes that limit to descendants during the draw. A box that fits can still paint its overhang. This changes painting only.
+The inline box painter widens the clip to allow glyphs with negative margins to extend outside their line. Blaze keeps the clip at each page edge that cuts the line and passes that limit to descendants during the draw. A box that fits can still paint its overhang. The clip affects painting only.
 
 Reproduced in stock KOReader v2026.07.1 with an EPUB containing a table inside an inline block. A row printed once in the book appeared on both pages. Changing the wrapper to `display: block` removed the repetition. The [synthetic table fixture in `inlineBoxAcrossPages`](../../../tests/model/page_layout.cpp#L97-L113) builds twelve numbered rows and compares their painted pixels across several pages with the same table on one tall page.
 
-**Code:** `LFormattedText::Draw` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
+Clipping alone can split a glyph across two pages. The recorded upstream formatter discards the inline box’s measured lines, and the page splitter slices an oversized line at the page height. Verified by reading the pinned source. Blaze retains the measured line ends and break flags for oversized horizontal inline boxes with a single flow and no footnote links. When the box is alone on a line, pagination uses those breaks. A box without usable internal lines keeps the original slicing behavior.
+
+**Code:** inline box measurement and painting in [lvtextfm.cpp](crengine/src/lvtextfm.cpp) and line registration in [lvrend.cpp](crengine/src/lvrend.cpp).
 
 **Upstream:** present upstream.
 

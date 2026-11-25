@@ -10,7 +10,11 @@ The reader UI is its own thing, and it comes with a library organization option 
 
 - **Kobo** (the primary platform; Kobo OS 4.x and Kobo OS 6.x beta)
 - **Android** (see also [building for Android](doc/building.md#android))
-- **Mac** (for [development](doc/building.md#mac) purposes)
+- **macOS and Linux** (for desktop development and testing)
+
+### Desktop development
+
+Follow the [macOS setup guide](doc/building.md#mac) or the [Linux setup guide](doc/building.md#linux). Once the prerequisites are installed, run `./start.sh` from the repository root and choose **Build and launch desktop**. The build guide also covers building and running tests from the terminal.
 
 ## Installing and removing Kobalt
 

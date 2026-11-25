@@ -238,6 +238,8 @@
 "library.check_at_start" = "Check for new books at start";
 "library.check_at_start_description" = "Looks for added, changed and removed files.";
 "library.rescan" = "Rescan all folders";
+"library.rescan_books" = "Rescan books";
+"library.fixed_folder_body" = "Copy EPUBs to %1, then rescan for books.";
 "library.folders_description" = "Removing a folder removes its books from the library. The files and reading progress stay on your device.";
 "library.continue_reading" = "Continue reading";
 "library.start_reading" = "Start reading";

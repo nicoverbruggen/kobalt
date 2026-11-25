@@ -851,8 +851,11 @@ private:
 };
 
 LibraryView::LibraryView(const Index &index, std::function<QString(const QString &)> coverPath,
-                         QWidget *parent)
-    : ui::Panel(parent), index(index), coverPath(coverPath)
+                         QWidget *parent, QString fixedBookFolder)
+    : ui::Panel(parent),
+      index(index),
+      fixedBookFolder(std::move(fixedBookFolder)),
+      coverPath(coverPath)
 {
     setObjectName("library");
     setAttribute(Qt::WA_StyledBackground);
@@ -1037,7 +1040,10 @@ QWidget *LibraryView::buildEmpty()
     ui::readerStyle(message, ui::styles::brand(metrics::message, true) + "background:transparent;");
     column->addWidget(message);
     column->addSpacing(ui::px(24));
-    auto *body = new kobalt::ui::InterfaceLabel(strings::get("library.empty_body"), page);
+    const auto instructions = fixedBookFolder.isEmpty()
+            ? strings::get("library.empty_body")
+            : strings::get("library.fixed_folder_body").arg(fixedBookFolder);
+    auto *body = new kobalt::ui::InterfaceLabel(instructions, page);
     body->setObjectName("libraryEmptyBody");
     body->setWordWrap(true);
     body->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -1056,14 +1062,21 @@ QWidget *LibraryView::buildEmpty()
     };
     // A host picker can enter a nested event loop. Finish the button release
     // and restore its painting before opening one.
-    button(strings::get("library.open_book"), "libraryOpenBook", true, [this] {
-        if (openFile)
-            QTimer::singleShot(0, this, openFile);
-    });
-    button(strings::get("library.choose_folder"), "libraryChooseFolder", false, [this] {
-        if (addFolder)
-            QTimer::singleShot(0, this, addFolder);
-    });
+    if (fixedBookFolder.isEmpty()) {
+        button(strings::get("library.open_book"), "libraryOpenBook", true, [this] {
+            if (openFile)
+                QTimer::singleShot(0, this, openFile);
+        });
+        button(strings::get("library.choose_folder"), "libraryChooseFolder", false, [this] {
+            if (addFolder)
+                QTimer::singleShot(0, this, addFolder);
+        });
+    } else {
+        button(strings::get("library.rescan_books"), "libraryRescanBooks", true, [this] {
+            if (rescan)
+                rescan();
+        });
+    }
     scroll->setWidget(page);
     scroll->hide();
     return scroll;
@@ -1219,7 +1232,8 @@ void LibraryView::setSearching(bool value)
 void LibraryView::rebuild(bool keepPage)
 {
     const auto &settings = index.settings;
-    const bool noLibrary = index.folders.isEmpty() && index.visibleCount() == 0 && !scanning;
+    const bool noLibrary = index.visibleCount() == 0 && !scanning
+            && (fixedBookFolder.isEmpty() ? index.folders.isEmpty() : !searching);
     const auto text = searching ? query->text() : QString();
     const bool home = settings.view == View::Home;
     // Home shows the largest covers; the cover grid uses the chosen size.
@@ -1490,23 +1504,32 @@ void LibraryView::showMoreSheet()
     }
     moreSheetWords = words;
     if (!moreSheet) {
-        QVector<ui::ActionMenuItem> items{
-            ui::actionItem(strings::get("library.add_folder"), "libraryMoreAddFolder",
-                           ui::ControlIcon::FolderPlus,
-                           [this] {
-                               if (addFolder)
-                                   QTimer::singleShot(0, this, addFolder);
-                           }),
-            ui::actionItem(strings::get("library.open_book"), "libraryMoreOpenBook",
-                           ui::ControlIcon::Dictionary,
-                           [this] {
-                               if (openFile)
-                                   QTimer::singleShot(0, this, openFile);
-                           }),
-            ui::actionItem(
-                    strings::get("library.folders"), "libraryMoreFolders", ui::ControlIcon::Folders,
-                    [this] { showFolders(); }, true),
-        };
+        QVector<ui::ActionMenuItem> items;
+        if (fixedBookFolder.isEmpty()) {
+            items = {
+                ui::actionItem(strings::get("library.add_folder"), "libraryMoreAddFolder",
+                               ui::ControlIcon::FolderPlus,
+                               [this] {
+                                   if (addFolder)
+                                       QTimer::singleShot(0, this, addFolder);
+                               }),
+                ui::actionItem(strings::get("library.open_book"), "libraryMoreOpenBook",
+                               ui::ControlIcon::Dictionary,
+                               [this] {
+                                   if (openFile)
+                                       QTimer::singleShot(0, this, openFile);
+                               }),
+                ui::actionItem(
+                        strings::get("library.folders"), "libraryMoreFolders",
+                        ui::ControlIcon::Folders, [this] { showFolders(); }, true),
+            };
+        } else {
+            items.append(ui::actionItem(strings::get("library.rescan_books"), "libraryMoreRescan",
+                                        ui::ControlIcon::Refresh, [this] {
+                                            if (rescan)
+                                                rescan();
+                                        }));
+        }
         if (words)
             items.append(ui::actionItem(
                     strings::get("library.my_words"), "libraryMoreWords", ui::ControlIcon::Note,

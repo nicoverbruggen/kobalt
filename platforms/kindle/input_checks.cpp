@@ -223,6 +223,20 @@ bool requestLibraryExit(Window &window)
     auto *more = view->findChild<QAbstractButton *>("libraryMore");
     if (!more)
         return false;
+    int rescans = 0;
+    QScopedValueRollback<std::function<void()>> restoreRescan(view->rescan);
+    view->rescan = [&] { ++rescans; };
+    more->click();
+    auto *rescan = view->findChild<QAbstractButton *>("libraryMoreRescan");
+    if (!rescan || !rescan->isVisible() || view->findChild<QWidget *>("libraryMoreFolders")
+        || view->findChild<QWidget *>("libraryMoreAddFolder")
+        || view->findChild<QWidget *>("libraryMoreOpenBook")) {
+        qCritical() << "Kindle Library must offer a rescan without folder or file pickers";
+        return false;
+    }
+    rescan->click();
+    if (rescans != 1)
+        return false;
     more->click();
     auto *exit = view->findChild<QAbstractButton *>("libraryMoreExit");
     if (!exit || !exit->isVisible())

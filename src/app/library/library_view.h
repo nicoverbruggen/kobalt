@@ -37,7 +37,7 @@ class LibraryView final : public ui::Panel
 {
 public:
     LibraryView(const Index &index, std::function<QString(const QString &)> coverPath,
-                QWidget *parent = nullptr);
+                QWidget *parent = nullptr, QString fixedBookFolder = {});
     ~LibraryView() override;
     // Call after the index changes. While scanning, the view redraws at most
     // once a second, which keeps e-paper refreshes down.
@@ -82,6 +82,7 @@ protected:
 
 private:
     const Index &index;
+    const QString fixedBookFolder;
     std::function<QString(const QString &)> coverPath;
     ui::CellButton *search, *more, *closeSearch;
     QVector<ui::CellButton *> modes;

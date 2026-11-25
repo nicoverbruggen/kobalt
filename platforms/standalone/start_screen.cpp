@@ -18,11 +18,12 @@
 
 namespace kobalt::standalone {
 StartScreen::StartScreen(PresentationFactory presentation, library::Store &store,
-                         std::function<qreal()> textScale, QWidget *parent)
+                         std::function<qreal()> textScale, QWidget *parent, QString fixedBookFolder)
     : QStackedWidget(parent),
       presentation(std::move(presentation)),
       store(store),
-      textScale(std::move(textScale))
+      textScale(std::move(textScale)),
+      fixedBookFolder(std::move(fixedBookFolder))
 {
     setObjectName("androidStart");
     qApp->installEventFilter(this);
@@ -49,8 +50,9 @@ void StartScreen::buildLibrary()
     }
     // Views read sizes while they are built; see applyTextSize.
     builtTextScale = ui::textScale();
-    view = new library::LibraryView(store.index(),
-                                    [this](const QString &name) { return store.coverPath(name); });
+    view = new library::LibraryView(
+            store.index(), [this](const QString &name) { return store.coverPath(name); }, nullptr,
+            fixedBookFolder);
     // Complete the subtree before embedding it; proxy resize can disable new children.
     canvas->setContent(view);
     view->openBook = [this](const QString &key) { emit bookRequested(key); };

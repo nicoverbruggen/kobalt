@@ -25,7 +25,8 @@ public:
     // `textScale` reports the platform's text size setting, where 1 is
     // standard. The library takes it when it is built and whenever it is shown.
     StartScreen(PresentationFactory presentation, library::Store &store,
-                std::function<qreal()> textScale = {}, QWidget *parent = nullptr);
+                std::function<qreal()> textScale = {}, QWidget *parent = nullptr,
+                QString fixedBookFolder = {});
     ~StartScreen() override;
     void showOpening(const QString &bookKey = {}, bool showCover = true);
     void releaseOpening();
@@ -90,6 +91,7 @@ private:
     WidgetCanvas *canvas = nullptr, *openingSurface = nullptr;
     library::LibraryView *view = nullptr;
     std::function<qreal()> textScale;
+    const QString fixedBookFolder;
     KeyboardFactory keyboard;
     std::function<void()> libraryExitAction;
     std::function<QStringList()> resourceFolderLabels;

@@ -93,7 +93,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             standby.stop();
     });
     qApp->installEventFilter(this);
-    start = new standalone::StartScreen(readerServices(device).presentation, store, {}, stack);
+    start = new standalone::StartScreen(readerServices(device).presentation, store, {}, stack,
+                                        libraryRoot);
     start->setLibraryExitAction([this] { close(); });
     start->setKeyboardFactory(readerServices(device).keyboard);
     start->applyLibraryTheme(controller.preferences(), controller.fontSources());
@@ -125,16 +126,6 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             [this](const QString &key) { openBook(key); });
     connect(start, &standalone::StartScreen::passageRequested, this, &Window::openBook);
     connect(start, &standalone::StartScreen::exitRequested, this, &Window::closeBook);
-    const auto fixedFolderNotice = [this] {
-        start->showLibraryError(
-                tr("Copy EPUB books to %1, then choose Rescan all folders in Library folders. "
-                   "Another folder can be selected with the --library launch option.")
-                        .arg(libraryRoot));
-    };
-    connect(start, &standalone::StartScreen::libraryOpenRequested, this, fixedFolderNotice);
-    connect(start, &standalone::StartScreen::addFolderRequested, this, fixedFolderNotice);
-    connect(start, &standalone::StartScreen::removeFolderRequested, &store,
-            &library::Store::removeFolder);
     connect(start, &standalone::StartScreen::removeBookRequested, &store,
             &library::Store::removeBook);
     connect(start, &standalone::StartScreen::markUnreadRequested, this, [this](const QString &key) {

@@ -147,6 +147,46 @@ void inlineVerseBreaks()
     }
 }
 
+void tallTableBreaks()
+{
+    kobalt::readingPpi.store(96);
+    QByteArray lines;
+    for (int i = 0; i < 13; ++i)
+        lines += "<p>Verse " + QByteArray::number(i) + "</p>";
+    const auto table = "<table><tr><td>" + lines + "</td></tr></table>";
+
+    struct Fixture
+    {
+        const char *name;
+        QByteArray body;
+        QByteArray css;
+    };
+
+    const Fixture fixtures[]{
+        { "inline-table", table, "table{display:inline-table}" },
+        { "wrapped-table", "<div>" + table + "</div>", "div{display:inline-block}" }
+    };
+    for (const auto &fixture : fixtures) {
+        kobalt::EngineDocument whole(kobalt::test::readerFonts());
+        open(whole, fixture.body, fixture.css, {}, QSize(500, 1800));
+        require(whole.pages() == 1, "Reference table spans pages");
+        const auto reference = paintedRows(whole);
+        require(!reference.isEmpty(), "Table has no ink");
+        for (int h : { 264, 283, 305 }) {
+            kobalt::EngineDocument paged(kobalt::test::readerFonts());
+            open(paged, fixture.body, fixture.css, {}, QSize(500, h));
+            require(paged.pages() > 1, "Table fixture fits the page");
+            require(paintedRows(paged) == reference, "Page break lost or repeated table ink");
+            for (int page = 0; page + 1 < paged.pages(); ++page) {
+                auto a = paged.image(page), b = paged.image(page + 1);
+                require(ink(a.copy(0, h - 1, 500, 1)).isEmpty()
+                                || ink(b.copy(0, 0, 500, 1)).isEmpty(),
+                        fixture.name);
+            }
+        }
+    }
+}
+
 void flexRows()
 {
     kobalt::readingPpi.store(96);
@@ -380,6 +420,7 @@ int main(int argc, char **argv)
     pageExcerptsKeepTheirLastLine();
     inlineBoxAcrossPages();
     inlineVerseBreaks();
+    tallTableBreaks();
     flexRows();
     const QByteArray svg =
             "<svg xmlns='http://www.w3.org/2000/svg' width='100%' height='100%' viewBox='0 0 200 100' preserveAspectRatio='xMidYMid meet'><rect width='200' height='100' fill='red'/></svg>";

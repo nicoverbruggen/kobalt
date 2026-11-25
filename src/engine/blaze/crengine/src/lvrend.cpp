@@ -1567,6 +1567,7 @@ public:
 
     int renderCells( LVRendPageContext & context )
     {
+        const bool record_lines = context.wantsLines() || context.inlineBoxTableLines;
         int rend_flags = elem->getDocument()->getRenderBlockRenderingFlags();
         // We should set, for each of the table children and sub-children,
         // its RenderRectAccessor fmt(node) x/y/w/h.
@@ -1699,7 +1700,7 @@ public:
             // Includes half of it here, and the other half when adding the row
             table_h += borderspacing_v_bottom;
         }
-        if ( context.wantsLines() ) {
+        if ( record_lines ) {
             // Includes table border top + full caption if any + table padding
             // top + half of borderspacing_v.
             // We ask for a split between these and the first row to be avoided,
@@ -1734,7 +1735,7 @@ public:
         // line in the matter of page splitting.)
         bool is_single_column = false;
         int min_row_height_for_split_by_line;
-        if ( context.wantsLines() && cols.length() == 1 && enhanced_rendering ) {
+        if ( record_lines && cols.length() == 1 && enhanced_rendering ) {
             is_single_column = true;
             // We actually don't know if splitting by line is better
             // than splitting by row. By-row might be better if it's
@@ -2211,7 +2212,7 @@ public:
                     fmt.setBottomOverflow( row->bottom_overflow );
                 }
             }
-            if ( context.wantsLines() && is_single_column ) {
+            if ( record_lines && is_single_column ) {
                 // Transfer lines from each row->single_col_context to main context
                 // (This has to be done before we update table_h)
                 int cur_y = table_y0 + table_h;
@@ -2262,7 +2263,7 @@ public:
             }
             table_h += row->height;
             table_h += borderspacing_v_bottom;
-            if ( context.wantsLines() && !is_single_column ) {
+            if ( record_lines && !is_single_column ) {
                 // Includes the row and half of its border_spacing above and half below.
                 if (avoid_pb_inside) {
                     // Avoid any split between rows
@@ -2299,7 +2300,7 @@ public:
                 context.AddLine(last_y, table_y0 + table_h, line_flags);
                 last_y = table_y0 + table_h;
             }
-            // Add links gathered from this row's cells (even if ! context.wantsLines())
+            // Add links gathered from this row's cells (even if ! record_lines)
             // in case of imbricated tables)
             if (row->links.length() > 0) {
                 for ( int n=0; n<row->links.length(); n++ ) {
@@ -2323,7 +2324,7 @@ public:
         }
         table_h += table_border_bottom;
 
-        if ( context.wantsLines() ) {
+        if ( record_lines ) {
             // Any table->style->page-break-after AVOID or ALWAYS will be taken
             // care of by renderBlockElement(), so we can use AVOID here.
             if ( !enhanced_rendering )

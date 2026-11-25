@@ -590,6 +590,8 @@ public:
     bool updateRenderProgress( int numFinalBlocksRendered );
 
     bool wantsLines() { return gather_lines; }
+    // Blaze: inline box measurement needs table geometry but collects footnote IDs separately.
+    bool inlineBoxTableLines = false;
 
     void newFlow( bool nonlinear );
 

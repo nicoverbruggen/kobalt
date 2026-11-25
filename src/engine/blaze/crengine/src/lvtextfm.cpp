@@ -2522,6 +2522,7 @@ public:
                         int  render_w             = rbm.render_w;
                         if ( !already_rendered ) {
                             LVRendPageContext alt_context( NULL, m_pbuffer->page_height, 0, false );
+                            alt_context.inlineBoxTableLines = !vert_inline_box;
                             // inline-block and inline-table have a baseline, that renderBlockElement()
                             // will compute and give us back.
                             int baseline = REQ_BASELINE_FOR_INLINE_BLOCK;

@@ -45,6 +45,8 @@ Parser format changes:
 | 15 | Flex declarations and computed styles |
 | 16 | Chapter fragments and navigation records for DTBook chapters, manifest fallbacks and illustrated labels |
 | 17 | Publication paths for printed pages and stored EPUB landmarks |
+| 18 | Raw `style` and `script` element parsing |
+| 19 | The `object-fit` value in computed styles |
 
 Older parsed caches add the optional page-note markers for labeled Gutenberg note paragraphs on opening. Source text, IDs and positions do not change.
 

@@ -446,6 +446,13 @@ enum css_box_sizing_t {
     css_bs_border_box
 };
 
+// Blaze: object-fit values for HTML images.
+enum css_object_fit_t {
+    css_of_inherit,
+    css_of_fill,
+    css_of_contain
+};
+
 /// caption-side property values
 enum css_caption_side_t {
     css_cs_inherit,

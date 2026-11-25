@@ -111,6 +111,7 @@ enum css_style_rec_important_bit {
     imp_bit_line_break,
     imp_bit_word_break,
     imp_bit_box_sizing,
+    imp_bit_object_fit,
     imp_bit_caption_side,
     imp_bit_ruby_position,
     imp_bit_content,
@@ -225,6 +226,7 @@ struct css_style_rec_tag {
     css_line_break_t       line_break;
     css_word_break_t       word_break;
     css_box_sizing_t       box_sizing;
+    css_object_fit_t       object_fit;
     css_caption_side_t     caption_side;
     css_ruby_position_t    ruby_position;
     lString32              content;
@@ -301,6 +303,7 @@ struct css_style_rec_tag {
     , line_break(css_lb_inherit)
     , word_break(css_wb_inherit)
     , box_sizing(css_bs_content_box)
+    , object_fit(css_of_fill)
     , caption_side(css_cs_inherit)
     , ruby_position(css_rp_inherit)
     , cr_hint(css_val_inherited, 0)

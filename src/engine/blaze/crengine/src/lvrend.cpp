@@ -5265,6 +5265,7 @@ void copystyle( css_style_ref_t source, css_style_ref_t dest )
     dest->line_break = source->line_break;
     dest->word_break = source->word_break;
     dest->box_sizing = source->box_sizing;
+    dest->object_fit = source->object_fit;
     dest->caption_side = source->caption_side;
     dest->ruby_position = source->ruby_position;
     dest->content = source->content ;
@@ -11853,6 +11854,7 @@ void setNodeStyle( ldomNode * enode, css_style_ref_t parent_style, LVFontRef par
     UPDATE_STYLE_FIELD( float_, css_f_inherit );
     UPDATE_STYLE_FIELD( clear, css_c_inherit );
     UPDATE_STYLE_FIELD( box_sizing, css_bs_inherit );
+    UPDATE_STYLE_FIELD( object_fit, css_of_inherit );
     UPDATE_STYLE_FIELD( border_style_top, css_border_inherit );
     UPDATE_STYLE_FIELD( border_style_right, css_border_inherit );
     UPDATE_STYLE_FIELD( border_style_bottom, css_border_inherit );

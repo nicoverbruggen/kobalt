@@ -6437,6 +6437,32 @@ void LFormattedText::setHighlightOptions(text_highlight_options_t * v)
 }
 
 
+// Blaze: fit the artwork at paint time to retain the authored element box.
+static void drawFormattedImage( LVDrawBuf * buf, const LVImageSourceRef & img,
+                                int x, int y, int width, int height, bool contain )
+{
+    if ( contain && width > 0 && height > 0 ) {
+        const int source_width = img->GetWidth();
+        const int source_height = img->GetHeight();
+        if ( source_width > 0 && source_height > 0 ) {
+            const lInt64 width_at_height = (lInt64)height * source_width;
+            const lInt64 height_at_width = (lInt64)width * source_height;
+            if ( width_at_height < height_at_width ) {
+                const int fitted_width = std::max(1,
+                        (int)((width_at_height + source_height / 2) / source_height));
+                x += (width - fitted_width) / 2;
+                width = fitted_width;
+            } else {
+                const int fitted_height = std::max(1,
+                        (int)((height_at_width + source_width / 2) / source_width));
+                y += (height - fitted_height) / 2;
+                height = fitted_height;
+            }
+        }
+    }
+    buf->Draw( img, x, y, width, height );
+}
+
 void DrawBookmarkTextUnderline(LVDrawBuf & drawbuf, int x0, int y0, int x1, int y1, int y, int flags, text_highlight_options_t * options) {
     if (!(flags & (4 | 8)))
         return;
@@ -7184,6 +7210,8 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                     ldomNode * node = (ldomNode *) srcline->object;
                     if (node) {
                         LVImageSourceRef img = node->getObjectImageSource();
+                        const bool contain = !img.isNull() && node->getNodeId() == el_img
+                                && !source_style.isNull() && source_style->object_fit == css_of_contain;
                         if ( img.isNull() )
                             img = LVCreateDummyImageSource( node, word->width, word->o.height );
                         if (is_vertical) {
@@ -7267,11 +7295,11 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                                         clip.left, clip.top, clip.right, clip.bottom,
                                         vstate.vert_min_next_x);
                             }
-                            buf->Draw( img, x0, y0, image_word.width, image_word.o.height );
+                            drawFormattedImage( buf, img, x0, y0, image_word.width, image_word.o.height, contain );
                         } else {
                             int xx = x + frmline->x + word->x;
                             int yy = line_y + frmline->baseline - word->o.height + word->y;
-                            buf->Draw( img, xx, yy, word->width, word->o.height );
+                            drawFormattedImage( buf, img, xx, yy, word->width, word->o.height, contain );
                         }
                         //buf->FillRect( xx, yy, xx+word->width, yy+word->height, 1 );
                     }

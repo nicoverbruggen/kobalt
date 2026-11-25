@@ -34,13 +34,20 @@ int main(int argc, char **argv)
     QBuffer output(&png);
     require(output.open(QIODevice::WriteOnly) && art.save(&output, "PNG"),
             "Cannot encode proportion fixture");
+    QImage cover(40, 60, QImage::Format_RGB32);
+    cover.fill(Qt::red);
+    QByteArray coverPng;
+    QBuffer coverOutput(&coverPng);
+    require(coverOutput.open(QIODevice::WriteOnly) && cover.save(&coverOutput, "PNG"),
+            "Cannot encode portrait cover fixture");
     const QMap<QString, QByteArray> base{
         { "mimetype", "application/epub+zip" },
         { "META-INF/container.xml",
           "<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container' version='1.0'><rootfiles><rootfile full-path='book.opf' media-type='application/oebps-package+xml'/></rootfiles></container>" },
         { "book.opf",
-          "<package xmlns='http://www.idpf.org/2007/opf' version='2.0'><metadata/><manifest><item id='c' href='c.xhtml' media-type='application/xhtml+xml'/><item id='i' href='art.png' media-type='image/png'/><item id='s' href='art.svg' media-type='image/svg+xml'/></manifest><spine><itemref idref='c'/></spine></package>" },
+          "<package xmlns='http://www.idpf.org/2007/opf' version='2.0'><metadata/><manifest><item id='c' href='c.xhtml' media-type='application/xhtml+xml'/><item id='i' href='art.png' media-type='image/png'/><item id='p' href='cover.png' media-type='image/png'/><item id='s' href='art.svg' media-type='image/svg+xml'/></manifest><spine><itemref idref='c'/></spine></package>" },
         { "art.png", png },
+        { "cover.png", coverPng },
         { "art.svg",
           "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'><rect width='40' height='40' fill='red'/></svg>" }
     };
@@ -50,6 +57,8 @@ int main(int argc, char **argv)
         const char *name;
         const char *markup;
         QSize size;
+        QSize viewport{ 800, 1000 };
+        const char *css = "";
     } cases[]{
         { "wide report",
           "<img src='art.png' width='1251' height='350' style='max-width:95%'/>",
@@ -93,6 +102,33 @@ int main(int argc, char **argv)
         { "minimum wins",
           "<img src='art.png' width='300' height='100' style='max-width:150px;min-height:80px'/>",
           { 150, 80 } },
+        { "landscape cover fill",
+          "<img src='cover.png' style='width:80vw;height:90vh;object-fit:fill'/>",
+          { 800, 720 },
+          { 1000, 800 } },
+        { "landscape cover contain",
+          "<img src='cover.png' style='width:80vw;height:90vh;object-fit:contain'/>",
+          { 480, 720 },
+          { 1000, 800 } },
+        { "contain narrow box",
+          "<img src='art.png' style='width:30px;height:120px;object-fit:contain'/>",
+          { 30, 30 } },
+        { "contain stylesheet",
+          "<img src='art.png' class='fit' style='width:120px;height:30px;object-fit:fill'/>",
+          { 30, 30 },
+          { 800, 1000 },
+          ".fit { object-fit: contain !important; }" },
+        { "contain does not inherit by default",
+          "<span style='object-fit:contain'><img src='art.png' width='120' height='30'/></span>",
+          { 120, 30 } },
+        { "contain explicit inheritance",
+          "<span style='object-fit:contain'><img src='art.png' width='120' height='30' style='object-fit:inherit'/></span>",
+          { 30, 30 } },
+        { "contain reset to fill",
+          "<img src='art.png' class='fit' style='width:120px;height:30px;object-fit:initial'/>",
+          { 120, 30 },
+          { 800, 1000 },
+          ".fit { object-fit: contain; }" },
         { "zero width", "<img src='art.png' width='0' height='100' style='max-height:50px'/>", {} },
         { "zero maximum", "<img src='art.png' width='300' height='100' style='max-width:0'/>", {} },
         { "external SVG img",
@@ -121,15 +157,19 @@ int main(int argc, char **argv)
         QTemporaryDir cache;
         require(cache.isValid(), "Cannot create image cache fixture");
         kobalt::EngineDocument model(kobalt::test::readerFonts());
+        QRect landscapeBox;
+        QImage landscapeFill;
         for (const auto &fixture : cases) {
             // The full matrix uses CSS pixels directly. Repeat the reported
-            // figures and the zero-rounding cases at Kobo's reading density.
+            // figures, zero-rounding cases and landscape cover at Kobo's reading density.
             const auto name = QByteArray(fixture.name);
-            if (ppi == 300 && !name.contains("report") && !name.startsWith("thin"))
+            if (ppi == 300 && !name.contains("report") && !name.startsWith("thin")
+                && !name.startsWith("landscape"))
                 continue;
             auto data = base;
-            data["c.xhtml"] = QByteArray("<html xmlns='http://www.w3.org/1999/xhtml'><body><div>")
-                    + fixture.markup + "</div><h6>Caption</h6></body></html>";
+            data["c.xhtml"] = QByteArray("<html xmlns='http://www.w3.org/1999/xhtml'><head><style>")
+                    + fixture.css + "</style></head><body><div>" + fixture.markup
+                    + "</div><h6>Caption</h6></body></html>";
             QMap<QString, qint64> lengths;
             for (auto it = data.cbegin(); it != data.cend(); ++it)
                 lengths[it.key()] = it.value().size();
@@ -142,10 +182,10 @@ int main(int argc, char **argv)
                     },
                     std::make_shared<std::atomic_bool>(false));
             QString error;
-            const bool cacheCase = name == "wide report";
-            model.setDocumentCache(cacheCase ? cache.path() : QString(), "image-proportions",
-                                   "image-test", 1024 * 1024);
-            require(model.openResources(resources, lengths, QSize(800, 1000), settings, &error),
+            const bool cacheCase = name == "wide report" || name == "landscape cover contain";
+            model.setDocumentCache(cacheCase ? cache.path() : QString(), name, "image-test",
+                                   1024 * 1024);
+            require(model.openResources(resources, lengths, fixture.viewport, settings, &error),
                     qPrintable(error));
             const auto rendered = model.image(0);
             const auto bounds = redBounds(rendered);
@@ -170,16 +210,29 @@ int main(int argc, char **argv)
                     ++failures;
                     continue;
                 }
+                if (name == "landscape cover fill") {
+                    landscapeBox = bounds;
+                    landscapeFill = rendered;
+                } else if (name == "landscape cover contain") {
+                    require(landscapeBox.contains(bounds)
+                                    && landscapeBox.center() == bounds.center(),
+                            "The contained artwork is not centered in the image box");
+                    const QRect captionArea(0, landscapeBox.bottom() + 1, rendered.width(),
+                                            rendered.height() - landscapeBox.bottom() - 1);
+                    require(!captionArea.isEmpty()
+                                    && rendered.copy(captionArea)
+                                            == landscapeFill.copy(captionArea),
+                            "Object-fit moved the content after the image");
+                }
                 kobalt::EngineDocument preview(kobalt::test::readerFonts());
-                require(preview.openPreview(model, QSize(800, 1000), &error), qPrintable(error));
+                require(preview.openPreview(model, fixture.viewport, &error), qPrintable(error));
                 require(preview.image(0) == rendered, "Image proportions changed in a preview");
                 if (cacheCase) {
                     require(!model.openedFromCache() && model.saveDocumentCache(),
                             "Cannot cache image proportions");
                     kobalt::EngineDocument reopened(kobalt::test::readerFonts());
-                    reopened.setDocumentCache(cache.path(), "image-proportions", "image-test",
-                                              1024 * 1024);
-                    require(reopened.openResources(resources, lengths, QSize(800, 1000), settings,
+                    reopened.setDocumentCache(cache.path(), name, "image-test", 1024 * 1024);
+                    require(reopened.openResources(resources, lengths, fixture.viewport, settings,
                                                    &error),
                             qPrintable(error));
                     require(reopened.openedFromCache() && reopened.image(0) == rendered,

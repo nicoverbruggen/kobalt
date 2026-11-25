@@ -141,6 +141,7 @@ lUInt32 calcHash(css_style_rec_t & rec)
     v = v * 31 + (lUInt32)rec.line_break;
     v = v * 31 + (lUInt32)rec.word_break;
     v = v * 31 + (lUInt32)rec.box_sizing;
+    v = v * 31 + (lUInt32)rec.object_fit;
     v = v * 31 + (lUInt32)rec.caption_side;
     v = v * 31 + (lUInt32)rec.ruby_position;
     v = v * 31 + (lUInt32)rec.cr_hint.pack();
@@ -244,6 +245,7 @@ bool operator == (const css_style_rec_t & r1, const css_style_rec_t & r2)
            r1.line_break == r2.line_break&&
            r1.word_break == r2.word_break&&
            r1.box_sizing == r2.box_sizing&&
+           r1.object_fit == r2.object_fit&&
            r1.caption_side == r2.caption_side&&
            r1.ruby_position == r2.ruby_position&&
            r1.content == r2.content&&
@@ -466,6 +468,7 @@ bool css_style_rec_t::serialize( SerialBuf & buf )
     ST_PUT_ENUM(line_break);
     ST_PUT_ENUM(word_break);
     ST_PUT_ENUM(box_sizing);
+    ST_PUT_ENUM(object_fit);
     ST_PUT_ENUM(caption_side);
     ST_PUT_ENUM(ruby_position);
     buf << content;
@@ -556,6 +559,7 @@ bool css_style_rec_t::deserialize( SerialBuf & buf )
     ST_GET_ENUM(css_line_break_t, line_break);
     ST_GET_ENUM(css_word_break_t, word_break);
     ST_GET_ENUM(css_box_sizing_t, box_sizing);
+    ST_GET_ENUM(css_object_fit_t, object_fit);
     ST_GET_ENUM(css_caption_side_t, caption_side);
     ST_GET_ENUM(css_ruby_position_t, ruby_position);
     buf>>content;

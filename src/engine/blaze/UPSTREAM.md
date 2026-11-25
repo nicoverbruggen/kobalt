@@ -481,6 +481,18 @@ Reproduced: create caches for A and then B, close, open A again, close. Upstream
 
 **Upstream:** present upstream.
 
+### Images ignore `object-fit: contain`
+
+**Summary:** HTML images stretch to their element box even when the CSS asks them to preserve their intrinsic proportions.
+
+Blaze stores `object-fit` in the computed style. For `contain`, the image painter fits and centers the artwork inside the existing box using the source dimensions. The default `fill` uses the entire box. This keeps line layout the same and leaves inline SVG scaling to SVG.
+
+Reproduced on unmodified Blaze with a portrait PNG in a landscape-sized element. [The image proportions check](../../../tests/model/image_proportions.cpp) measures the resulting artwork at reader density and after cached reopening.
+
+**Code:** `drawFormattedImage` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp), and the property parser in [lvstsheet.cpp](crengine/src/lvstsheet.cpp).
+
+**Upstream:** absent in the recorded revision. Verified by reading the parser and image painter.
+
 ### Images with a width and a height are stretched when a maximum applies
 
 **Summary:** an `img` with both `width` and `height` set keeps one of them when `max-width` or `max-height` clamps the other.

@@ -185,6 +185,7 @@ enum css_decl_code {
     cssd_line_break3,
     cssd_word_break,
     cssd_box_sizing,
+    cssd_object_fit,
     cssd_caption_side,
     cssd_ruby_position,
     cssd_content,
@@ -355,6 +356,7 @@ static const char * css_decl_name[] = {
     "-webkit-line-break",
     "word-break",
     "box-sizing",
+    "object-fit",
     "caption-side",
     "ruby-position",
     "content",
@@ -3757,6 +3759,15 @@ static const char * css_bs_names[] =
     NULL
 };
 
+// Blaze: implement the default fill and the aspect-preserving contain fit.
+static const char * css_of_names[] =
+{
+    "", // css_of_inherit
+    "fill",
+    "contain",
+    NULL
+};
+
 // caption-side value names
 static const char * css_cs_names[] =
 {
@@ -5823,6 +5834,10 @@ bool LVCssDeclaration::parse( const char * &decl, bool higher_importance, lxmlDo
                 IF_g_SET_n_AND_break(false, css_bs_inherit, css_bs_content_box);
                 n = parse_name( decl, css_bs_names, -1 );
                 break;
+            case cssd_object_fit:
+                IF_g_SET_n_AND_break(false, css_of_inherit, css_of_fill);
+                n = parse_name( decl, css_of_names, -1 );
+                break;
             case cssd_caption_side:
                 IF_g_SET_n_AND_break(true, css_cs_inherit, css_cs_top);
                 n = parse_name( decl, css_cs_names, -1 );
@@ -6889,6 +6904,9 @@ void LVCssDeclaration::apply( css_style_rec_t * style, const ldomNode * node ) c
             break;
         case cssd_box_sizing:
             style->Apply( (css_box_sizing_t) *p++, &style->box_sizing, imp_bit_box_sizing, is_important );
+            break;
+        case cssd_object_fit:
+            style->Apply( (css_object_fit_t) *p++, &style->object_fit, imp_bit_object_fit, is_important );
             break;
         case cssd_caption_side:
             style->Apply( (css_caption_side_t) *p++, &style->caption_side, imp_bit_caption_side, is_important );

@@ -67,6 +67,7 @@ private:
     void sizeCanvas();
     void recordProgress();
     void sleepingChanged(bool sleeping);
+    QImage librarySleepFrame() const;
     void updateSleepView();
 };
 } // namespace kobalt::kindle

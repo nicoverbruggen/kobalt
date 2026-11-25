@@ -386,6 +386,10 @@ int main(int argc, char **argv)
                     fail(QStringLiteral("Library pointer input regression"));
                     return;
                 }
+                if (!kindle::checkLibrarySleep(window, book)) {
+                    fail(QStringLiteral("Library sleep screen regression"));
+                    return;
+                }
                 if (!kindle::requestLibraryExit(window)) {
                     fail(QStringLiteral("Library Exit Kobalt command is unavailable"));
                     return;

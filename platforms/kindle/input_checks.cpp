@@ -14,6 +14,7 @@
 #include <QThread>
 #include <QWindow>
 #include <QLineEdit>
+#include <QLabel>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSet>
@@ -184,6 +185,32 @@ bool checkLibraryInput(Window &window)
         return false;
     }
     view->dismiss();
+    return true;
+}
+
+bool checkLibrarySleep(Window &window, const QString &book)
+{
+    auto *start = window.findChild<standalone::StartScreen *>();
+    auto *overlay = window.findChild<QLabel *>("kindleSleepView");
+    if (!start || !start->libraryShown() || !overlay || window.readerWindow())
+        return false;
+
+    window.simulatePowerEvent("goingToScreenSaver");
+    const bool showedCover = overlay->isVisible() && !overlay->pixmap().isNull();
+    window.simulatePowerEvent("outOfScreenSaver");
+    if (!showedCover || overlay->isVisible() || !start->libraryShown()) {
+        qCritical() << "Library sleep did not show the last opened cover or restore the Library";
+        return false;
+    }
+
+    emit start->markUnreadRequested(book);
+    window.simulatePowerEvent("goingToScreenSaver");
+    const bool omittedCover = overlay->isVisible() && overlay->pixmap().isNull();
+    window.simulatePowerEvent("outOfScreenSaver");
+    if (!omittedCover) {
+        qCritical() << "Library sleep showed a cover after the last book was marked unread";
+        return false;
+    }
     return true;
 }
 

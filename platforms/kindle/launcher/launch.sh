@@ -3,6 +3,12 @@
 # KUAL invokes this wrapper. The supervisor survives both its caller and an app crash.
 set -eu
 APP_DIR=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
+# Reject other ABIs before the supervisor stops any stock service.
+serial=''
+IFS= read -r serial < /proc/usid || [ -n "$serial" ]
+KOBALT_KINDLE_DISPLAY_PROFILE=$(sh "$APP_DIR/launcher/check-model.sh" "$serial") || exit 1
+export KOBALT_KINDLE_DISPLAY_PROFILE
+unset serial
 if [ "$(uname -s)" != Linux ] || [ ! -e /lib/ld-linux-armhf.so.3 ]; then
     echo 'Kobalt Kindle requires a hard-float Kindle Linux system.' >&2
     exit 1

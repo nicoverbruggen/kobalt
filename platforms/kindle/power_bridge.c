@@ -157,29 +157,47 @@ int main(void)
             goto done;
         }
     }
-    if (LipcSetStringProperty(handle, "com.lab126.blanket", "unload", "splash") != 0
-        || LipcSetStringProperty(handle, "com.lab126.blanket", "unload", "screensaver") != 0) {
-        fprintf(stderr, "Cannot release stock screen overlays\n");
-        goto done;
-    }
+
+    enum { splash, screensaver, overlay_count };
+
+    static const char *const overlays[overlay_count] = { "splash", "screensaver" };
+    int requested[overlay_count] = { 0 };
     struct timespec began, now;
     clock_gettime(CLOCK_MONOTONIC, &began);
     for (;;) {
         char *modules = NULL;
         error = LipcGetStringProperty(handle, "com.lab126.blanket", "load", &modules);
-        const int present = error == 0 && modules && module_present(modules, "screensaver");
-        if (modules)
-            LipcFreeString(modules);
-        if (error != 0 || stopping) {
+        if (error != 0 || !modules || stopping) {
+            if (modules)
+                LipcFreeString(modules);
             fprintf(stderr, "Cannot inspect stock screen overlays: %d (stopping=%d)\n", error,
                     stopping);
             goto done;
         }
+        int present = 0;
+        for (unsigned i = 0; i < overlay_count; ++i) {
+            if (!module_present(modules, overlays[i])) {
+                requested[i] = 0;
+                continue;
+            }
+            // Some firmware still lists splash after accepting unload. Only the
+            // screensaver must disappear before we take over its lifecycle.
+            if (i == splash && requested[i])
+                continue;
+            present = 1;
+            // Some firmware rejects unload when an overlay is already absent.
+            // Trust the module list and retry transient failures until the deadline.
+            if (!requested[i])
+                requested[i] =
+                        LipcSetStringProperty(handle, "com.lab126.blanket", "unload", overlays[i])
+                        == 0;
+        }
+        LipcFreeString(modules);
         if (!present)
             break;
         clock_gettime(CLOCK_MONOTONIC, &now);
         if (now.tv_sec - began.tv_sec >= 5) {
-            fprintf(stderr, "Stock screensaver did not unload\n");
+            fprintf(stderr, "Stock screen overlays did not unload\n");
             goto done;
         }
         usleep(100000);

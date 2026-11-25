@@ -92,6 +92,7 @@ int LipcSetStringProperty(void *handle, const char *source, const char *name, co
     (void)source;
     (void)name;
     (void)value;
+    fprintf(stderr, "unload:%s\n", value);
     return getenv("FAKE_UNLOAD_FAIL") ? 1 : 0;
 }
 
@@ -100,7 +101,8 @@ int LipcGetStringProperty(void *handle, const char *source, const char *name, ch
     (void)handle;
     (void)source;
     (void)name;
-    *value = strdup("langpicker blankwindow");
+    *value = strdup(getenv("FAKE_OVERLAY_PRESENT") ? "langpicker blankwindow splash"
+                                                   : "langpicker blankwindow");
     return *value ? 0 : 1;
 }
 

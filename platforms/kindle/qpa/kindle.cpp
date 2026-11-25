@@ -1,7 +1,7 @@
 #include "touch_state.h"
 #include "pointer_delivery.h"
 #include "sleep_frame.h"
-#include "mtk_display.h"
+#include "framebuffer.h"
 #include <QHash>
 #include <QDebug>
 #include <QPointer>
@@ -39,11 +39,11 @@ class KindleScreen final : public QObject, public QPlatformScreen
 public:
     KindleScreen()
     {
-        if (!display.open())
+        if (!display.open(qgetenv("KOBALT_KINDLE_DISPLAY_PROFILE")))
             qFatal("kindle: %s", qPrintable(display.error()));
         qApp->setProperty("kobalt.swipeAvailable", display.swipeAvailable());
         const auto &layout = display.layout();
-        frame = kindle::mtk::initialFrame(QSize(layout.width, layout.height));
+        frame = kindle::display::initialFrame(QSize(layout.width, layout.height));
         queue = std::make_unique<kindle::RefreshQueue>(
                 [this](const kindle::RefreshFrame &value) { return display.present(value); });
         connect(
@@ -88,7 +88,8 @@ public:
 
     QSizeF physicalSize() const override
     {
-        return QSizeF(frame.width() * 25.4 / 300, frame.height() * 25.4 / 300);
+        const double mmPerPixel = 25.4 / display.dpi();
+        return QSizeF(frame.width() * mmPerPixel, frame.height() * mmPerPixel);
     }
 
     QPixmap grabWindow(WId, int x, int y, int width, int height) const override
@@ -146,7 +147,7 @@ private:
         bool exitFrame;
     };
 
-    kindle::mtk::Display display;
+    kindle::display::Display display;
     std::unique_ptr<kindle::RefreshQueue> queue;
     QHash<quint64, Token> submitted;
     quint64 serial = 0;
@@ -245,8 +246,17 @@ public:
                                          O_RDONLY | O_NONBLOCK | O_CLOEXEC);
             if (candidate < 0)
                 continue;
+            unsigned char axes[(ABS_MAX + 8) / 8]{};
+            if (ioctl(candidate, EVIOCGBIT(EV_ABS, sizeof(axes)), axes) < 0) {
+                ::close(candidate);
+                continue;
+            }
+            const auto hasAxis = [&axes](unsigned axis) {
+                return axes[axis / 8] & (1U << (axis % 8));
+            };
             input_absinfo x{}, y{}, slotInfo{};
-            const bool mt = ioctl(candidate, EVIOCGABS(ABS_MT_POSITION_X), &x) == 0
+            const bool mt = hasAxis(ABS_MT_POSITION_X) && hasAxis(ABS_MT_POSITION_Y)
+                    && ioctl(candidate, EVIOCGABS(ABS_MT_POSITION_X), &x) == 0
                     && ioctl(candidate, EVIOCGABS(ABS_MT_POSITION_Y), &y) == 0;
             if (!mt || x.maximum <= x.minimum || y.maximum <= y.minimum) {
                 ::close(candidate);
@@ -260,12 +270,13 @@ public:
             fd_ = candidate;
             x_ = x;
             y_ = y;
-            slots_ = ioctl(fd_, EVIOCGABS(ABS_MT_SLOT), &slotInfo) == 0;
+            // Some packet-based drivers answer EVIOCGABS for unadvertised axes.
+            slots_ = hasAxis(ABS_MT_SLOT);
             if (slots_) {
                 // Protocol B omits unchanged axes, including on a reused
                 // slot. Snapshot every slot before consuming its deltas.
-                if (slotInfo.minimum != 0 || slotInfo.maximum < 0
-                    || slotInfo.maximum >= kindle::TouchState::maximumSlots)
+                if (ioctl(fd_, EVIOCGABS(ABS_MT_SLOT), &slotInfo) < 0 || slotInfo.minimum != 0
+                    || slotInfo.maximum < 0 || slotInfo.maximum >= kindle::TouchState::maximumSlots)
                     qFatal("kindle: unsupported multitouch slot range");
                 slotCount_ = slotInfo.maximum + 1;
                 snapshotSlots();

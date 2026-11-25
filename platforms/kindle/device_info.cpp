@@ -59,7 +59,7 @@ int main(int argc, char **argv)
                                        { "warmth", state.warmth },
                                        { "maximumWarmth", 24 } };
         report["sleeping"] = state.sleeping;
-        if (state.battery.percent < 0 || !state.hasLight() || !state.hasWarmth())
+        if (state.battery.percent < 0 || !state.hasLight())
             result = 1;
         statusDone = true;
         finish();

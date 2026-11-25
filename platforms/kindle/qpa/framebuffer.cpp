@@ -1,12 +1,12 @@
-#include "mtk_display.h"
+#include "framebuffer.h"
 #include <QElapsedTimer>
 #include <QFile>
 #include <QDir>
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include <cstring>
+#include <cerrno>
 #ifdef __linux__
-#  include <cerrno>
 #  include <fcntl.h>
 #  include <linux/fb.h>
 #  include <sys/ioctl.h>
@@ -16,7 +16,7 @@
 #  include <zlib.h>
 #endif
 
-namespace kindle::mtk {
+namespace kindle::display {
 #ifdef __linux__
 namespace {
 QByteArray readWaveformHeader(const QByteArray &path)
@@ -129,7 +129,64 @@ Update makeUpdate(const QRect &area, bool full, uint32_t marker, int direction, 
     return update;
 }
 
+RexUpdate makeRexUpdate(const QRect &area, bool full, uint32_t marker)
+{
+    RexUpdate update{};
+    update.region = { uint32_t(area.y()), uint32_t(area.x()), uint32_t(area.width()),
+                      uint32_t(area.height()) };
+    update.waveform = full ? 2 : 257; // GC16 or AUTO.
+    update.mode = full ? 1 : 0;
+    update.marker = marker;
+    update.temperature = 0x1000;
+    update.histogramBlackWhite = 1; // DU.
+    update.histogramGray = 2; // GC16.
+    return update;
+}
+
 Display::Display() = default;
+
+namespace {
+RefreshResult submit(unsigned long request, void *update, uint32_t marker, const Rect &region,
+                     unsigned mode, unsigned swipe, unsigned direction,
+                     const std::function<int(unsigned long, void *)> &call,
+                     const std::function<qint64()> &clock)
+{
+    if (call(request, update) < 0) {
+        const int error = errno;
+        return { false, error != EBUSY && error != EAGAIN,
+                 QStringLiteral("Kindle refresh submission failed: %1")
+                         .arg(QString::fromLocal8Bit(std::strerror(error))) };
+    }
+    const auto submitted = clock();
+    Completion completion{ marker, 0 };
+    const int result = call(waitComplete, &completion);
+    const auto finished = clock();
+    if (qEnvironmentVariableIsSet("KOBALT_KINDLE_DISPLAY_TRACE"))
+        qInfo("kindle: refresh marker=%u full=%u area=%ux%u swipe=%u direction=%u submit=%lldms wait=%lldms",
+              marker, mode, region.width, region.height, swipe, direction,
+              static_cast<long long>(submitted), static_cast<long long>(finished - submitted));
+    // This firmware returns zero even when its five-second wait expires.
+    // Never overwrite the buffer after an uncertain completion.
+    if (result < 0 || finished - submitted >= 4900)
+        return { false, true, QStringLiteral("Kindle refresh completion is uncertain") };
+    return {};
+}
+
+} // namespace
+
+RefreshResult submitUpdate(Update &update, const std::function<int(unsigned long, void *)> &call,
+                           const std::function<qint64()> &clock)
+{
+    return submit(sendUpdate, &update, update.marker, update.region, update.mode, update.swipeSteps,
+                  update.swipeDirection, call, clock);
+}
+
+RefreshResult submitUpdate(RexUpdate &update, const std::function<int(unsigned long, void *)> &call,
+                           const std::function<qint64()> &clock)
+{
+    return submit(sendRexUpdate, &update, update.marker, update.region, update.mode, 0, 0, call,
+                  clock);
+}
 
 Display::~Display()
 {
@@ -141,11 +198,18 @@ Display::~Display()
 #endif
 }
 
-bool Display::open()
+bool Display::open(const QByteArray &profile)
 {
 #ifdef __linux__
     if (fd >= 0)
         return mapping != nullptr;
+    rex_ = profile == "rex167" || profile == "rex300";
+    if (!rex_ && !profile.isEmpty() && profile != "mtk300") {
+        error_ = QStringLiteral("Unknown Kindle display profile");
+        return false;
+    }
+    dpi_ = profile == "rex167" ? 167 : 300;
+    const char *controller = rex_ ? "mxc_epdc_fb" : "hwtcon_v2";
     fd = ::open("/dev/fb0", O_RDWR | O_CLOEXEC);
     fb_var_screeninfo variable{};
     fb_fix_screeninfo fixed{};
@@ -158,12 +222,14 @@ bool Display::open()
     layout_ = { int(variable.xres), int(variable.yres), fixed.line_length, fixed.smem_len,
                 variable.grayscale == 2 };
     rotation_ = variable.rotate;
-    if (std::strncmp(fixed.id, "hwtcon_v2", sizeof(fixed.id)) != 0 || variable.bits_per_pixel != 8
+    if (std::strncmp(fixed.id, controller, sizeof(fixed.id)) != 0 || variable.bits_per_pixel != 8
         || (variable.grayscale != 1 && variable.grayscale != 2) || variable.xoffset
         || variable.yoffset || fixed.type != FB_TYPE_PACKED_PIXELS || rotation_ > 3
         || !validLayout(layout_)) {
-        error_ = QStringLiteral(
-                "Unsupported framebuffer layout; expected hwtcon_v2, 8-bit grayscale, first plane");
+        error_ =
+                QStringLiteral(
+                        "Unsupported framebuffer layout; expected %1, 8-bit grayscale, first plane")
+                        .arg(QString::fromLatin1(controller));
         return false;
     }
     void *memory = ::mmap(nullptr, layout_.bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
@@ -177,18 +243,19 @@ bool Display::open()
     // controller name alone does not prove that swipe waveforms are available.
     QFile pathFile(QStringLiteral("/sys/module/hwtcon_v2/parameters/waveform_path"));
     QFile nameFile(QStringLiteral("/proc/eink/waveform/human_version"));
-    if (pathFile.open(QIODevice::ReadOnly) && nameFile.open(QIODevice::ReadOnly)) {
+    if (!rex_ && pathFile.open(QIODevice::ReadOnly) && nameFile.open(QIODevice::ReadOnly)) {
         const auto path = pathFile.read(4096).trimmed();
         const auto loadedName = nameFile.read(256).trimmed();
         if (path.startsWith('/') && !path.contains('\0')) {
             swipeAvailable_ = supportsSwipe(readWaveformHeader(path), loadedName);
         }
     }
-    qInfo("kindle: native hwtcon_v2 %dx%d stride=%zu rotation=%u inverted=%d swipe=%d",
+    qInfo("kindle: native %s %dx%d stride=%zu rotation=%u inverted=%d swipe=%d", controller,
           layout_.width, layout_.height, layout_.stride, rotation_, layout_.inverted,
           swipeAvailable_);
     return true;
 #else
+    Q_UNUSED(profile);
     error_ = QStringLiteral("Kindle framebuffer requires Linux");
     return false;
 #endif
@@ -203,30 +270,21 @@ RefreshResult Display::present(const RefreshFrame &frame)
         return { false, true, QStringLiteral("Invalid framebuffer snapshot or damage") };
     if (!++marker)
         ++marker;
-    auto update = makeUpdate(area, frame.full, marker, frame.animationDirection, swipeAvailable_);
     QElapsedTimer elapsed;
     elapsed.start();
-    if (::ioctl(fd, sendUpdate, &update) < 0)
-        return { false, errno != EBUSY && errno != EAGAIN,
-                 QStringLiteral("Kindle refresh submission failed: %1")
-                         .arg(QString::fromLocal8Bit(std::strerror(errno))) };
-    const auto submitted = elapsed.elapsed();
-    Completion completion{ marker, 0 };
-    const int result = ::ioctl(fd, waitComplete, &completion);
-    const auto finished = elapsed.elapsed();
-    if (qEnvironmentVariableIsSet("KOBALT_KINDLE_DISPLAY_TRACE"))
-        qInfo("kindle: refresh marker=%u full=%d area=%dx%d swipe=%u direction=%u submit=%lldms wait=%lldms",
-              marker, frame.full, area.width(), area.height(), update.swipeSteps,
-              update.swipeDirection, static_cast<long long>(submitted),
-              static_cast<long long>(finished - submitted));
-    // This firmware returns zero even when its five-second wait expires.
-    // Never overwrite the buffer after an uncertain completion.
-    if (result < 0 || finished - submitted >= 4900)
-        return { false, true, QStringLiteral("Kindle refresh completion is uncertain") };
-    return {};
+    const auto call = [this](unsigned long request, void *data) {
+        return ::ioctl(fd, request, data);
+    };
+    const auto clock = [&elapsed] { return elapsed.elapsed(); };
+    if (rex_) {
+        auto update = makeRexUpdate(area, frame.full, marker);
+        return submitUpdate(update, call, clock);
+    }
+    auto update = makeUpdate(area, frame.full, marker, frame.animationDirection, swipeAvailable_);
+    return submitUpdate(update, call, clock);
 #else
     Q_UNUSED(frame);
     return { false, true, QStringLiteral("Kindle framebuffer requires Linux") };
 #endif
 }
-} // namespace kindle::mtk
+} // namespace kindle::display

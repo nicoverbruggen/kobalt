@@ -178,8 +178,11 @@ int main(int argc, char **argv)
             return 2;
         }
     }
-    readingPpi.store(300);
-    ui::setDensity(300);
+    const auto *screen =
+            app.platformName() == QStringLiteral("kindle") ? app.primaryScreen() : nullptr;
+    const int panelPpi = screen ? qRound(screen->physicalDotsPerInch()) : 300;
+    readingPpi.store(panelPpi);
+    ui::setDensity(panelPpi);
     app.setFont(ui::interfaceFont());
     initializeDiagnostics(profile + "/diagnostics");
     const storage::Paths paths{ profile + "/config" };

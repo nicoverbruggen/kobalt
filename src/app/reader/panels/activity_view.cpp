@@ -163,6 +163,15 @@ QColor levelColor(const QWidget *widget, int value, bool strong = false)
     return mix(paper, ink, strong ? dark[index] : soft[index]);
 }
 
+QColor calendarColor(const QWidget *widget, int shade, bool colorDisplay, bool strong = false)
+{
+    if (!colorDisplay || shade == 0)
+        return levelColor(widget, shade, strong);
+    static constexpr QRgb light[] = { 0xaceebb, 0x4ac26b, 0x2b7f3d, 0x196c2e };
+    static constexpr QRgb dark[] = { 0x124321, 0x1d6031, 0x3fa75a, 0x76d58a };
+    return QColor::fromRgb((ui::darkTheme(widget) ? dark : light)[shade - 1]);
+}
+
 void drawCaption(QPainter &painter, const QRect &area, const QString &text, Qt::Alignment flags,
                  const QColor &color, int pixels = chrome::captionText)
 {
@@ -585,7 +594,10 @@ namespace {
 class MonthGrid final : public QWidget
 {
 public:
-    explicit MonthGrid(QWidget *parent) : QWidget(parent) { setObjectName("activityMonth"); }
+    MonthGrid(QWidget *parent, bool colorDisplay) : QWidget(parent), colorDisplay(colorDisplay)
+    {
+        setObjectName("activityMonth");
+    }
 
     void setMonth(const QDate &first, const QMap<QDate, qint64> &values, const QDate &now,
                   const QDate &since)
@@ -601,9 +613,11 @@ public:
         update();
     }
 
-    int headerHeight() const
+    int minimumHeight() const
     {
-        return ui::interfaceLineHeight(ui::captionFont()) + 2 * sizes::dayPadding;
+        const int dateHeight = ui::interfaceLineHeight(ui::captionFont());
+        const int timeHeight = ui::interfaceLineHeight(ui::interfaceFont(chapters::unitText));
+        return headerHeight() + 6 * durationRowHeight(qMax(dateHeight, timeHeight));
     }
 
 protected:
@@ -621,7 +635,27 @@ protected:
                         english().dayName(column + 1, QLocale::ShortFormat), Qt::AlignCenter, ink);
         const QDate first = activity::weekStart(month);
         const int rowHeight = (height() - head) / 6;
+        const QFont numeral(ui::captionFont());
         const QFont value(ui::interfaceFont(chapters::unitText));
+        const int dateHeight = ui::interfaceLineHeight(numeral);
+        const int timeHeight = ui::interfaceLineHeight(value);
+        const bool showDuration = rowHeight >= durationRowHeight(qMax(dateHeight, timeHeight));
+        const bool fullLines = rowHeight >= durationRowHeight(dateHeight + timeHeight);
+        const int dateInk = ui::interfaceInkBounds(QStringLiteral("0123456789"), numeral).height();
+        const int timeInk =
+                ui::interfaceInkBounds(QStringLiteral("0123456789 h min"), value).height();
+        // Two lines of ink can fit even when two full font lines cannot.
+        const bool tightLines =
+                !fullLines && rowHeight >= durationRowHeight(dateInk + timeInk + ui::px(2));
+        const auto paintLabel = [&](const QRect &area, const QString &label, Qt::Alignment align,
+                                    const QFont &font, const QColor &color) {
+            painter.setFont(font);
+            painter.setPen(color);
+            if (tightLines)
+                ui::drawOpticalPrivateText(painter, area, label, align);
+            else
+                ui::drawInterfaceText(painter, area, label, align);
+        };
         for (int index = 0; index < 42; ++index) {
             const auto date = first.addDays(index);
             const int row = index / 7, column = index % 7;
@@ -632,7 +666,7 @@ protected:
             const bool future = date > today, other = date.month() != month.month();
             const qint64 time = future ? 0 : days.value(date);
             const int shade = future ? 0 : level(time);
-            painter.fillRect(cell, levelColor(this, shade));
+            painter.fillRect(cell, calendarColor(this, shade, colorDisplay));
             if (shade < 3) {
                 QPen edge(future ? ui::dividerColor(this) : palette().color(QPalette::Mid),
                           ui::metrics::control::border, future ? Qt::DashLine : Qt::SolidLine);
@@ -644,15 +678,24 @@ protected:
             const auto text = shade >= 3 ? paper : ink;
             const auto inside = cell.adjusted(sizes::dayPadding, sizes::dayPadding / 2,
                                               -sizes::dayPadding, -sizes::dayPadding / 2);
-            drawCaption(painter, inside, QString::number(date.day()), Qt::AlignLeft | Qt::AlignTop,
-                        future || other ? (shade >= 3 ? text : note) : text);
-            if (shade && rowHeight >= ui::px(72)) {
+            const auto number = QString::number(date.day());
+            QRect dateArea = inside;
+            if (tightLines)
+                dateArea.setHeight(dateInk);
+            paintLabel(dateArea, number, Qt::AlignLeft | Qt::AlignTop, numeral,
+                       (future || other) && shade < 3 && !(colorDisplay && shade) ? note : text);
+            if (shade && showDuration) {
+                QRect timeArea = inside;
+                if (tightLines)
+                    timeArea.setTop(timeArea.bottom() - timeInk + 1);
+                else if (!fullLines)
+                    timeArea.adjust(ui::interfaceTextWidth(number, numeral) + ui::px(4), 0, 0, 0);
                 // A narrow cell, as on a phone, writes "45m" or "1h04".
                 auto label = shortDuration(time);
-                if (ui::interfaceTextWidth(label, value) > inside.width())
+                if (ui::interfaceTextWidth(label, value) > timeArea.width())
                     label = compactDuration(time);
-                if (ui::interfaceTextWidth(label, value) <= inside.width())
-                    drawText(painter, inside, label, Qt::AlignRight | Qt::AlignBottom, value, text);
+                if (ui::interfaceTextWidth(label, value) <= timeArea.width())
+                    paintLabel(timeArea, label, Qt::AlignRight | Qt::AlignBottom, value, text);
             }
             if (date == today) {
                 QPen outline(ink, sizes::todayOutline);
@@ -666,15 +709,29 @@ protected:
     }
 
 private:
+    const bool colorDisplay;
     QDate month, today;
     QMap<QDate, qint64> days;
+
+    int headerHeight() const
+    {
+        return ui::interfaceLineHeight(ui::captionFont()) + 2 * sizes::dayPadding;
+    }
+
+    static int durationRowHeight(int textHeight)
+    {
+        return qMax(ui::px(72), textHeight + sizes::dayGap + sizes::dayPadding);
+    }
 };
 
 // "Less", the five shades and "More".
 class ShadeLegend final : public QWidget
 {
 public:
-    explicit ShadeLegend(QWidget *parent) : QWidget(parent) { }
+    ShadeLegend(QWidget *parent, bool colorDisplay) : QWidget(parent), colorDisplay(colorDisplay)
+    {
+        setObjectName("activityLegend");
+    }
 
 protected:
     void paintEvent(QPaintEvent *) override
@@ -690,7 +747,7 @@ protected:
         const int side = sizes::legendSwatch;
         for (int shade = 0; shade < 5; ++shade) {
             const QRect swatch(x, (height() - side) / 2, side, side);
-            painter.fillRect(swatch, levelColor(this, shade));
+            painter.fillRect(swatch, calendarColor(this, shade, colorDisplay));
             if (shade < 3)
                 ui::paintEdges(painter, swatch,
                                ui::Edges(Qt::TopEdge) | Qt::BottomEdge | Qt::LeftEdge
@@ -701,13 +758,24 @@ protected:
         drawCaption(painter, QRect(x + ui::px(4), 0, width(), height()),
                     strings::get("activity.more"), Qt::AlignLeft | Qt::AlignVCenter, ink);
     }
+
+private:
+    const bool colorDisplay;
 };
 
 // Every week of the year as a column of seven days, with month initials below.
 class YearStrip final : public QWidget
 {
 public:
-    explicit YearStrip(QWidget *parent) : QWidget(parent) { setObjectName("activityYear"); }
+    YearStrip(QWidget *parent, bool colorDisplay) : QWidget(parent), colorDisplay(colorDisplay)
+    {
+        setObjectName("activityYear");
+    }
+
+    int preferredHeight(int availableWidth) const
+    {
+        return 7 * widthStep(availableWidth) + labelHeight() + 2 * sizes::yearPadding;
+    }
 
     int setYear(const QMap<QDate, qint64> &values, const QDate &now, const QDate &since)
     {
@@ -741,14 +809,15 @@ public:
 protected:
     void paintEvent(QPaintEvent *) override
     {
+        if (!today.isValid())
+            return;
         QPainter painter(this);
         const QDate start = activity::weekStart(QDate(today.year(), 1, 1));
-        const int weeks = int(start.daysTo(QDate(today.year(), 12, 31))) / 7 + 1;
-        const int inner = width() - 2 * chrome::inset;
-        const QFont initial(ui::captionFont(chrome::captionLabelText));
-        const int labels = ui::interfaceLineHeight(initial) + ui::px(6);
-        const int step = qMax(3, qMin(inner / weeks, (height() - labels) / 7));
-        const int square = qMax(2, qMin<int>(sizes::yearSquare, step - sizes::yearGap));
+        const int weeks = weekCount();
+        const int labels = labelHeight();
+        const int heightStep = (height() - labels - 2 * sizes::yearPadding) / 7;
+        const int step = qMax(3, qMin(widthStep(width()), heightStep));
+        const int square = qMax(2, step - sizes::yearGap);
         const int left = (width() - (weeks * step - (step - square))) / 2;
         const int top = qMax(0, (height() - labels - 7 * step) / 2);
         for (int week = 0; week < weeks; ++week)
@@ -758,7 +827,7 @@ protected:
                 const bool known = first.isValid() && date >= first && date <= today;
                 const int shade = known ? level(days.value(date)) : 0;
                 if (shade)
-                    painter.fillRect(area, levelColor(this, shade, true));
+                    painter.fillRect(area, calendarColor(this, shade, colorDisplay, true));
                 else
                     ui::paintEdges(painter, area,
                                    ui::Edges(Qt::TopEdge) | Qt::BottomEdge | Qt::LeftEdge
@@ -783,16 +852,35 @@ protected:
     }
 
 private:
+    const bool colorDisplay;
     QMap<QDate, qint64> days;
     QDate today, first;
     int readingDays = 0;
+
+    int weekCount() const
+    {
+        const int year = today.year();
+        return today.isValid()
+                ? int(activity::weekStart(QDate(year, 1, 1)).daysTo(QDate(year, 12, 31))) / 7 + 1
+                : 53;
+    }
+
+    int widthStep(int availableWidth) const
+    {
+        return qMax(3, (availableWidth - 2 * sizes::yearInset) / weekCount());
+    }
+
+    int labelHeight() const
+    {
+        return ui::interfaceLineHeight(ui::captionFont(chrome::captionLabelText)) + ui::px(6);
+    }
 };
 } // namespace
 
 class ActivityCalendar final : public ActivityPage
 {
 public:
-    explicit ActivityCalendar(QWidget *parent) : ActivityPage(parent)
+    ActivityCalendar(QWidget *parent, bool colorDisplay) : ActivityPage(parent)
     {
         setObjectName("activityCalendar");
         months = new ui::PagerBar(this, "activityMonths");
@@ -802,13 +890,15 @@ public:
                                 + "background:transparent;");
         connect(months->previous, &QPushButton::clicked, this, [this] { step(-1); });
         connect(months->next, &QPushButton::clicked, this, [this] { step(1); });
-        streak = new StatsCell(this, "activityCurrentStreak", strings::get("activity.streak"));
-        longest = new StatsCell(this, "activityLongest", strings::get("activity.longest"));
-        month = new StatsCell(this, "activityMonthTotal", strings::get("activity.this_month"));
-        grid = new MonthGrid(this);
-        legend = new ShadeLegend(this);
+        streak =
+                new StatsCell(this, "activityCurrentStreak", strings::get("activity.streak"), true);
+        longest = new StatsCell(this, "activityLongest", strings::get("activity.longest"), true);
+        month = new StatsCell(this, "activityMonthTotal", strings::get("activity.this_month"),
+                              true);
+        grid = new MonthGrid(this, colorDisplay);
+        legend = new ShadeLegend(this, colorDisplay);
         yearBand = band(this, "activityYearBand");
-        year = new YearStrip(this);
+        year = new YearStrip(this, colorDisplay);
         cells = { streak, longest, month };
     }
 
@@ -925,21 +1015,23 @@ private:
         columns = 3;
         // The pager keeps its own height; the rule under it sits below.
         months->setGeometry(0, 0, width(), pager);
-        const int cellsBottom =
-                placeCells(cells, pager + ui::metrics::control::border, width(), columns);
+        const int cellsBottom = placeCells(cells, pager + ui::metrics::control::border, width(),
+                                           columns, 0, StatsCell::compactHeight());
         const int header = ui::metrics::list::headerHeight;
-        // The year needs room for seven rows of squares and the month initials.
-        const int yearHeight = ui::px(150);
-        const bool showYear =
-                height() - cellsBottom - legendHeight - header - yearHeight >= ui::px(420);
+        const int preferredYearHeight = year->preferredHeight(width());
+        const int yearRoom = height() - cellsBottom - legendHeight - header - grid->minimumHeight();
+        const int yearHeight = qMin(preferredYearHeight, yearRoom);
+        const bool showYear = yearHeight >= qMin(preferredYearHeight, ui::px(150));
+        yearBand->setVisible(showYear);
+        year->setVisible(showYear);
         const int gridHeight =
                 height() - cellsBottom - legendHeight - (showYear ? header + yearHeight : 0);
         grid->setGeometry(0, cellsBottom, width(), gridHeight);
         legend->setGeometry(0, cellsBottom + gridHeight, width(), legendHeight);
         yearBand->setGeometry(0, cellsBottom + gridHeight + legendHeight, width(), header);
-        year->setGeometry(0, cellsBottom + gridHeight + legendHeight + header, width(), yearHeight);
-        yearBand->setVisible(showYear);
-        year->setVisible(showYear);
+        if (showYear)
+            year->setGeometry(0, cellsBottom + gridHeight + legendHeight + header, width(),
+                              yearHeight);
         update();
     }
 
@@ -2750,7 +2842,7 @@ private:
     }
 };
 
-ActivityView::ActivityView(QWidget *parent) : ui::Panel(parent)
+ActivityView::ActivityView(QWidget *parent, bool colorDisplay) : ui::Panel(parent)
 {
     setObjectName("activity");
     header = new ui::Panel(this, Qt::BottomEdge);
@@ -2807,7 +2899,7 @@ ActivityView::ActivityView(QWidget *parent) : ui::Panel(parent)
     message->setWordWrap(true);
     ui::readerStyle(message, ui::styles::font(chrome::labelText) + "background:transparent;");
     overview = new ActivityOverview(this);
-    calendar = new ActivityCalendar(this);
+    calendar = new ActivityCalendar(this, colorDisplay);
     books = new ActivityBooks(this, "activityBooks", "activityBook", true);
     books->chosen = [this](QDate month, const QString &key) {
         for (const auto &group : summary.months)

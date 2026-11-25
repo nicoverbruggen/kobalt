@@ -37,7 +37,7 @@ class ActivityView final : public ui::Panel
 {
 public:
     enum class Section { Overview, Calendar, Books, Records };
-    explicit ActivityView(QWidget *parent);
+    ActivityView(QWidget *parent, bool colorDisplay);
     // Until the records arrive.
     void setLoading();
     // Drop this opening's history and return to Overview while the view is hidden.

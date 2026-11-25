@@ -261,7 +261,7 @@ namespace activity {
 inline constexpr Px figureText{ 80 };
 inline constexpr Px barGap{ 40 }, maximumBarWidth{ 96 }, valueGap{ 10 }, labelGap{ 14 };
 inline constexpr Px dayGap{ 6 }, dayPadding{ 10 }, todayOutline{ 5 }, legendSwatch{ 26 };
-inline constexpr Px yearSquare{ 16 }, yearGap{ 3 };
+inline constexpr Px yearInset{ 24 }, yearPadding{ 12 }, yearGap{ 3 };
 inline constexpr Px rowHeight{ 156 }, progressWidth{ 250 }, progressHeight{ 16 };
 inline constexpr Px sessionHeight{ 85 }, chartInset{ 74 };
 inline constexpr Px badgeSize{ 100 }, badgeRule{ 3 };

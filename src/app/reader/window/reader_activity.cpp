@@ -7,6 +7,10 @@
 #include <QDateTime>
 #include <QUrl>
 
+#ifndef KOBALT_ACTIVITY_CALENDAR_COLORS
+#  define KOBALT_ACTIVITY_CALENDAR_COLORS 1
+#endif
+
 namespace kobalt::reader {
 using kobalt::platform::textRefresh;
 
@@ -159,7 +163,9 @@ void Reader::openActivity()
     session->cancelPendingTurn();
     ++activityOpening;
     if (!activityView) {
-        activityView = new ActivityView(this);
+        const bool calendarColors =
+                KOBALT_ACTIVITY_CALENDAR_COLORS && services.colorDisplay && services.colorDisplay();
+        activityView = new ActivityView(this, calendarColors);
         activityView->closed = [this] { closeActivity(); };
         activityView->hideRequested = [this](const QString &key, bool hidden) {
             hideActivityBook(key, hidden);

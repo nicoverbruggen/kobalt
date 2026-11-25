@@ -15602,6 +15602,78 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                 QStringLiteral("notebook"));
     }
 
+    void activityCalendarDisplay()
+    {
+        const auto previousScale = ui::textScale();
+        const auto restoreScale = qScopeGuard([previousScale] { ui::setLargeText(previousScale); });
+        const QDate today(2026, 11, 14);
+        // Measure cells outside today's outline, which extends into the gaps.
+        const auto summary = activity::summarize({}, today,
+                                                 { { today.addDays(-14), 10 * 60000 },
+                                                   { today.addDays(-10), 35 * 60000 },
+                                                   { today.addDays(-5), 75 * 60000 },
+                                                   { today.addDays(-2), 150 * 60000 } });
+        const auto greens = [](QWidget *widget) {
+            QImage image(widget->size(), QImage::Format_RGB32);
+            image.fill(widget->palette().color(QPalette::Window));
+            widget->render(&image);
+            QHash<QRgb, int> counts;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x) {
+                    const auto pixel = image.pixel(x, y);
+                    if (qGreen(pixel) > qRed(pixel) && qGreen(pixel) > qBlue(pixel))
+                        ++counts[pixel];
+                }
+            return counts;
+        };
+        for (const bool color : { false, true }) {
+            for (const bool dark : { false, true }) {
+                QWidget host;
+                host.setProperty("reader_dark", dark);
+                host.setPalette(ui::readerPalette(host.palette(), dark));
+                host.resize(1264, 1640);
+                host.show();
+                for (const bool large : { false, true }) {
+                    ui::setLargeText(large ? 1.5 : 1);
+                    ActivityView view(&host, color);
+                    view.setGeometry(0, 0, 1072, 1408);
+                    view.setRecords({}, summary);
+                    view.showSection(ActivityView::Section::Calendar);
+                    view.show();
+                    auto *month = view.findChild<QWidget *>("activityMonth");
+                    auto *year = view.findChild<QWidget *>("activityYear");
+                    auto *legend = view.findChild<QWidget *>("activityLegend");
+                    auto *streak = view.findChild<QWidget *>("activityCurrentStreakCell");
+                    auto *detail = view.findChild<QWidget *>("activityCurrentStreakDetail");
+                    QVERIFY(month && year && legend && streak && detail);
+                    QVERIFY(year->isVisible());
+                    QVERIFY(streak->rect().contains(detail->geometry()));
+                    if (!large)
+                        QVERIFY(streak->height() < int(ui::metrics::chapters::cellHeight));
+                    const auto swatches = greens(legend);
+                    QCOMPARE(swatches.size(), color ? 4 : 0);
+                    const auto monthColors = greens(month);
+                    const auto yearColors = greens(year);
+                    if (!color) {
+                        QVERIFY(monthColors.isEmpty());
+                        QVERIFY(yearColors.isEmpty());
+                        continue;
+                    }
+                    for (const auto green : swatches.keys()) {
+                        QVERIFY(monthColors.contains(green));
+                        QVERIFY2(yearColors.value(green) >= 16 * 16,
+                                 qPrintable(QStringLiteral("Year swatch has %1 painted pixels")
+                                                    .arg(yearColors.value(green))));
+                    }
+                    view.resize(1264, 1640);
+                    const auto largerYear = greens(year);
+                    for (const auto green : swatches.keys())
+                        QVERIFY(largerYear.value(green) > yearColors.value(green));
+                }
+            }
+        }
+    }
+
     void activityCopyNavigation()
     {
         const QDate today(2026, 11, 17);
@@ -15618,7 +15690,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             session.observed = session.started + session.milliseconds;
             records.sessions.append(session);
         }
-        ActivityView view(nullptr);
+        ActivityView view(nullptr, false);
         view.resize(1072, 1448);
         view.show();
         view.showSection(ActivityView::Section::Books);
@@ -15673,7 +15745,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         session.milliseconds = 12 * 60000;
         session.observed = session.started + session.milliseconds;
         records.percent.insert(session.book, 25);
-        ActivityView view(nullptr);
+        ActivityView view(nullptr, false);
         view.resize(width, 1448);
         view.show();
 
@@ -15728,7 +15800,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         open.ranges.insert(records.sessions.last().started, { 80, 95 });
         open.percent = 95;
         open.remainingMilliseconds = 60000;
-        ActivityView view(nullptr);
+        ActivityView view(nullptr, false);
         view.resize(1072, 1448);
         view.setRecords(records, activity::summarize(records, today));
         view.setOpenBook(open);

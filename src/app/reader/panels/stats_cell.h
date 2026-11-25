@@ -13,7 +13,8 @@ namespace kobalt {
 class StatsCell : public QWidget
 {
 public:
-    StatsCell(QWidget *parent, const QString &prefix, const QString &title) : QWidget(parent)
+    StatsCell(QWidget *parent, const QString &prefix, const QString &title, bool compact = false)
+        : QWidget(parent), compact(compact)
     {
         setObjectName(prefix + "Cell");
         caption = new ui::InterfaceLabel(title, this);
@@ -50,6 +51,13 @@ public:
 
     QLabel *caption, *percent, *figure, *unit, *detail;
 
+    static int compactHeight()
+    {
+        const auto unitFont = ui::interfaceFont(ui::metrics::chapters::unitText);
+        return ui::metrics::chapters::detailTop - compactShift() + ui::px(16)
+                + ui::metrics::chapters::detailLines * ui::interfaceLineHeight(unitFont);
+    }
+
     // A short detail replaces the full one when only the short one fits on a line.
     void set(const QString &value, const QString &unitText, const QString &detailText,
              const QString &percentText = {}, const QString &shortDetail = {},
@@ -68,7 +76,10 @@ protected:
     void resizeEvent(QResizeEvent *) override { arrange(); }
 
 private:
+    const bool compact;
     QString unitValue, detailValue, shortValue, extraValue;
+
+    static int compactShift() { return ui::px(12); }
 
     void arrange()
     {
@@ -76,16 +87,18 @@ private:
         const QFont captionMetrics(ui::captionFont()),
                 figureMetrics(ui::brandFont(ui::metrics::chapters::figureText)),
                 unitMetrics(ui::interfaceFont(ui::metrics::chapters::unitText));
-        caption->setGeometry(ui::metrics::chrome::inset, ui::metrics::chapters::cellPadding, inner,
+        const int shift = compact ? compactShift() : 0;
+        const int top = ui::metrics::chapters::cellPadding - shift;
+        const int baseline = ui::metrics::chapters::figureBaseline - shift;
+        caption->setGeometry(ui::metrics::chrome::inset, top, inner,
                              ui::interfaceLineHeight(captionMetrics));
-        percent->setGeometry(ui::metrics::chrome::inset, ui::metrics::chapters::cellPadding, inner,
+        percent->setGeometry(ui::metrics::chrome::inset, top, inner,
                              ui::interfaceLineHeight(captionMetrics));
         const int figureWidth =
                 qMin(inner, ui::interfaceTextWidth(figure->text(), figureMetrics) + 2);
         figure->setGeometry(ui::metrics::chrome::inset,
-                            ui::metrics::chapters::figureBaseline
-                                    - ui::interfaceLineAscent(figureMetrics),
-                            figureWidth, ui::interfaceLineHeight(figureMetrics));
+                            baseline - ui::interfaceLineAscent(figureMetrics), figureWidth,
+                            ui::interfaceLineHeight(figureMetrics));
         const int unitLeft =
                 ui::metrics::chrome::inset + figureWidth + ui::metrics::chapters::unitGap;
         // A large figure keeps every digit. A unit that does not fit beside it
@@ -96,12 +109,12 @@ private:
         const int unitLines = unitText.count('\n') + 1;
         const int lineHeight = ui::interfaceLineHeight(unitMetrics);
         unit->setGeometry(unitLeft,
-                          ui::metrics::chapters::figureBaseline
-                                  - ui::interfaceLineAscent(unitMetrics)
+                          baseline - ui::interfaceLineAscent(unitMetrics)
                                   - (unitLines - 1) * lineHeight,
                           unitWidth, unitLines * lineHeight);
         unit->setText(unitText);
-        detail->setGeometry(ui::metrics::chrome::inset, ui::metrics::chapters::detailTop, inner,
+        detail->setGeometry(ui::metrics::chrome::inset, ui::metrics::chapters::detailTop - shift,
+                            inner,
                             ui::interfaceLineHeight(unitMetrics)
                                     + (ui::metrics::chapters::detailLines - 1)
                                             * ui::interfaceLineHeight(unitMetrics));

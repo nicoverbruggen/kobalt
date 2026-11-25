@@ -55,6 +55,10 @@ set_source_files_properties("${kobalt_annotations_source}" PROPERTIES
 set_source_files_properties("${kobalt_custom_pins_source}" PROPERTIES
     COMPILE_DEFINITIONS ${kobalt_custom_pins_definition})
 
+option(KOBALT_ACTIVITY_CALENDAR_COLORS "Use green activity calendars on color displays" ON)
+set_property(SOURCE "${KOBALT_ROOT}/src/app/reader/window/reader_activity.cpp" APPEND PROPERTY
+    COMPILE_DEFINITIONS "KOBALT_ACTIVITY_CALENDAR_COLORS=$<BOOL:${KOBALT_ACTIVITY_CALENDAR_COLORS}>")
+
 # reader_styles.h holds the engine's default style sheet.
 file(READ "${CRENGINE_SOURCE}/data/html5.css" READER_HTML_CSS)
 configure_file("${KOBALT_ROOT}/src/engine/blaze/adapter/reader_styles.h.in" reader_styles.h @ONLY)

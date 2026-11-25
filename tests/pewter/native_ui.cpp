@@ -5,7 +5,8 @@
 #include "platforms/kobo/common/native_light.h"
 #include "platforms/kobo/common/native_ui.h"
 #include "platforms/kobo/common/reader_host_services.h"
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/display_refresh.h"
+#include "platform/api/reader_refresh.h"
 #include "platforms/kobo/display/sleep_refresh.h"
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 #  include "platforms/kobo/nickel-qt5/refresh.h"
@@ -14,6 +15,7 @@
 #endif
 #include <QApplication>
 #include <QBackingStore>
+#include <QDialog>
 #include <QWidget>
 #include <cstdio>
 #include <cstring>
@@ -145,10 +147,10 @@ bool lookupDuringFlush = true;
 #endif
 
 template <typename Flags>
-void captureSleepFlush(QBackingStore *, const QRegion &region, QWindow *, const QPoint &,
-                       const Flags &flags)
+void captureSingleFlush(QBackingStore *, const QRegion &region, QWindow *, const QPoint &,
+                        const Flags &flags)
 {
-    require(flags.size() == 1, "Power screen must have one native update policy");
+    require(flags.size() == 1, "Expected one native update policy");
     submitted = region;
     submittedFlags = flags.first().second;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -169,9 +171,9 @@ void checkSleepRefresh()
     QBackingStore native(home.windowHandle()), other(unrelated.windowHandle());
     native.resize(home.size());
     other.resize(unrelated.size());
-    nativeFlush = captureSleepFlush<FlushFlags>;
+    nativeFlush = captureSingleFlush<FlushFlags>;
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-    nativeFlush32 = captureSleepFlush<FlushFlags32>;
+    nativeFlush32 = captureSingleFlush<FlushFlags32>;
     const int firstAttribute = 128;
     const int abis = 2;
 #else
@@ -246,6 +248,83 @@ void checkSleepRefresh()
 #else
     nativeFlush32 = nullptr;
 #endif
+    nativeFlush = nullptr;
+}
+
+// The same reading and cleanup requests reach both MTK adapters with their native flags.
+void checkReaderRefresh()
+{
+    QWidget stock;
+    stock.resize(300, 400);
+    stock.show();
+    QDialog reader;
+    reader.setModal(true);
+    reader.resize(stock.size());
+    reader.setProperty("reader_refresh_backend", "hwtcon");
+    QWidget page(&reader);
+    page.setGeometry(reader.rect());
+    reader.show();
+    QApplication::processEvents();
+    QBackingStore store(reader.windowHandle()), stockStore(stock.windowHandle());
+    store.resize(reader.size());
+    stockStore.resize(stock.size());
+    setReaderRefreshWindow(&reader);
+    nativeFlush = captureSingleFlush<FlushFlags>;
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    const quint64 full = quint64(1) << 3, partial = quint64(1) << 2;
+    const quint64 image = quint64(1) << 37, text = quint64(1) << 38;
+    const quint64 darkFlag = quint64(1) << 36, screenFlush = 1;
+#else
+    const auto bit = [](Qt::WidgetAttribute attribute) {
+        return quint64(1) << (attribute - Qt::WA_KoboEpdFlagsStart);
+    };
+    const auto full = bit(Qt::WA_KoboEpdUpdateModeFull);
+    const auto partial = bit(Qt::WA_KoboEpdUpdateModePartial);
+    const auto image = bit(Qt::WA_KoboEpdWfModeAutoImage);
+    const auto text = bit(Qt::WA_KoboEpdWfModeAutoText);
+    const auto darkFlag = bit(Qt::WA_KoboEpdFlagDarkMode);
+    const auto screenFlush = bit(Qt::WA_KoboEpdScreenFlush);
+#endif
+    const QRect damage(10, 20, 50, 60);
+    for (bool dark : { false, true }) {
+        reader.setProperty("reader_dark", dark);
+        const auto theme = dark ? darkFlag : 0;
+        const auto ordinary = text | full | theme;
+        const auto cleanup = image | full | theme;
+        auto send = [&](QBackingStore &backing, quint64 flags) {
+            submitted = {};
+            submittedFlags = 0;
+            flushReader(&backing, damage, backing.window(), {}, { { damage, flags } });
+        };
+        if (dark) {
+            send(store, ordinary);
+            require(submitted == QRegion(reader.rect()) && submittedFlags == cleanup,
+                    "Entering dark mode did not clean the entire reader");
+        }
+        requestReadingRefresh(&page, { RefreshIntent::ReadingText, {}, true, 0 });
+        send(store, ordinary);
+        require(submitted == QRegion(damage) && submittedFlags == (text | partial | theme),
+                "Ordinary text turn changed its damage or partial reading waveform");
+
+        const PageRefreshContent illustration{ QRegion(damage), QRegion(damage), false };
+        requestReadingRefresh(&page, { RefreshIntent::ReadingPage, illustration, true, 0 });
+        send(store, ordinary);
+        require(submitted == QRegion(reader.rect()) && submittedFlags == (ordinary | screenFlush),
+                "Illustrated turn changed its full-mode reading waveform");
+
+        requestScreenCleanup(&reader);
+        send(stockStore, partial);
+        require(submitted == QRegion(damage) && submittedFlags == partial,
+                "Reader cleanup affected an unrelated Nickel flush");
+        requestReadingRefresh(&page, { RefreshIntent::ReadingPage, illustration, true, 1 });
+        send(store, ordinary);
+        require(submitted == QRegion(reader.rect()) && submittedFlags == cleanup,
+                "Explicit cleanup lost its waveform or did not replace the illustrated turn");
+        send(store, ordinary);
+        require(submitted == QRegion(damage) && submittedFlags == ordinary,
+                "Explicit cleanup or turn intent repeated on a later flush");
+    }
+    setReaderRefreshWindow(nullptr);
     nativeFlush = nullptr;
 }
 } // namespace
@@ -354,6 +433,7 @@ int main(int argc, char **argv)
     QApplication application(argc, argv);
     checkUpdateChannels();
     checkSleepRefresh();
+    checkReaderRefresh();
     checkBattery();
     require(!kobalt::nativeLandscapeBezelOnLeft(), "other panels keep the standard landscape turn");
     pewter::options().claraColour = true;
@@ -366,8 +446,8 @@ int main(int argc, char **argv)
     QWidget cover(&opening);
     for (bool dark : { false, true }) {
         opening.setProperty("reader_dark", dark);
-        kobalt::platform::pageRefresh(&cover, true);
-        kobalt::platform::coverRefresh(&cover);
+        requestRefresh(&cover, RefreshIntent::CleanPage);
+        requestRefresh(&cover, RefreshIntent::Cover);
         require(cover.testAttribute(Qt::WA_KoboEpdUpdateModePartial),
                 "Cover replacement did not request partial mode");
         require(!cover.testAttribute(Qt::WA_KoboEpdUpdateModeFull)

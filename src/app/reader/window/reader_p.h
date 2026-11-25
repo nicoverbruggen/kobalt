@@ -1155,7 +1155,7 @@ private:
     bool closeGuardElapsed() const;
     // Full flashes clear the ghosting that partial page turns leave behind.
     // Turns since the last flash, for the Refresh the screen setting.
-    int pagesSinceFlash = 0;
+    RefreshCadence refreshCadence;
     kobalt::ScreenRefresh screenRefreshMode = kobalt::ScreenRefresh::Smart;
     kobalt::ui::CaptionButton *refreshButton = nullptr;
     QPointer<kobalt::ui::ModalOverlay> refreshPopup, wordScopePopup;

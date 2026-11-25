@@ -80,14 +80,10 @@ int main(int argc, char **argv)
                                          : kobalt::AnimationPanel::Color;
                             success = succeeds;
                             arms = repairs = 0;
-                            reader.setProperty("reader_image_repairs",
-                                               QVariant::fromValue(content == 1 || content == 2
-                                                                           ? QRegion(image)
-                                                                           : QRegion()));
-                            reader.setProperty(
-                                    "reader_mono_repairs",
-                                    QVariant::fromValue(content == 1 ? QRegion(image) : QRegion()));
-                            reader.setProperty("reader_colour_regions", content == 3);
+                            kobalt::platform::setPageRefreshContent(
+                                    &reader,
+                                    { content == 1 || content == 2 ? QRegion(image) : QRegion(),
+                                      content == 1 ? QRegion(image) : QRegion(), content == 3 });
                             store.beginPaint(QRegion(reader.rect()));
                             auto *pixels = static_cast<QImage *>(store.paintDevice());
                             pixels->fill(mono ? qRgb(100, 100, 100) : qRgb(200, 20, 40));
@@ -133,8 +129,8 @@ int main(int argc, char **argv)
     // on i.MX, including the large-image shortcut before arming a sweep.
     support = kobalt::PageAnimationSupport::Uncertain;
     for (bool pictures : { false, true }) {
-        reader.setProperty("reader_mono_repairs",
-                           QVariant::fromValue(pictures ? QRegion(image) : QRegion()));
+        kobalt::platform::setPageRefreshContent(
+                &reader, { {}, pictures ? QRegion(image) : QRegion(), false });
         arms = 0;
         bool submitted = false;
         require(!kobalt::submitPageTransition(&store, &reader, 1, true, 10, 20,

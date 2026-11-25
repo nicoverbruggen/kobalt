@@ -1,12 +1,19 @@
 #pragma once
 #include "page_animation.h"
+#include "platform/api/reader_refresh.h"
 #include <QBackingStore>
 #include <QImage>
 #include <QRegion>
-#include <QVariant>
 #include <QWidget>
 
 namespace kobalt {
+inline bool pageNeedsFullUpdate(const QWidget *reader, bool color)
+{
+    const auto content = platform::pageRefreshContent(reader);
+    const auto &regions = color ? content.colourRepairs : content.monoRepairs;
+    return regions.intersects(reader->rect()) || (color && content.containsColour);
+}
+
 // Turns with large pictures or colour skip the sweep and refresh the whole
 // screen once with the ordinary full-mode policy, as Nickel turns, without a
 // flash. Both pages contribute regions, so leaving an illustration redraws it
@@ -18,11 +25,7 @@ bool submitPageTransition(QBackingStore *store, QWidget *reader, int direction, 
     if (!direction || !pageAnimationsEnabled(pageAnimationSupport(), dark))
         return false;
     const QRect screen = reader->rect();
-    const bool color = pageAnimationPanel() == AnimationPanel::Color;
-    const QRegion regions = reader->property(color ? "reader_image_repairs" : "reader_mono_repairs")
-                                    .value<QRegion>()
-            & screen;
-    if (!regions.isEmpty() || (color && reader->property("reader_colour_regions").toBool())) {
+    if (pageNeedsFullUpdate(reader, pageAnimationPanel() == AnimationPanel::Color)) {
         submit(QRegion(screen), ordinary);
         return true;
     }

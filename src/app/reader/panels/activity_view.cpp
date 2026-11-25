@@ -1,7 +1,7 @@
 #include "activity_view.h"
 #include "stats_cell.h"
 #include "app/reader/settings/settings_panel.h"
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/display_refresh.h"
 #include "support/percentage_text.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/icons.h"

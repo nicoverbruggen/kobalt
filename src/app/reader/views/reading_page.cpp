@@ -17,7 +17,8 @@
 #include "render/image_damage.h"
 #include "render/page_refresh_regions.h"
 #include <QVariant>
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/display_refresh.h"
+#include "platform/api/reader_refresh.h"
 #include "platform/api/safe_area.h"
 #include <QScreen>
 #include <QGuiApplication>
@@ -292,7 +293,7 @@ void ReadingPage::cancelHold()
     stopPageAnimation();
     clearRevealedPress();
     cancelAnimation();
-    window()->setProperty("reader_animation_direction", 0);
+    kobalt::platform::cancelRefreshAnimation(window());
     animationDirection = 0;
     holdTimer.stop();
     tracking = false;
@@ -613,8 +614,8 @@ void ReadingPage::setSavedHighlights(const QVector<HighlightGeometry> &groups)
             "reader_annotation_repairs",
             QVariant::fromValue(window()->property("reader_annotation_repairs").value<QRegion>()
                                 | (previousColor | annotationColorRegion).translated(offset)));
-    window()->setProperty("reader_colour_regions",
-                          !annotationColorRegion.isEmpty() || pageHasColour(image));
+    kobalt::platform::setPageRefreshColour(
+            window(), !annotationColorRegion.isEmpty() || pageHasColour(image));
     damageAnnotations(dirty);
 }
 
@@ -708,11 +709,6 @@ void ReadingPage::triggerHold()
     }
     if (held)
         held(origin.toPoint() - QPoint(0, topHeight()));
-}
-
-void ReadingPage::cleanRefresh(bool clean)
-{
-    kobalt::platform::pageRefresh(this, clean);
 }
 
 void ReadingPage::setPanelBelowHeader(bool visible)
@@ -869,10 +865,11 @@ void ReadingPage::refreshContent(bool reading, bool now)
         || (!animatedTurn
             && (renderedBody.cacheKey() != image.cacheKey() || !annotationFrameDamage.isEmpty())))
         stopPageAnimation();
-    kobalt::platform::pageRefresh(this, false,
-                                  reading && !geometryChanged
-                                          && renderedPalette == colors.cacheKey()
-                                          && pageTextOnly(renderedBody) && pageTextOnly(image));
+    using kobalt::platform::RefreshIntent;
+    const bool pageTurn = reading && !geometryChanged;
+    const bool textTurn = pageTurn && renderedPalette == colors.cacheKey()
+            && pageTextOnly(renderedBody) && pageTextOnly(image);
+
     QRegion dirty((preparedFrom && preparedFrom == renderedBody.cacheKey()
                                    && renderedBody.size() == image.size()
                            ? preparedDamage
@@ -884,16 +881,12 @@ void ReadingPage::refreshContent(bool reading, bool now)
     // Copies: the second lookup can replace the entry of the first.
     const auto oldRegions = refreshRegions(renderedBody);
     const auto newRegions = refreshRegions(image);
-    window()->setProperty(
-            "reader_image_repairs",
-            QVariant::fromValue((oldRegions.colour | newRegions.colour)
-                                        .translated(mapTo(window(), QPoint(0, topHeight())))));
-    window()->setProperty(
-            "reader_mono_repairs",
-            QVariant::fromValue((oldRegions.mono | newRegions.mono)
-                                        .translated(mapTo(window(), QPoint(0, topHeight())))));
-    window()->setProperty("reader_colour_regions",
-                          !annotationColorRegion.isEmpty() || pageHasColour(image));
+    const QPoint pageOffset = mapTo(window(), QPoint(0, topHeight()));
+    const kobalt::platform::PageRefreshContent pageContent{
+        (oldRegions.colour | newRegions.colour).translated(pageOffset),
+        (oldRegions.mono | newRegions.mono).translated(pageOffset),
+        !annotationColorRegion.isEmpty() || pageHasColour(image)
+    };
     renderedBody = image;
     dirty += renderStrips(geometryChanged, colors.cacheKey());
     const QRect ribbon = bookmarked ? ribbonRect() : QRect();
@@ -913,9 +906,10 @@ void ReadingPage::refreshContent(bool reading, bool now)
     if (reading)
         dirty = dirty.boundingRect();
     const int turn = std::exchange(animationDirection, 0);
-    window()->setProperty("reader_page_turn", reading && !geometryChanged);
-    window()->setProperty("reader_animation_direction",
-                          reading && !geometryChanged && !softwareAnimation ? turn : 0);
+    kobalt::platform::requestReadingRefresh(
+            this,
+            { textTurn ? RefreshIntent::ReadingText : RefreshIntent::ReadingPage, pageContent,
+              pageTurn, pageTurn && !softwareAnimation ? turn : 0 });
     if (softwareAnimation) {
         animationFrame = snapshot().copy(0, topHeight(), width(), renderedBody.height());
         if (animatedTurn && outgoing.size() == animationFrame.size()) {

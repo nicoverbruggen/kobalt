@@ -1,15 +1,11 @@
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/display_refresh.h"
 #include "platform/api/loopback.h"
 #include <cerrno>
 
 namespace kobalt::platform {
 // The desktop Qt backing store coalesces ordinary widget updates. Kobo waveform
 // commands have no desktop equivalent; a device-specific adapter can add one.
-void textRefresh(QWidget *) { }
-
-void coverRefresh(QWidget *) { }
-
-void pageRefresh(QWidget *, bool, bool) { }
+void requestRefresh(QWidget *, RefreshIntent) { }
 
 void setReaderRefreshWindow(QWidget *) { }
 } // namespace kobalt::platform

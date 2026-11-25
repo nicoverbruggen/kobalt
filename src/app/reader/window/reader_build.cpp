@@ -19,7 +19,7 @@
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
 #include "app/reader/window/font_registration.h"
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/display_refresh.h"
 #include "support/diagnostics.h"
 #include "ui/style/metrics.h"
 #include "ui/panel_timing.h"
@@ -645,7 +645,9 @@ void Reader::buildReadingPage()
         else
             page->setFocus();
         observeReading();
-        page->cleanRefresh(cleanPage);
+        platform::requestRefresh(page,
+                                 cleanPage ? platform::RefreshIntent::CleanPage
+                                           : platform::RefreshIntent::ReadingPage);
         updateOrientationBlock();
         progressTick();
     };

@@ -17,7 +17,7 @@
 #include "support/qt_compat.h"
 #include "support/percentage_text.h"
 #include "ui/style/styles.h"
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/display_refresh.h"
 #include "ui/style/metrics.h"
 #include "ui/style/fonts.h"
 #include "reading/appearance_settings.h"

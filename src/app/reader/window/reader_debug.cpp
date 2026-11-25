@@ -1,5 +1,5 @@
 #include "reader_p.h"
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/display_refresh.h"
 #include "app/reader/settings/settings_panel.h"
 #include "build_info.h"
 #include "reading/rendering_mode.h"

@@ -1,7 +1,7 @@
 #include "support/qt_compat.h"
 #include "platforms/kobo/common/native_symbol.h"
 #include "platforms/kobo/common/native_keyboard.h"
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/display_refresh.h"
 #include "support/diagnostics.h"
 #include "support/strings.h"
 #include <QApplication>

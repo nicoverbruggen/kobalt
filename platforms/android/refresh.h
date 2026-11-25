@@ -1,4 +1,5 @@
 #pragma once
+#include "platform/api/reader_refresh.h"
 #include <QRegion>
 #include <QWidget>
 #include <QVariant>
@@ -22,11 +23,10 @@ inline RefreshFrame takeRefreshFrame(QWidget *reader, QWidget *viewport, const Q
                 QRectF(QPointF(top) * ratio, QSizeF(area.size()) * ratio).toAlignedRect();
     }
     frame.text = reader->property("boox_text_frame").toBool();
-    frame.clean = reader->property("reader_full_flash").toBool();
+    frame.clean = platform::takeScreenCleanup(reader);
     if (frame.text) {
         frame.textPixels = frame.screenPixels;
     }
-    reader->setProperty("reader_full_flash", false);
     reader->setProperty("boox_text_frame", false);
     return frame;
 }
@@ -40,7 +40,7 @@ bool prepareRefreshFrame(QWidget *reader, QWidget *viewport, const QRegion &dama
     if (prepare(frame))
         return true;
     if (frame.clean)
-        reader->setProperty("reader_full_flash", true);
+        platform::requestScreenCleanup(reader);
     if (frame.text)
         reader->setProperty("boox_text_frame", true);
     return false;

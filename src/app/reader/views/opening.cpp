@@ -16,7 +16,7 @@
 #include <QLocale>
 #include <QTimer>
 #include "ui/style/metrics.h"
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/display_refresh.h"
 #include "support/qt_compat.h"
 #include <QApplication>
 #include <QPointer>

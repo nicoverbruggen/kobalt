@@ -1,6 +1,7 @@
 #include "platforms/kobo/nickel-qt5/refresh.h"
 #include "platforms/kobo/display/page_animation.h"
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/display_refresh.h"
+#include "platform/api/reader_refresh.h"
 #include "support/diagnostics.h"
 #include "check.h"
 #include <QApplication>
@@ -149,7 +150,8 @@ int main(int argc, char **argv)
                 flushes = 0;
                 available = excluded != 0;
                 reader.setProperty("reader_animation_direction", excluded == 1 ? 0 : 1);
-                reader.setProperty("reader_full_flash", excluded == 2);
+                if (excluded == 2)
+                    requestScreenCleanup(&reader);
                 reader.setProperty(
                         "reader_mono_repairs",
                         QVariant::fromValue(excluded == 3 ? QRegion(damage) : QRegion()));
@@ -230,7 +232,7 @@ int main(int argc, char **argv)
         navigation.show();
         reader.setProperty("reader_navigation_dismissal", true);
         reader.setProperty("reader_navigation_dismissal_plain", true);
-        reader.setProperty("reader_full_flash", true);
+        requestScreenCleanup(&reader);
         updates.clear();
         submit();
         require(updates.size() == 1 && updates[0][5] == 1,

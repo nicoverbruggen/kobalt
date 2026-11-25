@@ -49,5 +49,13 @@ int main()
                     && refreshOnTurn(ScreenRefresh::Pages20, 20, false),
             "Every 20 pages does not flash on the twentieth turn");
     require(!refreshOnTurn(ScreenRefresh::Manual, 1000, true), "Manually flashed on a page turn");
+    kobalt::RefreshCadence cadence;
+    for (int turn = 1; turn < 6; ++turn)
+        require(!cadence.pageTurn(ScreenRefresh::Pages6, false), "Cadence cleaned too early");
+    cadence.requestedCleanup();
+    for (int turn = 1; turn < 6; ++turn)
+        require(!cadence.pageTurn(ScreenRefresh::Pages6, false),
+                "A UI cleanup did not restart the page count");
+    require(cadence.pageTurn(ScreenRefresh::Pages6, false), "Cadence missed the sixth turn");
     std::puts("PASS: screen refresh modes flash at chapter starts, every N turns or never");
 }

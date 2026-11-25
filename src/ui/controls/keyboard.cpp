@@ -4,7 +4,7 @@
 #include "ui/style/metrics.h"
 #include "ui/style/theme.h"
 #include "ui/style/scale.h"
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/display_refresh.h"
 #include "reading/reading_density.h"
 #include "support/strings.h"
 #include "ui/input/hold_timer.h"

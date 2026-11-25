@@ -11,7 +11,7 @@
 #include "support/strings.h"
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/display_refresh.h"
 #include "reading/appearance_settings.h"
 #include "reading/reading_density.h"
 #include "reading/page_navigation.h"

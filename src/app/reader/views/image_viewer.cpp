@@ -3,7 +3,7 @@
 #include "ui/controls/buttons.h"
 #include "ui/style/fonts.h"
 #include "ui/style/styles.h"
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/display_refresh.h"
 #include "support/strings.h"
 #include "support/qt_compat.h"
 #include "ui/input/input.h"
@@ -135,7 +135,7 @@ protected:
         if (!ui::isPointerMouse(event) || event->button() != Qt::LeftButton)
             return;
         mouseDown = true;
-        platform::pageRefresh(this, false);
+        platform::requestRefresh(this, platform::RefreshIntent::ReadingPage);
         lastMouse = ui::mousePosition(event);
         event->accept();
     }
@@ -193,7 +193,7 @@ protected:
             || event->type() == QEvent::TouchEnd) {
             const auto points = ui::touchContacts(static_cast<QTouchEvent *>(event));
             if (event->type() == QEvent::TouchBegin) {
-                platform::pageRefresh(this, false);
+                platform::requestRefresh(this, platform::RefreshIntent::ReadingPage);
                 tapPossible = points.size() == 1;
                 tapOrigin = points.isEmpty() ? QPointF() : points.first().position;
                 touchTime.start();
@@ -287,7 +287,9 @@ private:
         setProperty("imagePreviewOffset", presentedOffset);
         previewClock.start();
         if (isVisible())
-            platform::pageRefresh(this, clean);
+            platform::requestRefresh(this,
+                                     clean ? platform::RefreshIntent::CleanPage
+                                           : platform::RefreshIntent::ReadingPage);
         update();
         if (clean && rememberView && !image.isNull())
             rememberView(view());
@@ -379,7 +381,7 @@ ImageViewer::ImageViewer(QWidget *parent) : Panel(parent)
     connect(plus, &QPushButton::clicked, this, [this] { canvas->zoomBy(1.25); });
     connect(fit, &QPushButton::clicked, this, [this] { canvas->fit(); });
     layout->addWidget(controls);
-    platform::pageRefresh(this, true);
+    platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
     hide();
 }
 

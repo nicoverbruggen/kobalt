@@ -188,7 +188,6 @@ public:
     bool needsImageCleanup(bool colorDisplay);
     // Cached chrome with the bookmark ribbon, without copying the page body.
     QImage stripSnapshot(bool footer) const;
-    void cleanRefresh(bool clean);
     void refreshContent(bool reading = false, bool now = false);
     void refreshStrips();
     // Set before refreshContent when the engine prepared the changed rectangle

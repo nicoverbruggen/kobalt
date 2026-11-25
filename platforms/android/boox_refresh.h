@@ -41,7 +41,7 @@ public:
                     capture(page, next);
                 }
                 auto *controls = reader->findChild<QWidget *>("readingMenuControlsTop");
-                const bool reading = reader->property("reader_page_turn").toBool()
+                const bool reading = platform::isPageTurnRefresh(reader)
                         && (!controls || !controls->isVisible());
                 if (reading && compatible && next.valid && previous.image != next.image) {
                     auto changed = stripDamage(previous.header, next.header)

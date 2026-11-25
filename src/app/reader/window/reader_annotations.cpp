@@ -8,7 +8,7 @@
 
 #include "ui/style/styles.h"
 #include "ui/dialogs/action_menu.h"
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/display_refresh.h"
 #include "support/qt_font.h"
 #include "support/strings.h"
 #include "support/diagnostics.h"

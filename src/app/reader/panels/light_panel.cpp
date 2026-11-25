@@ -8,7 +8,7 @@
 #include "platform/api/light_controls.h"
 #include "ui/style/metrics.h"
 #include "ui/style/styles.h"
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/display_refresh.h"
 #include <QHideEvent>
 #include <QHBoxLayout>
 #include <QPainter>

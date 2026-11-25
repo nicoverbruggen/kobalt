@@ -1,5 +1,6 @@
 #include "reading/header_footer.h"
 #include "render/page_content.h"
+#include "platform/api/reader_refresh.h"
 #include "ui/controls/rows.h"
 #include "ui/controls/text.h"
 #include "ui/panel_timing.h"
@@ -46,7 +47,7 @@ void Reader::refreshRenderNotice()
             showNotice && !property("reader_dark").toBool() && pageTextOnly(page->image)
             ? busyNotice->progressUpdateRect(percent, text)
             : QRect();
-    setProperty("reader_progress_update", progressRect);
+    platform::setProgressRefresh(this, progressRect);
     busyNotice->setDelayedProgress(active, progress.elapsedMilliseconds, percent, text);
     if (active && !showNotice) {
         renderNoticeTimer.start(int(qMax<qint64>(1, 1000 - progress.elapsedMilliseconds)));
@@ -332,7 +333,7 @@ bool Reader::syncFontPicker()
 // footer's place until it clears.
 void Reader::showChapterText()
 {
-    page->cleanRefresh(false);
+    platform::requestRefresh(page, platform::RefreshIntent::ReadingPage);
     page->notice = !session->error().isEmpty() ? session->error() : session->imageWarning();
     const auto values = chromeValues(ChromeFields::Reading);
     for (int slot = 0; slot < kobalt::headerfooter::slotCount; ++slot)
@@ -547,10 +548,9 @@ void Reader::paintTurn()
     page->preparedDamage = session->damage();
     page->preparedFrom = session->damageFrom();
     // The Refresh the screen setting decides which turns flash.
-    ++pagesSinceFlash;
     const bool chapterStart = session->turnDirection() > 0 && session->chapterPage() == 1;
     const auto mode = kobalt::screenRefresh(preferences.value("screen_refresh").toString());
-    if (kobalt::refreshOnTurn(mode, pagesSinceFlash, chapterStart))
+    if (refreshCadence.pageTurn(mode, chapterStart))
         requestFlash(mode == kobalt::ScreenRefresh::Smart || mode == kobalt::ScreenRefresh::Chapter
                              ? "chapter"
                              : "pages");

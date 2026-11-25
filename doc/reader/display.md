@@ -17,6 +17,8 @@ Loading-cover replacements use partial mode within the old and new cover bounds.
 
 ## Kobo page turns and screen flashes
 
+The shared reader decides when to request a screen cleanup and supplies refresh intent for text, covers and reading pages. Qt supplies the painted damage. The page also supplies image and colour regions from both pages and can request a sweep for a completed turn. Kobo maps those requests to its native waveforms, update modes and batching while Nickel owns the display.
+
 - Kobalt paints one completed frame per page turn. Ordinary turns use Kobo's reading policy for the detected display backend.
 - On firmware 4's i.MX backend, Kobalt queries Nickel's hardware capabilities and the native DisableRegal setting. It uses partial REAGL when Regal is supported and enabled, or partial GLKW16 in dark mode when Eclipse is supported. Other i.MX revisions use driver-selected automatic updates.
 - Ordinary MediaTek page turns use partial GLR16/GLRC16 or dark GLKW16 in one submission. Unknown backends keep Kobo's automatic policy.

@@ -68,4 +68,20 @@ inline bool refreshOnTurn(ScreenRefresh mode, int turnsSinceFlash, bool chapterS
     }
     return false;
 }
+
+// Only completed turns count. Any requested screen cleanup starts a new
+// interval, including a cleanup requested by the UI between turns.
+class RefreshCadence
+{
+public:
+    bool pageTurn(ScreenRefresh mode, bool chapterStart)
+    {
+        return refreshOnTurn(mode, ++turnsSinceCleanup, chapterStart);
+    }
+
+    void requestedCleanup() { turnsSinceCleanup = 0; }
+
+private:
+    int turnsSinceCleanup = 0;
+};
 } // namespace kobalt

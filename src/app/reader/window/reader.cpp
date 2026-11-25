@@ -20,7 +20,8 @@
 #include "app/reader/views/kosync_notice.h"
 #include "app/reader/settings/settings_panel.h"
 #include "ui/style/styles.h"
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/display_refresh.h"
+#include "platform/api/reader_refresh.h"
 #include "reading/appearance_settings.h"
 #include "storage/reading_history.h"
 #include <chrono>
@@ -825,7 +826,7 @@ void Reader::sleepReader(bool externalScreenVisible)
     }
     services.cancelAnimation();
     page->animationDirection = 0;
-    setProperty("reader_animation_direction", 0);
+    platform::cancelRefreshAnimation(this);
     appearanceEdit.clearContinuation();
     lifecycleHidden = true;
     clockTimer->stop();
@@ -1640,7 +1641,7 @@ void Reader::hideEvent(QHideEvent *event)
     closeSearch();
     services.cancelAnimation();
     page->animationDirection = 0;
-    setProperty("reader_animation_direction", 0);
+    platform::cancelRefreshAnimation(this);
     dismissLookup();
     kobalt::diagnostic("reader-hidden");
     if (light)
@@ -2766,7 +2767,7 @@ void Reader::showControls()
     updateMenuStatus();
     if (orientation)
         orientation->setBlocked(true);
-    page->cleanRefresh(false);
+    platform::requestRefresh(page, platform::RefreshIntent::ReadingPage);
     topControls->show();
     bottomControls->show();
     if (!topVisible) {
@@ -3313,8 +3314,8 @@ void Reader::toggleBookmark()
 
 void Reader::requestFlash(const char *reason)
 {
-    setProperty("reader_full_flash", true);
-    pagesSinceFlash = 0;
+    platform::requestScreenCleanup(this);
+    refreshCadence.requestedCleanup();
     if (kobalt::diagnosticsActive())
         kobalt::diagnostic("full-flash", { { "reason", reason } }, false);
 }

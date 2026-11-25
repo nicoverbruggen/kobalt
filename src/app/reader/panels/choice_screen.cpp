@@ -10,7 +10,6 @@
 #include "ui/style/fonts.h"
 #include "ui/style/styles.h"
 #include "ui/style/metrics.h"
-#include "platform/api/kobo_refresh.h"
 #include <QFontInfo>
 #include <QContextMenuEvent>
 #include <QKeyEvent>
@@ -25,7 +24,6 @@
 namespace kobalt {
 namespace metrics = ui::metrics;
 namespace styles = ui::styles;
-using platform::textRefresh;
 using ui::fontSample;
 using ui::readerStyle;
 

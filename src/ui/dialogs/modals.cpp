@@ -1,6 +1,6 @@
 #include "ui/controls/text.h"
 #include "modals.h"
-#include "platform/api/kobo_refresh.h"
+#include "platform/api/display_refresh.h"
 #include "ui/style/metrics.h"
 #include "ui/style/styles.h"
 #include "ui/style/fonts.h"

@@ -425,7 +425,7 @@ Reproduced in stock KOReader v2026.07.1 with an EPUB containing a table inside a
 
 Clipping alone can split a glyph across two pages. The recorded upstream formatter discards the inline box’s measured lines, and the page splitter slices an oversized line at the page height. Verified by reading the pinned source. Blaze retains the measured line ends and break flags for oversized horizontal inline boxes with a single flow and no footnote links. When the box is alone on a line, pagination uses those breaks. A box without usable internal lines keeps the original slicing behavior.
 
-Upstream tables collect single-column cell breaks only when the outer context requests lines. Inline boxes use a context that collects footnote IDs, so a table in an inline box loses its breaks. Blaze collects table lines when measuring horizontal inline boxes.
+Upstream tables collect single-column cell breaks only when the outer context requests lines. Inline boxes use a context that collects footnote IDs, so a table in an inline box loses its breaks. Upstream also treats each multi-column row as a single line. Both behaviors were verified by reading the recorded revision. Blaze collects table lines when measuring horizontal inline boxes. For a horizontal row taller than the page, it accounts for cell alignment and permits an internal break between line boxes only where every cell is clear. Rows crossed by a rowspan and rows with footnote links keep the existing pagination.
 
 **Code:** inline box measurement and painting in [lvtextfm.cpp](crengine/src/lvtextfm.cpp) and line registration in [lvrend.cpp](crengine/src/lvrend.cpp).
 

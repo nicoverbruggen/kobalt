@@ -1565,6 +1565,65 @@ public:
         }
     }
 
+    // Blaze: a page break must clear the text in every cell of an oversized row.
+    // Read the positioned line boxes only for rows too tall to stay together.
+    using LineBands = std::vector<std::pair<int, int>>;
+    static void collectCellBands(ldomNode * node, int y, LineBands & bands) {
+        RenderRectAccessor fmt(node);
+        if ( node->getRendMethod() == erm_final ) {
+            LFormattedTextRef text;
+            node->renderFinalBlock(text, &fmt, fmt.getInnerWidth());
+            for ( int i=0; i<text->GetLineCount(); ++i ) {
+                const auto line = text->GetLineInfo(i);
+                int start = y + fmt.getInnerY() + line->y;
+                bands.emplace_back(start, start + line->height);
+            }
+        }
+        else if ( node->getRendMethod() == erm_block ) {
+            for ( int i=0; i<node->getChildCount(); ++i ) {
+                auto child = node->getChildElementNode(i);
+                if ( child ) {
+                    RenderRectAccessor rect(child);
+                    collectCellBands(child, y + rect.getY(), bands);
+                }
+            }
+        }
+        else if ( node->getRendMethod() != erm_invisible ) {
+            bands.emplace_back(y, y + fmt.getHeight());
+        }
+    }
+
+    static int cellContentShift(CCRTableCell * cell, int height, int available) {
+        if ( height >= available ) return 0;
+        switch ( cell->valign ) {
+            case 0: return cell->adjusted_baseline - cell->baseline;
+            case 2: return (available - height) / 2;
+            case 3: return available - height;
+            default: return 0;
+        }
+    }
+
+    static void addTallRowBreaks(LVRendPageContext & context, CCRTableRow * row,
+                                 int top, int & start, int & flags) {
+        LineBands bands;
+        for ( int i=0; i<row->cells.length(); ++i ) {
+            auto cell = row->cells[i];
+            if ( cell->rowspan != 1 ) return;
+            if ( cell->elem )
+                collectCellBands(cell->elem, cellContentShift(cell, cell->height, row->height), bands);
+        }
+        std::sort(bands.begin(), bands.end());
+        int end = 0;
+        for ( const auto & band : bands ) {
+            if ( end > 0 && band.first >= end && top + end > start && end < row->height ) {
+                context.AddLine(start, top + end, (flags & ~(7 << RN_SPLIT_AFTER)) | RN_LINE_FIXED_SPACING);
+                start = top + end;
+                flags &= ~(7 << RN_SPLIT_BEFORE);
+            }
+            end = std::max(end, band.second);
+        }
+    }
+
     int renderCells( LVRendPageContext & context )
     {
         const bool record_lines = context.wantsLines() || context.inlineBoxTableLines;
@@ -1766,8 +1825,6 @@ public:
             // (Note that a TD style height will still be applied if rendered
             // as erm_block (but not if erm_final), but vertical-align won't
             // be ensured. todo: make that consistent.)
-            // todo: we could also try to do that even if multi columns,
-            // by merging multiple cells' LVRendPageContext.
         }
 
         int i, j;
@@ -2189,6 +2246,7 @@ public:
         // DrawDocument() (Former crengine code did draw the border,
         // but it drew it OVER the cell content, for lack of accounting
         // it in cells placement and content width.)
+        int spanning_cell_end = 0;
         for (i=0; i<nb_rows; i++) {
             table_h += borderspacing_v_top;
             CCRTableRow * row = rows[i];
@@ -2297,8 +2355,16 @@ public:
                 }
                 if (is_rtl)
                     line_flags |= RN_LINE_IS_RTL;
-                context.AddLine(last_y, table_y0 + table_h, line_flags);
-                last_y = table_y0 + table_h;
+                const int row_end = table_y0 + table_h;
+                if ( row->bottom_overflow )
+                    spanning_cell_end = std::max(spanning_cell_end, row_end + row->bottom_overflow);
+                if ( enhanced_rendering && !table_axes.isVertical() && !is_ruby_table
+                        && row->height > context.getPageHeight() && last_y >= spanning_cell_end
+                        && row->links.length() == 0 ) {
+                    addTallRowBreaks(context, row, table_y0 + row->y, last_y, line_flags);
+                }
+                context.AddLine(last_y, row_end, line_flags);
+                last_y = row_end;
             }
             // Add links gathered from this row's cells (even if ! record_lines)
             // in case of imbricated tables)
@@ -2367,13 +2433,7 @@ public:
                     int cell_h = fmt.getHeight(); // original height that fit cell content
                     fmt.setHeight( row_h );
                     if ( cell_h < row_h ) {
-                        int pad = 0; // default when cell->valign=1 / top
-                        if (cell->valign == 0) // baseline
-                            pad = cell->adjusted_baseline - cell->baseline; // shift-down to align cell and row baselines
-                        else if (cell->valign == 2) // center
-                            pad = (row_h - cell_h)/2;
-                        else if (cell->valign == 3) // bottom
-                            pad = (row_h - cell_h);
+                        int pad = cellContentShift(cell, cell_h, row_h);
                         if ( pad == 0 ) // No need to update this cell
                             continue;
                         if ( cell->elem->getRendMethod() == erm_final ) {

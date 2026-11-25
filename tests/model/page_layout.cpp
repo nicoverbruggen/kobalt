@@ -164,7 +164,10 @@ void tallTableBreaks()
 
     const Fixture fixtures[]{
         { "inline-table", table, "table{display:inline-table}" },
-        { "wrapped-table", "<div>" + table + "</div>", "div{display:inline-block}" }
+        { "wrapped-table", "<div>" + table + "</div>", "div{display:inline-block}" },
+        { "two-columns", "<table><tr><td>" + lines + "</td><td>" + lines + "</td></tr></table>",
+          "" },
+        { "short-cell", "<table><tr><td>" + lines + "</td><td>Header</td></tr></table>", "" }
     };
     for (const auto &fixture : fixtures) {
         kobalt::EngineDocument whole(kobalt::test::readerFonts());

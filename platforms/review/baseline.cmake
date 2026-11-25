@@ -1,105 +1,339 @@
-# Captures the screens as they were before a feature and records them as the
-# screen review's Before set:
-#
-#   cmake -DCASES="screens;standbySettings" [-DMATCH="zen-menu=menu;zen-chapters=chapters"]
-#         [-DBASE=<commit>] [-DQT=<prefix>] -P platforms/review/baseline.cmake
-#
-# BASE defaults to the commit where this branch left develop. The script
-# exports that commit with `git archive` into build/review-base/<commit>/,
-# which changes no Git state, captures the gallery cases in CASES there with
-# the shared dependency cache, and records their captures with the review
-# tool's `baseline` command. CASES names gallery test functions, as
-# KOBALT_GALLERY_CASE does. SCENES selects single scenes instead, but only
-# after a full gallery run in that export, as KOBALT_GALLERY_SCENE needs one.
-# MATCH maps a screen that the feature added or renamed to the base screen it
-# replaces. QT defaults to the Qt prefix of this checkout's Mac build. A later
-# run of the same commit reuses its build.
-# Remove build/review-base/ with platforms/cleanup.cmake when it is no longer
-# needed.
+# Capture the branch's Before set using a build shared by matching worktrees.
+# See doc/screen-review.md for CASES, SCENES, BASE, QT and MATCH.
 cmake_minimum_required(VERSION 3.22)
-get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
-if(NOT CASES AND NOT SCENES)
-    message(FATAL_ERROR "Pass -DCASES with the gallery cases to capture at the base, for example -DCASES=\"screens;standbySettings\".")
+get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/../.." REALPATH)
+if((NOT CASES AND NOT SCENES) OR (CASES AND SCENES))
+    message(FATAL_ERROR "Pass either -DCASES or -DSCENES with a semicolon-separated list.")
 endif()
 
-function(run)
-    execute_process(COMMAND ${ARGN} WORKING_DIRECTORY "${root}" RESULT_VARIABLE result
-        OUTPUT_VARIABLE output OUTPUT_STRIP_TRAILING_WHITESPACE)
-    if(NOT result EQUAL 0)
-        message(FATAL_ERROR "Failed: ${ARGN}")
-    endif()
-    set(output "${output}" PARENT_SCOPE)
+# The worker owns the locks and waits for its build and capture subprocesses.
+# Killing just the invoking process does not release the worker's locks.
+if(NOT worker)
+    execute_process(COMMAND "${CMAKE_COMMAND}" -Dworker=ON
+        "-DCASES=${CASES}" "-DSCENES=${SCENES}" "-DBASE=${BASE}" "-DQT=${QT}"
+        "-DMATCH=${MATCH}" "-DDATA=${DATA}" -P "${CMAKE_CURRENT_LIST_FILE}"
+        COMMAND_ERROR_IS_FATAL ANY)
+    return()
+endif()
+
+function(read_command output)
+    execute_process(COMMAND ${ARGN} WORKING_DIRECTORY "${root}"
+        OUTPUT_VARIABLE value OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+    set(${output} "${value}" PARENT_SCOPE)
 endfunction()
 
-# A base taken from develop records that ref, so the review can tell when a
-# rebase has moved the branch's base.
+if(CMAKE_HOST_APPLE)
+    set(preset mac)
+    read_command(sdk xcrun --show-sdk-path)
+    read_command(sdk_version xcrun --show-sdk-build-version)
+elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    set(preset linux)
+else()
+    message(FATAL_ERROR "Screen review baselines require macOS or Linux.")
+endif()
+
 set(base_ref "")
 if(NOT BASE)
-    run(git merge-base HEAD develop)
-    set(BASE "${output}")
+    read_command(BASE git merge-base HEAD develop)
     set(base_ref develop)
 endif()
-run(git rev-parse --verify "${BASE}^{commit}")
-set(commit "${output}")
-string(SUBSTRING "${commit}" 0 12 short)
-set(export "${root}/build/review-base/${short}")
+read_command(commit git rev-parse --verify --end-of-options "${BASE}^{commit}")
+read_command(common git rev-parse --path-format=absolute --git-common-dir)
+get_filename_component(checkout "${common}/.." REALPATH)
+set(cache "${checkout}/build/shared-build-cache/v1/review")
 
-# The export has no Git directory, so name the main checkout's dependency
-# cache explicitly. Otherwise it would rebuild every dependency.
-run(git rev-parse --path-format=absolute --git-common-dir)
-get_filename_component(checkout "${output}" DIRECTORY)
-set(ENV{KOBALT_DEPENDENCY_CACHE} "${checkout}/build/dependency-cache")
-
-if(NOT QT)
-    file(STRINGS "${root}/build/desktop-mac/CMakeCache.txt" prefix REGEX "^CMAKE_PREFIX_PATH:")
-    string(REGEX REPLACE "^[^=]*=" "" QT "${prefix}")
+# Prefer the Qt used by the candidate; an explicit QT searches that prefix.
+# Resolve the actual Qt config for the cache key before building anything.
+set(candidate "${root}/build/desktop-${preset}/CMakeCache.txt")
+if(NOT QT AND EXISTS "${candidate}")
+    file(STRINGS "${candidate}" qt_dir REGEX "^Qt6_DIR:[^=]+=")
+    string(REGEX REPLACE "^[^=]*=" "" qt_dir "${qt_dir}")
+    file(STRINGS "${candidate}" prefix REGEX "^CMAKE_PREFIX_PATH:[^=]+=")
+    if(prefix)
+        list(GET prefix 0 prefix)
+        string(REGEX REPLACE "^[^=]*=" "" QT "${prefix}")
+    endif()
 endif()
+if(NOT qt_dir)
+    set(suffixes lib/cmake/Qt6 lib64/cmake/Qt6
+        lib/x86_64-linux-gnu/cmake/Qt6 lib/aarch64-linux-gnu/cmake/Qt6)
+    if(QT)
+        find_file(qt_config Qt6Config.cmake PATHS ${QT} PATH_SUFFIXES ${suffixes} NO_DEFAULT_PATH)
+    else()
+        cmake_path(CONVERT "$ENV{CMAKE_PREFIX_PATH}" TO_CMAKE_PATH_LIST QT NORMALIZE)
+        find_file(qt_config Qt6Config.cmake PATHS "$ENV{Qt6_ROOT}" ${QT}
+            PATH_SUFFIXES ${suffixes} NO_DEFAULT_PATH)
+        if(NOT qt_config)
+            find_program(qtpaths NAMES qtpaths6 qtpaths)
+            if(qtpaths)
+                execute_process(COMMAND "${qtpaths}" --query QT_INSTALL_LIBS
+                    OUTPUT_VARIABLE qt_libs OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET
+                    RESULT_VARIABLE status)
+                if(NOT status STREQUAL "0")
+                    unset(qt_libs)
+                endif()
+            endif()
+            find_file(qt_config Qt6Config.cmake HINTS "${qt_libs}/cmake/Qt6"
+                PATHS /usr /usr/local PATH_SUFFIXES ${suffixes})
+        endif()
+    endif()
+    if(NOT qt_config)
+        message(FATAL_ERROR "Could not locate Qt 6. Configure the desktop preset or pass -DQT=<Qt prefix>.")
+    endif()
+    get_filename_component(qt_dir "${qt_config}" DIRECTORY)
+endif()
+if(NOT EXISTS "${qt_dir}/Qt6ConfigVersion.cmake")
+    message(FATAL_ERROR "Invalid Qt 6 CMake package: ${qt_dir}. Pass -DQT=<Qt prefix>.")
+endif()
+file(REAL_PATH "${qt_dir}" qt_dir)
+file(SHA256 "${qt_dir}/Qt6ConfigVersion.cmake" qt_version)
+get_filename_component(qt_lib "${qt_dir}/../.." REALPATH)
+get_filename_component(qt_prefix "${qt_lib}/.." REALPATH)
+get_filename_component(qt_triplet "${qt_lib}" NAME)
+set(qt_patterns
+    "${qt_lib}/cmake/Qt6*/*" "${qt_lib}/Qt*.framework/Versions/*"
+    "${qt_lib}/libQt6*" "${qt_lib}/qt6/plugins/*")
+if(qt_triplet MATCHES "-linux-")
+    get_filename_component(system_prefix "${qt_prefix}/.." REALPATH)
+    list(APPEND qt_patterns "${system_prefix}/include/${qt_triplet}/qt6/*"
+        "${qt_prefix}/qt6/libexec/*" "${qt_lib}/qt6/libexec/*")
+else()
+    list(APPEND qt_patterns "${qt_prefix}/include/Qt*/*" "${qt_prefix}/plugins/*"
+        "${qt_prefix}/include/qt6/*" "${qt_prefix}/libexec/moc"
+        "${qt_prefix}/libexec/rcc" "${qt_prefix}/libexec/uic"
+        "${qt_prefix}/bin/moc" "${qt_prefix}/bin/rcc" "${qt_prefix}/bin/uic")
+endif()
+file(GLOB_RECURSE qt_files LIST_DIRECTORIES FALSE ${qt_patterns})
+set(qt_files_identity "")
+foreach(path IN LISTS qt_files)
+    if(EXISTS "${path}" AND NOT IS_DIRECTORY "${path}")
+        file(SHA256 "${path}" hash)
+        string(APPEND qt_files_identity "${path}:${hash}\n")
+    endif()
+endforeach()
+string(SHA256 qt_files_hash "${qt_files_identity}")
 
-if(NOT EXISTS "${export}/platforms/desktop/CMakePresets.json")
-    message(STATUS "Exporting ${short} to ${export}")
-    file(MAKE_DIRECTORY "${export}")
-    execute_process(COMMAND git archive --format=tar "${commit}" COMMAND tar -x -C "${export}"
-        WORKING_DIRECTORY "${root}" RESULT_VARIABLE result)
-    if(NOT result EQUAL 0)
-        message(FATAL_ERROR "Could not export ${commit}")
+set(toolchain "$ENV{CMAKE_TOOLCHAIN_FILE}")
+if(toolchain)
+    if(NOT IS_ABSOLUTE "${toolchain}" OR NOT EXISTS "${toolchain}")
+        message(FATAL_ERROR "CMAKE_TOOLCHAIN_FILE must name an existing absolute path for baselines.")
+    endif()
+    file(SHA256 "${toolchain}" toolchain_hash)
+endif()
+find_program(ninja ninja REQUIRED)
+file(SHA256 "${ninja}" ninja_hash)
+cmake_host_system_information(RESULT host QUERY OS_RELEASE OS_VERSION OS_PLATFORM)
+
+# The archived commit supplies all tracked build inputs, including dependency
+# recipes. Keep toolchain and search environment changes out of warm entries.
+set(identity "${commit}\n${cache}\n${preset}\n${host}\n${qt_dir}\n${qt_version}\n${qt_files_hash}\n${QT}\n${toolchain_hash}\n${sdk}\n${sdk_version}\n${CMAKE_COMMAND}\n${CMAKE_VERSION}\n${ninja}\n${ninja_hash}")
+foreach(language C CXX)
+    if(language STREQUAL "C")
+        set(command "$ENV{CC}")
+        if(NOT command)
+            set(command cc)
+        endif()
+    else()
+        set(command "$ENV{CXX}")
+        if(NOT command)
+            set(command c++)
+        endif()
+    endif()
+    separate_arguments(compiler NATIVE_COMMAND "${command}")
+    list(POP_FRONT compiler driver)
+    unset(driver_path)
+    find_program(driver_path NAMES "${driver}" PATHS ENV PATH NO_DEFAULT_PATH NO_CACHE REQUIRED)
+    read_command(version "${driver_path}" ${compiler} --version)
+    file(SHA256 "${driver_path}" driver_hash)
+    string(APPEND identity "\n${driver_path}\n${driver_hash}\n${compiler}\n${version}")
+endforeach()
+# Search the same prefixes as the desktop project for CMake-discovered tools.
+# Git and tar are invoked directly, so only the executable search path applies.
+set(CMAKE_PREFIX_PATH "${QT}")
+foreach(tool IN ITEMS ar ranlib ld pkg-config patch make zip git tar)
+    unset(program)
+    if(tool STREQUAL "git" OR tool STREQUAL "tar")
+        find_program(program NAMES "${tool}" PATHS ENV PATH NO_DEFAULT_PATH NO_CACHE REQUIRED)
+    else()
+        find_program(program NAMES "${tool}" NO_CACHE REQUIRED)
+    endif()
+    file(SHA256 "${program}" hash)
+    string(APPEND identity "\n${tool}=${program}:${hash}")
+endforeach()
+foreach(name CC CXX CFLAGS CXXFLAGS CPPFLAGS LDFLAGS SDKROOT DEVELOPER_DIR
+        MACOSX_DEPLOYMENT_TARGET CMAKE_PREFIX_PATH CMAKE_TOOLCHAIN_FILE CMAKE_GENERATOR_TOOLSET
+        CMAKE_GENERATOR_PLATFORM PKG_CONFIG_PATH PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR KOBALT_RELEASE_VERSION KOBALT_SDK_ID CPATH
+        C_INCLUDE_PATH CPLUS_INCLUDE_PATH LIBRARY_PATH)
+    string(APPEND identity "\n${name}=$ENV{${name}}")
+endforeach()
+# Use the repository cache, including when the base has no .git directory.
+set(ENV{KOBALT_DEPENDENCY_CACHE} "${checkout}/build/dependency-cache")
+set(ENV{CMAKE_BUILD_PARALLEL_LEVEL} 2)
+string(SHA256 key "${identity}")
+set(entry "${cache}/${key}")
+file(MAKE_DIRECTORY "${entry}")
+if(EXISTS "${entry}/failed")
+    file(READ "${entry}/failed" previous_failure)
+endif()
+file(LOCK "${entry}/entry.lock" GUARD PROCESS)
+if(NOT EXISTS "${entry}/complete" AND EXISTS "${entry}/failed")
+    file(READ "${entry}/failed" failure)
+    if(NOT "${previous_failure}" STREQUAL "${failure}")
+        message(FATAL_ERROR "The concurrent baseline build failed. See ${entry}/failed; retry after correcting the cause.")
     endif()
 endif()
 
-set(desktop "${export}/platforms/desktop")
-set(configure cmake --preset mac)
-if(QT)
-    list(APPEND configure "-DCMAKE_PREFIX_PATH=${QT}")
+# Hold the key lock through capture. Other keys also share one heavy-work slot.
+file(LOCK "${cache}/work.lock" GUARD PROCESS)
+if(EXISTS "${entry}/complete")
+    file(READ "${entry}/complete" generation)
+    if(NOT generation MATCHES "^source-[0-9a-f]+$")
+        message(FATAL_ERROR "Invalid completion marker: ${entry}/complete")
+    endif()
+    set(export "${entry}/${generation}")
+    if(NOT "$ENV{KOBALT_SOURCE_ARCHIVES}" STREQUAL "")
+        include("${export}/dependencies/cache.cmake")
+        file(READ "${export}/dependencies/manifest.json" manifest)
+        kobalt_check_bundled_archives("$ENV{KOBALT_SOURCE_ARCHIVES}" "${manifest}")
+    endif()
+    message(STATUS "Reusing screenshot baseline ${key}")
+else()
+    # Each attempt gets a fresh path. After interruption an orphaned child
+    # cannot write into the next attempt's configure or runtime files.
+    string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef token)
+    set(generation "source-${token}")
+    set(export "${entry}/${generation}")
+    file(MAKE_DIRECTORY "${export}")
+    message(STATUS "Building screenshot baseline ${key}")
+    execute_process(COMMAND git archive --format=tar "${commit}" COMMAND tar -x -C "${export}"
+        WORKING_DIRECTORY "${root}" RESULTS_VARIABLE results)
+    if(NOT results STREQUAL "0;0")
+        file(WRITE "${entry}/failed.tmp" "${generation}: export failed (${results})")
+        file(RENAME "${entry}/failed.tmp" "${entry}/failed")
+        file(REMOVE_RECURSE "${export}")
+        message(FATAL_ERROR "Could not export ${commit}")
+    endif()
+    file(READ "${export}/assets/manifest.json" assets)
+    string(JSON version GET "${assets}" version)
+    file(WRITE "${export}/source-info.json" "{\"commit\":\"${commit}\",\"version\":\"${version}\"}\n")
+    set(desktop "${export}/platforms/desktop")
+    set(binary "${export}/build/desktop-${preset}")
+    execute_process(COMMAND "${CMAKE_COMMAND}" --preset "${preset}" "-DQt6_DIR=${qt_dir}"
+        "-DCMAKE_PREFIX_PATH=${QT}" "-DCMAKE_MAKE_PROGRAM=${ninja}" "-DKOBALT_SDK_ID=$ENV{KOBALT_SDK_ID}" -DKOBALT_DEPENDENCY_JOBS=2
+        WORKING_DIRECTORY "${desktop}" RESULT_VARIABLE result)
+    if(result STREQUAL "0")
+        file(STRINGS "${binary}/CMakeCache.txt" configured_qt REGEX "^Qt6_DIR:[^=]+=")
+        string(REGEX REPLACE "^[^=]*=" "" configured_qt "${configured_qt}")
+        file(REAL_PATH "${configured_qt}" configured_qt)
+        if(NOT configured_qt STREQUAL qt_dir)
+            set(result "configured Qt SDK ${configured_qt} differs from selected SDK ${qt_dir}")
+        endif()
+    endif()
+    if(result STREQUAL "0")
+        execute_process(COMMAND "${CMAKE_COMMAND}" --build "${binary}" --target kobalt-desktop-tests
+            WORKING_DIRECTORY "${desktop}" RESULT_VARIABLE result)
+    endif()
+    if(result STREQUAL "0" AND EXISTS "${binary}/kobalt-desktop-tests")
+        # Reuse already downloaded pinned fixtures. The preparation script
+        # verifies each copy and fetches any that are missing.
+        set(references "${export}/tests/fixtures/screenshot-books.json")
+        if(EXISTS "${references}")
+            file(READ "${references}" books)
+            string(JSON length LENGTH "${books}")
+            if(length GREATER 0)
+                math(EXPR last "${length} - 1")
+                foreach(index RANGE ${last})
+                    string(JSON book MEMBER "${books}" ${index})
+                    string(JSON filename GET "${books}" "${book}" filename)
+                    set(copy "${checkout}/build/screenshot-books/${filename}")
+                    if(EXISTS "${copy}")
+                        file(SHA256 "${copy}" actual)
+                        string(JSON pinned GET "${books}" "${book}" sha256)
+                        if(actual STREQUAL pinned)
+                            file(COPY "${copy}" DESTINATION "${export}/build/screenshot-books")
+                        endif()
+                    endif()
+                endforeach()
+            endif()
+        endif()
+        execute_process(COMMAND "${CMAKE_COMMAND}" "-DOUTPUT=${export}/build/screenshot-books"
+            "-DREFERENCES=${references}" -P "${desktop}/prepare-screenshot-books.cmake"
+            RESULT_VARIABLE result)
+    else()
+        set(result "build or executable check failed (${result})")
+    endif()
+    if(NOT result STREQUAL "0")
+        file(WRITE "${entry}/failed.tmp" "${generation}: ${result}")
+        file(RENAME "${entry}/failed.tmp" "${entry}/failed")
+        file(REMOVE_RECURSE "${export}")
+        message(FATAL_ERROR "Could not prepare screenshot baseline ${key}: ${result}")
+    endif()
+    file(WRITE "${entry}/complete.tmp" "${generation}")
+    file(RENAME "${entry}/complete.tmp" "${entry}/complete")
 endif()
-execute_process(COMMAND ${configure} WORKING_DIRECTORY "${desktop}" RESULT_VARIABLE result)
-if(NOT result EQUAL 0)
-    message(FATAL_ERROR "Could not configure the base build in ${desktop}")
-endif()
+
+string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef token)
+set(scratch "${root}/build/review-base/run-${token}")
+set(gallery "${scratch}/${preset}")
+file(MAKE_DIRECTORY "${scratch}/tmp")
+set(ENV{KOBALT_TEST_TMP_ROOT} "${scratch}/tmp")
+set(ENV{KOBALT_GALLERY_JOBS} 2)
+unset(ENV{KOBALT_GALLERY_CASE})
+unset(ENV{KOBALT_GALLERY_SCENE})
+
+function(capture result)
+    execute_process(COMMAND "${CMAKE_COMMAND}"
+        "-DTEST_EXECUTABLE=${export}/build/desktop-${preset}/kobalt-desktop-tests"
+        "-DTEST_ARGUMENTS=--screenshots;${gallery}" "-DTEST_TMP_ROOT=${scratch}/tmp" -DTEST_TIMEOUT=600
+        -P "${export}/platforms/desktop/run-test.cmake"
+        RESULT_VARIABLE status)
+    set(${result} "${status}" PARENT_SCOPE)
+endfunction()
+
+set(result 0)
 if(CASES)
     string(REPLACE ";" "," cases "${CASES}")
     set(ENV{KOBALT_GALLERY_CASE} "${cases}")
-    set(captures "${export}/build/screenshots/mac-cases")
+    set(captures "${gallery}-cases")
 else()
-    string(REPLACE ";" "," scenes "${SCENES}")
-    set(ENV{KOBALT_GALLERY_SCENE} "${scenes}")
-    set(captures "${export}/build/screenshots/mac-scenes")
+    # Older binaries read the full manifest from the output path. Copy just
+    # the index there, and write both the full and filtered captures locally.
+    if(NOT EXISTS "${entry}/scene-index.json")
+        message(STATUS "Capturing the full baseline gallery once to index scenes. Use CASES to skip this step.")
+        capture(result)
+        if(result STREQUAL "0")
+            file(COPY_FILE "${gallery}/manifest.json" "${entry}/scene-index.tmp")
+            file(RENAME "${entry}/scene-index.tmp" "${entry}/scene-index.json")
+        endif()
+    endif()
+    if(result STREQUAL "0")
+        file(MAKE_DIRECTORY "${gallery}")
+        file(COPY_FILE "${entry}/scene-index.json" "${gallery}/manifest.json")
+        string(REPLACE ";" "," scenes "${SCENES}")
+        set(ENV{KOBALT_GALLERY_SCENE} "${scenes}")
+    endif()
+    set(captures "${gallery}-scenes")
 endif()
-execute_process(COMMAND cmake --build --preset mac-screenshots WORKING_DIRECTORY "${desktop}" RESULT_VARIABLE result)
-if(NOT result EQUAL 0)
-    message(FATAL_ERROR "Could not capture the base gallery in ${desktop}")
+if(result STREQUAL "0")
+    capture(result)
 endif()
 
-set(record node "${root}/platforms/review/review.mjs" baseline
-    --source "${captures}" --commit "${commit}")
-if(base_ref)
-    list(APPEND record --base-ref "${base_ref}")
+if(result STREQUAL "0")
+    set(record node "${root}/platforms/review/review.mjs" baseline
+        --source "${captures}" --commit "${commit}")
+    if(base_ref)
+        list(APPEND record --base-ref "${base_ref}")
+    endif()
+    foreach(match IN LISTS MATCH)
+        list(APPEND record --match "${match}")
+    endforeach()
+    if(DATA)
+        list(APPEND record --data "${DATA}")
+    endif()
+    execute_process(COMMAND ${record} WORKING_DIRECTORY "${root}" RESULT_VARIABLE result)
 endif()
-foreach(match IN LISTS MATCH)
-    list(APPEND record --match "${match}")
-endforeach()
-if(DATA)
-    list(APPEND record --data "${DATA}")
-endif()
-execute_process(COMMAND ${record} WORKING_DIRECTORY "${root}" RESULT_VARIABLE result)
-if(NOT result EQUAL 0)
-    message(FATAL_ERROR "Could not record the Before set")
+# The review tool copies the images to its own store.
+file(REMOVE_RECURSE "${scratch}")
+if(NOT result STREQUAL "0")
+    message(FATAL_ERROR "Could not capture or record the Before set: ${result}")
 endif()

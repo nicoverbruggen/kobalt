@@ -8,7 +8,7 @@
 # folders, after all symlinks are resolved:
 #
 # - the `build/` folder of the checkout that holds this script, except the
-#   shared dependency cache in `build/dependency-cache/`;
+#   shared caches in `build/dependency-cache/` and `build/shared-build-cache/`;
 # - a Claude Code session scratchpad,
 #   `/private/tmp/claude-<user>/<project>/<session>/scratchpad/` or the same
 #   layout under `$TMPDIR`. Only the scratchpad of one session qualifies:
@@ -83,7 +83,7 @@ function(kobalt_cleanup_allowed path output)
     endif()
     kobalt_cleanup_below("${path}" "${build}" rest)
     if(NOT rest STREQUAL "NOTFOUND")
-        if(NOT rest STREQUAL "" AND NOT rest MATCHES "^dependency-cache/")
+        if(NOT rest STREQUAL "" AND NOT rest MATCHES "^(dependency-cache|shared-build-cache)/")
             set(${output} TRUE PARENT_SCOPE)
         endif()
         return()

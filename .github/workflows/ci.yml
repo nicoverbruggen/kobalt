@@ -213,6 +213,7 @@ jobs:
       - name: Build, sign and verify release APK
         env:
           KOBALT_RELEASE_VERSION: ${{ needs.validation.outputs.version }}
+          KOBALT_ANDROID_UPDATE_API_URL: ${{ vars.KOBALT_ANDROID_UPDATE_API_URL }}
           KOBALT_ANDROID_KEYSTORE: ${{ runner.temp }}/kobalt-release.keystore
           KOBALT_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KOBALT_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

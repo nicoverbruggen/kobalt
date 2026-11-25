@@ -651,8 +651,8 @@ void ReaderCoordinator::prepareOpeningControls()
                 run.loading->prepareControls(preferences);
             }
             run.loading->loadCover(coverPath);
-            run.loading->setProgress(kobalt::openingProgressPercent(run.openingStage,
-                                                                    run.openingPercent));
+            run.loading->setProgress(
+                    kobalt::openingProgressPercent(run.openingStage, run.openingPercent));
         });
         ui::setInterfaceWeight(ui::heavierTextSteps);
     } else {
@@ -1308,7 +1308,7 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
                                       {});
                                 return;
                             }
-                            offer(result.detail,
+                            offer(strings::get("about.available_notice").arg(result.detail),
                                   [this, epoch, channel, receipt = result.releaseId] {
                                       qt::later(0, this, [this, epoch, receipt, channel] {
                                           if (epoch == generation && run.reader)
@@ -1326,13 +1326,13 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
     }
 #endif
     services.presentation = [this, identity = run.identity](QWidget *reader) {
-        return makeWindowPresentation(
-                reader, nativeReaderSleepScreenAvailable(),
-                [this, identity](const sleep::Snapshot &snapshot) {
-                    if (!lifecycle->blocked() && !NativeLifecycle::suspended()) {
-                        homeSleep->remember(snapshot, identity);
-                    }
-                });
+        return makeWindowPresentation(reader, nativeReaderSleepScreenAvailable(),
+                                      [this, identity](const sleep::Snapshot &snapshot) {
+                                          if (!lifecycle->blocked()
+                                              && !NativeLifecycle::suspended()) {
+                                              homeSleep->remember(snapshot, identity);
+                                          }
+                                      });
     };
     services.coverImagePath =
             run.nativePublication ? run.nativePublication->coverPath() : QString();
@@ -1603,31 +1603,28 @@ void ReaderCoordinator::preloadLastBook()
     const auto paths = environment_.paths;
     // The record, the book's saved state and the preferences are read on the
     // writer thread. The archive check reads the book's ZIP directory.
-    const bool queued = lastBook->tryPost(
-            [guard, paths, recordPath = lastBookPath()] {
-                const auto record = storage::readJson(recordPath);
-                const auto identity = record.value("book").toString();
-                const auto path = record.value("path").toString();
-                // A plain EPUB that is still on the device. Protected books
-                // open in Nickel's reader and are never preloaded.
-                if (identity.isEmpty() || !QFileInfo(path).isFile()
-                    || !native::openLocalPublication(path))
-                    return true;
-                const auto stored =
-                        storage::readBookState(paths, identity, paths.bookState(identity));
-                if (stored.status != storage::ReadStatus::Ok
-                    && stored.status != storage::ReadStatus::Missing)
-                    return true;
-                const auto preferences = storage::readPreferences(paths.preferences()).object;
-                kobalt::qt::invoke(
-                        qApp,
-                        [guard, identity, path, saved = stored.object, preferences] {
-                            if (guard)
-                                guard->startPreload(identity, path, saved, preferences);
-                        },
-                        Qt::QueuedConnection);
-                return true;
-            });
+    const bool queued = lastBook->tryPost([guard, paths, recordPath = lastBookPath()] {
+        const auto record = storage::readJson(recordPath);
+        const auto identity = record.value("book").toString();
+        const auto path = record.value("path").toString();
+        // A plain EPUB that is still on the device. Protected books
+        // open in Nickel's reader and are never preloaded.
+        if (identity.isEmpty() || !QFileInfo(path).isFile() || !native::openLocalPublication(path))
+            return true;
+        const auto stored = storage::readBookState(paths, identity, paths.bookState(identity));
+        if (stored.status != storage::ReadStatus::Ok
+            && stored.status != storage::ReadStatus::Missing)
+            return true;
+        const auto preferences = storage::readPreferences(paths.preferences()).object;
+        kobalt::qt::invoke(
+                qApp,
+                [guard, identity, path, saved = stored.object, preferences] {
+                    if (guard)
+                        guard->startPreload(identity, path, saved, preferences);
+                },
+                Qt::QueuedConnection);
+        return true;
+    });
     if (!queued)
         diagnostic("reader-preload-worker-unavailable", {}, DiagnosticSeverity::Warning);
 }

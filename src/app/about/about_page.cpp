@@ -1,4 +1,5 @@
 #include "about_page.h"
+#include <QJsonObject>
 #include "app/reader/settings/settings_panel.h"
 #include "ui/controls/icons.h"
 #include "ui/dialogs/choice_sheet.h"
@@ -205,6 +206,30 @@ AboutPage::AboutPage(QWidget *parent, std::function<void()> manageUpdates) : QWi
                     styles::outlined() + "QPushButton{" + styles::font(chrome::labelText) + "}");
 }
 
+UpdateChannel updateChannelFromPreferences(const QJsonObject &preferences)
+{
+    const auto value = preferences.value("update_channel").toString();
+    if (value == "nightly")
+        return UpdateChannel::Nightly;
+    if (value == "stable" && UpdateSettingsModal::stableChannelAvailable())
+        return UpdateChannel::Stable;
+    return UpdateChannel::Beta;
+}
+
+UpdateChannelPreference updatePreferencesFor(std::function<QJsonObject()> read,
+                                             std::function<void(QString, QJsonValue)> write)
+{
+    return { [read] { return updateChannelFromPreferences(read()); },
+             [write](UpdateChannel channel) {
+                 write(QStringLiteral("update_channel"),
+                       channel == UpdateChannel::Nightly          ? QStringLiteral("nightly")
+                               : channel == UpdateChannel::Stable ? QStringLiteral("stable")
+                                                                  : QStringLiteral("beta"));
+             },
+             [read] { return read().value("automatic_update_checks").toBool(); },
+             [write](bool enabled) { write(QStringLiteral("automatic_update_checks"), enabled); } };
+}
+
 bool UpdateSettingsModal::stableChannelAvailable()
 {
     const auto version = QStringLiteral(KOBALT_VERSION).mid(1);
@@ -217,10 +242,7 @@ bool UpdateSettingsModal::stableChannelAvailable()
 
 ui::ChoiceModal *makeUpdateOffer(QWidget *parent, const QString &version)
 {
-    return new ui::ChoiceModal(parent,
-                               { strings::get("about.available_notice").arg(version),
-                                 strings::get("about.available_title"),
-                                 {} },
+    return new ui::ChoiceModal(parent, { version, strings::get("about.available_title"), {} },
                                { strings::get("about.update_not_now"), "updateNotNow" },
                                { strings::get("about.update_now"), "updateNow" });
 }

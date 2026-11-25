@@ -1,6 +1,8 @@
 #include "annotation_export.h"
 #include "app/reader/views/annotation_exporter.h"
 #include "services.h"
+#include "update_url.h"
+#include "updates.h"
 #include "dictionaries/stardict.h"
 #include <QStandardPaths>
 #include "runtime.h"
@@ -71,6 +73,13 @@ ReaderHostServices readerHostServices()
             model.startsWith(maker, Qt::CaseInsensitive) ? model : (maker + " " + model).trimmed();
     if (result.deviceName.isEmpty())
         result.deviceName = QStringLiteral("Android");
+    if (nightlyBaseUrl[0]) {
+        result.checkForUpdate = checkAndroidUpdate;
+        result.updateWifiConnected = [] {
+            return bool(QNativeInterface::QAndroidApplication::context().callMethod<jboolean>(
+                    "updateWifiConnected"));
+        };
+    }
     result.systemRotation = true;
     result.showNativeReaderOptions = false;
     result.browserAvailable = [] { return true; };

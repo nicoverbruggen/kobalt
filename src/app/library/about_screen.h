@@ -1,10 +1,12 @@
 #pragma once
 #include "ui/controls/panels.h"
+#include "platform/api/reader_update.h"
 
 class QPushButton;
 
 namespace kobalt {
 class AboutPage;
+class UpdateSettingsModal;
 class Acknowledgments;
 
 namespace ui {
@@ -17,7 +19,8 @@ namespace library {
 class AboutScreen final : public ui::Panel
 {
 public:
-    explicit AboutScreen(QWidget *parent);
+    explicit AboutScreen(QWidget *parent, CheckForUpdate check = {},
+                         UpdateChannelPreference preference = {});
     void open();
     void dismiss();
     void pageButton(int direction);
@@ -31,6 +34,7 @@ private:
     QLabel *title;
     QWidget *viewport;
     AboutPage *content;
+    UpdateSettingsModal *updates = nullptr;
     ui::PagerBar *pager;
     Acknowledgments *credits;
     int page = 0;

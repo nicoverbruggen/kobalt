@@ -1905,6 +1905,49 @@ private slots:
     }
 
     // About opens without a book, keeps its metadata and controls reachable, and unwinds nested Back actions.
+    void libraryUpdateSettings()
+    {
+        library::Index index;
+        library::LibraryView view(index, {});
+        int installed = 0;
+        int checked = 0;
+        QJsonObject preferences;
+        view.updatePreference = updatePreferencesFor(
+                [&] { return preferences; },
+                [&](QString key, QJsonValue value) { preferences.insert(key, value); });
+        view.checkForUpdate = [&](UpdateChannel channel, UpdateCheckMode mode, UpdateOffer offer) {
+            QCOMPARE(channel, UpdateChannel::Nightly);
+            QCOMPARE(mode, UpdateCheckMode::Manual);
+            ++checked;
+            offer(QStringLiteral("Test APK"), [&] { ++installed; });
+        };
+        view.resize(1072, 1448);
+        view.show();
+        view.findChild<QPushButton *>("libraryMore")->click();
+        auto *menu = dynamic_cast<ui::ActionMenu *>(view.findChild<QWidget *>("libraryMoreSheet"));
+        QVERIFY(menu);
+        menu->actions().last()->click();
+        auto *manage = view.findChild<QPushButton *>("manageUpdates");
+        QVERIFY(manage);
+        manage->click();
+        auto *modal = view.findChild<QWidget *>("updateSettings");
+        QVERIFY(modal && modal->isVisible());
+        const auto click = [&](const char *name) {
+            auto *button = modal->findChild<QAbstractButton *>(name);
+            QVERIFY2(button && button->isVisible(), name);
+            button->click();
+        };
+        click("updateChannels");
+        click("updateNightly");
+        QCOMPARE(preferences.value("update_channel").toString(), QStringLiteral("nightly"));
+        click("checkForUpdate");
+        QCOMPARE(checked, 1);
+        QCOMPARE(installed, 0);
+        click("updateNow");
+        QCOMPARE(installed, 1);
+        QVERIFY(!modal->isVisible());
+    }
+
     void libraryAbout_data() { variants(); }
 
     void libraryAbout()

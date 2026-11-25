@@ -195,6 +195,7 @@ struct ReaderHostServices
     // A trial build must finish acceptance before running its first update check.
     std::function<void(std::function<void()> accepted)> firstPagePainted;
     CheckForUpdate checkForUpdate;
+    std::function<bool()> updateWifiConnected;
 
     bool complete() const
     {

@@ -1,4 +1,5 @@
 #pragma once
+#include "platform/api/reader_update.h"
 #include "app/reader_interface.h"
 #include "platform/api/keyboard_controller.h"
 #include <QStackedWidget>
@@ -42,6 +43,7 @@ public:
     // built. The rebuilt library starts on its first page, outside search.
     void applyTextSize();
     void setKeyboardFactory(KeyboardFactory factory);
+    void setUpdates(CheckForUpdate check, UpdateChannelPreference preference);
     void setLibraryExitAction(std::function<void()> action);
     // Follows the reader's dark mode setting.
     void applyLibraryTheme(const QJsonObject &preferences, const FontSources &sources);
@@ -94,6 +96,8 @@ private:
     const QString fixedBookFolder;
     KeyboardFactory keyboard;
     std::function<void()> libraryExitAction;
+    CheckForUpdate updateCheck;
+    UpdateChannelPreference updatePreference;
     std::function<QStringList()> resourceFolderLabels;
     std::function<void(int, bool)> chooseResourceFolder;
     // The text scale the library was built with.

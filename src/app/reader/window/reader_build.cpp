@@ -1662,17 +1662,13 @@ void Reader::prepareNewWidgets(QWidget *root)
 
 UpdateChannel Reader::savedUpdateChannel() const
 {
-    const auto value = preferences.value("update_channel").toString();
-    return value == "nightly" ? UpdateChannel::Nightly
-            : value == "stable" && UpdateSettingsModal::stableChannelAvailable()
-            ? UpdateChannel::Stable
-            : UpdateChannel::Beta;
+    return updateChannelFromPreferences(preferences);
 }
 
 void Reader::checkForAutomaticUpdate()
 {
-    if (!services.checkForUpdate || !wifiConnected
-        || !preferences.value("automatic_update_checks").toBool())
+    if (!services.checkForUpdate || !preferences.value("automatic_update_checks").toBool()
+        || !(services.updateWifiConnected ? services.updateWifiConnected() : wifiConnected))
         return;
     const auto today = localDateTime().date().toString(Qt::ISODate);
     const QString key = QStringLiteral("last_automatic_update_check");
@@ -1695,25 +1691,12 @@ void Reader::buildSettings(QWidget *parent)
     kobalt::reader::SettingsPanelInputs settingsInputs;
     settingsInputs.window = this;
     settingsInputs.checkForUpdate = services.checkForUpdate;
-    settingsInputs.updateChannel.read = [this] { return savedUpdateChannel(); };
-    settingsInputs.updateChannel.write = [this](UpdateChannel channel) {
-        const QString key = QStringLiteral("update_channel");
-        const QString value = channel == UpdateChannel::Nightly ? QStringLiteral("nightly")
-                : channel == UpdateChannel::Stable              ? QStringLiteral("stable")
-                                                                : QStringLiteral("beta");
-        QJsonObject before, next;
-        before.insert(key, preferences.value(key));
-        next.insert(key, value);
-        persistAppliedSetting(before, next);
-    };
-    settingsInputs.updateChannel.automatic = [this] {
-        return preferences.value("automatic_update_checks").toBool();
-    };
-    settingsInputs.updateChannel.setAutomatic = [this](bool enabled) {
-        const QString key = QStringLiteral("automatic_update_checks");
-        persistAppliedSetting(qt::object({ { key, preferences.value(key) } }),
-                              qt::object({ { key, enabled } }));
-    };
+    settingsInputs.updateChannel = updatePreferencesFor(
+            [this] { return preferences; },
+            [this](QString key, QJsonValue value) {
+                persistAppliedSetting(qt::object({ { key, preferences.value(key) } }),
+                                      qt::object({ { key, value } }));
+            });
     settingsInputs.keyboard = services.keyboard;
     settingsInputs.downloadableDictionaries = services.downloadableDictionaries;
     settingsInputs.animationSupport = services.animationSupport();

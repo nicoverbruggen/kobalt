@@ -2,6 +2,7 @@
 #include "ui/controls/panels.h"
 #include "library/library_index.h"
 #include "platform/api/keyboard_controller.h"
+#include "platform/api/reader_update.h"
 #include <functional>
 #include <optional>
 
@@ -66,6 +67,8 @@ public:
     // the book is not in the Library.
     QString bookFor(const SavedWord &word) const;
     std::function<void(const QString &key, Book::Mark mark)> markBook;
+    CheckForUpdate checkForUpdate;
+    UpdateChannelPreference updatePreference;
     std::function<void()> addFolder, openFile, rescan, exitApp;
     std::function<void(const Settings &settings)> settingsChanged;
     // On Android a book opened on its own is Kobalt's copy, which removal

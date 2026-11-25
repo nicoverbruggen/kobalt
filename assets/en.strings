@@ -278,6 +278,7 @@
 "about.automatic_updates_detail" = "Check once a day when you open a book with Wi-Fi connected.";
 "about.available_title" = "An update for Kobalt is available";
 "about.available_notice" = "Kobalt %1 is available. Updating saves your reading progress and restarts your Kobo.";
+"about.android_update_offer" = "Kobalt build %1 is available. Download the APK and confirm the update in Android.";
 "about.update_not_now" = "Not Now";
 "about.update_now" = "Update Now";
 "about.update_channel" = "Update channel";

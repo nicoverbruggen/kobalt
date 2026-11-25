@@ -33,6 +33,9 @@
 #include <QFontDatabase>
 #include <QPushButton>
 #include <QSettings>
+#include "app/about/about_page.h"
+#include "app/library/library_view.h"
+#include "storage/record_writer.h"
 #include <QJniObject>
 #include <QScopedValueRollback>
 #include <QStackedLayout>
@@ -91,6 +94,32 @@ public:
         layout->setContentsMargins(0, 0, 0, 0);
         const auto services = android::readerHostServices();
         start = new standalone::StartScreen(services.presentation, store, services.textScale);
+        start->setUpdates(
+                services.checkForUpdate,
+                updatePreferencesFor(
+                        [this] { return start->library()->readerPreferences(); },
+                        [this](QString key, QJsonValue value) {
+                            auto preferences = start->library()->readerPreferences();
+                            preferences.insert(key, value);
+                            start->library()->setReaderPreferences(preferences);
+                            const QString path =
+                                    storage::Paths{ store.profileDirectory() }.preferences();
+                            libraryUpdates.post(
+                                    [path, key, value] {
+                                        return storage::updatePreferences(
+                                                path, {}, QJsonObject{ { key, value } });
+                                    },
+                                    [this](bool ok) {
+                                        if (!ok)
+                                            QMetaObject::invokeMethod(
+                                                    this,
+                                                    [this] {
+                                                        start->showLibraryError(QStringLiteral(
+                                                                "Could not save update settings."));
+                                                    },
+                                                    Qt::QueuedConnection);
+                                    });
+                        }));
         start->setLibrarySystemBarBorders(true);
         // A book picked while the library is shown joins it; see openBook.
         connect(start, &standalone::StartScreen::libraryOpenRequested, this,
@@ -330,6 +359,7 @@ public:
     }
 
 private:
+    storage::RecordWriter libraryUpdates{ storage::RecordWriter::Delivery::All };
     standalone::ReaderController controller;
     library::Store store;
     QStackedLayout *layout;

@@ -1,0 +1,7 @@
+#pragma once
+
+namespace kobalt::android {
+inline constexpr char nightlyBaseUrl[] = "@android_update_url@";
+inline constexpr char installedPackage[] = "@KOBALT_ANDROID_PACKAGE@";
+inline constexpr int installedVersionCode = @KOBALT_BUILD_NUMBER@;
+}

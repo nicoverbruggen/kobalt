@@ -37,7 +37,7 @@ own_build_container "$root/build/android-run.XXXXXX"
     "${extra[@]}" -e KOBALT_RELEASE_VERSION -e KOBALT_ANDROID_RELEASE="$release" \
     -e KOBALT_ANDROID_KEYSTORE=/signing/release.keystore -e KOBALT_ANDROID_KEY_ALIAS \
     -e KOBALT_ANDROID_KEYSTORE_PASSWORD -e KOBALT_ANDROID_KEY_PASSWORD -e KOBALT_ANDROID_CERT_SHA256 \
-    -e KOBALT_BUILD_NUMBER \
+    -e KOBALT_ANDROID_UPDATE_API_URL -e KOBALT_BUILD_NUMBER \
     -e HOME=/tmp -e GRADLE_USER_HOME=/gradle -e ANDROID_USER_HOME="/work/build/android-$arch/user-home" -e KOBALT_ANDROID_HOST_ARCH="$arch" \
     --volume "$root:/work" \
     --volume "$root/build/gradle:/gradle" \

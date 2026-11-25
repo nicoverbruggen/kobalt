@@ -24,6 +24,10 @@ private:
 
 ui::ChoiceModal *makeUpdateOffer(QWidget *parent, const QString &version);
 
+UpdateChannel updateChannelFromPreferences(const QJsonObject &preferences);
+UpdateChannelPreference updatePreferencesFor(std::function<QJsonObject()> read,
+                                             std::function<void(QString, QJsonValue)> write);
+
 class UpdateSettingsModal final : public ui::ModalOverlay
 {
 public:

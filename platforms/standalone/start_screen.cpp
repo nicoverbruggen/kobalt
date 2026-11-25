@@ -82,6 +82,8 @@ void StartScreen::buildLibrary()
     view->resourceFolderLabels = resourceFolderLabels;
     view->chooseResourceFolder = chooseResourceFolder;
     view->exitApp = libraryExitAction;
+    view->checkForUpdate = updateCheck;
+    view->updatePreference = updatePreference;
     view->setKeyboardFactory(keyboard);
     view->setProperty("kobalt_icon_style", property("kobalt_icon_style"));
     view->setProperty("kobalt_palette", property("kobalt_palette"));
@@ -131,6 +133,16 @@ void StartScreen::setKeyboardFactory(KeyboardFactory factory)
     keyboard = std::move(factory);
     if (view)
         view->setKeyboardFactory(keyboard);
+}
+
+void StartScreen::setUpdates(CheckForUpdate check, UpdateChannelPreference preference)
+{
+    updateCheck = std::move(check);
+    updatePreference = std::move(preference);
+    if (view) {
+        view->checkForUpdate = updateCheck;
+        view->updatePreference = updatePreference;
+    }
 }
 
 void StartScreen::setLibraryExitAction(std::function<void()> action)

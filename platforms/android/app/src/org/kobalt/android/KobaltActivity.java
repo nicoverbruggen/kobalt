@@ -39,6 +39,18 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class KobaltActivity extends QtActivity {
+    private final ApkUpdate updates = new ApkUpdate(this);
+
+    public boolean updateWifiConnected() {
+        android.net.ConnectivityManager manager = getSystemService(android.net.ConnectivityManager.class);
+        android.net.NetworkCapabilities capabilities = manager.getNetworkCapabilities(manager.getActiveNetwork());
+        return capabilities != null && capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+    }
+
+    public void downloadUpdate(String url, String digest, long size, int version) {
+        runOnUiThread(() -> updates.download(url, digest, size, version));
+    }
+
     private static final int PICK_BOOK = 41;
     private static final int PICK_FOLDER = 42;
     private static final int PICK_RESOURCE_FOLDER = 50;
@@ -396,6 +408,7 @@ public class KobaltActivity extends QtActivity {
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == ApkUpdate.ALLOW_INSTALL) updates.install(false);
         if (code == PICK_BOOK && result == RESULT_OK && data != null) importBook(data.getData());
         if (code >= PICK_RESOURCE_FOLDER && code < PICK_RESOURCE_FOLDER + UserFolders.KINDS.length
                 && result == RESULT_OK && data != null && data.getData() != null) {
@@ -623,6 +636,7 @@ public class KobaltActivity extends QtActivity {
         if (booxRefresh != null) booxRefresh.cancel();
         importer.shutdownNow();
         brightnessWriter.shutdown();
+        updates.close();
         super.onDestroy();
     }
 }

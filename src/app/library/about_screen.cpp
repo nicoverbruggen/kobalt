@@ -34,7 +34,8 @@ protected:
 };
 } // namespace
 
-AboutScreen::AboutScreen(QWidget *parent) : ui::Panel(parent)
+AboutScreen::AboutScreen(QWidget *parent, CheckForUpdate check, UpdateChannelPreference preference)
+    : ui::Panel(parent)
 {
     setObjectName("libraryAbout");
     back = new ui::CellButton(ui::ControlIcon::Back, this, chrome::backIcon);
@@ -46,7 +47,23 @@ AboutScreen::AboutScreen(QWidget *parent) : ui::Panel(parent)
     title->setTextFormat(Qt::PlainText);
     readerStyle(title, styles::brand(chrome::titleText) + "background:transparent;");
     viewport = new QWidget(this);
-    content = new AboutPage(viewport);
+    std::function<void()> manage;
+    if (check) {
+        manage = [this, check, preference] {
+            if (updates)
+                return;
+            updates = new UpdateSettingsModal(this, check, preference);
+            updates->dismissed = [this] {
+                updates->hide();
+                updates->deleteLater();
+                updates = nullptr;
+            };
+            updates->show();
+            updates->raise();
+            updates->setFocus();
+        };
+    }
+    content = new AboutPage(viewport, std::move(manage));
     pager = new ui::PagerBar(this, "libraryAbout");
     connect(back, &QPushButton::clicked, this, &QWidget::hide);
     connect(pager->previous, &QPushButton::clicked, this, [this] {
@@ -76,7 +93,9 @@ void AboutScreen::open()
 
 void AboutScreen::dismiss()
 {
-    if (credits->isVisible())
+    if (updates)
+        updates->dismissed();
+    else if (credits->isVisible())
         credits->goBack();
     else
         hide();
@@ -124,6 +143,8 @@ void AboutScreen::arrange()
     pager->setPage(page, starts.size());
     pager->setBlankArea(
             { chrome::inset, top + used, qMax(1, width() - 2 * int(chrome::inset)), room - used });
+    if (updates)
+        updates->setGeometry(rect());
     credits->setGeometry(rect());
     if (credits->isVisible())
         credits->raise();

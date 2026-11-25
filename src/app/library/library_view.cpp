@@ -1609,7 +1609,7 @@ void LibraryView::showResourceFolders()
 void LibraryView::showAbout()
 {
     if (!about)
-        about = new AboutScreen(this);
+        about = new AboutScreen(this, checkForUpdate, updatePreference);
     about->setGeometry(rect());
     setDark(dark);
     about->open();

@@ -1,6 +1,6 @@
 # Working on Kobalt
 
-Read [Building](doc/building.md) before running a build. Numbered packages use the shared first-parent tag calculation in `platforms/source-info.cmake`. Keep changes scoped, and keep these instructions current in the same change as tooling updates. Do not restore retired runners wholesale.
+Read [Building](doc/building.md) before running a build. Numbered packages use the shared first-parent commit count in `platforms/source-info.cmake`. Keep changes scoped, and keep these instructions current in the same change as tooling updates. Do not restore retired runners wholesale.
 
 Flag suboptimal approaches before extending them: duplicated build logic, application-side SDK workarounds, dependence on an old worktree, unnecessary rebuilds and unclear ownership. Explain the issue and propose a simpler approach.
 

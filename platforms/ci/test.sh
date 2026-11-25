@@ -287,14 +287,20 @@ CMAKE
     check_stamp 0
     echo changed > source
     check_stamp 1
+    [[ $(cmake -DPRINT_BUILD_NUMBER=ON -P platforms/source-info.cmake) == 1 ]]
     git tag v1.0-beta.1
     git tag unrelated
-    [[ $(cmake -DPRINT_BUILD_NUMBER=ON -P platforms/source-info.cmake) == 10000 ]]
+    [[ $(cmake -DPRINT_BUILD_NUMBER=ON -P platforms/source-info.cmake) == 1 ]]
     git -c core.hooksPath=/dev/null commit -qam changed
     check_stamp 0
-    [[ $(cmake -DPRINT_BUILD_NUMBER=ON -P platforms/source-info.cmake) == 10001 ]]
+    [[ $(cmake -DPRINT_BUILD_NUMBER=ON -P platforms/source-info.cmake) == 2 ]]
     git tag -a v1.0-beta.2 -m release
-    [[ $(cmake -DPRINT_BUILD_NUMBER=ON -P platforms/source-info.cmake) == 20000 ]]
+    [[ $(cmake -DPRINT_BUILD_NUMBER=ON -P platforms/source-info.cmake) == 2 ]]
+    git checkout -qb side HEAD~1
+    git -c core.hooksPath=/dev/null commit --allow-empty -qm side
+    git checkout -q -
+    git -c core.hooksPath=/dev/null merge -q --no-ff side -m merge
+    [[ $(cmake -DPRINT_BUILD_NUMBER=ON -P platforms/source-info.cmake) == 3 ]]
 )
 # Release filenames stay fixed while the tag selects the release and version.
 mkdir -p "$scratch/bin" "$scratch/draft/build/release"

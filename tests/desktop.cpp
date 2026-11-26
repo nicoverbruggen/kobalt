@@ -15762,24 +15762,27 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                                                    { today.addDays(-10), 35 * 60000 },
                                                    { today.addDays(-5), 75 * 60000 },
                                                    { today.addDays(-2), 150 * 60000 } });
-        const auto greens = [](QWidget *widget) {
+        const auto pixelCounts = [](QWidget *widget) {
             QImage image(widget->size(), QImage::Format_RGB32);
             image.fill(widget->palette().color(QPalette::Window));
             widget->render(&image);
             QHash<QRgb, int> counts;
             for (int y = 0; y < image.height(); ++y)
-                for (int x = 0; x < image.width(); ++x) {
-                    const auto pixel = image.pixel(x, y);
-                    if (qGreen(pixel) > qRed(pixel) && qGreen(pixel) > qBlue(pixel))
-                        ++counts[pixel];
-                }
+                for (int x = 0; x < image.width(); ++x)
+                    ++counts[image.pixel(x, y)];
             return counts;
         };
         for (const bool color : { false, true }) {
             for (const bool dark : { false, true }) {
                 QWidget host;
                 host.setProperty("reader_dark", dark);
-                host.setPalette(ui::readerPalette(host.palette(), dark));
+                const auto neutral = ui::readerPalette(host.palette(), dark);
+                const QColor paper(dark ? "#101d2c" : "#f8fbff");
+                const QColor ink(dark ? "#e6f2ff" : "#183758");
+                auto tinted = neutral;
+                tinted.setColor(QPalette::Window, paper);
+                tinted.setColor(QPalette::WindowText, ink);
+                host.setPalette(tinted);
                 host.resize(1264, 1640);
                 host.show();
                 for (const bool large : { false, true }) {
@@ -15799,25 +15802,32 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                     QVERIFY(streak->rect().contains(detail->geometry()));
                     if (!large)
                         QVERIFY(streak->height() < int(ui::metrics::chapters::cellHeight));
-                    const auto swatches = greens(legend);
-                    QCOMPARE(swatches.size(), color ? 4 : 0);
-                    const auto monthColors = greens(month);
-                    const auto yearColors = greens(year);
-                    if (!color) {
-                        QVERIFY(monthColors.isEmpty());
-                        QVERIFY(yearColors.isEmpty());
-                        continue;
-                    }
-                    for (const auto green : swatches.keys()) {
-                        QVERIFY(monthColors.contains(green));
-                        QVERIFY2(yearColors.value(green) >= 16 * 16,
-                                 qPrintable(QStringLiteral("Year swatch has %1 painted pixels")
-                                                    .arg(yearColors.value(green))));
-                    }
+                    const auto legendColors = pixelCounts(legend);
+                    const auto monthColors = pixelCounts(month);
+                    const auto yearColors = pixelCounts(year);
                     view.resize(1264, 1640);
-                    const auto largerYear = greens(year);
-                    for (const auto green : swatches.keys())
-                        QVERIFY(largerYear.value(green) > yearColors.value(green));
+                    const auto largerYear = pixelCounts(year);
+                    for (const qreal amount : { .12, .32, .75, 1. }) {
+                        const auto shade =
+                                QColor::fromRgbF(
+                                        paper.redF() + (ink.redF() - paper.redF()) * amount,
+                                        paper.greenF() + (ink.greenF() - paper.greenF()) * amount,
+                                        paper.blueF() + (ink.blueF() - paper.blueF()) * amount)
+                                        .rgb();
+                        if (color) {
+                            QVERIFY(legendColors.value(shade) >= 16 * 16);
+                            QVERIFY(monthColors.value(shade) >= 16 * 16);
+                            QVERIFY(yearColors.value(shade) >= 16 * 16);
+                            QVERIFY(largerYear.value(shade) > yearColors.value(shade));
+                        } else {
+                            QVERIFY(yearColors.value(shade) < 16 * 16);
+                        }
+                    }
+                    if (color) {
+                        host.setPalette(neutral);
+                        QVERIFY(pixelCounts(year).value(ink.rgb()) < 16 * 16);
+                        host.setPalette(tinted);
+                    }
                 }
             }
         }

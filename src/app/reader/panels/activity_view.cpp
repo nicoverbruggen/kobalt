@@ -154,22 +154,32 @@ int level(qint64 milliseconds)
                                       : 4;
 }
 
-QColor levelColor(const QWidget *widget, int value, bool strong = false)
+QColor levelColor(const QColor &paper, const QColor &ink, int value, bool strong)
 {
-    const auto paper = widget->palette().color(QPalette::Window);
-    const auto ink = ui::labelInk(widget);
     static const qreal soft[] = { 0, .12, .32, .62, 1 }, dark[] = { 0, .35, .55, .78, 1 };
     const int index = qBound(0, value, 4);
     return mix(paper, ink, strong ? dark[index] : soft[index]);
 }
 
+QColor levelColor(const QWidget *widget, int value, bool strong = false)
+{
+    return levelColor(widget->palette().color(QPalette::Window), ui::labelInk(widget), value,
+                      strong);
+}
+
 QColor calendarColor(const QWidget *widget, int shade, bool colorDisplay, bool strong = false)
 {
-    if (!colorDisplay || shade == 0)
-        return levelColor(widget, shade, strong);
-    static constexpr QRgb light[] = { 0xaceebb, 0x4ac26b, 0x2b7f3d, 0x196c2e };
-    static constexpr QRgb dark[] = { 0x124321, 0x1d6031, 0x3fa75a, 0x76d58a };
-    return QColor::fromRgb((ui::darkTheme(widget) ? dark : light)[shade - 1]);
+    const auto paper = widget->palette().color(QPalette::Window);
+    if (!shade)
+        return paper;
+    if (colorDisplay) {
+        // Use the same shades in both grids and the legend. At level three
+        // the month switches to paper-colored text, so keep the fill close to ink.
+        static constexpr qreal stops[] = { 0, .12, .32, .75, 1 };
+        return mix(paper, ui::labelInk(widget), stops[shade]);
+    }
+    const auto &gray = ui::themeColors(ui::darkTheme(widget));
+    return levelColor(gray.paper, gray.ink, shade, strong);
 }
 
 void drawCaption(QPainter &painter, const QRect &area, const QString &text, Qt::Alignment flags,

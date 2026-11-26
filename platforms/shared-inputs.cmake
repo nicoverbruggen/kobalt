@@ -55,7 +55,7 @@ set_source_files_properties("${kobalt_annotations_source}" PROPERTIES
 set_source_files_properties("${kobalt_custom_pins_source}" PROPERTIES
     COMPILE_DEFINITIONS ${kobalt_custom_pins_definition})
 
-option(KOBALT_ACTIVITY_CALENDAR_COLORS "Use green activity calendars on color displays" ON)
+option(KOBALT_ACTIVITY_CALENDAR_COLORS "Use the reader palette for activity shading on color displays" ON)
 set_property(SOURCE "${KOBALT_ROOT}/src/app/reader/window/reader_activity.cpp" APPEND PROPERTY
     COMPILE_DEFINITIONS "KOBALT_ACTIVITY_CALENDAR_COLORS=$<BOOL:${KOBALT_ACTIVITY_CALENDAR_COLORS}>")
 

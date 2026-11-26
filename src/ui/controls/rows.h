@@ -104,6 +104,8 @@ public:
     const Accessory &accessoryValue() const { return accessory; }
 
     void setTitlePixels(int pixels);
+    void setTitleFont(const QFont &font);
+    void setTitleLineCentered(bool enabled);
     void setTitleGap(int pixels);
     void setDetailFont(const QFont &font);
     void setMetadataFont(const QFont &font);

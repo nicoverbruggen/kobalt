@@ -7341,12 +7341,31 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         SavedWords words(directory.path());
         SavedWord word;
         word.book = word.word = "example";
+        word.context = "An example sentence.";
+        word.definition = "<p><b>Bold</b>, <i>italic</i>, <b><i>both</i></b>.</p>";
         bool saved = false;
         words.record(word, [&](bool ok) { saved = ok; });
         QTRY_VERIFY(saved);
         const QJsonObject current{ { "default_font_face", "NV Ancizar Serif" },
                                    { "dictionary_font_face", "NV Bitter" } };
-        start.applyLibraryTheme(current, {});
+        start.applyLibraryTheme(current, engineFontInputs(*assets, {}, {}).sources);
+        // Use the private renderer's selected font bytes, not just the QFont family name.
+        for (const auto &entry :
+             { qMakePair(QString("Libron"), QString("Libron")),
+               qMakePair(QString("NV Ancizar Serif"), QString("NV_Ancizar_Serif")),
+               qMakePair(QString("NV Bitter"), QString("NV_Bitter")) }) {
+            for (const auto *style : { "Regular", "Bold", "Italic", "BoldItalic" }) {
+                const QString variant = QString::fromLatin1(style);
+                QFont font(entry.first);
+                font.setBold(variant.contains("Bold"));
+                font.setItalic(variant.contains("Italic"));
+                QFile face(
+                        assets->file("fonts/ebook-core/" + entry.second + '-' + variant + ".ttf"));
+                QVERIFY2(face.open(QIODevice::ReadOnly), qPrintable(face.fileName()));
+                QVERIFY2(ui::nativeEditorFontData(font) == face.readAll(),
+                         qPrintable(face.fileName()));
+            }
+        }
         scale = 1.25;
         start.applyTextSize();
         view = start.library();
@@ -7354,10 +7373,76 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         auto *openWords = view->findChild<QPushButton *>("libraryMoreWords");
         QVERIFY(openWords && openWords->isVisible());
         openWords->click();
+        auto *layout = view->findChild<QPushButton *>("myWordsLayout");
+        QVERIFY(layout && layout->isVisible());
+        QCOMPARE(layout->accessibleName(), strings::get("words.show_list"));
+        QTRY_VERIFY(view->findChild<QWidget *>("myLargeWord0"));
+        auto *largeWord = static_cast<ui::ListRow *>(view->findChild<QWidget *>("myLargeWord0"));
+        QVERIFY(largeWord->isVisible());
+        QCOMPARE(largeWord->titleLabel()->font().family(), QString("NV Ancizar Serif"));
+        QCOMPARE(largeWord->accessibleName(), word.word);
+        largeWord->setFocus(Qt::TabFocusReason);
+        QTRY_VERIFY(largeWord->hasFocus());
+        for (int step = 0; step < 32 && !layout->hasFocus(); ++step) {
+            auto *focused = view->focusWidget();
+            QVERIFY(focused && focused->hasFocus());
+            QTest::keyClick(focused, Qt::Key_Tab, Qt::ShiftModifier);
+        }
+        QVERIFY(layout->hasFocus());
+        QTest::keyClick(layout, Qt::Key_Space);
+        QCOMPARE(layout->accessibleName(), strings::get("words.show_grid"));
+        QTest::keyClick(layout, Qt::Key_Space);
+        QCOMPARE(layout->accessibleName(), strings::get("words.show_list"));
+
+        largeWord->setFocus(Qt::TabFocusReason);
+        QVERIFY(largeWord->hasFocus());
+        QTest::keyClick(largeWord, Qt::Key_Space);
+        QVERIFY(view->findChild<QWidget *>("wordPage")->isVisible());
+        auto *definition =
+                dynamic_cast<ui::PagedText *>(view->findChild<QWidget *>("wordPageDefinition"));
+        QVERIFY(definition && definition->isVisible());
+        QCOMPARE(definition->textFont().family(), QString("NV Bitter"));
+        auto *remove = view->findChild<QPushButton *>("wordPageRemove");
+        auto *back = view->findChild<QPushButton *>("wordPageBack");
+        QVERIFY(remove && remove->isVisible() && back && back->hasFocus());
+        QTest::keyClick(back, Qt::Key_Tab);
+        QVERIFY(remove->hasFocus());
+        QTest::keyClick(remove, Qt::Key_Space);
+        auto *cancel = view->findChild<QPushButton *>("keepWord");
+        auto *confirm = view->findChild<QPushButton *>("confirmRemoveWord");
+        QVERIFY(cancel && cancel->hasFocus() && confirm);
+        QTest::keyClick(cancel, Qt::Key_Tab);
+        QVERIFY(confirm->hasFocus());
+        QTest::keyClick(confirm, Qt::Key_Tab);
+        QVERIFY(cancel->hasFocus());
+        QTest::keyClick(cancel, Qt::Key_Space);
+        QTRY_VERIFY(!view->findChild<QWidget *>("removeWord"));
+        QVERIFY(remove->hasFocus());
+        QTest::keyClick(remove, Qt::Key_Tab);
+        QVERIFY(back->hasFocus());
+        QTest::keyClick(back, Qt::Key_Space);
+        QVERIFY(largeWord->hasFocus());
+        layout->click();
+        QCOMPARE(layout->accessibleName(), strings::get("words.show_grid"));
         QTRY_VERIFY(view->findChild<QWidget *>("myWord0"));
         auto *row = static_cast<ui::ListRow *>(view->findChild<QWidget *>("myWord0"));
         QCOMPARE(row->detailLabel()->font().family(), QString("NV Ancizar Serif"));
         QCOMPARE(row->captionLabel()->font().family(), QString("NV Bitter"));
+        QVERIFY(row->isVisible() && !largeWord->isVisible());
+
+        layout->click();
+        largeWord->setFocus(Qt::TabFocusReason);
+        QTest::keyClick(largeWord, Qt::Key_Space);
+        QVERIFY(back->hasFocus());
+        QTest::keyClick(back, Qt::Key_Tab);
+        QTest::keyClick(remove, Qt::Key_Space);
+        cancel = view->findChild<QPushButton *>("keepWord");
+        confirm = view->findChild<QPushButton *>("confirmRemoveWord");
+        QVERIFY(cancel && cancel->hasFocus() && confirm);
+        QTest::keyClick(cancel, Qt::Key_Tab);
+        QVERIFY(confirm->hasFocus());
+        QTest::keyClick(confirm, Qt::Key_Space);
+        QTRY_VERIFY(!largeWord->isVisible());
         scale = 1;
         start.applyTextSize();
     }
@@ -9654,6 +9739,78 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         }
     }
 
+    // Keeps grid order and selection through paging and a narrower viewport.
+    void savedWordsLayout()
+    {
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        QWidget host;
+        WordList list(&host, WordList::Scope::Book);
+        const QStringList expected{ "antidisestablishmentarianism", "bravo", "halt", "hang",
+                                    "echo" };
+        QVector<SavedWord> words;
+        for (const auto &name : expected) {
+            SavedWord word;
+            word.word = name;
+            words.append(word);
+        }
+        QString selected;
+        list.selected = [&selected](const SavedWord &word) { selected = word.word; };
+        const auto cell = [&list](int index) {
+            return list.findChild<QPushButton *>(QString("largeWord%1").arg(index));
+        };
+        host.resize(ui::px(721), 2 * ui::metrics::chrome::actionHeight);
+        list.setGeometry(host.rect());
+        list.setWords(words);
+        list.setExcerptFont("Libron");
+        host.show();
+        list.show();
+        QVERIFY(cell(0) && cell(1));
+        QCOMPARE(cell(0)->geometry().right() + 1, cell(1)->x());
+        QCOMPARE(cell(0)->y(), cell(1)->y());
+        QCOMPARE(cell(0)->accessibleName(), expected[0]);
+        QCOMPARE(cell(1)->accessibleName(), expected[1]);
+        auto *label = static_cast<ui::ListRow *>(cell(0))->titleLabel();
+        QCOMPARE(label->font().family(), QString("Libron"));
+        QVERIFY(label->text().contains(QChar(0x2026)));
+        QVERIFY(label->alignment().testFlag(Qt::AlignLeft));
+        list.setExcerptFont("NV Ancizar Serif");
+        QCOMPARE(label->font().family(), QString("NV Ancizar Serif"));
+        const int wide = list.width();
+        list.resize(ui::px(500), list.height());
+        QCOMPARE(cell(0)->width(), list.width());
+        list.resize(wide, list.height());
+        QVERIFY(cell(1));
+        QCOMPARE(cell(1)->geometry().right() + 1, list.width());
+        auto *next = list.findChild<QPushButton *>("wordsNext");
+        QVERIFY(next && next->isVisible() && next->isEnabled());
+        int index = 0;
+        do {
+            if (index == 2) {
+                // The descender in "hang" must leave the shared leading h at the same height.
+                QVERIFY(cell(2) && cell(3));
+                const auto prefix = [](QPushButton *button) {
+                    const auto *row = static_cast<ui::ListRow *>(button);
+                    auto *title = row->titleLabel();
+                    return title
+                            ->grab(QRect(0, 0, ui::interfaceTextWidth("h", title->font()),
+                                         title->height()))
+                            .toImage();
+                };
+                QCOMPARE(prefix(cell(2)), prefix(cell(3)));
+            }
+            for (; index < expected.size() && cell(index) && cell(index)->isVisible(); ++index) {
+                QCOMPARE(cell(index)->accessibleName(), expected[index]);
+                cell(index)->click();
+                QCOMPARE(selected, expected[index]);
+            }
+            next->click();
+            const int nextIndex = index == expected.size() ? 0 : index;
+            QVERIFY(cell(nextIndex) && cell(nextIndex)->isVisible());
+        } while (index < expected.size());
+        QCOMPARE(cell(0)->accessibleName(), expected[0]);
+    }
+
     void savedWords_data()
     {
         QTest::addColumn<bool>("dark");
@@ -9817,7 +9974,13 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(fixture.visible("wordsTab"));
         QVERIFY(fixture.widget("annotationsTab")->x() < fixture.widget("wordsTab")->x());
         QVERIFY(fixture.press("wordsTab"));
+        QTRY_VERIFY(fixture.visible("largeWord0"));
+        auto *layout = qobject_cast<QPushButton *>(fixture.widget("wordsLayout"));
+        QVERIFY(layout && layout->isVisible());
+        QCOMPARE(layout->accessibleName(), strings::get("words.show_list"));
+        QVERIFY(fixture.press("wordsLayout"));
         QTRY_VERIFY(fixture.visible("word0"));
+        QCOMPARE(layout->accessibleName(), strings::get("words.show_grid"));
         QCOMPARE(fixture.widget("word0")->accessibleName(), looked);
         QVERIFY(!fixture.visible("bookmarkListEmpty"));
         QVERIFY(fixture.press("word0"));
@@ -9834,11 +9997,25 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(passage->text(), strings::get("words.go_to_page").arg(savedWordPage));
         QVERIFY(fixture.press("wordPageBack"));
         QTRY_VERIFY(!fixture.visible("wordPage"));
+        QVERIFY(fixture.press("wordsLayout"));
+        QTRY_VERIFY(fixture.visible("largeWord0"));
+        QCOMPARE(layout->accessibleName(), strings::get("words.show_list"));
+        QVERIFY(!fixture.visible("word0"));
+        QCOMPARE(fixture.widget("largeWord0")->accessibleName(), looked);
+        QVERIFY(fixture.press("largeWord0"));
+        QTRY_VERIFY(fixture.visible("wordPage"));
+        QVERIFY(fixture.visible("wordPageRemove"));
+        QTRY_COMPARE(passage->text(), strings::get("words.go_to_page").arg(savedWordPage));
+        QVERIFY(fixture.press("wordPageBack"));
+        QTRY_VERIFY(!fixture.visible("wordPage"));
         // Every book's words open over the list and return to it.
         QVERIFY(fixture.press("annotationMore"));
+        QTRY_VERIFY(fixture.visible("myLargeWord0"));
+        QVERIFY(fixture.press("myWordsLayout"));
         QTRY_VERIFY(fixture.visible("myWord0"));
         QVERIFY(fixture.press("myWordsBack"));
         QTRY_VERIFY(!fixture.visible("myWords"));
+        QCOMPARE(layout->accessibleName(), strings::get("words.show_grid"));
         // Removal asks first; Cancel keeps the word.
         QVERIFY(fixture.press("wordRemove0"));
         QTRY_VERIFY(fixture.visible("removeWord"));
@@ -22591,6 +22768,9 @@ private slots:
         QVERIFY(fixture.press("readingMenuBookmarks"));
         QTRY_VERIFY(fixture.visible("wordsTab"));
         QVERIFY(fixture.press("wordsTab"));
+        QTRY_VERIFY(fixture.visible("largeWord0"));
+        QVERIFY(capture(fixture, name + "-words-large-labels"));
+        QVERIFY(fixture.press("wordsLayout"));
         QTRY_VERIFY(fixture.visible("word0"));
         QVERIFY(capture(fixture, name + "-words"));
         // A short screen pages the rows; turn pages until the word is shown.
@@ -22613,7 +22793,11 @@ private slots:
         QTRY_VERIFY(fixture.visible("wordPage"));
         QVERIFY(capture(fixture, name + "-word-page"));
         QVERIFY(fixture.press("wordPageBack"));
+        QVERIFY(fixture.press("wordsLayout"));
         QVERIFY(fixture.press("annotationMore"));
+        QTRY_VERIFY(fixture.visible("myLargeWord0"));
+        QVERIFY(capture(fixture, name + "-all-words-large-labels"));
+        QVERIFY(fixture.press("myWordsLayout"));
         QTRY_VERIFY(fixture.visible("myWord0"));
         QVERIFY(capture(fixture, name + "-all-words"));
         auto *espalier = reveal("myWord", "espalier");

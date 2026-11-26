@@ -94,6 +94,8 @@ WordPage::WordPage(QWidget *parent) : ui::Panel(parent)
                     ui::styles::font(chrome::descriptionText)
                             + "color:palette(placeholder-text);background:transparent;");
     pager = new ui::PagerBar(this, "wordPage");
+    for (auto *button : { backButton, remove, passageCell, pager->previous, pager->next })
+        button->setFocusPolicy(Qt::TabFocus);
     connect(pager->previous, &QPushButton::clicked, this, [this] {
         definition->setPage(definition->page() - 1);
         arrange();
@@ -188,14 +190,44 @@ void WordPage::open(const SavedWord &word, const QString &action, const QString 
                                                            .date(),
                                                    "d MMM yyyy"));
     facts->setText(details.join(QStringLiteral(" · ")));
+    if (auto *focused = parentWidget()->focusWidget();
+        focused && focused->hasFocus() && !isAncestorOf(focused))
+        returnFocus = focused;
     arrange();
     show();
     raise();
+    if (returnFocus)
+        backButton->setFocus(Qt::TabFocusReason);
 }
 
 void WordPage::resizeEvent(QResizeEvent *)
 {
     arrange();
+}
+
+void WordPage::hideEvent(QHideEvent *event)
+{
+    ui::Panel::hideEvent(event);
+    if (returnFocus && returnFocus->isVisible() && returnFocus->isEnabled())
+        returnFocus->setFocus(Qt::TabFocusReason);
+    returnFocus.clear();
+}
+
+bool WordPage::focusNextPrevChild(bool next)
+{
+    auto *candidate = focusWidget();
+    if (!candidate)
+        candidate = this;
+    auto *start = candidate;
+    do {
+        candidate = next ? candidate->nextInFocusChain() : candidate->previousInFocusChain();
+        if (candidate != this && isAncestorOf(candidate) && candidate->isVisible()
+            && candidate->isEnabled() && (candidate->focusPolicy() & Qt::TabFocus)) {
+            candidate->setFocus(next ? Qt::TabFocusReason : Qt::BacktabFocusReason);
+            return true;
+        }
+    } while (candidate != start);
+    return true;
 }
 
 void WordPage::paintEvent(QPaintEvent *event)

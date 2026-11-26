@@ -2118,6 +2118,8 @@
 "words.all_books" = "All books";
 "words.untitled" = "Untitled book";
 "words.filter" = "Filter";
+"words.show_list" = "Show detailed list";
+"words.show_grid" = "Show larger word labels";
 "words.sort_alphabetical" = "A to Z";
 "words.sort_alphabetical_description" = "Words in alphabetical order.";
 "words.definition" = "Definition";

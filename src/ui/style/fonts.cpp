@@ -327,7 +327,7 @@ bool initializeInterfaceFonts(const AssetBundle &assets, bool *changed)
     current.fallbackReaders.clear();
     for (const auto *file : scriptFallbackFontFiles)
         current.fallbackReaders.insert(file, readers.value(file));
-    // The strips and some sleep screens use Jost. The sleep letter uses Libron.
+    // The strips and some sleep screens use Jost. The sleep letter and My Words use Libron.
     // Registration records the files; bytes load when drawn.
     const auto bookFace = [&assets](const char *face, const QString &family) {
         const auto name = QStringLiteral("fonts/ebook-core/") + QLatin1String(face);
@@ -336,7 +336,8 @@ bool initializeInterfaceFonts(const AssetBundle &assets, bool *changed)
     };
     for (const auto *face : { "NV_Jost-Regular.ttf", "NV_Jost-Bold.ttf" })
         bookFace(face, QString::fromLatin1(jostFamily));
-    for (const auto *face : { "Libron-Regular.ttf", "Libron-Italic.ttf" })
+    for (const auto *face :
+         { "Libron-Regular.ttf", "Libron-Italic.ttf", "Libron-Bold.ttf", "Libron-BoldItalic.ttf" })
         bookFace(face, QStringLiteral("Libron"));
     if (changed) {
         *changed = facesChanged;

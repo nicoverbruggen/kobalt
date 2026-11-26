@@ -33,6 +33,15 @@ void Reader::buildWords()
     allWords->removeRequested = [this](const kobalt::SavedWord &word) {
         savedWords->remove(word.book, word.word);
     };
+    const auto changeWordsLayout = [this](bool enabled) {
+        wordList->setLargeWords(enabled);
+        allWords->setLargeWords(enabled);
+        bookmarkList->setLargeWords(enabled);
+    };
+    bookmarkList->wordsLayoutRequested = [this, changeWordsLayout] {
+        changeWordsLayout(!wordList->largeWordsShown());
+    };
+    allWords->layoutRequested = changeWordsLayout;
     wordPage = new kobalt::WordPage(bookmarkList);
     bookmarkList->addCoveringPanel(wordPage);
     wordPage->back = [this] { wordPage->hide(); };

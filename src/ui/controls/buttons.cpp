@@ -846,6 +846,13 @@ int CellButton::widthForLabel(int maximumWidth) const
 void CellButton::paintEvent(QPaintEvent *)
 {
     paintCell(true);
+    if (hasFocus() && (focusPolicy() & Qt::TabFocus)) {
+        QPainter painter(this);
+        const int inset = metrics::list::lineInset;
+        paintEdges(painter, rect().adjusted(inset, inset, -inset, -inset),
+                   Edges(Qt::TopEdge) | Qt::BottomEdge | Qt::LeftEdge | Qt::RightEdge,
+                   palette().color(QPalette::WindowText));
+    }
 }
 
 void CellButton::paintCell(bool fillWhenChecked, int glyphOffset)

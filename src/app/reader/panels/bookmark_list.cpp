@@ -8,6 +8,7 @@
 #include "support/qt_font.h"
 #include "support/strings.h"
 #include "bookmark_list.h"
+#include "word_list.h"
 #include "reading/reading_progress.h"
 #include "ui/style/styles.h"
 #include "ui/style/fonts.h"
@@ -163,7 +164,20 @@ void BookmarkList::setWordsView(QWidget *view)
         if (wordsRequested)
             wordsRequested();
     });
+    wordsLayout = new WordLayoutButton(this, "wordsLayout");
+    wordsLayout->hide();
+    connect(wordsLayout, &QPushButton::clicked, this, [this] {
+        closeSort();
+        if (wordsLayoutRequested)
+            wordsLayoutRequested();
+    });
     arrange();
+}
+
+void BookmarkList::setLargeWords(bool enabled)
+{
+    if (wordsLayout)
+        wordsLayout->setLargeWords(enabled);
 }
 
 void BookmarkList::addCoveringPanel(QWidget *panel)
@@ -934,7 +948,12 @@ void BookmarkList::arrange()
     }
     close->setGeometry(width() - chrome::cellWidth, 0, chrome::cellWidth, barHeight);
     const int strip = chrome::toolStripHeight;
-    sortButton->setGeometry(0, chrome::actionHeight, width() - chrome::cellWidth, strip - rule);
+    const int sortWidth = width() - (words ? 2 : 1) * chrome::cellWidth;
+    sortButton->setGeometry(0, chrome::actionHeight, qMax(1, sortWidth), strip - rule);
+    if (wordsLayout) {
+        wordsLayout->setGeometry(sortWidth, chrome::actionHeight, chrome::cellWidth, strip);
+        wordsLayout->setVisible(words);
+    }
     moreButton->setGeometry(width() - chrome::cellWidth, chrome::actionHeight, chrome::cellWidth,
                             strip);
     if (wordsView)

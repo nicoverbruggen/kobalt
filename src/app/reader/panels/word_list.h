@@ -12,6 +12,14 @@ namespace kobalt {
 namespace ui {
 class ModalOverlay;
 }
+class LargeWordRow;
+
+class WordLayoutButton final : public ui::CellButton
+{
+public:
+    WordLayoutButton(QWidget *parent, const char *name);
+    void setLargeWords(bool enabled);
+};
 
 // Asks before removing a saved word, over `host`. `confirmed` runs on Remove.
 void confirmWordRemoval(QWidget *host, const SavedWord &word, std::function<void()> confirmed);
@@ -38,6 +46,10 @@ public:
 
     QString sortOrder() const { return order; }
 
+    void setLargeWords(bool enabled);
+
+    bool largeWordsShown() const { return largeWords; }
+
     void setExcerptFont(const QString &family);
     // The definition line under each word uses the dictionary font setting.
     void setGlossFont(const QString &family);
@@ -46,6 +58,7 @@ public:
 
     std::function<void(const SavedWord &)> selected, removeRequested;
     std::function<void(const QString &)> sortRequested;
+    std::function<void(bool)> layoutRequested;
     std::function<void()> back;
 
 protected:
@@ -57,25 +70,31 @@ private:
     Scope scope;
     QVector<SavedWord> all, items;
     QString order = QStringLiteral("newest"), book, excerptFamily, glossFamily;
-    bool loading = false;
-    int page = 0, rows = 0;
+    bool loading = false, largeWords = true;
+    int page = 0;
     QVector<int> pageStarts;
     QHash<QString, int> pages;
     QHash<QString, QString> printedLabels;
     QString pageLabel(const QString &position) const;
     ui::CellButton *backButton = nullptr, *sortButton = nullptr;
+    WordLayoutButton *layoutButton = nullptr;
     QLabel *title = nullptr, *count = nullptr, *empty, *emptyHint;
     ui::CaptionDropdown *filter = nullptr;
     ui::PagerBar *pager;
     QVector<ui::ListRow *> buttons;
+    QVector<LargeWordRow *> largeWordButtons;
+    QRect blankGridCell;
     QVector<QPushButton *> removes;
     QPointer<ui::ModalOverlay> popup;
     int top() const;
+    int columns() const;
     int rowHeight() const;
-    QFont excerptFont() const;
+    void openWordAt(int offset);
+    QFont excerptFont(int pixels) const;
     void filterItems();
     void arrange();
     void redraw();
+    void redrawLargeWords(int first, int count, int height);
     void closePopup();
     void openSort();
     void openFilter();

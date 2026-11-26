@@ -13,6 +13,7 @@
 #include "storage/custom_pins.h"
 
 namespace kobalt {
+class WordLayoutButton;
 // Prefer a space between the minimum and maximum excerpt lengths.
 QString elideBookmarkExcerpt(const QString &text, int minimum, int maximum);
 
@@ -69,6 +70,7 @@ public:
     // The Words tab shows `view` below this list's strip. The strip's action
     // cell then opens every book's words.
     void setWordsView(QWidget *view);
+    void setLargeWords(bool enabled);
     void showWords();
     // A child panel that covers the whole list, such as every book's words,
     // and follows its size.
@@ -77,6 +79,7 @@ public:
     bool wordsShown() const { return words; }
 
     std::function<void()> wordsRequested, allWordsRequested;
+    std::function<void()> wordsLayoutRequested;
 
     std::function<void(bool)> tabRequested;
     std::function<void(const QString &)> selected, removeRequested;
@@ -121,6 +124,7 @@ private:
     bool words = false;
     ui::CaptionDropdown *sortButton;
     ui::CellButton *moreButton;
+    WordLayoutButton *wordsLayout = nullptr;
     QPointer<ui::ModalOverlay> sortPopup;
     void openSort();
     void closeSort();

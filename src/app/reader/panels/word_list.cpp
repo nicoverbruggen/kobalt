@@ -18,6 +18,61 @@
 namespace kobalt {
 namespace chrome = ui::metrics::chrome;
 
+static constexpr ui::TextPx largeWordText{ 38 };
+
+class LargeWordRow final : public ui::ListRow
+{
+public:
+    explicit LargeWordRow(QWidget *parent) : ui::ListRow(parent)
+    {
+        setFocusPolicy(Qt::TabFocus);
+        setTitleLineCentered(true);
+    }
+
+    void setColumnDivider(bool visible)
+    {
+        columnDivider = visible;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        ui::ListRow::paintEvent(event);
+        QPainter painter(this);
+        if (columnDivider)
+            ui::paintEdges(painter, rect(), Qt::RightEdge, ui::dividerColor(this));
+        if (hasFocus()) {
+            const int inset = ui::metrics::list::lineInset;
+            ui::paintEdges(painter, rect().adjusted(inset, inset, -inset, -inset),
+                           ui::Edges(Qt::TopEdge) | Qt::BottomEdge | Qt::LeftEdge | Qt::RightEdge,
+                           palette().color(QPalette::WindowText));
+        }
+    }
+
+private:
+    bool columnDivider = false;
+};
+
+WordLayoutButton::WordLayoutButton(QWidget *parent, const char *name)
+    : ui::CellButton(ui::ControlIcon::Rows, parent)
+{
+    setObjectName(QLatin1String(name));
+    setFocusPolicy(Qt::TabFocus);
+    setRule(ui::Edges(Qt::LeftEdge) | Qt::BottomEdge);
+    ui::readerStyle(this, "QPushButton{min-height:0;}");
+    setMinimumHeight(0);
+    setLargeWords(true);
+}
+
+void WordLayoutButton::setLargeWords(bool enabled)
+{
+    setGlyph(enabled ? ui::ControlIcon::Rows : ui::ControlIcon::Grid);
+    const auto label = strings::get(enabled ? "words.show_list" : "words.show_grid");
+    setAccessibleName(label);
+    setToolTip(label);
+}
+
 void confirmWordRemoval(QWidget *host, const SavedWord &word, std::function<void()> confirmed)
 {
     auto *choice =
@@ -33,13 +88,17 @@ void confirmWordRemoval(QWidget *host, const SavedWord &word, std::function<void
     ui::readerStyle(choice->descriptionLabel(),
                     ui::styles::font(chrome::descriptionText) + "color:palette(placeholder-text);");
     QPointer<ui::ChoiceModal> guard(choice);
-    const auto finish = [guard, confirmed](bool remove) {
+    auto *focused = host->focusWidget();
+    const QPointer<QWidget> returnFocus = focused && focused->hasFocus() ? focused : nullptr;
+    const auto finish = [guard, confirmed, returnFocus](bool remove) {
         if (!guard)
             return;
         guard->hide();
         guard->deleteLater();
         if (remove)
             confirmed();
+        else if (returnFocus && returnFocus->isVisible() && returnFocus->isEnabled())
+            returnFocus->setFocus(Qt::TabFocusReason);
     };
     QObject::connect(choice->secondaryButton(), &QPushButton::clicked, choice,
                      [finish] { finish(false); });
@@ -48,6 +107,8 @@ void confirmWordRemoval(QWidget *host, const SavedWord &word, std::function<void
     choice->dismissed = [finish] { finish(false); };
     choice->show();
     choice->raise();
+    if (returnFocus)
+        choice->secondaryButton()->setFocus(Qt::TabFocusReason);
 }
 
 WordList::WordList(QWidget *parent, Scope scope) : ui::Panel(parent), scope(scope)
@@ -81,11 +142,19 @@ WordList::WordList(QWidget *parent, Scope scope) : ui::Panel(parent), scope(scop
         ui::readerStyle(sortButton, "QPushButton{min-height:0;}");
         sortButton->setMinimumHeight(0);
         connect(sortButton, &QPushButton::clicked, this, [this] { openSort(); });
+        layoutButton = new WordLayoutButton(this, "myWordsLayout");
         filter = new ui::CaptionDropdown(this);
         filter->setObjectName("wordsFilter");
         filter->setAccessibleName(strings::get("words.filter"));
         filter->label = strings::get("words.filter");
         connect(filter, &QPushButton::clicked, this, [this] { openFilter(); });
+        connect(layoutButton, &QPushButton::clicked, this, [this] {
+            closePopup();
+            const bool enabled = !largeWords;
+            setLargeWords(enabled);
+            if (layoutRequested)
+                layoutRequested(enabled);
+        });
     }
     empty = new ui::InterfaceLabel(strings::get("words.empty"), this);
     empty->setObjectName("wordListEmpty");
@@ -167,6 +236,17 @@ void WordList::setGlossFont(const QString &family)
     redraw();
 }
 
+void WordList::setLargeWords(bool enabled)
+{
+    if (largeWords == enabled)
+        return;
+    largeWords = enabled;
+    if (layoutButton)
+        layoutButton->setLargeWords(enabled);
+    arrange();
+    redraw();
+}
+
 void WordList::setExcerptFont(const QString &family)
 {
     if (excerptFamily == family)
@@ -176,14 +256,14 @@ void WordList::setExcerptFont(const QString &family)
     redraw();
 }
 
-// The bookmark list's excerpt face and size: the word reads as it does in the book.
-QFont WordList::excerptFont() const
+// Use the reading face for the word in both layouts.
+QFont WordList::excerptFont(int pixels) const
 {
     QFont font = excerptFamily.isEmpty() ? ui::interfaceFont() : QFont(excerptFamily);
     font.setHintingPreference(QFont::PreferNoHinting);
     font.setWeight(QFont::Normal);
     font.setItalic(false);
-    font.setPixelSize(ui::metrics::search::excerptText);
+    font.setPixelSize(pixels);
     return font;
 }
 
@@ -211,10 +291,21 @@ int WordList::top() const
     return scope == Scope::Book ? 0 : int(chrome::actionHeight + chrome::toolStripHeight);
 }
 
+int WordList::columns() const
+{
+    return largeWords && width() / 2 >= ui::textPx(340) ? 2 : 1;
+}
+
 // The bookmark row: a caption, one line in the book's face and a caption below.
 int WordList::rowHeight() const
 {
-    const auto font = excerptFont();
+    if (largeWords && !items.isEmpty())
+        return qMax(int(ui::metrics::list::oneLine),
+                    ui::interfaceLineHeight(excerptFont(largeWordText))
+                            + 2 * int(ui::metrics::list::lineInset)
+                            + int(ui::metrics::control::border));
+
+    const auto font = excerptFont(ui::metrics::search::excerptText);
     const int textLineHeight = ui::needsPrivateText(QStringLiteral("Mg"), font)
             ? ui::measurePrivateTextLayout(QStringLiteral("Mg"), font).lineHeight
             : QFontMetrics(font).lineSpacing();
@@ -248,6 +339,8 @@ void WordList::paintEvent(QPaintEvent *event)
     if (scope == Scope::Library)
         painter.fillRect(0, top() - ui::metrics::control::border, width(),
                          ui::metrics::control::border, ui::dividerColor(this));
+    if (!blankGridCell.isEmpty())
+        ui::paintEdges(painter, blankGridCell, Qt::BottomEdge, ui::dividerColor(this));
 }
 
 void WordList::arrange()
@@ -263,16 +356,20 @@ void WordList::arrange()
         title->setGeometry(titleLeft, 0,
                            qMax(1, countRight - countWidth - chrome::inset - titleLeft), bar);
         const int stripHeight = chrome::toolStripHeight;
-        filter->setGeometry(0, chrome::actionHeight, width() - chrome::cellWidth,
+        const int layoutLeft = width() - 2 * chrome::cellWidth;
+        filter->setGeometry(0, chrome::actionHeight, qMax(1, layoutLeft),
                             stripHeight - ui::metrics::control::border);
+        layoutButton->setGeometry(layoutLeft, chrome::actionHeight, chrome::cellWidth, stripHeight);
         sortButton->setGeometry(width() - chrome::cellWidth, chrome::actionHeight,
                                 chrome::cellWidth, stripHeight);
     }
     const int first = pageStarts.value(page, 0), height = rowHeight();
     const int available = qMax(1, this->height() - top());
-    const int fits = qMax(1, available / height);
-    const int perPage =
-            items.size() > fits ? qMax(1, (available - chrome::actionHeight) / height) : fits;
+    const int across = columns();
+    const int fits = qMax(1, available / height) * across;
+    const int perPage = items.size() > fits
+            ? qMax(1, (available - chrome::actionHeight) / height) * across
+            : fits;
     pageStarts.clear();
     for (int i = 0; i < qMax(1, int(items.size())); i += perPage)
         pageStarts.append(i);
@@ -288,11 +385,6 @@ void WordList::arrange()
 
 void WordList::redraw()
 {
-    page = qBound(0, page, qMax(1, int(pageStarts.size())) - 1);
-    const int first = pageStarts.value(page, 0);
-    rows = qMin(int(items.size()) - first,
-                page + 1 < pageStarts.size() ? pageStarts[page + 1] - first : INT_MAX);
-    rows = qMax(0, rows);
     if (scope == Scope::Library) {
         count->setText(all.size() == 1 ? strings::get("words.count_one")
                                        : strings::get("words.count").arg(all.size()));
@@ -307,26 +399,44 @@ void WordList::redraw()
         sortButton->setEnabled(!loading && !all.isEmpty());
         arrange();
     }
+    page = qBound(0, page, qMax(1, int(pageStarts.size())) - 1);
+    const int first = pageStarts.value(page, 0);
+    const int end = pageStarts.value(page + 1, items.size());
+    const int shown = end - first;
     empty->setText(strings::get(loading ? "words.loading" : "words.empty"));
     empty->setVisible(items.isEmpty());
     emptyHint->setVisible(items.isEmpty() && !loading);
     pager->setVisible(pageStarts.size() > 1);
     pager->setPage(page, qMax(1, int(pageStarts.size())), {}, true);
     const int height = rowHeight();
-    pager->setBlankArea({ chrome::inset, top() + rows * height, width() - 2 * chrome::inset,
-                          pager->y() - top() - rows * height });
-    while (buttons.size() < rows) {
+    const int across = columns();
+    const int rowsBottom = top() + (shown + across - 1) / across * height;
+    // Complete the last row without a button or a focus stop in the empty cell.
+    const int middle = width() / 2;
+    blankGridCell = across == 2 && shown % 2
+            ? QRect(middle, rowsBottom - height, width() - middle, height)
+            : QRect();
+    pager->setBlankArea(
+            { chrome::inset, rowsBottom, width() - 2 * chrome::inset, pager->y() - rowsBottom });
+    if (largeWords) {
+        for (auto *button : buttons)
+            button->hide();
+        for (auto *remove : removes)
+            remove->hide();
+        redrawLargeWords(first, shown, height);
+        update();
+        return;
+    }
+    for (auto *button : largeWordButtons)
+        button->hide();
+    while (buttons.size() < shown) {
         const int row = buttons.size();
         auto *button = new ui::ListRow(this);
         auto *remove = button->addAction({}, strings::get("words.remove"));
         remove->setParent(this);
         buttons.append(button);
         removes.append(remove);
-        connect(button, &QPushButton::clicked, this, [this, row] {
-            const int index = pageStarts.value(page, 0) + row;
-            if (index < items.size() && selected)
-                selected(items[index]);
-        });
+        connect(button, &QPushButton::clicked, this, [this, row] { openWordAt(row); });
         connect(remove, &QPushButton::clicked, this, [this, row] {
             const int index = pageStarts.value(page, 0) + row;
             if (index >= items.size() || !removeRequested)
@@ -341,7 +451,7 @@ void WordList::redraw()
     }
     int numberWidth = 0;
     if (scope == Scope::Book)
-        for (int i = first; i < first + rows; ++i)
+        for (int i = first; i < first + shown; ++i)
             numberWidth = qMax(numberWidth,
                                ui::interfaceTextWidth(pageLabel(items[i].position),
                                                       ui::interfaceFont(chrome::captionText)));
@@ -352,8 +462,7 @@ void WordList::redraw()
     glossFont.setHintingPreference(QFont::PreferNoHinting);
     glossFont.setPixelSize(chrome::descriptionText);
     for (int row = 0; row < buttons.size(); ++row) {
-        const bool shown = row < rows;
-        if (!shown) {
+        if (row >= shown) {
             buttons[row]->hide();
             removes[row]->hide();
             continue;
@@ -367,7 +476,7 @@ void WordList::redraw()
         removes[row]->setAccessibleName(strings::get("words.remove"));
         item->setGeometry(0, y, width(), height);
         item->setActionIcon(ui::ControlIcon::Trash);
-        item->setDetailFont(excerptFont());
+        item->setDetailFont(excerptFont(ui::metrics::search::excerptText));
         item->setMetadataFont(ui::interfaceFont(chrome::captionText));
         item->setCaptionFont(glossFont);
         // In the Library, the caption names the book; in a book, its chapter.
@@ -391,6 +500,45 @@ void WordList::redraw()
         y += height;
     }
     update();
+}
+
+void WordList::openWordAt(int offset)
+{
+    const int index = pageStarts.value(page, 0) + offset;
+    if (index < items.size() && selected)
+        selected(items[index]);
+}
+
+void WordList::redrawLargeWords(int first, int count, int height)
+{
+    while (largeWordButtons.size() < count) {
+        const int offset = largeWordButtons.size();
+        auto *button = new LargeWordRow(this);
+        largeWordButtons.append(button);
+        connect(button, &QPushButton::clicked, this, [this, offset] { openWordAt(offset); });
+    }
+    const int across = columns();
+    const auto font = excerptFont(largeWordText);
+    for (int offset = 0; offset < largeWordButtons.size(); ++offset) {
+        auto *button = largeWordButtons[offset];
+        if (offset >= count) {
+            button->hide();
+            button->setObjectName({});
+            continue;
+        }
+        const int index = first + offset, column = offset % across;
+        const int left = column * width() / across, right = (column + 1) * width() / across;
+        const auto &word = items[index].word;
+        button->setObjectName(
+                QString(scope == Scope::Book ? "largeWord%1" : "myLargeWord%1").arg(index));
+        button->setTitleFont(font);
+        button->setTitle(word);
+        button->setAccessibleName(word);
+        button->setToolTip(word);
+        button->setColumnDivider(across == 2 && column == 0);
+        button->setGeometry(left, top() + offset / across * height, right - left, height);
+        button->show();
+    }
 }
 
 void WordList::closePopup()

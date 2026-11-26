@@ -5,6 +5,8 @@
 #include "ui/style/private_text.h"
 #include "app/library/library_view.h"
 #include "library/library_store.h"
+#include "reading/appearance_settings.h"
+#include "reading/features.h"
 #include "canvas.h"
 #include "app/reader/views/opening.h"
 #include "ui/style/metrics.h"
@@ -216,16 +218,26 @@ void StartScreen::applyLibraryTheme(const QJsonObject &preferences, const FontSo
     const auto style = reader::savedInterfaceStyle(preferences);
     QString mainFace, monoFace;
     const auto mono = preferences.value("ui_mono_font_face").toString();
-    if (!style.mainFace.isEmpty() || !mono.isEmpty()) {
+    QStringList wordsFamilies;
+    if (features::enabled(preferences, features::Words)) {
+        wordsFamilies = { preferences.value("default_font_face").toString(),
+                          preferences.value("dictionary_font_face").toString() };
+        wordsFamilies.removeAll(QString());
+        wordsFamilies.removeAll(QString::fromLatin1(defaultFontFace));
+    }
+    if (!style.mainFace.isEmpty() || !mono.isEmpty() || !wordsFamilies.isEmpty()) {
         for (const auto &font : discoverReadingFonts(sources)) {
-            // A family too large to stay in memory is not an interface font.
-            if ((font.family != style.mainFace && font.family != mono) || !fitsInterfaceFont(font))
+            // Only interface families are kept in memory. My Words uses the
+            // reading and dictionary faces, including their emphasis styles.
+            const bool interface = (font.family == style.mainFace || font.family == mono)
+                    && fitsInterfaceFont(font);
+            if (!interface && !wordsFamilies.contains(font.family))
                 continue;
             for (const auto &file : font.files)
                 ui::registerPrivateInterfaceFont(file, font.family);
-            if (font.family == style.mainFace)
+            if (interface && font.family == style.mainFace)
                 mainFace = font.family;
-            if (font.family == mono)
+            if (interface && font.family == mono)
                 monoFace = font.family;
         }
     }

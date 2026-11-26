@@ -6,6 +6,7 @@
 #include "ui/controls/rows.h"
 #include "storage/saved_words.h"
 #include <QLabel>
+#include <QPointer>
 #include <functional>
 
 namespace kobalt {
@@ -29,9 +30,12 @@ public:
 protected:
     void paintEvent(QPaintEvent *event) override;
     void resizeEvent(QResizeEvent *) override;
+    void hideEvent(QHideEvent *event) override;
+    bool focusNextPrevChild(bool next) override;
 
 private:
     SavedWord current;
+    QPointer<QWidget> returnFocus;
     QString bookFamily, action;
     // On a short screen the passage action moves into the bar as a cell.
     ui::CellButton *backButton, *remove, *passageCell;

@@ -22,6 +22,7 @@ public:
     ControlIcon icon{};
     bool hasIcon = false;
     bool optical = false;
+    bool centerLine = false;
 
     int iconInset() const
     {
@@ -32,7 +33,7 @@ public:
 protected:
     void paintEvent(QPaintEvent *event) override
     {
-        if (!optical) {
+        if (!optical && !centerLine) {
             PrivateTextLabel::paintEvent(event);
             return;
         }
@@ -40,6 +41,20 @@ protected:
         painter.setFont(font());
         const auto ink = palette().color(QPalette::WindowText);
         painter.setPen(ink);
+        if (centerLine && !hasIcon) {
+            // Use the font's line box so the baseline stays fixed for every word.
+            const int baseline =
+                    (height() - interfaceLineHeight(font())) / 2 + interfaceLineAscent(font());
+            if (needsPrivateText(text(), font())) {
+                const auto rendered = renderPrivateText(text(), font());
+                painter.drawImage(QPoint(0, baseline + rendered.origin.y()),
+                                  tintedPrivateText(rendered.image, ink));
+            } else {
+                const auto bounds = painter.fontMetrics().tightBoundingRect(text());
+                painter.drawText(QPoint(-bounds.left(), baseline), text());
+            }
+            return;
+        }
         const int side = fontMetrics().height();
         const int center = alignment().testFlag(Qt::AlignBottom)
                 ? height() - interfaceLineHeight(font()) / 2
@@ -249,6 +264,18 @@ void ListRow::setLabelFont(PrivateTextLabel *label, int index, const QFont &font
     label->setFont(font);
     labelStyles[index] = style;
     syncLabelStyles();
+}
+
+void ListRow::setTitleFont(const QFont &font)
+{
+    setLabelFont(title, 0, font);
+}
+
+void ListRow::setTitleLineCentered(bool enabled)
+{
+    auto *label = static_cast<RowTitle *>(title);
+    label->centerLine = enabled;
+    label->update();
 }
 
 void ListRow::setDetailFont(const QFont &font)

@@ -845,7 +845,7 @@ int main(int argc, char **argv)
     // A narrow panel shows an open section without its list, so the tab is
     // not on screen; it must still exist rather than be hidden.
     require(!tab->isHidden() && disclaimer && disclaimer->isVisible()
-                    && disclaimer->text().contains("Kobo’s built-in sync system")
+                    && disclaimer->text() == strings::get("kosync.native_sync")
                     && page->findChild<QLabel *>("kosyncSideloadGuidance")
                                ->text()
                                .contains("DRM-free copy"),

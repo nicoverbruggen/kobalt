@@ -44,7 +44,7 @@ A build from a linked Git worktree is a variant named after the worktree's folde
 
 ### Kobo compatibility checks
 
-Run `cmake --build --preset mac-kobo-checks` from `platforms/desktop/` to check both Kobo SDKs. This optional target uses the prepared Qt5 and Qt6 images, compiles changed production objects and links the mod library. It also builds the Kobo adapter tests and runs them under `qemu-arm` against the firmware Qt libraries of each image; see [Pewter](validation/kobo.md#pewter-the-fake-nickel). It skips installation ZIP creation and package checks. Ordinary Mac app and test builds do not run it. Workers can use it when their change needs Kobo checks. Run both targets before integration; the ordinary edit/build/test loop does not require them.
+Run `cmake --build --preset mac-kobo-checks` from `platforms/desktop/` to check both Kobo SDKs. This optional target uses the prepared Qt5 and Qt6 images, compiles changed production objects and links the mod library. It also builds the Kobo adapter tests and runs them under `qemu-arm` against the firmware Qt libraries of each image; see [Pewter](validation/kobo.md#pewter-the-fake-nickel). It skips installation ZIP creation and package checks. Ordinary Mac app and test builds do not run it. Workers can use it when their change needs Kobo checks. Require the quick Qt 5 syntax check, the quick native tests and targeted feature tests for local integration. Use the SDK compile, link and adapter tests for nightly, release or final validation of integrated changes on `develop` or `main`. Follow [Release evaluation](release-evaluation.md) for performance comparisons.
 
 From the repository root, use `bash platforms/kobo/build.sh qt5 --check` or `qt6 --check` for one SDK. Set `KOBALT_CHECK_SOURCE_ROOT` only when using a newer check runner against another explicitly selected checkout. Checks reuse the selected checkout's incremental Kobo build directories and the shared dependency cache. A first check in a new worktree still compiles the application objects; later checks rebuild only stale inputs. The checks use the real SDKs and catch compile and link errors, including code hidden behind platform conditionals and in the test programs. The mod library and the tests share one compiled set of application objects. The tests check what the firmware adapters ask Nickel to do; they do not replace package or device validation. Missing Docker access or a prepared image fails the check without downloading or building an SDK.
 
@@ -71,7 +71,7 @@ On the development Mac, a first run of one lane, including the header copy, took
 
 The check reads Kobalt's generated headers and the dependency headers from the desktop build. Configure the `mac` preset first, as described in [Mac](#mac).
 
-The check does not link. `mac-kobo-checks` remains the final check before integration.
+The quick check runs the compiler in syntax-only mode. Use `mac-kobo-checks` on `develop` or `main` for full compile, link and adapter validation.
 
 ### Headless tests and screenshots
 

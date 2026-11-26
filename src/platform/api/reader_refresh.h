@@ -12,6 +12,12 @@ struct PageRefreshContent
     QRegion colourRepairs;
     QRegion monoRepairs;
     bool containsColour = false;
+
+    bool needsFullUpdate(const QRect &screen, bool colour) const
+    {
+        const auto &regions = colour ? colourRepairs : monoRepairs;
+        return regions.intersects(screen) || (colour && containsColour);
+    }
 };
 
 // Qt may coalesce paints. The latest page supplies the content and animation
@@ -77,9 +83,14 @@ inline void requestScreenCleanup(QWidget *window)
     window->setProperty("reader_full_flash", true);
 }
 
+inline bool screenCleanupPending(const QWidget *window)
+{
+    return window->property("reader_full_flash").toBool();
+}
+
 inline bool takeScreenCleanup(QWidget *window)
 {
-    const bool clean = window->property("reader_full_flash").toBool();
+    const bool clean = screenCleanupPending(window);
     window->setProperty("reader_full_flash", false);
     return clean;
 }

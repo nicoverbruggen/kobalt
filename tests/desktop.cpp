@@ -1,3 +1,4 @@
+#include "render/image_damage.h"
 #include "reading/header_footer.h"
 #include "support/host_presentation.h"
 #include "platform/posix/diagnostics.h"
@@ -27,6 +28,7 @@
 #include "app/reader/views/kosync_notice.h"
 #include "app/reader/views/sync_choice.h"
 #include "platforms/desktop/window.h"
+#include <QVariantAnimation>
 #include "platforms/desktop/engine_monitor.h"
 #include "engine/engine_worker.h"
 #include "reading/style_sample.h"
@@ -19636,9 +19638,14 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(!automatic->isChecked());
         QCOMPARE(label->text(), QStringLiteral("200%"));
         QTRY_VERIFY(qAbs(frame->width() - 2 * real) <= 1);
-        // The stage outgrows the small window and keeps the margin around the device.
+        // The toolbar sets the minimum window width. The stage keeps its margin
+        // and scrolls by the amount that exceeds the available viewport.
         QVERIFY(scroller->widget()->width() >= frame->width() + 40);
-        QVERIFY(scroller->horizontalScrollBar()->maximum() > 0);
+        QVERIFY(scroller->widget()->height() >= frame->height() + 40);
+        QTRY_COMPARE(scroller->horizontalScrollBar()->maximum(),
+                     scroller->widget()->width() - scroller->viewport()->width());
+        QTRY_COMPARE(scroller->verticalScrollBar()->maximum(),
+                     scroller->widget()->height() - scroller->viewport()->height());
         slider->setValue(100);
         QTRY_COMPARE(frame->width(), fixedWidth);
 
@@ -19730,6 +19737,221 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(off->isVisible() && !sleep->isEnabled());
         shutdown->trigger();
         QVERIFY(off->isHidden());
+    }
+
+    void refreshPreview()
+    {
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        auto preferences = storage::readPreferences(fixture.paths.preferences()).object;
+        preferences["screen_refresh"] = "1";
+        preferences[pageTurn::preferenceKey] = pageTurn::value(pageTurn::Style::Sweep);
+        QVERIFY(storage::writePreferences(fixture.paths.preferences(), preferences));
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE(opened.count(), 1);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        openPrologueBody(fixture);
+
+        auto *picker = fixture.window.findChild<QComboBox *>("desktopEinkSimulation");
+        auto *effect = fixture.window.findChild<QVariantAnimation *>("desktopEinkTransition");
+        auto *flash = fixture.window.findChild<QLabel *>("desktopRefreshFlash");
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        QVERIFY(page);
+        auto *animation = page->findChild<QTimeLine *>("pageTurn");
+        QVERIFY(picker && picker->isVisible() && flash && animation && effect);
+        QCOMPARE(picker->count(), 3);
+        QCOMPARE(picker->currentText(), QString("No Simulation"));
+        QVERIFY(flash->isHidden());
+        QVERIFY(flash->testAttribute(Qt::WA_TransparentForMouseEvents));
+        const auto frame = [flash] { return flash->pixmap().toImage(); };
+        const auto settled = [effect] { return effect->state() == QAbstractAnimation::Stopped; };
+        const auto finish = [effect] {
+            effect->resume();
+            effect->setCurrentTime(effect->duration());
+        };
+        const auto beginStep = [effect](int time) {
+            effect->pause();
+            effect->setCurrentTime(time);
+        };
+        QVERIFY(fixture.turnPage(1));
+        QVERIFY(flash->isHidden());
+        QTRY_COMPARE(animation->state(), QTimeLine::NotRunning);
+        picker->setCurrentIndex(1);
+        QCOMPARE(picker->currentText(), QString("Fake Kaleido"));
+        QTRY_VERIFY(flash->isVisible());
+        const auto old = frame();
+        QVERIFY(fixture.turnPage(1));
+        QTRY_VERIFY(!settled());
+        QCOMPARE(effect->duration(), 750);
+        QCOMPARE(animation->state(), QTimeLine::NotRunning);
+        beginStep(50);
+        QVERIFY(frame() == old);
+        effect->setCurrentTime(225);
+        auto inverted = old;
+        inverted.invertPixels();
+        QVERIFY(frame() == inverted);
+        const auto captures = qEnvironmentVariable("KOBALT_TEST_CAPTURE_DIR");
+        if (!captures.isEmpty())
+            QVERIFY(fixture.window.grab().save(captures + "/desktop-eink-full-refresh.png"));
+        effect->setCurrentTime(425);
+        auto paper = old;
+        paper.fill(Qt::white);
+        QVERIFY(frame() == paper);
+        effect->setCurrentTime(500);
+        const auto cleaned = frame();
+        QVERIFY(cleaned != old && cleaned != paper && cleaned != inverted);
+        finish();
+        QTRY_VERIFY(settled());
+        QVERIFY(flash->isVisible());
+        QVERIFY(frame() == cleaned);
+
+        // The inversion stays in the prepared damage even when Qt also repaints the viewport.
+        const auto beforeStrong = frame();
+        page->preparedFrom = page->image.cacheKey();
+        page->preparedDamage = QRect(70, 108, 140, 70);
+        page->refreshContent(true, false, PageTurnRefreshStrength::Strong, true);
+        flash->parentWidget()->update();
+        QTRY_VERIFY(!settled());
+        QCOMPARE(effect->duration(), 300);
+        beginStep(90);
+        const auto changed = render::imageDamage(beforeStrong, frame());
+        QVERIFY(!changed.isEmpty());
+        QVERIFY(!changed.contains(QPoint(1, 1)));
+        QVERIFY(changed.width() < frame().width() / 2);
+        finish();
+        QTRY_VERIFY(settled());
+        QVERIFY(frame() == beforeStrong);
+
+        auto *reader = fixture.window.readerWindow();
+        const auto beforeDrag = frame();
+        reader->setProperty("reader_annotation_drag", true);
+        page->annotate({ QRect(90, 120, 90, 35) }, {}, {});
+        QTRY_VERIFY(!settled());
+        QCOMPARE(effect->duration(), 200);
+        beginStep(25);
+        QVERIFY(frame() == beforeDrag);
+        finish();
+        QTRY_VERIFY(settled());
+        const auto direct = render::imageDamage(beforeDrag, frame());
+        QVERIFY(!direct.isEmpty() && direct.width() < frame().width() / 2);
+        const auto threshold = frame();
+        for (int y = direct.top(); y <= direct.bottom(); ++y) {
+            for (int x = direct.left(); x <= direct.right(); ++x) {
+                const auto pixel = threshold.pixel(x, y);
+                QVERIFY(pixel == qRgb(0, 0, 0) || pixel == qRgb(255, 255, 255));
+            }
+        }
+        QVERIFY(frame() == threshold);
+        reader->setProperty("reader_annotation_drag", false);
+        page->annotate({}, {}, {});
+        QTRY_VERIFY(!settled());
+        QCOMPARE(effect->duration(), 350);
+        QTRY_VERIFY(settled());
+        QVERIFY(frame() == beforeDrag);
+
+        const auto revealControls = [&] {
+            const auto before = frame();
+            QTRY_VERIFY(!settled());
+            QCOMPARE(effect->duration(), 240);
+            beginStep(150);
+            QVERIFY(frame() == before);
+            finish();
+            QTRY_VERIFY(settled());
+            QVERIFY(frame() != before);
+        };
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("readingMenuControlsTop"));
+        revealControls();
+        QVERIFY(fixture.press("navigationChapters"));
+        QTRY_VERIFY(fixture.visible("contents"));
+        revealControls();
+        QVERIFY(fixture.press("contentsClose"));
+        QTRY_VERIFY(!fixture.visible("contents"));
+        QTRY_VERIFY(!settled());
+        QTRY_VERIFY(settled());
+
+        QVERIFY(fixture.press("readingMenuSettings"));
+        if (!fixture.visible("settingsScreenRefresh"))
+            QVERIFY(fixture.press("settingsDisplay"));
+        QVERIFY(revealSettingsOption(fixture, "settingsScreenRefresh"));
+        QVERIFY(fixture.press("settingsScreenRefresh"));
+        QVERIFY(fixture.press("refresh_manual"));
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel"));
+        if (fixture.visible("readingMenuControlsTop"))
+            QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(settled());
+        QVERIFY(fixture.turnPage(1));
+        QTRY_COMPARE(animation->state(), QTimeLine::Running);
+        QCOMPARE(animation->easingCurve().type(), QEasingCurve::Linear);
+        const auto sweepPage = fixture.state().value("page").toInt();
+        // A center tap opens the menu only after the last band has finished.
+        QVERIFY(fixture.press("readingPage"));
+        QCOMPARE(animation->state(), QTimeLine::Running);
+        QCOMPARE(fixture.state().value("page").toInt(), sweepPage);
+        QVERIFY(!fixture.visible("readingMenuControlsTop"));
+        QTRY_COMPARE(animation->state(), QTimeLine::NotRunning);
+        QTRY_VERIFY(fixture.visible("readingMenuControlsTop"));
+        revealControls();
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
+        // Closing the menu requests a cleanup. Let Qt submit it before checking
+        // the ordinary page waveform on its own.
+        QTRY_VERIFY(!settled());
+        QCOMPARE(effect->duration(), 750);
+        QTRY_VERIFY(settled());
+
+        // A colour update skips the sweep without requesting a cleanup flash.
+        const auto beforeText = frame();
+        page->image.setText("kobalt.animation_text_only", "false");
+        page->image.setText("kobalt.colour_regions", "[[24,24,40,40]]");
+        {
+            QPainter colour(&page->image);
+            colour.fillRect(QRect(24, 24, 40, 40), Qt::red);
+        }
+        page->animationDirection = 1;
+        page->refreshContent(true, true, PageTurnRefreshStrength::Standard, true);
+        QCOMPARE(animation->state(), QTimeLine::NotRunning);
+        QTRY_VERIFY(!settled());
+        QCOMPARE(effect->duration(), 350);
+        beginStep(275);
+        QVERIFY(frame() == beforeText);
+        finish();
+        QTRY_VERIFY(settled());
+        QVERIFY(frame() != beforeText);
+
+        picker->setCurrentIndex(2);
+        QCOMPARE(picker->currentText(), QString("Fake Carta 1300"));
+        reader->setProperty("reader_annotation_drag", true);
+        page->annotate({ QRect(90, 120, 90, 35) }, {}, {});
+        QTRY_VERIFY(!settled());
+        QCOMPARE(effect->duration(), 140);
+        reader->setProperty("reader_annotation_drag", false);
+        page->annotate({}, {}, {});
+        QTRY_VERIFY(settled());
+
+        const auto previous = page->image;
+        page->image.fill(Qt::red);
+        page->refreshContent(true, true, PageTurnRefreshStrength::Standard, true, false);
+        QTRY_VERIFY(!settled());
+        QCOMPARE(effect->duration(), 260);
+        QTRY_VERIFY(settled());
+        const auto previewPixel = [&] {
+            const auto pixmap = fixture.window.grab();
+            const auto center = flash->mapTo(&fixture.window, flash->rect().center());
+            return pixmap.toImage().pixelColor(center * pixmap.devicePixelRatio());
+        };
+        const auto gray = previewPixel();
+        QCOMPARE(gray.red(), gray.green());
+        QCOMPARE(gray.green(), gray.blue());
+        picker->setCurrentIndex(0);
+        QVERIFY(flash->isHidden());
+        QCOMPARE(previewPixel(), QColor(Qt::red));
+        page->image = previous;
+        page->refreshContent(false, true);
+        QVERIFY(fixture.turnPage(1));
+        QVERIFY(settled());
     }
 
     // Reset requires confirmation, drains an open book, and removes only the active profile.

@@ -9,9 +9,7 @@
 namespace kobalt {
 inline bool pageNeedsFullUpdate(const QWidget *reader, bool color)
 {
-    const auto content = platform::pageRefreshContent(reader);
-    const auto &regions = color ? content.colourRepairs : content.monoRepairs;
-    return regions.intersects(reader->rect()) || (color && content.containsColour);
+    return platform::pageRefreshContent(reader).needsFullUpdate(reader->rect(), color);
 }
 
 // Turns with large pictures or colour skip the sweep and refresh the whole

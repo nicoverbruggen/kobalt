@@ -1,5 +1,6 @@
 #include "page_animation.h"
 #include "framebuffer_driver.h"
+#include "reading/page_turn_animation.h"
 #include "support/diagnostics.h"
 #include <array>
 #include <vector>
@@ -188,7 +189,7 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
     // Start the sweep immediately. A separate header/footer submission would
     // make the body wait for those updates before its first band can begin.
     const int length = vertical_ ? update_.height() : update_.width();
-    const int count = qMax(submitted.width(), submitted.height()) >= 1600 ? 12 : 10;
+    const int count = pageTurn::sweepBandCount(submitted.size());
     for (int i = 0; i < count; ++i) {
         const int column = direction > 0 ? count - 1 - i : i;
         const int start = length * column / count, end = length * (column + 1) / count;

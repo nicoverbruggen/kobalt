@@ -508,6 +508,7 @@ private:
     static QEvent::Type lightCommandEventType();
     void dispatchLightGesture();
     void connectPageInput();
+    void tapPage(QPoint point, quint32 sourceTime);
     // The phases of refresh(), in this order.
     bool publishPendingDarkMode();
     void syncFrameState();

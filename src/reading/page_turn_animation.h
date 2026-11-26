@@ -1,9 +1,15 @@
 #pragma once
 #include <QJsonObject>
+#include <QSize>
 
 namespace kobalt::pageTurn {
 enum class Style { Off, Sweep };
 inline constexpr auto preferenceKey = "page_turn_animation";
+
+inline int sweepBandCount(QSize size)
+{
+    return qMax(size.width(), size.height()) >= 1600 ? 12 : 10;
+}
 
 inline Style parse(const QString &value)
 {

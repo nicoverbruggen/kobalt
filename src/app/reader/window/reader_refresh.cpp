@@ -560,9 +560,11 @@ void Reader::paintTurn()
                 "page-paint-start",
                 { { "render_id", double(session->renderId()) }, { "page", session->page() } },
                 false);
+    const bool einkPreview = services.einkRefreshPreview && services.einkRefreshPreview();
     page->refreshContent(
             true, true,
-            pageTurnRefreshStrength(preferences.value(pageTurnRefreshStrengthKey).toString()));
+            pageTurnRefreshStrength(preferences.value(pageTurnRefreshStrengthKey).toString()),
+            einkPreview, einkPreview && hasColorDisplay());
     if (turnStarted.isValid() && kobalt::diagnosticsActive())
         kobalt::diagnostic("page-turn-painted",
                            { { "render_id", double(session->renderId()) },

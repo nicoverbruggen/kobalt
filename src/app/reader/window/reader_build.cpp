@@ -2437,79 +2437,85 @@ void Reader::connectPageInput()
                 != preferences.value(pageNavigation::reverseSwipesKey).toBool();
         turnPage(reverse ? -direction : direction, page->gestureTimestamp());
     };
-    page->tapped = [this](QPoint point) {
-        const QPoint bodyPoint = point - QPoint(0, page->topHeight());
-        if (!topControls->isVisible() && !annotationDraft->range().start.isEmpty()
-            && page->annotationContains(bodyPoint)) {
-            annotationTap(bodyPoint);
-            return;
+    page->tapped = [this](QPoint point) { tapPage(point, page->gestureTimestamp()); };
+}
+
+void Reader::tapPage(QPoint point, quint32 sourceTime)
+{
+    if (services.einkRefreshPreview && services.einkRefreshPreview()
+        && page->deferSweepInput([this, point, sourceTime] { tapPage(point, sourceTime); }))
+        return;
+    const QPoint bodyPoint = point - QPoint(0, page->topHeight());
+    if (!topControls->isVisible() && !annotationDraft->range().start.isEmpty()
+        && page->annotationContains(bodyPoint)) {
+        annotationTap(bodyPoint);
+        return;
+    }
+    if (dictionaryPanel->isVisible()) {
+        dismissDictionary();
+        return;
+    }
+    if (!annotationDraft->range().start.isEmpty() && !topControls->isVisible())
+        dismissLookup(true);
+    const qreal x = qreal(point.x()) / qMax(1, page->width());
+    if (searchPanel->isVisible() || linksActive() || lookupPending) {
+        dismissLookup();
+        updateLinkReturn();
+        return;
+    }
+    if (appearanceEdit.applying())
+        return;
+    if (revealingLinks) {
+        if (!openLink(point - QPoint(0, page->topHeight())))
+            leaveRevealedLinks();
+        return;
+    }
+    if (choosingTypography && choices->isVisible()) {
+        choices->hide();
+        refresh();
+        return;
+    }
+    const bool devicePreview = services.devicePreview && services.devicePreview();
+    const qreal y = qreal(point.y()) / qMax(1, page->height());
+    const auto layout = pageNavigation::tapLayout(preferences);
+    const auto action = tapZones::action(layout, x, y);
+    const bool menuTap = action == tapZones::Action::Menu;
+    if (topControls->isVisible() || choices->isVisible()) {
+        const bool basicMenu =
+                !seekOpen && !sheetOpen() && !readingToolOpen() && !bookmarkList->isVisible();
+        // Page-turn tap zones only matter here for the panels that use them.
+        if (basicMenu || !devicePreview || menuTap || appearanceEdit.panelOpen()
+            || chapterGraph->isVisible() || lightPopup->isVisible()) {
+            flashAfterMenu = true;
+            dismissControls();
         }
-        if (dictionaryPanel->isVisible()) {
-            dismissDictionary();
-            return;
-        }
-        if (!annotationDraft->range().start.isEmpty() && !topControls->isVisible())
-            dismissLookup(true);
-        const qreal x = qreal(point.x()) / qMax(1, page->width());
-        if (searchPanel->isVisible() || linksActive() || lookupPending) {
-            dismissLookup();
-            updateLinkReturn();
-            return;
-        }
-        if (appearanceEdit.applying())
-            return;
-        if (revealingLinks) {
-            if (!openLink(point - QPoint(0, page->topHeight())))
-                leaveRevealedLinks();
-            return;
-        }
-        if (choosingTypography && choices->isVisible()) {
-            choices->hide();
-            refresh();
-            return;
-        }
-        const bool devicePreview = services.devicePreview && services.devicePreview();
-        const qreal y = qreal(point.y()) / qMax(1, page->height());
-        const auto layout = pageNavigation::tapLayout(preferences);
-        const auto action = tapZones::action(layout, x, y);
-        const bool menuTap = action == tapZones::Action::Menu;
-        if (topControls->isVisible() || choices->isVisible()) {
-            const bool basicMenu =
-                    !seekOpen && !sheetOpen() && !readingToolOpen() && !bookmarkList->isVisible();
-            // Page-turn tap zones only matter here for the panels that use them.
-            if (basicMenu || !devicePreview || menuTap || appearanceEdit.panelOpen()
-                || chapterGraph->isVisible() || lightPopup->isVisible()) {
-                flashAfterMenu = true;
-                dismissControls();
-            }
-            return;
-        }
-        // Enabled links win when their text overlaps the bookmark shortcut.
-        if (!annotationMode && point.y() >= page->topHeight()
-            && point.y() < page->height() - page->bottomHeight() && openLink(bodyPoint, true))
-            return;
-        if (features::enabled(preferences, features::Bookmarks) && bookmarks->available()
-            && page->bookmarkCorner().contains(point)) {
-            toggleBookmark();
-            return;
-        }
-        // A tap on the header strip opens the menus, like a tap on the title.
-        if (!devicePreview && point.y() < page->topHeight()) {
-            showControls();
-            return;
-        }
-        if (menuTap) {
-            showControls();
-            return;
-        }
-        if (!pageNavigation::taps(pageNavigation::mode(preferences, services.pageButtons()))) {
-            return;
-        }
-        const int direction = action == tapZones::Action::Previous ? -1 : 1;
-        const bool reverse = layout == tapZones::Layout::LeftRight
-                && session->state().value("page_progression_rtl").toBool();
-        turnPage(reverse ? -direction : direction, page->gestureTimestamp());
-    };
+        return;
+    }
+    // Enabled links win when their text overlaps the bookmark shortcut.
+    if (!annotationMode && point.y() >= page->topHeight()
+        && point.y() < page->height() - page->bottomHeight() && openLink(bodyPoint, true))
+        return;
+    if (features::enabled(preferences, features::Bookmarks) && bookmarks->available()
+        && page->bookmarkCorner().contains(point)) {
+        toggleBookmark();
+        return;
+    }
+    // A tap on the header strip opens the menus, like a tap on the title.
+    if (!devicePreview && point.y() < page->topHeight()) {
+        showControls();
+        return;
+    }
+    if (menuTap) {
+        showControls();
+        return;
+    }
+    if (!pageNavigation::taps(pageNavigation::mode(preferences, services.pageButtons()))) {
+        return;
+    }
+    const int direction = action == tapZones::Action::Previous ? -1 : 1;
+    const bool reverse = layout == tapZones::Layout::LeftRight
+            && session->state().value("page_progression_rtl").toBool();
+    turnPage(reverse ? -direction : direction, sourceTime);
 }
 
 void Reader::showFontPicker()

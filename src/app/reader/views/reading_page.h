@@ -1,4 +1,5 @@
 #pragma once
+#include <utility>
 #include <QPainterPath>
 #include "ui/style/metrics.h"
 #include "reading/header_footer.h"
@@ -135,7 +136,7 @@ public:
     // An image hold takes precedence over text selection, including annotation mode.
     std::function<bool(QPoint)> imageHeld;
     // Ends the current touch: no lookup, tap, swipe or light change follows.
-    void cancelHold();
+    void cancelHold(bool cancelTurn = true);
 
     // Invalidates the held text/image, not the contact. Source time decides at
     // release: a long hold is consumed; a short tap or a swipe can still complete.
@@ -191,8 +192,19 @@ public:
     // Cached chrome with the bookmark ribbon, without copying the page body.
     QImage stripSnapshot(bool footer) const;
     void refreshContent(bool reading = false, bool now = false,
-                        PageTurnRefreshStrength strength = PageTurnRefreshStrength::Standard);
+                        PageTurnRefreshStrength strength = PageTurnRefreshStrength::Standard,
+                        bool einkPreview = false, bool colourPreview = true);
     void refreshStrips();
+
+    std::function<void(QRegion)> previewDirectDamage;
+
+    bool sweeping() const { return pageTurnAnimation.state() == QTimeLine::Running; }
+
+    // The final sweep paint can reach the host after the animation has stopped.
+    bool takePreviewSweepFrame();
+    bool deferSweepInput(std::function<void()> input);
+
+    void cancelSweepInput() { pendingSweepInput = {}; }
 
     // BOOX may prepare its canvas after the reader's post-turn refresh.
     QRegion pendingStrongPageTurnDamage() const { return strongPageTurnDamage; }
@@ -216,7 +228,10 @@ private:
     void stopPageAnimation();
     pageTurn::Style pageAnimationStyle = pageTurn::Style::Off;
     QTimeLine pageTurnAnimation;
+    std::function<void()> pendingSweepInput;
+    bool previewSweep = false, previewSweepFinished = false;
     QImage animationFrame, animationFrom, animationTo;
+    QSize animationSweepSize;
     int animationTurnDirection = 0, animationStep = -1;
     // Text weight and family changes draw the strips again.
     using Slots = std::array<headerfooter::Content, 3>;

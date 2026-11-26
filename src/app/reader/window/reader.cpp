@@ -3262,6 +3262,11 @@ void Reader::pageButton(int direction, quint32 sourceTime, bool userInput, int p
 
 void Reader::turnPage(int direction, quint32 sourceTime, bool userInput, ui::InputClock clock)
 {
+    if (userInput && services.einkRefreshPreview && services.einkRefreshPreview()
+        && page->deferSweepInput([this, direction, sourceTime, clock] {
+               turnPage(direction, sourceTime, true, clock);
+           }))
+        return;
     if (annotationSaving) {
         return;
     }

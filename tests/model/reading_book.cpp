@@ -1037,8 +1037,10 @@ int main(int argc, char **argv)
         const auto optional = qt::array(
                 { false, QJsonValue(),
                   qt::object({ { "note", QString::fromUtf8("\xc3\xa9") + QChar(0) + "tail" } }) });
+        const auto sleepPositions = qt::object({ { "layout", qt::object({ { "x", 0.25 } }) } });
         const auto original = qt::object({ { "schema", 1 },
                                            { "book", identity },
+                                           { "sleep_positions", sleepPositions },
                                            { "future_optional", optional },
                                            { "future_null", QJsonValue() },
                                            { "dictionary_id", "old-dictionary" },
@@ -1069,6 +1071,9 @@ int main(int argc, char **argv)
                 dictionarySaved = true;
             });
             waitUntil([&] { return dictionarySaved; });
+            require(book.sleepPositions() == sleepPositions,
+                    "Did not load the book sleep placement");
+            book.setSleepPositions({});
             QJsonObject snapshot;
             require(book.checkpoint(&snapshot), "Cannot save imported checkpoint fields");
             auto saved = storage::readBookState(paths, identity).object;
@@ -1077,6 +1082,8 @@ int main(int argc, char **argv)
                     "Opening checkpoint lost optional fields");
             require(!saved.contains("dictionary_id"),
                     "Checkpoint restored a cleared dictionary choice");
+            require(!saved.contains("sleep_positions"),
+                    "Checkpoint restored a cleared book sleep placement");
             require(saved.value("beautifier_initials").toBool(),
                     "Checkpoint lost beautifier rendering state");
             {

@@ -1017,6 +1017,8 @@ QJsonObject ReadingBook::persistedCheckpoint(const QJsonObject &state) const
         checkpoint.remove(textpresets::bookKey);
     if (imageViews.isEmpty())
         checkpoint.remove("image_views");
+    if (sleepPositions_.isEmpty())
+        checkpoint.remove("sleep_positions");
     if (session_->temporaryTypography())
         session_->persistentAppearance().restoreIn(checkpoint);
     // These describe the displayed frame, not a saved reading position. Drop

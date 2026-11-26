@@ -8025,9 +8025,11 @@ private slots:
         host.window()->wakeReader();
         if (closeFirst) {
             QTRY_VERIFY(host.window()->readyForPresentation());
-            const int lastPage = host.session()->bookPage();
+            // Hybrid can still be counting whole-book pages when the reader wakes.
+            const int lastPage = host.session()->page();
+            QVERIFY(lastPage > 0);
             host.window()->pageButton(-1);
-            QTRY_VERIFY(!host.session()->busy() && host.session()->bookPage() < lastPage);
+            QTRY_VERIFY(!host.session()->busy() && host.session()->page() == lastPage - 1);
             QVERIFY(!dialog || !dialog->isVisible());
             return;
         }

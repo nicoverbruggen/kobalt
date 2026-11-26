@@ -506,6 +506,97 @@ private:
 };
 } // namespace
 
+class MenuProgressStrip final : public QWidget
+{
+public:
+    explicit MenuProgressStrip(QWidget *parent) : QWidget(parent)
+    {
+        setObjectName("readingMenuProgress");
+        setAttribute(Qt::WA_OpaquePaintEvent);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        hide();
+    }
+
+    void setPosition(const QString &page, int progress, double fraction,
+                     const QVector<double> &ticks, int actionsHeight)
+    {
+        const auto percent = strings::percentage(progress);
+        if (pageLabel == page && percentLabel == percent && bookFraction == fraction
+            && chapterTicks == ticks && actionHeight == actionsHeight)
+            return;
+        pageLabel = page;
+        percentLabel = percent;
+        bookFraction = fraction;
+        chapterTicks = ticks;
+        actionHeight = actionsHeight;
+        setAccessibleName(page.isEmpty() ? percent : page + QStringLiteral(" · ") + percent);
+        update();
+    }
+
+    int stripHeight() const
+    {
+        const int text = ui::interfaceLineHeight(captionFont());
+        return trackTop() + trackHeight()
+                + qMax(int(ui::metrics::scrubber::captionHeight), text + 2 * ui::px(14));
+    }
+
+    int actionsBottom() const { return toolbarBorder + actionHeight; }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        const auto colors = palette();
+        const auto ink = colors.color(QPalette::WindowText);
+        const auto divider = ui::dividerColor(this);
+        painter.fillRect(rect(), colors.color(QPalette::Window));
+        ui::paintEdges(painter, rect(), Qt::TopEdge, ink, toolbarBorder);
+
+        const int railTop = trackTop();
+        const int marker = qRound(width() * bookFraction);
+        painter.fillRect(0, railTop, width(), trackHeight(), divider);
+        painter.fillRect(0, railTop, marker, trackHeight(), ink);
+        const int gap = 2 * int(ui::metrics::control::border);
+        for (const double tick : chapterTicks)
+            painter.fillRect(qRound(width() * tick) - gap / 2, railTop, gap, trackHeight(),
+                             colors.color(QPalette::Window));
+        const int markerWidth = qMin(width(), ui::px(6));
+        const int markerTop = railTop - markerOverhang();
+        painter.fillRect(qBound(0, marker - markerWidth / 2, width() - markerWidth), markerTop,
+                         markerWidth, trackHeight() + 2 * markerOverhang(), ink);
+
+        const auto font = captionFont();
+        painter.setFont(font);
+        painter.setPen(ink);
+        const int inset = chrome::inset;
+        const int captionTop = railTop + trackHeight();
+        const int captionHeight = height() - captionTop;
+        const int percentWidth = ui::interfaceTextWidth(percentLabel, font);
+        const int percentLeft = width() - inset - percentWidth;
+        const int pageWidth = qMax(0, percentLeft - inset - ui::px(24));
+        ui::drawOpticalText(painter, QRect(inset, captionTop, pageWidth, captionHeight), pageLabel);
+        ui::drawOpticalText(painter, QRect(percentLeft, captionTop, percentWidth, captionHeight),
+                            percentLabel, true);
+    }
+
+private:
+    static int trackHeight() { return ui::px(14); }
+
+    static int markerOverhang() { return ui::px(12); }
+
+    int trackTop() const { return actionsBottom() + ui::px(actionHeight > 0 ? 6 : 22); }
+
+    static QFont captionFont()
+    {
+        return ui::captionFont(ui::textPx(ui::metrics::scrubber::text.design()));
+    }
+
+    QString pageLabel, percentLabel;
+    double bookFraction = 0;
+    QVector<double> chapterTicks;
+    int actionHeight = 0;
+};
+
 BottomNavigation::BottomNavigation(QWidget *parent) : ui::Panel(parent, Qt::TopEdge)
 {
     setObjectName("bottomNavigation");
@@ -604,6 +695,10 @@ void BottomNavigation::paintEvent(QPaintEvent *event)
     }
     ui::Panel::paintEvent(event);
     QPainter painter(this);
+    if (progressAttached) {
+        ui::paintEdges(painter, rect(), Qt::TopEdge, ui::dividerColor(this));
+        return;
+    }
     if (!panelOpen) {
         ui::paintEdges(painter, rect(), Qt::TopEdge, palette().color(QPalette::WindowText),
                        toolbarBorder);
@@ -623,6 +718,17 @@ void BottomNavigation::setPanelOpen(bool open)
         return;
     panelOpen = open;
     update(QRect(0, 0, width(), toolbarBorder));
+}
+
+void BottomNavigation::setProgressAttached(bool attached)
+{
+    if (progressAttached == attached)
+        return;
+    progressAttached = attached;
+    if (attached)
+        setEdges({});
+    else
+        setEdges(Qt::TopEdge);
 }
 
 void BottomNavigation::select(int destination, bool enabled, bool lightAvailable)
@@ -827,6 +933,7 @@ Navigation::Navigation(QWidget *parent, const ToolbarComposition &controls)
     upperEdge->setObjectName("navigationUpperEdge");
     lowerEdge = new ReadingRule(parent);
     lowerEdge->setObjectName("navigationLowerEdge");
+    progressStrip = new MenuProgressStrip(parent);
     toolbar->setEdges({});
     toolbarRows->setEnabled(false);
     rules = new ToolbarRules(toolbar);
@@ -916,6 +1023,7 @@ Navigation::~Navigation()
     delete rules;
     delete upperEdge;
     delete lowerEdge;
+    delete progressStrip;
     delete zenViewBase;
     if (auto *button = dynamic_cast<ui::Button *>(settings))
         button->setPaintMode(settingsPaint);
@@ -967,6 +1075,11 @@ Navigation::~Navigation()
 QRect Navigation::panelBounds(QSize size, int height) const
 {
     return QRect(0, contentBottom(size) - height, size.width(), height);
+}
+
+int Navigation::navigationTop() const
+{
+    return progressStrip->isHidden() ? bar->y() : progressStrip->y();
 }
 
 void Navigation::stackPanel(QWidget *panel) const
@@ -1177,6 +1290,7 @@ void Navigation::update(QSize size, const NavigationState &state)
     // Bookmarks, Search and Settings keep the regular top bar.
     zenTop = state.zen && !state.chaptersOpen && !settingsOpen && !state.searchOpen;
     zenStatsShown = zenTop && state.zenStats;
+    const bool progressShown = state.visible && state.bookProgress >= 0;
     state.footer->hide();
     toolbar->setGeometry(0, 0, size.width(), toolbarHeight());
     rules->setProperty("status_height", statusHeight());
@@ -1226,13 +1340,33 @@ void Navigation::update(QSize size, const NavigationState &state)
             bar->clearMask();
     }
     bar->setVisible(state.visible && !settingsOpen);
+    bar->setProgressAttached(progressShown);
+    const bool actionsAttached = progressShown && scrubberShown && scrubber->hasActions();
+    const int actionHeight = actionsAttached ? scrubber->attachedActionsHeight() : 0;
+    if (progressShown) {
+        progressStrip->setPosition(state.bookPageLabel, state.bookProgress, state.bookFraction,
+                                   state.chapterTicks, actionHeight);
+        const int stripHeight = progressStrip->stripHeight();
+        progressStrip->setGeometry(0, bar->y() - stripHeight, size.width(), stripHeight);
+        if (progressStrip->isHidden()) {
+            progressStrip->stackUnder(upperEdge);
+            progressStrip->show();
+        }
+    } else {
+        progressStrip->hide();
+    }
     if (scrubber) {
+        const int actionsBottom =
+                navigationTop() + (actionsAttached ? progressStrip->actionsBottom() : 0);
         scrubber->setBarVisible(state.scrubberVisible);
+        scrubber->setActionsAttached(actionsAttached);
         scrubber->setGeometry(0, toolbarHeight(), size.width(),
-                              qMax(1, bar->y() - toolbarHeight()));
+                              qMax(1, actionsBottom - toolbarHeight()));
         scrubber->setVisible(scrubberShown);
         if (scrubberShown)
             scrubber->stackUnder(upperEdge);
+        if (actionsAttached)
+            progressStrip->stackUnder(scrubber);
     }
     if (!state.visible) {
         upperEdge->hide();
@@ -1271,7 +1405,7 @@ void Navigation::update(QSize size, const NavigationState &state)
         lowerEdge->setGeometry(0, bottom, size.width(),
                                attachedScrubber ? int(ui::metrics::control::border)
                                                 : int(toolbarBorder));
-        lowerEdge->show();
+        lowerEdge->setVisible(!progressShown);
     } else {
         upperEdge->hide();
         lowerEdge->hide();

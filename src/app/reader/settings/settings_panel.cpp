@@ -79,6 +79,7 @@ constexpr FeatureOption featureOptions[] = {
     { features::Navigate, "features.navigate", ui::ControlIcon::Compass },
     { features::Stats, "features.stats", ui::ControlIcon::Graph },
     { features::Activity, "features.activity", ui::ControlIcon::Calendar },
+    { features::MenuBookProgress, "features.menu_book_progress", ui::ControlIcon::Percent },
     { features::Kosync, "features.kosync", ui::ControlIcon::Sync },
     { features::Annotations, "features.annotations", ui::ControlIcon::Annotate },
     { features::Bookmarks, "features.bookmarks", ui::ControlIcon::Bookmark },
@@ -895,11 +896,11 @@ void SettingsPanel::buildControls(QWidget *controlsPage)
     tapZonesButton = listAction(controlsPage, nullptr, "settingsTapZones",
                                 strings::get("settings.tap_zones"), [] { });
     controlsRows->addWidget(tapZonesButton);
-    section(controlsPage, controlsRows, "settingsControlsChapterListHeading",
-            strings::get("settings.section_chapter_list"));
-    chapterGroupsButton = listAction(controlsPage, nullptr, "settingsChapterGroups",
-                                     strings::get("settings.chapter_groups"), [] { });
-    controlsRows->addWidget(chapterGroupsButton);
+    section(controlsPage, controlsRows, "settingsControlsMenuHeading",
+            strings::get("settings.section_reading_menu"));
+    menuViewButton = listAction(controlsPage, nullptr, "settingsDefaultMenuView",
+                                strings::get("settings.default_menu_view"), [] { });
+    controlsRows->addWidget(menuViewButton);
     section(controlsPage, controlsRows, "settingsControlsLinksHeading",
             strings::get("settings.section_links"));
     tappableLinksButton = listAction(controlsPage, nullptr, "settingsTappableLinks",
@@ -911,11 +912,11 @@ void SettingsPanel::buildControls(QWidget *controlsPage)
             listAction(controlsPage, nullptr, "settingsAnnotationInteraction",
                        strings::get("settings.annotation_interaction"), [] { });
     controlsRows->addWidget(annotationInteractionButton);
-    section(controlsPage, controlsRows, "settingsControlsMenuHeading",
-            strings::get("settings.section_reading_menu"));
-    menuViewButton = listAction(controlsPage, nullptr, "settingsDefaultMenuView",
-                                strings::get("settings.default_menu_view"), [] { });
-    controlsRows->addWidget(menuViewButton);
+    section(controlsPage, controlsRows, "settingsControlsChapterListHeading",
+            strings::get("settings.section_chapter_list"));
+    chapterGroupsButton = listAction(controlsPage, nullptr, "settingsChapterGroups",
+                                     strings::get("settings.chapter_groups"), [] { });
+    controlsRows->addWidget(chapterGroupsButton);
     section(controlsPage, controlsRows, "settingsControlsNavigationBarHeading",
             strings::get("settings.section_navigation_bar"));
     navigationBarButton = listAction(controlsPage, nullptr, "settingsNavigationBarButtons",
@@ -955,10 +956,10 @@ void SettingsPanel::buildControls(QWidget *controlsPage)
          { std::pair{ pageNavigationButton, ui::ControlIcon::SpreadHorizontal },
            std::pair{ buttonControlsButton, ui::ControlIcon::HardwareButtons },
            std::pair{ tapZonesButton, ui::ControlIcon::HandTap },
-           std::pair{ chapterGroupsButton, ui::ControlIcon::ChapterTree },
+           std::pair{ menuViewButton, ui::ControlIcon::Layout },
            std::pair{ tappableLinksButton, ui::ControlIcon::Link },
            std::pair{ annotationInteractionButton, ui::ControlIcon::Annotate },
-           std::pair{ menuViewButton, ui::ControlIcon::Layout },
+           std::pair{ chapterGroupsButton, ui::ControlIcon::ChapterTree },
            std::pair{ navigationBarButton, ui::ControlIcon::SearchAfter } }) {
         button->setIconVisible(true);
         ui::buttonIcon(button, icon);
@@ -3357,7 +3358,6 @@ void SettingsPanel::updateFeatureOptions()
         if (!features::enabled(featurePreferences, entry.feature))
             hidden.append(strings::get(entry.label));
     const bool navigate = features::enabled(featurePreferences, features::Navigate);
-    const bool stats = features::enabled(featurePreferences, features::Stats);
     if (disabledFeaturesButton) {
         disabledFeaturesButton->setCaption(hidden.isEmpty()
                                                    ? strings::get("settings.hidden_features_none")
@@ -3370,8 +3370,6 @@ void SettingsPanel::updateFeatureOptions()
         navigationBarButton->setVisible(navigate);
         annotationInteractionButton->setVisible(annotations);
         findChild<QWidget *>("settingsControlsAnnotationsHeading")->setVisible(annotations);
-        findChild<QWidget *>("settingsControlsMenuHeading")->setVisible(navigate || stats);
-        menuViewButton->setVisible(navigate || stats);
     }
     auto *syncTab = settingsTabButtons[int(SettingsPage::Kosync)];
     syncTab->setVisible(features::enabled(featurePreferences, features::Kosync));

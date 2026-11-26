@@ -880,7 +880,9 @@ void Reader::syncPinnedBookmarks()
     // Bookmarks retains any pins that do not fit at their usual button size.
     const int count = stats ? qMin(int(pins.size()), capacity * columns) : int(pins.size());
     const int used = (count + capacity - 1) / capacity;
-    const int columnRows = (count + used - 1) / used;
+    const int rowsPerColumn = count / used;
+    const int extraRows = count % used;
+    const int columnRows = rowsPerColumn + (extraRows > 0);
     const int side = qMax(1, cell - 2 * padding);
     const int trayHeight = cell * columnRows + 2 * padding;
     const int trayWidth = cell * used + gap * (used - 1);
@@ -901,6 +903,7 @@ void Reader::syncPinnedBookmarks()
                                      trayWidth, trayHeight);
     const int trayLeft = besideStats ? edgeGap : 0;
     const int trayTop = (pinnedBookmarks->height() - trayHeight) / 2;
+    int column = 0, row = 0;
     for (int i = 0; i < pinnedButtons.size(); ++i) {
         auto *button = pinnedButtons[i];
         if (i >= count) {
@@ -908,13 +911,15 @@ void Reader::syncPinnedBookmarks()
             continue;
         }
         const auto &pin = items[pins[i]];
-        const int column = i / columnRows;
-        const int rows = qMin(columnRows, count - column * columnRows);
+        const int rows = rowsPerColumn + (column < extraRows);
         const int columnTop = (trayHeight - (cell * rows + 2 * padding)) / 2;
         button->setGeometry(trayLeft + padding + column * (cell + gap),
-                            trayTop + columnTop + padding + i % columnRows * cell
-                                    + (cell - side) / 2,
-                            side, side);
+                            trayTop + columnTop + padding + row * cell + (cell - side) / 2, side,
+                            side);
+        if (++row == rows) {
+            ++column;
+            row = 0;
+        }
         button->setGlyph(ui::bookmarkIcon(pin.icon));
         const auto *custom = session->customPins().find(pin.icon);
         button->setGlyphMask(custom ? custom->mask : QImage());
@@ -1964,9 +1969,27 @@ QString menuViewLabel(pageNavigation::MenuView mode)
         return strings::get("settings.menu_view_seek");
     case pageNavigation::MenuView::Stats:
         return strings::get("settings.menu_view_stats");
-    default:
-        return strings::get("settings.menu_view_none");
+    case pageNavigation::MenuView::Minimal:
+        return strings::get("settings.menu_view_minimal");
+    case pageNavigation::MenuView::Standard:
+        return strings::get("settings.menu_view_standard");
     }
+    return {};
+}
+
+QString menuViewDescription(pageNavigation::MenuView mode)
+{
+    switch (mode) {
+    case pageNavigation::MenuView::Seek:
+        return strings::get("settings.menu_view_seek_description");
+    case pageNavigation::MenuView::Stats:
+        return strings::get("settings.menu_view_stats_description");
+    case pageNavigation::MenuView::Minimal:
+        return strings::get("settings.menu_view_minimal_description");
+    case pageNavigation::MenuView::Standard:
+        return strings::get("settings.menu_view_standard_description");
+    }
+    return {};
 }
 } // namespace
 
@@ -2083,16 +2106,14 @@ void Reader::openMenuView()
             || (mode == pageNavigation::MenuView::Stats
                 && !features::enabled(featurePreferences, features::Stats)))
             continue;
-        const auto description = mode == pageNavigation::MenuView::None
-                ? strings::key("settings.menu_view_none_description")
-                : mode == pageNavigation::MenuView::Seek
-                ? strings::key("settings.menu_view_seek_description")
-                : strings::key("settings.menu_view_stats_description");
         if (mode == pageNavigation::menuView(preferences))
             current = options.size();
         modes.append(mode);
-        options.append({ "menuView_" + pageNavigation::value(mode), menuViewLabel(mode),
-                         strings::get(description) });
+        const auto label = mode == pageNavigation::MenuView::Minimal
+                ? strings::get("settings.menu_view_minimal_default")
+                : menuViewLabel(mode);
+        options.append(
+                { "menuView_" + pageNavigation::value(mode), label, menuViewDescription(mode) });
     }
     openChoicePopup(menuViewPopup, "menuView", strings::get("settings.default_menu_view"),
                     strings::get("settings.default_menu_view_description"), options, current,

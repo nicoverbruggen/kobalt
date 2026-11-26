@@ -46,11 +46,13 @@ public:
 
     void setPreviewDismissible(bool dismissible) { previewDismissible = dismissible; }
 
-    void setLinksAction(const QString &label);
-    void setReturnAction(const QString &label, const QString &note);
+    void setLinksAction(const QString &label, const QString &compact = {});
+    void setReturnAction(const QString &label, const QString &note, const QString &compact = {});
     // Shows beside Return when both actions fit without shortening their labels.
     void setImageAction(const QString &label);
     void setBarVisible(bool visible);
+    void setActionsAttached(bool attached);
+    int attachedActionsHeight() const;
 
     bool hasActions() const { return actionsHeight() > 0; }
 
@@ -94,7 +96,19 @@ private:
     CaptionButton *linksAction, *returnAction, *imageAction;
     QPushButton *stay, *dismissImage;
     QString imageLabel;
-    QString requestedLinksLabel, requestedReturnLabel, requestedReturnNote, requestedImageLabel;
+
+    struct ActionLabels
+    {
+        QString full, compact;
+
+        bool operator!=(const ActionLabels &other) const
+        {
+            return full != other.full || compact != other.compact;
+        }
+    };
+
+    ActionLabels linksLabels, returnLabels, requestedLinksLabels, requestedReturnLabels;
+    QString requestedReturnNote, requestedImageLabel;
     QTimer renderTimer;
     QVector<QPair<int, QString>> chapters;
     QVector<int> bookmarkedPages;
@@ -121,6 +135,7 @@ private:
     int firstMainPage = 0, lastMainPage = 0;
     bool chapterBar = false, currentPageBookmarked = false;
     bool chapterJumps = false, barVisible = true, relocating = false, overviewExpanded = false;
+    bool actionsAttached = false;
     void choose(int page);
     void step(int direction);
     void updateButtons();

@@ -2474,10 +2474,11 @@ void Reader::connectPageInput()
         const auto action = tapZones::action(layout, x, y);
         const bool menuTap = action == tapZones::Action::Menu;
         if (topControls->isVisible() || choices->isVisible()) {
-            // Panels can cover the middle of a device preview. Any tap on
-            // the exposed page closes the panel and returns to reading.
-            if (!devicePreview || menuTap || appearanceEdit.panelOpen() || chapterGraph->isVisible()
-                || lightPopup->isVisible()) {
+            const bool basicMenu =
+                    !seekOpen && !sheetOpen() && !readingToolOpen() && !bookmarkList->isVisible();
+            // Page-turn tap zones only matter here for the panels that use them.
+            if (basicMenu || !devicePreview || menuTap || appearanceEdit.panelOpen()
+                || chapterGraph->isVisible() || lightPopup->isVisible()) {
                 flashAfterMenu = true;
                 dismissControls();
             }

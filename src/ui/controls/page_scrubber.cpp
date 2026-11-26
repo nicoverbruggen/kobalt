@@ -924,15 +924,16 @@ int PageScrubber::actionsHeight() const
     return actions->isHidden() ? 0 : actions->height();
 }
 
-void PageScrubber::setLinksAction(const QString &label)
+void PageScrubber::setLinksAction(const QString &label, const QString &compact)
 {
-    requestedLinksLabel = label;
+    requestedLinksLabels = { label, compact };
     syncActions();
 }
 
-void PageScrubber::setReturnAction(const QString &label, const QString &note)
+void PageScrubber::setReturnAction(const QString &label, const QString &note,
+                                   const QString &compact)
 {
-    requestedReturnLabel = label;
+    requestedReturnLabels = { label, compact };
     requestedReturnNote = note;
     syncActions();
 }
@@ -950,16 +951,15 @@ void PageScrubber::syncActions()
     if (chapterBar && selecting() && !ready && !preview.isNull())
         return;
     bool changed = false;
-    if (linksAction->text() != requestedLinksLabel) {
-        linksAction->setText(requestedLinksLabel);
-        linksAction->setAccessibleName(requestedLinksLabel);
+    if (linksLabels != requestedLinksLabels) {
+        linksLabels = requestedLinksLabels;
+        linksAction->setAccessibleName(linksLabels.full);
         changed = true;
     }
-    if (returnAction->text() != requestedReturnLabel
-        || returnAction->caption() != requestedReturnNote) {
-        returnAction->setText(requestedReturnLabel);
+    if (returnLabels != requestedReturnLabels || returnAction->caption() != requestedReturnNote) {
+        returnLabels = requestedReturnLabels;
         returnAction->setCaption(requestedReturnNote);
-        returnAction->setAccessibleName(requestedReturnLabel);
+        returnAction->setAccessibleName(returnLabels.full);
         returnAction->setAccessibleDescription(requestedReturnNote);
         changed = true;
     }
@@ -982,24 +982,44 @@ void PageScrubber::setBarVisible(bool visible)
     arrange();
 }
 
+void PageScrubber::setActionsAttached(bool attached)
+{
+    if (actionsAttached == attached)
+        return;
+    actionsAttached = attached;
+    const int inset = attached ? int(scrubber::gap) : int(scrubber::actionTop);
+    const int bottomInset = attached ? inset : 0;
+    const int border = metrics::control::border;
+    for (auto *button : { stay, dismissImage })
+        button->setContentsMargins(0, inset + border, 0, bottomInset + border);
+    arrange();
+}
+
+int PageScrubber::attachedActionsHeight() const
+{
+    return hasActions() ? int(scrubber::actionHeight) + 2 * int(scrubber::gap) : 0;
+}
+
 void PageScrubber::arrange()
 {
     const int edge = metrics::control::border;
-    const bool hasLinks = !linksAction->text().isEmpty(),
-               hasReturn = !returnAction->text().isEmpty();
-    const int idealLinks = hasLinks ? linksAction->sizeHint().width() + 2 * edge : 0;
-    const int idealReturn = hasReturn ? returnAction->sizeHint().width() + edge : 0;
+    const bool hasLinks = !linksLabels.full.isEmpty(), hasReturn = !returnLabels.full.isEmpty();
+    const auto actionWidth = [](const QString &label, int border) {
+        return label.isEmpty() ? 0 : CaptionButton::compactActionWidth(label) + border;
+    };
+    const int fullLinks = actionWidth(linksLabels.full, 2 * edge);
+    const int fullReturn = actionWidth(returnLabels.full, edge);
     const int closeWidth = hasReturn ? int(scrubber::closeWidth) : 0;
     const int gap = hasLinks && hasReturn ? int(scrubber::gap) : 0;
     const int idealImage = imageLabel.isEmpty()
             ? 0
             : imageAction->sizeHint().width() + edge + int(scrubber::closeWidth);
     const int imageGap = hasLinks || hasReturn ? int(scrubber::gap) : 0;
-    const int available = qMax(0, width() - 2 * int(scrubber::gap));
+    const int inset = actionsAttached ? int(metrics::chrome::inset) : int(scrubber::gap);
+    const int available = qMax(0, width() - 2 * inset);
     const bool hasImage = idealImage
             && (!(hasLinks || hasReturn)
-                || idealImage + imageGap + idealLinks + gap + idealReturn + closeWidth
-                        <= available);
+                || idealImage + imageGap + fullLinks + gap + fullReturn + closeWidth <= available);
     const int imageWidth = hasImage ? qMin(idealImage, available) : 0;
     const int imageSpace = hasImage ? imageWidth + imageGap : 0;
     const int button = metrics::chrome::cellWidth;
@@ -1033,14 +1053,15 @@ void PageScrubber::arrange()
     overviewLabel->setGeometry(
             x, overview->geometry().bottom() + 1 - int(scrubber::overviewBottomPadding), trackWidth,
             scrubber::rangeLabelHeight);
-    const int inset = metrics::control::sliderInset;
-    const int endpointWidth = qMax(1, (trackWidth - 2 * inset) / 4);
+    const int sliderInset = metrics::control::sliderInset;
+    const int endpointWidth = qMax(1, (trackWidth - 2 * sliderInset) / 4);
     for (auto *label : { rangeStart, overviewStart }) {
-        label->setGeometry(x + inset, label == rangeStart ? rangeLabel->y() : overviewLabel->y(),
+        label->setGeometry(x + sliderInset,
+                           label == rangeStart ? rangeLabel->y() : overviewLabel->y(),
                            endpointWidth, scrubber::rangeLabelHeight);
     }
     for (auto *label : { rangeEnd, overviewEnd }) {
-        label->setGeometry(x + trackWidth - inset - endpointWidth,
+        label->setGeometry(x + trackWidth - sliderInset - endpointWidth,
                            label == rangeEnd ? rangeLabel->y() : overviewLabel->y(), endpointWidth,
                            scrubber::rangeLabelHeight);
     }
@@ -1054,17 +1075,42 @@ void PageScrubber::arrange()
     rangeEnd->setVisible(barVisible && !chapterBar);
     overviewStart->setVisible(mapVisible);
     overviewEnd->setVisible(mapVisible);
-    const int rowHeight = hasImage || hasLinks || hasReturn
-            ? int(scrubber::actionTop + scrubber::actionHeight)
-            : 0;
+    const int top = actionsAttached ? int(scrubber::gap) : int(scrubber::actionTop);
+    const int bottomGap = actionsAttached ? int(scrubber::gap) : 0;
+    const int body = scrubber::actionHeight;
+    const int rowHeight = hasImage || hasLinks || hasReturn ? top + body + bottomGap : 0;
     const int room = qMax(0, available - imageSpace - closeWidth - gap);
+    const auto linksWidthFor = [room](int links, int returning) {
+        const int total = links + returning;
+        return total ? qMin(links, room * links / total) : 0;
+    };
+    const int fullLinksBudget = linksWidthFor(fullLinks, fullReturn);
+    const int fullReturnBudget = room - fullLinksBudget;
+    const int widthAllowance = metrics::control::padding;
+    const bool compactLinks =
+            !linksLabels.compact.isEmpty() && fullLinksBudget + widthAllowance < fullLinks;
+    const auto &linksText = compactLinks ? linksLabels.compact : linksLabels.full;
+    const auto &returnText =
+            !returnLabels.compact.isEmpty() && fullReturnBudget + widthAllowance < fullReturn
+            ? returnLabels.compact
+            : returnLabels.full;
+    linksAction->setText(linksText);
+    returnAction->setText(returnText);
+    const int idealLinks = actionWidth(linksText, 2 * edge);
+    const int idealReturn = actionWidth(returnText, edge);
     const int labels = idealLinks + idealReturn;
-    const int linksWidth = labels ? qMin(idealLinks, room * idealLinks / labels) : 0;
-    const int returnWidth = labels ? qMin(idealReturn, room - linksWidth) : 0;
-    const int groupWidth = imageSpace + linksWidth + gap + returnWidth + closeWidth;
-    const int groupTop = panelBounds().top() - rowHeight - int(scrubber::gap);
+    // Add padding only after the labels have room.
+    const int maxReturnPadding = (hasLinks || hasImage ? 1 : 2) * int(scrubber::padding);
+    const int returnPadding = hasReturn ? qBound(0, room - labels, maxReturnPadding) : 0;
+    const int linksPadding =
+            compactLinks ? qBound(0, room - labels - returnPadding, int(scrubber::padding)) : 0;
+    const int linksWidth = linksWidthFor(idealLinks, idealReturn) + linksPadding;
+    const int returnWidth = labels ? qMin(idealReturn + returnPadding, room - linksWidth) : 0;
+    const int usedWidth = imageSpace + linksWidth + gap + returnWidth + closeWidth;
+    const int groupWidth = actionsAttached ? available : usedWidth;
+    const int groupTop =
+            panelBounds().top() - rowHeight - (actionsAttached ? 0 : int(scrubber::gap));
     actions->setGeometry((width() - groupWidth) / 2, groupTop, groupWidth, rowHeight);
-    const int top = scrubber::actionTop, body = scrubber::actionHeight;
     const int imageClose = hasImage ? qMin(imageWidth, int(scrubber::closeWidth)) : 0;
     const int imageButton = imageWidth - imageClose;
     imageAction->setGeometry(edge, top + edge, qMax(0, imageButton - edge), body - 2 * edge);
@@ -1072,7 +1118,8 @@ void PageScrubber::arrange()
     dismissImage->setGeometry(imageButton, 0, qMax(0, imageClose - edge), rowHeight);
     linksAction->setGeometry(imageSpace + edge, top + edge, qMax(0, linksWidth - 2 * edge),
                              body - 2 * edge);
-    const int returnLeft = imageSpace + linksWidth + gap;
+    const int returnLeft =
+            actionsAttached ? groupWidth - returnWidth - closeWidth : imageSpace + linksWidth + gap;
     returnAction->setGeometry(returnLeft + edge, top + edge, qMax(0, returnWidth - edge),
                               body - 2 * edge);
     returnAction->setRule({});
@@ -1316,8 +1363,7 @@ bool PageScrubber::event(QEvent *event)
     // The action buttons have manual geometry. A new typeface can change
     // their preferred widths even when the scrubber itself hasn't resized.
     if (event->type() == QEvent::FontChange
-        && !(requestedLinksLabel.isEmpty() && requestedReturnLabel.isEmpty()
-             && imageLabel.isEmpty()))
+        && !(linksLabels.full.isEmpty() && returnLabels.full.isEmpty() && imageLabel.isEmpty()))
         arrange();
     return pointerEvent(event) || QWidget::event(event);
 }

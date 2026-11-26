@@ -2281,15 +2281,21 @@ void chapterGroups(Fixture &fixture, const QString &name = {})
     QVERIFY(groups);
     QCOMPARE(groups->caption(), strings::get("settings.chapter_groups_current").toUpper());
     QVERIFY(fixture.widget("settingsTapZones")->y()
+            < fixture.widget("settingsControlsMenuHeading")->y());
+    QVERIFY(fixture.widget("settingsControlsMenuHeading")->y()
+            < fixture.widget("settingsDefaultMenuView")->y());
+    QVERIFY(fixture.widget("settingsDefaultMenuView")->y()
+            < fixture.widget("settingsControlsLinksHeading")->y());
+    QVERIFY(fixture.widget("settingsAnnotationInteraction")->y()
             < fixture.widget("settingsControlsChapterListHeading")->y());
     QVERIFY(fixture.widget("settingsControlsChapterListHeading")->y() < groups->y());
-    QVERIFY(groups->y() < fixture.widget("settingsControlsLinksHeading")->y());
     QVERIFY(fixture.widget("settingsControlsLinksHeading")->y()
             < fixture.widget("settingsTappableLinks")->y());
     QVERIFY(!fixture.widget("showLinkIndicator"));
     QVERIFY(!fixture.widget("linkIndicator"));
     if (!name.isEmpty())
         capturePages(fixture, name + "-settings-chapter-navigation", "settingsOptions");
+    QVERIFY(fixture.reveal(groups));
     QVERIFY(fixture.press("settingsChapterGroups"));
     QTRY_VERIFY(fixture.visible("settingsChapterGroupsPopup"));
     QVERIFY(fixture.widget("settingsChapterGroups_current")->property("checked").toBool());
@@ -3935,11 +3941,11 @@ void checkHeaderFooterSizes(int preset, bool dark)
     using namespace headerfooter;
     Fixture fixture(dark);
     QVERIFY(fixture.prepared);
-    if (phonePreset(preset)) {
-        auto preferences = storage::readJson(fixture.paths.preferences());
+    auto preferences = storage::readJson(fixture.paths.preferences());
+    if (phonePreset(preset))
         preferences[headerfooter::presetKey] = "default";
-        QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
-    }
+    preferences["default_menu_view"] = "none";
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
     selectPreview(fixture, preset);
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
     fixture.window.openBook(book);
@@ -3948,6 +3954,7 @@ void checkHeaderFooterSizes(int preset, bool dark)
                 && !fixture.state().value("preview_busy").toBool());
     openPrologueBody(fixture);
     QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.visible("readingMenuProgress"));
     QVERIFY(fixture.press("navigationLayout"));
     QVERIFY(fixture.press("headerFooter"));
     QTRY_VERIFY(fixture.visible("headerFooterView"));
@@ -4234,6 +4241,185 @@ void checkHeaderFooterSizes(int preset, bool dark)
     QVERIFY(!page->chrome.headerEnabled && page->chrome.footerEnabled);
     QCOMPARE(page->chrome.headerSize, maximumSize);
     QCOMPARE(page->chrome.footerSize, maximumSize);
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.visible("readingMenuControlsTop"));
+    QVERIFY(fixture.visible("readingMenuProgress"));
+}
+
+// The plain menu shows the current book progress and hides it when a panel opens.
+void checkMenuBookProgress(int preset, bool dark)
+{
+    Fixture fixture(dark);
+    QVERIFY(fixture.prepared);
+    selectPreview(fixture, preset);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    openPrologueBody(fixture);
+
+    auto *strip = fixture.widget("readingMenuProgress");
+    auto *toolbar = fixture.widget("readingMenuControlsTop");
+    auto *tabs = fixture.widget("bottomNavigation");
+    QVERIFY(strip && toolbar && tabs && !strip->isVisible());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(toolbar->isVisible() && tabs->isVisible() && !strip->isVisible());
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsControls"));
+    QVERIFY(revealSettingsOption(fixture, "settingsDefaultMenuView"));
+    QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-settings-reading-menu"));
+    QVERIFY(fixture.press("settingsDefaultMenuView"));
+    QTRY_VERIFY(fixture.visible("menuView_minimal"));
+    QVERIFY(fixture.widget("menuView_minimal")->property("checked").toBool());
+    QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-settings-menu-style"));
+    QVERIFY(fixture.press("menuView_none"));
+    QTRY_VERIFY(!fixture.visible("menuViewPopup"));
+    QTRY_COMPARE(
+            storage::readJson(fixture.paths.preferences()).value("default_menu_view").toString(),
+            QString("none"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel") && !toolbar->isVisible());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(strip->isVisible());
+    QCOMPARE(tabs->geometry().topLeft(), strip->geometry().bottomLeft() + QPoint(0, 1));
+    QCOMPARE(strip->width(), tabs->width());
+    auto *scrubber = dynamic_cast<ui::PageScrubber *>(fixture.widget("pageScrubber"));
+    QVERIFY(scrubber && scrubber->geometry().bottom() > strip->y());
+    QVERIFY(scrubber->geometry().bottom() < strip->geometry().bottom());
+    QTRY_VERIFY(strip->accessibleName().startsWith(QStringLiteral("PAGE ")));
+    QVERIFY(strip->accessibleName().endsWith(QLatin1Char('%')));
+    const auto image = strip->grab().toImage();
+    const int heavyRule = ui::metrics::chrome::heavyRule;
+    const int thinRule = ui::metrics::control::border;
+    const auto ink = strip->palette().color(QPalette::WindowText);
+    QCOMPARE(image.pixelColor(1, 0), ink);
+    QCOMPARE(image.pixelColor(1, heavyRule - 1), ink);
+    QCOMPARE(image.pixelColor(1, heavyRule), strip->palette().color(QPalette::Window));
+    QCOMPARE(image.pixelColor(1, image.height() - 1), strip->palette().color(QPalette::Window));
+    const int rail = scrubber->geometry().bottom() + 1 - strip->y() + ui::px(6);
+    QCOMPARE(image.pixelColor(0, rail), ink);
+    QCOMPARE(image.pixelColor(image.width() - 1, rail), ui::dividerColor(strip));
+    const auto paper = strip->palette().color(QPalette::Window);
+    bool chapterBreak = false;
+    for (int x = 1; x < image.width() - 1 && !chapterBreak; ++x)
+        chapterBreak = image.pixelColor(x, rail) == paper;
+    QVERIFY(chapterBreak);
+    const auto menuFrame = fixture.window.readerWindow()->grab().toImage();
+    QCOMPARE(menuFrame.pixelColor(1, toolbar->geometry().bottom()), ink);
+    QCOMPARE(menuFrame.pixelColor(1, tabs->y()), ui::dividerColor(tabs));
+    QCOMPARE(menuFrame.pixelColor(1, tabs->y() + thinRule - 1), ui::dividerColor(tabs));
+    QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-menu-book-progress"));
+
+    auto *returnAction = qobject_cast<QPushButton *>(fixture.widget("scrubberReturn"));
+    auto *linksAction = qobject_cast<QPushButton *>(fixture.widget("scrubberLinks"));
+    QVERIFY(returnAction && returnAction->isVisible() && linksAction);
+    const auto fullReturn = strings::get("reader.return_page").arg(1);
+    const auto fullLinks = strings::get("reader.highlight_links").arg(3);
+    const auto compactLinks = strings::get("reader.highlight_links_short");
+    QCOMPARE(returnAction->text(), fullReturn);
+    scrubber->setLinksAction(fullLinks, phonePreset(preset) ? compactLinks : QString());
+    QVERIFY(linksAction->isVisible());
+    QCOMPARE(linksAction->text(), preset == 3 ? compactLinks : fullLinks);
+    QCOMPARE(returnAction->text(),
+             preset == 3 ? strings::get("search_panel.page_number").arg(1) : fullReturn);
+    QCOMPARE(linksAction->accessibleName(), fullLinks);
+    QCOMPARE(returnAction->accessibleName(), fullReturn);
+    QCOMPARE(linksAction->mapTo(strip->parentWidget(), QPoint()).x(),
+             int(ui::metrics::chrome::inset + ui::metrics::control::border));
+    const auto *dismiss = fixture.widget("scrubberStay");
+    QVERIFY(dismiss && dismiss->isVisible());
+    QCOMPARE(dismiss->mapTo(strip->parentWidget(), QPoint(dismiss->width(), 0)).x(),
+             strip->width() - int(ui::metrics::chrome::inset + ui::metrics::control::border));
+    QVERIFY(strip->geometry().contains(
+            QRect(returnAction->mapTo(strip->parentWidget(), QPoint()), returnAction->size())));
+    const auto pairedFrame = fixture.window.readerWindow()->grab().toImage();
+    for (const auto *action : { linksAction, returnAction }) {
+        const auto edge = action->mapTo(strip->parentWidget(), QPoint(ui::px(8), -1));
+        QCOMPARE(pairedFrame.pixelColor(edge), ink);
+    }
+    if (preset == 3)
+        QCOMPARE(linksAction->width(),
+                 linksAction->sizeHint().width() + int(ui::metrics::scrubber::padding));
+    QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-menu-paired-actions"));
+    if (!captureDirectory.isEmpty()) {
+        scrubber->setReturnAction({}, {});
+        QVERIFY(linksAction->isVisible() && !returnAction->isVisible());
+        QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-menu-highlight-action"));
+        scrubber->setReturnAction(
+                fullReturn, {},
+                phonePreset(preset) ? strings::get("search_panel.page_number").arg(1) : QString());
+    }
+    scrubber->setLinksAction({});
+    QCOMPARE(returnAction->text(), fullReturn);
+
+    for (const char *tab : { "navigationSeek", "navigationStats", "navigationChapters" }) {
+        QVERIFY(fixture.press(tab));
+        QTRY_VERIFY(!strip->isVisible());
+        QVERIFY(fixture.press(tab));
+        QTRY_VERIFY(strip->isVisible());
+    }
+    const auto position = strip->accessibleName();
+    auto *reader = fixture.window.readerWindow();
+    auto *page = fixture.widget("readingPage");
+    QVERIFY(page);
+    const auto passage = fixture.state().value("position");
+    for (int tenth : { 1, 5, 9 }) {
+        const QPoint tap(page->width() * tenth / 10, page->height() / 2);
+        QVERIFY(reader->childAt(page->mapTo(reader, tap)) == page);
+        QVERIFY(fixture.click(page, tap));
+        QVERIFY2(!toolbar->isVisible(), qPrintable(QString("Tap at %1% width").arg(tenth * 10)));
+        QCOMPARE(fixture.state().value("position"), passage);
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(strip->isVisible());
+    }
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(!strip->isVisible());
+    QVERIFY(fixture.turnPage(1));
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(strip->isVisible() && strip->accessibleName() != position);
+
+    if (!captureDirectory.isEmpty()) {
+        QVERIFY(fixture.press("navigationChapters"));
+        for (int page = 0; page < 5 && !fixture.visible("chapter5"); ++page)
+            QVERIFY(fixture.press("contentsNext"));
+        QVERIFY(fixture.press("chapter5"));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool() && !toolbar->isVisible());
+        advanceIntoBody(fixture);
+        QVERIFY(fixture.press("readingPage"));
+    }
+    QTRY_VERIFY(fixture.visible("scrubberStay"));
+    const int withActions = strip->height();
+    QVERIFY(fixture.press("scrubberStay"));
+    QTRY_VERIFY(strip->isVisible() && !scrubber->isVisible());
+    QCOMPARE(withActions - strip->height(),
+             int(ui::metrics::scrubber::actionHeight) + 2 * int(ui::metrics::scrubber::gap)
+                     + ui::px(6) - ui::px(22));
+    const auto emptyPanel = strip->grab().toImage();
+    QCOMPARE(emptyPanel.pixelColor(1, 0), ink);
+    QCOMPARE(emptyPanel.pixelColor(emptyPanel.width() - 1, heavyRule), paper);
+    QCOMPARE(emptyPanel.pixelColor(emptyPanel.width() - 1, heavyRule + ui::px(22)),
+             ui::dividerColor(strip));
+    QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-menu-progress-no-actions"));
+
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsControls"));
+    QVERIFY(revealSettingsOption(fixture, "settingsDefaultMenuView"));
+    QVERIFY(fixture.press("settingsDefaultMenuView"));
+    QTRY_VERIFY(fixture.widget("menuView_minimal"));
+    QVERIFY(fixture.press("menuView_minimal"));
+    QTRY_VERIFY(!fixture.visible("menuViewPopup"));
+    QTRY_COMPARE(
+            storage::readJson(fixture.paths.preferences()).value("default_menu_view").toString(),
+            QString("minimal"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel") && !toolbar->isVisible());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(toolbar->isVisible() && tabs->isVisible() && !strip->isVisible());
+    QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-menu-minimal"));
+    QVERIFY(fixture.press("navigationSeek"));
+    QTRY_VERIFY(fixture.visible("bookPosition"));
+    QVERIFY(fixture.press("navigationStats"));
+    QTRY_VERIFY(fixture.visible("chapterGraph") && !strip->isVisible());
 }
 } // namespace
 
@@ -5281,15 +5467,20 @@ void checkImageViewer(int preset, bool dark, bool screenshots)
     QTRY_VERIFY(fixture.visible("scrubberReturn"));
     auto *suggestion = fixture.widget("scrubberImage");
     auto *returnButton = fixture.widget("scrubberReturn");
-    const bool bothFit = suggestion->sizeHint().width() + returnButton->sizeHint().width()
-                    + 2 * int(ui::metrics::scrubber::closeWidth)
-                    + 2 * int(ui::metrics::control::border) + 3 * int(ui::metrics::scrubber::gap)
-            <= fixture.widget("pageScrubber")->width();
+    const int returnWidth = returnButton->sizeHint().width();
+    const int actionsWidth = suggestion->sizeHint().width() + returnWidth
+            + 2 * int(ui::metrics::scrubber::closeWidth) + 2 * int(ui::metrics::control::border)
+            + 2 * int(ui::metrics::chrome::inset) + int(ui::metrics::scrubber::gap);
+    const int spare = fixture.widget("pageScrubber")->width() - actionsWidth;
+    const bool bothFit = spare >= 0;
     QCOMPARE(suggestion->isVisible(), bothFit);
     if (bothFit) {
         QVERIFY(suggestion->geometry().right() < returnButton->x());
         QVERIFY(suggestion->width() >= suggestion->sizeHint().width());
-        QVERIFY(returnButton->width() >= returnButton->sizeHint().width());
+        QCOMPARE(returnButton->width(),
+                 returnWidth + qMin(spare, int(ui::metrics::scrubber::padding)));
+    } else {
+        QCOMPARE(returnButton->width(), returnWidth + 2 * int(ui::metrics::scrubber::padding));
     }
     if (screenshots)
         QVERIFY(capture(fixture, name + "-image-viewer-entry"));
@@ -11872,6 +12063,15 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         checkHeaderFooterSizes(preset, dark);
     }
 
+    void menuBookProgress_data() { screenshotVariants(); }
+
+    void menuBookProgress()
+    {
+        QFETCH(int, preset);
+        QFETCH(bool, dark);
+        checkMenuBookProgress(preset, dark);
+    }
+
     // Checks selecting the percentage-only battery field in the paged chooser and its persistence after reopening.
     void batteryPercentageOnly_data() { bookmarks_data(); }
 
@@ -16643,10 +16843,10 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         saved["dense_stats_chart"] = true;
         saved["navigation_bar_buttons"] = "pages";
         QVERIFY(storage::writeJson(fixture.paths.preferences(), saved));
-        const char *keys[] = { "disable_navigate",  "disable_stats",
-                               "disable_kosync",    "disable_annotations",
-                               "disable_bookmarks", "disable_highlight_links",
-                               "disable_words" };
+        const char *keys[] = { "disable_navigate",           "disable_stats",
+                               "disable_menu_book_progress", "disable_kosync",
+                               "disable_annotations",        "disable_bookmarks",
+                               "disable_highlight_links",    "disable_words" };
         for (int pass = 0; pass < 2; ++pass) {
             QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
             fixture.window.openBook(path);
@@ -16659,6 +16859,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                 QVERIFY(!fixture.visible("readingMenuAnnotate"));
                 QVERIFY(!fixture.visible("readingMenuBookmarks"));
                 QVERIFY(!fixture.visible("scrubberLinks"));
+                QVERIFY(!fixture.visible("readingMenuProgress"));
             }
             QVERIFY(fixture.press("readingMenuSettings"));
             QVERIFY(fixture.press("settingsSystem"));
@@ -16666,7 +16867,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             auto *featuresButton =
                     static_cast<ui::CaptionButton *>(fixture.widget("settingsDisabledFeatures"));
             const QString allHidden =
-                    "Navigation, Stats, Activity, KOSync, Annotations, Bookmarks, Highlight links, My Words";
+                    "Navigation, Stats, Activity, Reading menu progress, KOSync, Annotations, "
+                    "Bookmarks, Highlight links, My Words";
             QCOMPARE(featuresButton->caption(), pass ? allHidden : QString("None"));
             QVERIFY(fixture.press("settingsDisabledFeatures"));
             QTRY_VERIFY(fixture.visible("settingsDisabledFeaturesPopup"));
@@ -16714,7 +16916,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                 QVERIFY(fixture.window.readerWindow()->grab().save(output + "/controls.png"));
             }
             QCOMPARE(fixture.widget("settingsControlsNavigationBarHeading")->isHidden(), pass == 0);
-            QCOMPARE(fixture.widget("settingsControlsMenuHeading")->isHidden(), pass == 0);
+            QVERIFY(!fixture.widget("settingsControlsMenuHeading")->isHidden());
             QVERIFY(fixture.press("settingsClose"));
             QTRY_VERIFY(!fixture.visible("settingsPanel"));
             QTRY_VERIFY(!fixture.state().value("busy").toBool());
@@ -16731,8 +16933,18 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QCOMPARE(fixture.visible("readingMenuAnnotate"), pass == 1);
             QCOMPARE(fixture.visible("readingMenuBookmarks"), pass == 1);
             QCOMPARE(fixture.visible("scrubberLinks"), pass == 1);
+            QVERIFY(!fixture.visible("readingMenuProgress"));
+            if (!pass) {
+                const auto *toolbar = fixture.widget("readingMenuControlsTop");
+                const auto *tabs = fixture.widget("bottomNavigation");
+                const auto frame = fixture.window.readerWindow()->grab().toImage();
+                QCOMPARE(frame.pixelColor(1, toolbar->geometry().bottom()),
+                         toolbar->palette().color(QPalette::WindowText));
+                QCOMPARE(frame.pixelColor(1, tabs->y()),
+                         tabs->palette().color(QPalette::WindowText));
+            }
             const auto preferences = storage::readJson(fixture.paths.preferences());
-            QCOMPARE(preferences.value("default_menu_view").toString(), QString("none"));
+            QCOMPARE(preferences.value("default_menu_view").toString(), QString("minimal"));
             QVERIFY(!preferences.value("dense_stats_chart").toBool());
             QVERIFY(!preferences.contains("navigation_bar_buttons"));
             fixture.window.readerWindow()->close();
@@ -20313,8 +20525,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(fixture.visible("bottomNavigation"));
         if (!defaultNavigate) {
             auto *bar = fixture.widget("bottomNavigation");
-            QCOMPARE(bar->grab().toImage().pixelColor(bar->width() / 2, 0),
-                     bar->palette().color(QPalette::WindowText));
+            QVERIFY(fixture.visible("readingMenuProgress"));
+            QCOMPARE(bar->grab().toImage().pixelColor(bar->width() / 2, 0), ui::dividerColor(bar));
             QVERIFY(fixture.press("navigationSeek"));
         }
         QTRY_VERIFY(fixture.visible("bookPosition"));
@@ -21750,6 +21962,15 @@ private slots:
         QFETCH(int, preset);
         QFETCH(bool, dark);
         checkHeaderFooterSizes(preset, dark);
+    }
+
+    void menuBookProgress_data() { screenshotVariants(); }
+
+    void menuBookProgress()
+    {
+        QFETCH(int, preset);
+        QFETCH(bool, dark);
+        checkMenuBookProgress(preset, dark);
     }
 
     void publisherFontDefault_data() { screenshotVariants(); }

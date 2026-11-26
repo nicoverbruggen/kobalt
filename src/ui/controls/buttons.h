@@ -233,6 +233,7 @@ public:
     CaptionButton(ControlIcon icon, QWidget *parent);
     CaptionButton(Presentation presentation, QWidget *parent);
     QSize sizeHint() const override;
+    static int compactActionWidth(const QString &label);
 
     Presentation presentation() const { return mode; }
 

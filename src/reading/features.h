@@ -2,12 +2,23 @@
 #include <QJsonObject>
 
 namespace kobalt::features {
-inline constexpr const char *keys[] = { "disable_navigate",        "disable_stats",
-                                        "disable_annotations",     "disable_bookmarks",
-                                        "disable_kosync",          "disable_words",
-                                        "disable_highlight_links", "disable_activity" };
+inline constexpr const char *keys[] = {
+    "disable_navigate",        "disable_stats",    "disable_annotations",
+    "disable_bookmarks",       "disable_kosync",   "disable_words",
+    "disable_highlight_links", "disable_activity", "disable_menu_book_progress"
+};
 
-enum Feature { Navigate, Stats, Annotations, Bookmarks, Kosync, Words, HighlightLinks, Activity };
+enum Feature {
+    Navigate,
+    Stats,
+    Annotations,
+    Bookmarks,
+    Kosync,
+    Words,
+    HighlightLinks,
+    Activity,
+    MenuBookProgress
+};
 
 // Settings > System > Developer. Debug mode shows the Debug tab, the debug
 // fields of the header and footer picker and the Fast rendering engine.
@@ -35,7 +46,7 @@ inline void normalize(QJsonObject &preferences)
     const auto view = preferences.value("default_menu_view").toString();
     if ((!enabled(preferences, Navigate) && view == "seek")
         || (!enabled(preferences, Stats) && view == "stats"))
-        preferences["default_menu_view"] = QStringLiteral("none");
+        preferences["default_menu_view"] = QStringLiteral("minimal");
     if (!enabled(preferences, Navigate))
         preferences.remove("navigation_bar_buttons");
     if (!enabled(preferences, Stats)) {

@@ -2518,9 +2518,12 @@ void Reader::syncLinkDiscovery()
     if (revealingLinks
         && (!available || revealedPosition != session->state().value("position").toString()))
         hideRevealedLinks();
-    pageScrubber->setLinksAction(available && !revealingLinks && topControls->isVisible()
-                                         ? strings::get("reader.highlight_links").arg(links.size())
-                                         : QString());
+    if (available && !revealingLinks && topControls->isVisible())
+        pageScrubber->setLinksAction(
+                strings::get("reader.highlight_links").arg(links.size()),
+                services.phoneLayout ? strings::get("reader.highlight_links_short") : QString());
+    else
+        pageScrubber->setLinksAction({});
     if (!revealingLinks)
         return;
 
@@ -2625,6 +2628,7 @@ void Reader::syncNavigation()
     const bool chromeSheet = !cover && headerFooterView && headerFooterView->isVisible();
     using Nav = kobalt::NavigationDestination;
     const bool zen = zenMode();
+    const auto menuStyle = pageNavigation::menuView(preferences);
     // Only Zen mode's reading stats use the estimates here.
     const bool zenStats = zen && preferences.value("zen_stats").toBool(false);
     const auto estimates = zenStats ? book->estimates() : decltype(book->estimates()){};
@@ -2661,22 +2665,41 @@ void Reader::syncNavigation()
                 && !kosyncDialog && !finishDialog && !imageTarget.isEmpty();
         pageScrubber->setImageAction(imageSuggestion ? strings::get("image.zoom_suggestion")
                                                      : QString());
-        QString returnText;
+        QString returnText, compactReturnText;
         if (linkReturnAvailable) {
             const auto &visit = linkHistory.last();
             const auto printed = publisherPagesEnabled() ? visit.printedPage : QString();
-            returnText = !printed.isEmpty() ? strings::get("reader.return_page").arg(printed)
-                    : visit.page >= 0
-                    ? strings::get(publisherPagesEnabled() ? "reader.return_screen"
-                                                           : "reader.return_page")
-                              .arg(visit.page + 1)
-                    : strings::get("reader.return_to_passage");
+            const auto number = !printed.isEmpty() ? printed
+                    : visit.page >= 0              ? QString::number(visit.page + 1)
+                                                   : QString();
+            if (number.isEmpty()) {
+                returnText = strings::get("reader.return_to_passage");
+            } else {
+                const bool screen = printed.isEmpty() && publisherPagesEnabled();
+                returnText = strings::get(screen ? "reader.return_screen" : "reader.return_page")
+                                     .arg(number);
+                if (services.phoneLayout)
+                    compactReturnText = strings::get(screen ? "reader.screen_number"
+                                                            : "search_panel.page_number")
+                                                .arg(number);
+            }
         }
-        pageScrubber->setReturnAction(returnText,
-                                      linkHistory.isEmpty() || linkHistory.last().chapter.isEmpty()
-                                              ? QString()
-                                              : strings::get("reader.jumped_from_chapter")
-                                                        .arg(linkHistory.last().chapter));
+        const auto returnNote = linkHistory.isEmpty() || linkHistory.last().chapter.isEmpty()
+                ? QString()
+                : strings::get("reader.jumped_from_chapter").arg(linkHistory.last().chapter);
+        pageScrubber->setReturnAction(returnText, returnNote, compactReturnText);
+        const bool showProgress = topControls->isVisible() && active < 0 && !zen
+                && menuStyle != pageNavigation::MenuView::Minimal
+                && features::enabled(preferences, features::MenuBookProgress) && !sheetOpen()
+                && !readingToolOpen() && !bookmarkList->isVisible() && !positionPromptOpen();
+        const bool havePage =
+                showProgress && (session->bookPages() > 0 || !currentPrintedPage().isEmpty());
+        auto progressCaption = havePage ? displayedBookPosition() : QString();
+        if (showProgress && !session->chapterTitle().isEmpty()) {
+            if (!progressCaption.isEmpty())
+                progressCaption += QStringLiteral(" · ");
+            progressCaption += session->chapterTitle();
+        }
         navigation->update(
                 size(),
                 { bottomControls,
@@ -2695,18 +2718,13 @@ void Reader::syncNavigation()
                   topActions,
                   general,
                   lightPopup,
-                  linkHistory.isEmpty() || linkHistory.last().chapter.isEmpty()
-                          ? QString()
-                          : strings::get("reader.jumped_from_chapter")
-                                    .arg(linkHistory.last().chapter),
+                  returnNote,
                   seekOpen && !zen,
                   zen ? -1
-                          : pageNavigation::menuView(preferences) == pageNavigation::MenuView::Seek
-                                  && navigateAvailable()
+                          : menuStyle == pageNavigation::MenuView::Seek && navigateAvailable()
                           ? int(Nav::Seek)
-                          : pageNavigation::menuView(preferences) == pageNavigation::MenuView::Stats
-                          ? int(Nav::Stats)
-                          : -1,
+                          : menuStyle == pageNavigation::MenuView::Stats ? int(Nav::Stats)
+                                                                         : -1,
                   (isNarrowWidth(width(), ui::density())
                    || preferences.value("hide_tab_labels").toBool(false)),
                   navigateAvailable(),
@@ -2725,7 +2743,11 @@ void Reader::syncNavigation()
                           : int(qMax<qint64>(1, (estimates.chapterMilliseconds + 30000) / 60000)),
                   estimates.learningPace,
                   !features::enabled(preferences, features::Bookmarks),
-                  searchPanel->isVisible() });
+                  searchPanel->isVisible(),
+                  showProgress ? session->mainPercent() : -1,
+                  progressCaption.toUpper(),
+                  showProgress ? session->mainProgress() : 0,
+                  showProgress ? session->chapterTicks() : QVector<double>{} });
         // The Zen menu leaves the page visible beside its groups, so the
         // header and footer hide while it is open. The page does not reflow.
         page->setStripsHidden(zen && topControls->isVisible());
@@ -2807,7 +2829,8 @@ void Reader::showControls()
             pageScrubber->cancel();
             openGraph();
             break;
-        case pageNavigation::MenuView::None:
+        case pageNavigation::MenuView::Standard:
+        case pageNavigation::MenuView::Minimal:
             break;
         }
     }

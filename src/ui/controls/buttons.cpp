@@ -511,11 +511,14 @@ QSize CaptionButton::sizeHint() const
     if (mode != Presentation::CompactAction) {
         return Button::sizeHint();
     }
-    const int gap = text().isEmpty() ? 0 : px(16);
-    return { interfaceTextWidth(text(), interfaceFont(metrics::chrome::labelText))
-                     + int(metrics::chrome::cellIcon) + gap + px(32)
-                     + int(metrics::control::padding),
-             metrics::scrubber::actionHeight };
+    return { compactActionWidth(text()), metrics::scrubber::actionHeight };
+}
+
+int CaptionButton::compactActionWidth(const QString &label)
+{
+    const int gap = label.isEmpty() ? 0 : px(16);
+    return interfaceTextWidth(label, interfaceFont(metrics::chrome::labelText))
+            + int(metrics::chrome::cellIcon) + gap + px(32) + int(metrics::control::padding);
 }
 
 namespace {

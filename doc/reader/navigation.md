@@ -22,6 +22,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
   - Navigate can open as soon as a page turn completes.
 
 - By default, tap the left third of the page to go back, the right third to go forward and anywhere along the full-height middle strip or the title to open the menus. The Mac e-reader previews use the same tap zones.
+- When the basic reading menu is open, tap anywhere on the exposed page to close it and stay on the current page.
 - Swipe left or right to turn pages. For books whose EPUB spine declares right-to-left page progression, the left third advances and the right third goes back; horizontal swipes also reverse. Explicit Next and Previous actions, keyboard arrows and hardware page buttons keep their usual meanings.
 - By default, hardware page buttons follow Nickel's button mapping and its invert setting.
   - Page buttons use the topmost open panel and its page arrows. This includes the sleep screen and text preset galleries, Chapters, Bookmarks, search results, dictionaries, footnotes, settings, font pickers, Stats, header/footer fields, acknowledgments and licenses.

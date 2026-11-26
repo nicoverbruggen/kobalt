@@ -10,10 +10,12 @@ The reader's return control combines the arrow and optically centered title in o
 ## Reading menu and Navigate
 
 - The reading menu has Chapters, Navigate, Text, Layout, Light and Stats tabs. Search is in the top toolbar.
-- Navigate shows the current page and its neighbors above the book-position bar. Tapping outside the thumbnails keeps them visible. When Default menu style is Default, tapping Navigate again closes the Navigate view and leaves the basic reading menu open. Tapping the middle thumbnail opens that page and closes the controls. Selecting another tab leaves Navigate.
-- Controls > Reading menu > Default menu style chooses Default, Navigate Mode or Stats Mode.
-  - Default opens the basic reading menu. Navigate Mode and Stats Mode hide their matching tab and show that view whenever the basic reading menu opens, including after closing Settings. Selecting another tab temporarily replaces the default view.
+- Navigate shows the current page and its neighbors above the book-position bar. Tapping outside the thumbnails keeps them visible. In Minimal and Standard, tapping Navigate again closes the Navigate view and leaves the reading menu open. Tapping the middle thumbnail opens that page and closes the controls. Selecting another tab leaves Navigate.
+- Controls > Reading menu > Default menu style lists Minimal (default), Standard, Navigate Mode and Stats Mode, in that order.
+  - Minimal keeps the toolbar, tabs and available reading actions. Standard adds the book progress panel.
+  - Navigate Mode and Stats Mode hide their matching tab and show that view whenever the reading menu opens, including after closing Settings. Selecting another tab temporarily replaces the default view.
   - Explicit thumbnail or pinned-Stats choices from older profiles carry over to this setting.
+- The Standard reading menu shows the current book page, chapter and progress above the tabs. Available reading actions sit above the full-width progress track. Chapter breaks mark the track when the book has been paginated. A heavy rule separates the panel from the reading area. Opening another panel hides book progress. To turn it off, check Reading menu progress under Settings > System > Hidden features.
 - Dots mark chapter starts. Minus and plus sit beside the whole-book map and zoom the detailed scrubber out and in around the current or previewed page.
 - Zoom uses 1×, 2×, 4×, 8×, 16×, 24× and 36× steps. A step is available only when its range contains at least 60 pages. Books with fewer than 120 laid-out pages show only the detailed scrubber. At 120 pages, 2× zoom covers 60 pages.
 - Books with more than 1,000 laid-out pages start at the first zoom step that shows at most 1,000 pages, usually between 500 and 1,000.
@@ -26,16 +28,16 @@ The reader's return control combines the arrow and optically centered title in o
 
 - Previous and Next sit beside the detailed scrubber, below the map and its zoom controls.
   - Double chevrons preview the previous or next chapter by default. Settings > Controls > Navigate panel > Button action switches between Page jumps and Chapter jumps. Page jumps use single chevrons. Navigate always shows page thumbnails and its navigation controls.
-  - Default menu style chooses whether Navigate opens with the reading menu; Default leaves it closed until you select the Navigate tab. These settings are saved for all books.
+  - Navigate Mode opens Navigate with the reading menu. In Minimal and Standard, select the Navigate tab to open it. These settings are saved for all books.
 
 - The page number, total page count and chapter title appear in a paper-colored strip at the top of the navigation panel, in smaller uppercase monospace.
   - With publisher page numbers enabled, the strip shows the publisher’s label without a layout total. Layout positions use “Screen”, and the chapter countdown uses “screens remaining”.
   - The disclosure cell uses the same background. Only the panel’s top edge has a heavy rule; thin rules separate the caption, map, detailed scrubber and tabs. During a preview they describe the selected page.
   - Highlight links and Return to page use buttons centered above that strip. Each button fits its icon and label in a compact row.
+  - On phones, a label that runs out of room uses Highlight or Page with the destination number. Layout positions use Screen when publisher page numbers are enabled.
   - The Return button adds a plain X with a taller touch target and a hairline separator to discard the return destination. Labels use optical alignment with their icons. Hairlines also separate the map’s zoom buttons from its track.
   - Both buttons have complete borders and a small gap below them, with or without the scrubber. Moving one page in the timeline reuses the overlapping thumbnails and loads only the newly exposed page. The thumbnails update together after that load.
   - The timeline uses an opaque paper background, white in light mode and black in dark mode, so book text does not show behind the cards. Bookmarked pages show the same ribbon shape as the reading page, including in the side thumbnails.
-  - The top toolbar never shows a page counter.
 
 - Dragging the main scrubber right moves forward through its visible page range.
   - The preview uses up to 90% of the available height and keeps the page proportions. Thumbnails include saved highlights with the same colors and overlap order as the reading page. The preview renders the selected page over an opaque paper background.

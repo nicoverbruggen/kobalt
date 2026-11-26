@@ -77,10 +77,16 @@ struct NavigationState
     // Without the Bookmarks feature, the Bookmarks tab opens annotations only.
     bool annotationsOnly = false;
     bool searchOpen = false;
+    int bookProgress = -1;
+    QString bookPageLabel;
+    double bookFraction = 0;
+    QVector<double> chapterTicks;
 };
 } // namespace kobalt
 
 namespace kobalt::reader {
+class MenuProgressStrip;
+
 // Navigation owns its tabs; reader panels retain their existing controls and actions.
 class BottomNavigation : public ui::Panel
 {
@@ -90,6 +96,7 @@ public:
     void select(int destination, bool enabled, bool lightAvailable);
     static int barHeight();
     void setPanelOpen(bool open);
+    void setProgressAttached(bool attached);
     void setTextFace(const QString &face);
     void setReturnLabel(const QString &label, const QString &note);
     void setLightTab(bool shown);
@@ -119,6 +126,7 @@ private:
     // Shows the labels unless the option hides them or one does not fit.
     void updateLabels();
     bool panelOpen = false;
+    bool progressAttached = false;
     bool labelsHidden = false;
     bool zen = false, zenAttached = false;
     bool zenAnnotating = false, zenBookmarksOpen = false, zenAnnotateAvailable = true,
@@ -189,7 +197,7 @@ public:
     void update(QSize size, const NavigationState &state);
     void updateSessionGeometry();
 
-    int navigationTop() const { return bar->y(); }
+    int navigationTop() const;
 
     bool isVisible() const { return bar->isVisible(); }
 
@@ -216,6 +224,7 @@ private:
     ui::Panel *toolbar;
     QLayout *toolbarRows;
     QWidget *exitAction, *rules, *settings, *bookmarks, *annotate, *upperEdge, *lowerEdge;
+    MenuProgressStrip *progressStrip;
     // Paper beside Zen mode's bottom group while Chapters or Bookmarks fills
     // the screen above it.
     QWidget *zenViewBase;

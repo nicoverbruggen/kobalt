@@ -222,7 +222,7 @@ QJsonObject cleanPreferences(QJsonObject preferences)
         preferences.remove(sessionTimeout::preferenceKey);
     choice("header_footer", { "default", "alternative_a", "alternative_b", "phone", "custom" });
     choice("ui_palette", { "grayscale", "blue", "sage", "sepia" });
-    choice("default_menu_view", { "none", "seek", "stats" });
+    choice("default_menu_view", { "none", "seek", "stats", "minimal" });
     choice("navigation_bar_buttons", { "chapters", "pages" });
     choice("chapter_groups", { "current", "all", "off" });
     choice("page_navigation", { "taps_and_swipes", "taps_only", "swipes_only", "buttons_only" });

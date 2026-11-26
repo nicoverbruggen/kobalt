@@ -9,8 +9,9 @@ inline constexpr BarButtons barButtonsModes[] = { BarButtons::Chapters, BarButto
 inline constexpr auto barButtonsKey = "navigation_bar_buttons";
 inline constexpr auto barVisibleKey = "show_navigation_bar";
 inline constexpr auto thumbnailsKey = "show_navigation_thumbnails";
-enum class MenuView { None, Seek, Stats };
-inline constexpr MenuView menuViews[] = { MenuView::None, MenuView::Seek, MenuView::Stats };
+enum class MenuView { Minimal, Standard, Seek, Stats };
+inline constexpr MenuView menuViews[] = { MenuView::Minimal, MenuView::Standard, MenuView::Seek,
+                                          MenuView::Stats };
 inline constexpr auto menuViewKey = "default_menu_view";
 
 inline QString value(MenuView mode)
@@ -20,9 +21,13 @@ inline QString value(MenuView mode)
         return QStringLiteral("seek");
     case MenuView::Stats:
         return QStringLiteral("stats");
-    default:
+    case MenuView::Minimal:
+        return QStringLiteral("minimal");
+    case MenuView::Standard:
+        // Keep the saved value of the former Default style.
         return QStringLiteral("none");
     }
+    return {};
 }
 
 inline MenuView menuView(const QJsonObject &preferences)
@@ -33,13 +38,13 @@ inline MenuView menuView(const QJsonObject &preferences)
                 return view;
             }
         }
-        return MenuView::None;
+        return MenuView::Minimal;
     }
-    // Explicit choices from older profiles keep their intent. New profiles start with None.
+    // Older profiles can still request a specific panel.
     if (preferences.value("pin_stats").toBool(false)) {
         return MenuView::Stats;
     }
-    return preferences.value(thumbnailsKey).toBool(false) ? MenuView::Seek : MenuView::None;
+    return preferences.value(thumbnailsKey).toBool(false) ? MenuView::Seek : MenuView::Minimal;
 }
 
 inline QString value(BarButtons mode)

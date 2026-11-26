@@ -112,7 +112,7 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 | `page_navigation` | `taps_and_swipes`, `taps_only`, `swipes_only`, `buttons_only` | `taps_and_swipes` | How pages turn. `buttons_only` needs page buttons; without them the saved value acts as the default. One-handed tap zones turn Taps only and Buttons only into Taps and swipes. |
 | `tap_zones` | `left_right`, `reversed`, `top_bottom`, `one_handed` | `left_right` | Where taps turn pages. The middle zone always opens the menu. |
 | `navigation_bar_buttons` | `chapters`, `pages` | `chapters` | Whether the jump buttons of the Navigate page bar move by chapter or by page. |
-| `default_menu_view` | `none`, `seek`, `stats` | `none` | View shown when the reading menu opens. Older profiles map `pin_stats` to `stats` and `show_navigation_thumbnails` to `seek`. |
+| `default_menu_view` | `minimal`, `none`, `seek`, `stats` | `minimal` | View shown when the reading menu opens. `none` selects Standard, the former Default style. Older profiles map enabled `pin_stats` to `stats` and enabled `show_navigation_thumbnails` to `seek`. |
 | `annotation_interaction` | `toggle`, `quick` | `toggle` | Toggle: holding text highlights only in Annotate mode, and otherwise looks it up. Quick: holding text always offers highlight, note and lookup, and the Annotate button is hidden. |
 | `minimal_annotation_mode` | Boolean | `false` | Hides the annotation bar. |
 | `marks_sort` | `position`, `newest`, `oldest` | `position` | Shared sort order of the Bookmarks, Annotations and My Words lists. |
@@ -146,12 +146,12 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 
 ## Feature toggles
 
-- `disable_navigate`, `disable_stats`, `disable_annotations`, `disable_bookmarks`, `disable_kosync`, `disable_words`, `disable_highlight_links` and `disable_activity` are Booleans, default false. They hide parts of the interface.
+- `disable_navigate`, `disable_stats`, `disable_annotations`, `disable_bookmarks`, `disable_kosync`, `disable_words`, `disable_highlight_links`, `disable_activity` and `disable_menu_book_progress` are Booleans, default false. They hide parts of the interface.
 - `disable_kosync` also stops KOSync activity. `disable_words` also stops saving looked-up words.
 - `disable_highlight_links` hides manual link discovery. It does not change `tappable_links`, long-press Follow link or saved annotations.
 - Hiding Stats also hides Activity. The Activity value itself does not change.
 - Hiding a part resets the settings that depend on it:
-  - Navigate or Stats as the default menu view resets to None.
+  - Navigate or Stats as the default menu view resets to Minimal.
   - Hiding Navigate resets its button action.
   - Hiding Stats resets Compact chapter graphs.
   - Hiding Annotations resets Minimal annotation mode.

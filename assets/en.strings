@@ -1626,6 +1626,7 @@
 
 /* Arguments: %1 = number of links */
 "reader.highlight_links" = "Highlight links · %1";
+"reader.highlight_links_short" = "Highlight";
 "reader.tap_revealed_link" = "Tap a highlighted link to follow it";
 "reader.tap_elsewhere_to_exit" = "Tap elsewhere to exit";
 
@@ -1737,12 +1738,15 @@
 
 "settings.default_menu_view" = "Default menu style";
 "settings.default_menu_view_description" = "Choose the view shown when you open the reading menu.";
-"settings.menu_view_none" = "Default";
+"settings.menu_view_standard" = "Standard";
 "settings.menu_view_seek" = "Navigate Mode";
 "settings.menu_view_stats" = "Stats Mode";
-"settings.menu_view_none_description" = "Tapping in the middle of the screen simply opens the basic reading menu. Nothing special. Kobalt's default.";
+"settings.menu_view_minimal" = "Minimal";
+"settings.menu_view_minimal_default" = "Minimal (default)";
+"settings.menu_view_standard_description" = "Opens the reading menu with the current page, chapter and book progress.";
 "settings.menu_view_seek_description" = "Shows page thumbnails and advanced book navigation controls. For those who would normally use the Navigate tab.";
 "settings.menu_view_stats_description" = "Shows chapter and book statistics above the tab bar, as you would normally find using the Stats tab.";
+"settings.menu_view_minimal_description" = "Leaves more room for the page by hiding the book progress panel.";
 
 "settings.section_default_global_font" = "Default global font";
 "settings.section_user_interface" = "User interface";
@@ -2068,6 +2072,8 @@
 "features.activity_description" = "Hides the Activity section in Stats. Reading history continues.";
 "features.stats" = "Stats";
 "features.stats_description" = "Hides the Stats tab and its options. Reading history and time estimates continue.";
+"features.menu_book_progress" = "Reading menu progress";
+"features.menu_book_progress_description" = "Hides the book page and progress strip above the reading menu tabs.";
 "features.annotations" = "Annotations";
 "features.annotations_description" = "Hides annotation tools and the Annotations list. Saved highlights stay visible in your books.";
 "features.bookmarks" = "Bookmarks";

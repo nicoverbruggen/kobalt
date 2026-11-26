@@ -410,7 +410,13 @@ int main()
                                            { "minimal_annotation_mode", true },
                                            { "marks_sort", "newest" },
                                            { "future_option", 42 } });
-    require(hiddenFeatures.value("default_menu_view") == "none"
+    require(pageNavigation::menuView(appearance::cleanPreferences({}))
+                    == pageNavigation::MenuView::Minimal,
+            "New profiles did not default to the minimal menu");
+    const auto standardMenu = appearance::cleanPreferences({ { "default_menu_view", "none" } });
+    require(pageNavigation::menuView(standardMenu) == pageNavigation::MenuView::Standard,
+            "The former Default menu choice did not become Standard");
+    require(hiddenFeatures.value("default_menu_view") == "minimal"
                     && !hiddenFeatures.contains("navigation_bar_buttons")
                     && !hiddenFeatures.contains("dense_stats_chart")
                     && !hiddenFeatures.contains("minimal_annotation_mode")

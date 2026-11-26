@@ -71,7 +71,7 @@ lString32 domText(const QString &value)
     return Utf8ToUnicode(value.toUtf8().constData());
 }
 
-bool pageNoteMarker(const QXmlStreamAttribute &attribute);
+bool popupNoteMarker(const QXmlStreamAttribute &attribute);
 
 using Target = ReaderSource::LinkTarget;
 
@@ -148,7 +148,7 @@ ReaderSource::LinkTarget linkTargetKind(ReaderSource &source, const QString &pat
             const auto attributes = xml.attributes();
             noteParents.append(
                     (!noteParents.isEmpty() && noteParents.last())
-                    || std::any_of(attributes.cbegin(), attributes.cend(), pageNoteMarker));
+                    || std::any_of(attributes.cbegin(), attributes.cend(), popupNoteMarker));
             for (const auto &attribute : attributes) {
                 if (attribute.name() != QLatin1String("id")
                     && !(xml.name() == QLatin1String("a")
@@ -645,7 +645,7 @@ QString noteAddress(const QString &path, const QString &id)
     return path + QChar::Null + id;
 }
 
-bool pageNoteMarker(const QXmlStreamAttribute &attribute)
+bool xmlNoteMarker(const QXmlStreamAttribute &attribute, bool popup)
 {
     const auto name = attribute.name();
     if (name != QLatin1String("type") && name != QLatin1String("role")
@@ -661,10 +661,23 @@ bool pageNoteMarker(const QXmlStreamAttribute &attribute)
             && (value == "doc-note" || value == "doc-footnote" || value == "doc-endnote"
                 || value == "doc-rearnote"))
             return true;
-        if (name == QLatin1String("class") && (value == "_idFootnote" || value == "footnote"))
+        // A class-only endnote can open a popup without becoming a page note.
+        if (name == QLatin1String("class")
+            && (value == "_idFootnote" || value == "footnote"
+                || (popup && value.compare(QLatin1String("endnote"), Qt::CaseInsensitive) == 0)))
             return true;
     }
     return false;
+}
+
+bool popupNoteMarker(const QXmlStreamAttribute &attribute)
+{
+    return xmlNoteMarker(attribute, true);
+}
+
+bool pageNoteMarker(const QXmlStreamAttribute &attribute)
+{
+    return xmlNoteMarker(attribute, false);
 }
 } // namespace
 

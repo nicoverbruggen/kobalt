@@ -795,13 +795,16 @@ void remoteNoteSemantics()
                 test::publisherHtml(
                         "<p><a href='notes.xhtml#note'>remote</a> "
                         "<a role='doc-link' href='notes.xhtml#note'>passage override</a> "
-                        "<a href='notes.xhtml#plain'>plain passage</a></p>") },
+                        "<a href='notes.xhtml#plain'>plain passage</a> "
+                        "An endnote<sup><a href='notes.xhtml#endnote' id='endnote'>1</a></sup>.</p>") },
               { "middle.xhtml",
                 test::publisherHtml(QByteArray("<p>Intervening chapter.</p>").repeated(1500)) },
               { "notes.xhtml",
                 test::publisherHtml(
                         "<aside role='doc-footnote'><div><p id='note'>Publisher note.</p></div></aside>"
-                        "<p id='plain'>Ordinary passage.</p>") } },
+                        "<p id='plain'>Ordinary passage.</p>"
+                        "<p class='endnote'><a href='text.xhtml#endnote' id='endnote'>1</a> "
+                        "Publisher endnote.</p>") } },
             "<itemref idref='text.xhtml'/><itemref idref='middle.xhtml'/><itemref idref='notes.xhtml'/>");
     QTemporaryDir directory;
     require(directory.isValid() && test::writeBook(directory.path(), "notes.epub", files),
@@ -832,14 +835,19 @@ void remoteNoteSemantics()
         // The second lookup exercises cached target semantics.
         for (int lookup = 0; lookup < 2; ++lookup) {
             const auto links = model.pageLinks();
-            require(links.size() == 3, "Remote-note fixture lost a link");
+            require(links.size() == 4, "Remote-note fixture lost a link");
             for (const auto &link : links) {
                 const auto details = model.linkDetails(link.source);
-                const bool note = details.label == "remote";
+                const bool endnote = details.label == "1";
+                const bool note = details.label == "remote" || endnote;
                 require(link.tappable("footnotes") == note,
-                        "An unloaded target lost its footnote semantics or overrode an explicit passage");
+                        qPrintable("Unexpected Footnotes only tap eligibility for "
+                                   + details.label));
                 require((details.kind == LinkKind::Footnote) == note,
                         "Link classification disagrees with its preview");
+                if (endnote)
+                    require(details.html.contains("Publisher endnote."),
+                            "The endnote preview lost the text after its backlink");
             }
         }
         if (chapter)

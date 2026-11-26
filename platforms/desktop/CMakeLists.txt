@@ -616,6 +616,7 @@ if(BUILD_TESTING)
             connectedModalFooter
             modalListDividers
             libraryActionButtons
+            libraryPressKeepsBookIdentity
             libraryAbout libraryUpdateSettings
             libraryFolderPicker
             libraryScanCaption

@@ -153,12 +153,12 @@ public:
     struct Placement
     {
         QRect area, cover;
-        const Book *book = nullptr;
+        Book book;
     };
 
     View view = View::Grid;
     CoverSize coverSize = CoverSize::Medium;
-    QVector<const Book *> books;
+    QVector<Book> books;
     int page = 0;
     std::function<void(const QString &)> openRequested, holdRequested;
     std::function<void(int)> turnRequested;
@@ -215,8 +215,8 @@ protected:
         if (event->type() == QEvent::TouchCancel) {
             hold.stop();
             gestureActive = held = false;
-            pressed = -1;
-            setHighlight(-1);
+            pressed.clear();
+            setHighlight({});
             event->accept();
             return true;
         }
@@ -253,11 +253,11 @@ protected:
         placed = placements();
         held = false;
         start = event->pos();
-        pressed = hitAt(event->pos());
-        if (pressed >= 0 && placed[pressed].book) {
+        const auto hit = hitAt(start);
+        pressed = hit >= 0 ? placed[hit].book.key : QString();
+        if (!pressed.isEmpty())
             hold.start(event);
-            setHighlight(pressed);
-        }
+        setHighlight(pressed);
     }
 
     void mouseMoveEvent(QMouseEvent *event) override
@@ -266,7 +266,7 @@ protected:
         // distance, in screen points, would cancel a hold on the slightest drift.
         if ((event->pos() - start).manhattanLength() > metrics::holdSlop) {
             hold.stop();
-            setHighlight(-1);
+            setHighlight({});
         }
     }
 
@@ -281,64 +281,66 @@ protected:
             triggerHold();
         if (!guard)
             return;
-        setHighlight(-1);
+        setHighlight({});
+        const auto key = std::exchange(pressed, {});
+        if (std::exchange(held, false))
+            return;
         const auto delta = event->pos() - start;
         // A horizontal swipe turns the page, as in the reader.
-        if (!held && qAbs(delta.x()) > 4 * QApplication::startDragDistance()
+        if (qAbs(delta.x()) > 4 * QApplication::startDragDistance()
             && qAbs(delta.x()) > 2 * qAbs(delta.y())) {
             if (turnRequested)
                 turnRequested(delta.x() < 0 ? 1 : -1);
-            pressed = -1;
             return;
         }
+        placed = placements();
         const int released = hitAt(event->pos());
-        if (!held && released >= 0 && released == pressed) {
-            const auto &hit = placed[released];
-            if (hit.book && openRequested)
-                openRequested(hit.book->key);
-        }
-        pressed = -1;
-        held = false;
+        if (!key.isEmpty() && released >= 0 && placed[released].book.key == key && openRequested)
+            openRequested(key);
     }
 
     void contextMenuEvent(QContextMenuEvent *event) override
     {
         placed = placements();
         const int hit = hitAt(event->pos());
-        if (hit >= 0 && placed[hit].book && holdRequested) {
+        if (hit >= 0 && holdRequested) {
             held = true;
             hold.stop();
-            setHighlight(-1);
-            holdRequested(placed[hit].book->key);
+            setHighlight({});
+            const auto key = placed[hit].book.key;
+            holdRequested(key);
         }
     }
 
 private:
     void triggerHold()
     {
-        if (held || pressed < 0 || !placed.value(pressed).book)
+        if (held || pressed.isEmpty())
+            return;
+        placed = placements();
+        const auto hit = hitAt(start);
+        if (hit < 0 || placed[hit].book.key != pressed)
             return;
         held = true;
-        setHighlight(-1);
-        if (holdRequested)
-            holdRequested(placed[pressed].book->key);
+        setHighlight({});
+        if (holdRequested) {
+            const auto key = pressed;
+            holdRequested(key);
+        }
     }
 
     // The book under a press, drawn pressed until the press ends or moves away.
-    int highlighted = -1;
+    QString highlighted;
 
-    void setHighlight(int value)
+    void setHighlight(const QString &key)
     {
-        if (highlighted == value)
+        if (highlighted == key)
             return;
-        highlighted = value;
+        highlighted = key;
         update();
     }
 
-    bool isHighlighted(const Placement &hit) const
-    {
-        return highlighted >= 0 && highlighted < placed.size() && &hit == &placed[highlighted];
-    }
+    bool isHighlighted(const Placement &hit) const { return hit.book.key == highlighted; }
 
     std::function<QString(const QString &)> coverPath;
     QCache<QString, QImage> covers;
@@ -347,8 +349,8 @@ private:
     bool gestureActive = false;
     QPoint start;
     QSize laidOut;
-    int perPage = 1, pages = 1, columns = 1, cellWidth = 0, cellHeight = 0, coverWidth = 0,
-        pressed = -1;
+    int perPage = 1, pages = 1, columns = 1, cellWidth = 0, cellHeight = 0, coverWidth = 0;
+    QString pressed;
     // Rows on a page: the first row's top and the distance between rows.
     // Space a page cannot use is shared above, between and below the rows,
     // so a page looks the same on every screen size.
@@ -492,7 +494,7 @@ private:
         const auto note = ui::noteColor(this), divider = ui::dividerColor(this);
         const auto paper = palette().color(QPalette::Window);
         for (const auto &hit : placed) {
-            const auto &book = *hit.book;
+            const auto &book = hit.book;
             const auto &area = hit.area;
             // A pressed row turns the reader's pressed gray, as list rows do.
             if (isHighlighted(hit))
@@ -560,7 +562,7 @@ private:
     void paintGrid(QPainter &painter, const QColor &ink, const QColor &paper)
     {
         for (const auto &hit : placed) {
-            const auto &book = *hit.book;
+            const auto &book = hit.book;
             paintCover(painter, hit.cover, book, ink, paper, true);
             // A pressed cover gets a heavy frame along its own edge, clear of the
             // progress bar and the neighbouring covers.
@@ -971,11 +973,18 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
         rebuild(true);
     });
     pages->openRequested = [this](const QString &key) {
+        const auto book = this->index.books.constFind(key);
+        if (book == this->index.books.constEnd() || book->hidden)
+            return;
         closeOverlay();
         if (openBook)
             openBook(key);
     };
-    pages->holdRequested = [this](const QString &key) { showBookMenu(key); };
+    pages->holdRequested = [this](const QString &key) {
+        const auto book = this->index.books.constFind(key);
+        if (book != this->index.books.constEnd() && !book->hidden)
+            showBookMenu(key);
+    };
     pages->turnRequested = [this](int direction) {
         if (pages->pageCount() > 1) {
             pages->page = pager->turnTarget(direction);
@@ -1239,18 +1248,16 @@ void LibraryView::rebuild(bool keepPage)
     // Home shows the largest covers; the cover grid uses the chosen size.
     pages->coverSize = home ? CoverSize::Large : settings.coverSize;
     pages->home = home;
-    if (home) {
-        // The books in progress as covers, the most recently opened first.
-        pages->view = View::Grid;
-        pages->books = library::arrange(index, { Sort::Opened, false, text });
-        pages->books.erase(
-                std::remove_if(pages->books.begin(), pages->books.end(),
-                               [](const Book *book) { return book->status() != Status::Reading; }),
-                pages->books.end());
-    } else {
-        pages->view = settings.view;
-        pages->books = library::arrange(index, { settings.sort, settings.hideFinished, text });
-    }
+    // Home shows books in progress, most recently opened first.
+    pages->view = home ? View::Grid : settings.view;
+    const auto ordered = library::arrange(
+            index, { home ? Sort::Opened : settings.sort, !home && settings.hideFinished, text });
+    // The scanner can change the index before the next throttled redraw.
+    pages->books.clear();
+    pages->books.reserve(ordered.size());
+    for (const auto *book : ordered)
+        if (!home || book->status() == Status::Reading)
+            pages->books.append(*book);
     if (!keepPage)
         pages->page = 0;
     pages->dirty = true;

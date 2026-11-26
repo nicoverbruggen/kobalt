@@ -1769,6 +1769,49 @@ private slots:
         }
     }
 
+    // Checks that a scan or reorder cannot redirect a press to a different book.
+    void libraryPressKeepsBookIdentity()
+    {
+        ui::setDensity(300);
+        library::Index index;
+        index.settings.view = library::View::List;
+        index.settings.sort = library::Sort::Title;
+        library::Book first, second;
+        first.key = "a";
+        first.title = "First";
+        second.key = "b";
+        second.title = "Second";
+        index.books.insert(first.key, first);
+        index.books.insert(second.key, second);
+        library::LibraryView view(index, {});
+        view.resize(ui::px(1072), ui::px(1448));
+        view.show();
+        auto *pages = view.findChild<QWidget *>("libraryPages");
+        QVERIFY(pages && pages->isVisible());
+        QStringList opened;
+        view.openBook = [&](const QString &key) { opened.append(key); };
+        const QPoint row(ui::px(40), ui::px(30));
+        QTest::mouseClick(pages, Qt::LeftButton, Qt::NoModifier, row);
+        QCOMPARE(opened, QStringList{ first.key });
+
+        QTest::mousePress(pages, Qt::LeftButton, Qt::NoModifier, row);
+        index.books[first.key].title = "Third";
+        view.refresh();
+        pages->grab();
+        QTest::mouseRelease(pages, Qt::LeftButton, Qt::NoModifier, row);
+        QCOMPARE(opened, QStringList{ first.key });
+        QTest::mouseClick(pages, Qt::LeftButton, Qt::NoModifier, row);
+        QCOMPARE(opened, (QStringList{ first.key, second.key }));
+
+        QTest::mousePress(pages, Qt::LeftButton, Qt::NoModifier, row);
+        view.setScanning(true, 0);
+        index.removeBook(second.key);
+        view.refresh();
+        pages->grab();
+        QTest::mouseRelease(pages, Qt::LeftButton, Qt::NoModifier, row);
+        QCOMPARE(opened, (QStringList{ first.key, second.key }));
+    }
+
     // Checks the Library action buttons and More menu: frames, labels in each state, icons, accessible names, dismissal and callbacks.
     void libraryActionButtons_data() { variants(); }
 

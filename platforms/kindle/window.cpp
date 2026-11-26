@@ -143,6 +143,11 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             &standalone::StartScreen::setCover);
     connect(&controller, &standalone::ReaderController::exitRequested, this, &Window::closeBook);
     connect(&controller, &standalone::ReaderController::opened, this, [this] {
+        const auto &path = controller.path();
+        if (store.index().books.contains(path)) {
+            openedKey = path;
+            store.setOpened(openedKey);
+        }
         auto *reader = controller.window();
         canvas->setContent(reader);
         stack->setCurrentWidget(canvas);
@@ -422,10 +427,8 @@ void Window::openBook(const QString &path, const QString &position)
         return;
     }
     const auto absolute = QFileInfo(path).absoluteFilePath();
-    if (store.index().books.contains(absolute) || store.addBook(absolute)) {
-        openedKey = absolute;
-        store.setOpened(absolute);
-    }
+    if (!store.index().books.contains(absolute))
+        store.addBook(absolute);
     failed = false;
     start->showOpening(absolute, controller.preferences().value("show_opening_cover").toBool(true));
     stack->setCurrentWidget(start);

@@ -15997,22 +15997,33 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         const auto previousScale = ui::textScale();
         const auto restoreScale = qScopeGuard([previousScale] { ui::setLargeText(previousScale); });
         const QDate today(2026, 11, 14);
-        // Measure cells outside today's outline, which extends into the gaps.
         const auto summary = activity::summarize({}, today,
                                                  { { today.addDays(-14), 10 * 60000 },
                                                    { today.addDays(-10), 35 * 60000 },
                                                    { today.addDays(-5), 75 * 60000 },
                                                    { today.addDays(-2), 150 * 60000 } });
-        const auto pixelCounts = [](QWidget *widget) {
+        const auto pixelCounts = [](QWidget *widget, int inset = 0) {
             QImage image(widget->size(), QImage::Format_RGB32);
             image.fill(widget->palette().color(QPalette::Window));
             widget->render(&image);
             QHash<QRgb, int> counts;
-            for (int y = 0; y < image.height(); ++y)
-                for (int x = 0; x < image.width(); ++x)
-                    ++counts[image.pixel(x, y)];
+            for (int y = inset; y < image.height() - inset; ++y) {
+                for (int x = inset; x < image.width() - inset; ++x) {
+                    const auto shade = image.pixel(x, y);
+                    if (inset
+                        && (image.pixel(x - inset, y - inset) != shade
+                            || image.pixel(x + inset, y - inset) != shade
+                            || image.pixel(x - inset, y + inset) != shade
+                            || image.pixel(x + inset, y + inset) != shade))
+                        continue;
+                    ++counts[shade];
+                }
+            }
             return counts;
         };
+        // The year grid uses palette colors for thin outlines even on monochrome displays.
+        // Sample solid interiors so those outlines do not count as reading-day fills.
+        const int yearInset = ui::px(3);
         for (const bool color : { false, true }) {
             for (const bool dark : { false, true }) {
                 QWidget host;
@@ -16045,9 +16056,9 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                         QVERIFY(streak->height() < int(ui::metrics::chapters::cellHeight));
                     const auto legendColors = pixelCounts(legend);
                     const auto monthColors = pixelCounts(month);
-                    const auto yearColors = pixelCounts(year);
+                    const auto yearColors = pixelCounts(year, yearInset);
                     view.resize(1264, 1640);
-                    const auto largerYear = pixelCounts(year);
+                    const auto largerYear = pixelCounts(year, yearInset);
                     for (const qreal amount : { .12, .32, .75, 1. }) {
                         const auto shade =
                                 QColor::fromRgbF(
@@ -16058,15 +16069,15 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                         if (color) {
                             QVERIFY(legendColors.value(shade) >= 16 * 16);
                             QVERIFY(monthColors.value(shade) >= 16 * 16);
-                            QVERIFY(yearColors.value(shade) >= 16 * 16);
+                            QVERIFY(yearColors.value(shade) > 0);
                             QVERIFY(largerYear.value(shade) > yearColors.value(shade));
                         } else {
-                            QVERIFY(yearColors.value(shade) < 16 * 16);
+                            QCOMPARE(yearColors.value(shade), 0);
                         }
                     }
                     if (color) {
                         host.setPalette(neutral);
-                        QVERIFY(pixelCounts(year).value(ink.rgb()) < 16 * 16);
+                        QCOMPARE(pixelCounts(year, yearInset).value(ink.rgb()), 0);
                         host.setPalette(tinted);
                     }
                 }

@@ -372,7 +372,7 @@ void Reader::syncChromeControls()
         if (view == fieldChooser) {
             fieldChooser->debug = features::debugMode(preferences);
             const int slot = fieldChooser->slot();
-            fieldChooser->open(slot, current.slotFields[slot], values, current.uppercase[slot],
+            fieldChooser->open(slot, current.slotFields[slot], values, current.slotOptions(slot),
                                footerSlot(slot) ? page->footerTextPixels()
                                                 : page->headerTextPixels());
         }
@@ -451,7 +451,7 @@ void Reader::openFieldChooser(int slot)
     auto *chooser = ensureFieldChooser();
     chooser->debug = features::debugMode(preferences);
     chooser->open(slot, current.slotFields[slot], chromeValues(ChromeFields::Chooser),
-                  current.uppercase[slot],
+                  current.slotOptions(slot),
                   slot < 3 ? page->headerTextPixels() : page->footerTextPixels());
     headerFooterView->hide();
     chooser->show();

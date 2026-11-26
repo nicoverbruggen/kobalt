@@ -3391,6 +3391,11 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
                && fixture.widget("headerFooterFieldsPrevious")->isEnabled())
             QVERIFY(fixture.press("headerFooterFieldsPrevious"));
         capturePages(fixture, name + "-header-footer-fields", "headerFooterFields");
+        QVERIFY(fixture.press("headerFooterSlotOptions"));
+        QTRY_VERIFY(fixture.visible("headerFooterSlotOptionsPopup"));
+        QVERIFY(scene("header-footer-slot-options"));
+        QVERIFY(fixture.press("headerFooterOptionsCancel"));
+        QTRY_VERIFY(!fixture.visible("headerFooterSlotOptionsPopup"));
         QVERIFY(fixture.press("headerFooterFieldsClose"));
     } else
         QVERIFY(scene("header-footer"));
@@ -9381,7 +9386,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                     fixture.widget("headerFooterChooser"));
             QVERIFY(fields);
             fields->setGeometry(reader->rect());
-            fields->open(0, headerfooter::choosableFields[0], {}, false);
+            fields->open(0, headerfooter::choosableFields[0], {}, {});
             fields->show();
             fields->raise();
             counterName = "headerFooterFieldsPage";

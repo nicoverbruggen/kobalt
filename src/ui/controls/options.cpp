@@ -426,6 +426,7 @@ void DescribedOption::paintEvent(QPaintEvent *)
         if (valueStyle.sampleWeight < 0)
             valueFont.setLetterSpacing(QFont::AbsoluteSpacing, metrics::chrome::captionSpacing);
         painter.save();
+        painter.setOpacity(painter.opacity() * valueStyle.opacity);
         // The battery keeps the right edge and the text ends before it.
         const qreal body = qRound(valueFont.pixelSize() * .75);
         if (valueStyle.battery)

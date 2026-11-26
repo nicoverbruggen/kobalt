@@ -1569,10 +1569,11 @@ kobalt::reader::FieldChooser *Reader::ensureFieldChooser()
         // A choice ends the list, as choosing a chapter does.
         closeFieldChooser();
     };
-    fieldChooser->uppercaseChanged = [this, editCustom](bool on) {
+    fieldChooser->optionsChanged = [this, editCustom](kobalt::headerfooter::SlotOptions options) {
         const int slot = fieldChooser->slot();
-        editCustom(
-                [slot, on](kobalt::headerfooter::Layout &custom) { custom.uppercase[slot] = on; });
+        editCustom([slot, options](kobalt::headerfooter::Layout &custom) {
+            custom.setSlotOptions(slot, options);
+        });
     };
     fieldChooser->done = [this] { closeFieldChooser(); };
     // The reader's text, as the widgets built with the window have it.

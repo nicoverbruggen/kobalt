@@ -12,6 +12,7 @@ class DescribedOption;
 class ListHeader;
 class RadioList;
 class PagerBar;
+class ModalOverlay;
 } // namespace kobalt::ui
 class QLabel;
 class QVBoxLayout;
@@ -45,6 +46,7 @@ protected:
 private:
     class Cell;
     void setSlot(int slot, const headerfooter::Content &content);
+    void updateSlotAppearance();
     std::array<Cell *, headerfooter::slotCount> cells{};
     headerfooter::Layout layout;
     ReadingPage::ReflowLayout bodyLayout;
@@ -114,13 +116,13 @@ private:
 // would show now. It fills the reading area like Chapters. A choice applies
 // and returns to Header and footer; the close cell returns without one.
 // Fields that do not fit go to further pages, with the Chapters pager at the
-// bottom. The Uppercase checkbox on the right of the bar keeps the list open.
+// bottom. The wrench opens the selected slot's display options.
 class FieldChooser final : public ui::Panel
 {
 public:
     explicit FieldChooser(QWidget *parent);
     void open(int slot, headerfooter::Field current, const headerfooter::Values &values,
-              bool uppercase, int textPixels = 0);
+              headerfooter::SlotOptions options, int textPixels = 0);
     void updateBattery(const headerfooter::Values &values, int textPixels);
 
     int slot() const { return currentSlot; }
@@ -130,21 +132,29 @@ public:
     bool debug = false;
 
     std::function<void(headerfooter::Field)> selected;
-    // The slot's case: true for uppercase.
-    std::function<void(bool)> uppercaseChanged;
+    std::function<void(headerfooter::SlotOptions)> optionsChanged;
     std::function<void()> done;
 
 protected:
     void paintEvent(QPaintEvent *event) override;
     void resizeEvent(QResizeEvent *) override;
+    void hideEvent(QHideEvent *) override;
 
 private:
+    class SlotOptionsPreview;
     QLabel *title;
     ui::ListHeader *heading;
     ui::PagerBar *pager;
     ui::RadioList *list;
     QPushButton *finish;
+    QPushButton *optionsButton;
+    ui::ModalOverlay *optionsPopup;
+    SlotOptionsPreview *optionsPreview;
     ui::DescribedOption *uppercase;
+    ui::DescribedOption *alignToMargin;
+    ui::DescribedOption *greyscale;
+    headerfooter::SlotOptions slotOptions;
+    headerfooter::Field currentField = headerfooter::Field::Nothing;
     // The row of the slot's field until the page that holds it is chosen.
     int currentSlot = -1, page = 0, openRow = -1;
     // The first row of each page.

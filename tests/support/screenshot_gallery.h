@@ -243,6 +243,7 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "footnotes-bottom-overflow", "Long page note" },
         { "footnotes-bottom-continuation", "Page note continuation" },
         { "header-footer-fields", "Choose a header or footer field" },
+        { "header-footer-slot-options", "Header and footer slot options" },
         { "header-footer", "Headers and footers" },
         { "header-footer-padding", "Header and footer padding" },
         { "header-footer-large", "Headers and footers: enlarged text" },

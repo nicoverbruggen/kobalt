@@ -545,7 +545,7 @@
 "header_footer.title" = "Header and footer";
 "header_footer.customize_title" = "Customize Header and Footer";
 /* Arguments: %1 */
-"header_footer.customize_slot" = "Customize slot: %1";
+"header_footer.customize_slot" = "Customize Slot: %1";
 "header_footer.header_off_hint" = "Tap a footer slot to edit it. Turn on Header to edit its slots.";
 "header_footer.footer_off_hint" = "Tap a header slot to edit it. Turn on Footer to edit its slots.";
 "header_footer.both_off_hint" = "Turn on Header or Footer below, then tap a slot to edit it.";
@@ -561,6 +561,12 @@
 "header_footer.empty" = "Empty";
 "header_footer.unavailable" = "—";
 "header_footer.uppercase" = "Uppercase";
+"header_footer.uppercase_description" = "Show the text in all caps.";
+"header_footer.slot_options" = "Slot Options";
+"header_footer.align_to_margin" = "Align to margin";
+"header_footer.align_to_margin_description" = "Line up this slot with the book’s text margin.";
+"header_footer.greyscale" = "Greyscale";
+"header_footer.greyscale_description" = "Lower the contrast of text and icons.";
 "header_footer.progress_bar" = "Progress bar";
 "header_footer.progress_bar_detail" = "% of book";
 "header_footer.progress_bar_bottom" = "Bottom";
@@ -589,12 +595,12 @@
 /* Arguments: %1 */
 "header_footer.replace_custom_detail" = "Customizing %1 replaces the layout saved as Custom.";
 "header_footer.replace_custom" = "Replace";
-"header_footer.slot.top_left" = "Top left";
-"header_footer.slot.top_center" = "Top center";
-"header_footer.slot.top_right" = "Top right";
-"header_footer.slot.bottom_left" = "Bottom left";
-"header_footer.slot.bottom_center" = "Bottom center";
-"header_footer.slot.bottom_right" = "Bottom right";
+"header_footer.slot.top_left" = "Top Left";
+"header_footer.slot.top_center" = "Top Center";
+"header_footer.slot.top_right" = "Top Right";
+"header_footer.slot.bottom_left" = "Bottom Left";
+"header_footer.slot.bottom_center" = "Bottom Center";
+"header_footer.slot.bottom_right" = "Bottom Right";
 "header_footer.field.nothing" = "Nothing";
 "header_footer.field.title" = "Title of the book";
 "header_footer.field.author" = "Author";

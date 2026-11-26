@@ -91,8 +91,16 @@ inline constexpr Preset presets[] = { Preset::Default, Preset::AlternativeA, Pre
 // Both strips use the same sizes in 300 PPI pixels.
 inline constexpr int smallSize = 24, mediumSize = 26, largeSize = 28, maximumSize = 48;
 inline constexpr int maximumExtraHeight = 48;
+inline constexpr qreal greyscaleOpacity = 0.60;
 inline constexpr int offSize = smallSize - 1;
 int legacySize(const QString &value);
+
+struct SlotOptions
+{
+    bool uppercase = false;
+    bool alignToMargin = false;
+    bool greyscale = false;
+};
 
 // Resolved slot configuration and independent text sizes.
 struct Layout
@@ -103,6 +111,10 @@ struct Layout
     bool headerEnabled = true, footerEnabled = true;
     // Each slot chooses its own case.
     std::array<bool, slotCount> uppercase{ { true, true, true, true, true, true } };
+    std::array<bool, slotCount> alignToMargin{};
+    std::array<bool, slotCount> greyscale{};
+    SlotOptions slotOptions(int slot) const;
+    void setSlotOptions(int slot, SlotOptions options);
     bool progressBar = true;
     // The bar sits along the bottom edge, or along the top edge when this is set.
     bool progressBarTop = false;

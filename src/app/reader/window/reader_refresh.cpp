@@ -335,6 +335,7 @@ void Reader::showChapterText()
 {
     platform::requestRefresh(page, platform::RefreshIntent::ReadingPage);
     page->notice = !session->error().isEmpty() ? session->error() : session->imageWarning();
+    page->stripPageMargin = session->margin();
     const auto values = chromeValues(ChromeFields::Reading);
     for (int slot = 0; slot < kobalt::headerfooter::slotCount; ++slot)
         page->slotContents[slot] = kobalt::headerfooter::content(

@@ -80,6 +80,7 @@ public:
     // that would change the page height.
     headerfooter::Layout chrome = headerfooter::presetLayout(headerfooter::Preset::Default);
     std::array<headerfooter::Content, headerfooter::slotCount> slotContents;
+    int stripPageMargin = 0;
     QString notice;
     qreal progressFraction = 0;
     // Chapter starts on the progress bar, from 0 to 1.
@@ -124,7 +125,7 @@ public:
     void setCornerRadii(int top, int bottom);
     // The space beside a strip's slot text. It grows to keep the text clear of
     // a rounded screen corner.
-    int slotSide(bool footer) const;
+    int slotSide(bool footer, int inset = -1) const;
     // The ribbon that marks a bookmarked page, and the corner that toggles it.
     bool bookmarked = false;
     QRect ribbonRect() const;
@@ -212,12 +213,17 @@ private:
     int animationTurnDirection = 0, animationStep = -1;
     // Text weight and family changes draw the strips again.
     using Slots = std::array<headerfooter::Content, 3>;
-    using HeaderState = std::tuple<Slots, std::array<headerfooter::Field, 3>, bool, bool, qreal,
-                                   QVector<double>, bool, int, int, qint64, int, QString>;
-    using FooterState = std::tuple<Slots, std::array<headerfooter::Field, 3>, QString, bool, bool,
-                                   qreal, QVector<double>, int, int, qint64, int, QString>;
+    using SlotAppearance = std::tuple<std::array<bool, 3>, int, int>;
+    using HeaderState =
+            std::tuple<Slots, std::array<headerfooter::Field, 3>, SlotAppearance, bool, bool, qreal,
+                       QVector<double>, bool, int, int, qint64, int, QString>;
+    using FooterState =
+            std::tuple<Slots, std::array<headerfooter::Field, 3>, SlotAppearance, QString, bool,
+                       bool, qreal, QVector<double>, int, int, qint64, int, QString>;
     Slots stripSlots(bool footer) const;
     std::array<headerfooter::Field, 3> stripFields(bool footer) const;
+    SlotAppearance stripAppearance(bool footer) const;
+    int slotInset(int slot) const;
     void paintSlots(QPainter &painter, const QRect &bounds, bool footer,
                     bool sleeping = false) const;
     bool panelBelowHeader = false;

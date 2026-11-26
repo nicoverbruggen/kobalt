@@ -20,6 +20,16 @@ int main()
     QLocale::setDefault(QLocale::c());
     // Default keeps the chapter prominent and the footer free of a bar.
     const auto standard = presetLayout(Preset::Default);
+    require(!standard.slotOptions(0).alignToMargin && !standard.slotOptions(0).greyscale,
+            "New slot options must be off in existing presets");
+    auto styled = standard;
+    styled.setSlotOptions(0, { true, true, true });
+    styled.setSlotOptions(1, { false, true, true });
+    require(styled.slotOptions(0).alignToMargin && styled.slotOptions(0).greyscale
+                    && !styled.slotOptions(1).alignToMargin && styled.slotOptions(1).greyscale
+                    && !styled.slotOptions(2).greyscale
+                    && fromJson(toJson(styled), standard) == styled,
+            "Slot options are independent and only side slots align to margins");
     require(isPhoneScreen({ 720, 1600 }, 300) && isPhoneScreen({ 1600, 720 }, 300),
             "Phone detection changed with rotation");
     require(isPhoneScreen({ 1080, 2400 }, 450), "Phone detection ignored density");

@@ -9571,6 +9571,137 @@ private slots:
         QCOMPARE(host.session()->page(), startingPage);
     }
 
+    // Checks the slot options modal, its saved flags, and their effect on the reading strip.
+    void headerFooterSlotOptions()
+    {
+        using namespace headerfooter;
+        const auto paths = testPaths();
+        QVERIFY(storage::writePreferences(
+                paths.preferences(),
+                QJsonObject{ { "zen_mode", false },
+                             { presetKey, "custom" },
+                             { customKey, QJsonObject{ { "top_left", "title" } } } }));
+        ReaderFixture host(paths, testFonts, testPlaceholder);
+        CloseHost cleanup{ host };
+        const QSize viewport(1072, 1448);
+        QSignalSpy opened(&host, &ReaderFixture::opened);
+        host.open(textBook, viewport);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        auto *reader = host.window();
+        Canvas canvas(reader, viewport);
+        canvas.resize(900, 900);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        QTRY_VERIFY(!host.session()->busy());
+        auto *page = static_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
+        QVERIFY(page);
+        const auto before = page->headerImage();
+        QVERIFY(!before.isNull());
+        const auto initialOptions = page->chrome.slotOptions(0);
+        page->chrome.greyscale[0] = true;
+        page->refreshStrips();
+        const auto greyscaleOnly = page->headerImage();
+        QVERIFY(greyscaleOnly != before);
+        page->chrome.alignToMargin[0] = true;
+        page->refreshStrips();
+        QVERIFY(page->headerImage() != greyscaleOnly);
+        page->chrome.setSlotOptions(0, initialOptions);
+        page->refreshStrips();
+        QCOMPARE(page->headerImage(), before);
+        const auto press = [&](const char *name) {
+            return click(canvas, reader->findChild<QWidget *>(name));
+        };
+        QVERIFY(clickAt(canvas, page->mapTo(canvas.surface(), page->rect().center())));
+        QTRY_VERIFY(reader->findChild<QWidget *>("navigationLayout")->isVisible());
+        QVERIFY(press("navigationLayout"));
+        QVERIFY(press("headerFooter"));
+        QVERIFY(press("headerFooterSlot0"));
+        auto *title = reader->findChild<QLabel *>("headerFooterChooserTitle");
+        QVERIFY(title);
+        QCOMPARE(title->text(), QString("Customize Slot: Top Left"));
+        QVERIFY(press("headerFooterSlotOptions"));
+        auto *popup = reader->findChild<QWidget *>("headerFooterSlotOptionsPopup");
+        auto *uppercase = reader->findChild<QCheckBox *>("headerFooterUppercase");
+        auto *align = reader->findChild<QCheckBox *>("headerFooterAlignToMargin");
+        auto *grey = reader->findChild<QCheckBox *>("headerFooterGreyscale");
+        QVERIFY(popup && popup->isVisible() && uppercase && align && grey && align->isEnabled());
+        QTRY_COMPARE(reader->focusWidget(), popup);
+        QTest::keyClick(reader->focusWidget(), Qt::Key_Escape);
+        QTRY_VERIFY(!popup->isVisible());
+        QVERIFY(press("headerFooterSlotOptions"));
+        QVERIFY(!uppercase->isChecked() && !align->isChecked() && !grey->isChecked());
+        QCOMPARE(uppercase->accessibleDescription(),
+                 strings::get("header_footer.uppercase_description"));
+        QCOMPARE(grey->accessibleDescription(),
+                 strings::get("header_footer.greyscale_description"));
+        QCOMPARE(align->accessibleDescription(),
+                 strings::get("header_footer.align_to_margin_description"));
+        auto *preview = reader->findChild<QWidget *>("headerFooterOptionsPreview");
+        auto *previewHeading = reader->findChild<QWidget *>("headerFooterOptionsPreviewHeading");
+        QVERIFY(preview && previewHeading && preview->isVisible() && previewHeading->isVisible());
+        QVERIFY(previewHeading->mapTo(popup, QPoint()).y() < preview->mapTo(popup, QPoint()).y());
+        QVERIFY(preview->mapTo(popup, QPoint()).y() < uppercase->mapTo(popup, QPoint()).y());
+        QVERIFY(uppercase->y() < grey->y() && grey->y() < align->y());
+        const auto previewTitle = host.session()->title();
+        QCOMPARE(preview->accessibleName(), previewTitle);
+        QVERIFY(press("headerFooterUppercase"));
+        QCOMPARE(preview->accessibleName(), previewTitle.toUpper());
+        const auto normalPreview = preview->grab().toImage();
+        QRect ink;
+        for (int y = 0; y < normalPreview.height(); ++y)
+            for (int x = 0; x < normalPreview.width(); ++x)
+                if (qGray(normalPreview.pixel(x, y)) < 128)
+                    ink |= QRect(x, y, 1, 1);
+        QVERIFY(!ink.isEmpty());
+        QVERIFY(qAbs(ink.center().x() - normalPreview.rect().center().x()) <= 4);
+        QVERIFY(qAbs(ink.center().y() - normalPreview.rect().center().y()) <= 4);
+        QVERIFY(press("headerFooterGreyscale"));
+        QCOMPARE(preview->accessibleName(), previewTitle.toUpper());
+        QVERIFY(preview->grab().toImage() != normalPreview);
+        QVERIFY(press("headerFooterOptionsCancel"));
+        QVERIFY(!popup->isVisible());
+        QVERIFY(!page->chrome.greyscale[0]);
+        QVERIFY(press("headerFooterSlotOptions"));
+        QVERIFY(!grey->isChecked());
+        QCOMPARE(preview->accessibleName(), previewTitle);
+        for (const auto *name :
+             { "headerFooterUppercase", "headerFooterAlignToMargin", "headerFooterGreyscale" })
+            QVERIFY(press(name));
+        QVERIFY(press("headerFooterOptionsDone"));
+        QTRY_VERIFY(page->chrome.uppercase[0] && page->chrome.alignToMargin[0]
+                    && page->chrome.greyscale[0]);
+        const auto layout = storage::readJson(paths.preferences()).value(customKey).toObject();
+        QCOMPARE(layout.value("align_to_margin").toArray().at(0).toBool(), true);
+        QCOMPARE(layout.value("greyscale").toArray().at(0).toBool(), true);
+        QVERIFY(!page->chrome.greyscale[1] && !page->chrome.alignToMargin[2]);
+        QVERIFY(press("headerFooterFieldsClose"));
+        QVERIFY(press("headerFooterSlot1"));
+        QVERIFY(press("headerFooterSlotOptions"));
+        QVERIFY(!align->isEnabled());
+        QVERIFY(press("headerFooterOptionsCancel"));
+        QVERIFY(press("headerFooterFieldsClose"));
+        QVERIFY(press("headerFooterClose"));
+        QVERIFY(clickAt(canvas, page->mapTo(canvas.surface(), page->rect().center())));
+        QTRY_VERIFY(page->headerImage() != before);
+        const auto firstInk = [](const QImage &image) {
+            int left = image.width();
+            int darkest = 255;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width() / 3; ++x) {
+                    const int shade = qGray(image.pixel(x, y));
+                    if (shade < 225)
+                        left = qMin(left, x);
+                    darkest = qMin(darkest, shade);
+                }
+            return qMakePair(left, darkest);
+        };
+        const auto normal = firstInk(before);
+        const auto styled = firstInk(page->headerImage());
+        QVERIFY(styled.first > normal.first);
+        QVERIFY(qAbs(styled.first - host.session()->margin()) <= 4);
+        QVERIFY(styled.second > normal.second + 30 && styled.second < 225);
+    }
+
     // Checks that a page turn with the menu hidden leaves the menu's controls alone, and that opening the menu brings them up to date.
     void turnSkipsHiddenControls()
     {

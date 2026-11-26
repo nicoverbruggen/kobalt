@@ -58,6 +58,7 @@ public:
         int percent = -1;
         bool charging = false;
         bool halfSpaces = false;
+        qreal opacity = 1.0;
         TextDigits digits = TextDigits::Default;
         QFont sampleFont;
         int sampleWeight = -1;
@@ -66,8 +67,8 @@ public:
         {
             return battery == other.battery && percent == other.percent
                     && charging == other.charging && halfSpaces == other.halfSpaces
-                    && digits == other.digits && sampleFont == other.sampleFont
-                    && sampleWeight == other.sampleWeight;
+                    && opacity == other.opacity && digits == other.digits
+                    && sampleFont == other.sampleFont && sampleWeight == other.sampleWeight;
         }
     };
 

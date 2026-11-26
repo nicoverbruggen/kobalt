@@ -4327,6 +4327,15 @@ void checkMenuBookProgress(int preset, bool dark)
     const auto fullLinks = strings::get("reader.highlight_links").arg(3);
     const auto compactLinks = strings::get("reader.highlight_links_short");
     QCOMPARE(returnAction->text(), fullReturn);
+    auto *dismiss = fixture.widget("scrubberStay");
+    QVERIFY(dismiss && dismiss->isVisible());
+    const auto checkCentered = [strip, thinRule](QWidget *first, QWidget *last) {
+        auto *parent = strip->parentWidget();
+        const int left = first->mapTo(parent, QPoint()).x() - strip->x() - thinRule;
+        const int right = last->mapTo(parent, QPoint(last->width(), 0)).x() - strip->x() + thinRule;
+        QVERIFY(qAbs(left - (strip->width() - right)) <= 1);
+    };
+    checkCentered(returnAction, dismiss);
     scrubber->setLinksAction(fullLinks, phonePreset(preset) ? compactLinks : QString());
     QVERIFY(linksAction->isVisible());
     QCOMPARE(linksAction->text(), preset == 3 ? compactLinks : fullLinks);
@@ -4334,12 +4343,9 @@ void checkMenuBookProgress(int preset, bool dark)
              preset == 3 ? strings::get("search_panel.page_number").arg(1) : fullReturn);
     QCOMPARE(linksAction->accessibleName(), fullLinks);
     QCOMPARE(returnAction->accessibleName(), fullReturn);
-    QCOMPARE(linksAction->mapTo(strip->parentWidget(), QPoint()).x(),
-             int(ui::metrics::chrome::inset + ui::metrics::control::border));
-    const auto *dismiss = fixture.widget("scrubberStay");
-    QVERIFY(dismiss && dismiss->isVisible());
-    QCOMPARE(dismiss->mapTo(strip->parentWidget(), QPoint(dismiss->width(), 0)).x(),
-             strip->width() - int(ui::metrics::chrome::inset + ui::metrics::control::border));
+    checkCentered(linksAction, dismiss);
+    const int gap = returnAction->x() - linksAction->geometry().right() - 1;
+    QCOMPARE(gap, int(ui::metrics::scrubber::gap) + 2 * thinRule);
     QVERIFY(strip->geometry().contains(
             QRect(returnAction->mapTo(strip->parentWidget(), QPoint()), returnAction->size())));
     const auto pairedFrame = fixture.window.readerWindow()->grab().toImage();
@@ -4351,14 +4357,13 @@ void checkMenuBookProgress(int preset, bool dark)
         QCOMPARE(linksAction->width(),
                  linksAction->sizeHint().width() + int(ui::metrics::scrubber::padding));
     QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-menu-paired-actions"));
-    if (!captureDirectory.isEmpty()) {
-        scrubber->setReturnAction({}, {});
-        QVERIFY(linksAction->isVisible() && !returnAction->isVisible());
-        QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-menu-highlight-action"));
-        scrubber->setReturnAction(
-                fullReturn, {},
-                phonePreset(preset) ? strings::get("search_panel.page_number").arg(1) : QString());
-    }
+    scrubber->setReturnAction({}, {});
+    QVERIFY(linksAction->isVisible() && !returnAction->isVisible());
+    checkCentered(linksAction, linksAction);
+    QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-menu-highlight-action"));
+    scrubber->setReturnAction(fullReturn, {},
+                              phonePreset(preset) ? strings::get("search_panel.page_number").arg(1)
+                                                  : QString());
     scrubber->setLinksAction({});
     QCOMPARE(returnAction->text(), fullReturn);
 

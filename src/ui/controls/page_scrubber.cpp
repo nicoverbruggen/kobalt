@@ -1106,8 +1106,7 @@ void PageScrubber::arrange()
             compactLinks ? qBound(0, room - labels - returnPadding, int(scrubber::padding)) : 0;
     const int linksWidth = linksWidthFor(idealLinks, idealReturn) + linksPadding;
     const int returnWidth = labels ? qMin(idealReturn + returnPadding, room - linksWidth) : 0;
-    const int usedWidth = imageSpace + linksWidth + gap + returnWidth + closeWidth;
-    const int groupWidth = actionsAttached ? available : usedWidth;
+    const int groupWidth = imageSpace + linksWidth + gap + returnWidth + closeWidth;
     const int groupTop =
             panelBounds().top() - rowHeight - (actionsAttached ? 0 : int(scrubber::gap));
     actions->setGeometry((width() - groupWidth) / 2, groupTop, groupWidth, rowHeight);
@@ -1118,8 +1117,7 @@ void PageScrubber::arrange()
     dismissImage->setGeometry(imageButton, 0, qMax(0, imageClose - edge), rowHeight);
     linksAction->setGeometry(imageSpace + edge, top + edge, qMax(0, linksWidth - 2 * edge),
                              body - 2 * edge);
-    const int returnLeft =
-            actionsAttached ? groupWidth - returnWidth - closeWidth : imageSpace + linksWidth + gap;
+    const int returnLeft = imageSpace + linksWidth + gap;
     returnAction->setGeometry(returnLeft + edge, top + edge, qMax(0, returnWidth - edge),
                               body - 2 * edge);
     returnAction->setRule({});

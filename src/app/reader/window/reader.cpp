@@ -2689,7 +2689,7 @@ void Reader::syncNavigation()
                 : strings::get("reader.jumped_from_chapter").arg(linkHistory.last().chapter);
         pageScrubber->setReturnAction(returnText, returnNote, compactReturnText);
         const bool showProgress = topControls->isVisible() && active < 0 && !zen
-                && menuStyle != pageNavigation::MenuView::Minimal
+                && menuStyle == pageNavigation::MenuView::Standard
                 && features::enabled(preferences, features::MenuBookProgress) && !sheetOpen()
                 && !readingToolOpen() && !bookmarkList->isVisible() && !positionPromptOpen();
         const bool havePage =

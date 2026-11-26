@@ -8,7 +8,7 @@ struct InterfaceStyle
 {
     QString mainFace;
     ui::IconStyle icons = ui::IconStyle::Plain;
-    ui::IconColor iconColor = ui::IconColor::Default;
+    ui::IconColor iconColor = ui::IconColor::Monochrome;
     QString palette = QStringLiteral("grayscale");
 };
 
@@ -66,7 +66,10 @@ inline InterfaceStyle customInterfaceStyle(const QJsonObject &preferences)
     style.icons = ui::iconStyleFromId(savedStyle);
     // Older profiles stored both choices in ui_icon_style.
     const auto legacyColor = savedStyle == "pastel" || savedStyle == "rings" ? "color" : savedStyle;
-    style.iconColor = ui::iconColorFromId(preferences.value("ui_icon_color").toString(legacyColor));
+    const auto legacyChoice = ui::iconColorFromId(legacyColor);
+    const auto fallback = legacyChoice == ui::IconColor::Default ? style.iconColor : legacyChoice;
+    style.iconColor = ui::iconColorFromId(
+            preferences.value("ui_icon_color").toString(ui::iconColorId(fallback)));
     style.palette = preferences.value("ui_palette").toString("grayscale");
     if (style.palette == "plum")
         style.palette = QStringLiteral("grayscale");

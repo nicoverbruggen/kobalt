@@ -15551,7 +15551,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         gate->release.release();
     }
 
-    // Default follows the host display in both the reader and the icon picker.
+    // Icons start monochrome. The Default picker choice follows the host.
     void defaultIconTheme_data()
     {
         QTest::addColumn<bool>("color");
@@ -15599,8 +15599,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         }
         for (const auto *name : { "navigationChapters", "navigationLayout" }) {
             QVERIFY(fixture.visible(name));
-            QCOMPARE(int(ui::tabIconColor(fixture.widget(name))), expected);
-            QCOMPARE(hasColoredInk(fixture.widget(name)), color);
+            QCOMPARE(ui::tabIconColor(fixture.widget(name)), ui::IconColor::Monochrome);
+            QVERIFY(!hasColoredInk(fixture.widget(name)));
         }
         QVERIFY(fixture.press("navigationSeek"));
         for (const auto *name : { "navigationPrevious", "navigationNext" }) {
@@ -15610,7 +15610,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.press("navigationSeek"));
         QVERIFY(fixture.press("readingMenuSettings"));
         QVERIFY(fixture.visible("settingsSystem"));
-        QCOMPARE(hasColoredInk(fixture.widget("settingsSystem")), color);
+        QVERIFY(!hasColoredInk(fixture.widget("settingsSystem")));
         QVERIFY(fixture.press("settingsSystem"));
         QVERIFY(revealSettingsOption(fixture, "settingsTheming")
                 && fixture.press("settingsTheming"));
@@ -15635,9 +15635,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         auto *colorRow = static_cast<ui::CaptionButton *>(fixture.widget("settingsIconColor"));
         QVERIFY(colorRow && colorRow->isVisible());
         QCOMPARE(colorRow->isEnabled(), color);
-        QCOMPARE(colorRow->caption(),
-                 strings::get(color ? "settings.icon_default" : "settings.icon_monochrome")
-                         .toUpper());
+        QCOMPARE(colorRow->caption(), strings::get("settings.icon_monochrome").toUpper());
         if (!color) {
             colorRow->click();
             QVERIFY(!fixture.visible("settingsIconColor_default"));
@@ -15679,6 +15677,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             if (!fixture.visible("settingsIconColor_default"))
                 QVERIFY(fixture.press("settingsIconColorPrevious"));
             QVERIFY(fixture.press("settingsIconColor_default"));
+            QCOMPARE(int(ui::tabIconColor(colorRow)), expected);
         }
         QVERIFY(fixture.press("settingsClose"));
         QTRY_COMPARE(
@@ -15686,7 +15685,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                 QStringLiteral("inset_badge"));
         QTRY_COMPARE(
                 storage::readJson(fixture.paths.preferences()).value("ui_icon_color").toString(),
-                QStringLiteral("default"));
+                color ? QStringLiteral("default") : QStringLiteral("monochrome"));
     }
 
     // An old pastel profile keeps its tiles on every toolbar, with color confined to the tabs.
@@ -15734,6 +15733,9 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
     void prototypeThemeKeys()
     {
         QCOMPARE(reader::savedThemeId({}), QStringLiteral("classic"));
+        QCOMPARE(reader::savedInterfaceStyle({}).iconColor, ui::IconColor::Monochrome);
+        QCOMPARE(reader::customInterfaceStyle({ { "ui_icon_style", "plain" } }).iconColor,
+                 ui::IconColor::Monochrome);
         QCOMPARE(reader::savedThemeId({ { "playful_theme", true } }), QStringLiteral("playful"));
         QCOMPARE(reader::savedThemeId({ { "ui_font_face", "Bitter" } }), QStringLiteral("custom"));
         const QJsonObject colorful{ { "ui_colorful_icons", true } };

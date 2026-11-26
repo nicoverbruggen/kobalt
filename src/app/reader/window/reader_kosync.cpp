@@ -479,6 +479,7 @@ void Reader::synchronizeKosync(bool interactive)
         if (!interactive && !kosyncAutomatic())
             return;
         if (interactive) {
+            syncCoordinator->requireProgressChoice();
             kosyncPositionFailed = false;
             kosyncStatus(strings::get("kosync.pending"));
         } else {
@@ -623,19 +624,70 @@ void Reader::flushKosync(std::function<void()> finished, bool enabled)
     syncCoordinator->flush(eligible, std::move(finished));
 }
 
+bool Reader::kosyncChoiceReady() const
+{
+    return features::enabled(preferences, features::Kosync) && syncCoordinator->pendingProgress()
+            && !kosyncPositionFailed && !kosyncPromptDeferred && !positionPromptOpen() && !closing
+            && !lifecycleHidden && isVisible() && !session->busy() && !services.suspended()
+            && !book->deviceTransition() && !book->pendingProgress() && !topControls->isVisible()
+            && !settingsVisible() && !annotationMode && !searchPanel->isVisible()
+            && !dictionaryPanel->isVisible() && !(imageViewer && imageViewer->isVisible())
+            && !linksActive() && !lookupPending && !appearanceEdit.panelOpen();
+}
+
+bool Reader::kosyncCanAutoApply() const
+{
+    return syncCoordinator->automaticCandidate() && kosyncAutomatic()
+            && kosyncClient->schedule().autoApplyForward;
+}
+
 void Reader::showKosyncChoice()
 {
-    if (!features::enabled(preferences, features::Kosync))
-        return;
-    if (!syncCoordinator->pendingProgress() || kosyncPositionFailed || kosyncPromptDeferred
-        || positionPromptOpen() || closing || lifecycleHidden || !isVisible() || session->busy()
-        || services.suspended() || book->deviceTransition() || book->pendingProgress()
-        || topControls->isVisible() || settingsVisible() || annotationMode
-        || searchPanel->isVisible() || dictionaryPanel->isVisible()
-        || (imageViewer && imageViewer->isVisible()) || linksActive() || lookupPending
-        || appearanceEdit.panelOpen())
+    if (kosyncComparing || !kosyncChoiceReady())
         return;
     const auto remote = syncCoordinator->candidate();
+    if (!kosyncCanAutoApply()) {
+        openKosyncChoice(remote);
+        return;
+    }
+    const auto blocked = [this] {
+        return progressBlocked() || session->temporaryTypography() || exportRunning || exitPending;
+    };
+    if (blocked())
+        return;
+
+    kosyncComparing = true;
+    const auto epoch = kosyncChoiceEpoch;
+    session->describeSyncedPosition(
+            remote.position,
+            [guard = QPointer<Reader>(this), epoch, remote,
+             blocked](SyncedPositionDescription info) {
+                if (!guard)
+                    return;
+                guard->kosyncComparing = false;
+                if (epoch != guard->kosyncChoiceEpoch
+                    || info.comparison.status == PositionComparison::Status::Stale) {
+                    guard->showKosyncChoice();
+                    return;
+                }
+                if (!guard->kosyncChoiceReady())
+                    return;
+                if (guard->kosyncCanAutoApply()) {
+                    if (blocked())
+                        return;
+                    if (info.comparison.status == PositionComparison::Status::Compared
+                        && info.comparison.direction > 0
+                        && guard->applyKosyncPosition(remote.position))
+                        return;
+                }
+                guard->openKosyncChoice(remote, &info);
+            });
+}
+
+void Reader::openKosyncChoice(const kosync::Progress &remote,
+                              const SyncedPositionDescription *description)
+{
+    syncCoordinator->requireProgressChoice();
     auto *dialog = new ui::ChoiceModal(
             this,
             { strings::get("kosync.comparing_positions"), strings::get("kosync.resume_title"), {} },
@@ -665,7 +717,98 @@ void Reader::showKosyncChoice()
         if (session->busy() || closing || lifecycleHidden || services.suspended())
             return;
         dismiss();
-        if (!session->goToSyncedPosition(remote.position, [this](const QString &error) {
+        if (!applyKosyncPosition(remote.position))
+            kosyncStatus(strings::get("kosync.retry_later"));
+    });
+    dialog->setGeometry(rect());
+    dialog->show();
+    dialog->raise();
+    const auto epoch = kosyncChoiceEpoch;
+    dialog->primaryButton()->setEnabled(false);
+    QPointer<ui::ChoiceModal> guard(dialog);
+    const auto present = [this, guard, epoch, remote](const SyncedPositionDescription &info) {
+        if (!guard || !guard->isVisible() || epoch != kosyncChoiceEpoch)
+            return;
+        const bool compared = info.comparison.status == PositionComparison::Status::Compared;
+        const int direction = compared ? info.comparison.direction : 0;
+        const auto links = session->chapters();
+        SyncJump jump;
+        jump.pages = session->bookPages();
+        jump.here = session->bookPage();
+        jump.synced = compared && info.page < jump.pages ? info.page : -1;
+        jump.useScreens = publisherPagesEnabled();
+        jump.hereLabel = currentPrintedPage();
+        if (compared && publisherPagesEnabled())
+            jump.syncedLabel = info.printedPage;
+        jump.starts = syncChapterStarts(links);
+        jump.nested = std::any_of(links.cbegin(), links.cend(),
+                                  [](const ChapterLink &link) { return link.depth > 0; });
+        jump.fromChapter = session->chapterTitle();
+        jump.fromParent = syncChapterParent(links, jump.fromChapter, jump.here);
+        if (compared) {
+            jump.toChapter = info.chapter;
+            jump.toParent = syncChapterParent(links, info.chapter, jump.synced);
+        }
+        const auto percent = [&jump](int page) {
+            return jump.pages > 1 ? 100.0 * page / (jump.pages - 1) : 0.0;
+        };
+        jump.fromPercent = jump.here >= 0 ? percent(jump.here) : session->progressFraction() * 100;
+        // The synced page in this layout keeps the graph and the row in
+        // agreement. The reported percentage is the fallback.
+        jump.toPercent = jump.synced >= 0 ? percent(jump.synced) : remote.percentage * 100;
+        jump.device = remote.device.trimmed().isEmpty() ? strings::get("kosync.device_unknown")
+                                                        : remote.device.simplified();
+        jump.time = syncTimeText(
+                remote.timestamp > 0
+                        ? QDateTime::fromMSecsSinceEpoch(remote.timestamp * 1000).toLocalTime()
+                        : QDateTime(),
+                QDateTime::currentDateTime());
+        guard->descriptionLabel()->hide();
+        // The view sits between the heading and the actions, with the
+        // heading's side inset and room above the actions.
+        auto *details = new QWidget(guard->card());
+        details->setObjectName("kosyncChoiceDetails");
+        auto *layout = new QVBoxLayout(details);
+        layout->setContentsMargins(ui::metrics::chrome::inset, 0, ui::metrics::chrome::inset,
+                                   ui::metrics::syncChoice::bottomGap);
+        auto *view = new SyncChoiceView(details);
+        view->setJump(jump);
+        layout->addWidget(view);
+        auto *rows = guard->card()->rows();
+        rows->insertWidget(rows->count() - 1, details);
+        // A layout shows a widget added to a visible card only on the
+        // next event loop turn. fitCard() must measure it now.
+        details->show();
+        // Forward, the jump is the bold action. Backward, staying is
+        // bold and focused, so the safer choice is the default.
+        const auto title = direction > 0 ? strings::key("kosync.ahead_title")
+                : direction < 0          ? strings::key("kosync.behind_title")
+                                         : strings::key("kosync.resume_title");
+        guard->titleLabel()->setText(strings::get(title));
+        auto *go = guard->primaryButton(), *stay = guard->secondaryButton();
+        go->setText(strings::get(direction > 0           ? strings::key("kosync.jump_ahead")
+                                         : direction < 0 ? strings::key("kosync.go_back")
+                                                         : strings::key("kosync.use_remote")));
+        ui::setModalActionPrimary(go, direction >= 0);
+        ui::setModalActionPrimary(stay, direction < 0);
+        go->setEnabled(true);
+        if (direction < 0)
+            stay->setFocus(Qt::OtherFocusReason);
+        guard->fitCard();
+        refresh();
+    };
+    if (description)
+        present(*description);
+    else
+        session->describeSyncedPosition(remote.position, present);
+}
+
+bool Reader::applyKosyncPosition(const QString &position)
+{
+    return session->goToSyncedPosition(
+            position, [this, guard = QPointer<Reader>(this)](const QString &error) {
+                if (!guard)
+                    return;
                 QString notice = error;
                 if (error.isEmpty()) {
                     syncCoordinator->acceptRemote(session->state().value("position").toString());
@@ -696,90 +839,6 @@ void Reader::showKosyncChoice()
                 }
                 page->notice = notice;
                 kosyncStatus(page->notice);
-                refresh();
-            }))
-            kosyncStatus(strings::get("kosync.retry_later"));
-    });
-    dialog->setGeometry(rect());
-    dialog->show();
-    dialog->raise();
-    const auto epoch = kosyncChoiceEpoch;
-    dialog->primaryButton()->setEnabled(false);
-    QPointer<ui::ChoiceModal> guard(dialog);
-    session->describeSyncedPosition(
-            remote.position, [this, guard, epoch, remote](SyncedPositionDescription info) {
-                if (!guard || !guard->isVisible() || epoch != kosyncChoiceEpoch)
-                    return;
-                const bool compared =
-                        info.comparison.status == PositionComparison::Status::Compared;
-                const int direction = compared ? info.comparison.direction : 0;
-                const auto links = session->chapters();
-                SyncJump jump;
-                jump.pages = session->bookPages();
-                jump.here = session->bookPage();
-                jump.synced = compared && info.page < jump.pages ? info.page : -1;
-                jump.useScreens = publisherPagesEnabled();
-                jump.hereLabel = currentPrintedPage();
-                if (compared && publisherPagesEnabled())
-                    jump.syncedLabel = info.printedPage;
-                jump.starts = syncChapterStarts(links);
-                jump.nested = std::any_of(links.cbegin(), links.cend(),
-                                          [](const ChapterLink &link) { return link.depth > 0; });
-                jump.fromChapter = session->chapterTitle();
-                jump.fromParent = syncChapterParent(links, jump.fromChapter, jump.here);
-                if (compared) {
-                    jump.toChapter = info.chapter;
-                    jump.toParent = syncChapterParent(links, info.chapter, jump.synced);
-                }
-                const auto percent = [&jump](int page) {
-                    return jump.pages > 1 ? 100.0 * page / (jump.pages - 1) : 0.0;
-                };
-                jump.fromPercent = jump.here >= 0 ? percent(jump.here) : session->progressFraction() * 100;
-                // The synced page in this layout keeps the graph and the row in
-                // agreement. The reported percentage is the fallback.
-                jump.toPercent = jump.synced >= 0 ? percent(jump.synced) : remote.percentage * 100;
-                jump.device = remote.device.trimmed().isEmpty()
-                        ? strings::get("kosync.device_unknown")
-                        : remote.device.simplified();
-                jump.time = syncTimeText(remote.timestamp > 0 ? QDateTime::fromMSecsSinceEpoch(
-                                                                        remote.timestamp * 1000)
-                                                                        .toLocalTime()
-                                                              : QDateTime(),
-                                         QDateTime::currentDateTime());
-                guard->descriptionLabel()->hide();
-                // The view sits between the heading and the actions, with the
-                // heading's side inset and room above the actions.
-                auto *details = new QWidget(guard->card());
-                details->setObjectName("kosyncChoiceDetails");
-                auto *layout = new QVBoxLayout(details);
-                layout->setContentsMargins(ui::metrics::chrome::inset, 0,
-                                           ui::metrics::chrome::inset,
-                                           ui::metrics::syncChoice::bottomGap);
-                auto *view = new SyncChoiceView(details);
-                view->setJump(jump);
-                layout->addWidget(view);
-                auto *rows = guard->card()->rows();
-                rows->insertWidget(rows->count() - 1, details);
-                // A layout shows a widget added to a visible card only on the
-                // next event loop turn. fitCard() must measure it now.
-                details->show();
-                // Forward, the jump is the bold action. Backward, staying is
-                // bold and focused, so the safer choice is the default.
-                const auto title = direction > 0 ? strings::key("kosync.ahead_title")
-                        : direction < 0          ? strings::key("kosync.behind_title")
-                                                 : strings::key("kosync.resume_title");
-                guard->titleLabel()->setText(strings::get(title));
-                auto *go = guard->primaryButton(), *stay = guard->secondaryButton();
-                go->setText(strings::get(direction > 0 ? strings::key("kosync.jump_ahead")
-                                                 : direction < 0
-                                                 ? strings::key("kosync.go_back")
-                                                 : strings::key("kosync.use_remote")));
-                ui::setModalActionPrimary(go, direction >= 0);
-                ui::setModalActionPrimary(stay, direction < 0);
-                go->setEnabled(true);
-                if (direction < 0)
-                    stay->setFocus(Qt::OtherFocusReason);
-                guard->fitCard();
                 refresh();
             });
 }

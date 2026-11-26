@@ -8229,7 +8229,23 @@ private slots:
             sheet->findChild<QPushButton *>("kosyncAutomaticClose")->click();
             auto *logout = host.window()->findChild<QPushButton *>("kosyncLogout");
             QVERIFY(logout && logout->isEnabled());
+            const auto beforeLogout = accountBytes();
             logout->click();
+            QPointer<QWidget> confirmation =
+                    host.window()->findChild<QWidget *>("kosyncLogoutDialog");
+            QVERIFY(confirmation);
+            QCOMPARE(accountBytes(), beforeLogout);
+            auto *cancel = confirmation->findChild<QPushButton *>("kosyncLogoutCancel");
+            QVERIFY(cancel);
+            cancel->click();
+            QCOMPARE(accountBytes(), beforeLogout);
+            QTRY_VERIFY(!confirmation);
+            logout->click();
+            confirmation = host.window()->findChild<QWidget *>("kosyncLogoutDialog");
+            QVERIFY(confirmation);
+            auto *confirm = confirmation->findChild<QPushButton *>("kosyncLogoutConfirm");
+            QVERIFY(confirm);
+            confirm->click();
             QVERIFY(!kosync::Client(paths.syncAccount()).signedIn());
             QVERIFY(manual->isHidden());
         }
@@ -8349,12 +8365,149 @@ private slots:
         auto *logout = window->findChild<QPushButton *>("kosyncLogout");
         QVERIFY(logout && logout->isEnabled() && !logout->isHidden());
         logout->click();
+        auto *confirm = window->findChild<QPushButton *>("kosyncLogoutConfirm");
+        QVERIFY(confirm);
+        confirm->click();
         QCOMPARE(status->text(), strings::get("kosync.signed_out"));
         QCOMPARE(password->caption(), strings::get("kosync.not_set"));
         QVERIFY(!kosync::Client(paths.syncAccount()).signedIn());
         login->click();
         QCOMPARE(status->text(), strings::get("kosync.missing_password"));
         QCOMPARE(http->requests, 2);
+    }
+
+    // Uses silent opening Wi-Fi and Sync now with remote progress on both sides of the local position.
+    void kosyncAutoApplyForward_data()
+    {
+        QTest::addColumn<QString>("scenario");
+        QTest::newRow("forward") << QString("forward");
+        QTest::newRow("forward-after-sleep") << QString("forward-after-sleep");
+        QTest::newRow("backward") << QString("backward");
+        QTest::newRow("equal") << QString("equal");
+        QTest::newRow("disabled") << QString("disabled");
+        QTest::newRow("default") << QString("default");
+        QTest::newRow("manual") << QString("manual");
+        QTest::newRow("unresolvable") << QString("unresolvable");
+    }
+
+    void kosyncAutoApplyForward()
+    {
+        QFETCH(QString, scenario);
+        const bool manual = scenario == "manual";
+        const bool backward = scenario == "backward";
+        const bool equal = scenario == "equal";
+        const bool unresolvable = scenario == "unresolvable";
+        const bool sleepBetween = scenario == "forward-after-sleep";
+        const auto paths = testPaths();
+        QJsonObject account{ { "schema", 1 },
+                             { "server", "https://fixture.invalid" },
+                             { "username", "reader" },
+                             { "key", QString(32, 'a') },
+                             { "device_id", "local" },
+                             { "automatic", true },
+                             { "sync_on_open", !manual },
+                             { "sync_on_close", false } };
+        if (scenario != "default")
+            account["auto_apply_forward"] = scenario != "disabled";
+        QVERIFY(storage::writeJson(paths.syncAccount(), account));
+        auto network = std::make_shared<SyncNetworkState>();
+        auto http = std::make_shared<KosyncHttpState>();
+        bool suspended = false;
+        ReaderFixture host(paths, testFonts, testPlaceholder);
+        host.configureServices = [network, http, &suspended](ReaderHostServices &services) {
+            services.syncNetwork = [network] { return std::make_unique<TestSyncNetwork>(network); };
+            services.kosyncWifiControl = true;
+            services.suspended = [&suspended] { return suspended; };
+            services.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
+        };
+        CloseHost cleanup{ host };
+        QSignalSpy opened(&host, &ReaderFixture::opened);
+        const auto bookPath = fixture();
+        host.open(bookPath, nativeSize);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+
+        auto *session = host.session();
+        const int pages = session->pages();
+        QVERIFY(pages > 10);
+        QVERIFY(session->go(backward ? pages / 5 : pages * 4 / 5));
+        QTRY_VERIFY(!session->busy());
+        const auto other = session->state().value("position").toString();
+        QVERIFY(session->go(pages / 2));
+        QTRY_VERIFY(!session->busy());
+        const auto local = session->state().value("position").toString();
+        QVERIFY(!local.isEmpty() && !other.isEmpty() && local != other);
+        const auto remote = equal ? local : unresolvable ? QString("/not/a/real/position") : other;
+        // The reported percentage disagrees with the direction in the book.
+        http->readBody = QJsonDocument(QJsonObject{ { "progress", remote },
+                                                    { "percentage", backward ? 0.99 : 0.01 },
+                                                    { "device", "Other" },
+                                                    { "device_id", "remote" },
+                                                    { "timestamp", 1 } })
+                                 .toJson(QJsonDocument::Compact);
+        const auto connectWifi = [&] {
+            QVERIFY(bool(network->completed));
+            network->connected = true;
+            const auto completed = std::exchange(network->completed, {});
+            completed(true);
+        };
+        bool prepared = false;
+        host.window()->preparePresentation([&](bool ready) { prepared = ready; });
+        QCOMPARE(network->requests, manual ? 0 : 1);
+        if (!manual) {
+            QVERIFY(!prepared);
+            QVERIFY(!network->interactive);
+            connectWifi();
+        }
+        QTRY_VERIFY(prepared);
+        if (sleepBetween) {
+            QTRY_COMPARE(network->releases, 1);
+            // The opening exchange has ended, but the reader cannot apply its result yet.
+            suspended = true;
+        }
+        Canvas canvas(host.window(), nativeSize);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        if (sleepBetween) {
+            host.window()->sleepReader();
+            QCOMPARE(session->state().value("position").toString(), local);
+            suspended = false;
+            host.window()->wakeReader();
+        }
+        if (manual) {
+            QVERIFY(buildKosyncPage(host));
+            host.window()->findChild<QPushButton *>("kosyncNow")->click();
+            QCOMPARE(network->requests, 1);
+            QVERIFY(network->interactive);
+            connectWifi();
+        }
+
+        if (scenario == "forward" || sleepBetween || equal) {
+            QTRY_COMPARE(session->state().value("position").toString(), remote);
+            QVERIFY(!host.window()->findChild<QWidget *>("kosyncChoice"));
+            QVERIFY(buildKosyncPage(host));
+            QTRY_VERIFY(showsSyncTime(host.window()));
+        } else {
+            ui::ChoiceModal *choice = nullptr;
+            QTRY_VERIFY((choice = dynamic_cast<ui::ChoiceModal *>(
+                                 host.window()->findChild<QWidget *>("kosyncChoice")))
+                        && choice->isVisible() && choice->primaryButton()->isEnabled());
+            QCOMPARE(choice->titleLabel()->text(),
+                     strings::get(backward               ? "kosync.behind_title"
+                                          : unresolvable ? "kosync.resume_title"
+                                                         : "kosync.ahead_title"));
+            QCOMPARE(session->state().value("position").toString(), local);
+        }
+        QCOMPARE(http->requests, 1);
+        QCOMPARE(http->uploads, 0);
+        QCOMPARE(network->releases, manual ? 0 : 1);
+        if (scenario == "forward") {
+            host.shutdown();
+            QTRY_VERIFY(host.idle());
+            const auto identity =
+                    QUrl::fromLocalFile(QFileInfo(bookPath).absoluteFilePath()).toString();
+            QCOMPARE(storage::readBookState(paths, identity).object.value("position").toString(),
+                     remote);
+        }
     }
 
     // Checks the opening sync against a stalled server: input blocking, Cancel sync, grace period, timeout and repaint.

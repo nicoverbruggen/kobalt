@@ -2,8 +2,8 @@
 #include <QVector>
 
 namespace kobalt::kosync {
-// When automatic sync runs. While reading, an open book uploads a changed
-// position every `minutes`: 0 follows page turns with the 30-second check and
+// While reading, an open book uploads a changed position every `minutes`.
+// 0 follows page turns with the 30-second check and
 // `neverWhileReading` turns periodic syncs off. The default is 15 minutes.
 // Periodic syncs turn on Wi-Fi only with wakeWifi. Opening, sleep and wake,
 // and closing each have their own switch.
@@ -14,11 +14,13 @@ struct Schedule
     int minutes = 15;
     bool wakeWifi = false;
     bool onOpen = true, onSleepWake = true, onClose = true;
+    bool autoApplyForward = false;
 
     bool operator==(const Schedule &other) const
     {
         return minutes == other.minutes && wakeWifi == other.wakeWifi && onOpen == other.onOpen
-                && onSleepWake == other.onSleepWake && onClose == other.onClose;
+                && onSleepWake == other.onSleepWake && onClose == other.onClose
+                && autoApplyForward == other.autoApplyForward;
     }
 
     bool operator!=(const Schedule &other) const { return !(*this == other); }

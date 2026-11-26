@@ -393,18 +393,31 @@ int main(int argc, char **argv)
                     QImage image(action->size(), QImage::Format_RGB32);
                     image.fill(dark ? Qt::black : Qt::white);
                     action->render(&image);
+                    const bool hasLeadingIcon =
+                            QString(name) == "kosyncNow" || QString(name) == "kosyncLogout";
+                    const int inset = ui::metrics::chrome::inset;
+                    const int labelLeft = inset
+                            + (hasLeadingIcon ? int(ui::metrics::chrome::cellIcon) + ui::px(12)
+                                              : 0);
                     QRect ink;
+                    QRect iconInk;
                     const auto area =
                             image.rect().adjusted(ui::px(8), ui::px(8), -ui::px(8), -ui::px(8));
                     for (int y = area.top(); y <= area.bottom(); ++y)
                         for (int x = area.left(); x <= area.right(); ++x)
                             if (dark ? qGray(image.pixel(x, y)) > 192
-                                     : qGray(image.pixel(x, y)) < 64)
-                                ink |= QRect(x, y, 1, 1);
-                    require(!ink.isEmpty()
-                                    && qAbs(ink.left() - int(ui::metrics::chrome::inset))
-                                            <= ui::px(4),
-                            "Sync action label is not left-aligned with the Settings rows");
+                                     : qGray(image.pixel(x, y)) < 64) {
+                                if (hasLeadingIcon && x < labelLeft - ui::px(4))
+                                    iconInk |= QRect(x, y, 1, 1);
+                                else
+                                    ink |= QRect(x, y, 1, 1);
+                            }
+                    require(!hasLeadingIcon
+                                    || (!iconInk.isEmpty()
+                                        && qAbs(iconInk.left() - inset) <= ui::px(5)),
+                            "Sync action icon is not aligned with the settings inset");
+                    require(!ink.isEmpty() && qAbs(ink.left() - labelLeft) <= ui::px(4),
+                            "Sync action label does not follow the row inset and icon");
                     require(qAbs(ink.center().y() - image.rect().center().y()) <= 2,
                             "Sync action label is not vertically centered");
                     const auto output = qEnvironmentVariable("KOBALT_TEST_CAPTURE_DIR");
@@ -870,7 +883,8 @@ int main(int argc, char **argv)
     auto *interval = sheet->findChild<QPushButton *>("kosyncInterval");
     auto *wait = sheet->findChild<QPushButton *>("kosyncWifiWait");
     auto *wake = sheet->findChild<QPushButton *>("kosyncWifiWake");
-    require(details && on && off && interval && wait && wake,
+    auto *autoApply = sheet->findChild<QAbstractButton *>("kosyncAutoApplyForward");
+    require(details && on && off && interval && wait && wake && autoApply,
             "the sheet has its mode, interval and Wi-Fi controls");
     require(on->isChecked() && details->isEnabled() && wait->isChecked() && !wake->isChecked()
                     && interval->text() == strings::get("kosync.interval_15"),
@@ -901,6 +915,11 @@ int main(int argc, char **argv)
     onClose->click();
     require(onClose->isChecked() && scheduleChanges == 2 && chosenSchedule.onClose,
             "the switch turns the moment on again");
+    require(!autoApply->isChecked(), "automatic forward jumps are off by default");
+    QTest::mouseClick(sheet->findChild<QWidget *>("kosyncAutoApplyForwardRow"), Qt::LeftButton, {},
+                      QPoint(ui::px(80), ui::px(30)));
+    require(autoApply->isChecked() && chosenSchedule.autoApplyForward,
+            "tapping the row enables automatic forward jumps");
     scheduleChanges = 0;
     interval->click();
     QApplication::processEvents();
@@ -941,8 +960,9 @@ int main(int argc, char **argv)
     chosenSchedule.minutes = 30;
     page->setSchedule(chosenSchedule);
     off->click();
-    require(autoChanged && !details->isEnabled() && off->isChecked(),
-            "Off reaches the owner and grays the details");
+    require(autoChanged && !details->isEnabled() && off->isChecked() && !autoApply->isEnabled()
+                    && autoApply->isChecked(),
+            "Off disables the checkbox and keeps the saved opt-in");
     page->setSchedule(chosenSchedule);
     page->setAccount("https://sync.example/prefix", "reader", true, false);
     require(automatic->caption() == strings::get("kosync.automatic_off_caption"),

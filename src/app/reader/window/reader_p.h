@@ -458,7 +458,12 @@ private:
     void cancelWifiPowerAtSleep();
     void finishKosyncPresentation();
     void prepareAnnotationPresentation(std::function<void(bool)> finished);
+    bool kosyncChoiceReady() const;
+    bool kosyncCanAutoApply() const;
     void showKosyncChoice();
+    void openKosyncChoice(const kosync::Progress &remote,
+                          const SyncedPositionDescription *description = nullptr);
+    bool applyKosyncPosition(const QString &position);
     bool kosyncEreaderPreview() const;
     void updateKosyncFeatures();
     void syncKosyncWhileReading();
@@ -495,6 +500,7 @@ private:
     qint64 kosyncSubmitted = 0;
     bool kosyncPositionFailed = false;
     bool kosyncPromptDeferred = false;
+    bool kosyncComparing = false;
     void showFontPicker();
     void showFontDefaultDialog(const QString &face, bool instructions);
     void buildNotices();

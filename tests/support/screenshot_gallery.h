@@ -335,6 +335,7 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "kosync-manual-toolbar", "Manual sync toolbar" },
         { "kosync-manual-prompt", "Manual sync explanation" },
         { "kosync-manual-settings", "Manual sync settings" },
+        { "kosync-logout", "KOSync sign-out confirmation" },
         { "kosync-failure", "Sync failure guidance" },
         { "kosync-no-connection", "Sync without a connection" },
         { "kosync-automatic-off", "Automatic sync off" },

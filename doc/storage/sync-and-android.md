@@ -23,6 +23,7 @@ Optional fields keep schema 1 and survive account edits.
 | `sync_interval_minutes` | `0`, `1`, `5`, `15`, `30`, `60`, `-1` | `15` | How often an open book syncs a changed position. `0` is every page. `-1` is never. |
 | `wake_wifi` | Boolean | `false` | Lets periodic syncs turn on Wi-Fi. |
 | `sync_on_open`, `sync_on_sleep_wake`, `sync_on_close` | Boolean | `true` | Turn each sync moment on or off. |
+| `auto_apply_forward` | Boolean | `false` | Applies a later reading position during automatic sync. |
 
 - Invalid values for every field except `match_method` use the default and do not block writes.
 - Accounts saved before `sync_interval_minutes` existed sync every 15 minutes while reading. Before, they synced on every page.

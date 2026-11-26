@@ -72,6 +72,10 @@ public:
 
     Progress candidate() const { return progress_.candidate(); }
 
+    bool automaticCandidate() const { return progress_.pending() && automaticCandidate_; }
+
+    void requireProgressChoice() { automaticCandidate_ = false; }
+
     QJsonObject deferredBaseline() const { return progress_.deferredBaseline(); }
 
     void keepLocal() { progress_.keepLocal(); }
@@ -94,13 +98,14 @@ private:
     quint64 epoch_ = 0;
     bool connecting_ = false, authenticating_ = false, uploading_ = false, finishing_ = false;
     bool flushWaiting_ = false, releaseWifi_ = false, retryRead_ = false;
+    bool automaticCandidate_ = false;
     int backgroundFailures_ = 0;
 
     Context context() const;
     void notify(EventKind kind, const QString &message = {}, bool finalUpload = false,
                 bool interactiveConnectionFailed = false);
     void prepareNetwork(bool interactive, Done ready);
-    void exchange(bool finalUpload);
+    void exchange(bool finalUpload, bool interactive = false);
     void whenReady(Done ready);
     void complete(const QString &message, bool interactiveConnectionFailed = false);
     void cancel(bool keepConnection);

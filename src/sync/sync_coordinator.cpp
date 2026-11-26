@@ -129,7 +129,7 @@ bool SyncCoordinator::start(Connection connection, bool retryRead)
             if (!guard || epoch != epoch_)
                 return;
         }
-        exchange(false);
+        exchange(false, interactive);
     });
     return true;
 }
@@ -201,6 +201,7 @@ void SyncCoordinator::cancel()
 void SyncCoordinator::cancel(bool keepConnection)
 {
     ++epoch_;
+    // The pending position and the kind of sync that found it survive cancellation.
     if (network_)
         network_->cancel();
     if (!keepConnection)
@@ -324,7 +325,7 @@ void SyncCoordinator::whenReady(Done ready)
     }
 }
 
-void SyncCoordinator::exchange(bool finalUpload)
+void SyncCoordinator::exchange(bool finalUpload, bool interactive)
 {
     const auto initial = context();
     const auto document = initial.document;
@@ -339,8 +340,8 @@ void SyncCoordinator::exchange(bool finalUpload)
     QPointer<SyncCoordinator> guard(this);
     client_.pull(
             document,
-            [this, guard, document, epoch, finalUpload, snapshot, metadata](Progress remote,
-                                                                            const QString &error) {
+            [this, guard, document, epoch, finalUpload, interactive, snapshot,
+             metadata](Progress remote, const QString &error) {
                 if (!guard || epoch != epoch_)
                     return;
                 if (!error.isEmpty()) {
@@ -351,14 +352,15 @@ void SyncCoordinator::exchange(bool finalUpload)
                     complete(strings::get("kosync.retry_later"));
                     return;
                 }
-                auto apply = [this, guard, document, epoch, finalUpload, snapshot, metadata,
-                              remote] {
+                auto apply = [this, guard, document, epoch, finalUpload, interactive, snapshot,
+                              metadata, remote] {
                     if (!guard || epoch != epoch_)
                         return;
                     const auto local = finalUpload ? snapshot : context().local;
                     const auto action =
                             progress_.observe(remote, local.position, client_.deviceId());
                     if (action == Reconciler::Action::Choose) {
+                        automaticCandidate_ = !finalUpload && !interactive;
                         complete(strings::get("kosync.pending"));
                         return;
                     }

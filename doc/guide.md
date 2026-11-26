@@ -51,14 +51,15 @@ Kobalt can sync in two ways:
 
 - To set it up, open **Settings → Sync** and sign in with your KOSync server, user name and password. Create the account on your server first; Kobalt does not create accounts. Kobalt does not store your password, only a key made from it.
 
-The **Automatic sync** row on the Sync page opens a sheet where you choose when Kobalt syncs:
+Open **Automatic sync** on the Sync page to choose when Kobalt syncs.
 
 - **While you read** sets how often Kobalt sends your progress as you read.
   - Choose every page, every minute, every 5, 15 or 30 minutes, every hour, or never. The default is every 15 minutes. Kobalt checks when you turn a page, so a book you leave open does not sync until you read on.
   - If those syncs are on, it also syncs when the device sleeps or you close the book. Syncing more often uses more battery.
-- **When you open a book** gets your latest progress. If another device is further along, Kobalt asks before moving.
+- **When you open a book** gets your latest progress.
 - **When your device sleeps or wakes** is available only on Kobo. Kobalt sends your progress before sleep if you are online, and gets your latest progress when you wake the device.
 - **When you close the book** sends your progress if you are online.
+- **Jump ahead automatically** applies later progress from another device during automatic sync. It is off by default. Moving back still asks first, and **Sync now** still asks before moving.
 
 On a Kobo you also choose what happens while you read and Wi-Fi is off:
 

@@ -94,10 +94,15 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
                                   [this] { showSchedule(); });
     sync_ = ui::makeButton(this, rows, "kosyncNow", strings::get("kosync.sync_now"),
                            [this] { syncNow(); });
-    logout_ = ui::makeButton(this, rows, "kosyncLogout", strings::get("kosync.logout"), [this] {
-        if (logoutRequested)
-            logoutRequested();
-    });
+    logout_ = ui::makeButton(this, rows, "kosyncLogout", strings::get("kosync.logout"),
+                             [this] { confirmLogout(); });
+    ui::buttonIcon(sync_, ui::ControlIcon::Sync);
+    ui::buttonIcon(logout_, ui::ControlIcon::Door);
+    const int iconInsetAdjustment = ui::px(7);
+    for (auto *action : { sync_, logout_ }) {
+        action->setIconSize({ metrics::chrome::cellIcon, metrics::chrome::cellIcon });
+        static_cast<ui::Button *>(action)->setIconLabelGap(ui::px(12) + iconInsetAdjustment);
+    }
     const auto rowStyle =
             QString("QPushButton{font-size:%1px;border:0;border-radius:0;text-align:left;padding:0 %2px;"
                     "background:palette(window);color:palette(window-text);} QPushButton:pressed{background:palette(midlight);}")
@@ -117,11 +122,15 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
     }
     for (auto *action : { login_, sync_, logout_, learnMore_ }) {
         static_cast<ui::Button *>(action)->setContentAlignment(Qt::AlignLeft);
+        // Match the visible leading edge of the icon to the other settings rows.
+        const int inset =
+                metrics::chrome::inset - (action->icon().isNull() ? 0 : iconInsetAdjustment);
         ui::readerStyle(
                 action,
                 rowStyle
-                        + QString("QPushButton{min-height:%1px;max-height:%1px;border-bottom:1px solid palette(light);}")
-                                  .arg(int(metrics::chrome::actionHeight) - 1));
+                        + QString("QPushButton{min-height:%1px;max-height:%1px;border-bottom:1px solid palette(light);padding-left:%2px;}")
+                                  .arg(int(metrics::chrome::actionHeight) - 1)
+                                  .arg(inset));
         action->setFixedHeight(metrics::chrome::actionHeight);
     }
     syncInformation_ = new QWidget(this);
@@ -340,6 +349,8 @@ void KosyncPage::setStatus(const QString &status, bool busy)
     automaticButton_->setEnabled(!busy && signedIn_ && !accountEdited_);
     sync_->setEnabled(!busy && signedIn_ && !accountEdited_);
     logout_->setEnabled(!busy && signedIn_);
+    if (!logout_->isEnabled() || nativeCloudSync_)
+        dismissLogoutConfirmation();
     if (stateChanged)
         stateChanged();
 }
@@ -491,8 +502,44 @@ void KosyncPage::edit(int field)
     placeEditor();
 }
 
+void KosyncPage::confirmLogout()
+{
+    if (logoutDialog_)
+        return;
+    auto *dialog = new ui::ChoiceModal(
+            overlayParent_,
+            { strings::get("kosync.logout_description"), strings::get("kosync.logout_title"), {} },
+            { strings::get("common.cancel"), "kosyncLogoutCancel" },
+            { strings::get("kosync.logout"), "kosyncLogoutConfirm" });
+    logoutDialog_ = dialog;
+    dialog->setObjectName("kosyncLogoutDialog");
+    const auto dismiss = [this] { dismissLogoutConfirmation(); };
+    dialog->dismissed = dismiss;
+    connect(dialog->secondaryButton(), &QPushButton::clicked, this, dismiss);
+    connect(dialog->primaryButton(), &QPushButton::clicked, this, [this, dialog] {
+        if (logoutDialog_ != dialog)
+            return;
+        dismissLogoutConfirmation();
+        if (logoutRequested)
+            logoutRequested();
+    });
+    dialog->show();
+    dialog->raise();
+    dialog->secondaryButton()->setFocus();
+}
+
+void KosyncPage::dismissLogoutConfirmation()
+{
+    if (logoutDialog_) {
+        logoutDialog_->hide();
+        logoutDialog_->deleteLater();
+        logoutDialog_.clear();
+    }
+}
+
 void KosyncPage::dismissEditor()
 {
+    dismissLogoutConfirmation();
     dismissSyncHelp();
     dismissMatchingChoices();
     if (scheduleEditor_)

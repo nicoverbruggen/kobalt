@@ -16,7 +16,7 @@ System > Hide features > KOSync hides the Sync page and manual button and stops 
 - Sign in checks the server URL, username and password before connecting. It identifies the first field that needs attention. After a failed attempt, correct the fields and tap Sign in again. Kobalt keeps the password in memory for this retry. Successful sign-in, sign-out, sleep and leaving Sync clear the password field.
 
 - Without a successfully authenticated account, KOSync does not start periodic checks, prepare a network connection, delay opening or show a sync prompt.
-  - Signing out or disabling automatic sync stops periodic syncs. With automatic sync disabled, eligible books show a manual sync button beside Search in the top toolbar. The button is hidden when signed out or when automatic sync is enabled.
+  - Confirm Sign out to disconnect the account on this device. Local reading progress stays available. Signing out or disabling automatic sync stops periodic syncs. With automatic sync disabled, eligible books show a manual sync button beside Search in the top toolbar. The button is hidden when signed out or when automatic sync is enabled.
   - The first tap explains manual sync and offers Sync now or Cancel. Confirming remembers the explanation; later taps sync immediately. Cancel keeps the explanation for the next tap. Manual mode does not sync on open, close, sleep, wake or Android pause.
   - Signing in prepares a connection only after the user requests it.
 
@@ -66,7 +66,8 @@ System > Hide features > KOSync hides the Sync page and manual button and stops 
 
 ## Choosing a synced position
 
-- A different position from another device asks before moving. Kobalt resolves the remote chapter, its page in this device's layout and the source order on its engine worker, without moving the reader. The title says what happened: "You read further on another device" or "The synced position is behind you". The reported percentage does not decide direction.
+- A different position from another device asks before moving by default. Turn on Jump ahead automatically in the Automatic sync sheet to apply a later position during automatic sync, including when it connects to Wi-Fi as you open a book. Earlier positions and positions Kobalt cannot compare still ask. Sync now continues to ask before moving.
+- Kobalt resolves the remote chapter, its page in this device's layout and the source order on its engine worker, without moving the reader. The title says what happened: "You read further on another device" or "The synced position is behind you". The reported percentage does not decide direction.
 
 - A graph under the title shows where you are, where the sync would take you and which way.
   - A jump of 12 pages or fewer shows a row of pages: the current page has a thick outline, the synced page is filled and the pages between are gray.

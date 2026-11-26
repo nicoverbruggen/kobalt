@@ -22116,6 +22116,12 @@ private slots:
             }
             return fixture.visible(control);
         };
+        QVERIFY(reveal("settingsOptions", "kosyncLogout"));
+        QVERIFY(fixture.press("kosyncLogout"));
+        QTRY_VERIFY(fixture.visible("kosyncLogoutDialog"));
+        QVERIFY(capture(fixture, name + "-kosync-logout"));
+        QVERIFY(fixture.press("kosyncLogoutCancel"));
+        QTRY_VERIFY(!fixture.visible("kosyncLogoutDialog"));
         QVERIFY(reveal("settingsOptions", "kosyncMatching"));
         QVERIFY(fixture.press("kosyncMatching"));
         QTRY_VERIFY(fixture.visible("kosyncMatchingDialog"));

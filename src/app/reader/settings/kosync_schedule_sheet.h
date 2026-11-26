@@ -17,8 +17,8 @@ namespace kobalt::reader {
 class KosyncWifiTile;
 class MomentCheck;
 
-// Automatic sync in one sheet: whether it is on, when Kobalt syncs and
-// whether a sync while reading may turn on Wi-Fi. Choices apply at once.
+// The automatic sync schedule, progress choice and Wi-Fi setting.
+// Choices apply at once.
 // Close or a tap outside dismisses it. With automatic sync off, the rest
 // stays visible in gray, so the reader still sees what it would do.
 class KosyncScheduleSheet final : public ui::ModalOverlay

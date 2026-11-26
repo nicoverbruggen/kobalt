@@ -70,7 +70,10 @@ private:
     void dismissSyncHelp();
     void showMatchingChoices();
     void dismissMatchingChoices();
+    void confirmLogout();
+    void dismissLogoutConfirmation();
     void showSchedule();
+    QPointer<ui::ChoiceModal> logoutDialog_;
     void updateAutomaticCaption();
     QPointer<ui::NoticeModal> syncHelp_;
     QPointer<ui::NoticeModal> matchingDialog_;

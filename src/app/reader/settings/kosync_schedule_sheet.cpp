@@ -151,7 +151,7 @@ private:
     QString pictureText, labelText, outcomeText;
 };
 
-// The square checkbox of the Settings rows, for a moment that can be off.
+// The square checkbox of the Settings rows.
 // Not a push button, so the theme's button heights cannot stretch it.
 class MomentCheck final : public QAbstractButton
 {
@@ -424,7 +424,7 @@ KosyncScheduleSheet::KosyncScheduleSheet(QWidget *parent, bool automatic,
         details_.append(row);
         return row;
     };
-    // A moment with its own switch: tapping the row toggles it.
+    // Tapping anywhere on a checkbox row toggles it.
     const auto switchable = [&](ui::ControlIcon icon, const char *name, const char *titleKey,
                                 const char *descriptionKey, bool kosync::Schedule::*field) {
         auto *check = new MomentCheck(name, strings::get(titleKey), card);
@@ -468,10 +468,18 @@ KosyncScheduleSheet::KosyncScheduleSheet(QWidget *parent, bool automatic,
                    "kosync.when_sleep_wake_description", &kosync::Schedule::onSleepWake);
     switchable(ui::ControlIcon::Door, "kosyncOnClose", "kosync.when_close",
                "kosync.when_close_description", &kosync::Schedule::onClose);
+    details_.last()->layout()->setContentsMargins(chrome::inset, px(16), chrome::inset, px(32));
+    auto *positionRule = new ui::Panel(card);
+    positionRule->setDividers(Qt::TopEdge);
+    positionRule->setFixedHeight(metrics::control::border);
+    positionRule->setProperty("keepWithNext", true);
+    rows->addWidget(positionRule);
+    switchable(ui::ControlIcon::NextChapter, "kosyncAutoApplyForward", "kosync.auto_apply_forward",
+               "kosync.auto_apply_forward_description", &kosync::Schedule::autoApplyForward);
     // The gap before the Wi-Fi divider belongs to the list, so a page that
     // starts with the Wi-Fi section has its divider right under the header.
-    details_.last()->layout()->setContentsMargins(chrome::inset, px(16), chrome::inset,
-                                                  features.wifi ? px(40) : px(32));
+    details_.last()->layout()->setContentsMargins(chrome::inset, px(24), chrome::inset,
+                                                  features.wifi ? px(24) : px(32));
 
     // Only a host that can turn on Wi-Fi for a sync offers the Wi-Fi choice.
     if (features.wifi) {

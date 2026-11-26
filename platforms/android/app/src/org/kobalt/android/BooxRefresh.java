@@ -97,7 +97,7 @@ final class BooxRefresh {
                 int count = 0;
                 for (int i = 0; i < regions.length; i += 5) {
                     int kind = regions[i + 4];
-                    if (kind != 0 && kind != 1) return false;
+                    if (kind < 0 || kind > 2) return false;
                     // Entries use left/top/right/bottom, in physical screen pixels.
                     Rect area = new Rect(regions[i], regions[i + 1], regions[i + 2], regions[i + 3]);
                     area.offset(-current.x, -current.y);
@@ -106,7 +106,7 @@ final class BooxRefresh {
                     entries[count++] = area.top;
                     entries[count++] = area.right;
                     entries[count++] = area.bottom;
-                    entries[count++] = kind == 1 ? regal : gu;
+                    entries[count++] = kind == 2 ? gc : kind == 1 ? regal : gu;
                 }
                 if (count == 0) return false;
                 if (count != entries.length) entries = java.util.Arrays.copyOf(entries, count);

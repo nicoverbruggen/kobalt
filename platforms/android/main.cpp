@@ -300,9 +300,6 @@ public:
             canvas->setContent(reader);
             setPalette(reader->palette());
             sizeCanvas();
-            if (!android::refreshAvailable())
-                if (auto *control = reader->findChild<QWidget *>("settingsScreenRefresh"))
-                    control->hide();
             reader->show();
             surfaceHandoff.present(true);
             setUpdatesEnabled(true);
@@ -409,8 +406,9 @@ private:
 
     static bool submitRefresh(const android::RefreshFrame &frame)
     {
-        return android::prepareRefreshRegions(frame.screenPixels - frame.textPixels,
-                                              frame.textPixels, frame.clean);
+        return android::prepareRefreshRegions(frame.screenPixels - frame.textPixels
+                                                      - frame.strongPixels,
+                                              frame.textPixels, frame.strongPixels, frame.clean);
     }
 
     QTimer openingHandoff;

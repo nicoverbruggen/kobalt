@@ -17,6 +17,15 @@ struct UpdateBits
     quint64 kept = 0; // flags that any part carries over, such as dark mode
 };
 
+// Nickel can submit a partial refresh after the Qt flush returns. Carry the
+// stronger waveform in the final policy, after batching has selected the mode.
+inline quint64 strongPartialPageTurnPolicy(quint64 policy, const UpdateBits &bits, quint64 gc16)
+{
+    return (policy & (bits.waveforms | bits.modes)) == (bits.text | bits.partial)
+            ? (policy & ~bits.text) | gc16
+            : policy;
+}
+
 // MTK refreshes each rectangle of each flush as its own screen update. One
 // paint therefore became several updates: one per panel, one per row of a
 // rounded mask, or a panel and its tabs. The panel shows them one after the

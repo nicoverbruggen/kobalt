@@ -36,11 +36,13 @@ inline void setPageRefreshColour(QWidget *window, bool containsColour)
     window->setProperty("reader_colour_regions", containsColour);
 }
 
+enum class PageTurnRefresh { None, Standard, Strong };
+
 struct ReadingRefreshRequest
 {
     RefreshIntent intent;
     PageRefreshContent content;
-    bool pageTurn;
+    PageTurnRefresh pageTurn;
     int animationDirection;
 };
 
@@ -49,7 +51,7 @@ inline void requestReadingRefresh(QWidget *page, const ReadingRefreshRequest &re
     requestRefresh(page, request.intent);
     auto *window = page->window();
     setPageRefreshContent(window, request.content);
-    window->setProperty("reader_page_turn", request.pageTurn);
+    window->setProperty("reader_page_turn", int(request.pageTurn));
     window->setProperty("reader_animation_direction", request.animationDirection);
 }
 
@@ -88,6 +90,7 @@ struct ReaderRefresh
     QRect progressDamage;
     bool pageTurn;
     bool clean;
+    bool strongPageTurn;
 };
 
 inline ReaderRefresh takeReaderRefresh(QWidget *window)
@@ -96,8 +99,9 @@ inline ReaderRefresh takeReaderRefresh(QWidget *window)
     cancelRefreshAnimation(window);
     const QRect progressDamage = window->property("reader_progress_update").toRect();
     setProgressRefresh(window, {});
-    const bool pageTurn = isPageTurnRefresh(window);
+    const auto pageTurn = PageTurnRefresh(window->property("reader_page_turn").toInt());
     window->setProperty("reader_page_turn", false);
-    return { direction, progressDamage, pageTurn, takeScreenCleanup(window) };
+    return { direction, progressDamage, pageTurn != PageTurnRefresh::None,
+             takeScreenCleanup(window), pageTurn == PageTurnRefresh::Strong };
 }
 } // namespace kobalt::platform

@@ -2,6 +2,21 @@
 #include <QString>
 
 namespace kobalt {
+enum class PageTurnRefreshStrength { Standard, Strong };
+inline constexpr auto pageTurnRefreshStrengthKey = "page_turn_refresh_strength";
+
+inline PageTurnRefreshStrength pageTurnRefreshStrength(const QString &value)
+{
+    return value == QStringLiteral("strong") ? PageTurnRefreshStrength::Strong
+                                             : PageTurnRefreshStrength::Standard;
+}
+
+inline QString pageTurnRefreshStrengthValue(PageTurnRefreshStrength strength)
+{
+    return strength == PageTurnRefreshStrength::Strong ? QStringLiteral("strong")
+                                                       : QStringLiteral("standard");
+}
+
 // When a page turn flashes the whole screen to clear ghosting. Closing the
 // menu with a tap on the page flashes in every mode; this covers turns only.
 enum class ScreenRefresh { Smart, Chapter, Pages6, Pages10, Pages20, Manual, EveryPage };

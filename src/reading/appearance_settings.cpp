@@ -6,6 +6,7 @@
 #include "header_footer.h"
 #include "sleep_screen.h"
 #include "rendering_mode.h"
+#include "render/screen_refresh.h"
 #include "session_timeout.h"
 #include "text_presets.h"
 #include <QStringList>
@@ -227,6 +228,7 @@ QJsonObject cleanPreferences(QJsonObject preferences)
     choice("page_navigation", { "taps_and_swipes", "taps_only", "swipes_only", "buttons_only" });
     choice("tap_zones", { "left_right", "reversed", "top_bottom", "one_handed" });
     choice("screen_refresh", { "smart", "1", "chapter", "6", "10", "20", "manual" });
+    choice(pageTurnRefreshStrengthKey, { "standard", "strong" });
     for (const auto *key :
          { "default_font_face", "ui_font_face", "ui_mono_font_face", "header_footer_font_face",
            "dictionary_font_face", "serif_font_face", "sans_font_face", "monospace_font_face" })

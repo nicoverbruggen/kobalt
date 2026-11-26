@@ -112,6 +112,30 @@ int main(int argc, char **argv)
         require(animationPanel(product, "sunxi") == AnimationPanel::None,
                 "Unsupported backend accepted by model name");
     }
+    // Select Strong at the driver boundary, after the sweep has selected its waveforms.
+    {
+        nextAnimationIoctl = submit;
+        for (bool mono : { false, true }) {
+            calls.clear();
+            const QRect screen(0, 0, 300, 400);
+            PageAnimation animation;
+            animation.arm(1, screen, false, false, mono);
+            uint32_t frame[9] = { 0, 0, 300, 400, 4, 1, 42, 0, 0 };
+            const ScopedStrongPageTurnRefresh strength(true);
+            require(animation.submit(submit, 1, PageAnimation::send, frame) == 0
+                            && animation.result() == PageAnimationResult::Swept,
+                    "Strong blocked the sweep");
+            for (const auto &call : calls)
+                if (call.request == PageAnimation::send)
+                    require(call.data[4] == (mono ? 2U : 8U) && call.data[5] == 0,
+                            "Strong changed the wrong sweep waveform or mode");
+        }
+        calls.clear();
+        uint32_t frame[9] = { 0, 0, 300, 400, 4, 0, 42, 0, 0 };
+        kobalt_animation_ioctl(1, PageAnimation::send, frame);
+        require(calls.size() == 1 && calls.front().data[4] == 4 && frame[4] == 4,
+                "Strong remained active after the turn");
+    }
     // Exercise the real submission path. mxcfb copies 72 bytes, reuses the
     // reading waveform and never sends the hwtcon submission-wait request.
     for (bool imx : { false, true })

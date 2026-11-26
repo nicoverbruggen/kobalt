@@ -3,6 +3,7 @@
 #include "ui/style/metrics.h"
 #include "reading/header_footer.h"
 #include "render/page_refresh_regions.h"
+#include "render/screen_refresh.h"
 #include "reading/page_turn_animation.h"
 #include "reading/highlight_geometry.h"
 #include "ui/input/brightness_gesture.h"
@@ -189,8 +190,14 @@ public:
     bool needsImageCleanup(bool colorDisplay);
     // Cached chrome with the bookmark ribbon, without copying the page body.
     QImage stripSnapshot(bool footer) const;
-    void refreshContent(bool reading = false, bool now = false);
+    void refreshContent(bool reading = false, bool now = false,
+                        PageTurnRefreshStrength strength = PageTurnRefreshStrength::Standard);
     void refreshStrips();
+
+    // BOOX may prepare its canvas after the reader's post-turn refresh.
+    QRegion pendingStrongPageTurnDamage() const { return strongPageTurnDamage; }
+
+    void consumeStrongPageTurnDamage(const QRegion &damage) { strongPageTurnDamage -= damage; }
     // Set before refreshContent when the engine prepared the changed rectangle
     // from the image with this cache key to `image`. 0 means not prepared.
     QRect preparedDamage;
@@ -232,6 +239,7 @@ private:
     HeaderState headerState;
     FooterState footerState;
     QImage renderedBody, headerPixels, footerPixels;
+    QRegion strongPageTurnDamage;
 
     // The refresh regions of the last two page images, by image cache key, so
     // a turn reads each page's region metadata once. A null image has key 0

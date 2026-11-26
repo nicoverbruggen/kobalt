@@ -5950,10 +5950,12 @@ private slots:
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         QVERIFY(fixture.press("readingPage"));
         QVERIFY(fixture.press("readingMenuSettings"));
-        for (const auto *row : { "settingsScreenRefresh", "settingsChapterGroups" }) {
+        for (const auto *row : { "settingsScreenRefresh", "settingsPageTurnRefreshStrength",
+                                 "settingsChapterGroups" }) {
             const auto popup = QByteArray(row) + "Popup", title = QByteArray(row) + "Title";
-            QVERIFY(fixture.press(qstrcmp(row, "settingsScreenRefresh") ? "settingsControls"
-                                                                        : "settingsDisplay"));
+            QVERIFY(fixture.press(qstrcmp(row, "settingsChapterGroups") == 0 ? "settingsControls"
+                                                                             : "settingsDisplay"));
+            QTRY_VERIFY(fixture.reveal(fixture.widget(row)));
             QVERIFY(fixture.press(row));
             QTRY_VERIFY(fixture.visible(popup.constData()));
             auto *overlay = static_cast<ui::ModalOverlay *>(fixture.widget(popup.constData()));
@@ -19136,10 +19138,14 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
             services.softwarePageAnimations = true;
             services.animationSupport = [] { return PageAnimationSupport::Supported; };
+            services.screenRefreshSupported = {};
+            services.strongPageTurnRefreshSupported = {};
         });
         QVERIFY(fixture.prepared);
         auto preferences = storage::readJson(fixture.paths.preferences());
         preferences["page_animations"] = true; // The e-paper preference remains independent.
+        preferences["screen_refresh"] = "1";
+        preferences["page_turn_refresh_strength"] = "strong";
         QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
         fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(3);
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
@@ -19158,6 +19164,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             return revealSettingsOption(fixture, "settingsPageAnimations");
         };
         QVERIFY(settings());
+        QVERIFY(!fixture.widget("settingsScreenRefresh"));
+        QVERIFY(!fixture.widget("settingsPageTurnRefreshStrength"));
         auto *row = dynamic_cast<ui::DescribedOption *>(fixture.widget("settingsPageAnimations"));
         QVERIFY(row);
         QVERIFY(!row->isChecked());
@@ -19171,9 +19179,10 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                                  .value(pageTurn::preferenceKey)
                                  .toString(),
                          pageTurn::value(style));
-            QVERIFY(storage::readJson(fixture.paths.preferences())
-                            .value("page_animations")
-                            .toBool());
+            const auto saved = storage::readJson(fixture.paths.preferences());
+            QVERIFY(saved.value("page_animations").toBool());
+            QCOMPARE(saved.value("screen_refresh").toString(), QString("1"));
+            QCOMPARE(saved.value("page_turn_refresh_strength").toString(), QString("strong"));
             if (fixture.visible("readingMenuControlsTop"))
                 QVERIFY(fixture.press("readingPage"));
             auto *reader = fixture.window.readerWindow();
@@ -20737,9 +20746,21 @@ void checkPageAnimationCompatibility(int preset, bool dark)
 {
     for (const auto support : { PageAnimationSupport::Supported, PageAnimationSupport::Uncertain,
                                 PageAnimationSupport::Unavailable }) {
+        bool refreshAvailable = true;
         Fixture fixture(dark, false, false, false, false, false,
-                        [support](ReaderHostServices &services) {
+                        [support, &refreshAvailable](ReaderHostServices &services) {
                             services.animationSupport = [support] { return support; };
+                            if (support == PageAnimationSupport::Supported) {
+                                const auto available = [&refreshAvailable] {
+                                    return refreshAvailable;
+                                };
+                                services.screenRefreshSupported = available;
+                                services.strongPageTurnRefreshSupported = available;
+                            } else {
+                                services.strongPageTurnRefreshSupported = {};
+                                if (support == PageAnimationSupport::Unavailable)
+                                    services.screenRefreshSupported = {};
+                            }
                         });
         QVERIFY(fixture.prepared);
         selectPreview(fixture, preset);
@@ -20784,11 +20805,46 @@ void checkPageAnimationCompatibility(int preset, bool dark)
                                                                       : "unsupported";
         QVERIFY(capture(fixture,
                         screenshotVariant(preset, dark) + "-settings-animations-" + state));
+        auto *strength = dynamic_cast<ui::CaptionButton *>(
+                fixture.widget("settingsPageTurnRefreshStrength"));
+        QCOMPARE(bool(strength), support == PageAnimationSupport::Supported);
+        auto *frequency =
+                dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsScreenRefresh"));
+        QCOMPARE(bool(frequency), support != PageAnimationSupport::Unavailable);
+        if (strength) {
+            QVERIFY(frequency);
+            QCOMPARE(strength->font(), frequency->font());
+            QTRY_VERIFY(fixture.reveal(frequency));
+            QVERIFY(fixture.press("settingsScreenRefresh"));
+            QTRY_VERIFY(fixture.reveal(fixture.widget("refresh_manual")));
+            QVERIFY(fixture.press("refresh_manual"));
+            QTRY_VERIFY(!fixture.visible("refresh_manual"));
+            QTRY_VERIFY(fixture.reveal(strength));
+            QVERIFY(fixture.press("settingsPageTurnRefreshStrength"));
+            QTRY_VERIFY(fixture.visible("refreshStrengthStandard"));
+            QVERIFY(capture(fixture,
+                            screenshotVariant(preset, dark) + "-settings-refresh-strength"));
+            QTRY_VERIFY(fixture.reveal(fixture.widget("refreshStrengthStrong")));
+            QVERIFY(fixture.press("refreshStrengthStrong"));
+            QTRY_VERIFY(!fixture.visible("refreshStrengthStrong"));
+        }
         if (option->isEnabled()) {
+            QTRY_VERIFY(fixture.reveal(option));
             QVERIFY(fixture.press("settingsPageAnimations"));
             QVERIFY(option->isChecked());
             QVERIFY(fixture.press("settingsClose"));
             QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
+            if (strength) {
+                const auto settings = fixture.paths.preferences();
+                QTRY_COMPARE(storage::readPreferences(settings)
+                                     .object.value("page_turn_refresh_strength")
+                                     .toString(),
+                             QString("strong"));
+                QCOMPARE(storage::readPreferences(settings)
+                                 .object.value("screen_refresh")
+                                 .toString(),
+                         QString("manual"));
+            }
             QVERIFY(fixture.press("readingPage"));
             QVERIFY(fixture.press("readingMenuSettings"));
             QTRY_VERIFY(fixture.visible("settingsPageAnimations")
@@ -20797,6 +20853,16 @@ void checkPageAnimationCompatibility(int preset, bool dark)
                 QVERIFY(fixture.press("settingsDisplay"));
             QTRY_VERIFY(fixture.visible("settingsPageAnimations"));
             QVERIFY(option->isChecked());
+            if (strength) {
+                refreshAvailable = false;
+                QVERIFY(fixture.press("settingsClose"));
+                QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
+                QVERIFY(fixture.press("readingPage"));
+                QVERIFY(fixture.press("readingMenuSettings"));
+                if (!fixture.visible("settingsPageAnimations"))
+                    QVERIFY(fixture.press("settingsDisplay"));
+                QTRY_VERIFY(frequency->isHidden() && strength->isHidden());
+            }
         } else {
             option->click();
             QVERIFY(!option->isChecked());
@@ -21524,6 +21590,8 @@ private slots:
         Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
             services.softwarePageAnimations = true;
             services.animationSupport = [] { return PageAnimationSupport::Supported; };
+            services.screenRefreshSupported = {};
+            services.strongPageTurnRefreshSupported = {};
         });
         QVERIFY(fixture.prepared);
         selectPreview(fixture, preset);

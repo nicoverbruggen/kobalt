@@ -156,6 +156,8 @@ ReaderHostServices readerHostServices()
     result.suspended = [] { return QGuiApplication::applicationState() != Qt::ApplicationActive; };
     result.lightAvailable = [] { return false; };
     result.desktopUi = true;
+    result.screenRefreshSupported = [] { return true; };
+    result.strongPageTurnRefreshSupported = [] { return true; };
     result.animationSupport = [] { return PageAnimationSupport::Unavailable; };
     result.cancelAnimation = [] { };
     result.light = [](QWidget *) { return std::make_unique<Light>(); };

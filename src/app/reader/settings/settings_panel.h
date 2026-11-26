@@ -71,6 +71,8 @@ struct SettingsPanelInputs
     QWidget *window = nullptr;
     KeyboardFactory keyboard;
     PageAnimationSupport animationSupport = PageAnimationSupport::Unavailable;
+    bool screenRefreshSupported = false;
+    bool strongPageTurnRefreshSupported = false;
     bool lightSupported = false, warmthSupported = false;
     bool screenBrightness = false;
     bool colorDisplay = false;
@@ -250,8 +252,8 @@ public:
                       *navigationBarButton = nullptr, *tappableLinksButton = nullptr,
                       *annotationInteractionButton = nullptr, *chapterGroupsButton = nullptr;
     ui::DescribedOption *bionicOption = nullptr;
-    ui::CaptionButton *refreshButton = nullptr, *resetDefaults = nullptr, *resetPresets = nullptr,
-                      *resetBook = nullptr;
+    ui::CaptionButton *refreshButton = nullptr, *refreshStrengthButton = nullptr;
+    ui::CaptionButton *resetDefaults = nullptr, *resetPresets = nullptr, *resetBook = nullptr;
     QPushButton *openAcknowledgments = nullptr, *debugProgress = nullptr;
     DictionariesPage *dictionaries = nullptr;
     KosyncPage *kosync = nullptr;

@@ -11,7 +11,8 @@ Loading-cover replacements use partial mode within the old and new cover bounds.
 ## BOOX refresh policy
 
 - On BOOX, Android uses a separate refresh policy.
-  - Ordinary light-background text turns request REGAL for the reading body. Changed header and footer content uses GU in separate rectangles, leaving unchanged content outside those rectangles. Controls use GU throughout the app, including the Library and book-opening screen.
+  - With Standard, light-background text turns request REGAL for the reading body. Changed header and footer content uses GU in separate rectangles, leaving unchanged content outside those rectangles. Controls use GU throughout the app, including the Library and book-opening screen.
+  - Page turn refresh strength is available when Android can use the BOOX refresh API. Standard keeps the existing refresh modes. Strong requests GC for the changed reading area on completed turns, including turns away from images. Header and footer updates still use GU. The cleanup interval still controls whole-screen GC requests. The BOOX API takes a region and waveform. Firmware controls how the panel applies them.
   - Returning from a book keeps the previous frame visible until Android restores its system bars and the Library has its final layout, then requests cleanup. A requested cleanup covers the whole Android surface with GC.
   - Tapping the centre of the page to dismiss the reading menu requests this cleanup, as on Kobo. BOOX app optimization must allow the app to control refreshes. These Android rules do not change Kobo page turns.
 
@@ -22,7 +23,7 @@ The shared reader decides when to request a screen cleanup and supplies refresh 
 - Kobalt paints one completed frame per page turn. Ordinary turns use Kobo's reading policy for the detected display backend.
 - On firmware 4's i.MX backend, Kobalt queries Nickel's hardware capabilities and the native DisableRegal setting. It uses partial REAGL when Regal is supported and enabled, or partial GLKW16 in dark mode when Eclipse is supported. Other i.MX revisions use driver-selected automatic updates.
 - Ordinary MediaTek page turns use partial GLR16/GLRC16 or dark GLKW16 in one submission. Unknown backends keep Kobo's automatic policy.
-- Ordinary turns on i.MX and unknown backends use one whole-screen update with their existing mode and waveform. On MediaTek, a page turn with a large image or with colour refreshes the whole screen once in full update mode, as Nickel turns. It uses the same reading waveform as an ordinary turn, so it does not flash.
+- Ordinary turns on i.MX and unknown backends use one whole-screen update with their existing mode and waveform. On MediaTek, a page turn with a large image or with colour refreshes the whole screen once in full update mode, as Nickel turns. With Standard, it uses the same reading waveform as an ordinary turn, so it does not flash.
 - Full update mode updates the whole screen, not only the pixels that changed. A turn uses this full refresh when the outgoing or incoming page has an image covering at least 10% of the reading image. On colour devices, any colour region also uses it, including coloured text and backgrounds, and so does a page with coloured highlights.
 - Page turns do not request a cleanup for pictures, coloured book content or highlights. Adding, changing or removing a coloured highlight still cleans up its area. Requested cleanups use GC16, GCK16 in dark mode and GCC16 for colour.
 - Entering dark mode requests one whole-screen cleanup. In light mode, opening the plain reading bars over a text-only page uses one screen-spanning partial text update without cleanup, so the top and bottom appear together. Bottom panels keep localized updates.
@@ -34,9 +35,10 @@ The shared reader decides when to request a screen cleanup and supplies refresh 
 - Refresh the screen, on the Display tab, decides which page turns also flash.
   - Smart, the default, flashes on a forward turn onto the first page of a chapter, but only after at least 10 turns since the last flash, so a run of short chapters does not flash on every turn.
   - Every page flashes on each completed forward or backward page turn. Rejected page-turn gestures, including turns past the book edges, do not add a flash. Every chapter flashes at every chapter start.
-  - Every 6, 10 or 20 pages flashes on that many turns since the last flash, in either direction. Manually does not add page-turn flashes.
+  - Every 6, 10 or 20 pages flashes on that many turns since the last flash, in either direction. Manually skips scheduled cleanup on page turns.
 - Dismissing a visible sync notice requests one full cleanup, including after success, cancellation or a timeout. Sleep and closing keep their own screen handoff.
-- Any flash restarts the count. Each flash logs a `full-flash` event with its reason, and replaces that turn's page animation.
+- Any requested screen cleanup restarts the count and logs a `full-flash` event with its reason. A cleanup on a page turn replaces its animation.
+- Page turn refresh strength appears beside Refresh the screen on MediaTek Kobo devices where the display hook is available. Standard is the default. Strong replaces the GLR16 reading waveform with GC16 during page turns and can cause more visible flashes. It keeps the selected cleanup frequency and the partial or full update mode. Dark reading waveforms and colour sweep waveforms keep their own policy.
 
 ## Targeted updates
 

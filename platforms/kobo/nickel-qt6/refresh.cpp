@@ -91,10 +91,8 @@ bool readerOwnsScreen()
 
 void setReaderRefreshWindow(QWidget *widget)
 {
-#ifdef KOBALT_PAGE_ANIMATIONS
     if (widget)
         installPageAnimationHook();
-#endif
     cancelPageAnimation();
     keyboardPixels.clear();
     readerWindow = widget;
@@ -145,10 +143,15 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
         nativeFlush(store, region, target, offset, flags);
         return;
     }
+    const auto refresh = takeReaderRefresh(readerWindow);
+    const bool dark = readerWindow->property("reader_dark").toBool();
     // On MTK, every update of one reader paint is collected and sent as one
     // screen update when the flush ends; see singleUpdate.
     QList<QPair<QRegion, FlushFlags>> batch;
     const bool batching = refreshBackend(readerWindow) == RefreshBackend::Mtk;
+    const bool strongTurn =
+            batching && nextAnimationIoctl && refresh.strongPageTurn && !refresh.clean;
+    const ScopedStrongPageTurnRefresh strength(strongTurn);
     auto submit = [&](const QRegion &damage, const FlushFlags &chosen) {
         if (batching)
             batch.append({ damage, chosen });
@@ -176,15 +179,18 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
         bits.partial = bit(Qt::WA_KoboEpdUpdateModePartial);
         bits.text = bit(Qt::WA_KoboEpdWfModeAutoText);
         bits.kept = bit(Qt::WA_KoboEpdFlagDarkMode) | bit(Qt::WA_KoboEpdScreenFlush);
-        for (const auto &call : singleUpdate(batch, bits))
+        for (auto &call : singleUpdate(batch, bits)) {
+            if (strongTurn && !dark)
+                for (auto &entry : call.second)
+                    entry.second = strongPartialPageTurnPolicy(entry.second, bits,
+                                                               bit(Qt::WA_KoboEpdWfModeGC16));
             nativeFlush(store, call.first, target, offset, call.second);
+        }
     } };
 
-    const auto refresh = takeReaderRefresh(readerWindow);
     const int direction = refresh.animationDirection;
     const QRect &progressUpdate = refresh.progressDamage;
     const bool pageTurn = refresh.pageTurn;
-    const bool dark = readerWindow->property("reader_dark").toBool();
     const bool navigationDismissal = readerWindow->property("reader_navigation_dismissal").toBool();
     readerWindow->setProperty("reader_navigation_dismissal", false);
     const bool controlsOpening = readerWindow->property("reader_controls_opening").toBool();

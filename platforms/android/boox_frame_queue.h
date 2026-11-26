@@ -13,18 +13,19 @@ public:
     {
         ui = {};
         text = {};
+        strong = {};
         clean = false;
     }
 
-    bool pending() const { return clean || !ui.isEmpty() || !text.isEmpty(); }
+    bool pending() const { return clean || !ui.isEmpty() || !text.isEmpty() || !strong.isEmpty(); }
 
     QRect nextArea() const
     {
-        if (!text.isEmpty()) {
+        if (strong.isEmpty() && !text.isEmpty()) {
             return text.boundingRect();
         }
         QRect largest;
-        for (const auto &area : ui) {
+        for (const auto &area : strong.isEmpty() ? ui : strong) {
             if (qint64(area.width()) * area.height() > qint64(largest.width()) * largest.height()) {
                 largest = area;
             }
@@ -36,8 +37,10 @@ public:
     bool prepare(const RefreshFrame &frame, Submit submit)
     {
         // Newer pixels replace the policy of overlapping pending pixels.
-        ui = (ui - frame.screenPixels) | (frame.screenPixels - frame.textPixels);
+        ui = (ui - frame.screenPixels)
+                | (frame.screenPixels - frame.textPixels - frame.strongPixels);
         text = (text - frame.screenPixels) | frame.textPixels;
+        strong = (strong - frame.screenPixels) | frame.strongPixels;
         clean = clean || frame.clean;
         return present(submit);
     }
@@ -50,8 +53,10 @@ public:
         }
         RefreshFrame frame;
         frame.clean = clean;
-        frame.screenPixels = clean ? ui | text : QRegion(nextArea());
-        if (!text.isEmpty() && !clean) {
+        frame.screenPixels = clean ? ui | text | strong : QRegion(nextArea());
+        if (!clean && !strong.isEmpty()) {
+            frame.strongPixels = frame.screenPixels;
+        } else if (!clean && !text.isEmpty()) {
             frame.text = true;
             frame.textPixels = frame.screenPixels;
         }
@@ -63,12 +68,13 @@ public:
         } else {
             ui -= frame.screenPixels;
             text -= frame.screenPixels;
+            strong -= frame.screenPixels;
         }
         return true;
     }
 
 private:
-    QRegion ui, text;
+    QRegion ui, text, strong;
     bool clean = false;
 };
 } // namespace kobalt::android

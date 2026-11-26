@@ -153,6 +153,10 @@ ReaderHostServices readerHostServices()
         colorDisplay = colorPanel(model) || colorPanel(product);
     }
     result.colorDisplay = [colorDisplay] { return colorDisplay; };
+    if (boox) {
+        result.screenRefreshSupported = refreshAvailable;
+        result.strongPageTurnRefreshSupported = refreshAvailable;
+    }
     result.softwarePageAnimations = !boox;
     result.animationSupport = [curl = result.softwarePageAnimations] {
         return curl ? PageAnimationSupport::Supported : PageAnimationSupport::Unavailable;

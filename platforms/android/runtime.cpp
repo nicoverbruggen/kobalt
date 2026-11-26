@@ -134,15 +134,15 @@ bool refreshAvailable()
             "readerRefreshAvailable");
 }
 
-bool prepareRefreshRegions(const QRegion &uiPixels, const QRegion &textPixels, bool clean)
+bool prepareRefreshRegions(const QRegion &uiPixels, const QRegion &textPixels,
+                           const QRegion &strongPixels, bool clean)
 {
     QVector<jint> entries;
-    entries.reserve((uiPixels.rectCount() + textPixels.rectCount()) * 5);
-    for (int text = 0; text < 2; ++text) {
-        for (const auto &area : text ? textPixels : uiPixels) {
-            entries << area.left() << area.top() << area.right() + 1 << area.bottom() + 1 << text;
-        }
-    }
+    entries.reserve((uiPixels.rectCount() + textPixels.rectCount() + strongPixels.rectCount()) * 5);
+    const QRegion *regions[] = { &uiPixels, &textPixels, &strongPixels };
+    for (int kind = 0; kind < 3; ++kind)
+        for (const auto &area : *regions[kind])
+            entries << area.left() << area.top() << area.right() + 1 << area.bottom() + 1 << kind;
     QJniEnvironment environment;
     const auto array = environment->NewIntArray(entries.size());
     if (!array) {

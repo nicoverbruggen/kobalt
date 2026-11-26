@@ -1713,6 +1713,8 @@ void Reader::buildSettings(QWidget *parent)
     settingsInputs.keyboard = services.keyboard;
     settingsInputs.downloadableDictionaries = services.downloadableDictionaries;
     settingsInputs.animationSupport = services.animationSupport();
+    settingsInputs.screenRefreshSupported = bool(services.screenRefreshSupported);
+    settingsInputs.strongPageTurnRefreshSupported = bool(services.strongPageTurnRefreshSupported);
     settingsInputs.lightSupported = services.lightAvailable();
     settingsInputs.screenBrightness = light->hasSystemBrightness();
     settingsInputs.showNativeReaderOptions = services.showNativeReaderOptions;
@@ -1800,11 +1802,16 @@ void Reader::connectSettingsPage(SettingsPage section)
         zenModeOption.bind(settings->zenModeOption);
         bionicOption.bind(settings->bionicOption);
         refreshButton = settings->refreshButton;
+        refreshStrengthButton = settings->refreshStrengthButton;
         connect(darkOption.widget, &QCheckBox::clicked, this,
                 [this](bool enabled) { applyDarkMode(enabled); });
         connect(bionicOption.widget, &QCheckBox::clicked, this,
                 [this](bool enabled) { applyBoldReading(enabled); });
-        connect(refreshButton, &QPushButton::clicked, this, [this] { openScreenRefresh(); });
+        if (refreshButton)
+            connect(refreshButton, &QPushButton::clicked, this, [this] { openScreenRefresh(); });
+        if (refreshStrengthButton)
+            connect(refreshStrengthButton, &QPushButton::clicked, this,
+                    [this] { openPageTurnRefreshStrength(); });
         connect(settings->columnsButton, &QPushButton::clicked, this, [this, settings] {
             settings->showColumns(settingsLandscapeColumns, settingsChapterSpread,
                                   settingsColumnSpacing,
@@ -1896,6 +1903,7 @@ void Reader::connectSettingsPage(SettingsPage section)
             settingsBeautifier = appearance::normalizationPresetSettings("recommended");
             showAdvancedText();
             screenRefreshMode = kobalt::ScreenRefresh::Smart;
+            refreshStrength = kobalt::PageTurnRefreshStrength::Standard;
             showScreenRefresh();
             resetDefaults->setText(strings::get("reader.defaults_selected"));
             resetDefaults->setEnabled(false);

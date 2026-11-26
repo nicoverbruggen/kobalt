@@ -551,7 +551,7 @@ void Reader::paintTurn()
     // The Refresh the screen setting decides which turns flash.
     const bool chapterStart = session->turnDirection() > 0 && session->chapterPage() == 1;
     const auto mode = kobalt::screenRefresh(preferences.value("screen_refresh").toString());
-    if (refreshCadence.pageTurn(mode, chapterStart))
+    if (services.canScheduleScreenRefresh() && refreshCadence.pageTurn(mode, chapterStart))
         requestFlash(mode == kobalt::ScreenRefresh::Smart || mode == kobalt::ScreenRefresh::Chapter
                              ? "chapter"
                              : "pages");
@@ -560,7 +560,9 @@ void Reader::paintTurn()
                 "page-paint-start",
                 { { "render_id", double(session->renderId()) }, { "page", session->page() } },
                 false);
-    page->refreshContent(true, true);
+    page->refreshContent(
+            true, true,
+            pageTurnRefreshStrength(preferences.value(pageTurnRefreshStrengthKey).toString()));
     if (turnStarted.isValid() && kobalt::diagnosticsActive())
         kobalt::diagnostic("page-turn-painted",
                            { { "render_id", double(session->renderId()) },

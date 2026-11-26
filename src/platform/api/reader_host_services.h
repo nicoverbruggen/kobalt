@@ -149,6 +149,17 @@ struct ReaderHostServices
     std::function<QFont()> uiFont;
     std::function<bool()> suspended, lightAvailable;
     std::function<PageAnimationSupport()> animationSupport;
+    std::function<bool()> screenRefreshSupported, strongPageTurnRefreshSupported;
+
+    bool canScheduleScreenRefresh() const
+    {
+        return screenRefreshSupported && screenRefreshSupported();
+    }
+
+    bool canUseStrongPageTurnRefresh() const
+    {
+        return strongPageTurnRefreshSupported && strongPageTurnRefreshSupported();
+    }
     // Software page transitions on ordinary Android screens, separate from e-paper sweeps.
     bool softwarePageAnimations = false;
     // Optional: the platform's text size setting, where 1 is standard. On

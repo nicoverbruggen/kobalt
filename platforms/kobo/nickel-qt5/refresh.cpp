@@ -132,10 +132,8 @@ bool readerOwnsScreen()
 
 void setReaderRefreshWindow(QWidget *widget)
 {
-#ifdef KOBALT_PAGE_ANIMATIONS
     if (widget)
         installPageAnimationHook();
-#endif
     cancelPageAnimation();
     keyboardPixels.clear();
     readerWindow = widget;
@@ -150,10 +148,50 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
                              const QPoint &offset, const FlushFlags &flags, Submit deliver,
                              bool wide = true)
 {
+    cancelPageAnimation();
+    if (qApp && QThread::currentThread() == qApp->thread() && readerWindow
+        && ((readerWindow->property("reader_preparing_handoff").toBool()
+             && store->window() != readerWindow->windowHandle())
+            || (readerWindow->property("reader_preparing_wake").toBool()
+                && store->window() == readerWindow->windowHandle()))
+        && (!target || target == store->window()) && offset.isNull())
+        return;
+    if (!qApp || QThread::currentThread() != qApp->thread()) {
+        deliver(region, flags);
+        return;
+    }
+    auto *window = store->window();
+    const bool yielding = readerWindow && readerWindow->property("reader_sleep_handoff").toBool();
+    const bool stockCleanup =
+            yielding && readerWindow->property("reader_sleep_clean_pending").toBool();
+    if (window && (!readerWindow || window != readerWindow->windowHandle())
+        && (!target || target == window) && offset.isNull() && !region.isEmpty()
+        && (stockCleanup
+            || SleepRefresh::take(window, {}, yielding ? readerWindow.data() : nullptr))) {
+        if (stockCleanup)
+            readerWindow->setProperty("reader_sleep_clean_pending", false);
+        keyboardPixels.clear();
+        const QRect screen(QPoint(), window->size());
+        deliver(QRegion(screen), { { screen, gc16 | full } });
+        return;
+    }
+    if (!readerOwnsScreen() || store->window() != readerWindow->windowHandle()
+        || (target && target != store->window()) || !offset.isNull() || region.isEmpty()
+        || !readerWindow->rect().contains(region.boundingRect())) {
+        keyboardPixels.clear();
+        if (readerWindow)
+            cancelRefreshAnimation(readerWindow);
+        deliver(region, flags);
+        return;
+    }
+    const auto refresh = takeReaderRefresh(readerWindow);
     // On MTK, every update of one reader paint is collected and sent as one
     // screen update when the flush ends; see singleUpdate.
     QList<QPair<QRegion, FlushFlags>> batch;
-    bool batching = false;
+    const bool batching = refreshBackend(readerWindow) == RefreshBackend::Mtk;
+    const bool strongTurn =
+            batching && nextAnimationIoctl && refresh.strongPageTurn && !refresh.clean;
+    const ScopedStrongPageTurnRefresh strength(strongTurn);
     auto submit = [&](const QRegion &damage, const FlushFlags &chosen) {
         if (batching)
             batch.append({ damage, chosen });
@@ -178,48 +216,14 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
         bits.partial = partialMode;
         bits.text = ordinaryPolicy(darkUpdate, wide) & bits.waveforms;
         bits.kept = darkFlag | bit(128);
-        for (const auto &call : singleUpdate(batch, bits))
+        for (auto &call : singleUpdate(batch, bits)) {
+            if (strongTurn && !darkUpdate)
+                for (auto &entry : call.second)
+                    entry.second = strongPartialPageTurnPolicy(entry.second, bits, gc16);
             deliver(call.first, call.second);
+        }
     } };
 
-    cancelPageAnimation();
-    if (qApp && QThread::currentThread() == qApp->thread() && readerWindow
-        && ((readerWindow->property("reader_preparing_handoff").toBool()
-             && store->window() != readerWindow->windowHandle())
-            || (readerWindow->property("reader_preparing_wake").toBool()
-                && store->window() == readerWindow->windowHandle()))
-        && (!target || target == store->window()) && offset.isNull())
-        return;
-    if (!qApp || QThread::currentThread() != qApp->thread()) {
-        submit(region, flags);
-        return;
-    }
-    auto *window = store->window();
-    const bool yielding = readerWindow && readerWindow->property("reader_sleep_handoff").toBool();
-    const bool stockCleanup =
-            yielding && readerWindow->property("reader_sleep_clean_pending").toBool();
-    if (window && (!readerWindow || window != readerWindow->windowHandle())
-        && (!target || target == window) && offset.isNull() && !region.isEmpty()
-        && (stockCleanup
-            || SleepRefresh::take(window, {}, yielding ? readerWindow.data() : nullptr))) {
-        if (stockCleanup)
-            readerWindow->setProperty("reader_sleep_clean_pending", false);
-        keyboardPixels.clear();
-        const QRect screen(QPoint(), window->size());
-        submit(QRegion(screen), { { screen, gc16 | full } });
-        return;
-    }
-    if (!readerOwnsScreen() || store->window() != readerWindow->windowHandle()
-        || (target && target != store->window()) || !offset.isNull() || region.isEmpty()
-        || !readerWindow->rect().contains(region.boundingRect())) {
-        keyboardPixels.clear();
-        if (readerWindow)
-            cancelRefreshAnimation(readerWindow);
-        submit(region, flags);
-        return;
-    }
-    batching = refreshBackend(readerWindow) == RefreshBackend::Mtk;
-    const auto refresh = takeReaderRefresh(readerWindow);
     const int direction = refresh.animationDirection;
     const QRect &progressUpdate = refresh.progressDamage;
     const bool pageTurn = refresh.pageTurn;

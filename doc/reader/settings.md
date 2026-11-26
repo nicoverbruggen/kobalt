@@ -37,7 +37,8 @@ System starts with System integration, which contains Open books automatically i
 
 - Display: Modes comes first and contains [Zen Mode](interface.md#zen-mode), off by default, Dark Mode and Bold Mode.
   - Each row has an icon beside its title. Page layout contains Multiple columns in landscape mode. In Zen Mode, Settings shows a short page of its own instead of the tabs.
-  - Screen refresh controls how often the screen refreshes and whether page turns animate. Page animations apply only while reading in Kobalt; a handoff to Nickel uses Nickel's own page turns.
+  - Screen refresh includes the cleanup interval on Kobo and Kindle devices with refresh support, and on BOOX devices with a working refresh API. [Page turn refresh strength](display.md) appears on supported MediaTek Kobo and BOOX devices. Desktop shows both options for testing.
+  - Page animations apply only while reading in Kobalt. A handoff to Nickel uses Nickel's own page turns.
 - Controls: Navigation contains page navigation, hardware buttons when available, and tap zones.
   - Each Controls row has an icon beside its title. Chapter List follows Navigation and contains Collapsible chapters. Links contains Tappable links. Annotations contains Highlighting, which chooses Toggleable annotation mode or Quick annotation mode; it is hidden when Annotations is hidden.
   - Other sections contain the default menu style, Navigate panel button action and frontlight edge swipes. More accurate rendering includes the Navigate slider and book map.

@@ -5019,6 +5019,105 @@ private slots:
         }));
         QCOMPARE(accepted.screenPixels, rejected.screenPixels);
         QCOMPARE(accepted.textPixels, rejected.textPixels);
+        QVERIFY(!accepted.textPixels.isEmpty());
+
+        // Strong applies to the changed body even on a turn away from an image.
+        const auto body = accepted.textPixels;
+        page.slotContents[0].text = "10:02";
+        page.image = QImage(page.width(), page.height() - page.topHeight() - page.bottomHeight(),
+                            QImage::Format_RGB32);
+        page.image.fill(Qt::black);
+        page.refreshContent(true, false, PageTurnRefreshStrength::Strong);
+        page.refreshContent(); // The reader's follow-up can precede the canvas paint.
+        page.setProperty("boox_text_frame", false);
+        QVERIFY(!policy.prepare(&page, &page, &page, damage, [&](const auto &frame) {
+            rejected = frame;
+            return false;
+        }));
+        QCOMPARE(rejected.strongPixels, body);
+        QVERIFY(policy.prepare(&page, &page, &page, damage, [&](const auto &frame) {
+            accepted = frame;
+            return true;
+        }));
+        QVERIFY(!accepted.clean);
+        QVERIFY(accepted.textPixels.isEmpty());
+        QCOMPARE(accepted.strongPixels, body);
+        const auto strips = accepted.screenPixels - body;
+        QVERIFY(!strips.isEmpty());
+
+        const QRect mark(18, 18, 12, 12);
+        page.mark({ mark });
+        android::RefreshFrame uiFrame;
+        QVERIFY(policy.prepare(&page, &page, &page, mark.translated(0, page.topHeight()),
+                               [&](const auto &frame) {
+                                   uiFrame = frame;
+                                   return true;
+                               }));
+        QVERIFY(uiFrame.strongPixels.isEmpty());
+        QVERIFY(uiFrame.textPixels.isEmpty());
+        page.mark({});
+
+        // Retrying a rejected strong update keeps GC separate from the strip update.
+        android::BooxFrameQueue queue;
+        QVERIFY(!queue.prepare(accepted, [](const auto &) { return false; }));
+        QVector<android::RefreshFrame> submitted;
+        auto submit = [&](const auto &frame) {
+            submitted.append(frame);
+            return true;
+        };
+        for (int index = 0; index <= strips.rectCount() && queue.pending(); ++index)
+            QVERIFY(queue.present(submit));
+        QVERIFY(!queue.pending());
+        QVERIFY(submitted.size() > 1);
+        QCOMPARE(submitted.first().strongPixels, body);
+        QCOMPARE(submitted.first().screenPixels, body);
+        QVERIFY(!submitted.first().clean);
+        QRegion submittedStrips;
+        for (int index = 1; index < submitted.size(); ++index) {
+            const auto &frame = submitted[index];
+            QVERIFY(frame.strongPixels.isEmpty());
+            QVERIFY(!frame.clean);
+            submittedStrips += frame.screenPixels;
+        }
+        QCOMPARE(submittedStrips, strips);
+
+        // A canvas paint can be larger than a changed part of the body on a text turn.
+        const QPoint pixel(70, 70);
+        page.image.setPixelColor(pixel, Qt::white);
+        page.refreshContent(true, false, PageTurnRefreshStrength::Strong);
+        page.setProperty("boox_text_frame", true);
+        QVERIFY(policy.prepare(&page, &page, &page, damage, [&](const auto &frame) {
+            accepted = frame;
+            return true;
+        }));
+        QCOMPARE(accepted.strongPixels,
+                 QRegion(QRect(body.boundingRect().topLeft() + pixel, QSize(1, 1))));
+        QVERIFY(accepted.textPixels.isEmpty());
+
+        accepted.clean = true;
+        submitted.clear();
+        QVERIFY(queue.prepare(accepted, submit));
+        QCOMPARE(submitted.size(), 1);
+        QVERIFY(submitted.first().clean);
+        QVERIFY(submitted.first().strongPixels.isEmpty());
+        QVERIFY(!queue.pending());
+
+        // Opening the controls before a Strong text turn paints uses the UI waveform.
+        page.image.setPixelColor(pixel + QPoint(1, 0), Qt::white);
+        page.refreshContent(true, false, PageTurnRefreshStrength::Strong);
+        page.setProperty("boox_text_frame", true);
+        QWidget controls(&page);
+        controls.setObjectName("readingMenuControlsTop");
+        controls.show();
+        QVERIFY(policy.prepare(&page, &page, &page, damage, [&](const auto &frame) {
+            accepted = frame;
+            return true;
+        }));
+        QVERIFY(accepted.strongPixels.isEmpty());
+        QVERIFY(accepted.textPixels.isEmpty());
+        QVERIFY(page.pendingStrongPageTurnDamage().isEmpty());
+        controls.hide();
+
         page.chrome.slotFields.fill(headerfooter::Field::Nothing);
         for (const bool progress : { true, false }) {
             page.chrome.progressBar = progress;

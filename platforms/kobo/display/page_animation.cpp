@@ -12,6 +12,13 @@ PageAnimation::Ioctl nextAnimationIoctl = nullptr;
 
 namespace {
 thread_local PageAnimation animation;
+thread_local bool strongPageTurnRefresh = false;
+} // namespace
+
+ScopedStrongPageTurnRefresh::ScopedStrongPageTurnRefresh(bool enabled)
+    : scope(strongPageTurnRefresh)
+{
+    strongPageTurnRefresh = enabled;
 }
 
 void PageAnimation::arm(int direction, const QRect &update, bool dark, bool vertical, bool mono,
@@ -117,8 +124,25 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
         errno = ENOSYS;
         return -1;
     }
-    if (repairing_ && (request == send || request == sendImx)) {
+    const auto call = [next, fd](unsigned long request, void *argument) {
+        if (!strongPageTurnRefresh || request != PageAnimation::send || !argument)
+            return next(fd, request, argument);
+
+        // Swap only the waveform after the platform has resolved the update.
+        // Keep the original mode, flags, rectangle and driver-written marker.
+        constexpr uint32_t readingWaveform = 4, cleanupWaveform = 2;
+        auto *waveform = static_cast<char *>(argument) + 4 * sizeof(uint32_t);
+        uint32_t original;
+        std::memcpy(&original, waveform, sizeof(original));
+        if (original != readingWaveform)
+            return next(fd, request, argument);
+        std::memcpy(waveform, &cleanupWaveform, sizeof(cleanupWaveform));
         const int result = next(fd, request, argument);
+        std::memcpy(waveform, &original, sizeof(original));
+        return result;
+    };
+    if (repairing_ && (request == send || request == sendImx)) {
+        const int result = call(request, argument);
         if (result < 0 || !argument)
             repairFailed_ = true;
         else {
@@ -132,7 +156,7 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
     }
     const auto sendRequest = imx_ ? sendImx : send;
     if (request != sendRequest || !argument || !direction_)
-        return next(fd, request, argument);
+        return call(request, argument);
     const int direction = direction_;
     direction_ = 0;
     result_ = PageAnimationResult::Passthrough;
@@ -158,7 +182,7 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
         if (diagnosticsActive())
             diagnostic("page-animation",
                        { { "result", refused }, { "waveform", int(original[4]) } }, false);
-        return next(fd, request, argument);
+        return call(request, argument);
     }
     std::vector<QRect> parts;
     // Start the sweep immediately. A separate header/footer submission would
@@ -190,7 +214,7 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
             band[7] |= 0x8000; // HWTCON_FLAG_CFA_SKIP, text only.
         const bool last = i + 1 == parts.size();
         band[6] = last ? original[6] : marker_++;
-        if (next(fd, sendRequest, band.data()) < 0 || (!imx_ && next(fd, wait, &band[6]) < 0)) {
+        if (call(sendRequest, band.data()) < 0 || (!imx_ && next(fd, wait, &band[6]) < 0)) {
             failed = errno ? errno : EIO;
             break;
         }
@@ -212,7 +236,7 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
     if (failed) {
         result_ = PageAnimationResult::Fallback;
         // A failed sweep may have painted some bands. Repaint the full area.
-        if (next(fd, sendRequest, argument) >= 0) {
+        if (call(sendRequest, argument) >= 0) {
             uint32_t completion[2] = { original[6], 0 };
             next(fd, waitComplete, completion);
         }

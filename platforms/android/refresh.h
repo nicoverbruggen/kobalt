@@ -9,6 +9,7 @@ struct RefreshFrame
 {
     QRegion screenPixels;
     QRegion textPixels;
+    QRegion strongPixels;
     bool text = false;
     bool clean = false;
 };

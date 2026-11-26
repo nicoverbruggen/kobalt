@@ -967,8 +967,18 @@ QString Reader::refreshLabel(kobalt::ScreenRefresh mode)
 // The row's caption shows the mode that Settings saves when it closes.
 void Reader::showScreenRefresh()
 {
-    if (refreshButton)
+    if (refreshButton) {
+        refreshButton->setVisible(services.canScheduleScreenRefresh());
         refreshButton->setCaption(refreshLabel(screenRefreshMode).toUpper());
+    }
+    if (refreshStrengthButton) {
+        refreshStrengthButton->setVisible(services.canUseStrongPageTurnRefresh());
+        refreshStrengthButton->setCaption(
+                strings::get(refreshStrength == PageTurnRefreshStrength::Strong
+                                     ? "settings.refresh_strength_strong"
+                                     : "settings.refresh_strength_standard")
+                        .toUpper());
+    }
 }
 
 // Writes the preferences. A failed write keeps the old ones and shows the
@@ -1068,6 +1078,27 @@ void Reader::openScreenRefresh()
             options, current,
             [this](int index) {
                 screenRefreshMode = kobalt::screenRefreshModes[index];
+                showScreenRefresh();
+                closePopup(refreshPopup);
+            },
+            false);
+}
+
+void Reader::openPageTurnRefreshStrength()
+{
+    const QVector<ChoiceOption> options{
+        { "refreshStrengthStandard", strings::get("settings.refresh_strength_standard"),
+          strings::get("settings.refresh_strength_standard_description") },
+        { "refreshStrengthStrong", strings::get("settings.refresh_strength_strong"),
+          strings::get("settings.refresh_strength_strong_description") }
+    };
+    openChoicePopup(
+            refreshPopup, "settingsPageTurnRefreshStrength",
+            strings::get("settings.page_turn_refresh_strength"), {}, options,
+            refreshStrength == PageTurnRefreshStrength::Strong ? 1 : 0,
+            [this](int index) {
+                refreshStrength = index == 1 ? PageTurnRefreshStrength::Strong
+                                             : PageTurnRefreshStrength::Standard;
                 showScreenRefresh();
                 closePopup(refreshPopup);
             },

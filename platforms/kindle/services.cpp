@@ -114,6 +114,7 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device)
     result.lightAvailable = [device] { return device->state().hasLight(); };
     result.systemRotation = true;
     result.readerStandbySupported = true;
+    result.screenRefreshSupported = [] { return true; };
     result.downloadableDictionaries = true;
     result.animationSupport = [] {
         return qApp && qApp->property("kobalt.swipeAvailable").toBool()

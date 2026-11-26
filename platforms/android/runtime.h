@@ -24,7 +24,8 @@ QSize libraryContentSize();
 int screenDensity();
 int volumeButtons();
 bool refreshAvailable();
-bool prepareRefreshRegions(const QRegion &uiPixels, const QRegion &textPixels, bool clean);
+bool prepareRefreshRegions(const QRegion &uiPixels, const QRegion &textPixels,
+                           const QRegion &strongPixels, bool clean);
 bool lightAvailable();
 int lightValue(int operation, int type, int value = 0);
 

@@ -861,11 +861,19 @@ void SettingsPanel::buildDisplay(QWidget *displayPage)
     ui::buttonIcon(columnsButton, ui::ControlIcon::TwoColumns);
     section(displayPage, generalOptions, "settingsDisplayScreenHeading",
             strings::get("settings.section_screen"));
-    refreshButton = listAction(displayPage, nullptr, "settingsScreenRefresh",
-                               strings::get("reader.refresh_the_screen"), [] { });
-    refreshButton->setIconVisible(true);
-    ui::buttonIcon(refreshButton, ui::ControlIcon::Refresh);
-    generalOptions->addWidget(refreshButton);
+    if (inputs.screenRefreshSupported) {
+        refreshButton = listAction(displayPage, generalOptions, "settingsScreenRefresh",
+                                   strings::get("reader.refresh_the_screen"), [] { });
+        refreshButton->setIconVisible(true);
+        ui::buttonIcon(refreshButton, ui::ControlIcon::Refresh);
+    }
+    if (inputs.strongPageTurnRefreshSupported) {
+        refreshStrengthButton =
+                listAction(displayPage, generalOptions, "settingsPageTurnRefreshStrength",
+                           strings::get("settings.page_turn_refresh_strength"), [] { });
+        refreshStrengthButton->setIconVisible(true);
+        ui::buttonIcon(refreshStrengthButton, ui::ControlIcon::Refresh);
+    }
     generalOptions->addWidget(animationOption);
     generalOptions->addStretch(1);
 }

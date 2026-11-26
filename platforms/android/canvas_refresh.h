@@ -5,8 +5,8 @@
 #include <QTimer>
 
 namespace kobalt::android {
-// Each app canvas uses the same Surface protocol. Only reading pages add
-// REGAL text regions; Library, opening and dialog controls use GU regions.
+// Each app canvas uses the same Surface protocol. Page turns can submit REGAL
+// text or GC body regions. Library, opening and dialog controls use GU regions.
 class CanvasRefresh final : public QObject
 {
 public:

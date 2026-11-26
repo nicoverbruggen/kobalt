@@ -15,6 +15,11 @@
 #include "window_presentation.h"
 #include <QPointer>
 #include <QSettings>
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+#  include "../nickel-qt5/refresh.h"
+#else
+#  include "../nickel-qt6/refresh.h"
+#endif
 #ifndef KOBALT_READER_HARDWARE
 #  include <QDateTime>
 #  include "support/qt_compat.h"
@@ -301,6 +306,14 @@ ReaderHostServices readerHostServices()
     result.suspended = NativeLifecycle::suspended;
     result.lightAvailable = NativeLight::available;
     result.animationSupport = pageAnimationSupport;
+    if (platform::nativeFlush
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+        || platform::nativeFlush32
+#endif
+    ) {
+        result.screenRefreshSupported = [] { return true; };
+        result.strongPageTurnRefreshSupported = strongPageTurnRefreshSupported;
+    }
     result.cancelAnimation = cancelPageAnimation;
     result.light = [](QWidget *anchor) { return std::make_unique<Light>(anchor); };
     result.dictionary = [] {

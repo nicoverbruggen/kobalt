@@ -1240,6 +1240,11 @@
 /* Arguments: %1, %2 */
 "bookmarks.remove_detail" = "Page %1 · %2";
 "bookmarks.remove_screen_detail" = "Screen %1 · %2";
+"settings.page_turn_refresh_strength" = "Page turn refresh strength";
+"settings.refresh_strength_standard" = "Standard";
+"settings.refresh_strength_strong" = "Strong";
+"settings.refresh_strength_standard_description" = "Use the usual page turn refresh.";
+"settings.refresh_strength_strong_description" = "Use a stronger refresh for page turns that support it. The screen may flash more often.";
 "settings.refresh_smart" = "Smart";
 /* Arguments: %1 */
 "settings.refresh_smart_description" = "At chapter starts, at most once every %1 turns.";

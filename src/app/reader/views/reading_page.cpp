@@ -872,7 +872,7 @@ void ReadingPage::refreshStrips()
         update(dirty);
 }
 
-void ReadingPage::refreshContent(bool reading, bool now)
+void ReadingPage::refreshContent(bool reading, bool now, PageTurnRefreshStrength strength)
 {
     const auto colors = palette();
     const bool geometryChanged = renderedSize != size() || renderedTop != topHeight()
@@ -899,6 +899,11 @@ void ReadingPage::refreshContent(bool reading, bool now)
     preparedFrom = 0;
     dirty += annotationFrameDamage.translated(0, topHeight());
     annotationFrameDamage = {};
+    if (pageTurn && strength == PageTurnRefreshStrength::Strong)
+        strongPageTurnDamage = dirty;
+    else if (geometryChanged || renderedPalette != colors.cacheKey()
+             || renderedBody.cacheKey() != image.cacheKey())
+        strongPageTurnDamage = {};
     // Copies: the second lookup can replace the entry of the first.
     const auto oldRegions = refreshRegions(renderedBody);
     const auto newRegions = refreshRegions(image);
@@ -927,10 +932,14 @@ void ReadingPage::refreshContent(bool reading, bool now)
     if (reading)
         dirty = dirty.boundingRect();
     const int turn = std::exchange(animationDirection, 0);
+    using kobalt::platform::PageTurnRefresh;
+    const auto turnRefresh = !pageTurn                    ? PageTurnRefresh::None
+            : strength == PageTurnRefreshStrength::Strong ? PageTurnRefresh::Strong
+                                                          : PageTurnRefresh::Standard;
     kobalt::platform::requestReadingRefresh(
             this,
             { textTurn ? RefreshIntent::ReadingText : RefreshIntent::ReadingPage, pageContent,
-              pageTurn, pageTurn && !softwareAnimation ? turn : 0 });
+              turnRefresh, pageTurn && !softwareAnimation ? turn : 0 });
     if (softwareAnimation) {
         animationFrame = snapshot().copy(0, topHeight(), width(), renderedBody.height());
         if (animatedTurn && outgoing.size() == animationFrame.size()) {

@@ -1174,7 +1174,8 @@ private:
     // Turns since the last flash, for the Refresh the screen setting.
     RefreshCadence refreshCadence;
     kobalt::ScreenRefresh screenRefreshMode = kobalt::ScreenRefresh::Smart;
-    kobalt::ui::CaptionButton *refreshButton = nullptr;
+    kobalt::PageTurnRefreshStrength refreshStrength = kobalt::PageTurnRefreshStrength::Standard;
+    kobalt::ui::CaptionButton *refreshButton = nullptr, *refreshStrengthButton = nullptr;
     QPointer<kobalt::ui::ModalOverlay> refreshPopup, wordScopePopup;
     kobalt::ui::CaptionButton *sleepScreenButton = nullptr, *sessionTimeoutButton = nullptr;
     QPointer<kobalt::ui::ModalOverlay> sleepPopup;
@@ -1225,6 +1226,7 @@ private:
     static QString refreshExplanation(kobalt::ScreenRefresh mode);
     static QString refreshLabel(kobalt::ScreenRefresh mode);
     void showScreenRefresh();
+    void openPageTurnRefreshStrength();
     void openScreenRefresh();
     mutable kobalt::BookmarkLayoutKeyCache bookmarkLayout;
     // Declared after book, so it is destroyed before the session it borrows.

@@ -603,6 +603,8 @@ void Reader::openSettings()
     if (services.automaticBookOpening)
         automaticOpeningOption.set(services.automaticBookOpening());
     screenRefreshMode = kobalt::screenRefresh(preferences.value("screen_refresh").toString());
+    refreshStrength =
+            pageTurnRefreshStrength(preferences.value(pageTurnRefreshStrengthKey).toString());
     for (int index = 0; index < settingsPages->count(); ++index) {
         const auto section = SettingsPage(index);
         if (panel->pageIsBuilt(section))
@@ -1122,7 +1124,10 @@ void Reader::applySettings()
     next["show_opening_cover"] = !openingCoverOption.checked();
     next.remove(pageNavigation::barVisibleKey);
     next["minimal_annotation_mode"] = minimalAnnotationOption.checked();
-    next["screen_refresh"] = kobalt::screenRefreshValue(screenRefreshMode);
+    if (services.canScheduleScreenRefresh())
+        next["screen_refresh"] = kobalt::screenRefreshValue(screenRefreshMode);
+    if (services.canUseStrongPageTurnRefresh())
+        next[pageTurnRefreshStrengthKey] = pageTurnRefreshStrengthValue(refreshStrength);
     if (restoringPresets)
         textpresets::store(next, textpresets::restoreExamples(textpresets::load(next)));
     if (restoringDefaults) {

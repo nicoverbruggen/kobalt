@@ -326,6 +326,7 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "settings-display", "Display settings" },
         { "settings-columns", "Column settings" },
         { "settings-animations-supported", "Page animations on MTK" },
+        { "settings-refresh-strength", "Page turn refresh strength" },
         { "settings-animations-uncertain", "Page animations with compatibility warning" },
         { "settings-animations-unsupported", "Page animations unavailable" },
         { "settings-kosync", "Sync settings" },

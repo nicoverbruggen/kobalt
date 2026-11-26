@@ -21,6 +21,7 @@ public:
     {
         return prepareRefreshFrame(reader, viewport, damage, [&](RefreshFrame frame) {
             State next;
+            QRegion strongDamage;
             if (page && page->isVisible()) {
                 const auto origin = viewport->mapToGlobal(QPoint()) * viewport->devicePixelRatioF()
                         + page->mapTo(reader, QPoint());
@@ -41,7 +42,10 @@ public:
                     capture(page, next);
                 }
                 auto *controls = reader->findChild<QWidget *>("readingMenuControlsTop");
-                const bool reading = platform::isPageTurnRefresh(reader)
+                const auto pendingStrong = page->pendingStrongPageTurnDamage().translated(origin);
+                strongDamage = pendingStrong & frame.screenPixels & QRegion(next.bodyRect());
+                const bool reading =
+                        (!pendingStrong.isEmpty() || platform::isPageTurnRefresh(reader))
                         && (!controls || !controls->isVisible());
                 if (reading && compatible && next.valid && previous.image != next.image) {
                     auto changed = stripDamage(previous.header, next.header)
@@ -55,14 +59,20 @@ public:
                         frame.screenPixels = pixels;
                     }
                 }
-                if (reading) {
-                    frame.textPixels =
-                            frame.text ? frame.screenPixels & QRegion(next.bodyRect()) : QRegion();
-                }
+                if (reading)
+                    frame.strongPixels = strongDamage;
+                // REGAL could cover the GC area again or include newly visible controls.
+                if (!pendingStrong.isEmpty())
+                    frame.textPixels = {};
+                else if (reading && frame.text)
+                    frame.textPixels = frame.screenPixels & QRegion(next.bodyRect());
             }
             if (!submit(frame)) {
                 return false;
             }
+            if (next.page && !strongDamage.isEmpty())
+                next.page->consumeStrongPageTurnDamage(
+                        strongDamage.translated(-next.bounds.topLeft()));
             previous = std::move(next);
             return true;
         });

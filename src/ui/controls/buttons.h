@@ -246,7 +246,8 @@ public:
         update();
     }
 
-    void setDescription(const QString &text);
+    enum class DescriptionStyle { Standard, Information };
+    void setDescription(const QString &text, DescriptionStyle style = DescriptionStyle::Standard);
 
     void setValueCaption(bool enabled)
     {
@@ -301,6 +302,7 @@ private:
     Presentation mode;
     ControlIcon glyph = ControlIcon::Link;
     QString note, previewFace, description;
+    DescriptionStyle descriptionStyle = DescriptionStyle::Standard;
     QWidget *rowSample = nullptr;
     QFont previewFont;
     int previewDensity = 0;

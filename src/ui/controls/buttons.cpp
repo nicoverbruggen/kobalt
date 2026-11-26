@@ -518,9 +518,16 @@ QSize CaptionButton::sizeHint() const
              metrics::scrubber::actionHeight };
 }
 
-void CaptionButton::setDescription(const QString &text)
+namespace {
+constexpr Px descriptionIconSize{ 18 }, descriptionIconGap{ 8 };
+} // namespace
+
+void CaptionButton::setDescription(const QString &text, DescriptionStyle style)
 {
+    if (description == text && descriptionStyle == style)
+        return;
     description = text;
+    descriptionStyle = style;
     setAccessibleDescription(text);
     updateGeometry();
     update();
@@ -533,15 +540,20 @@ int CaptionButton::heightForWidth(int width) const
     namespace chrome = metrics::chrome;
     const int iconSpace =
             mode == Presentation::ListAction && iconVisible ? int(chrome::cellIcon) + px(20) : 0;
-    const int available = qMax(1, width - chrome::inset - chrome::actionRight - iconSpace);
-    const auto label = font(), noteFont = captionFont();
+    const bool information = descriptionStyle == DescriptionStyle::Information;
+    const int descriptionInset = information ? descriptionIconSize + descriptionIconGap : 0;
+    const int available =
+            qMax(1, width - chrome::inset - chrome::actionRight - iconSpace - descriptionInset);
+    const auto label = font();
+    const auto noteFont = valueCaption ? interfaceFont(chrome::descriptionText) : captionFont();
+    const auto descriptionFont =
+            interfaceFont(information ? chrome::captionText : chrome::descriptionText);
     const int titleHeight = note.isEmpty()
             ? interfaceLineHeight(label)
             : interfaceLineHeight(label) / 2 + px(40) + interfaceLineHeight(noteFont) / 2;
     return qMax(int(chrome::listActionHeight),
                 titleHeight + px(40)
-                        + wrappedInterfaceTextHeight(
-                                description, interfaceFont(chrome::descriptionText), available));
+                        + wrappedInterfaceTextHeight(description, descriptionFont, available));
 }
 
 CaptionButton *makeCaptionButton(QWidget *parent, QBoxLayout *layout, const char *name,
@@ -635,12 +647,17 @@ void CaptionButton::paintEvent(QPaintEvent *)
         const int pitch = px(40);
         const int titleHeight =
                 note.isEmpty() ? labelHeight : labelHeight / 2 + pitch + noteHeight / 2;
-        const auto descriptionFont = interfaceFont(chrome::descriptionText);
+        const bool information = descriptionStyle == DescriptionStyle::Information;
+        const auto descriptionFont =
+                interfaceFont(information ? chrome::captionText : chrome::descriptionText);
+        const int descriptionInset = information ? descriptionIconSize + descriptionIconGap : 0;
+        const int descriptionWidth = qMax(1, textWidth - descriptionInset);
+        const int descriptionGap = information ? px(6) : px(12);
         const int descriptionHeight = description.isEmpty()
                 ? 0
-                : wrappedInterfaceTextHeight(description, descriptionFont, textWidth);
+                : wrappedInterfaceTextHeight(description, descriptionFont, descriptionWidth);
         const int blockHeight =
-                titleHeight + (description.isEmpty() ? 0 : px(12) + descriptionHeight);
+                titleHeight + (description.isEmpty() ? 0 : descriptionGap + descriptionHeight);
         const int top = (height() - blockHeight) / 2
                 - opticalCenterShift(label, note.isEmpty() ? label : noteFont);
         drawInterfaceText(painter, QRect(left, top, textWidth, labelHeight),
@@ -654,11 +671,20 @@ void CaptionButton::paintEvent(QPaintEvent *)
                                  size, size));
         }
         if (!description.isEmpty()) {
+            const int descriptionTop = top + titleHeight + descriptionGap;
+            const auto descriptionInk = noteColor(this);
+            if (information) {
+                const int iconSize = descriptionIconSize;
+                const int iconTop =
+                        descriptionTop + (interfaceLineHeight(descriptionFont) - iconSize) / 2;
+                controlIcon(ControlIcon::About, descriptionInk)
+                        .paint(&painter, QRect(left, iconTop, iconSize, iconSize));
+            }
             painter.setFont(descriptionFont);
-            painter.setPen(noteColor(this));
-            drawWrappedInterfaceText(
-                    painter, QRect(left, top + titleHeight + px(12), textWidth, descriptionHeight),
-                    description);
+            painter.setPen(descriptionInk);
+            const QRect descriptionArea(left + descriptionInset, descriptionTop, descriptionWidth,
+                                        descriptionHeight);
+            drawWrappedInterfaceText(painter, descriptionArea, description);
         }
         if (!rowSample && previewWidth) {
             painter.setFont(previewFont);

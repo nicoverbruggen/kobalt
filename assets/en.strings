@@ -86,14 +86,14 @@
 
 /* kosync */
 "kosync.title" = "Sync";
-"kosync.description" = "Sync progress using KOReader's KOSync protocol. This may also work with some other third-party services, but proper support will vary.";
+"kosync.description" = "Sync progress using KOReader's KOSync protocol.";
 "kosync.not_set" = "Tap to enter";
 "kosync.server" = "Server URL";
 "kosync.system_koreader" = "Official KOReader Sync";
-"kosync.system_cwa" = "Calibre-Web Automated detected";
-"kosync.system_cwng" = "Calibre-Web NextGen detected";
-"kosync.system_grimmory" = "Grimmory detected";
-"kosync.system_bookorbit" = "BookOrbit detected";
+"kosync.system_cwa" = "Calibre-Web Automated (auto-detected)";
+"kosync.system_cwng" = "Calibre-Web NextGen (auto-detected)";
+"kosync.system_grimmory" = "Grimmory (auto-detected)";
+"kosync.system_bookorbit" = "BookOrbit (auto-detected)";
 "kosync.system_compatible" = "KOSync compatible";
 "kosync.basic_https_required" = "This sync server requires an HTTPS URL to sign in.";
 "kosync.basic_invalid_credentials" = "These credentials cannot be used with this sync server.";

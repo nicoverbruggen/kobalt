@@ -8220,9 +8220,10 @@ private slots:
             network->connected = true;
             http->discoveryPage = "<title>Grimmory</title>";
             QVERIFY(openSettings(host, "settingsKosync"));
-            auto *system = host.window()->findChild<QLabel *>("kosyncServerSystem");
-            QVERIFY(system);
-            QTRY_COMPARE(system->text(), strings::get("kosync.system_grimmory"));
+            auto *serverField = host.window()->findChild<QPushButton *>("kosyncServer");
+            QVERIFY(serverField);
+            QTRY_COMPARE(serverField->accessibleDescription(),
+                         strings::get("kosync.system_grimmory"));
             QCOMPARE(http->requests, 0);
             network->connected = false;
             auto *automatic = host.window()->findChild<QPushButton *>("kosyncAutomatic");
@@ -8339,8 +8340,8 @@ private slots:
         };
         login->click();
         QCOMPARE(status->text(), strings::get("kosync.missing_password"));
-        auto *system = window->findChild<QLabel *>("kosyncServerSystem");
-        QVERIFY(system && system->isHidden());
+        auto *serverField = window->findChild<QPushButton *>("kosyncServer");
+        QVERIFY(serverField && serverField->accessibleDescription().isEmpty());
         QCOMPARE(http->requests, 0);
         const QString draft = QStringLiteral("test-password");
         edit("kosyncPassword", draft);
@@ -8359,8 +8360,7 @@ private slots:
         login->click();
         QTRY_COMPARE(status->text(), strings::get("kosync.signed_in"));
         QCOMPARE(http->requests, 2);
-        QCOMPARE(system->text(), strings::get("kosync.system_compatible"));
-        QVERIFY(!system->isHidden());
+        QCOMPARE(serverField->accessibleDescription(), strings::get("kosync.system_compatible"));
         const auto server =
                 editedField == "kosyncServer" ? replacement : QString("https://sync.invalid");
         const auto username = editedField == "kosyncUsername" ? replacement : QString("reader");

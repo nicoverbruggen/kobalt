@@ -97,7 +97,7 @@ private:
     ui::DescribedOption *metadataOption_;
     QPushButton *login_, *logout_, *sync_, *learnMore_;
     ui::CaptionButton *automaticButton_;
-    QLabel *description_, *sideloadGuidance_, *status_, *lastSync_, *serverSystem_;
+    QLabel *description_, *sideloadGuidance_, *status_, *lastSync_;
     QWidget *syncInformation_;
 };
 } // namespace kobalt::reader

@@ -293,20 +293,37 @@ void checkPhoneSettings()
                 require(baseline() == reference,
                         "Settings submenu titles keep the Settings baseline");
                 if (row->objectName() == "settingsKosync") {
-                    auto *serverField = panel.kosync->findChild<QPushButton *>("kosyncServer");
-                    auto *serverSystem = panel.kosync->findChild<QLabel *>("kosyncServerSystem");
-                    require(serverField && serverSystem && serverSystem->isHidden(),
-                            "the system line is hidden before classification");
-                    const auto system = strings::get("kosync.system_bookorbit");
-                    panel.kosync->setAccount("https://sync.example", "reader", true, true, system);
+                    auto *serverField = dynamic_cast<ui::CaptionButton *>(
+                            panel.kosync->findChild<QPushButton *>("kosyncServer"));
+                    auto *username = panel.kosync->findChild<QPushButton *>("kosyncUsername");
+                    require(serverField && username
+                                    && serverField->accessibleDescription().isEmpty(),
+                            "the server URL row has no system detail before classification");
+                    const int initialHeight = serverField->height();
+                    const auto system = strings::get("kosync.system_cwng");
+                    panel.kosync->setAccount("https://books.example.com/kosync", "reader", true,
+                                             true, system);
                     panel.fitContent(host.size());
-                    require(serverSystem->isVisible() && serverSystem->text() == system
-                                    && serverSystem->height() > 0
-                                    && serverSystem->geometry().top()
-                                            > serverField->geometry().bottom(),
-                            "the detected system appears below the server URL");
+                    require(serverField->accessibleDescription() == system
+                                    && serverField->height() > initialHeight
+                                    && serverField->height()
+                                            >= serverField->heightForWidth(serverField->width())
+                                    && serverField->geometry().bottom() + 1
+                                            == username->geometry().top(),
+                            "the server URL row fits the detected system above its divider");
+                    require(serverField->heightForWidth(serverField->width() / 2)
+                                    > serverField->heightForWidth(serverField->width()),
+                            "the system detail wraps at narrow widths");
+                    if (!out.isEmpty())
+                        require(panel.grab().save(
+                                        out
+                                        + (dark ? "-detected-dark.png" : "-detected-light.png")),
+                                "save detected server row");
                     panel.kosync->setAccount({}, {}, false, true);
                     panel.fitContent(host.size());
+                    require(serverField->accessibleDescription().isEmpty()
+                                    && serverField->height() == initialHeight,
+                            "clearing the system restores the original server URL row height");
                 }
                 if (!out.isEmpty())
                     require(panel.grab().save(out + (dark ? "-dark.png" : "-light.png")),
@@ -525,6 +542,14 @@ int main(int argc, char **argv)
                     && login->height() == ui::metrics::chrome::actionHeight
                     && sync->height() == ui::metrics::chrome::actionHeight,
             "account fields and actions keep Settings row heights instead of collapsing");
+    page->setServerSystem(strings::get("kosync.system_cwng"));
+    panel.fitContent(window.size());
+    require(server->height() > ui::metrics::chrome::actionHeight,
+            "Nickel's button limits allow the server row to grow for its system detail");
+    page->setServerSystem({});
+    panel.fitContent(window.size());
+    require(server->height() == ui::metrics::chrome::actionHeight,
+            "clearing the system restores the server row height under Nickel's stylesheet");
     require(!automatic->isEnabled() && !sync->isEnabled() && !logout->isEnabled(),
             "signed-out actions are disabled");
     require(page->server().isEmpty(), "fresh account has no prefilled server");

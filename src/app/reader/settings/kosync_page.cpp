@@ -54,15 +54,6 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
                                 [this] { showSyncHelp(); });
     serverButton_ = ui::makeCaptionButton(this, rows, "kosyncServer", strings::get("kosync.server"),
                                           [this] { edit(0); });
-    serverSystem_ = new ui::InterfaceLabel({}, this);
-    serverSystem_->setObjectName("kosyncServerSystem");
-    serverSystem_->setTextFormat(Qt::PlainText);
-    serverSystem_->setWordWrap(true);
-    serverSystem_->setMargin(metrics::chrome::inset);
-    ui::readerStyle(serverSystem_,
-                    "QLabel{border-bottom:1px solid palette(light);"
-                            + ui::styles::font(metrics::chrome::descriptionText) + "}");
-    rows->addWidget(serverSystem_);
     usernameButton_ = ui::makeCaptionButton(this, rows, "kosyncUsername",
                                             strings::get("kosync.username"), [this] { edit(1); });
     passwordButton_ = ui::makeCaptionButton(this, rows, "kosyncPassword",
@@ -119,10 +110,14 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
                     .arg(int(metrics::chrome::inset));
     for (auto *field : { serverButton_, usernameButton_, passwordButton_, deviceNameButton_,
                          matchingButton_, automaticButton_ }) {
+        // Override Nickel's button limits and let the server row fit its description.
+        const int height = metrics::chrome::actionHeight;
+        const int maximumHeight = field == serverButton_ ? QWIDGETSIZE_MAX : height;
         ui::readerStyle(field,
                         rowStyle
-                                + QString("QPushButton{min-height:%1px;max-height:%1px;}")
-                                          .arg(int(metrics::chrome::actionHeight)));
+                                + QString("QPushButton{min-height:%1px;max-height:%2px;}")
+                                          .arg(height)
+                                          .arg(maximumHeight));
         field->setRule(Qt::BottomEdge);
         field->setIconVisible(false);
         field->setChevron(true);
@@ -255,8 +250,9 @@ void KosyncPage::updateAutomaticCaption()
 
 void KosyncPage::setServerSystem(const QString &system)
 {
-    serverSystem_->setText(system);
-    serverSystem_->setVisible(!nativeCloudSync_ && !system.isEmpty());
+    serverButton_->setMaximumHeight(system.isEmpty() ? int(metrics::chrome::actionHeight)
+                                                     : QWIDGETSIZE_MAX);
+    serverButton_->setDescription(system, ui::CaptionButton::DescriptionStyle::Information);
 }
 
 void KosyncPage::showSchedule()
@@ -343,7 +339,6 @@ void KosyncPage::setStatus(const QString &status, bool busy)
     status_->setText(status);
     status_->setVisible(!status.isEmpty());
     serverButton_->setVisible(!nativeCloudSync_);
-    serverSystem_->setVisible(!nativeCloudSync_ && !serverSystem_->text().isEmpty());
     usernameButton_->setVisible(!nativeCloudSync_);
     deviceNameButton_->setVisible(!nativeCloudSync_);
     matchingButton_->setVisible(!nativeCloudSync_);

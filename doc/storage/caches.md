@@ -47,6 +47,7 @@ Parser format changes:
 | 17 | Publication paths for printed pages and stored EPUB landmarks |
 | 18 | Raw `style` and `script` element parsing |
 | 19 | The `object-fit` value in computed styles |
+| 20 | Markers for paragraphs eligible for custom spacing |
 
 Older parsed caches add the optional page-note markers for labeled Gutenberg note paragraphs on opening. Source text, IDs and positions do not change.
 

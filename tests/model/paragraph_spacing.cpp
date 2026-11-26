@@ -6,8 +6,10 @@
 #include <QTemporaryDir>
 
 namespace {
-std::shared_ptr<kobalt::ResourceCache> resources(const QByteArray &body,
-                                                 QMap<QString, qint64> &sizes)
+std::shared_ptr<kobalt::ResourceCache>
+resources(const QByteArray &body, QMap<QString, qint64> &sizes,
+          const QByteArray &paragraphCss =
+                  "p{margin:2em 0!important;padding:.25em 0;text-indent:1em}")
 {
     const QMap<QString, QByteArray> data{
         { "mimetype", "application/epub+zip" },
@@ -16,8 +18,8 @@ std::shared_ptr<kobalt::ResourceCache> resources(const QByteArray &body,
         { "book.opf",
           "<package xmlns='http://www.idpf.org/2007/opf' version='2.0'><metadata><title>Paragraph gaps</title></metadata><manifest><item id='c' href='c.xhtml' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='c'/></spine></package>" },
         { "c.xhtml",
-          "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>body{background:white}p{margin:2em 0!important;padding:.25em 0;text-indent:1em}</style></head><body>"
-                  + body + "</body></html>" }
+          "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>body{background:white}"
+                  + paragraphCss + "</style></head><body>" + body + "</body></html>" }
     };
     for (auto it = data.cbegin(); it != data.cend(); ++it)
         sizes[it.key()] = it.value().size();
@@ -40,6 +42,118 @@ QRect word(kobalt::EngineDocument &model, const QString &text)
     require(!result.isEmpty(), "Paragraph word has no rendered bounds");
     return result;
 }
+
+// Checks publisher scene spacing with custom gaps, normalization and a warm cache.
+void sceneBreakSpacing(const QSize &size)
+{
+    for (bool normalize : { false, true }) {
+        const struct
+        {
+            const char *attributes;
+            bool trailing = false;
+            const char *before = "";
+            const char *after = "";
+            const char *css = "p{margin:0;padding:0}";
+            bool narrow = false;
+        } cases[] = {
+            { "class='scene-break' style='margin-bottom:4em'", true },
+            { "class='scene-break' style='margin-top:2em'" },
+            { "style='margin-top:2em'" },
+            { "style='padding-top:2em'" },
+            { "style='padding-top:2em'", false, "<hr/>" },
+            { "style='padding-top:2em'", false, "<div class='scene-break'>", "</div>" },
+            { "style='margin-top:80px'", false, "", "", "p{margin:.25em 0 0;padding:0}" },
+            { "style='padding-top:8%'", false, "", "", "p{margin:0;padding:1% 0 0}" },
+            { "style='padding-top:8%'", false, "<hr/>" },
+            { "style='padding-top:8%'", false, "", "<hr/>", "p{margin:0;padding:1% 0 0}" },
+            { "style='padding-top:20px'", false, "", "", "p{margin:0;padding:8% 0 0}", true }
+        };
+
+        for (const auto &scene : cases) {
+            QMap<QString, qint64> sizes;
+            const QByteArray opening = scene.narrow ? "<div style='width:200px'>" : "";
+            const QByteArray closing = scene.narrow ? "</div>" : "";
+            const auto source = resources(
+                    opening
+                            + "<p>Firstmarker Ordinary paragraph with enough words for paragraph normalization to consider it ordinary prose.</p>"
+                              "<p>Secondmarker Ordinary paragraph with enough words for paragraph normalization to consider it ordinary prose.</p>"
+                            + scene.before + "<p " + scene.attributes
+                            + ">Scenemarker The next scene begins here with enough words to look like a regular paragraph.</p>"
+                            + scene.after
+                            + "<p>Lastmarker This paragraph follows the scene opening.</p>"
+                            + closing,
+                    sizes, scene.css);
+            QTemporaryDir cache(QDir::currentPath() + "/scene-break-cache-XXXXXX");
+            require(cache.isValid(), "Cannot create scene break cache");
+            const QJsonObject settings{ { "font_pixels", 40 },
+                                        { "line_spacing", 150 },
+                                        { "line_spacing_version", 1 },
+                                        { "beautifier_spacing", normalize } };
+            QString error;
+            kobalt::EngineDocument model(kobalt::test::readerFonts());
+            model.setDocumentCache(cache.path(), QByteArray(64, 'a'), "scene-break", 1024 * 1024);
+            require(model.openResources(source, sizes, size, settings, &error), qPrintable(error));
+            const auto ordinaryGap = [](kobalt::EngineDocument &book) {
+                return word(book, "Secondmarker").top() - word(book, "Firstmarker").top();
+            };
+            const auto sceneGap = [trailing = scene.trailing](kobalt::EngineDocument &book) {
+                return trailing
+                        ? word(book, "Lastmarker").top() - word(book, "Scenemarker").top()
+                        : word(book, "Scenemarker").top() - word(book, "Secondmarker").top();
+            };
+            const auto publisher = model.image(0);
+            const int publisherOrdinary = ordinaryGap(model);
+            const int publisherScene = sceneGap(model);
+            require(publisherScene > publisherOrdinary, "Fixture has no publisher scene gap");
+            int compactOrdinary = publisherOrdinary;
+            for (int percent : { 0, 25 }) {
+                require(model.applyAppearance(
+                                kobalt::appearance::Patch({ { "paragraph_spacing", percent } })),
+                        "Cannot set paragraph spacing around the scene break");
+                if (percent == 0)
+                    compactOrdinary = ordinaryGap(model);
+                require(ordinaryGap(model) == compactOrdinary + 40 * percent / 100,
+                        "Protecting scene spacing changed the ordinary paragraph override");
+                require(sceneGap(model) >= publisherScene,
+                        qPrintable(QString("Custom spacing reduced the scene gap for %1")
+                                           .arg(QString::fromLatin1(scene.attributes))));
+            }
+            require(model.saveDocumentCache(), "Cannot cache scene break spacing");
+            kobalt::EngineDocument restored(kobalt::test::readerFonts());
+            restored.setDocumentCache(cache.path(), QByteArray(64, 'a'), "scene-break",
+                                      1024 * 1024);
+            require(restored.openResources(source, sizes, size, model.state(), &error),
+                    qPrintable(error));
+            require(restored.openedFromCache() && restored.image(0) == model.image(0),
+                    "Cached reopening changed the scene break");
+            require(restored.applyAppearance(
+                            kobalt::appearance::Patch({ { "paragraph_spacing", -1 } }))
+                            && restored.image(0) == publisher,
+                    "Publisher did not restore the scene and paragraph gaps");
+        }
+    }
+}
+
+// The opening text size does not decide whether mixed CSS lengths mark a scene gap.
+void sceneSpacingAfterFontChange(const QSize &size)
+{
+    QMap<QString, qint64> sizes;
+    const auto source = resources("<p>Firstmarker Ordinary paragraph.</p>"
+                                  "<p style='margin-top:16px'>Scenemarker Mixed units.</p>"
+                                  "<p>Lastmarker Ordinary paragraph.</p>",
+                                  sizes, "p{margin:1em 0 0;padding:0}");
+    QJsonObject settings{ { "font_pixels", 25 }, { "paragraph_spacing", 25 } };
+    QString error;
+    kobalt::EngineDocument resized(kobalt::test::readerFonts());
+    require(resized.openResources(source, sizes, size, settings, &error), qPrintable(error));
+    settings["font_pixels"] = 60;
+    kobalt::EngineDocument fresh(kobalt::test::readerFonts());
+    require(fresh.openResources(source, sizes, size, settings, &error), qPrintable(error));
+    require(resized.applyAppearance(kobalt::appearance::Patch({ { "font_pixels", 60 } })),
+            "Cannot change the scene spacing fixture font size");
+    require(resized.image(0) == fresh.image(0),
+            "The opening font size changed custom scene spacing after reflow");
+}
 } // namespace
 
 // Checks paragraph gap and first-line indent overrides, Publisher restoration, special blocks and cached reopening.
@@ -49,6 +163,9 @@ int main(int argc, char **argv)
     const QSize size(1072, 1800);
     QString error;
     const int originalPpi = kobalt::readingPpi.load();
+    kobalt::readingPpi.store(212);
+    sceneBreakSpacing(size);
+    sceneSpacingAfterFontChange(size);
     for (int ppi : { 212, 300 })
         for (bool dark : { false, true }) {
             kobalt::readingPpi.store(ppi);
@@ -58,12 +175,13 @@ int main(int argc, char **argv)
                                         { "text_alignment", "publisher" },
                                         { "dark_mode", dark } };
             QMap<QString, qint64> sizes;
-            // Publisher exports can leave a solid border style on a zero-width frame.
-            // Its paragraphs must still support the same adjustments and warm caches.
+            // A zero-width frame and an ordinary adjacent-paragraph margin still allow custom spacing.
             const auto source = resources(
                     "<h2>Chapter heading</h2><div style='border-width:0;border-style:solid'>"
                     "<p>Firstmarker ordinary prose.</p><p>Secondmarker ordinary prose.</p></div>",
-                    sizes);
+                    sizes,
+                    "p{margin:0 0 2em!important;padding:.25em 0;text-indent:1em}"
+                    "p+p{margin-top:1em!important}");
             QTemporaryDir cache(QDir::currentPath() + "/paragraph-cache-XXXXXX");
             require(cache.isValid(), "Cannot create paragraph cache");
             kobalt::EngineDocument model(kobalt::test::readerFonts());

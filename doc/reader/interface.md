@@ -263,7 +263,7 @@ The reader's return control combines the arrow and optically centered title in o
 
 - Tap a slot in the full-width preview to change what it shows. This updates the Custom preset for every book that uses it. Turning off a header or footer hides its slots and keeps their assignments. Turn it back on to edit them.
 
-- The wrench in the field picker opens Slot Options. The preview uses the book title and updates when you toggle Uppercase or Greyscale. Greyscale lowers the contrast of a slot’s text and icons. Align to margin moves a left or right slot to the book’s text margin.
+- The wrench in the field picker opens Slot Options. The preview uses the book title and updates when you toggle Uppercase or Greyscale. Greyscale lowers the contrast of a slot’s text and icons. Align to margin moves a left or right slot to the book’s text margin. On short screens, the preview and options can span several pages.
 
 - The preview uses the selected typeface, size and alignment. Shaded bands show the space each strip takes, with dotted lines where the page text begins and ends. The preview keeps the same height as you adjust the strips.
 

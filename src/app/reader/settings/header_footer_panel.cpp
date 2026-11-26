@@ -791,15 +791,20 @@ FieldChooser::FieldChooser(QWidget *parent) : ui::Panel(parent)
     auto *headingRows = static_cast<QVBoxLayout *>(headingArea->layout());
     const auto headingMargins = headingRows->contentsMargins();
     headingRows->setContentsMargins(0, headingMargins.top(), 0, 0);
-    auto *previewHeading = new ui::ListHeader(headingArea);
+    // Keep the title fixed and let the preview move to its own page on short screens.
+    auto *previewRow = new QWidget(card);
+    auto *previewRows = new QVBoxLayout(previewRow);
+    previewRows->setContentsMargins(0, metrics::notice::cardGap, 0, 0);
+    previewRows->setSpacing(0);
+    auto *previewHeading = new ui::ListHeader(previewRow);
     previewHeading->setObjectName("headerFooterOptionsPreviewHeading");
     previewHeading->setCaptions(strings::get("reader.appearance_preview").toUpper());
     previewHeading->setShaded(true);
     previewHeading->setFixedHeight(previewHeading->sizeHint().height());
-    headingRows->addSpacing(metrics::notice::headingGap);
-    headingRows->addWidget(previewHeading);
-    optionsPreview = new SlotOptionsPreview(headingArea);
-    headingRows->addWidget(optionsPreview);
+    previewRows->addWidget(previewHeading);
+    optionsPreview = new SlotOptionsPreview(previewRow);
+    previewRows->addWidget(optionsPreview);
+    rows->addWidget(previewRow);
     uppercase =
             checklistOption(card, "headerFooterUppercase", strings::get("header_footer.uppercase"),
                             strings::get("header_footer.uppercase_description"), true);

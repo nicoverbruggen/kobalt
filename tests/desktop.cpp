@@ -3400,6 +3400,16 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
         QVERIFY(fixture.press("headerFooterSlotOptions"));
         QTRY_VERIFY(fixture.visible("headerFooterSlotOptionsPopup"));
         QVERIFY(scene("header-footer-slot-options"));
+        auto *slotOptions =
+                dynamic_cast<ui::ModalOverlay *>(fixture.widget("headerFooterSlotOptionsPopup"));
+        QVERIFY(slotOptions);
+        for (const auto *optionName :
+             { "headerFooterUppercase", "headerFooterGreyscale", "headerFooterAlignToMargin" }) {
+            auto *option = fixture.widget(optionName);
+            QVERIFY(option && fixture.revealCardRow(option));
+            QVERIFY(slotOptions->rect().contains(slotOptions->card()->geometry()));
+            QVERIFY(fixture.visible("headerFooterOptionsDone"));
+        }
         QVERIFY(fixture.press("headerFooterOptionsCancel"));
         QTRY_VERIFY(!fixture.visible("headerFooterSlotOptionsPopup"));
         QVERIFY(fixture.press("headerFooterFieldsClose"));

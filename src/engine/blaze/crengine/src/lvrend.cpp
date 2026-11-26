@@ -1567,7 +1567,13 @@ public:
 
     // Blaze: a page break must clear the text in every cell of an oversized row.
     // Read the positioned line boxes only for rows too tall to stay together.
-    using LineBands = std::vector<std::pair<int, int>>;
+    struct LineBand {
+        int start, end;
+        bool operator<(const LineBand & other) const {
+            return start < other.start || (start == other.start && end < other.end);
+        }
+    };
+    using LineBands = std::vector<LineBand>;
     static void collectCellBands(ldomNode * node, int y, LineBands & bands) {
         RenderRectAccessor fmt(node);
         if ( node->getRendMethod() == erm_final ) {
@@ -1576,7 +1582,7 @@ public:
             for ( int i=0; i<text->GetLineCount(); ++i ) {
                 const auto line = text->GetLineInfo(i);
                 int start = y + fmt.getInnerY() + line->y;
-                bands.emplace_back(start, start + line->height);
+                bands.push_back({start, start + line->height});
             }
         }
         else if ( node->getRendMethod() == erm_block ) {
@@ -1589,7 +1595,7 @@ public:
             }
         }
         else if ( node->getRendMethod() != erm_invisible ) {
-            bands.emplace_back(y, y + fmt.getHeight());
+            bands.push_back({y, y + fmt.getHeight()});
         }
     }
 
@@ -1615,12 +1621,12 @@ public:
         std::sort(bands.begin(), bands.end());
         int end = 0;
         for ( const auto & band : bands ) {
-            if ( end > 0 && band.first >= end && top + end > start && end < row->height ) {
+            if ( end > 0 && band.start >= end && top + end > start && end < row->height ) {
                 context.AddLine(start, top + end, (flags & ~(7 << RN_SPLIT_AFTER)) | RN_LINE_FIXED_SPACING);
                 start = top + end;
                 flags &= ~(7 << RN_SPLIT_BEFORE);
             }
-            end = std::max(end, band.second);
+            end = std::max(end, band.end);
         }
     }
 

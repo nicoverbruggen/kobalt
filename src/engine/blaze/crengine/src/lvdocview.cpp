@@ -5152,6 +5152,9 @@ void LVDocView::createEmptyDocument() {
 			PROP_EMBEDDED_STYLES, true));
     m_doc->setDocFlag(DOC_FLAG_ENABLE_DOC_FONTS, m_props->getBoolDef(
             PROP_EMBEDDED_FONTS, true));
+    const int lightWeights = m_props->getIntDef(PROP_FONT_LIGHT_WEIGHTS, FONT_LIGHT_WEIGHTS_AUTHORED);
+    m_doc->setDocFlag(DOC_FLAG_REGULAR_FALLBACK_WEIGHT, lightWeights == FONT_LIGHT_WEIGHTS_FALLBACK);
+    m_doc->setDocFlag(DOC_FLAG_REGULAR_LIGHT_WEIGHTS, lightWeights == FONT_LIGHT_WEIGHTS_REGULAR);
     m_doc->setDocFlag(DOC_FLAG_NONLINEAR_PAGEBREAK, m_props->getBoolDef(
             PROP_NONLINEAR_PAGEBREAK, false));
     m_doc->setSpaceWidthScalePercent(m_props->getIntDef(PROP_FORMAT_SPACE_WIDTH_SCALE_PERCENT, DEF_SPACE_WIDTH_SCALE_PERCENT));
@@ -7197,6 +7200,13 @@ CRPropRef LVDocView::propsApply(CRPropRef props) {
                 fontMan->SetFallbackFontSizesAdjusted(adjusted);
                 REQUEST_RENDER("propsApply - adjusted fallback font sizes")
             }
+        } else if (name == PROP_FONT_LIGHT_WEIGHTS) {
+            if (m_doc) {
+                const int policy = props->getIntDef(PROP_FONT_LIGHT_WEIGHTS, FONT_LIGHT_WEIGHTS_AUTHORED);
+                m_doc->setDocFlag(DOC_FLAG_REGULAR_FALLBACK_WEIGHT, policy == FONT_LIGHT_WEIGHTS_FALLBACK);
+                m_doc->setDocFlag(DOC_FLAG_REGULAR_LIGHT_WEIGHTS, policy == FONT_LIGHT_WEIGHTS_REGULAR);
+            }
+            REQUEST_RENDER("propsApply light font weights")
         } else if (name == PROP_FONT_FAMILY_FACES) {
             if (m_doc) // not when noDefaultDocument=true
                 getDocument()->setFontFamilyFonts(UnicodeToUtf8(value));

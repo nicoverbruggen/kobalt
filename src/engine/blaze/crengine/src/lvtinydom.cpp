@@ -5385,7 +5385,8 @@ bool ldomDocument::setRenderProps( int width, int dy, bool /*showCover*/, int /*
     s->list_style_position = css_lsp_outside;
     s->font_family = def_font->getFontFamily();
     s->font_size = css_length_t(css_val_screen_px, def_font->getSize()); // we use screen_px, as we got the real font size from FontManager
-    s->font_name = def_font->getTypeFace();
+    if (!(_docFlags & (DOC_FLAG_REGULAR_FALLBACK_WEIGHT | DOC_FLAG_REGULAR_LIGHT_WEIGHTS)))
+        s->font_name = def_font->getTypeFace();
     s->font_weight = 400;
     s->font_width = css_fwd_normal;
     s->font_style = css_fs_normal;

@@ -431,6 +431,9 @@ bool parse_number_value( const char * & str, css_length_t & value,
                                     bool accept_fit_content=false,
                                     bool is_font_size=false );
 
+/// Return css_ff_inherit when a font list item is not a generic family.
+css_font_family_t cssGenericFontFamily(const char *name);
+
 /// parse color value like #334455, #345 or red
 bool parse_color_value( const char * & str, css_length_t & value );
 

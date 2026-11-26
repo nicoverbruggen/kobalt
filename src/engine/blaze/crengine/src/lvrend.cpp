@@ -2672,7 +2672,8 @@ int LVRendGetBaseFontWeight()
 /// have it looked up by walking up from node (see ldomNode::getDocFragmentIdx()).
 /// This walk-up is meant as a fallback for callers that don't already know
 /// the DocFragment they're working in.
-LVFontRef getFont(ldomNode * node, css_style_rec_t * style, int documentId, int docFragmentIdx)
+LVFontRef getFont(ldomNode * node, css_style_rec_t * style, int documentId, int docFragmentIdx,
+                  bool *usedFallbackWeight)
 {
     int sz;
     if ( style->font_size.type == css_val_em || style->font_size.type == css_val_ex ||
@@ -2696,6 +2697,14 @@ LVFontRef getFont(ldomNode * node, css_style_rec_t * style, int documentId, int 
         fw = (int)style->font_weight;
     else
         fw = 400;
+    auto *doc = node ? node->getDocument() : nullptr;
+    const auto flags = doc ? doc->getDocFlags() : 0;
+    const bool bookFontPolicy =
+        flags & (DOC_FLAG_REGULAR_FALLBACK_WEIGHT | DOC_FLAG_REGULAR_LIGHT_WEIGHTS);
+    const int fallbackWeight =
+        fw < 400 && (flags & DOC_FLAG_REGULAR_FALLBACK_WEIGHT) ? rend_font_base_weight : 0;
+    if (fw < 400 && (flags & DOC_FLAG_REGULAR_LIGHT_WEIGHTS))
+        fw = 400;
     fw += (rend_font_base_weight - 400);
     // Although the css standard does not regulate the use of weight over 900,
     //   https://www.w3.org/TR/CSS21/fonts.html#propdef-font-weight
@@ -2717,6 +2726,7 @@ LVFontRef getFont(ldomNode * node, css_style_rec_t * style, int documentId, int 
     // Blaze: a font of the book that was not read is read now.
     if (documentId != -1 && node && node->getDocument())
         node->getDocument()->koblazeReadFontsFor(style->font_name);
+    LVFontStyleContext styleContext{doc, fallbackWeight};
     LVFontRef fnt = fontMan->GetFont(
         sz,
         fw,
@@ -2726,7 +2736,9 @@ LVFontRef getFont(ldomNode * node, css_style_rec_t * style, int documentId, int 
         style->font_features.value, // (.type is always css_val_unspecified after setNodeStyle())
         documentId, true, // useBias=true, so that our preferred font gets used
         variations.empty() ? NULL : &variations,
-        docFragmentIdx);
+        docFragmentIdx, bookFontPolicy ? &styleContext : nullptr);
+    if (usedFallbackWeight)
+        *usedFallbackWeight = styleContext.usedFallbackWeight;
     //fnt = LVCreateFontTransform( fnt, LVFONT_TRANSFORM_EMBOLDEN );
     return fnt;
 }
@@ -11893,9 +11905,12 @@ void setNodeStyle( ldomNode * enode, css_style_ref_t parent_style, LVFontRef par
     // font-family (and our internal font-name)
     if ( pstyle->font_family == css_ff_inherit ) {
         pstyle->font_family = parent_style->font_family;
-        // Also set the name of the font already resolved (via enode->initNodeFont)
-        // for the parent node
-        pstyle->font_name = parent_font.get()->getTypeFace();
+        // Kobalt needs the original family list to tell whether the inherited
+        // face came from publisher CSS or from the reader's fallback.
+        if (doc->getDocFlags() & (DOC_FLAG_REGULAR_FALLBACK_WEIGHT | DOC_FLAG_REGULAR_LIGHT_WEIGHTS))
+            pstyle->font_name = parent_style->font_name;
+        else
+            pstyle->font_name = parent_font.get()->getTypeFace();
     }
 
     // font_features (font-variant/font-feature-settings)
@@ -11948,14 +11963,30 @@ void setNodeStyle( ldomNode * enode, css_style_ref_t parent_style, LVFontRef par
     case css_fw_bold:
         pstyle->font_weight = 700;
         break;
-    case css_fw_bolder:
-        if (parent_style->font_weight < 400)
+    case css_fw_bolder: {
+        int parentWeight = parent_style->font_weight;
+        const auto flags = doc->getDocFlags();
+        // Resolve emphasis relative to regular when the reader raised the
+        // parent's light weight. A publisher face can also draw at regular
+        // because of the font's own weights, which leaves CSS inheritance alone.
+        if (parentWeight < 400) {
+            bool parentRaised = flags & DOC_FLAG_REGULAR_LIGHT_WEIGHTS;
+            if (flags & DOC_FLAG_REGULAR_FALLBACK_WEIGHT) {
+                if (auto *parent = enode->getParentNode())
+                    getFont(parent, parent_style.get(), doc->getFontContextDocIndex(),
+                            DOC_FRAGMENT_IDX_UNKNOWN, &parentRaised);
+            }
+            if (parentRaised)
+                parentWeight = 400;
+        }
+        if (parentWeight < 400)
             pstyle->font_weight = 400;
-        else if (parent_style->font_weight < 600)
+        else if (parentWeight < 600)
             pstyle->font_weight = 700;
         else
             pstyle->font_weight = 900;
         break;
+    }
     case css_fw_lighter:
         if (parent_style->font_weight < 400)
             pstyle->font_weight = 100;

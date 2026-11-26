@@ -51,6 +51,8 @@
 #if (USE_FREETYPE==1)
 
 #include "../../extensions/embedded_font_cache.h"
+#include "../include/lvtinydom.h"
+#include "../include/lvstsheet.h"
 #include <vector>
 #include <memory>
 #include <ft2build.h>
@@ -7255,6 +7257,8 @@ struct LVFontMatch {
     const LVFontFace*  face;
     LVFontVariations   computed_variations;  // axis values; static faces get their fixed wght/wdth
 
+    int weight = 400;
+
     LVFontMatch() : face(nullptr) {}
     bool valid() const { return face != nullptr; }
 };
@@ -7465,6 +7469,7 @@ public:
         if (!face) return m;
 
         m.face                = face;
+        m.weight              = weight;
         m.computed_variations = computeVariations(*face, requested, weight, italic);
         return m;
     }
@@ -7476,8 +7481,11 @@ public:
                         const LVFontRegistry& registry,
                         int documentId,
                         const lString8& preferred_family,
-                        int docFragmentIdx = -1) const
+                        int docFragmentIdx = -1,
+                        const ldomDocument* styledDocument = nullptr, int fallbackWeight = 0) const
     {
+        if (!fallbackWeight)
+            fallbackWeight = weight;
         // 1. Try each name in the CSS font-family list in order.
         //    typeface may be a comma-separated list e.g. "Georgia, Times New Roman".
         //    splitPropertyValueList handles quoted names and strips whitespace.
@@ -7485,10 +7493,22 @@ public:
         lString8Collection names;
         splitPropertyValueList(typeface.c_str(), names);
         for (int i = 0; i < names.length(); i++) {
-            const LVFontFamily* fam = registry.findFamily(names[i], documentId, docFragmentIdx);
+            int namedWeight = weight;
+            auto name = names[i];
+            if (styledDocument) {
+                const auto generic = cssGenericFontFamily(name.c_str());
+                if (generic != css_ff_inherit) {
+                    bool ignoreNames = false;
+                    name = styledDocument->getFontForFamily(generic, ignoreNames);
+                    if (name.empty())
+                        continue;
+                    namedWeight = fallbackWeight;
+                }
+            }
+            const LVFontFamily* fam = registry.findFamily(name, documentId, docFragmentIdx);
             if (!fam)
                 continue;
-            m = matchFamily(fam, weight, italic, requested, documentId, docFragmentIdx);
+            m = matchFamily(fam, namedWeight, italic, requested, documentId, docFragmentIdx);
             if (m.valid()) return m;
         }
 
@@ -7496,7 +7516,7 @@ public:
         if (!preferred_family.empty()) {
             const LVFontFamily* fam = registry.findFamily(preferred_family, documentId, docFragmentIdx);
             if (fam) {
-                m = matchFamily(fam, weight, italic, requested, documentId, docFragmentIdx);
+                m = matchFamily(fam, fallbackWeight, italic, requested, documentId, docFragmentIdx);
                 if (m.valid()) return m;
             }
         }
@@ -7507,7 +7527,7 @@ public:
             const LVFontFamily* fam = registry.familyAt(i);
             for (int j = 0; j < fam->faceCount(); j++) {
                 if (fam->faceAt(j).css_family == family) {
-                    m = matchFamily(fam, weight, italic, requested, documentId, docFragmentIdx);
+                    m = matchFamily(fam, fallbackWeight, italic, requested, documentId, docFragmentIdx);
                     if (m.valid()) return m;
                     break;
                 }
@@ -7516,7 +7536,7 @@ public:
 
         // 4. Last resort: any registered face at all.
         if (registry.familyCount() > 0) {
-            m = matchFamily(registry.familyAt(0), weight, italic, requested, documentId, docFragmentIdx);
+            m = matchFamily(registry.familyAt(0), fallbackWeight, italic, requested, documentId, docFragmentIdx);
         }
 
         return m;
@@ -8880,25 +8900,33 @@ public:
 
     LVFontRef GetFont(int size, int weight, bool italic, css_font_family_t css_family, lString8 typeface,
                                 int features, int documentId, bool useBias=false,
-                                const LVFontVariations* variations=NULL, int docFragmentIdx = -1) override
+                                const LVFontVariations* variations=NULL, int docFragmentIdx = -1,
+                                LVFontStyleContext* styleContext = nullptr) override
     {
         FONT_MAN_GUARD
 
         LVFontVariations requested = variations ? *variations : LVFontVariations();
+        const auto *styledDocument = styleContext ? styleContext->document : nullptr;
+        const int fallbackWeight = styleContext ? styleContext->fallbackWeight : 0;
         lString8 preferred;
         if (useBias) {
             preferred = _preferred_by_css_family[(int)css_family];
             if (preferred.empty())
                 preferred = _preferred_family;
+            if (styledDocument && typeface.empty() && styledDocument->isDefStyleSet())
+                preferred = styledDocument->getDefaultFont()->getTypeFace();
         }
         LVFontMatch m = _font_selector.select(weight, italic, css_family, typeface,
-                                         requested, _registry, documentId, preferred, docFragmentIdx);
+                                         requested, _registry, documentId, preferred, docFragmentIdx,
+                                         styledDocument, fallbackWeight);
         if (!m.valid()) {
             CRLog::error("GetFont: no match for typeface='%s' w=%d italic=%d family=%d",
                          typeface.c_str(), weight, (int)italic, (int)css_family);
             return LVFontRef(NULL);
         }
-        return fontForFace(*m.face, size, weight, italic, features, m.computed_variations);
+        if (styleContext)
+            styleContext->usedFallbackWeight = m.weight != weight;
+        return fontForFace(*m.face, size, m.weight, italic, features, m.computed_variations);
     }
 
     bool checkCharSet( FT_Face face )
@@ -9506,7 +9534,8 @@ public:
     }
     virtual LVFontRef GetFont(int size, int weight, bool italic, css_font_family_t family, lString8 typeface,
                                 int features, int documentId, bool useBias=false,
-                                const LVFontVariations* /*variations*/=NULL, int /*docFragmentIdx*/=-1)
+                                const LVFontVariations* /*variations*/=NULL, int /*docFragmentIdx*/=-1,
+                                LVFontStyleContext* /*styleContext*/=nullptr)
     {
         LVFontDef * def = new LVFontDef(
             lString8::empty_str,
@@ -9639,7 +9668,8 @@ public:
     }
     virtual LVFontRef GetFont(int size, int weight, bool bitalic, css_font_family_t family, lString8 typeface,
                                 int features=0, int documentId=-1, bool useBias=false,
-                                const LVFontVariations* /*variations*/=NULL, int /*docFragmentIdx*/=-1)
+                                const LVFontVariations* /*variations*/=NULL, int /*docFragmentIdx*/=-1,
+                                LVFontStyleContext* /*styleContext*/=nullptr)
     {
         int italic = bitalic?1:0;
         if (size<8)

@@ -75,6 +75,9 @@ extern const int gDOMVersionCurrent;
 #define DOC_FLAG_ENABLE_DOC_FONTS       8
 /// docFlag mask, force page breaks on non-linear fragments (EPUB)
 #define DOC_FLAG_NONLINEAR_PAGEBREAK   16
+// Kobalt's font weight policy. Without either flag, use the authored weight.
+#define DOC_FLAG_REGULAR_FALLBACK_WEIGHT 32
+#define DOC_FLAG_REGULAR_LIGHT_WEIGHTS   64
 /// default docFlag set
 #define DOC_FLAG_DEFAULTS (DOC_FLAG_ENABLE_INTERNAL_STYLES|DOC_FLAG_ENABLE_FOOTNOTES|DOC_FLAG_ENABLE_DOC_FONTS)
 
@@ -3020,7 +3023,7 @@ public:
     /// returns object image source
     LVImageSourceRef getObjectImageSource( lString32 refName, ldomNode * node=NULL, bool assume_valid=false );
 
-    bool isDefStyleSet()
+    bool isDefStyleSet() const
     {
         return !_def_style.isNull();
     }
@@ -3097,7 +3100,7 @@ public:
             hash = hash * 31 + _fontFamilyFonts[i].getHash() + i*15324;
         return hash;
     }
-    lString8 getFontForFamily(css_font_family_t family, bool & ignore_font_names) {
+    lString8 getFontForFamily(css_font_family_t family, bool & ignore_font_names) const {
         int idx = (int)family;
         if ( idx > 0 && idx < _fontFamilyFonts.length() ) {
             ignore_font_names = !_fontFamilyFonts[0].empty(); // [0] holds this boolean option (false if empty, true if not)
@@ -3137,7 +3140,7 @@ public:
     void printWarning(const char * msg, int warning_id=0);
 #if BUILD_LITE!=1
     /// get default font reference
-    font_ref_t getDefaultFont() { return _def_font; }
+    font_ref_t getDefaultFont() const { return _def_font; }
     /// get default style reference
     css_style_ref_t getDefaultStyle() { return _def_style; }
 

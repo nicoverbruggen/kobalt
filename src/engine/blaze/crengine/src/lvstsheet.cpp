@@ -3434,6 +3434,11 @@ static const char * css_ff_names[] =
     NULL
 };
 
+css_font_family_t cssGenericFontFamily(const char *name)
+{
+    return (css_font_family_t)parse_name(name, css_ff_names, css_ff_inherit);
+}
+
 static const char * css_lst_names[] =
 {
     "", // css_lst_inherit
@@ -4582,47 +4587,36 @@ bool LVCssDeclaration::parse( const char * &decl, bool higher_importance, lxmlDo
                                 }
                             }
                             int nn = parse_name( name, css_ff_names, -1 );
-                            if ( nn != -1 ) {
-                                if ( nn == css_ff_inherit ) {
-                                    // "inherit" is invalid when not standalone
-                                    // We have seen books with 'font-family: "Some Font", inherit',
-                                    // that Calibre 3.x would render with "Some Font", while Firefox
-                                    // and Calibre 5.x would consider the whole declaration invalid.
-                                    // So, best to just ignore any non-standalone "inherit", and
-                                    // keep parsing the font names.
-                                }
-                                else {
-                                    // As we browse list from the right, keep replacing
-                                    // the generic family name with the left most one
-                                    n = nn;
-                                }
-                                // Remove generic family name from the font list, or replace it with
-                                // the font name associated to this family if any.
-                                // (Note: this could be handled another way, by doing the replacement
-                                // in lvrend.cpp's getFont(), but it would need another css_ff_unset
-                                // and more tweaks elsewhere. Doing it here also avoid possibly messing
-                                // other platforms that use a font infrastructure better than FreeType
-                                // at categorizing font families.)
-                                lString8 family_font;
-                                bool ignore_font_names_if_family_set = false;
-                                if ( doc && nn != css_ff_inherit ) {
-                                    family_font = ((ldomDocument*)doc)->getFontForFamily((css_font_family_t)nn, ignore_font_names_if_family_set);
-                                }
-                                if ( !family_font.empty() ) {
-                                    list[i] = family_font;
-                                    if ( ignore_font_names_if_family_set )
-                                        ignore_font_names = true; // ignore next font names (we are parsing from right to left)
-                                }
-                                else {
+                            if ( nn == -1 ) {
+                                if ( ignore_font_names )
                                     list.erase( i, 1 );
-                                }
+                                continue;
                             }
-                            else { // Not a generic family name
-                                if ( ignore_font_names ) {
-                                    // We have seen and replaced a generic family name, and requested to ignore font names
-                                    list.erase( i, 1 );
-                                }
+                            if ( nn == css_ff_inherit ) {
+                                // 'inherit' is invalid in a list. Keep any other family names.
+                                list.erase( i, 1 );
+                                continue;
                             }
+                            // Keep the leftmost generic family as the last resort.
+                            n = nn;
+                            auto *document = static_cast<ldomDocument*>(doc);
+                            lString8 family_font;
+                            bool ignore_font_names_if_family_set = false;
+                            if ( document )
+                                family_font = document->getFontForFamily((css_font_family_t)nn, ignore_font_names_if_family_set);
+                            if ( !family_font.empty() && ignore_font_names_if_family_set )
+                                ignore_font_names = true; // we parse names from right to left
+
+                            // Kobalt resolves generic families in the selector, where
+                            // they remain distinguishable from named publisher faces
+                            // and from the implicit font on unstyled text.
+                            if ( document && (document->getDocFlags() &
+                                    (DOC_FLAG_REGULAR_FALLBACK_WEIGHT | DOC_FLAG_REGULAR_LIGHT_WEIGHTS)) )
+                                continue;
+                            if ( family_font.empty() )
+                                list.erase( i, 1 );
+                            else
+                                list[i] = family_font;
                         }
                         strValue = joinPropertyValueList( list );
                     }

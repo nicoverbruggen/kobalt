@@ -389,6 +389,16 @@ Zero follows CSS. Ordinary text and Bold Reading use the same width and optical 
 
 **Upstream:** not upstream. Upstream follows the CSS `font-optical-sizing` property and has no reader setting.
 
+### Reader policy for light font weights
+
+**Summary:** Kobalt renders requests below regular at regular weight when it replaces a publisher font. Publisher Fonts keeps the book's weights for a named font that resolves. A reader preference can also normalize those weights and set a regular minimum for the selected variable weight.
+
+Blaze keeps the original family list across inheritance. Generic family mappings and the fallback stages of the selector use the reader's base weight when the requested publisher weight is below 400. An explicit reading font uses that base weight regardless of family matching. This keeps the chosen variable weight and lets bold and italic resolve independently.
+
+**Code:** `PROP_FONT_LIGHT_WEIGHTS` in [lvdocviewprops.h](crengine/include/lvdocviewprops.h), family inheritance in [lvrend.cpp](crengine/src/lvrend.cpp), and `LVFontSelector::select` in [lvfntman.cpp](crengine/src/lvfntman.cpp).
+
+**Upstream:** Kobalt reader policy. The previous synthetic thinning was reproduced in Blaze.
+
 ## Bug fixes
 
 ### Obfuscated fonts fail when the identifier contains whitespace

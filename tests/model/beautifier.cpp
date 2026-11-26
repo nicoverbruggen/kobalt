@@ -156,6 +156,82 @@ void compare(const QString &path, const QString &query, const QString &output)
                          .toJson());
 }
 
+void lightFontWeights()
+{
+    const QByteArray body =
+            "<p>Ordinary text with <em>italic text</em> and <strong>bold text</strong>.</p>"
+            "<p class='opening'>A lighter opening with <em>italic text</em>.</p>";
+    auto renderCss = [&](const QByteArray &css, const QString &face, bool normalize) {
+        QMap<QString, qint64> sizes;
+        const auto source = fixture(body, sizes, css);
+        EngineDocument model(test::readerFonts());
+        QString error;
+        require(model.openResources(source, sizes, { 800, 1000 },
+                                    { { "font_face", face },
+                                      { "font_pixels", 44 },
+                                      { "normalize_light_weights", normalize } },
+                                    &error),
+                qPrintable(error));
+        return model.image(0);
+    };
+
+    auto render = [&](const QByteArray &family, bool light, const QString &face,
+                      bool normalize = false) {
+        const QByteArray fontFamily =
+                family.isEmpty() ? QByteArray() : "font-family:" + family + ";";
+        const QByteArray css = "body{" + fontFamily + "font-weight:"
+                + (light ? "200} .opening{font-weight:lighter}" : "400} .opening{font-weight:400}");
+        return renderCss(css, face, normalize);
+    };
+
+    // A slight weight change may use the same outlines without making the font a fallback.
+    const QByteArray nearRegular = "body{font-family:'NV Charis';font-weight:380}";
+    require(renderCss(nearRegular, "", false)
+                    == renderCss(nearRegular + "strong{font-weight:400}", "", false),
+            "A resolved publisher font changed the authored relative weight");
+
+    // Both explicitly named and generic fallbacks use regular weight. Inline
+    // descendants inherit the same font choice, including italic and bold.
+    const QByteArray missing = "'Kobalt Missing Publisher', 'Kobalt Missing Alternate'";
+    for (const auto &family : { QByteArray(), missing, missing + ", serif", QByteArray("serif") })
+        require(render(family, true, "") == render(family, false, ""),
+                qPrintable("A publisher fallback used a light weight for "
+                           + QString::fromUtf8(family)));
+
+    const QByteArray authored = missing + ", 'NV Charis', serif";
+    const auto original = render(authored, true, "");
+    const auto regular = render(authored, false, "");
+    require(original != regular, "Publisher Fonts discarded a resolved family's light weight");
+    require(render(authored, true, "", true) == regular,
+            "Light weight normalization did not use regular weight for Publisher Fonts");
+    const auto readerRegular = render(authored, false, "Libron");
+    require(render(authored, true, "Libron") == readerRegular,
+            "An explicitly selected font used the publisher's light weight");
+
+    QMap<QString, qint64> sizes;
+    const auto source = fixture(body, sizes,
+                                "body{font-family:" + authored
+                                        + ";font-weight:200}.opening{font-weight:lighter}");
+    EngineDocument model(test::readerFonts());
+    QString error;
+    require(model.openResources(source, sizes, { 800, 1000 },
+                                { { "font_face", "" }, { "font_pixels", 44 } }, &error),
+            qPrintable(error));
+    const auto anchor = model.position();
+    require(model.applyAppearance(appearance::Patch({ { "normalize_light_weights", true } }))
+                    && model.position() == anchor && model.image(0) == regular,
+            "Enabling light weight normalization did not reflow with the same reading position");
+    require(model.applyAppearance(appearance::Patch({ { "normalize_light_weights", false } }))
+                    && model.image(0) == original,
+            "Disabling light weight normalization did not restore the publisher weights");
+    require(model.applyAppearance(appearance::Patch({ { "font_face", "Libron" } }))
+                    && model.image(0) == readerRegular,
+            "Switching to a reading font kept the publisher's light weight");
+    require(model.applyAppearance(appearance::Patch({ { "font_face", "" } }))
+                    && model.image(0) == original,
+            "Switching back to Publisher Fonts did not restore its light weight");
+}
+
 void compareLayout(const QString &path, const QString &query, const QString &output)
 {
     const auto bytes = read(path);
@@ -400,6 +476,8 @@ int main(int argc, char **argv)
                       QString::fromLocal8Bit(argv[4]));
         return 0;
     }
+
+    lightFontWeights();
     checkHorizontalRuleDensity();
     checkArabicTextColors();
     checkTextColors();

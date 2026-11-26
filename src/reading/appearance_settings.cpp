@@ -18,6 +18,7 @@ QJsonObject normalizationSettings(const QJsonObject &settings)
     result["normalize_page_margins"] = settings.value("normalize_page_margins").toBool(legacy);
     result["reduce_chapter_spacing"] = settings.value("reduce_chapter_spacing").toBool(legacy);
     result["normalize_text_colors"] = settings.value("normalize_text_colors").toBool(false);
+    result["normalize_light_weights"] = settings.value("normalize_light_weights").toBool(false);
     return result;
 }
 

@@ -557,7 +557,7 @@ int main()
             "Dictionary UI preferences invalidated the book layout");
     // Appearance settings decide the layout. The list must stay complete, because a
     // missing key would let a retained layout survive a changed setting.
-    require(appearance::keys.size() == 39, "The appearance keys changed without this check");
+    require(appearance::keys.size() == 40, "The appearance keys changed without this check");
     require(appearance::bookDefaults({}).value("paragraph_indent").toInt() == -1,
             "Paragraph indentation no longer defaults to Publisher");
     for (int percent : { -1, 0, 100, 300 }) {
@@ -711,6 +711,13 @@ int main()
     require(!preservedFull.value("normalize_text_colors").toBool()
                     && appearance::normalizationPreset(preservedFull) == "custom",
             "An old Full selection enabled the new opt-in color rule");
+    auto fullBeforeLightWeights = full;
+    fullBeforeLightWeights.remove("normalize_light_weights");
+    const auto preservedLightWeights = appearance::cleanPreferences(fullBeforeLightWeights);
+    require(!preservedLightWeights.value("normalize_light_weights").toBool()
+                    && preservedLightWeights.value("normalize_text_colors").toBool()
+                    && appearance::normalizationPreset(preservedLightWeights) == "custom",
+            "An old Full selection enabled the new light weight rule");
     for (bool enabled : { false, true }) {
         const auto migrated = appearance::cleanPreferences({ { "avoid_wasteful_styling", enabled },
                                                              { "beautifier_spacing", true },

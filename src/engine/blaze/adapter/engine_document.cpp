@@ -750,8 +750,10 @@ void EngineDocument::activateFontParameters() const
     // CREngine shares font parameters across documents. Restore this document's
     // values before layout or drawing so previews cannot change another book.
     LVRendSetFontOpticalSize(opticalSizeAxis().available() ? opticalSize_ : 0);
-    LVRendSetBaseFontWeight(axis.available() ? (bionic_ == "off" ? axisWeight_ : axis.defaultValue)
-                                             : 400);
+    int baseWeight = axis.available() ? (bionic_ == "off" ? axisWeight_ : axis.defaultValue) : 400;
+    if (normalizeLightWeights_ && axis.available())
+        baseWeight = qMax(baseWeight, qMin(400, axis.maximum));
+    LVRendSetBaseFontWeight(baseWeight);
 }
 
 void EngineDocument::configure(QSize size, const QJsonObject &settings)
@@ -787,6 +789,7 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     hideNonlinearFragments_ = saved.value("hide_nonlinear_fragments").toBool(false);
     const auto normalization = appearance::normalizationSettings(saved);
     normalizeTextColors_ = normalization.value("normalize_text_colors").toBool();
+    normalizeLightWeights_ = normalization.value("normalize_light_weights").toBool();
     normalizePageMargins_ = normalization.value("normalize_page_margins").toBool();
     reduceChapterSpacing_ = normalization.value("reduce_chapter_spacing").toBool();
     verticalSpacing_ = appearance::verticalSpacingMode(saved.value("vertical_justification"));
@@ -898,6 +901,9 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     // CREngine's CSS pixel is 1/96 inch. The reading font and margins already
     // use physical screen pixels, so only CSS lengths and images scale here.
     properties->setInt(PROP_FONT_BASE_WEIGHT, LVRendGetBaseFontWeight());
+    properties->setInt(PROP_FONT_LIGHT_WEIGHTS,
+                       face_.isEmpty() && !normalizeLightWeights_ ? FONT_LIGHT_WEIGHTS_FALLBACK
+                                                                  : FONT_LIGHT_WEIGHTS_REGULAR);
     properties->setInt(PROP_RENDER_DPI, readingPpi.load());
     properties->setInt(PROP_RENDER_SCALE_FONT_WITH_DPI, 0);
     properties->setString(PROP_FALLBACK_FONT_FACES, lString8(fallbackFontFaces));
@@ -1238,6 +1244,8 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
             settings.value("hide_nonlinear_fragments").toBool(hideNonlinearFragments_);
     const bool normalizeTextColors =
             settings.value("normalize_text_colors").toBool(normalizeTextColors_);
+    const bool normalizeLightWeights =
+            settings.value("normalize_light_weights").toBool(normalizeLightWeights_);
     const bool normalizePageMargins =
             settings.value("normalize_page_margins").toBool(normalizePageMargins_);
     const bool reduceChapterSpacing =
@@ -1309,6 +1317,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     // Outline thickness changes pixels only. Keep the formatted page and its anchors.
     const bool thicknessChanged = weight != weight_;
     const bool styled = normalizeTextColors != normalizeTextColors_
+            || normalizeLightWeights != normalizeLightWeights_
             || inpageFootnotes != inpageFootnotes_ || beautifierInitials != beautifierInitials_
             || beautifierSpacing != beautifierSpacing_ || beautifierIndent != beautifierIndent_
             || fallbackFaces != fallbackFaces_ || normalizePageMargins != normalizePageMargins_
@@ -1381,6 +1390,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     opticalSize_ = opticalSize;
     bionic_ = bionic;
     darkMode_ = dark;
+    normalizeLightWeights_ = normalizeLightWeights;
     activateFontParameters();
     hideNonlinearFragments_ = hideNonlinear;
     normalizeTextColors_ = normalizeTextColors;
@@ -1573,6 +1583,9 @@ void EngineDocument::applyPublisherFontFallbacks()
     const auto families = QString("|%1|%2|||%3|%4||").arg(serif, sans, mono, mathFontFace);
     auto properties = LVCreatePropsContainer();
     properties->setString(PROP_FONT_FAMILY_FACES, lString8(families.toUtf8().constData()));
+    properties->setInt(PROP_FONT_LIGHT_WEIGHTS,
+                       publisher && !normalizeLightWeights_ ? FONT_LIGHT_WEIGHTS_FALLBACK
+                                                            : FONT_LIGHT_WEIGHTS_REGULAR);
     engine_->propsApply(properties);
     const auto fallback =
             fallbackFaces_[0].isEmpty() ? QString(defaultFontFace) : fallbackFaces_[0];
@@ -2688,6 +2701,7 @@ QJsonObject EngineDocument::settingsState() const
               { "inpage_footnotes", inpageFootnotes_ },
               { "normalize_page_margins", normalizePageMargins_ },
               { "normalize_text_colors", normalizeTextColors_ },
+              { "normalize_light_weights", normalizeLightWeights_ },
               { "reduce_chapter_spacing", reduceChapterSpacing_ },
               { "vertical_justification", verticalSpacing_ },
               { "vertical_spacing_scope", verticalSpacingScope_ },

@@ -20,6 +20,7 @@ New books start with the text style of the last book read.
   - Dragging snaps to evenly spaced marks at 100%, 110%, 120%, 130%, 140%, 150%, 175%, 200%, 250% and 300%. The plus and minus buttons change it by one percentage point.
   - Older saved spacing is converted once to preserve its approximate appearance: 122% becomes 150%, other values are squared and divided by 100, rounded to a whole percent and capped at 300%.
 - For a selected variable font with a weight axis, Variable weight selects its designed weight within the font's supported range and reflows the page. Thickness adjusts outlines for every font without changing pagination. It ranges from 0 to +12, with a slider mark and a plus/minus adjustment at every integer.
+- If you select a reading font or Kobalt substitutes an unavailable publisher font, light text uses the regular weight or your chosen Variable weight. Heavier weights and italic styling stay available. Publisher Fonts preserves light text when the book's named font is available. [Book normalization](book-styles.md) can normalize light publisher text and raise a selected variable weight below regular.
 - Variable fonts show an additional Variable weight slider with marks at the supported endpoints and common weights.
   - Optical size has nonlinear marks within the font's supported range when that axis is available. The two settings are saved independently and can be used together. Variable weight starts at 450, clamped to the font's supported range. Saved book weights take precedence.
 

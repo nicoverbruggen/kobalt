@@ -12,6 +12,10 @@
 #define PROP_FONT_FRACTIONAL_POSITIONING "font.fractional.positioning"
 #define PROP_FONT_COLOR              "font.color.default"
 #define PROP_FONT_FACE               "font.face.default"
+#define PROP_FONT_LIGHT_WEIGHTS      "font.face.light.weights"
+#define FONT_LIGHT_WEIGHTS_AUTHORED  0
+#define FONT_LIGHT_WEIGHTS_FALLBACK  1
+#define FONT_LIGHT_WEIGHTS_REGULAR   2
 #define PROP_FONT_BASE_WEIGHT        "font.face.base.weight"        // replaces PROP_FONT_WEIGHT_EMBOLDEN ("font.face.weight.embolden")
 #define PROP_FONT_MONOSPACE_SCALE    "font.monospace.size.scale.percent"
 #define PROP_BACKGROUND_COLOR        "background.color.default"

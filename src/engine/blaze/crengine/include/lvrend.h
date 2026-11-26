@@ -173,7 +173,8 @@ bool isSameFontStyle( css_style_rec_t * style1, css_style_rec_t * style2 );
 void freeFormatData( ldomNode * node );
 
 /// returns best suitable font for style
-LVFontRef getFont(ldomNode * node, css_style_rec_t * style, int documentId, int docFragmentIdx=DOC_FRAGMENT_IDX_UNKNOWN);
+LVFontRef getFont(ldomNode * node, css_style_rec_t * style, int documentId,
+                  int docFragmentIdx=DOC_FRAGMENT_IDX_UNKNOWN, bool *usedFallbackWeight=nullptr);
 /// initializes format data for node
 void initFormatData( ldomNode * node );
 /// initializes rendering method for node

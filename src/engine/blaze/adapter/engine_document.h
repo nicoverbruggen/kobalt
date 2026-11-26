@@ -815,6 +815,7 @@ private:
     bool inpageFootnotes_ = false;
     bool normalizePageMargins_ = true, reduceChapterSpacing_ = true;
     bool normalizeTextColors_ = false;
+    bool normalizeLightWeights_ = false;
     QString verticalSpacing_ = "off", verticalSpacingScope_ = "all";
     int wordSpacing_ = 100;
     int justificationTracking_ = 0;

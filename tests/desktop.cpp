@@ -23211,12 +23211,14 @@ private slots:
         QVERIFY(fixture.widget("settingsNormalizationMargins")->property("checked").toBool());
         QVERIFY(fixture.widget("settingsNormalizationChapters")->property("checked").toBool());
         QVERIFY(!fixture.widget("settingsNormalizationTextColors")->property("checked").toBool());
+        QVERIFY(!fixture.widget("settingsNormalizationLightWeights")->property("checked").toBool());
         QVERIFY(capture(fixture, name + "-beautifier-off"));
         QVERIFY(fixture.press("settingsNormalizationFull"));
         QVERIFY(capture(fixture, name + "-beautifier-full"));
         for (const auto *rule : { "settingsNormalizationMargins", "settingsNormalizationChapters",
                                   "settingsBeautifierInitials", "settingsBeautifierSpacing",
-                                  "settingsBeautifierIndent", "settingsNormalizationTextColors" })
+                                  "settingsBeautifierIndent", "settingsNormalizationTextColors",
+                                  "settingsNormalizationLightWeights" })
             QVERIFY(fixture.widget(rule)->property("checked").toBool());
         QVERIFY(fixture.press("settingsNormalizationCustom"));
         QVERIFY(fixture.widget("settingsBeautifierIndent")->property("checked").toBool());
@@ -23233,14 +23235,17 @@ private slots:
         QTRY_VERIFY(initials->isChecked());
         QVERIFY(fixture.widget("settingsNormalizationCustom")->property("checked").toBool());
         QVERIFY(fixture.press("settingsNormalizationTextColors"));
+        QVERIFY(fixture.press("settingsNormalizationLightWeights"));
         QVERIFY(capture(fixture, name + "-beautifier-rules"));
         QVERIFY(fixture.press("settingsBeautifierCancel"));
         QTRY_VERIFY(!fixture.widget("settingsBeautifierPopup"));
         QVERIFY(fixture.press("settingsBeautifierSettings"));
         QVERIFY(!fixture.widget("settingsBeautifierInitials")->property("checked").toBool());
         QVERIFY(!fixture.widget("settingsNormalizationTextColors")->property("checked").toBool());
+        QVERIFY(!fixture.widget("settingsNormalizationLightWeights")->property("checked").toBool());
         QVERIFY(fixture.press("settingsBeautifierInitials"));
         QVERIFY(fixture.press("settingsNormalizationTextColors"));
+        QVERIFY(fixture.press("settingsNormalizationLightWeights"));
         QVERIFY(fixture.press("settingsBeautifierDone"));
         QTRY_VERIFY(!fixture.widget("settingsBeautifierPopup"));
         QVERIFY(capture(fixture, name + "-beautifier-settings"));
@@ -23248,6 +23253,7 @@ private slots:
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         QTRY_VERIFY(fixture.state().value("beautifier_initials").toBool());
         QVERIFY(fixture.state().value("normalize_text_colors").toBool());
+        QVERIFY(fixture.state().value("normalize_light_weights").toBool());
         QVERIFY(!fixture.state().value("beautifier_spacing").toBool());
         QVERIFY(fixture.state().value("normalize_page_margins").toBool());
         QVERIFY(fixture.state().value("reduce_chapter_spacing").toBool());
@@ -23259,9 +23265,11 @@ private slots:
         QVERIFY(fixture.press("settingsBeautifierSettings"));
         QVERIFY(fixture.widget("settingsBeautifierInitials")->property("checked").toBool());
         QVERIFY(fixture.widget("settingsNormalizationTextColors")->property("checked").toBool());
+        QVERIFY(fixture.widget("settingsNormalizationLightWeights")->property("checked").toBool());
         QVERIFY(!fixture.widget("settingsBeautifierSpacing")->property("checked").toBool());
         QVERIFY(fixture.press("settingsBeautifierInitials"));
         QVERIFY(fixture.press("settingsNormalizationTextColors"));
+        QVERIFY(fixture.press("settingsNormalizationLightWeights"));
         QVERIFY(fixture.press("settingsBeautifierDone"));
         QTRY_VERIFY(!fixture.widget("settingsBeautifierPopup"));
         while (fixture.widget("settingsOptionsPrevious")->isEnabled())

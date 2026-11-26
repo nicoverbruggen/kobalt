@@ -69,6 +69,7 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 | `beautifier_initials`, `beautifier_spacing`, `beautifier_indent` | Boolean | `false` | Part of appearance and preview identity. Cached books keep their earlier initial markers until their cache is rebuilt. |
 | `normalize_page_margins`, `reduce_chapter_spacing` | Boolean | `true` | These replaced `avoid_wasteful_styling`. Migration copies its value to each missing rule. |
 | `normalize_text_colors` | Boolean | `false` | Sets publisher text to black in light mode and white in dark mode, and clears publisher backgrounds. Part of appearance and preview identity. |
+| `normalize_light_weights` | Boolean | `false` | Uses regular weight for light text in all reading fonts. Part of appearance and layout identity. |
 | `book_normalization_preset` | `recommended`, `full`, `custom` | matching preset | Recommended turns on only the two spacing rules. Full turns on every rule. A missing value selects the preset that matches the saved rules, or Custom. An explicit Custom stays Custom. |
 | `text_presets` | array, at most 8 | 4 bundled examples | See [Text presets](#text-presets). |
 | `new_book_text` | `book`, `last` or a preset `id` | follows `inherit_text_layout` | Kobalt keeps writing `inherit_text_layout` for older builds. |

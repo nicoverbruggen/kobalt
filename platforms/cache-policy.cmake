@@ -24,7 +24,8 @@ set(layout_policy "849b421de582bf6b89f84263eab8e27dabd97cc0a8cfc807504f170a6ac35
 # Version 21: repaginate emergency Thai line wraps around attached vowels and marks.
 # Version 22: native small caps for all-small-caps without c2sc, and Croatian hyphen line breaks.
 # Version 23: repaginate tall inline boxes and table rows at line boundaries.
-set(rendering_version 23)
+# Version 24: repaginate with regular weights for light text in substitute fonts and for light weight normalization.
+set(rendering_version 24)
 file(GLOB cache_patterns CONFIGURE_DEPENDS
     "${KOBALT_ROOT}/assets/hyph/*.pattern" "${KOBALT_ROOT}/assets/hyph/*.khg")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${cache_patterns})

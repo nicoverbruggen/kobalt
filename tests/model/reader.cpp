@@ -3560,6 +3560,41 @@ int main(int argc, char **argv)
         require(variable.style(32, 120, variableFace.family, 36)
                         && variable.weight() == normalWeight,
                 "Static thickness replaced the saved variable weight");
+
+        const auto weightSettings = kobalt::qt::object(
+                { { "font_face", variableFace.family }, { "font_weight", initialWeight } });
+        kobalt::EngineDocument light(kobalt::test::readerFonts()),
+                regularWeight(kobalt::test::readerFonts());
+        light.setUserStyleSheet("p { font-weight:200 !important; }");
+        regularWeight.setUserStyleSheet("p { font-weight:400 !important; }");
+        require(light.open(styledBytes, variable.viewport(), weightSettings, &error)
+                        && regularWeight.open(styledBytes, variable.viewport(), weightSettings,
+                                              &error),
+                qPrintable(error));
+        require(light.image(0) == regularWeight.image(0),
+                "Light publisher text did not render at the selected variable weight");
+    }
+    {
+        kobalt::EngineDocument weighted(kobalt::test::readerFonts()),
+                reopenedWeight(kobalt::test::readerFonts());
+        require(weighted.open(styledBytes, { 1072, 1328 },
+                              { { "font_face", "Playpen Sans" }, { "font_weight", 400 } }, &error),
+                qPrintable(error));
+        const auto regularPage = weighted.image(0);
+        require(weighted.setWeight(200), "Cannot select the light variable weight");
+        const auto lightPage = weighted.image(0);
+        require(lightPage != regularPage, "Light and regular variable weights look the same");
+        require(weighted.applyAppearance(
+                        kobalt::appearance::Patch({ { "normalize_light_weights", true } }))
+                        && weighted.image(0) == regularPage && weighted.weight() == 200,
+                "Normalization did not raise the rendered variable weight or keep the saved weight");
+        require(reopenedWeight.open(styledBytes, weighted.viewport(), weighted.state(), &error)
+                        && reopenedWeight.image(0) == regularPage && reopenedWeight.weight() == 200,
+                "A reopened book did not restore its normalized layout and saved weight");
+        require(weighted.applyAppearance(
+                        kobalt::appearance::Patch({ { "normalize_light_weights", false } }))
+                        && weighted.image(0) == lightPage,
+                "Turning off normalization did not restore the selected light weight");
     }
     const int weightPages = model.pages();
     const auto weightAnchor = model.position();

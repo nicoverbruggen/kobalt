@@ -740,6 +740,14 @@ public:
 struct FT_FaceRec_;
 struct LVFontFace;
 
+class ldomDocument;
+
+struct LVFontStyleContext {
+    const ldomDocument* document;
+    int fallbackWeight;
+    bool usedFallbackWeight = false;
+};
+
 /// font manager interface class
 class LVFontManager
 {
@@ -758,7 +766,8 @@ public:
     /// returns most similar font
     virtual LVFontRef GetFont(int size, int weight, bool italic, css_font_family_t family, lString8 typeface,
                                 int features=0, int documentId = -1, bool useBias=false,
-                                const LVFontVariations* variations=NULL, int docFragmentIdx = -1) = 0;
+                                const LVFontVariations* variations=NULL, int docFragmentIdx = -1,
+                                LVFontStyleContext* styleContext = nullptr) = 0;
 
     /// return available font weight values
     virtual void GetAvailableFontWeights(LVArray<int>& weights, lString8 typeface) = 0;

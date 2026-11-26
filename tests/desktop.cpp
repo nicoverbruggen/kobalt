@@ -6299,18 +6299,15 @@ private slots:
         QSignalSpy reopened(&relaunched, &desktop::Window::bookOpened);
         relaunched.openBook(path);
         QTRY_COMPARE(reopened.count(), 1);
-        auto state = [&] {
-            relaunched.readerWindow()->checkpoint();
-            return storage::readJson(fixture.paths.stateReport);
-        };
-        QTRY_VERIFY(!state().value("busy").toBool());
         auto *reader = relaunched.readerWindow();
+        QVERIFY(reader);
+        QTRY_VERIFY(!reader->busy());
         auto *paper = dynamic_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
         QVERIFY(paper);
-        const int beforeRestartSwipe = state().value("page").toInt();
+        const int beforeRestartSwipe = reader->inspect().value("page").toInt();
         test::skipPageTurnWindow();
         paper->swiped(rtl != !reversed ? -1 : 1);
-        QTRY_COMPARE(state().value("page").toInt(), beforeRestartSwipe + 1);
+        QTRY_COMPARE(reader->inspect().value("page").toInt(), beforeRestartSwipe + 1);
         QCOMPARE(storage::readJson(fixture.paths.preferences())
                          .value("reverse_page_swipes")
                          .toBool(),

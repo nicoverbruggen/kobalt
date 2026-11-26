@@ -161,7 +161,8 @@ void Reader::refreshKosyncAccount()
         kosyncPage->setDeviceName(kosyncClient->customDeviceName(),
                                   kosyncClient->defaultDeviceName());
         kosyncPage->setAccount(kosyncClient->server(), kosyncClient->username(),
-                               kosyncClient->signedIn(), kosyncClient->automatic());
+                               kosyncClient->signedIn(), kosyncClient->automatic(),
+                               kosyncClient->serverSystemLabel());
         kosyncPage->setSchedule(kosyncClient->schedule());
     } else if (general) {
         auto &schedule = static_cast<SettingsPanel *>(general)->kosyncSchedule;
@@ -225,17 +226,23 @@ void Reader::buildKosyncPage()
             kosyncStatus(error);
             return;
         }
-        syncCoordinator->login(server, username, password, [this](const QString &error) {
-            if (error.isEmpty()) {
-                kosyncPage->clearPassword();
-                ++kosyncChoiceEpoch;
-                kosyncPositionFailed = false;
-                kosyncPromptDeferred = false;
-                restartKosync();
-                refreshKosyncAccount();
-            }
-            kosyncStatus(error.isEmpty() ? strings::get("kosync.signed_in") : error);
-        });
+        syncCoordinator->login(
+                server, username, password,
+                [this](const QString &error) {
+                    if (error.isEmpty()) {
+                        kosyncPage->clearPassword();
+                        ++kosyncChoiceEpoch;
+                        kosyncPositionFailed = false;
+                        kosyncPromptDeferred = false;
+                        restartKosync();
+                        refreshKosyncAccount();
+                    }
+                    kosyncStatus(error.isEmpty() ? strings::get("kosync.signed_in") : error);
+                },
+                [this](const QString &system) {
+                    if (kosyncPage)
+                        kosyncPage->setServerSystem(system);
+                });
     };
     kosyncPage->logoutRequested = [this] {
         cancelKosync();
@@ -835,7 +842,8 @@ bool Reader::applyKosyncPosition(const QString &position)
                     updateKosyncToolbar();
                     if (kosyncPage)
                         kosyncPage->setAccount(kosyncClient->server(), kosyncClient->username(),
-                                               true, kosyncClient->automatic());
+                                               true, kosyncClient->automatic(),
+                                               kosyncClient->serverSystemLabel());
                 }
                 page->notice = notice;
                 kosyncStatus(page->notice);

@@ -215,7 +215,7 @@ struct KosyncHttpState
     int requests = 0, uploads = 0;
     int readStatus = 200, uploadStatus = 200;
     QByteArray readBody = "{}";
-    QByteArray uploadBody;
+    QByteArray uploadBody, discoveryPage;
     QJsonObject lastUpload;
     QNetworkRequest lastAuthentication;
     bool hold = false;
@@ -231,6 +231,13 @@ protected:
     QNetworkReply *createRequest(Operation operation, const QNetworkRequest &request,
                                  QIODevice *data) override
     {
+        if (request.rawHeader("Accept") == "text/html") {
+            if (request.url().path() == "/" && !state->discoveryPage.isEmpty())
+                return new test::KosyncReply(request, state->discoveryPage, 200,
+                                             QNetworkReply::NoError, this);
+            return new test::KosyncReply(request, {}, 404, QNetworkReply::ContentNotFoundError,
+                                         this);
+        }
         ++state->requests;
         if (request.url().path().endsWith("/users/auth"))
             state->lastAuthentication = request;
@@ -8189,6 +8196,7 @@ private slots:
         };
         const auto original = accountBytes();
         auto network = std::make_shared<SyncNetworkState>();
+        auto http = std::make_shared<KosyncHttpState>();
         int factories = 0;
         qint64 clock = 0;
         ReaderFixture host(paths, testFonts, testPlaceholder);
@@ -8199,6 +8207,8 @@ private slots:
                 return std::make_unique<TestSyncNetwork>(network);
             };
             services.monotonicMilliseconds = [&] { return clock; };
+            if (account == "logout")
+                services.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
         };
         QSignalSpy opened(&host, &ReaderFixture::opened);
         host.open(textBook, nativeSize);
@@ -8207,7 +8217,14 @@ private slots:
         QVERIFY(manual);
         QCOMPARE(!manual->isHidden(), account == "automatic-off");
         if (account == "logout") {
+            network->connected = true;
+            http->discoveryPage = "<title>Grimmory</title>";
             QVERIFY(openSettings(host, "settingsKosync"));
+            auto *system = host.window()->findChild<QLabel *>("kosyncServerSystem");
+            QVERIFY(system);
+            QTRY_COMPARE(system->text(), strings::get("kosync.system_grimmory"));
+            QCOMPARE(http->requests, 0);
+            network->connected = false;
             auto *automatic = host.window()->findChild<QPushButton *>("kosyncAutomatic");
             QVERIFY(automatic && automatic->isEnabled());
             automatic->click();
@@ -8322,6 +8339,8 @@ private slots:
         };
         login->click();
         QCOMPARE(status->text(), strings::get("kosync.missing_password"));
+        auto *system = window->findChild<QLabel *>("kosyncServerSystem");
+        QVERIFY(system && system->isHidden());
         QCOMPARE(http->requests, 0);
         const QString draft = QStringLiteral("test-password");
         edit("kosyncPassword", draft);
@@ -8340,6 +8359,8 @@ private slots:
         login->click();
         QTRY_COMPARE(status->text(), strings::get("kosync.signed_in"));
         QCOMPARE(http->requests, 2);
+        QCOMPARE(system->text(), strings::get("kosync.system_compatible"));
+        QVERIFY(!system->isHidden());
         const auto server =
                 editedField == "kosyncServer" ? replacement : QString("https://sync.invalid");
         const auto username = editedField == "kosyncUsername" ? replacement : QString("reader");

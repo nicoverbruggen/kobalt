@@ -10,6 +10,8 @@ System > Hide features > KOSync hides the Sync page and manual button and stops 
   - Sign in, Sync now, Sign out and Learn more use left-aligned, vertically centered labels, with the same inset as the account rows. Enter your server URL. Until a server is set, the field starts with `https://`.
   - Saving only that prefix leaves the server unset. The server can use HTTP or HTTPS. HTTPS is the default. HTTP sends authentication and progress without encryption; use it only on a trusted network.
   - Include a path prefix if the server is hosted under one. Do not include credentials, a query or a fragment in the URL. Kobalt does not register new accounts. Device name defaults to the detected model followed by “(Kobalt)”.
+  - During sign-in, Kobalt checks the server and shows the detected sync system below the URL. It recognizes the official KOReader endpoint, Calibre-Web Automated, Calibre-Web NextGen, Grimmory and BookOrbit. After successful sign-in, an unidentified server is shown as KOSync compatible. For a saved account, opening Sync settings while connected checks for a missing product label. It keeps the saved URL and credentials.
+  - A recognized server can use its website URL or its full sync endpoint. If a reverse proxy hides the product page, use the full sync endpoint for a standard KOSync server. Calibre-Web sign-in requires a recognized setup page and HTTPS. Use a Calibre-Web app password if the server offers one.
   - Edit it to choose a custom name, or clear the field to restore the default. Mac uses its hardware model identifier; unrecognized Kobo models use “Kobo (Kobalt)”. The device ID stays the same when the name changes.
   - The Sync page shows the last successful progress sync for this account on this device in local time. This timestamp survives restarts. Failed or cancelled attempts do not change it.
 
@@ -115,7 +117,7 @@ System > Hide features > KOSync hides the Sync page and manual button and stops 
 
 - Failed sign-in, position reads and uploads show the specific failure instead of a generic saved-locally message.
   - Messages distinguish name resolution, refused or closed connections, TLS trust or handshake failures, deadlines, HTTP rejection and incompatible responses. HTTP 401 asks the user to check credentials and account existence. HTTP 403 asks the user to check permissions.
-  - A route error or redirect asks the user to check the URL and path prefix. The endpoint must support KOSync’s `x-auth-user` and `x-auth-key` authentication. A service name alone does not establish compatibility.
+  - A route error or redirect asks the user to check the URL and path prefix.
   - Kobalt does not forward credentials through redirects or disable certificate verification. Failed syncs keep the local reading position.
 
 - When no connection is available, sync says so and asks the user to connect to Wi-Fi. This also applies when periodic sync waits for Wi-Fi or a final sync has no connection. No KOSync request is sent in these cases. A connection preparation deadline reports that no connection became available before the timeout.

@@ -659,7 +659,7 @@ enum class Damage { None, Corrupt, Incompatible, Unreadable };
 
 // Settings without a schema are older settings that reading upgrades. Other
 // versioned files need their schema.
-Damage jsonDamage(const QString &path, bool schemaRequired)
+Damage jsonDamage(const QString &path, bool schemaRequired, int newestSchema = 1)
 {
     const auto read = readJsonFile(path);
     switch (read.status) {
@@ -678,9 +678,10 @@ Damage jsonDamage(const QString &path, bool schemaRequired)
     if (!schema.isDouble())
         return Damage::Corrupt;
     const double version = schema.toDouble();
-    if (version == 1)
+    if (version == 1 || version == newestSchema)
         return Damage::None;
-    return version > 1 && version == std::floor(version) ? Damage::Incompatible : Damage::Corrupt;
+    return version > newestSchema && version == std::floor(version) ? Damage::Incompatible
+                                                                    : Damage::Corrupt;
 }
 
 bool syncDirectory(const QString &path)
@@ -773,7 +774,7 @@ bool recoverSavedData(const Paths &paths, ProfileRecovery *recovery)
         recovery->settings = true;
     }
     const auto account = QFileInfo(paths.syncAccount()).fileName();
-    switch (const auto damage = jsonDamage(paths.syncAccount(), true)) {
+    switch (const auto damage = jsonDamage(paths.syncAccount(), true, basicSyncAccountSchema)) {
     case Damage::None:
         break;
     case Damage::Unreadable:

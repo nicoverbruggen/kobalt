@@ -17,7 +17,9 @@ public:
     KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory keyboard,
                KosyncScheduleEditor &scheduleEditor);
     ~KosyncPage() override;
-    void setAccount(const QString &server, const QString &username, bool signedIn, bool automatic);
+    void setAccount(const QString &server, const QString &username, bool signedIn, bool automatic,
+                    const QString &system = {});
+    void setServerSystem(const QString &system);
     void setSchedule(const kosync::Schedule &schedule);
     // Which platform moments the Automatic sync sheet offers.
     void setScheduleFeatures(bool sleepWake, bool wifi);
@@ -95,7 +97,7 @@ private:
     ui::DescribedOption *metadataOption_;
     QPushButton *login_, *logout_, *sync_, *learnMore_;
     ui::CaptionButton *automaticButton_;
-    QLabel *description_, *sideloadGuidance_, *status_, *lastSync_;
+    QLabel *description_, *sideloadGuidance_, *status_, *lastSync_, *serverSystem_;
     QWidget *syncInformation_;
 };
 } // namespace kobalt::reader

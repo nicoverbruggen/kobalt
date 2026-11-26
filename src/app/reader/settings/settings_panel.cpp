@@ -685,6 +685,8 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
             settingsPages->setCurrentIndex(index);
             if (same && listMode && refitRequested)
                 refitRequested();
+            if (tabOpened)
+                tabOpened(SettingsPage(index));
         });
         if (index == int(SettingsPage::Dictionaries))
             button->setAccessibleName(strings::get("settings.dictionaries"));

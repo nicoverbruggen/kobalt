@@ -292,6 +292,22 @@ void checkPhoneSettings()
                         "Settings submenu titles follow the back cell at the list's inset");
                 require(baseline() == reference,
                         "Settings submenu titles keep the Settings baseline");
+                if (row->objectName() == "settingsKosync") {
+                    auto *serverField = panel.kosync->findChild<QPushButton *>("kosyncServer");
+                    auto *serverSystem = panel.kosync->findChild<QLabel *>("kosyncServerSystem");
+                    require(serverField && serverSystem && serverSystem->isHidden(),
+                            "the system line is hidden before classification");
+                    const auto system = strings::get("kosync.system_bookorbit");
+                    panel.kosync->setAccount("https://sync.example", "reader", true, true, system);
+                    panel.fitContent(host.size());
+                    require(serverSystem->isVisible() && serverSystem->text() == system
+                                    && serverSystem->height() > 0
+                                    && serverSystem->geometry().top()
+                                            > serverField->geometry().bottom(),
+                            "the detected system appears below the server URL");
+                    panel.kosync->setAccount({}, {}, false, true);
+                    panel.fitContent(host.size());
+                }
                 if (!out.isEmpty())
                     require(panel.grab().save(out + (dark ? "-dark.png" : "-light.png")),
                             "save Settings submenu");

@@ -89,6 +89,14 @@
 "kosync.description" = "Sync progress using KOReader's KOSync protocol. This may also work with some other third-party services, but proper support will vary.";
 "kosync.not_set" = "Tap to enter";
 "kosync.server" = "Server URL";
+"kosync.system_koreader" = "Official KOReader Sync";
+"kosync.system_cwa" = "Calibre-Web Automated detected";
+"kosync.system_cwng" = "Calibre-Web NextGen detected";
+"kosync.system_grimmory" = "Grimmory detected";
+"kosync.system_bookorbit" = "BookOrbit detected";
+"kosync.system_compatible" = "KOSync compatible";
+"kosync.basic_https_required" = "This sync server requires an HTTPS URL to sign in.";
+"kosync.basic_invalid_credentials" = "These credentials cannot be used with this sync server.";
 "kosync.username" = "Username";
 "kosync.password" = "Password";
 "kosync.login" = "Sign in";
@@ -149,7 +157,7 @@
 "kosync.retry_later" = "The reader is busy. Sync will retry later.";
 "kosync.busy" = "A sync request is already running.";
 "kosync.storage_error" = "Could not read or save the sync account. Existing account data was kept.";
-"kosync.auth_error" = "The server rejected the sync credentials. Check your username, password and that the account exists on this server. It must support KOSync x-auth authentication.";
+"kosync.auth_error" = "The server rejected the sync credentials. Check your username, password and that the account exists on this server.";
 "kosync.network_error" = "Could not complete the sync request. Check the server URL and network connection, then try again.";
 "kosync.no_connection" = "No network connection is available for sync. Connect to Wi-Fi and try again. Your position is saved locally.";
 "kosync.connection_timeout" = "No network connection became available before sync timed out. Connect to Wi-Fi and try again. Your position is saved locally.";

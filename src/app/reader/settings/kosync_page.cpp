@@ -54,6 +54,15 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
                                 [this] { showSyncHelp(); });
     serverButton_ = ui::makeCaptionButton(this, rows, "kosyncServer", strings::get("kosync.server"),
                                           [this] { edit(0); });
+    serverSystem_ = new ui::InterfaceLabel({}, this);
+    serverSystem_->setObjectName("kosyncServerSystem");
+    serverSystem_->setTextFormat(Qt::PlainText);
+    serverSystem_->setWordWrap(true);
+    serverSystem_->setMargin(metrics::chrome::inset);
+    ui::readerStyle(serverSystem_,
+                    "QLabel{border-bottom:1px solid palette(light);"
+                            + ui::styles::font(metrics::chrome::descriptionText) + "}");
+    rows->addWidget(serverSystem_);
     usernameButton_ = ui::makeCaptionButton(this, rows, "kosyncUsername",
                                             strings::get("kosync.username"), [this] { edit(1); });
     passwordButton_ = ui::makeCaptionButton(this, rows, "kosyncPassword",
@@ -184,9 +193,10 @@ void KosyncPage::setNativeCloudSync(const NativeSyncPolicy &policy)
 }
 
 void KosyncPage::setAccount(const QString &server, const QString &username, bool signedIn,
-                            bool automatic)
+                            bool automatic, const QString &system)
 {
     server_ = server;
+    setServerSystem(system);
     username_ = username;
     signedIn_ = signedIn;
     accountEdited_ = false;
@@ -241,6 +251,12 @@ void KosyncPage::updateAutomaticCaption()
     automaticButton_->setCaption(automaticCaption(automatic_, schedule_, wifi_));
     if (stateChanged)
         stateChanged();
+}
+
+void KosyncPage::setServerSystem(const QString &system)
+{
+    serverSystem_->setText(system);
+    serverSystem_->setVisible(!nativeCloudSync_ && !system.isEmpty());
 }
 
 void KosyncPage::showSchedule()
@@ -327,6 +343,7 @@ void KosyncPage::setStatus(const QString &status, bool busy)
     status_->setText(status);
     status_->setVisible(!status.isEmpty());
     serverButton_->setVisible(!nativeCloudSync_);
+    serverSystem_->setVisible(!nativeCloudSync_ && !serverSystem_->text().isEmpty());
     usernameButton_->setVisible(!nativeCloudSync_);
     deviceNameButton_->setVisible(!nativeCloudSync_);
     matchingButton_->setVisible(!nativeCloudSync_);
@@ -476,6 +493,8 @@ void KosyncPage::edit(int field)
             if (deviceNameChanged)
                 deviceNameChanged(deviceName_);
         } else if (field != 2 && changed) {
+            if (field == 0)
+                setServerSystem({});
             accountEdited_ = true;
             setStatus(strings::get("kosync.account_changed"), false);
         }

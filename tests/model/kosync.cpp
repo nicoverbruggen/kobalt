@@ -1,3 +1,5 @@
+#include "storage/reader_storage.h"
+#include "storage/record_writer.h"
 #include "sync/kosync.h"
 #include "support/strings.h"
 #include "support/diagnostics.h"
@@ -38,6 +40,8 @@ public:
     bool held = false, hostile = false;
     QNetworkReply::NetworkError transportError = QNetworkReply::ConnectionRefusedError;
     QNetworkRequest last;
+    QHash<QString, QPair<int, QByteArray>> pages;
+    QList<QNetworkRequest> probes;
     QPointer<QNetworkReply> lastReply;
     Operation operation = GetOperation;
 
@@ -45,6 +49,11 @@ protected:
     QNetworkReply *createRequest(Operation op, const QNetworkRequest &request,
                                  QIODevice *data) override
     {
+        if (request.rawHeader("Accept") == "text/html") {
+            probes.push_back(request);
+            const auto page = pages.value(request.url().path(), qMakePair(404, QByteArray()));
+            return new Reply(request, page.second, page.first, QNetworkReply::NoError, this);
+        }
         ++calls;
         last = request;
         operation = op;
@@ -591,9 +600,300 @@ void grimmoryChecks(const QString &path)
 }
 
 // Checks progress reconciliation, document identity, matching modes, accounts, the schedule, responses, read retries and hostname lookups.
+namespace {
+void detectSavedAccounts()
+{
+    QTemporaryDir dir;
+    require(dir.isValid(), "create an isolated account directory");
+
+    struct Setup
+    {
+        const char *endpoint, *page, *html, *system, *label;
+    };
+
+    const Setup setups[] = {
+        { "/books/api/koreader", "/books/", "<title>Grimmory</title>", "grimmory",
+          "kosync.system_grimmory" },
+        { "/books/api/v1/koreader", "/books/", "<title>BookOrbit</title>", "bookorbit",
+          "kosync.system_bookorbit" },
+        { "/books/kosync", "/books/kosync", "<code>cwasync.koplugin</code>", "cwa",
+          "kosync.system_cwa" },
+    };
+    for (const auto &setup : setups) {
+        const auto path = dir.filePath(setup.system);
+        const QJsonObject original{ { "schema", 1 },
+                                    { "server",
+                                      QStringLiteral("https://books.example") + setup.endpoint },
+                                    { "username", "reader" },
+                                    { "key", QString(32, 'a') },
+                                    { "device_id", "existing-device" },
+                                    { "automatic", false } };
+        require(storage::writeJson(path, original), "save an account from a previous release");
+        Network http;
+        http.pages.insert(setup.page, qMakePair(200, QByteArray(setup.html)));
+        kosync::Client client(path, nullptr, &http);
+        require(client.signedIn()
+                        && client.serverSystemLabel() == strings::get("kosync.system_compatible"),
+                "existing accounts are available before discovery");
+
+        if (setup.system == QByteArray("grimmory")) {
+            http.pages[setup.page].first = 503;
+            client.detectSavedServer(
+                    [](const QString &) { require(false, "failed probe labeled"); });
+            QCoreApplication::processEvents();
+            require(http.probes.size() == 1, "the initial discovery attempt ran");
+            http.pages[setup.page].first = 200;
+            http.probes.clear();
+        }
+
+        QEventLoop loop;
+        QString label;
+        QTimer::singleShot(1000, &loop, &QEventLoop::quit);
+        client.detectSavedServer([&](const QString &result) {
+            label = result;
+            loop.quit();
+        });
+        client.detectSavedServer([](const QString &) { require(false, "duplicate discovery"); });
+        require(!client.busy(), "saved-account detection leaves progress sync available");
+        http.response = "{}";
+        bool pulled = false;
+        client.pull(QByteArray(32, 'b'),
+                    [&](kosync::Progress, const QString &error) { pulled = error.isEmpty(); });
+        loop.exec();
+        wait(client);
+        require(label == strings::get(setup.label) && pulled && http.calls == 1
+                        && http.last.rawHeader("x-auth-key") == QByteArray(32, 'a')
+                        && !http.last.hasRawHeader("Authorization"),
+                "detection needs no sign-in and does not affect ongoing sync");
+        require(http.probes.size() == 1 && !http.probes.front().hasRawHeader("x-auth-key")
+                        && !http.probes.front().hasRawHeader("Authorization"),
+                "saved-account discovery sends no credentials");
+
+        kosync::Client reopened(path, nullptr, &http);
+        auto saved = storage::readJsonFile(path).object;
+        require(saved.take("server_system").toString() == setup.system && saved == original
+                        && reopened.signedIn() && reopened.serverSystemLabel() == label,
+                "only the detected label persists");
+        reopened.detectSavedServer([](const QString &) { require(false, "known server probed"); });
+        require(http.probes.size() == 1, "stored detections are reused");
+    }
+}
+
+void savedServerWriteUsesCurrentAccount()
+{
+    QTemporaryDir dir;
+    for (bool unsupported : { false, true }) {
+        const auto path = dir.filePath(unsupported ? "unsupported.json" : "pending.json");
+        QJsonObject account{ { "schema", 1 },
+                             { "server", "https://books.example/api/koreader" },
+                             { "username", "reader" },
+                             { "key", QString(32, 'a') },
+                             { "device_id", "existing-device" },
+                             { "automatic", true } };
+        require(storage::writeJson(path, account), "seed saved account");
+        Network http;
+        http.pages.insert("/", qMakePair(200, QByteArray("<title>Grimmory</title>")));
+        kosync::Client client(path, nullptr, &http);
+        QSemaphore started, release;
+        storage::RecordWriter blocker;
+        if (!unsupported) {
+            blocker.post(
+                    [&] {
+                        started.release();
+                        release.acquire();
+                        return true;
+                    },
+                    {});
+            started.acquire();
+            require(client.recordSyncSuccess(), "record a new progress timestamp");
+            client.queueSyncTime();
+        }
+        QEventLoop pending;
+        bool found = false;
+        client.detectSavedServer([&](const QString &) {
+            found = true;
+            pending.quit();
+        });
+        if (unsupported) {
+            account["match_method"] = "unsupported";
+            require(storage::writeJson(path, account),
+                    "replace matching preference during detection");
+        }
+        QTimer::singleShot(1000, &pending, &QEventLoop::quit);
+        pending.exec();
+        if (!unsupported)
+            release.release();
+        kosync::Client reopened(path, nullptr, &http);
+        require(found, "detect the saved server before checking persistence");
+        const auto saved = storage::readJsonFile(path).object;
+        if (unsupported)
+            require(saved == account, "an unsupported account file is never rewritten");
+        else
+            require(saved.value("server_system") == "grimmory"
+                            && !saved.value("last_sync").toString().isEmpty(),
+                    "the optional label cannot replace a pending sync timestamp");
+    }
+}
+
+void detectServerAndAuthenticate()
+{
+    QTemporaryDir dir;
+    require(dir.isValid(), "create isolated discovery profile");
+
+    struct Setup
+    {
+        QString provided, endpoint, htmlPath;
+        QByteArray html;
+        const char *label;
+        bool basic;
+        int probeCount;
+    };
+
+    const Setup setups[] = {
+        { "https://books.example/prefix", "/prefix/kosync", "/prefix/kosync",
+          "<code>cwasync.koplugin</code>", "kosync.system_cwa", true, 1 },
+        { "https://books.example/prefix/kosync/", "/prefix/kosync", "/prefix/kosync",
+          "<code>cwngsync.koplugin</code>", "kosync.system_cwng", true, 1 },
+        { "http://books.example/prefix/api/koreader", "/prefix/api/koreader", "/prefix/",
+          "<title>Grimmory</title>", "kosync.system_grimmory", false, 1 },
+        { "https://books.example/prefix", "/prefix/api/v1/koreader", "/prefix/",
+          "<title>BookOrbit</title>", "kosync.system_bookorbit", false, 2 },
+        { "https://books.example/custom", "/custom", "/custom/kosync", "Generic setup page",
+          "kosync.system_compatible", false, 2 },
+        { "https://books.example/kosync", "/kosync", "/kosync", "Docs mention cwasync.koplugin",
+          "kosync.system_compatible", false, 1 },
+        { "https://sync.koreader.rocks:443/", {}, {}, {}, "kosync.system_koreader", false, 0 },
+    };
+    int index = 0;
+    for (const auto &setup : setups) {
+        Network network;
+        network.pages.insert("/prefix", qMakePair(301, QByteArray()));
+        network.pages.insert(setup.htmlPath, qMakePair(200, setup.html));
+        network.response = R"({"authorized":"OK"})";
+        const auto filepath = dir.filePath(QString::number(index++));
+        if (setup.basic)
+            require(storage::writeJson(filepath,
+                                       { { "schema", 1 },
+                                         { "server", "https://books.example/legacy" },
+                                         { "username", "reader" },
+                                         { "key", QString(32, 'a') },
+                                         { "device_id", "existing-device" },
+                                         { "device_name", "Existing name" },
+                                         { "automatic", true } }),
+                    "seed an existing standard account");
+        kosync::Client client(filepath, nullptr, &network);
+        if (setup.basic)
+            require(client.signedIn(), "existing standard account remains readable");
+        QString error = "waiting", detected;
+        client.login(
+                setup.provided, "reader", "fixture:password",
+                [&](const QString &result) { error = result; },
+                [&](const QString &label) { detected = label; });
+        wait(client);
+        require(error.isEmpty() && client.signedIn() && network.calls == 1
+                        && network.last.url().path() == setup.endpoint + "/users/auth"
+                        && client.serverSystemLabel() == strings::get(setup.label)
+                        && network.probes.size() == setup.probeCount,
+                "discovery connects directly to the right endpoint and identifies the sync system");
+        if (setup.probeCount)
+            require(network.probes.last().url().path() == setup.htmlPath || detected.isEmpty(),
+                    "recognition came from the product page");
+        for (const auto &request : network.probes)
+            require(request.url().host() == network.last.url().host()
+                            && !request.hasRawHeader("x-auth-user")
+                            && !request.hasRawHeader("x-auth-key")
+                            && !request.hasRawHeader("Authorization")
+                            && request.attribute(QNetworkRequest::CookieLoadControlAttribute)
+                                            .toInt()
+                                    == QNetworkRequest::Manual,
+                    "discovery stays on the configured host and sends no credentials");
+        if (setup.basic) {
+            require(storage::readJsonFile(filepath).object.value("schema").toInt() == 2
+                            && client.deviceId() == "existing-device"
+                            && client.deviceName() == "Existing name",
+                    "Basic sign-in upgrades the account while keeping stored settings");
+            const auto basic = "Basic " + QByteArray("reader:fixture:password").toBase64();
+            require(network.last.rawHeader("Authorization") == basic
+                            && !network.last.hasRawHeader("x-auth-key"),
+                    "known Calibre-Web deployments use Basic alone");
+            kosync::Client restored(filepath, nullptr, &network);
+            require(restored.signedIn() && restored.serverSystemLabel() == strings::get(setup.label)
+                            && restored.setAutomatic(false),
+                    "Basic sign-in and product survive reopening and preference saves");
+            network.response = "{}";
+            const QByteArray digest(32, '1');
+            restored.pull(digest, [&](kosync::Progress, const QString &result) { error = result; });
+            wait(restored);
+            require(error.isEmpty() && network.last.rawHeader("Authorization") == basic,
+                    "pull uses the saved Basic credential");
+            network.response = "{\"document\":\"" + digest + "\"}";
+            kosync::Progress progress;
+            progress.position = "/body";
+            restored.push(digest, progress, {}, [&](const QString &result) { error = result; });
+            wait(restored);
+            require(error.isEmpty() && network.last.rawHeader("Authorization") == basic,
+                    "push uses the saved Basic credential");
+            require(!QJsonDocument(restored.deferredAccount()).toJson().contains(basic)
+                            && restored.logout(),
+                    "a deferred job holds only a fingerprint and sign-out clears the credential");
+            kosync::Client signedOut(filepath, nullptr, &network);
+            require(!signedOut.signedIn()
+                            && storage::readJsonFile(filepath).object.value("schema").toInt() == 1,
+                    "sign-out removes the Basic account and restores the standard schema");
+        } else {
+            require(network.last.rawHeader("x-auth-key").size() == 32
+                            && !network.last.hasRawHeader("Authorization"),
+                    "other setups keep standard KOSync authentication");
+        }
+    }
+
+    Network network;
+    network.pages.insert("/kosync", qMakePair(302, QByteArray("<code>cwasync.koplugin</code>")));
+    network.response = R"({"authorized":"OK"})";
+    kosync::Client generic(dir.filePath("redirect"), nullptr, &network);
+    QString redirectError;
+    generic.login(
+            "https://books.example/kosync", "reader", "fixture",
+            [&](const QString &result) { redirectError = result; }, [](const QString &) {});
+    wait(generic);
+    require(redirectError.isEmpty() && network.calls == 1 && network.probes.size() == 1
+                    && !network.last.hasRawHeader("Authorization")
+                    && generic.serverSystemLabel() == strings::get("kosync.system_compatible"),
+            "a redirect body cannot select Basic or supply a new server URL");
+
+    network.calls = 0;
+    network.pages.insert("/kosync", qMakePair(200, QByteArray("<code>cwasync.koplugin</code>")));
+    kosync::Client client(dir.filePath("cleartext"), nullptr, &network);
+    QString error;
+    client.login(
+            "http://books.example", "reader", "fixture",
+            [&](const QString &result) { error = result; }, [](const QString &) {});
+    wait(client);
+    require(error == strings::get("kosync.basic_https_required") && network.calls == 0
+                    && !client.signedIn(),
+            "a detected Basic server never receives a credential over HTTP");
+
+    kosync::Client cancelled(dir.filePath("cancelled"), nullptr, &network);
+    bool finished = false;
+    cancelled.login(
+            "https://books.example", "reader", "fixture", [&](const QString &) { finished = true; },
+            [](const QString &) {});
+    require(cancelled.busy(), "discovery counts as an active sign-in");
+    cancelled.cancel();
+    QCoreApplication::processEvents();
+    require(!cancelled.busy() && !finished && network.calls == 0,
+            "cancelling discovery drops the authenticated request");
+}
+} // namespace
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    if (argc != 4 || QByteArray(argv[1]) != "--server") {
+        detectServerAndAuthenticate();
+        detectSavedAccounts();
+        savedServerWriteUsesCurrentAccount();
+    }
     if (argc == 4 && QByteArray(argv[1]) == "--server")
         return liveServer(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]));
     {

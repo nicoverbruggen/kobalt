@@ -188,7 +188,7 @@ Android, desktop and Kobo record foreground reading intervals in `reading_sessio
 
 Profile preparation checks saved data before anything uses it. On Kobo it runs when the first book opens. On Android and desktop it runs when the reader controller starts, and again before a book opens if storage failed.
 
-- `reader-settings.json` and `kosync.json` are unusable when they are not valid JSON, are over 16 KiB or have a `schema` other than 1. Settings without a `schema` are upgraded, not moved.
+- Invalid JSON, files over 16 KiB and unsupported schemas are unusable. Reader settings support schema 1. Settings without a schema are upgraded. KOSync accounts support schemas 1 and 2.
 - `kobalt.sqlite` is unusable when it has Kobalt's application ID and an unsupported version, or is damaged, empty, foreign or in another encoding.
 - A lock or an I/O error does not make a file unusable.
 - Kobalt renames an unusable file into `backups/` in the profile directory, so the bytes stay the same. A newer file gets `.bak`. A damaged file gets `.corrupted.bak`. A number keeps backups from replacing each other, for example `reader-settings.json.corrupted.2.bak`.

@@ -135,28 +135,41 @@ bool SyncCoordinator::start(Connection connection, bool retryRead)
 }
 
 bool SyncCoordinator::login(const QString &server, const QString &username, const QString &password,
-                            Client::Done done)
+                            Client::Done done, Client::ServerDetected detected)
 {
     if (busy() || finishing_)
         return false;
     ++epoch_;
     authenticating_ = true;
-    prepareNetwork(true, [this, server, username, password, done] {
+    prepareNetwork(true, [this, server, username, password, done, detected] {
         deadline_.start(10000);
         const auto epoch = epoch_;
         QPointer<SyncCoordinator> guard(this);
-        client_.login(server, username, password, [this, guard, epoch, done](const QString &error) {
-            if (!guard || epoch != epoch_)
-                return;
-            deadline_.stop();
-            authenticating_ = false;
-            if (error.isEmpty()) {
-                ++epoch_;
-                progress_ = {};
-            }
-            if (done)
-                done(error);
-        });
+        Client::ServerDetected discoveryFinished;
+        if (detected) {
+            discoveryFinished = [this, guard, epoch, detected](const QString &label) {
+                if (!guard || epoch != epoch_)
+                    return;
+                // Discovery requests have their own short deadlines.
+                deadline_.start(10000);
+                detected(label);
+            };
+        }
+        client_.login(
+                server, username, password,
+                [this, guard, epoch, done](const QString &error) {
+                    if (!guard || epoch != epoch_)
+                        return;
+                    deadline_.stop();
+                    authenticating_ = false;
+                    if (error.isEmpty()) {
+                        ++epoch_;
+                        progress_ = {};
+                    }
+                    if (done)
+                        done(error);
+                },
+                std::move(discoveryFinished));
         if (guard && epoch == epoch_ && client_.busy())
             notify(EventKind::Status, strings::get("kosync.signing_in"));
     });

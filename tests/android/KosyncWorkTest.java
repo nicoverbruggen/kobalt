@@ -38,7 +38,7 @@ public class KosyncWorkTest {
 
     // Informational time writes keep retries valid; account and policy edits revoke them.
     @Test public void accountChanges() throws Exception {
-        JSONObject account = new JSONObject().put("server", "https://example.invalid")
+        JSONObject account = new JSONObject().put("schema", 1).put("server", "https://example.invalid")
                 .put("username", "fixture").put("device_id", "self").put("key", "abc")
                 .put("automatic", true);
         JSONObject expected = new JSONObject(account.toString());
@@ -55,6 +55,11 @@ public class KosyncWorkTest {
         }
         assertFalse(KosyncWork.accountMatches(job, new JSONObject(account.toString()).put("automatic", false)));
         assertFalse(KosyncWork.accountMatches(job, new JSONObject(account.toString()).put("send_metadata", true)));
+        String basic = "Basic Zml4dHVyZTpzZWNyZXQ=";
+        expected.put("key_sha256", "c1720f87af10cd0f40080e06a4e0ad3c2b74e1e575ff103bf86d8499b551022a");
+        account.put("key", basic);
+        assertFalse(KosyncWork.accountMatches(job, account));
+        assertTrue(KosyncWork.accountMatches(job, account.put("schema", 2)));
     }
 
     // Exercise the real HTTP transport against a disposable loopback server.
@@ -111,6 +116,9 @@ public class KosyncWorkTest {
             assertEquals(302, KosyncWork.request(account, "GET", "/redirect", null, () -> true, deadline).status);
             assertThrows(IllegalStateException.class, () -> KosyncWork.request(account, "PUT", "/syncs/progress", "{}", () -> false, deadline));
             assertThrows(java.net.SocketTimeoutException.class, () -> KosyncWork.request(account, "GET", "/syncs/progress/document", null, () -> true, 0));
+            account.put("key", "Basic Zml4dHVyZTpzZWNyZXQ=");
+            assertThrows(IllegalArgumentException.class,
+                    () -> KosyncWork.request(account, "GET", "/syncs/progress/document", null, () -> true, deadline));
             responder.join(5000);
             assertFalse(responder.isAlive());
             assertNull(failure.get());

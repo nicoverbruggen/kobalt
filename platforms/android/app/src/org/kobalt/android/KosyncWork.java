@@ -140,8 +140,8 @@ public final class KosyncWork extends Worker {
             byte[] bytes = read(new FileInputStream(accountFile));
             JSONObject account = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
             if (!accountMatches(job, account)) return Result.success();
-            if (account.getInt("schema") != 1 || !account.getBoolean("automatic")
-                    || account.getString("key").isEmpty()) return Result.success();
+            if (!account.getBoolean("automatic") || account.getString("key").isEmpty())
+                return Result.success();
             String document = job.getString("document");
             Reply reply = request(account, "GET", "/syncs/progress/" + document, null);
             if (reply.retry) return Result.retry();
@@ -214,6 +214,8 @@ public final class KosyncWork extends Worker {
 
     static boolean accountMatches(JSONObject job, JSONObject account) throws Exception {
         JSONObject expected = job.getJSONObject("account");
+        String key = account.getString("key");
+        if (account.getInt("schema") != (key.startsWith("Basic ") ? 2 : 1)) return false;
         for (String field : new String[] { "server", "username", "device_id" })
             if (!expected.getString(field).equals(account.getString(field))) return false;
         return expected.getString("key_sha256").equals(hex(MessageDigest.getInstance("SHA-256")
@@ -314,8 +316,15 @@ public final class KosyncWork extends Worker {
             connection.setReadTimeout(5000);
             connection.setRequestMethod(method);
             connection.setRequestProperty("Accept", "application/vnd.koreader.v1+json");
-            connection.setRequestProperty("x-auth-user", account.getString("username"));
-            connection.setRequestProperty("x-auth-key", account.getString("key"));
+            String key = account.getString("key");
+            if (key.startsWith("Basic ")) {
+                if (!"https".equals(base.getScheme()))
+                    throw new IllegalArgumentException("Basic KOSync requires HTTPS");
+                connection.setRequestProperty("Authorization", key);
+            } else {
+                connection.setRequestProperty("x-auth-user", account.getString("username"));
+                connection.setRequestProperty("x-auth-key", key);
+            }
             if (body != null) {
                 byte[] data = body.getBytes(StandardCharsets.UTF_8);
                 connection.setDoOutput(true);

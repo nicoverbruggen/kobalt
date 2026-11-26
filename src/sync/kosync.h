@@ -102,7 +102,8 @@ public:
 
     bool busy() const
     {
-        return !reply_.isNull() || retryTimer_.isActive() || (lookup_ && lookup_->busy());
+        return !reply_.isNull() || (!probeReply_.isNull() && !checkingSavedServer_)
+                || retryTimer_.isActive() || (lookup_ && lookup_->busy());
     }
 
     bool automatic() const { return automatic_; }
@@ -110,6 +111,8 @@ public:
     QString server() const { return server_.toString(); }
 
     QString username() const { return username_; }
+
+    QString serverSystemLabel() const;
 
     QString deviceId() const { return deviceId_; }
 
@@ -134,7 +137,10 @@ public:
     QString storageError() const { return storageError_; }
 
     using Done = std::function<void(QString error)>;
-    void login(const QString &server, const QString &username, const QString &password, Done done);
+    using ServerDetected = std::function<void(const QString &label)>;
+    void login(const QString &server, const QString &username, const QString &password, Done done,
+               ServerDetected detected = {});
+    void detectSavedServer(ServerDetected detected);
     bool setAutomatic(bool enabled);
 
     Schedule schedule() const { return schedule_; }
@@ -166,6 +172,13 @@ public:
 private:
     using Response = std::function<void(int, QJsonObject, QString)>;
     void observeNetworkState();
+    using Discovery = std::function<void(const QUrl &, const QString &system)>;
+    void discoverServer(const QUrl &server, Discovery done);
+    void probeServer(const QUrl &page, std::function<void(QByteArray)> done);
+    void cancelProbe();
+    void queueServerSystem();
+    void loginAt(const QUrl &server, const QString &system, const QString &username,
+                 const QString &password, Done done);
     std::function<bool()> syncTimeWrite() const;
     void request(const QByteArray &method, const QString &path, const QUrl &server,
                  const QString &username, const QByteArray &key, const QJsonObject &body,
@@ -183,8 +196,9 @@ private:
     QElapsedTimer requestElapsed_;
     bool save(const QUrl &server, const QString &username, const QByteArray &key, bool automatic,
               const QDateTime &lastSync, const QString &deviceName, bool filenameMatching,
-              bool sendMetadata, bool manualExplanation, const Schedule &schedule);
-    QString accountPath_, username_, deviceId_, storageError_;
+              bool sendMetadata, bool manualExplanation, const Schedule &schedule,
+              const QString &system);
+    QString accountPath_, username_, deviceId_, storageError_, serverSystem_;
     QString deviceName_, defaultDeviceName_ = QStringLiteral("Kobalt");
     QUrl server_;
     QDateTime lastSync_;
@@ -197,7 +211,8 @@ private:
     Schedule schedule_;
     QNetworkAccessManager ownedNetwork_;
     QNetworkAccessManager *network_;
-    QPointer<QNetworkReply> reply_;
+    QPointer<QNetworkReply> reply_, probeReply_;
+    bool checkingSavedServer_ = false;
     HostLookup ownedLookup_;
     HostLookup *lookup_;
 };

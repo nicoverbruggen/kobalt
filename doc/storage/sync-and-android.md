@@ -2,19 +2,21 @@
 
 ## KOSync account
 
-`kosync.json` holds the optional KOSync account, apart from book data and caches. Its schema is 1.
+`kosync.json` holds the optional KOSync account, apart from book data and caches. Standard KOSync uses schema 1. Basic accounts use schema 2.
 
-- It holds the server URL (HTTP or HTTPS), the username, the MD5 key derived from the password, a persistent device ID and the automatic-sync preference.
-- The password itself is never stored. The key still gives access to the account.
+- It holds the server URL (HTTP or HTTPS), the username, a reusable authentication key, a persistent device ID and the automatic-sync preference.
+- For standard KOSync, the key is the MD5 derived from the password. For Calibre-Web Basic authentication, the key is the Base64-encoded username and password after a `Basic ` prefix. Base64 is reversible. Where supported, use a revocable app password. Basic credentials require an HTTPS URL.
+- Successful Basic sign-in upgrades the account to schema 2 and keeps its device ID and settings. Signing out removes the credential and writes schema 1 again. An older Kobalt build moves a schema 2 account into profile backups.
 - A missing file means signed out. An empty server URL is valid only when signed out. Signing out clears the key.
 - Writes are atomic and ask for owner-only permissions where the file system allows it. Kobo's FAT profile stays readable over USB. This is a profile file, not a system credential store.
 - Invalid or unsupported files block writes and stay as they are. Profile preparation moves invalid JSON and unsupported schemas into `backups/`.
 - Copying the file also copies the device ID. Sign in on each device instead.
 
-Optional fields keep schema 1 and survive account edits.
+Optional fields survive account edits in both schemas.
 
 | Field | Values | Default | Notes |
 | --- | --- | --- | --- |
+| `server_system` | Text | none | The product identified when signing in or opening Sync settings with a saved account. Unknown values use the generic KOSync label. |
 | `last_sync` | UTC ISO 8601 | none | See [Last sync time](#last-sync-time). |
 | `device_name` | text, at most 128 UTF-16 code units, no control characters | platform name | Renaming keeps the device ID and `last_sync`. |
 | `match_method` | `binary`, `filename` | `binary` | An unsupported value blocks writes. A change clears `last_sync` and keeps the account and device ID. |

@@ -41,6 +41,7 @@ struct JsonRead
 
 // Ordinary state files are small. A larger file is refused, not parsed.
 inline constexpr qint64 maxJsonBytes = 16384;
+inline constexpr int basicSyncAccountSchema = 2;
 // Invalid covers bad JSON and a top level that is not an object.
 JsonRead parseJsonObject(QByteArray bytes);
 JsonRead readJsonFile(const QString &path, qint64 maxBytes = maxJsonBytes);

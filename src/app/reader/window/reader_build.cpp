@@ -1767,6 +1767,22 @@ void Reader::buildSettings(QWidget *parent)
         fitSettings();
         refresh();
     });
+    settings->tabOpened = [this](SettingsPage section) {
+        if (section != SettingsPage::Kosync || !kosyncPage || book->nativeSyncPolicy().enabled
+            || !syncCoordinator->connected())
+            return;
+        kosyncClient->detectSavedServer([this, page = QPointer<KosyncPage>(kosyncPage),
+                                         server = kosyncClient->server()](const QString &system) {
+            if (!page || page->server() != server)
+                return;
+            page->setServerSystem(system);
+            if (settingsVisible() && settingsPages->currentIndex() == int(SettingsPage::Kosync)
+                && !lifecycleHidden && !closing && !exportRunning) {
+                fitSettings();
+                refresh();
+            }
+        });
+    };
     settings->pageBuilt = [this](SettingsPage section, QWidget *content) {
         connectSettingsPage(section);
         showSettingsPage(section);

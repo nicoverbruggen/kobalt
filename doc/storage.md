@@ -20,7 +20,7 @@ Kobalt keeps saved reading data apart from disposable caches. Storage formats ha
 | Data | Version |
 | --- | --- |
 | `reader-settings.json` | `schema: 1` |
-| `kosync.json` | `schema: 1` |
+| `kosync.json` | `schema: 1` for standard KOSync, `schema: 2` for Basic authentication |
 | `kobalt.sqlite` | `PRAGMA user_version = 4` |
 | Book records (`book_state`) and `profile_state` records | format 1 |
 | Legacy JSON book state | `schema: 1` |

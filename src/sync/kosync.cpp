@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QNetworkReply>
+#include <QRegularExpression>
 #include <QSslError>
 #include <QHostAddress>
 #include <QJsonArray>
@@ -98,7 +99,8 @@ QString message(const char *key)
 // destroyed: a queued write can outlive its client.
 storage::RecordWriter &accountWriter()
 {
-    static auto *writer = new storage::RecordWriter;
+    // Label and timestamp updates own different fields. Keep both pending writes.
+    static auto *writer = new storage::RecordWriter(storage::RecordWriter::Delivery::All);
     return *writer;
 }
 
@@ -250,6 +252,77 @@ QUrl serverUrl(const QString &text)
     return url;
 }
 
+namespace {
+bool officialServer(const QUrl &url)
+{
+    return url.scheme() == "https" && url.host() == "sync.koreader.rocks" && url.port(443) == 443
+            && url.path().isEmpty();
+}
+
+QString systemLabel(const QString &system)
+{
+    if (system == "koreader")
+        return strings::get("kosync.system_koreader");
+    if (system == "cwa")
+        return strings::get("kosync.system_cwa");
+    if (system == "cwng")
+        return strings::get("kosync.system_cwng");
+    if (system == "grimmory")
+        return strings::get("kosync.system_grimmory");
+    if (system == "bookorbit")
+        return strings::get("kosync.system_bookorbit");
+    return {};
+}
+
+bool basicSystem(const QString &system)
+{
+    return system == "cwa" || system == "cwng";
+}
+
+int accountSchema(const QByteArray &key)
+{
+    return key.startsWith("Basic ") ? storage::basicSyncAccountSchema : 1;
+}
+
+bool validBasicKey(const QUrl &url, const QString &username, const QByteArray &key)
+{
+    if (url.scheme() != "https" || username.contains(':') || key.size() > 8192)
+        return false;
+    const auto encoded = key.mid(6);
+    const auto decoded = QByteArray::fromBase64(encoded);
+    const auto user = username.toUtf8() + ':';
+    return decoded.toBase64() == encoded && decoded.startsWith(user) && decoded.size() > user.size()
+            && !decoded.contains('\r') && !decoded.contains('\n') && !decoded.contains('\0');
+}
+
+bool validAccount(const QJsonObject &object, const QUrl &url, const QByteArray &key)
+{
+    if (object.value("schema").toDouble() != accountSchema(key)
+        || (!object.value("server").toString().isEmpty() && url.isEmpty())
+        || !object.value("server").isString() || !object.value("username").isString()
+        || !object.value("key").isString()
+        || (!key.isEmpty()
+            && (!(key.startsWith("Basic ")
+                          ? validBasicKey(url, object.value("username").toString(), key)
+                          : hexDigest(key))
+                || url.isEmpty() || object.value("username").toString().trimmed().isEmpty()))
+        || object.value("device_id").toString().isEmpty() || !object.value("automatic").isBool()
+        || (object.contains("device_name")
+            && (!object.value("device_name").isString()
+                || !validDeviceName(object.value("device_name").toString())))
+        || !validMatching(object))
+        return false;
+    return true;
+}
+} // namespace
+
+QString Client::serverSystemLabel() const
+{
+    const auto label =
+            systemLabel(officialServer(server_) ? QStringLiteral("koreader") : serverSystem_);
+    return label.isEmpty() && signedIn() ? strings::get("kosync.system_compatible") : label;
+}
+
 bool parseProgress(const QJsonObject &object, Progress *progress)
 {
     *progress = {};
@@ -375,18 +448,7 @@ Client::Client(QString accountPath, QObject *parent, QNetworkAccessManager *netw
     const auto &object = read.object;
     const auto url = serverUrl(object.value("server").toString());
     const auto key = object.value("key").toString().toLatin1();
-    if (read.status != storage::ReadStatus::Ok || object.value("schema").toDouble() != 1
-        || (!object.value("server").toString().isEmpty() && url.isEmpty())
-        || !object.value("server").isString() || !object.value("username").isString()
-        || !object.value("key").isString()
-        || (!key.isEmpty()
-            && (!hexDigest(key) || url.isEmpty()
-                || object.value("username").toString().trimmed().isEmpty()))
-        || object.value("device_id").toString().isEmpty() || !object.value("automatic").isBool()
-        || (object.contains("device_name")
-            && (!object.value("device_name").isString()
-                || !validDeviceName(object.value("device_name").toString())))
-        || !validMatching(object)) {
+    if (read.status != storage::ReadStatus::Ok || !validAccount(object, url, key)) {
         writable_ = false;
         storageError_ = message("kosync.storage_error");
         return;
@@ -394,6 +456,7 @@ Client::Client(QString accountPath, QObject *parent, QNetworkAccessManager *netw
     server_ = url;
     username_ = object.value("username").toString();
     key_ = key;
+    serverSystem_ = object.value("server_system").toString();
     deviceId_ = object.value("device_id").toString();
     automatic_ = object.value("automatic").toBool();
     manualExplanation_ = object.value("manual_explanation").toBool(true);
@@ -439,6 +502,7 @@ void Client::cancel()
         lookup_->cancel();
     retryTimer_.stop();
     disconnect(&retryTimer_, nullptr, this, nullptr);
+    cancelProbe();
     if (!reply_)
         return;
     auto *reply = reply_.data();
@@ -462,7 +526,34 @@ void Client::cancel()
     reply->deleteLater();
 }
 
+void Client::cancelProbe()
+{
+    const bool loginProbe = !checkingSavedServer_;
+    checkingSavedServer_ = false;
+    if (!probeReply_)
+        return;
+    auto *reply = probeReply_.data();
+    probeReply_ = nullptr;
+    disconnect(reply, nullptr, this, nullptr);
+    reply->abort();
+    if (loginProbe)
+        network_->clearAccessCache();
+    reply->deleteLater();
+}
+
 namespace {
+bool writeAccountFile(const QString &path, const QByteArray &bytes)
+{
+    mainthread::blocking("write KOSync account");
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    // Kobo profiles live on FAT, which cannot enforce Unix owner permissions.
+    // Private desktop and Android profiles apply them when supported.
+    file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+    return file.write(bytes) == bytes.size() && file.commit();
+}
+
 struct Account
 {
     QUrl server;
@@ -471,6 +562,7 @@ struct Account
     bool automatic, filenameMatching, sendMetadata, manualExplanation;
     QDateTime lastSync;
     Schedule schedule;
+    QString system;
 };
 
 // Runs on the writer thread. Fields the client does not know are kept.
@@ -479,13 +571,19 @@ bool writeAccount(const QString &path, const Account &account)
     const auto previous = storage::readJsonFile(path);
     if (previous.status != storage::ReadStatus::Missing
         && (previous.status != storage::ReadStatus::Ok
-            || previous.object.value("schema").toDouble() != 1 || !validMatching(previous.object)))
+            || previous.object.value("schema").toDouble()
+                    != accountSchema(previous.object.value("key").toString().toLatin1())
+            || !validMatching(previous.object)))
         return false;
     auto object = previous.object;
-    object["schema"] = 1;
+    object["schema"] = accountSchema(account.key);
     object["server"] = account.server.toString();
     object["username"] = account.username;
     object["key"] = QString::fromLatin1(account.key);
+    if (account.system.isEmpty())
+        object.remove("server_system");
+    else
+        object["server_system"] = account.system;
     object["device_id"] = account.deviceId;
     object["automatic"] = account.automatic;
     object["manual_explanation"] = account.manualExplanation;
@@ -506,30 +604,24 @@ bool writeAccount(const QString &path, const Account &account)
         object["last_sync"] = account.lastSync.toUTC().toString(Qt::ISODate);
     else
         object.remove("last_sync");
-    QSaveFile file(path);
-    const auto bytes = QJsonDocument(object).toJson(QJsonDocument::Compact);
-    if (!file.open(QIODevice::WriteOnly))
-        return false;
-    // Kobo profiles live on FAT, which cannot enforce Unix owner permissions.
-    // Private desktop and Android profiles apply them when supported.
-    file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
-    return file.write(bytes) == bytes.size() && file.commit();
+    return writeAccountFile(path, QJsonDocument(object).toJson(QJsonDocument::Compact));
 }
 } // namespace
 
 bool Client::save(const QUrl &server, const QString &username, const QByteArray &key,
                   bool automatic, const QDateTime &lastSync, const QString &deviceName,
                   bool filenameMatching, bool sendMetadata, bool manualExplanation,
-                  const Schedule &schedule)
+                  const Schedule &schedule, const QString &system)
 {
     if (!writable_)
         return false;
     // Known exception: sign-in and account settings wait for their write, so
     // the page can show a storage error and keep the previous values.
     mainthread::AllowBlocking allow("kosync account settings");
-    const Account account{ server,    username,         deviceId_,    deviceName,        key,
-                           automatic, filenameMatching, sendMetadata, manualExplanation, lastSync,
-                           schedule };
+    const Account account{ server,           username,     deviceId_,
+                           deviceName,       key,          automatic,
+                           filenameMatching, sendMetadata, manualExplanation,
+                           lastSync,         schedule,     system };
     if (!accountWriter().writeNow(
                 [path = accountPath_, account] { return writeAccount(path, account); })) {
         storageError_ = message("kosync.storage_error");
@@ -538,6 +630,7 @@ bool Client::save(const QUrl &server, const QString &username, const QByteArray 
     server_ = server;
     username_ = username;
     key_ = key;
+    serverSystem_ = system;
     automatic_ = automatic;
     manualExplanation_ = manualExplanation;
     lastSync_ = lastSync;
@@ -562,7 +655,7 @@ bool Client::setDeviceName(const QString &name)
     if (!validDeviceName(name))
         return false;
     return save(server_, username_, key_, automatic_, lastSync_, name.trimmed(), filenameMatching_,
-                sendMetadata_, manualExplanation_, schedule_);
+                sendMetadata_, manualExplanation_, schedule_, serverSystem_);
 }
 
 bool Client::setFilenameMatching(bool enabled)
@@ -572,7 +665,7 @@ bool Client::setFilenameMatching(bool enabled)
     if (enabled == filenameMatching_)
         return true;
     return save(server_, username_, key_, automatic_, {}, deviceName_, enabled, sendMetadata_,
-                manualExplanation_, schedule_);
+                manualExplanation_, schedule_, serverSystem_);
 }
 
 bool Client::setSendMetadata(bool enabled)
@@ -580,13 +673,13 @@ bool Client::setSendMetadata(bool enabled)
     if (enabled == sendMetadata_)
         return true;
     return save(server_, username_, key_, automatic_, lastSync_, deviceName_, filenameMatching_,
-                enabled, manualExplanation_, schedule_);
+                enabled, manualExplanation_, schedule_, serverSystem_);
 }
 
 bool Client::setAutomatic(bool enabled)
 {
     return save(server_, username_, key_, enabled, lastSync_, deviceName_, filenameMatching_,
-                sendMetadata_, manualExplanation_, schedule_);
+                sendMetadata_, manualExplanation_, schedule_, serverSystem_);
 }
 
 bool Client::setSchedule(const Schedule &schedule)
@@ -594,20 +687,20 @@ bool Client::setSchedule(const Schedule &schedule)
     if (!validScheduleMinutes(schedule.minutes))
         return false;
     return save(server_, username_, key_, automatic_, lastSync_, deviceName_, filenameMatching_,
-                sendMetadata_, manualExplanation_, schedule);
+                sendMetadata_, manualExplanation_, schedule, serverSystem_);
 }
 
 bool Client::setManualExplanation(bool enabled)
 {
     return save(server_, username_, key_, automatic_, lastSync_, deviceName_, filenameMatching_,
-                sendMetadata_, enabled, schedule_);
+                sendMetadata_, enabled, schedule_, serverSystem_);
 }
 
 bool Client::logout()
 {
     cancel();
     return save(server_, username_, {}, false, lastSync_, deviceName_, filenameMatching_,
-                sendMetadata_, manualExplanation_, schedule_);
+                sendMetadata_, manualExplanation_, schedule_, serverSystem_);
 }
 
 bool Client::recordSyncSuccess()
@@ -629,7 +722,7 @@ std::function<bool()> Client::syncTimeWrite() const
         auto object = read.object;
         // Another client may have changed or removed the account. Never
         // restore old credentials or overwrite its settings just for a date.
-        if (object.value("schema").toInt() != 1
+        if (object.value("schema").toDouble() != accountSchema(key)
             || object.value("server").toString() != server.toString()
             || object.value("username").toString() != username
             || object.value("key").toString().toLatin1() != key
@@ -642,12 +735,7 @@ std::function<bool()> Client::syncTimeWrite() const
         if (existing.isValid() && existing >= stamp)
             return true;
         object["last_sync"] = stamp.toUTC().toString(Qt::ISODate);
-        QSaveFile file(path);
-        if (!file.open(QIODevice::WriteOnly))
-            return false;
-        file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
-        const auto bytes = QJsonDocument(object).toJson();
-        return file.write(bytes) == bytes.size() && file.commit();
+        return writeAccountFile(path, QJsonDocument(object).toJson());
     };
 }
 
@@ -798,8 +886,13 @@ void Client::sendRequest(const QByteArray &method, const QString &path, const QU
     QNetworkRequest request(url);
     request.setRawHeader("Accept", "application/vnd.koreader.v1+json");
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    request.setRawHeader("x-auth-user", username.toUtf8());
-    request.setRawHeader("x-auth-key", key);
+    request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual);
+    if (key.startsWith("Basic ")) {
+        request.setRawHeader("Authorization", key);
+    } else {
+        request.setRawHeader("x-auth-user", username.toUtf8());
+        request.setRawHeader("x-auth-key", key);
+    }
 #if QT_VERSION >= QT_VERSION_CHECK(5, 9, 0)
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::ManualRedirectPolicy);
@@ -965,17 +1058,188 @@ QString loginError(const QString &server, const QString &username, const QString
 }
 
 void Client::login(const QString &server, const QString &username, const QString &password,
-                   Done done)
+                   Done done, ServerDetected detected)
 {
     const auto error = loginError(server, username, password);
     if (!error.isEmpty()) {
         done(error);
         return;
     }
+    if (busy()) {
+        done(message("kosync.busy"));
+        return;
+    }
+    cancelProbe();
     const auto url = serverUrl(server);
-    const auto key = QCryptographicHash::hash(password.toUtf8(), QCryptographicHash::Md5).toHex();
+    if (officialServer(url) || !detected) {
+        const auto system = officialServer(url) ? QStringLiteral("koreader") : QString();
+        if (detected)
+            detected(systemLabel(system));
+        loginAt(url, system, username, password, std::move(done));
+        return;
+    }
+
+    discoverServer(url,
+                   [this, username, password, done, detected](const QUrl &resolved,
+                                                              const QString &system) {
+                       detected(systemLabel(system));
+                       loginAt(resolved, system, username, password, done);
+                   });
+}
+
+void Client::detectSavedServer(ServerDetected detected)
+{
+    if (!signedIn() || !writable_ || officialServer(server_) || !serverSystem_.isEmpty()
+        || probeReply_)
+        return;
+    checkingSavedServer_ = true;
+    discoverServer(server_, [this, detected](const QUrl &, const QString &system) {
+        checkingSavedServer_ = false;
+        if (system.isEmpty())
+            return;
+        serverSystem_ = system;
+        queueServerSystem();
+        if (detected)
+            detected(serverSystemLabel());
+    });
+}
+
+void Client::queueServerSystem()
+{
+    // The probe only adds a label. Keep concurrent preference saves and never
+    // change the saved endpoint or credential based on a public page.
+    accountWriter().tryPost([path = accountPath_, server = server_, username = username_,
+                             key = key_, device = deviceId_, system = serverSystem_] {
+        const auto read = storage::readJsonFile(path);
+        auto object = read.object;
+        const auto savedServer = serverUrl(object.value("server").toString());
+        if (read.status != storage::ReadStatus::Ok || savedServer != server
+            || !validAccount(object, savedServer, key)
+            || object.value("username").toString() != username
+            || object.value("key").toString().toLatin1() != key
+            || object.value("device_id").toString() != device
+            || !object.value("server_system").toString().isEmpty())
+            return true;
+        object["server_system"] = system;
+        const auto bytes = QJsonDocument(object).toJson(QJsonDocument::Compact);
+        return bytes.size() <= storage::maxJsonBytes && writeAccountFile(path, bytes);
+    });
+}
+
+void Client::discoverServer(const QUrl &url, Discovery finish)
+{
+    auto base = url;
+    const auto path = url.path();
+    const auto grimmoryPath = QStringLiteral("/api/koreader");
+    const auto bookorbitPath = QStringLiteral("/api/v1/koreader");
+    const auto calibrePath = QStringLiteral("/kosync");
+    for (const auto &suffix : { grimmoryPath, bookorbitPath, calibrePath }) {
+        if (path.endsWith(suffix)) {
+            base.setPath(path.left(path.size() - suffix.size()));
+            break;
+        }
+    }
+    auto calibrePage = base;
+    calibrePage.setPath(base.path() + calibrePath);
+    const auto libraryPage = [this, url, base, bookorbitPath, grimmoryPath, finish] {
+        auto page = base;
+        page.setPath(base.path() + '/');
+        probeServer(page, [url, base, bookorbitPath, grimmoryPath, finish](const QByteArray &html) {
+            static const QRegularExpression title("<title>\\s*(Grimmory|BookOrbit)\\s*</title>",
+                                                  QRegularExpression::CaseInsensitiveOption);
+            const auto brand = title.match(QString::fromUtf8(html)).captured(1).toLower();
+            if (brand.isEmpty()) {
+                finish(url, {});
+                return;
+            }
+            auto resolved = base;
+            resolved.setPath(base.path() + (brand == "grimmory" ? grimmoryPath : bookorbitPath));
+            finish(resolved == url || base == url ? resolved : url,
+                   resolved == url || base == url ? brand : QString());
+        });
+    };
+    if (path.endsWith(grimmoryPath) || path.endsWith(bookorbitPath)) {
+        libraryPage();
+        return;
+    }
+    probeServer(calibrePage, [url, calibrePage, finish, libraryPage](const QByteArray &html) {
+        const bool cwa = html.contains("<code>cwasync.koplugin</code>");
+        const bool cwng = html.contains("<code>cwngsync.koplugin</code>");
+        if (cwa != cwng)
+            finish(calibrePage, cwng ? QStringLiteral("cwng") : QStringLiteral("cwa"));
+        else if (url == calibrePage)
+            finish(url, {});
+        else
+            libraryPage();
+    });
+}
+
+void Client::probeServer(const QUrl &page, std::function<void(QByteArray)> done)
+{
+    // All probes are constructed from the entered URL. Keep authentication,
+    // cookies and redirects out of discovery, including cached credentials.
+    QNetworkRequest request(page);
+    request.setRawHeader("Accept", "text/html");
+    request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual);
+    request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+    request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+#if QT_VERSION >= QT_VERSION_CHECK(5, 9, 0)
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
+#endif
+    auto *reply = network_->get(request);
+    probeReply_ = reply;
+    constexpr int maxPageBytes = 128 * 1024;
+    auto bytes = std::make_shared<QByteArray>();
+    reply->setReadBufferSize(maxPageBytes + 1);
+    const auto read = [reply, bytes] {
+        if (reply->isOpen())
+            bytes->append(reply->read(maxPageBytes + 1 - bytes->size()));
+    };
+    connect(reply, &QNetworkReply::readyRead, this, [reply, bytes, read] {
+        read();
+        if (bytes->size() > maxPageBytes)
+            reply->abort();
+    });
+    auto *timeout = new QTimer(reply);
+    timeout->setSingleShot(true);
+    connect(timeout, &QTimer::timeout, reply, [reply] { reply->abort(); });
+    timeout->start(1500);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, bytes, read, timeout, done] {
+        if (probeReply_ != reply)
+            return;
+        timeout->stop();
+        read();
+        probeReply_ = nullptr;
+        reply->deleteLater();
+        const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        done(reply->error() == QNetworkReply::NoError && status == 200
+                             && bytes->size() <= maxPageBytes
+                     ? *bytes
+                     : QByteArray());
+    });
+}
+
+void Client::loginAt(const QUrl &url, const QString &system, const QString &username,
+                     const QString &password, Done done)
+{
+    QByteArray key;
+    if (basicSystem(system)) {
+        if (url.scheme() != "https") {
+            done(message("kosync.basic_https_required"));
+            return;
+        }
+        key = "Basic " + (username.toUtf8() + ':' + password.toUtf8()).toBase64();
+        if (!validBasicKey(url, username, key)) {
+            done(message("kosync.basic_invalid_credentials"));
+            return;
+        }
+    } else {
+        key = QCryptographicHash::hash(password.toUtf8(), QCryptographicHash::Md5).toHex();
+    }
     request("GET", "/users/auth", url, username, key, {},
-            [this, url, username, key, done](int status, QJsonObject object, QString error) {
+            [this, url, system, username, key, done](int status, QJsonObject object,
+                                                     QString error) {
                 // KOReader accepts HTTP 200 here. Grimmory names the user
                 // instead of returning the reference server's authorized field.
                 const bool authorized = object.value("authorized").toString() == "OK"
@@ -989,7 +1253,7 @@ void Client::login(const QString &server, const QString &username, const QString
                     && !save(url, username, key, true,
                              url == server_ && username == username_ ? lastSync_ : QDateTime{},
                              deviceName_, filenameMatching_, sendMetadata_, manualExplanation_,
-                             schedule_))
+                             schedule_, system))
                     error = message("kosync.storage_error");
                 done(error);
             });

@@ -95,6 +95,7 @@ public:
     ~SettingsPanel() override;
     // Called once, before measuring a section, to connect and fill its controls.
     std::function<void(SettingsPage, QWidget *)> pageBuilt;
+    std::function<void(SettingsPage)> tabOpened;
     bool pageIsBuilt(SettingsPage page) const;
     void dismissRestore();
     void dismissStandbyConfirmation();

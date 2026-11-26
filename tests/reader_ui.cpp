@@ -4500,8 +4500,10 @@ private slots:
                     : QRegion();
             PaintRegions coverPaints;
             cover->installEventFilter(&coverPaints);
+            const auto brand = protectedBook ? QString() : QStringLiteral("Tolino");
             opening->showFallback(protectedBook ? OpeningFallback::Protected
-                                                : OpeningFallback::Remembered);
+                                                : OpeningFallback::Remembered,
+                                  brand);
             QCoreApplication::processEvents();
             QCOMPARE(cover->geometry(), coverRect);
             // Removing an overlapping cancel button may expose part of the cover.
@@ -4516,10 +4518,13 @@ private slots:
             QCOMPARE(bar->value(), 100);
             opening->setProgress(80);
             QCOMPARE(bar->value(), 100);
-            QCOMPARE(label->text(), strings::get("opening.native"));
+            QCOMPARE(label->text(),
+                     protectedBook ? QStringLiteral("Opening in the built-in reader")
+                                   : QStringLiteral("Letting Tolino handle this book"));
             QCOMPARE(hint->text(),
-                     QLocale().toUpper(strings::get(protectedBook ? "opening.protected"
-                                                                  : "opening.remembered")));
+                     QLocale().toUpper(protectedBook
+                                               ? strings::get("opening.protected")
+                                               : QStringLiteral("This book uses Tolino's reader")));
             QVERIFY(ui::interfaceTextWidth(hint->text(), hint->font()) <= hint->width());
             QVERIFY(view->rect().contains(label->geometry()));
             QVERIFY(view->rect().contains(redirect->geometry()));
@@ -4528,9 +4533,14 @@ private slots:
             const auto row = redirect->geometry().united(label->geometry());
             QVERIFY(qAbs(row.center().x() - view->rect().center().x()) <= 1);
             QCOMPARE(view->findChild<QLabel *>("openingBrand")->isVisible(), !hasCover);
-            opening->showFallback(OpeningFallback::Failure);
+            opening->showFallback(OpeningFallback::Failure, brand);
             QVERIFY(!redirect->isVisible() && !bar->isVisible() && !hint->isVisible());
-            QVERIFY(view->findChild<QWidget *>("openingFailure")->isVisible());
+            auto *failure =
+                    dynamic_cast<ui::ChoiceModal *>(view->findChild<QWidget *>("openingFailure"));
+            QVERIFY(failure && failure->isVisible());
+            const auto reader = protectedBook ? QStringLiteral("the built-in reader")
+                                              : QStringLiteral("Tolino's built-in reader");
+            QVERIFY(failure->descriptionLabel()->text().contains(reader));
         }
     }
 

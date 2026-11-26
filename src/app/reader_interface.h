@@ -28,7 +28,7 @@ public:
     // Replace temporary system faces after the bundled interface fonts load.
     virtual void refreshFonts() = 0;
     // The controller owns authorization and the native continuation.
-    virtual void showFallback(OpeningFallback state) = 0;
+    virtual void showFallback(OpeningFallback state, const QString &brand = {}) = 0;
 };
 
 struct ReaderInterface

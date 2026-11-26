@@ -1,8 +1,8 @@
 # Progress sync
 
-System > Hide features > KOSync hides the Sync page and manual button and stops all KOSync requests.
+System > Hidden features > KOSync hides the Sync page and manual button and stops all KOSync requests.
 
-- Applying it cancels an active request and discards a pending remote-position choice. Account credentials remain saved. Uncheck it to make KOSync available again. This does not disable Kobo’s own sync.
+- Applying it cancels an active request and discards a pending remote-position choice. Account credentials remain saved. Uncheck it to make KOSync available again. On Kobo and Tolino, the device’s own sync stays active.
 
 ## KOSync accounts
 

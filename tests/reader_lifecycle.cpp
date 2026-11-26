@@ -7056,20 +7056,34 @@ private slots:
         QVERIFY(image.isNull() && missing);
     }
 
+    void sleepCustomEditorShowsTheCover_data()
+    {
+        QTest::addColumn<bool>("nativeScreen");
+        QTest::newRow("with-native-screen-and-wallpapers") << true;
+        QTest::newRow("without-native-screen-or-wallpapers") << false;
+    }
+
     // The Custom editor shows the cover even when the chosen design does not
     // draw it, also when it opens again after Done.
     void sleepCustomEditorShowsTheCover()
     {
+        QFETCH(bool, nativeScreen);
+        QTemporaryDir wallpapers;
+        QVERIFY(wallpapers.isValid());
         const auto paths = testPaths();
-        QJsonObject preferences;
-        sleep::setDesign(preferences, sleep::Design::Page);
+        QJsonObject preferences{ { "sleep_defaults_migrated", true } };
+        sleep::setDesign(preferences, sleep::Design::Stock);
         sleep::Custom custom;
         custom.sleep = { sleep::Mode::Cover, sleep::Design::Seal, {} };
         sleep::setCustom(preferences, custom);
         QVERIFY(storage::writePreferences(paths.preferences(), preferences));
         ReaderFixture host(paths, testFonts, testPlaceholder);
         const auto state = std::make_shared<test::SleepPresentationState>();
-        host.configureServices = [state](ReaderHostServices &services) {
+        host.configureServices = [&](ReaderHostServices &services) {
+            services.showStockSleepScreen = nativeScreen;
+            services.brand = nativeScreen ? ReaderBrand::Tolino : ReaderBrand::Other;
+            if (nativeScreen)
+                services.sleepWallpaperDirectories = { wallpapers.path() };
             services.presentation = [state](QWidget *) {
                 return std::make_unique<test::HostPresentation>(state);
             };
@@ -7087,15 +7101,19 @@ private slots:
         QVERIFY(clickAt(canvas, QPoint(size.width() / 2, size.height() / 2)));
         QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("readingMenuSettings")));
         QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("settingsSystem")));
-        QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("settingsSleepScreen")));
+        auto *row = dynamic_cast<ui::CaptionButton *>(
+                host.window()->findChild<QPushButton *>("settingsSleepScreen"));
+        QVERIFY(row);
+        QCOMPARE(row->caption(), nativeScreen ? QStringLiteral("USE TOLINO’S SCREEN") : QString());
+        QVERIFY(click(canvas, row));
         auto *gallery = host.window()->findChild<QWidget *>("sleepGallery");
         QVERIFY(gallery && gallery->isVisible());
         auto *grid = gallery->findChild<QWidget *>("sleepGalleryGrid");
         QVERIFY(grid);
-        // Custom is the second entry on page one.
-        const QPoint custom2(grid->width() * 3 / 4, grid->height() / 4);
+        // Custom follows the stock screen when the host offers one.
+        const QPoint customCell(grid->width() * (nativeScreen ? 3 : 1) / 4, grid->height() / 4);
         const auto openEditor = [&]() -> QWidget * {
-            if (!clickAt(canvas, grid->mapTo(canvas.surface(), custom2)))
+            if (!clickAt(canvas, grid->mapTo(canvas.surface(), customCell)))
                 return nullptr;
             QWidget *editor = nullptr;
             (void)QTest::qWaitFor([&] {
@@ -7115,6 +7133,8 @@ private slots:
         };
         auto *editor = openEditor();
         QVERIFY(editor);
+        auto *help = editor->findChild<QPushButton *>("sleepEditorHelp");
+        QCOMPARE(help && help->isVisible(), nativeScreen);
         QTRY_VERIFY(showsCover(editor));
         // The editor covers the gallery. A hardware page button must not
         // change the hidden gallery page behind it.
@@ -12716,7 +12736,8 @@ private slots:
     void annotationExportHandoff_data()
     {
         QTest::addColumn<QString>("boundary");
-        for (const auto *boundary : { "usb", "shutdown", "close", "revoke", "cancel", "failure" })
+        for (const auto *boundary :
+             { "usb", "shutdown", "close", "close-timeout", "revoke", "cancel", "failure" })
             QTest::newRow(boundary) << QString::fromLatin1(boundary);
     }
 
@@ -12793,7 +12814,7 @@ private slots:
             host.window()->prepareUsb([&] { ++handoffs; });
         else if (boundary == "shutdown")
             host.window()->prepareShutdown([&] { ++handoffs; });
-        else if (boundary == "close")
+        else if (boundary == "close" || boundary == "close-timeout")
             host.window()->close();
         else if (boundary == "revoke") {
             host.window()->revokeNativeReading();
@@ -12803,8 +12824,17 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(handoffs, 0);
         QCOMPARE(closed.count(), 0);
+        if (boundary == "close-timeout") {
+            // Export is still blocking the first close checkpoint.
+            QTRY_VERIFY_WITH_TIMEOUT(host.window()->findChild<QWidget *>("closeSaveError"), 10000);
+            QVERIFY(!host.window()->findChild<QPushButton *>("closeSaveQuit"));
+        }
         gate->released = true;
-        if (boundary == "close")
+        if (boundary == "close-timeout") {
+            QTRY_COMPARE(replies, 1);
+            host.window()->findChild<QPushButton *>("closeSaveRetry")->click();
+        }
+        if (boundary == "close" || boundary == "close-timeout")
             QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 10000);
         else {
             QTRY_VERIFY(!exporter->writing());

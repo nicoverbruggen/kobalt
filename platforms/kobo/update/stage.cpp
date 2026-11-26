@@ -95,7 +95,7 @@ bool stagePackage(QIODevice &archive, const QString &releases, const Package &re
         QCryptographicHash hash(QCryptographicHash::Sha256);
         while (!stream.finished() && stream.valid()) {
             if (available && !available()) {
-                error = QStringLiteral("Kobo storage is no longer available");
+                error = QStringLiteral("Device storage is no longer available");
                 return false;
             }
             const auto bytes = stream.next();

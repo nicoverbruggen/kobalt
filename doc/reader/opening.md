@@ -58,9 +58,9 @@ On Kobo, the first reading page after opening a book gets a full-screen refresh 
   - Mixed directions within a paragraph are accepted, but may render sideways, overlap or extend beyond the page. `vertical-lr`, sideways modes and legacy vertical declarations remain unsupported by the renderer; Kobalt opens these books and warns on affected displayed pages.
   - Language alone never selects vertical writing. Use a font with vertical glyphs, such as the bundled Noto Serif CJK.
 
-- If Kobalt cannot load an EPUB, it keeps the full-screen Kobalt view and shows a confirmation card titled “Couldn't open this book”. Choose “Try built-in reader” to let Kobo try the original opening request, or “Go back” to cancel.
+- If Kobalt cannot load an EPUB, it keeps the full-screen Kobalt view and shows a confirmation card titled “Couldn't open this book”. Choose “Try built-in reader” to let the device try the original opening request, or “Go back” to cancel.
 - Kobalt checks authorization again before continuing. A book with explicit protection metadata keeps the normal cover and progress-bar positions.
-- The completed bar has “Letting Kobo handle this book” and a redirect arrow above it, with “This book is protected” below. Kobalt continues automatically after three seconds. A remembered native route uses the same layout, with “This book uses Kobo's reader” below the bar.
+- The completed bar names the device, for example “Letting Kobo handle this book.” A redirect arrow appears above it and “This book is protected” below. Kobalt continues automatically after three seconds. For a remembered route, the line below names the built-in reader, for example “This book uses Kobo's reader.”
 - During handoff, a temporary copy of the splash covers the library while the native opener runs. The modal Kobalt window closes first, so native messages remain visible. The copy is removed when the native opener returns.
 - Protected routes and accepted “Try built-in reader” choices after a completed content rejection are remembered in memory until Nickel restarts. Authorization, resource-transfer and saved-position failures are not remembered.
 - Reopening an unchanged remembered book shows the handoff screen for three seconds without retrying Kobalt. Changing the book file invalidates its remembered route. “Go back” does not remember a failed opening. An unreadable file alone is not treated as proof of DRM.
@@ -73,7 +73,7 @@ On Kobo, the first reading page after opening a book gets a full-screen refresh 
   - The close never waits for Nickel's event thread, which runs with idle priority and can wait seconds for the processor while the device is busy, for example during a sync after a restart.
 - The reading page stays visible with input disabled while Kobalt waits.
   - If an ordinary close is still waiting after seven seconds, the reader offers Keep reading or Retry save and close. When Kobalt has already saved the place in the book and only Nickel's records wait, it also offers Close without waiting.
-  - That closes the book at once; Kobo's reading time and progress for that session might not be updated.
+  - That closes the book at once. Kobo’s reading time and progress or Tolino’s built-in reader progress might still be waiting to update.
 - Nickel's database can stay busy for a while after a restart or a USB connection, which is when this wait is most likely. An outstanding write can still finish.
 - Choosing Keep reading prevents a late reply from closing the book. Going to sleep during an ordinary close also cancels the close request. The pending save can finish in the background, and the reader accepts page turns on wake.
 - If the reading-time save fails, Kobalt makes one background retry once the reader is awake.

@@ -59,7 +59,7 @@ bool Download::get(QUrl url, QIODevice &sink, qint64 limit, QString &error,
             return false;
         }
         if (available && !available()) {
-            error = QStringLiteral("Kobo storage is no longer available");
+            error = QStringLiteral("Device storage is no longer available");
             return false;
         }
         QNetworkRequest request(url);
@@ -105,7 +105,7 @@ bool Download::get(QUrl url, QIODevice &sink, qint64 limit, QString &error,
         if (available) {
             QObject::connect(&storage, &QTimer::timeout, &loop, [&] {
                 if (!available()) {
-                    error = QStringLiteral("Kobo storage is no longer available");
+                    error = QStringLiteral("Device storage is no longer available");
                     reply->abort();
                 }
             });
@@ -285,7 +285,7 @@ bool Download::fetch(QIODevice &destination, QString &error, const Progress &pro
     QByteArray buffer(64 * 1024, '\0');
     while (!verified.sha256.isEmpty() && !destination.atEnd()) {
         if (available && !available()) {
-            error = QStringLiteral("Kobo storage is no longer available");
+            error = QStringLiteral("Device storage is no longer available");
             return false;
         }
         const auto count = destination.read(buffer.data(), buffer.size());

@@ -319,7 +319,7 @@ public:
             bar->setUpdatesEnabled(true);
     }
 
-    void showFallback(OpeningFallback state)
+    void showFallback(OpeningFallback state, const QString &brand)
     {
         if (!progress)
             prepareControls(qt::object({ { "dark_mode", property("reader_dark").toBool() },
@@ -334,9 +334,16 @@ public:
             setProgress(progress->maximum());
         redirect->setVisible(automatic);
         cancel->hide();
-        label->setText(automatic ? strings::get("opening.native") : strings::get("opening.failed"));
-        hint->setText(QLocale().toUpper(
-                strings::get(protectedBook ? "opening.protected" : "opening.remembered")));
+        if (automatic) {
+            label->setText(brand.isEmpty() ? strings::get("opening.native")
+                                           : strings::get("opening.native_brand").arg(brand));
+            const auto hintText = protectedBook ? strings::get("opening.protected")
+                    : brand.isEmpty()           ? strings::get("opening.remembered")
+                                      : strings::get("opening.remembered_brand").arg(brand);
+            hint->setText(QLocale().toUpper(hintText));
+        } else {
+            label->setText(strings::get("opening.failed"));
+        }
         hint->setVisible(automatic);
         showBrand();
         label->setVisible(automatic);
@@ -344,7 +351,7 @@ public:
             if (failureDialog)
                 failureDialog->hide();
         } else {
-            auto *dialog = failure();
+            auto *dialog = failure(brand);
             dialog->show();
             dialog->raise();
             dialog->setFocus();
@@ -531,19 +538,21 @@ private:
 
     // Most openings never fail. Laying out this card's text before the first
     // paint delayed every loading screen, so it is built on first use.
-    ui::ChoiceModal *failure()
+    ui::ChoiceModal *failure(const QString &brand)
     {
         if (failureDialog)
             return failureDialog;
-        failureDialog =
-                new ui::ChoiceModal(this,
-                                    { storageFailure ? strings::get("opening.storage_failed_detail")
-                                                     : strings::get("opening.failed_detail"),
-                                      storageFailure ? strings::get("opening.storage_failed")
-                                                     : strings::get("opening.failed"),
-                                      {} },
-                                    { strings::get("opening.go_back"), "openingBack" },
-                                    { strings::get("opening.try_native"), "openingNative" });
+        const auto detail = brand.isEmpty()
+                ? strings::get("opening.failed_detail")
+                : strings::get("opening.failed_detail_brand").arg(brand);
+        failureDialog = new ui::ChoiceModal(
+                this,
+                { storageFailure ? strings::get("opening.storage_failed_detail") : detail,
+                  storageFailure ? strings::get("opening.storage_failed")
+                                 : strings::get("opening.failed"),
+                  {} },
+                { strings::get("opening.go_back"), "openingBack" },
+                { strings::get("opening.try_native"), "openingNative" });
         failureDialog->setObjectName("openingFailure");
         connect(failureDialog->primaryButton(), &QPushButton::clicked, this, &QDialog::accept);
         connect(failureDialog->secondaryButton(), &QPushButton::clicked, this, &QDialog::reject);
@@ -660,10 +669,10 @@ public:
 
     QDialog *window() const override { return dialog; }
 
-    void showFallback(OpeningFallback state) override
+    void showFallback(OpeningFallback state, const QString &brand) override
     {
         if (dialog)
-            dialog->showFallback(state);
+            dialog->showFallback(state, brand);
     }
 
     void setCover(QImage cover) override
@@ -749,17 +758,30 @@ SaveErrorView::SaveErrorView(QWidget *parent)
     setObjectName("sleepSaveError");
 }
 
+namespace {
+QString closeNowDetail(ReaderBrand brand)
+{
+    switch (brand) {
+    case ReaderBrand::Kobo:
+        return strings::get("closing.close_now_detail_kobo");
+    case ReaderBrand::Tolino:
+        return strings::get("closing.close_now_detail_tolino");
+    default:
+        return strings::get("closing.close_now_detail");
+    }
+}
+} // namespace
+
 SaveErrorView::SaveErrorView(QWidget *parent, const QString &error, bool retried, Cause cause,
-                             bool savedLocally)
+                             bool savedLocally, ReaderBrand nativeBrand)
     : ui::ChoiceModal(
               parent,
               { strings::get(cause == Cause::TimedOut ? "closing.timeout_detail"
                                                       : "closing.failed_detail")
                         + (error.isEmpty() ? QString() : "\n\n" + error)
-                        + (retried ? "\n\n" + strings::get("closing.quit_warning")
-                                   : savedLocally
-                                   ? "\n\n" + strings::get("closing.close_now_detail")
-                                   : QString()),
+                        + (retried                ? "\n\n" + strings::get("closing.quit_warning")
+                                   : savedLocally ? "\n\n" + closeNowDetail(nativeBrand)
+                                                  : QString()),
                 strings::get(cause == Cause::TimedOut ? "closing.timeout" : "closing.failed"),
                 {} },
               { strings::get("closing.return"), "closeSaveReturn" },

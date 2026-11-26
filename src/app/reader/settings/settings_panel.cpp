@@ -3392,10 +3392,14 @@ void SettingsPanel::showDisabledFeatures()
     ui::DescribedOption *stats = nullptr, *activity = nullptr;
     for (const auto &entry : featureOptions) {
         const auto *key = features::keys[entry.feature];
-        auto *option = checklistOption(
-                card, QString("settingsDisableFeature_%1").arg(key), strings::get(entry.label),
-                strings::get((QByteArray(entry.label) + "_description").constData()),
-                options.isEmpty());
+        auto description = strings::get((QByteArray(entry.label) + "_description").constData());
+        if (entry.feature == features::Kosync) {
+            const auto brand = readerBrandName(inputs.brand);
+            if (!brand.isEmpty())
+                description += " " + strings::get("features.kosync_native_sync").arg(brand);
+        }
+        auto *option = checklistOption(card, QString("settingsDisableFeature_%1").arg(key),
+                                       strings::get(entry.label), description, options.isEmpty());
         auto presentation = option->presentation();
         presentation.leadingIndicator = false;
         option->setPresentation(presentation);

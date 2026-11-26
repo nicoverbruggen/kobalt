@@ -195,7 +195,7 @@ private:
         // Centre the radio dot and name under the preview. Labels share a
         // baseline so descenders do not lift a name above its neighbours.
         const QFont name = ui::interfaceFont(ui::metrics::text::secondary);
-        const QString label = SleepGallery::label(entry.design);
+        const QString label = SleepGallery::label(entry.design, gallery->brand_);
         const int dot = int(ui::metrics::settings::checkboxSize);
         const int spacing = ui::px(16);
         const auto cellArea = cell(slot);
@@ -231,12 +231,13 @@ private:
 
 SleepGallery::SleepGallery(QWidget *parent, QVector<Entry> entries, sleep::Design current,
                            const sleep::Snapshot &sample, QSize screen, sleep::NativePreview native,
-                           bool followReading)
+                           bool followReading, ReaderBrand brand)
     : ui::Panel(parent),
       entries_(std::move(entries)),
       current_(current),
       sample_(sample),
       native_(native),
+      brand_(brand),
       screen_(followReading ? screen
                             : QSize(qMin(screen.width(), screen.height()),
                                     qMax(screen.width(), screen.height()))),
@@ -323,8 +324,13 @@ SleepGallery::SleepGallery(QWidget *parent, QVector<Entry> entries, sleep::Desig
 
 SleepGallery::~SleepGallery() = default;
 
-QString SleepGallery::label(sleep::Design design)
+QString SleepGallery::label(sleep::Design design, ReaderBrand brand)
 {
+    if (design == sleep::Design::Stock) {
+        const auto name = readerBrandName(brand);
+        return name.isEmpty() ? strings::get("sleep.design_stock")
+                              : strings::get("sleep.design_stock_brand").arg(name);
+    }
     return strings::get(
             QStringLiteral("sleep.design_%1").arg(sleep::value(design)).toLatin1().constData());
 }

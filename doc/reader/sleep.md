@@ -35,7 +35,7 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
   - If the last book or its choice cannot be read, Kobalt uses the neutral screen until it can verify the choice. This requires Kobalt to remain installed and enabled; older builds and another reader do not apply the choice.
 
 - On Kobo and Tolino, Settings > System > Sleep screen while reading opens the Lock screen gallery. It shows four previews per page with the current book and reading progress. Tap a preview to save it and close the gallery.
-- The first page offers Use Kobo’s screen, Custom, Reading page and Bookmark.
+- The first page offers Use Kobo’s screen or Use Tolino’s screen, followed by Custom, Reading page and Bookmark. On Kindle, Custom comes first.
   - The setting also applies outside the reader, such as on Home and in My Books, when Kobalt opened Nickel's last-read book.
   - Kobalt then draws the screen at sleep or power-off from current data: the book's saved position for its status, Nickel's progress, title, author and full-size cover, and the wallpaper folder.
   - Nickel's progress matches My Books, also after reading the book in Nickel's own reader. While Nickel's own reader shows a book, Nickel keeps its own sleep screen.
@@ -50,7 +50,7 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
 - Bookmark is the default.
 - Bookmark, Card and Cover use Kobo's full-screen cached cover if available, then the cover embedded in the book. On Tolino, these designs try the embedded cover first because the cached image can show the title page. The image fits without cropping and empty space is black. If no cover is usable, Kobalt uses the reading page.
 - Reading page dims the current page. An unavailable or changing page uses Kobo's sleep screen. Menus and dialogs are omitted and clock slots show a lock icon.
-- Use Kobo's screen uses Nickel's normal image.
+- Use Kobo’s screen and Use Tolino’s screen both use the device’s built-in sleep image.
 
 - Seal, Stamp, Pill and Caption add status information to the full-screen cover. Pill omits the reading percentage when it is unavailable.
 - Widgets places a smaller cover above reading progress, today's reading time and the remaining time.
@@ -69,7 +69,7 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
   - Same screen for sleep and power off is on by default. Turn it off to edit a separate power-off screen with the Sleeping and Powered off buttons. Charging uses the sleeping screen.
   - A Custom screen with a hidden book keeps its status over the neutral background and leaves out its wallpaper and PNG.
 
-- Put PNG and JPEG wallpapers in `.adds/kobalt/wallpapers` on the Kobo drive.
+- On Kobo and Tolino, put PNG and JPEG wallpapers in `.adds/kobalt/wallpapers` on the device. Kindle has no wallpaper folder or wallpaper help button.
   - The question button in the editor's header explains this. Kobalt records the previous value when it adds its folder. Uninstall restores that value if the setting still matches what Kobalt wrote.
   - Kobalt adds `.adds/kobalt` to Nickel's `ExcludeSyncFolders` setting when it starts, so these images and the PNGs for PNG over text stay out of My Books. It keeps any exclusion that is already set, and does nothing when that already covers `.adds/kobalt`.
   - Removing Kobalt takes its part out again. The Background row has one stop for each file and a Random wallpaper stop before them. Random picks a file at random again after each wake, which can be the same one.

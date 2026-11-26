@@ -1308,6 +1308,7 @@ private:
     void recoverSleepSave();
     void clearPendingExit();
     void cancelExit();
+    bool closeCheckpointSaved = false;
     bool closeSaveRetried = false, closeWithoutSaving = false, releasingForUsb = false;
     quint64 closeRequest = 0;
     QElapsedTimer closeStage;

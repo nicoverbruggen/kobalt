@@ -246,10 +246,13 @@ void Reader::showExitSyncWait()
         return;
     dismissProgressChoice();
     exitProgress = ExitProgress::WaitingForSync;
-    auto *choice = new ui::ChoiceModal(
-            this, { strings::get("closing.sync_detail"), strings::get("closing.sync_title"), {} },
-            { strings::get("closing.local_only"), "exitLocalOnly" },
-            { strings::get("closing.wait_for_sync"), "exitWaitForSync" });
+    const auto brand = readerBrandName(services.brand);
+    const auto title = brand.isEmpty() ? strings::get("closing.sync_title")
+                                       : strings::get("closing.sync_title_brand").arg(brand);
+    auto *choice =
+            new ui::ChoiceModal(this, { strings::get("closing.sync_detail"), title, {} },
+                                { strings::get("closing.local_only"), "exitLocalOnly" },
+                                { strings::get("closing.wait_for_sync"), "exitWaitForSync" });
     syncDialog = choice;
     choice->setGeometry(rect());
     choice->dismissed = [this] { cancelExit(); };
@@ -1084,10 +1087,13 @@ void Reader::showSleepScreen()
         return;
     sessionTimeoutButton->setCaption(
             sessionTimeoutLabel(sessionTimeout::minutes(preferences)).toUpper());
-    sleepScreenButton->setCaption(
-            sleepScreenButton->isEnabled()
-                    ? SleepGallery::label(sleep::design(preferences)).toUpper()
-                    : strings::get("settings.unsupported_caption"));
+    const auto design = sleep::design(preferences);
+    QString caption;
+    if (!sleepScreenButton->isEnabled())
+        caption = strings::get("settings.unsupported_caption");
+    else if (design != sleep::Design::Stock || services.showStockSleepScreen)
+        caption = SleepGallery::label(design, services.brand).toUpper();
+    sleepScreenButton->setCaption(caption);
 }
 
 void Reader::closeSleepScreen()
@@ -1152,13 +1158,16 @@ void Reader::openSleepScreen()
     if (sleepGallery || sleepPopup)
         return;
     QVector<SleepGallery::Entry> entries;
-    for (const auto design : sleep::designs)
+    for (const auto design : sleep::designs) {
+        if (design == sleep::Design::Stock && !services.showStockSleepScreen)
+            continue;
         entries.append({ design, design != sleep::Design::Overlay || !sleepOverlay.isNull() });
+    }
     sleepGallery = new SleepGallery(this, entries, sleep::design(preferences), sleepPreviewSample(),
                                     page ? page->size() : size(),
                                     services.nativeSleepPreview ? services.nativeSleepPreview()
                                                                 : sleep::NativePreview{},
-                                    sleep::followsReading(preferences));
+                                    sleep::followsReading(preferences), services.brand);
     sleepGallery->setGeometry(general ? general->geometry() : rect());
     sleepGallery->followOrientationChanged = [this](bool checked,
                                                      storage::RecordWriter::Done done) {
@@ -1229,6 +1238,7 @@ void Reader::openSleepEditor(sleep::Design design)
         return;
     SleepEditor::Setup setup;
     setup.arrange = design != sleep::Design::Custom;
+    setup.wallpaperHelp = !services.sleepWallpaperDirectories.isEmpty();
     setup.custom = sleep::custom(preferences);
     setup.preset = sleepGallery->look(design);
     const auto status = sleep::statusDesign(setup.preset);

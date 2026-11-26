@@ -23975,9 +23975,13 @@ private slots:
     {
         QFETCH(int, preset);
         QFETCH(bool, dark);
+        QTemporaryDir wallpapers;
+        QVERIFY(wallpapers.isValid());
         const auto state = std::make_shared<test::SleepPresentationState>();
         Fixture fixture(dark, false, false, true, false, false,
-                        [state](ReaderHostServices &services) {
+                        [state, folder = wallpapers.path()](ReaderHostServices &services) {
+                            services.brand = ReaderBrand::Kobo;
+                            services.sleepWallpaperDirectories = { folder };
                             services.presentation = [state](QWidget *) {
                                 return std::make_unique<test::HostPresentation>(state);
                             };

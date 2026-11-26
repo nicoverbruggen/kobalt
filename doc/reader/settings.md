@@ -9,8 +9,8 @@ System starts with System integration, which contains Open books automatically i
   - Clearing the checkbox restores standby without a warning. The setting affects standby while reading, not the sleep screen, closing a book, USB export or shutdown.
 
 - On Kobo, the System tab sits above About.
-  - Open books automatically in Kobalt uses the same preference as Kobo's Reading settings. A change in either place appears when the other settings page opens. Turning it off keeps the current book open and uses Kobo's reader for future library openings.
-  - Turning it off in Kobalt asks first: Have Kobo open books by default? The dialog explains that a long press offers Read with Kobalt. Cancel, or closing Settings without an answer, keeps it on.
+  - Open books automatically in Kobalt uses the same preference as the device’s Reading settings. A change in either place appears when the other settings page opens. Turning it off keeps the current book open and uses the built-in reader for future library openings.
+  - Turning it off in Kobalt asks “Open books in the built-in reader by default?” The dialog explains that a long press offers Read with Kobalt. Cancel, or closing Settings without an answer, keeps it on.
   - Turning it on, and the switch in Kobo's Reading settings, apply without a question. A failed save keeps the previous selection.
 
 - Settings uses section headings within Display, Controls, Defaults, Styling and System. Defaults contains new-book choices, fallback fonts and Restore defaults. Styling contains text spacing, page breaks, book normalization and Book content. Dictionaries keeps its existing installed and available groups; About keeps its identity and version block.
@@ -108,7 +108,7 @@ System starts with System integration, which contains Open books automatically i
 
 - Bookmarks and annotations stay saved.
   - Existing highlighted text stays visible, but annotation controls are hidden. Bookmark ribbons, pins and corner taps are hidden with bookmarks. Hiding Stats also hides the elapsed-session message in the reading menu. Stats visibility does not change reading history or time estimates.
-  - KOSync is different: checking it cancels active sync work and stops manual, opening, periodic, sleep, wake and closing syncs. The account is retained. Kobo’s own sync is unaffected.
+  - KOSync is different: checking it cancels active sync work and stops manual, opening, periodic, sleep, wake and closing syncs. The account is retained. On Kobo and Tolino, the device’s own sync is unaffected.
 
 ## Light
 
@@ -126,7 +126,7 @@ System starts with System integration, which contains Open books automatically i
 - Other Android devices support screen brightness and, with a hardware-accelerated reader layer, software warmth. See [Screen brightness and warmth](android.md#screen-brightness-and-warmth).
 
 - Below the brightness and warmth controls, the Light panel offers Automatic brightness on Kobo devices with an ambient light sensor. It uses Nickel's saved sensor setting. Moving the brightness slider or swiping the left edge turns it off and stops any brightness animation already running. Cancelling a brightness gesture restores the original level and automatic-brightness setting.
-- On Kobo devices with adjustable warmth, Follow Kobo warmth schedule uses Nickel's saved automatic warmth setting, including when Kobalt opens for the first time. It follows the bedtime configured in Kobo settings. Manual warmth adjustments turn it off; checking it again resumes the schedule. Opening or closing the reader preserves the setting.
+- On Kobo and Tolino devices with adjustable warmth, Follow the device’s warmth schedule uses Nickel’s saved automatic warmth setting, including when Kobalt opens for the first time. It follows the bedtime configured in the device settings. Manual warmth adjustments turn it off; checking it again resumes the schedule. Opening or closing the reader preserves the setting.
 - Both options use the reader settings' checkbox and label size. A press on these options, or on Dark mode, does not fill the row gray; only the checkbox changes. They sit together in compact rows, with checkboxes on the left. A thin divider separates these options from the sliders and is hidden when neither option is supported.
 - Nickel keeps its normal sleep and power behavior.
 - The Light panel shows an italic edge-swipe tip with a hand icon above its controls when edge gestures are enabled. The tip sits in a light gray band across the panel, with space before the controls. The short hint fits on one line at six-inch widths.
@@ -152,7 +152,7 @@ System starts with System integration, which contains Open books automatically i
   - Settings > Controls > Swipe along edges to adjust frontlight turns both swipes off; they are on by default. Its description names only the swipes that the device supports.
   - Light commands are queued ahead of pending paints and use the latest finger position. The pop-up updates after a 150 ms pause in movement, so it can follow behind the actual light level during a continuous swipe.
   - The separate Show frontlight gesture pop-up checkbox is on by default. Turn it off to keep adjusting brightness and warmth without showing or clearing the pop-up. Successful gestures still save the level, and cancellation still restores the original level and automatic setting. This choice does not disable the gestures or change platform support.
-  - The Light panel changes brightness and warmth through Nickel's own settings. Moving the warmth slider turns automatic warmth off, like Nickel's slider does. Follow Kobo warmth schedule turns it back on; bedtime stays in Kobo settings.
+  - The Light panel changes brightness and warmth through Nickel's own settings. Moving the warmth slider turns automatic warmth off, like Nickel's slider does. Follow the device’s warmth schedule turns it back on. The device settings control bedtime.
 
 - System > Engine contains Rendering engine.
   - Its Hybrid and More accurate choices are layout modes of Blaze. Closing Settings after a change reloads the publication at the current reading position.

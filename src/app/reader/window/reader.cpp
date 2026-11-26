@@ -3390,6 +3390,7 @@ void Reader::finishExit()
     book->stopReading(true);
     setEnabled(false);
     closeStage.start();
+    closeCheckpointSaved = false;
     const auto request = ++closeRequest;
     // Invalidate this close attempt on timeout. A native write that has already
     // started still owns its completion and may have committed the reading time.
@@ -3435,6 +3436,7 @@ void Reader::saveExit(quint64 request)
             failExit(request);
             return;
         }
+        closeCheckpointSaved = true;
         if (exitProgress == ExitProgress::LocalOnly) {
             save(true, true, false);
             flushKosync([this, request] { finishExitSaved(request); },
@@ -3572,15 +3574,15 @@ void Reader::failExit(quint64 request, const QString &error, SaveErrorView::Caus
     setEnabled(true);
     if (closeSaveError)
         return;
-    // A close that only waits for the host's records can end without them:
-    // Kobalt has saved the place in the book.
+    // The reader can close once Kobalt has saved the place in the book.
     const bool savedLocally = exitProgress != ExitProgress::LocalOnly
-            && cause == SaveErrorView::Cause::TimedOut && !book->savesPending() && !annotationSaving
-            && !bookmarks->saving() && !highlights->saving();
+            && cause == SaveErrorView::Cause::TimedOut && closeCheckpointSaved
+            && !localStorageSavePending();
+    const auto nativeBrand = book->hasNativeProgress() ? services.brand : ReaderBrand::Other;
     auto *notice = new SaveErrorView(this, error,
                                      exitProgress != ExitProgress::LocalOnly && closeSaveRetried
                                              && cause == SaveErrorView::Cause::Failed,
-                                     cause, savedLocally);
+                                     cause, savedLocally, nativeBrand);
     closeSaveError = notice;
     notice->setObjectName("closeSaveError");
     notice->setGeometry(rect());

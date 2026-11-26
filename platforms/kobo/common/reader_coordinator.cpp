@@ -1030,7 +1030,7 @@ void ReaderCoordinator::fail(const QString &reason, kobalt::OpeningFallback stat
         const std::shared_ptr<kobalt::NativeOpening> retained(std::move(fallback));
         busy = true;
         watch();
-        run.loading->showFallback(state);
+        run.loading->showFallback(state, readerBrandName(readerBrand()));
         run.fallbackAlert = run.loading->window();
         kobalt::bindReaderFallback(
                 this, run.fallbackAlert,

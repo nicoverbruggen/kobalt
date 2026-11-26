@@ -34,6 +34,7 @@ public:
     {
         // False edits `custom`; true arranges `preset`.
         bool arrange = false;
+        bool wallpaperHelp = false;
         sleep::Custom custom{};
         sleep::Look preset{};
         // Arrange only: the position belongs to the open book.

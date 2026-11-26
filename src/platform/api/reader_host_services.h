@@ -104,6 +104,7 @@ struct ReaderHostServices
     QStringList sleepOverlayDirectories;
     // Optional host paths for user-supplied sleep wallpapers.
     QStringList sleepWallpaperDirectories;
+    bool showStockSleepScreen = true;
     // Optional live native preferences for the stock sleep-screen preview.
     std::function<sleep::NativePreview()> nativeSleepPreview;
     // Optional host reader-selection preference. Both callbacks are supplied

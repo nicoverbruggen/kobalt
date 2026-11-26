@@ -180,7 +180,7 @@
 "kosync.invalid_server" = "Enter an HTTP or HTTPS server URL without credentials, a query or a fragment.";
 "kosync.invalid_username" = "Enter a valid KOSync username.";
 "kosync.missing_password" = "Enter your KOSync password.";
-"kosync.native_sync" = "This book uses Kobo’s built-in sync system. KOSync is unavailable for this copy.";
+"kosync.native_sync" = "This book uses your device’s built-in sync. KOSync is unavailable for this copy.";
 "kosync.kobo_cloud" = "This book uses Kobo Cloud to sync reading progress. KOSync is unavailable for this copy.";
 "kosync.unavailable" = "Sync is unavailable for this book or account.";
 "kosync.position_error" = "This synced position could not be opened. Your position was kept and automatic sync was disabled.";
@@ -289,7 +289,7 @@
 "about.automatic_updates_off_detail" = "Only check when you tap “Check for updates now”.";
 "about.automatic_updates_detail" = "Check once a day when you open a book with Wi-Fi connected.";
 "about.available_title" = "An update for Kobalt is available";
-"about.available_notice" = "Kobalt %1 is available. Updating saves your reading progress and restarts your Kobo.";
+"about.available_notice" = "Kobalt %1 is available. Updating saves your reading progress and restarts your device.";
 "about.android_update_offer" = "Kobalt build %1 is available. Download the APK and confirm the update in Android.";
 "about.update_not_now" = "Not Now";
 "about.update_now" = "Update Now";
@@ -673,8 +673,8 @@
 "light_panel.system_brightness" = "Follow system brightness";
 "light_panel.system_brightness_description" = "Use Android's brightness setting. Manual adjustments are remembered for reading.";
 "light_panel.automatic_brightness_description" = "Uses the ambient light sensor. Manual adjustments turn this off.";
-"light_panel.automatic_warmth" = "Follow Kobo warmth schedule";
-"light_panel.automatic_warmth_description" = "Uses the bedtime set in Kobo settings. Manual warmth adjustments turn this off.";
+"light_panel.automatic_warmth" = "Follow the device’s warmth schedule";
+"light_panel.automatic_warmth_description" = "Uses the bedtime set in your device settings. Manual warmth adjustments turn this off.";
 "light_panel.brightness" = "Brightness";
 "light_panel.warmth" = "Warmth";
 "light_panel.swipe_hint" = "Swipe up or down along the edges for quick control.";
@@ -714,14 +714,17 @@
 "closing.quit" = "Quit without saving";
 "closing.quit_warning" = "Quitting now may lose unsaved progress or annotations.";
 "closing.close_now" = "Close without waiting";
-"closing.close_now_detail" = "Your place in this book is saved. If you close now, Kobo’s reading time and progress might not be updated.";
+"closing.close_now_detail" = "Your place in this book is saved.";
+"closing.close_now_detail_kobo" = "Your place in this book is saved. If you close now, Kobo’s reading time and progress might not be updated.";
+"closing.close_now_detail_tolino" = "Your place in this book is saved. If you close now, the built-in reader’s progress might not be updated.";
 "shutdown.shutting_down" = "Shutting down";
 "shutdown.restarting" = "Restarting";
 "shutdown.saving" = "Saving your progress first...";
-"closing.sync_title" = "Your Kobo is syncing";
+"closing.sync_title" = "Your device is syncing";
+"closing.sync_title_brand" = "Your %1 is syncing";
 "closing.wait_for_sync" = "Wait for sync to complete";
 "closing.waiting_for_sync" = "Waiting for sync to complete…";
-"closing.sync_detail" = "Kobalt will close when sync finishes. If Kobo has a different reading position, you can choose which one to keep. Tap outside this message to keep reading.";
+"closing.sync_detail" = "Kobalt will close when sync finishes. If the synced reading position differs from your current position, you can choose which one to keep. Tap outside this message to keep reading.";
 "closing.local_only" = "Exit without sending progress";
 "closing.return" = "Keep reading";
 
@@ -933,9 +936,9 @@
 "settings.mono_font" = "Monospace typeface";
 "settings.system" = "System";
 "settings.automatic_book_opening" = "Open books automatically in Kobalt";
-"settings.automatic_book_opening_description" = "Use Kobalt when opening supported books from your library. This is the same setting as in Kobo's Reading settings.";
-"settings.automatic_book_opening_off_title" = "Have Kobo open books by default?";
-"settings.automatic_book_opening_off_description" = "Books from your library will open in Kobo's built-in reader. To open a book in Kobalt, long-press it and choose Read with Kobalt.";
+"settings.automatic_book_opening_description" = "Use Kobalt when opening supported books from your library. You can also change this in your device’s Reading settings.";
+"settings.automatic_book_opening_off_title" = "Open books in the built-in reader by default?";
+"settings.automatic_book_opening_off_description" = "Books from your library will open in the built-in reader. To open a book in Kobalt, long-press it and choose Read with Kobalt.";
 "settings.automatic_book_opening_off" = "Use built-in reader";
 "settings.hide_book_on_sleep_screen" = "Hide this book while asleep";
 "settings.hide_book_on_sleep_screen_description" = "Keep the style and progress, but hide the cover and identifying text on sleep and power-off screens. Saved for this book only.";
@@ -1094,7 +1097,8 @@
 "sleep.letter_restart" = "Press the power button to start me again.";
 "sleep.letter_closing" = "Yours,";
 "sleep.gallery_title" = "Sleep and Power-Off Screen";
-"sleep.design_stock" = "Use Kobo’s screen";
+"sleep.design_stock" = "Use the built-in sleep screen";
+"sleep.design_stock_brand" = "Use %1’s screen";
 "sleep.design_bookmark" = "Bookmark";
 "sleep.design_card" = "Card";
 "sleep.design_cover" = "Cover only";
@@ -1126,7 +1130,7 @@
 "sleep.status_random" = "Random status";
 "sleep.wallpaper_random" = "Random wallpaper";
 "sleep.wallpaper_help_title" = "Wallpapers";
-"sleep.wallpaper_help" = "Did you know you can use your own wallpapers? Copy PNG or JPEG images to .adds/kobalt/wallpapers on your Kobo. Each image becomes a step in the Background row, and Random wallpaper picks a different one every time your Kobo sleeps.";
+"sleep.wallpaper_help" = "Copy PNG or JPEG images to .adds/kobalt/wallpapers on your device. Choose an image in Background, or select Random wallpaper to pick an image at random each time your device sleeps.";
 /* Arguments: %1 position, %2 count */
 "sleep.step_count" = "%1 of %2";
 /* Arguments: %1 sleep screen name */
@@ -1506,16 +1510,19 @@
 "activity.phrase_next" = "%1 more to reach %2.";
 "activity.phrase_all" = "You've reached every milestone.";
 
-"opening.native" = "Letting Kobo handle this book";
+"opening.native" = "Opening in the built-in reader";
+"opening.native_brand" = "Letting %1 handle this book";
 "opening.protected" = "This book is protected";
 "opening.failed" = "Couldn't open this book";
-"opening.failed_detail" = "Kobalt couldn't read this EPUB. You can try opening it in Kobo's built-in reader.";
+"opening.failed_detail" = "Kobalt couldn't read this EPUB. You can try opening it in the built-in reader.";
+"opening.failed_detail_brand" = "Kobalt couldn't read this EPUB. You can try opening it in %1's built-in reader.";
 "opening.storage_failed" = "Kobalt can't use its saved data";
 "opening.storage_failed_detail" = "Kobalt couldn't read its saved data or move it to a backup. The storage may be failing. Repair the file system or reset the device. Kobalt will close now.";
 "opening.try_native" = "Try built-in reader";
 "opening.go_back" = "Go back";
 
-"opening.remembered" = "This book uses Kobo's reader";
+"opening.remembered" = "This book uses the built-in reader";
+"opening.remembered_brand" = "This book uses %1's reader";
 "recovery.title" = "Saved Data Reset";
 "benchmark.finished" = "Benchmark finished";
 "benchmark.failed" = "Benchmark failed";
@@ -1524,7 +1531,7 @@
 "benchmark.first_failure_reason" = "The first failure was %1: %2.";
 "benchmark.not_saved" = "The results could not be saved.";
 "benchmark.no_scenarios" = "No scenarios ran. Check the scenario file and its filter.";
-"benchmark.connect" = "Connect the Kobo to a computer and open %1 to see the results.";
+"benchmark.connect" = "Connect your device to a computer and open %1 to see the results.";
 "recovery.settings" = "Kobalt's settings could not be used, so the defaults are back in use.";
 "recovery.sync_account" = "The sync account could not be used. Sign in again to keep syncing.";
 "recovery.database" = "Kobalt's reading positions, bookmarks and annotations could not be used. Kobalt started again with empty saved data.";
@@ -1917,8 +1924,8 @@
 
 "kosync.sideload_copy" = "To use KOSync, download a DRM-free copy of the book and add it to your device separately.";
 "kosync.learn_more" = "Learn More";
-"kosync.learn_more_title" = "Kobo Sync and KOSync";
-"kosync.learn_more_description" = "Kobo-managed books use Kobo’s built-in sync, even when the file has no DRM. Kobalt leaves their progress syncing to Kobo.\n\nKOSync is a separate service for KOReader and Kobalt. To use it for this title, add a DRM-free copy to your device as a separate sideloaded book and open that copy.\n\nUse the same book file on every device. Only reading progress is synced; books, bookmarks and annotations are not transferred.";
+"kosync.learn_more_title" = "Built-in sync and KOSync";
+"kosync.learn_more_description" = "If a book uses built-in sync, your device handles its reading progress. This applies to books without DRM too.\n\nKOSync is a separate service for KOReader and Kobalt. To use it for this title, add a DRM-free copy to your device as a separate sideloaded book and open that copy.\n\nUse the same book file on every device. Only reading progress is synced; books, bookmarks and annotations are not transferred.";
 
 "kosync.device_name" = "Device name";
 "kosync.device_name_title" = "Device Name";
@@ -2061,7 +2068,8 @@
 "features.bookmarks" = "Bookmarks";
 "features.bookmarks_description" = "Hides bookmark controls, ribbons and pinned shortcuts. Saved bookmarks are kept.";
 "features.kosync" = "KOSync";
-"features.kosync_description" = "Stops KOSync and hides its controls. Your saved account is kept. Kobo’s own sync is unaffected.";
+"features.kosync_description" = "Stops KOSync and hides its controls. Your saved account is kept.";
+"features.kosync_native_sync" = "%1’s own sync is unaffected.";
 "text_presets.title" = "Text presets";
 "text_presets.gallery_title" = "Text Presets";
 "text_presets.example_kobalt" = "Kobalt";

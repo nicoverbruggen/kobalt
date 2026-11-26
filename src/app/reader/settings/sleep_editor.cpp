@@ -241,7 +241,7 @@ SleepEditor::SleepEditor(QWidget *parent, Setup setup) : ui::Panel(parent), setu
     title->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
     ui::readerStyle(title, ui::styles::brand(chrome::titleText) + "background:transparent;");
     headingRows->addWidget(title, 1);
-    if (!setup_.arrange) {
+    if (!setup_.arrange && setup_.wallpaperHelp) {
         // Where wallpapers come from, explained on request rather than in a
         // line that crowds the controls.
         help_ = new ui::CellButton(ui::ControlIcon::Question, heading);

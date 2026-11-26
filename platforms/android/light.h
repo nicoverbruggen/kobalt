@@ -43,11 +43,13 @@ public:
 
     int warmthStep() const override { return 1; }
 
+    bool hasFineWarmthAdjustment() const override { return device(3, 6, 0) == 1; }
+
     bool automaticWarmth() const override { return false; }
 
     int setWarmth(int value) override { return device(2, 6, value); }
 
-    bool saveWarmth() override { return read(6) >= 0; }
+    bool saveWarmth() override { return device(6, 6, 0) == 1; }
 
     bool setAutomaticWarmth(bool) override { return false; }
 

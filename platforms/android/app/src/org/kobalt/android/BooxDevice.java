@@ -11,8 +11,12 @@ final class BooxDevice {
     private Method read, maximum, write;
     private boolean available;
 
+    static boolean isOnyx() {
+        return "ONYX".equalsIgnoreCase(Build.MANUFACTURER) || "ONYX".equalsIgnoreCase(Build.BRAND);
+    }
+
     BooxDevice() {
-        if (!"ONYX".equalsIgnoreCase(Build.MANUFACTURER) && !"ONYX".equalsIgnoreCase(Build.BRAND)) return;
+        if (!isOnyx()) return;
         try {
             if (!HiddenApiBypass.addHiddenApiExemptions("Landroid/onyx/")) return;
             Class<?> controller = Class.forName("android.onyx.hardware.DeviceController");

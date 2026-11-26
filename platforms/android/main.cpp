@@ -618,16 +618,15 @@ private:
 int main(int argc, char **argv)
 {
     FontCopies copies;
-    // BOOX attaches refresh metadata to Surface buffers. Qt otherwise uses
-    // a TextureView when the embedded library creates another Qt window first.
+    // BOOX attaches refresh metadata to Surface buffers. Elsewhere, use
+    // TextureViews from the first window so Android can tint the reader layers.
     const auto onyx = [](const char *field) {
         return QJniObject::getStaticObjectField("android/os/Build", field, "Ljava/lang/String;")
                        .toString()
                        .compare(QStringLiteral("ONYX"), Qt::CaseInsensitive)
                 == 0;
     };
-    if (onyx("MANUFACTURER") || onyx("BRAND"))
-        qputenv("QT_ANDROID_SURFACE_CONTAINER_TYPE", "0");
+    qputenv("QT_ANDROID_SURFACE_CONTAINER_TYPE", onyx("MANUFACTURER") || onyx("BRAND") ? "0" : "1");
     QApplication app(argc, argv);
     app.setApplicationName("Kobalt");
     app.setOrganizationName("Kobalt");

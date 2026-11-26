@@ -27,6 +27,8 @@ public:
     virtual int warmthMaximum() const = 0;
     virtual int warmthStep() const = 0;
 
+    virtual bool hasFineWarmthAdjustment() const { return false; }
+
     virtual bool hasAutomaticWarmth() const { return hasWarmth(); }
 
     virtual bool automaticWarmth() const = 0;

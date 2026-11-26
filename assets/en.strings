@@ -759,7 +759,9 @@
 "settings.light_gesture_feedback_description" = "Show the level after a pause in swiping. Turn off to adjust the light without a pop-up or its cleanup refresh.";
 "reader.edge_light" = "Swipe along edges to adjust frontlight";
 "reader.edge_brightness" = "Swipe along the left edge to adjust brightness";
+"reader.edge_brightness_and_warmth" = "Adjust light with edge swipes";
 "settings.brightness_gesture_feedback" = "Show brightness gesture pop-up";
+"settings.brightness_and_warmth_gesture_feedback" = "Show light gesture pop-up";
 "reader.enable_page_animations" = "Page turn animations";
 "reader.exit" = "Exit Kobalt";
 "reader.fail_next_native_save" = "Fail next native save";

@@ -5549,20 +5549,38 @@ void buttonMapping(Fixture &fixture, const QString &name, bool volume)
     QVERIFY(fixture.press("settingsClose"));
 }
 
-void checkAndroidBrightness(int preset, bool dark, bool screenshots = false)
+void checkAndroidBrightness(int preset, bool dark, bool supportsWarmth, bool screenshots = false)
 {
     struct State
     {
         int level = 40;
+        int warmth = 30, savedWarmth = -1;
         bool system = true;
     };
 
     auto state = std::make_shared<State>();
-    Fixture fixture(dark, false, false, true, false, false, [state](ReaderHostServices &services) {
+    Fixture fixture(dark, false, false, true, false, false, [=](ReaderHostServices &services) {
         services.showNativeReaderOptions = false;
         services.lightAvailable = [] { return true; };
-        services.light = [state](QWidget *) {
-            return std::make_unique<android::Light>([state](int op, int type, int value) {
+        services.light = [=](QWidget *) {
+            return std::make_unique<android::Light>([=](int op, int type, int value) {
+                if (type == 6 && supportsWarmth) {
+                    switch (op) {
+                    case 0:
+                        return state->warmth;
+                    case 1:
+                        return 100;
+                    case 2:
+                        return state->warmth = value;
+                    case 3:
+                        return 1;
+                    case 6:
+                        state->savedWarmth = state->warmth;
+                        return 1;
+                    default:
+                        return -1;
+                    }
+                }
                 if (type != 7)
                     return -1;
                 switch (op) {
@@ -5596,13 +5614,27 @@ void checkAndroidBrightness(int preset, bool dark, bool screenshots = false)
     QTRY_COMPARE(opened.count(), 1);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     openPrologueBody(fixture);
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QVERIFY(page && page->brightnessEdge);
+    QCOMPARE(page->warmthEdge, supportsWarmth);
+    if (!screenshots && supportsWarmth) {
+        QVERIFY(page->lightStarted(true));
+        page->lightChanged(.02);
+        QCoreApplication::sendPostedEvents(fixture.window.readerWindow());
+        QCOMPARE(state->warmth, 33);
+        page->lightFinished(false);
+        QCOMPARE(state->warmth, 30);
+        QCOMPARE(state->savedWarmth, -1);
+        QVERIFY(state->system);
+    }
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("navigationLight"));
     QTRY_VERIFY(fixture.visible("lightPanel"));
     auto *option = qobject_cast<QCheckBox *>(fixture.widget("automaticBrightness"));
     QVERIFY(option && option->isVisible() && option->isChecked());
     QCOMPARE(option->text(), QString("Follow system brightness"));
-    QVERIFY(!fixture.visible("warmth"));
+    QCOMPARE(fixture.visible("warmth"), supportsWarmth);
+    QVERIFY(!fixture.visible("automaticWarmth"));
     auto *panel = fixture.widget("lightPanel");
     QVERIFY(fixture.window.readerWindow()->rect().contains(panel->geometry()));
     for (const char *name : { "brightness", "automaticBrightness", "lightDarkMode" }) {
@@ -5612,18 +5644,43 @@ void checkAndroidBrightness(int preset, bool dark, bool screenshots = false)
     const auto name = screenshotVariant(preset, dark);
     if (screenshots)
         QVERIFY(capture(fixture, name + "-android-brightness"));
+    if (supportsWarmth) {
+        auto *warmth = qobject_cast<QSlider *>(fixture.widget("warmth"));
+        QVERIFY(warmth && warmth->visibleRegion().boundingRect().contains(warmth->rect()));
+        QVERIFY(fixture.press("warmthMore"));
+        QCOMPARE(state->savedWarmth, 31);
+        QCOMPARE(warmth->value(), 31);
+        if (!screenshots) {
+            const int inset = ui::metrics::control::sliderInset;
+            const int span = warmth->width() - 2 * inset;
+            const int y = warmth->rect().center().y();
+            const QPoint start(inset + qRound(span * .31), y);
+            const QPoint end(inset + qRound(span * .34), y);
+            QTest::mousePress(warmth, Qt::LeftButton, Qt::NoModifier, start);
+            QTest::mouseMove(warmth, end);
+            QCOMPARE(state->warmth, 34);
+            QCOMPARE(state->savedWarmth, 31);
+            QTest::mouseRelease(warmth, Qt::LeftButton, Qt::NoModifier, end);
+            QCOMPARE(state->savedWarmth, 34);
+            QCOMPARE(warmth->value(), 34);
+        }
+        QCOMPARE(state->level, 40);
+        QVERIFY(state->system && option->isChecked());
+    }
     QVERIFY(fixture.press("brightnessMore"));
     QVERIFY(!state->system && state->level > 40);
     QVERIFY(!option->isChecked());
     QVERIFY(fixture.press("automaticBrightness"));
     QVERIFY(state->system && option->isChecked());
+    QCOMPARE(state->warmth, supportsWarmth ? (screenshots ? 31 : 34) : 30);
     QVERIFY(fixture.press("navigationLight"));
     QVERIFY(fixture.press("readingMenuSettings"));
     QVERIFY(fixture.press("settingsControls"));
     QVERIFY(revealSettingsOption(fixture, "settingsEdgeLight"));
     auto *edge = qobject_cast<QCheckBox *>(fixture.widget("settingsEdgeLight"));
     QVERIFY(edge && edge->isEnabled());
-    QCOMPARE(edge->text(), QString("Swipe along the left edge to adjust brightness"));
+    QCOMPARE(edge->text(), supportsWarmth ? QString("Adjust light with edge swipes")
+                                         : QString("Swipe along the left edge to adjust brightness"));
     if (screenshots)
         capturePages(fixture, name + "-android-brightness-controls", "settingsOptions");
     QVERIFY(fixture.press("settingsSystem"));
@@ -15083,14 +15140,14 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(!fixture.window.findChild<QWidget *>("settingsRendering_fast"));
     }
 
-    // Checks that turning automatic opening off in Kobalt asks first and turning it on does not.
     void settingsAndroidBrightness_data() { screenshotVariants(); }
 
     void settingsAndroidBrightness()
     {
         QFETCH(int, preset);
         QFETCH(bool, dark);
-        checkAndroidBrightness(preset, dark);
+        checkAndroidBrightness(preset, dark, false);
+        checkAndroidBrightness(preset, dark, true);
     }
 
     void settingsAutomaticOpening()
@@ -20767,7 +20824,7 @@ private slots:
     {
         QFETCH(int, preset);
         QFETCH(bool, dark);
-        checkAndroidBrightness(preset, dark, true);
+        checkAndroidBrightness(preset, dark, true, true);
     }
 
     void resourceFolders_data() { screenshotVariants(); }

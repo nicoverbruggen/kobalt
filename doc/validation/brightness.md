@@ -8,4 +8,6 @@ These native checks do not verify firmware light persistence or physical e-ink r
 
 The Light panel keeps compact described-row padding so its controls fit between the toolbar and navigation in phone landscape. The dark-mode shortcut gallery check verifies the panel bounds and complete control visibility.
 
-`model.android-light` exercises the Android adapter’s gesture commit and cancellation, restoration of system policy, repeated gesture updates and BOOX command routing. The Android Gradle unit tests exercise window brightness state, persistence callbacks, follow-system selection, invalid saved values and unsupported warmth. They do not verify Android window attributes or actual screen output on hardware.
+`model.android-light` exercises Android light command routing. The Android Gradle unit tests cover brightness and warmth state. The desktop Android brightness gallery shows the Light panel and Controls settings with simulated Android capabilities.
+
+To validate the tint on Android, open a book on an LCD or OLED device. Change the Warmth slider and swipe the right edge, then cancel a swipe. Change brightness and enable Follow system brightness with warmth applied. Return to the Library, reopen the book, and repeat after a cold start. Check a rotated page and dark mode. Confirm that the Library and system UI use their normal colours, and check BOOX separately for its native frontlight and refresh.

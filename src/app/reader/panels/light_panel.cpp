@@ -109,11 +109,13 @@ LightPanel::LightPanel(LightControls &light, QWidget *parent)
                                      strings::get("light_panel.brightness"), "brightnessLess",
                                      "brightnessMore", 0, 100, 1, {}, {}, "%");
     brightnessSlider->setMarkers({ 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 });
+    const bool fineWarmth = light.hasFineWarmthAdjustment();
     warmthSlider =
             ui::sliderRow(this, rows, "warmth", "warmthValue", strings::get("light_panel.warmth"),
-                          "warmthLess", "warmthMore", 0, 100, 10, {}, {}, "%");
+                          "warmthLess", "warmthMore", 0, 100, fineWarmth ? 1 : 10, {}, {}, "%");
     warmthSlider->setMarkers({ 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 },
-                             ui::SettingSlider::MarkerMode::Stops);
+                             fineWarmth ? ui::SettingSlider::MarkerMode::Positions
+                                        : ui::SettingSlider::MarkerMode::Stops);
     brightnessValue = findChild<QLabel *>("brightnessValue");
     warmthValue = findChild<QLabel *>("warmthValue");
     warmthRow = ui::controlRowOf(warmthSlider);
@@ -306,8 +308,10 @@ void LightPanel::refreshValues()
     if (warmth) {
         if (!warmthSlider->interacting()) {
             const int minimum = light.warmthMinimum(), range = light.warmthMaximum() - minimum;
-            const int percent =
-                    range > 0 ? qRound(10.0 * (light.warmth() - minimum) / range) * 10 : 0;
+            const int step = warmthSlider->singleStep();
+            const int percent = range > 0
+                    ? qRound((100.0 / step) * (light.warmth() - minimum) / range) * step
+                    : 0;
             warmthSlider->setValue(qBound(0, percent, 100));
         }
         // setValue does not emit when the current value is unchanged.

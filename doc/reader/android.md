@@ -45,10 +45,14 @@ Reading time pauses when Android puts the app to sleep or it becomes inactive. I
   - Each font is limited to 100 MiB and each dictionary file to 512 MiB. A working copy is limited to 1 GiB. If a folder exceeds these limits or copying fails, Kobalt retains its previous successful copy.
   - Oversized SVG files are retained as rejected names for the custom-icon warning. The first refresh needs enough free app storage for the selected files; a changed snapshot temporarily needs space for both copies.
 
-## Screen brightness
+## Screen brightness and warmth
 
 - On ordinary Android devices, swipe up or down along the left edge while reading to adjust screen brightness.
   - The Light panel also has a brightness slider. Manual changes turn off Follow system brightness and save the level for later reading sessions. Follow system brightness restores Android’s brightness policy, including its adaptive brightness setting. This choice is remembered too.
   - The Library follows system brightness. Kobalt does not change the device’s global brightness setting or request permission to modify system settings. Compatible BOOX devices retain their native frontlight controls.
 
 - A cancelled brightness gesture restores the level and system policy from before the gesture. The percentage shown while following the system comes from Android’s configured brightness setting; adaptive brightness can change the actual screen output. Settings on Android omits Open books automatically, which selects Kobalt or Nickel on Kobo.
+
+- When the reader uses a hardware-accelerated Android texture layer, the Light panel also has a Warmth slider. The slider and right-edge swipe adjust warmth in 1% increments. Kobalt saves completed adjustments for the next reading session and restores the previous level when a gesture is cancelled.
+  - Warmth at 0% uses the original colours. Higher levels tint the page, images and reader controls. The tint applies only while reading. Android's Night Light and the reader's brightness setting are independent. Warm colours can appear dimmer at the same brightness setting.
+  - BOOX devices use their native frontlight controls when available. Android does not reliably identify the physical panel technology, so the software control checks the render layer rather than the panel type.

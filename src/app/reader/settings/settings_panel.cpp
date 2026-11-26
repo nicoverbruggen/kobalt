@@ -916,23 +916,28 @@ void SettingsPanel::buildControls(QWidget *controlsPage)
                            strings::get("settings.minimal_annotation_mode"),
                            strings::get("settings.minimal_annotation_mode_description"));
     minimalAnnotationOption->hide();
+    const bool screenWarmth = inputs.screenBrightness && inputs.warmthSupported;
     section(controlsPage, controlsRows, "settingsControlsLightHeading",
-            strings::get(inputs.screenBrightness ? "light_panel.brightness"
-                                                 : "settings.section_frontlight"));
+            strings::get(screenWarmth                      ? "reader.brightness_and_warmth"
+                                 : inputs.screenBrightness ? "light_panel.brightness"
+                                                           : "settings.section_frontlight"));
     const bool lightSupported = inputs.lightSupported;
-    edgeLightOption = settingsOption(
-            controlsPage, "settingsEdgeLight",
-            strings::get(inputs.screenBrightness ? "reader.edge_brightness" : "reader.edge_light"),
-            !lightSupported ? strings::get("settings.unsupported_description")
-                    : inputs.warmthSupported
-                    ? strings::get("settings.edge_light_description")
-                    : strings::get("settings.edge_brightness_description"));
+    edgeLightOption =
+            settingsOption(controlsPage, "settingsEdgeLight",
+                           strings::get(screenWarmth ? "reader.edge_brightness_and_warmth"
+                                                : inputs.screenBrightness ? "reader.edge_brightness"
+                                                                          : "reader.edge_light"),
+                           !lightSupported ? strings::get("settings.unsupported_description")
+                                   : inputs.warmthSupported
+                                   ? strings::get("settings.edge_light_description")
+                                   : strings::get("settings.edge_brightness_description"));
     edgeLightOption->setEnabled(lightSupported);
     controlsRows->addWidget(edgeLightOption);
     lightGestureFeedbackOption = settingsOption(
             controlsPage, "settingsLightGestureFeedback",
-            strings::get(inputs.screenBrightness ? "settings.brightness_gesture_feedback"
-                                                 : "settings.light_gesture_feedback"),
+            strings::get(screenWarmth ? "settings.brightness_and_warmth_gesture_feedback"
+                                 : inputs.screenBrightness ? "settings.brightness_gesture_feedback"
+                                                           : "settings.light_gesture_feedback"),
             strings::get("settings.light_gesture_feedback_description"));
     lightGestureFeedbackOption->setEnabled(lightSupported);
     controlsRows->addWidget(lightGestureFeedbackOption);

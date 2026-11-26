@@ -123,6 +123,8 @@ System starts with System integration, which contains Open books automatically i
   - Edge gestures use the same setting as other platforms: swipe the left edge for brightness or the right edge for warmth. Cancelled brightness drags restore the original raw level. BOOX automatic light schedules are not exposed.
   - Regional refresh requests use REGAL for light-background text turns, GU for other partial updates and GC for requested cleanup. Physical refresh quality and unchanged header/footer behavior depend on the firmware and need device validation.
 
+- Other Android devices support screen brightness and, with a hardware-accelerated reader layer, software warmth. See [Screen brightness and warmth](android.md#screen-brightness-and-warmth).
+
 - Below the brightness and warmth controls, the Light panel offers Automatic brightness on Kobo devices with an ambient light sensor. It uses Nickel's saved sensor setting. Moving the brightness slider or swiping the left edge turns it off and stops any brightness animation already running. Cancelling a brightness gesture restores the original level and automatic-brightness setting.
 - On Kobo devices with adjustable warmth, Follow Kobo warmth schedule uses Nickel's saved automatic warmth setting, including when Kobalt opens for the first time. It follows the bedtime configured in Kobo settings. Manual warmth adjustments turn it off; checking it again resumes the schedule. Opening or closing the reader preserves the setting.
 - Both options use the reader settings' checkbox and label size. A press on these options, or on Dark mode, does not fill the row gray; only the checkbox changes. They sit together in compact rows, with checkboxes on the left. A thin divider separates these options from the sliders and is hidden when neither option is supported.
@@ -137,16 +139,16 @@ System starts with System integration, which contains Open books automatically i
 - The page that you read after you close the panel follows real page breaks, so it can start a few lines earlier.
   - The copy does not appear when the space between the toolbar and the panel is too short for a readable page, such as on a phone in landscape. A tap in its space reaches the page and closes the panel.
 
-- The Light tab is shown only when the host can control the frontlight. Android has no Light tab.
+- The Light tab is shown when the host can control brightness.
 
 - A vertical swipe along the left edge changes brightness.
   - On devices with adjustable warmth, a vertical swipe along the right edge changes warmth, and turns off automatic warmth like Nickel's slider does.
   - Each edge zone is 13% of the page width, as in Nickel's reader.
     - Both swipes follow the finger at a constant rate: a third of the page height changes half the light range.
-    - Brightness changes round to the nearest whole percentage point, with half steps rounded away from zero in both directions on Qt5 and Qt6. Warmth swipes snap to 10% levels, using the nearest supported hardware step when a level is not available.
+    - Brightness and Android software warmth changes round to the nearest whole percentage point, with half steps rounded away from zero in both directions on Qt5 and Qt6. Hardware warmth swipes snap to 10% levels, using the nearest supported hardware step when a level is not available.
   - A popover with a three-pixel border at 300 ppi, scaled to the screen density, on every side shows the percentage and a bulb for brightness or a sun for warmth. The bulb fill follows brightness, with rays added at 30%, 50% and 80%. The warmth rays grow from dots at zero and become thicker at 80%.
   - After release, the final percentage stays visible for at least 1.5 seconds. Its removal requests one full-screen refresh to clear the frame from the page. Cancelling restores the original level and clears the frame with the same refresh.
-  - These swipes require host frontlight support; compatible BOOX Android hosts also support them.
+  - Brightness and warmth swipes each require support for their respective control.
   - Settings > Controls > Swipe along edges to adjust frontlight turns both swipes off; they are on by default. Its description names only the swipes that the device supports.
   - Light commands are queued ahead of pending paints and use the latest finger position. The pop-up updates after a 150 ms pause in movement, so it can follow behind the actual light level during a continuous swipe.
   - The separate Show frontlight gesture pop-up checkbox is on by default. Turn it off to keep adjusting brightness and warmth without showing or clearing the pop-up. Successful gestures still save the level, and cancellation still restores the original level and automatic setting. This choice does not disable the gestures or change platform support.

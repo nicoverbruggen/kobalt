@@ -60,10 +60,13 @@ public class KobaltActivity extends QtActivity {
     private final PickerDelivery picker = new PickerDelivery();
     private BooxDevice boox;
     private ScreenBrightness screenBrightness;
+    private ScreenWarmth screenWarmth;
+    private final ScreenWarmthLayer warmthLayer = new ScreenWarmthLayer();
+    private volatile boolean warmthAvailable;
     private boolean nativeLight;
     private volatile int systemBrightness = 50;
     private ContentObserver brightnessObserver;
-    private final ExecutorService brightnessWriter = Executors.newSingleThreadExecutor();
+    private final ExecutorService lightWriter = Executors.newSingleThreadExecutor();
     private BooxRefresh booxRefresh;
     private boolean resumed;
     private boolean reading = false, libraryDark = false;
@@ -120,10 +123,21 @@ public class KobaltActivity extends QtActivity {
         catch (ClassCastException error) { savedBrightness = -1; }
         screenBrightness = new ScreenBrightness(savedBrightness, () -> systemBrightness,
                 () -> runOnUiThread(this::applyScreenBrightness),
-                level -> brightnessWriter.execute(() -> {
+                level -> lightWriter.execute(() -> {
                     if (!brightness.edit().putInt("level", level).commit())
                         Log.w("KobaltBrightness", "Could not save screen brightness");
                 }));
+        if (!BooxDevice.isOnyx()) {
+            SharedPreferences warmth = getSharedPreferences("screen-warmth", MODE_PRIVATE);
+            int savedWarmth;
+            try { savedWarmth = warmth.getInt("level", 0); }
+            catch (ClassCastException error) { savedWarmth = 0; }
+            screenWarmth = new ScreenWarmth(savedWarmth, () -> runOnUiThread(this::applyScreenWarmth),
+                    level -> lightWriter.execute(() -> {
+                        if (!warmth.edit().putInt("level", level).commit())
+                            Log.w("KobaltWarmth", "Could not save screen warmth");
+                    }));
+        }
         booxRefresh = new BooxRefresh();
         super.onCreate(state);
         brightnessObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
@@ -133,6 +147,8 @@ public class KobaltActivity extends QtActivity {
                 Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS), false, brightnessObserver);
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
         View decor = getWindow().getDecorView();
+        if (screenWarmth != null)
+            decor.getViewTreeObserver().addOnGlobalLayoutListener(this::applyScreenWarmth);
         HashSet<WindowInsetsAnimation> barAnimations = new HashSet<>();
         if (Build.VERSION.SDK_INT >= 30) {
             decor.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
@@ -241,6 +257,7 @@ public class KobaltActivity extends QtActivity {
     }
     private void immersive() {
         applyScreenBrightness();
+        applyScreenWarmth();
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             WindowInsetsController controller = getWindow().getInsetsController();
@@ -286,6 +303,7 @@ public class KobaltActivity extends QtActivity {
         super.onResume();
         readSystemBrightness();
         applyScreenBrightness();
+        applyScreenWarmth();
         resumed = true;
         KosyncWork.setActive(this, true);
     }
@@ -305,13 +323,30 @@ public class KobaltActivity extends QtActivity {
         attributes.screenBrightness = reading ? screenBrightness.override() : -1.0f;
         getWindow().setAttributes(attributes);
     }
+    private void applyScreenWarmth() {
+        if (screenWarmth == null || isDestroyed()) return;
+        warmthAvailable = warmthLayer.apply(getWindow().getDecorView(),
+                reading ? screenWarmth.level() : 0);
+    }
+
     private void readSystemBrightness() {
         systemBrightness = Math.round(Settings.System.getInt(getContentResolver(),
                 Settings.System.SCREEN_BRIGHTNESS, 128) * 100.0f / 255);
     }
     public boolean readerLightAvailable() { return nativeLight ? boox.available() : screenBrightness != null; }
     public int readerLight(int operation, int type, int value) {
-        if (nativeLight) return operation == 3 ? 0 : boox.light(operation, type, value);
+        if (nativeLight) {
+            if (operation == 3) return 0;
+            if (operation == 6 && type == ScreenWarmth.TYPE)
+                return boox.light(0, type, 0) >= 0 ? 1 : -1;
+            return boox.light(operation, type, value);
+        }
+        if (type == ScreenWarmth.TYPE) {
+            // A view can be replaced between a gesture's preview and its cancellation.
+            if (screenWarmth == null || (!warmthAvailable && (operation == 0 || operation == 1)))
+                return -1;
+            return screenWarmth.light(operation, value);
+        }
         return screenBrightness == null ? -1 : screenBrightness.light(operation, type, value);
     }
     public int readerDensity() { return getResources().getDisplayMetrics().densityDpi; }
@@ -635,7 +670,7 @@ public class KobaltActivity extends QtActivity {
         if (brightnessObserver != null) getContentResolver().unregisterContentObserver(brightnessObserver);
         if (booxRefresh != null) booxRefresh.cancel();
         importer.shutdownNow();
-        brightnessWriter.shutdown();
+        lightWriter.shutdown();
         updates.close();
         super.onDestroy();
     }

@@ -2344,7 +2344,8 @@ void Reader::dispatchLightGesture()
             return;
         const double percent = 100.0 * (warmthInitial - minimum) / range
                 + kobalt::ui::BrightnessGesture::change(moved);
-        const int snapped = qBound(0, qRound(percent / 10.) * 10, 100);
+        const int percentStep = light->hasFineWarmthAdjustment() ? 1 : 10;
+        const int snapped = qBound(0, qRound(percent / percentStep) * percentStep, 100);
         const int step = qMax(1, light->warmthStep());
         const int level = qBound(minimum, minimum + qRound(snapped * range / (100.0 * step)) * step,
                                  minimum + range);

@@ -59,18 +59,50 @@ int main(int argc, char **argv)
     light.finishGesture(false);
     CHECK(level == 65 && !system && saved == 65 && writes == 1);
     CHECK(light.setAutomaticBrightness(true) && system && saved == -1);
-    // BOOX keeps its raw range and does not receive screen-policy or save commands.
-    kobalt::android::Light boox([](int operation, int, int value) {
+    int warmth = 0, savedWarmth = 0;
+    kobalt::android::Light screen([&](int operation, int type, int value) {
+        if (type == 7)
+            return operation == 0 ? 65 : operation == 1 ? 100 : -1;
+        CHECK(type == 6);
+        switch (operation) {
+        case 0:
+            return warmth;
+        case 1:
+            return 100;
+        case 2:
+            return warmth = value;
+        case 3:
+            return 1;
+        case 6:
+            savedWarmth = warmth;
+            return 1;
+        default:
+            return -1;
+        }
+    });
+    CHECK(screen.initialize() && screen.hasWarmth() && screen.hasFineWarmthAdjustment());
+    CHECK(screen.warmthMaximum() == 100 && screen.setWarmth(40) == 40);
+    CHECK(savedWarmth == 0 && screen.brightness() == 65);
+    CHECK(screen.saveWarmth() && savedWarmth == 40);
+    CHECK(!light.saveWarmth());
+    // BOOX keeps its raw range. Brightness does not receive screen-policy saves.
+    kobalt::android::Light boox([](int operation, int type, int value) {
         if (operation == 0)
             return 128;
         if (operation == 1)
             return 255;
         if (operation == 2)
             return value;
+        if (operation == 6) {
+            CHECK(type == 6);
+            return 1;
+        }
         CHECK(operation == 3);
         return 0;
     });
     CHECK(boox.initialize() && !boox.hasAutomaticBrightness());
     CHECK(boox.beginGesture() && boox.setGestureLevel(100) == 100);
     boox.finishGesture(true);
+    CHECK(boox.hasWarmth() && !boox.hasFineWarmthAdjustment() && boox.warmthMaximum() == 255
+          && boox.saveWarmth());
 }

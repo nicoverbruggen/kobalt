@@ -99,8 +99,11 @@ QString Reader::wordsBook() const
     return BookmarkStore::bookKey(book->identity(), book->fingerprint());
 }
 
-void Reader::recordLookup(const QString &query, const kobalt::DictionaryResult &result)
+void Reader::updateLookupSavedState(bool record)
 {
+    const auto &query = dictionaryVisit.query;
+    const auto &result = dictionaryVisit.result;
+    const auto epoch = ++savedLookupEpoch;
     const bool found = result.received && result.error.isEmpty()
             && !kobalt::DictionaryPanel::formatDefinition(result.html).trimmed().isEmpty();
     if (!savedWords || query.simplified().isEmpty() || wordsBook().isEmpty()
@@ -117,16 +120,17 @@ void Reader::recordLookup(const QString &query, const kobalt::DictionaryResult &
     word.title = session->title();
     word.author = session->author();
     word.chapter = session->chapterTitle();
-    word.context = lookupContext;
-    word.position = lookupPosition;
+    if (dictionaryHistory.isEmpty()) {
+        word.context = lookupContext;
+        word.position = lookupPosition;
+    }
     // A word without an entry, such as a name from the book, is saved
     // without a definition, and only by hand.
     word.dictionary = found ? result.dictionary : QString();
     word.definition = found ? result.html : QString();
     word.created = word.lookedUp = QDateTime::currentMSecsSinceEpoch();
     lookupSnapshot = word;
-    const auto epoch = ++savedLookupEpoch;
-    if (!found || !preferences.value("save_looked_up_words").toBool(true)) {
+    if (!record || !found || !preferences.value("save_looked_up_words").toBool(true)) {
         // The sheet shows whether an earlier lookup saved the word.
         dictionaryPanel->setSaved(false, true);
         QPointer<Reader> guard(this);

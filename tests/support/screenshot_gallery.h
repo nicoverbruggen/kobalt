@@ -191,6 +191,8 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "dictionaries", "Manage dictionaries" },
         { "dictionary-choices", "Choose a dictionary" },
         { "dictionary-definition", "Dictionary definition" },
+        { "dictionary-highlighted-word", "Word selected in a dictionary definition" },
+        { "dictionary-nested-definition", "Nested dictionary definition" },
         { "dictionary-definition-page-2", "Dictionary definition · Page 2" },
         { "dictionary-edit", "Edit a lookup" },
         { "dictionary-font-sizes", "Dictionary text size" },

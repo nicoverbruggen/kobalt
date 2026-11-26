@@ -525,13 +525,24 @@ void Reader::buildReadingPage()
     dictionaryPanel->requested = [this](const QString &query) {
         if (lifecycleHidden || services.suspended() || closing)
             return;
-        lookupText = query;
-        const auto result = dictionary->lookup(book->identity(), lookupText);
-        dictionaryPanel->setChoices(dictionary->choices());
-        dictionaryPanel->setBookFont(bookFace());
-        dictionaryPanel->open(lookupText, result, lookupBounds);
-        // An edited word keeps the sentence and position of the selection.
-        recordLookup(lookupText, result);
+        dictionaryVisit = { query, dictionary->lookup(book->identity(), query) };
+        showDictionaryVisit();
+    };
+    dictionaryPanel->nestedRequested = [this](const QString &query) {
+        if (lifecycleHidden || services.suspended() || closing || dictionaryVisit.query.isEmpty()
+            || query == dictionaryVisit.query)
+            return;
+        dictionaryVisit.page = dictionaryPanel->definitionPage();
+        dictionaryVisit.definitionWord = dictionaryPanel->definitionWord();
+        dictionaryHistory.append(std::move(dictionaryVisit));
+        dictionaryVisit = { query, dictionary->lookup(book->identity(), query) };
+        showDictionaryVisit();
+    };
+    dictionaryPanel->backRequested = [this] {
+        if (dictionaryHistory.isEmpty() || lifecycleHidden || services.suspended() || closing)
+            return;
+        dictionaryVisit = dictionaryHistory.takeLast();
+        showDictionaryVisit(false);
     };
     dictionaryPanel->searchRequested = [this](const QString &query) { openSearch(query); };
     dictionaryPanel->chosen = [this](const QString &id) {
@@ -542,8 +553,10 @@ void Reader::buildReadingPage()
         if (!dictionary->select(book->identity(), id, &error)) {
             kobalt::DictionaryResult result;
             result.error = error;
-            dictionaryPanel->setChoices(dictionary->choices());
-            dictionaryPanel->open(lookupText, result, lookupBounds);
+            dictionaryVisit.result = result;
+            dictionaryVisit.page = 0;
+            dictionaryVisit.definitionWord = {};
+            showDictionaryVisit(false);
             return;
         }
         book->saveDictionaryChoice(id, [this, previous](bool saved) {
@@ -557,11 +570,10 @@ void Reader::buildReadingPage()
             }
             if (!dictionaryPanel->isVisible() || lifecycleHidden || closing)
                 return;
-            const auto result = dictionary->lookup(book->identity(), lookupText);
-            dictionaryPanel->setChoices(dictionary->choices());
-            dictionaryPanel->setBookFont(bookFace());
-            dictionaryPanel->open(lookupText, result, lookupBounds);
-            recordLookup(lookupText, result);
+            dictionaryVisit.result = dictionary->lookup(book->identity(), dictionaryVisit.query);
+            dictionaryVisit.page = 0;
+            dictionaryVisit.definitionWord = {};
+            showDictionaryVisit();
         });
     };
     linkPanel = new kobalt::LinkPanel(this);

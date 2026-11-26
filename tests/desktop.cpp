@@ -9380,6 +9380,155 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(fixture.state().value("position"), position);
     }
 
+    // Nested definition lookup keeps the book selection and restores the exact previous definition page.
+    void dictionaryNestedLookup()
+    {
+        class NestedDictionary final : public DictionaryService
+        {
+        public:
+            QStringList queries;
+
+            QVector<DictionaryChoice> choices() const override
+            {
+                return { { "fixture", "English fixture", "en", true } };
+            }
+
+            bool select(const QString &, const QString &, QString *) override { return true; }
+
+            DictionaryResult lookup(const QString &, const QString &word) override
+            {
+                queries.append(word);
+                DictionaryResult result;
+                result.word = word;
+                result.dictionary = "English fixture";
+                result.dictionaryId = "fixture";
+                result.received = result.restored = true;
+                if (word == "quartz")
+                    result.html = "<p>漢 missing</p>";
+                else if (word != "missing")
+                    result.html = "<p>First page</p><p style='page-break-before:always'>"
+                                  "<a href='https://example.com'>qua<b>rtz</b></a></p>";
+                return result;
+            }
+        };
+
+        NestedDictionary *provider = nullptr;
+        Fixture fixture(false, false, false, true, false, false,
+                        [&provider](ReaderHostServices &services) {
+                            services.dictionary = [&provider] {
+                                auto dictionary = std::make_unique<NestedDictionary>();
+                                provider = dictionary.get();
+                                return dictionary;
+                            };
+                        });
+        QVERIFY(fixture.prepared);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE(opened.count(), 1);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        openPrologueBody(fixture);
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        auto *canvas = fixture.window.findChild<QGraphicsView *>();
+        auto *reader = fixture.window.readerWindow();
+        const auto position = fixture.state().value("position");
+        QVERIFY(fixture.selectWord(page, fixture.wordPoint()));
+        QTRY_VERIFY(fixture.visible("dictionary"));
+        QTRY_VERIFY(!page->annotationHandleRect(true).isEmpty()
+                    && !page->annotationHandleRect(false).isEmpty());
+        const auto leading = page->annotationHandleRect(true);
+        const auto trailing = page->annotationHandleRect(false);
+        auto *definition = static_cast<ui::PagedText *>(fixture.widget("dictionaryDefinition"));
+        auto *headword = qobject_cast<QLabel *>(fixture.widget("dictionaryWord"));
+        QVERIFY(provider && canvas && reader && definition && headword);
+        const auto original = headword->text();
+        QVERIFY(!fixture.visible("dictionaryBack"));
+        QVERIFY(fixture.press("dictionaryNext"));
+        QCOMPARE(definition->page(), 1);
+
+        const auto pointFor = [&](const QString &word) {
+            for (int y = 4; y < definition->height(); y += 8)
+                for (int x = 4; x < qMin(definition->width(), 300); x += 8) {
+                    const QPoint point(x, y), margin(3, 3);
+                    if (definition->wordAt(point) == word
+                        && definition->wordAt(point - margin) == word
+                        && definition->wordAt(point + margin) == word)
+                        return point;
+                }
+            return QPoint();
+        };
+        const auto hold = [&](const QPoint &local, const QString &word) {
+            const auto at = canvas->mapFromScene(definition->mapTo(reader, local));
+            const auto previous = headword->text();
+            const auto unmarked = definition->grab().toImage();
+            QTest::mousePress(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, at);
+            const bool marked = QTest::qWaitFor(
+                    [&] {
+                        const auto range = definition->wordSelection();
+                        return range.first < range.second;
+                    },
+                    2000);
+            const bool outlined = definition->grab().toImage() != unmarked;
+            const bool stayedOpen = headword->text() == previous;
+            QTest::mouseRelease(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, at);
+            return marked && outlined && stayedOpen && headword->text() == word;
+        };
+        const auto linked = pointFor("quartz");
+        QVERIFY(!linked.isNull());
+        const auto unmarked = definition->grab().toImage();
+        QVERIFY(definition->wordAt({ 0, linked.y() }).isEmpty());
+        QVERIFY(fixture.click(definition, linked));
+        QCOMPARE(headword->text(), original);
+        QCOMPARE(provider->queries.size(), 1);
+        const auto sendPointer = [&](QEvent::Type type, QPoint local, ulong time) {
+            const auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+            const auto buttons = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
+            QMouseEvent event(type, local, definition->mapToGlobal(local), button, buttons,
+                              Qt::NoModifier);
+            event.setTimestamp(time);
+            QApplication::sendEvent(definition, &event);
+        };
+        sendPointer(QEvent::MouseButtonPress, linked, 1000);
+        sendPointer(QEvent::MouseMove, linked + QPoint(80, 0), 1100);
+        sendPointer(QEvent::MouseButtonRelease, linked, 1600);
+        sendPointer(QEvent::MouseButtonPress, linked, 2000);
+        QTouchEvent cancel(QEvent::TouchCancel);
+        QApplication::sendEvent(definition, &cancel);
+        sendPointer(QEvent::MouseButtonRelease, linked, 2600);
+        QCOMPARE(provider->queries.size(), 1);
+        const auto at = canvas->mapFromScene(definition->mapTo(reader, linked));
+        QTest::mousePress(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, at);
+        QTRY_VERIFY(definition->wordSelection().first < definition->wordSelection().second);
+        QApplication::sendEvent(definition, &cancel);
+        QTest::mouseRelease(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, at);
+        QCOMPARE(provider->queries.size(), 1);
+        QCOMPARE(definition->grab().toImage(), unmarked);
+        QVERIFY(hold(linked, "quartz"));
+        QVERIFY(fixture.visible("dictionaryBack"));
+        QVERIFY(!pointFor(QStringLiteral("漢")).isNull());
+        const auto missing = pointFor("missing");
+        QVERIFY(!missing.isNull());
+        QVERIFY(hold(missing, "missing"));
+        QCOMPARE(provider->queries.size(), 3);
+
+        QVERIFY(fixture.press("dictionaryBack"));
+        QCOMPARE(headword->text(), QStringLiteral("quartz"));
+        QVERIFY(fixture.press("dictionaryBack"));
+        QCOMPARE(headword->text(), original);
+        QCOMPARE(definition->page(), 1);
+        QVERIFY(definition->wordSelection().first < definition->wordSelection().second);
+        QVERIFY(definition->grab().toImage() != unmarked);
+        QCOMPARE(provider->queries.size(), 3);
+        QVERIFY(!fixture.visible("dictionaryBack"));
+        QCOMPARE(page->annotationHandleRect(true), leading);
+        QCOMPARE(page->annotationHandleRect(false), trailing);
+        QCOMPARE(fixture.state().value("position"), position);
+
+        QVERIFY(fixture.press("dictionaryClose"));
+        QTRY_VERIFY(!fixture.visible("dictionary"));
+        QVERIFY(page->annotationHandleRect(true).isEmpty());
+        QCOMPARE(fixture.state().value("position"), position);
+    }
+
     // Checks book search from a dictionary lookup: edited query, results, navigation and return to the original position.
     void dictionaryBookSearch_data() { screenshotVariants(); }
 
@@ -22516,7 +22665,42 @@ private slots:
     {
         QFETCH(int, preset);
         QFETCH(bool, dark);
-        Fixture fixture(dark);
+
+        class PreviewDictionary final : public DictionaryService
+        {
+        public:
+            QVector<DictionaryChoice> choices() const override
+            {
+                return { { "fixture", "English fixture", "en", true } };
+            }
+
+            bool select(const QString &, const QString &, QString *) override { return true; }
+
+            DictionaryResult lookup(const QString &, const QString &word) override
+            {
+                static const QMap<QString, QString> entries{
+                    { "proofs",
+                      "Trial impressions of a page of type, made to check it before printing." },
+                    { "capitals", "Uppercase letters in a set of type." },
+                    { "trevelyan",
+                      "The printer in this story, who takes great care in setting type." },
+                    { "type", "Letters or other characters used in printing." }
+                };
+                DictionaryResult result;
+                result.word = word;
+                result.dictionary = "English fixture";
+                result.dictionaryId = "fixture";
+                result.received = result.restored = true;
+                const auto entry = entries.value(word.toCaseFolded());
+                if (!entry.isEmpty())
+                    result.html = "<p><b>" + word.toHtmlEscaped() + "</b> " + entry + "</p>";
+                return result;
+            }
+        };
+
+        Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
+            services.dictionary = [] { return std::make_unique<PreviewDictionary>(); };
+        });
         QVERIFY(fixture.prepared);
         selectPreview(fixture, preset);
         const auto name = screenshotDevice(preset) + ('-' + screenshotTheme(dark)) + "-dictionary";
@@ -22529,7 +22713,49 @@ private slots:
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         openPrologueBody(fixture);
         auto *panel = dynamic_cast<DictionaryPanel *>(fixture.widget("dictionary"));
-        QVERIFY(panel);
+        auto *definition = dynamic_cast<ui::PagedText *>(fixture.widget("dictionaryDefinition"));
+        auto *headword = qobject_cast<QLabel *>(fixture.widget("dictionaryWord"));
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        QVERIFY(panel && definition && headword && page);
+
+        // Pagination exposes different parts of the prologue in each viewport.
+        const QStringList bookWords{ "proofs", "capitals", "Trevelyan" };
+        const auto words = fixture.wordRects(bookWords);
+        const auto visible = std::find_if(words.cbegin(), words.cend(),
+                                          [](const QRect &rect) { return !rect.isEmpty(); });
+        QVERIFY(visible != words.cend());
+        const auto bookWord = bookWords.at(visible - words.cbegin());
+        QVERIFY(fixture.selectWord(page, visible->center()));
+        QTRY_VERIFY(panel->isVisible());
+        QCOMPARE(headword->text(), bookWord);
+        QTRY_VERIFY(!page->annotationHandleRect(true).isEmpty());
+        const auto family = definition->textFont().family();
+        QVERIFY(family != ui::interfaceFont().family());
+        QVERIFY(capture(fixture, name + "-definition"));
+
+        QPoint nestedWord;
+        for (int y = 12; y < definition->height() && nestedWord.isNull(); y += 8)
+            for (int x = 8; x < definition->width() && nestedWord.isNull(); x += 8) {
+                const QPoint point(x, y), inset(4, 4);
+                if (definition->wordAt(point - inset) == "type"
+                    && definition->wordAt(point + inset) == "type")
+                    nestedWord = point;
+            }
+        QVERIFY(!nestedWord.isNull());
+        QVERIFY(fixture.holdDrag(definition, nestedWord, nestedWord, [&] {
+            return QTest::qWaitFor([&] { return definition->wordSelection().second > 0; }, 2000)
+                    && capture(fixture, name + "-highlighted-word");
+        }));
+        QTRY_COMPARE(headword->text(), QStringLiteral("type"));
+        QCOMPARE(definition->textFont().family(), family);
+        QVERIFY(fixture.visible("dictionaryBack"));
+        QVERIFY(capture(fixture, name + "-nested-definition"));
+        QVERIFY(fixture.press("dictionaryBack"));
+        QCOMPARE(headword->text(), bookWord);
+        QCOMPARE(definition->textFont().family(), family);
+        QVERIFY(fixture.press("dictionaryClose"));
+        QTRY_VERIFY(!panel->isVisible());
+
         panel->setLanguage("en");
         panel->setChoices({ { "fixture", "English fixture", "en", true },
                             { "alternate", "Alternate dictionary", "en", false } });
@@ -22542,7 +22768,6 @@ private slots:
                 "<p><b>type</b> A printed character, or a design used to print characters.</p>";
         panel->open("type", result, { 100, 100, 50, 40 });
         QTRY_VERIFY(panel->isVisible());
-        QVERIFY(capture(fixture, name + "-definition"));
         QVERIFY(fixture.lookupAction("dictionaryEdit", "dictionaryMenuEdit"));
         QVERIFY(capture(fixture, name + "-edit"));
         QVERIFY(fixture.press("dictionaryClose"));

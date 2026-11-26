@@ -2191,6 +2191,9 @@ void Reader::dismissLookup(bool keepGesture)
     dismissLinks();
     ++lookupEpoch;
     lookupPending = false;
+    dictionaryVisit = {};
+    dictionaryHistory.clear();
+    ++savedLookupEpoch;
     if (keepGesture)
         page->invalidateHoldTarget();
     else
@@ -2217,6 +2220,18 @@ void Reader::dismissDictionary()
     else
         clearAnnotationDraft();
     updateLinkReturn();
+}
+
+void Reader::showDictionaryVisit(bool record)
+{
+    if (wordNotice)
+        wordNotice->hide();
+    dictionaryPanel->setChoices(dictionary->choices());
+    dictionaryPanel->setBookFont(bookFace());
+    dictionaryPanel->open(dictionaryVisit.query, dictionaryVisit.result, lookupBounds,
+                          !dictionaryHistory.isEmpty(), dictionaryVisit.page,
+                          dictionaryVisit.definitionWord);
+    updateLookupSavedState(record);
 }
 
 void Reader::lookupSelection()
@@ -2246,7 +2261,6 @@ void Reader::lookupSelection()
                 QRect bounds;
                 for (const auto &rect : guard->annotationDraft->geometry().rectangles)
                     bounds = bounds.united(rect);
-                guard->lookupText = query;
                 guard->lookupBounds = bounds.translated(
                         guard->page->mapTo(guard, QPoint(0, guard->page->topHeight())));
                 const auto result = guard->dictionary->lookup(guard->book->identity(), query);
@@ -2254,12 +2268,11 @@ void Reader::lookupSelection()
                     return;
                 timing.stage("lookup");
                 timing.field("chars", result.html.size());
-                guard->dictionaryPanel->setChoices(guard->dictionary->choices());
-                guard->dictionaryPanel->setBookFont(guard->bookFace());
-                guard->dictionaryPanel->open(query, result, guard->lookupBounds);
+                guard->dictionaryHistory.clear();
+                guard->dictionaryVisit = { query, result };
                 guard->lookupContext = range.context;
                 guard->lookupPosition = range.start;
-                guard->recordLookup(query, result);
+                guard->showDictionaryVisit();
                 timing.finish(guard->dictionaryPanel);
                 guard->syncAnnotationControls();
                 guard->updateOrientationBlock();

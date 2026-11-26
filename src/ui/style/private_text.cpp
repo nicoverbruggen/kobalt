@@ -991,6 +991,14 @@ QString privateLayoutKey(const QFont &font)
             + QString::number(defaultWeightSteps(font));
 }
 
+struct PrivateTextHit
+{
+    qreal x = -1;
+    int offset = -1;
+    int start = 0, end = 0;
+    QRectF bounds;
+};
+
 static PrivateText layoutPrivateText(const QString &input, const QFont &font, int weight,
                                      const QVector<QPair<int, int>> &boldRanges, bool rasterize,
                                      const QVector<QPair<int, int>> &underlineRanges = {},
@@ -998,7 +1006,8 @@ static PrivateText layoutPrivateText(const QString &input, const QFont &font, in
                                      Qt::LayoutDirection direction = Qt::LayoutDirectionAuto,
                                      const QVector<PrivateTextStyle> &styles = {},
                                      QRect *inkBounds = nullptr,
-                                     TextDigits digits = TextDigits::Default)
+                                     TextDigits digits = TextDigits::Default,
+                                     PrivateTextHit *hit = nullptr)
 {
     struct Rendering
     {
@@ -1024,20 +1033,21 @@ static PrivateText layoutPrivateText(const QString &input, const QFont &font, in
         return result;
     }
     const int steps = weight < 0 ? defaultWeightSteps(font) : qBound(0, weight, 12);
-    const auto fontKey = fonts().description(font);
     QByteArray cacheKey;
-    QDataStream key(&cacheKey, QIODevice::WriteOnly);
-    key << quint8('L') << fontKey << quint8(steps) << rasterize << quint8(emphasis)
-        << quint8(direction) << quint8(digits) << boldRanges << underlineRanges
-        << quint32(styles.size());
-    for (const auto &style : styles)
-        key << qint32(style.start) << qint32(style.length) << fonts().description(style.font)
-            << style.color << qint32(style.baselineShift) << style.image.cacheKey()
-            << style.background;
-    key << text;
-    if (auto *cached = fonts().layouts.object(cacheKey)) {
-        cached->measureInk(inkBounds);
-        return *cached;
+    if (!hit) {
+        QDataStream key(&cacheKey, QIODevice::WriteOnly);
+        key << quint8('L') << fonts().description(font) << quint8(steps) << rasterize
+            << quint8(emphasis) << quint8(direction) << quint8(digits) << boldRanges
+            << underlineRanges << quint32(styles.size());
+        for (const auto &style : styles)
+            key << qint32(style.start) << qint32(style.length) << fonts().description(style.font)
+                << style.color << qint32(style.baselineShift) << style.image.cacheKey()
+                << style.background;
+        key << text;
+        if (auto *cached = fonts().layouts.object(cacheKey)) {
+            cached->measureInk(inkBounds);
+            return *cached;
+        }
     }
     const auto characters = text.toUcs4();
     const int count = characters.size();
@@ -1378,6 +1388,7 @@ static PrivateText layoutPrivateText(const QString &input, const QFont &font, in
                     glyphs.append({ mask, origin });
                 }
             }
+            const auto glyphStart = pen;
             pen += runFont.letterSpacingType() == QFont::PercentageSpacing
                     ? qRound64(positions[i].x_advance
                                * (runFont.letterSpacing() == 0 ? 100 : runFont.letterSpacing())
@@ -1386,13 +1397,26 @@ static PrivateText layoutPrivateText(const QString &input, const QFont &font, in
             if (info[i].cluster < uint(count) && QChar::isSpace(characters[int(info[i].cluster)])) {
                 pen += qRound64(runFont.wordSpacing() * 64);
             }
+            if (hit && info[i].cluster < uint(count) && pen > glyphStart) {
+                const int offset = utf16Offsets[int(info[i].cluster)];
+                if (hit->x * 64 >= glyphStart && hit->x * 64 < pen) {
+                    hit->offset = offset;
+                    break;
+                }
+                if (offset >= hit->start && offset < hit->end)
+                    hit->bounds = hit->bounds.united(
+                            QRectF(glyphStart / 64.0, 0, (pen - glyphStart) / 64.0, 1));
+            }
         }
         hb_buffer_destroy(buffer);
+        if (hit && hit->offset >= 0)
+            return result;
         retainBackground(start, style);
     }
     result.advance = int(qMin<qint64>(2147483647, qMax<qint64>(0, (pen + 63) / 64)));
     if (!rasterize) {
-        cacheLayout(cacheKey, result);
+        if (!hit)
+            cacheLayout(cacheKey, result);
         return result;
     }
     bounds = bounds.united(QRect(0, -pixels, result.advance, pixels));
@@ -1648,6 +1672,29 @@ PrivateText measurePrivateTextLayout(const QString &text, const QFont &font,
                                      const QVector<PrivateTextStyle> &styles)
 {
     return layoutPrivateText(text, font, -1, boldRanges, false, {}, emphasis, direction, styles);
+}
+
+int privateTextOffsetAt(const QString &text, const QFont &font, qreal x,
+                        Qt::LayoutDirection direction, const QVector<PrivateTextStyle> &styles)
+{
+    if (x < 0)
+        return -1;
+    PrivateTextHit hit{ x };
+    layoutPrivateText(text, font, -1, {}, false, {}, PrivateTextEmphasis::FontFace, direction,
+                      styles, nullptr, TextDigits::Default, &hit);
+    return hit.offset;
+}
+
+QRectF privateTextRangeBounds(const QString &text, const QFont &font, int start, int end,
+                              Qt::LayoutDirection direction,
+                              const QVector<PrivateTextStyle> &styles)
+{
+    PrivateTextHit hit;
+    hit.start = start;
+    hit.end = end;
+    layoutPrivateText(text, font, -1, {}, false, {}, PrivateTextEmphasis::FontFace, direction,
+                      styles, nullptr, TextDigits::Default, &hit);
+    return hit.bounds;
 }
 
 QSize measurePrivateTextSize(const QString &text, const QFont &font)

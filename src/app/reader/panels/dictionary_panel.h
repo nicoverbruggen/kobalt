@@ -19,8 +19,9 @@ class DictionaryPanel : public ui::Panel
 public:
     explicit DictionaryPanel(QWidget *parent, KeyboardFactory makeKeyboard = {});
     std::function<void()> dismissed;
+    std::function<void()> backRequested;
     std::function<void(QString)> chosen;
-    std::function<void(QString)> requested, searchRequested;
+    std::function<void(QString)> requested, searchRequested, nestedRequested;
     std::function<void(const QFont &)> prepareEditorFont;
     // The My Words cell uses a checkbox to show whether the word is saved.
     // Hidden while `available` is false, such as without a definition.
@@ -35,7 +36,12 @@ public:
     static QFont definitionFont(const QString &family, int percent);
     static int definitionLineHeight(int percent, bool customFont = false);
     void setDefinitionFont(const QString &family, int percent);
-    void open(const QString &word, const DictionaryResult &result, const QRect &selection);
+    void open(const QString &word, const DictionaryResult &result, const QRect &selection,
+              bool canGoBack = false, int definitionPage = 0, QPair<int, int> definitionWord = {});
+
+    int definitionPage() const { return text->page(); }
+
+    QPair<int, int> definitionWord() const { return text->wordSelection(); }
     void place(const QRect &selection);
     void dismiss();
     static QString formatDefinition(const QString &html);
@@ -51,7 +57,7 @@ private:
     KeyboardFactory keyboardFactory;
     std::unique_ptr<KeyboardController> keyboard;
     // On a narrow sheet, `actions` opens a menu with edit, search and save.
-    ui::CellButton *dictionary, *close, *edit, *submit, *search, *actions;
+    ui::CellButton *dictionary, *back, *close, *edit, *submit, *search, *actions;
     ui::CheckCellButton *save;
     QPointer<ui::ModalOverlay> actionMenu;
     void openActions();
@@ -59,6 +65,7 @@ private:
     QLineEdit *query;
     QRect selection;
     bool editing = false;
+    bool canGoBack = false, hasDefinition = false;
     QLabel *headword, *editHint;
     QString word, bookFamily, language, definitionFamily;
     QString definitionHtml, sourceText, renderedHtml;

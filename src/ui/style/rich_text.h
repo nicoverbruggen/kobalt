@@ -28,6 +28,15 @@ public:
     int height() const;
     int naturalWidth() const;
     QVector<QRectF> lineRectangles() const;
+
+    struct Word
+    {
+        QString text;
+        QPair<int, int> range;
+    };
+
+    Word wordAt(const QPointF &point) const;
+    QVector<QRectF> rangeRectangles(QPair<int, int> range, const QRectF &clip) const;
     void draw(QPainter &painter, const QRectF &clip, const QPalette &palette) const;
 
 private:

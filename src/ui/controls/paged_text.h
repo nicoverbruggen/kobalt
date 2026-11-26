@@ -1,9 +1,11 @@
 #pragma once
+#include "ui/input/hold_timer.h"
 #include "ui/style/rich_text.h"
 #include <QTextDocument>
 #include <QTextBlock>
 #include <QMargins>
 #include <QWidget>
+#include <functional>
 
 namespace kobalt::ui {
 // Qt lays out rich text without a web view. Resources cannot start I/O while
@@ -40,10 +42,20 @@ public:
     int page() const { return current; }
 
     void setPage(int number);
+    QString wordAt(const QPoint &point) const;
+    std::function<void(QString)> wordHeld;
+    std::function<bool()> wordHoldAllowed;
+    void cancelWordHold();
+    QPair<int, int> wordSelection() const;
+    void setWordSelection(QPair<int, int> range);
 
 protected:
     void paintEvent(QPaintEvent *) override;
     void changeEvent(QEvent *event) override;
+    bool event(QEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
 
 private:
     mutable PrivateRichText document;
@@ -54,6 +66,12 @@ private:
     int minimumLineHeight = 0;
     QMargins margins;
     QString source;
+    HoldTimer wordHold;
+    QPoint holdOrigin;
+    PrivateRichText::Word heldWord;
+    QPair<int, int> selectedWord;
+    PrivateRichText::Word wordHit(const QPoint &point) const;
+    void selectHeldWord();
     QSize textSize(QSize size) const;
     void fitGeometry(const QRect &available, int pagerHeight);
     void ensureLayout() const;

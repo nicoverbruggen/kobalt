@@ -881,13 +881,24 @@ private:
     void goToPassage(const QString &target, bool pinnedShortcut = false);
     kobalt::DictionaryPanel *dictionaryPanel = nullptr;
     std::unique_ptr<kobalt::DictionaryService> dictionary;
-    QString lookupText;
+
+    struct DictionaryVisit
+    {
+        QString query;
+        kobalt::DictionaryResult result;
+        int page = 0;
+        QPair<int, int> definitionWord = {};
+    };
+
+    DictionaryVisit dictionaryVisit;
+    QVector<DictionaryVisit> dictionaryHistory;
     QRect lookupBounds;
     quint64 lookupEpoch = 0;
     bool lookupPending = false;
     void dismissLookup(bool keepGesture = false);
     void dismissDictionary();
     void lookupSelection();
+    void showDictionaryVisit(bool record = true);
     // My Words. Null with the JSON diagnostic backend, which has no database.
     std::unique_ptr<kobalt::SavedWords> savedWords;
     // Activity: the reading history behind Stats. The store reads on the
@@ -922,7 +933,7 @@ private:
     QString wordsBook() const;
     QString wordsSource() const;
     // Saves a lookup that found a definition and shows the sheet's save cell.
-    void recordLookup(const QString &query, const kobalt::DictionaryResult &result);
+    void updateLookupSavedState(bool record);
     void showWords();
     void showAllWords();
     void reloadWords();

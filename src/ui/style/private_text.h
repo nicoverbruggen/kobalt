@@ -116,6 +116,12 @@ PrivateText measurePrivateTextLayout(const QString &text, const QFont &font,
                                      PrivateTextEmphasis emphasis = PrivateTextEmphasis::Synthetic,
                                      Qt::LayoutDirection direction = Qt::LayoutDirectionAuto,
                                      const QVector<PrivateTextStyle> &styles = {});
+// Returns the UTF-16 offset of the shaped cluster at x, or -1 outside text.
+int privateTextOffsetAt(const QString &text, const QFont &font, qreal x,
+                        Qt::LayoutDirection direction, const QVector<PrivateTextStyle> &styles);
+QRectF privateTextRangeBounds(const QString &text, const QFont &font, int start, int end,
+                              Qt::LayoutDirection direction,
+                              const QVector<PrivateTextStyle> &styles);
 QSize measurePrivateTextSize(const QString &text, const QFont &font);
 // Returns the furthest grapheme end after start and at or before limit whose
 // text fits width, or start when none fits. ends lists every grapheme end in

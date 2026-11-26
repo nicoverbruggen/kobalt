@@ -96,6 +96,7 @@ DictionaryPanel::DictionaryPanel(QWidget *parent, KeyboardFactory makeKeyboard)
     connect(query, &QLineEdit::textChanged, this,
             [this](const QString &value) { submit->setEnabled(!value.simplified().isEmpty()); });
     connect(dictionary, &QPushButton::clicked, this, [this] {
+        text->cancelWordHold();
         if (dropdown->isVisible()) {
             dropdown->hide();
             arrange();
@@ -107,6 +108,15 @@ DictionaryPanel::DictionaryPanel(QWidget *parent, KeyboardFactory makeKeyboard)
         }
     });
     dictionary->setAccessibleName(strings::get("dictionary_panel.choose_dictionary"));
+    back = new ui::CellButton(ui::ControlIcon::Back, this, chrome::backIcon);
+    back->setObjectName("dictionaryBack");
+    back->setRule(Qt::RightEdge);
+    back->setAccessibleName(strings::get("common.back"));
+    connect(back, &QPushButton::clicked, this, [this] {
+        if (backRequested)
+            backRequested();
+    });
+    back->hide();
     close = new ui::CellButton(ui::ControlIcon::Close, this);
     close->setObjectName("dictionaryClose");
     close->setRule(Qt::LeftEdge);
@@ -145,6 +155,11 @@ DictionaryPanel::DictionaryPanel(QWidget *parent, KeyboardFactory makeKeyboard)
     text->setObjectName("dictionaryDefinition");
     text->setTextFont(ui::interfaceFont(chrome::labelText));
     text->setMargins(QMargins(chrome::inset, chrome::blockTop, chrome::inset, chrome::blockTop));
+    text->wordHoldAllowed = [this] {
+        return hasDefinition && !editing && !dropdown->isVisible() && !actionMenu
+                && nestedRequested;
+    };
+    text->wordHeld = [this](const QString &value) { nestedRequested(value); };
     pages = new ui::PagerBar(this, "dictionary");
     pages->counter->setObjectName("dictionaryPages");
     connect(pages->previous, &QPushButton::clicked, this, [this] {
@@ -241,9 +256,11 @@ QString DictionaryPanel::formatDefinition(const QString &html)
 }
 
 void DictionaryPanel::open(const QString &word, const DictionaryResult &result,
-                           const QRect &selection)
+                           const QRect &selection, bool canGoBack, int definitionPage,
+                           QPair<int, int> definitionWord)
 {
     finishEditing(false);
+    this->canGoBack = canGoBack;
     setAccessibleName(strings::get("dictionary_panel.definition_for").arg(word));
     this->word = word.simplified();
     // The word appears as it does in the book. A word the book face cannot draw
@@ -276,6 +293,7 @@ void DictionaryPanel::open(const QString &word, const DictionaryResult &result,
                               .arg(int(chrome::descriptionText))
                               .arg(ui::noteColor(this).name());
     QString html = formatDefinition(result.html);
+    hasDefinition = result.received && result.error.isEmpty() && !html.trimmed().isEmpty();
     // The adapter reports a word without an entry as an error. Name the word instead.
     const bool missing = result.received && result.restored && html.trimmed().isEmpty();
     if (!result.error.isEmpty() && !missing)
@@ -303,6 +321,11 @@ void DictionaryPanel::open(const QString &word, const DictionaryResult &result,
     renderedHtml.clear();
     text->setPage(0);
     place(selection);
+    if (definitionPage > 0) {
+        text->setPage(definitionPage);
+        refresh();
+    }
+    text->setWordSelection(definitionWord);
     show();
     raise();
 }
@@ -362,6 +385,7 @@ int DictionaryPanel::definitionLineHeight(int percent, bool customFont)
 
 void DictionaryPanel::openActions()
 {
+    text->cancelWordHold();
     if (actionMenu)
         return;
     QVector<ui::ActionMenuItem> items;
@@ -455,6 +479,7 @@ void DictionaryPanel::editQuery()
 {
     if (!keyboardFactory || editing)
         return;
+    text->cancelWordHold();
     if (!keyboard) {
         // The keyboard stays at the bottom of the reader while the dictionary
         // remains a compact sheet above it. Separate parents also keep key and
@@ -529,6 +554,7 @@ void DictionaryPanel::arrange()
     // A narrow sheet keeps the word whole: edit, search and save share one menu.
     const bool compact = !editing && isNarrowWidth(width(), ui::density());
     const bool saving = !editing && saveAvailable && !compact;
+    const bool goingBack = canGoBack && !editing;
     close->setAccessibleName(strings::get(editing ? "dictionary_panel.cancel_edit"
                                                   : "dictionary_panel.close_definition"));
     dictionary->setEnabled(!editing && options.size() > 1);
@@ -540,7 +566,9 @@ void DictionaryPanel::arrange()
                                                                  : int(chrome::cellWidth);
     int selectorWidth = dictionary->sizeHint().width() - (int(chrome::cellWidth) - cell);
     const int actionCells = editing || compact ? 2 : saving ? 4 : 3;
-    const int wordRoom = width() - (actionCells - 1) * cell - closeWidth - 2 * int(chrome::inset);
+    const int backWidth = goingBack ? cell : 0;
+    const int wordRoom =
+            width() - (actionCells - 1) * cell - closeWidth - backWidth - 2 * int(chrome::inset);
     const int wordWanted = qMin(ui::interfaceTextWidth(word, headwordFont), width() / 2);
     if (wordRoom - selectorWidth < wordWanted)
         selectorWidth =
@@ -556,8 +584,10 @@ void DictionaryPanel::arrange()
     search->setGeometry(editorLeft, top, cell, chrome::actionHeight);
     submit->setGeometry(search->geometry());
     query->setGeometry(0, top, qMax(1, editorLeft), chrome::actionHeight);
-    const int wordWidth = qMax(1, editLeft - 2 * chrome::inset);
-    headword->setGeometry(chrome::inset, top, wordWidth, chrome::actionHeight);
+    back->setGeometry(0, top, cell, chrome::actionHeight);
+    back->setVisible(goingBack);
+    const int wordWidth = qMax(1, editLeft - backWidth - 2 * chrome::inset);
+    headword->setGeometry(backWidth + chrome::inset, top, wordWidth, chrome::actionHeight);
     headword->setText(ui::elideInterfaceText(word, headwordFont, wordWidth));
     int textTop = top + chrome::actionHeight + metrics::control::border;
     if (editing) {

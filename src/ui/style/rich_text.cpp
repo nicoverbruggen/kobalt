@@ -29,6 +29,7 @@ struct Line
     QPointF baseline;
     QRectF bounds;
     Qt::LayoutDirection direction;
+    int sourcePosition = -1;
 };
 
 QVector<PrivateTextStyle> slice(const QVector<PrivateTextStyle> &styles, int start, int length)
@@ -294,7 +295,8 @@ struct PrivateRichText::Data
                            base,
                            { x + indent + offset, baseline },
                            { x + indent, y, qreal(lineWidth), height },
-                           direction });
+                           direction,
+                           block.position() + start });
             if (first && !marker.isEmpty()) {
                 const auto markerFont = styles.isEmpty() ? base : styles.first().font;
                 const auto measured = measure(marker, markerFont, {}, direction);
@@ -507,6 +509,60 @@ QVector<QRectF> PrivateRichText::lineRectangles() const
     for (const auto &line : data->lines)
         result.append(line.bounds);
     return result;
+}
+
+PrivateRichText::Word PrivateRichText::wordAt(const QPointF &point) const
+{
+    for (const auto &line : data->lines) {
+        if (line.sourcePosition < 0 || !line.bounds.contains(point))
+            continue;
+        const int offset = privateTextOffsetAt(line.text, line.font, point.x() - line.baseline.x(),
+                                               line.direction, line.styles);
+        if (offset < 0)
+            continue;
+        const auto block = data->document.findBlock(line.sourcePosition);
+        const auto text = block.text();
+        const int position = line.sourcePosition - block.position() + offset;
+        const auto character = text.at(position);
+        if (character.isSpace() || character.isPunct()
+            || character == QChar::ObjectReplacementCharacter)
+            return {};
+        QTextBoundaryFinder words(QTextBoundaryFinder::Word, text);
+        words.setPosition(position);
+        if (!words.isAtBoundary())
+            words.toPreviousBoundary();
+        const int start = words.position();
+        const bool wordStart = words.boundaryReasons().testFlag(QTextBoundaryFinder::StartOfItem);
+        const int end = words.toNextBoundary();
+        if (start < 0 || end <= position)
+            return {};
+        auto word = text.mid(start, end - start);
+        // Qt can delimit an ideograph without marking the segment as a word.
+        if (!wordStart && !QChar::isLetter(word.left(2).toUcs4().value(0)))
+            return {};
+        return { word.remove(QChar::SoftHyphen),
+                 { block.position() + start, block.position() + end } };
+    }
+    return {};
+}
+
+QVector<QRectF> PrivateRichText::rangeRectangles(QPair<int, int> range, const QRectF &clip) const
+{
+    QVector<QRectF> rectangles;
+    for (const auto &line : data->lines) {
+        if (line.sourcePosition < 0 || !line.bounds.intersects(clip))
+            continue;
+        const int start = qMax(0, range.first - line.sourcePosition);
+        const int end = qMin(int(line.text.size()), range.second - line.sourcePosition);
+        if (start >= end)
+            continue;
+        const auto bounds = privateTextRangeBounds(line.text, line.font, start, end, line.direction,
+                                                   line.styles);
+        if (!bounds.isEmpty())
+            rectangles.append(QRectF(line.baseline.x() + bounds.left(), line.bounds.top(),
+                                     bounds.width(), line.bounds.height()));
+    }
+    return rectangles;
 }
 
 void PrivateRichText::draw(QPainter &painter, const QRectF &clip, const QPalette &palette) const

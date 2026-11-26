@@ -11,6 +11,7 @@
 #include "ui/style/private_text.h"
 #include "ui/style/styles.h"
 #include "ui/style/theme.h"
+#include "support/percentage_text.h"
 #include "support/qt_font.h"
 #include "support/strings.h"
 
@@ -30,6 +31,29 @@ using ui::px;
 
 namespace {
 constexpr auto stripDigits = ui::TextDigits::Tabular;
+constexpr qreal batteryWarningSampleOpacity = 0.55;
+
+qreal previewOpacity(bool batterySample, bool greyscale)
+{
+    if (batterySample)
+        return batteryWarningSampleOpacity;
+    return greyscale ? headerfooter::greyscaleOpacity : 1.0;
+}
+
+bool needsBatteryWarningSample(Field field, const Content &content)
+{
+    return field == Field::BatteryWarning && content.empty();
+}
+
+Content batteryWarningSample()
+{
+    constexpr int sampleBattery = 15;
+    Content content;
+    content.text = strings::percentage(sampleBattery);
+    content.batteryIcon = true;
+    content.battery = sampleBattery;
+    return content;
+}
 
 QFont valueFont()
 {
@@ -146,11 +170,14 @@ public:
     void setContent(Field shownField, const Content &next, headerfooter::BarEdge bar,
                     int textPixels, int strip)
     {
-        if (field == shownField && content == next && progressBar == bar && pixels == textPixels
-            && stripHeight == strip)
+        const bool sample = needsBatteryWarningSample(shownField, next);
+        const auto shown = sample ? batteryWarningSample() : next;
+        if (field == shownField && content == shown && showingBatterySample == sample
+            && progressBar == bar && pixels == textPixels && stripHeight == strip)
             return;
         field = shownField;
-        content = next;
+        content = shown;
+        showingBatterySample = sample;
         progressBar = bar;
         pixels = textPixels;
         stripHeight = strip;
@@ -216,8 +243,7 @@ protected:
             return;
         }
         painter.setPen(ink);
-        if (greyscale)
-            painter.setOpacity(headerfooter::greyscaleOpacity);
+        painter.setOpacity(previewOpacity(showingBatterySample, greyscale));
         paintValue(painter, bounds, content, ink, paper, align, headerfooter::pageCount(field));
     }
 
@@ -225,6 +251,7 @@ private:
     int slot;
     bool editable;
     bool greyscale = false;
+    bool showingBatterySample = false;
     int sideMargin = -1;
     headerfooter::BarEdge progressBar = headerfooter::BarEdge::None;
     int pixels = 0, stripHeight = 0;
@@ -851,6 +878,9 @@ void setFieldValue(ui::DescribedOption *row, Field field, const headerfooter::Va
                    headerfooter::SlotOptions options, int textPixels)
 {
     auto shown = headerfooter::content(field, values, options.uppercase);
+    const bool batterySample = needsBatteryWarningSample(field, shown);
+    if (batterySample)
+        shown = batteryWarningSample();
     // Before the first turn the page turn time shows a typical value.
     if (field == Field::PageTurnTime && values.pageTurnMilliseconds < 0) {
         auto sample = values;
@@ -861,8 +891,8 @@ void setFieldValue(ui::DescribedOption *row, Field field, const headerfooter::Va
     ui::DescribedOption::ValueStyle style;
     if (shown.empty())
         shown.text = strings::get("header_footer.unavailable");
-    else if (options.greyscale)
-        style.opacity = headerfooter::greyscaleOpacity;
+    else
+        style.opacity = previewOpacity(batterySample, options.greyscale);
     style.battery = shown.batteryIcon;
     style.percent = shown.battery;
     style.charging = shown.charging;

@@ -221,7 +221,7 @@ The reader's return control combines the arrow and optically centered title in o
     - Page turn time, Chapter load time and Book status in debug mode.
   - Without debug mode the list offers one of these only when the slot shows it. A layout that has them keeps them; see [Settings](settings.md).
 
-- Battery warning shows the battery and its percentage only below 20%.
+- Battery warning shows the battery and its percentage only below 20% while reading. When no warning is active, the customization preview and field picker show a dimmed sample battery at 15%.
 - Percentages count the page being read, so the last page reads 100%. A page count on its own reads 5 / 33 with half-width spaces around the slash, in the strips, the preview and the field list.
 - Pages left in book counts the current page and uses the same main-text total as Page in book. Back matter shows zero. An estimate has a ~ until the exact count is ready. With publisher page numbers enabled, the field counts screens.
 - The combined chapter and page field keeps the page count visible when its title is too long. Only the chapter title ends with an ellipsis. If no title fits beside the count, the field shows the count alone.

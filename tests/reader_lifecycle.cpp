@@ -9441,6 +9441,7 @@ private slots:
                              { "header_footer", "custom" },
                              { "header_footer_custom",
                                QJsonObject{ { "top_left", "nothing" },
+                                            { "top_center", "battery_warning" },
                                             { "top_right", "battery_percent" } } } }));
         BatteryStatus status{ 21, false, false };
         int reads = 0;
@@ -9542,6 +9543,38 @@ private slots:
             notify(46, false);
             QCOMPARE(slot->grab().toImage(), slotUnplugged);
 
+            auto *warningSlot = host.window()->findChild<QPushButton *>("headerFooterSlot1");
+            QVERIFY(warningSlot && warningSlot->isVisible());
+            const auto &warning = page->slotContents[1];
+            const auto warningSample = warningSlot->grab().toImage();
+            QVERIFY(warningSlot->accessibleName().contains(strings::percentage(15)));
+            QVERIFY(warning.empty());
+            const auto isDimmed = [](const QImage &sample, const QImage &live) {
+                if (sample.size() != live.size())
+                    return false;
+                bool lighter = false;
+                for (int y = 0; y < sample.height(); ++y) {
+                    for (int x = 0; x < sample.width(); ++x) {
+                        const int difference = qGray(sample.pixel(x, y)) - qGray(live.pixel(x, y));
+                        if (difference < 0)
+                            return false;
+                        lighter |= difference > 0;
+                    }
+                }
+                return lighter;
+            };
+            notify(15, false);
+            QVERIFY(isDimmed(warningSample, warningSlot->grab().toImage()));
+            notify(19, true);
+            QVERIFY(warning.batteryIcon && warning.charging);
+            QCOMPARE(warning.text, strings::percentage(19));
+            QVERIFY(warningSlot->accessibleName().contains(warning.text));
+            QVERIFY(warningSlot->grab().toImage() != warningSample);
+            notify(20, true);
+            QVERIFY(warning.empty());
+            QCOMPARE(warningSlot->grab().toImage(), warningSample);
+
+            notify(46, false);
             QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("headerFooterSlot0")));
             auto *counter = host.window()->findChild<QLabel *>("headerFooterFieldsPage");
             auto *title = host.window()->findChild<QLabel *>("headerFooterChooserTitle");
@@ -9553,9 +9586,13 @@ private slots:
             const auto firstPage = counter->text();
             const auto selectedSlot = title->text();
             auto *next = host.window()->findChild<QPushButton *>("headerFooterFieldsNext");
-            for (int i = 0; !sample->isVisible() && i < 10; ++i)
-                QVERIFY(click(canvas, next));
-            QVERIFY(sample->isVisible());
+            const auto reveal = [&](QWidget *row) {
+                for (int i = 0; !row->isVisible() && i < 10; ++i)
+                    if (!click(canvas, next))
+                        return false;
+                return row->isVisible();
+            };
+            QVERIFY(reveal(sample));
             const auto samplePage = counter->text();
             QVERIFY(samplePage != firstPage);
             const auto sampleUnplugged = sample->grab().toImage();
@@ -9567,6 +9604,23 @@ private slots:
             QVERIFY(sample->grab().toImage() != sampleUnplugged);
             notify(46, false);
             QCOMPARE(sample->grab().toImage(), sampleUnplugged);
+
+            auto *warningRow = host.window()->findChild<QAbstractButton *>(
+                    "headerFooterField_battery_warning");
+            QVERIFY(warningRow);
+            QVERIFY(reveal(warningRow));
+            const auto example = warningRow->grab().toImage();
+            notify(15, false);
+            QCOMPARE(warning.text, strings::percentage(15));
+            QVERIFY(isDimmed(example, warningRow->grab().toImage()));
+            notify(19, true);
+            QVERIFY(warningRow->grab().toImage() != example);
+            notify(20, true);
+            QVERIFY(warning.empty());
+            QCOMPARE(warningRow->grab().toImage(), example);
+            notify(-1, false);
+            QVERIFY(warning.empty());
+            QCOMPARE(warningRow->grab().toImage(), example);
         }
         QCOMPARE(host.session()->page(), startingPage);
     }

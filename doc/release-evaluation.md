@@ -153,11 +153,12 @@ A sample is the time from `mark` to `mark_end`. With `"resources": true` in `sam
 
 The comparison adds a metric `<scenario>:<stage>` for each stage. It uses the median of a time, the last value of `_end_kib` and `peak_kib`, and the mean per sample of every other amount, so one write in ten turns still shows. Two negative amounts, such as the memory that two closes free, compare by size. A change from or to zero, or across zero, has no ratio; the floor alone decides it. A growth from a negative amount counts only when the target itself reaches the floor, so memory that the system reclaimed during one base sample does not fail the gate. Counted events are exact: any change in the mean beyond the floor in `floors_count` is flagged. The CPU time of single threads stays in the raw results only, because thread names are not stable enough to compare. `eval.json` sets the bands and floors of the `resource`, `resource-memory`, `resource-io` and `resource-count` kinds.
 
-The report starts with `Resource gate: pass` or `fail`, and its last section lists the reasons. The gate fails when:
+The report starts with `Resource gate: pass` or `fail`, and its last section lists the reasons. The gate fails under any of these conditions.
 
-- a sample of the target is above a limit in `expect`;
-- a resource scenario of the base is missing from the target;
-- a resource metric is `slower` or `higher` than its band and floor allow.
+- A target sample exceeds a limit in `expect`.
+- The target is missing a resource scenario from the base.
+- A performance process failed in either run.
+- A resource metric is `slower` or `higher` than its band and floor allow.
 
 A metric that is `faster`, `lower` or `noisy` does not fail the gate. The report summary names each noisy resource metric. Repeat the measurement with more runs before drawing a conclusion about that metric. Add `-DGATE=ON` to the comparison to make the command fail with the gate:
 

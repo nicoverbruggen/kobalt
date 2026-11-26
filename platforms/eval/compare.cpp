@@ -546,6 +546,10 @@ QJsonObject resourceGate(const Run &base, const Run &target, const QJsonObject &
 {
     const auto before = resourceScenarios(base), after = resourceScenarios(target);
     QStringList failures;
+    if (base.meta["perf_failures"].toInt() > 0)
+        failures << QStringLiteral("Performance processes failed in the base run.");
+    if (target.meta["perf_failures"].toInt() > 0)
+        failures << QStringLiteral("Performance processes failed in the target run.");
     const auto comparisonError = perf["comparison_error"].toString();
     if (!comparisonError.isEmpty())
         failures << comparisonError;

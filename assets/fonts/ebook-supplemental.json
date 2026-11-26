@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/nicoverbruggen/ebook-fonts",
-  "revision": "4c4e3267138a41be50aa08b02fd8b69fc25640e5",
+  "revision": "7f9ef4d7ad838f9ffed775c6488a81106e8b339d",
   "files": [
     {
       "file": "NV_Adelph-Regular.ttf",
@@ -63,6 +63,26 @@
       "sha256": "895ffae393296b05fda2e4706641ea4923dee7852bb320a845bd70c326fa153a"
     },
     {
+      "file": "NV_Alizar-Regular.ttf",
+      "collection": "extra",
+      "sha256": "edf6f67c6534f298960316c896583dc8be2db7173e0e02985b3727161f30f336"
+    },
+    {
+      "file": "NV_Alizar-Italic.ttf",
+      "collection": "extra",
+      "sha256": "beb10be95c03369161fe1993f94bb103edafa6122257cdd72c005dd3f41d08a0"
+    },
+    {
+      "file": "NV_Alizar-Bold.ttf",
+      "collection": "extra",
+      "sha256": "7e97607b51aa24fa86584e6ae6eadd7c37f822abba5c6e73dcc58cec74f4ba1b"
+    },
+    {
+      "file": "NV_Alizar-BoldItalic.ttf",
+      "collection": "extra",
+      "sha256": "cad041c6e394af34554645b44f1f8b6f686711774abec46b030e73b71a587564"
+    },
+    {
       "file": "NV_Andada-Regular.ttf",
       "collection": "extra",
       "sha256": "13e5a2e81c771dd3b97d6aa4916c916dac077397f82809feb5cc8cb23b4c6991"
@@ -81,6 +101,26 @@
       "file": "NV_Andada-BoldItalic.ttf",
       "collection": "extra",
       "sha256": "9004196b92dfd26981da71b1e09cf9b0eaa6f8f690fefd3f9ef2a1c800af78a6"
+    },
+    {
+      "file": "NV_Appleton-Regular.ttf",
+      "collection": "extra",
+      "sha256": "2e67eb2c596418e44f0959a3b4fb05fd78da868f0a0fb6c0709e4f0df0f4281f"
+    },
+    {
+      "file": "NV_Appleton-Italic.ttf",
+      "collection": "extra",
+      "sha256": "1b3e0019e776a497b6007e540d09ae9fed9f00a1c0fe67c11d72a1a5fd98d867"
+    },
+    {
+      "file": "NV_Appleton-Bold.ttf",
+      "collection": "extra",
+      "sha256": "89cb75b4737dfdbf8df6a5b9f8251207e68218c532aeb7ca4bacc1c5ea11d5eb"
+    },
+    {
+      "file": "NV_Appleton-BoldItalic.ttf",
+      "collection": "extra",
+      "sha256": "cf6e668b414879ca3b3b06d8cc749883e2912b2c761808669be88af223331ea4"
     },
     {
       "file": "NV_Basker-Regular.ttf",
@@ -123,6 +163,26 @@
       "sha256": "53fed1d45879e44691112fb8444c7d2cd4c8f01ec20414e395e2107916beb447"
     },
     {
+      "file": "NV_Caslon-Regular.ttf",
+      "collection": "extra",
+      "sha256": "9b66774c4d6a39b0b346691d1b4e2f2e3b5fa072bc0d2da755174a4e98f5acd1"
+    },
+    {
+      "file": "NV_Caslon-Italic.ttf",
+      "collection": "extra",
+      "sha256": "325b1016561f5943ae51695bf689380530e3b99072d9d996f5c684cac5dd338f"
+    },
+    {
+      "file": "NV_Caslon-Bold.ttf",
+      "collection": "extra",
+      "sha256": "9534a75a035725b943a4aba3e723d5079c8fe766d2945fbe7cf6dce23bafe142"
+    },
+    {
+      "file": "NV_Caslon-BoldItalic.ttf",
+      "collection": "extra",
+      "sha256": "f6abeab40151cc1825ddf1ad10b5c81da3437e3ea43c9ad7bc89d08ae0472404"
+    },
+    {
       "file": "NV_Castoro-Regular.ttf",
       "collection": "extra",
       "sha256": "bb46ec2597d2e5995b4e470b514a699e5475b22e431dafa3822fbc4985f67fbc"
@@ -141,6 +201,66 @@
       "file": "NV_Castoro-BoldItalic.ttf",
       "collection": "extra",
       "sha256": "7cf07d0fd9095c3c20e07d4944db5831d97e83113525ba9488d037390804a378"
+    },
+    {
+      "file": "NV_Clara-Regular.ttf",
+      "collection": "extra",
+      "sha256": "b5bc2af13bc3bd6149692299e3f2409354ecd440dc6567b5049dff9a86b0e33b"
+    },
+    {
+      "file": "NV_Clara-Italic.ttf",
+      "collection": "extra",
+      "sha256": "872ddc0e7c3ee4272fa6415f3fc3a56b0f3fbd744361b4f12d427d665ed1de72"
+    },
+    {
+      "file": "NV_Clara-Bold.ttf",
+      "collection": "extra",
+      "sha256": "9d0956d77612811228996c75eaec6cce0a889402d2b38761add2bfa1b1240c42"
+    },
+    {
+      "file": "NV_Clara-BoldItalic.ttf",
+      "collection": "extra",
+      "sha256": "b59bb54d4902be26c3fc7b047c31188d6e1952c30b00a98f587f4d099f7f385d"
+    },
+    {
+      "file": "NV_Elstob-Regular.ttf",
+      "collection": "extra",
+      "sha256": "c92aeb37bbaca320c7999003fcd2c651469dff2411108446617f6a6168bcb4ca"
+    },
+    {
+      "file": "NV_Elstob-Italic.ttf",
+      "collection": "extra",
+      "sha256": "fe9038c6ab4a974ff74f091c5f0657076949f3b9ba39b6937a25bf4079970ac6"
+    },
+    {
+      "file": "NV_Elstob-Bold.ttf",
+      "collection": "extra",
+      "sha256": "c52b6003ea82c51a3ec3469616ae187b8fa6864cec1fc88f5e1e4f72d9268b7f"
+    },
+    {
+      "file": "NV_Elstob-BoldItalic.ttf",
+      "collection": "extra",
+      "sha256": "53597b35e61f16c2c5877688e1633c4817a1cedc8a6a69bc26d08189c39d5d40"
+    },
+    {
+      "file": "NV_Erewhon-Regular.ttf",
+      "collection": "extra",
+      "sha256": "64c02e89421150fe452264503c0f0c864abbd6fe68acc579264d39ee680e9ad2"
+    },
+    {
+      "file": "NV_Erewhon-Italic.ttf",
+      "collection": "extra",
+      "sha256": "f535fb72af047419dc164775c13fc2f000cedb9b3af472f7b260d1056a566737"
+    },
+    {
+      "file": "NV_Erewhon-Bold.ttf",
+      "collection": "extra",
+      "sha256": "ff0b28b461f80601f00bd066c873e42110513d7fec2cd57f3854b891d9394eb0"
+    },
+    {
+      "file": "NV_Erewhon-BoldItalic.ttf",
+      "collection": "extra",
+      "sha256": "b7974eb4c7261933567d00741992f8b1b97234550d1cf5c40685f143c981bef7"
     },
     {
       "file": "NV_Halcyon-Regular.ttf",
@@ -163,6 +283,26 @@
       "sha256": "851970271dff5c0db94c659188ca42b2a06f581c0d4efa51289f71c53a316ae3"
     },
     {
+      "file": "NV_Membo-Regular.ttf",
+      "collection": "extra",
+      "sha256": "4b1d4b3f055964e9a9543449f278078c454964e27cce3f8e221df5fa660a1d4f"
+    },
+    {
+      "file": "NV_Membo-Italic.ttf",
+      "collection": "extra",
+      "sha256": "7c4812471e5c62528e1f7cf05ec6488f94d08f52b3547231a71a156739922127"
+    },
+    {
+      "file": "NV_Membo-Bold.ttf",
+      "collection": "extra",
+      "sha256": "9f9739eb401095be3c5f2fddbb3b14ad817189aa0201de3e85f731496437dcc6"
+    },
+    {
+      "file": "NV_Membo-BoldItalic.ttf",
+      "collection": "extra",
+      "sha256": "8936c89b227d86d650add014be0dab70bf16476b80f89d20824da9a8773335e0"
+    },
+    {
       "file": "NV_Publica-Regular.ttf",
       "collection": "extra",
       "sha256": "193aa1535936d820db00ff21c0bd396bcb25c24063a04a7bbdf054b686f12d1b"
@@ -181,6 +321,46 @@
       "file": "NV_Publica-BoldItalic.ttf",
       "collection": "extra",
       "sha256": "d5aaf51923a1635a9447a3f7d6e9655404b9cfb71961ddfa4e9b4f7b84c17c14"
+    },
+    {
+      "file": "Readerly-Regular.ttf",
+      "collection": "extra",
+      "sha256": "084259d3b6fc96c4c38f81d885a1c1fc4284862a05b5050e9fc51bc8be0f129d"
+    },
+    {
+      "file": "Readerly-Italic.ttf",
+      "collection": "extra",
+      "sha256": "248223a7bfa1de1a61422f962ad1fd8ad1c184ca9bc1b100e9334f0ce2f0ead6"
+    },
+    {
+      "file": "Readerly-Bold.ttf",
+      "collection": "extra",
+      "sha256": "fbefbf8bb28cebde210efea396239b06fd4c6bd0901b4dd1015ce58d6a2c7254"
+    },
+    {
+      "file": "Readerly-BoldItalic.ttf",
+      "collection": "extra",
+      "sha256": "4e4a303e02a1a329eb9217f8f743af9ff82d76312261c3e1d0354f534e88dfd8"
+    },
+    {
+      "file": "NV_Sable-Regular.ttf",
+      "collection": "extra",
+      "sha256": "841cbab18ebac567b4004e229a1155692db373fdfa1186ff8c1eb50aae6969b0"
+    },
+    {
+      "file": "NV_Sable-Italic.ttf",
+      "collection": "extra",
+      "sha256": "e2642456a591332d489e156c0d1c65576066715a86e60e82e42d9b0cf449f067"
+    },
+    {
+      "file": "NV_Sable-Bold.ttf",
+      "collection": "extra",
+      "sha256": "d9499aaf45c0681919284beff3bd6eb782874449a8cb0138846604d61e4070c4"
+    },
+    {
+      "file": "NV_Sable-BoldItalic.ttf",
+      "collection": "extra",
+      "sha256": "f173b4e4136c511bba3eb161cd4ed204fe806a16008a5e32fccf5c4eb5961d44"
     },
     {
       "file": "NV_Scarlet-Regular.ttf",
@@ -241,6 +421,26 @@
       "file": "NV_Yrsa-BoldItalic.ttf",
       "collection": "extra",
       "sha256": "cecc373bd5b9f891ec679cdf9d63e27263acbcf09d00ecc11a304d963af90f32"
+    },
+    {
+      "file": "NV_Zilla_Slab-Regular.ttf",
+      "collection": "extra",
+      "sha256": "46346c10293ea1d2d8e004795fa5777905be021c18fcf592a0167d3131a88016"
+    },
+    {
+      "file": "NV_Zilla_Slab-Italic.ttf",
+      "collection": "extra",
+      "sha256": "b1f5f9338114ef045db455ec7db460101ce249788b77000bfbb7e614259f316f"
+    },
+    {
+      "file": "NV_Zilla_Slab-Bold.ttf",
+      "collection": "extra",
+      "sha256": "e1c25f259e6718fe1d9237d81ba49c5df142ebbe516e08c01c242c57b9f558a8"
+    },
+    {
+      "file": "NV_Zilla_Slab-BoldItalic.ttf",
+      "collection": "extra",
+      "sha256": "917e26cd646fdcdfd39854432e4e895d94212652b2e3f07a98651eade281c1d7"
     }
   ]
 }

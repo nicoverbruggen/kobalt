@@ -1,7 +1,7 @@
 {
   "ebook-fonts": {
-    "url": "https://codeload.github.com/nicoverbruggen/ebook-fonts/tar.gz/4c4e3267138a41be50aa08b02fd8b69fc25640e5",
-    "sha256": "4c606713ed604726ec99bc06e68c6a49a27d5f5660c905915619865834d58981"
+    "url": "https://codeload.github.com/nicoverbruggen/ebook-fonts/tar.gz/7f9ef4d7ad838f9ffed775c6488a81106e8b339d",
+    "sha256": "36fd50813fdaa717487b01c4e59c26d1948170f574903d469a5c841ac96cdc06"
   },
   "libron": {
     "url": "https://codeload.github.com/nicoverbruggen/libron/tar.gz/refs/tags/v0.32",

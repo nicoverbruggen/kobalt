@@ -70,7 +70,7 @@ Nico Verbruggen maintains the eBook Fonts collection and its NV font adaptations
 | NV Ancizar Serif | [Ancizar Serif](https://github.com/UNAL-OMD/UNAL-Ancizar), by the Ancizar Serif Project Authors. |
 | NV Bitter | [Bitter](https://github.com/solmatas/BitterPro), by the Bitter Project Authors. |
 | NV Charis | Charis, by [SIL Global](https://www.sil.org/). |
-| NV Garamond | [EB Garamond](https://github.com/octaviopardo/EBGaramond12), by the EB Garamond Project Authors. |
+| NV Garamond | [EB Garamond](https://github.com/octaviopardo/EBGaramond12), by the EB Garamond Project Authors, with RCS citation glyphs by Deborah Khodanovich. |
 | NV Jost | [Jost](https://github.com/indestructible-type/Jost), by the Jost Project Authors. |
 | NV Legible Next | Atkinson Hyperlegible Next, by the [Braille Institute](https://www.brailleinstitute.org/). |
 | NV Literata | [Literata](https://github.com/googlefonts/literata), by the Literata Project Authors. |

@@ -172,8 +172,8 @@
     },
     {
       "path": "fonts/ebook-core.json",
-      "sha256": "ba0e4a7d4cbd10044eacc2b2a415e1da567d4453bf02d5f5ae4f76598c0ea9ce",
-      "size": 6196
+      "sha256": "893dcd514c3e2bff17bb4e317cf8dbc8edc43ad07e2eefbbc61f71ff47b44419",
+      "size": 5845
     },
     {
       "path": "fonts/ebook-core/Libron-Bold.ttf",
@@ -257,23 +257,23 @@
     },
     {
       "path": "fonts/ebook-core/NV_Garamond-Bold.ttf",
-      "sha256": "8d07562938138f4a1f0a7733d9b1281a390ccf890224f0b0ffbc35eb1665fd42",
+      "sha256": "1143516f9641eab58dd572afbab37d13b11d133e4a7c0b068e2ee116cbf79227",
       "size": 857156
     },
     {
       "path": "fonts/ebook-core/NV_Garamond-BoldItalic.ttf",
-      "sha256": "dee44aeb73073a0bb4f632b3760f2f669b7ff24c841c613eb45ab049aa874e2e",
+      "sha256": "10f2685cadf5d6393a44f46b04927f071fff4c6a85f6268346f97607fbb9d2bd",
       "size": 813392
     },
     {
       "path": "fonts/ebook-core/NV_Garamond-Italic.ttf",
-      "sha256": "7c33b5187e3b38651e098c24f431906eef09ce86cf1651b92a5c2a0f9624b7e8",
-      "size": 787280
+      "sha256": "e352381513d65988d99422b53b3eae6d7e178511fa801fc0e965848a4360d2df",
+      "size": 474952
     },
     {
       "path": "fonts/ebook-core/NV_Garamond-Regular.ttf",
-      "sha256": "b4c8b9175a5e1100fd4f030ef0c32e6d85cbb60a05c7e7d8714d81404ea275a6",
-      "size": 801940
+      "sha256": "37c7610bd3d8631544bf374ca38a688a500984925421a1c9d1e5002d606456db",
+      "size": 530396
     },
     {
       "path": "fonts/ebook-core/NV_Jost-Bold.ttf",
@@ -377,8 +377,8 @@
     },
     {
       "path": "fonts/ebook-supplemental.json",
-      "sha256": "1dd0904c424fc305914a470426ef19a4408dfb2946d1678975700adfa3177f71",
-      "size": 8015
+      "sha256": "1b5474596b4b7bd18008aeda4ed54ea30264592c83de26ba1069a2c6c5ab7228",
+      "size": 14577
     },
     {
       "path": "fonts/ebook-supplemental/Cartisse-Bold.ttf",
@@ -461,6 +461,26 @@
       "size": 114808
     },
     {
+      "path": "fonts/ebook-supplemental/NV_Alizar-Bold.ttf",
+      "sha256": "7e97607b51aa24fa86584e6ae6eadd7c37f822abba5c6e73dcc58cec74f4ba1b",
+      "size": 108532
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Alizar-BoldItalic.ttf",
+      "sha256": "cad041c6e394af34554645b44f1f8b6f686711774abec46b030e73b71a587564",
+      "size": 110312
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Alizar-Italic.ttf",
+      "sha256": "beb10be95c03369161fe1993f94bb103edafa6122257cdd72c005dd3f41d08a0",
+      "size": 110248
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Alizar-Regular.ttf",
+      "sha256": "edf6f67c6534f298960316c896583dc8be2db7173e0e02985b3727161f30f336",
+      "size": 108324
+    },
+    {
       "path": "fonts/ebook-supplemental/NV_Andada-Bold.ttf",
       "sha256": "b1aa8a8ff41dfb6c727712b9efc7018c121ff5e364c499b8175343e968a5dbd0",
       "size": 161044
@@ -479,6 +499,26 @@
       "path": "fonts/ebook-supplemental/NV_Andada-Regular.ttf",
       "sha256": "13e5a2e81c771dd3b97d6aa4916c916dac077397f82809feb5cc8cb23b4c6991",
       "size": 161604
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Appleton-Bold.ttf",
+      "sha256": "89cb75b4737dfdbf8df6a5b9f8251207e68218c532aeb7ca4bacc1c5ea11d5eb",
+      "size": 73812
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Appleton-BoldItalic.ttf",
+      "sha256": "cf6e668b414879ca3b3b06d8cc749883e2912b2c761808669be88af223331ea4",
+      "size": 58220
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Appleton-Italic.ttf",
+      "sha256": "1b3e0019e776a497b6007e540d09ae9fed9f00a1c0fe67c11d72a1a5fd98d867",
+      "size": 76636
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Appleton-Regular.ttf",
+      "sha256": "2e67eb2c596418e44f0959a3b4fb05fd78da868f0a0fb6c0709e4f0df0f4281f",
+      "size": 77908
     },
     {
       "path": "fonts/ebook-supplemental/NV_Basker-Bold.ttf",
@@ -501,6 +541,26 @@
       "size": 123284
     },
     {
+      "path": "fonts/ebook-supplemental/NV_Caslon-Bold.ttf",
+      "sha256": "9534a75a035725b943a4aba3e723d5079c8fe766d2945fbe7cf6dce23bafe142",
+      "size": 87944
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Caslon-BoldItalic.ttf",
+      "sha256": "f6abeab40151cc1825ddf1ad10b5c81da3437e3ea43c9ad7bc89d08ae0472404",
+      "size": 117484
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Caslon-Italic.ttf",
+      "sha256": "325b1016561f5943ae51695bf689380530e3b99072d9d996f5c684cac5dd338f",
+      "size": 117412
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Caslon-Regular.ttf",
+      "sha256": "9b66774c4d6a39b0b346691d1b4e2f2e3b5fa072bc0d2da755174a4e98f5acd1",
+      "size": 87892
+    },
+    {
       "path": "fonts/ebook-supplemental/NV_Castoro-Bold.ttf",
       "sha256": "8d2f42cb136de94f7e75b3c43fc16018f295f458458013b0340c48c4c7633d13",
       "size": 145364
@@ -519,6 +579,66 @@
       "path": "fonts/ebook-supplemental/NV_Castoro-Regular.ttf",
       "sha256": "bb46ec2597d2e5995b4e470b514a699e5475b22e431dafa3822fbc4985f67fbc",
       "size": 147548
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Clara-Bold.ttf",
+      "sha256": "9d0956d77612811228996c75eaec6cce0a889402d2b38761add2bfa1b1240c42",
+      "size": 126972
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Clara-BoldItalic.ttf",
+      "sha256": "b59bb54d4902be26c3fc7b047c31188d6e1952c30b00a98f587f4d099f7f385d",
+      "size": 123244
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Clara-Italic.ttf",
+      "sha256": "872ddc0e7c3ee4272fa6415f3fc3a56b0f3fbd744361b4f12d427d665ed1de72",
+      "size": 156172
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Clara-Regular.ttf",
+      "sha256": "b5bc2af13bc3bd6149692299e3f2409354ecd440dc6567b5049dff9a86b0e33b",
+      "size": 218200
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Elstob-Bold.ttf",
+      "sha256": "c52b6003ea82c51a3ec3469616ae187b8fa6864cec1fc88f5e1e4f72d9268b7f",
+      "size": 344392
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Elstob-BoldItalic.ttf",
+      "sha256": "53597b35e61f16c2c5877688e1633c4817a1cedc8a6a69bc26d08189c39d5d40",
+      "size": 366960
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Elstob-Italic.ttf",
+      "sha256": "fe9038c6ab4a974ff74f091c5f0657076949f3b9ba39b6937a25bf4079970ac6",
+      "size": 364136
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Elstob-Regular.ttf",
+      "sha256": "c92aeb37bbaca320c7999003fcd2c651469dff2411108446617f6a6168bcb4ca",
+      "size": 340832
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Erewhon-Bold.ttf",
+      "sha256": "ff0b28b461f80601f00bd066c873e42110513d7fec2cd57f3854b891d9394eb0",
+      "size": 291316
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Erewhon-BoldItalic.ttf",
+      "sha256": "b7974eb4c7261933567d00741992f8b1b97234550d1cf5c40685f143c981bef7",
+      "size": 290168
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Erewhon-Italic.ttf",
+      "sha256": "f535fb72af047419dc164775c13fc2f000cedb9b3af472f7b260d1056a566737",
+      "size": 291524
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Erewhon-Regular.ttf",
+      "sha256": "64c02e89421150fe452264503c0f0c864abbd6fe68acc579264d39ee680e9ad2",
+      "size": 321996
     },
     {
       "path": "fonts/ebook-supplemental/NV_Halcyon-Bold.ttf",
@@ -541,6 +661,26 @@
       "size": 176228
     },
     {
+      "path": "fonts/ebook-supplemental/NV_Membo-Bold.ttf",
+      "sha256": "9f9739eb401095be3c5f2fddbb3b14ad817189aa0201de3e85f731496437dcc6",
+      "size": 200376
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Membo-BoldItalic.ttf",
+      "sha256": "8936c89b227d86d650add014be0dab70bf16476b80f89d20824da9a8773335e0",
+      "size": 228220
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Membo-Italic.ttf",
+      "sha256": "7c4812471e5c62528e1f7cf05ec6488f94d08f52b3547231a71a156739922127",
+      "size": 219240
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Membo-Regular.ttf",
+      "sha256": "4b1d4b3f055964e9a9543449f278078c454964e27cce3f8e221df5fa660a1d4f",
+      "size": 204032
+    },
+    {
       "path": "fonts/ebook-supplemental/NV_Publica-Bold.ttf",
       "sha256": "5374e610fc71aca1b44ad305ce98e99e2a8ccbefc7a2140c79cb8d7285ffb70c",
       "size": 305604
@@ -559,6 +699,26 @@
       "path": "fonts/ebook-supplemental/NV_Publica-Regular.ttf",
       "sha256": "193aa1535936d820db00ff21c0bd396bcb25c24063a04a7bbdf054b686f12d1b",
       "size": 324200
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Sable-Bold.ttf",
+      "sha256": "d9499aaf45c0681919284beff3bd6eb782874449a8cb0138846604d61e4070c4",
+      "size": 135600
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Sable-BoldItalic.ttf",
+      "sha256": "f173b4e4136c511bba3eb161cd4ed204fe806a16008a5e32fccf5c4eb5961d44",
+      "size": 142268
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Sable-Italic.ttf",
+      "sha256": "e2642456a591332d489e156c0d1c65576066715a86e60e82e42d9b0cf449f067",
+      "size": 141564
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Sable-Regular.ttf",
+      "sha256": "841cbab18ebac567b4004e229a1155692db373fdfa1186ff8c1eb50aae6969b0",
+      "size": 135872
     },
     {
       "path": "fonts/ebook-supplemental/NV_Scarlet-Bold.ttf",
@@ -619,6 +779,46 @@
       "path": "fonts/ebook-supplemental/NV_Yrsa-Regular.ttf",
       "sha256": "853dbfbfc53359c93353525bd63e7fd631da2fa748ab7ef279eb99e7a7b93654",
       "size": 123876
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Zilla_Slab-Bold.ttf",
+      "sha256": "e1c25f259e6718fe1d9237d81ba49c5df142ebbe516e08c01c242c57b9f558a8",
+      "size": 168256
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Zilla_Slab-BoldItalic.ttf",
+      "sha256": "917e26cd646fdcdfd39854432e4e895d94212652b2e3f07a98651eade281c1d7",
+      "size": 175124
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Zilla_Slab-Italic.ttf",
+      "sha256": "b1f5f9338114ef045db455ec7db460101ce249788b77000bfbb7e614259f316f",
+      "size": 174680
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Zilla_Slab-Regular.ttf",
+      "sha256": "46346c10293ea1d2d8e004795fa5777905be021c18fcf592a0167d3131a88016",
+      "size": 167568
+    },
+    {
+      "path": "fonts/ebook-supplemental/Readerly-Bold.ttf",
+      "sha256": "fbefbf8bb28cebde210efea396239b06fd4c6bd0901b4dd1015ce58d6a2c7254",
+      "size": 198512
+    },
+    {
+      "path": "fonts/ebook-supplemental/Readerly-BoldItalic.ttf",
+      "sha256": "4e4a303e02a1a329eb9217f8f743af9ff82d76312261c3e1d0354f534e88dfd8",
+      "size": 226580
+    },
+    {
+      "path": "fonts/ebook-supplemental/Readerly-Italic.ttf",
+      "sha256": "248223a7bfa1de1a61422f962ad1fd8ad1c184ca9bc1b100e9334f0ce2f0ead6",
+      "size": 230924
+    },
+    {
+      "path": "fonts/ebook-supplemental/Readerly-Regular.ttf",
+      "sha256": "084259d3b6fc96c4c38f81d885a1c1fc4284862a05b5050e9fc51bc8be0f129d",
+      "size": 200336
     },
     {
       "path": "hyph/Dutch.khg",

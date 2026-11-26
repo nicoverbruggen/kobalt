@@ -162,9 +162,8 @@ int main()
         row.created = instant.addSecs((i % 17) * 71);
         scale.append(row);
     }
-    QDir project(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath());
-    require(project.cd("../.."), "Cannot locate checked-in export font");
-    const auto font = bytes(project.filePath("assets/fonts/ebook-core/Libron-Regular.ttf"));
+    const auto font =
+            bytes(QStringLiteral(KOBALT_TEST_ASSET_ROOT "/fonts/ebook-core/Libron-Regular.ttf"));
     const auto large = annotationExportArchive("<Book & title>", "Author", scale,
                                                AnnotationExportFormat::Html, instant, font);
     const auto largeHtml = member(large, "annotations.html");

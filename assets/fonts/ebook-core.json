@@ -1,27 +1,23 @@
 {
   "repository": "https://github.com/nicoverbruggen/ebook-fonts",
-  "revision": "4c4e3267138a41be50aa08b02fd8b69fc25640e5",
+  "revision": "7f9ef4d7ad838f9ffed775c6488a81106e8b339d",
   "collection": "core",
   "files": [
     {
       "file": "Libron-Bold.ttf",
-      "sha256": "da9348facda55d5c584b37fd24659dda3aa2ca0c6fc0c2a9316faa8babace29e",
-      "release": "Libron"
+      "sha256": "da9348facda55d5c584b37fd24659dda3aa2ca0c6fc0c2a9316faa8babace29e"
     },
     {
       "file": "Libron-BoldItalic.ttf",
-      "sha256": "d64fd727f7e003e8d787385ebbd76c2986ac6d60c82715b73f59a871188d2ad2",
-      "release": "Libron"
+      "sha256": "d64fd727f7e003e8d787385ebbd76c2986ac6d60c82715b73f59a871188d2ad2"
     },
     {
       "file": "Libron-Italic.ttf",
-      "sha256": "b017b66c5764aaa8abbcae83f0f27b6e7b72e6a416592cc70cbdc64fabd5f0e2",
-      "release": "Libron"
+      "sha256": "b017b66c5764aaa8abbcae83f0f27b6e7b72e6a416592cc70cbdc64fabd5f0e2"
     },
     {
       "file": "Libron-Regular.ttf",
-      "sha256": "f7924d25b01d3ef2aac6fc961048272d0ee4ce81bc18be0f6310594e5ef3a6a8",
-      "release": "Libron"
+      "sha256": "f7924d25b01d3ef2aac6fc961048272d0ee4ce81bc18be0f6310594e5ef3a6a8"
     },
     {
       "file": "NV_Ancizar_Serif-Bold.ttf",
@@ -77,19 +73,19 @@
     },
     {
       "file": "NV_Garamond-Bold.ttf",
-      "sha256": "8d07562938138f4a1f0a7733d9b1281a390ccf890224f0b0ffbc35eb1665fd42"
+      "sha256": "1143516f9641eab58dd572afbab37d13b11d133e4a7c0b068e2ee116cbf79227"
     },
     {
       "file": "NV_Garamond-BoldItalic.ttf",
-      "sha256": "dee44aeb73073a0bb4f632b3760f2f669b7ff24c841c613eb45ab049aa874e2e"
+      "sha256": "10f2685cadf5d6393a44f46b04927f071fff4c6a85f6268346f97607fbb9d2bd"
     },
     {
       "file": "NV_Garamond-Italic.ttf",
-      "sha256": "7c33b5187e3b38651e098c24f431906eef09ce86cf1651b92a5c2a0f9624b7e8"
+      "sha256": "e352381513d65988d99422b53b3eae6d7e178511fa801fc0e965848a4360d2df"
     },
     {
       "file": "NV_Garamond-Regular.ttf",
-      "sha256": "b4c8b9175a5e1100fd4f030ef0c32e6d85cbb60a05c7e7d8714d81404ea275a6"
+      "sha256": "37c7610bd3d8631544bf374ca38a688a500984925421a1c9d1e5002d606456db"
     },
     {
       "file": "NV_Jost-Bold.ttf",
@@ -175,12 +171,5 @@
       "file": "Sourcerer-Regular.ttf",
       "sha256": "772f8e8db69bc820f205ba3d48961f514362540765aec886d854f9b03e96461e"
     }
-  ],
-  "releases": {
-    "Libron": {
-      "version": "0.32",
-      "url": "https://github.com/nicoverbruggen/libron/releases/download/v0.32/Libron.zip",
-      "sha256": "41686314e349fd80326149b9d7d791ffb7cb547a5e8356dae819831b47b1fd9f"
-    }
-  }
+  ]
 }

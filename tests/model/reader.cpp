@@ -1736,8 +1736,9 @@ int main(int argc, char **argv)
         require(invalid.open(QIODevice::WriteOnly), "Cannot create invalid font");
         invalid.write("not a font");
         invalid.close();
-        const auto catalog =
-                kobalt::discoverReadingFonts({ bundled, temp.path() + "/absent", side });
+        auto catalog = kobalt::discoverReadingFonts({ bundled, temp.path() + "/absent", side });
+        kobalt::sortFontSections(catalog, false);
+        QStringList supplementalFamilies;
         int core = 0, variableCore = 0, sideloaded = 0, interface = 0, arabicFallback = 0,
             hebrewFallback = 0;
         for (const auto &font : catalog) {
@@ -1753,6 +1754,9 @@ int main(int argc, char **argv)
             } else if (font.origin == kobalt::FontOrigin::Interface) {
                 ++interface;
                 if (font.files.first().contains("/ebook-supplemental/")) {
+                    require(kobalt::fontSection(font) == kobalt::FontSection::Supplemental,
+                            "Kobalt Collection family appeared in the wrong section");
+                    supplementalFamilies.append(kobalt::fontDisplayName(font.family));
                     require(font.files.size() == 4, "Supplemental reading family lost a style");
                 } else if (font.family == "IBM Plex Sans") {
                     require(font.files.size() == 3, "Bundled control family lost a style");
@@ -1800,8 +1804,16 @@ int main(int argc, char **argv)
         const auto coreFiles =
                 QJsonDocument::fromJson(collection.readAll()).object().value("files").toArray();
         require(!coreFiles.isEmpty() && coreFiles.size() % 4 == 0, "Core collection lost a style");
-        require(core == coreFiles.size() / 4 + variableCore && sideloaded == 1 && interface == 23
-                        && arabicFallback == 1 && hebrewFallback == 1,
+        const QStringList expectedSupplemental{ "Adelph",   "Alegreya",  "Aleo",    "Alizar",
+                                                "Andada",   "Appleton",  "Basker",  "Cartisse",
+                                                "Caslon",   "Castoro",   "Clara",   "Elstob",
+                                                "Erewhon",  "Halcyon",   "Membo",   "Publica",
+                                                "Readerly", "Sable",     "Scarlet", "Technical",
+                                                "Yrsa",     "Zilla Slab" };
+        require(supplementalFamilies == expectedSupplemental, "Wrong Kobalt Collection order");
+        require(core == coreFiles.size() / 4 + variableCore && sideloaded == 1
+                        && interface == 11 + expectedSupplemental.size() && arabicFallback == 1
+                        && hebrewFallback == 1,
                 "Core collection or font catalog incomplete");
         require(kobalt::fontFamilyKey("KF Libron") == kobalt::fontFamilyKey("Libron"),
                 "Legacy font alias changed");

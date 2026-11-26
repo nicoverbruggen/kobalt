@@ -77,6 +77,12 @@ QString calculating()
     return strings::get("header_footer.calculating");
 }
 
+QString pagesLeft(int count, bool useScreens, bool estimated = false)
+{
+    return strings::get("header_footer.pages_left")
+            .arg(pageTotal(count, estimated), remainingScreenUnit(count, useScreens));
+}
+
 // A percent that is known, or nothing.
 QString percent(qint64 tenths, bool decimal)
 {
@@ -250,6 +256,8 @@ QString fieldValue(Field field)
         return QStringLiteral("book_page");
     case Field::ChapterPagesLeft:
         return QStringLiteral("chapter_pages_left");
+    case Field::BookPagesLeft:
+        return QStringLiteral("book_pages_left");
     case Field::ChapterAndPage:
         return QStringLiteral("chapter_and_page");
     case Field::TitleAndPage:
@@ -465,9 +473,15 @@ Content content(Field field, const Values &values, bool uppercase)
         } else if (values.chapterPages > 0) {
             // The current page is still to be read, as in Stats: the last page shows 1.
             const int left = qMax(1, values.chapterPages - values.chapterPage + 1);
-            result.text = strings::get("header_footer.pages_left")
-                                  .arg(left)
-                                  .arg(remainingScreenUnit(left, values.useScreens));
+            result.text = pagesLeft(left, values.useScreens);
+        }
+        break;
+    case Field::BookPagesLeft:
+        if (values.percentTenths >= 0) {
+            result.text = calculating();
+        } else if (values.pages > 0) {
+            const int left = qMax(0, values.pages - qMax(1, values.page) + 1);
+            result.text = pagesLeft(left, values.useScreens, values.pagesEstimated);
         }
         break;
     case Field::ChapterAndPage:
@@ -577,6 +591,9 @@ QString fieldLabel(Field field, bool useScreens)
     case Field::ChapterPagesLeft:
         return strings::get(useScreens ? "header_footer.field.chapter_screens_left"
                                        : "header_footer.field.chapter_pages_left");
+    case Field::BookPagesLeft:
+        return strings::get(useScreens ? "header_footer.field.book_screens_left"
+                                       : "header_footer.field.book_pages_left");
     case Field::ChapterAndPage:
         return strings::get(useScreens ? "header_footer.field.chapter_and_screen"
                                        : "header_footer.field.chapter_and_page");

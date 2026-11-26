@@ -602,9 +602,11 @@
 "header_footer.field.chapter_page" = "Page in chapter";
 "header_footer.field.book_page" = "Page in book";
 "header_footer.field.chapter_pages_left" = "Pages left in chapter";
+"header_footer.field.book_pages_left" = "Pages left in book";
 "header_footer.field.chapter_and_page" = "Chapter and page in chapter";
 "header_footer.field.chapter_screen" = "Screen in chapter";
 "header_footer.field.chapter_screens_left" = "Screens remaining in chapter";
+"header_footer.field.book_screens_left" = "Screens remaining in book";
 "header_footer.field.chapter_and_screen" = "Chapter and screen in chapter";
 "header_footer.field.title_and_page" = "Title and page in book";
 "header_footer.field.battery_percent" = "Battery, with percentage";

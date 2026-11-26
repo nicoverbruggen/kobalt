@@ -214,7 +214,7 @@ The reader's return control combines the arrow and optically centered title in o
     - Nothing.
     - The book title and the author.
     - The chapter.
-    - The page in the chapter, the pages left in it, the percent of the chapter read and the chapter with its page (such as Chapter 1 · 5 of 33).
+    - The page in the chapter, the pages left in the chapter, the pages left in the book, the percent of the chapter read and the chapter with its page (such as Chapter 1 · 5 of 33).
     - The page in the book, the percent of the book read and the title with the book page.
     - The time, the battery with its percentage, the battery percentage only and the battery.
     - Battery warning and the time left in the chapter and in the book. Each has a description below its name.
@@ -223,6 +223,7 @@ The reader's return control combines the arrow and optically centered title in o
 
 - Battery warning shows the battery and its percentage only below 20%.
 - Percentages count the page being read, so the last page reads 100%. A page count on its own reads 5 / 33 with half-width spaces around the slash, in the strips, the preview and the field list.
+- Pages left in book counts the current page and uses the same main-text total as Page in book. Back matter shows zero. An estimate has a ~ until the exact count is ready. With publisher page numbers enabled, the field counts screens.
 - The combined chapter and page field keeps the page count visible when its title is too long. Only the chapter title ends with an ellipsis. If no title fits beside the count, the field shows the count alone.
 
 - Time left uses the same estimate as Stats.

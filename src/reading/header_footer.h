@@ -31,6 +31,7 @@ enum class Field {
     PageTurnTime,
     ChapterLoadTime,
     BookStatus,
+    BookPagesLeft,
 };
 // Every field, for reading saved layouts.
 inline constexpr Field fields[] = {
@@ -41,18 +42,19 @@ inline constexpr Field fields[] = {
     Field::ChapterTimeLeft,  Field::BookTimeLeft,    Field::ChapterPercent,
     Field::BookPercent,      Field::BatteryWarning,  Field::BatteryPercentOnly,
     Field::PageTurnTime,     Field::ChapterLoadTime, Field::BookStatus,
+    Field::BookPagesLeft,
 };
-// The fields a slot offers, grouped: the book, the chapter, the whole book,
-// the device, the fields that need a description to explain them, then the
-// performance times.
+// The picker groups book details, the chapter and pages left, whole-book
+// progress, device fields, described fields and performance times.
 inline constexpr Field choosableFields[] = {
-    Field::Nothing,        Field::BookTitle,          Field::Author,
-    Field::Chapter,        Field::ChapterPage,        Field::ChapterPagesLeft,
-    Field::ChapterPercent, Field::ChapterAndPage,     Field::BookPage,
-    Field::BookPercent,    Field::TitleAndPage,       Field::Time,
-    Field::BatteryPercent, Field::BatteryPercentOnly, Field::Battery,
-    Field::BatteryWarning, Field::ChapterTimeLeft,    Field::BookTimeLeft,
-    Field::PageTurnTime,   Field::ChapterLoadTime,    Field::BookStatus,
+    Field::Nothing,       Field::BookTitle,      Field::Author,
+    Field::Chapter,       Field::ChapterPage,    Field::ChapterPagesLeft,
+    Field::BookPagesLeft, Field::ChapterPercent, Field::ChapterAndPage,
+    Field::BookPage,      Field::BookPercent,    Field::TitleAndPage,
+    Field::Time,          Field::BatteryPercent, Field::BatteryPercentOnly,
+    Field::Battery,       Field::BatteryWarning, Field::ChapterTimeLeft,
+    Field::BookTimeLeft,  Field::PageTurnTime,   Field::ChapterLoadTime,
+    Field::BookStatus,
 };
 
 // The performance fields. The picker offers them only in debug mode; a

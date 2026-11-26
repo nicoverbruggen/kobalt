@@ -1,5 +1,5 @@
 #!/bin/bash
-# Offline release checks. Never modify the application's Git state.
+# Local release checks. Never modify the application's Git state.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
@@ -189,7 +189,7 @@ CONTAINER_ENGINE="$scratch/container-engine" KOBALT_ANDROID_IMAGE=fixture-sdk KO
 exported="$scratch/export/application"
 mkdir -p "$exported/platforms/android" "$exported/platforms/kobo" "$exported/assets" "$exported/dependencies"
 cp dependencies/cache.cmake "$exported/dependencies/"
-cp platforms/source-info.cmake platforms/release-version.cmake platforms/sdk-image.sh platforms/build-container.sh platforms/load-lock.cmake "$exported/platforms/"
+cp platforms/source-info.cmake platforms/release-version.cmake platforms/sdk-image.sh platforms/build-container.sh platforms/load-lock.cmake platforms/validation-record.cmake "$exported/platforms/"
 cp platforms/android/build.sh "$exported/platforms/android/"
 cp platforms/kobo/build.sh "$exported/platforms/kobo/"
 printf '{"version":"v1.0-beta.1"}\n' > "$exported/assets/manifest.json"
@@ -340,6 +340,7 @@ mkdir "$scratch/assets-project"
 cat > "$scratch/assets-project/CMakeLists.txt" <<'CMAKE'
 cmake_minimum_required(VERSION 3.22)
 project(ReleaseAssets NONE)
+include("$ENV{KOBALT_TEST_ROOT}/dependencies/cache.cmake")
 add_subdirectory("$ENV{KOBALT_TEST_ROOT}/assets" assets)
 file(READ "${KOBALT_ASSETS}/manifest.json" manifest)
 string(JSON actual GET "${manifest}" version)

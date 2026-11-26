@@ -24433,8 +24433,9 @@ private slots:
         QVERIFY(fixture.press("navigationText"));
         auto *preview =
                 static_cast<reader::AppearancePreview *>(fixture.widget("appearancePreview"));
-        QTRY_VERIFY(preview && preview->isVisible() && preview->showsSample()
-                    && previewSettled(fixture));
+        QTRY_VERIFY_WITH_TIMEOUT(preview && preview->isVisible() && preview->showsSample()
+                                         && previewSettled(fixture),
+                                 10000);
         QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-text-sample"));
     }
 

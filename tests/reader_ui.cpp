@@ -2545,13 +2545,25 @@ private slots:
         QCOMPARE(frames.size(), 2);
     }
 
-    // Checks the reader-to-Library handoff behind a captured reader frame, with one clean reveal at the final size.
-    void booxLibraryHandoff_data() { variants(); }
+    // Checks the reader-to-Library handoff with one clean reveal, including when the status bar stays hidden.
+    void booxLibraryHandoff_data()
+    {
+        QTest::addColumn<bool>("dark");
+        QTest::addColumn<int>("ppi");
+        QTest::addColumn<bool>("hiddenStatusBar");
+        for (bool dark : { false, true })
+            for (int ppi : { 300, 212 }) {
+                const auto name = QString("%1-%2").arg(dark ? "dark" : "light").arg(ppi);
+                QTest::newRow(qPrintable(name)) << dark << ppi << false;
+            }
+        QTest::newRow("hidden-status-bar") << false << 300 << true;
+    }
 
     void booxLibraryHandoff()
     {
         QFETCH(bool, dark);
         QFETCH(int, ppi);
+        QFETCH(bool, hiddenStatusBar);
         ui::setDensity(ppi);
         QTemporaryDir directory;
         library::Store store(directory.path(), std::make_shared<library::LocalSource>());
@@ -2607,9 +2619,19 @@ private slots:
                              qRound((window.height() - 85) * ratio));
         QVERIFY(!standalone::contentFitsSurface(window, expected));
         QVERIFY(!standalone::contentFitsSurface(window, {}));
-        // Restore the bars and lay out the final safe area behind the snapshot.
-        window.setContentsMargins(0, 44, 0, 41);
-        QVERIFY(standalone::contentFitsSurface(window, expected));
+        using Step = standalone::LibraryHandoffStep;
+        const auto limit = standalone::libraryGeometryLimitMs;
+        QCOMPARE(standalone::libraryHandoffStep(false, limit - 1, window.contentsRect().size(), {}),
+                 Step::Wait);
+        // Android can restore only the bottom bar. Use those insets at the deadline.
+        window.setContentsMargins(0, hiddenStatusBar ? 0 : 44, 0, 41);
+        QVERIFY(standalone::contentFitsSurface(window, expected) == !hiddenStatusBar);
+        const auto content = window.contentsRect().size();
+        const auto step = standalone::libraryHandoffStep(!hiddenStatusBar,
+                                                         hiddenStatusBar ? limit : 0, content, {});
+        QCOMPARE(step, hiddenStatusBar ? Step::Present : Step::Prepare);
+        if (!hiddenStatusBar)
+            QCOMPARE(standalone::libraryHandoffStep(true, 16, content, content), Step::Present);
         layout->activate();
         QCoreApplication::processEvents();
         QVERIFY(frames.isEmpty());

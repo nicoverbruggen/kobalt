@@ -170,17 +170,25 @@ public:
         canvas->viewportResized = [this] { sizeCanvas(); };
         libraryHandoff.setInterval(16);
         connect(&libraryHandoff, &QTimer::timeout, this, [this] {
-            if (!android::libraryGeometryReady()
-                || !standalone::contentFitsSurface(*this, android::libraryContentSize()))
+            const bool geometryReady = android::libraryGeometryReady()
+                    && standalone::contentFitsSurface(*this, android::libraryContentSize());
+            const auto size = contentsRect().size();
+            const auto step = standalone::libraryHandoffStep(geometryReady, libraryWait.elapsed(),
+                                                             size, libraryPreparedSize);
+            if (step == standalone::LibraryHandoffStep::Wait)
                 return;
-            // Lay out the hidden Library at its final size. Leave its queued
-            // layout and proxy updates one event-loop pass before revealing it.
-            if (libraryPreparedSize != contentsRect().size()) {
+            if (libraryPreparedSize != size) {
                 start->setGeometry(contentsRect());
                 start->libraryCanvas()->fitContent();
-                libraryPreparedSize = contentsRect().size();
-                return;
+                libraryPreparedSize = size;
             }
+            // Allow a pass for queued layout and proxy updates when the insets
+            // are ready. At the deadline, reveal using the current geometry.
+            if (step == standalone::LibraryHandoffStep::Prepare)
+                return;
+            if (!geometryReady)
+                qWarning()
+                        << "Kobalt library insets did not settle; returning with current geometry";
             layout->setCurrentWidget(start);
             layout->activate();
             libraryRefresh->requestClean();
@@ -337,6 +345,7 @@ public:
             if (!failedOpening)
                 start->showLibrary();
             libraryPreparedSize = {};
+            libraryWait.start();
             libraryHandoff.start();
         });
         QTimer::singleShot(0, this, [this] {
@@ -367,6 +376,7 @@ private:
     standalone::SurfaceHandoff surfaceHandoff{ *this };
     android::CanvasRefresh *libraryRefresh = nullptr;
     QTimer libraryHandoff;
+    QElapsedTimer libraryWait;
     QSize libraryPreparedSize;
     // The activity's bounds and its system-bar, cutout and corner insets.
     // While reading, the reader draws paper under the top and bottom bands and
@@ -521,6 +531,7 @@ private:
         failedOpening = false;
         android::setPageButtonsAvailable(false);
         openingHandoff.stop();
+        libraryHandoff.stop();
         // Keep the cached cover already shown while the Library copy was prepared.
         if (!openingPrepared)
             showOpening(openedKey);

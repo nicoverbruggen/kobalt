@@ -49,6 +49,20 @@ inline bool contentFitsSurface(const QWidget &window, QSize pixels)
             && qAbs(qRound(actual.height() * ratio) - pixels.height()) <= rounding;
 }
 
+inline constexpr qint64 libraryGeometryLimitMs = 1500;
+
+enum class LibraryHandoffStep { Wait, Prepare, Present };
+
+inline LibraryHandoffStep libraryHandoffStep(bool geometryReady, qint64 elapsedMs,
+                                             QSize contentSize, QSize preparedSize)
+{
+    if (elapsedMs >= libraryGeometryLimitMs)
+        return LibraryHandoffStep::Present;
+    if (!geometryReady)
+        return LibraryHandoffStep::Wait;
+    return contentSize == preparedSize ? LibraryHandoffStep::Present : LibraryHandoffStep::Prepare;
+}
+
 // Android can clear or reconfigure its Surface while system bars return.
 // Keep a paintable copy of the reader above the Library until its insets settle.
 class SurfaceHandoff

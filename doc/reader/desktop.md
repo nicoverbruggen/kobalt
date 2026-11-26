@@ -17,13 +17,13 @@ The Mac app uses the same reader controls and renderer as the mobile app.
   - Book pages remain images at the layout resolution and are smoothly scaled when Native needs more pixels. Switching screens reflows the current book without reopening it.
 - Device previews always show a simulated status bar with a fixed 09:00 clock and full battery. Fill window hides the simulated status bar and leaves Battery slots empty; the time remains available in the header and footer. Lookup is available in Fill window and hidden in device previews.
 - In device previews, tap within the middle third of both the screen width and height to open or close the reading menu. While a Text or Layout panel is open, a tap anywhere on the visible page closes it. These presets simulate layout and text density, not the colour filter or e-ink refresh.
-- Left and Right, or Page Up and Page Down, turn pages while reading.
+- Left and Right, or Page Up and Page Down, turn pages while reading. Enable Settings > Display > Page turn animations for a software sweep in any preview. It is off by default.
   - Reader controls remain available through the page's touch-style controls. Mouse and trackpad clicks use the same controls: click the center of the page to show the reading menu, or the left and right sides to turn pages.
   - Closing the window saves the reading state and waits for the engine to finish.
-- The six-inch and seven-inch previews also have Sleep and Power off.
-  - Sleep calls the same reader steps as the Kobo power button: the reader prepares for sleep, hands the screen to the sleep view and is reported as suspended. An Asleep screen then covers the preview and ignores taps.
-  - Wake returns to the page through the same wake steps. Power off closes the book through the same save the Kobo host requests before power-off, shows a Powered off screen and returns to the Library on Power on.
-  - The phone preview and Fill window have neither, because Android and the Mac have no device sleep. These controls exercise the reader lifecycle only. Nickel’s own sleep screen, USB and battery events are not simulated.
+- The toolbar has a power button in every preview, including Fill window. Click it to sleep or wake. Hold it to shut down. View also has separate Sleep and Shut Down actions. Both work from the Library and from an open book.
+  - Sleep shows the selected sleep design. From the Library, it uses the last eligible opened book. A book marked unread is excluded. Wake returns to the Library or the current page.
+  - Turn on View > Lock preview on wake to try a locked screen. Wake shows the lock screen. Press the power button again to unlock the preview.
+  - Power off uses the power-off design and closes the book. Power on returns to the Library. The stock design uses the desktop preview’s own sleep or power-off message.
 
 - View > Device and View > Rendering Resolution offer the same choices as the toolbar.
   - Their checkmarks follow the toolbar selections. View > Show Toolbar hides or restores the preview toolbar; Option-Command-T does the same. The toolbar context menu uses the same Show Toolbar action, so a hidden toolbar can always be restored from View.

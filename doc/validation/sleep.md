@@ -21,7 +21,7 @@ These checks cover sleep screens and snapshots, sleep and wake, session timeouts
 | `platform.kobo-power-screen` | The native power and sleep views and their database reads |
 | `platform.sleep-persistence` | The sleep-image writer and native-cover references |
 | `platform.usb-removal` | Detecting that Kobalt was removed over USB, once per USB session |
-| `desktop.deviceEmulation` | Sleep, wake and power-off through the desktop preview toolbar |
+| `desktop.deviceEmulation` | Sleep and power-off designs, wake, simulated unlock, and return to the Library through the desktop preview toolbar |
 
 `platform.shutdown` loads `tests/support/screensaver_fixture.cpp` as a shared library with Nickel Screensaver's old call-through behavior and NickelHook descriptor. The fixture does not contain Screensaver's image composition or real Nickel firmware.
 

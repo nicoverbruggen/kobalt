@@ -160,7 +160,8 @@ struct ReaderHostServices
     {
         return strongPageTurnRefreshSupported && strongPageTurnRefreshSupported();
     }
-    // Software page transitions on ordinary Android screens, separate from e-paper sweeps.
+
+    // The reader paints page turns on hosts with software animation.
     bool softwarePageAnimations = false;
     // Optional: the platform's text size setting, where 1 is standard. On
     // Android and desktop, the reader applies it when a book opens and the

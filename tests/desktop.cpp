@@ -7011,6 +7011,7 @@ private slots:
             auto light = std::make_shared<GestureLightState>();
             Fixture fixture(dark, false, false, true, false, false,
                             [support, light](ReaderHostServices &services) {
+                                services.softwarePageAnimations = false;
                                 services.animationSupport = [support] { return support; };
                                 services.lightAvailable = [] { return true; };
                                 services.light = [light](QWidget *) {
@@ -19353,25 +19354,39 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(fixture.state().value("font_face"), selected.value("font_face"));
     }
 
-    // Checks the Android page-animation checkbox, its Off default and persistence, and real reader turns.
-    void androidPageAnimations_data() { bookmarks_data(); }
-
-    void androidPageAnimations()
+    // Exercise the desktop provider through Settings and a real reader turn.
+    void softwarePageAnimations_data()
     {
+        QTest::addColumn<int>("preset");
+        QTest::addColumn<bool>("dark");
+        QTest::addColumn<bool>("android");
+        QTest::newRow("fill") << 0 << false << false;
+        QTest::newRow("six-inch") << 1 << false << false;
+        QTest::newRow("seven-inch") << 2 << true << false;
+        QTest::newRow("phone") << 3 << true << false;
+        QTest::newRow("android-light") << 3 << false << true;
+        QTest::newRow("android-dark") << 3 << true << true;
+    }
+
+    void softwarePageAnimations()
+    {
+        QFETCH(int, preset);
         QFETCH(bool, dark);
-        Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
-            services.softwarePageAnimations = true;
-            services.animationSupport = [] { return PageAnimationSupport::Supported; };
-            services.screenRefreshSupported = {};
-            services.strongPageTurnRefreshSupported = {};
-        });
+        QFETCH(bool, android);
+        Fixture fixture(dark, false, false, true, false, false,
+                        [android](ReaderHostServices &services) {
+                            if (android) {
+                                services.screenRefreshSupported = {};
+                                services.strongPageTurnRefreshSupported = {};
+                            }
+                        });
         QVERIFY(fixture.prepared);
         auto preferences = storage::readJson(fixture.paths.preferences());
         preferences["page_animations"] = true; // The e-paper preference remains independent.
         preferences["screen_refresh"] = "1";
         preferences["page_turn_refresh_strength"] = "strong";
         QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
-        fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(3);
+        fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(preset);
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
         fixture.window.openBook(book);
         QTRY_COMPARE(opened.count(), 1);
@@ -19388,8 +19403,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             return revealSettingsOption(fixture, "settingsPageAnimations");
         };
         QVERIFY(settings());
-        QVERIFY(!fixture.widget("settingsScreenRefresh"));
-        QVERIFY(!fixture.widget("settingsPageTurnRefreshStrength"));
+        QCOMPARE(bool(fixture.widget("settingsScreenRefresh")), !android);
+        QCOMPARE(bool(fixture.widget("settingsPageTurnRefreshStrength")), !android);
         auto *row = dynamic_cast<ui::DescribedOption *>(fixture.widget("settingsPageAnimations"));
         QVERIFY(row);
         QVERIFY(!row->isChecked());
@@ -19645,48 +19660,76 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(statusBar->isVisible());
     }
 
-    // An e-reader preview sleeps, wakes and powers off through the reader
-    // calls the Kobo host makes. Phone and window previews have no such controls.
+    // Every preview uses the same power controls in the Library and the reader.
     void deviceEmulation()
     {
         Fixture fixture;
         QVERIFY(fixture.prepared);
+        auto preferences = storage::readPreferences(fixture.paths.preferences()).object;
+        sleep::setDesign(preferences, sleep::Design::Bookmark);
+        QVERIFY(storage::writePreferences(fixture.paths.preferences(), preferences));
         auto *picker = fixture.window.findChild<QComboBox *>("desktopScreenPicker");
         picker->setCurrentIndex(1);
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
         fixture.window.openBook(book);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
-        auto *sleep = fixture.window.findChild<QPushButton *>("desktopSleep");
-        auto *power = fixture.window.findChild<QPushButton *>("desktopPowerOff");
-        auto *off = fixture.window.findChild<QWidget *>("desktopOffScreen");
-        QVERIFY(sleep && power && off);
-        // The toolbar hides both buttons until the emulation is ready to use.
-        QVERIFY(sleep->isHidden() && sleep->isEnabled() && power->isHidden() && power->isEnabled());
+        auto *sleep = fixture.window.findChild<QAction *>("desktopSleep");
+        auto *shutdown = fixture.window.findChild<QAction *>("desktopShutDown");
+        auto *power = fixture.window.findChild<QPushButton *>("desktopPowerButton");
+        auto *off = fixture.window.findChild<QLabel *>("desktopOffScreen");
+        QVERIFY(sleep && shutdown && power && off);
+        QVERIFY(power->isVisible() && power->isEnabled() && shutdown->isEnabled());
+        const auto captures = qEnvironmentVariable("KOBALT_TEST_CAPTURE_DIR");
+        const auto capture = [&](const QString &name) {
+            return captures.isEmpty() || fixture.window.grab().save(captures + "/" + name + ".png");
+        };
+        QVERIFY(capture("desktop-power-toolbar"));
         const auto position = fixture.state().value("position");
-        sleep->click();
-        QVERIFY(!off->isHidden());
+        power->click();
+        QVERIFY(!off->isHidden() && !off->pixmap().isNull());
+        QVERIFY(capture("desktop-power-asleep"));
         QVERIFY(fixture.window.readerWindow()->isHidden());
-        QVERIFY(!picker->isEnabled() && !power->isEnabled());
+        QVERIFY(!picker->isEnabled() && power->isEnabled());
         QCOMPARE(sleep->text(), QStringLiteral("Wake"));
-        sleep->click();
+        power->click();
         QVERIFY(off->isHidden());
         QTRY_VERIFY(!fixture.window.readerWindow()->isHidden());
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         QVERIFY(picker->isEnabled());
         QCOMPARE(fixture.state().value("position"), position);
-        power->click();
-        QVERIFY(!off->isHidden() && !sleep->isEnabled());
+        QTest::mousePress(power, Qt::LeftButton);
+        QTRY_COMPARE(shutdown->text(), QStringLiteral("Power On"));
+        QTRY_VERIFY(power->isEnabled());
+        QTest::mouseRelease(power, Qt::LeftButton);
+        QVERIFY(!off->isHidden() && !sleep->isEnabled() && !off->pixmap().isNull());
+        QVERIFY(capture("desktop-power-off"));
         QTRY_VERIFY_WITH_TIMEOUT(fixture.window.idle(), 10000);
         QVERIFY(!fixture.window.readerWindow());
-        QCOMPARE(power->text(), QStringLiteral("Power on"));
+        QCOMPARE(power->accessibleName(), QStringLiteral("Power On"));
         power->click();
         QVERIFY(off->isHidden() && picker->isEnabled());
-        QVERIFY(!sleep->isEnabled());
-        picker->setCurrentIndex(3);
-        QVERIFY(sleep->isHidden() && power->isHidden());
-        picker->setCurrentIndex(0);
-        QVERIFY(sleep->isHidden() && power->isHidden());
+        auto *lock = fixture.window.findChild<QAction *>("desktopLockOnWake");
+        QVERIFY(lock);
+        lock->setChecked(true);
+        for (const int preset : { 3, 0 }) {
+            picker->setCurrentIndex(preset);
+            QVERIFY(sleep->isVisible() && power->isVisible() && sleep->isEnabled());
+            sleep->trigger();
+            QVERIFY(off->isVisible() && !picker->isEnabled() && !off->pixmap().isNull());
+            power->click();
+            QCOMPARE(sleep->text(), QStringLiteral("Unlock"));
+            QVERIFY(off->pixmap().isNull());
+            QVERIFY(capture("desktop-power-locked"));
+            fixture.window.openBook(book);
+            QVERIFY(fixture.window.idle());
+            power->click();
+            QVERIFY(off->isHidden() && picker->isEnabled());
+        }
+        shutdown->trigger();
+        QVERIFY(off->isVisible() && !sleep->isEnabled());
+        shutdown->trigger();
+        QVERIFY(off->isHidden());
     }
 
     // Reset requires confirmation, drains an open book, and removes only the active profile.
@@ -20973,6 +21016,7 @@ void checkPageAnimationCompatibility(int preset, bool dark)
         bool refreshAvailable = true;
         Fixture fixture(dark, false, false, false, false, false,
                         [support, &refreshAvailable](ReaderHostServices &services) {
+                            services.softwarePageAnimations = false;
                             services.animationSupport = [support] { return support; };
                             if (support == PageAnimationSupport::Supported) {
                                 const auto available = [&refreshAvailable] {

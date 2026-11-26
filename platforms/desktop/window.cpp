@@ -1,13 +1,17 @@
 #include "app/reader/views/annotation_exporter.h"
+#include "app/reader/views/sleep_screen.h"
 #include "window.h"
 #include "app/library/library_view.h"
 #include "services.h"
+#include "platforms/standalone/library_sleep_frame.h"
 #include "platforms/standalone/canvas.h"
 #include "platforms/standalone/start_screen.h"
 #include "platform/api/safe_area.h"
 #include "app/reader/views/reading_page.h"
 #include "reading/reading_density.h"
 #include "ui/style/scale.h"
+#include "ui/style/metrics.h"
+#include "ui/input/hold_timer.h"
 #include "ui/controls/brand_wordmark.h"
 #include "ui/controls/icons.h"
 #include <QAbstractItemView>
@@ -103,9 +107,6 @@ private:
 // while pressed or on. Their colours come from the text colour, so they
 // follow the Mac's dark mode.
 constexpr int toolbarControlHeight = 32;
-// The toolbar hides Sleep and Power off until that emulation is ready to use.
-// The buttons and the emulation behind them stay, so tests can still drive it.
-constexpr bool showSleepAndPowerButtons = false;
 
 static void paintToolbarControl(QPainter &painter, const QWidget *control, bool pressed)
 {
@@ -164,7 +165,7 @@ private:
     static constexpr int caret = 14, margin = 10;
 };
 
-class PreviewButton final : public QPushButton
+class PreviewButton : public QPushButton
 {
 public:
     PreviewButton(ui::ControlIcon icon, const QString &name, QWidget *parent)
@@ -189,6 +190,74 @@ protected:
 
 private:
     ui::ControlIcon icon;
+};
+
+class PowerButton final : public PreviewButton
+{
+public:
+    PowerButton(QWidget *parent, std::function<void()> shutDown)
+        : PreviewButton(ui::ControlIcon::Power, tr("Power"), parent), shutDown(std::move(shutDown))
+    {
+        hold.setSingleShot(true);
+        hold.setInterval(ui::metrics::input::longPressMilliseconds);
+        connect(&hold, &QTimer::timeout, this, &PowerButton::finishHold);
+    }
+
+protected:
+    bool event(QEvent *event) override
+    {
+        switch (event->type()) {
+        case QEvent::Leave:
+        case QEvent::TouchCancel:
+        case QEvent::WindowDeactivate:
+        case QEvent::Hide:
+        case QEvent::UngrabMouse:
+            hold.stop();
+            setDown(false);
+            break;
+        default:
+            break;
+        }
+        return PreviewButton::event(event);
+    }
+
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        PreviewButton::mousePressEvent(event);
+        if (event->button() == Qt::LeftButton && isDown()) {
+            held = false;
+            hold.start(event);
+        }
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton) {
+            if (hold.finish(event) && rect().contains(event->position().toPoint()))
+                finishHold();
+            if (held) {
+                held = false;
+                setDown(false);
+                event->accept();
+                return;
+            }
+        }
+        PreviewButton::mouseReleaseEvent(event);
+    }
+
+private:
+    void finishHold()
+    {
+        if (!isDown() || !isEnabled())
+            return;
+        held = true;
+        setDown(false);
+        shutDown();
+    }
+
+    ui::HoldTimer hold;
+    bool held = false;
+    std::function<void()> shutDown;
 };
 
 // The silver of the Libra's page buttons and of the wordmark on the bezels.
@@ -486,27 +555,27 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
               paths, std::move(fonts), std::move(placeholder),
               [this, configureServices = std::move(configureServices)] {
                   auto services = readerHostServices();
+                  services.presentation = windowPresentation([this](const QImage &image) {
+                      if (powerState != PowerState::Asleep || image.isNull())
+                          return false;
+                      showPowerFrame(image, tr("Asleep"));
+                      return true;
+                  });
                   services.annotationExporter = [this](QWidget *reader) {
                       return reader::pickerAnnotationExporter(reader, this);
                   };
                   services.devicePreview = [this] { return screenPreset != 0; };
-                  services.readerStandbySupported = screenPreset != 0;
+                  services.readerStandbySupported = true;
                   // An emulated sleep or power-off suspends the reader as on Kobo.
                   services.suspended = [this, host = services.suspended] {
-                      return deviceAsleep || poweredOff || (host && host());
+                      return powerState != PowerState::Awake || (host && host());
                   };
                   services.pageButtons = [this] { return screenPreset == 2; };
                   services.buttonControls = [this] {
                       return screenPreset == 2 ? pageButtons::paging() : pageButtons::Buttons{};
                   };
-                  services.clock = [this] {
-                      return clockSource     ? clockSource()
-                              : screenPreset ? QStringLiteral("09:00")
-                                             : QTime::currentTime().toString("HH:mm");
-                  };
-                  services.battery = [this] {
-                      return screenPreset ? BatteryStatus{ 100, false } : BatteryStatus{};
-                  };
+                  services.clock = [this] { return previewClock(); };
+                  services.battery = [this] { return previewBattery(); };
                   services.textScale = [this] { return textSize / 100.0; };
                   // Only the portrait phone has a camera band inside the reader.
                   services.safeArea = [this](QSize size) {
@@ -658,24 +727,19 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
                                tr("Saved to %1").arg(QDir::toNativeSeparators(path)), screenshot);
         }
     });
-    sleepButton = new PreviewButton(ui::ControlIcon::Moon, tr("Sleep"), pickers);
-    sleepButton->setObjectName("desktopSleep");
-    sleepButton->setCheckable(true);
-    sleepButton->setToolTip(tr(
-            "Put the e-reader preview to sleep, or wake it, as the power button does on a Kobo."));
-    choices->addWidget(sleepButton);
-    sleepButton->setVisible(showSleepAndPowerButtons);
-    connect(sleepButton, &QPushButton::clicked, this,
-            [this](bool checked) { setDeviceAsleep(checked); });
-    powerButton = new PreviewButton(ui::ControlIcon::Power, tr("Power off"), pickers);
-    powerButton->setObjectName("desktopPowerOff");
+    powerButton = new PowerButton(pickers, [this] {
+        if (powerState != PowerState::Off)
+            togglePower();
+    });
+    powerButton->setObjectName("desktopPowerButton");
     powerButton->setCheckable(true);
-    powerButton->setToolTip(
-            tr("Power the e-reader preview off, or on again. The book closes as on a Kobo."));
     choices->addWidget(powerButton);
-    powerButton->setVisible(showSleepAndPowerButtons);
-    connect(powerButton, &QPushButton::clicked, this,
-            [this](bool checked) { setPoweredOff(checked); });
+    connect(powerButton, &QPushButton::clicked, this, [this] {
+        if (powerState == PowerState::Off)
+            togglePower();
+        else
+            sleepOrWake();
+    });
     layout->addWidget(pickers, 0, 1);
     layout->addWidget(version, 0, 2, Qt::AlignRight | Qt::AlignVCenter);
     toolbar->addWidget(contents);
@@ -766,6 +830,15 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     quit->setShortcut(QKeySequence::Quit);
     quit->setMenuRole(QAction::QuitRole);
     auto *view = menuBar()->addMenu(tr("&View"));
+    sleepAction = view->addAction(tr("Sleep"), this, &Window::sleepOrWake);
+    sleepAction->setObjectName("desktopSleep");
+    shutdownAction = view->addAction(tr("Shut Down"), this, &Window::togglePower);
+    shutdownAction->setObjectName("desktopShutDown");
+    lockOnWake = view->addAction(tr("Lock preview on wake"));
+    lockOnWake->setObjectName("desktopLockOnWake");
+    lockOnWake->setCheckable(true);
+    view->addSeparator();
+    updateDeviceControls();
     view->setObjectName("desktopViewMenu");
     const auto choicesMenu = [view](QComboBox *picker, const QString &title, const QString &name) {
         auto *menu = view->addMenu(title);
@@ -896,6 +969,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         stack->setCurrentWidget(start);
         emit bookFailed(error);
     });
+    connect(&controller, &standalone::ReaderController::retiring, this,
+            &Window::updateDeviceControls);
     connect(&controller, &standalone::ReaderController::closed, this, [this] {
         recordProgress();
         start->applyLibraryTheme(controller.preferences(), controller.fontSources());
@@ -946,7 +1021,10 @@ QString Window::saveScreenshot(const QString &directory, QString *error)
             // Draw the frame and reader separately, omitting only the stage's white paper.
             // Keep antialiased frame corners transparent and the reader's own white pixels opaque.
             deviceFrame->render(&painter, deviceFrame->pos(), {}, QWidget::DrawChildren);
-            stack->render(&painter, stack->pos());
+            if (offScreen->isVisible())
+                offScreen->render(&painter, offScreen->pos());
+            else
+                stack->render(&painter, stack->pos());
             if (deviceFrame->mask->isVisible())
                 deviceFrame->mask->render(&painter, deviceFrame->mask->pos());
         } else {
@@ -973,71 +1051,120 @@ bool Window::phonePreview() const
     return screenPreset == 3;
 }
 
-bool Window::ereaderPreview() const
+void Window::fitPowerFrame()
 {
-    return screenPreset != 0 && !phonePreview();
+    if (!powerFrame.isNull())
+        offScreen->setPixmap(QPixmap::fromImage(powerFrame.scaled(
+                offScreen->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation)));
 }
 
-void Window::setDeviceAsleep(bool asleep)
+void Window::showPowerFrame(const QImage &image, const QString &fallback)
+{
+    powerFrame = image;
+    if (image.isNull())
+        offScreen->setText(fallback);
+    else
+        fitPowerFrame();
+    offScreen->show();
+    offScreen->raise();
+}
+
+QString Window::previewClock() const
+{
+    return clockSource     ? clockSource()
+            : screenPreset ? QStringLiteral("09:00")
+                           : QTime::currentTime().toString("HH:mm");
+}
+
+BatteryStatus Window::previewBattery() const
+{
+    return screenPreset ? BatteryStatus{ 100, false } : BatteryStatus{};
+}
+
+QImage Window::libraryPowerFrame(bool poweredOff) const
+{
+    return standalone::librarySleepFrame(controller, store, pixels(), previewBattery(),
+                                         previewClock(), poweredOff);
+}
+
+void Window::sleepOrWake()
 {
     auto *reader = controller.window();
-    if (asleep == deviceAsleep || poweredOff || (asleep && (!reader || !ereaderPreview()))) {
-        updateDeviceControls();
+    if (powerState == PowerState::Off || (!controller.reading() && !controller.idle()))
         return;
-    }
-    if (asleep) {
-        // The same order as the Kobo host: the reader prepares for sleep,
-        // then hands the screen to the sleep view.
-        deviceAsleep = true;
-        reader->sleepReader();
-        reader->sleepViewReady();
-        offScreen->setText(tr("Asleep"));
-        offScreen->show();
-        offScreen->raise();
+    if (powerState == PowerState::Awake) {
+        powerState = PowerState::Asleep;
+        stack->setEnabled(false);
+        showPowerFrame({}, tr("Asleep"));
+        if (reader) {
+            reader->sleepReader();
+            reader->sleepViewReady();
+        } else {
+            showPowerFrame(libraryPowerFrame(false), tr("Asleep"));
+        }
+    } else if (lockOnWake->isChecked() && powerState == PowerState::Asleep) {
+        powerState = PowerState::Locked;
+        showPowerFrame({}, tr("Preview locked. Press the power button to unlock."));
     } else {
         offScreen->hide();
+        offScreen->clear();
+        powerFrame = {};
         if (reader)
             reader->prepareWake();
-        deviceAsleep = false;
+        powerState = PowerState::Awake;
+        stack->setEnabled(true);
         if (reader)
             reader->wakeReader();
         sizeCanvas();
     }
-    setPreviewControlsEnabled(!deviceAsleep);
+    setPreviewControlsEnabled(powerState == PowerState::Awake);
 }
 
-void Window::setPoweredOff(bool off)
+void Window::togglePower()
 {
-    if (off == poweredOff || deviceAsleep || (off && !ereaderPreview())) {
-        updateDeviceControls();
+    if (!controller.idle() && !controller.reading())
         return;
-    }
-    poweredOff = off;
-    if (off) {
-        offScreen->setText(tr("Powered off"));
-        offScreen->show();
-        offScreen->raise();
-        // A Kobo power-off asks the reader to finish its saves, the same
-        // call the controller makes when it closes the book.
+    if (powerState != PowerState::Off) {
+        powerState = PowerState::Off;
+        stack->setEnabled(false);
+        QImage image;
+        if (auto *reader = controller.window()) {
+            auto snapshot = reader->powerScreenSnapshot();
+            image = reader::sleepDesignImage(std::exchange(snapshot.image, {}), snapshot,
+                                             previewBattery().percent,
+                                             reader::SleepStatus::PoweredOff);
+        } else {
+            image = libraryPowerFrame(true);
+        }
+        showPowerFrame(image, tr("Powered off"));
         controller.close();
     } else {
+        powerState = PowerState::Awake;
         offScreen->hide();
+        offScreen->clear();
+        powerFrame = {};
+        stack->setEnabled(true);
     }
-    setPreviewControlsEnabled(!off);
+    setPreviewControlsEnabled(powerState == PowerState::Awake);
 }
 
 void Window::updateDeviceControls()
 {
-    const bool ereader = ereaderPreview();
-    sleepButton->setVisible(ereader && showSleepAndPowerButtons);
-    powerButton->setVisible(ereader && showSleepAndPowerButtons);
-    sleepButton->setEnabled(ereader && !poweredOff && (deviceAsleep || controller.window()));
-    powerButton->setEnabled(ereader && !deviceAsleep
-                            && (poweredOff || controller.idle() || controller.window()));
-    sleepButton->setChecked(deviceAsleep);
-    sleepButton->setText(deviceAsleep ? tr("Wake") : tr("Sleep"));
-    powerButton->setChecked(poweredOff);
-    powerButton->setText(poweredOff ? tr("Power on") : tr("Power off"));
+    const bool deviceAsleep = powerState == PowerState::Asleep || powerState == PowerState::Locked;
+    const bool poweredOff = powerState == PowerState::Off;
+    const bool ready = controller.idle() || controller.reading();
+    const auto tap = powerState == PowerState::Locked ? tr("Unlock")
+            : deviceAsleep                            ? tr("Wake")
+                                                      : tr("Sleep");
+    sleepAction->setText(tap);
+    sleepAction->setEnabled(!poweredOff && ready);
+    shutdownAction->setText(poweredOff ? tr("Power On") : tr("Shut Down"));
+    shutdownAction->setEnabled(ready);
+    powerButton->setEnabled(ready);
+    powerButton->setChecked(powerState != PowerState::Awake);
+    powerButton->setAccessibleName(poweredOff ? tr("Power On") : tap);
+    powerButton->setToolTip(poweredOff ? tr("Power on the preview")
+                                       : tr("%1. Press and hold to shut down.").arg(tap));
 }
 
 QSize Window::pixels() const
@@ -1117,7 +1244,10 @@ void Window::sizeCanvas()
     canvas->setNativePixels(renderingDpi != 0);
     canvas->setTransform(QTransform::fromScale(scale, scale));
     canvas->setSceneRect(QRectF(QPointF(), pixels()));
-    offScreen->setGeometry(stack->geometry());
+    if (offScreen->geometry() != stack->geometry()) {
+        offScreen->setGeometry(stack->geometry());
+        fitPowerFrame();
+    }
     reloadFrame->setGeometry(stack->geometry());
     // The library uses the reader's controls, so it gets the reader's size and scale.
     // Android shows its status bar over the Library, so the phone's camera
@@ -1146,7 +1276,7 @@ void Window::selectScreen(int index)
 
 void Window::setPreviewControlsEnabled(bool enabled)
 {
-    enabled = enabled && !deviceAsleep && !poweredOff;
+    enabled = enabled && powerState == PowerState::Awake;
     updateDeviceControls();
     screenPicker->setEnabled(enabled);
     resolutionPicker->setEnabled(enabled);
@@ -1160,6 +1290,8 @@ void Window::setPreviewControlsEnabled(bool enabled)
 
 void Window::chooseBook()
 {
+    if (powerState != PowerState::Awake)
+        return;
     const auto path =
             QFileDialog::getOpenFileName(this, tr("Open EPUB"), {}, tr("EPUB books (*.epub)"));
     if (!path.isEmpty())
@@ -1168,6 +1300,8 @@ void Window::chooseBook()
 
 void Window::chooseFolder()
 {
+    if (powerState != PowerState::Awake)
+        return;
     const auto path = QFileDialog::getExistingDirectory(this, tr("Add Library Folder"));
     if (path.isEmpty())
         return;
@@ -1193,7 +1327,8 @@ QWidget *Window::libraryWidget()
 void Window::openBook(const QString &path, const QString &position)
 {
     const auto absolute = QFileInfo(path).absoluteFilePath();
-    if (closing || (controller.window() && controller.path() == absolute))
+    if (closing || powerState != PowerState::Awake
+        || (controller.window() && controller.path() == absolute))
         return;
     recordProgress();
     const bool restart = store.index().books.value(absolute).status() == library::Status::Finished;
@@ -1214,7 +1349,7 @@ void Window::openBook(const QString &path, const QString &position)
 void Window::turnPage(int direction, bool hardware)
 {
     auto *reader = controller.window();
-    if (closing || QApplication::activeModalWidget())
+    if (closing || powerState != PowerState::Awake || QApplication::activeModalWidget())
         return;
     if (!hardware
         && (screenPicker->hasFocus() || resolutionPicker->hasFocus()

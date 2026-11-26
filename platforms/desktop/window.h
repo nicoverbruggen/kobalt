@@ -87,17 +87,21 @@ private:
     bool resetOnClose = false;
     bool closing = false, repairPending = false, failed = false;
     bool phonePreview() const;
-    // An e-reader preview can sleep, wake and power off as a Kobo does. The
-    // reader gets the same calls as from the Kobo host, so sleep and
-    // shutdown behavior can be checked on the Mac.
-    QPushButton *sleepButton, *powerButton;
+    QPushButton *powerButton;
     QLabel *offScreen;
     // The old page, shown while a text size change builds a new reader window.
     QLabel *reloadFrame;
-    bool deviceAsleep = false, poweredOff = false;
-    bool ereaderPreview() const;
-    void setDeviceAsleep(bool asleep);
-    void setPoweredOff(bool off);
+    enum class PowerState { Awake, Asleep, Locked, Off };
+    PowerState powerState = PowerState::Awake;
+    QAction *sleepAction, *shutdownAction, *lockOnWake;
+    QImage powerFrame;
+    void fitPowerFrame();
+    void showPowerFrame(const QImage &image, const QString &fallback);
+    void sleepOrWake();
+    void togglePower();
+    QString previewClock() const;
+    BatteryStatus previewBattery() const;
+    QImage libraryPowerFrame(bool poweredOff) const;
     void updateDeviceControls();
     // The status bar sizes an e-reader or phone preview. Automatic fits it
     // to the window. A fixed zoom is a percentage of the device's real size

@@ -78,7 +78,20 @@ public:
 
 class Presentation final : public WindowPresentation
 {
+    std::function<bool(const QImage &)> frame;
+
 public:
+    explicit Presentation(std::function<bool(const QImage &)> frame) : frame(std::move(frame)) { }
+
+    bool supportsSleepScreen() const override { return bool(frame); }
+
+    bool presentSleepScreen(QImage image, Qt::ScreenOrientation, bool) override
+    {
+        return frame && frame(image);
+    }
+
+    bool updateSleepScreen(QImage image, const QRect &) override { return frame && frame(image); }
+
     void pauseBackground(bool) override { }
 
     void resumeBackground() override { }
@@ -110,6 +123,13 @@ QString removeDesktopProfile(const QString &root)
         return QObject::tr("The profile was reset, but some old files remain in %1.")
                 .arg(retired.path());
     return {};
+}
+
+PresentationFactory windowPresentation(std::function<bool(const QImage &)> sleepFrame)
+{
+    return [frame = std::move(sleepFrame)](QWidget *) {
+        return std::make_unique<Presentation>(frame);
+    };
 }
 
 ReaderHostServices readerHostServices()
@@ -158,12 +178,13 @@ ReaderHostServices readerHostServices()
     result.desktopUi = true;
     result.screenRefreshSupported = [] { return true; };
     result.strongPageTurnRefreshSupported = [] { return true; };
-    result.animationSupport = [] { return PageAnimationSupport::Unavailable; };
+    result.softwarePageAnimations = true;
+    result.animationSupport = [] { return PageAnimationSupport::Supported; };
     result.cancelAnimation = [] { };
     result.light = [](QWidget *) { return std::make_unique<Light>(); };
     result.dictionary = [] { return std::make_unique<Dictionary>(); };
     result.keyboard = ui::makeWidgetKeyboard;
-    result.presentation = [](QWidget *) { return std::make_unique<Presentation>(); };
+    result.presentation = windowPresentation();
     return result;
 }
 } // namespace kobalt::desktop

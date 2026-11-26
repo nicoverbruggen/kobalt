@@ -42,6 +42,8 @@ public:
 
     ReaderWindow *window() const { return window_; }
 
+    bool reading() const { return phase == Phase::Reading; }
+
     bool idle() const { return phase == Phase::Idle; }
 
     const QString &path() const { return current; }

@@ -60,9 +60,9 @@ The shared reader decides when to request a screen cleanup and supplies refresh 
 - Compatible key damage within the visible search keyboard uses one rectangle instead of one refresh per key. Showing an already visible keyboard keeps its stacking order. Unchanged keyboard-only paints skip submission when their pixels already received the same refresh policy. Changed keys and cleanup still refresh.
 - Brightness and warmth notices skip unchanged rounded levels.
 
-## Android page animations
+## Desktop and Android page animations
 
-- On ordinary Android screens, Settings > Display > Page turn animations is a checkbox, off by default.
+- In the desktop reader preview and on ordinary Android screens, Settings > Display > Page turn animations is a checkbox, off by default.
   - It enables a 180 ms software sweep with an ease-in/ease-out curve. Sweep replaces stationary columns in the same band order as the e-paper sweep. Update timing follows the active display's reported refresh rate. The effect runs after a tap or completed swipe.
   - It animates the reading body and its highlights; headers and footers stay still. A new touch, hiding the reader or a geometry change ends the effect on the completed destination page.
   - The selection is global and uses the optional `page_turn_animation` preference, with `off` and `sweep` values. Missing or unknown values use Off. Earlier `curl` and `fade` selections load as enabled Sweep. This does not change Kobo's `page_animations` preference.

@@ -49,7 +49,7 @@ list(FILTER shared EXCLUDE REGEX "/src/engine/blaze/")
 file(GLOB_RECURSE engine_adapter CONFIGURE_DEPENDS "${source}/engine/blaze/adapter/*.cpp" "${source}/engine/blaze/adapter/*.h")
 list(APPEND shared ${engine_adapter})
 set(adapters main.cpp window.cpp window.h services.cpp services.h display.cpp device.cpp device.h properties.cpp properties.h
-    ../standalone/native_image.cpp ../standalone/reader.cpp ../standalone/reader.h
+    ../standalone/native_image.cpp ../standalone/library_sleep_frame.cpp ../standalone/reader.cpp ../standalone/reader.h
     ../standalone/start_screen.cpp ../standalone/start_screen.h)
 list(TRANSFORM adapters PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 qt_add_executable(kobalt_kindle ${shared} ${adapters})

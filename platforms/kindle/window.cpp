@@ -4,18 +4,16 @@
 #include "pointer_cancellation.h"
 #include "qpa/sleep_frame.h"
 #include "platforms/standalone/canvas.h"
+#include "platforms/standalone/library_sleep_frame.h"
 #include "platforms/standalone/start_screen.h"
 #include "app/library/library_view.h"
 #include "app/reader/views/annotation_exporter.h"
-#include "app/reader/views/sleep_screen.h"
-#include "support/strings.h"
 #include "platform/api/reader_refresh.h"
 #include "ui/style/fonts.h"
 #include <QCloseEvent>
 #include <QDir>
 #include <QFileInfo>
 #include <QLabel>
-#include <QImageReader>
 #include <QTime>
 #include <QApplication>
 #include <QWindow>
@@ -241,66 +239,8 @@ void Window::simulateBattery(int percent, bool charging)
 #endif
 QImage Window::librarySleepFrame() const
 {
-    const auto preferences = controller.preferences();
-    const auto picked = sleep::randomStatus(preferences) ? sleep::pickStatus(sleep::Design::Random)
-                                                         : sleep::Design::Bookmark;
-    const auto look = sleep::look(preferences, false, picked);
-    if (look.mode == sleep::Mode::Stock)
-        return {};
-
-    const library::Book *last = nullptr;
-    for (const auto &book : store.index().books)
-        if (!book.hidden && book.mark != library::Book::Mark::Unread && book.opened > 0
-            && (!last || book.opened > last->opened))
-            last = &book;
-
-    sleep::Snapshot shot;
-    shot.design = look.design;
-    shot.tile = look.tile;
-    shot.mode = look.mode;
-    shot.dimPage = false;
-    shot.dark = preferences.value("dark_mode").toBool();
-    shot.details.clock = QTime::currentTime().toString("HH:mm");
-    shot.details.greeting = preferences.value(sleep::greetingKey).toString();
-    const auto saved = last ? controller.savedState(last->key) : QJsonObject{};
-    shot.place = sleep::place(preferences, saved.value("sleep_positions").toObject(), look);
-    if (last && !saved.isEmpty()) {
-        shot.percent = last->status() == library::Status::Finished ? 100 : last->percent;
-        shot.progress =
-                strings::get("sleep.percent_read").arg(reader::sleepPercentText(shot, true));
-        if (saved.value("hide_book_on_sleep_screen").toBool()) {
-            shot = sleep::privateSnapshot(size(), preferences, shot, true, false, picked);
-        } else {
-            shot.details.title = last->displayTitle();
-            shot.details.author = last->author;
-            // With no open page, use the cached cover as the book backdrop.
-            if (look.mode != sleep::Mode::Plain && !last->cover.isEmpty()) {
-                QImageReader coverReader(store.coverPath(last->cover));
-                const auto dimensions = coverReader.size();
-                if (dimensions.isValid() && dimensions.width() <= 1024
-                    && dimensions.height() <= 1024) {
-                    const auto cover = coverReader.read();
-                    if (!cover.isNull()) {
-                        shot.image = reader::sleepCoverBackground(cover, size());
-                        shot.coverArea = sleep::coverArea(cover.size(), size());
-                    }
-                }
-            }
-        }
-    }
-    if (shot.image.isNull()) {
-        if (look.design == sleep::Design::Cover
-            || (look.tile == sleep::Tile::None && sleep::tiled(look.design)))
-            return {};
-        shot.image = QImage(size(), QImage::Format_RGB32);
-        shot.image.fill(shot.dark ? Qt::black : Qt::white);
-    }
-    const auto battery = device->state().battery;
-    const auto status = battery.fullyCharged ? reader::SleepStatus::Charged
-            : battery.charging               ? reader::SleepStatus::Charging
-                                             : reader::SleepStatus::Sleeping;
-    auto backdrop = std::exchange(shot.image, {});
-    return reader::sleepDesignImage(std::move(backdrop), shot, battery.percent, status);
+    return standalone::librarySleepFrame(controller, store, size(), device->state().battery,
+                                         QTime::currentTime().toString("HH:mm"), false);
 }
 
 void Window::updateSleepView()

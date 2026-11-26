@@ -52,7 +52,7 @@ The library is the starting screen on Android and in the desktop app.
   - Check for new books at start is on by default. Rescan all folders checks every folder now.
 
 - The first scan of a folder reads the title, author, series and cover of every EPUB in it.
-  - Later scans compare file names, sizes and dates, and read only new or changed books. After a metadata update, Kobalt reads folder books and individually added books again in the background. Books whose files are gone leave the library.
+  - Later scans compare file names, sizes and dates, and read only new or changed books. After a metadata update, Kobalt reads folder books and individually added books again in the background. A complete folder scan removes entries whose files are gone. On Android, an incomplete listing keeps the folder’s existing entries.
   - Protected and unreadable files are not shown. While a scan runs, the sort caption shows the number of books found, with the six-square loading indicator, and the library redraws at most once a second.
   - The library catalogue is saved in `kobalt.sqlite`, with cover thumbnails in `library-covers/`. Library preferences stay in `reader-settings.json`. Existing `library.json` catalogues are imported and retained under `migration-backup/`. Damaged or unsupported catalogues are preserved and block saves until the problem is resolved.
 

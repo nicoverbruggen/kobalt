@@ -401,7 +401,27 @@ int main(int argc, char **argv)
 
         Index index;
         index.addFolder({ folder, "Shelf" });
-        Scanner scanner(std::make_shared<LocalSource>(), root.filePath("covers"));
+
+        class FolderSource final : public Source
+        {
+        public:
+            bool complete = true;
+            LocalSource local;
+
+            bool list(const Folder &folder, QVector<Entry> &files,
+                      const std::atomic<bool> &cancelled) override
+            {
+                return local.list(folder, files, cancelled) && complete;
+            }
+
+            std::unique_ptr<QIODevice> open(const Entry &entry) override
+            {
+                return local.open(entry);
+            }
+        };
+
+        auto source = std::make_shared<FolderSource>();
+        Scanner scanner(source, root.filePath("covers"));
         QStringList removed;
         int read = 0;
         bool done = false;
@@ -431,6 +451,10 @@ int main(int argc, char **argv)
         run();
         require(read == 0 && removed.isEmpty(), "A second scan read unchanged books again");
         QFile::remove(folder + "/sub/two.EPUB");
+        source->complete = false;
+        run();
+        require(read == 0 && removed.isEmpty(), "A partial listing reported a book missing");
+        source->complete = true;
         run();
         require(removed.size() == 1 && removed.first().endsWith("two.EPUB"),
                 "A deleted book was not reported");

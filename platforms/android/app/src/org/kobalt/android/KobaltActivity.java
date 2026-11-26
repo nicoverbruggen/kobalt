@@ -37,6 +37,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 
 public class KobaltActivity extends QtActivity {
     private final ApkUpdate updates = new ApkUpdate(this);
@@ -511,23 +513,44 @@ public class KobaltActivity extends QtActivity {
         try {
             Uri tree = Uri.parse(treeUri);
             ContentResolver resolver = getContentResolver();
-            ArrayList<String> found = new ArrayList<>();
-            ArrayDeque<String> folders = new ArrayDeque<>();
-            folders.add(DocumentsContract.getTreeDocumentId(tree));
             String[] columns = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                 DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE,
                 DocumentsContract.Document.COLUMN_LAST_MODIFIED};
+            return listLibraryFolder(DocumentsContract.getTreeDocumentId(tree),
+                    id -> resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, id),
+                            columns, null, null, null),
+                    id -> DocumentsContract.buildDocumentUriUsingTree(tree, id).toString(),
+                    (cursor, key) -> {
+                        Bundle extras = cursor.getExtras();
+                        return DocumentsContract.EXTRA_LOADING.equals(key)
+                                ? extras.getBoolean(key) : extras.getString(key);
+                    });
+        } catch (Exception error) {
+            return null;
+        }
+    }
+
+    // The JVM tests supply cursor extras without instantiating Android's Bundle.
+    static String[] listLibraryFolder(String root, Function<String, Cursor> query,
+            Function<String, String> documentUri, BiFunction<Cursor, String, Object> extra) {
+        try {
+            ArrayList<String> found = new ArrayList<>();
+            ArrayDeque<String> folders = new ArrayDeque<>();
+            folders.add(root);
             int visited = 0;
-            while (!folders.isEmpty() && visited++ < 20000) {
-                Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folders.poll());
-                try (Cursor cursor = resolver.query(children, columns, null, null, null)) {
-                    if (cursor == null) continue;
+            while (!folders.isEmpty()) {
+                // A partial listing must not delete books that were not reached.
+                if (visited++ == 20000) return null;
+                try (Cursor cursor = query.apply(folders.removeFirst())) {
+                    if (cursor == null
+                            || Boolean.TRUE.equals(extra.apply(cursor, DocumentsContract.EXTRA_LOADING))
+                            || extra.apply(cursor, DocumentsContract.EXTRA_ERROR) != null) return null;
                     while (cursor.moveToNext()) {
                         String id = cursor.getString(0), name = cursor.getString(1), type = cursor.getString(2);
                         if (id == null || name == null || name.startsWith(".")) continue;
                         if (DocumentsContract.Document.MIME_TYPE_DIR.equals(type)) { folders.add(id); continue; }
                         if (!name.toLowerCase(java.util.Locale.ROOT).endsWith(".epub")) continue;
-                        found.add(DocumentsContract.buildDocumentUriUsingTree(tree, id).toString());
+                        found.add(documentUri.apply(id));
                         found.add(name);
                         found.add(Long.toString(cursor.isNull(3) ? 0 : cursor.getLong(3)));
                         found.add(Long.toString(cursor.isNull(4) ? 0 : cursor.getLong(4)));

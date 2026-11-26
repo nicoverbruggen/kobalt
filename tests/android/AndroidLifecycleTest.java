@@ -1,5 +1,8 @@
 package org.kobalt.android;
 
+import android.database.Cursor;
+import android.provider.DocumentsContract;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.Test;
@@ -54,6 +57,42 @@ public class AndroidLifecycleTest {
         assertEquals("tree-id", PickerDelivery.label("tree-id", () -> {
             throw new SecurityException("Provider did not return a display name");
         }));
+    }
+
+    @Test public void aNonNullLoadingCursorRejectsTheFolderListing() {
+        List<String> read = new ArrayList<>();
+        Cursor cursor = listingCursor(read);
+        String[] result = KobaltActivity.listLibraryFolder("tree", id -> cursor, id -> id,
+                (providerCursor, key) -> {
+                    assertSame(cursor, providerCursor);
+                    return DocumentsContract.EXTRA_LOADING.equals(key) ? Boolean.TRUE : null;
+                });
+        assertNull(result);
+        assertEquals(List.of("close"), read);
+    }
+
+    @Test public void aProviderErrorRejectsTheListingButACompleteEmptyFolderSucceeds() {
+        List<String> read = new ArrayList<>();
+        Cursor cursor = listingCursor(read);
+        assertNull(KobaltActivity.listLibraryFolder("tree", id -> cursor, id -> id,
+                (providerCursor, key) -> DocumentsContract.EXTRA_ERROR.equals(key) ? "Unavailable" : null));
+        assertEquals(List.of("close"), read);
+
+        read.clear();
+        assertArrayEquals(new String[0], KobaltActivity.listLibraryFolder("tree", id -> cursor, id -> id,
+                (providerCursor, key) -> null));
+        assertEquals(List.of("moveToNext", "close"), read);
+    }
+
+    private static Cursor listingCursor(List<String> read) {
+        return (Cursor) Proxy.newProxyInstance(Cursor.class.getClassLoader(),
+                new Class<?>[] {Cursor.class}, (proxy, method, args) -> {
+                    String name = method.getName();
+                    read.add(name);
+                    if ("close".equals(name)) return null;
+                    if ("moveToNext".equals(name)) return false;
+                    throw new AssertionError("Unexpected cursor call: " + name);
+                });
     }
 
     @Test public void anAmbiguousSurfaceSnapshotDoesNotSelectATarget() {

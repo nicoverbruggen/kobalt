@@ -301,13 +301,15 @@ void checkReaderRefresh()
             require(submitted == QRegion(reader.rect()) && submittedFlags == cleanup,
                     "Entering dark mode did not clean the entire reader");
         }
-        requestReadingRefresh(&page, { RefreshIntent::ReadingText, {}, true, 0 });
+        requestReadingRefresh(&page,
+                              { RefreshIntent::ReadingText, {}, PageTurnRefresh::Standard, 0 });
         send(store, ordinary);
         require(submitted == QRegion(damage) && submittedFlags == (text | partial | theme),
                 "Ordinary text turn changed its damage or partial reading waveform");
 
         const PageRefreshContent illustration{ QRegion(damage), QRegion(damage), false };
-        requestReadingRefresh(&page, { RefreshIntent::ReadingPage, illustration, true, 0 });
+        requestReadingRefresh(
+                &page, { RefreshIntent::ReadingPage, illustration, PageTurnRefresh::Standard, 0 });
         send(store, ordinary);
         require(submitted == QRegion(reader.rect()) && submittedFlags == (ordinary | screenFlush),
                 "Illustrated turn changed its full-mode reading waveform");
@@ -316,7 +318,8 @@ void checkReaderRefresh()
         send(stockStore, partial);
         require(submitted == QRegion(damage) && submittedFlags == partial,
                 "Reader cleanup affected an unrelated Nickel flush");
-        requestReadingRefresh(&page, { RefreshIntent::ReadingPage, illustration, true, 1 });
+        requestReadingRefresh(
+                &page, { RefreshIntent::ReadingPage, illustration, PageTurnRefresh::Standard, 1 });
         send(store, ordinary);
         require(submitted == QRegion(reader.rect()) && submittedFlags == cleanup,
                 "Explicit cleanup lost its waveform or did not replace the illustrated turn");

@@ -16,7 +16,11 @@ This file holds the everyday commands, the guards, the test inventory, the book 
 | Screenshot gallery | `cmake --build --preset mac-screenshots` | `build/screenshots/mac/index.html`, relative to the repository root |
 | Interactive app | `cmake --build --preset mac` | Open `build/desktop-mac/Kobalt.app` manually |
 
-Use the light lane for routine UI changes. It checks startup, opening and paging, saved reading position, error handling, storage diagnostics and gallery integrity. Its primary-view tour checks Library, reading, chapters, statistics, text and font controls, layout, settings, bookmarking, search and saving an annotation in both themes and reader sizes. The light gallery captures that tour without downloading books. It does not replace lifecycle, migration, corpus, platform or full feature checks. Before a beta release, run all native checks with `KOBALT_TEST_ALL_VARIANTS=1` and the full gallery, followed by the required platform validation.
+- Use the light lane for routine UI changes.
+  - It checks startup, opening and paging, saved reading position, error handling, storage diagnostics and gallery integrity.
+  - Its primary-view tour checks Library, reading, chapters, statistics, text and font controls, layout, settings, bookmarking, search and saving an annotation in both themes and reader sizes. The light gallery captures that tour without downloading books.
+  - It does not replace lifecycle, migration, corpus, platform or full feature checks.
+  - Before a beta release, run all native checks with `KOBALT_TEST_ALL_VARIANTS=1` and the full gallery, followed by the required platform validation.
 
 Gallery workers, scene filters and their limits are described in [Screenshots and gallery](validation/gallery.md).
 
@@ -24,7 +28,11 @@ Gallery workers, scene filters and their limits are described in [Screenshots an
 
 Use the sanitizer presets for bug fixing and regression testing. The suite covers startup, reading, the opening logo, the reader lifecycle and desktop annotation tests. Highlight and reader session tests run in both Accurate and Hybrid modes. It also runs `engine.epub-compatibility`, `engine.image-proportions` and `engine.document-cache`, which hold cases that only an instrumented engine reports: reads after a malformed GIF, a division by a zero image side and a use after free in the name tables. The tests run headlessly with local fixtures and temporary profiles.
 
-AddressSanitizer detects invalid memory accesses in the paths the tests execute. Its allocator made the uninitialized opening label fail consistently in the regression case. It does not detect every uninitialized read. UndefinedBehaviorSanitizer's `vptr` check detects operations on C++ objects whose type or lifetime is invalid. A report from either tool fails the test. The presets instrument Kobalt's desktop code, the tests and the Blaze engine. The engine is a separate build, so `dependencies/local-engine.cmake` adds the address and division checks to its flags when `KOBALT_SANITIZE` is on. It has no `vptr` check. The presets reuse the prepared Qt SDK and dependency libraries, which stay unchecked.
+- AddressSanitizer detects invalid memory accesses in the paths the tests execute. Its allocator made the uninitialized opening label fail consistently in the regression case. It does not detect every uninitialized read.
+- UndefinedBehaviorSanitizer's `vptr` check detects operations on C++ objects whose type or lifetime is invalid.
+- A report from either tool fails the test. The presets instrument Kobalt's desktop code, the tests and the Blaze engine.
+- The engine is a separate build, so `dependencies/local-engine.cmake` adds the address and division checks to its flags when `KOBALT_SANITIZE` is on. It has no `vptr` check.
+- The presets reuse the prepared Qt SDK and dependency libraries, which stay unchecked.
 
 Save the failing test name and the first Kobalt stack frame. Fix the cause and rerun the same test, followed by the affected suite. Use the ordinary build for timings. Before testing a Kobo startup change on a physical device, exercise the target package on matching firmware in a disposable test environment.
 
@@ -58,17 +66,32 @@ Run from the repository root to use the pinned kobuild Linux image:
 KOBALT_NATIVE_SANITIZE=1 bash platforms/ci/native-tests.sh
 ```
 
-The Linux preset also enables LeakSanitizer. GCC uses `-O1` in the sanitizer Debug build to inline small helpers during rendering. Debug symbols, assertions and stack-use-after-return checks stay enabled. The command builds in `build/desktop-linux-sanitize/` and runs the cases with the `sanitize` label. Use the runner's `build` or `test` argument to run only that step. For an individual reader UI or lifecycle case in an instrumented Linux build, run `ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ctest --test-dir build/desktop-linux-sanitize -R '<test name>' --output-on-failure` from the repository root inside the SDK.
+- The Linux preset also enables LeakSanitizer. GCC uses `-O1` in the sanitizer Debug build to inline small helpers during rendering. Debug symbols, assertions and stack-use-after-return checks stay enabled.
+- The command builds in `build/desktop-linux-sanitize/` and runs the cases with the `sanitize` label. Use the runner's `build` or `test` argument to run only that step.
+- For an individual reader UI or lifecycle case in an instrumented Linux build, run `ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ctest --test-dir build/desktop-linux-sanitize -R '<test name>' --output-on-failure` from the repository root inside the SDK.
 
 CI does not run the sanitizer checks. Run them when you evaluate a release candidate against the previous beta; see [Evaluate a candidate](release-evaluation.md#evaluate-a-candidate). The sanitizer builds also stop on an integer division by zero. x86 traps that division and arm64 returns 0, so a Mac run catches what only a Linux x86 run would show.
 
-Use `ctest --preset mac -N` to list registered tests. Use `-R` to select a test name. Use `-L` with a group label to select a group: `model`, `engine`, `session`, `desktop`, `resource`, `component`, `ui`, `platform` or `corpus`. Use `-L` with an area label from [Area checks](#area-checks) to select a feature area. CTest does not build tests automatically. A failed test prints its assertion and captured output. CTest keeps the latest run in `build/desktop-mac/Testing/Temporary/LastTest.log`.
+- Select and inspect CTest runs.
+  - Use `ctest --preset mac -N` to list registered tests.
+  - Use `-R` to select a test name.
+  - Use `-L` with a group label to select a group: `model`, `engine`, `session`, `desktop`, `resource`, `component`, `ui`, `platform` or `corpus`.
+  - Use `-L` with an area label from [Area checks](#area-checks) to select a feature area.
+  - CTest does not build tests automatically.
+  - A failed test prints its assertion and captured output. CTest keeps the latest run in `build/desktop-mac/Testing/Temporary/LastTest.log`.
 
 ## Kindle
 
-Use the [Kindle build commands](building.md#kindle) for native headless testing and stock-runtime package verification. Native checks exercise the standalone reader, profile persistence, touch handling, display refresh requests and launcher recovery with simulated services. The fake display driver uses the production submission and completion path for MediaTek and Rex. It checks busy submissions, failed waits, the firmware's silent timeout boundary and the positive completion result returned by Rex. The independent ABI fixture records facts from a checksum-pinned KOReader declaration: structure offsets, ioctl values, waveform numbers and swipe flags. It is a static contract comparison, not a captured KOReader execution or a comparison of refresh policy. Kobalt uses AUTO for ordinary partial updates; KOReader also selects REAGL and model-specific waveforms.
+- Use the [Kindle build commands](building.md#kindle) for native headless testing and stock-runtime package verification.
+  - Native checks exercise the standalone reader, profile persistence, touch handling, display refresh requests and launcher recovery with simulated services.
+  - The fake display driver uses the production submission and completion path for MediaTek and Rex. It checks busy submissions, failed waits, the firmware's silent timeout boundary and the positive completion result returned by Rex.
+  - The independent ABI fixture records facts from a checksum-pinned KOReader declaration: structure offsets, ioctl values, waveform numbers and swipe flags.
+  - It is a static contract comparison, not a captured KOReader execution or a comparison of refresh policy.
+  - Kobalt uses AUTO for ordinary partial updates; KOReader also selects REAGL and model-specific waveforms.
 
-Archive checks exercise package generation without an SDK, including profile and build-cache exclusion, provenance, checksum regeneration, missing files, symlinks and failed generation preserving the previous ZIP. ZIP metadata can vary between runs; these checks do not establish byte-for-byte reproducible archives. Model checks map the supported model codes to display family and density, and reject unlisted devices before stock services are stopped. Package verification runs the ARM application against the PW5 firmware's stock libraries through QEMU userspace. It uses an offscreen Qt plugin and does not exercise the real Kindle QPA or a firmware kernel.
+- Archive checks exercise package generation without an SDK, including profile and build-cache exclusion, provenance, checksum regeneration, missing files, symlinks and failed generation preserving the previous ZIP. ZIP metadata can vary between runs; these checks do not establish byte-for-byte reproducible archives.
+- Model checks map the supported model codes to display family and density, and reject unlisted devices before stock services are stopped.
+- Package verification runs the ARM application against the PW5 firmware's stock libraries through QEMU userspace. It uses an offscreen Qt plugin and does not exercise the real Kindle QPA or a firmware kernel.
 
 To independently recheck the ABI fixture, download the [pinned KOReader declaration](https://raw.githubusercontent.com/koreader/koreader-base/43c2e1c4c29f8b6caa95d1a0996cc2b55fc682ed/ffi/mxcfb_kindle_h.lua) into `build/kindle-abi/mxcfb.lua`, then run `cmake -DBUILD="$PWD/build/kindle-abi" -DHEADER="$PWD/build/kindle-abi/mxcfb.lua" -P platforms/kindle/compare-abi.cmake` from the root. The script verifies its checksum, compiles its C declarations with a host compiler, and checks the constants and offsets against the fixture. It also reports the legacy, Rex, Zelda and MTK structure sizes. This check does not download dependencies or run firmware.
 
@@ -106,7 +129,11 @@ Each test has one area label in addition to its group and lane labels. An area r
 
 `build` is a group label and also the area label for the build tooling checks. [Building](building.md) describes them.
 
-Configuration fails when a test has no area. `kobalt_test_areas` in `platforms/desktop/CMakeLists.txt` maps test names to areas; the first matching pattern gives the area. Add a new test to that list. Put a one-line comment above its test function, or above `main` for a whole-executable test, that says what it checks. The area file keeps an area summary and the facts that the test code does not show: limits and gaps, environment variables and capture switches, diagnostics, firmware notes and rationale. Do not list each assertion there.
+- Register and document a new test.
+  - Configuration fails when a test has no area. `kobalt_test_areas` in `platforms/desktop/CMakeLists.txt` maps test names to areas; the first matching pattern gives the area.
+  - Add a new test to that list.
+  - Put a one-line comment above its test function, or above `main` for a whole-executable test, that says what it checks.
+  - The area file keeps an area summary and the facts that the test code does not show: limits and gaps, environment variables and capture switches, diagnostics, firmware notes and rationale. Do not list each assertion there.
 
 ## Validation guard
 
@@ -118,19 +145,72 @@ To run the full native suite and record a pass, run this from the repository roo
 cmake -DPRESET=mac -P platforms/validation-record.cmake
 ```
 
-It builds `mac-tests`, runs `ctest --preset mac` and records the run if it passes. It exits with the status of the step that failed. Use `-DPRESET=linux` on Linux. Add `-DARGS="-L;model"` to run and record that selection instead. `-DJUNIT=<file>` also writes a JUnit report. A plain `ctest --preset mac` run is not recorded, because CTest has no step that runs after its results are known. The launcher's full-suite action and the release profile of [Release evaluation](release-evaluation.md) run the full suite through this command, so their passes count. The full `screenshots` target records itself when a complete capture finishes. Captures filtered with `KOBALT_GALLERY_SCENE` or `KOBALT_GALLERY_CASE` are not recorded. `platforms/kobo/build.sh` records each package that it builds, with its target, logging choice and explicit `KOBALT_RELEASE_VERSION`. A publication build, which sets `KOBALT_RELEASE_VERSION`, also records its commit, because the package shows it. A validation build does not, so a new commit of the same sources does not need a new package. `--check` builds are not recorded.
+- The command builds `mac-tests`, runs `ctest --preset mac` and records the result if it passes. It exits with the status of the step that failed.
+  - Use `-DPRESET=linux` on Linux.
+  - Add `-DARGS="-L;model"` to run and record that selection instead.
+  - `-DJUNIT=<file>` also writes a JUnit report.
+  - A plain `ctest --preset mac` run is not recorded, because CTest has no step that runs after its results are known.
+  - The launcher's full-suite action and the release profile of [Release evaluation](release-evaluation.md) run the full suite through this command, so their passes count.
+- The full `screenshots` target records itself when a complete capture finishes.
+  - Captures filtered with `KOBALT_GALLERY_SCENE` or `KOBALT_GALLERY_CASE` are not recorded.
+- `platforms/kobo/build.sh` records each package with its target, logging choice and explicit `KOBALT_RELEASE_VERSION`.
+  - A publication build, which sets `KOBALT_RELEASE_VERSION`, also records its commit, because the package shows it.
+  - A validation build does not, so a new commit of the same sources does not need a new package.
+  - `--check` builds are not recorded.
 
-A record contains the run, its options, a tree hash and the time. Native records distinguish `variants=representative` (the default) from `variants=all` (`KOBALT_TEST_ALL_VARIANTS=1`). Both records can exist for the same tree. A representative pass does not satisfy an all-variant check or block its run. Old native records without a variant mode prove neither mode. The tree hash covers tracked files and untracked files that Git does not ignore. It leaves out `doc/`, all other Markdown files, `.claude/` and `build/`. The same content gives the same hash whether it is committed, staged or only in the working tree. If a file changes while the run is in progress, the run is not recorded. Records stay in `build/validation/` of the worktree that ran.
+- A record contains the run, its options, a tree hash and the time.
+- Native passes are specific to their variant mode.
+  - Native records distinguish `variants=representative` (the default) from `variants=all` (`KOBALT_TEST_ALL_VARIANTS=1`). Both records can exist for the same tree.
+  - A representative pass does not satisfy an all-variant check or block its run.
+  - Old native records without a variant mode prove neither mode.
+- The tree hash covers tracked files and untracked files that Git does not ignore.
+  - It leaves out `doc/`, all other Markdown files, `.claude/` and `build/`.
+  - The same content gives the same hash whether it is committed, staged or only in the working tree.
+  - If a file changes while the run is in progress, the run is not recorded.
+- Records stay in `build/validation/` of the worktree that ran.
 
-To see whether the current tree passed a run, use `cmake -DMODE=check -DRUN=ctest:mac -P platforms/validation-record.cmake`. Prefix that command with `KOBALT_TEST_ALL_VARIANTS=1` to check release coverage. Other run names are `gallery:mac`, `kobo:qt5` and the other Kobo targets. `-DMODE=hash` prints the tree hash.
+- Check whether the current tree passed with `cmake -DMODE=check -DRUN=ctest:mac -P platforms/validation-record.cmake`.
+  - Prefix that command with `KOBALT_TEST_ALL_VARIANTS=1` to check release coverage.
+  - Other run names are `gallery:mac`, `kobo:qt5` and the other Kobo targets.
+  - `-DMODE=hash` prints the tree hash.
 
-An optional local Claude Code hook can call `cmake -DMODE=hook -P platforms/validation-record.cmake` before each Bash command. Keep its configuration in the ignored `.claude/` directory; the repository does not install the hook. It refuses a full `ctest --preset mac` or `linux`, the recording command above, a full gallery build and a Kobo package build when the record shows that this tree already passed. Its message names focused label runs instead. To run one anyway, put `KOBALT_REVALIDATE=1` before the command. Runs with `-L`, `-R`, `-E`, `-N` or another test selection, filtered galleries, `--check` builds and the launcher's own tests always proceed. The hook allows a command that it cannot read with certainty, and a run whose output directory is missing.
+- The optional local Claude Code hook can call `cmake -DMODE=hook -P platforms/validation-record.cmake` before each Bash command.
+  - Keep its configuration in the ignored `.claude/` directory; the repository does not install the hook.
+  - It refuses a full `ctest --preset mac` or `linux`, the recording command above, a full gallery build and a Kobo package build when the record shows that this tree already passed. Its message names focused label runs instead.
+  - To run one anyway, put `KOBALT_REVALIDATE=1` before the command.
+  - Runs with `-L`, `-R`, `-E`, `-N` or another test selection, filtered galleries, `--check` builds and the launcher's own tests always proceed.
+  - The hook allows a command that it cannot read with certainty, and a run whose output directory is missing.
 
 ## Main-thread guard
 
-Normal diagnostics retain events in worker-written batches without a sync for an activity-only batch. A warning, an error or a lifecycle flush requests a sync. JSON serialization runs on the logging thread. Only detailed mode writes memory samples and expensive timing fields to the log. Normal mode still takes one resource sample per written batch on the logging thread. The sample refreshes the crash report's resource snapshot and raises a `memory-pressure` warning when less than 16 MiB is available, at most once a minute. In normal mode, a batch of routine activity is written 30 seconds after the last event, and at most 60 seconds after the first. Warnings, errors and detailed mode keep a one-second quiet time and a five-second maximum. Sleep, close, USB and power-off flush at once. These targets hold while the writer is available; worker stalls, failed writes and power-loss durability have no such bound. Normal allowed-wait events report operations lasting at least 50 ms, with their reason and duration. Detailed mode reports all measured waits.
+`src/support/main_thread.h` enforces the rule that a page turn never waits for storage. The reader registers as interactive while a tap can turn the page. A storage write or wait on another thread violates the guard when it runs on the main thread during that time, unless an `AllowBlocking` scope names a reason. Sleep and host checkpoints use such scopes.
 
-`src/support/main_thread.h` enforces the rule that a page turn never waits for storage. The reader registers itself as an interactive screen while a tap can turn the page. Each operation that writes storage or waits for another thread reports itself: profile database calls, synchronous record writes and flushes, JSON, bookmark, highlight, sleep-snapshot, dictionary and annotation-export files, and on Kobo, Nickel progress and reading-time writes. When such an operation runs on the main thread while the reader is interactive, that is a violation, unless an `AllowBlocking` scope names a reason. Sleep and host checkpoints are such scopes. Known exceptions, each marked with `AllowBlocking`: the Android and desktop Library still reads book progress and prepares an opening on the main thread, also while a book is open. Its save timer queues the index on the profile writer. An explicit save or closing the Library waits for the write to finish. On Android and desktop, the host checkpoint after a book opens waits on the main thread. On Kobo, opening attempts only a native status update under the loading view, before input is enabled. It does not save or read back position, percentage or estimates, and it does not retry. Firmware 4.46.23836 and 6.0.279225 status-update disassembly leaves `DateLastRead` untouched. Full native progress writes remain at lifecycle boundaries. KOSync sign-in and account settings wait for their write, so the caller can undo the change when the write fails. Reader preferences, dictionary choices and bookmark and annotation sort changes do the same under `settings write`: each waits for its write, so no panel shows a save in progress and a failed write undoes exactly that change. A failed sort puts back the order on disk. Annotation lists, the annotation editor and annotation export read saved rows on the main thread when the user opens them. Export destination writes run on a separate thread. Lifecycle handoffs wait for their completion. The settings and annotation exceptions run when the user changes a setting or opens a panel, not on a page turn. The desktop and Android opening checkpoint can run while the user reads; it remains open work. On Kobo, `wifi-off` is a reported violation, not an exception: when a KOSync sync that turned Wi-Fi on ends while the reader takes input, Nickel's `WirelessManager::off()` runs `killall dhcpcd` on firmware 4.46.23836 and waits for it on the main thread. This happens at the end of a sync while reading or of a wake sync, at Skip, and at the end of an opening sync that outlasts the loading screen. The event log records `main-thread-blocked` once and a `main-thread-wait` with the duration of each call. A Clara BW measured about 87 ms, and the wait stays reported. When such a sync ends at sleep, at wake before the reader is shown or at close, the wait runs under the `wifi-off at sleep` or `wifi-off while closing` scope below. The Wi-Fi power saver also turns Wi-Fi off through Nickel, under the `wifi-off before reader input` or `wifi-off at sleep` scope, so its wait is an exception and not a violation. Both calls still record a `main-thread-wait` with their duration. The test executables check only work that runs inside event delivery, so a test can inspect saved data between events.
+- Guarded operations report themselves. They include profile database calls, synchronous record writes and flushes, JSON, bookmark, highlight, sleep-snapshot, dictionary and annotation-export files, and Nickel progress and reading-time writes on Kobo.
+- Diagnostic timing and durability follow the event type.
+  - Normal diagnostics retain events in worker-written batches without a sync for an activity-only batch. A warning, an error or a lifecycle flush requests a sync. JSON serialization runs on the logging thread.
+  - Only detailed mode writes memory samples and expensive timing fields to the log. Normal mode still takes one resource sample per written batch on the logging thread. The sample refreshes the crash report's resource snapshot and raises a `memory-pressure` warning when less than 16 MiB is available, at most once a minute.
+  - In normal mode, a batch of routine activity is written 30 seconds after the last event, and at most 60 seconds after the first.
+  - Warnings, errors and detailed mode keep a one-second quiet time and a five-second maximum.
+  - Sleep, close, USB and power-off flush at once.
+  - These targets hold while the writer is available; worker stalls, failed writes and power-loss durability have no such bound.
+  - Normal allowed-wait events report operations lasting at least 50 ms, with their reason and duration. Detailed mode reports all measured waits.
+
+- Known waits and reads marked with `AllowBlocking`.
+  - The Android and desktop Library still reads book progress and prepares an opening on the main thread, also while a book is open. Its save timer queues the index on the profile writer. An explicit save or closing the Library waits for the write to finish.
+  - On Android and desktop, the host checkpoint after a book opens waits on the main thread.
+  - On Kobo, opening attempts only a native status update under the loading view, before input is enabled. It does not save or read back position, percentage or estimates, and it does not retry. Firmware 4.46.23836 and 6.0.279225 status-update disassembly leaves `DateLastRead` untouched. Full native progress writes remain at lifecycle boundaries.
+  - KOSync sign-in and account settings wait for their write, so the caller can undo the change when the write fails.
+  - Reader preferences, dictionary choices and bookmark and annotation sort changes do the same under `settings write`: each waits for its write, so no panel shows a save in progress and a failed write undoes exactly that change. A failed sort puts back the order on disk.
+  - Annotation lists, the annotation editor and annotation export read saved rows on the main thread when the user opens them. Export destination writes run on a separate thread. Lifecycle handoffs wait for their completion.
+  - The settings and annotation exceptions run when the user changes a setting or opens a panel, not on a page turn. The desktop and Android opening checkpoint can run while the user reads; it remains open work.
+
+- Kobo reports a `wifi-off` violation when a KOSync sync that turned Wi-Fi on ends while the reader takes input. On firmware 4.46.23836, Nickel's `WirelessManager::off()` runs `killall dhcpcd` and waits for it on the main thread.
+  - This happens at the end of a sync while reading or of a wake sync, at Skip, and at the end of an opening sync that outlasts the loading screen.
+  - The event log records `main-thread-blocked` once and a `main-thread-wait` with the duration of each call. A Clara BW measured about 87 ms, and the wait stays reported.
+  - When such a sync ends at sleep, at wake before the reader is shown or at close, the wait runs under the `wifi-off at sleep` or `wifi-off while closing` scope below.
+  - The Wi-Fi power saver also turns Wi-Fi off through Nickel, under the `wifi-off before reader input` or `wifi-off at sleep` scope, so its wait is an exception and not a violation.
+  - Both calls still record a `main-thread-wait` with their duration.
+- The test executables check only work that runs inside event delivery, so a test can inspect saved data between events.
 
 The reader also names these lifecycle scopes explicitly:
 
@@ -146,11 +226,14 @@ The reader also names these lifecycle scopes explicitly:
 
 These scopes permit waits only at their lifecycle boundaries. They do not permit storage waits during reading. The opening status scope replaces the old native opening-progress write and its retries while reading.
 
-The native tests, the screenshot gallery and the timings run with `KOBALT_CHAPTER_MODE=0`, also set by `platforms/desktop/run-test.cmake`, so books open as Accurate whatever the Rendering preference says. A test that needs Fast calls `renderingMode::setOverride(1)`, and `KOBALT_CHAPTER_MODE=1` in the environment runs a whole suite as Fast.
+- The native tests, the screenshot gallery and the timings run with `KOBALT_CHAPTER_MODE=0`, also set by `platforms/desktop/run-test.cmake`, so books open as Accurate whatever the Rendering preference says. A test that needs Fast calls `renderingMode::setOverride(1)`, and `KOBALT_CHAPTER_MODE=1` in the environment runs a whole suite as Fast.
 
-The native tests run with `KOBALT_STRICT_MAIN_THREAD=1`, set by `platforms/desktop/run-test.cmake`. A violation aborts the test and names the operation. To list every violation with its call stack, run the tests with `KOBALT_STRICT_MAIN_THREAD=trace`, for example `KOBALT_STRICT_MAIN_THREAD=trace ctest --preset mac -R lifecycle --output-on-failure -V`. Trace mode logs each distinct stack once and lets the test continue. On Kobo, a violation adds one `main-thread-blocked` event per operation to the event log. `model.main-thread` checks the guard itself.
+- Native tests and Kobo report main-thread violations differently.
+  - The native tests run with `KOBALT_STRICT_MAIN_THREAD=1`, set by `platforms/desktop/run-test.cmake`. A violation aborts the test and names the operation.
+  - To list every violation with its call stack, run the tests with `KOBALT_STRICT_MAIN_THREAD=trace`, for example `KOBALT_STRICT_MAIN_THREAD=trace ctest --preset mac -R lifecycle --output-on-failure -V`. Trace mode logs each distinct stack once and lets the test continue.
+  - On Kobo, a violation adds one `main-thread-blocked` event per operation to the event log. `model.main-thread` checks the guard itself.
 
-Diagnostic event writes run on their own thread. `flushDiagnostics()` waits for that worker and calls the main-thread guard; reader callers must be at a lifecycle boundary. Tests that read `events.jsonl` call it first.
+- Diagnostic event writes run on their own thread. `flushDiagnostics()` waits for that worker and calls the main-thread guard; reader callers must be at a lifecycle boundary. Tests that read `events.jsonl` call it first.
 
 ## Focused Fast-engine checks
 
@@ -194,23 +277,50 @@ Kobo builds can log input, render, display-flush and standby events that explain
 | Representative literary corpus | `corpus.multilingual` | Arabic, Hebrew, Hindi and Japanese excerpts with native chapter titles, bundled script glyphs, page direction, search, selection, reflow and reopened source positions |
 | Component integration | `ui`, `acknowledgments`, `kosync-ui` | Production control geometry, input, text, dictionary/footnote sheets and license paging |
 
-Model, engine, session, resource, lifecycle and component test names have the corresponding prefix, for example `session.reader-session`. Desktop checks have the `desktop.` prefix. The fast and integration lanes are disjoint; the full preset runs both. Use `ctest --preset mac -N` with optional label or name filters to list the current inventory. The paged annotation component check requests only visible excerpts, retains one visible batch, preserves compact appearance fields and disables actions on failed detail reads. The model checks use synthetic inputs and include no timed network-stall tests. Resource integration checks use local controlled servers, with no external service. The resource server accepts a host-owned native image decoder. Controlled decoders check reply lifetime, dimension-only requests, native effects, matching plaintext fallback, failed conversion and validated SVG sources. These checks do not exercise firmware image plugins. The standalone checks preserve the restored assertions from `develop`, with documented setup adaptations and additional regressions for discovered failures. They link existing portable core objects through one archive rather than compiling another application implementation. Desktop UI objects stay separate, so UI edits do not relink the portable standalone checks. Component checks link the existing UI objects. The restored component suite uses Fusion, matching the app. Test geometry documents share exactly the window's font inputs because CREngine uses one font manager per process. Their creation, queries and destruction run on the reader's engine worker to avoid concurrent access to CREngine's process-global state. The coordinate-probe regression holds a prior worker job and verifies that the probe waits behind it, uses the same worker and lets the GUI process the callback that releases the job. Page-tap helpers preserve the original pixel center and choose exposed paper when a panel covers it.
+- Model, engine, session, resource, lifecycle and component test names have the corresponding prefix, for example `session.reader-session`. Desktop checks have the `desktop.` prefix. The fast and integration lanes are disjoint; the full preset runs both. Use `ctest --preset mac -N` with optional label or name filters to list the current inventory.
+- The paged annotation component check requests only visible excerpts, retains one visible batch, preserves compact appearance fields and disables actions on failed detail reads.
+- The model checks use synthetic inputs and include no timed network-stall tests.
+- Resource integration checks use local controlled servers, with no external service. The resource server accepts a host-owned native image decoder. Controlled decoders check reply lifetime, dimension-only requests, native effects, matching plaintext fallback, failed conversion and validated SVG sources. These checks do not exercise firmware image plugins.
+- The standalone checks preserve the restored assertions from `develop`, with documented setup adaptations and additional regressions for discovered failures. They link existing portable core objects through one archive rather than compiling another application implementation. Desktop UI objects stay separate, so UI edits do not relink the portable standalone checks.
+- Component checks link the existing UI objects. The restored component suite uses Fusion, matching the app.
+- Test geometry documents share exactly the window's font inputs because CREngine uses one font manager per process. Their creation, queries and destruction run on the reader's engine worker to avoid concurrent access to CREngine's process-global state. The coordinate-probe regression holds a prior worker job and verifies that the probe waits behind it, uses the same worker and lets the GUI process the callback that releases the job.
+- Page-tap helpers preserve the original pixel center and choose exposed paper when a panel covers it.
 
-The lifecycle executable preserves assertions from the selected methods in the former `tests/native-ui/reader_test.cpp` at `82b8935`. It links the existing production reader, session, book and canvas objects. Controlled host services supply battery, rotation, progress and presentation callbacks. The public position codec runs natively; these tests do not load Nickel or check firmware symbols. The new executable is a dependency of `mac-tests`, but not `mac-fast-tests`. Run `ctest --preset mac -L lifecycle` for this group. Every registered case has a 120-second process guard and its own profile. Explicit behavioral timeouts remain unchanged.
+- Lifecycle checks use controlled host services.
+  - The lifecycle executable preserves assertions from the selected methods in the former `tests/native-ui/reader_test.cpp` at `82b8935`. It links the existing production reader, session, book and canvas objects.
+  - Controlled host services supply battery, rotation, progress and presentation callbacks. The public position codec runs natively; these tests do not load Nickel or check firmware symbols.
+  - The new executable is a dependency of `mac-tests`, but not `mac-fast-tests`. Run `ctest --preset mac -L lifecycle` for this group.
+  - Every registered case has a 120-second process guard and its own profile. Explicit behavioral timeouts remain unchanged.
 
-General lifecycle and preview checks use Type Tester. Focused cover cases generate the original 128 × 64 cover with a large PNG text chunk, outside the first page. Coverless and native-position cases use the original EPUB text and span IDs. These fixtures are generated offline with the same deterministic ZIP writer as the desktop checks. Sensor registrations, paused workers and publication resources are released after each case.
+- Lifecycle and preview fixtures use local books.
+  - General lifecycle and preview checks use Type Tester.
+  - Focused cover cases generate the original 128 × 64 cover with a large PNG text chunk, outside the first page.
+  - Coverless and native-position cases use the original EPUB text and span IDs.
+  - These fixtures are generated offline with the same deterministic ZIP writer as the desktop checks.
+  - Sensor registrations, paused workers and publication resources are released after each case.
 
 ## Book fixtures
 
 `tests/fixtures/cross-reader-progress-test.kepub.epub` is the unmodified synthetic KEPUB shared with [discussion #185](https://github.com/nicoverbruggen/kobalt/discussions/185) in the [reproduction gist](https://gist.github.com/babariviere/718d3b9e58f547670d673f7defa4b414). Its SHA-256 is `1dca19f0a6a31cf547e3785e82516ee7489134f194a1d3c78ab2f2c693a13e88`, checked by `engine.reader`. Keep its XHTML whitespace unchanged. The test reads the local fixture and runs no downloaded harness or script.
 
-The publisher-markup check also uses the unmodified TeX Users Group US English hyphenation exception list, `tests/fixtures/hyphenation/ushyphex.tex`, from [CTAN's hyphenex package](https://mirrors.ctan.org/info/digests/tugboat/hyphenex/ushyphex.tex). Its header permits use, modification and redistribution and retains the 2021 copyright notice. SHA-256 is `9392bd6e14b2f34ebc31d2ba4eddb7d1266bf563bfd89c6161f63cfd7f00ef5c`. The check verifies every permitted and forbidden break in all 1,753 words against the compiled engine, after applying US English's two-letter prefix and three-letter suffix limits. This is a corpus of known difficult words, not a representative measure of general English hyphenation quality. The test needs no download.
+- The hyphenation fixture covers known difficult words.
+  - The publisher-markup check also uses the unmodified TeX Users Group US English hyphenation exception list, `tests/fixtures/hyphenation/ushyphex.tex`, from [CTAN's hyphenex package](https://mirrors.ctan.org/info/digests/tugboat/hyphenex/ushyphex.tex). Its header permits use, modification and redistribution and retains the 2021 copyright notice.
+  - SHA-256 is `9392bd6e14b2f34ebc31d2ba4eddb7d1266bf563bfd89c6161f63cfd7f00ef5c`.
+  - The check verifies every permitted and forbidden break in all 1,753 words against the compiled engine, after applying US English's two-letter prefix and three-letter suffix limits.
+  - This is a corpus of known difficult words, not a representative measure of general English hyphenation quality. The test needs no download.
 
-General desktop reading checks, diagnostics, feature interactions and screenshots use `tests/fixtures/trevelyans-type-tester.kepub.epub`. This is [Trevelyan's Type Tester v1.2](https://github.com/nicoverbruggen/type-tester-epub/releases/tag/v1.2), a public-domain typography test book. The fixture includes a CSS correction to keep each chapter label and its following title together: `h2.chapter-num` has `break-after: avoid`, and `h2.chapter-num + h1` has `break-before: avoid`, with their `page-break-*` equivalents. Only `OEBPS/styles.css` differs from the upstream KEPUB's contents. The SHA-256 checksum is `1050bc7af6a6b19267319c8b56965ca7cbf63abedfa8079ab5c4eacbb6c407ac`; CMake verifies it before building the desktop checks.
+- Type Tester is the general reading and screenshot fixture.
+  - General desktop reading checks, diagnostics, feature interactions and screenshots use `tests/fixtures/trevelyans-type-tester.kepub.epub`. This is [Trevelyan's Type Tester v1.2](https://github.com/nicoverbruggen/type-tester-epub/releases/tag/v1.2), a public-domain typography test book.
+  - The fixture includes a CSS correction to keep each chapter label and its following title together: `h2.chapter-num` has `break-after: avoid`, and `h2.chapter-num + h1` has `break-before: avoid`, with their `page-break-*` equivalents. Only `OEBPS/styles.css` differs from the upstream KEPUB's contents.
+  - The SHA-256 checksum is `1050bc7af6a6b19267319c8b56965ca7cbf63abedfa8079ab5c4eacbb6c407ac`; CMake verifies it before building the desktop checks.
 
 The book is checked in, so testing needs no download or another checkout. Screenshots include the book's cover and narrative text. Synthetic books remain for focused session, malformed-input and stylesheet regressions where controlled content is necessary. Passing this real-book check does not replace a broader publication corpus.
 
-The optical-size and engine reader checks also use `tests/fixtures/AmstelvarAlpha-VF.ttf` from [Google Fonts revision c62e1a5](https://github.com/google/fonts/tree/c62e1a5a52eb5dc1d2fdf7cea8d4fa859c40180f/ofl/amstelvaralpha). Its SIL Open Font License is stored beside it in `AmstelvarAlpha-OFL.txt`. The unmodified 128,312-byte font has SHA-256 `8064db0a8d839ae41296252291acb8e4deffab64dddfb55485b0180420568626`, verified by CMake. The desktop test copies it into its isolated profile, selects it through the real picker, changes optical size without changing text size and reopens the book to check persistence. The engine test checks real weight-axis rendering, independent thickness, optical size, saved settings and invalid values with the same font.
+- Amstelvar Alpha is the variable-font fixture.
+  - The optical-size and engine reader checks also use `tests/fixtures/AmstelvarAlpha-VF.ttf` from [Google Fonts revision c62e1a5](https://github.com/google/fonts/tree/c62e1a5a52eb5dc1d2fdf7cea8d4fa859c40180f/ofl/amstelvaralpha). Its SIL Open Font License is stored beside it in `AmstelvarAlpha-OFL.txt`.
+  - The unmodified 128,312-byte font has SHA-256 `8064db0a8d839ae41296252291acb8e4deffab64dddfb55485b0180420568626`, verified by CMake.
+  - The desktop test copies it into its isolated profile, selects it through the real picker, changes optical size without changing text size and reopens the book to check persistence.
+  - The engine test checks real weight-axis rendering, independent thickness, optical size, saved settings and invalid values with the same font.
 
 The full screenshot gallery also uses the international chapters, the Gutenberg editions and the performance books documented in [Screenshots and gallery](validation/gallery.md).
 
@@ -218,7 +328,13 @@ The full screenshot gallery also uses the international chapters, the Gutenberg 
 
 Shared native fixtures verify their immutable staged asset bundle once when constructing reading-font inputs. Model matrices reuse those paths without retaining font bytes or open files. Desktop rows also reuse the placeholder font registration, while each profile supplies its own optional sideload directory. Asset mutation and recovery checks use separate bundles and retain production verification on every requested check.
 
-All native checks and screenshot runs use private working and temporary directories under `build/desktop-mac/test-tmp/`. The CMake parent removes those directories after success, failure, signal termination or its timeout: 30 seconds for fast checks, 120 seconds for integration checks and 300 seconds for the full screenshot run. Regression children have a 90-second guard. CTest leaves five seconds after the launcher guard for cleanup. These process budgets detect hangs; they do not change per-action assertions or USB deadlines. Desktop fixtures drain the reader before removing their profiles. Screenshot staging stays inside the parent-owned temporary directory. If replacing a complete screenshot set fails and rollback also fails, the previous set remains outside that directory and the error names its location. Keep the current screenshot set, latest useful failure evidence and incremental caches.
+- Native checks and screenshot runs use private temporary directories.
+  - All native checks and screenshot runs use private working and temporary directories under `build/desktop-mac/test-tmp/`.
+  - The CMake parent removes those directories after success, failure, signal termination or its timeout: 30 seconds for fast checks, 120 seconds for integration checks and 300 seconds for the full screenshot run.
+  - Regression children have a 90-second guard. CTest leaves five seconds after the launcher guard for cleanup. These process budgets detect hangs; they do not change per-action assertions or USB deadlines.
+  - Desktop fixtures drain the reader before removing their profiles.
+  - Screenshot staging stays inside the parent-owned temporary directory. If replacing a complete screenshot set fails and rollback also fails, the previous set remains outside that directory and the error names its location.
+  - Keep the current screenshot set, latest useful failure evidence and incremental caches.
 
 Timing method and measurements are in [Performance and evaluation](validation/evaluation.md).
 

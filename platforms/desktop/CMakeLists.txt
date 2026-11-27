@@ -50,9 +50,10 @@ if(BUILD_TESTING)
         endif()
     endforeach()
 endif()
-include("${KOBALT_ROOT}/dependencies/local-engine.cmake")
-kobalt_local_engine()
 option(KOBALT_SANITIZE "Check desktop memory accesses and C++ object lifetimes" OFF)
+include("${KOBALT_ROOT}/dependencies/local-engine.cmake")
+# The engine build reads KOBALT_SANITIZE and adds the same address and division checks.
+kobalt_local_engine()
 if(KOBALT_SANITIZE)
     # At -O0 GCC instruments a separate stack frame for inline helpers on each pixel.
     if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
@@ -902,7 +903,9 @@ if(BUILD_TESTING)
         get_test_property(${test} LABELS labels)
         if("lifecycle" IN_LIST labels OR (test_area STREQUAL "annotations" AND "desktop" IN_LIST labels)
             OR test MATCHES "^(desktop[.](startup|reading)|ui[.]openingLogoSplash)$"
-            OR area_name MATCHES "^session[.](highlight|reader)-session$")
+            OR area_name MATCHES "^session[.](highlight|reader)-session$"
+            # These engine checks include cases that only an instrumented engine reports.
+            OR test MATCHES "^engine[.](epub-compatibility|image-proportions|document-cache)$")
             set_property(TEST ${test} APPEND PROPERTY LABELS sanitize)
         endif()
         if(NOT test_area IN_LIST labels)

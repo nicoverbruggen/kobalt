@@ -26,11 +26,22 @@ function(kobalt_local_engine)
     endif()
     set(environment --unset=PKG_CONFIG_SYSROOT_DIR "PKG_CONFIG_PATH=${pkgconfig}"
         "PKG_CONFIG_LIBDIR=${pkgconfig}")
+    set(c_flags "${CMAKE_C_FLAGS}")
+    set(cxx_flags "${CMAKE_CXX_FLAGS}")
+    if(KOBALT_SANITIZE)
+        # The desktop sanitizer build checks the engine too. The engine is a separate build,
+        # so the compile options of the desktop project do not reach it. The engine has no
+        # vptr check: some of its libraries build without RTTI.
+        set(sanitize "-fsanitize=address,integer-divide-by-zero")
+        string(APPEND sanitize " -fno-sanitize-recover=integer-divide-by-zero -fno-omit-frame-pointer")
+        string(APPEND c_flags " ${sanitize}")
+        string(APPEND cxx_flags " ${sanitize}")
+    endif()
     set(options -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
         -DCMAKE_POSITION_INDEPENDENT_CODE=ON "-DCMAKE_PREFIX_PATH=${prefix}"
         -DCMAKE_POLICY_VERSION_MINIMUM=3.5
         "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}" "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
-        "-DCMAKE_C_FLAGS=${CMAKE_C_FLAGS}" "-DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}"
+        "-DCMAKE_C_FLAGS=${c_flags}" "-DCMAKE_CXX_FLAGS=${cxx_flags}"
         "-DPKG_CONFIG_EXECUTABLE=${KOBALT_HOST_PKG_CONFIG}" "-DCMAKE_FIND_ROOT_PATH=${prefix}"
         -DAUTO=OFF -DFREETYPE=ON -DHARFBUZZ=ON -DLIBPNG=ON -DLIBJPEG=ON -DLIBWEBP=ON -DGIF=ON -DLUNASVG=ON
         -DZLIB=ON -DUTF8PROC=ON -DFRIBIDI=ON -DLIBUNIBREAK=ON

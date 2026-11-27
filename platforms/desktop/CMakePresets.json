@@ -64,7 +64,9 @@
       "hidden": true,
       "targets": [
         "kobalt-desktop-tests", "kobalt-reader-ui-tests", "kobalt-reader-lifecycle-tests",
-        "kobalt-highlight-session-tests", "kobalt-reader-session-tests"
+        "kobalt-highlight-session-tests", "kobalt-reader-session-tests",
+        "kobalt-epub-compatibility-tests", "kobalt-image-proportions-tests",
+        "kobalt-document-cache-tests"
       ],
       "jobs": 2
     },

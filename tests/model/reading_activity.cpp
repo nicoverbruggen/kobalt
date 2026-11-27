@@ -42,6 +42,7 @@ ActivitySession session(const QString &book, const QDate &date, int hour, qint64
 }
 
 const QDate today(2026, 11, 14);
+const QDate weekStart = activity::weekStart(today);
 
 // Daily totals win over sessions; dates without totals use their sessions.
 void daysAndFallback()
@@ -240,7 +241,7 @@ void storeReadsProfile()
     ActivityRecordStore store(directory);
     bool done = false, ok = false;
     ActivityRecords records;
-    store.load("open-2", {}, [&](bool success, ActivityRecords result) {
+    store.load("open-2", weekStart, {}, [&](bool success, ActivityRecords result) {
         ok = success;
         records = std::move(result);
         done = true;
@@ -269,18 +270,46 @@ void wait(const bool &done)
     require(done, "The Activity store did not answer");
 }
 
-ActivityRecords load(ActivityRecordStore &store)
+ActivityRecords load(ActivityRecordStore &store,
+                     ActivityRecordStore::Scope scope = ActivityRecordStore::Scope::Full)
 {
     bool done = false, ok = false;
     ActivityRecords records;
-    store.load({}, {}, [&](bool success, ActivityRecords result) {
-        ok = success;
-        records = std::move(result);
-        done = true;
-    });
+    store.load(
+            {}, weekStart, {},
+            [&](bool success, ActivityRecords result) {
+                ok = success;
+                records = std::move(result);
+                done = true;
+            },
+            scope);
     wait(done);
     require(ok, "Activity records did not load");
     return records;
+}
+
+void savedWordCounts()
+{
+    QTemporaryDir root;
+    const auto directory = root.path();
+    ActivityRecordStore store(directory);
+    auto summary = activity::summarize(load(store), today);
+    require(summary.words == 0 && summary.wordsThisWeek == 0, "An empty word list counted a word");
+
+    const auto monday = at(weekStart, 0);
+    for (const auto created : { monday - 1, monday, at(today, 10) }) {
+        sql(directory,
+            "INSERT INTO saved_words(book,word_key,word,identity,fingerprint,source_key,title,author,"
+            "chapter,context,position,dictionary,definition,created,looked_up,lookups) "
+            "VALUES('book',?,'word','','','','','','','','','','',?,?,2)",
+            { QString::number(created), created, at(today, 12) });
+    }
+    summary = activity::summarize(load(store), today);
+    require(summary.words == 3 && summary.wordsThisWeek == 2,
+            "Saved word counts must use creation time from local Monday inclusive");
+    const auto captionRecords = load(store, ActivityRecordStore::Scope::Caption);
+    require(captionRecords.words == 0 && captionRecords.wordsThisWeek == 0,
+            "The Stats caption loaded word counts");
 }
 
 // Hiding takes a book out of the lists only. Deleting removes its sessions
@@ -411,7 +440,7 @@ void deleteEdgeCases()
     });
     // A load posted between edits must not replace them.
     bool loaded = false;
-    store.load({}, {}, [&](bool, ActivityRecords) { loaded = true; });
+    store.load({}, weekStart, {}, [&](bool, ActivityRecords) { loaded = true; });
     store.remove("x", "op-keep", [&](bool ok) {
         removedOk = removedOk && ok;
         ++removals;
@@ -464,7 +493,8 @@ void upgradeAndSleep()
     history.stop(15 * minute, "after");
     require(history.save(), "Could not save reading after midnight");
     ActivityRecords records;
-    require(ActivityRecordStore::read(directory, {}, &records), "Cannot load both openings");
+    require(ActivityRecordStore::read(directory, {}, weekStart, &records),
+            "Cannot load both openings");
     const auto summary = activity::summarize(records, second);
     require(summary.days.value(first) == 40 * minute && summary.days.value(second) == 5 * minute,
             "Upgrade-day or post-midnight time was lost");
@@ -475,13 +505,26 @@ void upgradeAndSleep()
     require(days.value(first) == 10 * minute && days.value(second) == 5 * minute
                     && summary.months.first().milliseconds == 5 * minute,
             "The book's time went to the wrong date or month");
-    require(ActivityRecordStore::read(directory, history.openingId(), &records),
+    require(ActivityRecordStore::read(directory, history.openingId(), weekStart, &records),
             "Could not load the open book's history");
     require(activity::summarize(records, second, days).days == summary.days,
             "The open book's time was counted twice");
+    ActivityRecords captionRecords;
+    require(ActivityRecordStore::read(directory, history.openingId(), weekStart, &captionRecords,
+                                      ActivityRecordStore::Scope::Caption),
+            "Cannot load the Stats caption");
+    require(captionRecords.sessions.size() == 2 && captionRecords.sessions[0].book.isEmpty()
+                    && captionRecords.sessions[1].title.isEmpty(),
+            "The Stats caption loaded full book details");
+    const auto caption = activity::summarizeCaption(captionRecords, second, days);
+    require(caption.todayMilliseconds == summary.todayMilliseconds
+                    && caption.current.days == summary.current.days
+                    && caption.current.first == summary.current.first
+                    && caption.current.last == summary.current.last,
+            "The Stats caption disagrees with Activity across the upgrade date");
     require(ActivityRecordStore::remove(directory, book, QString()),
             "Could not delete the new book");
-    require(ActivityRecordStore::read(directory, {}, &records) && records.days.isEmpty()
+    require(ActivityRecordStore::read(directory, {}, weekStart, &records) && records.days.isEmpty()
                     && records.sessions.size() == 1
                     && activity::summarize(records, second).totalMilliseconds == 30 * minute,
             "Deletion changed the other book or left part of the deleted book");
@@ -514,8 +557,8 @@ void deleteAnonymousOvernight(bool survivorHasHourlyRecords)
     require(ActivityRecordStore::remove(root.path(), "only", QString()),
             "Cannot remove overnight history");
     ActivityRecords records;
-    require(ActivityRecordStore::read(root.path(), {}, &records) && records.days.size() == 1
-                    && records.days.value(day) == 20 * minute,
+    require(ActivityRecordStore::read(root.path(), {}, weekStart, &records)
+                    && records.days.size() == 1 && records.days.value(day) == 20 * minute,
             "Deleting the overnight book should keep only the other book's time");
 }
 } // namespace
@@ -531,6 +574,7 @@ int main(int argc, char **argv)
     shortSessions();
     milestones();
     storeReadsProfile();
+    savedWordCounts();
     hideAndRemove();
     deleteEdgeCases();
     upgradeAndSleep();

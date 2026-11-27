@@ -24,7 +24,7 @@ struct ActivitySession
 // already exist for other features.
 struct ActivityRecords
 {
-    // Oldest first.
+    // The full Activity load returns sessions oldest first.
     QVector<ActivitySession> sessions;
     // Active milliseconds per local date, summed over every opening except
     // the one the caller excluded.
@@ -35,8 +35,7 @@ struct ActivityRecords
     QHash<QString, int> percent;
     // Reading identities the reader marked as finished.
     QSet<QString> finished;
-    // UTC milliseconds at which each saved word was first looked up.
-    QVector<qint64> words;
+    qint64 words = 0, wordsThisWeek = 0;
     // Book keys hidden from Activity's book lists. Their time still counts.
     QSet<QString> hidden;
 };
@@ -46,6 +45,8 @@ struct ActivityRecords
 class ActivityRecordStore final : public QObject
 {
 public:
+    enum class Scope { Caption, Full };
+
     using Loaded = std::function<void(bool ok, ActivityRecords records)>;
     // Work on the loaded records that belongs on the store's thread too, such
     // as a summary the interface would otherwise compute.
@@ -56,8 +57,11 @@ public:
     // `excludeOpening` leaves out that opening's daily totals, so the reader
     // can add its own unsaved time without counting the saved part twice.
     // Only the newest load's result arrives.
+    // `weekStart` is the local Monday used to count newly saved words.
+    // Caption loads only the data needed for daily time and the current streak.
     // `prepare` runs after a successful read.
-    void load(const QString &excludeOpening, Prepare prepare, Loaded loaded);
+    void load(const QString &excludeOpening, const QDate &weekStart, Prepare prepare, Loaded loaded,
+              Scope scope = Scope::Full);
     // Hides a book from the lists, or shows it again.
     void hide(const QString &book, bool hidden, Done done);
     // Deletes a book's sessions and takes their time out of the daily totals
@@ -67,7 +71,7 @@ public:
 
     // The same read, for callers already on a thread that may wait.
     static bool read(const QString &directory, const QString &excludeOpening,
-                     ActivityRecords *records);
+                     const QDate &weekStart, ActivityRecords *records, Scope scope = Scope::Full);
     static bool remove(const QString &directory, const QString &book, const QString &keepOpening);
 
 private:

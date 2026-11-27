@@ -1686,6 +1686,43 @@ inline lUInt32 getHash( const struct LVCharTriplet& triplet )
 }
 #endif
 
+#if USE_HARFBUZZ == 1
+namespace {
+
+// Fallback can find the same cached face again, either first or later in the
+// chain. Keep the outer glyph data and segment properties alive across it.
+class HarfBuzzBufferScope {
+    hb_buffer_t *&buffer;
+    bool &active;
+    hb_buffer_t *parent;
+
+public:
+    HarfBuzzBufferScope(hb_buffer_t *&buffer, bool &active)
+        : buffer(buffer), active(active), parent(active ? buffer : nullptr)
+    {
+        if (parent)
+            buffer = hb_buffer_create();
+        else
+            active = true;
+    }
+
+    ~HarfBuzzBufferScope()
+    {
+        if (parent) {
+            hb_buffer_destroy(buffer);
+            buffer = parent;
+        } else {
+            active = false;
+        }
+    }
+
+    HarfBuzzBufferScope(const HarfBuzzBufferScope &) = delete;
+    HarfBuzzBufferScope &operator=(const HarfBuzzBufferScope &) = delete;
+};
+
+} // namespace
+#endif
+
 // Blaze: keep font implementations checked against their virtual interfaces.
 class LVFreeTypeFace : public LVFont
 {
@@ -1735,6 +1772,7 @@ protected:
     hb_language_t _capsLanguage = HB_LANGUAGE_INVALID;
     int _capsFeatures = 0;
     hb_buffer_t* _hb_buffer;
+    bool _hb_buffer_active = false;
     // Blaze: measurement and paint both shape complete, one-character runs.
     // Such a run starts at cluster zero and has no surrounding buffer context.
     struct SingleGlyph {
@@ -2667,6 +2705,7 @@ public:
             return false;
         int segLen = 0;
         int cluster;
+        HarfBuzzBufferScope bufferScope(_hb_buffer, _hb_buffer_active);
         hb_buffer_clear_contents(_hb_buffer);
         if ( triplet.prevChar != 0 ) {
             hb_buffer_add(_hb_buffer, (hb_codepoint_t)triplet.prevChar, segLen);
@@ -3298,6 +3337,7 @@ public:
             int glyph_count;
             hb_glyph_info_t* glyph_info = 0;
             hb_glyph_position_t* glyph_pos = 0;
+            HarfBuzzBufferScope bufferScope(_hb_buffer, _hb_buffer_active);
             hb_buffer_clear_contents(_hb_buffer);
 
             // hb_buffer_set_replacement_codepoint(_hb_buffer, def_char);
@@ -4785,6 +4825,7 @@ public:
             int glyph_count;
             hb_glyph_info_t *glyph_info = 0;
             hb_glyph_position_t *glyph_pos = 0;
+            HarfBuzzBufferScope bufferScope(_hb_buffer, _hb_buffer_active);
             hb_buffer_clear_contents(_hb_buffer);
             // Fill HarfBuzz buffer
             bool is_vertical_draw = (flags & LFNT_HINT_IS_VERTICAL) != 0;
@@ -6069,6 +6110,8 @@ public:
     kerning_mode_t getKerningMode() const override  { return _font->getKerningMode(); }
     void setHintingMode(hinting_mode_t m) override  { _font->setHintingMode(m); }
     hinting_mode_t getHintingMode() const override  { return _font->getHintingMode(); }
+    void setFallbackFont(LVFontRef font) override { _font->setFallbackFont(font); }
+    void setNextFallbackFont(LVFontRef font) override { _font->setNextFallbackFont(font); }
     void clearCache() override      { _font->clearCache(); }
     bool kerningEnabled() override  { return _font->kerningEnabled(); }
     bool IsNull()  const override   { return _font->IsNull(); }
@@ -7668,6 +7711,17 @@ private:
         }
     };
     std::vector<NominalFallback> _nominalFallback;
+
+    void clearInstanceFallbacks() {
+        _instance_cache.forEachFont([](LVFontRef& font) {
+            font->setFallbackFont(LVFontRef());
+            font->setNextFallbackFont(LVFontRef());
+        });
+    }
+
+    void clearNominalFallbacks() {
+        _nominalFallback.clear();
+    }
     FT_Library  _library;
     LVFontGlobalGlyphCache _globalCache;
     lString8 _contentAddressedFontPrefix;
@@ -7760,7 +7814,7 @@ public:
             // So let's clear glyphs caches too.
             // Also reset the per-instance cached fallback font reference so every
             // live instance re-resolves it against the new fallback on next use.
-            _instance_cache.forEachFont([](LVFontRef& f) { f->setFallbackFont(LVFontRef()); });
+            clearInstanceFallbacks();
             gc();
             clearGlyphCache();
         }
@@ -7954,7 +8008,7 @@ public:
     {
         FONT_MAN_GUARD
         _fallbackFontSizesAdjusted = adjusted;
-        _instance_cache.forEachFont([](LVFontRef& f) { f->setFallbackFont(LVFontRef()); });
+        clearInstanceFallbacks();
         gc();
     }
 

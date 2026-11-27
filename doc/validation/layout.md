@@ -6,6 +6,10 @@ These checks cover the CREngine layout groups, publisher markup, the document ca
 
 ## Engine checks
 
+Set `KOBALT_PAGE_SPLITTER_EXPECT=fixed` when running `engine.layout-interrupt` to run the continuation mode fixtures and print the geometry digest. Use `baseline` when comparing against the versions before the continuation mode fix.
+
+Set `KOBALT_NESTING_PROBE=<depth>` when running `engine.epub-compatibility` to print the stack that layout uses for `div`, `span`, list, table, float and inline-block elements nested to that depth. The run uses a 256 MiB stack and skips the other checks. Without it, the test lays out 10,000 nested elements of each kind on a 512 KiB stack with a guard page, or 8 MiB under AddressSanitizer. It also searches for the text of the deepest element. Floats and inline-blocks are checked for stack use only, because layout doubles their depth.
+
 `engine.columns` compares each half of a spread with the same page rendered at single-column width. It also checks that viewports narrower than two minimum-width columns clip the page at the screen edge in both reading directions.
 
 `engine.epub-compatibility` opens an EPUB 2 DTBook, searches its text and follows its NCX link. It also reads a ZIP64 member past the 4 GiB offset in a seekable in-memory fixture, checks illustrated navigation labels and resolves a landmark outside the loaded chapter. The EPUB fallback checks open chapters with a missing fallback ID, a self-reference and a two-item cycle. Each contents entry must still open its original chapter. The chapter preview checks cover a local image with a short entity declaration, a wrapper with `xml:base`, an external image URL and a declaration over the accepted length. To repeat the independent EPUB 3 navigation checks, pass the W3C [image label](https://github.com/w3c/epub-tests/tree/12237fcbf91ea6cfe8908b8ebcaa840776ccbc1c/tests/nav-non-text_img) and [image title](https://github.com/w3c/epub-tests/tree/12237fcbf91ea6cfe8908b8ebcaa840776ccbc1c/tests/nav-non-text_img_title) test books as arguments to `kobalt-epub-compatibility-tests`.

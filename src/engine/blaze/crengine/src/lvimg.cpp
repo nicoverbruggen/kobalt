@@ -1151,40 +1151,40 @@ public:
         const bool defined_transparent = m_pImage->defined_transparent_color;
         const int colorTableColorCount = GetColorTableColorCount();
         const lUInt32 * __restrict pColorTable = GetColorTable();
-        int interlacePos = 0;
-        const int interlaceTable[] = {8, 0, 8, 4, 4, 2, 2, 1, 1, 1}; // pairs: step, offset
-        int dy = interlaceTable[interlacePos];
-        int y = 0;
-        for ( int i=0; i<h; i++ ) {
-            for ( int j=0; j<w; j++ ) {
-                line[j] = (pColorTable && background_color < colorTableColorCount) ? pColorTable[background_color] : GIF_DEFAULT_PALETTE_COLOR_VALUE(background_color);
-            }
-            if ( i >= m_top  && i < m_top+m_cy ) {
-                unsigned char * __restrict p_line = m_buffer + (i-m_top)*m_cx;
+        const lUInt32 background = (pColorTable && background_color < colorTableColorCount)
+            ? pColorTable[background_color] : GIF_DEFAULT_PALETTE_COLOR_VALUE(background_color);
+        const auto drawRow = [&](int y, const unsigned char *pixels) {
+            for (int x = 0; x < w; ++x)
+                line[x] = background;
+            if (pixels) {
                 for ( int x=0; x<m_cx; x++ ) {
-                    const unsigned char b = p_line[x];
-                    if (b!=background_color) {
-                        if (defined_transparent && b==transparent_color)
-                            line[x + m_left] = 0xFF000000;
-                        else line[x + m_left] = (pColorTable && b < colorTableColorCount) ? pColorTable[b] : GIF_DEFAULT_PALETTE_COLOR_VALUE(b);
-                    }
-                    else if (defined_transparent && b==transparent_color)  {
+                    const unsigned char b = pixels[x];
+                    if (defined_transparent && b == transparent_color)
                         line[x + m_left] = 0xFF000000;
-                    }
+                    else if (b != background_color)
+                        line[x + m_left] = (pColorTable && b < colorTableColorCount)
+                            ? pColorTable[b] : GIF_DEFAULT_PALETTE_COLOR_VALUE(b);
                 }
             }
             callback->OnLineDecoded( m_pImage, y, line );
-            if ( m_flg_interlaced ) {
-                y += dy;
-                if ( y>=m_cy ) {
-                    interlacePos += 2;
-                    dy = interlaceTable[interlacePos];
-                    y = interlaceTable[interlacePos+1];
-                }
-            } else {
-                y++;
-            }
+        };
+        // Blaze: interlace passes are relative to the frame, not the screen.
+        // Skip empty passes and emit each screen row outside the frame once.
+        for (int y = 0; y < m_top; ++y)
+            drawRow(y, nullptr);
+        if (m_flg_interlaced) {
+            const int offsets[] = {0, 4, 2, 1};
+            const int steps[] = {8, 8, 4, 2};
+            int sourceRow = 0;
+            for (int pass = 0; pass < 4; ++pass)
+                for (int y = offsets[pass]; y < m_cy; y += steps[pass])
+                    drawRow(m_top + y, m_buffer + sourceRow++ * m_cx);
+        } else {
+            for (int y = 0; y < m_cy; ++y)
+                drawRow(m_top + y, m_buffer + y * m_cx);
         }
+        for (int y = m_top + m_cy; y < h; ++y)
+            drawRow(y, nullptr);
         delete[] line;
         callback->OnEndDecode( m_pImage, false );
     }
@@ -1259,6 +1259,7 @@ int LVGifImageSource::DecodeFromBuffer(const unsigned char *buf, int buf_size, L
             return 0; // error
 
         m_global_color_table_color_count = m_color_count;
+        delete[] m_global_color_table; // Blaze: a source can be decoded again
         m_global_color_table = new lUInt32[m_color_count];
         for (int i=0; i<m_color_count; i++) {
             m_global_color_table[i] = lRGB(p[i*3],p[i*3+1],p[i*3+2]);
@@ -1293,7 +1294,8 @@ int LVGifImageSource::DecodeFromBuffer(const unsigned char *buf, int buf_size, L
             break;
         case '!': // extension record
             {
-                if ( p[1]==0xf9 && ( (p[3]&1)!=0 ) )
+                // Blaze: read the transparent color only when the control block is in the buffer.
+                if ( buf_size - (p - buf) >= 7 && p[1]==0xf9 && ( (p[3]&1)!=0 ) )
                 {
                     m_transparent_color = p[6];
                     defined_transparent_color = true;
@@ -1516,7 +1518,9 @@ public:
 
             code = ReadInCode();
 
-            if (code<0 || code>lastadd)
+            // Blaze: the first code after a clear must be in the table. The next free
+            // code has no entry yet, and upstream reads that unset entry here.
+            if (code<0 || code>=lastadd)
                 return 1; // allow partial image
 
             if (!WriteOutString(code))
@@ -1655,6 +1659,9 @@ int LVGifFrame::DecodeFromBuffer( const unsigned char * buf, int buf_size, int &
     int stream_buffer_size = 0;
 
     int size_code = *p++;
+    // Blaze: a code has at most 12 bits. A larger code size overflows the decoder tables.
+    if (size_code > 11)
+        return 0;
 
     // test raster stream size
     int i;
@@ -1679,7 +1686,8 @@ int LVGifFrame::DecodeFromBuffer( const unsigned char * buf, int buf_size, int &
     memset(stream_buffer + stream_buffer_size, 0, 3);
     // copy data to stream buffer
     int sb_index = 0;
-    for (i=0; p[i]; ) {
+    // Blaze: the last block can end at the end of the buffer, with no terminator after it.
+    for (i=0; i<rest_buf_size && p[i]; ) {
         // next block
         const int block_size = p[i];
         for (int j=1; j<=block_size; j++) {
@@ -2258,8 +2266,20 @@ bool LVSvgImageSource::LoadSVGDocument() {
                 _stream = LVStreamRef(); // don't try again
             }
             else {
-                _width = (int)lunasvg_doc->width();
-                _height = (int)lunasvg_doc->height();
+                // Blaze: keep the intrinsic size in a range that later integer
+                // arithmetic can scale. Reduce both sides together to keep the ratio.
+                double svg_width = lunasvg_doc->width();
+                double svg_height = lunasvg_doc->height();
+                const double svg_limit = 1000000;
+                if ( !(svg_width >= 0) || !(svg_height >= 0) )
+                    svg_width = svg_height = 0;
+                const double svg_largest = svg_width > svg_height ? svg_width : svg_height;
+                if ( svg_largest > svg_limit ) {
+                    svg_width = svg_width * svg_limit / svg_largest;
+                    svg_height = svg_height * svg_limit / svg_largest;
+                }
+                _width = (int)svg_width;
+                _height = (int)svg_height;
             }
         }
         delete[] buf;
@@ -2335,6 +2355,9 @@ bool LVSvgImageSource::Decode( LVImageDecoderCallback * callback ) {
     // for nested content), falling back to the SVG's own intrinsic size.
     int render_w = have_target_size ? target_w : _width;
     int render_h = have_target_size ? target_h : _height;
+    // Blaze: a size that came out negative or out of range must not reach the rasterizer.
+    if ( render_w <= 0 || render_h <= 0 || (long long)render_w * render_h > 64 * 1024 * 1024 )
+        return false;
     lunasvg::Bitmap bitmap = lunasvg_doc->renderToBitmap(render_w, render_h, 0x00000000);
     if ( ! bitmap.valid() )
         return false;

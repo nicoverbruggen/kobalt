@@ -1945,6 +1945,11 @@ public:
 };
 
 #define MAX_DOM_LEVEL 64
+// Blaze: the deepest element that a document writer creates, apart from the cell of a
+// table that starts at the limit. It stays below MAX_DOM_LEVEL, so that ldomXPointerEx
+// reaches the text of the deepest element, with room for a few boxes that layout adds.
+// Layout and drawing also call themselves once per level. See ldomDocumentWriter::OnTagOpen.
+#define MAX_ELEMENT_DEPTH 56
 /// Xpointer optimized to iterate through DOM tree
 class ldomXPointerEx : public ldomXPointer
 {
@@ -2567,7 +2572,8 @@ public:
     }
     void clear() { _children.clear(); }
     // root node constructor
-    LVTocItem( ldomDocument * doc ) : _parent(NULL), _doc(doc), _level(0), _index(0), _page(0) { }
+    // Blaze: the root has no calculated page numbers until layout updates them.
+    LVTocItem( ldomDocument * doc ) : _parent(NULL), _doc(doc), _level(0), _index(0), _page(0), _percent(0) { }
     ~LVTocItem() { clear(); }
 
     /// For use on the root toc item only (_page, otherwise unused, can be used to store this flag)
@@ -3251,6 +3257,7 @@ class ldomElementWriter
     bool _stylesheetIsSet;
     bool _bodyEnterCalled;
     int _pseudoElementAfterChildIndex;
+    int _depth; // Blaze: 0 for the root writer
     lUInt32 _flags;
     lUInt32 getFlags();
     void updateTocItem();
@@ -3292,6 +3299,8 @@ protected:
     ldomDocument * _document;
     //ldomElement * _currNode;
     ldomElementWriter * _currNode;
+    // Blaze: open tags past MAX_ELEMENT_DEPTH that created no element
+    int _skippedTags = 0;
     bool _errFlag;
     bool _headerOnly;
     bool _popStyleOnFinish;
@@ -3580,6 +3589,10 @@ public:
     static bool enabled();
     /// Blaze: hides the cache from other documents while its document is parked
     static void koblazeSuspend( bool suspended );
+#if BUILD_LITE!=1
+    /// Returns the first cache write regression that fails, or null on success.
+    static const char *koblazeCacheWriteFailureChecks();
+#endif
 };
 
 

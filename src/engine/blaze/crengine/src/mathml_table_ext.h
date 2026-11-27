@@ -975,6 +975,9 @@ void MathML_fixupTableLayoutForRenderedWidths( lUInt16 nodeElementId, ldomNode *
     // Get the table back as it was in getRenderedWidths(), from the passed void*
     getRenderedWidths_table * ptable = (getRenderedWidths_table *)tab;
     getRenderedWidths_table & table = *ptable;
+    // Blaze: an empty script element, such as <msup/>, has no row or no cell.
+    if ( table.length() == 0 || table[0].length() == 0 )
+        return;
 
     // Some MathML elements are set to be inline-table, and we might do some
     // internal re-ordering of rows and cells in the table rendering code via

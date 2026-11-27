@@ -7,6 +7,64 @@
 #include <QGuiApplication>
 
 namespace {
+void checkLegacyFontSize()
+{
+    ldomDocument document;
+    auto *font = document.getRootNode()->insertChildElement(el_font);
+    font->setAttributeValue(0, attr_size, U"-4 trailing");
+    const char *css = "{ -cr-apply-func: css-font-size-from-size-attribute; }";
+    LVCssDeclaration declaration;
+    require(declaration.parse(css), "Cannot parse the legacy font-size hint");
+    css_style_rec_t style;
+    declaration.apply(&style, font);
+    require(style.font_size == css_length_t(css_val_rem, 192),
+            "A negative legacy font size must clamp to the smallest size");
+}
+
+// A length is stored times 256 in 32 bits. A larger number must stay large.
+void checkLargeLengths()
+{
+    const auto width = [](const char *value) {
+        const QByteArray css = QByteArray("{ width: ") + value + "; }";
+        const char *cursor = css.constData();
+        LVCssDeclaration declaration;
+        require(declaration.parse(cursor), "Cannot parse the large length");
+        css_style_rec_t style;
+        declaration.apply(&style);
+        require(style.width.type == css_val_px, "The large length lost its unit");
+        return style.width.value;
+    };
+    require(width("300px") == 300 * 256, "An ordinary length changed");
+    for (const char *value :
+         { "8388607px", "8388608px", "16777217px", "33554532px", "99999999999999999999px" }) {
+        require(width(value) >= 8388606 * 256, "A large length wrapped to a small one");
+    }
+}
+
+void checkCornerRadiusDeclarations()
+{
+    for (const char *value : { "4px 8px", "4px /* gap */ 8px", "4px / 8px", "4px" }) {
+        const QByteArray property = QByteArray("border-top-left-radius: ") + value;
+        const QByteArray css = "{" + property + ";}";
+        const char *cursor = css.constData();
+        LVCssDeclaration declaration;
+        require(declaration.parse(cursor), "Cannot parse the corner radius declaration");
+
+        css_style_rec_t style;
+        declaration.apply(&style);
+        const int vertical = QByteArray(value) == "4px" ? 4 : 8;
+        require(style.border_radius_h[0] == css_length_t(css_val_px, 4 * 256)
+                        && style.border_radius_v[0] == css_length_t(css_val_px, vertical * 256),
+                "Corner radii must preserve both axis values");
+
+        const QByteArray supports = property + ")";
+        cursor = supports.constData();
+        LVCssDeclaration condition;
+        require(condition.parseAndCheckIfSupported(cursor),
+                "@supports must recognize both corner radius values");
+    }
+}
+
 void checkClassSelectorIndex()
 {
     ldomDocument document;
@@ -103,6 +161,8 @@ void checkClassSelectorIndex()
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    checkCornerRadiusDeclarations();
+    checkLargeLengths();
     auto chapter = kobalt::test::publisherHtml(
             "<section class='chapter'><p class='lead accent'>A class selector test.</p>"
             "<p class='body'>The next line retains its publisher style.</p></section>");
@@ -140,6 +200,7 @@ int main(int argc, char **argv)
                 qPrintable(error));
         if (indexed) {
             checkClassSelectorIndex();
+            checkLegacyFontSize();
             require(model.pages() == pages.size(), "Class index changed the publisher page count");
         }
         for (int page = 0; page < model.pages(); ++page) {

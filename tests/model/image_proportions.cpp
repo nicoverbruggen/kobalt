@@ -150,6 +150,34 @@ int main(int argc, char **argv)
     if (!captureDirectory.isEmpty())
         require(QDir().mkpath(captureDirectory),
                 "Cannot create image proportion capture directory");
+    // An intrinsic SVG side below one pixel truncates to zero. It supplies no
+    // aspect ratio, so the automatic side must not be derived by dividing by it.
+    for (const auto *side : { "width", "height" }) {
+        const bool thinWidth = QByteArray(side) == "width";
+        auto data = base;
+        data["art.svg"] = QByteArray("<svg xmlns='http://www.w3.org/2000/svg' width='")
+                + (thinWidth ? "0.4" : "40") + "' height='" + (thinWidth ? "40" : "0.4")
+                + "'><rect width='40' height='40' fill='red'/></svg>";
+        data["c.xhtml"] = QByteArray("<html xmlns='http://www.w3.org/1999/xhtml'><body><div>"
+                                     "<img src='art.svg' style='")
+                + side + ":100px'/></div><h6>Caption</h6></body></html>";
+        QMap<QString, qint64> lengths;
+        for (auto it = data.cbegin(); it != data.cend(); ++it)
+            lengths[it.key()] = it.value().size();
+        auto resources = std::make_shared<kobalt::ResourceCache>(
+                data.keys(),
+                [data](const QString &name, const kobalt::ResourceCache::Sink &sink, QString *) {
+                    const auto bytes = data.value(name);
+                    return sink(bytes.constData(), bytes.size());
+                },
+                std::make_shared<std::atomic_bool>(false));
+        QString error;
+        kobalt::EngineDocument model(kobalt::test::readerFonts());
+        require(model.openResources(resources, lengths, { 800, 1000 }, settings, &error),
+                qPrintable(error));
+        require(model.pages() > 0 && !model.image(0).isNull(),
+                "An SVG with a zero intrinsic side did not lay out");
+    }
     const int originalPpi = kobalt::readingPpi.load();
     int failures = 0;
     for (const int ppi : { 96, 300 }) {

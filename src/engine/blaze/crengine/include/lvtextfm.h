@@ -374,6 +374,10 @@ formatted_text_fragment_t * lvtextAllocFormatter( lUInt16 width );
 */
 void lvtextFreeFormatter( formatted_text_fragment_t * pbuffer );
 
+/// Blaze: true while a text formatter holds the shared static buffers. No formatter
+/// holds them between layouts, also after a layout that was stopped.
+bool koblazeTextBuffersInUse();
+
 /** Add source text line
 
     Call this function after lvtextInitFormatter for each source fragment

@@ -48,6 +48,7 @@ Parser format changes:
 | 18 | Raw `style` and `script` element parsing |
 | 19 | The `object-fit` value in computed styles |
 | 20 | Markers for paragraphs eligible for custom spacing |
+| 21 | Supplementary characters decoded from UTF-16 XHTML, and both values of computed corner radii |
 
 Older parsed caches add the optional page-note markers for labeled Gutenberg note paragraphs on opening. Source text, IDs and positions do not change.
 

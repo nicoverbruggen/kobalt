@@ -496,6 +496,8 @@ public:
     int       m_length;
     int       m_size;
     bool      m_staticBufs;
+    // Blaze: this formatter took the shared static buffers and has to release them
+    bool      m_holdsStaticBufs = false;
     static bool      m_staticBufs_inUse;
     #if (USE_LIBUNIBREAK==1)
     static bool      m_libunibreak_init_done;
@@ -613,6 +615,8 @@ public:
 
     ~LVFormatter()
     {
+        // Blaze: a stopped layout unwinds through format() without its dealloc().
+        dealloc();
     }
 
     // Handle sinking initial-letter exclusion area (similar to how we handle floats,
@@ -1269,6 +1273,7 @@ public:
             m_advance = m_static_widths;
             m_staticBufs = true;
             m_staticBufs_inUse = true;
+            m_holdsStaticBufs = true;
             // printf("using static buffers\n");
             #if (USE_FRIBIDI==1)
                 m_bidi_ctypes = m_static_bidi_ctypes;
@@ -2070,15 +2075,17 @@ public:
             maxScaleMult = 1;
         }
 
+        // Blaze: an image can be millions of pixels wide, so a product of two sides
+        // overflows int. Multiply in 64 bits. The results fit in maxw and maxh.
         if ( !arbitraryImageScaling ) {
             // Integer scaling, constrained to maxScaleMult
             for ( int i = maxScaleMult; i > 0; i-- ) {
                 // Use the largest integer multiplier that fits
-                int scaled_width = width * i;
-                int scaled_height = height * i;
+                lInt64 scaled_width = (lInt64)width * i;
+                lInt64 scaled_height = (lInt64)height * i;
                 if ( scaled_width <= maxw && scaled_height <= maxh ) {
-                    width = scaled_width;
-                    height = scaled_height;
+                    width = (int)scaled_width;
+                    height = (int)scaled_height;
                     return;
                 }
             }
@@ -2087,20 +2094,20 @@ public:
         }
 
         // Make sure we never blow past maxScaleMult while still fitting inside maxw/maxh
-        int bbox_width = width * maxScaleMult > maxw ? maxw : width * maxScaleMult;
-        int bbox_height = height * maxScaleMult > maxh ? maxh : height * maxScaleMult;
+        int bbox_width = (lInt64)width * maxScaleMult > maxw ? maxw : width * maxScaleMult;
+        int bbox_height = (lInt64)height * maxScaleMult > maxh ? maxh : height * maxScaleMult;
 
         int scaled_width;
         int scaled_height;
         // And now see whether we need to compute width or height to honor the AR.
         // c.f., QSize::scaled @ https://github.com/qt/qtbase/blob/dev/src/corelib/tools/qsize.cpp for Qt::KeepAspectRatio
-        int rescaled_width = bbox_height * width / height;
+        lInt64 rescaled_width = (lInt64)bbox_height * width / height;
         if ( rescaled_width <= bbox_width ) {
-            scaled_width = rescaled_width;
+            scaled_width = (int)rescaled_width;
             scaled_height = bbox_height;
         } else {
             scaled_width = bbox_width;
-            scaled_height = bbox_width * height / width;
+            scaled_height = (int)((lInt64)bbox_width * height / width);
         }
 
         // We're done, update out pointers
@@ -3085,8 +3092,11 @@ public:
             m_staticBufs = true;
             // printf("freeing dynamic buffers\n");
         }
-        else {
+        // Blaze: release the static buffers once, and only by the formatter that took
+        // them. The destructor calls this again after format() did.
+        if ( m_holdsStaticBufs ) {
             m_staticBufs_inUse = false;
+            m_holdsStaticBufs = false;
             // printf("releasing static buffers\n");
         }
     }
@@ -3104,6 +3114,11 @@ public:
 };
 
 bool LVFormatter::m_staticBufs_inUse = false;
+
+bool koblazeTextBuffersInUse()
+{
+    return LVFormatter::m_staticBufs_inUse;
+}
 #if (USE_LIBUNIBREAK==1)
 bool LVFormatter::m_libunibreak_init_done = false;
 #endif

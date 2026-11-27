@@ -391,10 +391,18 @@ static lChar32 cr3_ksc5601_mbtowc(lChar32 c1, lChar32 c2)
 
 
 /// reads several characters from buffer
-int LVTextFileBase::ReadChars( lChar32 * buf, int maxsize )
+int LVTextFileBase::ReadChars( lChar32 * buf, int maxsize, int endPos )
 {
-    if (m_buf_pos >= m_buf_len)
+    const int decodeEnd = endPos >= 0 ? endPos : m_buf_len;
+    if (m_buf_pos >= decodeEnd)
         return 0;
+    const auto extraBytes = [&] {
+        const auto end = m_buf_fpos + decodeEnd;
+        if (end >= m_stream_size)
+            return 0;
+        const auto bytes = m_stream_size - end;
+        return bytes >= 4 ? 4 : static_cast<int>(bytes);
+    };
     int count = 0;
     switch ( m_enc_type ) {
     case ce_8bit_cp:
@@ -445,18 +453,37 @@ int LVTextFileBase::ReadChars( lChar32 * buf, int maxsize )
             return dstlen;
         }
     case ce_utf16_be:
-        {
-            for ( ; count<maxsize; count++ ) {
-                if ( m_buf_pos+1>=m_buf_len ) {
-                    checkEof(2);
+    case ce_utf16_le: {
+        const bool bigEndian = m_enc_type == ce_utf16_be;
+        const auto readUnit = [bigEndian](const lUInt8 *bytes) -> lChar32 {
+            return (lUInt16(bytes[bigEndian ? 0 : 1]) << 8) | bytes[bigEndian ? 1 : 0];
+        };
+        for (; count < maxsize; ++count) {
+            const int available = decodeEnd - m_buf_pos;
+            if (available < 2) {
+                checkEof(2);
+                return count;
+            }
+            const auto *bytes = m_buf + m_buf_pos;
+            auto value = readUnit(bytes);
+            int consumed = 2;
+            // Blaze: keep surrogate pairs together in the Unicode document.
+            if (value >= 0xd800 && value <= 0xdbff) {
+                if (available >= 4) {
+                    const auto low = readUnit(bytes + 2);
+                    if (low >= 0xdc00 && low <= 0xdfff) {
+                        value = 0x10000 + ((value - 0xd800) << 10) + low - 0xdc00;
+                        consumed = 4;
+                    }
+                } else if (extraBytes() >= 4 - available) {
                     return count;
                 }
-                lUInt16 ch = m_buf[m_buf_pos++];
-                lUInt16 ch2 = m_buf[m_buf_pos++];
-                buf[count] = (ch << 8) | ch2;
             }
-            return count;
+            buf[count] = value;
+            m_buf_pos += consumed;
         }
+        return count;
+    }
 
 #if GBK_ENCODING_SUPPORT == 1
     case ce_gbk:
@@ -780,19 +807,6 @@ int LVTextFileBase::ReadChars( lChar32 * buf, int maxsize )
     }
 #endif
 
-    case ce_utf16_le:
-        {
-            for ( ; count<maxsize; count++ ) {
-                if ( m_buf_pos+1>=m_buf_len ) {
-                    checkEof(2);
-                    return count;
-                }
-                lUInt16 ch = m_buf[m_buf_pos++];
-                lUInt16 ch2 = m_buf[m_buf_pos++];
-                buf[count] = (ch2 << 8) | ch;
-            }
-            return count;
-        }
     case ce_utf32_be:
         // support 24 bits only
         {
@@ -886,16 +900,17 @@ bool LVFileParserBase::Seek( lvpos_t pos, int bytesToPrefetch )
     }
     m_buf_fpos = pos;
     m_buf_pos = 0;
-    m_buf_len = m_buf_size;
-    // TODO: add error handing
-    if ( m_stream->SetPos( m_buf_fpos ) != m_buf_fpos ) {
-        CRLog::error("cannot set stream position to %d", (int)m_buf_pos );
+    m_buf_len = 0;
+    if (m_stream->SetPos(m_buf_fpos) != m_buf_fpos) {
+        CRLog::error("cannot set parser stream position");
         return false;
     }
-    lvsize_t bytesRead = 0;
-    if ( m_stream->Read( m_buf, bytesToRead, &bytesRead ) != LVERR_OK ) {
-        CRLog::error("error while reading %d bytes from stream", (int)bytesToRead);
-        return false;
+    // Blaze: a successful read can return less data than the buffer can hold.
+    while (static_cast<unsigned>(m_buf_len) < bytesToRead) {
+        if (!FillBuffer(static_cast<int>(bytesToRead) - m_buf_len)) {
+            CRLog::error("error while reading %u bytes from stream", bytesToRead);
+            return false;
+        }
     }
     return true;
 }
@@ -933,7 +948,8 @@ int LVTextFileBase::ReadTextBytes( lvpos_t pos, int bytesToRead, lChar32 * buf, 
             chcount++;
         }
     } else {
-        return ReadChars( buf, buf_size );
+        const bool utf16 = m_enc_type == ce_utf16_be || m_enc_type == ce_utf16_le;
+        return ReadChars(buf, buf_size, utf16 ? max_pos : -1);
     }
     return chcount;
 }
@@ -5718,8 +5734,15 @@ int LVTextFileBase::fillCharBuffer()
     int available = m_read_buffer_len - m_read_buffer_pos;
     if ( available > (XML_CHAR_BUFFER_SIZE>>3) )
         return available; // don't update if more than 1/8 of buffer filled
-    if ( m_buf_len - m_buf_pos < MIN_BUF_DATA_SIZE )
-        FillBuffer( MIN_BUF_DATA_SIZE*2 );
+    if (m_buf_len - m_buf_pos < MIN_BUF_DATA_SIZE) {
+        const bool utf16 = m_enc_type == ce_utf16_be || m_enc_type == ce_utf16_le;
+        // A successful stream read can return only part of a UTF-16 pair.
+        // Refill until the decoder has enough input or the stream stops.
+        while (FillBuffer(MIN_BUF_DATA_SIZE * 2) && utf16
+                && m_buf_len - m_buf_pos < MIN_BUF_DATA_SIZE
+                && m_buf_fpos + m_buf_len < m_stream_size) {
+        }
+    }
     if ( m_read_buffer_len > (XML_CHAR_BUFFER_SIZE - (XML_CHAR_BUFFER_SIZE>>3)) ) {
         memcpy( m_read_buffer, m_read_buffer+m_read_buffer_pos, available * sizeof(lChar32) );
         m_read_buffer_pos = 0;

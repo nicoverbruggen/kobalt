@@ -937,20 +937,13 @@ public:
         lvsize_t sz = fwrite( buf, 1, count, m_file );
         if (nBytesWritten)
             *nBytesWritten = sz;
-        handleAutoSync(sz);
-        if (sz < count)
-        {
-            return LVERR_FAIL;
-        }
-        return LVERR_OK;
+        const auto result = handleAutoSync(sz);
+        return sz < count ? LVERR_FAIL : result;
     }
     /// flushes unsaved data from buffers to file, with optional flush of OS buffers
     virtual lverror_t Flush( bool sync )
     {
-        if ( !m_file )
-            return LVERR_FAIL;
-        fflush( m_file );
-        return LVERR_OK;
+        return m_file && fflush(m_file) == 0 ? LVERR_OK : LVERR_FAIL;
     }
     virtual bool Eof()
     {
@@ -1035,14 +1028,9 @@ public:
         if ( m_hFile==INVALID_HANDLE_VALUE || !FlushFileBuffers( m_hFile ) )
             return LVERR_FAIL;
 #else
-        if ( m_fd==-1 )
+        // Blaze: the cache cannot publish a clean header after a failed sync.
+        if ( m_fd==-1 || (sync && fsync(m_fd) != 0) )
             return LVERR_FAIL;
-        if ( sync ) {
-//            CRTimerUtil timer;
-//            CRLog::trace("calling fsync");
-            fsync( m_fd );
-//            CRLog::trace("fsync took %d ms", (int)timer.elapsed());
-        }
 #endif
         return LVERR_OK;
     }
@@ -1163,8 +1151,7 @@ public:
             m_pos += dwBytesWritten;
             if ( m_size < m_pos )
                 m_size = m_pos;
-            handleAutoSync(dwBytesWritten);
-            return LVERR_OK;
+            return handleAutoSync(dwBytesWritten);
         }
         if (nBytesWritten)
             *nBytesWritten = 0;
@@ -1180,8 +1167,7 @@ public:
             m_pos += res;
             if ( m_size < m_pos )
                 m_size = m_pos;
-            handleAutoSync(res);
-            return LVERR_OK;
+            return handleAutoSync(res);
         }
         if (nBytesWritten)
             *nBytesWritten = 0;
@@ -2389,7 +2375,9 @@ public:
             return LVERR_FAIL;
 
         if (abspos > m_zstream.total_out) {
-            if (!skip(abspos - m_zstream.total_out))
+            // Blaze: skip() counts from the start of the output buffer, which
+            // total_out already includes.
+            if (!skip(abspos - m_outpos))
                 return LVERR_FAIL;
         }
         else if (abspos < m_outpos) {
@@ -4230,7 +4218,8 @@ class LVBlockWriteStream : public LVNamedStream
             }
             for (unsigned i = 0; i < len; i++ ) {
                 lUInt8 ch1 = buf[offset+i];
-                if ( pos+i>block_end || ch1!=ptr[i] ) {
+                // Blaze: the byte at block_end is new even if it is zero.
+                if ( pos+i>=block_end || ch1!=ptr[i] ) {
                     buf[offset+i] = ptr[i];
                     if ( modified_start==(lvpos_t)-1 ) {
                         modified_start = pos + i;
@@ -4240,9 +4229,9 @@ class LVBlockWriteStream : public LVNamedStream
                             modified_start = pos+i;
                         if ( modified_end<pos+i+1)
                             modified_end = pos+i+1;
-                        if ( block_end<pos+i+1)
-                            block_end = pos+i+1;
                     }
+                    if ( block_end<pos+i+1 )
+                        block_end = pos+i+1;
                 }
             }
 
@@ -4261,7 +4250,6 @@ class LVBlockWriteStream : public LVNamedStream
     /// set write bytes limit to call flush(true) automatically after writing of each sz bytes
     void setAutoSyncSize(lvsize_t sz) {
         _baseStream->setAutoSyncSize(sz);
-        handleAutoSync(0);
     }
 
 
@@ -4282,16 +4270,19 @@ class LVBlockWriteStream : public LVNamedStream
             end = ssize;
         if ( end<=start )
             return LVERR_OK;
-        _baseStream->SetPos( start );
+        if ( _baseStream->SetPos( start ) != start )
+            return LVERR_FAIL;
         lvsize_t bytesRead = 0;
         block->block_end = end;
 #if TRACE_BLOCK_WRITE_STREAM
         CRLog::trace("block %x filling from stream %x, %x", (int)block->block_start, (int)block->block_start, (int)(block->block_end-block->block_start));
 #endif
         res = _baseStream->Read( block->buf, end-start, &bytesRead );
-        if ( res!=LVERR_OK )
+        if ( res!=LVERR_OK || bytesRead != end-start ) {
             CRLog::error("Error while reading block %x from file of size %x", block->block_start, ssize);
-        return res;
+            return LVERR_FAIL;
+        }
+        return LVERR_OK;
     }
 
     lverror_t writeBlock( Block * block )
@@ -4300,20 +4291,20 @@ class LVBlockWriteStream : public LVNamedStream
 #if TRACE_BLOCK_WRITE_STREAM
             CRLog::trace("WRITE BLOCK %x (%x, %x)", (int)block->block_start, (int)block->modified_start, (int)(block->modified_end-block->modified_start));
 #endif
-            _baseStream->SetPos( block->modified_start );
-            if (block->modified_end > _size) {
-                block->modified_end = block->block_end;
-            }
-            lvpos_t bytesWritten = 0;
-            lverror_t res = _baseStream->Write( block->buf + (block->modified_start-block->block_start), block->modified_end-block->modified_start, &bytesWritten );
-            if ( res==LVERR_OK ) {
-                if (_size < block->modified_end)
-                    _size = block->modified_end;
-            }
+            // Blaze: keep the dirty range intact until the entire write succeeds.
+            if ( _baseStream->SetPos( block->modified_start ) != block->modified_start )
+                return LVERR_FAIL;
+            const lvpos_t end = block->modified_end > _size ? block->block_end : block->modified_end;
+            const lvsize_t len = end - block->modified_start;
+            lvsize_t bytesWritten = 0;
+            if ( _baseStream->Write( block->buf + (block->modified_start-block->block_start), len,
+                                    &bytesWritten ) != LVERR_OK || bytesWritten != len )
+                return LVERR_FAIL;
+            if ( _size < end )
+                _size = end;
             block->modified_end = block->modified_start = (lvpos_t)-1;
-            return res;
-        } else
-            return LVERR_OK;
+        }
+        return LVERR_OK;
     }
 
     Block * newBlock( lvpos_t start, int len )
@@ -4384,7 +4375,8 @@ class LVBlockWriteStream : public LVNamedStream
                     dumpBlocks("before remove last");
                     CRLog::trace("dropping block %x (%x, %x)", (int)p->next->block_start, (int)p->next->modified_start, (int)(p->next->modified_end-p->next->modified_start));
 #endif
-                    writeBlock( p->next );
+                    if ( writeBlock( p->next ) != LVERR_OK )
+                        return LVERR_FAIL;
                     delete p->next;
                     _count--;
                     p->next = NULL;
@@ -4398,7 +4390,7 @@ class LVBlockWriteStream : public LVNamedStream
 #if TRACE_BLOCK_WRITE_STREAM
         CRLog::trace("creating block %x", (int)p->block_start);
 #endif
-        if ( readBlock( p )!=LVERR_OK ) {
+        if ( !p->buf || readBlock( p )!=LVERR_OK ) {
             delete p;
             return LVERR_FAIL;
         }
@@ -4429,29 +4421,30 @@ public:
 #if TRACE_BLOCK_WRITE_STREAM
         CRLog::trace("flushing unsaved blocks");
 #endif
-        lverror_t res = LVERR_OK;
-        for ( Block * p = _firstBlock; p; ) {
-            Block * tmp = p;
-            if ( writeBlock(p)!=LVERR_OK )
-                res = LVERR_FAIL;
-            p = p->next;
-            delete tmp;
+        while ( _firstBlock ) {
+            Block * p = _firstBlock;
+            if ( writeBlock(p) != LVERR_OK )
+                return LVERR_FAIL;
+            _firstBlock = p->next;
+            delete p;
+            _count--;
             if (!sync && timeout.expired()) {
                 //CRLog::trace("LVBlockWriteStream::flush - timeout expired");
-                _firstBlock = p;
                 return LVERR_OK;
             }
-
         }
-        _firstBlock = NULL;
-        _baseStream->Flush( sync );
-        return res;
+        return _baseStream->Flush( sync );
     }
 
 
     virtual ~LVBlockWriteStream()
     {
         Flush( true ); // NOLINT: Call to virtual function during destruction
+        while ( _firstBlock ) {
+            Block * p = _firstBlock;
+            _firstBlock = p->next;
+            delete p;
+        }
     }
 
     virtual const lChar32 * GetName()
@@ -4567,12 +4560,17 @@ public:
                     // Workaround to exclude fatal error in ldomTextStorageChunk::ensureUnpacked()
                     // Write cached data to a file stream if the required read block is larger than the rest of the file.
                     // This is a very rare case.
-                    Flush(true);
+                    res = Flush(true);
+                    if ( res != LVERR_OK )
+                        break;
                 }
 #if TRACE_BLOCK_WRITE_STREAM
                 CRLog::trace("direct reading from stream (%x, %x)", (int)_pos, (int)blockSpaceLeft);
 #endif
-                _baseStream->SetPos(_pos);
+                if ( _baseStream->SetPos(_pos) != _pos ) {
+                    res = LVERR_FAIL;
+                    break;
+                }
                 res = _baseStream->Read(buf, blockSpaceLeft, &blockBytesRead);
             }
             if ( res!=LVERR_OK )
@@ -4585,7 +4583,7 @@ public:
             if ( !blockBytesRead )
                 break;
         }
-        if ( nBytesRead && res==LVERR_OK )
+        if ( nBytesRead )
             *nBytesRead = bytesRead;
         return res;
     }
@@ -4623,7 +4621,7 @@ public:
             if ( !blockBytesWritten )
                 break;
         }
-        if ( nBytesWritten && res==LVERR_OK )
+        if ( nBytesWritten )
             *nBytesWritten = bytesRead;
 #if TRACE_BLOCK_WRITE_STREAM
         dumpBlocks("after write");

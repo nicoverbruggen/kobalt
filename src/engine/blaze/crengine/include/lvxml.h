@@ -264,7 +264,7 @@ protected:
     /// reads one character from buffer
     //lChar32 ReadChar();
     /// reads several characters from buffer
-    int ReadChars( lChar32 * buf, int maxsize );
+    int ReadChars( lChar32 * buf, int maxsize, int endPos = -1 );
     /// reads one character from buffer in RTF format
     lChar32 ReadRtfChar( int enc_type, const lChar32 * conv_table );
     /// reads specified number of bytes, converts to characters and saves to buffer, returns number of chars read

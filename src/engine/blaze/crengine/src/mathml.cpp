@@ -684,12 +684,16 @@ lString32 MathMLHelper::getMathMLAdjustedText(ldomNode * node, const lChar32 * t
         if ( node->hasAttribute(attr_rquote) )
             rquote = node->getAttributeValue(attr_rquote);
         // Use a temporary char we're not likely to find in the DOM
-        while ( mtext.replace( lquote, cs32(U"\xFFFF") ) ) ;
-        lString32 repl_lquote = U"\\" + lquote;
-        while ( mtext.replace( cs32(U"\xFFFF"), repl_lquote ) ) ;
-        if ( lquote != rquote ) {
+        // Blaze: an empty quote is valid and has nothing to escape. Replacing the
+        // empty string never ends.
+        if ( !lquote.empty() ) {
+            while ( mtext.replace( lquote, cs32(U"\xFFFF") ) ) ;
+            lString32 repl_lquote = U"\\" + lquote;
+            while ( mtext.replace( cs32(U"\xFFFF"), repl_lquote ) ) ;
+        }
+        if ( lquote != rquote && !rquote.empty() ) {
             while ( mtext.replace( rquote, cs32(U"\xFFFF") ) ) ;
-            lString32 repl_rquote = U"\\" + lquote;
+            lString32 repl_rquote = U"\\" + rquote; // Blaze: upstream escapes with lquote
             while ( mtext.replace( cs32(U"\xFFFF"), repl_rquote ) ) ;
         }
     }

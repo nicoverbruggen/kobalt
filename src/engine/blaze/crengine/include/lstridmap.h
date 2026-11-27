@@ -58,11 +58,13 @@ private:
     LDOMNameIdMapItem * * m_by_id;
     LDOMNameIdMapItem * * m_by_name;
     lUInt16 m_count; // non-empty count
-    lUInt16 m_size;  // max number of ids
+    size_t m_size;  // max number of ids
     bool    m_sorted;
     bool    m_changed;
 
     void    Sort();
+    void growNativeTables(size_t size);
+    LDOMNameIdMapItem *nextItem(size_t &cursor) const;
 public:
     /// Main constructor
     LDOMNameIdMap( lUInt16 maxId );
@@ -83,7 +85,7 @@ public:
 
     const LDOMNameIdMapItem * findItem( lUInt16 id ) const
     {
-       return m_by_id[id];
+        return id < m_size ? m_by_id[id] : nullptr;
     }
 
     const LDOMNameIdMapItem * findItem( const lChar32 * name );
@@ -104,16 +106,12 @@ public:
 
     inline const lString32 & nameById( lUInt16 id )
     {
-        if (id>=m_size)
-            return lString32::empty_str;
         const LDOMNameIdMapItem * item = findItem(id);
         return item?item->value:lString32::empty_str;
     }
 
     inline const css_elem_def_props_t * dataById( lUInt16 id )
     {
-        if (id>=m_size)
-            return NULL;
         const LDOMNameIdMapItem * item = findItem(id);
         return item ? item->getData() : NULL;
     }

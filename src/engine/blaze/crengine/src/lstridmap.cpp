@@ -13,10 +13,11 @@
 
 #include "crsetup.h"
 
-#include "../include/lvmemman.h"
 #include "../include/lstridmap.h"
 #include "../include/dtddef.h"
 #include "../include/lvtinydom.h"
+#include <algorithm>
+#include <memory>
 #include <string.h>
 
 LDOMNameIdMapItem::LDOMNameIdMapItem(lUInt16 _id, const lString32 & _value, const css_elem_def_props_t * _data)
@@ -107,10 +108,9 @@ void LDOMNameIdMap::serialize( SerialBuf & buf )
     int start = buf.pos();
 	buf.putMagic( id_map_magic );
     buf << m_count;
-    for ( int i=0; i<m_size; i++ ) {
-        if ( m_by_id[i] )
-            m_by_id[i]->serialize( buf );
-    }
+    size_t cursor = 0;
+    while (auto *item = nextItem(cursor))
+        item->serialize(buf);
     buf.putCRC( buf.pos() - start );
     m_changed = false;
 }
@@ -128,19 +128,11 @@ bool LDOMNameIdMap::deserialize( SerialBuf & buf )
     Clear();
     lUInt16 count;
     buf >> count;
-    if ( count>m_size ) {
-        m_by_id = cr_realloc( m_by_id, count );
-        m_by_name = cr_realloc( m_by_name, count );
-        for (lUInt16 i = m_size; i<count; i++)
-        {
-            m_by_id[i] = NULL;
-            m_by_name[i] = NULL;
-        }
-        m_size = count;
-    }
+    if ( count>m_size )
+        growNativeTables(count);
     for ( int i=0; i<count; i++ ) {
         LDOMNameIdMapItem * item = LDOMNameIdMapItem::deserialize(buf);
-        if ( !item || (item->id<m_size && m_by_id[item->id]!=NULL ) ) { // invalid entry
+        if ( !item || findItem(item->id) ) { // invalid entry
             if ( item )
                 delete item;
             buf.seterror();
@@ -161,8 +153,10 @@ LDOMNameIdMap::LDOMNameIdMap(lUInt16 maxId)
 {
     m_size = maxId+1;
     m_count = 0;
-    m_by_id   = new LDOMNameIdMapItem * [m_size]();
-    m_by_name = new LDOMNameIdMapItem * [m_size]();
+    auto byId = std::make_unique<LDOMNameIdMapItem *[]>(m_size);
+    auto byName = std::make_unique<LDOMNameIdMapItem *[]>(m_size);
+    m_by_id = byId.release();
+    m_by_name = byName.release();
     m_sorted = true;
     m_changed = false;
 }
@@ -173,22 +167,25 @@ LDOMNameIdMap::LDOMNameIdMap( LDOMNameIdMap & map )
     m_changed = false;
     m_size = map.m_size;
     m_count = map.m_count;
-    m_by_id   = new LDOMNameIdMapItem * [m_size];
-    int i;
-    for ( i=0; i<m_size; i++ ) {
-        if ( map.m_by_id[i] )
-            m_by_id[i] = new LDOMNameIdMapItem( *map.m_by_id[i] );
-        else
-            m_by_id[i] = NULL;
-    }
-    m_by_name = new LDOMNameIdMapItem * [m_size];
-    for ( i=0; i<m_size; i++ ) {
-        if ( map.m_by_name[i] )
-            m_by_name[i] = new LDOMNameIdMapItem( *map.m_by_name[i] );
-        else
-            m_by_name[i] = NULL;
-    }
     m_sorted = map.m_sorted;
+    auto byId = std::make_unique<LDOMNameIdMapItem *[]>(m_size);
+    auto byName = std::make_unique<LDOMNameIdMapItem *[]>(m_size);
+    // Blaze: both indexes point to the same live item. Slots past m_count
+    // are no longer in the table after Clear or cache restoration.
+    size_t copied = 0;
+    try {
+        for (; copied < m_count; ++copied) {
+            auto *item = new LDOMNameIdMapItem(*map.m_by_name[copied]);
+            byName[copied] = item;
+            byId[item->id] = item;
+        }
+    } catch (...) {
+        for (size_t i = 0; i < copied; ++i)
+            delete byName[i];
+        throw;
+    }
+    m_by_id = byId.release();
+    m_by_name = byName.release();
 }
 
 LDOMNameIdMap::~LDOMNameIdMap()
@@ -196,6 +193,30 @@ LDOMNameIdMap::~LDOMNameIdMap()
     Clear();
     delete[] m_by_name;
     delete[] m_by_id;
+}
+
+LDOMNameIdMapItem *LDOMNameIdMap::nextItem(size_t &cursor) const
+{
+    while (cursor < m_size) {
+        if (auto *item = m_by_id[cursor++])
+            return item;
+    }
+    return nullptr;
+}
+
+// Blaze: the table arrays were allocated with new[]. Grow them using the same
+// allocator and copy only live entries in the name index.
+void LDOMNameIdMap::growNativeTables(size_t size)
+{
+    auto byId = std::make_unique<LDOMNameIdMapItem *[]>(size);
+    auto byName = std::make_unique<LDOMNameIdMapItem *[]>(size);
+    std::copy_n(m_by_id, m_size, byId.get());
+    std::copy_n(m_by_name, m_count, byName.get());
+    delete[] m_by_id;
+    delete[] m_by_name;
+    m_by_id = byId.release();
+    m_by_name = byName.release();
+    m_size = size;
 }
 
 static int compare_items( const void * item1, const void * item2 )
@@ -262,33 +283,26 @@ const LDOMNameIdMapItem * LDOMNameIdMap::findItem( const lChar8 * name )
 
 void LDOMNameIdMap::AddItem( LDOMNameIdMapItem * item )
 {
-    if ( item==NULL )
+    std::unique_ptr<LDOMNameIdMapItem> owned(item);
+    if (!owned || item->id == 0)
         return;
-    if ( item->id==0 ) {
-        delete item;
-        return;
-    }
     if (item->id>=m_size)
-    {
-        // reallocate storage
-        lUInt16 newsize = item->id+16;
-        m_by_id = cr_realloc( m_by_id, newsize );
-        m_by_name = cr_realloc( m_by_name, newsize );
-        for (lUInt16 i = m_size; i<newsize; i++)
-        {
-            m_by_id[i] = NULL;
-            m_by_name[i] = NULL;
-        }
-        m_size = newsize;
-    }
+        growNativeTables(std::max(size_t(item->id) + 16, m_size + m_size / 2));
     if (m_by_id[item->id] != NULL)
-    {
-        delete item;
         return; // already exists
+    m_by_id[item->id] = owned.release();
+    // Blaze: keep a sorted name index sorted. Upstream sorts the whole index again for
+    // each new name, which takes minutes for a document with tens of thousands of names.
+    if (m_sorted) {
+        LDOMNameIdMapItem ** end = m_by_name + m_count;
+        LDOMNameIdMapItem ** position = std::upper_bound(m_by_name, end, item,
+            [](const LDOMNameIdMapItem * a, const LDOMNameIdMapItem * b) { return a->value.compare(b->value) < 0; });
+        std::copy_backward(position, end, end + 1);
+        *position = item;
+        m_count++;
+    } else {
+        m_by_name[m_count++] = item;
     }
-    m_by_id[item->id] = item;
-    m_by_name[m_count++] = item;
-    m_sorted = false;
     if (!m_changed) {
         m_changed = true;
         //CRLog::trace("new ID for %s is %d", LCSTR(item->value), item->id);
@@ -308,8 +322,8 @@ void LDOMNameIdMap::Clear()
 {
     for (lUInt16 i = 0; i<m_count; i++)
     {
-        if (m_by_name[i])
-            delete m_by_name[i];
+        delete m_by_name[i];
+        m_by_name[i] = nullptr;
     }
     memset( m_by_id, 0, sizeof(LDOMNameIdMapItem *)*m_size);
     m_count = 0;
@@ -317,25 +331,21 @@ void LDOMNameIdMap::Clear()
 
 void LDOMNameIdMap::dumpUnknownItems( FILE * f, int start_id )
 {
-    for (int i=start_id; i<m_size; i++)
-    {
-        if (m_by_id[i] != NULL)
-        {
-            lString8 s8( m_by_id[i]->value.c_str() );
-            fprintf( f, "%d %s\n", m_by_id[i]->id, s8.c_str() );
-        }
+    size_t cursor = start_id;
+    while (auto *item = nextItem(cursor)) {
+        lString8 s8(item->value.c_str());
+        fprintf(f, "%d %s\n", item->id, s8.c_str());
     }
 }
 
 lString32 LDOMNameIdMap::getUnknownItems( int start_id )
 {
     lString32 items;
-    for (int i=start_id; i<m_size; i++) {
-        if (m_by_id[i] != NULL) {
-            if ( !items.empty() )
-                items << " ";
-            items << m_by_id[i]->value;
-        }
+    size_t cursor = start_id;
+    while (auto *item = nextItem(cursor)) {
+        if (!items.empty())
+            items << " ";
+        items << item->value;
     }
     return items;
 }

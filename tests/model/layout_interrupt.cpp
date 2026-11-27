@@ -3,9 +3,13 @@
 #include "reader_inputs.h"
 #include "engine/blaze/adapter/column_view.h"
 #include "engine/blaze/adapter/engine_document.h"
+#include <QCryptographicHash>
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <cstdio>
+#include <initializer_list>
+#include <random>
+#include <lvtextfm.h>
 #if __has_include(<koblaze.h>)
 #  include <koblaze.h>
 #endif
@@ -20,7 +24,7 @@ struct ReaderLocationProbe
 } // namespace kobalt
 
 namespace {
-void open(EngineDocument &model, const test::BookFiles &files)
+void open(EngineDocument &model, const test::BookFiles &files, bool notes = false)
 {
     QMap<QString, qint64> sizes;
     for (auto it = files.cbegin(); it != files.cend(); ++it)
@@ -33,9 +37,37 @@ void open(EngineDocument &model, const test::BookFiles &files)
             },
             std::make_shared<std::atomic_bool>(false));
     QString error;
-    require(model.openResources(source, sizes, { 600, 800 },
-                                { { "font_pixels", 28 }, { "line_spacing_version", 1 } }, &error),
-            qPrintable(error));
+    QJsonObject settings{ { "font_pixels", 28 }, { "line_spacing_version", 1 } };
+    if (notes)
+        settings["inpage_footnotes"] = true;
+    require(model.openResources(source, sizes, { 600, 800 }, settings, &error), qPrintable(error));
+}
+
+void checkFullPageTableFootnote()
+{
+    EngineDocument fontHost(test::readerFonts());
+    require(fontHost.initializeFonts(), "Cannot initialize fonts for the full-page table");
+    auto files = test::engineBook(false, 2, 0);
+    files["OEBPS/c1.xhtml"] = test::publisherHtml(
+            "<table data-kobalt-fullpage='1'><tr><td>Source <a href='c2.xhtml#note'>1</a>.</td></tr></table>");
+    files["OEBPS/c2.xhtml"] = test::publisherHtml(
+            "<p>After the table.</p><aside id='note' style='-cr-hint:footnote-inpage'><p>A short note.</p></aside>"
+            + QByteArray("<p>Another paragraph follows the table to fill the scroll view.</p>")
+                      .repeated(35));
+    open(fontHost, files, true);
+    const auto resources = ReaderLocationProbe::view(fontHost).getDocument()->getContainer();
+    LVDocView view;
+    view.setShowCover(false);
+    view.setViewMode(DVM_PAGES, 1);
+    view.Resize(420, 600);
+    require(view.LoadDocument(LVCreateMemoryStream(), false, resources),
+            "Cannot open the table fixture");
+    view.checkRender();
+    int fragments = 0;
+    auto *pages = view.getPageList();
+    for (int page = 0; page < pages->length(); ++page)
+        fragments += pages->get(page)->footnotes.length();
+    require(fragments == 1, "An expanded single-column table must keep its printed footnote");
 }
 
 QStringList pageStarts(const EngineDocument &model)
@@ -52,6 +84,145 @@ bool setFont(EngineDocument &model, int pixels)
 }
 
 #if __has_include(<koblaze.h>)
+void pageSplitterTrial()
+{
+    const QByteArray expected = qgetenv("KOBALT_PAGE_SPLITTER_EXPECT");
+    if (expected.isEmpty())
+        return;
+    require(expected == "baseline" || expected == "fixed", "Unknown splitter trial expectation");
+    const bool fixed = expected == "fixed";
+
+    struct TestLine
+    {
+        int start;
+        int end;
+        int flags;
+        int writingMode = -1;
+    };
+
+    struct ExpectedPage
+    {
+        int start;
+        int end;
+        int writingMode;
+    };
+
+    auto check = [&](std::initializer_list<TestLine> input, int mode,
+                     std::initializer_list<ExpectedPage> output, bool mixed = false) {
+        LVRendPageList pages;
+        LVRendPageContext splitter(&pages, 120, 0);
+        splitter.setVerticalSplitPageHeight(100);
+        if (mixed)
+            splitter.setCurrentWritingMode(css_wm_horizontal_tb);
+        splitter.setCurrentWritingMode(mode);
+        for (const auto &line : input) {
+            if (line.writingMode >= 0)
+                splitter.setCurrentWritingMode(line.writingMode);
+            splitter.AddLine(line.start, line.end, line.flags);
+        }
+        splitter.Finalize();
+        require(pages.length() == static_cast<int>(output.size()),
+                "Splitter trial changed page count");
+        int i = 0;
+        for (const auto &page : output) {
+            require(pages[i]->start == page.start && pages[i]->height == page.end - page.start
+                            && pages[i]->writing_mode == page.writingMode && pages[i]->flow == 0
+                            && (pages[i]->flags
+                                & (RN_PAGE_TYPE_NORMAL | RN_PAGE_ENDS_AT_FORCED_BREAK))
+                                    == RN_PAGE_TYPE_NORMAL,
+                    "Splitter trial changed the expected page geometry, mode, flags, or flow");
+            ++i;
+        }
+    };
+    const int rl = css_wm_vertical_rl;
+    const int lr = css_wm_vertical_lr;
+    check({ { 0, 60, RN_SPLIT_AFTER_AVOID }, { 60, 110, 0 } }, rl,
+          { { 0, 60, rl }, { 60, 110, fixed ? rl : 0 } }, true);
+    check({ { 0, 250, 0 } }, lr,
+          { { 0, 100, lr }, { 100, 200, fixed ? lr : 0 }, { 200, 250, fixed ? lr : 0 } });
+    check({ { 0, 60, RN_SPLIT_AFTER_AVOID }, { 60, 110, RN_SPLIT_DISCARD_AT_START } }, rl,
+          { { 0, 60, rl } });
+    check({ { 0, 250, RN_SPLIT_DISCARD_AT_START } }, rl, {});
+
+    // The second discarded margin gives an empty page a mode. The next flush
+    // emits no page, so the intact line must replace that stale mode.
+    check({ { 0, 60, RN_SPLIT_AFTER_AVOID },
+            { 60, 110, RN_SPLIT_AFTER_AVOID | RN_SPLIT_DISCARD_AT_START },
+            { 111, 211, RN_SPLIT_AFTER_AVOID | RN_SPLIT_DISCARD_AT_START },
+            { 212, 312, RN_SPLIT_BEFORE_ALWAYS, lr } },
+          rl, { { 0, 60, rl }, { 211, 312, fixed ? lr : rl } });
+
+    // Lay out a note through two IDs, link it twice, and link a second note from it.
+    // The comparator checks the ordered fragments, including pages with only footnotes.
+    {
+        LVRendPageList pages;
+        LVRendPageContext splitter(&pages, 100, 10);
+        splitter.setCurrentWritingMode(rl);
+        splitter.AddLine(0, 80, 0);
+        splitter.addLink(lString32(U"main"));
+        splitter.addLink(lString32(U"alias"));
+        const lString32 nested(U"nested");
+        lString32Collection ids;
+        ids.add(lString32(U"main"));
+        ids.add(lString32(U"alias"));
+        splitter.enterFootNote(ids, false);
+        splitter.AddLine(80, 120, RN_LINE_IS_RTL);
+        splitter.addLink(nested);
+        splitter.AddLine(120, 160, 0);
+        splitter.AddLine(160, 200, 0);
+        splitter.leaveFootNote();
+        splitter.enterFootNote(nested);
+        splitter.AddLine(200, 230, 0);
+        splitter.leaveFootNote();
+        splitter.AddLine(230, 270, 0);
+        splitter.Finalize();
+        int fragmentCount = 0;
+        for (int i = 0; i < pages.length(); ++i)
+            fragmentCount += pages[i]->footnotes.length();
+        require(fragmentCount > 1, "Splitter trial did not produce continued or nested footnotes");
+    }
+
+    // Compare geometry, flags, flows and footnotes across baseline and candidate.
+    // Writing mode has its own assertions above because this fix changes it.
+    uint64_t geometry = 0;
+    const auto mix = [&](uint32_t value) { geometry = geometry * 1099511628211ULL + value; };
+    std::mt19937 random(3021210);
+    for (int trial = 0; trial < 500; ++trial) {
+        LVRendPageList pages;
+        LVRendPageContext splitter(&pages, 110, 10);
+        splitter.setVerticalSplitPageHeight(77);
+        int y = 0;
+        for (int i = 0; i < 40; ++i) {
+            int flags = random() % 4 == 0 ? RN_SPLIT_AFTER_AVOID : 0;
+            if (random() % 5 == 0)
+                flags |= RN_SPLIT_BEFORE_ALWAYS;
+            if (random() % 7 == 0)
+                flags |= RN_SPLIT_DISCARD_AT_START;
+            if (random() % 4 == 0)
+                flags |= RN_LINE_IS_RTL | RN_LINE_PARAGRAPH_PROTECTION | RN_LINE_JUSTIFIABLE_TEXT;
+            if (i % 13 == 0) {
+                splitter.newFlow(i % 2 != 0);
+                splitter.setCurrentWritingMode(i % 2 != 0 ? lr : css_wm_horizontal_tb);
+                flags |= RN_SPLIT_BEFORE_ALWAYS;
+            }
+            const int start = y - static_cast<int>(random() % 8);
+            y += 8 + static_cast<int>(random() % (i % 13 == 3 ? 200 : 40));
+            splitter.AddLine(start, y, flags);
+        }
+        splitter.Finalize();
+        mix(pages.length());
+        for (int i = 0; i < pages.length(); ++i) {
+            mix(pages[i]->start);
+            mix(pages[i]->height);
+            mix(pages[i]->flags);
+            mix(pages[i]->flow);
+            mix(pages[i]->footnotes.length());
+        }
+    }
+    std::printf("Page splitter trial geometry %016llx\n",
+                static_cast<unsigned long long>(geometry));
+}
+
 void rejectedPageList()
 {
     LVRendPageList pages;
@@ -76,6 +247,28 @@ void rejectedPageList()
 }
 
 // A stop after the page split must discard the unfinished layout before another render.
+// A layout stopped inside a paragraph must release the text formatter's shared buffers.
+void stoppedParagraphReleasesBuffers()
+{
+    auto files = test::engineBook(false, 2, 2);
+    files["OEBPS/c1.xhtml"] = test::publisherHtml(
+            "<p>Opening paragraph.</p><p>Before the box <span style='display:inline-block'>"
+            "<span>Box</span><div>Inner one.</div><div>Inner two.</div></span> after the box.</p>"
+            + QByteArray("<p>A closing paragraph of the chapter.</p>").repeated(20));
+    EngineDocument model(test::readerFonts());
+    open(model, files);
+    require(!koblazeTextBuffersInUse(), "A finished layout left the text buffers in use");
+    // Stop at the first check that arrives while a formatter holds the buffers.
+    bool stopped = false;
+    model.setLayoutInterrupt([&] { return stopped = stopped || koblazeTextBuffersInUse(); });
+    require(!setFont(model, 36) && model.layoutInterrupted() && stopped,
+            "The layout did not stop inside a paragraph");
+    require(!koblazeTextBuffersInUse(), "A stopped layout left the text buffers in use");
+    model.setLayoutInterrupt({});
+    require(model.resumeLayout() && !koblazeTextBuffersInUse(),
+            "The layout did not finish after the stop");
+}
+
 void cancelledPageSplit()
 {
     EngineDocument reader(test::readerFonts());
@@ -197,6 +390,7 @@ void interruptedViewportChange()
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    checkFullPageTableFootnote();
 #if __has_include(<koblaze.h>)
     // A layout destructor can reach a second cancellation check while the first unwinds.
     int cancellationChecks = 0;
@@ -220,8 +414,10 @@ int main(int argc, char **argv)
     koblazeSetCancelCheck(nullptr, nullptr);
     interruptedViewportChange();
     cancelledStylesDiscardSavedLayout();
+    pageSplitterTrial();
     rejectedPageList();
     cancelledPageSplit();
+    stoppedParagraphReleasesBuffers();
     EngineDocument model(test::readerFonts());
     open(model, test::engineBook(false, 8, 120));
     require(model.go(model.pages() / 2), "Cannot go to the middle of the book");

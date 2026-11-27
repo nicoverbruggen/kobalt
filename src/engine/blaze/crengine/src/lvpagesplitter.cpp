@@ -1119,6 +1119,7 @@ public:
                         cur_page_bottom = cur_page_top;
                     }
                     else {
+                        cur_page_writing_mode = line->writing_mode;
                         cur_page_bottom = line_bottom;
                         accountLine( line->flags & RN_LINE_IS_RTL);
                     }
@@ -1149,6 +1150,7 @@ public:
                             break;
                         }
                         cur_page_flow = line->flow;
+                        cur_page_writing_mode = line->writing_mode;
                     }
                     if ( !discarded ) {
                         cur_page_bottom = line_bottom;

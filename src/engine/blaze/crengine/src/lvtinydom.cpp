@@ -585,6 +585,7 @@ struct CacheFileItem
 };
 
 
+
 struct SimpleCacheFileHeader
 {
     char _magic[CACHE_FILE_MAGIC_SIZE] = { 0 }; // magic
@@ -657,12 +658,19 @@ class CacheFile
     int _size;
     bool _indexChanged;
     bool _dirty;
+    bool _dirtyStateUncertain = false;
+    // A short write may leave mixed bytes under the previous data hash.
+    std::set<lUInt32> _incompleteWrites;
     lUInt32 _domVersion;
     lString32 _cachePath;
     LVStreamRef _stream; // file stream
-    LVPtrVector<CacheFileItem, true> _index; // full file block index
-    LVPtrVector<CacheFileItem, false> _freeIndex; // free file block index
-    LVHashTable<lUInt32, CacheFileItem*> _map; // hash map for fast search
+    struct LegacyIndex {
+        LVPtrVector<CacheFileItem, true> blocks;
+        LVPtrVector<CacheFileItem, false> free;
+        LVHashTable<lUInt32, CacheFileItem*> lookup{1024};
+    };
+    std::unique_ptr<LegacyIndex> _legacyIndex;
+    int blockCount() const;
 #if (USE_ZSTD == 1)
     zstd_comp_ress_t* _comp_ress;
     zstd_decomp_ress_t* _decomp_ress;
@@ -670,7 +678,7 @@ class CacheFile
     // searches for existing block
     CacheFileItem * findBlock( lUInt16 type, lUInt16 index );
     // alocates block at index, reuses existing one, if possible
-    CacheFileItem * allocBlock( lUInt16 type, lUInt16 index, int size );
+    CacheFileItem * allocBlock( lUInt16 type, lUInt16 index, int size, bool replace = false );
     // mark block as free, for later reusing
     void freeBlock( CacheFileItem * block );
     // writes file header
@@ -730,7 +738,7 @@ public:
     /// unpack data from compbuf to dstbuf
     bool ldomUnpack( const lUInt8 * compbuf, size_t compsize, lUInt8 * &dstbuf, lUInt32 & dstsize );
 
-    /// sets dirty flag value, returns true if value is changed
+    /// ensures the requested dirty flag is on disk
     bool setDirtyFlag( bool dirty );
     /// sets DOM version value, returns true if value is changed
     bool setDOMVersion( lUInt32 domVersion );
@@ -754,11 +762,12 @@ public:
 
 // create uninitialized cache file, call open or create to initialize
 CacheFile::CacheFile(lUInt32 domVersion)
-: _sectorSize( CACHE_FILE_SECTOR_SIZE ), _size(0), _indexChanged(false), _dirty(true), _domVersion(domVersion), _cachePath(lString32::empty_str), _map(1024)
+: _sectorSize( CACHE_FILE_SECTOR_SIZE ), _size(0), _indexChanged(false), _dirty(true), _domVersion(domVersion), _cachePath(lString32::empty_str)
 #if (USE_ZSTD == 1)
     , _comp_ress(nullptr), _decomp_ress(nullptr)
 #endif
 {
+        _legacyIndex = std::make_unique<LegacyIndex>();
 }
 
 // free resources
@@ -775,25 +784,29 @@ CacheFile::~CacheFile()
 #endif
 }
 
-/// sets dirty flag value, returns true if value is changed
+/// Blaze: do not publish a clean cache until its index and dirty flag are saved.
 bool CacheFile::setDirtyFlag( bool dirty )
 {
-    if ( _dirty==dirty )
-        return false;
+    if ( _dirty==dirty && !_dirtyStateUncertain )
+        return true;
     if ( !dirty ) {
         CRLog::info("CacheFile::clearing Dirty flag");
-        _stream->Flush(true);
+        if ( _stream->Flush(true) != LVERR_OK )
+            return false;
     } else {
         CRLog::info("CacheFile::setting Dirty flag");
     }
-    _dirty = dirty;
-    SimpleCacheFileHeader hdr(_dirty?1:0, _domVersion);
-    _stream->SetPos(0);
-    lvsize_t bytesWritten = 0;
-    _stream->Write(&hdr, sizeof(hdr), &bytesWritten );
-    if ( bytesWritten!=sizeof(hdr) )
+    SimpleCacheFileHeader hdr(dirty?1:0, _domVersion);
+    if ( _stream->SetPos(0) != 0 )
         return false;
-    _stream->Flush(true);
+    // A short write or a failed sync can already have changed the flag.
+    _dirtyStateUncertain = true;
+    lvsize_t bytesWritten = 0;
+    if ( _stream->Write(&hdr, sizeof(hdr), &bytesWritten) != LVERR_OK
+            || bytesWritten != sizeof(hdr) || _stream->Flush(true) != LVERR_OK )
+        return false;
+    _dirty = dirty;
+    _dirtyStateUncertain = false;
     //CRLog::trace("setDirtyFlag : hdr is saved with Dirty flag = %d", hdr._dirty);
     return true;
 }
@@ -817,16 +830,9 @@ bool CacheFile::setDOMVersion( lUInt32 domVersion ) {
 // flushes index
 bool CacheFile::flush( bool clearDirtyFlag, CRTimerUtil & maxTime )
 {
-    if ( clearDirtyFlag ) {
-        //setDirtyFlag(true);
-        if ( !writeIndex() )
-            return false;
-        setDirtyFlag(false);
-    } else {
-        _stream->Flush(false, maxTime);
-        //CRLog::trace("CacheFile->flush() took %d ms ", (int)timer.elapsed());
-    }
-    return true;
+    if ( !clearDirtyFlag )
+        return _stream->Flush(false, maxTime) == LVERR_OK;
+    return writeIndex() && setDirtyFlag(false);
 }
 
 // reads all blocks of index and checks CRCs
@@ -834,7 +840,7 @@ bool CacheFile::validateContents()
 {
     CRLog::info("Started validation of cache file contents");
     LVHashTable<lUInt32, CacheFileItem*>::pair * pair;
-    for ( LVHashTable<lUInt32, CacheFileItem*>::iterator p = _map.forwardIterator(); (pair=p.next())!=NULL; ) {
+    for ( LVHashTable<lUInt32, CacheFileItem*>::iterator p = _legacyIndex->lookup.forwardIterator(); (pair=p.next())!=NULL; ) {
         if ( pair->value->_dataType==CBT_INDEX )
             continue;
         if ( !validate(pair->value) ) {
@@ -863,6 +869,9 @@ bool CacheFile::readIndex()
         CRLog::error("CacheFile::readIndex: file size doesn't match with header");
         return false;
     }
+    // Blaze: restore the clean flag even when there are no index blocks yet.
+    _dirty = hdr._dirty != 0;
+    _dirtyStateUncertain = false;
     if ( !hdr._indexBlock._blockFilePos )
         return true; // empty index is ok
     if ( hdr._indexBlock._blockFilePos>=(int)hdr._fsize || hdr._indexBlock._blockFilePos+hdr._indexBlock._blockSize>(int)hdr._fsize+4096-1 ) {
@@ -878,76 +887,94 @@ bool CacheFile::readIndex()
         CRLog::error("CacheFile::readIndex: invalid number of blocks in index");
         return false;
     }
-    CacheFileItem * index = new CacheFileItem[count];
+    auto index = std::make_unique<CacheFileItem[]>(count);
     bytesRead = 0;
     lvsize_t  sz = sizeof(CacheFileItem)*count;
-    _stream->Read(index, sz, &bytesRead );
+    _stream->Read(index.get(), sz, &bytesRead );
     if ( bytesRead!=sz )
         return false;
     // check CRC
-    lUInt32 hash = calcHash( (lUInt8*)index, sz );
+    lUInt32 hash = calcHash( (lUInt8*)index.get(), sz );
     if ( hdr._indexBlock._dataHash!=hash ) {
         CRLog::error("CacheFile::readIndex: CRC doesn't match found %08x expected %08x", hash, hdr._indexBlock._dataHash);
-        delete[] index;
         return false;
     }
+    // Blaze: an older writer could move the index after snapshotting it.
+    // In that case the snapshot can still list the active index block as free.
+    bool hasIndex = false;
+    for (int i = 0; i < count; ++i) {
+        if (index[i]._dataType != CBT_INDEX)
+            continue;
+        if (hasIndex || index[i]._blockIndex != hdr._indexBlock._blockIndex
+                || index[i]._blockFilePos != hdr._indexBlock._blockFilePos)
+            return false;
+        hasIndex = true;
+    }
+    if (!hasIndex)
+        return false;
     for ( int i=0; i<count; i++ ) {
         if (index[i]._dataType == CBT_INDEX)
             index[i] = hdr._indexBlock;
-        if ( !index[i].validate(_size) ) {
-            delete[] index;
+        if ( !index[i].validate(_size) )
             return false;
-        }
         CacheFileItem * item = new CacheFileItem();
         memcpy(item, &index[i], sizeof(CacheFileItem));
-        _index.add( item );
+        _legacyIndex->blocks.add( item );
         lUInt32 key = ((lUInt32)item->_dataType)<<16 | item->_dataIndex;
         if ( key==0 )
-            _freeIndex.add( item );
+            _legacyIndex->free.add( item );
         else
-            _map.set( key, item );
+            _legacyIndex->lookup.set( key, item );
     }
-    delete[] index;
     CacheFileItem * indexitem = findBlock(CBT_INDEX, 0);
     if ( !indexitem ) {
         CRLog::error("CacheFile::readIndex: index block info doesn't match header");
         return false;
     }
-    _dirty = hdr._dirty ? true : false;
     return true;
+}
+
+int CacheFile::blockCount() const
+{
+    return _legacyIndex->blocks.length();
 }
 
 // writes index block
 bool CacheFile::writeIndex()
 {
+    // A failed index write can be retried here. Other incomplete blocks
+    // must be written again by their caller before this file becomes clean.
+    if ( _incompleteWrites.size() > _incompleteWrites.count(lUInt32(CBT_INDEX) << 16) )
+        return false;
     if ( !_indexChanged )
         return true; // no changes: no writes
 
-    if ( _index.length()==0 )
+    if ( blockCount()==0 )
         return updateHeader();
 
     // create copy of index in memory
-    int count = _index.length();
+    int count = blockCount();
     CacheFileItem * indexItem = findBlock(CBT_INDEX, 0);
-    if (!indexItem) {
+    // Blaze: reserve the final destination before capturing block ownership.
+    if (!indexItem || indexItem->_blockSize < int(sizeof(CacheFileItem)) * count) {
         int sz = sizeof(CacheFileItem) * (count * 2 + 100);
-        allocBlock(CBT_INDEX, 0, sz);
-        indexItem = findBlock(CBT_INDEX, 0);
-        (void)indexItem; // silences clang warning
-        count = _index.length();
+        if ( !allocBlock(CBT_INDEX, 0, sz, indexItem != nullptr) )
+            return false;
+        count = blockCount();
     }
-    CacheFileItem * index = new CacheFileItem[count]();
+    auto index = std::make_unique<CacheFileItem[]>(count);
     int sz = count * sizeof(CacheFileItem);
-    for ( int i = 0; i < count; i++ ) {
-        memcpy( &index[i], _index[i], sizeof(CacheFileItem) );
-        if (index[i]._dataType == CBT_INDEX) {
-            index[i]._dataHash = 0;
-            index[i]._packedHash = 0;
-            index[i]._dataSize = 0;
+    {
+        for ( int i = 0; i < count; i++ ) {
+            memcpy( &index[i], _legacyIndex->blocks[i], sizeof(CacheFileItem) );
+            if (index[i]._dataType == CBT_INDEX) {
+                index[i]._dataHash = 0;
+                index[i]._packedHash = 0;
+                index[i]._dataSize = 0;
+            }
         }
     }
-    bool res = write(CBT_INDEX, 0, (const lUInt8*)index, sz, false);
-    delete[] index;
+    const bool res = write(CBT_INDEX, 0, (const lUInt8*)index.get(), sz, false);
 
     indexItem = findBlock(CBT_INDEX, 0);
     if ( !res || !indexItem ) {
@@ -955,7 +982,8 @@ bool CacheFile::writeIndex()
         return false;
     }
 
-    updateHeader();
+    if ( !updateHeader() )
+        return false;
     _indexChanged = false;
     return true;
 }
@@ -966,10 +994,11 @@ bool CacheFile::updateHeader()
     CacheFileItem * indexItem = NULL;
     indexItem = findBlock(CBT_INDEX, 0);
     CacheFileHeader hdr(indexItem, _size, _dirty?1:0, _domVersion);
-    _stream->SetPos(0);
+    if ( _stream->SetPos(0) != 0 )
+        return false;
     lvsize_t bytesWritten = 0;
-    _stream->Write(&hdr, sizeof(hdr), &bytesWritten );
-    if ( bytesWritten!=sizeof(hdr) )
+    if ( _stream->Write(&hdr, sizeof(hdr), &bytesWritten) != LVERR_OK
+            || bytesWritten != sizeof(hdr) )
         return false;
     //CRLog::trace("updateHeader finished: Dirty flag = %d", hdr._dirty);
     return true;
@@ -979,11 +1008,11 @@ bool CacheFile::updateHeader()
 void CacheFile::freeBlock( CacheFileItem * block )
 {
     lUInt32 key = ((lUInt32)block->_dataType)<<16 | block->_dataIndex;
-    _map.remove(key);
+    _legacyIndex->lookup.remove(key);
     block->_dataIndex = 0;
     block->_dataType = 0;
     block->_dataSize = 0;
-    _freeIndex.add( block );
+    _legacyIndex->free.add( block );
 }
 
 /// reads block as a stream
@@ -1007,17 +1036,17 @@ LVStreamRef CacheFile::readStream(lUInt16 type, lUInt16 index)
 CacheFileItem * CacheFile::findBlock( lUInt16 type, lUInt16 index )
 {
     lUInt32 key = ((lUInt32)type)<<16 | index;
-    CacheFileItem * existing = _map.get( key );
+    CacheFileItem * existing = _legacyIndex->lookup.get( key );
     return existing;
 }
 
 // allocates index record for block, sets its new size
-CacheFileItem * CacheFile::allocBlock( lUInt16 type, lUInt16 index, int size )
+CacheFileItem * CacheFile::allocBlock( lUInt16 type, lUInt16 index, int size, bool replace )
 {
     lUInt32 key = ((lUInt32)type)<<16 | index;
-    CacheFileItem * existing = _map.get( key );
+    CacheFileItem * existing = _legacyIndex->lookup.get( key );
     if ( existing ) {
-        if ( existing->_blockSize >= size ) {
+        if ( !replace && existing->_blockSize >= size ) {
             if ( existing->_dataSize != size ) {
                 existing->_dataSize = size;
                 _indexChanged = true;
@@ -1031,29 +1060,29 @@ CacheFileItem * CacheFile::allocBlock( lUInt16 type, lUInt16 index, int size )
     // search for existing free block of proper size
     int bestSize = -1;
     //int bestIndex = -1;
-    for ( int i=0; i<_freeIndex.length(); i++ ) {
-        if ( _freeIndex[i] && (_freeIndex[i]->_blockSize>=size) && (bestSize==-1 || _freeIndex[i]->_blockSize<bestSize) ) {
-            bestSize = _freeIndex[i]->_blockSize;
+    for ( int i=0; i<_legacyIndex->free.length(); i++ ) {
+        if ( _legacyIndex->free[i] && (_legacyIndex->free[i]->_blockSize>=size) && (bestSize==-1 || _legacyIndex->free[i]->_blockSize<bestSize) ) {
+            bestSize = _legacyIndex->free[i]->_blockSize;
             //bestIndex = -1;
-            existing = _freeIndex[i];
+            existing = _legacyIndex->free[i];
         }
     }
     if ( existing ) {
-        _freeIndex.remove( existing );
+        _legacyIndex->free.remove( existing );
         existing->_dataType = type;
         existing->_dataIndex = index;
         existing->_dataSize = size;
-        _map.set( key, existing );
+        _legacyIndex->lookup.set( key, existing );
         _indexChanged = true;
         return existing;
     }
     // allocate new block
     CacheFileItem * block = new CacheFileItem( type, index );
-    _map.set( key, block );
+    _legacyIndex->lookup.set( key, block );
     block->_blockSize = roundSector(size);
     block->_dataSize = size;
-    block->_blockIndex = _index.length();
-    _index.add(block);
+    block->_blockIndex = _legacyIndex->blocks.length();
+    _legacyIndex->blocks.add(block);
     block->_blockFilePos = _size;
     _size += block->_blockSize;
     _indexChanged = true;
@@ -1168,10 +1197,11 @@ bool CacheFile::read( lUInt16 type, lUInt16 dataIndex, lUInt8 * &buf, int &size 
 bool CacheFile::write( lUInt16 type, lUInt16 dataIndex, const lUInt8 * buf, int size, bool compress )
 {
     // check whether data is changed
+    const lUInt32 key = (lUInt32(type) << 16) | dataIndex;
     lUInt32 newhash = calcHash( buf, size );
     CacheFileItem * existingblock = findBlock( type, dataIndex );
 
-    if (existingblock) {
+    if (existingblock && !_incompleteWrites.count(key)) {
         bool sameSize = ((int)existingblock->_uncompressedSize==size) || (existingblock->_uncompressedSize==0 && (int)existingblock->_dataSize==size);
         if (sameSize && existingblock->_dataHash == newhash ) {
             return true;
@@ -1183,10 +1213,12 @@ bool CacheFile::write( lUInt16 type, lUInt16 dataIndex, const lUInt8 * buf, int 
         CRLog::trace("*    oldsz=%d oldhash=%08x", (int)existingblock->_uncompressedSize, (int)existingblock->_dataHash);
     CRLog::trace("* wr block t=%d[%d] sz=%d hash=%08x", type, dataIndex, size, newhash);
 #endif
-    setDirtyFlag(true);
+    if ( !setDirtyFlag(true) )
+        return false;
 
     lUInt32 uncompressedSize = 0;
     lUInt64 newpackedhash = newhash;
+    std::unique_ptr<lUInt8, decltype(&free)> packed(nullptr, free);
     if (!_compressCachedData)
         compress = false;
     if ( compress ) {
@@ -1195,6 +1227,7 @@ bool CacheFile::write( lUInt16 type, lUInt16 dataIndex, const lUInt8 * buf, int 
         if ( !ldomPack( buf, size, dstbuf, dstsize ) ) {
             compress = false;
         } else {
+            packed.reset(dstbuf);
             uncompressedSize = size;
             size = dstsize;
             buf = dstbuf;
@@ -1206,45 +1239,25 @@ bool CacheFile::write( lUInt16 type, lUInt16 dataIndex, const lUInt8 * buf, int 
     }
 
     CacheFileItem * block = NULL;
-    if ( existingblock && existingblock->_dataSize>=size ) {
+    if ( existingblock && (type == CBT_INDEX ? existingblock->_blockSize : existingblock->_dataSize) >= size ) {
         // reuse existing block
         block = existingblock;
     } else {
         // allocate new block
-        if ( existingblock )
-            freeBlock( existingblock );
-        block = allocBlock( type, dataIndex, size );
+        block = allocBlock( type, dataIndex, size, existingblock != nullptr );
     }
     if ( !block )
-    {
-#if DOC_DATA_COMPRESSION_LEVEL!=0
-        if ( compress ) {
-            free( (void*)buf );
-        }
-#endif
         return false;
-    }
-    if ( (int)_stream->SetPos( block->_blockFilePos )!=block->_blockFilePos )
-    {
-#if DOC_DATA_COMPRESSION_LEVEL!=0
-        if ( compress ) {
-            free( (void*)buf );
-        }
-#endif
+    if ( (int)_stream->SetPos( block->_blockFilePos )!=block->_blockFilePos ) {
+        _incompleteWrites.insert(key);
         return false;
     }
     // assert: size == block->_dataSize
     // actual writing of data
     block->_dataSize = size;
     lvsize_t bytesWritten = 0;
-    _stream->Write(buf, size, &bytesWritten );
-    if ( (int)bytesWritten!=size )
-    {
-#if DOC_DATA_COMPRESSION_LEVEL!=0
-        if ( compress ) {
-            free( (void*)buf );
-        }
-#endif
+    if ( _stream->Write(buf, size, &bytesWritten) != LVERR_OK || (int)bytesWritten != size ) {
+        _incompleteWrites.insert(key);
         return false;
     }
 #if CACHE_FILE_WRITE_BLOCK_PADDING==1
@@ -1260,7 +1273,11 @@ bool CacheFile::write( lUInt16 type, lUInt16 dataIndex, const lUInt8 * buf, int 
             memset(tmp, 0xFF, paddingSize < 16384 ? paddingSize : 16384);
             do {
                 int blkSize = paddingSize < 16384 ? paddingSize : 16384;
-                _stream->Write(tmp, blkSize, &bytesWritten );
+                if ( _stream->Write(tmp, blkSize, &bytesWritten) != LVERR_OK
+                        || int(bytesWritten) != blkSize ) {
+                    _incompleteWrites.insert(key);
+                    return false;
+                }
                 paddingSize -= blkSize;
             } while (paddingSize > 0);
         }
@@ -1272,10 +1289,8 @@ bool CacheFile::write( lUInt16 type, lUInt16 dataIndex, const lUInt8 * buf, int 
     block->_packedHash = newpackedhash;
     block->_uncompressedSize = uncompressedSize;
 
-    if ( compress ) {
-        free( (void*)buf );
-    }
     _indexChanged = true;
+    _incompleteWrites.erase(key);
 
     //CRLog::error("CacheFile::write: block %d:%d (pos %ds, size %ds) is written (crc=%08x)", type, dataIndex, (int)block->_blockFilePos/_sectorSize, (int)(size+_sectorSize-1)/_sectorSize, block->_dataCRC);
     // success
@@ -1368,6 +1383,217 @@ bool CacheFile::create( LVStreamRef stream )
         return false;
     }
     return true;
+}
+
+namespace {
+class CacheWriteFaultStream : public StreamProxy {
+public:
+    enum class Fault { None, IndexHeader, DirtyHeader, Block, ShortCleanHeader, CleanSync, Padding };
+    Fault fault = Fault::None;
+    int advertisedSize = 0;
+    bool syncingCleanHeader = false;
+
+    CacheWriteFaultStream() : StreamProxy(LVCreateMemoryStream(nullptr, 0, false, LVOM_READWRITE)) { }
+
+    lvsize_t GetSize() override { return advertisedSize ? advertisedSize : StreamProxy::GetSize(); }
+
+    lverror_t Write(const void *buf, lvsize_t count, lvsize_t *written) override
+    {
+        if ( GetPos() == 0 && count == sizeof(SimpleCacheFileHeader) ) {
+            const auto &header = *static_cast<const SimpleCacheFileHeader *>(buf);
+            if ( !header._dirty && fault == Fault::ShortCleanHeader ) {
+                fault = Fault::None;
+                StreamProxy::Write(buf, count - 1, written);
+                return LVERR_FAIL;
+            }
+            if ( !header._dirty && fault == Fault::CleanSync )
+                syncingCleanHeader = true;
+        }
+        if ( GetPos() == 0 && ((fault == Fault::IndexHeader && count == sizeof(CacheFileHeader))
+                              || (fault == Fault::DirtyHeader && count == sizeof(SimpleCacheFileHeader))) ) {
+            *written = 0;
+            fault = Fault::None;
+            return LVERR_FAIL;
+        }
+        if ( GetPos() != 0 && fault == Fault::Block ) {
+            fault = Fault::None;
+            StreamProxy::Write(buf, count - 1, written);
+            return LVERR_FAIL;
+        }
+        if ( fault == Fault::Padding && GetPos() == CACHE_FILE_SECTOR_SIZE + 3 ) {
+            fault = Fault::None;
+            return StreamProxy::Write(buf, count - 1, written);
+        }
+        return StreamProxy::Write(buf, count, written);
+    }
+
+    lverror_t Flush(bool) override
+    {
+        if ( syncingCleanHeader ) {
+            syncingCleanHeader = false;
+            fault = Fault::None;
+            return LVERR_FAIL;
+        }
+        return LVERR_OK;
+    }
+};
+
+const char *checkCacheWriteFailures()
+{
+    auto *faultStream = new CacheWriteFaultStream();
+    const LVStreamRef stream(faultStream);
+    using Fault = CacheWriteFaultStream::Fault;
+    constexpr lUInt16 blockId = 19;
+    const lUInt8 original[] = {0x42, 0x51, 0xca};
+    const lUInt8 replacement[] = {0xf1, 0x24, 0xa7};
+    CRTimerUtil timer;
+    timer.infinite();
+    const auto write = [&](CacheFile &cache, const lUInt8 *data) {
+        return cache.write(CBT_TEXT_DATA, blockId, data, sizeof(original), false);
+    };
+    const auto reads = [&](CacheFile &cache, const lUInt8 *expected) {
+        lUInt8 *data = nullptr;
+        int size = 0;
+        const bool matches = cache.read(CBT_TEXT_DATA, blockId, data, size)
+            && size == int(sizeof(original)) && memcmp(data, expected, size) == 0;
+        free(data);
+        return matches;
+    };
+    const auto markedDirty = [&]() {
+        SimpleCacheFileHeader header(0, DOM_VERSION_CURRENT);
+        lvsize_t received = 0;
+        return stream->SetPos(0) == 0 && stream->Read(&header, sizeof(header), &received) == LVERR_OK
+            && received == sizeof(header) && header._dirty == 1;
+    };
+
+    CacheFile initial(DOM_VERSION_CURRENT);
+    if ( !initial.create(stream) || !write(initial, original) )
+        return "Cannot seed cache fault fixture";
+    for ( Fault fault : {Fault::IndexHeader, Fault::DirtyHeader} ) {
+        faultStream->fault = fault;
+        if ( initial.flush(true, timer) || faultStream->fault != Fault::None || !markedDirty() )
+            return "Cache save accepted a short header write";
+    }
+    if ( !initial.flush(true, timer) )
+        return "Cannot retry cache header write";
+
+    CacheFile warmed(DOM_VERSION_CURRENT);
+    if ( !warmed.open(stream) || !reads(warmed, original) )
+        return "Cannot reopen cache after header write retry";
+    faultStream->fault = Fault::DirtyHeader;
+    if ( write(warmed, replacement) || faultStream->fault != Fault::None || !reads(warmed, original) )
+        return "Cache changed a block before marking the file dirty";
+    for ( const lUInt8 *retry : {original, replacement} ) {
+        faultStream->fault = Fault::Block;
+        if ( write(warmed, replacement) || faultStream->fault != Fault::None || !markedDirty() )
+            return "Cache write accepted an incomplete block";
+        if ( warmed.flush(true, timer) || !markedDirty() )
+            return "Cache save marked an incomplete block clean";
+        if ( !write(warmed, retry) || !warmed.flush(true, timer) )
+            return "Cannot retry cache block write";
+        CacheFile reopened(DOM_VERSION_CURRENT);
+        if ( !reopened.open(stream) || !reads(reopened, retry) )
+            return "Cache block retry did not restore the requested bytes";
+    }
+
+    for ( Fault fault : {Fault::ShortCleanHeader, Fault::CleanSync} ) {
+        if ( !write(warmed, original) || !markedDirty() )
+            return "Cannot set up the failed clean-header check";
+        faultStream->fault = fault;
+        if ( warmed.flush(true, timer) || faultStream->fault != Fault::None || markedDirty() )
+            return "Could not simulate a failed clean header with an on-disk clean flag";
+        if ( !write(warmed, replacement) || !markedDirty() )
+            return "Cache changed a block after a failed clear without marking it dirty again";
+        if ( !warmed.flush(true, timer) )
+            return "Cannot save after retrying the dirty header";
+        CacheFile reopened(DOM_VERSION_CURRENT);
+        if ( !reopened.open(stream) || !reads(reopened, replacement) )
+            return "Cannot reopen after retrying the dirty header";
+    }
+
+
+    auto *paddingFault = new CacheWriteFaultStream();
+    const LVStreamRef paddingStream(paddingFault);
+    CacheFile padded(DOM_VERSION_CURRENT);
+    if ( !padded.create(paddingStream) )
+        return "Cannot create the cache block padding fixture";
+    paddingFault->fault = Fault::Padding;
+    if ( write(padded, original) || paddingFault->fault != Fault::None || padded.flush(true, timer) )
+        return "Cache reported success after a short block padding write";
+    if ( !write(padded, original) || !padded.flush(true, timer) )
+        return "Cannot retry cache block padding";
+    CacheFile reopened(DOM_VERSION_CURRENT);
+    if ( !reopened.open(paddingStream) || !reads(reopened, original) )
+        return "Cannot reopen a cache after retrying its block padding";
+
+    const LVStreamRef emptyStream(new CacheWriteFaultStream());
+    CacheFile empty(DOM_VERSION_CURRENT);
+    if ( !empty.create(emptyStream) || !empty.flush(true, timer) )
+        return "Cannot create a clean empty cache";
+    CacheFile emptyReopened(DOM_VERSION_CURRENT);
+    if ( !emptyReopened.open(emptyStream) || !write(emptyReopened, original) )
+        return "Cannot write the first block of a reopened cache";
+    SimpleCacheFileHeader emptyHeader(0, DOM_VERSION_CURRENT);
+    lvsize_t received = 0;
+    if ( emptyStream->SetPos(0) != 0
+            || emptyStream->Read(&emptyHeader, sizeof(emptyHeader), &received) != LVERR_OK
+            || received != sizeof(emptyHeader) || !emptyHeader._dirty )
+        return "Writing the first block of a reopened empty cache left it marked clean";
+    return nullptr;
+}
+
+const char *checkCacheIndexGrowth()
+{
+    const LVStreamRef stream(new CacheWriteFaultStream());
+    const std::vector<lUInt8> original(100, 0x55);
+    const std::vector<lUInt8> grown(2048, 0x22);
+    const std::vector<lUInt8> small(20, 0x33);
+    CRTimerUtil timer;
+    const auto write = [](CacheFile &cache, lUInt16 index, const std::vector<lUInt8> &bytes) {
+        return cache.write(CBT_TEXT_DATA, index, bytes.data(), bytes.size(), false);
+    };
+    const auto reads = [](CacheFile &cache, lUInt16 index, const std::vector<lUInt8> &bytes) {
+        lUInt8 *data = nullptr;
+        int size = 0;
+        const bool same = cache.read(CBT_TEXT_DATA, index, data, size)
+                && size == int(bytes.size()) && memcmp(data, bytes.data(), size) == 0;
+        free(data);
+        return same;
+    };
+
+    CacheFile initial(DOM_VERSION_CURRENT);
+    if ( !initial.create(stream) || !write(initial, 1, original) || !initial.flush(true, timer)
+            || !write(initial, 1, grown) || !initial.flush(true, timer) )
+        return "Cannot grow the first block in the cache index fixture";
+
+    CacheFile reopened(DOM_VERSION_CURRENT);
+    if ( !reopened.open(stream) || !write(reopened, 2, small) || !reopened.flush(true, timer) )
+        return "Cannot reuse a free block after reopening the cache index";
+    CacheFile verified(DOM_VERSION_CURRENT);
+    if ( !verified.open(stream) || !reads(verified, 1, grown) || !reads(verified, 2, small) )
+        return "The cache index shares storage with the new data block";
+
+    // Exceed the original allocation so the index must actually move.
+    for (lUInt16 i = 3; i < 180; ++i) {
+        if ( !write(verified, i, small) )
+            return "Cannot fill the cache beyond the index reservation";
+    }
+    if ( !verified.flush(true, timer) )
+        return "Cannot write the enlarged cache index";
+    CacheFile large(DOM_VERSION_CURRENT);
+    if ( !large.open(stream) || !reads(large, 1, grown) || !reads(large, 179, small) )
+        return "Cannot reopen the cache after the index outgrows its reservation";
+    return nullptr;
+}
+} // namespace
+
+const char *ldomDocCache::koblazeCacheWriteFailureChecks()
+{
+    if ( const char *error = checkCacheWriteFailures() )
+        return error;
+    if ( const char *error = checkCacheIndexGrowth() )
+        return error;
+    return nullptr;
 }
 
 #if (USE_ZSTD == 1)
@@ -4024,13 +4250,24 @@ void lxmlDocBase::onAttributeSet( lUInt16 attrId, lUInt32 valueId, ldomNode * no
     }
 }
 
+// Blaze: name ids have 16 bits, and the values from 0xFFF0 up are reserved: 0xFFFE stops
+// a parser and 0xFFFF matches any namespace. When the ids run out, every further new name
+// shares the last id. A counter that wraps gives a new name the id of a built-in name.
+static lUInt16 addUnknownName( LDOMNameIdMap & table, lUInt16 & nextId, const lString32 & name )
+{
+    const lUInt16 lastId = 0xFFEF;
+    if ( nextId > lastId )
+        return lastId;
+    table.AddItem( nextId, name, NULL );
+    return nextId++;
+}
+
 lUInt16 lxmlDocBase::getNsNameIndex( const lChar32 * name )
 {
     const LDOMNameIdMapItem * item = _nsNameTable.findItem( name );
     if (item)
         return item->id;
-    _nsNameTable.AddItem( _nextUnknownNsId, lString32(name), NULL );
-    return _nextUnknownNsId++;
+    return addUnknownName( _nsNameTable, _nextUnknownNsId, lString32(name) );
 }
 
 lUInt16 lxmlDocBase::getNsNameIndex( const lChar8 * name )
@@ -4038,8 +4275,7 @@ lUInt16 lxmlDocBase::getNsNameIndex( const lChar8 * name )
     const LDOMNameIdMapItem * item = _nsNameTable.findItem( name );
     if (item)
         return item->id;
-    _nsNameTable.AddItem( _nextUnknownNsId, lString32(name), NULL );
-    return _nextUnknownNsId++;
+    return addUnknownName( _nsNameTable, _nextUnknownNsId, lString32(name) );
 }
 
 lUInt16 lxmlDocBase::getAttrNameIndex( const lChar32 * name )
@@ -4047,8 +4283,7 @@ lUInt16 lxmlDocBase::getAttrNameIndex( const lChar32 * name )
     const LDOMNameIdMapItem * item = _attrNameTable.findItem( name );
     if (item)
         return item->id;
-    _attrNameTable.AddItem( _nextUnknownAttrId, lString32(name), NULL );
-    return _nextUnknownAttrId++;
+    return addUnknownName( _attrNameTable, _nextUnknownAttrId, lString32(name) );
 }
 
 lUInt16 lxmlDocBase::getAttrNameIndex( const lChar8 * name )
@@ -4056,8 +4291,7 @@ lUInt16 lxmlDocBase::getAttrNameIndex( const lChar8 * name )
     const LDOMNameIdMapItem * item = _attrNameTable.findItem( name );
     if (item)
         return item->id;
-    _attrNameTable.AddItem( _nextUnknownAttrId, lString32(name), NULL );
-    return _nextUnknownAttrId++;
+    return addUnknownName( _attrNameTable, _nextUnknownAttrId, lString32(name) );
 }
 
 lUInt16 lxmlDocBase::getElementNameIndex( const lChar32 * name )
@@ -4065,8 +4299,7 @@ lUInt16 lxmlDocBase::getElementNameIndex( const lChar32 * name )
     const LDOMNameIdMapItem * item = _elementNameTable.findItem( name );
     if (item)
         return item->id;
-    _elementNameTable.AddItem( _nextUnknownElementId, lString32(name), NULL );
-    return _nextUnknownElementId++;
+    return addUnknownName( _elementNameTable, _nextUnknownElementId, lString32(name) );
 }
 
 lUInt16 lxmlDocBase::findElementNameIndex( const lChar32 * name )
@@ -4088,8 +4321,7 @@ lUInt16 lxmlDocBase::getElementNameIndex( const lChar8 * name )
     const LDOMNameIdMapItem * item = _elementNameTable.findItem( name );
     if (item)
         return item->id;
-    _elementNameTable.AddItem( _nextUnknownElementId, lString32(name), NULL );
-    return _nextUnknownElementId++;
+    return addUnknownName( _elementNameTable, _nextUnknownElementId, lString32(name) );
 }
 
 /// create formatted text object with options set
@@ -5450,13 +5682,19 @@ bool ldomDocument::setRenderProps( int width, int dy, bool /*showCover*/, int /*
     return changed;
 }
 
+// Blaze: the extent names the last live slot, even at the start of a part.
+static int elementPartCount(int lastSlot)
+{
+    return lastSlot == 0 ? 0 : (lastSlot >> TNC_PART_SHIFT) + 1;
+}
+
 void tinyNodeCollection::dropStyles()
 {
     _styles.clear(-1);
     _fonts.clear(-1);
     resetNodeNumberingProps();
 
-    int count = ((_elemCount+TNC_PART_LEN-1) >> TNC_PART_SHIFT);
+    const int count = elementPartCount(_elemCount);
     for ( int i=0; i<count; i++ ) {
         int offs = i*TNC_PART_LEN;
         int sz = TNC_PART_LEN;
@@ -5477,7 +5715,7 @@ void tinyNodeCollection::dropStyles()
 int tinyNodeCollection::calcFinalBlocks()
 {
     int cnt = 0;
-    int count = ((_elemCount+TNC_PART_LEN-1) >> TNC_PART_SHIFT);
+    const int count = elementPartCount(_elemCount);
     for ( int i=0; i<count; i++ ) {
         int offs = i*TNC_PART_LEN;
         int sz = TNC_PART_LEN;
@@ -6279,7 +6517,8 @@ static bool IS_FIRST_BODY = false;
 
 ldomElementWriter::ldomElementWriter(ldomDocument * document, lUInt16 nsid, lUInt16 id, ldomElementWriter * parent, bool insert_before_last_child)
     : _parent(parent), _document(document), _tocItem(NULL), _isBlock(true), _isSection(false),
-      _stylesheetIsSet(false), _bodyEnterCalled(false), _pseudoElementAfterChildIndex(-1)
+      _stylesheetIsSet(false), _bodyEnterCalled(false), _pseudoElementAfterChildIndex(-1),
+      _depth(parent ? parent->_depth + 1 : 0)
 {
     //logfile << "{c";
     _typeDef = _document->getElementTypePtr( id );
@@ -9577,7 +9816,7 @@ void ldomDocumentWriter::OnStop()
 // But in this, we do some specifics for tags that ARE a <BODY> tag.
 void ldomDocumentWriter::OnTagBody()
 {
-    if ( !_currNode )
+    if ( !_currNode || _skippedTags > 0 ) // Blaze: or this tag created no element
         return;
 
     // Specific if we meet the <BODY> tag and we have styles to apply and
@@ -9678,6 +9917,14 @@ void ldomDocumentWriter::OnTagBody()
 
 ldomNode * ldomDocumentWriter::OnTagOpen( const lChar32 * nsname, const lChar32 * tagname )
 {
+    // Blaze: layout and drawing call themselves once per level, so a very deep tree runs
+    // out of stack, and ldomXPointerEx reaches MAX_DOM_LEVEL levels. Past the limit a tag
+    // creates no element. Its attributes are dropped, and its text and children go to the
+    // deepest element. That element must accept text: a table or a row goes on to its cell.
+    if ( _currNode && ( _skippedTags > 0 || ( _currNode->_depth >= MAX_ELEMENT_DEPTH && _currNode->_allowText ) ) ) {
+        _skippedTags++;
+        return _currNode->getElement();
+    }
     //logfile << "ldomDocumentWriter::OnTagOpen() [" << nsname << ":" << tagname << "]";
     //CRLog::trace("OnTagOpen(%s)", UnicodeToUtf8(lString32(tagname)).c_str());
     lUInt16 id = _document->getElementNameIndex(tagname);
@@ -9778,6 +10025,11 @@ ldomDocumentWriter::~ldomDocumentWriter()
 
 void ldomDocumentWriter::OnTagClose( const lChar32 *, const lChar32 * tagname, bool self_closing_tag )
 {
+    // Blaze: this tag created no element.
+    if ( _skippedTags > 0 ) {
+        _skippedTags--;
+        return;
+    }
     //logfile << "ldomDocumentWriter::OnTagClose() [" << nsname << ":" << tagname << "]";
     if (!_currNode || !_currNode->getElement())
     {
@@ -9877,6 +10129,8 @@ void ldomDocumentWriter::OnTagClose( const lChar32 *, const lChar32 * tagname, b
 
 void ldomDocumentWriter::OnAttribute( const lChar32 * nsname, const lChar32 * attrname, const lChar32 * attrvalue )
 {
+    if ( _skippedTags > 0 ) // Blaze: this tag created no element
+        return;
     //logfile << "ldomDocumentWriter::OnAttribute() [" << nsname << ":" << attrname << "]";
     lUInt16 attr_ns = (nsname && nsname[0]) ? _document->getNsNameIndex( nsname ) : 0;
     lUInt16 attr_id = (attrname && attrname[0]) ? _document->getAttrNameIndex( attrname ) : 0;
@@ -14577,6 +14831,11 @@ void ldomXRange::getSegmentRects( LVArray<lvRect> & rects, bool includeImages )
         }
 
         int startOffset = curPos.getOffset();
+        // Blaze: a pointer to a text node without an offset has offset -1, and
+        // nodeText[startOffset] below would read before the text. Start such a
+        // range at the start of the node.
+        if (startOffset < 0)
+            startOffset = 0;
         lString32 nodeText = curPos.getText();
         int textLen = nodeText.length();
 
@@ -17991,6 +18250,11 @@ ldomNode * ldomDocumentWriterFilter::OnTagOpen( const lChar32 * nsname, const lC
         CRLog::error("OnTagOpen w/o parent's OnTagBody : %s", LCSTR(lString32(tagname)));
         crFatalError();
     }
+    // Blaze: the depth limit of ldomDocumentWriter::OnTagOpen.
+    if ( _currNode && ( _skippedTags > 0 || ( _currNode->_depth >= MAX_ELEMENT_DEPTH && _currNode->_allowText ) ) ) {
+        _skippedTags++;
+        return _currNode->getElement();
+    }
     // _tagBodyCalled = false;
     // We delay setting _tagBodyCalled=false to below as we may create
     // additional wrappers before inserting this new element
@@ -18183,6 +18447,8 @@ ldomNode * ldomDocumentWriterFilter::OnTagOpen( const lChar32 * nsname, const lC
 void ldomDocumentWriterFilter::OnTagBody()
 {
     _tagBodyCalled = true;
+    if ( _skippedTags > 0 ) // Blaze: this tag created no element
+        return;
     if ( _curTagIsIgnored ) {
         _curTagIsIgnored = false; // Done with this ignored tag
         // We don't want ldomDocumentWriter::OnTagBody() to re-init
@@ -18221,6 +18487,8 @@ void ldomDocumentWriterFilter::OnTagBody()
 
 void ldomDocumentWriterFilter::OnAttribute( const lChar32 * nsname, const lChar32 * attrname, const lChar32 * attrvalue )
 {
+    if ( _skippedTags > 0 ) // Blaze: this tag created no element
+        return;
     //logfile << "ldomDocumentWriter::OnAttribute() [" << nsname << ":" << attrname << "]";
     //if ( nsname && nsname[0] )
     //    lStr_lowercase( const_cast<lChar32 *>(nsname), lStr_len(nsname) );
@@ -18263,6 +18531,11 @@ void ldomDocumentWriterFilter::OnTagClose( const lChar32 * /*nsname*/, const lCh
     if ( !_tagBodyCalled ) {
         CRLog::error("OnTagClose w/o parent's OnTagBody : %s", LCSTR(lString32(tagname)));
         crFatalError();
+    }
+    // Blaze: this tag created no element.
+    if ( _skippedTags > 0 ) {
+        _skippedTags--;
+        return;
     }
     if ( !_currNode || !_currNode->getElement() ) {
         _errFlag = true;
@@ -19260,7 +19533,7 @@ lUInt32 tinyNodeCollection::calcStyleHash(bool already_rendered, lUInt32 force_n
         // we should invalidate the cache so a new correct DOM is build on load.
         _nodeDisplayStyleHash = 0;
 
-        int count = ((_elemCount+TNC_PART_LEN-1) >> TNC_PART_SHIFT);
+        const int count = elementPartCount(_elemCount);
         for ( int i=0; i<count; i++ ) {
             int offs = i*TNC_PART_LEN;
             int sz = TNC_PART_LEN;
@@ -19356,7 +19629,7 @@ static void validateChild( ldomNode * node )
 bool tinyNodeCollection::validateDocument()
 {
     ((ldomDocument*)this)->getRootNode()->recurseElements(validateChild);
-    int count = ((_elemCount+TNC_PART_LEN-1) >> TNC_PART_SHIFT);
+    const int count = elementPartCount(_elemCount);
     bool res = true;
     for ( int i=0; i<count; i++ ) {
         int offs = i*TNC_PART_LEN;
@@ -19396,7 +19669,7 @@ bool tinyNodeCollection::validateDocument()
 
 bool tinyNodeCollection::updateLoadedStyles( bool enabled )
 {
-    int count = ((_elemCount+TNC_PART_LEN-1) >> TNC_PART_SHIFT);
+    const int count = elementPartCount(_elemCount);
     bool res = true;
     LVArray<css_style_ref_t> * list = _styles.getIndex();
 
@@ -19522,8 +19795,7 @@ ContinuousOperationResult ldomDocument::updateMap(CRTimerUtil & maxTime, LVDocVi
 
     if ( _cacheFileLeaveAsDirty ) {
         CRLog::info("Requested to set cache file as dirty without any update");
-        _cacheFile->setDirtyFlag(true);
-        return CR_DONE;
+        return _cacheFile->setDirtyFlag(true) ? CR_DONE : CR_ERROR;
     }
 
     if ( !_cacheFileStale) {

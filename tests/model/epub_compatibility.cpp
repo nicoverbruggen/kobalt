@@ -2,21 +2,36 @@
 #include "engine_fixtures.h"
 #include "reader_inputs.h"
 #include "reading/opening_job.h"
+#include "engine/blaze/adapter/column_view.h"
 #include "engine/blaze/adapter/engine_document.h"
 #include "engine/blaze/adapter/xml_entities.h"
 #include "engine/blaze/extensions/embedded_font_cache.h"
 #include "publication/image_policy.h"
 #include "lvimg.h"
+#include "lvxml.h"
+#include "lvtinydom.h"
 #include "lvfntman.h"
+#include <QCryptographicHash>
 #include <QGuiApplication>
 #include <QFileInfo>
 #include <cstring>
+#include <functional>
+#include <pthread.h>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <QtEndian>
 #include "publication/zip_resource.h"
 #include <QDir>
 #include "publication/publication.h"
 
 using namespace kobalt;
+
+namespace kobalt {
+struct ReaderLocationProbe
+{
+    static ColumnView &view(EngineDocument &model) { return *model.engine_; }
+};
+} // namespace kobalt
 
 namespace {
 std::shared_ptr<ResourceCache> openPublication(EngineDocument &model, const test::BookFiles &files,
@@ -586,6 +601,100 @@ bool hasSingleSearchHit(EngineDocument &model, const QString &query)
     return false;
 }
 
+class ShortReadingStream final : public LVStreamFragment
+{
+public:
+    ShortReadingStream(LVStreamRef stream, lvsize_t readLimit)
+        : LVStreamFragment(stream, 0, stream->GetSize()), readLimit_(readLimit)
+    {
+    }
+
+    lverror_t Read(void *buffer, lvsize_t count, lvsize_t *bytesRead) override
+    {
+        return LVStreamFragment::Read(buffer, qMin(count, readLimit_), bytesRead);
+    }
+
+private:
+    lvsize_t readLimit_;
+};
+
+class Utf16TestReader final : public LVTextParser
+{
+public:
+    Utf16TestReader(LVStreamRef stream, bool bigEndian) : LVTextParser(stream, nullptr, false)
+    {
+        SetCharset(bigEndian ? U"utf-16be" : U"utf-16le");
+    }
+
+    using LVTextFileBase::ReadCharFromBuffer;
+    using LVTextFileBase::ReadTextBytes;
+};
+
+void checkUtf16ReadBoundaries(bool bigEndian)
+{
+    // A, U+20000, Z. The first stream starts at the supplementary character.
+    auto bytes = QByteArray::fromHex(bigEndian ? "0041d840dc00005a" : "410040d800dc5a00");
+    for (lvsize_t limit : { 2, 3 }) {
+        auto stream = LVCreateMemoryStream(bytes.data() + 2, bytes.size() - 2);
+        Utf16TestReader reader(LVStreamRef(new ShortReadingStream(stream, limit)), bigEndian);
+        require(reader.ReadCharFromBuffer() == 0x20000 && reader.ReadCharFromBuffer() == U'Z'
+                        && reader.ReadCharFromBuffer() == 0,
+                "A short stream read must keep the supplementary character and following text");
+    }
+    for (int byteLimit : { 3, 4, 5 }) {
+        Utf16TestReader reader(LVCreateMemoryStream(bytes.data(), bytes.size()), bigEndian);
+        lChar32 text[3] = {};
+        require(reader.ReadTextBytes(0, byteLimit, text, 3, 0) == 1 && text[0] == U'A',
+                "A byte-limited read must stop before a partially included surrogate pair");
+        require(reader.ReadCharFromBuffer() == 0x20000 && reader.ReadCharFromBuffer() == U'Z',
+                "The bounded read must leave the complete pair and following character unread");
+    }
+    Utf16TestReader reader(LVCreateMemoryStream(bytes.data(), bytes.size()), bigEndian);
+    lChar32 scalar = 0;
+    require(reader.ReadTextBytes(2, 6, &scalar, 1, 0) == 1 && scalar == 0x20000
+                    && reader.ReadCharFromBuffer() == U'Z',
+            "One output slot must consume exactly one supplementary character");
+
+    const auto stream = LVCreateMemoryStream(bytes.data(), bytes.size());
+    Utf16TestReader seekReader(LVStreamRef(new ShortReadingStream(stream, 2)), bigEndian);
+    require(seekReader.ReadCharFromBuffer() == U'A', "Cannot read the UTF-16 seek fixture");
+    seekReader.Reset();
+    require(seekReader.ReadTextBytes(2, 4, &scalar, 1, 0) == 1 && scalar == 0x20000,
+            "A bounded seek must read both halves of the pair when the stream returns two bytes");
+}
+
+// The chapter's encoding must not change which Unicode text the reader can find.
+void checkUtf16SupplementaryCharacters()
+{
+    const QString query = QStringLiteral("𠀀🙂");
+    const auto html = test::publisherHtml("<p>Before " + query.toUtf8() + " after.</p>");
+    for (bool bigEndian : { false, true }) {
+        const QString chapter =
+                (bigEndian ? QStringLiteral("<?xml version='1.0' encoding='utf-16be'?>")
+                           : QStringLiteral("<?xml version='1.0' encoding='utf-16le'?>"))
+                + QString::fromUtf8(html);
+        QByteArray xml(bigEndian ? "\xfe\xff" : "\xff\xfe", 2);
+        for (const QChar unit : chapter) {
+            const char high = static_cast<char>(unit.unicode() >> 8);
+            const char low = static_cast<char>(unit.unicode() & 0xff);
+            xml.append(bigEndian ? high : low);
+            xml.append(bigEndian ? low : high);
+        }
+        const auto files = test::publisherPackage("en", "Supplementary characters",
+                                                  { { "chapter.xhtml", xml } },
+                                                  "<itemref idref='chapter.xhtml'/>");
+        {
+            EngineDocument engine(test::readerFonts());
+            {
+                checkUtf16ReadBoundaries(bigEndian);
+                openPublication(engine, files);
+                require(hasSingleSearchHit(engine, query),
+                        "Search must find supplementary characters from UTF-16 XHTML");
+            }
+        }
+    }
+}
+
 void checkDtbookChapterWindow()
 {
     auto files = test::engineBook(false, 2, 25);
@@ -727,6 +836,473 @@ public:
     }
 };
 
+class InterlacedGifPixels : public LVImageDecoderCallback
+{
+public:
+    int rows = 0;
+    lUInt32 pixels[5][4]{};
+
+    void OnStartDecode(LVImageSource *) override { }
+
+    bool OnLineDecoded(LVImageSource *source, int y, lUInt32 *row) override
+    {
+        require(y >= 0 && y < 5 && y < source->GetHeight() && source->GetWidth() == 4,
+                "GIF decoder emitted a row outside the screen");
+        require((rows & (1 << y)) == 0, "GIF decoder emitted the same row twice");
+        rows |= 1 << y;
+        for (int x = 0; x < 4; ++x)
+            pixels[y][x] = row[x];
+        return true;
+    }
+
+    void OnEndDecode(LVImageSource *, bool errors) override
+    {
+        require(!errors, "Interlaced GIF decode failed");
+    }
+};
+
+void checkInterlacedGifRows()
+{
+    const auto check = [](const char *hex, int height, int left, int top, int width) {
+        auto bytes = QByteArray::fromHex(hex);
+        auto source =
+                LVCreateStreamImageSource(LVCreateMemoryStream(bytes.data(), bytes.size(), false));
+        require(!source.isNull() && source->GetWidth() == 4 && source->GetHeight() == height,
+                "Interlaced GIF dimensions changed");
+        InterlacedGifPixels actual;
+        require(source->Decode(&actual) && actual.rows == (1 << height) - 1,
+                "Interlaced GIF did not emit every row");
+        const lUInt32 stripes[] = { 0xff0000, 0x00ff00, 0x0000ff };
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < 4; ++x) {
+                const bool inFrame = y >= top && y < top + 3 && x >= left && x < left + width;
+                const auto expected = inFrame ? stripes[y - top] : 0x112233;
+                require(actual.pixels[y][x] == expected,
+                        "Interlaced GIF row colors are out of order");
+            }
+        }
+    };
+    // A three-row interlaced frame stores its red, blue and green rows in that order.
+    check("47494638396104000300810000112233ff000000ff000000ff2c000000000400030040020a0cc3301cc77114455105003b",
+          3, 0, 0, 4);
+    check("47494638396104000500810000112233ff000000ff000000ff2c01000100020003004002050cc3711455003b",
+          5, 1, 1, 2);
+}
+
+// Fills the stack below the caller with one byte value.
+__attribute__((noinline)) void paintStack(unsigned char value)
+{
+    volatile unsigned char area[256 * 1024];
+    for (size_t offset = 0; offset < sizeof area; ++offset)
+        area[offset] = value;
+}
+
+// Malformed GIF data must be rejected or decoded in part, without access outside its buffers.
+// The instrumented engine build reports such an access; see Desktop memory checks.
+void checkMalformedGifs()
+{
+    struct Rows : LVImageDecoderCallback
+    {
+        QList<lUInt32> first;
+
+        void OnStartDecode(LVImageSource *) override { }
+
+        bool OnLineDecoded(LVImageSource *source, int y, lUInt32 *row) override
+        {
+            for (int x = 0; y == 0 && x < source->GetWidth(); ++x)
+                first.append(row[x]);
+            return true;
+        }
+
+        void OnEndDecode(LVImageSource *, bool) override { }
+    };
+
+    QList<lUInt32> firstRow;
+    const auto decodes = [&firstRow](const QByteArray &bytes) {
+        // The stream owns an exact copy, so nothing readable follows the last byte.
+        auto source = LVCreateStreamImageSource(
+                LVCreateMemoryStream(const_cast<char *>(bytes.constData()), bytes.size(), true));
+        require(!source.isNull(), "The malformed GIF fixture needs a valid header");
+        Rows rows;
+        const bool decoded = source->Decode(&rows);
+        firstRow = rows.first;
+        return decoded;
+    };
+    // A 4 x 3 screen with four global colors and one frame. Its code size is byte 35, and
+    // one data block of ten bytes follows.
+    const auto valid = QByteArray::fromHex(
+            "47494638396104000300810000112233ff000000ff000000ff2c000000000400030040020a0cc3301cc7711445"
+            "5105003b");
+    require(valid.size() == 49 && valid[35] == 2 && valid[36] == 10 && decodes(valid),
+            "The GIF fixture changed");
+    // Codes have at most 12 bits, so the code size is at most 11.
+    for (const int codeSize : { 12, 20, 255 }) {
+        auto gif = valid;
+        gif[35] = char(codeSize);
+        require(!decodes(gif), "A GIF with an LZW code size above 11 must be rejected");
+    }
+    // The data block ends at the end of the file, with no terminator after it.
+    require(decodes(valid.left(47)), "A GIF without a block terminator lost its complete data");
+    // An extension introducer is the last byte of the file.
+    const auto comment = QByteArray::fromHex("21fe0b") + QByteArray(11, 'x') + QByteArray(1, '\0');
+    require(!decodes(valid.left(25) + comment + "!"),
+            "A GIF that ends inside an extension has no frame");
+    // The first data code is the next free code: clear (4), 6, end (5). The decoder has no
+    // table entry for it yet, so the pixels must not depend on what the stack held before.
+    const auto unsetCode = QByteArray::fromHex("47494638396104000300810000112233ff000000ff000000ff"
+                                               "2c00000000040003000002027401003b");
+    QList<QList<lUInt32>> rows;
+    for (const int fill : { 0x00, 0xff, 0x10 }) {
+        paintStack(uchar(fill));
+        decodes(unsetCode);
+        rows.append(firstRow);
+    }
+    require(rows[0] == rows[1] && rows[1] == rows[2],
+            "A GIF code without a table entry decoded to whatever the stack held");
+}
+
+int paintedChapter(EngineDocument &model, const QByteArray &body)
+{
+    auto files = test::engineBook(false, 2, 2);
+    files["OEBPS/c1.xhtml"] = test::publisherHtml(body);
+    openPublication(model, files);
+    for (int page = 0; page < model.pages(); ++page)
+        require(!model.image(page).isNull(), "Cannot paint a page of the limit fixture");
+    return model.pages();
+}
+
+// A ZIP archive with one member of this text, deflated as stored blocks.
+QByteArray storedZip(const QByteArray &name, const QByteArray &text)
+{
+    quint32 crc = 0xffffffffu;
+    for (const char c : text) {
+        crc ^= uchar(c);
+        for (int bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
+    }
+    crc = ~crc;
+    QByteArray packed;
+    for (int at = 0; at < text.size();) {
+        const int length = qMin(65535, int(text.size()) - at);
+        packed.append(char(at + length >= text.size() ? 1 : 0));
+        packed.append(char(length & 0xff)).append(char(length >> 8));
+        packed.append(char(~length & 0xff)).append(char((~length >> 8) & 0xff));
+        packed.append(text.mid(at, length));
+        at += length;
+    }
+    const auto le16 = [](QByteArray &bytes, quint32 value) {
+        bytes.append(char(value & 0xff)).append(char((value >> 8) & 0xff));
+    };
+    const auto le32 = [&](QByteArray &bytes, quint32 value) {
+        le16(bytes, value & 0xffff);
+        le16(bytes, value >> 16);
+    };
+    QByteArray local, central;
+    le32(local, 0x04034b50);
+    for (const quint32 field : { 20u, 0u, 8u, 0u, 0x21u })
+        le16(local, field);
+    le32(central, 0x02014b50);
+    for (const quint32 field : { 20u, 20u, 0u, 8u, 0u, 0x21u })
+        le16(central, field);
+    for (auto *record : { &local, &central }) {
+        le32(*record, crc);
+        le32(*record, packed.size());
+        le32(*record, text.size());
+        le16(*record, name.size());
+        le16(*record, 0);
+    }
+    for (int field = 0; field < 3; ++field)
+        le16(central, 0);
+    le32(central, 0);
+    le32(central, 0);
+    auto zip = local + name + packed;
+    const quint32 directory = quint32(zip.size());
+    central += name;
+    zip += central;
+    le32(zip, 0x06054b50);
+    for (const quint32 field : { 0u, 0u, 1u, 1u })
+        le16(zip, field);
+    le32(zip, central.size());
+    le32(zip, directory);
+    le16(zip, 0);
+    return zip;
+}
+
+// A forward seek in a deflated ZIP member must land on the requested byte, also when the
+// target lies after the bytes that are already decoded.
+void checkZipStreamSeek()
+{
+    QByteArray text(40000, '\0');
+    for (int at = 0; at < text.size(); ++at)
+        text[at] = char('a' + at % 26);
+    auto zip = storedZip("big.txt", text);
+    auto archive = LVOpenArchieve(LVCreateMemoryStream(zip.data(), zip.size(), false, LVOM_READ));
+    require(!archive.isNull(), "The engine did not open the ZIP fixture");
+    auto stream = archive->OpenStream(U"big.txt", LVOM_READ);
+    require(!stream.isNull(), "The engine did not open the deflated member");
+    char buffer[10] = {};
+    lvsize_t read = 0;
+    require(stream->Read(buffer, 10, &read) == LVERR_OK && read == 10
+                    && QByteArray(buffer, 10) == text.left(10),
+            "Cannot read the start of the deflated member");
+    for (const int target : { 16384 + 10, 30000, 39990 }) {
+        lvpos_t position = 0;
+        require(stream->Seek(target, LVSEEK_SET, &position) == LVERR_OK && int(position) == target
+                        && stream->Read(buffer, 10, &read) == LVERR_OK && read == 10
+                        && QByteArray(buffer, 10) == text.mid(target, 10),
+                "A forward seek in a deflated member read the wrong bytes");
+    }
+}
+
+// An obfuscated font is deflated data. A member that inflates past the embedded font limit
+// must not be inflated in full.
+void checkObfuscatedFontLimit()
+{
+    const int megabytes = 17;
+    const auto compressed = qCompress(QByteArray(megabytes * 1024 * 1024, '\0'), 9);
+    // qCompress adds a 4-byte length and a zlib wrapper around the raw deflate data.
+    auto font = compressed.mid(6, compressed.size() - 10);
+    const auto key = QCryptographicHash::hash("kobalt-publisher-en", QCryptographicHash::Sha1);
+    for (int at = 0; at < qMin(1040, int(font.size())); ++at)
+        font[at] = char(uchar(font[at]) ^ uchar(key[at % 20]));
+    auto files = test::publisherPackage(
+            "en", "Font inflate",
+            { { "c.xhtml", test::publisherHtml("<p style='font-family:Large'>Some text.</p>") },
+              { "font.ttf", font } },
+            "<itemref idref=\"c.xhtml\"/>");
+    files["c.xhtml"].replace(
+            "<head>", "<head><style>@font-face{font-family:Large;src:url(font.ttf)}</style>");
+    files["META-INF/encryption.xml"] =
+            "<encryption xmlns='urn:oasis:names:tc:opendocument:xmlns:container' "
+            "xmlns:enc='http://www.w3.org/2001/04/xmlenc#'><enc:EncryptedData>"
+            "<enc:EncryptionMethod Algorithm='http://www.idpf.org/2008/embedding'/><enc:CipherData>"
+            "<enc:CipherReference URI='font.ttf'/></enc:CipherData></enc:EncryptedData></encryption>";
+    EngineDocument model(test::readerFonts());
+    openPublication(model, files);
+    auto stream = ReaderLocationProbe::view(model).getDocument()->getContainer()->OpenStream(
+            U"font.ttf", LVOM_READ);
+    require(!stream.isNull(), "The engine container did not open the font");
+    const auto data = stream->GetData();
+    require(data.isNull() || data->length() <= 16 * 1024 * 1024,
+            "A font that inflates past the embedded font limit was inflated in full");
+}
+
+// Sizes and markup that a book file controls must not crash the layout or hide the chapter.
+void checkHostileSvgAndMathml()
+{
+    // The longest row of mid grey pixels on any page, which only a filled shape makes.
+    int greyRun = 0;
+    const auto pagesAndBlanks = [&greyRun](const QByteArray &body, const QByteArray &svg = {}) {
+        greyRun = 0;
+        auto files = test::engineBook(false, 2, 2);
+        files["OEBPS/c1.xhtml"] = test::publisherHtml(body);
+        if (!svg.isEmpty())
+            files["OEBPS/huge.svg"] = svg;
+        EngineDocument model(test::readerFonts());
+        openPublication(model, files);
+        int blank = 0;
+        for (int page = 0; page < model.pages(); ++page) {
+            const auto image = model.image(page);
+            require(!image.isNull(), "Cannot paint a page of the hostile fixture");
+            bool ink = false;
+            for (int y = 0; y < image.height(); ++y) {
+                int run = 0;
+                for (int x = 0; x < image.width(); ++x) {
+                    const int grey = qGray(image.pixel(x, y));
+                    ink = ink || grey < 200;
+                    run = grey > 110 && grey < 160 ? run + 1 : 0;
+                    greyRun = qMax(greyRun, run);
+                }
+            }
+            blank += !ink;
+        }
+        return qMakePair(model.pages(), blank);
+    };
+    const auto plain = pagesAndBlanks("<p>Inline map</p><p>After</p>");
+    // The intrinsic size times the render density does not fit 32 bits.
+    for (const char *size : { "40000000", "100000000", "5000000000", "1000000000000" }) {
+        pagesAndBlanks("<p>Before <img src=\"huge.svg\"/> after.</p>",
+                       QByteArray("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"") + size
+                               + "\" height=\"" + size
+                               + "\"><rect width=\"10\" height=\"10\"/></svg>");
+    }
+    // A map in projected metres, with a viewBox and no size.
+    const auto map = pagesAndBlanks(
+            "<p>Inline map</p><svg xmlns=\"http://www.w3.org/2000/svg\" "
+            "viewBox=\"0 0 20037508 10018754\"><rect x=\"1000000\" y=\"1000000\" width=\"5000000\" "
+            "height=\"3000000\" fill=\"#888\"/></svg><p>After</p>");
+    require(map.first <= plain.first + 1 && map.second == plain.second,
+            "An SVG with a large viewBox added blank pages");
+    // The map fits the column width with its 2:1 shape, so its rectangle is about a quarter
+    // of that width.
+    require(greyRun > 100, "An SVG with a large viewBox was not drawn at the column width");
+    // Script elements without children, and a string with an empty quote.
+    for (const char *math :
+         { "<msup/>", "<msub></msub>", "<msub> </msub>", "<mmultiscripts></mmultiscripts>",
+           "<munderover accent=\"true\"></munderover>", "<munder/>", "<ms lquote=\"\">text</ms>",
+           "<ms rquote=\"\">text</ms>", "<ms lquote=\"\" rquote=\"\">te\"xt</ms>" }) {
+        pagesAndBlanks(QByteArray("<p>A <math xmlns=\"http://www.w3.org/1998/Math/MathML\">") + math
+                       + "</math> b.</p>");
+    }
+    // Scripts nested past the element depth limit leave the innermost one empty.
+    pagesAndBlanks("<p><math xmlns=\"http://www.w3.org/1998/Math/MathML\">"
+                   + QByteArray("<msup><mi>x</mi>").repeated(40) + "<mi>y</mi>"
+                   + QByteArray("</msup>").repeated(40) + "</math></p>");
+}
+
+// Element, attribute and namespace names share a 16-bit id space whose top values are reserved.
+// A document with more names than ids must still open, and a new name must not take a built-in id.
+void checkNameIdLimits()
+{
+    QByteArray body;
+    // Element ids run out inside this loop. Attribute ids run out in the next one, so one of
+    // its names would take the id of `style` on a paragraph with text.
+    for (int name = 0; name < 65100; ++name) {
+        const auto number = QByteArray::number(name);
+        body += "<e" + number + (name < 65000 ? " a" + number + "=''/>" : QByteArray("/>"));
+    }
+    for (int name = 0; name < 60; ++name) {
+        const auto number = QByteArray::number(name);
+        body += "<x" + number + "><p w" + number + "='color:#ff0000'>Paragraph zebra" + number
+                + ".</p></x" + number + ">";
+    }
+    EngineDocument model(test::readerFonts());
+    const int pages = paintedChapter(model, body);
+    require(pages > 0 && hasSingleSearchHit(model, "zebra59"),
+            "A chapter with more element names than ids lost its text");
+    int red = 0;
+    for (int page = 0; page < pages; ++page) {
+        const auto image = model.image(page);
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x) {
+                const auto pixel = image.pixel(x, y);
+                red += qRed(pixel) > 200 && qGreen(pixel) < 60 && qBlue(pixel) < 60;
+            }
+    }
+    require(red == 0, "A new attribute name was read as the style attribute");
+}
+
+// Runs work on a thread whose stack has this size and a guard page below it. Returns the bytes
+// of stack that the work used. Running out of stack stops the test at the guard page.
+size_t stackUsedBy(size_t bytes, const std::function<void()> &work)
+{
+    const size_t page = size_t(sysconf(_SC_PAGESIZE));
+    bytes = (bytes + page - 1) / page * page;
+    void *mapping =
+            mmap(nullptr, bytes + page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    require(mapping != MAP_FAILED && mprotect(mapping, page, PROT_NONE) == 0,
+            "Cannot map a guarded thread stack");
+    auto *stack = static_cast<unsigned char *>(mapping) + page;
+    std::memset(stack, 0xA5, bytes);
+    pthread_attr_t attributes;
+    pthread_t thread;
+    const auto run = [](void *argument) -> void * {
+        (*static_cast<const std::function<void()> *>(argument))();
+        return nullptr;
+    };
+    require(pthread_attr_init(&attributes) == 0
+                    && pthread_attr_setstack(&attributes, stack, bytes) == 0
+                    && pthread_create(&thread, &attributes, run,
+                                      const_cast<std::function<void()> *>(&work))
+                            == 0
+                    && pthread_join(thread, nullptr) == 0,
+            "Cannot run on a guarded thread stack");
+    pthread_attr_destroy(&attributes);
+    size_t untouched = 0;
+    while (untouched < bytes && stack[untouched] == 0xA5)
+        ++untouched;
+    munmap(mapping, bytes + page);
+    return bytes - untouched;
+}
+
+// The stack of a secondary thread on macOS. AddressSanitizer makes every stack frame several
+// times larger.
+size_t secondaryStack()
+{
+#if defined(__SANITIZE_ADDRESS__)
+    return 8 * 1024 * 1024;
+#elif defined(__has_feature)
+#  if __has_feature(address_sanitizer)
+    return 8 * 1024 * 1024;
+#  else
+    return 512 * 1024;
+#  endif
+#else
+    return 512 * 1024;
+#endif
+}
+
+// A range that starts at a text node without an offset has the rectangles of offset 0. Only an
+// instrumented engine reports the read before the text.
+void checkOffsetlessRangeStart()
+{
+    EngineDocument model(test::readerFonts());
+    openPublication(model, test::engineBook(false, 2, 4));
+    require(model.go(0), "Cannot show page 1");
+    const QString node = "/body[1]/DocFragment[1]/body[1]/p[1]/span[1]/text()[1]";
+    const auto end = model.pageStart(1);
+    const auto expected = model.rangeRects(node + ".0", end);
+    require(!expected.isEmpty(), "The range from offset 0 has no rectangles");
+    require(model.rangeRects(node, end) == expected,
+            "A range start without an offset changed the rectangles");
+    require(model.pageRangeRects(0, { { node, end } }).value(0) == expected,
+            "A page range start without an offset changed the rectangles");
+    require(model.annotationGeometry(node, end).rectangles
+                    == model.annotationGeometry(node + ".0", end).rectangles,
+            "An annotation start without an offset changed the rectangles");
+}
+
+// Layout visits the element tree with one call per level. A chapter nested deeper than the
+// parser's limit must lay out on a stack as small as a secondary thread has on macOS, and
+// search must still find the text that ended up in the deepest element.
+// KOBALT_NESTING_PROBE=<depth> prints the stack used at that depth instead.
+void checkNestingDepth()
+{
+    const struct
+    {
+        const char *name;
+        const char *open;
+        const char *close;
+        const char *before = "";
+        const char *after = "";
+        bool reachable = true;
+    } shapes[]{
+        { "div", "<div>", "</div>" },
+        { "span", "<span>", "</span>" },
+        { "list", "<ol><li>", "</li></ol>" },
+        // The limit falls on the cell, the row or the table. Only a cell holds text.
+        { "table", "<table><tr><td>", "</td></tr></table>" },
+        { "table after one div", "<table><tr><td>", "</td></tr></table>", "<div>", "</div>" },
+        { "table after two divs", "<table><tr><td>", "</td></tr></table>", "<div><div>",
+          "</div></div>" },
+        // Layout wraps each of these in a box of its own, which doubles the depth.
+        // Search does not reach their deepest text.
+        { "float", "<div style='float:left'>", "</div>", "", "", false },
+        { "inline-block", "<span style='display:inline-block'>", "</span>", "", "", false }
+    };
+
+    const int probe = qEnvironmentVariableIntValue("KOBALT_NESTING_PROBE");
+    const size_t smallStack = secondaryStack();
+    for (const auto &shape : shapes) {
+        const int depth = probe > 0 ? probe : 10000;
+        const auto body = shape.before + QByteArray(shape.open).repeated(depth) + "Deepest quagga."
+                + QByteArray(shape.close).repeated(depth) + shape.after
+                + "<p>After the nesting.</p>";
+        bool kept = false;
+        bool found = false;
+        const auto used = stackUsedBy(probe > 0 ? 256 * 1024 * 1024 : smallStack, [&] {
+            EngineDocument model(test::readerFonts());
+            kept = paintedChapter(model, body) > 0 && hasSingleSearchHit(model, "nesting");
+            found = hasSingleSearchHit(model, "quagga");
+        });
+        std::fprintf(stderr, "nesting %s at depth %d: %zu KiB of stack, deepest text %s\n",
+                     shape.name, depth, used / 1024, found ? "found" : "not found");
+        require(kept, "The text after a deeply nested block was lost");
+        require(probe > 0 || found || !shape.reachable,
+                "Search did not find the text of the deepest element");
+    }
+}
+
 void checkCodecs()
 {
     // A solid 20 x 20 red image and a two-glyph TrueType font with a triangular A.
@@ -836,6 +1412,10 @@ bool entitiesRefused(const QByteArray &doctype)
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    if (qEnvironmentVariableIsSet("KOBALT_NESTING_PROBE")) {
+        checkNestingDepth();
+        return 0;
+    }
     checkNarrativeBoundaries();
     require(!entitiesRefused(
                     "<!DOCTYPE html [<!ENTITY nbsp \"&#160;\"><!ENTITY mdash \"&#x2014;\">]>"),
@@ -909,6 +1489,15 @@ int main(int argc, char **argv)
     checkInlinePrintedPages();
     checkDtbookChapterWindow();
     checkCodecs();
+    checkInterlacedGifRows();
+    checkMalformedGifs();
+    checkZipStreamSeek();
+    checkObfuscatedFontLimit();
+    checkHostileSvgAndMathml();
+    checkNameIdLimits();
+    checkNestingDepth();
+    checkOffsetlessRangeStart();
+    checkUtf16SupplementaryCharacters();
     checkChapterImageWrappers();
     checkChapterImageReuse();
     checkChapterImageProbeLimit();

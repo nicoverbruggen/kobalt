@@ -445,14 +445,15 @@ protected:
     bool _crcFailed;
     lvsize_t _autosyncLimit;
     lvsize_t _bytesWritten;
-    virtual void handleAutoSync(lvsize_t bytesWritten) {
+    lverror_t handleAutoSync(lvsize_t bytesWritten) {
         _bytesWritten += bytesWritten;
-        if (_autosyncLimit==0)
-            return;
-        if (_bytesWritten>_autosyncLimit) {
-            Flush(true);
+        if (_autosyncLimit == 0 || _bytesWritten <= _autosyncLimit)
+            return LVERR_OK;
+        // Blaze: retry the sync if it fails, and report it to the writer.
+        const auto result = Flush(true);
+        if (result == LVERR_OK)
             _bytesWritten = 0;
-        }
+        return result;
     }
 
 public:

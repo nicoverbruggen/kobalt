@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include "crsetup.h"
 
 #include <stdlib.h>
@@ -78,7 +79,10 @@ static int setSplitBeforeAlways(int flags)
 int scaleForRenderDPI( int value ) {
     // if gRenderDPI == 0 or 96, use value as is (1px = 1px)
     if (gRenderDPI && gRenderDPI != BASE_CSS_DPI) {
-        value = value * gRenderDPI / BASE_CSS_DPI;
+        // Blaze: a very large intrinsic image size wrapped to a negative one here.
+        const long long scaled = (long long)value * gRenderDPI / BASE_CSS_DPI;
+        const long long limit = std::numeric_limits<int>::max() / 2;
+        value = (int)( scaled > limit ? limit : scaled < -limit ? -limit : scaled );
     }
     return value;
 }
@@ -208,7 +212,7 @@ public:
     ldomNode * elem;
     LVPtrVector<CCRTableCell> cells;
     CCRTableRowGroup * rowgroup;
-    LVRendPageContext * single_col_context; // we can add cells' lines instead of full rows
+    std::unique_ptr<LVRendPageContext> single_col_context;
     CCRTableRow() : index(0)
     , height(0)
     , baseline(0)
@@ -218,8 +222,24 @@ public:
     , linkindex(-1)
     , elem(NULL)
     , rowgroup(NULL)
-    , single_col_context(NULL)
     { }
+
+    // Blaze: full-page sizing can replace the recorded cell lines with one
+    // line for the entire row. Keep their note references on the new line.
+    void keepCellLinks()
+    {
+        if (!single_col_context)
+            return;
+        if (auto *lines = single_col_context->getLines()) {
+            for (int i = 0; i < lines->length(); ++i) {
+                if (auto *notes = lines->get(i)->getLinks()) {
+                    for (int j = 0; j < notes->length(); ++j)
+                        links.add(notes->get(j)->getId());
+                }
+            }
+        }
+        single_col_context.reset();
+    }
 };
 
 class CCRTableRowGroup {
@@ -896,6 +916,13 @@ public:
                 }
             };
             // Each cell is responsible for drawing its borders.
+            int max_rowspan = 1;
+            for (int ri = 0; ri < rows.length(); ri++) {
+                for (int ci = 0; ci < rows[ri]->cells.length(); ci++) {
+                    if (rows[ri]->cells[ci]->rowspan > max_rowspan)
+                        max_rowspan = rows[ri]->cells[ci]->rowspan;
+                }
+            }
             for (i=0; i<rows.length(); i++) {
                 for (j=0; j<rows[i]->cells.length(); j++) {
                     CCRTableCell * cell = (rows[i]->cells[j]);
@@ -995,7 +1022,12 @@ public:
                     int cell_col_end = cell_col_start + cell->colspan;
                     int cell_row_start = cell->row->index;
                     int cell_row_end = cell_row_start + cell->rowspan;
-                    for (int ni = 0; ni < rows.length(); ni++) {
+                    // Blaze: a neighbour starts at most max_rowspan rows above this cell.
+                    // A search of all rows for every cell takes quadratic time.
+                    int first_neighbour_row = cell_row_start - max_rowspan;
+                    if (first_neighbour_row < 0)
+                        first_neighbour_row = 0;
+                    for (int ni = first_neighbour_row; ni < rows.length() && ni < cell_row_end; ni++) {
                         for (int nj = 0; nj < rows[ni]->cells.length(); nj++) {
                             CCRTableCell * neighbour = rows[ni]->cells[nj];
                             if (!neighbour->elem || neighbour == cell)
@@ -1921,7 +1953,7 @@ public:
                                 widows = (int)(elem_style->widows) - (int)(css_orphans_widows_1) + 1;
                                 // We use a LVRendPageContext that gathers links by line,
                                 // so we can transfer them line by line to the upper/main context
-                                row->single_col_context = new LVRendPageContext(NULL, context.getPageHeight());
+                                row->single_col_context = std::make_unique<LVRendPageContext>(nullptr, context.getPageHeight());
                                 row->single_col_context->AddLine(0, padding_top, RN_SPLIT_AFTER_AVOID);
                             }
                             int count = txform->GetLineCount();
@@ -1988,17 +2020,20 @@ public:
                         // Except when table is a single column, and we can just
                         // transfer lines to the upper context.
                         LVRendPageContext * cell_context;
+                        // Blaze: a stopped layout unwinds through the cell.
+                        std::unique_ptr<LVRendPageContext> owned_cell_context;
                         int rendflags = rend_flags;
                         if ( is_single_column ) {
-                            row->single_col_context = new LVRendPageContext(NULL, context.getPageHeight());
-                            cell_context = row->single_col_context;
+                            row->single_col_context = std::make_unique<LVRendPageContext>(nullptr, context.getPageHeight());
+                            cell_context = row->single_col_context.get();
                             // We want to avoid negative margins (if allowed in global flags) and
                             // going back the flow y, as the transfered lines would not reflect
                             // that, and we could get some small mismatches and glitches.
                             rendflags &= ~BLOCK_RENDERING_ALLOW_NEGATIVE_COLLAPSED_MARGINS;
                         }
                         else {
-                            cell_context = new LVRendPageContext( NULL, context.getPageHeight(), 0, false );
+                            owned_cell_context.reset( new LVRendPageContext( NULL, context.getPageHeight(), 0, false ) );
+                            cell_context = owned_cell_context.get();
                         }
                         // We request renderBlockElement() to give us back the baseline
                         // of the block as expected for tables
@@ -2031,7 +2066,6 @@ public:
                                     row->links.add( link_ids->at(n) );
                                 }
                             }
-                            delete cell_context;
                         }
                     }
                     // RenderRectAccessor needs to be updated after the call
@@ -2192,6 +2226,10 @@ public:
             if ( wanted > used ) {
                 // Cell lines were measured before vertical alignment. Keep
                 // the expanded row together instead of using those old offsets.
+                if ( is_single_column ) {
+                    for (int row = 0; row < nb_rows; ++row)
+                        rows[row]->keepCellLinks();
+                }
                 is_single_column = false;
                 int extra = wanted - used;
                 for (i=0; i<nb_rows; i++)
@@ -2529,7 +2567,7 @@ public:
             // Cleanup rows' LVRendPageContext
             for ( i=0; i<rows.length(); i++ ) {
                 if ( rows[i]->single_col_context ) {
-                    delete rows[i]->single_col_context;
+                    rows[i]->single_col_context.reset();
                 }
             }
         }
@@ -3107,6 +3145,17 @@ bool is_length_relative_unit(css_length_t val)
 }
 
 #define DUMMY_IMAGE_SIZE 16
+// Blaze: an intrinsic dimension can round to zero. It provides no usable ratio.
+// A side can be millions of pixels, so multiply in 64 bits and keep the result in range.
+static int imageSideFromRatio(int size, int side, int base)
+{
+    if ( base == 0 )
+        return 0;
+    const lInt64 scaled = (lInt64)size * side / base;
+    const lInt64 limit = std::numeric_limits<int>::max() / 2;
+    return (int)( scaled > limit ? limit : scaled < -limit ? -limit : scaled );
+}
+
 bool getStyledImageSize( ldomNode * enode, int & img_width, int & img_height, int container_width, int container_height, bool enforce_page_constraints ) {
     // We expect the <img>, <object>, <embed>, <svg> HTML/EPUB elements or the <image> FB2/SVG element
     if ( !enode->isImage() )
@@ -3314,11 +3363,11 @@ bool getStyledImageSize( ldomNode * enode, int & img_width, int & img_height, in
                 // If we have both, reduce one or the other to keep aspect ratio
                 if ( width * native_height > height * native_width ) {
                     // width too large, reduce it to keep aspect ratio
-                    width = height * native_width / native_height;
+                    width = imageSideFromRatio(height, native_width, native_height);
                 }
                 else {
                     // height too large, reduce it to keep aspect ratio
-                    height = width * native_height / native_width;
+                    height = imageSideFromRatio(width, native_height, native_width);
                 }
             }
         }
@@ -3371,7 +3420,7 @@ bool getStyledImageSize( ldomNode * enode, int & img_width, int & img_height, in
             w = width;
         }
         else { // We have a height but no width: get width to keep aspect ratio
-            w = height * native_width / native_height;
+            w = imageSideFromRatio(height, native_width, native_height);
         }
         // Ensure widths constraints
         if ( max_width >= 0 && w > max_width)
@@ -3383,7 +3432,7 @@ bool getStyledImageSize( ldomNode * enode, int & img_width, int & img_height, in
             h = height;
         }
         else { // We have computed a width: get height to keep aspect ratio
-            h = w * native_height / native_width;
+            h = imageSideFromRatio(w, native_height, native_width);
         }
         // Ensure heights constraints
         // https://www.w3.org/TR/CSS21/visudet.html#min-max-heights says that when
@@ -3395,7 +3444,7 @@ bool getStyledImageSize( ldomNode * enode, int & img_width, int & img_height, in
         if ( max_height >= 0 && h > max_height) {
             h = max_height;
             if ( width < 0 ) {
-                w = h * native_width / native_height;
+                w = imageSideFromRatio(h, native_width, native_height);
                 if ( max_width >= 0 && w > max_width)
                     w = max_width;
                 if ( w < min_width )
@@ -3405,7 +3454,7 @@ bool getStyledImageSize( ldomNode * enode, int & img_width, int & img_height, in
         if ( h < min_height ) {
             h = min_height;
             if ( width < 0 ) {
-                w = h * native_width / native_height;
+                w = imageSideFromRatio(h, native_width, native_height);
                 if ( max_width >= 0 && w > max_width)
                     w = max_width;
                 if ( w < min_width )
@@ -3426,13 +3475,13 @@ bool getStyledImageSize( ldomNode * enode, int & img_width, int & img_height, in
         // We follow them literally without thinking too much
         if ( max_width >= 0 && w > max_width ) {
             if ( max_height >= 0 && h > max_height ) {
-                if (max_width <= max_height * w / h ) { // rule 5
-                    int h2 = max_width * h / w;
+                if (max_width <= imageSideFromRatio(max_height, w, h) ) { // rule 5
+                    int h2 = imageSideFromRatio(max_width, h, w);
                     h = h2 > min_height ? h2 : min_height;
                     w = max_width;
                 }
                 else { // rule 6
-                    int w2 = max_height * w / h;
+                    int w2 = imageSideFromRatio(max_height, w, h);
                     w = w2 > min_width ? w2 : min_width;
                     h = max_height;
                 }
@@ -3442,7 +3491,7 @@ bool getStyledImageSize( ldomNode * enode, int & img_width, int & img_height, in
                 h = min_height;
             }
             else { // rule 1 (similar to rule 5)
-                int h2 = max_width * h / w;
+                int h2 = imageSideFromRatio(max_width, h, w);
                 h = h2 > min_height ? h2 : min_height;
                 w = max_width;
             }
@@ -3453,22 +3502,22 @@ bool getStyledImageSize( ldomNode * enode, int & img_width, int & img_height, in
                 h = max_height;
             }
             else { // rule 3 (similar to rule 6)
-                int w2 = max_height * w / h;
+                int w2 = imageSideFromRatio(max_height, w, h);
                 w = w2 > min_width ? w2 : min_width;
                 h = max_height;
             }
         }
         else if ( w < min_width ) {
             if ( h < min_height ) {
-                if (min_width <= min_height * w / h ) { // rule 7
-                    w = min_height * w / h;
+                if (min_width <= imageSideFromRatio(min_height, w, h) ) { // rule 7
+                    w = imageSideFromRatio(min_height, w, h);
                     if ( max_width >= 0 && w > max_width) {
                         w = max_width;
                     }
                     h = min_height;
                 }
                 else { // rule 8
-                    h = min_width * h / w;
+                    h = imageSideFromRatio(min_width, h, w);
                     if ( max_height >= 0 && h > max_height) {
                         h = max_height;
                     }
@@ -3476,7 +3525,7 @@ bool getStyledImageSize( ldomNode * enode, int & img_width, int & img_height, in
                 }
             }
             else { // rule 2 (similar to rule 8)
-                h = min_width * h / w;
+                h = imageSideFromRatio(min_width, h, w);
                 if ( max_height >= 0 && h > max_height) {
                     h = max_height;
                 }
@@ -3484,7 +3533,7 @@ bool getStyledImageSize( ldomNode * enode, int & img_width, int & img_height, in
             }
         }
         else if ( h < min_height ) { // rule 4 (similar to rule 7)
-            w = min_height * w / h;
+            w = imageSideFromRatio(min_height, w, h);
             if ( max_width >= 0 && w > max_width) {
                 w = max_width;
             }

@@ -401,6 +401,64 @@ Blaze keeps the original family list across inheritance. Generic family mappings
 
 ## Bug fixes
 
+### Copying and growing DOM name tables can access invalid memory
+
+Clearing a name table frees its entries. The copy constructor then scans the full name-index capacity, which can contain freed entries, and clones each live entry separately for its two indexes. Blaze clones only the live entries and shares each copy between the indexes.
+
+Adding names or loading a larger cached table used `realloc` on arrays allocated by `new[]`. Growing near the end of the 16-bit ID range also wrapped the array capacity. Blaze allocates replacement arrays with the same allocator and uses a wider capacity. The existing `IMAP` cache format and its accepted ID range stay the same.
+
+AddressSanitizer reported use after free after clearing and copying a table, an allocation mismatch on ordinary growth, and a bus error when adding ID 65521. The [document cache test](../../../tests/model/document_cache.cpp) checks copy ownership, growth and cache loading.
+
+**Code:** `LDOMNameIdMap` in [lstridmap.cpp](crengine/src/lstridmap.cpp).
+
+**Upstream:** reproduced all three failures against `a459d926`.
+
+### A forward seek in a deflated ZIP member reads outside its buffer
+
+**Summary:** `LVZipDecodeStream::Seek` leaves the position after the decoded bytes, and the next read copies a negative length.
+
+For a target after the decoded bytes, `Seek` asked `skip()` for the distance from `total_out`. `skip()` counts from the start of the output buffer, which `total_out` already includes, so it stopped one buffer early. Blaze passes the distance from the start of the buffer.
+
+Reproduced in Blaze through the engine's archive stream: read 10 bytes of a 40,000-byte member, seek to byte 16,394, read again. AddressSanitizer reported `negative-size-param: (size=-15)` in `LVZipDecodeStream::Read`, and an ordinary build crashed. The [EPUB compatibility test](../../../tests/model/epub_compatibility.cpp) seeks to three such positions. Kobalt reads books through its own ZIP reader, so no reader path uses this stream.
+
+**Code:** `LVZipDecodeStream::Seek` in [lvstream.cpp](crengine/src/lvstream.cpp).
+
+**Upstream:** the same call is present at `a459d926` by source inspection.
+
+### An empty MathML script element crashes the width measurement
+
+**Summary:** `<msup/>`, `<msub></msub>` and other script elements without children read the first cell of an empty table.
+
+`MathML_fixupTableLayoutForRenderedWidths` reorders the measured cells of a script element and starts with `table[0][0]`. An element without children has no row or no cell. Blaze returns early for such a table. Scripts nested past Blaze's element depth limit reach the same code, because the innermost one is left empty.
+
+Reproduced in Blaze: `<math><msup/></math>` in a chapter crashed while the book was laid out. The [EPUB compatibility test](../../../tests/model/epub_compatibility.cpp) lays out six such elements and 40 nested scripts.
+
+**Code:** `MathML_fixupTableLayoutForRenderedWidths` in [mathml_table_ext.h](crengine/src/mathml_table_ext.h).
+
+**Upstream:** the same access is present at `a459d926` by source inspection.
+
+### An empty MathML string quote never finishes parsing
+
+**Summary:** `<ms lquote="">` replaces the empty string in a loop that has no end.
+
+`getMathMLAdjustedText` escapes the quote characters inside an `<ms>` string with `while ( mtext.replace( lquote, … ) )`. An empty quote is valid MathML, and the empty string is found at position 0 every time. The chapter never finished parsing and the string kept growing. Blaze skips the escaping for an empty quote. It also escapes the right quote with the right quote; upstream uses the left one there.
+
+Reproduced in Blaze: opening a chapter with `<ms lquote="">text</ms>` was still running after 10 seconds. The [EPUB compatibility test](../../../tests/model/epub_compatibility.cpp) opens three such strings.
+
+**Code:** `MathMLHelper::getMathMLAdjustedText` in [mathml.cpp](crengine/src/mathml.cpp).
+
+**Upstream:** the same loops are present at `a459d926` by source inspection.
+
+### A zero intrinsic image dimension cannot supply an aspect ratio
+
+An SVG dimension can round to zero in the raster viewport. `getStyledImageSize` divided by that dimension when deriving an automatic size. Blaze returns zero for a side whose ratio has a zero base, in the SVG sizing and in the CSS sizing rules. Explicit dimensions and constraints still apply.
+
+Reproduced in Blaze with integer checks enabled: an SVG with `width='0.4'` in an `img` with `width:100px` divided by zero. The [image proportions test](../../../tests/model/image_proportions.cpp) lays out such an SVG with a thin width and with a thin height.
+
+**Code:** `imageSideFromRatio` and `getStyledImageSize` in [lvrend.cpp](crengine/src/lvrend.cpp).
+
+**Upstream:** the same divisions are present at `a459d926` by source inspection.
+
 ### Obfuscated fonts fail when the identifier contains whitespace
 
 **Summary:** the IDPF font obfuscation key keeps whitespace inside the unique identifier, so the embedded fonts do not load.
@@ -424,6 +482,28 @@ Reproduced in stock KOReader with two control EPUBs. In the first, the image are
 **Code:** the `Blaze:` comment near `lunasvgGetImageSource` in [lvimg.cpp](crengine/src/lvimg.cpp).
 
 **Upstream:** present upstream.
+
+### UTF-16 separates supplementary characters into two values
+
+The UTF-16 decoders pass each 16-bit unit to the document as a separate Unicode value. Blaze combines a high and low surrogate into one code point in either byte order. If a buffer ends between the units, the decoder waits for the remaining bytes, including when a stream returns a short read. A byte-limited read leaves an incomplete pair for the next read. Seeking now fills the buffer with the bytes actually read before decoding the requested range.
+
+Reproduced through EPUB import and document search. The UTF-8 edition found the same text that the UTF-16 editions missed. The [EPUB compatibility test](../../../tests/model/epub_compatibility.cpp) checks search in both UTF-16 byte orders. Document cache format version 21 refreshes already parsed books.
+
+**Code:** `LVTextFileBase::ReadChars`, `LVTextFileBase::fillCharBuffer` and `LVFileParserBase::Seek` in [lvxml.cpp](crengine/src/lvxml.cpp).
+
+**Upstream:** the same separate-unit decoding and seek buffer-length assumption are present at `a459d926` by source inspection.
+
+### Short and offset interlaced GIF frames lose rows
+
+**Summary:** the GIF decoder can emit a row outside the screen or emit the same row twice.
+
+`LVGifFrame::Draw` advances through interlace passes as it emits screen rows. A pass whose first row is outside the frame still gets used, and frame offsets do not affect the emitted row index. Blaze walks the four passes over frame rows, skips empty passes, and adds the frame's top offset. Rows outside the frame are filled with the background.
+
+Reproduced with a bounded receiver on Blaze's inherited decoder. A 4 × 3 frame emitted rows 0, 4 and 2. An offset frame in a 4 × 5 screen emitted row 1 twice and missed row 3. The fixtures in [tests/model/epub_compatibility.cpp](../../../tests/model/epub_compatibility.cpp) check that every row arrives once and has the expected pixels.
+
+**Code:** `LVGifFrame::Draw` in [lvimg.cpp](crengine/src/lvimg.cpp).
+
+**Upstream:** the same loop is present at `a459d926` by source inspection.
 
 ### Page breaks inside a multi-page inline box
 
@@ -477,6 +557,34 @@ Reproduced: decoding a 512 × 512 PNG cut in half leaked about 1 MB on each atte
 
 **Upstream:** present upstream.
 
+### A document cache reports success after a short header write
+
+`CacheFile::writeIndex` discards the result of its final header write and clears the pending index update. `flush` then clears the dirty flag and reports success. If the header still points to an old index, the next reader can see a clean file with missing or stale blocks. The opposite transition has a related failure. `write` can change a block after the write that should have marked its file dirty fails. Blaze checks each header write and keeps the pending state so the same save can retry.
+
+Reproduced with a stream that shortens one header write. The save reported success even though the header still had no index, or the write changed a block while the file was still marked clean. A partial header write or a failed sync can leave the file marked clean even if the save returns failure. The next mutation now marks the file dirty again before changing a block. Reopening an empty cache also restores its clean flag before its first write. The tests retry each failed write and reopen the correct block data.
+
+Reproduced a second failure by partially overwriting a block and then retrying its original bytes. The old size and hash still matched the retry, so the cache skipped the write and reopened with a checksum error. A short write of the padding after the block could also report success. Blaze requires a complete rewrite after a failed block write and keeps the cache dirty while a block still needs a retry.
+
+Growing a data block can also free a sector that the index writer then takes for itself. If the index snapshot was taken before that allocation, reopening still lists the sector as free. A later write can overwrite it. Reproduced by growing a block, saving, reopening, and adding a new block. Blaze reserves the index location before taking the snapshot and rejects older snapshots that disagree with the header.
+
+The parsed cache uses `LVBlockWriteStream`. Its flush and eviction paths discarded a block after a failed write, so a later retry lost the bytes. Its final flush also ignored errors from the underlying stream. Reproduced with failed writes, short writes that returned success, and a failed sync. Blaze keeps the dirty block until its complete write succeeds and returns seek, write, and sync errors to the cache. An injected file sync failure also confirmed that automatic sync dropped the error. It now reports the failure to the writer, and the retry attempts the sync again. Appending a zero byte exactly at the end of a cached block also failed to grow the file. The regression flushes and reads back that byte.
+
+The [document cache test](../../../tests/model/document_cache.cpp) runs these cases through `ldomDocCache::koblazeCacheWriteFailureChecks` and through a stream that fails on request.
+
+**Code:** `CacheFile::setDirtyFlag`, `CacheFile::write`, `CacheFile::writeIndex`, `CacheFile::readIndex` and `CacheFile::flush` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp). `LVBlockWriteStream` and `LVFileStream::Flush` in [lvstream.cpp](crengine/src/lvstream.cpp), `LVNamedStream::handleAutoSync` in [lvstream.h](crengine/include/lvstream.h).
+
+**Upstream:** present upstream.
+
+### The style fingerprint misses the final element at a node-part boundary
+
+The element count stores the highest allocated slot. The style scan rounded that index up to a part count, so it missed the final element when that element occupied the first slot of a new part. The same bound skipped that element when restoring a font, dropping cached style and font indices, validating the document, and counting final blocks. Blaze includes the slot in all five passes.
+
+Reproduced with a live element in slot 4096. Changing that element from `display: block` to `display: inline` invalidated the saved node hash but recomputed the same fingerprint. The loaded-style pass left its font unset, the validator accepted the missing style and font, and the final-block count missed it. The [document cache test](../../../tests/model/document_cache.cpp) covers the final slot across these passes. The parsed-book format stays compatible. A changed style fingerprint rebuilds the affected saved layout, and rendering policy version 26 refreshes Kobalt's derived layout caches.
+
+**Code:** `tinyNodeCollection::calcStyleHash` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
+
+**Upstream:** the same part-count calculation is present in the five passes at `a459d926` by source inspection.
+
 ### The cache index is rewritten only when its length changes
 
 **Summary:** `cr3cache.inx` keeps an old file order and old sizes when the new index has the same length.
@@ -488,6 +596,14 @@ The index is written again only when a new cache file changes its length. Until 
 Reproduced: create caches for A and then B, close, open A again, close. Upstream's index still lists B first. With Blaze's change, A is first.
 
 **Code:** `writeIndex` and `readIndex` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
+
+**Upstream:** present upstream.
+
+### A new contents root has an unset page-number field
+
+The contents root uses its percentage field to record which pagination produced its page numbers. Its constructor now initializes the field to zero, which marks the page numbers as needing calculation. The pinned upstream constructor leaves it unset, and the serializer reads it. The [document cache test](../../../tests/model/document_cache.cpp) reproduced the unset value in a newly constructed root.
+
+**Code:** `LVTocItem(ldomDocument *)` in [lvtinydom.h](crengine/include/lvtinydom.h).
 
 **Upstream:** present upstream.
 
@@ -522,6 +638,8 @@ Kobalt's regression is [tests/model/image_proportions.cpp](../../../tests/model/
 **Summary:** with `border-collapse`, a border that is set only on the right or bottom of an inner cell disappears.
 
 Upstream compares each cell edge only with the row, the row group and the table. It does not compare it with the adjacent cell. Then it removes the right and bottom borders of every cell that is not on the right or bottom edge of the table, so that each shared edge is drawn once. A border that only the left cell or the upper cell sets is lost. Upstream also ignores `border-style: hidden` and columns. Blaze also compares adjacent cells, columns and column groups, gives `hidden` priority, then the width, then the owner (cell, row, row group, column, column group, table), as in CSS 2.1. Because a cell now reads its neighbours' original styles, Blaze writes the new styles after the loop. The same code also maps borders for vertical text, which upstream does not need.
+
+The comparison with adjacent cells searches only the rows that can hold a neighbour: the rows of the cell and as many rows above it as the largest row span in the table. A search of every row for every cell took 2.5 seconds for a table of 8000 rows on a Mac, with no point where a stop request could end it. It now takes about 0.1 seconds.
 
 **Code:** `collapse_border` and the cell pass after it in [lvrend.cpp](crengine/src/lvrend.cpp).
 
@@ -601,6 +719,58 @@ When the renderer records footnote links for the page splitter, it takes the tex
 
 **Upstream:** present upstream.
 
+### Legacy HTML font sizes can wrap at either limit
+
+`<font size="-4">` used unsigned subtraction and selected the largest size. Large decimal values could also wrap to a small size. Blaze bounds the magnitude while reading the digits, applies the relative adjustment as a signed value, and clamps the result to the [legacy font size range](https://html.spec.whatwg.org/multipage/rendering.html#rules-for-parsing-a-legacy-font-size).
+
+Reproduced with a live style declaration. The [native CSS test](../../../tests/model/css_class_index.cpp) checks the computed size, and rendering policy version 26 rebuilds layouts that may have used the wrapped value.
+
+**Code:** `apply_cr_apply_func` in [lvstsheet.cpp](crengine/src/lvstsheet.cpp).
+
+**Upstream:** the same unsigned digit accumulation and relative subtraction are present at `a459d926` by source inspection.
+
+### Changing the fallback list leaves the next font cached
+
+A font can cache its first fallback and its next fallback when the font itself is used as a substitute. Changes to the fallback list or adjusted sizing now clear both cached lookups, including known misses. Font wrappers forward those resets to the wrapped face.
+
+Reproduced with a live fallback font. A glyph kept its old advance after replacing the next font or changing adjusted sizing. A cached miss also skipped a newly added fallback, and a small-caps face kept its old primary fallback. The [shaping test](../../../tests/model/fast_shaping.cpp) covers these cases. Rendering policy version 26 rebuilds saved layouts that may contain the old metrics.
+
+**Code:** `LVFreeTypeFontManager::clearInstanceFallbacks` and `LVFontProxy` in [lvfntman.cpp](crengine/src/lvfntman.cpp).
+
+**Upstream:** both setters clear only the first fallback, and the font wrapper lacks reset forwarding, at `a459d926` by source inspection.
+
+### Individual border corners drop the second radius
+
+An individual corner accepts a horizontal radius followed by an optional vertical radius. The parser used the horizontal radius for both dimensions when the values were separated by a space, and `@supports` rejected the declaration. Blaze reads the second value and continues to accept the previous slash form. Document cache format version 21 refreshes stored styles. [CSS Backgrounds and Borders, §4.1](https://www.w3.org/TR/css-backgrounds-3/#corner-radii)
+
+Reproduced with the declaration compiler. The [native CSS test](../../../tests/model/css_class_index.cpp) checks the computed radii and `@supports`.
+
+**Code:** `LVCssDeclaration::parse` in [lvstsheet.cpp](crengine/src/lvstsheet.cpp).
+
+**Upstream:** the same slash-only condition is present at `a459d926` by source inspection.
+
+### Large CSS numbers wrap
+
+**Summary:** a length of 8388608 or more wraps, so `width: 16777217px` computes to 1px.
+
+`parse_number_value` collects the digits in an `int` and stores the value times 256. Both steps overflow for large numbers. `8388608px` became a negative length and `16777216px` became zero. Blaze stops the number at the largest value that fits.
+
+Reproduced in Blaze: a `div` with `width: 8388608px` and a background was 1 pixel wide where a width of 300px filled the page. The [native CSS test](../../../tests/model/css_class_index.cpp) checks the computed lengths.
+
+**Code:** `parse_number_value` in [lvstsheet.cpp](crengine/src/lvstsheet.cpp).
+
+**Upstream:** the same arithmetic is present at `a459d926` by source inspection.
+
+### Recursive font fallback overwrites the active shaping run
+
+**Summary:** a fallback can reuse the same cached face while the outer run still needs its HarfBuzz buffer.
+
+When IBM Plex Sans shapes `AشB`, a chain containing the same face can re-enter it to shape the Arabic character. In the previous Blaze build, the nested call changed the outer buffer's script to Arabic. The trailing Latin glyph then lost its SVG spacing adjustment. This also happened when a third face came first in the fallback chain. Each recursive call now uses its own HarfBuzz buffer and restores the caller's buffer on return. The normal path continues to reuse its buffer. The [shaping test](../../../tests/model/fast_shaping.cpp) checks widths, raster pixels and SVG adjustment flags.
+
+**Code:** `HarfBuzzBufferScope` in [lvfntman.cpp](crengine/src/lvfntman.cpp).
+
+**Upstream:** present upstream. The pinned source uses one buffer per face, re-enters the cached face through fallback, and reads the buffer script again after the nested call. This was confirmed by reading; the regression was reproduced in Blaze.
+
 ### Drawing reads an unset word index
 
 **Summary:** `LFormattedText::Draw` can read `lastWordSrcIndex` before it is set.
@@ -623,7 +793,115 @@ We checked that `GetFallbackFont` returns the main font object itself when the m
 
 **Upstream:** present upstream.
 
+### The GIF decoder leaks its color table when a source is decoded again
+
+`LVGifImageSource::DecodeFromBuffer` allocated the global color table on each decode and freed only the last one. Decoding one source 1000 times lost 999 tables in the macOS leak checker. Blaze frees the previous table first. The engine makes a new source for each image lookup, so a book did not show the leak.
+
+**Code:** `LVGifImageSource::DecodeFromBuffer` in [lvimg.cpp](crengine/src/lvimg.cpp).
+
+**Upstream:** the same allocation is present at `a459d926` by source inspection.
+
+### Expanding a full-page table drops its footnotes
+
+A single-column table initially records its footnote references on the lines in each cell. When full-page sizing grows the rows, the page splitter receives whole rows instead of those lines. The expanded rows now retain the references from their recorded lines. Each row also owns its temporary line context, so changing how the row is split cannot leave the context allocated.
+
+Reproduced by laying out a full-page single-column table in an EPUB, in the [layout interrupt test](../../../tests/model/layout_interrupt.cpp). Its note in the next spine item disappeared from the page notes, while the unexpanded table retained it. Rendering policy version 26 rebuilds the affected layouts.
+
+**Code:** `CCRTable::renderCells` in [lvrend.cpp](crengine/src/lvrend.cpp).
+
+**Upstream:** the full-page table expansion is specific to Blaze. The recorded revision `a459d926` does not switch the row split mode after recording the cell lines.
+
+### Page continuations lose their writing mode
+
+**Summary:** a page that starts with a line moved from the previous page, or with the rest of a sliced line, has no writing mode.
+
+The splitter resets the page mode when it flushes a page. A line that then moves to the new page intact, or the rest of a line taller than a page, did not set the mode again, so the new page kept `css_wm_inherit`. Blaze records the mode of that line on the receiving page. A discarded margin does not set the mode. Rendering policy version 26 refreshes cached page metadata.
+
+Reproduced with lines given straight to the page splitter. A vertical line of 250 pixels on pages of 100 gave three pages, and the second and third had no mode. The trial in the [layout interrupt test](../../../tests/model/layout_interrupt.cpp) runs when `KOBALT_PAGE_SPLITTER_EXPECT` is set.
+
+**Code:** `PageSplitState2::addLinesToPage` in [lvpagesplitter.cpp](crengine/src/lvpagesplitter.cpp).
+
+**Upstream:** not upstream. The per-page writing mode is a Blaze feature.
+
 ## Hardening
+
+### A GIF can make the decoder write and read outside its buffers
+
+**Summary:** the GIF decoder trusts the LZW code size, the end of the image data and the length of an extension.
+
+The LZW code size comes from the file. `CLZWDecoder::Init` fills three tables of 4096 entries up to `(1 << size) + 1`, so a code size of 12 or more writes past them on the stack. A code has at most 12 bits, and Blaze rejects a frame with a code size above 11.
+
+The loop that sizes the image data accepts data blocks that end exactly at the end of the file, with no terminator. The loop that copies them had no bound and read the byte after the buffer. A value other than zero there continued the copy past the end of both buffers. Blaze stops the copy at the end of the file and keeps the complete data.
+
+A graphic control extension was read at fixed offsets up to six bytes after its introducer. Blaze reads the transparent color only when those bytes are in the buffer.
+
+After a clear code the decoder accepted the next free code as the first data code. That code has no table entry yet, and the tables are members of a decoder on the stack that nothing clears. The decoder followed whatever links the stack held, up to an index far outside the tables. Blaze accepts only a code that is in the table there.
+
+Reproduced in Blaze with AddressSanitizer: a stack overflow write in `CLZWDecoder::Decode` for code sizes 12 and 20, also from an `<img>` in a book chapter, a read after the buffer for the missing terminator and for a file that ends with `!`, and a read outside the decoder for the code without an entry. That last file also decoded to different pixels for different stack contents in an ordinary build. The [EPUB compatibility test](../../../tests/model/epub_compatibility.cpp) holds the four files. Only an instrumented engine reports the two reads after the buffer.
+
+**Code:** `LVGifFrame::DecodeFromBuffer`, `LVGifImageSource::DecodeFromBuffer` and `CLZWDecoder::Decode` in [lvimg.cpp](crengine/src/lvimg.cpp).
+
+**Upstream:** the same code is present at `a459d926` by source inspection.
+
+### A very large SVG size overflows and reaches the rasterizer
+
+**Summary:** an SVG with an intrinsic size above about 7 million pixels becomes a negative size, then a 65535 pixel one.
+
+`scaleForRenderDPI` multiplies the intrinsic size by the render density in 32 bits. At 300 dpi the result wraps to a negative number. The text formatter stores the size in 16 bits, and the image is drawn at 65535 by 65535. LunaSVG then writes outside its bitmap. With a large `viewBox` and no size, the same overflow gives an image 1 pixel wide and 65535 high, which adds about 86 blank pages.
+
+A size that fits in an int still overflows when two sides are multiplied. The text formatter's `resizeImage` multiplies the page height by the image width to keep the ratio. For an image of 3125000 by 1562500 and a page height of 730, the product passes 2^31. The result depends on the compiler: a plain `-O3` build gave 504 by 252, the same build with AddressSanitizer gave -1288 by 730, and the image was not drawn. The CSS sizing rules in `getStyledImageSize` multiply sides the same way.
+
+Blaze reduces an intrinsic SVG size above one million pixels, both sides together, does the density scaling in 64 bits with a limit, and refuses to rasterize a size that is not positive or is above 64 megapixels. `resizeImage` and the ratio helper in `getStyledImageSize` multiply in 64 bits.
+
+Reproduced in Blaze: `<img>` with an SVG of 1e8 by 1e8 crashed in `lunasvg::Document::renderToBitmap` when the page was painted, and an inline SVG with `viewBox="0 0 20037508 10018754"` turned 7 pages into 94. The [EPUB compatibility test](../../../tests/model/epub_compatibility.cpp) paints both, and checks that the map is drawn at the column width.
+
+**Code:** `scaleForRenderDPI` and `getStyledImageSize` in [lvrend.cpp](crengine/src/lvrend.cpp), `resizeImage` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp), `LVSvgImageSource::LoadSVGDocument` and `LVSvgImageSource::Decode` in [lvimg.cpp](crengine/src/lvimg.cpp).
+
+**Upstream:** the 32-bit scaling and the cast are present at `a459d926` by source inspection. So are the 32-bit products in `resizeImage` and in the `getStyledImageSize` sizing rules. Rendering at the target size is a Blaze change.
+
+### Deeply nested elements overflow the stack
+
+**Summary:** the document writers create elements at any depth, and layout and drawing call themselves once for each level.
+
+Each level of block elements uses about 1.4 KB of stack in a 64-bit ARM build (`DrawDocument`) and about 1.1 KB in the 32-bit Kobo build (`renderBlockElementEnhanced`). An inline-block uses about 4.5 KB. A secondary thread on macOS has 524 KB, which is about 340 levels of `div`.
+
+Blaze stops creating elements at `MAX_ELEMENT_DEPTH`, 56 levels. A deeper tag creates no element: its attributes are dropped, and its text and children go to the deepest element. The matching end tag is counted and dropped too. The deepest element must accept text, or the parser would drop that text. A table or a row at the limit therefore still gets its row and its cell.
+
+The limit is below `MAX_DOM_LEVEL`, 64, on purpose. `ldomXPointerEx` holds at most that many levels, and search and other code that walks the tree with it do not reach text below it. With 56 levels the text of the deepest element stays in reach, with room for a few boxes that layout adds. Layout wraps each float and each inline-block in a box of its own. A chain of more than about 30 of those is still deeper than 64 levels after layout: Blaze draws its text, and search does not find it.
+
+Reproduced in Blaze: a chapter with 10,000 nested `div`, `span`, list or table elements stopped on the guard page of a 512 KB stack. With the limit the same chapters use at most 104 KB, and 256 KB for inline-blocks. The [EPUB compatibility test](../../../tests/model/epub_compatibility.cpp) runs them on such a stack, prints the stack that each one used and searches for the deepest text.
+
+**Code:** `ldomDocumentWriter::OnTagOpen` and `ldomDocumentWriterFilter::OnTagOpen` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp), `MAX_ELEMENT_DEPTH` in [lvtinydom.h](crengine/include/lvtinydom.h).
+
+**Upstream:** the writers at `a459d926` have no depth limit, by source inspection.
+
+### A document can use up the 16-bit name ids
+
+**Summary:** the counters for new element, attribute and namespace names have 16 bits and no limit.
+
+Unknown names get ids from 512 up. The element name that gets id `0xFFFE` equals the stop tag of the document writer, and closing it calls `Stop()` on a parser that the EPUB importer does not set. After `0xFFFF` the counter wraps, and a new attribute name gets the id of a built-in one, for example `style`. Blaze stops the counters at `0xFFEF`. Every further new name shares that id, so the document opens and built-in names keep their meaning.
+
+The name index was sorted again for each new name. With tens of thousands of names that took 40 seconds on a Mac, and it takes longer with a `qsort` that does not detect sorted input. Blaze inserts a new name at its sorted place.
+
+Reproduced in Blaze with a chapter of 65,100 element names and 65,000 attribute names: a null pointer call in `ldomDocumentWriter::OnTagClose`, and red text from a new attribute that was read as `style`. The [EPUB compatibility test](../../../tests/model/epub_compatibility.cpp) opens that chapter. Only a crafted or broken book does this.
+
+**Code:** `addUnknownName` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp) and `LDOMNameIdMap::AddItem` in [lstridmap.cpp](crengine/src/lstridmap.cpp).
+
+**Upstream:** the same counters and the same sort are present at `a459d926` by source inspection.
+
+### Obfuscated fonts inflate without a limit
+
+**Summary:** an obfuscated font is inflated in full, whatever its size, and the output buffer is copied again for every kilobyte it grows.
+
+The limit for an embedded font checks the size of the member in the archive. `try_buffer_decompress` then inflates it with no limit on the output. It also grows the buffer to an exact size each time, so the copies grow with the square of the output. A 16 KB member of zeros inflated to 16 MB in 1.5 seconds with a peak of 1 GB of memory, and a 65 KB member to 64 MB in 16 seconds with 4 GB. Input that ends inside the stream made the loop grow the buffer without end.
+
+Blaze stops at the embedded font limit and returns the data as it was, which is then not a font. It doubles the buffer when it grows, and it stops when `inflate` reports no progress with room left. The 64 MB case now takes 19 ms.
+
+Reproduced in Blaze through the engine's container stream. In Kobalt, `Publication::inspect` rejects such a book before the engine opens it, because the result is not a font. The [EPUB compatibility test](../../../tests/model/epub_compatibility.cpp) opens a book whose font inflates to 17 MB without that inspection.
+
+**Code:** `try_buffer_decompress` in [epubfmt.cpp](crengine/src/epubfmt.cpp).
+
+**Upstream:** the same loop is present at `a459d926` by source inspection.
 
 ### SVG files that reference each other recurse without end
 
@@ -660,6 +938,18 @@ Reproduced at a smaller scale: a count of 5 million in a 76-byte buffer took 746
 **Code:** `LVRendPageList::deserialize` and `LVRendPageInfo::deserialize` in [lvpagesplitter.cpp](crengine/src/lvpagesplitter.cpp). Blaze's page record has extra fields, so take the checks, not the record layout.
 
 **Upstream:** present upstream.
+
+### Highlight rectangles read before the text for a start without an offset
+
+**Summary:** `ldomXRange::getSegmentRects` reads `nodeText[-1]` when the range starts at a text node pointer that has no offset.
+
+A position such as `…/p[1]/span[1]/text()[1]`, without `.N`, makes a pointer to the text node with offset -1. `getSegmentRects` handles the start of a node only for offset 0, and then checks `nodeText[startOffset]` for a leading space. With -1 that reads the character before the text. Blaze starts such a range at offset 0, so it gets the same rectangles as `text()[1].0`.
+
+Reproduced in Blaze with AddressSanitizer: rectangles for a saved range with that start reported a `heap-buffer-overflow` 4 bytes before the node text in `ldomXRange::getSegmentRects`. The [EPUB compatibility test](../../../tests/model/epub_compatibility.cpp) compares the rectangles of both starts. Only an instrumented engine reports the read. A position without an offset needs damaged or hand-made saved data; we did not try it in KOReader.
+
+**Code:** `ldomXRange::getSegmentRects` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
+
+**Upstream:** the same code is present at `a459d926` by source inspection.
 
 ### Mutable nodes leak when a document is destroyed
 
@@ -792,6 +1082,20 @@ The font classes mark their overrides with `override`, so a changed virtual sign
 **Code:** [lvfntman.cpp](crengine/src/lvfntman.cpp) and [lvstyles.h](crengine/include/lvstyles.h).
 
 **Upstream:** present upstream.
+
+### A stopped layout keeps formatter buffers and table cell contexts
+
+**Summary:** when a layout is stopped by an exception, a text formatter does not release its buffers and a table cell does not delete its page context.
+
+`LVFormatter` releases its buffers at the end of `format()`. Its destructor was empty. A stop that unwinds through `format()` left the flag for the shared static buffers set for the rest of the process, so every later paragraph allocated its buffers, and each later stop in such a place lost about 1.5 KB. The release also depended on which buffers the formatter used last. Blaze records whether a formatter took the static buffers and releases them once, from `format()` or from the destructor.
+
+`CCRTable::renderCells` deleted the page context of a cell after the cell was rendered. A stop inside the cell lost about 1 KB. Blaze holds that context in a `unique_ptr`.
+
+Reproduced in Blaze with the macOS leak checker: 20 stopped layouts lost 160 blocks from `LVFormatter::allocate` and 80 from `CCRTable::renderCells`, and none with the change. The [layout interrupt test](../../../tests/model/layout_interrupt.cpp) checks the flag after a stop inside a paragraph. In Kobalt a stop can reach these places through a flex row inside an inline-block, a float or a table cell, in a chapter that is opened ahead.
+
+**Code:** `LVFormatter::dealloc` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp) and `CCRTable::renderCells` in [lvrend.cpp](crengine/src/lvrend.cpp).
+
+**Upstream:** no exception passes through this code upstream. The change belongs to Blaze's cancellation.
 
 ## How Blaze opens a book in parts
 

@@ -876,6 +876,10 @@ bool parse_number_value( const char * & str, css_length_t & value,
         }
         while (*str>='0' && *str<='9') {
             n = n*10 + (*str - '0');
+            // Blaze: the value is stored times 256 in 32 bits. A larger number wrapped
+            // to a small or negative length.
+            if (n > 8388606)
+                n = 8388606;
             str++;
         }
     }
@@ -5652,16 +5656,17 @@ bool LVCssDeclaration::parse( const char * &decl, bool higher_importance, lxmlDo
             case cssd_border_bottom_left_radius:
                 IF_g_PUSH_LENGTH_AND_break(2, false, css_val_screen_px, 0);
                 {
-                    // Individual corner: accepts 1 or 2 values (h [ '/' v ])
+                    // Two values set horizontal and vertical radii. Keep accepting the legacy slash.
                     css_length_t h, v;
                     if (!parse_number_value( decl, h, true ))
                         break;
+                    const char *afterHorizontal = decl;
                     skip_spaces(decl);
                     if (*decl == '/') {
                         decl++; skip_spaces(decl);
                         if (!parse_number_value( decl, v, true ))
                             break;
-                    } else {
+                    } else if (decl == afterHorizontal || !parse_number_value(decl, v, true)) {
                         v = h; // single value => same for vertical
                     }
                     buf<<(lUInt32) (prop_code | importance | parse_important(decl));
@@ -6032,8 +6037,14 @@ static void apply_cr_apply_func( cr_apply_func_t apply_func, css_style_rec_t * s
                 is_rel_minus = true;
                 str++;
             }
-            unsigned num;
-            if ( parse_integer(str, num) ) {
+            skip_spaces(str);
+            if (*str >= '0' && *str <= '9') {
+                int num = 0;
+                do {
+                    // Magnitudes above 7 all reach the same clamp limit.
+                    num = std::min(7, num * 10 + (*str - '0'));
+                    ++str;
+                } while (*str >= '0' && *str <= '9');
                 // Note: per-specs, any trailing non-digits cause no issue (that is:
                 // size="1" and size="1zz" are both valid and result in the same value)
                 if ( is_rel_plus )

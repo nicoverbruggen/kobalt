@@ -1252,6 +1252,72 @@ void checkOffsetlessRangeStart()
             "An annotation start without an offset changed the rectangles");
 }
 
+// A long run of spine items without pages, or a window beyond the spine, does not open one
+// window per spine item. Turns in both directions cross the run on a secondary thread's stack.
+void checkEmptySpineRun()
+{
+    // Spine item 0 and the last one have text. The ones between have none.
+    const int empty = 300;
+    auto files = test::engineBook(false, empty + 2, 3);
+    for (int i = 2; i <= empty + 1; ++i)
+        files[QString("OEBPS/c%1.xhtml").arg(i)] = test::publisherHtml("");
+    QMap<QString, qint64> sizes;
+    for (auto it = files.cbegin(); it != files.cend(); ++it)
+        sizes[it.key()] = it.value().size();
+    const auto source = std::make_shared<ResourceCache>(
+            files.keys(),
+            [files](const QString &name, const ResourceCache::Sink &sink, QString *) {
+                const auto bytes = files.value(name);
+                return sink(bytes.constData(), bytes.size());
+            },
+            std::make_shared<std::atomic_bool>(false));
+    const auto open = [&](EngineDocument &model, int item) {
+        model.setChapterSlices(25);
+        const QJsonObject window{ { "koblaze_first_spine_item", item },
+                                  { "koblaze_last_spine_item", item } };
+        QString error;
+        require(model.openResources(source, sizes, { 600, 800 }, window, &error),
+                qPrintable(error));
+        require(model.bookFraction() >= 0, "The book did not open as a chapter window");
+    };
+    const auto item = [](EngineDocument &model) { return model.spineItemOf(model.position()); };
+    stackUsedBy(secondaryStack(), [&] {
+        EngineDocument model(test::readerFonts());
+        // The first spine item of the run widens forward to the text after it.
+        open(model, 1);
+        require(model.pages() > 0 && item(model) == empty + 1,
+                "A window in a run of empty spine items did not reach the text after it");
+        // Back across the run, to the end of the first spine item.
+        require(model.turnInWindow(-1) && item(model) == 0,
+                "A turn back did not cross a run of empty spine items");
+        // And forward again.
+        while (item(model) == 0)
+            require(model.turnInWindow(1), "A turn forward stopped before a run of empty items");
+        require(item(model) == empty + 1, "A turn forward did not cross a run of empty items");
+
+        // A window that starts beyond the spine is refused. The shown window stays.
+        QString error;
+        const auto shown = model.position();
+        require(!model.showSpineItems(empty + 1500, empty + 1500, &error) && !error.isEmpty(),
+                "A window beyond the spine was not refused");
+        require(!model.showSpineItems(empty + 1500, empty + 1, &error),
+                "A window that ends before it starts was not refused");
+        require(model.position() == shown && model.pages() > 0,
+                "A refused window changed the shown one");
+        require(!model.goTo(QString("/body/DocFragment[%1]/body/p[1]/text().0").arg(empty + 1500)),
+                "A position beyond the spine was accepted");
+
+        // Without an opening result to report a fallback, opening a window beyond the spine is
+        // refused too.
+        EngineDocument far(test::readerFonts());
+        far.setChapterSlices(25);
+        const QJsonObject beyond{ { "koblaze_first_spine_item", empty + 1500 },
+                                  { "koblaze_last_spine_item", empty + 1500 } };
+        require(!far.openResources(source, sizes, { 600, 800 }, beyond, &error) && !error.isEmpty(),
+                "Opening a window beyond the spine was not refused");
+    });
+}
+
 // Layout visits the element tree with one call per level. A chapter nested deeper than the
 // parser's limit must lay out on a stack as small as a secondary thread has on macOS, and
 // search must still find the text that ended up in the deepest element.
@@ -1496,6 +1562,7 @@ int main(int argc, char **argv)
     checkHostileSvgAndMathml();
     checkNameIdLimits();
     checkNestingDepth();
+    checkEmptySpineRun();
     checkOffsetlessRangeStart();
     checkUtf16SupplementaryCharacters();
     checkChapterImageWrappers();

@@ -611,7 +611,8 @@ QJsonObject EngineDocument::resourceStats() const
 bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size,
                                 const QJsonObject &saved, QString *error, OpeningProgress progress,
                                 OpeningResult *result, std::function<void()> coverReady,
-                                QSet<QString> skippedFonts, std::function<void()> cacheReady)
+                                QSet<QString> skippedFonts, std::function<void()> cacheReady,
+                                int widened)
 {
     DiagnosticOperation opening("engine-open", engineCancellationRequested);
     if (result)
@@ -785,6 +786,12 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         return openSource(source_, size, first, error, std::move(progress), result,
                           std::move(coverReady), {}, std::move(cacheReady));
     }
+    // Without a result to report that fallback, a window beyond the spine is refused.
+    if (firstSpineItem >= 0 && firstSpineItem >= spineItems().size()) {
+        engine_.reset();
+        return fail(OpeningFailureKind::InvalidContent,
+                    strings::key("error.saved_reading_position_no_longer_exists"));
+    }
     if (coverReady)
         coverReady();
     source_->embeddedFonts = source_->parent ? source_->parent->embeddedFonts : embeddedFontCount();
@@ -902,14 +909,20 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         && (firstSpineItem > 0 || windowLast_ + 1 < spineItemCount_)) {
         // A spine item can have no page: an empty file, or content that is
         // not shown. As a part of the whole book it adds nothing. Loaded
-        // alone it must not end the book: load it with the spine item
-        // beside it, on the side that the reader is going to.
+        // alone it must not end the book: load it with the spine items
+        // beside it, on the side that the reader is going to. The first
+        // two tries add one item each. Later ones add as many items as
+        // were added before, so a long run of empty items takes a few
+        // loads and calls, not one for each item.
+        const int step = qMax(1, widened);
         auto wider = saved;
         const bool forward = (emptyUnitDirection_ >= 0 && windowLast_ + 1 < spineItemCount_)
                 || firstSpineItem == 0;
-        wider["koblaze_first_spine_item"] = forward ? firstSpineItem : firstSpineItem - 1;
-        wider["koblaze_last_spine_item"] = forward ? windowLast_ + 1 : windowLast_;
-        return openSource(source_, size, wider, error, {}, result);
+        wider["koblaze_first_spine_item"] =
+                forward ? firstSpineItem : qMax(0, firstSpineItem - step);
+        wider["koblaze_last_spine_item"] =
+                forward ? qMin(spineItemCount_ - 1, windowLast_ + step) : windowLast_;
+        return openSource(source_, size, wider, error, {}, result, {}, {}, {}, widened + step);
     }
     if (!pages()) {
         engine_.reset();
@@ -1181,6 +1194,13 @@ bool EngineDocument::showSpineItems(int first, int last, QString *error)
     EngineSlowdownScope slowdown;
     if (!source_ || !engine_)
         return false;
+    // A position or link can name a spine item that the book does not have.
+    // A negative first item loads the whole book.
+    if (first >= 0 && (last < first || first >= spineItemCount_)) {
+        if (error)
+            *error = strings::get("error.saved_reading_position_no_longer_exists");
+        return false;
+    }
     if (adoptAhead(first, last)) {
         if (diagnosticsActive())
             diagnostic("engine-cache-reuse", { { "first_item", first }, { "last_item", last } },
@@ -1924,9 +1944,19 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
             if (!usable) {
                 // A build that stopped half-way leaves no half book in the
                 // cache file: writing it would hold up the work that gave
-                // the build up, and nothing could use it.
-                if (document->engine_ && document->engine_->getDocument())
-                    document->engine_->getDocument()->invalidateCacheFile();
+                // the build up, and nothing could use it. A book parsed
+                // here marks its new cache file dirty. A book opened from
+                // the cache keeps the file as it is: its parsed book is
+                // whole, and a layout that does not match is made again
+                // when the file is next opened. A write that started
+                // meanwhile has marked the file dirty already.
+                if (document->engine_ && document->engine_->getDocument()) {
+                    auto *book = document->engine_->getDocument();
+                    if (document->openedFromCache())
+                        book->setCacheFileStale(false);
+                    else
+                        book->invalidateCacheFile();
+                }
                 document.reset();
             }
             state->finish(std::move(document));

@@ -491,6 +491,86 @@ static void terminalStyleInvalidatesLayout()
     ShutdownFontManager();
 }
 
+// A whole-book build that opened the parsed book from the cache and is given up leaves that
+// cache valid. One that parsed the book and is given up leaves no cache that looks valid.
+static void stoppedWholeBookBuild(const QByteArray &bytes)
+{
+    QTemporaryDir cacheRoot;
+    require(cacheRoot.isValid(), "Cannot create a document cache directory");
+    const kobalt::storage::Paths paths{ cacheRoot.path() };
+    const auto cacheDirectory = paths.documentCache();
+    bool ready = false;
+    kobalt::storage::runOnWriterThread(
+            [&] { ready = kobalt::storage::prepareDocumentCache(paths, [] { return false; }); });
+    require(ready, "Cannot prepare the Kobo document cache");
+    const QByteArray fingerprint(64, 'a'), policy("stopped-build-test");
+    const QSize size(1072, 1328);
+    QString error;
+    const auto cacheFiles = [&] {
+        return QDir(cacheDirectory).entryList({ "*.cr3" }, QDir::Files);
+    };
+    // The dirty flag of the cache file header, or -1 without a file.
+    const auto dirty = [&](const QString &name) {
+        QFile file(cacheDirectory + "/" + name);
+        if (!file.open(QIODevice::ReadOnly))
+            return -1;
+        const auto header = file.read(48);
+        if (header.size() < 44)
+            return -1;
+        quint32 flag = 0;
+        memcpy(&flag, header.constData() + 40, 4);
+        return int(flag);
+    };
+    // Opens spine item 1 as a chapter and gives its whole-book build up at its stop check
+    // `stopAt`. Zero lets the build complete.
+    const auto build = [&](int stopAt) {
+        kobalt::EngineDocument chapter(kobalt::test::readerFonts());
+        chapter.setDocumentCache(cacheDirectory, fingerprint, policy, 1024 * 1024);
+        chapter.setChapterSlices(25);
+        const QJsonObject window{ { "koblaze_first_spine_item", 1 },
+                                  { "koblaze_last_spine_item", 1 } };
+        require(chapter.open(bytes, size, window, &error), qPrintable(error));
+        require(chapter.bookFraction() >= 0, "The book did not open as a chapter");
+        int calls = 0;
+        const auto result =
+                chapter.prepareFullDocument([&] { return stopAt <= 0 || ++calls < stopAt; });
+        require((result == kobalt::Engine::FullDocument::Ready) == (stopAt <= 0),
+                "The whole-book build did not stop where the test stopped it");
+        if (result == kobalt::Engine::FullDocument::Ready)
+            require(chapter.setChapterMode(false, kobalt::appearance::Patch(QJsonObject()), QSize(),
+                                           {}, {}),
+                    "Cannot adopt the whole book");
+    };
+    const auto opensFromCache = [&] {
+        kobalt::EngineDocument again(kobalt::test::readerFonts());
+        again.setDocumentCache(cacheDirectory, fingerprint, policy, 1024 * 1024);
+        require(again.open(bytes, size, {}, &error), qPrintable(error));
+        return again.openedFromCache();
+    };
+
+    // Without a cache, a build that is given up while it parses leaves no valid cache.
+    build(5);
+    for (const auto &name : cacheFiles())
+        require(dirty(name) != 0, "A stopped build of a parsed book left a clean cache file");
+    require(!opensFromCache(), "A stopped build of a parsed book left a cache that opens");
+
+    {
+        kobalt::EngineDocument parsed(kobalt::test::readerFonts());
+        parsed.setDocumentCache(cacheDirectory, fingerprint, policy, 1024 * 1024);
+        require(parsed.open(bytes, size, {}, &error), qPrintable(error));
+        require(parsed.saveDocumentCache(), "Cannot save the parsed book");
+    }
+    const auto files = cacheFiles();
+    require(files.size() == 1 && dirty(files.first()) == 0, "No clean document cache was written");
+    // One: before the cache is loaded. The others: after it, at different stages of the layout.
+    // Zero: a build that completes.
+    for (const int stopAt : { 1, 2, 5, 20, 0 }) {
+        build(stopAt);
+        require(dirty(files.first()) == 0, "A whole-book build marked a valid cache dirty");
+        require(opensFromCache(), "A whole-book build left a cache that does not open");
+    }
+}
+
 // Checks parsed and cached pixel equality, chapters, typography changes, Bionic modes, fingerprints and cache policies.
 int main(int argc, char **argv)
 {
@@ -518,6 +598,7 @@ int main(int argc, char **argv)
     temporaryFontCopies(bytes);
     parkedCache();
     nodeSaveYields();
+    stoppedWholeBookBuild(bytes);
     {
         // A book saved to the document cache opens without parsing. It must
         // match a parsed book, including Kobalt's prose markers, and a changed

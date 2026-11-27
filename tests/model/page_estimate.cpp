@@ -2821,7 +2821,8 @@ void documentCacheInSteps(const QByteArray &bytes)
 }
 
 // Abandonment can happen after a cached document opened, at its word count.
-// Its destructor must leave that unfinished cache dirty, not save the reflow.
+// Its destructor must not save the unfinished reflow, and the cache file that
+// it opened stays as it was.
 void abandonedOpenedDocument(const QByteArray &bytes)
 {
     QTemporaryDir root;
@@ -2836,6 +2837,17 @@ void abandonedOpenedDocument(const QByteArray &bytes)
         require(writer.open(bytes, { 600, 800 }, settings, &error) && writer.saveDocumentCache(),
                 "Cannot seed the abandoned-build cache");
     }
+    const auto cacheFiles = [&directory] {
+        QMap<QString, QByteArray> files;
+        for (const auto &name : QDir(directory).entryList({ "*.cr3" }, QDir::Files)) {
+            QFile file(directory + "/" + name);
+            require(file.open(QIODevice::ReadOnly), "Cannot read the abandoned-build cache");
+            files[name] = QCryptographicHash::hash(file.readAll(), QCryptographicHash::Sha256);
+        }
+        return files;
+    };
+    const auto seeded = cacheFiles();
+    require(seeded.size() == 1, "The abandoned-build cache was not written");
     EngineDocument model(test::readerFonts());
     model.setDocumentCache(directory, fingerprint, policy, 1024 * 1024);
     auto changed = settings;
@@ -2862,10 +2874,11 @@ void abandonedOpenedDocument(const QByteArray &bytes)
     Probe::abandonFullBuild(model);
     setDiagnosticObserver({});
     pauseDiagnostics(true);
+    require(cacheFiles() == seeded, "An abandoned opened build changed the cache that it opened");
     EngineDocument restored(test::readerFonts());
     restored.setDocumentCache(directory, fingerprint, policy, 1024 * 1024);
     require(restored.open(bytes, { 600, 800 }, settings, &error), qPrintable(error));
-    require(!restored.openedFromCache(), "An abandoned opened build saved a reusable cache");
+    require(restored.openedFromCache(), "An abandoned opened build lost the cache that it opened");
 }
 
 // Dark mode, the outline weight and the text colors move no text to another

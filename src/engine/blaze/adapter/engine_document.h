@@ -846,10 +846,12 @@ private:
     mutable QJsonObject estimateKeyInput_;
     mutable QString estimateKeyValue_;
 
+    // `widened` is the number of spine items that earlier tries added to a
+    // window without pages.
     bool openSource(std::shared_ptr<ReaderSource> source, QSize size, const QJsonObject &saved,
                     QString *error, OpeningProgress progress = {}, OpeningResult *result = nullptr,
                     std::function<void()> coverReady = {}, QSet<QString> skippedFonts = {},
-                    std::function<void()> cacheReady = {});
+                    std::function<void()> cacheReady = {}, int widened = 0);
     void trim();
     void applyPublisherFontFallbacks();
     void applyStyleSheet();

@@ -21165,7 +21165,11 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
     void settingsSectionCaptions()
     {
         QFETCH(bool, dark);
-        Fixture fixture(dark);
+        // The desktop preview has a sleep screen. A presentation without one
+        // disables the Sleep screen row, so the test can check disabled ink.
+        Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
+            services.presentation = desktop::windowPresentation();
+        });
         QVERIFY(fixture.prepared);
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
         fixture.window.openBook(book);

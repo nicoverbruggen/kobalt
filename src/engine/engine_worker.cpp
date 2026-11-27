@@ -129,6 +129,7 @@ const std::shared_ptr<EngineWorker> &engineWorkerState()
     static const auto state = [] {
         auto state = std::make_shared<EngineWorker>();
         auto *thread = state->thread = new QThread(qApp);
+        thread->setStackSize(engineThreadStackBytes);
         auto *object = state->object = new WorkerObject;
         object->moveToThread(thread);
         QObject::connect(thread, &QThread::finished, object, &QObject::deleteLater);

@@ -5,6 +5,7 @@
 #include "storage/profile_database.h"
 #include "storage/reader_storage.h"
 #include "support/diagnostics.h"
+#include "support/qt_compat.h"
 #include <QTemporaryDir>
 #include <QCoreApplication>
 #include <QJsonObject>
@@ -15,9 +16,28 @@
 
 using namespace kobalt;
 
+// The engine worker has its own stack size. Two mebibytes do not fit the default stack of a
+// secondary thread on macOS.
+static void checkEngineWorkerStack()
+{
+    char last = 0;
+    qt::invoke(
+            engineWorker(),
+            [&] {
+                volatile char block[2 * 1024 * 1024];
+                for (size_t offset = 0; offset < sizeof(block); offset += 4096)
+                    block[offset] = char(offset >> 12);
+                last = block[sizeof(block) - 4096];
+            },
+            Qt::BlockingQueuedConnection);
+    require(last == char((2 * 1024 * 1024 - 4096) >> 12),
+            "The engine worker could not use two mebibytes of stack");
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    checkEngineWorkerStack();
     QTemporaryDir logs;
     initializeDiagnostics(logs.path(), false);
     QJsonObject allowedWait;

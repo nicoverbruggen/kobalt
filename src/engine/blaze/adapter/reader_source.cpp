@@ -1961,6 +1961,7 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
             }
             state->finish(std::move(document));
         });
+        build->thread->setStackSize(engineThreadStackBytes);
         build->thread->start();
         building_ = std::move(build);
     }

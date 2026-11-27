@@ -8,6 +8,12 @@ class QObject;
 class QThread;
 
 namespace kobalt {
+// The stack of every thread that lays out a book: the engine worker and the
+// whole-book build. Layout and drawing call themselves once per nested element.
+// The platform default differs: 524 KiB for a secondary thread on macOS, the
+// process stack limit on Linux. Stack pages cost memory only once they are used.
+constexpr unsigned engineThreadStackBytes = 8 * 1024 * 1024;
+
 // Shared queue for reader sessions and their coordinate probes. Separate
 // documents must not access CREngine's global fonts and caches concurrently.
 QObject *engineWorker();

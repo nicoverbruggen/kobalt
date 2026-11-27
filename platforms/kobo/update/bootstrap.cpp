@@ -1,3 +1,4 @@
+#include "core_loading.h"
 #include "reader_image.h"
 #include "transaction.h"
 #include <QProcess>
@@ -63,8 +64,7 @@ struct Startup
             if (!copy)
                 return false;
             core.setFileName(copy->path() + "/module/kobalt.so");
-            core.setLoadHints(QLibrary::ResolveAllSymbolsHint
-                              | QLibrary::ExportExternalSymbolsHint);
+            core.setLoadHints(coreLoadHints());
             if (!core.load()) {
                 error = core.errorString();
                 return false;

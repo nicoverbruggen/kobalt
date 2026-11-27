@@ -340,5 +340,21 @@ if(KOBALT_BUILD_TESTS)
     set_tests_properties(pewter.native-ui PROPERTIES LABELS "pewter;sleep;qt${KOBALT_QT_MAJOR}"
         ENVIRONMENT "${test_environment}" TIMEOUT 120)
     list(APPEND tests kobalt-native-ui-tests)
+    # The bootstrap's core loading must not change which `NickelHook` a later mod reads.
+    foreach(module core mod)
+        add_library(kobalt-core-loading-${module} MODULE "${KOBALT_ROOT}/tests/kobo_core_loading_module.c")
+        target_compile_definitions(kobalt-core-loading-${module} PRIVATE
+            MODULE_DESCRIPTOR=$<IF:$<STREQUAL:${module},core>,1,2>)
+    endforeach()
+    add_executable(kobalt-core-loading-tests "${KOBALT_ROOT}/tests/kobo_core_loading.cpp")
+    set_target_properties(kobalt-core-loading-tests PROPERTIES AUTOMOC OFF)
+    target_include_directories(kobalt-core-loading-tests PRIVATE "${KOBALT_ROOT}")
+    target_compile_options(kobalt-core-loading-tests PRIVATE ${kobo_warning_options})
+    target_link_libraries(kobalt-core-loading-tests PRIVATE Qt${KOBALT_QT_MAJOR}::Core dl)
+    add_test(NAME pewter.core-loading COMMAND kobalt-core-loading-tests
+        $<TARGET_FILE:kobalt-core-loading-core> $<TARGET_FILE:kobalt-core-loading-mod>)
+    set_tests_properties(pewter.core-loading PROPERTIES LABELS "pewter;kobo;qt${KOBALT_QT_MAJOR}"
+        ENVIRONMENT "${test_environment}" TIMEOUT 60)
+    list(APPEND tests kobalt-core-loading-tests kobalt-core-loading-core kobalt-core-loading-mod)
     add_custom_target(kobo-tests DEPENDS ${tests})
 endif()

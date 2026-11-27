@@ -1,6 +1,6 @@
 # Kobo updates
 
-Kobalt installs two binaries. Nickel loads `libkobalt.so` from its internal imageformats directory. This bootstrap loads the reader and updater from `.adds/kobalt/releases/current/package/libraries/kobalt.so`. The package’s fonts and other resources live in the adjacent `assets/` directory. The active profile lives in `.adds/kobalt/userdata/`.
+Kobalt installs two binaries. Nickel loads `libkobalt.so` from its internal imageformats directory. This bootstrap loads the reader and updater from `.adds/kobalt/releases/current/package/libraries/kobalt.so`. It keeps the reader's symbols private, as Qt does for plugins. Every NickelHook mod exports a `NickelHook` symbol. If the reader exported its symbols to the whole process, each mod that Nickel loads later would run Kobalt's hook table instead of its own, which crashes Nickel. `pewter.core-loading` checks the bootstrap's load options. The package’s fonts and other resources live in the adjacent `assets/` directory. The active profile lives in `.adds/kobalt/userdata/`.
 
 ## Download and install
 

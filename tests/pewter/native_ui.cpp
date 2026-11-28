@@ -7,6 +7,7 @@
 #include "platforms/kobo/common/reader_host_services.h"
 #include "platform/api/display_refresh.h"
 #include "platform/api/reader_refresh.h"
+#include "platforms/kobo/display/page_animation.h"
 #include "platforms/kobo/display/sleep_refresh.h"
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 #  include "platforms/kobo/nickel-qt5/refresh.h"
@@ -269,6 +270,7 @@ void checkReaderRefresh()
     store.resize(reader.size());
     stockStore.resize(stock.size());
     setReaderRefreshWindow(&reader);
+    kobalt::nextAnimationIoctl = [](int, unsigned long, void *) { return 0; };
     nativeFlush = captureSingleFlush<FlushFlags>;
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     const quint64 full = quint64(1) << 3, partial = quint64(1) << 2;
@@ -307,6 +309,12 @@ void checkReaderRefresh()
         require(submitted == QRegion(damage) && submittedFlags == (text | partial | theme),
                 "Ordinary text turn changed its damage or partial reading waveform");
 
+        requestReadingRefresh(&page,
+                              { RefreshIntent::ReadingText, {}, PageTurnRefresh::Strong, 1 });
+        send(store, ordinary);
+        require(submitted == QRegion(reader.rect()) && submittedFlags == (ordinary | screenFlush),
+                "Strong text turn did not use full mode and the reading waveform over the screen");
+
         const PageRefreshContent illustration{ QRegion(damage), QRegion(damage), false };
         requestReadingRefresh(
                 &page, { RefreshIntent::ReadingPage, illustration, PageTurnRefresh::Standard, 0 });
@@ -319,7 +327,7 @@ void checkReaderRefresh()
         require(submitted == QRegion(damage) && submittedFlags == partial,
                 "Reader cleanup affected an unrelated Nickel flush");
         requestReadingRefresh(
-                &page, { RefreshIntent::ReadingPage, illustration, PageTurnRefresh::Standard, 1 });
+                &page, { RefreshIntent::ReadingPage, illustration, PageTurnRefresh::Strong, 1 });
         send(store, ordinary);
         require(submitted == QRegion(reader.rect()) && submittedFlags == cleanup,
                 "Explicit cleanup lost its waveform or did not replace the illustrated turn");
@@ -327,6 +335,7 @@ void checkReaderRefresh()
         require(submitted == QRegion(damage) && submittedFlags == ordinary,
                 "Explicit cleanup or turn intent repeated on a later flush");
     }
+    kobalt::nextAnimationIoctl = nullptr;
     setReaderRefreshWindow(nullptr);
     nativeFlush = nullptr;
 }

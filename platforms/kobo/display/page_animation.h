@@ -2,22 +2,11 @@
 #include "platform/api/page_animation_support.h"
 #include <QByteArray>
 #include <QSize>
-#include <QScopedValueRollback>
 #include <QRect>
 #include <chrono>
 #include <cstdint>
 
 namespace kobalt {
-// Applies only while the adapter submits one completed reader turn.
-class ScopedStrongPageTurnRefresh
-{
-public:
-    explicit ScopedStrongPageTurnRefresh(bool enabled);
-
-private:
-    QScopedValueRollback<bool> scope;
-};
-
 bool strongPageTurnRefreshSupported();
 
 enum class PageAnimationResult { None, Passthrough, Swept, Fallback };

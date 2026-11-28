@@ -73,6 +73,8 @@ void flush(QBackingStore *, const QRegion &region, QWindow *, const QPoint &, co
 namespace kobalt {
 PageAnimationSupport pageAnimationSupport()
 {
+    if (mtkIoctl)
+        return PageAnimationSupport::Supported;
     return available ? PageAnimationSupport::Uncertain : PageAnimationSupport::Unavailable;
 }
 
@@ -395,14 +397,15 @@ int main(int argc, char **argv)
         require(reader.property("reader_annotation_repairs").value<QRegion>().isEmpty(),
                 "The exposed highlight cleanup did not clear its pending damage");
     }
-    // Strong changes only the driver waveform of a completed MTK page turn.
+    // Strong sends one full-mode reading update even when a sweep is requested.
     mtkIoctl = true;
     setReaderRefreshWindow(&reader);
     reader.setProperty("reader_dark", false);
     constexpr quint64 mtkText = quint64(1) << 38, fullMode = 1U << 3;
-    auto submitTurn = [&](PageTurnRefresh strength, const QRegion &images) {
+    auto submitTurn = [&](PageTurnRefresh strength, const QRegion &images, int direction = 0) {
         requestReadingRefresh(
-                &reader, { RefreshIntent::ReadingPage, { images, images, false }, strength, 0 });
+                &reader,
+                { RefreshIntent::ReadingPage, { images, images, false }, strength, direction });
         updates.clear();
         flushReader(&store, damage, reader.windowHandle(), {}, { { damage, mtkText | fullMode } });
         // The firmware can deliver a partial update after the adapter has returned.
@@ -414,12 +417,14 @@ int main(int argc, char **argv)
     };
     for (bool illustrated : { false, true }) {
         const QRegion images = illustrated ? QRegion(damage) : QRegion();
-        auto standard = submitTurn(PageTurnRefresh::Standard, images);
-        const auto strong = submitTurn(PageTurnRefresh::Strong, images);
+        const auto standard = submitTurn(PageTurnRefresh::Standard, images);
         require(standard[4] == 4 && standard[5] == unsigned(illustrated),
                 "Standard changed the page turn policy");
-        standard[4] = 2;
-        require(standard == strong, "Strong changed more than the page turn waveform");
+        const auto strong = submitTurn(PageTurnRefresh::Strong, images, 1);
+        require(strong[0] == 0 && strong[1] == 0 && strong[2] == unsigned(reader.width())
+                        && strong[3] == unsigned(reader.height()) && strong[4] == 4
+                        && strong[5] == 1,
+                "Strong did not use a whole-screen full-mode reading update");
     }
     const auto ui = submitTurn(PageTurnRefresh::None, {});
     require(ui[4] == 4, "Strong leaked into a later UI update");

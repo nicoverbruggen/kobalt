@@ -151,7 +151,6 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
     const bool batching = refreshBackend(readerWindow) == RefreshBackend::Mtk;
     const bool strongTurn =
             batching && nextAnimationIoctl && refresh.strongPageTurn && !refresh.clean;
-    const ScopedStrongPageTurnRefresh strength(strongTurn);
     auto submit = [&](const QRegion &damage, const FlushFlags &chosen) {
         if (batching)
             batch.append({ damage, chosen });
@@ -179,13 +178,8 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
         bits.partial = bit(Qt::WA_KoboEpdUpdateModePartial);
         bits.text = bit(Qt::WA_KoboEpdWfModeAutoText);
         bits.kept = bit(Qt::WA_KoboEpdFlagDarkMode) | bit(Qt::WA_KoboEpdScreenFlush);
-        for (auto &call : singleUpdate(batch, bits)) {
-            if (strongTurn && !dark)
-                for (auto &entry : call.second)
-                    entry.second = strongPartialPageTurnPolicy(entry.second, bits,
-                                                               bit(Qt::WA_KoboEpdWfModeGC16));
+        for (const auto &call : singleUpdate(batch, bits))
             nativeFlush(store, call.first, target, offset, call.second);
-        }
     } };
 
     const int direction = refresh.animationDirection;
@@ -337,7 +331,8 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
     };
     auto completedFlush = [&](const QRegion &damage, const FlushFlags &policies) {
         cancelPageAnimation();
-        if (direction && compatible && policies.size() == 1
+        const bool strongFullTurn = strongTurn && compatible && ordinaryControls;
+        if (!strongFullTurn && direction && compatible && policies.size() == 1
             && policies[0].second == ordinaryPolicy(dark)) {
             if (submitPageTransition(
                         store, readerWindow, direction, dark, ordinaryPolicy(dark),
@@ -350,16 +345,15 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
                         }))
                 return;
         }
-        if (pageTurn && compatible && refreshBackend(readerWindow) == RefreshBackend::Mtk) {
-            // Large pictures and colour turn like Nickel: the reading waveform
-            // over the whole screen in full mode, which drives every non-white
-            // pixel without the GC16 flash. Other turns stay partial.
-            if (pageNeedsFullUpdate(readerWindow, pageAnimationPanel() == AnimationPanel::Color)) {
-                const QRect screen = readerWindow->rect();
-                submit(QRegion(screen),
-                       { { screen, ordinaryPolicy(dark) | bit(Qt::WA_KoboEpdScreenFlush) } });
-                return;
-            }
+        const bool fullScreenTurn = pageTurn && compatible
+                && refreshBackend(readerWindow) == RefreshBackend::Mtk
+                && pageNeedsFullUpdate(readerWindow, pageAnimationPanel() == AnimationPanel::Color);
+        // Strong sends a whole-screen reading update like a stock MediaTek turn.
+        if (strongFullTurn || fullScreenTurn) {
+            const QRect rect = readerWindow->rect();
+            submit(QRegion(rect),
+                   { { rect, ordinaryPolicy(dark) | bit(Qt::WA_KoboEpdScreenFlush) } });
+            return;
         }
         const bool plainControls =
                 !dark && readerWindow->property("reader_plain_controls").toBool();

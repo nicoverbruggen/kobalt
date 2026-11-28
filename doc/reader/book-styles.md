@@ -34,7 +34,7 @@ Kobalt does not create the file or ship a default. Create it as a plain text fil
 
 | Platform | Location |
 |---|---|
-| Kobo | `.adds/kobalt/userstyle.css` on the Kobo drive |
+| Kobo | `.adds/kobalt/userdata/userstyle.css` on the Kobo drive, beside `settings.json` |
 | macOS development app | `~/Library/Application Support/Kobalt/Kobalt/config/userstyle.css`, beside `reader-settings.json` |
 | Android | The app-private `config/` directory. There is no in-app file picker or editor. |
 

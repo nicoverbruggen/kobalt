@@ -62,6 +62,9 @@
 #define RN_LINE_ANCHORED_SPACING 0x80
 #define RN_LINE_WHITESPACE 0x4000
 #define RN_LINE_PARAGRAPH_PROTECTION 0x8000
+// Blaze: retain the direction of widow/orphan protection when a larger group cannot fit.
+#define RN_LINE_ORPHAN_PROTECTION 0x40000
+#define RN_LINE_WIDOW_PROTECTION 0x80000
 #define RN_PAGE_PARAGRAPH_PROTECTION_GAP 0x80
 #define RN_PAGE_KEEP_VERTICAL_SPACING 0x40
 

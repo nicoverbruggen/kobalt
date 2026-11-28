@@ -1964,9 +1964,9 @@ public:
                                     int line_flags = 0;
                                     // Honor widows and orphans
                                     if (orphans > 1 && i > 0 && i < orphans)
-                                        line_flags |= RN_SPLIT_BEFORE_AVOID;
+                                        line_flags |= RN_SPLIT_BEFORE_AVOID | RN_LINE_ORPHAN_PROTECTION;
                                     if (widows > 1 && i < count-1 && count-1 - i < widows)
-                                        line_flags |= RN_SPLIT_AFTER_AVOID;
+                                        line_flags |= RN_SPLIT_AFTER_AVOID | RN_LINE_WIDOW_PROTECTION;
                                     // Honor line's own flags
                                     if (line->flags & LTEXT_LINE_SPLIT_AVOID_BEFORE)
                                         line_flags |= RN_SPLIT_BEFORE_AVOID;
@@ -6058,11 +6058,11 @@ int renderBlockElementLegacy( LVRendPageContext & context, ldomNode * enode, int
                     if (orphans > 1 && i > 0 && i < orphans)
                         // with orphans:2, and we're the 2nd line (i=1), avoid split before
                         // so we stick to first line
-                        line_flags |= RN_SPLIT_AVOID << RN_SPLIT_BEFORE;
+                        line_flags |= RN_SPLIT_BEFORE_AVOID | RN_LINE_ORPHAN_PROTECTION;
                     if (widows > 1 && i < count-1 && count-1 - i < widows)
                         // with widows:2, and we're the last before last line (i=count-2),
                         // avoid split after so we stick to last line
-                        line_flags |= RN_SPLIT_AVOID << RN_SPLIT_AFTER;
+                        line_flags |= RN_SPLIT_AFTER_AVOID | RN_LINE_WIDOW_PROTECTION;
 
                     context.AddLine(rect.top + line->y + padding_top,
                         rect.top + line->y + line->height + padding_top, line_flags);
@@ -10352,15 +10352,16 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
                     // surroundings.
 
                     // Honor widows and orphans
-                    // Blaze: tag widow and orphan lines with RN_LINE_PARAGRAPH_PROTECTION, so the page splitter can tell a gap they cause from other keep-together gaps.
+                    // Blaze: Keep these boundaries for the oversized-group fallback.
+                    // RN_LINE_PARAGRAPH_PROTECTION separately classifies gaps for page spacing.
                     if (orphans > 1 && i > 0 && i < orphans)
                         // with orphans:2, and we're the 2nd line (i=1), avoid split before
                         // so we stick to first line
-                        line_flags |= RN_SPLIT_BEFORE_AVOID | RN_LINE_PARAGRAPH_PROTECTION;
+                        line_flags |= RN_SPLIT_BEFORE_AVOID | RN_LINE_ORPHAN_PROTECTION | RN_LINE_PARAGRAPH_PROTECTION;
                     if (widows > 1 && i < count-1 && count-1 - i < widows)
                         // with widows:2, and we're the last before last line (i=count-2),
                         // avoid split after so we stick to last line
-                        line_flags |= RN_SPLIT_AFTER_AVOID | RN_LINE_PARAGRAPH_PROTECTION;
+                        line_flags |= RN_SPLIT_AFTER_AVOID | RN_LINE_WIDOW_PROTECTION | RN_LINE_PARAGRAPH_PROTECTION;
 
                     // Honor line's own flags (used when filling space when
                     // clearing floats)
@@ -10430,6 +10431,9 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
                             if ( j == 0 ) before = std::max(before, RN_GET_SPLIT_BEFORE(line_flags));
                             if ( last ) after = std::max(after, RN_GET_SPLIT_AFTER(line_flags));
                             int flags = (before << RN_SPLIT_BEFORE) | (after << RN_SPLIT_AFTER) | RN_LINE_FIXED_SPACING;
+                            flags |= (*inner)[j].flags & (RN_LINE_ORPHAN_PROTECTION | RN_LINE_WIDOW_PROTECTION);
+                            if ( j == 0 ) flags |= line_flags & RN_LINE_ORPHAN_PROTECTION;
+                            if ( last ) flags |= line_flags & RN_LINE_WIDOW_PROTECTION;
                             flow->addContentLine(end-start, flags, last ? line->baseline-start : NO_BASELINE_UPDATE);
                             start = end;
                         }

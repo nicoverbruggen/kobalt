@@ -2,6 +2,7 @@
 #include "check.h"
 #include "reader_inputs.h"
 #include <QGuiApplication>
+#include <QSet>
 #include <QTemporaryDir>
 #include <array>
 
@@ -57,6 +58,64 @@ std::array<int, 4> paragraphPages(kobalt::EngineDocument &model)
         require(found, "Pagination lost a paragraph line");
     }
     return pages;
+}
+
+QList<int> wrappedParagraphLines(kobalt::EngineDocument &model, const QByteArray &text)
+{
+    QString start;
+    for (int page = 0; page < model.pages() && start.isEmpty(); ++page) {
+        const auto hits = model.searchPage("extraordinary", page).hits;
+        if (!hits.isEmpty())
+            start = hits.first().start;
+    }
+    require(!start.isEmpty(), "Cannot find the wrapped paragraph");
+    start.truncate(start.lastIndexOf('.') + 1);
+    const QVector<QPair<QString, QString>> range{ { start + "0",
+                                                    start + QString::number(text.size()) } };
+    QList<int> result;
+    for (int page = 0; page < model.pages(); ++page) {
+        const auto rectangles = model.pageRangeRects(page, range);
+        require(rectangles.size() == 1, "Cannot get the wrapped paragraph geometry");
+        QSet<int> lineTops;
+        for (const auto &rect : rectangles.first())
+            lineTops.insert(rect.top());
+        result.append(lineTops.size());
+    }
+    return result;
+}
+
+void oversizedKeepTogetherParagraph()
+{
+    const QByteArray text =
+            QByteArray("extraordinary remarkable typography ").repeated(6) + "extraordinary";
+    const QByteArray paragraph = "<p lang='en'>" + text + "</p>";
+    const QByteArray css = "p { hyphens: none; break-inside: avoid; }";
+    const QSize size(320, 640);
+    const QJsonObject settings{ { "hyphenation", "auto" },
+                                { "widows_orphans", "avoid" },
+                                { "text_alignment", "justify" } };
+    kobalt::EngineDocument widow(kobalt::test::readerFonts());
+    open(widow, paragraph, css, settings, size);
+    require(wrappedParagraphLines(widow, text) == QList<int>({ 16, 3 }),
+            "Auto did not use the publisher's wrapping");
+    require(widow.setHyphenation("on"), "Cannot force hyphenation");
+    require(wrappedParagraphLines(widow, text) == QList<int>({ 15, 2 }),
+            "Oversized keep-together paragraph left a widow after hyphenating");
+    require(widow.applyAppearance(kobalt::appearance::Patch({ { "widows_orphans", "allow" } }))
+                    && wrappedParagraphLines(widow, text) == QList<int>({ 16, 1 }),
+            "Allow both did not permit the widow");
+
+    const QByteArray filler = "<div>" + QByteArray("Filler<br/>").repeated(14) + "Filler</div>";
+    auto forcedHyphenation = settings;
+    forcedHyphenation["hyphenation"] = "on";
+    kobalt::EngineDocument orphan(kobalt::test::readerFonts());
+    open(orphan, filler + "<section>" + paragraph + "</section>",
+         "p { hyphens: none; } section { break-inside: avoid; }", forcedHyphenation, size);
+    require(wrappedParagraphLines(orphan, text) == QList<int>({ 0, 15, 2 }),
+            "Oversized keep-together paragraph left an orphan after the filler");
+    require(orphan.applyAppearance(kobalt::appearance::Patch({ { "widows_orphans", "allow" } }))
+                    && wrappedParagraphLines(orphan, text) == QList<int>({ 1, 16 }),
+            "Allow both did not permit the orphan");
 }
 } // namespace
 
@@ -215,6 +274,7 @@ int main(int argc, char **argv)
         require(paragraphPages(inherited) == avoided, "Publisher mode lost inherited avoidance");
     }
     require(orphan && widow, "Fixture did not exercise both page-boundary cases");
+    oversizedKeepTogetherParagraph();
     // Hanging punctuation needs real paper beside both one- and two-column text.
     // Exercise the public appearance path, including reflow, previews and cached reopening.
     for (int columns : { 1, 2 })

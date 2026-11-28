@@ -1064,8 +1064,38 @@ public:
         }
         // Either we have enough room to fit them all on the page,
         // or we made a new page (but we may still not have enough room)
+        int protected_end = start - 1;
         for ( int i=start; i <= end; i++ ) {
             LVRendLineInfo * line = lines[i];
+            // Blaze: When a keep-together group overflows, preserve its widow
+            // and orphan boundaries wherever the protected lines can still fit.
+            if ( i > protected_end && lines_max_bottom > getCurPageMaxBottom() ) {
+                protected_end = i;
+                int protected_bottom = line->getEnd();
+                while ( protected_end < end ) {
+                    LVRendLineInfo * current = lines[protected_end];
+                    LVRendLineInfo * next = lines[protected_end+1];
+                    if ( !(current->flags & RN_LINE_WIDOW_PROTECTION) &&
+                         !(next->flags & RN_LINE_ORPHAN_PROTECTION) )
+                        break;
+                    if ( current->getSplitAfter() == RN_SPLIT_ALWAYS || next->getSplitBefore() == RN_SPLIT_ALWAYS )
+                        break;
+                    protected_bottom = std::max(protected_bottom, next->getEnd());
+                    ++protected_end;
+                }
+                if ( protected_end > i && protected_bottom > getCurPageMaxBottom() &&
+                     protected_bottom - cur_page_bottom <= page_height &&
+                     line->getStart() >= cur_page_bottom &&
+                     (cur_page_nb_lines > 0 || cur_page_nb_footnotes_lines > 0) ) {
+                    bool protection_gap = cur_page_nb_lines > 0 &&
+                        (line->flags & RN_LINE_JUSTIFIABLE_TEXT) &&
+                        line->getEnd() <= getCurPageMaxBottom();
+                    flushCurrentPage(false);
+                    if ( protection_gap )
+                        page_list->last()->flags |= RN_PAGE_PARAGRAPH_PROTECTION_GAP;
+                    push_delayed_footnotes = true;
+                }
+            }
             if ( cur_page_flow < 0 ) {
                 // We set the flow from the first line (non-footnote) that will
                 // go on this page (we can't just use the last, as the last line

@@ -505,6 +505,18 @@ Reproduced with a bounded receiver on Blaze's inherited decoder. A 4 × 3 frame 
 
 **Upstream:** the same loop is present at `a459d926` by source inspection.
 
+### Oversized keep-together groups can leave widows and orphans
+
+**Summary:** when a paragraph with `break-inside: avoid` spans pages, the fallback can isolate its first or last line even when the protected lines would fit together.
+
+The renderer records the boundaries protected by `widows` and `orphans` separately from general keep-together rules. When the page splitter has to break a group, it can move the protected lines together to a fresh page when they fit there.
+
+Reproduced in Blaze with a [synthetic EPUB](../../../tests/model/advanced_text.cpp). Forcing hyphenation changed the wrapping so the last page held just one line. The fallback now moves the last two lines together, and the same protection keeps the first two lines together after a filler paragraph.
+
+**Code:** [lvrend.cpp](crengine/src/lvrend.cpp) and `PageSplitState2::addLinesToPage` in [lvpagesplitter.cpp](crengine/src/lvpagesplitter.cpp).
+
+**Upstream:** the same fallback is present at `a459d926` by source inspection.
+
 ### Page breaks inside a multi-page inline box
 
 **Summary:** when a table or poem uses `display: inline-block` and spans pages, its first lines on the next page can also appear at the bottom of the previous page.

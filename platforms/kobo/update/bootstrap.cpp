@@ -15,7 +15,7 @@ namespace {
 // Both files are on the firmware partition. While the core starts, the system
 // plugin is outside Qt's plugin directory, so a crash cannot repeat at boot.
 constexpr char plugin[] = "/usr/local/Kobo/imageformats/libkobalt.so";
-constexpr char pending[] = "/usr/local/Kobo/libkobalt-bootstrap.pending";
+constexpr char failsafe[] = "/usr/local/Kobo/libkobalt.so.failsafe";
 
 // A rename changes both directories. Flush their entries without forcing
 // Nickel to flush every mounted filesystem during startup.
@@ -49,12 +49,12 @@ struct Startup
         const bool trial = boot.state == State::Trial;
         // During a trial the durable attempt marker guards the next boot:
         // a crash restores the previous package before its code is loaded.
-        if (!trial && ::rename(plugin, pending) != 0)
+        if (!trial && ::rename(plugin, failsafe) != 0)
             return;
         if (!trial)
             syncPluginDirectories();
         if (boot.state == State::Failed) {
-            removePending();
+            removeFailsafe();
             return;
         }
         qputenv("KOBALT_TRIAL_TOKEN", trial ? boot.detail.toLatin1() : QByteArray());
@@ -76,7 +76,7 @@ struct Startup
         if (!loaded && trial && transact(root, Operation::Recover).state == State::Done) {
             // No candidate code was loaded. Start the restored release on this boot.
             qunsetenv("KOBALT_TRIAL_TOKEN");
-            if (::rename(plugin, pending) != 0)
+            if (::rename(plugin, failsafe) != 0)
                 return;
             syncPluginDirectories();
             watchingTrial = false;
@@ -90,7 +90,7 @@ struct Startup
             if (ready) {
                 QObject::connect(&check, &QTimer::timeout, [this, ready, watchingTrial] {
                     if (ready() && QFile::exists(core.fileName())) {
-                        if (!watchingTrial && ::rename(pending, plugin) == 0)
+                        if (!watchingTrial && ::rename(failsafe, plugin) == 0)
                             syncPluginDirectories();
                         check.stop();
                     } else if (++checks >= 120) {
@@ -98,7 +98,7 @@ struct Startup
                         if (watchingTrial)
                             QProcess::startDetached(QStringLiteral("/sbin/reboot"), QStringList());
                         else
-                            removePending();
+                            removeFailsafe();
                     }
                 });
                 check.start(1000);
@@ -110,13 +110,13 @@ struct Startup
         if (watchingTrial)
             QProcess::startDetached(QStringLiteral("/sbin/reboot"), QStringList());
         else
-            removePending();
+            removeFailsafe();
     }
 
-    void removePending()
+    void removeFailsafe()
     {
         check.stop();
-        if (::unlink(pending) == 0)
+        if (::unlink(failsafe) == 0)
             syncPluginDirectories();
     }
 };

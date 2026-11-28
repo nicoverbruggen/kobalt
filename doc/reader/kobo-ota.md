@@ -12,6 +12,6 @@ After closing the reader and flushing profile writes, the updater snapshots the 
 
 The bootstrap records a trial before loading the new binary. The trial stays open until the reader opens a book with its database ready and records acceptance. If the candidate cannot load, the bootstrap restores the previous package and its matching profile snapshot. If the device restarts during an unaccepted trial, recovery runs before loading the reader. The matching snapshot lets the old reader open its database after a one-way migration. There is no manual revert after acceptance because the snapshot can then contain stale reading data.
 
-Deleting `.adds/kobalt/releases/uninstall` disables Kobalt at restart and leaves the SD files in place. Ordinary startup parks the bootstrap outside Nickel’s plugin directory until the reader’s NickelHook safeguard has cleared. During an OTA trial, the bootstrap stays available so a crash can be recovered on the next boot.
+Deleting `.adds/kobalt/releases/uninstall` disables Kobalt at restart and leaves the SD files in place. Ordinary startup parks the bootstrap as `/usr/local/Kobo/libkobalt.so.failsafe` until the reader’s NickelHook safeguard has cleared. If Nickel stops while the bootstrap is parked, open **Manage Mods**, choose to retry Kobalt under **Failed to load**, and restart. During an OTA trial, the bootstrap stays available so a crash can be recovered on the next boot.
 
 A future website upgrade can adopt the same snapshot and release rotation.

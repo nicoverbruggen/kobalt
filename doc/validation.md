@@ -324,6 +324,17 @@ The book is checked in, so testing needs no download or another checkout. Screen
 
 The full screenshot gallery also uses the international chapters, the Gutenberg editions and the performance books documented in [Screenshots and gallery](validation/gallery.md).
 
+## Profile fixtures
+
+`tests/fixtures/profiles/v1.0-beta.N/` holds the Kobo profile of each released beta, as `.adds/kobalt` holds it after reading the Type Tester. Each profile has the reading position, a text size one step above the default and a bookmark. Betas that support highlights also have the highlight "into". The folders contain only profile files and the root files a device keeps there, such as `config.json`, `uninstall` and `.initialized`. They contain no package, logs or caches. `profiles.json` records the expected values for each beta.
+
+- Betas 9 and 10 are real profiles. The official release ran in VirtualNickel on a Clara BW with firmware 4, and the profile was copied after the session.
+- Betas 1 to 8 were made by a small program compiled against that tag's own storage code. It calls the tag's own save functions with the Kobo paths and options of that release. Values that only the engine produces, such as page counts and `dom_version`, come from a VirtualNickel run of the same release. The file names, keys and database schema match those runs. The databases use SQLite's 4096-byte default page size, while the Kobo packages wrote 1024-byte pages. No check depends on the page size.
+- `model.legacy-profiles` opens each profile with the current storage code: profile preparation without reset, readable settings, the current database schema, and the same position, text size, bookmarks and highlights.
+- `kobo.profile-migration` runs each profile through the Kobo update worker and checks that every profile file reaches `userdata/` unchanged, that the rest stays at the root and that the cleanup moves the originals into `userdata/backups/legacy-profile/`.
+
+When a beta is released, add its profile from a VirtualNickel run of the official package, and add its values to `profiles.json`. Never edit an existing profile to make a check pass.
+
 ## Temporary files and timing
 
 Shared native fixtures verify their immutable staged asset bundle once when constructing reading-font inputs. Model matrices reuse those paths without retaining font bytes or open files. Desktop rows also reuse the placeholder font registration, while each profile supplies its own optional sideload directory. Asset mutation and recovery checks use separate bundles and retain production verification on every requested check.

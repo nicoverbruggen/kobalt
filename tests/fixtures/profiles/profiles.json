@@ -1,0 +1,112 @@
+{
+  "book": "trevelyans-type-tester.kepub.epub",
+  "identity": "file:///mnt/onboard/trevelyans-type-tester.kepub.epub",
+  "title": "Trevelyan's Type Tester",
+  "schema_version": 4,
+  "profiles": [
+    {
+      "release": "v1.0-beta.1",
+      "position": "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/p[5]/span[1]/text()[1].32",
+      "font_pixels": 48,
+      "bookmarks": [
+        "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/h2[1]/span[1]/text()[1].0"
+      ],
+      "highlights": []
+    },
+    {
+      "release": "v1.0-beta.2",
+      "position": "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/p[5]/span[1]/text()[1].32",
+      "font_pixels": 48,
+      "bookmarks": [
+        "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/h2[1]/span[1]/text()[1].0"
+      ],
+      "highlights": []
+    },
+    {
+      "release": "v1.0-beta.3",
+      "position": "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/p[5]/span[1]/text()[1].32",
+      "font_pixels": 48,
+      "bookmarks": [
+        "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/h2[1]/span[1]/text()[1].0"
+      ],
+      "highlights": []
+    },
+    {
+      "release": "v1.0-beta.4",
+      "position": "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/p[5]/span[1]/text()[1].32",
+      "font_pixels": 48,
+      "bookmarks": [
+        "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/h2[1]/span[1]/text()[1].0"
+      ],
+      "highlights": [
+        "into"
+      ]
+    },
+    {
+      "release": "v1.0-beta.5",
+      "position": "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/p[5]/span[1]/text()[1].32",
+      "font_pixels": 48,
+      "bookmarks": [
+        "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/h2[1]/span[1]/text()[1].0"
+      ],
+      "highlights": [
+        "into"
+      ]
+    },
+    {
+      "release": "v1.0-beta.6",
+      "position": "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/p[5]/span[1]/text()[1].32",
+      "font_pixels": 48,
+      "bookmarks": [
+        "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/h2[1]/span[1]/text()[1].0"
+      ],
+      "highlights": [
+        "into"
+      ]
+    },
+    {
+      "release": "v1.0-beta.7",
+      "position": "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/p[5]/span[1]/text()[1].32",
+      "font_pixels": 48,
+      "bookmarks": [
+        "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/h2[1]/span[1]/text()[1].0"
+      ],
+      "highlights": [
+        "into"
+      ]
+    },
+    {
+      "release": "v1.0-beta.8",
+      "position": "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/p[5]/span[1]/text()[1].32",
+      "font_pixels": 48,
+      "bookmarks": [
+        "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/h2[1]/span[1]/text()[1].0"
+      ],
+      "highlights": [
+        "into"
+      ]
+    },
+    {
+      "release": "v1.0-beta.9",
+      "position": "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/p[5]/span[1]/text()[1].32",
+      "font_pixels": 48,
+      "bookmarks": [
+        "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/h2[1]/span[1]/text()[1].0"
+      ],
+      "highlights": [
+        "into"
+      ]
+    },
+    {
+      "release": "v1.0-beta.10",
+      "position": "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/p[5]/span[1]/text()[1].32",
+      "font_pixels": 48,
+      "bookmarks": [
+        "/body[1]/DocFragment[4]/body[1]/div[1]/div[1]/h2[1]/span[1]/text()[1].0"
+      ],
+      "highlights": [
+        "into"
+      ]
+    }
+  ]
+}

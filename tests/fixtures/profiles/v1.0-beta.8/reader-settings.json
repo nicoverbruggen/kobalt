@@ -1,0 +1,23 @@
+{
+    "auto_rotate": false,
+    "last_text_layout": {
+        "font_face": "Libron",
+        "font_optical_size": 0,
+        "font_pixels": 48,
+        "font_weight": 450,
+        "hyphenation": "off",
+        "line_spacing": 150,
+        "line_spacing_version": 1,
+        "reading_ppi": 300,
+        "text_alignment": "left",
+        "weight_steps": 0
+    },
+    "orientation": 1,
+    "page_margins": {
+        "bottom_margin_pixels": 24,
+        "margin_pixels": 48,
+        "top_margin_pixels": 24
+    },
+    "schema": 1,
+    "sleep_defaults_migrated": true
+}

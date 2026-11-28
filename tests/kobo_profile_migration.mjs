@@ -206,3 +206,39 @@ await check('the migrated database opens with its data', async () => {
     assert.equal(run('finish-migration', folder), '');
     assert.equal(sql(kept + 'kobalt.sqlite', 'SELECT page FROM progress'), '42');
 });
+
+// Profiles that released betas wrote on a Kobo (tests/fixtures/profiles). The
+// migration must copy every profile file unchanged and leave every other root
+// entry where it is.
+const fixtures = join(dirname(new URL(import.meta.url).pathname), 'fixtures/profiles');
+const profileEntry = name => Object.keys(profile).some(path => top(path) === name) || /^[0-9a-f]{64}\.json$/.test(name);
+const disposableEntry = name => disposable.some(path => top(path) === name);
+for (const release of (await readdir(fixtures)).filter(name => name.startsWith('v')).sort()) {
+    await check(`the ${release} profile migrates unchanged`, async () => {
+        const folder = await device([]);
+        const files = (await readdir(join(fixtures, release), { recursive: true, withFileTypes: true }))
+            .filter(entry => entry.isFile())
+            .map(entry => join(entry.parentPath, entry.name).slice(join(fixtures, release).length + 1));
+        assert.ok(files.length > 0);
+        for (const path of files) await put(folder, path, await readFile(join(fixtures, release, path)));
+        const original = path => readFile(join(fixtures, release, path));
+        const renamed = path => (path === 'reader-settings.json' ? 'settings.json' : path);
+        assert.equal(run('start', folder), 'current');
+        for (const path of files) {
+            const copied = await exists(folder, 'userdata/' + renamed(path));
+            assert.equal(copied, profileEntry(top(path)), `${path} copied: ${copied}`);
+            if (copied) assert.deepEqual(await readFile(join(folder, 'userdata', renamed(path))), await original(path), path);
+        }
+        assert.equal(run('finish-migration', folder), '');
+        for (const path of files) {
+            if (profileEntry(top(path))) {
+                assert.deepEqual(await readFile(join(folder, kept, path)), await original(path), path);
+                assert.equal(await exists(folder, top(path)), false, path);
+            } else if (disposableEntry(top(path))) {
+                assert.equal(await exists(folder, top(path)), false, path);
+            } else {
+                assert.deepEqual(await readFile(join(folder, path)), await original(path), path);
+            }
+        }
+    });
+}

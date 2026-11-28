@@ -22,6 +22,8 @@ int main(int argc, char **argv)
         op = Operation::Recover;
     else if (args[1] == "prepare")
         op = Operation::Prepare;
+    else if (args[1] == "finish-migration")
+        op = Operation::FinishMigration;
     else
         return 1;
     if (op != Operation::Update && (op == Operation::Accept) != (args.size() == 4))

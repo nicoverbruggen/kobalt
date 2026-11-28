@@ -376,6 +376,35 @@ struct ReaderEnvironment
                 },
                 Qt::QueuedConnection);
     }
+
+    // Once the reader has shown a page from the migrated profile, move the
+    // legacy profile files into its backups. Runs at most once per process.
+    void finishProfileMigration()
+    {
+        if (profileMigrationFinished)
+            return;
+        profileMigrationFinished = true;
+        const auto permit = requestedStorage;
+        const auto storage = stockStorage;
+        qt::invoke(
+                engineWorker(),
+                [this, permit, storage] {
+                    std::lock_guard<std::mutex> lock(stockStorageWork());
+                    // USB took the storage: the next start tries again.
+                    if (!permit || (storage && storage() != permit))
+                        return;
+                    mainthread::blocking("finish Kobo profile migration");
+                    const auto result = update::transact(QStringLiteral(KOBALT_CONFIG_DIR),
+                                                         update::Operation::FinishMigration);
+                    if (result.state != update::State::Done)
+                        diagnostic("profile-migration-cleanup-failed",
+                                   qt::object({ { "detail", result.detail } }),
+                                   DiagnosticSeverity::Warning);
+                },
+                Qt::QueuedConnection);
+    }
+
+    bool profileMigrationFinished = false;
 #endif
 
     FontCopies fontCopies;

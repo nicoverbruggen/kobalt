@@ -193,7 +193,7 @@ Profile preparation checks saved data before anything uses it. On Kobo it runs w
 - A lock or an I/O error does not make a file unusable.
 - Kobalt renames an unusable file into `backups/` in the profile directory, so the bytes stay the same. A newer file gets `.bak`. A damaged file gets `.corrupted.bak`. A number keeps backups from replacing each other, for example `reader-settings.json.corrupted.2.bak`.
 - The database's `-wal`, `-journal` and `-shm` files move with it. A readable database first folds in a log left by a crash. A file that is not a database loses its log when SQLite opens it.
-- `backups/` holds only these recovery copies. `migration-backup/` holds import snapshots.
+- `backups/` holds these recovery copies and, on Kobo, `legacy-profile/` with the profile files of beta 10 and earlier ([Kobo updates](../reader/kobo-ota.md)). `migration-backup/` holds import snapshots.
 - Settings then start from defaults, the sync account is signed out and the database starts empty. The next reader shows a notice after its first page. It names what was reset and where the backups are.
 - When a file cannot be read or moved, Kobalt does not use the profile. Kobo shows an alert that recommends a file system repair or a reset, and offers Kobo's own reader. Android and desktop refuse to open the book with the same advice. The next opening checks again.
 - Settings that become damaged, too large or newer while a book is open stay in place. Close and synchronous checkpoints then skip layout memory and still save the position. A read error still fails those saves, so closing offers Retry.

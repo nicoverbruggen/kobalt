@@ -9,8 +9,11 @@
 #include <QUuid>
 #include <QJsonDocument>
 #include <QDir>
+#include <QList>
 #include <QFile>
 #include <sys/file.h>
+#include <algorithm>
+#include <iterator>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -24,6 +27,22 @@ namespace {
 // The bootstrap enters recovery from a plugin constructor, before dynamic
 // initialization of objects in other translation units is guaranteed.
 constexpr char snapshot[] = "userdata_backup";
+
+// Beta 10 and earlier kept the reader profile directly in .adds/kobalt. Only
+// these entries belong to it. Dictionaries, sleep images, config.json and
+// diagnostics stay at the root, where the reader still reads them.
+constexpr const char *legacyProfile[] = {
+    "reader-settings.json",  "kobalt.sqlite", "kobalt.sqlite-wal",  "kobalt.sqlite-shm",
+    "kobalt.sqlite-journal", "kosync.json",   "reading-speed.json", "last-boot.json",
+    "userstyle.css",         "annotations",   "custom-pins",        "backups",
+    "migration-backup",
+};
+// Caches and a lock of the legacy profile. The reader rebuilds them.
+constexpr const char *legacyDisposable[] = { ".blaze-cache-v1", ".cache-blaze",
+                                             ".reading-history.lock" };
+// Published inside the new profile while the root still holds the originals.
+constexpr char legacyPending[] = ".legacy-profile-pending";
+constexpr char legacyBackup[] = "backups/legacy-profile";
 
 struct Transaction
 {
@@ -46,6 +65,7 @@ struct Transaction
                 const std::function<bool()> &available);
     bool recover();
     bool migrateProfile();
+    bool finishMigration();
     bool startReader();
     bool accept(const QByteArray &token);
 };
@@ -139,6 +159,62 @@ bool discard(const QByteArray &path)
         return true;
     return kind(path) == Kind::Directory && QDir(QFile::decodeName(path)).removeRecursively()
             && syncPath(parent(path));
+}
+
+bool contains(const char *const *begin, const char *const *end, const QByteArray &name)
+{
+    return std::any_of(begin, end, [&](const char *entry) { return name == entry; });
+}
+
+// Per-book JSON files of the oldest betas, named by the SHA-256 of the identity.
+bool legacyBookState(const QByteArray &name)
+{
+    if (name.size() != 64 + 5 || !name.endsWith(".json"))
+        return false;
+    return std::all_of(name.begin(), name.begin() + 64,
+                       [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+}
+
+bool legacyProfileEntry(const QByteArray &name)
+{
+    return contains(std::begin(legacyProfile), std::end(legacyProfile), name)
+            || legacyBookState(name);
+}
+
+bool legacyDisposableEntry(const QByteArray &name)
+{
+    return contains(std::begin(legacyDisposable), std::end(legacyDisposable), name);
+}
+
+// Lists the names in a directory first, so callers can move entries out of it.
+bool entries(const QByteArray &path, QList<QByteArray> &names)
+{
+    DIR *dir = opendir(path.constData());
+    if (!dir)
+        return failure(path);
+    bool ok = true;
+    while (true) {
+        errno = 0;
+        const auto *entry = readdir(dir);
+        if (!entry) {
+            ok = errno == 0 || failure(path);
+            break;
+        }
+        const QByteArray name(entry->d_name);
+        if (name != "." && name != "..")
+            names.append(name);
+    }
+    closedir(dir);
+    return ok;
+}
+
+bool removeEntry(const QByteArray &path)
+{
+    if (kind(path) != Kind::File)
+        return discard(path);
+    if (unlink(path.constData()) != 0)
+        return failure(path);
+    return syncPath(parent(path));
 }
 
 bool Transaction::prepare(const std::function<bool()> &available)
@@ -272,9 +348,10 @@ bool Transaction::recover()
     return discard(releases + "/.recovered") && move(trial, releases + "/.recovered");
 }
 
-// Run once, before the split reader can open the legacy database. Publish
-// the directory only after the last file is synced. An interrupted copy
-// leaves all originals in place and the next boot repeats it.
+// Run once, before the split reader can open the legacy database. Copy only
+// the legacy profile entries and publish the directory after the last file is
+// synced. An interrupted copy leaves all originals in place and the next boot
+// repeats it. The originals stay until finishMigration().
 bool Transaction::migrateProfile()
 {
     if (kind(data) != Kind::Missing)
@@ -283,28 +360,73 @@ bool Transaction::migrateProfile()
     if (!discard(scratch) || mkdir(scratch.constData(), 0700))
         return false;
     const auto base = parent(data);
-    DIR *dir = opendir(base.constData());
-    if (!dir)
-        return failure(base);
-    bool ok = true;
-    while (ok) {
-        errno = 0;
-        const auto *entry = readdir(dir);
-        if (!entry) {
-            ok = !errno;
-            break;
-        }
-        const QByteArray name(entry->d_name);
-        if (name == "." || name == ".." || name == "releases" || name == "assets" || name == "cache"
-            || name == ".cache" || name == "diagnostics" || name == "crash-reporting"
-            || name == "doc" || name == "uninstall" || name == "uninstall-now"
-            || name == ".initialized" || name == "startup-session" || name == "active-session.json")
+    QList<QByteArray> names;
+    if (!entries(base, names))
+        return false;
+    for (const auto &name : names) {
+        if (!legacyProfileEntry(name))
             continue;
         const QByteArray dest = name == "reader-settings.json" ? QByteArray("settings.json") : name;
-        ok = copyTree(base + '/' + name, scratch + '/' + dest);
+        if (!copyTree(base + '/' + name, scratch + '/' + dest))
+            return false;
     }
-    closedir(dir);
-    return ok && syncPath(scratch) && move(scratch, data);
+    const bool leftovers = std::any_of(names.begin(), names.end(), [](const QByteArray &name) {
+        return legacyProfileEntry(name) || legacyDisposableEntry(name);
+    });
+    if (leftovers) {
+        QFile pending(QFile::decodeName(scratch + '/' + legacyPending));
+        if (!pending.open(QIODevice::WriteOnly) || fsync(pending.handle()) != 0)
+            return false;
+    }
+    return syncPath(scratch) && move(scratch, data);
+}
+
+// The reader calls this once it has shown a page from the migrated profile.
+// Move the originals into the profile's backups and remove the legacy caches.
+// Every step can repeat, so an interrupted cleanup finishes on a later call.
+bool Transaction::finishMigration()
+{
+    const QByteArray pending = data + '/' + legacyPending;
+    if (kind(pending) == Kind::Missing)
+        return true;
+    if (kind(pending) != Kind::File)
+        return false;
+    const auto base = parent(data);
+    QList<QByteArray> names;
+    if (!entries(base, names))
+        return false;
+    const bool moving = std::any_of(names.begin(), names.end(), legacyProfileEntry);
+    // Prepare the folders before the first change, so a blocked path changes nothing.
+    const QByteArray backups = data + "/backups", target = data + '/' + legacyBackup;
+    if (moving) {
+        for (const auto &folder : { backups, target }) {
+            if (kind(folder) == Kind::Missing) {
+                if (mkdir(folder.constData(), 0700) != 0)
+                    return failure(folder);
+                if (!syncPath(parent(folder)))
+                    return false;
+            }
+            if (kind(folder) != Kind::Directory)
+                return false;
+        }
+    }
+    for (const auto &name : names) {
+        if (!legacyProfileEntry(name))
+            continue;
+        // Never replace a file already kept, for example one a user restored.
+        QByteArray to = target + '/' + name;
+        for (int copy = 2; kind(to) != Kind::Missing; ++copy)
+            to = target + '/' + name + '.' + QByteArray::number(copy);
+        if (!move(base + '/' + name, to))
+            return false;
+    }
+    for (const auto &name : names) {
+        if (legacyDisposableEntry(name) && !removeEntry(base + '/' + name))
+            return false;
+    }
+    if (unlink(pending.constData()) != 0)
+        return failure(pending);
+    return syncPath(data);
 }
 
 // The core calls this before constructing anything from the reader package.
@@ -388,6 +510,9 @@ Result transact(const QString &root, Operation operation, const QString &confirm
             break;
         case Operation::Accept:
             ok = tx.accept(confirmation.toLatin1());
+            break;
+        case Operation::FinishMigration:
+            ok = tx.finishMigration();
             break;
         }
     }

@@ -1270,12 +1270,19 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
             environment_.acceptTrial(this, [this, epoch, afterAcceptance](bool accepted) {
                 if (accepted) {
                     environment_.recordSuccessfulLaunch(NativeLifecycle::stockStorageGeneration);
+                    environment_.finishProfileMigration();
                     if (generation == epoch && !lifecycle->blocked())
                         afterAcceptance();
                 } else if (generation == epoch && !lifecycle->blocked()) {
                     recoverFailedTrial();
                 }
             });
+        };
+    } else if (!environment_.profileMigrationFinished) {
+        // Without a trial, the first page from the migrated profile is enough.
+        services.firstPagePainted = [this](std::function<void()> afterPage) {
+            environment_.finishProfileMigration();
+            afterPage();
         };
     }
     if (update::hasUpdateApi()) {

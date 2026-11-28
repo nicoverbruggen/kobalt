@@ -23,10 +23,11 @@ try {
     await put('cache/obsolete', 'cached data');
     await put('reader-settings.json', '{"fontSize":22}');
     await put('last-boot.json', '{"book":"first"}');
-    await symlink('missing-target', join(root, 'broken-profile-entry'));
+    // A broken profile entry stops the copy before userdata/ exists.
+    await symlink('missing-target', join(root, 'annotations'));
     assert.throws(() => run('start'));
     await assert.rejects(read('userdata/settings.json'), { code: 'ENOENT' });
-    await rm(join(root, 'broken-profile-entry'));
+    await rm(join(root, 'annotations'));
     assert.equal(run('start'), 'current');
     assert.equal(await read('userdata/settings.json'), await read('reader-settings.json'));
     assert.equal(await read('userdata/last-boot.json'), await read('last-boot.json'));

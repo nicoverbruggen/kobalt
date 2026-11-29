@@ -3680,6 +3680,27 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
         QVERIFY(scene("license"));
         QVERIFY(fixture.press("acknowledgmentsBack"));
         QVERIFY(fixture.press("acknowledgmentsBack"));
+        // The desktop app shows the update controls and always reports the latest version.
+        QVERIFY(fixture.press("manageUpdates"));
+        QTRY_VERIFY(fixture.visible("updateChannels"));
+        QVERIFY(scene("updates"));
+        QVERIFY(fixture.press("updateChannels"));
+        QTRY_VERIFY(fixture.visible("updateBeta"));
+        QVERIFY(scene("update-channel"));
+        QVERIFY(fixture.press("updateBeta"));
+        QTRY_VERIFY(fixture.visible("automaticUpdateChecks"));
+        QVERIFY(fixture.press("automaticUpdateChecks"));
+        QTRY_VERIFY(fixture.visible("automaticUpdatesDaily"));
+        QVERIFY(scene("update-schedule"));
+        QVERIFY(fixture.press("automaticUpdatesOff"));
+        QTRY_VERIFY(fixture.visible("checkForUpdate"));
+        QVERIFY(fixture.press("checkForUpdate"));
+        QTRY_VERIFY(fixture.visible("closeUpdateResult"));
+        QVERIFY(scene("update-current"));
+        QVERIFY(fixture.press("closeUpdateResult"));
+        QTRY_VERIFY(fixture.visible("closeUpdateSettings"));
+        QVERIFY(fixture.press("closeUpdateSettings"));
+        QTRY_VERIFY(!fixture.visible("updateSettings"));
     }
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel"));

@@ -35,6 +35,7 @@ The Mac app uses the same reader controls and renderer as the mobile app.
   - Bundled fonts come from the app, so the reader does not depend on macOS font fallback.
 
 - The gear in the toolbar opens Settings.
+- About in Settings and in the Library shows Manage updates. The desktop app has no update source yet: Check for updates now always reports the latest version, and an automatic check never offers an update. The update channel and the automatic-check choice are saved like on Kobo and Android.
   - Its tabs show an icon above a label, as the bottom tabs do. Defaults appears immediately below Controls, and new-book inheritance and Restore appearance defaults belong there. Fonts follows Defaults and selects generic-family fallbacks.
   - Books uses a stack-of-books icon and contains book-content options. The tab rail is as wide as its widest visible label, so it narrows where Lookup is not shown.
   - Its rows have two extra pixels above and below at 300 PPI and fit the available height. Unsupported hardware options remain visible and explain why they are disabled.

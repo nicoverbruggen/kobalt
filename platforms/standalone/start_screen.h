@@ -14,6 +14,10 @@ class LibraryView;
 class Store;
 } // namespace kobalt::library
 
+namespace kobalt::storage {
+class RecordWriter;
+}
+
 namespace kobalt::standalone {
 class WidgetCanvas;
 
@@ -44,6 +48,9 @@ public:
     void applyTextSize();
     void setKeyboardFactory(KeyboardFactory factory);
     void setUpdates(CheckForUpdate check, UpdateChannelPreference preference);
+    // Keeps the update choices in the library profile's reader settings and
+    // saves them off the GUI thread. An empty check hides the update controls.
+    void setUpdates(CheckForUpdate check);
     void setLibraryExitAction(std::function<void()> action);
     // Follows the reader's dark mode setting.
     void applyLibraryTheme(const QJsonObject &preferences, const FontSources &sources);
@@ -98,6 +105,7 @@ private:
     std::function<void()> libraryExitAction;
     CheckForUpdate updateCheck;
     UpdateChannelPreference updatePreference;
+    std::unique_ptr<storage::RecordWriter> preferenceWrites;
     std::function<QStringList()> resourceFolderLabels;
     std::function<void(int, bool)> chooseResourceFolder;
     // The text scale the library was built with.

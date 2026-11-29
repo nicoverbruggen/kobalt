@@ -33,7 +33,7 @@ inline QString screenshotGroup(const QString &scene)
     if (scene.startsWith("beautifier-"))
         return "Typography";
     if (scene.startsWith("page-turn-") || scene.startsWith("settings") || scene == "about"
-        || scene == "acknowledgments" || scene.startsWith("license"))
+        || scene == "acknowledgments" || scene.startsWith("license") || scene.startsWith("update"))
         return "Settings and About";
     if (scene.startsWith("annotation") || scene.startsWith("quick-annotation")
         || scene == "annotating" || scene.startsWith("bookmark")
@@ -89,6 +89,10 @@ inline QMap<QString, QString> makeScreenshotTitles()
 {
     QMap<QString, QString> titles{
         { "about", "About Kobalt" },
+        { "updates", "Manage updates" },
+        { "update-channel", "Update channel" },
+        { "update-schedule", "Automatic update checks" },
+        { "update-current", "Update check: latest version" },
         { "viewport-transition", "Page layout placeholders" },
         { "shutdown-notice", "Shutting down" },
         { "interface-font-limit", "Main typeface: font too large" },

@@ -2,6 +2,7 @@
 #include "services.h"
 #include "storage/profile_database.h"
 #include "support/main_thread.h"
+#include "support/strings.h"
 #include <QDir>
 #include <QFileInfo>
 #include <QTemporaryDir>
@@ -148,6 +149,11 @@ ReaderHostServices readerHostServices()
 #else
     result.deviceName = QSysInfo::prettyProductName();
 #endif
+    // The desktop app has no update source yet. It shows the update controls
+    // and always reports the latest version, so they can be tested and captured.
+    result.checkForUpdate = [](UpdateChannel, UpdateCheckMode, UpdateOffer offer) {
+        offer(strings::get("about.update_current"), {});
+    };
     result.colorDisplay = [] { return true; };
     result.browserAvailable = [] { return true; };
     result.openBrowser = [](const QUrl &url, QWidget *) {

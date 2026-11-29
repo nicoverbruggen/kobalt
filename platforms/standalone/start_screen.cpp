@@ -1,4 +1,5 @@
 #include "start_screen.h"
+#include "app/about/about_page.h"
 #include "app/reader/settings/interface_style.h"
 #include "assets/font_catalog.h"
 #include "ui/style/fonts.h"
@@ -12,6 +13,8 @@
 #include "ui/style/metrics.h"
 #include "ui/style/theme.h"
 #include "support/strings.h"
+#include "storage/reader_storage.h"
+#include "storage/record_writer.h"
 #include <QApplication>
 #include <QDialog>
 #include <QTimer>
@@ -145,6 +148,38 @@ void StartScreen::setUpdates(CheckForUpdate check, UpdateChannelPreference prefe
         view->checkForUpdate = updateCheck;
         view->updatePreference = updatePreference;
     }
+}
+
+void StartScreen::setUpdates(CheckForUpdate check)
+{
+    if (!preferenceWrites)
+        preferenceWrites =
+                std::make_unique<storage::RecordWriter>(storage::RecordWriter::Delivery::All);
+    setUpdates(std::move(check),
+               updatePreferencesFor(
+                       [this] { return library()->readerPreferences(); },
+                       [this](QString key, QJsonValue value) {
+                           auto preferences = library()->readerPreferences();
+                           preferences.insert(key, value);
+                           library()->setReaderPreferences(preferences);
+                           const QString path =
+                                   storage::Paths{ store.profileDirectory() }.preferences();
+                           preferenceWrites->post(
+                                   [path, key, value] {
+                                       return storage::updatePreferences(
+                                               path, {}, QJsonObject{ { key, value } });
+                                   },
+                                   [this](bool ok) {
+                                       if (!ok)
+                                           QMetaObject::invokeMethod(
+                                                   this,
+                                                   [this] {
+                                                       showLibraryError(QStringLiteral(
+                                                               "Could not save update settings."));
+                                                   },
+                                                   Qt::QueuedConnection);
+                                   });
+                       }));
 }
 
 void StartScreen::setLibraryExitAction(std::function<void()> action)

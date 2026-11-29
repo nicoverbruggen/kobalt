@@ -772,6 +772,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     start = new standalone::StartScreen(readerHostServices().presentation, store,
                                         [this] { return textSize / 100.0; });
     start->setKeyboardFactory(readerHostServices().keyboard);
+    start->setUpdates(readerHostServices().checkForUpdate);
     connect(textSizePicker, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] {
         textSize = textSizePicker->currentData().toInt();
         // The Library takes the new size at once. An open book gets a new

@@ -10102,6 +10102,37 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(cell(0)->accessibleName(), expected[0]);
     }
 
+    // Rotating a bookmarked book keeps the Words tab and its saved word visible.
+    void savedWordsRotation()
+    {
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        selectPreview(fixture, 1);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE(opened.count(), 1);
+        seedSavedWords(fixture);
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        QVERIFY(page);
+        QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
+        QTRY_VERIFY(fixture.state().value("bookmarked").toBool());
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("readingMenuBookmarks"));
+        QVERIFY(fixture.press("readingMenuBookmarks"));
+        QVERIFY(fixture.press("wordsTab"));
+        QTRY_VERIFY(fixture.visible("largeWord0"));
+        const auto word = fixture.widget("largeWord0")->accessibleName();
+        auto *rotate = fixture.window.findChild<QAction *>("desktopRotateDevice");
+        QVERIFY(rotate);
+        const auto portrait = page->size();
+        rotate->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(page->size() != portrait && !page->viewportTransition()
+                                         && fixture.state().value("bookmarked").toBool(),
+                                 15000);
+        QVERIFY(fixture.visible("largeWord0"));
+        QCOMPARE(fixture.widget("largeWord0")->accessibleName(), word);
+    }
+
     void savedWords_data()
     {
         QTest::addColumn<bool>("dark");

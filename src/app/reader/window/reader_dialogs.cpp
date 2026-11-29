@@ -605,7 +605,7 @@ void Reader::askRemoveBookmark(const QString &position)
         if (remove) {
             bookmarks->remove(position);
             page->bookmarked = bookmarks->marked(session->page());
-            if (bookmarkList->isVisible() && !bookmarkList->annotationsShown())
+            if (bookmarkList->isVisible() && bookmarkList->bookmarksShown())
                 bookmarkList->showBookmarks(bookmarkRows());
         }
         refresh();

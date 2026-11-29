@@ -314,7 +314,7 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
         });
     };
     bookmarks->changed = [this] {
-        if (bookmarkList && bookmarkList->isVisible() && !bookmarkList->annotationsShown()) {
+        if (bookmarkList && bookmarkList->isVisible() && bookmarkList->bookmarksShown()) {
             bookmarkList->showBookmarks(bookmarkRows());
         }
         refresh();
@@ -326,7 +326,7 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
             pageScrubber->setBookmarkedPages(bookmarks->pages());
         }
         page->refreshContent();
-        if (bookmarkList && bookmarkList->isVisible() && !bookmarkList->annotationsShown()) {
+        if (bookmarkList && bookmarkList->isVisible() && bookmarkList->bookmarksShown()) {
             bookmarkList->showBookmarks(bookmarkRows());
         }
         saveSoon();

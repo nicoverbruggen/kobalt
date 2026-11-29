@@ -65,6 +65,8 @@ public:
     // The reading font that excerpts use, at the excerpt size.
     QFont excerptFont() const;
 
+    bool bookmarksShown() const { return !annotations && !words; }
+
     bool annotationsShown() const { return annotations; }
 
     // The Words tab shows `view` below this list's strip. The strip's action

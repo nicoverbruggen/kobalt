@@ -3347,7 +3347,7 @@ void Reader::toggleBookmark()
     if (bookmarks->toggle(session->page()) != kobalt::BookmarkSession::Toggle::Removed)
         return;
     syncBookmarks();
-    if (bookmarkList->isVisible() && !bookmarkList->annotationsShown())
+    if (bookmarkList->isVisible() && bookmarkList->bookmarksShown())
         bookmarkList->showBookmarks(bookmarkRows());
     page->refreshContent();
     saveSoon();

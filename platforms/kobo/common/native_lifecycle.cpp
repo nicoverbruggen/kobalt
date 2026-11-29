@@ -521,7 +521,31 @@ bool NativeLifecycle::protectStandbyInput()
 
 namespace {
 bool awakeHeld = false;
+// One event starts and one ends each run of touch refusals. Nickel asks
+// every three seconds, so logging every refusal would flood the log.
+bool touchRefusing = false;
+quint64 touchRefusals = 0;
+
+bool refuseForTouch(bool readerVisible)
+{
+    if (readerVisible && !standbyTouchQuiet()) {
+        ++touchRefusals;
+        if (!touchRefusing && diagnosticsActive())
+            diagnostic(
+                    "standby-refused",
+                    { { "reason", "recent-touch" }, { "touch_age_ms", double(standbyTouchAge()) } },
+                    false);
+        touchRefusing = true;
+        return true;
+    }
+    if (touchRefusing && diagnosticsActive())
+        diagnostic("standby-refusal-end", { { "attempts", QString::number(touchRefusals) } },
+                   false);
+    touchRefusing = false;
+    touchRefusals = 0;
+    return false;
 }
+} // namespace
 
 void NativeLifecycle::holdAwake(bool hold)
 {
@@ -531,6 +555,11 @@ void NativeLifecycle::holdAwake(bool hold)
 bool NativeLifecycle::canSuspend()
 {
     if (awakeHeld || storage::sleepSnapshotWorkPending())
+        return false;
+    // Only a visible, unblocked reader refuses for touch, so the sleep
+    // screen and stock Nickel screens keep their standby. See
+    // standbyTouchQuiet for why Nickel must not start standby during touch.
+    if (refuseForTouch(protectStandbyInput()))
         return false;
     // Active storage work must finish before standby. Only low battery
     // requests a new reading save here; ordinary activity can stay in memory.

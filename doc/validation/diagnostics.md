@@ -98,6 +98,12 @@ Native position export and save events include a safe `error_code`; native saves
   - Native suspend operation spans bracket `suspendDevice` and `suspendDeviceWithAlarm`; entry means a suspend call was attempted, not proof the kernel suspended.
   - Clock differences can corroborate time spent suspended. These events do not report every CPU frequency transition.
 
+- A visible reader refuses standby in `canSuspend` while touch input is recent, on Qt5 and Qt6.
+  - The touch read hook records the time of each successful read. On Qt6 it records only this time, without guard acquisitions. The check uses only this timestamp, so it always ends 1 s after the last read.
+  - `standby-refused` starts each run of refusals, with `reason` `recent-touch` and `touch_age_ms`. `standby-refusal-end` ends the run, with `attempts`. Refusals inside a run add no events.
+  - If the read hook is missing, no touch time is recorded and native behavior remains.
+  - `platform.native-lifecycle` and `platform.standby-input` check the window with an injected clock. Hardware validation must establish that a long touch no longer freezes the reader and that standby resumes after it.
+
 - The Qt5 reader guard checks input immediately before Nickel writes `mem` to `/sys/power/state`. It applies only inside a native suspend call while Kobalt has a visible, active reader.
   - It defers that attempt if touch acquisition advanced during preparation, if touch, mouse, key or wheel input is queued in Qt, or if touch acquisition occurred within the last 200 ms.
   - That short acquisition window covers the gap before the driver queues the event; it adds no polling timer.

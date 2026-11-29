@@ -13,6 +13,9 @@ namespace {
 std::atomic<quint64> acquired{ 0 };
 std::atomic<unsigned> acquiring{ 0 };
 std::atomic<qint64> acquiredAt{ -1 };
+// The canSuspend touch check keeps its own time, so a Qt6 read never moves
+// the Qt5 guard's quiet window.
+std::atomic<qint64> touchedAt{ -1 };
 std::atomic<quint64> attempts{ 0 };
 std::atomic<quint64> cancellationAttempt{ 0 };
 std::atomic<int> wakeLockError{ 0 };
@@ -60,11 +63,16 @@ struct Attempt
 
 thread_local Attempt attempt;
 
-qint64 milliseconds()
+qint64 steadyMilliseconds()
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                    std::chrono::steady_clock::now().time_since_epoch())
             .count();
+}
+
+qint64 milliseconds()
+{
+    return standbyInputClock();
 }
 
 bool inputQueued()
@@ -123,6 +131,26 @@ int inputWakeLock(bool request)
 bool (*nativePowerStringToFile)(const QString &, const QString &);
 bool (*nativeDiagnosticPowerStringToFile)(const QString &, const QString &);
 int (*standbyInputWakeLock)(bool) = inputWakeLock;
+qint64 (*standbyInputClock)() = steadyMilliseconds;
+
+void noteStandbyTouch()
+{
+    touchedAt.store(milliseconds(), std::memory_order_relaxed);
+}
+
+qint64 standbyTouchAge()
+{
+    const auto last = touchedAt.load(std::memory_order_relaxed);
+    return last < 0 ? qint64(-1) : milliseconds() - last;
+}
+
+bool standbyTouchQuiet()
+{
+    // Only the timestamp counts. It always ages out, so a missed release or
+    // a stuck counter cannot keep the device out of standby.
+    const auto age = standbyTouchAge();
+    return age < 0 || age >= standbyTouchQuietMilliseconds;
+}
 
 StandbyAcquisition acquireStandbyTouch()
 {
@@ -142,6 +170,7 @@ StandbyAcquisition acquireStandbyTouch()
     }
     input.completedAt = milliseconds();
     acquiredAt.store(input.completedAt, std::memory_order_relaxed);
+    touchedAt.store(input.completedAt, std::memory_order_relaxed);
     // A new preparation can take its baseline during this function. Until
     // its quiet-window timestamp is published, it must see input in progress.
     acquiring.fetch_sub(1);

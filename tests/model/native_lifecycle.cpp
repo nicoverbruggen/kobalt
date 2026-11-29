@@ -1,6 +1,7 @@
 #include "platforms/kobo/common/last_boot.h"
 #include "platforms/kobo/common/startup_recovery.h"
 #include "platforms/kobo/common/native_lifecycle.h"
+#include "platforms/kobo/common/standby_input.h"
 #include "engine/engine_activity.h"
 #include "storage/profile_database.h"
 #include "storage/reader_storage.h"
@@ -17,6 +18,7 @@ extern "C" void kobalt_power_off(void *, bool);
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QSemaphore>
 #include <QSqlQuery>
@@ -316,6 +318,53 @@ int main(int argc, char **argv)
     opening = false;
     require(kobalt::NativeLifecycle::canSuspend(), "A finished opening kept the device awake");
 
+    // Nickel's wakeup_count read waits while touch holds a kernel wakeup
+    // source, so a visible reader refuses standby during recent touch.
+    {
+        // Start near zero so the real clock restored below sees these
+        // touches as long past.
+        qint64 now = 1;
+        const auto clock = kobalt::standbyInputClock;
+        static qint64 *testNow = nullptr;
+        testNow = &now;
+        kobalt::standbyInputClock = [] { return *testNow; };
+        QList<QJsonObject> refusals;
+        kobalt::setDiagnosticObserver([&](const QJsonObject &event) {
+            const auto name = event.value("event").toString();
+            if (name == "standby-refused" || name == "standby-refusal-end")
+                refusals.append(event);
+        });
+        require(kobalt::NativeLifecycle::canSuspend(), "Standby was refused before any touch");
+        kobalt::noteStandbyTouch();
+        now += kobalt::standbyTouchQuietMilliseconds - 1;
+        require(!kobalt::NativeLifecycle::canSuspend() && !kobalt::NativeLifecycle::canSuspend(),
+                "Standby started during recent touch");
+        // The Qt5 input guard records the same touch time.
+        now += 1;
+        kobalt::acquireStandbyTouch();
+        require(!kobalt::NativeLifecycle::canSuspend(), "A guarded touch read allowed standby");
+        now += kobalt::standbyTouchQuietMilliseconds;
+        require(kobalt::NativeLifecycle::canSuspend(),
+                "Touch kept the device awake after the window");
+        require(refusals.size() == 2
+                        && refusals.at(0).value("event").toString() == "standby-refused"
+                        && refusals.at(0).value("touch_age_ms").toDouble()
+                                == double(kobalt::standbyTouchQuietMilliseconds - 1)
+                        && refusals.at(1).value("event").toString() == "standby-refusal-end"
+                        && refusals.at(1).value("attempts").toString() == "3",
+                "Touch refusals were not logged once per run");
+
+        // Without a visible reader, touch keeps Nickel's own standby.
+        kobalt::noteStandbyTouch();
+        const auto readerInput = lifecycle.readerInputActive;
+        lifecycle.readerInputActive = [] { return false; };
+        require(kobalt::NativeLifecycle::canSuspend(), "Touch refused standby without a reader");
+        lifecycle.readerInputActive = readerInput;
+        now += kobalt::standbyTouchQuietMilliseconds;
+        kobalt::setDiagnosticObserver({});
+        kobalt::standbyInputClock = clock;
+    }
+
     auto *power = N3PowerWorkflowManager::sharedInstance();
     int sleepHandoffs = 0;
     lifecycle.sleepViewReady = [&] { ++sleepHandoffs; };
@@ -608,11 +657,10 @@ int main(int argc, char **argv)
         const int releasesBefore = assetReleases;
         QSemaphore entered, release;
         std::atomic_bool timedOut{ false };
-        kobalt::storage::queueSleepSnapshotWork("held-snapshot",
-                                                [&] {
-                                                    entered.release();
-                                                    timedOut = !release.tryAcquire(1, 5000);
-                                                });
+        kobalt::storage::queueSleepSnapshotWork("held-snapshot", [&] {
+            entered.release();
+            timedOut = !release.tryAcquire(1, 5000);
+        });
         require(entered.tryAcquire(1, 5000), "Snapshot did not start");
         std::atomic_bool savedNext{ false };
         if (fullWorkflow)

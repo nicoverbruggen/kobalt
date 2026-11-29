@@ -226,6 +226,24 @@ int main(int argc, char **argv)
                 unavailable = true;
         }
     });
+    // Qt6 has no guarded helper. Its touch reads still record the time that
+    // canSuspend checks, without guard acquisitions.
+    {
+        static qint64 now = 1;
+        const auto clock = kobalt::standbyInputClock;
+        kobalt::standbyInputClock = [] { return now; };
+        kobalt::nativeTouchRead = read;
+        require(!kobalt::nativePowerStringToFile && kobalt::standbyTouchAge() == -1
+                        && kobalt::standbyTouchQuiet(),
+                "Touch was recorded before any read");
+        input();
+        require(kobalt::standbyTouchAge() == 0 && !kobalt::standbyTouchQuiet()
+                        && acquisitionEvents == 0,
+                "A Qt6 touch read did not record only its time");
+        now += kobalt::standbyTouchQuietMilliseconds;
+        require(kobalt::standbyTouchQuiet(), "A Qt6 touch stayed recent after the window");
+        kobalt::standbyInputClock = clock;
+    }
     kobalt::nativePowerStringToFile = write;
     kobalt::nativeTouchRead = read;
     kobalt::standbyInputWakeLock = wakeLock;

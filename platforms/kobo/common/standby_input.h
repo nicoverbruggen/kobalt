@@ -18,6 +18,19 @@ void recordStandbyAcquisition(const StandbyAcquisition &input, const char *stage
 // Kernel adapter: probe the wake-lock file, or request a timed wake event.
 // Returns zero on success and an errno value on failure.
 extern int (*standbyInputWakeLock)(bool request);
+// Steady-clock milliseconds for touch timestamps. Tests replace it.
+extern qint64 (*standbyInputClock)();
+
+// Records a successful touch read where the Qt5 input guard is absent.
+void noteStandbyTouch();
+// Milliseconds since the last touch read, or -1 before the first one.
+qint64 standbyTouchAge();
+// Nickel reads /sys/power/wakeup_count on the GUI thread before it
+// suspends. That read waits while the touch controller holds its wakeup
+// source, so a standby attempt during touch freezes the reader, and Kobo's
+// watchdog restarts Nickel after about 70 seconds without a ping.
+constexpr qint64 standbyTouchQuietMilliseconds = 1000;
+bool standbyTouchQuiet();
 
 class StandbyInputScope
 {

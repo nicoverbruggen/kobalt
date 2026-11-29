@@ -263,10 +263,13 @@ extern "C" __attribute__((visibility("default"))) ssize_t kobalt_touch_read(int 
     const int error = errno;
     // This import belongs only to the touchscreen plugin. Count every
     // successful read before mapping, which another mod can replace. Qt6
-    // has no guarded helper and remains observation-only.
+    // has no guarded helper, so it records only the touch time that
+    // canSuspend checks.
     StandbyAcquisition acquisition;
     if (result > 0 && nativePowerStringToFile)
         acquisition = acquireStandbyTouch();
+    else if (result > 0)
+        noteStandbyTouch();
     if (!observing) {
         errno = error;
         return result;

@@ -5042,7 +5042,7 @@ private slots:
             QVERIFY(query.exec("CREATE TABLE content (ContentID TEXT, ContentType INTEGER, "
                                "DateLastRead TEXT, ReadStatus INTEGER)"));
             QVERIFY(query.exec("INSERT INTO content VALUES "
-                               "('older', 6, '2026-11-28T20:00:00Z', 2), "
+                               "('older', 6, '2026-11-28T20:00:00Z', 1), "
                                "('marked', 6, '2026-11-29T00:57:31.164', 0)"));
             const auto older = nickel::lastReadBookToken(database);
             QVERIFY(older.contains("older"));
@@ -5050,6 +5050,29 @@ private slots:
             QVERIFY(query.exec("UPDATE content SET ReadStatus = 1 WHERE ContentID = 'marked'"));
             QVERIFY(nickel::lastReadBookToken(database).contains("marked"));
             QVERIFY(query.exec("UPDATE content SET ReadStatus = 0"));
+            QVERIFY(nickel::lastReadBookToken(database).isEmpty());
+        }
+        QSqlDatabase::removeDatabase(name);
+    }
+
+    // Marking a book finished, also through Kobalt's finish prompt, sets
+    // ReadStatus 2 and moves DateLastRead forward (values from firmware 4.46).
+    void homeSleepScreenSkipsFinishedBook()
+    {
+        const auto name = QStringLiteral("sleep-finished-book-test");
+        {
+            auto database = QSqlDatabase::addDatabase("QSQLITE", name);
+            database.setDatabaseName(":memory:");
+            QVERIFY(database.open());
+            QSqlQuery query(database);
+            QVERIFY(query.exec("CREATE TABLE content (ContentID TEXT, ContentType INTEGER, "
+                               "DateLastRead TEXT, ReadStatus INTEGER)"));
+            QVERIFY(query.exec("INSERT INTO content VALUES "
+                               "('reading', 6, '2026-11-29T10:46:15Z', 1), "
+                               "('finished', 6, '2026-11-29T10:46:31.418', 2)"));
+            QVERIFY(nickel::lastReadBookToken(database).contains("reading"));
+            QVERIFY(nickel::lastReadBookToken(database, "finished").isEmpty());
+            QVERIFY(query.exec("UPDATE content SET ReadStatus = 2"));
             QVERIFY(nickel::lastReadBookToken(database).isEmpty());
         }
         QSqlDatabase::removeDatabase(name);

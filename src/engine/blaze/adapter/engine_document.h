@@ -28,6 +28,7 @@
 #include <tuple>
 
 class ldomXPointerEx;
+class ldomXRange;
 struct ldomNode;
 
 namespace kobalt {
@@ -458,6 +459,7 @@ private:
     bool validSelectionEndpoint(const QString &anchor);
     QPair<QString, QString> visibleEndpoints(const QString &start, const QString &end,
                                              bool validate = true);
+    void appendRangeRects(ldomXRange &range, bool includeImages, QVector<QRect> &result);
     std::shared_ptr<SourceIndex> sourceRanges(const QVector<QPair<QString, QString>> &ranges) const;
     QPair<int, qint64> sourceIndexUsage() const;
     int columns_ = 1, columnSpacing_ = readingPixels(60), columnSpacingPercent_ = 0;

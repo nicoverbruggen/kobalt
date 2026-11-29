@@ -1860,21 +1860,26 @@ QVector<QRect> EngineDocument::rangeRects(const QString &start, const QString &e
                 continue;
         }
         ldomXRange range(first, last);
-        LVArray<lvRect> rectangles;
-        range.getSegmentRects(rectangles, includeImages);
-        for (int i = 0; i < rectangles.length(); ++i) {
-            const auto &r = rectangles[i];
-            lvPoint top(r.left, r.top), bottom(r.right, r.bottom);
-            if (!engine_->docToWindowPoint(top) || !engine_->docToWindowPoint(bottom, true))
-                continue;
-            const auto clipped = QRect(qMin(top.x, bottom.x), qMin(top.y, bottom.y),
-                                       qAbs(bottom.x - top.x), qAbs(bottom.y - top.y))
-                                         .intersected(QRect(QPoint(), size_));
-            if (!clipped.isEmpty())
-                result.append(clipped);
-        }
+        appendRangeRects(range, includeImages, result);
     }
     return result;
+}
+
+void EngineDocument::appendRangeRects(ldomXRange &range, bool includeImages, QVector<QRect> &result)
+{
+    LVArray<lvRect> rectangles;
+    range.getSegmentRects(rectangles, includeImages);
+    for (int i = 0; i < rectangles.length(); ++i) {
+        const auto &r = rectangles[i];
+        lvPoint top(r.left, r.top), bottom(r.right, r.bottom);
+        if (!engine_->docToWindowPoint(top) || !engine_->docToWindowPoint(bottom, true))
+            continue;
+        const auto clipped = QRect(qMin(top.x, bottom.x), qMin(top.y, bottom.y),
+                                   qAbs(bottom.x - top.x), qAbs(bottom.y - top.y))
+                                     .intersected(QRect(QPoint(), size_));
+        if (!clipped.isEmpty())
+            result.append(clipped);
+    }
 }
 
 namespace {

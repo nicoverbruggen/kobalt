@@ -917,8 +917,9 @@ QVector<PageLink> EngineDocument::pageLinks()
         ldomXPointer source;
         if (range->getHRef(source).empty() || source.isNull())
             continue;
-        const auto rectangles = rangeRects(text(range->getStart().toString()),
-                                           text(range->getEnd().toString()), true);
+        // Source positions cannot preserve endpoints in CSS-generated content.
+        QVector<QRect> rectangles;
+        appendRangeRects(*range, true, rectangles);
         if (rectangles.isEmpty())
             continue;
         const auto position = text(source.toString());
@@ -928,7 +929,7 @@ QVector<PageLink> EngineDocument::pageLinks()
             request.link = result.size();
             pending.append(std::move(request));
         }
-        result.append({ position, rectangles, kind });
+        result.append({ position, std::move(rectangles), kind });
     }
     // A contents page can point to several IDs in one XHTML file. Classify those
     // visible targets in one scan, preserving their order and the work bound per group.

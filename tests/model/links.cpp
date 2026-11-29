@@ -812,6 +812,47 @@ void remoteNoteSemantics()
     }
 }
 
+// A visible reference must stay tappable when its link ends in generated content.
+void generatedFootnoteReference()
+{
+    using namespace kobalt;
+    const auto files = test::publisherPackage(
+            "en", "Generated footnote reference",
+            { { "text.xhtml",
+                "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>"
+                ".reference::before { content: '['; } .reference::after { content: ']'; }"
+                "</style></head><body><p>A footnote reference"
+                "<a class='reference' role='doc-noteref' href='notes.xhtml#note'>1</a>."
+                "</p></body></html>" },
+              { "notes.xhtml",
+                test::publisherHtml(
+                        "<aside role='doc-footnote' id='note'><p>A note with generated brackets on its reference.</p></aside>") } },
+            "<itemref idref='text.xhtml'/><itemref idref='notes.xhtml'/>");
+    const auto resources = test::memoryResources(files);
+    const auto sizes = test::resourceSizes(files);
+    const QSize viewport(800, 900);
+    for (const bool chapter : { false, true }) {
+        EngineDocument model(test::readerFonts());
+        QString error;
+        require(model.openResources(resources, sizes, viewport, { { "font_pixels", 32 } }, &error),
+                qPrintable(error));
+        if (chapter)
+            require(model.showSpineItems(0, 0), "Cannot isolate the generated reference chapter");
+
+        const auto links = model.pageLinks();
+        require(links.size() == 1, "A generated closing bracket removed the footnote hit target");
+        require(links.first().rectangles.size() == 1, "The footnote must have one hit rectangle");
+        const auto bounds = links.first().rectangles.first();
+        require(!bounds.isEmpty() && QRect(QPoint(), viewport).contains(bounds),
+                "The footnote hit rectangle is outside the page");
+        const auto hit = linkAtPoint(links, bounds.center(), "footnotes", 0);
+        require(hit.index == 0, "The generated reference must respond in Footnotes only mode");
+        const auto details = model.linkDetails(links[hit.index].source);
+        require(details.kind == LinkKind::Footnote && details.html.contains("A note with"),
+                "The generated reference must open the note preview");
+    }
+}
+
 void noteMatching()
 {
     using kobalt::LinkKind;
@@ -997,6 +1038,7 @@ int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     require(argc == 2, "Pass the synthetic links EPUB");
+    generatedFootnoteReference();
     QFile file(QString::fromLocal8Bit(argv[1]));
     require(file.open(QIODevice::ReadOnly), "Cannot open link fixture");
     kobalt::EngineDocument model(kobalt::test::readerFonts());

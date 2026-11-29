@@ -341,6 +341,7 @@ int main(int argc, char **argv)
         require(policies.size() == 1, "The drag cleanup repeated");
     }
     panel = AnimationPanel::Color;
+    navigation.hide();
     reader.setProperty("reader_refresh_backend", "hwtcon");
     reader.setProperty("reader_dark", false);
     for (const bool legacy : { true, false }) {
@@ -358,6 +359,9 @@ int main(int argc, char **argv)
         const QRect typing(origin, QSize(140, 35));
         const QRect covered(origin + QPoint(20, 10), QSize(100, 18));
         const QRect exposed(55, 225, 140, 18);
+        const QRect keyboard(0, 280, 300, 120);
+        const QRect underKeyboard(45, 320, 130, 18);
+        reader.setProperty("reader_keyboard_bounds", keyboard);
         reader.setProperty("reader_annotation_regions", QVariant::fromValue(QRegion(covered)));
         reader.setProperty("reader_annotation_repairs",
                            QVariant::fromValue(QRegion(covered) + exposed));
@@ -378,9 +382,34 @@ int main(int argc, char **argv)
         submit(typing);
         require(policies == std::vector<quint64>{ text | partial },
                 "Typing over a covered colour highlight did not use partial text refresh");
+        // Qt can include the entire window in the damage from a keypress.
+        reader.setProperty("reader_annotation_regions",
+                           QVariant::fromValue(QRegion(covered) + underKeyboard + exposed));
+        reader.setProperty("reader_annotation_repairs",
+                           QVariant::fromValue(QRegion(covered) + underKeyboard + exposed));
+        submit(reader.rect());
+        require(policies == std::vector<quint64>{ image | full },
+                "The first note paint did not repair the visible highlight");
+        submit(reader.rect());
+        require(policies == std::vector<quint64>{ text | full },
+                "A key repaint requested another cleanup for the note background");
+        require(reader.property("reader_annotation_repairs").value<QRegion>()
+                        == QRegion(covered) + underKeyboard,
+                "A key repaint consumed the covered highlight cleanup");
+        reader.setProperty("reader_annotation_repairs",
+                           QVariant::fromValue(QRegion(covered) + underKeyboard + exposed));
+        submit(exposed);
+        require(policies == std::vector<quint64>{ image | full },
+                "Typing suppressed a pending repair for a changed highlight");
         // Done hides the keyboard and moves focus without closing the note.
         note.clearFocus();
         note.setProperty("reader_native_keyboard_editor", false);
+        reader.setProperty("reader_keyboard_bounds", QRect());
+        submit(underKeyboard);
+        require(policies == std::vector<quint64>{ image | full },
+                "Closing the keyboard did not repair the highlight it exposed");
+        reader.setProperty("reader_annotation_repairs",
+                           QVariant::fromValue(QRegion(covered) + exposed));
         submit(typing);
         require(policies == std::vector<quint64>{ text | full },
                 "Closing the keyboard requested image cleanup through the note");

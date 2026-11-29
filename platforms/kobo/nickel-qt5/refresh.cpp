@@ -120,6 +120,7 @@ bool previousDark = false;
 // The area that a selection drag drew with the direct waveform.
 QRegion dragArea;
 KeyboardRefreshCache keyboardPixels;
+AnnotationRepair annotationRepair;
 
 bool readerOwnsScreen()
 {
@@ -136,6 +137,7 @@ void setReaderRefreshWindow(QWidget *widget)
         installPageAnimationHook();
     cancelPageAnimation();
     keyboardPixels.clear();
+    annotationRepair = {};
     readerWindow = widget;
     pageWidget.clear();
     pagePolicy = 0;
@@ -260,7 +262,7 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
         }
     }
     const QRegion annotationRepairs = pageAnimationPanel() == AnimationPanel::Color
-            ? annotationRepairDamage(readerWindow, region, pageTurn || direction)
+            ? annotationRepair.damage(readerWindow, region, pageTurn || direction)
             : QRegion();
     if (!annotationRepairs.isEmpty()) {
         keyboardPixels.clear();

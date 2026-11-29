@@ -37,6 +37,7 @@ bool previousDark = false;
 // The area that a selection drag drew with the direct waveform.
 QRegion dragArea;
 KeyboardRefreshCache keyboardPixels;
+AnnotationRepair annotationRepair;
 // An MTK lookup inside a backing-store flush belongs to this window.
 QWindow *flushingWindow = nullptr;
 
@@ -95,6 +96,7 @@ void setReaderRefreshWindow(QWidget *widget)
         installPageAnimationHook();
     cancelPageAnimation();
     keyboardPixels.clear();
+    annotationRepair = {};
     readerWindow = widget;
     setDisplayFormatWindow(widget);
     previousDark = false;
@@ -228,7 +230,7 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
                                | (dark ? bit(Qt::WA_KoboEpdFlagDarkMode) : 0) } });
     }
     const QRegion annotationRepairs = pageAnimationPanel() == AnimationPanel::Color
-            ? annotationRepairDamage(readerWindow, region, pageTurn || direction)
+            ? annotationRepair.damage(readerWindow, region, pageTurn || direction)
             : QRegion();
     if (!annotationRepairs.isEmpty()) {
         keyboardPixels.clear();

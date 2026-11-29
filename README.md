@@ -18,9 +18,10 @@ Follow the [macOS setup guide](doc/building.md#mac) or the [Linux setup guide](d
 
 ## Installing and removing Kobalt
 
-The easiest way to install is via [the website](https://kobalt.nicoverbruggen.be). 
+The easiest way to install is via [the website](https://kobalt.nicoverbruggen.be). If you are interested in manually installing Kobalt, please read the [installation instructions](doc/installation.md).
 
-If you are interested in manually installing Kobalt, please read the [installation instructions](doc/installation.md).
+> [!TIP]
+> If you are using a Kobo or Android device, you can also go to **Settings > About > Manage updates...** and check for updates there. This feature was added in v1.0 beta 11, if you have an earlier version you will need to use the website.
 
 ## Issues and contributions
 

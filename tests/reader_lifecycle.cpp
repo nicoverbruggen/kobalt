@@ -5009,19 +5009,47 @@ private slots:
             database.setDatabaseName(":memory:");
             QVERIFY(database.open());
             QSqlQuery query(database);
-            QVERIFY(query.exec(
-                    "CREATE TABLE content (ContentID TEXT, ContentType INTEGER, DateLastRead TEXT)"));
+            QVERIFY(query.exec("CREATE TABLE content (ContentID TEXT, ContentType INTEGER, "
+                               "DateLastRead TEXT, ReadStatus INTEGER)"));
             QVERIFY(nickel::lastReadBookToken(database).isEmpty());
-            QVERIFY(query.exec("INSERT INTO content VALUES ('first', 6, '2026-10-24T09:00:00Z')"));
+            QVERIFY(query.exec("INSERT INTO content (ContentID, ContentType, DateLastRead) "
+                               "VALUES ('first', 6, '2026-10-24T09:00:00Z')"));
             const auto token = nickel::lastReadBookToken(database, "first");
             QVERIFY(!token.isEmpty());
             QCOMPARE(nickel::lastReadBookToken(database), token);
             QVERIFY(nickel::lastReadBookToken(database, "other").isEmpty());
-            QVERIFY(query.exec("INSERT INTO content VALUES ('second', 6, '2026-10-24T09:00:01Z')"));
+            QVERIFY(query.exec("INSERT INTO content (ContentID, ContentType, DateLastRead) "
+                               "VALUES ('second', 6, '2026-10-24T09:00:01Z')"));
             QVERIFY(nickel::lastReadBookToken(database, "first").isEmpty());
             QVERIFY(nickel::lastReadBookToken(database) != token);
             QVERIFY(query.exec(
                     "UPDATE content SET DateLastRead = '2026-10-24T09:00:01Z' WHERE ContentID = 'first'"));
+            QVERIFY(nickel::lastReadBookToken(database).isEmpty());
+        }
+        QSqlDatabase::removeDatabase(name);
+    }
+
+    // Marking a book unread sets ReadStatus 0 and moves DateLastRead forward
+    // (values from firmware 4.46). It is no longer the last-read book.
+    void homeSleepScreenSkipsUnreadBook()
+    {
+        const auto name = QStringLiteral("sleep-unread-book-test");
+        {
+            auto database = QSqlDatabase::addDatabase("QSQLITE", name);
+            database.setDatabaseName(":memory:");
+            QVERIFY(database.open());
+            QSqlQuery query(database);
+            QVERIFY(query.exec("CREATE TABLE content (ContentID TEXT, ContentType INTEGER, "
+                               "DateLastRead TEXT, ReadStatus INTEGER)"));
+            QVERIFY(query.exec("INSERT INTO content VALUES "
+                               "('older', 6, '2026-11-28T20:00:00Z', 2), "
+                               "('marked', 6, '2026-11-29T00:57:31.164', 0)"));
+            const auto older = nickel::lastReadBookToken(database);
+            QVERIFY(older.contains("older"));
+            QVERIFY(nickel::lastReadBookToken(database, "marked").isEmpty());
+            QVERIFY(query.exec("UPDATE content SET ReadStatus = 1 WHERE ContentID = 'marked'"));
+            QVERIFY(nickel::lastReadBookToken(database).contains("marked"));
+            QVERIFY(query.exec("UPDATE content SET ReadStatus = 0"));
             QVERIFY(nickel::lastReadBookToken(database).isEmpty());
         }
         QSqlDatabase::removeDatabase(name);

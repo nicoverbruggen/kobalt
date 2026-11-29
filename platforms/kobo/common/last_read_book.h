@@ -24,12 +24,15 @@ inline int nativeSleepPercent(const QVariant &status, const QVariant &percent)
 
 // An ambiguous latest timestamp is not enough evidence to replace Nickel's
 // screen. Include the timestamp so sync or another reader invalidates a frame.
+// Marking a book unread sets ReadStatus 0 but moves DateLastRead forward, so
+// skip unread books: they are no longer the last-read book.
 inline QString lastReadBookToken(QSqlDatabase database, const QString &book = {})
 {
     QSqlQuery query(database);
     if (!query.exec(
                 "SELECT ContentID, DateLastRead FROM content WHERE ContentType = 6 "
-                "AND DateLastRead IS NOT NULL AND DateLastRead != '' ORDER BY DateLastRead DESC LIMIT 2")
+                "AND DateLastRead IS NOT NULL AND DateLastRead != '' "
+                "AND (ReadStatus IS NULL OR ReadStatus != 0) ORDER BY DateLastRead DESC LIMIT 2")
         || !query.next())
         return {};
     const auto identity = query.value(0).toString();

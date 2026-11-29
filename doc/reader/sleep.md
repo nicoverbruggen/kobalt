@@ -36,7 +36,7 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
 
 - On Kobo and Tolino, Settings > System > Sleep screen while reading opens the Lock screen gallery. It shows four previews per page with the current book and reading progress. Tap a preview to save it and close the gallery.
 - The first page offers Use Kobo’s screen or Use Tolino’s screen, followed by Custom, Reading page and Bookmark. On Kindle, Custom comes first.
-  - The setting also applies outside the reader, such as on Home and in My Books, when Kobalt opened Nickel's last-read book.
+  - The setting also applies outside the reader, such as on Home and in My Books, when Kobalt opened Nickel's last-read book. A book marked as unread is no longer the last-read book. The book read before it takes its place.
   - Kobalt then draws the screen at sleep or power-off from current data: the book's saved position for its status, Nickel's progress, title, author and full-size cover, and the wallpaper folder.
   - Nickel's progress matches My Books, also after reading the book in Nickel's own reader. While Nickel's own reader shows a book, Nickel keeps its own sleep screen.
 - Reading page and PNG over text dim Nickel's current screen, such as Home, and draw the status over it. PNG over text adds a PNG from the same folders as in the reader. If Kobalt cannot capture that screen, it uses the cover. Without a cover or wallpaper, the status stays on blank paper.

@@ -324,6 +324,38 @@ QRect visibleInk(const QImage &image)
     return ink;
 }
 
+// A right-aligned page count sits against its slot's clip, as in the header.
+// Its measured width must hold everything drawHalfSpaced paints.
+void checkHalfSpacedFits()
+{
+    using namespace kobalt::ui;
+    const auto digits = TextDigits::Tabular;
+    for (const int pixels : { 18, 21, 24, 27, 30, 36 }) {
+        const auto font = headerFooterFont(pixels);
+        for (const auto &text : { QStringLiteral("6 / 40"), QStringLiteral("1 / 10"),
+                                  QStringLiteral("38 / 400"), QStringLiteral("~120 / 999") }) {
+            const int width = qCeil(halfSpacedWidth(font, text, digits));
+            const QRect bounds(40, 0, 200, pixels * 2);
+            const auto paint = [&](bool clip) {
+                QImage image(bounds.right() + 40, bounds.height(), QImage::Format_RGB32);
+                image.fill(Qt::white);
+                QPainter painter(&image);
+                painter.setFont(font);
+                painter.setPen(Qt::black);
+                if (clip)
+                    painter.setClipRect(bounds);
+                drawHalfSpaced(painter, bounds.right() + 1 - width, bounds, text,
+                               headerFooterTextWeight(), digits);
+                return image;
+            };
+            require(paint(true) == paint(false),
+                    qPrintable(QString("Page count %1 at %2 px is wider than its measured width")
+                                       .arg(text)
+                                       .arg(pixels)));
+        }
+    }
+}
+
 void checkWrappedLineTint()
 {
     using namespace kobalt::ui;
@@ -695,6 +727,7 @@ int main(int argc, char **argv)
     dismissedContent();
     checkSearchExcerptFit(true);
     checkWrappedLineTint();
+    checkHalfSpacedFits();
     checkPrivateTextDrawing();
     {
         int loads = 0;

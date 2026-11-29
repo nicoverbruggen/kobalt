@@ -287,7 +287,7 @@
 "about.automatic_updates" = "Automatically check for updates";
 "about.daily" = "Daily";
 "about.automatic_updates_off_detail" = "Only check when you tap “Check for updates now”.";
-"about.automatic_updates_detail" = "Check once a day when you open a book with Wi-Fi connected.";
+"about.automatic_updates_detail" = "Check once a day when you open a book while Wi-Fi is already on. Kobalt never turns on Wi-Fi for this check.";
 "about.available_title" = "An update for Kobalt is available";
 "about.available_notice" = "Kobalt %1 is available. Updating saves your reading progress and restarts your device.";
 "about.android_update_offer" = "Kobalt build %1 is available. Download the APK and confirm the update in Android.";

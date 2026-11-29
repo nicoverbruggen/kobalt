@@ -11,7 +11,7 @@
 
 Every key below is optional and keeps settings schema 1. Missing or invalid values use the default. Older builds ignore keys they do not know, unless a row says otherwise.
 
-Kobo OTA stores the selected channel in `update_channel`. Values are `stable`, `beta` and `nightly`. Missing or invalid values use Beta.
+Kobo OTA stores the selected channel in `update_channel`. Values are `stable`, `beta` and `nightly`. Missing or invalid values use Beta. `automatic_update_checks` is `true` when Daily is chosen; missing means off. `last_automatic_update_check` holds the local date of the last automatic check, so Kobalt checks at most once a day.
 
 ## Display, theme and orientation
 

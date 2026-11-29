@@ -5,6 +5,7 @@
 #include <QGuiApplication>
 #include <cstdio>
 #include "check.h"
+#include "epub_fixture.h"
 
 static QRect bounds(const QImage &image, int channel)
 {
@@ -39,30 +40,17 @@ int main(int argc, char **argv)
             "<p role='heading' style='text-align:center'>Accessible heading</p>"
             "<figure style='text-align:center'><figcaption>Figure caption</figcaption></figure>"
             "<p class='prose'><span style='display:block;text-align:right!important'>Ordinary text.</span></p></body></html>";
-    const QMap<QString, QByteArray> data{
-        { "mimetype", "application/epub+zip" },
-        { "META-INF/container.xml",
-          "<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container' version='1.0'><rootfiles><rootfile full-path='book.opf' media-type='application/oebps-package+xml'/></rootfiles></container>" },
-        { "book.opf",
-          "<package xmlns='http://www.idpf.org/2007/opf' version='2.0'><metadata><title>Alignment</title></metadata><manifest><item id='c' href='c.xhtml' media-type='application/xhtml+xml'/><item id='i' href='art.svg' media-type='image/svg+xml'/></manifest><spine><itemref idref='c'/></spine></package>" },
-        { "c.xhtml", content },
-        { "art.svg",
-          "<svg xmlns='http://www.w3.org/2000/svg' width='120' height='40'><rect width='120' height='40' fill='red'/></svg>" }
-    };
-    QMap<QString, qint64> sizes;
-    for (auto it = data.cbegin(); it != data.cend(); ++it)
-        sizes[it.key()] = it.value().size();
-    auto resources = std::make_shared<kobalt::ResourceCache>(
-            data.keys(),
-            [data](const QString &name, const kobalt::ResourceCache::Sink &sink, QString *) {
-                const auto bytes = data.value(name);
-                return sink(bytes.constData(), bytes.size());
-            },
-            std::make_shared<std::atomic_bool>(false));
+    const auto data = kobalt::test::epub(
+            { { "c.xhtml", content },
+              { "art.svg",
+                "<svg xmlns='http://www.w3.org/2000/svg' width='120' height='40'>"
+                "<rect width='120' height='40' fill='red'/></svg>" } },
+            { "Alignment" });
     kobalt::EngineDocument model(kobalt::test::readerFonts());
     QString error;
     // Alignment needs all decorative blocks on one page at device density.
-    require(model.openResources(resources, sizes, QSize(800, 2200),
+    require(model.openResources(kobalt::test::memoryResources(data),
+                                kobalt::test::resourceSizes(data), QSize(800, 2200),
                                 kobalt::qt::object({ { "text_alignment", "publisher" } }), &error),
             qPrintable(error));
     const auto original = model.image(0);

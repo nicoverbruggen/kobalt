@@ -12,6 +12,7 @@
 #include <QMap>
 #include <cstdio>
 #include "check.h"
+#include "epub_fixture.h"
 
 namespace kobalt {
 struct ReaderFootnoteProbe
@@ -31,26 +32,13 @@ struct ReaderFootnoteProbe
 namespace {
 QImage decoratedLink(const QByteArray &markup, const QByteArray &css, bool dark)
 {
-    const QMap<QString, QByteArray> files{
-        { "mimetype", "application/epub+zip" },
-        { "META-INF/container.xml",
-          "<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container' version='1.0'><rootfiles><rootfile full-path='book.opf' media-type='application/oebps-package+xml'/></rootfiles></container>" },
-        { "book.opf",
-          "<package xmlns='http://www.idpf.org/2007/opf' version='2.0'><metadata><title>Link decoration</title></metadata><manifest><item id='c' href='c.xhtml' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='c'/></spine></package>" },
-        { "c.xhtml",
-          "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>p{margin:0;text-indent:0}" + css
-                  + "</style></head><body><p>" + markup + "</p></body></html>" }
-    };
-    QMap<QString, qint64> sizes;
-    for (auto it = files.cbegin(); it != files.cend(); ++it)
-        sizes[it.key()] = it.value().size();
-    auto resources = std::make_shared<kobalt::ResourceCache>(
-            files.keys(),
-            [files](const QString &name, const kobalt::ResourceCache::Sink &sink, QString *) {
-                const auto bytes = files.value(name);
-                return sink(bytes.constData(), bytes.size());
-            },
-            std::make_shared<std::atomic_bool>(false));
+    const auto files = kobalt::test::epub(
+            { { "c.xhtml",
+                "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>p{margin:0;text-indent:0}"
+                        + css + "</style></head><body><p>" + markup + "</p></body></html>" } },
+            { "Link decoration" });
+    const auto sizes = kobalt::test::resourceSizes(files);
+    auto resources = kobalt::test::memoryResources(files);
     kobalt::EngineDocument model(kobalt::test::readerFonts());
     QString error;
     require(model.openResources(
@@ -106,16 +94,8 @@ void inpageMarkup()
                 "<html xmlns='http://www.w3.org/1999/xhtml' xmlns:epub='http://www.idpf.org/2007/ops'><body>"
                 "<p id='ref'>Read the reference <a href='#note'>1</a>.</p>"
                 + test.body + "</body></html>";
-        QMap<QString, qint64> sizes;
-        for (auto it = files.cbegin(); it != files.cend(); ++it)
-            sizes[it.key()] = it.value().size();
-        auto resources = std::make_shared<ResourceCache>(
-                files.keys(),
-                [files](const QString &name, const ResourceCache::Sink &sink, QString *) {
-                    const auto bytes = files.value(name);
-                    return sink(bytes.constData(), bytes.size());
-                },
-                std::make_shared<std::atomic_bool>(false));
+        const auto sizes = kobalt::test::resourceSizes(files);
+        auto resources = kobalt::test::memoryResources(files);
         EngineDocument document(test::readerFonts());
         QString error;
         require(document.openResources(resources, sizes, QSize(800, 900),
@@ -149,16 +129,8 @@ void inpageStyling()
                     + "</p><p>Continuation paragraph.</p>"
                       "<p><a class='label' id='second' href='#ref'>[2]</a> Another note.</p>"
                       "</div></div></body></html>";
-            QMap<QString, qint64> sizes;
-            for (auto it = files.cbegin(); it != files.cend(); ++it)
-                sizes[it.key()] = it.value().size();
-            auto resources = std::make_shared<ResourceCache>(
-                    files.keys(),
-                    [files](const QString &name, const ResourceCache::Sink &sink, QString *) {
-                        const auto bytes = files.value(name);
-                        return sink(bytes.constData(), bytes.size());
-                    },
-                    std::make_shared<std::atomic_bool>(false));
+            const auto sizes = kobalt::test::resourceSizes(files);
+            auto resources = kobalt::test::memoryResources(files);
             EngineDocument document(test::readerFonts());
             QString error;
             require(document.openResources(
@@ -301,16 +273,8 @@ void inpageFootnotes()
     files["OEBPS/Notes/foot notes.xhtml"].replace(
             "Second paragraph of the same note.",
             "Second paragraph of the same note. <a href='../first.xhtml#short-ref'>Return</a>");
-    QMap<QString, qint64> sizes;
-    for (auto it = files.cbegin(); it != files.cend(); ++it)
-        sizes[it.key()] = it.value().size();
-    auto resources = std::make_shared<ResourceCache>(
-            files.keys(),
-            [files](const QString &name, const ResourceCache::Sink &sink, QString *) {
-                const auto bytes = files.value(name);
-                return sink(bytes.constData(), bytes.size());
-            },
-            std::make_shared<std::atomic_bool>(false));
+    const auto sizes = kobalt::test::resourceSizes(files);
+    auto resources = kobalt::test::memoryResources(files);
     const QSize viewport(800, 900);
     QString error;
     QTemporaryDir cache;
@@ -527,17 +491,8 @@ kobalt::LinkDetails inspectNote(const NoteCase &test, bool dark)
                   + test.css + "</style></head><body>" + test.before + test.reference + test.target
                   + "</body></html>" }
     };
-    QMap<QString, qint64> sizes;
-    for (auto it = files.cbegin(); it != files.cend(); ++it) {
-        sizes[it.key()] = it.value().size();
-    }
-    auto resources = std::make_shared<kobalt::ResourceCache>(
-            files.keys(),
-            [files](const QString &name, const kobalt::ResourceCache::Sink &sink, QString *) {
-                const auto bytes = files.value(name);
-                return sink(bytes.constData(), bytes.size());
-            },
-            std::make_shared<std::atomic_bool>(false));
+    const auto sizes = kobalt::test::resourceSizes(files);
+    auto resources = kobalt::test::memoryResources(files);
     kobalt::EngineDocument model(kobalt::test::readerFonts());
     QString error;
     require(model.openResources(

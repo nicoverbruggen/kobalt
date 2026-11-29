@@ -9,6 +9,7 @@
 #include <QSet>
 #include <cstdio>
 #include "check.h"
+#include "epub_fixture.h"
 
 int main(int argc, char **argv)
 {
@@ -436,16 +437,8 @@ int main(int argc, char **argv)
         auto files = kobalt::test::engineBook(false, 1, 80);
         files["OEBPS/c1.xhtml"].replace(
                 "</h1>", "</h1><p>ກິ កិ မိ</p><p style='display:none'>HiddenMarker.</p>");
-        QMap<QString, qint64> sizes;
-        for (auto it = files.cbegin(); it != files.cend(); ++it)
-            sizes[it.key()] = it.value().size();
-        auto resources = std::make_shared<kobalt::ResourceCache>(
-                files.keys(),
-                [files](const QString &name, const kobalt::ResourceCache::Sink &sink, QString *) {
-                    const auto bytes = files.value(name);
-                    return sink(bytes.constData(), bytes.size());
-                },
-                std::make_shared<std::atomic_bool>(false));
+        const auto sizes = kobalt::test::resourceSizes(files);
+        auto resources = kobalt::test::memoryResources(files);
         require(sliced.openResources(resources, sizes, { 600, 800 }, { { "font_pixels", 28 } },
                                      &error),
                 qPrintable(error));

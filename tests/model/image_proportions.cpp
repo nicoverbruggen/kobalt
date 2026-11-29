@@ -1,4 +1,5 @@
 #include "check.h"
+#include "epub_fixture.h"
 #include "reader_inputs.h"
 #include "engine/blaze/adapter/engine_document.h"
 #include "support/qt_compat.h"
@@ -161,16 +162,8 @@ int main(int argc, char **argv)
         data["c.xhtml"] = QByteArray("<html xmlns='http://www.w3.org/1999/xhtml'><body><div>"
                                      "<img src='art.svg' style='")
                 + side + ":100px'/></div><h6>Caption</h6></body></html>";
-        QMap<QString, qint64> lengths;
-        for (auto it = data.cbegin(); it != data.cend(); ++it)
-            lengths[it.key()] = it.value().size();
-        auto resources = std::make_shared<kobalt::ResourceCache>(
-                data.keys(),
-                [data](const QString &name, const kobalt::ResourceCache::Sink &sink, QString *) {
-                    const auto bytes = data.value(name);
-                    return sink(bytes.constData(), bytes.size());
-                },
-                std::make_shared<std::atomic_bool>(false));
+        const auto lengths = kobalt::test::resourceSizes(data);
+        auto resources = kobalt::test::memoryResources(data);
         QString error;
         kobalt::EngineDocument model(kobalt::test::readerFonts());
         require(model.openResources(resources, lengths, { 800, 1000 }, settings, &error),
@@ -198,17 +191,8 @@ int main(int argc, char **argv)
             data["c.xhtml"] = QByteArray("<html xmlns='http://www.w3.org/1999/xhtml'><head><style>")
                     + fixture.css + "</style></head><body><div>" + fixture.markup
                     + "</div><h6>Caption</h6></body></html>";
-            QMap<QString, qint64> lengths;
-            for (auto it = data.cbegin(); it != data.cend(); ++it)
-                lengths[it.key()] = it.value().size();
-            auto resources = std::make_shared<kobalt::ResourceCache>(
-                    data.keys(),
-                    [data](const QString &name, const kobalt::ResourceCache::Sink &sink,
-                           QString *) {
-                        const auto bytes = data.value(name);
-                        return sink(bytes.constData(), bytes.size());
-                    },
-                    std::make_shared<std::atomic_bool>(false));
+            const auto lengths = kobalt::test::resourceSizes(data);
+            auto resources = kobalt::test::memoryResources(data);
             QString error;
             const bool cacheCase = name == "wide report" || name == "landscape cover contain";
             model.setDocumentCache(cacheCase ? cache.path() : QString(), name, "image-test",
@@ -311,16 +295,8 @@ int main(int argc, char **argv)
         data["c.xhtml"] =
                 QByteArray("<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='art.")
                 + (type.endsWith("svg") ? "svg" : "png") + "'/><p>Caption</p></body></html>";
-        QMap<QString, qint64> lengths;
-        for (auto it = data.cbegin(); it != data.cend(); ++it)
-            lengths[it.key()] = it.value().size();
-        auto resources = std::make_shared<kobalt::ResourceCache>(
-                data.keys(),
-                [data](const QString &name, const kobalt::ResourceCache::Sink &sink, QString *) {
-                    const auto bytes = data.value(name);
-                    return sink(bytes.constData(), bytes.size());
-                },
-                std::make_shared<std::atomic_bool>(false));
+        const auto lengths = kobalt::test::resourceSizes(data);
+        auto resources = kobalt::test::memoryResources(data);
         kobalt::EngineDocument model(kobalt::test::readerFonts());
         QString error;
         require(model.openResources(resources, lengths, { 800, 1000 }, {}, &error),

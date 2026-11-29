@@ -1,4 +1,5 @@
 #include "check.h"
+#include "epub_fixture.h"
 #include "engine_fixtures.h"
 #include "reader_inputs.h"
 #include "engine/blaze/adapter/engine_document.h"
@@ -27,16 +28,8 @@ QByteArray pixels(const QImage &image)
 void open(EngineDocument &model, const kobalt::test::BookFiles &files, QJsonObject settings = {},
           QSize size = portrait)
 {
-    QMap<QString, qint64> sizes;
-    for (auto it = files.cbegin(); it != files.cend(); ++it)
-        sizes[it.key()] = it.value().size();
-    auto resources = std::make_shared<kobalt::ResourceCache>(
-            files.keys(),
-            [files](const QString &name, const kobalt::ResourceCache::Sink &sink, QString *) {
-                const auto bytes = files.value(name);
-                return sink(bytes.constData(), bytes.size());
-            },
-            std::make_shared<std::atomic_bool>(false));
+    const auto sizes = kobalt::test::resourceSizes(files);
+    auto resources = kobalt::test::memoryResources(files);
     QString error;
     require(model.openResources(resources, sizes, size, settings, &error), qPrintable(error));
 }

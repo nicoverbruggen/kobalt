@@ -1,4 +1,5 @@
 #include "check.h"
+#include "epub_fixture.h"
 #include "engine_fixtures.h"
 #include "reader_inputs.h"
 #include "engine/engine.h"
@@ -39,16 +40,8 @@ void queryStates()
 
 void open(Engine &engine, const test::BookFiles &files)
 {
-    QMap<QString, qint64> sizes;
-    for (auto it = files.cbegin(); it != files.cend(); ++it)
-        sizes[it.key()] = it.value().size();
-    auto source = std::make_shared<ResourceCache>(
-            files.keys(),
-            [files](const QString &name, const ResourceCache::Sink &sink, QString *) {
-                const auto bytes = files.value(name);
-                return sink(bytes.constData(), bytes.size());
-            },
-            std::make_shared<std::atomic_bool>(false));
+    const auto sizes = kobalt::test::resourceSizes(files);
+    auto source = kobalt::test::memoryResources(files);
     QString error;
     require(engine.openResources(source, sizes, { 600, 800 },
                                  { { "font_pixels", 28 }, { "line_spacing_version", 1 } }, &error),

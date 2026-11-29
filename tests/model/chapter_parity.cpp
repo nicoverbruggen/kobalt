@@ -1,5 +1,6 @@
 #include "book_fixtures.h"
 #include "check.h"
+#include "epub_fixture.h"
 #include "column_pairs_book.h"
 #include "engine_fixtures.h"
 #include "reader_inputs.h"
@@ -48,9 +49,7 @@ struct Book
     {
         if (!bytes.isEmpty())
             return model.open(bytes, size, saved, error);
-        QMap<QString, qint64> sizes;
-        for (auto it = files.cbegin(); it != files.cend(); ++it)
-            sizes[it.key()] = it.value().size();
+        const auto sizes = kobalt::test::resourceSizes(files);
         const auto copy = files;
         auto source = std::make_shared<ResourceCache>(
                 files.keys(),
@@ -1719,9 +1718,7 @@ Action switchModes()
                 {
                     const auto files = test::linkBook();
                     auto loads = std::make_shared<QMap<QString, int>>();
-                    QMap<QString, qint64> sizes;
-                    for (auto it = files.cbegin(); it != files.cend(); ++it)
-                        sizes[it.key()] = it.value().size();
+                    const auto sizes = kobalt::test::resourceSizes(files);
                     auto resources = std::make_shared<ResourceCache>(
                             files.keys(),
                             [files, loads](const QString &name, const ResourceCache::Sink &sink,

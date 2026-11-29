@@ -1,4 +1,5 @@
 #include "check.h"
+#include "epub_fixture.h"
 #include "engine_fixtures.h"
 #include "engine/blaze/extensions/word_cache.h"
 #include "reader_inputs.h"
@@ -311,16 +312,8 @@ void open(EngineDocument &model, const QByteArray &body, const QString &face)
 {
     auto files = kobalt::test::engineBook(false, 1, 1);
     files["OEBPS/c1.xhtml"] = kobalt::test::publisherHtml(body);
-    QMap<QString, qint64> sizes;
-    for (auto it = files.cbegin(); it != files.cend(); ++it)
-        sizes[it.key()] = it.value().size();
-    auto resources = std::make_shared<kobalt::ResourceCache>(
-            files.keys(),
-            [files](const QString &name, const kobalt::ResourceCache::Sink &sink, QString *) {
-                const auto bytes = files.value(name);
-                return sink(bytes.constData(), bytes.size());
-            },
-            std::make_shared<std::atomic_bool>(false));
+    const auto sizes = kobalt::test::resourceSizes(files);
+    auto resources = kobalt::test::memoryResources(files);
     QString error;
     require(model.openResources(resources, sizes, viewport, { { "font_face", face } }, &error),
             qPrintable(error));

@@ -5,6 +5,7 @@
 #include "publication/publication.h"
 #include "reader_inputs.h"
 #include "check.h"
+#include "epub_fixture.h"
 #include <QCryptographicHash>
 #include <QBuffer>
 #include <QColor>
@@ -20,25 +21,13 @@ namespace {
 std::shared_ptr<ResourceCache> fixture(const QByteArray &body, QMap<QString, qint64> &sizes,
                                        const QByteArray &css = {})
 {
-    const QMap<QString, QByteArray> data{
-        { "mimetype", "application/epub+zip" },
-        { "META-INF/container.xml",
-          "<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container' version='1.0'><rootfiles><rootfile full-path='book.opf' media-type='application/oebps-package+xml'/></rootfiles></container>" },
-        { "book.opf",
-          "<package xmlns='http://www.idpf.org/2007/opf' version='2.0'><metadata><title>Beautifier</title></metadata><manifest><item id='c' href='c.xhtml' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='c'/></spine></package>" },
-        { "c.xhtml",
-          "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>p{margin:0 0 .8em;text-indent:0}.dropcap{float:left;font-size:3em;margin:0 .1em 0 0}"
-                  + css + "</style></head><body>" + body + "</body></html>" }
-    };
-    for (auto it = data.cbegin(); it != data.cend(); ++it)
-        sizes[it.key()] = it.value().size();
-    return std::make_shared<ResourceCache>(
-            data.keys(),
-            [data](const QString &name, const ResourceCache::Sink &sink, QString *) {
-                const auto bytes = data.value(name);
-                return sink(bytes.constData(), bytes.size());
-            },
-            std::make_shared<std::atomic_bool>(false));
+    const auto data = kobalt::test::epub(
+            { { "c.xhtml",
+                "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>p{margin:0 0 .8em;text-indent:0}.dropcap{float:left;font-size:3em;margin:0 .1em 0 0}"
+                        + css + "</style></head><body>" + body + "</body></html>" } },
+            { "Beautifier" });
+    sizes = kobalt::test::resourceSizes(data);
+    return kobalt::test::memoryResources(data);
 }
 
 QByteArray read(const QString &path)

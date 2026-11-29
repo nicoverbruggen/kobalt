@@ -1,5 +1,6 @@
 #include "engine/blaze/adapter/engine_document.h"
 #include "check.h"
+#include "epub_fixture.h"
 #include "reader_inputs.h"
 #include "support/strings.h"
 #include <QGuiApplication>
@@ -11,16 +12,8 @@ namespace {
 void openResources(kobalt::EngineDocument &model, const QMap<QString, QByteArray> &data,
                    QJsonObject settings, QSize size, kobalt::OpeningProgress progress = {})
 {
-    QMap<QString, qint64> sizes;
-    for (auto it = data.cbegin(); it != data.cend(); ++it)
-        sizes[it.key()] = it.value().size();
-    auto source = std::make_shared<kobalt::ResourceCache>(
-            data.keys(),
-            [data](const QString &name, const kobalt::ResourceCache::Sink &sink, QString *) {
-                const auto bytes = data.value(name);
-                return sink(bytes.constData(), bytes.size());
-            },
-            std::make_shared<std::atomic_bool>(false));
+    const auto sizes = kobalt::test::resourceSizes(data);
+    auto source = kobalt::test::memoryResources(data);
     settings["font_pixels"] = 40;
     settings["line_spacing"] = 100;
     if (!settings.contains("margin_pixels"))

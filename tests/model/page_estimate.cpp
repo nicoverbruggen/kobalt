@@ -1,4 +1,5 @@
 #include "check.h"
+#include "epub_fixture.h"
 #include "book_fixtures.h"
 #include "engine_fixtures.h"
 #include "reader_inputs.h"
@@ -1046,16 +1047,8 @@ test::BookFiles observedBook()
 void openResources(EngineDocument &model, const test::BookFiles &files, const QJsonObject &settings,
                    QSize viewport = { 600, 800 })
 {
-    QMap<QString, qint64> sizes;
-    for (auto it = files.cbegin(); it != files.cend(); ++it)
-        sizes[it.key()] = it.value().size();
-    auto source = std::make_shared<ResourceCache>(
-            files.keys(),
-            [files](const QString &name, const ResourceCache::Sink &sink, QString *) {
-                const auto bytes = files.value(name);
-                return sink(bytes.constData(), bytes.size());
-            },
-            std::make_shared<std::atomic_bool>(false));
+    const auto sizes = kobalt::test::resourceSizes(files);
+    auto source = kobalt::test::memoryResources(files);
     QString error;
     require(model.openResources(source, sizes, viewport, settings, &error), qPrintable(error));
 }
@@ -2088,9 +2081,7 @@ void fullDocumentKeepsPublisherFonts()
 {
     const auto files =
             publisherFontBook(test::readerAssets().fontData("InstrumentSerif-Regular.ttf"));
-    QMap<QString, qint64> sizes;
-    for (auto it = files.cbegin(); it != files.cend(); ++it)
-        sizes[it.key()] = it.value().size();
+    const auto sizes = kobalt::test::resourceSizes(files);
     auto reads = std::make_shared<std::atomic_int>(0);
     auto resources = std::make_shared<ResourceCache>(
             files.keys(),
@@ -3665,9 +3656,7 @@ static void lazyChapterFragments()
             "<itemref idref='third.xhtml'/>");
     files["book.opf"].replace("id=\"nav.xhtml\"", "id=\"nav.xhtml\" properties=\"nav\"");
     files["third.xhtml"].replace(" xmlns:epub=\"http://www.idpf.org/2007/ops\"", "");
-    QMap<QString, qint64> sizes;
-    for (auto it = files.cbegin(); it != files.cend(); ++it)
-        sizes[it.key()] = it.value().size();
+    const auto sizes = kobalt::test::resourceSizes(files);
     std::atomic_bool unavailable{ false };
     auto resources = std::make_shared<ResourceCache>(
             files.keys(),

@@ -1,6 +1,7 @@
 #include "engine/blaze/adapter/engine_document.h"
 
 #include "check.h"
+#include "epub_fixture.h"
 #include "reader_inputs.h"
 #include "support/qt_compat.h"
 
@@ -20,25 +21,9 @@ std::shared_ptr<kobalt::ResourceCache> resources(const QByteArray &indent, bool 
             + (inherited ? indent : QByteArray("0")) + "}p{margin:0 0 0 2em;padding:0;text-indent:"
             + (inherited ? QByteArray("inherit") : indent) + "}</style></head><body><div><div><p>"
             + text + "</p></div></div></body></html>";
-    const QMap<QString, QByteArray> data{
-        { "mimetype", "application/epub+zip" },
-        { "META-INF/container.xml",
-          "<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container' version='1.0'><rootfiles><rootfile full-path='book.opf' media-type='application/oebps-package+xml'/></rootfiles></container>" },
-        { "book.opf",
-          "<package xmlns='http://www.idpf.org/2007/opf' version='2.0'><metadata><title>Indentation</title></metadata><manifest><item id='c' href='chapter.xhtml' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='c'/></spine></package>" },
-        { "chapter.xhtml", chapter }
-    };
-    sizes.clear();
-    for (auto it = data.cbegin(); it != data.cend(); ++it) {
-        sizes[it.key()] = it.value().size();
-    }
-    return std::make_shared<kobalt::ResourceCache>(
-            data.keys(),
-            [data](const QString &name, const kobalt::ResourceCache::Sink &sink, QString *) {
-                const auto bytes = data.value(name);
-                return sink(bytes.constData(), bytes.size());
-            },
-            std::make_shared<std::atomic_bool>(false));
+    const auto data = kobalt::test::epub({ { "chapter.xhtml", chapter } }, { "Indentation" });
+    sizes = kobalt::test::resourceSizes(data);
+    return kobalt::test::memoryResources(data);
 }
 
 int offset(kobalt::EngineDocument &model)

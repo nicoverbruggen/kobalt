@@ -1,6 +1,7 @@
 #include "engine/blaze/adapter/engine_document.h"
 
 #include "check.h"
+#include "epub_fixture.h"
 #include "reader_inputs.h"
 
 #include <QGuiApplication>
@@ -46,17 +47,8 @@ void open(kobalt::EngineDocument &model, const QByteArray &body, const QByteArra
           "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>p{margin:0;text-indent:0}" + css
                   + "</style></head><body>" + body + "</body></html>" }
     };
-    QMap<QString, qint64> sizes;
-    for (auto it = data.cbegin(); it != data.cend(); ++it) {
-        sizes[it.key()] = it.value().size();
-    }
-    auto resources = std::make_shared<kobalt::ResourceCache>(
-            data.keys(),
-            [data](const QString &name, const kobalt::ResourceCache::Sink &sink, QString *) {
-                const auto bytes = data.value(name);
-                return sink(bytes.constData(), bytes.size());
-            },
-            std::make_shared<std::atomic_bool>(false));
+    const auto sizes = kobalt::test::resourceSizes(data);
+    auto resources = kobalt::test::memoryResources(data);
     saved["font_pixels"] = 32;
     saved["margin_pixels"] = 0;
     saved["top_margin_pixels"] = saved.value("top_margin_pixels").toInt();

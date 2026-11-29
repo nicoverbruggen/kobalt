@@ -7,6 +7,7 @@
 #include <QGuiApplication>
 #include <cstdio>
 #include "check.h"
+#include "epub_fixture.h"
 
 struct Layout
 {
@@ -48,24 +49,11 @@ static void checkParagraphBreaks()
 
 static void open(kobalt::EngineDocument &model, const QByteArray &content, QSize size)
 {
-    const QMap<QString, QByteArray> data{
-        { "mimetype", "application/epub+zip" },
-        { "META-INF/container.xml",
-          "<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container' version='1.0'><rootfiles><rootfile full-path='book.opf' media-type='application/oebps-package+xml'/></rootfiles></container>" },
-        { "book.opf",
-          "<package xmlns='http://www.idpf.org/2007/opf' version='3.0'><metadata><title>Line breaking</title><language>ja</language></metadata><manifest><item id='c' href='c.xhtml' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='c'/></spine></package>" },
-        { "c.xhtml", content }
-    };
-    QMap<QString, qint64> sizes;
-    for (auto it = data.cbegin(); it != data.cend(); ++it)
-        sizes[it.key()] = it.value().size();
-    auto resources = std::make_shared<kobalt::ResourceCache>(
-            data.keys(),
-            [data](const QString &name, const kobalt::ResourceCache::Sink &sink, QString *) {
-                const auto bytes = data.value(name);
-                return sink(bytes.constData(), bytes.size());
-            },
-            std::make_shared<std::atomic_bool>(false));
+    kobalt::test::EpubPackage dataPackage("Line breaking", "ja");
+    dataPackage.version = "3.0";
+    const auto data = kobalt::test::epub({ { "c.xhtml", content } }, dataPackage);
+    const auto sizes = kobalt::test::resourceSizes(data);
+    auto resources = kobalt::test::memoryResources(data);
     QString error;
     require(model.openResources(
                     resources, sizes, size,

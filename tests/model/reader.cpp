@@ -40,6 +40,7 @@
 #include <cstdlib>
 #include <jpeglib.h>
 #include "check.h"
+#include "epub_fixture.h"
 
 // A stored EPUB with the given members, enough for directory inspection.
 static QByteArray storedEpub(const QList<QPair<QByteArray, QByteArray>> &members)
@@ -469,13 +470,7 @@ static void checkKoboStyleHacks()
         data[QString::fromUtf8(file.first)] = file.second;
         sizes[QString::fromUtf8(file.first)] = file.second.size();
     }
-    auto resources = std::make_shared<kobalt::ResourceCache>(
-            data.keys(),
-            [data](const QString &name, const kobalt::ResourceCache::Sink &sink, QString *) {
-                const auto bytes = data.value(name);
-                return sink(bytes.constData(), bytes.size());
-            },
-            std::make_shared<std::atomic_bool>(false));
+    auto resources = kobalt::test::memoryResources(data);
     kobalt::EngineDocument streamed(kobalt::test::readerFonts()),
             preview(kobalt::test::readerFonts());
     require(streamed.openResources(resources, sizes, QSize(800, 1000), settings, &error),
@@ -1022,17 +1017,8 @@ static void checkCssDensity()
                     QByteArray(
                             "<html xmlns='http://www.w3.org/1999/xhtml'><body><p style='margin:0'><img src='art.png' style='")
                     + styles[i] + "'/></p></body></html>";
-            QMap<QString, qint64> lengths;
-            for (auto it = data.cbegin(); it != data.cend(); ++it)
-                lengths[it.key()] = it.value().size();
-            auto resources = std::make_shared<kobalt::ResourceCache>(
-                    data.keys(),
-                    [data](const QString &name, const kobalt::ResourceCache::Sink &sink,
-                           QString *) {
-                        const auto bytes = data.value(name);
-                        return sink(bytes.constData(), bytes.size());
-                    },
-                    std::make_shared<std::atomic_bool>(false));
+            const auto lengths = kobalt::test::resourceSizes(data);
+            auto resources = kobalt::test::memoryResources(data);
             kobalt::EngineDocument model(kobalt::test::readerFonts());
             QString error;
             const auto settings = kobalt::qt::object({ { "font_pixels", 40 },

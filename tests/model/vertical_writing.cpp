@@ -1,5 +1,6 @@
 #include "reader_inputs.h"
 #include "check.h"
+#include "epub_fixture.h"
 #include "engine/blaze/adapter/engine_document.h"
 #include <lvfntman.h>
 #include <QGuiApplication>
@@ -87,27 +88,16 @@ int main(int argc, char **argv)
                 + mode
                 + ";font-family: Noto Serif CJK JP}p{margin:0;text-indent:0}</style></head><body><p>日本語縦書文章</p></body></html>";
     };
-    QMap<QString, QByteArray> data{
-        { "mimetype", "application/epub+zip" },
-        { "META-INF/container.xml",
-          "<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container' version='1.0'><rootfiles><rootfile full-path='book.opf' media-type='application/oebps-package+xml'/></rootfiles></container>" },
-        { "book.opf",
-          "<package xmlns='http://www.idpf.org/2007/opf' version='3.0'><metadata><title>Writing modes</title><language>ja</language></metadata><manifest><item id='v' href='v.xhtml' media-type='application/xhtml+xml'/><item id='h' href='h.xhtml' media-type='application/xhtml+xml'/></manifest><spine page-progression-direction='rtl'><itemref idref='v'/><itemref idref='h'/></spine></package>" },
-        { "v.xhtml", chapter("vertical-rl") },
-        { "h.xhtml", chapter("horizontal-tb") }
-    };
+    kobalt::test::EpubPackage dataPackage("Writing modes", "ja");
+    dataPackage.version = "3.0";
+    dataPackage.spine = { "v.xhtml", "h.xhtml" };
+    dataPackage.spineAttributes = "page-progression-direction='rtl'";
+    auto data = kobalt::test::epub(
+            { { "v.xhtml", chapter("vertical-rl") }, { "h.xhtml", chapter("horizontal-tb") } },
+            dataPackage);
     const auto open = [&](EngineDocument &reader, QString *error) {
-        QMap<QString, qint64> sizes;
-        for (auto it = data.cbegin(); it != data.cend(); ++it)
-            sizes[it.key()] = it->size();
-        auto resources = std::make_shared<ResourceCache>(
-                data.keys(),
-                [data](const QString &name, const ResourceCache::Sink &sink, QString *) {
-                    const auto bytes = data.value(name);
-                    return sink(bytes.constData(), bytes.size());
-                },
-                std::make_shared<std::atomic_bool>(false));
-        return reader.openResources(resources, sizes, QSize(600, 800), {}, error);
+        return reader.openResources(kobalt::test::memoryResources(data),
+                                    kobalt::test::resourceSizes(data), QSize(600, 800), {}, error);
     };
     QString error;
     {
@@ -167,7 +157,7 @@ int main(int argc, char **argv)
     require(model.pagesOf({ anchor }).first() == model.page(),
             "Vertical bookmark resolved to the wrong page");
     // A single spine item must restore the parent direction after a mixed block.
-    data["book.opf"].replace("<itemref idref='h'/>", "");
+    data["book.opf"].replace("<itemref idref='" + kobalt::test::epubItemId("h.xhtml") + "'/>", "");
     for (const bool vertical : { true, false }) {
         const QByteArray outer = vertical ? "vertical-rl" : "horizontal-tb";
         const QByteArray inner = vertical ? "horizontal-tb" : "vertical-rl";

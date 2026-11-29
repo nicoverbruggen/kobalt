@@ -1,4 +1,5 @@
 #include "check.h"
+#include "epub_fixture.h"
 #include "reader_inputs.h"
 #include "engine/blaze/adapter/engine_document.h"
 #include "engine/blaze/adapter/column_view.h"
@@ -112,27 +113,16 @@ void check(const Fixture &fixture, int columns, bool dark, const QByteArray &png
         group = "<div id='container' style='" + ancestorStyle + "'>" + group + "</div>";
     const QByteArray body = "<p style='height:" + QByteArray::number(fixture.leadingHeight)
             + "px'>Before figure.</p>" + group + "<p id='after'>After figure.</p>";
-    QMap<QString, QByteArray> data{
-        { "mimetype", "application/epub+zip" },
-        { "META-INF/container.xml",
-          "<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container' version='1.0'><rootfiles><rootfile full-path='book.opf' media-type='application/oebps-package+xml'/></rootfiles></container>" },
-        { "book.opf",
-          "<package xmlns='http://www.idpf.org/2007/opf' version='3.0'><metadata/><manifest><item id='c' href='c.xhtml' media-type='application/xhtml+xml'/><item id='i' href='art.png' media-type='image/png'/></manifest><spine><itemref idref='c'/></spine></package>" },
-        { "art.png", png },
-        { "c.xhtml",
-          "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>p,figure,figcaption{margin:0;padding:0;text-indent:0}figcaption,.caption{font-size:24px}"
-                  + layoutCss + "</style></head><body>" + body + "</body></html>" }
-    };
-    QMap<QString, qint64> lengths;
-    for (auto it = data.cbegin(); it != data.cend(); ++it)
-        lengths[it.key()] = it.value().size();
-    auto resources = std::make_shared<ResourceCache>(
-            data.keys(),
-            [data](const QString &name, const ResourceCache::Sink &sink, QString *) {
-                const auto bytes = data.value(name);
-                return sink(bytes.constData(), bytes.size());
-            },
-            std::make_shared<std::atomic_bool>(false));
+    kobalt::test::EpubPackage dataPackage;
+    dataPackage.version = "3.0";
+    auto data = kobalt::test::epub(
+            { { "art.png", png },
+              { "c.xhtml",
+                "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>p,figure,figcaption{margin:0;padding:0;text-indent:0}figcaption,.caption{font-size:24px}"
+                        + layoutCss + "</style></head><body>" + body + "</body></html>" } },
+            dataPackage);
+    const auto lengths = kobalt::test::resourceSizes(data);
+    auto resources = kobalt::test::memoryResources(data);
     QTemporaryDir cache;
     require(cache.isValid(), "Create figure cache");
     const auto fingerprint =
@@ -287,28 +277,17 @@ void floatFootprints()
             for (int i = 0; i < 24; ++i)
                 body += "Boundary ";
             body += "</p>";
-            QMap<QString, QByteArray> data{
-                { "mimetype", "application/epub+zip" },
-                { "META-INF/container.xml",
-                  "<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container' version='1.0'><rootfiles><rootfile full-path='book.opf' media-type='application/oebps-package+xml'/></rootfiles></container>" },
-                { "book.opf",
-                  "<package xmlns='http://www.idpf.org/2007/opf' version='3.0'><metadata/><manifest><item id='c' href='c.xhtml' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='c'/></spine></package>" },
-                { "c.xhtml",
-                  "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>p{margin:0;text-indent:0}.float{float:"
-                          + QByteArray(side)
-                          + ";width:60px;height:160px;background:red}</style></head><body>" + body
-                          + "</body></html>" }
-            };
-            QMap<QString, qint64> lengths;
-            for (auto it = data.cbegin(); it != data.cend(); ++it)
-                lengths[it.key()] = it.value().size();
-            auto resources = std::make_shared<ResourceCache>(
-                    data.keys(),
-                    [data](const QString &name, const ResourceCache::Sink &sink, QString *) {
-                        const auto bytes = data.value(name);
-                        return sink(bytes.constData(), bytes.size());
-                    },
-                    std::make_shared<std::atomic_bool>(false));
+            kobalt::test::EpubPackage dataPackage;
+            dataPackage.version = "3.0";
+            auto data = kobalt::test::epub(
+                    { { "c.xhtml",
+                        "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>p{margin:0;text-indent:0}.float{float:"
+                                + QByteArray(side)
+                                + ";width:60px;height:160px;background:red}</style></head><body>"
+                                + body + "</body></html>" } },
+                    dataPackage);
+            const auto lengths = kobalt::test::resourceSizes(data);
+            auto resources = kobalt::test::memoryResources(data);
             QTemporaryDir cache;
             require(cache.isValid(), "Create float footprint cache");
             EngineDocument model(test::readerFonts());

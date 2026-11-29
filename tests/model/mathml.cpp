@@ -6,6 +6,7 @@
 #include <QMap>
 #include <atomic>
 #include "check.h"
+#include "epub_fixture.h"
 
 namespace {
 struct Probe
@@ -33,35 +34,22 @@ Probe marker(kobalt::EngineDocument &model, const QString &text)
 void openFixture(kobalt::EngineDocument &model, const QJsonObject &settings = {},
                  const QByteArray &content = {}, const QByteArray &publisherCss = {})
 {
-    QMap<QString, QByteArray> data{
-        { "mimetype", "application/epub+zip" },
-        { "META-INF/container.xml",
-          "<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container' version='1.0'><rootfiles><rootfile full-path='book.opf' media-type='application/oebps-package+xml'/></rootfiles></container>" },
-        { "book.opf",
-          "<package xmlns='http://www.idpf.org/2007/opf' version='2.0'><metadata><title>MathML fraction test</title></metadata><manifest><item id='chapter' href='chapter.xhtml' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='chapter'/></spine></package>" },
-        { "chapter.xhtml",
-          "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>body{margin:0}p{margin:0;text-indent:0}</style></head><body>"
-          "<p>MATH-FRACTION-BEGIN</p>"
-          "<math xmlns='http://www.w3.org/1998/Math/MathML' display='block' dir='ltr'><mfrac><mn>19</mn><mn>4</mn></mfrac></math>"
-          "<p>MATH-FRACTION-END</p>"
-          "<p>MATH-CONTROL-BEGIN</p><p dir='ltr'>19 / 4</p><p>MATH-CONTROL-END</p>"
-          "</body></html>" }
-    };
+    auto data = kobalt::test::epub(
+            { { "chapter.xhtml",
+                "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>body{margin:0}p{margin:0;text-indent:0}</style></head><body>"
+                "<p>MATH-FRACTION-BEGIN</p>"
+                "<math xmlns='http://www.w3.org/1998/Math/MathML' display='block' dir='ltr'><mfrac><mn>19</mn><mn>4</mn></mfrac></math>"
+                "<p>MATH-FRACTION-END</p>"
+                "<p>MATH-CONTROL-BEGIN</p><p dir='ltr'>19 / 4</p><p>MATH-CONTROL-END</p>"
+                "</body></html>" } },
+            { "MathML fraction test" });
     if (!content.isEmpty()) {
         data["chapter.xhtml"] = "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>"
                                 "body{margin:0}p{margin:0;text-indent:0}"
                 + publisherCss + "</style></head><body>" + content + "</body></html>";
     }
-    QMap<QString, qint64> sizes;
-    for (auto it = data.cbegin(); it != data.cend(); ++it)
-        sizes[it.key()] = it.value().size();
-    auto resources = std::make_shared<kobalt::ResourceCache>(
-            data.keys(),
-            [data](const QString &name, const kobalt::ResourceCache::Sink &sink, QString *) {
-                const auto bytes = data.value(name);
-                return sink(bytes.constData(), bytes.size());
-            },
-            std::make_shared<std::atomic_bool>(false));
+    const auto sizes = kobalt::test::resourceSizes(data);
+    auto resources = kobalt::test::memoryResources(data);
     QString error;
     require(model.openResources(resources, sizes, { 640, 900 }, settings, &error),
             qPrintable(error));

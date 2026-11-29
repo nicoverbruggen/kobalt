@@ -1,5 +1,6 @@
 #include "engine/blaze/adapter/engine_document.h"
 #include "check.h"
+#include "epub_fixture.h"
 #include "reader_inputs.h"
 #include <QGuiApplication>
 #include <QSet>
@@ -10,26 +11,13 @@ namespace {
 void open(kobalt::EngineDocument &model, const QByteArray &body, const QByteArray &css = {},
           QJsonObject settings = {}, QSize size = { 1072, 1448 })
 {
-    const QMap<QString, QByteArray> data{
-        { "mimetype", "application/epub+zip" },
-        { "META-INF/container.xml",
-          "<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container' version='1.0'><rootfiles><rootfile full-path='book.opf' media-type='application/oebps-package+xml'/></rootfiles></container>" },
-        { "book.opf",
-          "<package xmlns='http://www.idpf.org/2007/opf' version='2.0'><metadata><title>Advanced text</title></metadata><manifest><item id='c' href='c.xhtml' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='c'/></spine></package>" },
-        { "c.xhtml",
-          "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>p{margin:0;text-indent:0}" + css
-                  + "</style></head><body>" + body + "</body></html>" }
-    };
-    QMap<QString, qint64> sizes;
-    for (auto it = data.cbegin(); it != data.cend(); ++it)
-        sizes[it.key()] = it.value().size();
-    auto source = std::make_shared<kobalt::ResourceCache>(
-            data.keys(),
-            [data](const QString &name, const kobalt::ResourceCache::Sink &sink, QString *) {
-                const auto bytes = data.value(name);
-                return sink(bytes.constData(), bytes.size());
-            },
-            std::make_shared<std::atomic_bool>(false));
+    const auto data = kobalt::test::epub(
+            { { "c.xhtml",
+                "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>p{margin:0;text-indent:0}"
+                        + css + "</style></head><body>" + body + "</body></html>" } },
+            { "Advanced text" });
+    const auto sizes = kobalt::test::resourceSizes(data);
+    auto source = kobalt::test::memoryResources(data);
     settings["font_pixels"] = 40;
     settings["line_spacing"] = 100;
     if (!settings.contains("margin_pixels"))

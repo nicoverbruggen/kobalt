@@ -10,6 +10,7 @@
 #include "storage/sleep_snapshot.h"
 #include "reading/session_timeout.h"
 #include "platforms/kobo/common/last_read_book.h"
+#include "tests/pewter/database_formats.h"
 #include "platforms/kobo/common/reader_coordinator.h"
 #include "platforms/kobo/common/sync_exclusion.h"
 #include "platforms/kobo/common/browser_handoff.h"
@@ -5009,17 +5010,18 @@ private slots:
             database.setDatabaseName(":memory:");
             QVERIFY(database.open());
             QSqlQuery query(database);
-            QVERIFY(query.exec("CREATE TABLE content (ContentID TEXT, ContentType INTEGER, "
-                               "DateLastRead TEXT, ReadStatus INTEGER)"));
+            QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
             QVERIFY(nickel::lastReadBookToken(database).isEmpty());
-            QVERIFY(query.exec("INSERT INTO content (ContentID, ContentType, DateLastRead) "
-                               "VALUES ('first', 6, '2026-10-24T09:00:00Z')"));
+            QVERIFY(pewter::formats::addContent(
+                    database,
+                    { { "ContentID", "first" }, { "DateLastRead", "2026-10-24T09:00:00Z" } }));
             const auto token = nickel::lastReadBookToken(database, "first");
             QVERIFY(!token.isEmpty());
             QCOMPARE(nickel::lastReadBookToken(database), token);
             QVERIFY(nickel::lastReadBookToken(database, "other").isEmpty());
-            QVERIFY(query.exec("INSERT INTO content (ContentID, ContentType, DateLastRead) "
-                               "VALUES ('second', 6, '2026-10-24T09:00:01Z')"));
+            QVERIFY(pewter::formats::addContent(
+                    database,
+                    { { "ContentID", "second" }, { "DateLastRead", "2026-10-24T09:00:01Z" } }));
             QVERIFY(nickel::lastReadBookToken(database, "first").isEmpty());
             QVERIFY(nickel::lastReadBookToken(database) != token);
             QVERIFY(query.exec(
@@ -5039,11 +5041,15 @@ private slots:
             database.setDatabaseName(":memory:");
             QVERIFY(database.open());
             QSqlQuery query(database);
-            QVERIFY(query.exec("CREATE TABLE content (ContentID TEXT, ContentType INTEGER, "
-                               "DateLastRead TEXT, ReadStatus INTEGER)"));
-            QVERIFY(query.exec("INSERT INTO content VALUES "
-                               "('older', 6, '2026-11-28T20:00:00Z', 1), "
-                               "('marked', 6, '2026-11-29T00:57:31.164', 0)"));
+            QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
+            QVERIFY(pewter::formats::addContent(database,
+                                                { { "ContentID", "older" },
+                                                  { "DateLastRead", "2026-11-28T20:00:00Z" },
+                                                  { "ReadStatus", 1 } }));
+            QVERIFY(pewter::formats::addContent(database,
+                                                { { "ContentID", "marked" },
+                                                  { "DateLastRead", "2026-11-29T00:57:31.164" },
+                                                  { "ReadStatus", 0 } }));
             const auto older = nickel::lastReadBookToken(database);
             QVERIFY(older.contains("older"));
             QVERIFY(nickel::lastReadBookToken(database, "marked").isEmpty());
@@ -5065,11 +5071,15 @@ private slots:
             database.setDatabaseName(":memory:");
             QVERIFY(database.open());
             QSqlQuery query(database);
-            QVERIFY(query.exec("CREATE TABLE content (ContentID TEXT, ContentType INTEGER, "
-                               "DateLastRead TEXT, ReadStatus INTEGER)"));
-            QVERIFY(query.exec("INSERT INTO content VALUES "
-                               "('reading', 6, '2026-11-29T10:46:15Z', 1), "
-                               "('finished', 6, '2026-11-29T10:46:31.418', 2)"));
+            QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
+            QVERIFY(pewter::formats::addContent(database,
+                                                { { "ContentID", "reading" },
+                                                  { "DateLastRead", "2026-11-29T10:46:15Z" },
+                                                  { "ReadStatus", 1 } }));
+            QVERIFY(pewter::formats::addContent(database,
+                                                { { "ContentID", "finished" },
+                                                  { "DateLastRead", "2026-11-29T10:46:31.418" },
+                                                  { "ReadStatus", 2 } }));
             QVERIFY(nickel::lastReadBookToken(database).contains("reading"));
             QVERIFY(nickel::lastReadBookToken(database, "finished").isEmpty());
             QVERIFY(query.exec("UPDATE content SET ReadStatus = 2"));

@@ -1,4 +1,5 @@
 #include "platforms/kobo/common/home_sleep_screen.h"
+#include "tests/pewter/database_formats.h"
 #include "platforms/kobo/display/sleep_refresh.h"
 #include "platforms/kobo/common/native_ui.h"
 #include "platforms/kobo/common/reader_environment.h"
@@ -562,10 +563,10 @@ private slots:
             database.setDatabaseName(directory.path() + "/native.sqlite");
             QVERIFY(database.open());
             QSqlQuery query(database);
-            QVERIFY(query.exec(
-                    "CREATE TABLE content (ContentID TEXT, ContentType INTEGER, DateLastRead TEXT)"));
-            QVERIFY(query.exec(
-                    "INSERT INTO content VALUES ('private', 6, '2026-10-24T09:00:00Z')"));
+            QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
+            QVERIFY(pewter::formats::addContent(
+                    database,
+                    { { "ContentID", "private" }, { "DateLastRead", "2026-10-24T09:00:00Z" } }));
             QVERIFY(storage::writeBookState(
                     paths, "private",
                     { { "book", "private" }, { "hide_book_on_sleep_screen", true } }));
@@ -666,7 +667,9 @@ private slots:
             restarted.present();
             QVERIFY(power.findChild<QWidget *>("sleepFrame"));
             restarted.clear();
-            QVERIFY(query.exec("INSERT INTO content VALUES ('public', 6, '2026-10-24T09:00:01Z')"));
+            QVERIFY(pewter::formats::addContent(
+                    database,
+                    { { "ContentID", "public" }, { "DateLastRead", "2026-10-24T09:00:01Z" } }));
             QVERIFY(!restarted.preparePrivateScreen());
             restarted.present();
             QVERIFY(!power.findChild<QWidget *>("sleepFrame"));
@@ -703,13 +706,16 @@ private slots:
         database.setDatabaseName(directory.path() + "/native.sqlite");
         QVERIFY(database.open());
         QSqlQuery query(database);
-        QVERIFY(query.exec("CREATE TABLE content (ContentID TEXT, ContentType INTEGER, "
-                           "DateLastRead TEXT, Title TEXT, Attribution TEXT, ImageId TEXT, "
-                           "___PercentRead INTEGER, ReadStatus INTEGER)"));
+        QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
         // Nickel's percentage wins over the one Kobalt saved.
-        QVERIFY(query.exec(
-                "INSERT INTO content VALUES ('kobalt-book', 6, "
-                "'2026-11-14T08:00:00Z', 'Type Tester', 'N. Farbridge', 'no-image', 42, 1)"));
+        QVERIFY(pewter::formats::addContent(database,
+                                            { { "ContentID", "kobalt-book" },
+                                              { "DateLastRead", "2026-11-14T08:00:00Z" },
+                                              { "Title", "Type Tester" },
+                                              { "Attribution", "N. Farbridge" },
+                                              { "ImageId", "no-image" },
+                                              { "___PercentRead", 42 },
+                                              { "ReadStatus", 1 } }));
         QJsonObject positions;
         positions[sleep::value(sleep::Design::Seal)] = sleep::value(sleep::Place::TopLeft);
         QVERIFY(storage::writeBookState(paths, "kobalt-book",
@@ -912,14 +918,18 @@ private slots:
         database.setDatabaseName(directory.path() + "/native.sqlite");
         QVERIFY(database.open());
         QSqlQuery query(database);
-        QVERIFY(query.exec(
-                "CREATE TABLE content (ContentID TEXT, ContentType INTEGER, DateLastRead TEXT, "
-                "Title TEXT, Attribution TEXT, ImageId TEXT, ___PercentRead INTEGER, ReadStatus INTEGER)"));
-        QVERIFY(query.exec(
-                "INSERT INTO content VALUES ('book', 6, '2026-11-14', 'Private title', 'Private author', '', 42, 1)"));
+        QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
+        QVERIFY(pewter::formats::addContent(database,
+                                            { { "ContentID", "book" },
+                                              { "DateLastRead", "2026-11-14" },
+                                              { "Title", "Private title" },
+                                              { "Attribution", "Private author" },
+                                              { "ImageId", "" },
+                                              { "___PercentRead", 42 },
+                                              { "ReadStatus", 1 } }));
         if (ambiguous)
-            QVERIFY(query.exec(
-                    "INSERT INTO content (ContentID, ContentType, DateLastRead) VALUES ('other', 6, '2026-11-14')"));
+            QVERIFY(pewter::formats::addContent(
+                    database, { { "ContentID", "other" }, { "DateLastRead", "2026-11-14" } }));
         QVERIFY(storage::writeBookState(paths, "book",
                                         { { "book", "book" },
                                           { "percent", 42 },
@@ -1031,9 +1041,10 @@ private slots:
             database.setDatabaseName(directory.path() + "/native.sqlite");
             QVERIFY(database.open());
             QSqlQuery query(database);
-            QVERIFY(query.exec(
-                    "CREATE TABLE content (ContentID TEXT, ContentType INTEGER, DateLastRead TEXT)"));
-            QVERIFY(query.exec("INSERT INTO content VALUES ('book', 6, '2026-10-24T09:00:00Z')"));
+            QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
+            QVERIFY(pewter::formats::addContent(
+                    database,
+                    { { "ContentID", "book" }, { "DateLastRead", "2026-10-24T09:00:00Z" } }));
             kobalt::sleep::Snapshot snapshot;
             snapshot.image = QImage(100, 200, QImage::Format_RGB32);
             snapshot.image.fill(Qt::gray);
@@ -1107,9 +1118,10 @@ private slots:
             database.setDatabaseName(directory.path() + "/native.sqlite");
             QVERIFY(database.open());
             QSqlQuery query(database);
-            QVERIFY(query.exec(
-                    "CREATE TABLE content (ContentID TEXT, ContentType INTEGER, DateLastRead TEXT)"));
-            QVERIFY(query.exec("INSERT INTO content VALUES ('book', 6, '2026-10-24T09:00:00Z')"));
+            QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
+            QVERIFY(pewter::formats::addContent(
+                    database,
+                    { { "ContentID", "book" }, { "DateLastRead", "2026-10-24T09:00:00Z" } }));
             MainWindowView window;
             window.resize(800, 1200);
             AbstractPowerView power(&window);
@@ -1181,7 +1193,9 @@ private slots:
             screen.clear();
             // A later book invalidates persisted data even without a hook,
             // for example after a database change while Nickel was stopped.
-            QVERIFY(query.exec("INSERT INTO content VALUES ('other', 6, '2026-10-24T09:00:01Z')"));
+            QVERIFY(pewter::formats::addContent(
+                    database,
+                    { { "ContentID", "other" }, { "DateLastRead", "2026-10-24T09:00:01Z" } }));
             screen.prepare(true);
             screen.present();
             QVERIFY(!power.findChild<QWidget *>("sleepFrame"));
@@ -1210,7 +1224,9 @@ private slots:
             screen.prepare(true);
             screen.present();
             QVERIFY(power.findChild<QWidget *>("sleepFrame"));
-            QVERIFY(query.exec("INSERT INTO content VALUES ('later', 6, '2026-10-24T10:00:00Z')"));
+            QVERIFY(pewter::formats::addContent(
+                    database,
+                    { { "ContentID", "later" }, { "DateLastRead", "2026-10-24T10:00:00Z" } }));
             screen.clear();
             screen.prepare(true);
             screen.present();

@@ -1,6 +1,7 @@
 // Pewter's test interface: the database, the options, the call log and the
 // checks. The fake Nickel classes are in nickel.h.
 #include "nickel.h"
+#include "database_formats.h"
 #include <QCoreApplication>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -37,23 +38,6 @@ State &state()
     std::_Exit(1);
 }
 
-// The columns that Kobalt reads and writes, with Nickel's names and types.
-// Real databases have more columns and tables; add them when a test needs
-// them.
-const char *const schema[] = {
-    "CREATE TABLE content ("
-    " ContentID TEXT NOT NULL, ContentType TEXT NOT NULL, MimeType TEXT NOT NULL DEFAULT '',"
-    " BookID TEXT, BookTitle TEXT, Title TEXT, Attribution TEXT,"
-    " DateLastRead TEXT, ChapterIDBookmarked TEXT, adobe_location TEXT,"
-    " ReadStatus INT DEFAULT 0, ___PercentRead INTEGER DEFAULT 0, ___NumPages INT DEFAULT -1,"
-    " ReadStateSynced BOOL DEFAULT false, FirstTimeReading BOOL DEFAULT true,"
-    " HideFromHomePage BOOL DEFAULT false, TimeSpentReading INT DEFAULT 0,"
-    " RestOfBookEstimate INT DEFAULT 0, CurrentChapterEstimate INT DEFAULT 0,"
-    " CurrentChapterProgress FLOAT DEFAULT 0, LastTimeStartedReading TEXT, ___SyncTime TEXT,"
-    " PRIMARY KEY (ContentID))",
-    "CREATE TABLE Activity (Id TEXT NOT NULL, Enabled BOOL DEFAULT true, Type TEXT NOT NULL,"
-    " Action TEXT, Date TEXT, Data BLOB, PRIMARY KEY (Id, Type))",
-};
 } // namespace
 
 void record(const char *name, QVariantMap arguments)
@@ -113,11 +97,9 @@ void start(const QString &directory)
     nickel.setDatabaseName(s.databasePath);
     if (!nickel.open())
         fail("cannot create KoboReader.sqlite", nickel.lastError());
-    for (const char *statement : schema) {
-        QSqlQuery query(nickel);
-        if (!query.exec(QString::fromLatin1(statement)))
-            fail("cannot create the schema", query.lastError());
-    }
+    QString error;
+    if (!formats::createDatabase(nickel, formats::nativeFormat(), &error))
+        fail("cannot create the schema", QSqlError(error, QString()));
     auto test = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), testConnection);
     test.setDatabaseName(s.databasePath);
     if (!test.open())
@@ -162,18 +144,9 @@ QSqlDatabase database()
 
 void addContent(const QVariantMap &columns)
 {
-    QStringList names, marks;
-    for (auto it = columns.cbegin(); it != columns.cend(); ++it) {
-        names.append(it.key());
-        marks.append(QStringLiteral("?"));
-    }
-    QSqlQuery query(database());
-    query.prepare(QStringLiteral("INSERT INTO content (%1) VALUES (%2)")
-                          .arg(names.join(QLatin1Char(',')), marks.join(QLatin1Char(','))));
-    for (const auto &value : columns)
-        query.addBindValue(value);
-    if (!query.exec())
-        fail("cannot add content", query.lastError());
+    QString error;
+    if (!formats::addContent(database(), columns, &error))
+        fail("cannot add content", QSqlError(error, QString()));
 }
 
 QVariantMap row(const QString &contentId)

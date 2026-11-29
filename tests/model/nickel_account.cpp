@@ -1,3 +1,4 @@
+#include "tests/pewter/database_formats.h"
 #include "platforms/kobo/nickel-qt5/native_account.h"
 #include "check.h"
 #include <QCoreApplication>
@@ -14,8 +15,9 @@ int main(int argc, char **argv)
     reader.setDatabaseName(path);
     require(reader.open(), "Open account reader");
     QSqlQuery query(reader);
-    require(query.exec("PRAGMA busy_timeout=0") && query.exec("CREATE TABLE user (UserID TEXT)")
-                    && query.exec("INSERT INTO user VALUES ('original')"),
+    require(query.exec("PRAGMA busy_timeout=0")
+                    && pewter::formats::createDatabase(reader, pewter::formats::nativeFormat())
+                    && query.exec("INSERT INTO user (UserID, UserKey) VALUES ('original', '')"),
             "Create account fixture row");
     auto account = kobalt::nickel_qt5::readAccount(reader);
     require(account.valid && account.identity == "original", "Read initial account");

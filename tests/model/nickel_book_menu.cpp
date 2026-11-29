@@ -1,3 +1,4 @@
+#include "tests/pewter/database_formats.h"
 #include "platforms/kobo/common/book_menu.h"
 #include "platforms/kobo/common/book_protection.h"
 #include "support/strings.h"
@@ -204,15 +205,13 @@ int main(int argc, char **argv)
     database.setDatabaseName(":memory:");
     require(database.open(), "metadata database");
     QSqlQuery query(database);
-    require(query.exec("CREATE TABLE content_keys(volumeid TEXT)"), "Kobo metadata table");
-    require(query.exec("CREATE TABLE tolino_contentItem(uuid TEXT, contentProtectionType INTEGER)"),
-            "Tolino metadata table");
-    require(query.exec("CREATE TABLE tolino_drmKeysKobo(uuid TEXT)"),
-            "Tolino key presence table without key values");
+    // Firmware 6 has the key tables of both Kobo and Tolino books.
+    require(pewter::formats::createDatabase(database, pewter::formats::Format::Firmware6),
+            "Nickel database");
     using Protection = kobalt::BookProtection;
     const auto metadata = [&] { return kobalt::bookProtection(database, identity); };
     require(metadata() == Protection::None, "sideload without protection records");
-    query.prepare("INSERT INTO tolino_contentItem VALUES (?, ?)");
+    query.prepare("INSERT INTO tolino_contentItem (uuid, contentProtectionType) VALUES (?, ?)");
     query.addBindValue(identity);
     query.addBindValue(8);
     require(query.exec(), "DRM-free purchase metadata");
@@ -253,7 +252,8 @@ int main(int argc, char **argv)
             "Kobo Cloud candidate uses the path resolved by Nickel");
     require(kobalt::readerBookRoute(&fields) == Route::Direct,
             "Kobo Cloud DRM-free EPUB passes full inspection");
-    require(query.exec("INSERT INTO content_keys VALUES ('cloud-upload-id')"),
+    require(query.exec("INSERT INTO content_keys (volumeId, elementId) "
+                       "VALUES ('cloud-upload-id', 'OEBPS/chapter1.xhtml')"),
             "Kobo Cloud protected-book fixture");
     require(kobalt::readerBookRoute(&fields) == Route::Protected,
             "Kobo Cloud does not bypass protection checks");
@@ -266,9 +266,16 @@ int main(int argc, char **argv)
     cloudBook = false;
     require(kobalt::readerBookRoute(&fields) == Route::Direct, "sideload still uses the USB path");
 #endif
-    for (const auto &table :
-         { QStringLiteral("content_keys"), QStringLiteral("tolino_drmKeysKobo") }) {
-        query.prepare("INSERT INTO " + table + " VALUES (?)");
+    // A key record without its key value: only its presence matters.
+    const QList<QPair<QString, QString>> keyRecords{
+        { QStringLiteral("content_keys"),
+          QStringLiteral("INSERT INTO content_keys (volumeId, elementId) VALUES (?, 'element')") },
+        { QStringLiteral("tolino_drmKeysKobo"),
+          QStringLiteral(
+                  "INSERT INTO tolino_drmKeysKobo (uuid, key, value) VALUES (?, 'key', '')") }
+    };
+    for (const auto &[table, insert] : keyRecords) {
+        query.prepare(insert);
         query.addBindValue(identity);
         require(query.exec(), "matching key-presence record");
         require(metadata() == Protection::Kobo, "key presence is sufficient without reading keys");

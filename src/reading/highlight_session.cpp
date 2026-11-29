@@ -73,8 +73,13 @@ bool HighlightSession::excerpts(const QStringList &ids, QVector<HighlightExcerpt
             loadFailed_ = true;
             return false;
         }
-        // Keep the newest rows read, so a refresh after an edit is served here.
+        // An overlapping page needs both its cached excerpts and the ones just read.
         QHash<QString, HighlightExcerpt> kept;
+        for (const auto &id : ids) {
+            const auto cached = known_.constFind(id);
+            if (cached != known_.cend())
+                kept.insert(id, cached.value());
+        }
         for (const auto &h : store_->highlights())
             if (h.detailsLoaded && known_.contains(h.id))
                 kept.insert(h.id, known_.value(h.id));

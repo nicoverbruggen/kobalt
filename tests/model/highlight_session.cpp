@@ -706,6 +706,8 @@ int main(int argc, char **argv)
             };
             isCompact();
             QVector<HighlightExcerpt> excerpts;
+            require(compact.excerpts({ a.id }, &excerpts) && excerpts.size() == 1,
+                    "Cannot load the first page of excerpts");
             require(compact.excerpts({ b.id, a.id }, &excerpts) && excerpts.size() == 2
                             && excerpts[0].text == b.text && excerpts[1].text == a.text,
                     "Compact session did not fetch requested excerpts in order");

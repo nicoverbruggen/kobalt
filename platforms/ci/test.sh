@@ -302,25 +302,45 @@ CMAKE
     git -c core.hooksPath=/dev/null merge -q --no-ff side -m merge
     [[ $(cmake -DPRINT_BUILD_NUMBER=ON -P platforms/source-info.cmake) == 3 ]]
 )
-# Release filenames stay fixed while the tag selects the release and version.
+# Release assets have readable labels and stable download filenames.
 mkdir -p "$scratch/bin" "$scratch/draft/build/release"
 cat > "$scratch/bin/gh" <<'SH'
 #!/bin/bash
-printf '%s\n' "$*" >> "$KOBALT_TEST_GH_LOG"
-if [[ $1 == release && $2 == view ]]; then printf 'true\n'; fi
+if [[ $1 == release && $2 == view ]]; then
+    printf 'true\n'
+elif [[ $1 == release && $2 == upload ]]; then
+    printf '%s\n' "$@" > "$KOBALT_TEST_GH_LOG"
+else
+    exit 1
+fi
 SH
 chmod +x "$scratch/bin/gh"
-for name in Kobalt-qt5.zip Kobalt-qt6.zip Kobalt-android-arm64.apk Kobalt-sources.tar.gz build-qt5.json; do
+for name in Kobalt-qt5.zip Kobalt-qt6.zip Kobalt-android-arm64.apk Kobalt-sources.tar.gz \
+    Kobalt-android-arm64.apk.signing.txt build-android.json build-qt5.json build-qt6.json; do
     printf 'fixture\n' > "$scratch/draft/build/release/$name"
 done
 for version in v1.0-beta.4 v1.2.3; do
     (
         cd "$scratch/draft"
-        KOBALT_BUILD_NUMBER=40000 PATH="$scratch/bin:$PATH" KOBALT_TEST_GH_LOG="$scratch/gh.log" \
+        PATH="$scratch/bin:$PATH" KOBALT_TEST_GH_LOG="$scratch/gh.log" \
             KOBALT_RELEASE_VERSION="$version" GITHUB_REF="refs/tags/$version" \
             bash "$root/platforms/ci/draft-release.sh"
     )
-    grep -F "release upload $version build/release/Kobalt-android-arm64.apk#Build 40000 build/release/Kobalt-qt5.zip#Build 40000 build/release/Kobalt-qt6.zip#Build 40000 build/release/Kobalt-sources.tar.gz" "$scratch/gh.log" > /dev/null
+    diff -u - "$scratch/gh.log" <<EOF
+release
+upload
+$version
+build/release/Kobalt-android-arm64.apk#Kobalt for Android
+build/release/Kobalt-android-arm64.apk.signing.txt#Android signing report
+build/release/Kobalt-qt5.zip#Kobalt for Kobo OS 4
+build/release/Kobalt-qt6.zip#Kobalt for Kobo OS 6
+build/release/Kobalt-sources.tar.gz#Source code and dependencies
+build/release/build-android.json#Android build metadata
+build/release/build-qt5.json#Kobo OS 4 build metadata
+build/release/build-qt6.json#Kobo OS 6 build metadata
+build/release/SHA256SUMS#SHA-256 checksums
+--clobber
+EOF
 done
 echo 'PASS: release helper syntax, versions, source pins and missing signing key'
 # Changes to bundled native libraries require a fresh notice audit.

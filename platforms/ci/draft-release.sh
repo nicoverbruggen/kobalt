@@ -17,13 +17,20 @@ else
     gh release create "$version" --verify-tag --draft "${prerelease[@]}" --title "Kobalt $version" --generate-notes
 fi
 rm -f build/release/draft-state.txt build/release/draft-query.log
-number=${KOBALT_BUILD_NUMBER:?}
-[[ $number =~ ^[1-9][0-9]*$ ]] || exit 1
-packages=()
-for package in build/release/Kobalt-*; do
-    case "$package" in
-        *.zip|*.apk) packages+=("$package#Build $number");;
-        *) packages+=("$package");;
+assets=()
+for asset in build/release/Kobalt-* build/release/build-*.json build/release/SHA256SUMS; do
+    case "${asset##*/}" in
+        Kobalt-android-arm64.apk) label='Kobalt for Android';;
+        Kobalt-qt5.zip) label='Kobalt for Kobo OS 4';;
+        Kobalt-qt6.zip) label='Kobalt for Kobo OS 6';;
+        Kobalt-sources.tar.gz) label='Source code and dependencies';;
+        Kobalt-android-arm64.apk.signing.txt) label='Android signing report';;
+        build-android.json) label='Android build metadata';;
+        build-qt5.json) label='Kobo OS 4 build metadata';;
+        build-qt6.json) label='Kobo OS 6 build metadata';;
+        SHA256SUMS) label='SHA-256 checksums';;
+        *) label=;;
     esac
+    assets+=("$asset${label:+#$label}")
 done
-gh release upload "$version" "${packages[@]}" build/release/build-*.json build/release/SHA256SUMS --clobber
+gh release upload "$version" "${assets[@]}" --clobber

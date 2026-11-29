@@ -64,7 +64,6 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
-      build_number: ${{ steps.version.outputs.build_number }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -74,9 +73,7 @@ jobs:
         run: |
           set -e
           version=$(bash platforms/ci/version.sh)
-          number=$(cmake -DPRINT_BUILD_NUMBER=ON -P platforms/source-info.cmake)
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "build_number=$number" >> "$GITHUB_OUTPUT"
       - name: Check release helpers
         run: |
           node platforms/ci/superseded.test.cjs
@@ -279,7 +276,6 @@ jobs:
       - name: Create or update draft release
         env:
           GH_TOKEN: ${{ github.token }}
-          KOBALT_BUILD_NUMBER: ${{ needs.validation.outputs.build_number }}
           GH_REPO: ${{ github.repository }}
           KOBALT_RELEASE_VERSION: ${{ needs.validation.outputs.version }}
         run: bash platforms/ci/draft-release.sh

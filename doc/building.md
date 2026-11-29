@@ -349,7 +349,7 @@ The Android build also runs the Gradle unit tests for its selected debug or rele
 
 Android uses dynamically linked Qt libraries. To use a modified compatible Qt SDK, prepare it through `kobuild`, then rebuild Kobalt with that SDK and sign the APK with your own key. A different key cannot update an official installation. Use the separate debug application ID for testing, or back up app data before removing the official installation.
 
-Successful tag builds assemble a draft GitHub release with the three packages, source archive, build metadata and `SHA256SUMS`. They do not publish it. An existing published release cannot be overwritten. Review the draft and its signing report before publishing. Branch builds retain workflow artifacts only.
+Successful tag builds assemble a draft GitHub release with the three packages, source archive, build metadata, Android signing report and `SHA256SUMS`. GitHub shows a display label for each asset. For example, `Kobalt for Kobo OS 4` downloads as `Kobalt-qt5.zip`. Review the draft and its signing report before publishing. CI refuses to overwrite published releases. Branch builds retain workflow artifacts only.
 
 ## Widget keyboard
 

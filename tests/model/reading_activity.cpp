@@ -44,6 +44,93 @@ ActivitySession session(const QString &book, const QDate &date, int hour, qint64
 const QDate today(2026, 11, 14);
 const QDate weekStart = activity::weekStart(today);
 
+// The first date needs two completed reading days or 10% progress and some reading.
+void finishDateNeedsReading()
+{
+    const qint64 left = 360 * minute;
+    QMap<QDate, qint64> days{ { today, 30 * minute } };
+    require(!activity::bookFinishDate(days, today, 9, left).isValid(),
+            "A partial first day below 10% should not forecast a date");
+    require(activity::bookFinishDate(days, today, 10, left) == today.addDays(12),
+            "The first day can forecast a date at 10%");
+    require(!activity::bookFinishDate({}, today, 10, left).isValid(),
+            "Progress without reading time should not forecast a date");
+    days.insert(today.addDays(-1), 30 * minute);
+    require(!activity::bookFinishDate(days, today, 9, left).isValid(),
+            "The partial second day should not count as complete");
+    days.insert(today.addDays(-2), 30 * minute);
+    require(activity::bookFinishDate(days, today, 9, left) == today.addDays(12),
+            "Two completed reading days should forecast a date below 10%");
+}
+
+// Use the three actual reading days and their gaps, even when today is unusually long.
+void finishDateUsesReadingDays()
+{
+    const QMap<QDate, qint64> days{ { today.addDays(-7), 120 * minute },
+                                    { today.addDays(-5), 30 * minute },
+                                    { today.addDays(-3), 30 * minute },
+                                    { today.addDays(-1), 30 * minute },
+                                    { today, 120 * minute } };
+    require(activity::bookFinishDate(days, today, 10, 360 * minute) == today.addDays(24),
+            "The last three reading days should predict reading every other day");
+}
+
+// Short openings add to a reading day without becoming listed sessions.
+void finishDateCountsShortOpenings()
+{
+    ActivityRecords records;
+    auto brief = session("current", today, 8, 0);
+    brief.milliseconds = 45000;
+    brief.observed = brief.started + brief.milliseconds;
+    records.sessions.append(brief);
+    const auto addOpening = [&](QDate date, int hour) {
+        brief.started = at(date, hour);
+        brief.observed = brief.started + brief.milliseconds;
+        records.sessions.append(brief);
+    };
+    addOpening(today, 10);
+    require(activity::bookSessions(records, "current", today).isEmpty(),
+            "Short openings should stay out of the session list");
+    auto days = activity::bookDays(records, "current", today, true);
+    require(activity::bookFinishDate(days, today, 10, 3 * minute) == today.addDays(2),
+            "Two short openings on the first day should count toward the forecast");
+
+    for (int offset : { -2, -1 }) {
+        addOpening(today.addDays(offset), 8);
+        addOpening(today.addDays(offset), 10);
+    }
+    days = activity::bookDays(records, "current", today, true);
+    require(activity::bookFinishDate(days, today, 9, 3 * minute) == today.addDays(2),
+            "Two completed reading days can be made up of short openings");
+}
+
+// One long day can finish more of the book without setting the expected pace.
+void finishDateCapsSpike()
+{
+    QMap<QDate, qint64> days{ { today.addDays(-3), 30 * minute },
+                              { today.addDays(-2), 30 * minute },
+                              { today.addDays(-1), 120 * minute } };
+    require(activity::bookFinishDate(days, today, 20, 240 * minute) == today.addDays(8),
+            "A 120-minute day should contribute only 37.5 minutes to the forecast");
+    days.remove(today.addDays(-3));
+    require(activity::bookFinishDate(days, today, 20, 240 * minute) == today.addDays(8),
+            "With two days, the shorter day should still limit a spike");
+}
+
+// Two days at a different pace move the cap in either direction.
+void finishDateAdaptsToPaceChanges()
+{
+    QMap<QDate, qint64> days{ { today.addDays(-3), 30 * minute },
+                              { today.addDays(-2), 60 * minute },
+                              { today.addDays(-1), 60 * minute } };
+    require(activity::bookFinishDate(days, today, 20, 240 * minute) == today.addDays(5),
+            "Two longer days should raise the forecast pace");
+    days[today.addDays(-2)] = 10 * minute;
+    days[today.addDays(-1)] = 10 * minute;
+    require(activity::bookFinishDate(days, today, 20, 340 * minute) == today.addDays(32),
+            "Two shorter days should cap the older, longer day");
+}
+
 // Daily totals win over sessions; dates without totals use their sessions.
 void daysAndFallback()
 {
@@ -566,6 +653,11 @@ void deleteAnonymousOvernight(bool survivorHasHourlyRecords)
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    finishDateNeedsReading();
+    finishDateUsesReadingDays();
+    finishDateCountsShortOpenings();
+    finishDateCapsSpike();
+    finishDateAdaptsToPaceChanges();
     daysAndFallback();
     matchingBooks();
     streaks();

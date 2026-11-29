@@ -1440,6 +1440,7 @@
 /* The date the book may be finished at the recent pace. Arguments: %1 */
 "activity.around" = "≈ by %1";
 "activity.estimate" = "≈ at your pace";
+"activity.finish_needs_reading" = "read more for an estimate";
 "activity.progress" = "Progress";
 /* Arguments: %1 */
 "activity.started" = "Started %1";

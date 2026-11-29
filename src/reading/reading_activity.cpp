@@ -2,6 +2,9 @@
 #include <QDateTime>
 #include <QSet>
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
 
 namespace kobalt::activity {
 QDate localDate(qint64 utcMilliseconds)
@@ -353,16 +356,69 @@ QVector<ActivitySession> bookSessions(const ActivityRecords &records, const QStr
 }
 
 QMap<QDate, qint64> bookDays(const ActivityRecords &records, const QString &book,
-                             const QDate &today)
+                             const QDate &today, bool includeShortSessions)
 {
     QMap<QDate, qint64> days;
     for (const auto &session : records.sessions)
-        if (session.book == book && countsAsSession(session) && localDate(session.started) <= today)
+        if (session.book == book && (includeShortSessions || countsAsSession(session))
+            && localDate(session.started) <= today)
             visitHours(session, [&](const QDate &day, int, qint64 milliseconds) {
                 if (day <= today)
                     days[day] += milliseconds;
             });
     return days;
+}
+
+QDate bookFinishDate(const QMap<QDate, qint64> &days, const QDate &today, int percent,
+                     qint64 remainingMilliseconds)
+{
+    if (!today.isValid() || remainingMilliseconds <= 0)
+        return {};
+
+    constexpr int earlyPercent = 10;
+    // A three-reading-day half-life, rounded to thousandths, newest first.
+    constexpr std::array<int, 3> weights = { 1000, 794, 630 };
+    std::array<double, weights.size()> times{};
+    QDate newest, oldest;
+    int count = 0;
+    for (auto it = days.lowerBound(today); it != days.cbegin() && count < int(times.size());) {
+        --it;
+        if (it.value() < readingDayMinimum)
+            continue;
+        if (!count)
+            newest = it.key();
+        oldest = it.key();
+        times[count++] = double(it.value());
+    }
+    if (count < 2 && percent < earlyPercent)
+        return {};
+    if (!count) {
+        // At 10%, today's partial reading can seed the date until a day is complete.
+        const auto current = days.value(today);
+        if (current < readingDayMinimum)
+            return {};
+        times[count++] = double(current);
+    }
+
+    // The shorter day serves as the reference when there are only two days.
+    auto sorted = times;
+    std::sort(sorted.begin(), sorted.begin() + count);
+    const double cap = 1.25 * sorted[(count - 1) / 2];
+    double weightedTime = 0;
+    int totalWeight = 0;
+    for (int index = 0; index < count; ++index) {
+        weightedTime += qMin(times[index], cap) * weights[index];
+        totalWeight += weights[index];
+    }
+
+    // Use gaps between reading dates to turn reading days into calendar days.
+    const double span = count > 1 ? double(oldest.daysTo(newest)) : 1.0;
+    const int intervals = qMax(1, count - 1);
+    const double calendarDays = std::ceil(remainingMilliseconds * double(totalWeight) * span
+                                          / (weightedTime * intervals));
+    if (calendarDays > std::numeric_limits<int>::max())
+        return {};
+    return today.addDays(qMax(1, int(calendarDays)));
 }
 
 BookTotal bookTotal(const ActivityRecords &records, const QString &book, const QDate &today)

@@ -145,7 +145,8 @@ Activity's four sections are cells in the top bar, beside the close cell.
 - Milestones count finished books, hours read, the longest streak and reading days. Each kind has its own shape: a book, a circle, a hexagon and a rounded square. A reached milestone is filled and one ahead is dashed. Each shows the progress towards it, such as 31 / 60.
 
 - A book's page shows its reading time, sessions and either the time left or the last day it was read, then its sessions.
-  - The open book also shows how far each session went and its progress over time, with a dashed line to the end at the book's reading time per day over the last two weeks.
+  - The open book also shows how far each session went and its progress over time. A finish date appears after two completed reading days or at 10% progress if Kobalt has recorded reading time for the book. The progress chart shows the estimate as a dashed line. While the date needs more reading, the chart asks you to read more and the page can still show the estimated reading time left.
+  - The date uses up to the last three completed dates you read the book. Recent reading days count more, and the gaps between them affect the date. One unusually long day has a limited effect on the expected pace. At 10% progress on the first day, today's reading time can provide the first estimate.
   - The session ranges and chart use the saved positions as percentages of the whole volume in the current layout. The heading shows the open book’s main-text percentage, or 100% after you mark it finished.
   - With a main-text boundary, the chart and heading can show different percentages for the same page. Changing the Stats scope leaves both Activity figures unchanged.
   - Other books show their reading time per day on a scale of minutes or hours instead, because Kobalt does not save their percentages per session.

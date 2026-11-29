@@ -2290,12 +2290,13 @@ public:
     // Percent at the end of each reading day, oldest first, and the projected
     // finish date or an invalid date.
     void setProgress(const QVector<QPair<QDate, int>> &values, const QDate &now,
-                     const QDate &finish)
+                     const QDate &finish, const QString &hint)
     {
         points = values;
         days.clear();
         today = now;
         end = finish;
+        forecastHint = hint;
         setAccessibleName(strings::get("activity.progress"));
         QStringList entries;
         if (!points.isEmpty()) {
@@ -2306,21 +2307,26 @@ public:
             if (finish > today)
                 entries << strings::get("activity.projected_finish").arg(day(finish, true));
         }
+        if (!forecastHint.isEmpty())
+            entries << forecastHint;
         setAccessibleDescription(entries.join(QStringLiteral(". ")));
         update();
     }
 
-    void setDays(const QMap<QDate, qint64> &values, const QDate &now)
+    void setDays(const QMap<QDate, qint64> &values, const QDate &now, const QString &hint = {})
     {
         points.clear();
         days = values;
         today = now;
+        forecastHint = hint;
         setAccessibleName(strings::get("activity.time_per_day"));
-        setAccessibleDescription(
-                days.isEmpty()
-                        ? QString()
-                        : dailyValues(days, qMax(days.firstKey(), days.lastKey().addDays(-29)),
-                                      days.lastKey()));
+        QStringList entries;
+        if (!days.isEmpty())
+            entries << dailyValues(days, qMax(days.firstKey(), days.lastKey().addDays(-29)),
+                                   days.lastKey());
+        if (!forecastHint.isEmpty())
+            entries << forecastHint;
+        setAccessibleDescription(entries.join(QStringLiteral(". ")));
         update();
     }
 
@@ -2338,6 +2344,26 @@ private:
     QVector<QPair<QDate, int>> points;
     QMap<QDate, qint64> days;
     QDate today, end;
+    QString forecastHint;
+
+    // Keep the caption above the plot, even when the hint wraps on a narrow screen.
+    int paintForecastCaption(QPainter &painter, const QString &text, int bottom) const
+    {
+        if (text.isEmpty())
+            return bottom;
+        const auto font = ui::brandFont(chrome::labelText, true);
+        const int gap = ui::px(6);
+        const int textWidth =
+                qMax<int>(1, width() - 2 * chrome::inset - ui::px(24) - sizes::dotRadius);
+        const int textHeight = ui::wrappedInterfaceTextHeight(text, font, textWidth);
+        bottom = qMax(bottom, textHeight + gap);
+        painter.setFont(font);
+        painter.setPen(ui::labelInk(this));
+        ui::drawWrappedInterfaceText(
+                painter, QRect(chrome::inset, bottom - textHeight - gap, textWidth, textHeight),
+                text, Qt::AlignRight | Qt::AlignTop);
+        return bottom;
+    }
 
     void paintProgress(QPainter &painter)
     {
@@ -2349,11 +2375,14 @@ private:
         const int axis =
                 qMax<int>(sizes::chartInset,
                           ui::interfaceTextWidth(strings::percentage(100), caption) + ui::px(12));
-        const QRect plot(chrome::inset + axis, chrome::blockTop + captionHeight,
-                         width() - 2 * chrome::inset - axis - ui::px(12),
-                         height() - 2 * chrome::blockTop - 2 * captionHeight - sizes::labelGap);
-        const QDate first = points.first().first;
         const bool ahead = end.isValid() && end > today;
+        const auto forecastCaption = ahead ? strings::get("activity.at_recent_pace") : forecastHint;
+        const int plotTop =
+                paintForecastCaption(painter, forecastCaption, chrome::blockTop + captionHeight);
+        const QRect plot(chrome::inset + axis, plotTop,
+                         width() - 2 * chrome::inset - axis - ui::px(12),
+                         height() - plotTop - chrome::blockTop - captionHeight - sizes::labelGap);
+        const QDate first = points.first().first;
         const QDate last = ahead ? end : today;
         const qint64 span = qMax<qint64>(1, first.daysTo(last));
         const auto x = [&](const QDate &date) {
@@ -2395,13 +2424,6 @@ private:
             painter.setPen(QPen(ink, ui::px(3)));
             painter.setBrush(palette().color(QPalette::Window));
             painter.drawEllipse(QPointF(x(end), y(100)), sizes::dotRadius, sizes::dotRadius);
-            const QFont italic(ui::brandFont(chrome::labelText, true));
-            const int textHeight = ui::interfaceLineHeight(italic);
-            drawText(painter,
-                     QRect(plot.left(), int(y(100)) - textHeight - ui::px(6),
-                           int(x(end)) - plot.left() - sizes::dotRadius - ui::px(12), textHeight),
-                     strings::get("activity.at_recent_pace"), Qt::AlignRight | Qt::AlignTop, italic,
-                     ink);
         }
         painter.setPen(Qt::NoPen);
         painter.setBrush(ink);
@@ -2418,17 +2440,20 @@ private:
         };
         const int labelGap = ui::px(16);
         const auto todayText = strings::get("activity.today");
-        auto todayArea = area(today, todayText, ahead ? Qt::AlignHCenter : Qt::AlignRight);
+        auto todayArea =
+                area(today, todayText, ahead || first == today ? Qt::AlignHCenter : Qt::AlignRight);
         if (ahead) {
-            const auto finishText = day(end);
+            const auto finishText = day(end, end.year() != today.year());
             const auto finishArea = area(end, finishText, Qt::AlignRight);
             todayArea.moveRight(qMin(todayArea.right(), finishArea.left() - labelGap - 1));
             drawCaption(painter, finishArea, finishText, Qt::AlignLeft | Qt::AlignTop, ink);
         }
-        const auto firstText = day(first);
-        const auto firstArea = area(first, firstText, Qt::AlignLeft);
-        if (!firstArea.adjusted(0, 0, labelGap, 0).intersects(todayArea))
-            drawCaption(painter, firstArea, firstText, Qt::AlignLeft | Qt::AlignTop, ink);
+        if (first != today) {
+            const auto firstText = day(first);
+            const auto firstArea = area(first, firstText, Qt::AlignLeft);
+            if (!firstArea.adjusted(0, 0, labelGap, 0).intersects(todayArea))
+                drawCaption(painter, firstArea, firstText, Qt::AlignLeft | Qt::AlignTop, ink);
+        }
         drawCaption(painter, todayArea, todayText, Qt::AlignLeft | Qt::AlignTop, ink);
     }
 
@@ -2436,16 +2461,19 @@ private:
     {
         const auto ink = ui::labelInk(this);
         const auto paper = palette().color(QPalette::Window);
+        const QFont caption(ui::captionFont());
+        const int captionHeight = ui::interfaceLineHeight(caption);
+        const int plotTop = forecastHint.isEmpty()
+                ? int(chrome::blockTop)
+                : paintForecastCaption(painter, forecastHint, chrome::blockTop + captionHeight);
         if (days.isEmpty())
             return;
         // The last thirty days the book was read in, up to its last day.
         const QDate last = days.lastKey();
         const QDate first = qMax(days.firstKey(), last.addDays(-29));
         const int count = int(first.daysTo(last)) + 1;
-        const QFont caption(ui::captionFont());
-        const int captionHeight = ui::interfaceLineHeight(caption);
         const int base = height() - chrome::blockTop - captionHeight - sizes::labelGap;
-        const int room = qMax(1, base - chrome::blockTop - captionHeight / 2);
+        const int room = qMax(1, base - plotTop - captionHeight / 2);
         qint64 maximum = 1;
         for (auto date = first; date <= last; date = date.addDays(1))
             maximum = qMax(maximum, days.value(date));
@@ -2685,24 +2713,23 @@ public:
                                   ? strings::get("activity.average")
                                             .arg(duration(total.milliseconds / total.sessions))
                                   : QString());
-        QDate finish;
-        if (!total.finished && extras.remainingMilliseconds > 0) {
+        const bool showRemaining = !total.finished && extras.remainingMilliseconds > 0;
+        const QDate finish = showRemaining
+                ? activity::bookFinishDate(activity::bookDays(records, key, now, true), now,
+                                           extras.percent, extras.remainingMilliseconds)
+                : QDate();
+        if (showRemaining) {
             lastCell->caption->setText(strings::get("activity.to_finish"));
             const qint64 minutes = qMax<qint64>(1, (extras.remainingMilliseconds + 30000) / minute);
-            // The book's own recent pace: its reading per day over the last two weeks.
-            qint64 recent = 0;
-            for (auto it = days.cbegin(); it != days.cend(); ++it)
-                if (it.key() > today.addDays(-14))
-                    recent += it.value();
-            if (recent > 0)
-                finish = today.addDays(qMax<qint64>(1, extras.remainingMilliseconds * 14 / recent));
             // Estimates carry "≈" in the detail, as in Stats, so a narrow cell
             // keeps the figure's unit.
             lastCell->set(minutes >= 60 ? QString::number(minutes / 60) : QString::number(minutes),
                           minutes >= 60 ? strings::get("activity.hours_unit")
                                         : strings::get("stats.minutes"),
-                          finish.isValid() ? strings::get("activity.around").arg(day(finish))
-                                           : strings::get("activity.estimate"));
+                          finish.isValid()
+                                  ? strings::get("activity.around")
+                                            .arg(day(finish, finish.year() != today.year()))
+                                  : strings::get("activity.estimate"));
         } else {
             lastCell->caption->setText(strings::get("activity.last_read"));
             const auto last = total.last ? activity::localDate(total.last) : QDate();
@@ -2725,12 +2752,15 @@ public:
             for (auto it = ends.cbegin(); it != ends.cend(); ++it)
                 progress.append({ it.key(), it.value() });
         }
-        if (progress.size() >= 1) {
+        const auto hint = showRemaining && !finish.isValid()
+                ? strings::get("activity.finish_needs_reading")
+                : QString();
+        if (!progress.isEmpty()) {
             setBand(chartBand, strings::get("activity.progress"));
-            chart->setProgress(progress, today, finish);
+            chart->setProgress(progress, today, finish, hint);
         } else {
             setBand(chartBand, strings::get("activity.time_per_day"));
-            chart->setDays(days, today);
+            chart->setDays(days, today, hint);
         }
         setBand(sessionsBand, strings::get("activity.sessions"), QString::number(sessions.size()));
         arrange();
@@ -2771,10 +2801,12 @@ private:
         const int headingHeight = BookHeading::preferredHeight();
         // Landscape: the book, its figures and sessions on the left, the chart
         // on the right.
-        listWidth = wideLayout(this) ? width() / 2 : width();
+        const bool landscape = wideLayout(this);
+        listWidth = landscape ? width() / 2 : width();
         heading->setGeometry(0, 0, listWidth, headingHeight);
-        int cellsBottom = placeCells(cells, headingHeight, listWidth, columns);
-        if (listWidth < width()) {
+        int cellsBottom = placeCells(cells, landscape ? headingHeight : headingHeight + border,
+                                     listWidth, columns);
+        if (landscape) {
             const int right = listWidth + border, rightWidth = width() - right;
             // A short landscape screen, such as a phone's, moves the figures
             // above the chart, so the sessions keep room for two rows.
@@ -2805,10 +2837,13 @@ private:
     void paintEvent(QPaintEvent *event) override
     {
         ActivityPage::paintEvent(event);
-        if (listWidth >= width())
-            return;
         QPainter painter(this);
-        paintVerticalRule(painter, this, listWidth, 0, height());
+        if (wideLayout(this)) {
+            paintVerticalRule(painter, this, listWidth, 0, height());
+        } else {
+            const int border = ui::metrics::control::border;
+            painter.fillRect(0, timeCell->y() - border, width(), border, ui::dividerColor(this));
+        }
     }
 
     void showSessions(int target)

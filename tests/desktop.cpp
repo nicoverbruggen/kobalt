@@ -16484,6 +16484,47 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         for (int left = 0; left + todayLabel.width() <= finishLeft && !todayVisible; ++left)
             todayVisible = plot.copy(left, top, todayLabel.width(), lineHeight) == todayLabel;
         QVERIFY2(todayVisible, "Today must fit before the projected finish date.");
+
+        // A sparse history keeps the duration and offers a hint until the progress threshold.
+        auto *timeLeft = view.findChild<QLabel *>("activityBookLastFigure");
+        QVERIFY(timeLeft);
+        const auto hint = QStringLiteral("read more for an estimate");
+        QVERIFY(!chart->accessibleDescription().contains(hint));
+        open.percent = 9;
+        view.setOpenBook(open);
+        view.resize(720, 1100);
+        QVERIFY(chart->accessibleDescription().contains(hint));
+        auto *page = view.findChild<QWidget *>("activityBookPage");
+        auto *timeCell = view.findChild<QWidget *>("activityBookTimeCell");
+        QVERIFY(page && timeCell);
+        QCOMPARE(page->grab().toImage().pixelColor(page->width() / 2, timeCell->y() - 1),
+                 ui::dividerColor(page));
+        QCOMPARE(timeLeft->text(), QStringLiteral("1"));
+        QVERIFY(!chart->accessibleDescription().contains("Projected finish"));
+        records.sessions.removeFirst();
+        view.setRecords(records, activity::summarize(records, today));
+        QCOMPARE(chart->accessibleDescription().count("22 Nov"), 1);
+        view.resize(1100, 720);
+        QVERIFY(chart->accessibleDescription().contains(hint));
+        open.percent = 10;
+        view.setOpenBook(open);
+        QVERIFY(!chart->accessibleDescription().contains(hint));
+        QVERIFY(chart->accessibleDescription().contains("23 Nov 2026"));
+
+        // A larger forecast can cross into a different calendar year.
+        view.resize(1072, 1448);
+        open.remainingMilliseconds = 30 * 60 * 60000;
+        view.setOpenBook(open);
+        const auto *finishDetail = view.findChild<QLabel *>("activityBookLastDetail");
+        QVERIFY(finishDetail && finishDetail->text().simplified().contains("21 Jan 2027"));
+        QImage laterPlot(chart->size(), QImage::Format_RGB32);
+        chart->render(&laterPlot);
+        const auto laterLabel = label(QStringLiteral("21 Jan 2027"));
+        const int laterRight = laterPlot.width() - ui::metrics::chrome::inset - ui::px(12);
+        const int laterTop = laterPlot.height() - ui::metrics::chrome::blockTop - lineHeight - 1;
+        QCOMPARE(laterPlot.copy(laterRight - laterLabel.width(), laterTop, laterLabel.width(),
+                                lineHeight),
+                 laterLabel);
     }
 
     // Deleting a book's activity removes it from Books and its time from the

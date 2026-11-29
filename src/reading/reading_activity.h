@@ -107,8 +107,12 @@ Summary summarize(const ActivityRecords &records, const QDate &today,
 QVector<ActivitySession> bookSessions(const ActivityRecords &records, const QString &book,
                                       const QDate &today);
 QMap<QDate, qint64> bookDays(const ActivityRecords &records, const QString &book,
-                             const QDate &today);
+                             const QDate &today, bool includeShortSessions = false);
 BookTotal bookTotal(const ActivityRecords &records, const QString &book, const QDate &today);
+
+// An invalid date means there is too little history or no reading time left.
+QDate bookFinishDate(const QMap<QDate, qint64> &days, const QDate &today, int percent,
+                     qint64 remainingMilliseconds);
 
 // The local date of a UTC time in milliseconds.
 QDate localDate(qint64 utcMilliseconds);

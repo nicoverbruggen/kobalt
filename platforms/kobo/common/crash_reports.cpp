@@ -3,9 +3,12 @@
 #include "build_info.h"
 #include "support/diagnostics.h"
 #include "support/crash_context.h"
+#include "support/main_thread.h"
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QStringList>
 #include <atomic>
 #include <cerrno>
@@ -659,5 +662,42 @@ void installCrashReports(const QString &path, const QString &mount)
     sigemptyset(&action.sa_mask);
     for (int i = 0; i < signalCount; ++i)
         sigaction(fatalSignals[i], &action, &previous[i]);
+}
+
+void collectFirmwareCrashLogs(const QString &source, const QString &directory)
+{
+    mainthread::blocking("firmware-crash-log-copy");
+    const auto logs = QDir(source).entryInfoList({ QStringLiteral("stack_*.log") },
+                                                 QDir::Files | QDir::NoSymLinks, QDir::Name);
+    if (logs.isEmpty() || !QDir().mkpath(directory))
+        return;
+    const QStringList pattern{ QStringLiteral("firmware-*.log") };
+    auto kept = QDir(directory).entryList(pattern, QDir::Files | QDir::NoSymLinks, QDir::Name);
+    for (const auto &log : logs) {
+        // The modified time is the crash time, in the same clock and format
+        // as Kobalt's own report names.
+        const auto name = QStringLiteral("firmware-")
+                + log.lastModified().toUTC().toString(QStringLiteral("yyyyMMdd-HHmmss")) + '-'
+                + log.fileName();
+        // A copy with this name holds this log already. A log older than a
+        // full set would only be pruned again at the next start.
+        if (kept.contains(name) || (kept.size() >= firmwareCrashLogLimit && name < kept.first()))
+            continue;
+        QFile input(log.absoluteFilePath());
+        if (!input.open(QIODevice::ReadOnly))
+            continue;
+        auto bytes = input.read(firmwareCrashLogBytes);
+        if (input.size() > firmwareCrashLogBytes)
+            bytes += "\n[Kobalt copied the first " + QByteArray::number(firmwareCrashLogBytes)
+                    + " of " + QByteArray::number(input.size()) + " bytes]\n";
+        QSaveFile output(directory + '/' + name);
+        if (!output.open(QIODevice::WriteOnly) || output.write(bytes) != bytes.size()
+            || !output.commit())
+            continue;
+        kept.append(name);
+        kept.sort();
+    }
+    while (kept.size() > firmwareCrashLogLimit)
+        QFile::remove(directory + '/' + kept.takeFirst());
 }
 } // namespace kobalt

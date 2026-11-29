@@ -38,6 +38,8 @@ Use this reply when a contributor can try to reproduce a problem on their Kobo:
 
 `model.crash-reports` crashes child processes. Register capture and stack scanning for ARM Linux run only on a Kobo, so read a report on a device after a crash to check them. On Linux, software-generated signals record the sender PID and UID, and synchronous faults record the fault address. Reports cannot capture `SIGKILL`.
 
+Kobo's crash dumper, `hindenburg`, writes its own `stack_NN.log` after a Nickel crash and after a freeze that the `sickel` watchdog ends with `killall -11 nickel`. Its failure reason is `Freeze` for a watchdog kill and `Crash` otherwise, and it adds all thread stacks, the kernel log and the syslog. A Kobalt report with `code: 0` and a root sender is usually that watchdog kill. `model.crash-reports` also checks the startup copy of these logs into `crash-reporting/`. Check a copy on a device after a real crash.
+
 Native position export and save events include a safe `error_code`; native saves also include `mapping_error_code` when mapping failed. Codes identify known errors without recording arbitrary error text. Book checkpoints retain the latest failure under `native_writeback_failure`, including after a successful save. State and session reports remain replacement snapshots, and the event log retains its existing rotation limits.
 
 - Close timeouts and slow native saves have separate events.

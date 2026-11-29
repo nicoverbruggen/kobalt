@@ -44,3 +44,8 @@ retained under migration-backup/diagnostics/.
 
 When Nickel crashes, Kobalt writes a report in crash-reporting/. It
 keeps the newest 20 reports. They contain no book text.
+
+At each start, Kobalt also copies Kobo's own crash and freeze logs
+there, as firmware-*.log, before Nickel deletes them. It keeps the
+newest 20. These copies include system log lines, which can name files
+and networks; check them before you share them.

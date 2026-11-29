@@ -1,10 +1,12 @@
 #include "platforms/kobo/common/crash_reports.h"
 #include "support/diagnostics.h"
 #include "support/crash_context.h"
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
+#include <QTimeZone>
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
@@ -82,6 +84,81 @@ QByteArray read(const QString &path)
     if (!file.open(QIODevice::ReadOnly))
         qFatal("Cannot read crash report");
     return file.readAll();
+}
+
+void writeLog(const QString &path, const QByteArray &bytes, const QDateTime &modified)
+{
+    QFile file(path);
+    // Flush first: a buffered write at close would change the time again.
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.flush())
+        qFatal("Cannot write %s", qPrintable(path));
+    if (!file.setFileTime(modified, QFileDevice::FileModificationTime))
+        qFatal("Cannot set the time of %s", qPrintable(path));
+}
+
+QStringList firmwareCopies(const QString &directory)
+{
+    return QDir(directory).entryList({ QStringLiteral("firmware-*.log") }, QDir::Files, QDir::Name);
+}
+
+// The firmware's stack logs are copied once, under their crash time, capped,
+// with a bounded set of copies, and the originals stay for Nickel.
+void collectFirmwareLogs(const QString &root)
+{
+    const auto source = root + "/kobo", target = root + "/firmware-reports";
+    QDir().mkpath(source);
+    const QDateTime crashed(QDate(2026, 11, 29), QTime(2, 47, 11), QTimeZone::UTC);
+    writeLog(source + "/stack_00.log", "Failure reason: Freeze\n", crashed);
+    const QByteArray large(kobalt::firmwareCrashLogBytes + 10, 'x');
+    writeLog(source + "/stack_01.log", large, crashed.addSecs(60));
+    writeLog(source + "/notes.log", "not a stack log", crashed);
+    QFile::link(source + "/stack_00.log", source + "/stack_02.log");
+
+    kobalt::collectFirmwareCrashLogs(source, target);
+    auto names = firmwareCopies(target);
+    if (names
+        != QStringList{ "firmware-20261129-024711-stack_00.log",
+                        "firmware-20261129-024811-stack_01.log" })
+        qFatal("Stack logs were not copied under their crash time: %s",
+               qPrintable(names.join(", ")));
+    if (read(target + '/' + names.first()) != "Failure reason: Freeze\n")
+        qFatal("A stack log copy changed its text");
+    const auto capped = read(target + '/' + names.last());
+    if (!capped.startsWith(large.left(kobalt::firmwareCrashLogBytes))
+        || !capped.endsWith(" of " + QByteArray::number(large.size()) + " bytes]\n"))
+        qFatal("A large stack log was not capped with a note");
+    if (!QFile::exists(source + "/stack_00.log") || !QFile::exists(source + "/stack_01.log"))
+        qFatal("Collecting removed the firmware's own logs");
+
+    kobalt::collectFirmwareCrashLogs(source, target);
+    if (firmwareCopies(target) != names)
+        qFatal("A second start copied the same stack logs again");
+
+    // A full set keeps the newest copies and does not copy an older log.
+    const auto full = root + "/firmware-full";
+    QDir().mkpath(full);
+    for (int i = 0; i < kobalt::firmwareCrashLogLimit; ++i)
+        writeLog(full
+                         + QStringLiteral("/firmware-20261201-0000%1-stack_00.log")
+                                   .arg(i, 2, 10, QLatin1Char('0')),
+                 "old", crashed);
+    kobalt::collectFirmwareCrashLogs(source, full);
+    names = firmwareCopies(full);
+    if (names.size() != kobalt::firmwareCrashLogLimit
+        || names.first() != "firmware-20261201-000000-stack_00.log")
+        qFatal("A full set copied logs older than its copies: %s", qPrintable(names.join(", ")));
+    writeLog(source + "/stack_03.log", "newer",
+             QDateTime(QDate(2026, 12, 2), QTime(), QTimeZone::UTC));
+    kobalt::collectFirmwareCrashLogs(source, full);
+    names = firmwareCopies(full);
+    if (names.size() != kobalt::firmwareCrashLogLimit
+        || names.last() != "firmware-20261202-000000-stack_03.log"
+        || names.first() != "firmware-20261201-000001-stack_00.log")
+        qFatal("A full set did not keep the newest copies: %s", qPrintable(names.join(", ")));
+
+    kobalt::collectFirmwareCrashLogs(root + "/missing", root + "/never");
+    if (QFileInfo::exists(root + "/never"))
+        qFatal("A missing source created the report folder");
 }
 
 bool faultStatus(int status)
@@ -181,5 +258,7 @@ int main(int argc, char **argv)
         qFatal("A fault without storage did not reach the previous handler");
     if (QFileInfo::exists(guarded))
         qFatal("A report was written without the mounted storage");
+
+    collectFirmwareLogs(root.path());
     return 0;
 }

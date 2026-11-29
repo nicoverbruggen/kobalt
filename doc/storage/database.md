@@ -179,6 +179,7 @@ The Stats caption reads daily totals and session timing on the writer thread. It
 ### Diagnostics folders
 
 - Kobo always writes the bounded event log in `diagnostics/` and crash reports in `crash-reporting/`.
+- At startup, Kobo also copies the firmware's `stack_NN.log` crash and freeze logs into `crash-reporting/` as `firmware-<crash time>-stack_NN.log`. Firmware 4 writes them in `.kobo/`, firmware 6 in `.kobo/logs/stacks/`. Nickel deletes the originals when it uploads analytics. Kobalt keeps the newest 20 copies and at most 1 MiB of each, and leaves the originals.
 - It writes inspection reports only when `KOBALT_DIAGNOSTICS=1` is set or the profile has a `diagnostics-enabled` file.
 - Older inspection reports and logs move to `migration-backup/diagnostics/`.
 - `active-session.json` and `startup-session` keep their recovery behavior.

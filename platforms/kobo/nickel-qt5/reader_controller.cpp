@@ -507,6 +507,9 @@ int initialize()
 #ifdef KOBALT_READER_HARDWARE
     kobalt::installCrashReports(QString::fromLatin1(configDir) + "/crash-reporting",
                                 QStringLiteral("/mnt/onboard"));
+    // Nickel deletes the firmware's crash logs at its next analytics upload.
+    kobalt::collectFirmwareCrashLogs(QStringLiteral("/mnt/onboard/.kobo"),
+                                     QString::fromLatin1(configDir) + "/crash-reporting");
 #endif
     kobalt::setDiagnosticSystem(kobalt::nickel::diagnosticSystem());
     kobalt::initializeDiagnostics(QString::fromLatin1(configDir) + "/diagnostics",

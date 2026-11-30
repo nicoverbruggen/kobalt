@@ -3951,7 +3951,10 @@ bool Reader::flushBeforeStandby()
         kobalt::storage::requestProfileCheckpoint();
         return false;
     }
-    return true;
+    // Every profile and settings write runs on the shared writer thread, so
+    // its queue covers writers without a check above, such as saved words.
+    // This comes last, so a due checkpoint is queued behind those writes.
+    return !kobalt::storage::writerBusy();
 }
 
 // `snapshot` marks a close, sleep or shutdown. `background` queues the

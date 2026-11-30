@@ -58,4 +58,7 @@ bool onWriterThread();
 // before any caller can start it and returns false. The callback holds the
 // writer mutex and must not submit work.
 bool drainWriterThread(const std::function<void()> &whenUnstarted = {});
+// True while the writer thread has work queued or running, from any writer.
+// It does not wait.
+bool writerBusy();
 } // namespace kobalt::storage

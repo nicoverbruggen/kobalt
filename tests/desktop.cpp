@@ -10591,6 +10591,75 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                         << dark << action;
     }
 
+    void standbyWaitsForQueuedWrites_data()
+    {
+        QTest::addColumn<QString>("write");
+        QTest::newRow("setting") << QString("setting");
+        QTest::newRow("word") << QString("word");
+    }
+
+    // Standby waits while any write is queued on the shared writer thread,
+    // such as a settings change or a looked-up word on a slow card.
+    void standbyWaitsForQueuedWrites()
+    {
+        QFETCH(QString, write);
+        Fixture fixture(false, false, false, true, false, false,
+                        [](ReaderHostServices &services) { defineEveryWord(services); });
+        QVERIFY(fixture.prepared);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        openPrologueBody(fixture);
+        auto *reader = fixture.window.readerWindow();
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        // Reading the fixture state saves a checkpoint and waits for the
+        // writer, so everything that needs it happens before the writer is held.
+        const auto point = fixture.wordPoint();
+        if (write == "setting") {
+            QVERIFY(fixture.press("readingPage"));
+            QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+            QVERIFY(fixture.press("readingMenuSettings"));
+            QTRY_VERIFY(fixture.visible("settingsDisplay"));
+            QVERIFY(fixture.press("settingsDisplay"));
+            QVERIFY(revealSettingsOption(fixture, "settingsDarkMode"));
+        }
+        QTRY_VERIFY(reader->flushBeforeStandby());
+        // Holds the shared writer thread, so the write stays queued.
+        storage::RecordWriter blocker;
+        QSemaphore release;
+        const auto unblock = qScopeGuard([&] { release.release(); });
+        blocker.post(
+                [&] {
+                    release.acquire();
+                    return true;
+                },
+                {});
+        if (write == "setting") {
+            QVERIFY(fixture.press("settingsDarkMode"));
+        } else {
+            QVERIFY(fixture.selectWord(page, point));
+            QTRY_VERIFY(fixture.visible("dictionary"));
+            auto *save = qobject_cast<QPushButton *>(fixture.widget("dictionarySave"));
+            QVERIFY(save);
+            QTRY_VERIFY(save->isChecked());
+        }
+        QVERIFY2(!reader->flushBeforeStandby(),
+                 qPrintable("Standby was allowed while a " + write + " was being written"));
+        release.release();
+        QTRY_VERIFY(reader->flushBeforeStandby());
+        if (write == "setting") {
+            QVERIFY(storage::readJson(fixture.paths.preferences()).value("dark_mode").toBool());
+        } else {
+            bool saved = false;
+            SavedWords words(fixture.paths.directory);
+            words.load({}, [&](bool ok, const QVector<SavedWord> &loaded) {
+                saved = ok && !loaded.isEmpty();
+            });
+            QTRY_VERIFY(saved);
+        }
+    }
+
     void dictionaryDismissal()
     {
         QFETCH(bool, dark);

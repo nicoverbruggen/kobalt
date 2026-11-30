@@ -245,6 +245,12 @@ public:
         return !writer->running && !writer->pending;
     }
 
+    bool working()
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return busy || !queue.empty() || !calls.empty();
+    }
+
 private:
     struct Job
     {
@@ -420,5 +426,10 @@ bool onWriterThread()
 bool drainWriterThread(const std::function<void()> &whenUnstarted)
 {
     return WriterThread::instance().drain(whenUnstarted);
+}
+
+bool writerBusy()
+{
+    return WriterThread::instance().working();
 }
 } // namespace kobalt::storage

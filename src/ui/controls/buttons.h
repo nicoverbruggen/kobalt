@@ -309,6 +309,8 @@ private:
     int previewDensity = 0;
     Edges rule;
     bool chevron = false, iconVisible = true, valueCaption = false;
+    // The width of the row sample or typeface preview, or 0 without one.
+    int previewWidth() const;
 };
 
 CaptionButton *makeCaptionButton(QWidget *parent, QBoxLayout *layout, const char *name,

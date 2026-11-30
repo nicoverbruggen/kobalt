@@ -499,6 +499,7 @@ void CaptionButton::setTypefacePreview(const QString &face)
         previewFont.setPixelSize(qRound(previewFont.pixelSize() * qreal(metrics::chrome::cellIcon)
                                         / metrics::choices::sampleInkHeight));
     }
+    updateGeometry();
     update();
 }
 
@@ -545,8 +546,10 @@ int CaptionButton::heightForWidth(int width) const
             mode == Presentation::ListAction && iconVisible ? int(chrome::cellIcon) + px(20) : 0;
     const bool information = descriptionStyle == DescriptionStyle::Information;
     const int descriptionInset = information ? descriptionIconSize + descriptionIconGap : 0;
-    const int available =
-            qMax(1, width - chrome::inset - chrome::actionRight - iconSpace - descriptionInset);
+    const int preview = previewWidth();
+    const int available = qMax(1,
+                               width - chrome::inset - chrome::actionRight - iconSpace
+                                       - (preview ? preview + px(20) : 0) - descriptionInset);
     const auto label = font();
     const auto noteFont = valueCaption ? interfaceFont(chrome::descriptionText) : captionFont();
     const auto descriptionFont =
@@ -557,6 +560,11 @@ int CaptionButton::heightForWidth(int width) const
     return qMax(int(chrome::listActionHeight),
                 titleHeight + px(40)
                         + wrappedInterfaceTextHeight(description, descriptionFont, available));
+}
+
+int CaptionButton::previewWidth() const
+{
+    return rowSample ? rowSample->width() : previewFace.isEmpty() ? 0 : int(px(88));
 }
 
 CaptionButton *makeCaptionButton(QWidget *parent, QBoxLayout *layout, const char *name,
@@ -635,9 +643,7 @@ void CaptionButton::paintEvent(QPaintEvent *)
             icon().paint(&painter,
                          QRect(chrome::inset - px(7), (height() - chrome::cellIcon) / 2 + px(1),
                                chrome::cellIcon, chrome::cellIcon));
-        const int previewWidth = rowSample ? rowSample->width()
-                : previewFace.isEmpty()    ? 0
-                                           : int(px(88));
+        const int previewWidth = this->previewWidth();
         const int textWidth = qMax(0,
                                    width() - left - chrome::actionRight
                                            - (previewWidth ? previewWidth + px(20) : 0));

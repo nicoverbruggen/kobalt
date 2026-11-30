@@ -5994,6 +5994,28 @@ int main(int argc, char **argv)
     sendMouse(QEvent::MouseButtonPress, closing);
     sendMouse(QEvent::MouseButtonRelease, closing);
     require(!guard, "Button click did not delete its target");
+    {
+        // A row with a description and a typeface preview paints the
+        // description beside the preview, so it measures that narrower width.
+        using namespace kobalt::ui;
+        const QString description =
+                "Shown for the whole book. Change it here to use another typeface for body "
+                "text, notes and captions, while headings keep the typeface the publisher chose.";
+        const int width = 420;
+        CaptionButton plain(CaptionButton::Presentation::ListAction, &panel);
+        plain.setText("Typeface");
+        plain.setDescription(description);
+        CaptionButton previewed(CaptionButton::Presentation::ListAction, &panel);
+        previewed.setText("Typeface");
+        previewed.setDescription(description);
+        previewed.setTypefacePreview("IBM Plex Sans");
+        const int measured = previewed.heightForWidth(width);
+        require(measured == plain.heightForWidth(width - px(88) - px(20)),
+                qPrintable(QStringLiteral("A previewed row measured %1 px, but its narrower "
+                                          "description needs %2 px")
+                                   .arg(measured)
+                                   .arg(plain.heightForWidth(width - px(88) - px(20)))));
+    }
     for (auto presentation : { kobalt::ui::CaptionButton::Presentation::Caption,
                                kobalt::ui::CaptionButton::Presentation::ListAction }) {
         using namespace kobalt::ui;

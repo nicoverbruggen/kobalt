@@ -569,8 +569,9 @@ bool DictionaryManager::remove(const QString &id, QString *error)
                                     : strings::get("dictionaries.cannot_remove_this_dictionary");
         dictionaryChanges().finishRemoval(data->root, id, removed);
     });
-    removal->start();
+    // Readers close this dictionary before its files are deleted.
     emit dictionaryChanges().contentsChanged(data -> root, id, false);
+    removal->start();
     return true;
 }
 

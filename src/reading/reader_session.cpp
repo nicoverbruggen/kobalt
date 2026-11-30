@@ -799,6 +799,36 @@ ReaderFrame capture(Engine &engine, const PositionCodec &positions, bool neighbo
     return result;
 }
 
+// The engine thread runs `work`, then `finished` gets the result on the GUI
+// thread while the session exists. `current` decides there whether the answer
+// still applies. A stale answer becomes an empty result, or with Stale::Skip
+// `finished` is not called.
+template <typename Result, typename Work, typename Current, typename Finished>
+void ReaderSession::query(Work work, Current current, Finished finished, Stale stale)
+{
+    auto engine = engine_;
+    QPointer<ReaderSession> guard(this);
+    kobalt::qt::invoke(
+            engineWorker(),
+            [engine, guard, work = std::move(work), current = std::move(current),
+             finished = std::move(finished), stale] {
+                EngineJob activity;
+                Result result = work(*engine);
+                kobalt::qt::invoke(
+                        qApp,
+                        [guard, result = std::move(result), current, finished, stale] {
+                            if (!guard)
+                                return;
+                            if (current(*guard))
+                                finished(result);
+                            else if (stale == Stale::Empty)
+                                finished(Result{});
+                        },
+                        Qt::QueuedConnection);
+            },
+            Qt::QueuedConnection);
+}
+
 ReaderSession::ReaderSession(EngineFontInputs fonts, QString placeholderFamily)
     : fonts_(std::move(fonts)), placeholderFamily_(std::move(placeholderFamily))
 {
@@ -1958,63 +1988,40 @@ void ReaderSession::bookmarkLocations(QStringList positions,
                                       bool rangeEndpoints, bool sourceOrder,
                                       std::shared_ptr<std::atomic_bool> cancelled, bool wantPrinted)
 {
-    auto engine = engine_;
-    QPointer<ReaderSession> guard(this);
     const auto latest = newestLayout;
     const auto job = latest->load();
     const auto lease = lease_;
     const bool ready = layoutReady_;
-    kobalt::qt::invoke(
-            engineWorker(),
-            [engine, guard, positions, finished, job, latest, lease, ready, rangeEndpoints,
-             sourceOrder, cancelled, printed = wantPrinted && usePublisherPageNumbers] {
-                EngineJob activity;
-                BookmarkLocations locations;
+    query<BookmarkLocations>(
+            [positions, job, latest, lease, ready, rangeEndpoints, sourceOrder, cancelled,
+             printed = wantPrinted && usePublisherPageNumbers](Engine &engine) {
                 const auto current = [latest, job, lease, ready, cancelled] {
                     return ready && latest->load() == job && lease && !lease->revoked()
                             && (!cancelled || !cancelled->load());
                 };
-                if (current())
-                    locations = captureBookmarkLocations(*engine, positions, rangeEndpoints,
-                                                         sourceOrder, current, printed);
-                kobalt::qt::invoke(
-                        qApp,
-                        [guard, locations, finished, job, lease, cancelled] {
-                            if (!guard)
-                                return;
-                            finished(guard->layoutRevision() == job && guard->lease_ == lease
-                                                     && lease && !lease->revoked()
-                                                     && (!cancelled || !cancelled->load())
-                                             ? locations
-                                             : BookmarkLocations{});
-                        },
-                        Qt::QueuedConnection);
+                return current() ? captureBookmarkLocations(engine, positions, rangeEndpoints,
+                                                            sourceOrder, current, printed)
+                                 : BookmarkLocations{};
             },
-            Qt::QueuedConnection);
+            [job, lease, cancelled](ReaderSession &session) {
+                return session.layoutRevision() == job && session.lease_ == lease && lease
+                        && !lease->revoked() && (!cancelled || !cancelled->load());
+            },
+            std::move(finished));
 }
 
 void ReaderSession::displayedText(int page, std::function<void(QString)> finished)
 {
-    auto engine = engine_;
-    QPointer<ReaderSession> guard(this);
     const auto lease = lease_;
     const bool ready = layoutReady_;
-    kobalt::qt::invoke(
-            engineWorker(),
-            [engine, guard, page, finished, lease, ready] {
-                EngineJob activity;
-                QString text;
-                if (ready && lease && !lease->revoked())
-                    text = engine->pageExcerpt(page);
-                kobalt::qt::invoke(
-                        qApp,
-                        [guard, text, finished, lease] {
-                            if (guard && guard->lease_ == lease && lease && !lease->revoked())
-                                finished(text);
-                        },
-                        Qt::QueuedConnection);
+    query<QString>(
+            [page, lease, ready](Engine &engine) {
+                return ready && lease && !lease->revoked() ? engine.pageExcerpt(page) : QString();
             },
-            Qt::QueuedConnection);
+            [lease](ReaderSession &session) {
+                return session.lease_ == lease && lease && !lease->revoked();
+            },
+            std::move(finished), Stale::Skip);
 }
 
 void ReaderSession::pageSummary(int page, std::function<void(QString, QString)> finished)
@@ -2029,44 +2036,33 @@ void ReaderSession::pageSummary(int page, std::function<void(PageSummary)> finis
     const bool pairedWindow =
             frame.state.contains("book_fraction") && frame.state.value("columns").toInt() == 2;
     const auto shown = page == this->page() ? frame.pageStart : QString();
-    auto engine = engine_;
-    QPointer<ReaderSession> guard(this);
     const auto latest = newestLayout;
     const auto job = latest->load();
     const auto lease = lease_;
     const bool ready = layoutReady_;
-    kobalt::qt::invoke(
-            engineWorker(),
-            [engine, guard, page, finished, job, latest, lease, ready, shown, pairedWindow,
-             printed = usePublisherPageNumbers] {
-                EngineJob activity;
+    query<PageSummary>(
+            [page, job, latest, lease, ready, shown, pairedWindow,
+             printed = usePublisherPageNumbers](Engine &engine) {
                 PageSummary summary;
-                if (ready && latest->load() == job && lease && !lease->revoked()) {
-                    const int local =
-                            shown.isEmpty() ? page : engine->pagesOf({ shown }).value(0, -1);
-                    if (local >= 0) {
-                        summary.start = shown.isEmpty() ? engine->pageStart(local) : shown;
-                        summary.excerpt = engine->pageExcerpt(local);
-                        if (printed)
-                            summary.printedPage = engine->printedPageLabel(summary.start);
-                        summary.chapter = engine->chapterTitle(summary.start);
-                        if (pairedWindow && engine->fullDocumentReady() && !summary.start.isEmpty())
-                            summary.bookPage =
-                                    qMax(-1, engine->bookPages({ summary.start }).value(0) - 1);
-                    }
-                }
-                kobalt::qt::invoke(
-                        qApp,
-                        [guard, summary, finished, job, lease] {
-                            if (!guard)
-                                return;
-                            const bool current = guard->layoutRevision() == job
-                                    && guard->lease_ == lease && lease && !lease->revoked();
-                            finished(current ? summary : PageSummary{});
-                        },
-                        Qt::QueuedConnection);
+                if (!ready || latest->load() != job || !lease || lease->revoked())
+                    return summary;
+                const int local = shown.isEmpty() ? page : engine.pagesOf({ shown }).value(0, -1);
+                if (local < 0)
+                    return summary;
+                summary.start = shown.isEmpty() ? engine.pageStart(local) : shown;
+                summary.excerpt = engine.pageExcerpt(local);
+                if (printed)
+                    summary.printedPage = engine.printedPageLabel(summary.start);
+                summary.chapter = engine.chapterTitle(summary.start);
+                if (pairedWindow && engine.fullDocumentReady() && !summary.start.isEmpty())
+                    summary.bookPage = qMax(-1, engine.bookPages({ summary.start }).value(0) - 1);
+                return summary;
             },
-            Qt::QueuedConnection);
+            [job, lease](ReaderSession &session) {
+                return session.layoutRevision() == job && session.lease_ == lease && lease
+                        && !lease->revoked();
+            },
+            std::move(finished));
 }
 
 void ReaderSession::cancelPagePreview()
@@ -2303,62 +2299,46 @@ void ReaderSession::appearancePage(PreviewPage kind, int cropTop, int inset,
 
 void ReaderSession::nativePosition(std::function<void(QString, QString)> finished)
 {
-    auto engine = engine_;
     const auto positions = positions_;
-    QPointer<ReaderSession> guard(this);
     const auto lease = lease_;
-    kobalt::qt::invoke(
-            engineWorker(),
-            [engine, guard, finished, lease, positions] {
-                EngineJob activity;
+    query<QPair<QString, QString>>(
+            [positions](Engine &engine) {
                 diagnostic("native-export-start");
                 QString error;
-                const auto location = engine->platformPosition(positions, &error);
+                const auto location = engine.platformPosition(positions, &error);
                 diagnostic("native-export-end",
                            { { "failed", !error.isEmpty() },
                              { "error_code", diagnosticErrorCode(error) } });
-                kobalt::qt::invoke(
-                        qApp,
-                        [guard, location, error, finished, lease] {
-                            if (guard && guard->lease_ == lease)
-                                finished(location, error);
-                        },
-                        Qt::QueuedConnection);
+                return qMakePair(location, error);
             },
-            Qt::QueuedConnection);
+            // Reads positions from the book in memory, so a withdrawn source
+            // lease does not change the answer. Only another book does.
+            [lease](ReaderSession &session) { return session.lease_ == lease; },
+            [finished = std::move(finished)](const QPair<QString, QString> &result) {
+                finished(result.first, result.second);
+            },
+            Stale::Skip);
 }
 
 void ReaderSession::intersectingRanges(const QString &start, const QString &end,
                                        QVector<QPair<QString, QString>> ranges,
                                        std::function<void(QVector<int>)> finished)
 {
-    auto engine = engine_;
-    QPointer<ReaderSession> guard(this);
     const auto latest = newestLayout;
     const auto job = latest->load();
     const auto lease = lease_;
     const bool ready = layoutReady_;
-    kobalt::qt::invoke(
-            engineWorker(),
-            [engine, guard, job, latest, lease, ready, start, end, ranges = std::move(ranges),
-             finished] {
-                EngineJob activity;
-                const auto result = ready && latest->load() == job && lease && !lease->revoked()
-                        ? engine->intersectingRanges(start, end, ranges)
+    query<QVector<int>>(
+            [job, latest, lease, ready, start, end, ranges = std::move(ranges)](Engine &engine) {
+                return ready && latest->load() == job && lease && !lease->revoked()
+                        ? engine.intersectingRanges(start, end, ranges)
                         : QVector<int>();
-                kobalt::qt::invoke(
-                        qApp,
-                        [guard, job, lease, result, finished] {
-                            if (guard) {
-                                finished(guard->layoutRevision() == job && guard->lease_ == lease
-                                                         && lease && !lease->revoked()
-                                                 ? result
-                                                 : QVector<int>());
-                            }
-                        },
-                        Qt::QueuedConnection);
             },
-            Qt::QueuedConnection);
+            [job, lease](ReaderSession &session) {
+                return session.layoutRevision() == job && session.lease_ == lease && lease
+                        && !lease->revoked();
+            },
+            std::move(finished));
 }
 
 bool ReaderSession::currentSourceFrame(quint64 job) const
@@ -2368,52 +2348,30 @@ bool ReaderSession::currentSourceFrame(quint64 job) const
 
 void ReaderSession::annotationPageEdges(std::function<void(AnnotationPageEdges)> finished)
 {
-    auto engine = engine_;
-    QPointer<ReaderSession> guard(this);
     const auto job = revision;
-    kobalt::qt::invoke(
-            engineWorker(),
-            [engine, guard, job, finished] {
-                EngineJob activity;
-                const auto result = engine->annotationPageEdges();
-                kobalt::qt::invoke(
-                        qApp,
-                        [guard, job, result, finished] {
-                            if (guard)
-                                finished(guard->currentSourceFrame(job) && !guard->running
-                                                 ? result
-                                                 : AnnotationPageEdges{});
-                        },
-                        Qt::QueuedConnection);
-            },
-            Qt::QueuedConnection);
+    // Edges are screen positions, which a running page turn would make wrong.
+    query<AnnotationPageEdges>([](Engine &engine) { return engine.annotationPageEdges(); },
+                               [job](ReaderSession &session) {
+                                   return session.currentSourceFrame(job) && !session.running;
+                               },
+                               std::move(finished));
 }
 
 void ReaderSession::annotationTokenAt(QPoint point, std::function<void(AnnotationToken)> finished,
                                       const QString &boundary, bool start)
 {
-    auto engine = engine_;
-    QPointer<ReaderSession> guard(this);
     const auto job = revision;
-    kobalt::qt::invoke(
-            engineWorker(),
-            [engine, guard, job, point, finished, boundary, start] {
-                EngineJob activity;
-                const auto result = boundary.isEmpty()
-                        ? engine->annotationTokenAt(point)
-                        : engine->annotationDragTokenAt(point, boundary, start);
-                kobalt::qt::invoke(
-                        qApp,
-                        [guard, job, result, finished] {
-                            if (guard) {
-                                finished(guard->currentSourceFrame(job) && !guard->running
-                                                 ? result
-                                                 : AnnotationToken());
-                            }
-                        },
-                        Qt::QueuedConnection);
+    // A token is found by its screen position, which a running page turn
+    // would make wrong.
+    query<AnnotationToken>(
+            [point, boundary, start](Engine &engine) {
+                return boundary.isEmpty() ? engine.annotationTokenAt(point)
+                                          : engine.annotationDragTokenAt(point, boundary, start);
             },
-            Qt::QueuedConnection);
+            [job](ReaderSession &session) {
+                return session.currentSourceFrame(job) && !session.running;
+            },
+            std::move(finished));
 }
 
 void ReaderSession::annotationRange(const QString &startTokenStart, const QString &startTokenEnd,
@@ -2421,105 +2379,61 @@ void ReaderSession::annotationRange(const QString &startTokenStart, const QStrin
                                     std::function<void(TextRange)> finished, bool endTokenPolicy,
                                     bool startTokenPolicy)
 {
-    auto engine = engine_;
-    QPointer<ReaderSession> guard(this);
     const auto job = revision;
     const auto latest = newest;
-    kobalt::qt::invoke(
-            engineWorker(),
-            [engine, guard, job, startTokenStart, startTokenEnd, endTokenStart, endTokenEnd,
-             finished, endTokenPolicy, startTokenPolicy, latest] {
-                EngineJob activity;
-                const auto result = engine->annotationRange(
-                        startTokenStart, startTokenEnd, endTokenStart, endTokenEnd, endTokenPolicy,
-                        startTokenPolicy, [latest, job] { return latest->load() == job; });
-                kobalt::qt::invoke(
-                        qApp,
-                        [guard, job, result, finished] {
-                            if (guard) {
-                                finished(guard->currentSourceFrame(job) ? result : TextRange());
-                            }
-                        },
-                        Qt::QueuedConnection);
+    // A range is a position in the document, so it stays valid while a page
+    // turn runs. It needs only the same frame.
+    query<TextRange>(
+            [job, startTokenStart, startTokenEnd, endTokenStart, endTokenEnd, endTokenPolicy,
+             startTokenPolicy, latest](Engine &engine) {
+                return engine.annotationRange(startTokenStart, startTokenEnd, endTokenStart,
+                                              endTokenEnd, endTokenPolicy, startTokenPolicy,
+                                              [latest, job] { return latest->load() == job; });
             },
-            Qt::QueuedConnection);
+            [job](ReaderSession &session) { return session.currentSourceFrame(job); },
+            std::move(finished));
 }
 
 void ReaderSession::annotationRange(const QString &start, const QString &end,
                                     std::function<void(TextRange)> finished)
 {
-    auto engine = engine_;
-    QPointer<ReaderSession> guard(this);
     const auto job = revision;
-    kobalt::qt::invoke(
-            engineWorker(),
-            [engine, guard, job, start, end, finished] {
-                EngineJob activity;
-                const auto result = engine->annotationRange(start, end);
-                kobalt::qt::invoke(
-                        qApp,
-                        [guard, job, result, finished] {
-                            if (guard) {
-                                finished(guard->currentSourceFrame(job) ? result : TextRange());
-                            }
-                        },
-                        Qt::QueuedConnection);
-            },
-            Qt::QueuedConnection);
+    // A document range: see the token overload.
+    query<TextRange>([start, end](Engine &engine) { return engine.annotationRange(start, end); },
+                     [job](ReaderSession &session) { return session.currentSourceFrame(job); },
+                     std::move(finished));
 }
 
 void ReaderSession::textRange(const QString &start, const QString &end,
                               std::function<void(TextRange)> finished, bool withContext)
 {
-    auto engine = engine_;
-    QPointer<ReaderSession> guard(this);
     const auto latest = newestLayout;
     const auto job = latest->load();
     const auto lease = lease_;
     const bool ready = layoutReady_;
-    kobalt::qt::invoke(
-            engineWorker(),
-            [engine, guard, job, latest, lease, ready, start, end, finished, withContext] {
-                EngineJob activity;
-                const auto result = ready && latest->load() == job && lease && !lease->revoked()
-                        ? engine->textRange(start, end, withContext)
+    query<TextRange>(
+            [job, latest, lease, ready, start, end, withContext](Engine &engine) {
+                return ready && latest->load() == job && lease && !lease->revoked()
+                        ? engine.textRange(start, end, withContext)
                         : TextRange();
-                kobalt::qt::invoke(
-                        qApp,
-                        [guard, job, lease, result, finished] {
-                            if (guard) {
-                                finished(guard->layoutRevision() == job && guard->lease_ == lease
-                                                         && lease && !lease->revoked()
-                                                 ? result
-                                                 : TextRange());
-                            }
-                        },
-                        Qt::QueuedConnection);
             },
-            Qt::QueuedConnection);
+            [job, lease](ReaderSession &session) {
+                return session.layoutRevision() == job && session.lease_ == lease && lease
+                        && !lease->revoked();
+            },
+            std::move(finished));
 }
 
 void ReaderSession::wordAt(QPoint point, std::function<void(WordSelection)> finished)
 {
     if (running)
         return;
-    auto engine = engine_;
-    QPointer<ReaderSession> guard(this);
     const auto job = revision;
-    kobalt::qt::invoke(
-            engineWorker(),
-            [engine, guard, job, point, finished] {
-                EngineJob activity;
-                const auto result = engine->wordAt(point);
-                kobalt::qt::invoke(
-                        qApp,
-                        [guard, job, result, finished] {
-                            if (guard && guard->currentSourceFrame(job) && !guard->running)
-                                finished(result);
-                        },
-                        Qt::QueuedConnection);
-            },
-            Qt::QueuedConnection);
+    query<WordSelection>([point](Engine &engine) { return engine.wordAt(point); },
+                         [job](ReaderSession &session) {
+                             return session.currentSourceFrame(job) && !session.running;
+                         },
+                         std::move(finished), Stale::Skip);
 }
 
 void ReaderSession::imageAt(QPoint point, std::function<void(QImage)> finished,
@@ -2527,25 +2441,12 @@ void ReaderSession::imageAt(QPoint point, std::function<void(QImage)> finished,
 {
     if (running)
         return;
-    auto engine = engine_;
-    QPointer<ReaderSession> guard(this);
     const auto job = revision;
-    kobalt::qt::invoke(
-            engineWorker(),
-            [engine, guard, job, point, finished, resource] {
-                EngineJob activity;
-                const auto image = engine->imageAt(point, resource);
-                kobalt::qt::invoke(
-                        qApp,
-                        [guard, job, image, finished] {
-                            if (guard)
-                                finished(guard->currentSourceFrame(job) && !guard->running
-                                                 ? image
-                                                 : QImage());
-                        },
-                        Qt::QueuedConnection);
-            },
-            Qt::QueuedConnection);
+    query<QImage>([point, resource](Engine &engine) { return engine.imageAt(point, resource); },
+                  [job](ReaderSession &session) {
+                      return session.currentSourceFrame(job) && !session.running;
+                  },
+                  std::move(finished));
 }
 
 void ReaderSession::linkDetails(const QString &source, std::function<void(LinkDetails)> finished,
@@ -2904,24 +2805,13 @@ void ReaderSession::annotationGeometry(const QString &start, const QString &end,
     if (running) {
         return;
     }
-    auto engine = engine_;
-    QPointer<ReaderSession> guard(this);
     const auto job = revision;
-    kobalt::qt::invoke(
-            engineWorker(),
-            [engine, guard, job, start, end, finished] {
-                EngineJob activity;
-                const auto geometry = engine->annotationGeometry(start, end);
-                kobalt::qt::invoke(
-                        qApp,
-                        [guard, job, geometry, finished] {
-                            if (guard && guard->currentSourceFrame(job) && !guard->running) {
-                                finished(geometry);
-                            }
-                        },
-                        Qt::QueuedConnection);
+    query<AnnotationGeometry>(
+            [start, end](Engine &engine) { return engine.annotationGeometry(start, end); },
+            [job](ReaderSession &session) {
+                return session.currentSourceFrame(job) && !session.running;
             },
-            Qt::QueuedConnection);
+            std::move(finished), Stale::Skip);
 }
 
 void ReaderSession::rangeRects(const QString &start, const QString &end,
@@ -2929,23 +2819,12 @@ void ReaderSession::rangeRects(const QString &start, const QString &end,
 {
     if (running)
         return;
-    auto engine = engine_;
-    QPointer<ReaderSession> guard(this);
     const auto job = revision;
-    kobalt::qt::invoke(
-            engineWorker(),
-            [engine, guard, job, start, end, finished] {
-                EngineJob activity;
-                const auto result = engine->rangeRects(start, end);
-                kobalt::qt::invoke(
-                        qApp,
-                        [guard, job, result, finished] {
-                            if (guard && guard->currentSourceFrame(job) && !guard->running)
-                                finished(result);
-                        },
-                        Qt::QueuedConnection);
-            },
-            Qt::QueuedConnection);
+    query<QVector<QRect>>([start, end](Engine &engine) { return engine.rangeRects(start, end); },
+                          [job](ReaderSession &session) {
+                              return session.currentSourceFrame(job) && !session.running;
+                          },
+                          std::move(finished), Stale::Skip);
 }
 
 void ReaderSession::rangeRects(QVector<QPair<QString, QString>> ranges,
@@ -2954,27 +2833,19 @@ void ReaderSession::rangeRects(QVector<QPair<QString, QString>> ranges,
     if (running) {
         return;
     }
-    auto engine = engine_;
-    QPointer<ReaderSession> guard(this);
     const auto job = revision;
-    kobalt::qt::invoke(
-            engineWorker(),
-            [engine, guard, job, ranges = std::move(ranges), finished] {
-                EngineJob activity;
+    query<QVector<QRect>>(
+            [ranges = std::move(ranges)](Engine &engine) {
                 QVector<QRect> rectangles;
                 for (const auto &range : ranges) {
-                    rectangles += engine->rangeRects(range.first, range.second);
+                    rectangles += engine.rangeRects(range.first, range.second);
                 }
-                kobalt::qt::invoke(
-                        qApp,
-                        [guard, job, rectangles, finished] {
-                            if (guard && guard->currentSourceFrame(job) && !guard->running) {
-                                finished(rectangles);
-                            }
-                        },
-                        Qt::QueuedConnection);
+                return rectangles;
             },
-            Qt::QueuedConnection);
+            [job](ReaderSession &session) {
+                return session.currentSourceFrame(job) && !session.running;
+            },
+            std::move(finished), Stale::Skip);
 }
 
 void ReaderSession::rangeRectGroups(QVector<QPair<QString, QString>> ranges,
@@ -2987,18 +2858,14 @@ void ReaderSession::rangeRectGroups(QVector<QPair<QString, QString>> ranges,
         finished({});
         return;
     }
-    auto engine = engine_;
-    QPointer<ReaderSession> guard(this);
     const auto job = revision;
-    kobalt::qt::invoke(
-            engineWorker(),
-            [engine, guard, job, ranges = std::move(ranges), finished] {
-                EngineJob activity;
+    query<QVector<QVector<QRect>>>(
+            [ranges = std::move(ranges)](Engine &engine) {
                 QVector<QVector<QRect>> groups;
                 groups.reserve(ranges.size());
                 int remaining = 65536;
                 for (const auto &range : ranges) {
-                    auto rectangles = remaining > 0 ? engine->rangeRects(range.first, range.second)
+                    auto rectangles = remaining > 0 ? engine.rangeRects(range.first, range.second)
                                                     : QVector<QRect>();
                     if (rectangles.size() > remaining) {
                         rectangles.resize(remaining);
@@ -3006,16 +2873,12 @@ void ReaderSession::rangeRectGroups(QVector<QPair<QString, QString>> ranges,
                     remaining -= rectangles.size();
                     groups.append(std::move(rectangles));
                 }
-                kobalt::qt::invoke(
-                        qApp,
-                        [guard, job, groups, finished] {
-                            if (guard && guard->currentSourceFrame(job) && !guard->running) {
-                                finished(groups);
-                            }
-                        },
-                        Qt::QueuedConnection);
+                return groups;
             },
-            Qt::QueuedConnection);
+            [job](ReaderSession &session) {
+                return session.currentSourceFrame(job) && !session.running;
+            },
+            std::move(finished), Stale::Skip);
 }
 
 void ReaderSession::resize(QSize size)

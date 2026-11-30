@@ -619,6 +619,10 @@ private:
     // can adopt it after checking the requested layout and reading position.
     void showFullDocument(quint64 job);
     bool currentSourceFrame(quint64 job) const;
+    // What a query does with an answer that no longer applies.
+    enum class Stale { Empty, Skip };
+    template <typename Result, typename Work, typename Current, typename Finished>
+    void query(Work work, Current current, Finished finished, Stale stale = Stale::Empty);
     static bool publishPageEstimate(Engine &engine, const std::function<bool()> &wanted,
                                     QPointer<ReaderSession> guard, quint64 job,
                                     const std::shared_ptr<SourceLease> &lease);

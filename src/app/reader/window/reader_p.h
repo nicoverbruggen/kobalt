@@ -1125,10 +1125,6 @@ private:
     void saveMarksSort(const QString &order);
     // Writes of settings that already apply, still on the writer thread.
     int appliedSettingWrites = 0;
-    // Counts preferences writes. An asynchronous save that fails undoes its
-    // change only when no later write started: a later write already carries
-    // the change, and its own result decides.
-
     void showSettingsWriteError();
     void selectPanel(int index);
     void openPanel(int index);

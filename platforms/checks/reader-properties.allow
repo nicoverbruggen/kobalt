@@ -34,7 +34,6 @@ reader_navigation_dismissal|Reader window: the reading bars just closed over a p
 reader_navigation_dismissal_plain|Reader window: the page under the closed bars is text only, so a partial refresh is enough.
 reader_owns_swipes|Widget: handles its own swipes, so an enclosing pager ignores them.
 reader_page_turn|Reader window: this flush is a page turn. The adapter clears it.
-reader_paging|Pager bar: stylesheet selector that keeps its background transparent.
 reader_palette_regions|Reader window: colour areas of the highlight palette.
 reader_palette_repairs|Reader window: highlight palette areas that changed, repaired with a colour update.
 reader_partial_controls|Reader window: area of the controls that may refresh in partial mode.

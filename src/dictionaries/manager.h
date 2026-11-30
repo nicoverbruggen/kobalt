@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QVector>
 #include <QHash>
+#include <QSet>
 #include <memory>
 #include <functional>
 #include <algorithm>
@@ -46,6 +47,7 @@ public:
     QVector<DictionaryChoice> choices() const override;
     bool select(const QString &book, const QString &id, QString *error) override;
     DictionaryResult lookup(const QString &book, const QString &word) override;
+    QSet<QString> removingIds() const;
     bool installed(const QString &id) const;
     bool busy() const;
     QString status() const;

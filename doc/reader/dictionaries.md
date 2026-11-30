@@ -23,7 +23,7 @@
 
 - On desktop and Android, open the Lookup tab below Styling in settings to install and remove downloaded dictionaries from one paged list.
   - Dictionaries for the book's language appear first, followed by other languages. Monolingual dictionaries come before translations. Get opens a confirmation with the dictionary name, download size and license. Download starts the transfer; Cancel leaves it uninstalled.
-  - A circle in the Stop button shows download progress without changing the row height. Section headers have a gray background, and a divider separates the storage footer. Remove asks for confirmation before deleting an installed dictionary.
+  - A circle in the Stop button shows download progress without changing the row height. Section headers have a gray background, and a divider separates the storage footer. Remove asks for confirmation before deleting an installed dictionary. Get becomes available again when deletion finishes. Open readers that use the same dictionary folder pick up installs and removals.
   - The footer shows space used and available. The catalogue contains the dictionaries from DanielGregorini's [koreader-dicts](https://github.com/DanielGregorini/koreader-dicts) release v1.2.0. Downloading requires an internet connection.
 
 - Downloads run in the background and can be cancelled.

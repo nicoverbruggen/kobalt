@@ -206,9 +206,10 @@ void DictionariesPage::setTransfer(const QString &id, qint64 received, qint64 to
 }
 
 void DictionariesPage::setState(const QSet<QString> &installed, bool busy,
-                                DictionaryDownloadResult result)
+                                DictionaryDownloadResult result, const QSet<QString> &removing)
 {
-    const bool changed = installedIds != installed || working != busy;
+    const bool changed = installedIds != installed || working != busy || removingIds != removing;
+    removingIds = removing;
     const auto previousFailure = failedId;
     installedIds = installed;
     working = busy;
@@ -281,7 +282,8 @@ void DictionariesPage::askConfirmation(const DownloadDictionary &entry, bool rem
                 if (removing) {
                     if (removeRequested)
                         removeRequested(id);
-                } else if (!working && !installedIds.contains(id) && installRequested) {
+                } else if (!working && !installedIds.contains(id) && !removingIds.contains(id)
+                           && installRequested) {
                     requestedId = id;
                     installRequested(id);
                 }
@@ -534,7 +536,7 @@ void DictionariesPage::redraw()
                 action->clearIconConfiguration();
         }
         action->setIconSize(QSize(ui::px(28), ui::px(28)));
-        action->setEnabled(installed || active || !working);
+        action->setEnabled(!removingIds.contains(entry.id) && (installed || active || !working));
         layout->activate();
         if (active) {
             const auto status = unpacking ? strings::get("dictionaries.installing")

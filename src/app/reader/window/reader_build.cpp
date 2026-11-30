@@ -2151,7 +2151,8 @@ void Reader::connectSettingsPage(SettingsPage section)
                 const auto transfer = manager->transfer();
                 dictionarySettings->setTransfer(transfer.id, transfer.received, transfer.total,
                                                 transfer.installing);
-                dictionarySettings->setState(installed, manager->busy(), transfer.result);
+                dictionarySettings->setState(installed, manager->busy(), transfer.result,
+                                             manager->removingIds());
                 dictionaryPanel->setChoices(manager->choices());
             };
             dictionarySettings->installRequested = [manager](const QString &id) {
@@ -2166,7 +2167,8 @@ void Reader::connectSettingsPage(SettingsPage section)
                         if (manager->installed(entry.id))
                             installed.insert(entry.id);
                     dictionarySettings->setState(installed, manager->busy(),
-                                                 DictionaryDownloadResult::None);
+                                                 DictionaryDownloadResult::None,
+                                                 manager->removingIds());
                 }
             };
             dictionarySettings->cancelRequested = [manager] { manager->cancel(); };

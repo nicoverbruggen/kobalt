@@ -22,7 +22,8 @@ public:
     int preferredHeight() const;
     void setLanguage(const QString &language);
     void setCatalog(const QVector<DownloadDictionary> &entries);
-    void setState(const QSet<QString> &installed, bool busy, DictionaryDownloadResult result);
+    void setState(const QSet<QString> &installed, bool busy, DictionaryDownloadResult result,
+                  const QSet<QString> &removing = {});
     void setStorage(const QHash<QString, qint64> &sizes, qint64 freeBytes,
                     const QString &selectedId = {});
     void setTransfer(const QString &id, qint64 received, qint64 total, bool installing);
@@ -40,7 +41,7 @@ private:
     void dismissConfirmation();
     void askConfirmation(const DownloadDictionary &entry, bool removing);
     QVector<DownloadDictionary> entries;
-    QSet<QString> installedIds;
+    QSet<QString> installedIds, removingIds;
     QHash<QString, qint64> installedSizes;
     QString language, transferId, endedId, failedId, requestedId;
     qint64 freeBytes = -1, receivedBytes = 0, totalBytes = 0;

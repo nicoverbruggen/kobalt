@@ -45,6 +45,33 @@ QString folder(const QString &root, const QString &id)
     return QDir(root).filePath(id);
 }
 
+// All readers of the same directory need to refresh when an archive is published
+// or a removal starts or finishes. Only the reader thread changes pending removals.
+class DictionaryChanges final : public QObject
+{
+    Q_OBJECT
+public:
+    QHash<QString, QSet<QString>> removals;
+
+    void finishRemoval(const QString &root, const QString &id, bool removed)
+    {
+        auto pending = removals.find(root);
+        pending.value().remove(id);
+        if (pending.value().isEmpty())
+            removals.erase(pending);
+        emit contentsChanged(root, id, removed);
+    }
+
+signals:
+    void contentsChanged(const QString &root, const QString &id, bool removed);
+};
+
+DictionaryChanges &dictionaryChanges()
+{
+    static DictionaryChanges changes;
+    return changes;
+}
+
 class InstallJob final : public QThread
 {
 public:
@@ -192,9 +219,7 @@ struct DictionaryManager::Data
     InstallJob *job = nullptr;
     // Dictionaries being deleted. They no longer count as installed.
     QHash<QString, RemoveJob *> removals;
-    // Which ids are installed, read from disk once each. Only this manager
-    // installs and removes dictionaries while it runs, so a finished download
-    // or removal clears it.
+    // A directory change invalidates this id in every reader using the directory.
     mutable QHash<QString, bool> installed;
     qint64 bytes = 0;
     bool installing = false;
@@ -205,13 +230,33 @@ DictionaryManager::DictionaryManager(QString directory, std::unique_ptr<Dictiona
                                      QObject *parent, NetworkFactory network)
     : QObject(parent), data(std::make_unique<Data>())
 {
-    data->root = std::move(directory);
+    data->root = QDir(directory).absolutePath();
+    connect(&dictionaryChanges(), &DictionaryChanges::contentsChanged, this,
+            [this](const QString &root, const QString &id, bool removed) {
+                if (root != data->root)
+                    return;
+                data->installed.remove(id);
+                if (data->activeId == id) {
+                    data->active.reset();
+                    data->activeId.clear();
+                }
+                if (removed) {
+                    for (auto it = data->selected.begin(); it != data->selected.end();) {
+                        if (it.value() == dictionaryIds::downloaded + id)
+                            it = data->selected.erase(it);
+                        else
+                            ++it;
+                    }
+                }
+                emit changed();
+            });
     data->fallback = std::move(fallback);
     data->network = std::move(network);
 }
 
 DictionaryManager::~DictionaryManager()
 {
+    disconnect(&dictionaryChanges(), nullptr, this, nullptr);
     if (data->job) {
         cancel();
         mainthread::blocking("dictionary download shutdown");
@@ -221,6 +266,8 @@ DictionaryManager::~DictionaryManager()
     for (auto *removal : data->removals.values()) {
         mainthread::blocking("dictionary removal shutdown");
         removal->wait();
+        dictionaryChanges().finishRemoval(data->root, data->removals.key(removal),
+                                          removal->removed);
         delete removal;
     }
 }
@@ -264,9 +311,14 @@ QVector<DownloadDictionary> DictionaryManager::catalog()
     return entries;
 }
 
+QSet<QString> DictionaryManager::removingIds() const
+{
+    return dictionaryChanges().removals.value(data->root);
+}
+
 bool DictionaryManager::installed(const QString &id) const
 {
-    if (!validId(id) || data->removals.contains(id))
+    if (!validId(id) || removingIds().contains(id))
         return false;
     const auto known = data->installed.constFind(id);
     if (known != data->installed.constEnd())
@@ -449,7 +501,7 @@ void DictionaryManager::cancel()
 
 void DictionaryManager::download(const QString &id)
 {
-    if (busy() || installed(id) || data->removals.contains(id))
+    if (busy() || installed(id) || removingIds().contains(id))
         return;
     DownloadDictionary entry;
     for (const auto &candidate : catalog())
@@ -491,7 +543,6 @@ void DictionaryManager::download(const QString &id)
         data->message = job->result;
         data->result = job->outcome;
         data->job = nullptr;
-        data->installed.clear();
         job->deleteLater();
         emit changed();
     });
@@ -505,32 +556,21 @@ bool DictionaryManager::remove(const QString &id, QString *error)
         return fail(error, strings::get("dictionaries.wait_for_this_download_to_finish"));
     if (!installed(id))
         return fail(error, strings::get("dictionaries.this_dictionary_is_not_installed"));
-    if (data->activeId == id) {
-        data->active.reset();
-        data->activeId.clear();
-    }
     auto *removal = new RemoveJob;
     removal->directory = folder(data->root, id);
     data->removals.insert(id, removal);
+    dictionaryChanges().removals[data->root].insert(id);
     connect(removal, &QThread::finished, this, [this, id, removal] {
         data->removals.remove(id);
-        data->installed.clear();
         const bool removed = removal->removed;
         removal->deleteLater();
-        if (removed)
-            for (auto it = data->selected.begin(); it != data->selected.end();) {
-                if (it.value() == dictionaryIds::downloaded + id)
-                    it = data->selected.erase(it);
-                else
-                    ++it;
-            }
         if (!busy())
             data->message = removed ? strings::get("dictionaries.dictionary_removed")
                                     : strings::get("dictionaries.cannot_remove_this_dictionary");
-        emit changed();
+        dictionaryChanges().finishRemoval(data->root, id, removed);
     });
     removal->start();
-    emit changed();
+    emit dictionaryChanges().contentsChanged(data -> root, id, false);
     return true;
 }
 
@@ -598,6 +638,9 @@ bool DictionaryManager::installArchive(const QString &directory, const DownloadD
     if (!QDir().rename(stage.path(), folder(directory, entry.id)))
         return fail(error, strings::get("dictionaries.cannot_activate_installed_dictionary"));
     stage.setAutoRemove(false);
+    emit dictionaryChanges().contentsChanged(QDir(directory).absolutePath(), entry.id, false);
     return true;
 }
 } // namespace kobalt
+
+#include "manager.moc"

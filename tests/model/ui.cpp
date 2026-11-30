@@ -4424,6 +4424,13 @@ int main(int argc, char **argv)
         page.setCatalog(english);
         page.setState({}, false, {});
         resetPage();
+        page.setState({}, false, {}, { "en-en" });
+        require(!page.findChild<QPushButton *>("dictionaryAction0")->isEnabled()
+                        && page.findChild<QPushButton *>("dictionaryAction1")->isEnabled(),
+                "Only the dictionary being removed should disable Get");
+        page.setState({}, false, {});
+        require(page.findChild<QPushButton *>("dictionaryAction0")->isEnabled(),
+                "Get stayed disabled after dictionary removal");
         QStringList ordered;
         do {
             for (int i = 0;

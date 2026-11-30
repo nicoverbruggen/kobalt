@@ -23,12 +23,6 @@ bool boolColumn(int column)
     return column == 14 || column == 16;
 }
 
-QString text(const QVariant &value)
-{
-    const auto bytes = QByteArray(" ") + value.toByteArray();
-    return QString::fromUtf8(bytes.constData(), bytes.size()).mid(1);
-}
-
 QJsonObject options(const Settings &settings)
 {
     const char *views[] = { "list", "grid", "home" };
@@ -117,7 +111,7 @@ bool saveRows(QSqlDatabase &db, const Index &index)
         return false;
     QList<QByteArray> removed;
     while (query.next())
-        if (!index.books.contains(text(query.value(0))))
+        if (!index.books.contains(storage::profileText(query.value(0))))
             removed.append(query.value(0).toByteArray());
     if (query.lastError().isValid())
         return false;
@@ -146,12 +140,9 @@ bool saveRows(QSqlDatabase &db, const Index &index)
         for (int repeat = 0; repeat < 2; ++repeat)
             for (int i = 0; i < fields.size(); ++i) {
                 const auto value = object.value(fields[i]);
-                if (textColumn(i)) {
-                    auto bytes = value.toString().toUtf8();
-                    if (bytes.isNull())
-                        bytes = QByteArray("");
-                    query.bindValue(parameter++, bytes);
-                } else if (boolColumn(i))
+                if (textColumn(i))
+                    query.bindValue(parameter++, storage::profileBytes(value.toString()));
+                else if (boolColumn(i))
                     query.bindValue(parameter++, value.toBool() ? 1 : 0);
                 else
                     query.bindValue(parameter++, value.toDouble());
@@ -221,7 +212,8 @@ bool Index::loadDatabase(const QString &directory)
                         "SELECT CAST(key AS BLOB),CAST(label AS BLOB) FROM library_folders ORDER BY ordinal"))
                 return false;
             while (query.next())
-                loaded.folders.append({ text(query.value(0)), text(query.value(1)) });
+                loaded.folders.append({ storage::profileText(query.value(0)),
+                                        storage::profileText(query.value(1)) });
             if (query.lastError().isValid())
                 return false;
             query.finish();
@@ -234,7 +226,7 @@ bool Index::loadDatabase(const QString &directory)
                 QJsonObject object;
                 for (int i = 0; i < fields.size(); ++i) {
                     if (textColumn(i))
-                        object[fields[i]] = text(query.value(i));
+                        object[fields[i]] = storage::profileText(query.value(i));
                     else if (boolColumn(i))
                         object[fields[i]] = query.value(i).toBool();
                     else

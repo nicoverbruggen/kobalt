@@ -21,6 +21,7 @@
 
 namespace kobalt {
 namespace {
+using storage::profileBytes;
 using storage::profile::check;
 using storage::profile::Connection;
 using storage::profile::Failure;
@@ -35,11 +36,6 @@ void execute(QSqlQuery &q)
 QString sqlString(const QString &text)
 {
     return text.isNull() ? QStringLiteral("") : text;
-}
-
-QByteArray sqlUtf8(const QString &text)
-{
-    return text.isEmpty() ? QByteArray("") : text.toUtf8();
 }
 
 QString listName(int kind)
@@ -212,17 +208,17 @@ void putBook(Connection &c, const AnnotationBook &book)
     check(q.prepare(
                   "INSERT OR IGNORE INTO books VALUES(CAST(? AS TEXT),CAST(? AS TEXT),CAST(? AS TEXT),CAST(? AS TEXT))"),
           "database-write");
-    q.addBindValue(sqlUtf8(book.key));
-    q.addBindValue(sqlUtf8(book.identity));
-    q.addBindValue(sqlUtf8(QString::fromLatin1(book.fingerprint)));
-    q.addBindValue(sqlUtf8(book.title));
+    q.addBindValue(profileBytes(book.key));
+    q.addBindValue(profileBytes(book.identity));
+    q.addBindValue(profileBytes(QString::fromLatin1(book.fingerprint)));
+    q.addBindValue(profileBytes(book.title));
     execute(q);
     check(q.prepare(
                   "UPDATE books SET identity=CAST(? AS TEXT),fingerprint=CAST(? AS TEXT),title=CAST(? AS TEXT) WHERE book=?"),
           "database-write");
-    q.addBindValue(sqlUtf8(book.identity));
-    q.addBindValue(sqlUtf8(QString::fromLatin1(book.fingerprint)));
-    q.addBindValue(sqlUtf8(book.title));
+    q.addBindValue(profileBytes(book.identity));
+    q.addBindValue(profileBytes(QString::fromLatin1(book.fingerprint)));
+    q.addBindValue(profileBytes(book.title));
     q.addBindValue(book.key);
     execute(q);
 }
@@ -393,20 +389,20 @@ QVector<Highlight> readRows(Connection &c, const QString &key, int kind,
 void insertRow(QSqlQuery &q, const AnnotationBook &book, int kind, const Highlight &h,
                qint64 ordinal, int bytes)
 {
-    const QVariantList values{ sqlUtf8(book.key),
+    const QVariantList values{ profileBytes(book.key),
                                kind,
-                               sqlUtf8(h.id),
+                               profileBytes(h.id),
                                ordinal,
-                               sqlUtf8(h.start),
-                               sqlUtf8(h.end),
-                               sqlUtf8(h.text),
-                               sqlUtf8(h.chapter),
-                               sqlUtf8(h.created.toUTC().toString(Qt::ISODate)),
-                               sqlUtf8(h.color),
-                               sqlUtf8(h.style),
-                               sqlUtf8(h.note),
-                               sqlUtf8(h.sentenceStartPolicy ? h.chosenStart : QString()),
-                               sqlUtf8(h.sentenceEndPolicy ? h.chosenEnd : QString()),
+                               profileBytes(h.start),
+                               profileBytes(h.end),
+                               profileBytes(h.text),
+                               profileBytes(h.chapter),
+                               profileBytes(h.created.toUTC().toString(Qt::ISODate)),
+                               profileBytes(h.color),
+                               profileBytes(h.style),
+                               profileBytes(h.note),
+                               profileBytes(h.sentenceStartPolicy ? h.chosenStart : QString()),
+                               profileBytes(h.sentenceEndPolicy ? h.chosenEnd : QString()),
                                h.sentenceStartPolicy ? 1 : 0,
                                h.sentenceEndPolicy ? 1 : 0,
                                bytes };
@@ -459,7 +455,7 @@ Highlight readDetail(QSqlQuery &q, const QString &key, const QString &id, int ex
 {
     check(expectedBytes > 0 && expectedBytes <= HighlightStore::maxFileBytes, "missing-highlight");
     q.bindValue(0, key);
-    q.bindValue(1, sqlUtf8(id));
+    q.bindValue(1, profileBytes(id));
     check(q.exec() && q.next(), "invalid-highlight");
     const auto h = readHighlight(q);
     check(validHighlight(h) && q.value(13).toInt() == expectedBytes
@@ -705,7 +701,7 @@ void saveRows(const AnnotationBook &book, int kind, const QVector<Highlight> &ro
         if (!next.rowBytes.contains(h.id)) {
             remove.bindValue(0, book.key);
             remove.bindValue(1, kind);
-            remove.bindValue(2, sqlUtf8(h.id));
+            remove.bindValue(2, profileBytes(h.id));
             execute(remove);
         }
     QSqlQuery insert(c.db);
@@ -721,7 +717,7 @@ void saveRows(const AnnotationBook &book, int kind, const QVector<Highlight> &ro
         reorder.bindValue(0, next.ordinals[i]);
         reorder.bindValue(1, book.key);
         reorder.bindValue(2, kind);
-        reorder.bindValue(3, sqlUtf8(rows[i].id));
+        reorder.bindValue(3, profileBytes(rows[i].id));
         execute(reorder);
     }
     if (kind == bookmarkKind)
@@ -895,7 +891,7 @@ bool AnnotationDatabase::excerpts(const AnnotationBook &book, const QStringList 
                   "invalid-database");
             query.addBindValue(book.key);
             for (int i = 0; i < count; ++i)
-                query.addBindValue(sqlUtf8(ids[offset + i]));
+                query.addBindValue(profileBytes(ids[offset + i]));
             check(query.exec(), "invalid-highlight");
             int received = 0;
             while (query.next()) {

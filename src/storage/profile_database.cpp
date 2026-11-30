@@ -620,6 +620,19 @@ QString profileText(const QVariant &value)
     return text;
 }
 
+QByteArray profileBytes(const QString &text)
+{
+    return text.isEmpty() ? QByteArray("") : text.toUtf8();
+}
+
+QString boundedText(QString text, int limit)
+{
+    text.truncate(limit);
+    if (!text.isEmpty() && text.at(text.size() - 1).isHighSurrogate())
+        text.chop(1);
+    return text;
+}
+
 bool profileTransaction(const QString &directory,
                         const std::function<bool(QSqlDatabase &)> &operation, QString *error)
 {

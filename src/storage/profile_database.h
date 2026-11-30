@@ -21,6 +21,11 @@ bool profileTransaction(const QString &directory,
 // characters survive. A field has no byte-order mark: every leading U+FEFF is
 // text, and a Qt decoder must not consume it as an encoding signature.
 QString profileText(const QVariant &value);
+// The UTF-8 bytes to bind for a text column. An empty string binds as empty
+// text, not NULL.
+QByteArray profileBytes(const QString &text);
+// `text` cut to at most `limit` UTF-16 units, without splitting a surrogate pair.
+QString boundedText(QString text, int limit);
 
 // Waits for waiting writes, then folds the log into the main file, returns it
 // to a rollback journal and closes it. With `keepClosed`, every operation

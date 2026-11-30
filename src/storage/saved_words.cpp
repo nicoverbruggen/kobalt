@@ -11,26 +11,11 @@
 
 namespace kobalt {
 namespace {
-QString bounded(QString text, int limit)
-{
-    text.truncate(limit);
-    if (!text.isEmpty() && text.at(text.size() - 1).isHighSurrogate())
-        text.chop(1);
-    return text;
-}
-
-QByteArray utf8(const QString &text)
-{
-    return text.isEmpty() ? QByteArray("") : text.toUtf8();
-}
+using storage::boundedText;
+using storage::profileBytes;
 
 // The columns are selected as BLOBs, so embedded NUL characters and a leading
 // U+FEFF survive.
-QString text(const QVariant &value)
-{
-    return storage::profileText(value);
-}
-
 constexpr const char *columns =
         "CAST(book AS BLOB),CAST(word AS BLOB),CAST(identity AS BLOB),CAST(fingerprint AS BLOB),"
         "CAST(source_key AS BLOB),CAST(title AS BLOB),CAST(author AS BLOB),CAST(chapter AS BLOB),"
@@ -44,7 +29,7 @@ SavedWord row(const QSqlQuery &query)
                           &word.sourceKey, &word.title,    &word.author,     &word.chapter,
                           &word.context,   &word.position, &word.dictionary, &word.definition };
     for (int i = 0; i < 12; ++i)
-        *fields[i] = text(query.value(i));
+        *fields[i] = storage::profileText(query.value(i));
     word.created = query.value(12).toLongLong();
     word.lookedUp = query.value(13).toLongLong();
     word.lookups = query.value(14).toInt();
@@ -136,12 +121,12 @@ void SavedWords::record(SavedWord word, std::function<void(bool)> finished)
             finished(false);
         return;
     }
-    word.word = bounded(word.word.simplified(), 256);
+    word.word = boundedText(word.word.simplified(), 256);
     for (auto *field : { &word.identity, &word.fingerprint, &word.sourceKey, &word.title,
                          &word.author, &word.chapter, &word.position, &word.dictionary })
-        *field = bounded(*field, maxText);
-    word.context = bounded(word.context.simplified(), maxContext);
-    word.definition = bounded(word.definition, maxDefinition);
+        *field = boundedText(*field, maxText);
+    word.context = boundedText(word.context.simplified(), maxContext);
+    word.definition = boundedText(word.definition, maxDefinition);
     word.created = qMax<qint64>(0, word.created);
     word.lookedUp = qMax(word.created, word.lookedUp);
     enqueue(
@@ -159,12 +144,12 @@ void SavedWords::record(SavedWord word, std::function<void(bool)> finished)
                 const bool defined = !word.definition.isEmpty();
                 update.addBindValue(word.lookedUp);
                 update.addBindValue(defined);
-                update.addBindValue(utf8(word.dictionary));
+                update.addBindValue(profileBytes(word.dictionary));
                 update.addBindValue(defined);
-                update.addBindValue(utf8(word.definition));
+                update.addBindValue(profileBytes(word.definition));
                 for (const auto &value : { word.identity, word.fingerprint, word.sourceKey,
                                            word.title, word.author, word.book, key })
-                    update.addBindValue(utf8(value));
+                    update.addBindValue(profileBytes(value));
                 if (!update.exec())
                     return false;
                 if (update.numRowsAffected() == 1)
@@ -180,7 +165,7 @@ void SavedWords::record(SavedWord word, std::function<void(bool)> finished)
                      { word.book, key, word.word, word.identity, word.fingerprint, word.sourceKey,
                        word.title, word.author, word.chapter, word.context, word.position,
                        word.dictionary, word.definition })
-                    insert.addBindValue(utf8(value));
+                    insert.addBindValue(profileBytes(value));
                 insert.addBindValue(word.created);
                 insert.addBindValue(word.lookedUp);
                 return insert.exec();
@@ -201,8 +186,8 @@ void SavedWords::remove(const QString &book, const QString &word,
                 QSqlQuery query(db);
                 query.prepare(
                         "DELETE FROM saved_words WHERE book=CAST(? AS TEXT) AND word_key=CAST(? AS TEXT)");
-                query.addBindValue(utf8(book));
-                query.addBindValue(utf8(key));
+                query.addBindValue(profileBytes(book));
+                query.addBindValue(profileBytes(key));
                 return query.exec();
             },
             [this, finished](bool ok) {
@@ -219,8 +204,8 @@ void SavedWords::relocate(const QString &book, const QString &sourceKey, const Q
     if (book.isEmpty())
         return;
     enqueue(
-            [book, sourceKey = bounded(sourceKey, maxText), title = bounded(title, maxText),
-             author = bounded(author, maxText)](QSqlDatabase &db) {
+            [book, sourceKey = boundedText(sourceKey, maxText), title = boundedText(title, maxText),
+             author = boundedText(author, maxText)](QSqlDatabase &db) {
                 QSqlQuery query(db);
                 query.prepare(
                         "UPDATE saved_words SET source_key=CAST(? AS TEXT),title=CAST(? AS TEXT),"
@@ -228,7 +213,7 @@ void SavedWords::relocate(const QString &book, const QString &sourceKey, const Q
                         "title<>CAST(? AS TEXT) OR author<>CAST(? AS TEXT))");
                 for (const auto &value :
                      { sourceKey, title, author, book, sourceKey, title, author })
-                    query.addBindValue(utf8(value));
+                    query.addBindValue(profileBytes(value));
                 return query.exec();
             },
             {});
@@ -245,7 +230,7 @@ void SavedWords::load(const QString &book, Loaded loaded)
                         QString("SELECT %1 FROM saved_words %2 ORDER BY looked_up DESC,word_key")
                                 .arg(columns, book.isEmpty() ? "" : "WHERE book=CAST(? AS TEXT)"));
                 if (!book.isEmpty())
-                    query.addBindValue(utf8(book));
+                    query.addBindValue(profileBytes(book));
                 if (!query.exec())
                     return false;
                 while (query.next())
@@ -264,8 +249,8 @@ void SavedWords::contains(const QString &book, const QString &word,
                 QSqlQuery query(db);
                 query.prepare(
                         "SELECT 1 FROM saved_words WHERE book=CAST(? AS TEXT) AND word_key=CAST(? AS TEXT)");
-                query.addBindValue(utf8(book));
-                query.addBindValue(utf8(key));
+                query.addBindValue(profileBytes(book));
+                query.addBindValue(profileBytes(key));
                 if (!query.exec())
                     return false;
                 *found = query.next();

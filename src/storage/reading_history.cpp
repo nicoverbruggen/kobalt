@@ -28,17 +28,11 @@
 
 namespace kobalt {
 namespace {
+using storage::profileBytes;
+
 QString bounded(QString text)
 {
-    text.truncate(4096);
-    if (!text.isEmpty() && text.at(text.size() - 1).isHighSurrogate())
-        text.chop(1);
-    return text;
-}
-
-QByteArray utf8(const QString &text)
-{
-    return text.isEmpty() ? QByteArray("") : text.toUtf8();
+    return storage::boundedText(std::move(text), 4096);
 }
 } // namespace
 
@@ -235,13 +229,13 @@ ReadingHistory::Snapshot ReadingHistory::snapshot()
                 for (const auto &text :
                      { interval.id, book, identity, QString::fromLatin1(fingerprint), sourceKey,
                        title, author })
-                    insert.addBindValue(utf8(text));
+                    insert.addBindValue(profileBytes(text));
                 insert.addBindValue(interval.started);
                 insert.addBindValue(interval.observed);
                 insert.addBindValue(interval.milliseconds);
-                insert.addBindValue(utf8(interval.startPosition));
-                insert.addBindValue(utf8(interval.endPosition));
-                insert.addBindValue(utf8(interval.status));
+                insert.addBindValue(profileBytes(interval.startPosition));
+                insert.addBindValue(profileBytes(interval.endPosition));
+                insert.addBindValue(profileBytes(interval.status));
                 if (!insert.exec())
                     return false;
                 QSqlQuery update(db);
@@ -251,14 +245,14 @@ ReadingHistory::Snapshot ReadingHistory::snapshot()
                         "AND (status='active' OR status=CAST(? AS TEXT))");
                 update.addBindValue(interval.observed);
                 update.addBindValue(interval.milliseconds);
-                update.addBindValue(utf8(interval.endPosition));
-                update.addBindValue(utf8(interval.status));
-                update.addBindValue(utf8(interval.id));
-                update.addBindValue(utf8(book));
+                update.addBindValue(profileBytes(interval.endPosition));
+                update.addBindValue(profileBytes(interval.status));
+                update.addBindValue(profileBytes(interval.id));
+                update.addBindValue(profileBytes(book));
                 update.addBindValue(interval.started);
                 update.addBindValue(interval.milliseconds);
                 update.addBindValue(interval.observed);
-                update.addBindValue(utf8(interval.status));
+                update.addBindValue(profileBytes(interval.status));
                 if (!update.exec() || update.numRowsAffected() != 1)
                     return false;
                 for (auto day = interval.hours.cbegin(); day != interval.hours.cend(); ++day) {

@@ -174,11 +174,17 @@ bool Store::addBook(const QString &path)
     book.hidden = false;
     if (!known)
         book.added = now();
-    QDir().mkpath(coverDirectory);
     if (scanning())
         editedBooks.insert(key);
     retireCover(book.cover);
-    book.cover = saveCover(coverDirectory, metadata.cover);
+    {
+        // Hosts add a book as they open it, and the opening screen shows the
+        // cover that this writes.
+        mainthread::AllowBlocking allow("library opening");
+        mainthread::BlockingOperation write("library-add-cover");
+        QDir().mkpath(coverDirectory);
+        book.cover = saveCover(coverDirectory, metadata.cover);
+    }
     data.books.insert(key, book);
     touch();
     return true;

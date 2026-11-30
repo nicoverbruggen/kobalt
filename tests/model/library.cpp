@@ -6,6 +6,8 @@
 #include "library/scanner.h"
 #include "storage/record_writer.h"
 #include "storage/profile_database.h"
+#include "support/diagnostics.h"
+#include "support/main_thread.h"
 #include <QSqlQuery>
 #include <QSemaphore>
 #include <QBuffer>
@@ -657,7 +659,31 @@ int main(int argc, char **argv)
         {
             Store store(folder, std::make_shared<LocalSource>());
             require(store.index().books.isEmpty(), "A new catalogue was not empty");
-            require(store.addBook(bookPath), "A single book was not added");
+            // Adding a book writes its cover on the main thread, as a known
+            // wait of the opening that follows.
+            QTemporaryDir logs;
+            kobalt::initializeDiagnostics(logs.path(), false);
+            QJsonObject coverWait;
+            kobalt::setDiagnosticObserver([&](const QJsonObject &event) {
+                if (event.value("event").toString() == "main-thread-wait"
+                    && event.value("operation").toString() == "library-add-cover")
+                    coverWait = event;
+            });
+            QStringList violations;
+            kobalt::mainthread::setViolationHandler([&](const char *operation) {
+                violations.append(QString::fromLatin1(operation));
+            });
+            {
+                kobalt::mainthread::Interaction screen([] { return true; });
+                require(store.addBook(bookPath), "A single book was not added");
+            }
+            kobalt::mainthread::setViolationHandler({});
+            kobalt::setDiagnosticObserver({});
+            kobalt::flushDiagnostics();
+            require(violations.isEmpty(),
+                    qPrintable("Adding a book blocked the main thread: " + violations.join(", ")));
+            require(coverWait.value("allowance").toString() == "library opening",
+                    "Adding a book wrote its cover without reporting the wait");
             require(!store.addBook(root.filePath("missing.epub")), "A missing file was added");
             const auto key = QFileInfo(bookPath).absoluteFilePath();
             const auto added = store.index().books.value(key);

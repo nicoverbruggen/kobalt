@@ -1037,6 +1037,7 @@ QJsonObject ReadingBook::persistedCheckpoint(const QJsonObject &state) const
                              "continues_after",
                              "book_fraction",
                              "whole_book_ready",
+                             "whole_book_failed",
                              "slice_start",
                              "rough_page",
                              "rough_pages",

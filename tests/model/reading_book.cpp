@@ -62,7 +62,8 @@ QJsonObject persistedBook(QJsonObject state)
                              "rough_item_pages_estimated",
                              "chapter_load_ms",
                              "slice_start",
-                             "whole_book_ready" })
+                             "whole_book_ready",
+                             "whole_book_failed" })
         state.remove(key);
     return state;
 }
@@ -1105,8 +1106,10 @@ int main(int argc, char **argv)
             for (const auto *key :
                  { "chapter_title", "chapter_page", "chapter_pages", "page", "pages", "next_page",
                    "text_font_face", "embedded_font_count", "cached_pages", "continues_before",
-                   "continues_after", "book_fraction" })
-                require(!saved.contains(key), "Checkpoint persisted a display-only field");
+                   "continues_after", "book_fraction", "whole_book_failed" })
+                require(!saved.contains(key),
+                        qPrintable(QStringLiteral("Checkpoint persisted the display-only field %1")
+                                           .arg(QLatin1String(key))));
             require(book.session()->turn(1), "Cannot turn before background checkpoint");
             waitUntil([&] { return !book.session()->busy(); });
             require(book.checkpoint(&snapshot, true), "Cannot queue preserved checkpoint fields");

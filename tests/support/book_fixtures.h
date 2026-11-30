@@ -3,11 +3,18 @@
 #include <QByteArray>
 #include <QString>
 #include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QProcess>
-#include <QProcessEnvironment>
+#include <QStringList>
+#include <cerrno>
+#include <cstring>
+#include <vector>
+#include <spawn.h>
+#include <sys/wait.h>
+
+extern char **environ;
 
 namespace kobalt::test {
 // Distinct song destinations, with groups crossing both TOC boundaries.
@@ -44,6 +51,52 @@ inline QMap<QString, QByteArray> songbook(int count)
     };
 }
 
+// Runs the zip tool in `directory` with TZ=UTC and waits for it. It uses
+// posix_spawn, not fork: in a sanitizer build on macOS, a fork can copy an
+// allocator lock that another thread holds, and the child then aborts in an
+// after-fork handler before zip starts. posix_spawn runs no such handlers.
+inline bool runZip(const QString &directory, const QStringList &arguments)
+{
+    QList<QByteArray> argumentBytes{ QByteArray(KOBALT_TEST_ZIP) };
+    for (const auto &argument : arguments)
+        argumentBytes.append(QFile::encodeName(argument));
+    std::vector<char *> argv;
+    for (auto &argument : argumentBytes)
+        argv.push_back(argument.data());
+    argv.push_back(nullptr);
+    QList<QByteArray> environmentBytes;
+    for (char **variable = environ; *variable; ++variable)
+        if (std::strncmp(*variable, "TZ=", 3) != 0)
+            environmentBytes.append(*variable);
+    environmentBytes.append("TZ=UTC");
+    std::vector<char *> envp;
+    for (auto &variable : environmentBytes)
+        envp.push_back(variable.data());
+    envp.push_back(nullptr);
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    const auto workingDirectory = QFile::encodeName(directory);
+    int error = posix_spawn_file_actions_addchdir_np(&actions, workingDirectory.constData());
+    pid_t child = -1;
+    if (!error)
+        error = posix_spawn(&child, argv[0], &actions, nullptr, argv.data(), envp.data());
+    posix_spawn_file_actions_destroy(&actions);
+    if (error) {
+        qCritical() << "Cannot start zip for an EPUB fixture:" << std::strerror(error);
+        return false;
+    }
+    int status = 0;
+    pid_t waited;
+    do
+        waited = waitpid(child, &status, 0);
+    while (waited < 0 && errno == EINTR);
+    if (waited != child || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        qCritical() << "Cannot create EPUB fixture: zip ended with status" << status;
+        return false;
+    }
+    return true;
+}
+
 inline bool writeBook(const QString &directory, const QString &filename,
                       const QMap<QString, QByteArray> &files)
 {
@@ -60,11 +113,6 @@ inline bool writeBook(const QString &directory, const QString &filename,
             return false;
         }
     }
-    QProcess zip;
-    zip.setWorkingDirectory(directory);
-    auto environment = QProcessEnvironment::systemEnvironment();
-    environment.insert("TZ", "UTC");
-    zip.setProcessEnvironment(environment);
     const auto archive = directory + '/' + filename;
     QStringList members{ "-X", "-q", archive };
     for (const auto &name : files.keys())
@@ -72,15 +120,9 @@ inline bool writeBook(const QString &directory, const QString &filename,
             members.append(name);
     // EPUB requires the first ZIP member to be the uncompressed mimetype.
     for (const QStringList &arguments :
-         { QStringList{ "-X", "-q", "-0", archive, "mimetype" }, members }) {
-        zip.start(QStringLiteral(KOBALT_TEST_ZIP), arguments);
-        if (!zip.waitForFinished(10000) || zip.exitStatus() != QProcess::NormalExit
-            || zip.exitCode() != 0) {
-            qCritical() << "Cannot create EPUB fixture:" << zip.errorString()
-                        << zip.readAllStandardError();
+         { QStringList{ "-X", "-q", "-0", archive, "mimetype" }, members })
+        if (!runZip(directory, arguments))
             return false;
-        }
-    }
     return true;
 }
 

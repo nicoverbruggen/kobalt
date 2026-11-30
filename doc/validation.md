@@ -33,6 +33,7 @@ Use the sanitizer presets for bug fixing and regression testing. The suite cover
 - A report from either tool fails the test. The presets instrument Kobalt's desktop code, the tests and the Blaze engine.
 - The engine is a separate build, so `dependencies/local-engine.cmake` adds the address and division checks to its flags when `KOBALT_SANITIZE` is on. It has no `vptr` check.
 - The presets reuse the prepared Qt SDK and dependency libraries, which stay unchecked.
+- On macOS, a test that starts a child process through `QProcess` can fail with "Process crashed" in a sanitizer build. `QProcess` forks. If another thread holds an AddressSanitizer lock at that moment, the child gets a copy of the held lock, and a macOS after-fork handler stops the child before it starts the program. The EPUB fixture writer in `tests/support/book_fixtures.h` starts `zip` with `posix_spawn` for this reason. The other tests that use `QProcess` start few processes, so this failure is rare for them.
 
 Save the failing test name and the first Kobalt stack frame. Fix the cause and rerun the same test, followed by the affected suite. Use the ordinary build for timings. Before testing a Kobo startup change on a physical device, exercise the target package on matching firmware in a disposable test environment.
 

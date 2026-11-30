@@ -5589,10 +5589,13 @@ private slots:
         page.annotate({}, {});
         QCOMPARE(page.snapshot(), plain);
         QVERIFY(page.property("reader_annotation_regions").value<QRegion>().isEmpty());
-        const auto outgoing = annotationRepairRegions(&page);
+        // A page turn repairs every pending region that the flush paints.
+        AnnotationRepair repair;
+        const QRegion wholePage(page.rect());
+        const auto outgoing = repair.damage(&page, wholePage, true);
         QVERIFY(!outgoing.isEmpty());
         consumeAnnotationRepairs(&page, outgoing);
-        QVERIFY(annotationRepairRegions(&page).isEmpty());
+        QVERIFY(repair.damage(&page, wholePage, true).isEmpty());
     }
 
     void annotationDamageBatchesLogicalUpdate_data() { variants(); }

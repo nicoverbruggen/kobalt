@@ -447,7 +447,7 @@ private slots:
         outer.setPage(0, 3);
         QWidget nested(&host);
         nested.setGeometry(0, 0, 1000, 800);
-        ui::PageControls inner(&nested, "inner");
+        ui::PagerBar inner(&nested, "inner");
         inner.setGeometry(0, 700, 1000, 100);
         inner.setPage(0, 2);
         ui::ListRow row(&nested);

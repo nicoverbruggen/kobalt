@@ -236,7 +236,7 @@ QJsonObject ChoiceScreen::fontSamples() const
     return result;
 }
 
-ChoiceScreen::ChoiceScreen(QWidget *parent) : kobalt::ui::Panel(parent), navigation(this, "choices")
+ChoiceScreen::ChoiceScreen(QWidget *parent) : kobalt::ui::Panel(parent)
 {
     setObjectName("choices");
     fontHeader = new ui::Panel(this, ui::Edges(Qt::TopEdge));
@@ -306,22 +306,6 @@ ChoiceScreen::ChoiceScreen(QWidget *parent) : kobalt::ui::Panel(parent), navigat
         if (changed)
             changed();
     };
-    connect(navigation.back, &QPushButton::clicked, this, [this] {
-        if (back)
-            back();
-    });
-    connect(navigation.previous, &QPushButton::clicked, this, [this] {
-        if (page > 0) {
-            --page;
-            redraw();
-        }
-    });
-    connect(navigation.next, &QPushButton::clicked, this, [this] {
-        if (page + 1 < pageCount()) {
-            ++page;
-            redraw();
-        }
-    });
 }
 
 void ChoiceScreen::showChoices(const QString &heading, QVector<Choice> choices,
@@ -345,7 +329,6 @@ void ChoiceScreen::showChoices(const QString &heading, QVector<Choice> choices,
                      ? ui::Edges()
                      : ui::Edges(Qt::LeftEdge) | Qt::RightEdge | Qt::BottomEdge | Qt::TopEdge);
     setEdgeWidth(mode == Mode::Sizes ? 2 : 1);
-    navigation.title->setText(heading);
     items = std::move(choices);
     selectedValue = current;
     page = 0;
@@ -466,7 +449,6 @@ void ChoiceScreen::layoutChoices()
     }
     pageSize = qMax(1, int(items.size()));
     page = 0;
-    navigation.layout(size(), true);
 }
 
 void ChoiceScreen::redraw()
@@ -484,9 +466,6 @@ void ChoiceScreen::redraw()
     if (mode == Mode::Chapters) {
         for (auto *button : buttons)
             button->hide();
-        navigation.title->hide();
-        navigation.back->hide();
-        navigation.setPagingVisible(false);
         contents->show();
         return;
     }
@@ -521,10 +500,6 @@ void ChoiceScreen::redraw()
                                   : ui::ListRow::Accessory{ ui::ListRow::None{} });
         row->show();
     }
-    navigation.setPage(0, 1);
-    navigation.setPagingVisible(false);
-    navigation.title->hide();
-    navigation.back->hide();
 
     if (changed && isVisible())
         changed();
@@ -539,9 +514,6 @@ int ChoiceScreen::fontPanelHeight() const
 void ChoiceScreen::redrawFonts()
 {
     contents->hide();
-    navigation.title->hide();
-    navigation.back->hide();
-    navigation.setPagingVisible(false);
     page = qBound(0, page, pageCount() - 1);
     const int header = metrics::choices::pickerHeader, sectionHeight = ui::px(42),
               pager = metrics::chrome::actionHeight;

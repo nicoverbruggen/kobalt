@@ -51,35 +51,4 @@ private:
     void updateHint();
     void arrange();
 };
-
-class PageControls : public QWidget
-{
-public:
-    PageControls(QWidget *parent, const QString &prefix, bool compact = false);
-    void setPage(int page, int count);
-    void setCompact(bool value);
-    QLabel *counter;
-    QPushButton *previous, *next;
-
-protected:
-    void resizeEvent(QResizeEvent *) override;
-
-private:
-    bool compact;
-    void arrange();
-};
-
-class PageNavigation
-{
-public:
-    PageNavigation(QWidget *parent, const QString &prefix);
-    void layout(const QSize &size, bool compact = false);
-    void setPagingVisible(bool visible);
-    void setPage(int page, int count);
-    QLabel *title, *counter;
-    QPushButton *back, *previous, *next;
-
-private:
-    PageControls *paging;
-};
 } // namespace kobalt::ui

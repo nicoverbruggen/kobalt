@@ -1642,8 +1642,6 @@ int main(int argc, char **argv)
         // Nickel's count: chapter page 4 of 10 is 40%.
         require(graph.findChild<QLabel *>("graphChapterPercent")->text() == "common.percent [40]",
                 "Key mode lost the formatting argument");
-        ui::PageNavigation navigation(&host, "keyTest");
-        require(navigation.back->text() == "common.back", "Navigation bypasses the string catalog");
         strings::showKeys(false);
     }
     {
@@ -3075,9 +3073,6 @@ int main(int argc, char **argv)
         current->setAccessory(ListRow::None{});
         require(current->grab().toImage() != selectedImage,
                 "Size selector has no checkmark on its current choice");
-        require(!picker.findChild<QPushButton *>("choicesNext")->isVisible()
-                        && !picker.findChild<QPushButton *>("choicesPrevious")->isVisible(),
-                "Size selector exposed paging controls");
     }
     // Compare visible mixed-case ink across the bundled families, independent
     // of their claimed font metrics. Use the same sample sizing as the picker.
@@ -5605,21 +5600,6 @@ int main(int argc, char **argv)
         require(QColor::fromRgb(pixels.pixel(0, 0)) == QColor(Qt::red),
                 "Panel painted outside its dirty region");
     }
-    QWidget window;
-    kobalt::ui::PageNavigation navigation(&window, "pages");
-    for (const auto size : { QSize(1072, 1448), QSize(1448, 1072), QSize(920, 600) }) {
-        window.resize(size);
-        navigation.layout(size, size.height() == 600);
-        const QRect previous(navigation.previous->mapTo(&window, QPoint()),
-                             navigation.previous->size());
-        const QRect next(navigation.next->mapTo(&window, QPoint()), navigation.next->size());
-        require(!previous.intersects(next) && window.rect().contains(next),
-                "Pager buttons overlap or leave the screen");
-        require(navigation.title->geometry().center().x() == window.rect().center().x(),
-                "Heading is not centered on screen");
-        require(navigation.back->isHidden() == (size.height() == 600),
-                "Font dropdown shows a Back button");
-    }
     QWidget panel;
     new QVBoxLayout(&panel);
     panel.resize(1000, 120);
@@ -6493,9 +6473,6 @@ int main(int argc, char **argv)
     kobalt::ui::Panel dropdown(&panel,
                                kobalt::ui::Edges(Qt::LeftEdge) | Qt::RightEdge | Qt::BottomEdge);
     dropdown.resize(500, 200);
-    kobalt::ui::PageNavigation dropdownNavigation(&dropdown, "dropdown");
-    dropdownNavigation.layout(dropdown.size(), true);
-    dropdownNavigation.setPage(0, 2);
     for (const bool dark : { false, true }) {
         QPalette colors = originalPalette;
         const QColor ink = dark ? Qt::white : Qt::black;

@@ -160,7 +160,6 @@ private:
     QVector<QPushButton *> buttons;
     QVector<kobalt::ui::SampleLabel *> labels;
     QVector<ui::ListRow *> sizeRows;
-    kobalt::ui::PageNavigation navigation;
     QString selectedValue;
     Mode mode = Mode::Chapters;
     int page = 0, pageSize = 1;

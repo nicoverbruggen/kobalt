@@ -186,11 +186,18 @@ void boundsAndText()
     word.context = QString(5000, 'x') + QChar(0) + "tail";
     word.definition = QString(SavedWords::maxDefinition + 10, 'd');
     word.chapter = QString::fromUtf8("\xe6\x97\xa5\xe6\x9c\xac");
+    // A field has no byte-order mark. A leading U+FEFF is text and must stay.
+    word.title = QChar(0xfeff) + QStringLiteral("Title");
+    word.author = QChar(0xfeff) + QStringLiteral("Author");
     store.record(word);
     const auto words = load(store);
     require(words.size() == 1 && words[0].word == QString::fromUtf8("caf\xc3\xa9")
                     && words[0].chapter == QString::fromUtf8("\xe6\x97\xa5\xe6\x9c\xac"),
             "Unicode did not survive");
+    require(words[0].title == word.title && words[0].author == word.author,
+            qPrintable(QStringLiteral("A leading U+FEFF did not survive: title %1 chars, author %2")
+                               .arg(words[0].title.size())
+                               .arg(words[0].author.size())));
     require(words[0].context.size() == SavedWords::maxContext
                     && words[0].definition.size() == SavedWords::maxDefinition,
             "Saved text was not bounded");

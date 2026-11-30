@@ -25,12 +25,11 @@ qint64 clampedActive(qint64 milliseconds)
     return qBound<qint64>(0, milliseconds, qint64(31) * 24 * 3600 * 1000);
 }
 
-// Text columns are selected as BLOBs, as in reading sessions and saved words,
-// so embedded NUL characters survive Qt's SQLite TEXT conversion.
+// The columns are selected as BLOBs, so embedded NUL characters and a leading
+// U+FEFF survive.
 QString text(const QVariant &value)
 {
-    const auto bytes = value.toByteArray();
-    return QString::fromUtf8(bytes.constData(), bytes.size());
+    return storage::profileText(value);
 }
 
 bool readSessions(QSqlDatabase &db, ActivityRecords *records, bool full)

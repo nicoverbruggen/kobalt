@@ -606,6 +606,20 @@ bool guarded(QString *error, const std::function<void()> &operation)
 } // namespace storage::profile
 
 namespace storage {
+QString profileText(const QVariant &value)
+{
+    const auto bytes = value.toByteArray();
+    int prefix = 0;
+    while (prefix + 2 < bytes.size() && static_cast<unsigned char>(bytes[prefix]) == 0xef
+           && static_cast<unsigned char>(bytes[prefix + 1]) == 0xbb
+           && static_cast<unsigned char>(bytes[prefix + 2]) == 0xbf)
+        prefix += 3;
+    auto text = QString::fromUtf8(bytes.constData() + prefix, bytes.size() - prefix);
+    if (prefix)
+        text.prepend(QString(prefix / 3, QChar(0xfeff)));
+    return text;
+}
+
 bool profileTransaction(const QString &directory,
                         const std::function<bool(QSqlDatabase &)> &operation, QString *error)
 {

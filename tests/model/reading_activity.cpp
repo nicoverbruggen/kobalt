@@ -312,9 +312,11 @@ void storeReadsProfile()
     sql(directory,
         "INSERT INTO reading_sessions(id,book,identity,fingerprint,source_key,title,author,started,"
         "observed,active_ms,start_position,end_position,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        { "s1", "book-a", "file:///a.epub", QString(64, 'a'), "/a.epub", "War and Peace",
-          "Leo Tolstoy", started, started + 48 * minute, 48 * minute, "/body/p[1]", "/body/p[9]",
-          "completed" });
+        // The title starts with U+FEFF, stored as UTF-8 bytes. It is text and
+        // must survive the read.
+        { "s1", "book-a", "file:///a.epub", QString(64, 'a'), "/a.epub",
+          QByteArray("\xef\xbb\xbfWar and Peace"), "Leo Tolstoy", started, started + 48 * minute,
+          48 * minute, "/body/p[1]", "/body/p[9]", "completed" });
     for (const auto &name : { QStringLiteral("reading-day:2026-11-13:open-1"),
                               QStringLiteral("reading-day:2026-11-13:open-2"),
                               QStringLiteral("reading-day:2026-11-14:open-2") })
@@ -338,9 +340,14 @@ void storeReadsProfile()
     while (!done && timer.elapsed() < 10000)
         QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
     require(done && ok, "Activity records did not load");
-    require(records.sessions.size() == 1 && records.sessions[0].title == "War and Peace"
+    require(records.sessions.size() == 1
+                    && records.sessions[0].title == QChar(0xfeff) + QStringLiteral("War and Peace")
                     && records.sessions[0].milliseconds == 48 * minute,
-            "The session did not load");
+            qPrintable(QStringLiteral("The session did not load: %1 sessions, title %2 chars")
+                               .arg(records.sessions.size())
+                               .arg(records.sessions.isEmpty()
+                                            ? -1
+                                            : records.sessions[0].title.size())));
     require(records.days.size() == 1 && records.days.value(QDate(2026, 11, 13)) == 10 * minute,
             "The excluded opening's daily totals were counted");
     require(records.percent.value("file:///a.epub") == 22 && records.finished.size() == 1

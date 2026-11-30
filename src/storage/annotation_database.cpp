@@ -2,6 +2,7 @@
 #include "bookmark_store.h"
 #include "highlight_store.h"
 #include "profile_connection.h"
+#include "profile_database.h"
 #include "reader_storage.h"
 #include "support/qt_compat.h"
 #include <QCryptographicHash>
@@ -25,24 +26,6 @@ using storage::profile::Connection;
 using storage::profile::Failure;
 using storage::profile::guarded;
 constexpr int bookmarkKind = 0, highlightKind = 1;
-
-QString utf8Text(const QVariant &value)
-{
-    // Qt 5.2's SQLite TEXT conversion stops at embedded NUL. These columns
-    // are selected as BLOBs from an explicitly checked UTF-8 database.
-    const auto bytes = value.toByteArray();
-    int prefix = 0;
-    while (prefix + 2 < bytes.size() && static_cast<unsigned char>(bytes[prefix]) == 0xef
-           && static_cast<unsigned char>(bytes[prefix + 1]) == 0xbb
-           && static_cast<unsigned char>(bytes[prefix + 2]) == 0xbf)
-        prefix += 3;
-    auto text = QString::fromUtf8(bytes.constData() + prefix, bytes.size() - prefix);
-    // A field has no byte-order header. Preserve every literal initial FEFF
-    // rather than letting a Qt decoder consume it as an encoding signature.
-    if (prefix)
-        text.prepend(QString(prefix / 3, QChar(0xfeff)));
-    return text;
-}
 
 void execute(QSqlQuery &q)
 {
@@ -247,17 +230,17 @@ void putBook(Connection &c, const AnnotationBook &book)
 Highlight readHighlight(const QSqlQuery &q, bool compact = false)
 {
     Highlight h;
-    h.id = utf8Text(q.value(0));
-    h.start = utf8Text(q.value(1));
-    h.end = utf8Text(q.value(2));
-    h.text = utf8Text(q.value(3));
-    h.chapter = utf8Text(q.value(4));
-    h.created = QDateTime::fromString(utf8Text(q.value(5)), Qt::ISODate).toUTC();
-    h.color = utf8Text(q.value(6));
-    h.style = utf8Text(q.value(7));
-    h.note = utf8Text(q.value(8));
-    h.chosenStart = utf8Text(q.value(9));
-    h.chosenEnd = utf8Text(q.value(10));
+    h.id = storage::profileText(q.value(0));
+    h.start = storage::profileText(q.value(1));
+    h.end = storage::profileText(q.value(2));
+    h.text = storage::profileText(q.value(3));
+    h.chapter = storage::profileText(q.value(4));
+    h.created = QDateTime::fromString(storage::profileText(q.value(5)), Qt::ISODate).toUTC();
+    h.color = storage::profileText(q.value(6));
+    h.style = storage::profileText(q.value(7));
+    h.note = storage::profileText(q.value(8));
+    h.chosenStart = storage::profileText(q.value(9));
+    h.chosenEnd = storage::profileText(q.value(10));
     const int startPolicy = q.value(11).toInt(), endPolicy = q.value(12).toInt();
     check((startPolicy == 0 || startPolicy == 1) && (endPolicy == 0 || endPolicy == 1),
           "invalid-database");
@@ -285,7 +268,7 @@ QVector<Highlight> readRows(Connection &c, const QString &key, int kind,
     loaded.revision = list.value(0).toLongLong();
     const int expected = list.value(1).toInt();
     const qint64 bytes = list.value(2).toLongLong();
-    loaded.adoptedFrom = utf8Text(list.value(3));
+    loaded.adoptedFrom = storage::profileText(list.value(3));
     check(loaded.revision >= 0 && expected >= 0 && expected <= 2000 && bytes >= 0
                   && bytes <= limit(kind),
           "invalid-database");
@@ -522,9 +505,9 @@ Source source(Connection &c, const AnnotationBook &book, int kind)
     q.addBindValue(book.key);
     check(q.exec(), "invalid-database");
     while (q.next()) {
-        const auto key = utf8Text(q.value(0));
+        const auto key = storage::profileText(q.value(0));
         migrated.insert(key);
-        if (best.key.isEmpty() && utf8Text(q.value(2)) == book.identity)
+        if (best.key.isEmpty() && storage::profileText(q.value(2)) == book.identity)
             best = { key, {}, q.value(1).toLongLong(), true };
     }
     check(!q.lastError().isValid(), "invalid-database");
@@ -916,14 +899,15 @@ bool AnnotationDatabase::excerpts(const AnnotationBook &book, const QStringList 
             check(query.exec(), "invalid-highlight");
             int received = 0;
             while (query.next()) {
-                const auto id = utf8Text(query.value(0));
+                const auto id = storage::profileText(query.value(0));
                 const int size = state.rowBytes.value(id);
                 check(seen.contains(id) && !fetched.contains(id) && size > 0
                               && query.value(3).toLongLong() == size
                               && query.value(4).toLongLong() <= size,
                       "invalid-highlight");
-                HighlightExcerpt row{ id, utf8Text(query.value(1)), utf8Text(query.value(2)),
-                                      utf8Text(query.value(5)) };
+                HighlightExcerpt row{ id, storage::profileText(query.value(1)),
+                                      storage::profileText(query.value(2)),
+                                      storage::profileText(query.value(5)) };
                 check(!row.text.isEmpty() && row.text.size() <= HighlightStore::maxTextUnits
                               && row.chapter.size() <= 512
                               && row.note.size() <= HighlightStore::maxNoteUnits,

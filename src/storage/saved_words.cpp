@@ -24,12 +24,11 @@ QByteArray utf8(const QString &text)
     return text.isEmpty() ? QByteArray("") : text.toUtf8();
 }
 
-// The columns are selected as BLOBs, as in reading sessions, so embedded NUL
-// characters survive Qt's SQLite TEXT conversion.
+// The columns are selected as BLOBs, so embedded NUL characters and a leading
+// U+FEFF survive.
 QString text(const QVariant &value)
 {
-    const auto bytes = value.toByteArray();
-    return QString::fromUtf8(bytes.constData(), bytes.size());
+    return storage::profileText(value);
 }
 
 constexpr const char *columns =

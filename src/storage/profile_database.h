@@ -3,6 +3,7 @@
 #include <functional>
 
 class QSqlDatabase;
+class QVariant;
 
 namespace kobalt::storage {
 // The profile database stays open on the writer thread while Kobalt runs. See
@@ -15,6 +16,11 @@ namespace kobalt::storage {
 bool profileTransaction(const QString &directory,
                         const std::function<bool(QSqlDatabase &)> &operation,
                         QString *error = nullptr);
+
+// Text from a profile column selected as a BLOB, so that embedded NUL
+// characters survive. A field has no byte-order mark: every leading U+FEFF is
+// text, and a Qt decoder must not consume it as an encoding signature.
+QString profileText(const QVariant &value);
 
 // Waits for waiting writes, then folds the log into the main file, returns it
 // to a rollback journal and closes it. With `keepClosed`, every operation

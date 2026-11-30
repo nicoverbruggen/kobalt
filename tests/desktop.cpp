@@ -6615,6 +6615,35 @@ private slots:
             mark("chapter1", "markEnd");
             QVERIFY(fixture.press("chapter2"));
             QTRY_COMPARE(fixture.state().value("main_page_label").toString(), QString("B1"));
+
+            const struct
+            {
+                const char *option;
+                const char *label;
+            } lowercaseStyles[] = { { "settingsSecondaryNumbers_roman", "i" },
+                                    { "settingsSecondaryNumbers_letters", "a" } };
+
+            for (const auto &style : lowercaseStyles) {
+                if (!fixture.visible("readingMenuSettings"))
+                    QVERIFY(fixture.press("readingPage"));
+                QVERIFY(fixture.press("readingMenuSettings"));
+                QVERIFY(fixture.press("settingsSystem"));
+                QVERIFY(revealSettingsOption(fixture, "settingsSecondaryNumbers"));
+                QVERIFY(fixture.press("settingsSecondaryNumbers"));
+                QVERIFY(fixture.press(style.option));
+                QVERIFY(fixture.press("settingsClose"));
+                QTRY_VERIFY(!fixture.visible("settingsPanel")
+                            && !fixture.state().value("busy").toBool());
+                if (!fixture.visible("navigationChapters"))
+                    QVERIFY(fixture.press("readingPage"));
+                QVERIFY(fixture.press("navigationChapters"));
+                for (const auto *name : { "chapter0Page", "chapter2Page" }) {
+                    QTRY_COMPARE(labelText(fixture, name), QString(style.label));
+                    QCOMPARE(fixture.widget(name)->font().capitalization(), QFont::MixedCase);
+                }
+                QVERIFY(fixture.press("contentsClose"));
+                QTRY_VERIFY(!fixture.visible("contents"));
+            }
         }
     }
 

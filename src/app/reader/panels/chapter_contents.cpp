@@ -24,6 +24,13 @@ namespace contents = ui::metrics::contents;
 namespace chrome = ui::metrics::chrome;
 
 namespace {
+QFont pageCaptionFont()
+{
+    auto font = ui::captionFont();
+    font.setCapitalization(QFont::MixedCase);
+    return font;
+}
+
 class ContentsTitle final : public ui::InterfaceLabel
 {
 public:
@@ -54,6 +61,7 @@ class ChapterRow final : public ui::ListRow
 public:
     explicit ChapterRow(QWidget *parent) : ui::ListRow(parent)
     {
+        trailingLabel()->setFont(pageCaptionFont());
         timer.setInterval(ui::metrics::input::longPressMilliseconds);
         timer.setSingleShot(true);
         connect(&timer, &QTimer::timeout, this, [this] { trigger(); });
@@ -584,19 +592,18 @@ void ChapterContents::redraw()
     for (const auto &item : items)
         rootDepth = qMin(rootDepth, qMax(0, item.depth));
     // Every row reserves the widest page caption, so titles end in one column.
-    int pageWidth = pagesKnown
-            ? ui::interfaceTextWidth(QString::number(lastPage + 1), ui::captionFont())
-            : 0;
+    const auto pageFont = pageCaptionFont();
+    int pageWidth =
+            pagesKnown ? ui::interfaceTextWidth(QString::number(lastPage + 1), pageFont) : 0;
     if (pagesKnown && pageLabel && (useScreens || firstMainPage > 0 || lastMainPage < lastPage))
         for (int row = 0; row < buttons.size(); ++row) {
             const int index = itemIndex(row);
             if (index >= 0 && items[index].page >= 0 && printed.value(row).isEmpty())
-                pageWidth = qMax(
-                        pageWidth,
-                        ui::interfaceTextWidth(pageLabel(items[index].page), ui::captionFont()));
+                pageWidth = qMax(pageWidth,
+                                 ui::interfaceTextWidth(pageLabel(items[index].page), pageFont));
         }
     for (const auto &label : printed)
-        pageWidth = qMax(pageWidth, ui::interfaceTextWidth(label, ui::captionFont()));
+        pageWidth = qMax(pageWidth, ui::interfaceTextWidth(label, pageFont));
     const int digits = qMax(2, int(QString::number(items.size()).size()));
     const int numberWidth = ui::interfaceTextWidth(QString(digits, QChar('0')), ui::captionFont());
     const bool grouped = collapsible

@@ -1,5 +1,6 @@
 #include "stardict.h"
 #include "support/main_thread.h"
+#include "storage/reader_storage.h"
 #include "support/strings.h"
 #include <QFile>
 #include <QDateTime>
@@ -450,11 +451,8 @@ void FolderDictionaries::prepare(const QString &directory, const std::function<b
         QString error;
         if (!StarDict::prepare(info.path(), info.completeBaseName(), &error, cancelled))
             continue;
-        QSaveFile ready(marker);
-        if (ready.open(QIODevice::WriteOnly)) {
-            ready.write(fingerprint);
-            ready.commit();
-        }
+        // Without the marker the folder is only prepared again next time.
+        storage::writeFileAtomically(marker, fingerprint, "dictionary-ready-write");
     }
 }
 

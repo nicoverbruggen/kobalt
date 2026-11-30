@@ -16,7 +16,6 @@
 #include <QHostAddress>
 #include <QJsonArray>
 #include "support/diagnostics.h"
-#include <QSaveFile>
 #include <QTimer>
 #include <QSet>
 #include <QUuid>
@@ -544,14 +543,10 @@ void Client::cancelProbe()
 namespace {
 bool writeAccountFile(const QString &path, const QByteArray &bytes)
 {
-    mainthread::blocking("write KOSync account");
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly))
-        return false;
     // Kobo profiles live on FAT, which cannot enforce Unix owner permissions.
     // Private desktop and Android profiles apply them when supported.
-    file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
-    return file.write(bytes) == bytes.size() && file.commit();
+    return storage::writeFileAtomically(path, bytes, "kosync-account-write",
+                                        QFile::ReadOwner | QFile::WriteOwner);
 }
 
 struct Account

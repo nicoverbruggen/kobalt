@@ -9,7 +9,6 @@
 #include <QJsonDocument>
 #include <QMap>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <algorithm>
 #include <sys/stat.h>
 
@@ -45,9 +44,7 @@ QJsonObject readObject(const QString &path, QString *error)
 
 bool writeObject(const QString &path, const QByteArray &bytes)
 {
-    mainthread::BlockingOperation blockingOperation("bookmark-write");
-    QSaveFile file(path);
-    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
+    return storage::writeFileAtomically(path, bytes, "bookmark-write");
 }
 
 // This derived index is disposable. The book folders remain authoritative.

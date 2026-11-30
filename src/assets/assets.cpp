@@ -1,11 +1,11 @@
 #include "support/diagnostics.h"
 #include "assets.h"
+#include "storage/reader_storage.h"
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QSet>
 #include <QFile>
 #include <QFileInfo>
@@ -131,9 +131,9 @@ void writeVerifiedRecord(const QString &root, const QString &version, const QJso
     QJsonObject record;
     record["version"] = version;
     record["files"] = files;
-    QSaveFile file(verifiedRecordPath(root));
-    if (!file.open(QIODevice::WriteOnly)
-        || file.write(QJsonDocument(record).toJson(QJsonDocument::Compact)) < 0 || !file.commit())
+    if (!storage::writeFileAtomically(verifiedRecordPath(root),
+                                      QJsonDocument(record).toJson(QJsonDocument::Compact),
+                                      "asset-record-write"))
         diagnostic("asset-record-unsaved", {}, DiagnosticSeverity::Warning);
 }
 

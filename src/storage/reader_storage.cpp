@@ -179,16 +179,23 @@ QString Paths::bookState(const QString &identity) const
                          + ".json");
 }
 
-bool writeJson(const QString &path, const QJsonObject &object)
+bool writeFileAtomically(const QString &path, const QByteArray &bytes, const char *operation,
+                         QFileDevice::Permissions permissions)
 {
-    mainthread::BlockingOperation blockingOperation("json-write");
+    mainthread::BlockingOperation blockingOperation(operation);
     QSaveFile file(path);
-    const auto bytes = QJsonDocument(object).toJson();
     if (!file.open(QIODevice::WriteOnly)) {
-        reportDescriptorExhaustion("json-write");
+        reportDescriptorExhaustion(operation);
         return false;
     }
+    if (permissions)
+        file.setPermissions(permissions);
     return file.write(bytes) == bytes.size() && file.commit();
+}
+
+bool writeJson(const QString &path, const QJsonObject &object)
+{
+    return writeFileAtomically(path, QJsonDocument(object).toJson(), "json-write");
 }
 
 JsonRead parseJsonObject(QByteArray bytes)

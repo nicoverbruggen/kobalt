@@ -3,6 +3,8 @@
 #include <QByteArray>
 #include <QString>
 #include <QDateTime>
+#include <QElapsedTimer>
+#include <QThread>
 #include <QDebug>
 #include <QDir>
 #include <QFile>
@@ -11,6 +13,7 @@
 #include <cerrno>
 #include <cstring>
 #include <vector>
+#include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
 
@@ -74,9 +77,13 @@ inline bool runZip(const QString &directory, const QStringList &arguments)
         envp.push_back(variable.data());
     envp.push_back(nullptr);
     posix_spawn_file_actions_t actions;
-    posix_spawn_file_actions_init(&actions);
+    int error = posix_spawn_file_actions_init(&actions);
+    if (error) {
+        qCritical() << "Cannot prepare zip for an EPUB fixture:" << std::strerror(error);
+        return false;
+    }
     const auto workingDirectory = QFile::encodeName(directory);
-    int error = posix_spawn_file_actions_addchdir_np(&actions, workingDirectory.constData());
+    error = posix_spawn_file_actions_addchdir_np(&actions, workingDirectory.constData());
     pid_t child = -1;
     if (!error)
         error = posix_spawn(&child, argv[0], &actions, nullptr, argv.data(), envp.data());
@@ -86,11 +93,25 @@ inline bool runZip(const QString &directory, const QStringList &arguments)
         return false;
     }
     int status = 0;
-    pid_t waited;
-    do
-        waited = waitpid(child, &status, 0);
-    while (waited < 0 && errno == EINTR);
-    if (waited != child || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+    QElapsedTimer timer;
+    timer.start();
+    for (;;) {
+        const auto waited = waitpid(child, &status, WNOHANG);
+        if (waited == child)
+            break;
+        if (waited < 0 && errno != EINTR) {
+            qCritical() << "Cannot wait for fixture zip:" << std::strerror(errno);
+            return false;
+        }
+        if (timer.elapsed() >= 10000) {
+            kill(child, SIGKILL);
+            while (waitpid(child, &status, 0) < 0 && errno == EINTR) { }
+            qCritical() << "Fixture zip timed out";
+            return false;
+        }
+        QThread::msleep(5);
+    }
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
         qCritical() << "Cannot create EPUB fixture: zip ended with status" << status;
         return false;
     }

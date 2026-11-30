@@ -385,7 +385,7 @@ DictionaryResult StarDict::lookup(const QString &word)
     }
     result.received = true;
     result.dictionary = data->name;
-    result.dictionaryId = "downloaded:" + data->id;
+    result.dictionaryId = dictionaryIds::downloaded + data->id;
     result.source = data->source;
     auto number = find(*data->words, data->idx, word.toUtf8());
     if (number < 0 && data->synonyms) {
@@ -478,7 +478,7 @@ FolderDictionaries::FolderDictionaries(QString directory,
                 language = line.mid(5).trimmed();
         }
         const auto relative = QDir(this->directory).relativeFilePath(path.left(path.size() - 4));
-        entries.append({ "folder:" + relative,
+        entries.append({ dictionaryIds::folder + relative,
                          name.isEmpty() ? QFileInfo(path).completeBaseName() : name, language,
                          false });
     }
@@ -502,7 +502,8 @@ bool FolderDictionaries::select(const QString &book, const QString &id, QString 
         if (entry.id != id)
             continue;
         if (activeId != id) {
-            const QFileInfo file(QDir(directory).filePath(id.mid(7)));
+            const QFileInfo file(QDir(directory).filePath(
+                    dictionaryIds::withoutPrefix(id, dictionaryIds::folder)));
             auto dictionary = std::make_unique<StarDict>();
             if (!dictionary->open(file.path(), file.fileName(), error))
                 return false;
@@ -526,7 +527,7 @@ DictionaryResult FolderDictionaries::lookup(const QString &book, const QString &
     QString error;
     const auto available = choices();
     const auto id = selected.value(book, available.isEmpty() ? QString() : available.first().id);
-    if (fallback && !id.startsWith("folder:"))
+    if (fallback && !dictionaryIds::has(id, dictionaryIds::folder))
         return fallback->lookup(book, word);
     if (!select(book, id, &error)) {
         result.error = error;

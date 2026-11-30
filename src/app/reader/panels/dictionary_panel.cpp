@@ -305,7 +305,7 @@ void DictionaryPanel::open(const QString &word, const DictionaryResult &result,
                                       : strings::get("dictionary_panel.try_another_word"))
                           .toHtmlEscaped()
                 + "</p>";
-    const bool downloaded = result.dictionaryId.startsWith("downloaded:");
+    const bool downloaded = dictionaryIds::has(result.dictionaryId, dictionaryIds::downloaded);
     sourceText = downloaded && !result.source.isEmpty()
             ? strings::get("dictionary_panel.dictionary_sources")
                       .arg(QTextDocumentFragment::fromHtml(result.source).toPlainText())

@@ -260,7 +260,7 @@ QVector<DictionaryChoice> DictionaryManager::choices() const
     QVector<DictionaryChoice> current, other;
     for (const auto &entry : orderedCatalog(catalog()))
         if (installed(entry.id)) {
-            const DictionaryChoice choice{ "downloaded:" + entry.id, entry.name,
+            const DictionaryChoice choice{ dictionaryIds::downloaded + entry.id, entry.name,
                                            normalizeLanguage(entry.language), false };
             (choice.language == data->language ? current : other).append(choice);
         }
@@ -275,8 +275,8 @@ QVector<DictionaryChoice> DictionaryManager::choices() const
 
 bool DictionaryManager::select(const QString &book, const QString &id, QString *error)
 {
-    if (id.startsWith("downloaded:")) {
-        const auto pair = id.mid(11);
+    if (dictionaryIds::has(id, dictionaryIds::downloaded)) {
+        const auto pair = dictionaryIds::withoutPrefix(id, dictionaryIds::downloaded);
         if (!installed(pair))
             return fail(error, strings::get("dictionaries.this_dictionary_is_not_installed"));
         if (data->activeId != pair) {
@@ -309,7 +309,7 @@ DictionaryResult DictionaryManager::lookup(const QString &book, const QString &w
     if (id.isEmpty())
         return data->fallback->lookup(book, word);
     QString error;
-    if (!id.startsWith("downloaded:")) {
+    if (!dictionaryIds::has(id, dictionaryIds::downloaded)) {
         if (!data->fallback->select(book, id, &error)) {
             DictionaryResult result;
             result.word = word;
@@ -326,7 +326,7 @@ DictionaryResult DictionaryManager::lookup(const QString &book, const QString &w
                 }
         return result;
     }
-    const auto pair = id.mid(11);
+    const auto pair = dictionaryIds::withoutPrefix(id, dictionaryIds::downloaded);
     if (data->activeId != pair) {
         auto active = std::make_unique<StarDict>();
         if (!active->open(folder(data->root, pair), pair, &error)) {
@@ -409,9 +409,9 @@ qint64 DictionaryManager::availableBytes() const
 QString DictionaryManager::selectedDictionary(const QString &book) const
 {
     const auto selected = data->selected.value(book);
-    if (!selected.startsWith("downloaded:"))
+    if (!dictionaryIds::has(selected, dictionaryIds::downloaded))
         return {};
-    const auto id = selected.mid(11);
+    const auto id = dictionaryIds::withoutPrefix(selected, dictionaryIds::downloaded);
     return installed(id) ? id : QString();
 }
 
@@ -493,7 +493,7 @@ bool DictionaryManager::remove(const QString &id, QString *error)
         removal->deleteLater();
         if (removed)
             for (auto it = data->selected.begin(); it != data->selected.end();) {
-                if (it.value() == "downloaded:" + id)
+                if (it.value() == dictionaryIds::downloaded + id)
                     it = data->selected.erase(it);
                 else
                     ++it;

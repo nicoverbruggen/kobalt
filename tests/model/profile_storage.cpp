@@ -4,6 +4,7 @@
 #include "storage/reading_history.h"
 #include "storage/bookmark_store.h"
 #include "reading/sleep_screen.h"
+#include "reading/reading_progress.h"
 #include "reading/rendering_mode.h"
 #ifndef KOBALT_TEST_NO_LIBRARY
 #  include "library/library_index.h"
@@ -284,6 +285,29 @@ int main(int argc, char **argv)
                     && storage::writeBookCheckpoint(paths, identity, selected)
                     && storage::readBookState(paths, identity).object == edited,
             "A stale position snapshot restored a cleared dictionary choice");
+    {
+        // A native unread reset is the exception: the reader's record
+        // replaces the stored one, so the choice comes from the reader's record.
+        const ReadingProgress reading{ identity, "native-position", 1000, 1, true };
+        auto stored = edited;
+        stored["dictionary_id"] = "chosen";
+        stored["nickel_progress"] = reading.json();
+        require(storage::writeBookState(paths, identity, stored),
+                "Save a book in progress with a dictionary choice");
+        auto unread = reading;
+        unread.status = 0;
+        unread.location.clear();
+        unread.modified = 0;
+        auto reset = qt::object({ { "book", identity }, { "nickel_progress", unread.json() } });
+        require(storage::writeBookCheckpoint(paths, identity, reset)
+                        && storage::readBookState(paths, identity).object == reset,
+                "An unread reset kept the stored dictionary choice over the reader's record");
+        require(storage::writeBookState(paths, identity, stored), "Restore the book in progress");
+        reset["dictionary_id"] = "chosen";
+        require(storage::writeBookCheckpoint(paths, identity, reset)
+                        && storage::readBookState(paths, identity).object == reset,
+                "An unread reset lost the reader's dictionary choice");
+    }
     require(storage::writeBookState(paths, identity, qt::object({ { "book", identity } }))
                     && storage::readBookState(paths, identity).object
                             == qt::object({ { "book", identity } }),

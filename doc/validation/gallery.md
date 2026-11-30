@@ -10,6 +10,8 @@ Gallery workers run in separate processes with isolated profiles and temporary f
 
 The light gallery, the full gallery and a scene-filtered run have separate output directories. A scene-filtered run writes to `build/screenshots/mac-scenes/`. `KOBALT_GALLERY_SCENE` names gallery cards, which are the `screen` field of each manifest entry, and captures all their pages in every size and theme. The full gallery's manifest records the case that captured each image, so the filter runs only those cases, and each worker stops after its last selected scene. Run the full gallery once before the first filtered run, and again after a change that moves a scene to another case. `KOBALT_GALLERY_CASE` runs named gallery cases instead. A filtered run does not replace the full gallery. No gallery captures Android device screens.
 
+To capture a new screenshot case before the full gallery has a scene index for it, name the case: `KOBALT_GALLERY_CASE=pressFeedback cmake --build --preset mac-screenshots`. The value is a comma-separated list of screenshot case names. An unknown name fails the run. The gallery workers capture every device and theme row of those cases into `build/screenshots/mac-cases/`, with the same capture, checksum and HTML generation as the full gallery, and leave the full gallery as it is. Case selection cannot be combined with scene selection or the light gallery.
+
 ## Viewports
 
 All scenes render the production reader or Library widget directly, without the desktop preview or a device frame. Six-inch images are 1072 × 1448 pixels and seven-inch images are 1264 × 1680 pixels, transposed for landscape. The six-inch landscape viewport is 1448 × 1072 pixels. PNG density metadata and manifest entries record 300 PPI.

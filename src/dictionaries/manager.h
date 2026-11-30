@@ -56,6 +56,9 @@ public:
     void setLanguage(const QString &language);
     void download(const QString &id);
     void cancel();
+    // Starts deleting an installed dictionary on a worker thread. It stops
+    // counting as installed at once, and `changed` follows when the files are
+    // gone or the deletion failed. False when the deletion cannot start.
     bool remove(const QString &id, QString *error);
     // Also used by offline installer tests; the ZIP must match the supplied digest.
     static bool installArchive(const QString &directory, const DownloadDictionary &entry,

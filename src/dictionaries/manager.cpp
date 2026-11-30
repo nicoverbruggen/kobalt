@@ -164,6 +164,21 @@ public:
         result = strings::get("dictionaries.download_cancelled");
     }
 };
+
+// Deletes an installed dictionary off the main thread. A large dictionary on
+// a slow SD card takes a while to delete.
+class RemoveJob final : public QThread
+{
+public:
+    QString directory;
+    bool removed = false;
+
+    void run() override
+    {
+        mainthread::blocking("dictionary removal");
+        removed = QDir(directory).removeRecursively();
+    }
+};
 } // namespace
 
 struct DictionaryManager::Data
@@ -175,6 +190,8 @@ struct DictionaryManager::Data
     QHash<QString, QString> selected;
     NetworkFactory network;
     InstallJob *job = nullptr;
+    // Dictionaries being deleted. They no longer count as installed.
+    QHash<QString, RemoveJob *> removals;
     qint64 bytes = 0;
     bool installing = false;
     DownloadDictionary entry;
@@ -196,6 +213,11 @@ DictionaryManager::~DictionaryManager()
         mainthread::blocking("dictionary download shutdown");
         data->job->wait();
         delete data->job;
+    }
+    for (auto *removal : data->removals.values()) {
+        mainthread::blocking("dictionary removal shutdown");
+        removal->wait();
+        delete removal;
     }
 }
 
@@ -224,7 +246,7 @@ QVector<DownloadDictionary> DictionaryManager::catalog()
 
 bool DictionaryManager::installed(const QString &id) const
 {
-    if (!validId(id))
+    if (!validId(id) || data->removals.contains(id))
         return false;
     const auto directory = folder(data->root, id);
     const QFileInfo info(directory);
@@ -403,7 +425,7 @@ void DictionaryManager::cancel()
 
 void DictionaryManager::download(const QString &id)
 {
-    if (busy() || installed(id))
+    if (busy() || installed(id) || data->removals.contains(id))
         return;
     DownloadDictionary entry;
     for (const auto &candidate : catalog())
@@ -462,16 +484,26 @@ bool DictionaryManager::remove(const QString &id, QString *error)
         data->active.reset();
         data->activeId.clear();
     }
-    if (!QDir(folder(data->root, id)).removeRecursively())
-        return fail(error, strings::get("dictionaries.cannot_remove_this_dictionary"));
-    for (auto it = data->selected.begin(); it != data->selected.end();) {
-        if (it.value() == "downloaded:" + id)
-            it = data->selected.erase(it);
-        else
-            ++it;
-    }
-    if (!busy())
-        data->message = strings::get("dictionaries.dictionary_removed");
+    auto *removal = new RemoveJob;
+    removal->directory = folder(data->root, id);
+    data->removals.insert(id, removal);
+    connect(removal, &QThread::finished, this, [this, id, removal] {
+        data->removals.remove(id);
+        const bool removed = removal->removed;
+        removal->deleteLater();
+        if (removed)
+            for (auto it = data->selected.begin(); it != data->selected.end();) {
+                if (it.value() == "downloaded:" + id)
+                    it = data->selected.erase(it);
+                else
+                    ++it;
+            }
+        if (!busy())
+            data->message = removed ? strings::get("dictionaries.dictionary_removed")
+                                    : strings::get("dictionaries.cannot_remove_this_dictionary");
+        emit changed();
+    });
+    removal->start();
     emit changed();
     return true;
 }

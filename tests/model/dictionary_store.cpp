@@ -5,7 +5,9 @@
 #include "support/strings.h"
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QElapsedTimer>
 #include <QEventLoop>
+#include <QFileInfo>
 #include <QThread>
 #include <atomic>
 #include <cstring>
@@ -728,7 +730,34 @@ int main(int argc, char **argv)
         require(manager.lookup("book", "cat").html.toUtf8() == first,
                 "new manager chooses automatically without a saved selection");
         require(!manager.remove("../elsewhere", &error), "unsafe remove");
-        require(manager.remove("en-en", &error), "remove");
+        // Removing deletes files on a worker thread. A screen that takes input
+        // on the main thread does not wait for the deletion.
+        QStringList violations;
+        mainthread::setViolationHandler(
+                [&](const char *operation) { violations.append(QString::fromLatin1(operation)); });
+        bool removed = false;
+        QObject::connect(&manager, &DictionaryManager::changed,
+                         [&] { removed = !QFileInfo::exists(root + "/en-en"); });
+        {
+            mainthread::Interaction screen([] { return true; });
+            require(manager.remove("en-en", &error), "remove");
+        }
+        mainthread::setViolationHandler({});
+        require(violations.isEmpty(),
+                qPrintable("Removing a dictionary blocked the main thread: "
+                           + violations.join(", ")));
+        // The result is queued back to the main thread, so it cannot arrive
+        // before remove() returns.
+        require(manager.status() != strings::get("dictionaries.dictionary_removed"),
+                "The dictionary was removed on the main thread");
+        require(!manager.installed("en-en") && !manager.remove("en-en", &error),
+                "A dictionary being removed still counted as installed");
+        QElapsedTimer timer;
+        timer.start();
+        while (!removed && timer.elapsed() < 10000)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        require(removed && manager.status() == strings::get("dictionaries.dictionary_removed"),
+                "The removal did not finish and report back");
         require(manager.choices().isEmpty() && !manager.installed("en-en"), "removed catalog");
         require(manager.installedSizes().isEmpty() && manager.selectedDictionary("book").isEmpty(),
                 "removed dictionary has no storage or default badge");

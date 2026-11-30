@@ -116,7 +116,6 @@ ReadingBook::ReadingBook(std::unique_ptr<ReaderSession> session, QString statePa
     // isValid() is not reliable until the timer is invalidated or started.
     progressPoll.invalidate();
     activeReading.invalidate();
-    speedSaved.invalidate();
     activitySaved.start();
     activityFailed.invalidate();
     appearanceFailed.invalidate();
@@ -147,7 +146,7 @@ ReadingBook::~ReadingBook()
         if (history)
             stopReading();
         else
-            saveSpeed(true);
+            saveSpeed();
     }
     ++activityGeneration;
     ++appearanceGeneration;
@@ -374,7 +373,7 @@ void ReadingBook::stopReading(bool background, bool nativeAllowed)
     if (speed) {
         speed->pause();
         if (!background)
-            saveSpeed(true);
+            saveSpeed();
     }
 }
 
@@ -634,43 +633,22 @@ void ReadingBook::appearanceCheckpointSaved(const QJsonObject &state)
     appearanceFailed.invalidate();
 }
 
-void ReadingBook::saveSpeed(bool force, bool background)
+void ReadingBook::saveSpeed()
 {
-    if (!speed || !speed->dirty()
-        || (!force && speedSaved.isValid() && speedSaved.elapsed() < 60000)) {
+    if (!speed || !speed->dirty())
         return;
-    }
-    speedSaved.start();
     if (!speedWriter)
         speedWriter = std::make_unique<storage::RecordWriter>();
     const auto state = speed->state();
-    const auto write = [directory = paths_.directory, path = paths_.readingSpeed(), state] {
-        // Rewritten every minute while reading; a checkpoint syncs it.
-        storage::RoutineWrites routine;
-        return storage::writeRecord(directory, "reading-speed", path, state);
-    };
-    const auto finished = [this, state](bool saved) {
-        // Reading can change the pace while the write runs. Only the written
-        // state is saved.
-        if (saved && speed->state() == state)
-            speed->saved();
-        else if (!saved)
-            diagnostic("reading-speed-unsaved", {}, DiagnosticSeverity::Error);
-    };
-    if (!background) {
-        finished(speedWriter->writeNow(write));
-        return;
-    }
-    const std::weak_ptr<ReadingBook *> guard = alive;
-    speedWriter->post(write, [guard, finished](bool saved) {
-        kobalt::qt::invoke(
-                QCoreApplication::instance(),
-                [guard, finished, saved] {
-                    if (guard.lock())
-                        finished(saved);
-                },
-                Qt::QueuedConnection);
-    });
+    const bool saved = speedWriter->writeNow(
+            [directory = paths_.directory, path = paths_.readingSpeed(), state] {
+                storage::RoutineWrites routine;
+                return storage::writeRecord(directory, "reading-speed", path, state);
+            });
+    if (saved)
+        speed->saved();
+    else
+        diagnostic("reading-speed-unsaved", {}, DiagnosticSeverity::Error);
 }
 
 QString ReadingBook::readingDay() const

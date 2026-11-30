@@ -236,8 +236,9 @@ private:
                                std::function<void(bool)> done);
     bool closeCheckpointPending = false;
     ReadingActivity readingActivity() const;
-    // `background` queues the write instead of waiting for it.
-    void saveSpeed(bool force = false, bool background = false);
+    // Writes a changed reading speed and waits for it. Reading saves it with
+    // the activity; this covers stopping and closing.
+    void saveSpeed();
     std::unique_ptr<ReaderSession> session_;
     QString statePath, identity_, sourceKey_;
     storage::Paths paths_;
@@ -259,7 +260,6 @@ private:
     ReadingPace pace_;
     std::unique_ptr<ReadingSpeed> speed;
     std::unique_ptr<ReadingHistory> history;
-    QElapsedTimer speedSaved;
     NativeSaveResult nativeWriteback;
     QJsonObject nativeFailure;
     QString acceptedFinishedAnchor;

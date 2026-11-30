@@ -15,7 +15,7 @@ namespace {
 // The advance of one character in units of the font size. These are typical
 // values for a book face, not measurements of the reading font. Real glyph
 // advances were measured and were not more precise once the model weights
-// were fitted; see doc/engines/migration.md.
+// were fitted; see doc/engines/page-estimate.md.
 float advance(char32_t c)
 {
     if (c == U' ')

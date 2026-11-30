@@ -197,7 +197,7 @@ struct PageEstimateModel
     double weight[PageEstimateFeatures::Count] = {};
 
     double lines(const PageEstimateFeatures &features) const;
-    // The weights fitted on the reference books. See doc/engines/migration.md.
+    // The weights fitted on the reference books. See doc/engines/page-estimate.md.
     static PageEstimateModel reference();
     // How many lines of evidence the reference weights count as, for each
     // weight, when the open book corrects them.

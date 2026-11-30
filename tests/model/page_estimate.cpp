@@ -3405,7 +3405,7 @@ public:
 
 // The chapter mode survey of one book: what a reader sees in chapter mode,
 // compared with a layout of the whole book on a six-inch page. It is the
-// acceptance check for the rough page numbers; doc/engines/migration.md
+// acceptance check for the rough page numbers; doc/engines/page-estimate.md
 // describes how to run it on a folder of books.
 //
 // The book is read forward page by page from the start, as the reader does,

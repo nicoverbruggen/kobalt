@@ -13,7 +13,7 @@ These rules keep Kobalt's Markdown accurate and easy to scan, and stop docs from
 | `doc/reader.md` and `doc/reader/<area>.md` | Reader behavior, controls and feature rules, by area. |
 | `doc/storage.md` and `doc/storage/<area>.md` | Saved-data formats, settings and book-state keys, SQLite and journal rules, migrations and caches. |
 | `doc/validation.md` and `doc/validation/<area>.md` | Validation commands, guards, fixtures, switches, diagnostics and known gaps, by area. |
-| `doc/engines.md` and `doc/engines/` | Blaze architecture and Hybrid performance rules. Mark plans from before Blaze as historical. |
+| `doc/engines.md` and `doc/engines/` | Blaze architecture, Hybrid performance rules, shared locations and the page estimate. Describe the current engine. Plans that the code has replaced stay in Git history, not in `doc/`. |
 | `doc/release-evaluation.md`, `doc/screen-review.md`, `doc/device-benchmarks.md` | The evaluation harness, the screen review tool and real-device benchmarks. |
 
 All Markdown stays in `doc/`, except the root `README.md`, `AGENTS.md` and `src/engine/blaze/UPSTREAM.md`. `UPSTREAM.md` explains Blaze's changes to CREngine maintainers, who read it without the rest of Kobalt's docs. It stays with the engine source so that it is part of the fork.

@@ -16,9 +16,17 @@ The Rendering engine setting selects how Blaze lays out the book.
 
 Some content needs whole-book layout even in chapter mode, including linked footnotes when the reader shows them below the text. See [reader settings](reader/settings.md), [navigation](reader/navigation.md) and [layout validation](validation/layout.md).
 
+## Engine docs
+
+| File | Covers |
+| --- | --- |
+| [Blaze source and provenance](engines/blaze.md) | The fork, licenses, upstream changes, extensions and cache compatibility |
+| [Shared locations](engines/locations.md) | The engine-independent position format and its conversion in Blaze |
+| [Page estimate](engines/page-estimate.md) | The page map of chapter mode, its accuracy and cost, and Fast mode behavior |
+
 ## Hybrid on Kobo
 
-Most Kobo models use one processor core, including the Clara BW. KOReader’s device table marks only the Elipsa, the Sage, the Elipsa 2E, the Libra Colour and the Clara Colour as multi-core. On one core, the reader window, the engine worker and the whole-book build share that core with each other and with Nickel. A Kobo is about 25 to 40 times slower than the Mac for layout work (see [Cost](engines/migration.md#cost)). Hybrid stays fast on these devices because of the rules below. Keep them when you change Blaze, its adapter or the reading session.
+Most Kobo models use one processor core, including the Clara BW. KOReader’s device table marks only the Elipsa, the Sage, the Elipsa 2E, the Libra Colour and the Clara Colour as multi-core. On one core, the reader window, the engine worker and the whole-book build share that core with each other and with Nickel. A Kobo is about 25 to 40 times slower than the Mac for layout work (see [Cost](engines/page-estimate.md#cost)). Hybrid stays fast on these devices because of the rules below. Keep them when you change Blaze, its adapter or the reading session.
 
 ### The reader comes first
 
@@ -44,7 +52,7 @@ Most Kobo models use one processor core, including the Clara BW. KOReader’s de
 ### Start from what is already known
 
 - Before it measures, Hybrid tries the whole book from the parsed-book cache. That needs no parsing and has the real pages. Without a cache file the try ends at once.
-- The `page_estimate` record keeps the real pages of each spine item for the settings of chapter mode, so a book that opens again shows its counts at once. After an appearance change, the slices keep the opening slice size, so that the saved record still fits. See [Saved](engines/migration.md#saved).
+- The `page_estimate` record keeps the real pages of each spine item for the settings of chapter mode, so a book that opens again shows its counts at once. After an appearance change, the slices keep the opening slice size, so that the saved record still fits. See [Page estimate](engines/page-estimate.md#saved).
 - The engine has room for 16 documents. The whole-book build goes on only while three are free. It drops the kept units first, and without room it waits for a later idle moment.
 
 ### Repaint only for a visible change
@@ -67,4 +75,4 @@ Nickel's event thread runs with idle priority (`SCHED_IDLE`). While Kobalt keeps
 
 Blaze was imported from the local `koblaze` revision `6d3946edf08ef69afe19a3c457b88af126ae64aa`. Its upstream base is `koreader/crengine` at `4ce1aed17e9d7852e047e0b9b0bf6a637486fd97`. It also includes later upstream changes, up to the revision that [Bringing in upstream changes](engines/blaze.md#bringing-in-upstream-changes) records. Changes since the import are in Kobalt’s Git history.
 
-The original audit also examined Crosspoint at `0333cbbe4649f80afafe83061bf1afe9fd372fcf`. The [dependency inventory](engines/inventory.md), [compatibility comparison](engines/compatibility.md), [proposed contract](engines/contract.md) and [migration plan](engines/migration.md) record the design work that preceded Blaze. Kobalt ships Blaze as its only engine.
+Kobalt ships Blaze as its only engine. The design work that preceded Blaze, including a comparison with Crosspoint, is in Git history. The last version of those plans is at commit `203584c2`, in `doc/engines/`.

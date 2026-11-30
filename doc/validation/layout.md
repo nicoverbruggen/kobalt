@@ -56,7 +56,7 @@ Chapter slices also compare every page start and image against the whole book wh
 
 ## Shared locations and the engine interface
 
-`engine.location-round-trip` opens the real EPUB fixtures in `tests/fixtures`. For sampled text nodes of each spine item it converts three CREngine positions to a shared location and back, and requires the same place in the text. It also parses the source XHTML and requires the same element name and the same counted text at each location path. To report on other books, run `kobalt-location-round-trip-tests FOLDER` with `QT_QPA_PLATFORM=minimal`; it prints one line for each EPUB in the folder and requires nothing. See [the location format](../engines/contract.md#location-format).
+`engine.location-round-trip` opens the real EPUB fixtures in `tests/fixtures`. For sampled text nodes of each spine item it converts three CREngine positions to a shared location and back, and requires the same place in the text. It also parses the source XHTML and requires the same element name and the same counted text at each location path. To report on other books, run `kobalt-location-round-trip-tests FOLDER` with `QT_QPA_PLATFORM=minimal`; it prints one line for each EPUB in the folder and requires nothing. See [Shared locations](../engines/locations.md).
 
 `engine.engine-contract` checks each state of an engine query and that a value of another layout is not current. Through the engine interface it then requires that the whole-book engine reports exact book and chapter pages on every page, and a new layout generation after a font size change. It has no engine that leaves chapters without layout yet.
 

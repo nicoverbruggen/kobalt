@@ -24,7 +24,17 @@ Captures are sorted before the manifest is written, then checked for completenes
 
 ## Viewer
 
-The gallery page shows one card per screen. Paginated captures share a card, and size and theme controls change the variant on the existing cards. It starts with six-inch light images at 300 PPI. The viewer shows device frames by default: a six-inch Kobo Clara and a seven-inch Kobo Libra. Frames change only the HTML presentation. The manifest keeps the individual files and variant metadata for automated comparisons: `scene` identifies the raw capture, and `screen` and `capture_page` group its card and pages. In the viewer, Left and Right move through the filtered captures, Space switches themes and Escape closes the viewer.
+Open `index.html` in the output directory, for example `build/screenshots/mac/index.html`. The page embeds every image and works without the adjacent PNGs.
+
+- The gallery page shows one card per screen. Paginated captures share a card, and size and theme controls change the variant on the existing cards. It starts with six-inch light images at 300 PPI.
+- The full gallery captures six-inch and seven-inch portrait, the phone and six-inch landscape, in both themes. E-reader sizes also have a light capture with 150% interface text. The phone supports 100% interface text only.
+- Filter sections or search with several words. Reset filters appears when a filter, size or variant differs from the defaults.
+- The sidebar lists the filtered screens by group, the same as in [Screen review](../screen-review.md). It marks the first screen in view, and the viewer has its own sidebar that marks the current screen. The sidebar stays open or closed between visits.
+- The viewer shows device frames by default: a six-inch Kobo Clara and a seven-inch Kobo Libra. Frames change only the HTML presentation. Turning a frame off shows the same raw image.
+- In the viewer, Left and Right move through the filtered captures, Space switches themes and Escape closes the viewer. The 150% text control holds the theme until it is turned off.
+- Capture details show the filename, dimensions, checksum and a raw PNG download.
+- `manifest.json` lists image dimensions and SHA-256 checksums, Qt and application versions, source commit, modified status and fixture checksum. `scene` identifies the raw capture, and `screen` and `capture_page` group its card and pages.
+- The checks do not compare screenshots against golden images. Inspect the generated images before judging visual correctness.
 
 ## Fixtures
 

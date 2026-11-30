@@ -55,6 +55,17 @@ bool skipsLayoutMemory(storage::ReadStatus status)
                DiagnosticSeverity::Warning);
     return true;
 }
+
+// The book record without the layout and margins, which live in the reader
+// preferences instead.
+QJsonObject withoutAppearance(QJsonObject record)
+{
+    for (const auto *key : appearance::layoutKeys)
+        record.remove(key);
+    for (const auto *key : appearance::marginKeys)
+        record.remove(key);
+    return record;
+}
 } // namespace
 
 ReadingBook::ReadingBook(std::unique_ptr<ReaderSession> session, QString statePath,
@@ -413,11 +424,7 @@ void ReadingBook::saveReadingActivity(bool durable)
     retryAppearanceSave();
     auto save = std::make_shared<ActivitySave>();
     save->checkpoint = persistedCheckpoint(checkpointState());
-    save->persisted = save->checkpoint;
-    for (const auto *key : appearance::layoutKeys)
-        save->persisted.remove(key);
-    for (const auto *key : appearance::marginKeys)
-        save->persisted.remove(key);
+    save->persisted = withoutAppearance(save->checkpoint);
     if (speed && speed->dirty())
         save->speed = speed->state();
     if (history) {
@@ -881,11 +888,7 @@ void ReadingBook::saveDictionaryChoice(const QString &id, std::function<void(boo
         done(true);
         return;
     }
-    auto checkpoint = persistedCheckpoint(checkpointState());
-    for (const auto *key : appearance::layoutKeys)
-        checkpoint.remove(key);
-    for (const auto *key : appearance::marginKeys)
-        checkpoint.remove(key);
+    auto checkpoint = withoutAppearance(persistedCheckpoint(checkpointState()));
     if (id.isEmpty())
         checkpoint.remove("dictionary_id");
     else
@@ -1095,11 +1098,7 @@ bool ReadingBook::checkpoint(QJsonObject *snapshot, bool background, quint64 epo
     if (background && (checkpoint == pendingCheckpoint || checkpoint == savedCheckpoint))
         return true;
     const auto request = beginCheckpoint();
-    auto persisted = checkpoint;
-    for (const auto *key : appearance::layoutKeys)
-        persisted.remove(key);
-    for (const auto *key : appearance::marginKeys)
-        persisted.remove(key);
+    const auto persisted = withoutAppearance(checkpoint);
     // A background checkpoint runs while a tap can turn the page, so all of
     // its storage work runs on the writer thread: the first write of an
     // opening can import legacy files. Appearance changes save separately.
@@ -1211,11 +1210,7 @@ void ReadingBook::checkpointForClose(std::function<void(bool)> done, quint64 epo
     closeCheckpointPending = true;
     const auto state = checkpointState();
     const auto checkpoint = persistedCheckpoint(state);
-    auto persisted = checkpoint;
-    for (const auto *key : appearance::layoutKeys)
-        persisted.remove(key);
-    for (const auto *key : appearance::marginKeys)
-        persisted.remove(key);
+    const auto persisted = withoutAppearance(checkpoint);
     const bool rememberAppearance = !session_->temporaryTypography();
     const bool writeSpeed = speed && speed->dirty();
     const auto speedState = writeSpeed ? speed->state() : QJsonObject();

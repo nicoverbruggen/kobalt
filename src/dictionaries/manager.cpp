@@ -192,6 +192,10 @@ struct DictionaryManager::Data
     InstallJob *job = nullptr;
     // Dictionaries being deleted. They no longer count as installed.
     QHash<QString, RemoveJob *> removals;
+    // Which ids are installed, read from disk once each. Only this manager
+    // installs and removes dictionaries while it runs, so a finished download
+    // or removal clears it.
+    mutable QHash<QString, bool> installed;
     qint64 bytes = 0;
     bool installing = false;
     DownloadDictionary entry;
@@ -221,7 +225,8 @@ DictionaryManager::~DictionaryManager()
     }
 }
 
-QVector<DownloadDictionary> DictionaryManager::catalog()
+namespace {
+QVector<DownloadDictionary> parseCatalog()
 {
     QVector<DownloadDictionary> entries;
     for (const auto &value :
@@ -244,21 +249,40 @@ QVector<DownloadDictionary> DictionaryManager::catalog()
     return entries;
 }
 
+// The catalog in display order. Sorting compares language names, so it runs once.
+const QVector<DownloadDictionary> &orderedEntries()
+{
+    static const auto entries = DictionaryManager::orderedCatalog(DictionaryManager::catalog());
+    return entries;
+}
+} // namespace
+
+QVector<DownloadDictionary> DictionaryManager::catalog()
+{
+    // The catalog is compiled in, so it is parsed once.
+    static const auto entries = parseCatalog();
+    return entries;
+}
+
 bool DictionaryManager::installed(const QString &id) const
 {
     if (!validId(id) || data->removals.contains(id))
         return false;
+    const auto known = data->installed.constFind(id);
+    if (known != data->installed.constEnd())
+        return known.value();
     const auto directory = folder(data->root, id);
     const QFileInfo info(directory);
-    if (info.isSymLink() || !info.isDir())
-        return false;
-    return storage::readJson(folder(directory, "installed.json"))["id"].toString() == id;
+    const bool present = !info.isSymLink() && info.isDir()
+            && storage::readJson(folder(directory, "installed.json"))["id"].toString() == id;
+    data->installed.insert(id, present);
+    return present;
 }
 
 QVector<DictionaryChoice> DictionaryManager::choices() const
 {
     QVector<DictionaryChoice> current, other;
-    for (const auto &entry : orderedCatalog(catalog()))
+    for (const auto &entry : orderedEntries())
         if (installed(entry.id)) {
             const DictionaryChoice choice{ dictionaryIds::downloaded + entry.id, entry.name,
                                            normalizeLanguage(entry.language), false };
@@ -467,6 +491,7 @@ void DictionaryManager::download(const QString &id)
         data->message = job->result;
         data->result = job->outcome;
         data->job = nullptr;
+        data->installed.clear();
         job->deleteLater();
         emit changed();
     });
@@ -489,6 +514,7 @@ bool DictionaryManager::remove(const QString &id, QString *error)
     data->removals.insert(id, removal);
     connect(removal, &QThread::finished, this, [this, id, removal] {
         data->removals.remove(id);
+        data->installed.clear();
         const bool removed = removal->removed;
         removal->deleteLater();
         if (removed)

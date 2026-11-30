@@ -10760,6 +10760,20 @@ ldomXPointer ldomDocument::createXPointer( lvPoint pt, int direction, bool stric
         startNode = getRootNode();
     }
     ldomNode * finalNode = startNode->elementFromPoint( pt, direction );
+    // Blaze: the exact walk can miss vertical text beyond a stored box's
+    // horizontal width. Find the block by column offset and let the strict
+    // test below check the formatted inline extent.
+    if ( (!finalNode || finalNode->getRendMethod() != erm_final) && !fromNode
+            && direction == PT_DIR_EXACT && strictBounds && pt.x < getPageHeight() ) {
+        ldomNode * candidate = startNode->elementFromPoint( pt, PT_DIR_SCAN_FORWARD );
+        if ( candidate && candidate->getRendMethod() == erm_final
+                && css_wm_is_vertical(resolveSelectionWritingMode(candidate)) ) {
+            lvRect box;
+            candidate->getAbsRect( box );
+            if ( pt.x >= box.left && pt.y >= box.top && pt.y < box.bottom )
+                finalNode = candidate;
+        }
+    }
     if ( fromNode )
         pt = orig_pt; // restore orig pt
     if ( !finalNode ) {
@@ -10990,7 +11004,11 @@ ldomXPointer ldomDocument::createXPointer( lvPoint pt, int direction, bool stric
         // frmline->x is text indentation (+ possibly leading space if text
         // centered or right aligned)
         if (strictBounds) {
-            if (x < 0 || x > frmline->width) { // pt is before or after formatted text: nothing there
+            // Blaze: a vertical line's width can hold the column thickness.
+            // Its inline end measures the formatted text along the column.
+            const int inlineWidth = css_wm_is_vertical(txtform->GetWritingMode())
+                ? frmline->inline_end - frmline->x : frmline->width;
+            if (x < 0 || x > inlineWidth) { // pt is before or after formatted text: nothing there
                 return ptr;
             }
         }

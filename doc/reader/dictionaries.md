@@ -1,7 +1,7 @@
 # Dictionaries
 
 - Hold a word for 500 ms to look it up in an installed dictionary. The definition opens in a sheet across the screen, on the half away from the word. On a screen shorter than 3.4 inches, the sheet grows to up to 62% of the height so a definition has room, but it never covers the word.
-- Dictionary lookup accepts individual Han characters in Chinese and Japanese text. It uses Unicode boundaries, not a Japanese morphological dictionary, so it does not infer compound words.
+- Dictionary lookup accepts individual Han characters in Chinese and Japanese text, including vertical Japanese text. It uses Unicode boundaries, not a Japanese morphological dictionary, so it does not infer compound words.
 - Hold a word in a definition until it is outlined, then release to look it up in the same sheet. Tap Back to return to the previous definition, with its page and word selection restored. The original book selection stays in place while you move between definitions.
 
 - If the page or text layout changes during a hold, Kobalt discards the old lookup target.

@@ -71,6 +71,7 @@
 #include "support/kosync_reply.h"
 #include <QNetworkAccessManager>
 #include "support/literary_book.h"
+#include "support/epub_fixture.h"
 #include "support/screenshot_gallery.h"
 #include "support/screenshot_runner.h"
 #include "support/percentage_text.h"
@@ -9783,6 +9784,51 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTest::keyClick(&fixture.window, Qt::Key_PageUp);
         QTRY_COMPARE(counter->text(), initial);
         QCOMPARE(fixture.state().value("position"), position);
+    }
+
+    // Checks that holding vertical Japanese text selects the glyph and opens the dictionary.
+    void dictionaryVerticalJapaneseLookup()
+    {
+        Fixture fixture(false);
+        QVERIFY(fixture.prepared);
+        const QByteArray chapter =
+                "<html xmlns='http://www.w3.org/1999/xhtml' xml:lang='ja'><head>"
+                "<style>body{writing-mode:vertical-rl}p{text-indent:1em}</style></head>"
+                "<body><p>これは縦書きの日本語です。<ruby>漢字<rt>かんじ</rt></ruby>を読みます。</p>"
+                "<p>辞書で意味を調べます。</p></body></html>";
+        test::EpubPackage package("Vertical Japanese lookup", "ja");
+        package.version = "3.0";
+        package.spine = { "vertical.xhtml" };
+        package.spineAttributes = "page-progression-direction='rtl'";
+        QVERIFY(writeBook(fixture.directory.path(), "vertical.epub",
+                          test::epub({ { "vertical.xhtml", chapter } }, package)));
+        const auto path = fixture.directory.path() + "/vertical.epub";
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(path);
+        QTRY_COMPARE(opened.count(), 1);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        QVERIFY(page);
+        for (const auto *glyph : { "縦", "日", "漢", "辞" }) {
+            const auto term = QString::fromUtf8(glyph);
+            const auto point =
+                    fixture.coordinateQuery(path, QPoint(-1, -1), [term](EngineDocument &model) {
+                        const auto hits = model.searchPage(term, model.page()).hits;
+                        if (hits.size() != 1)
+                            return QPoint(-1, -1);
+                        const auto rects = model.rangeRects(hits.first().start, hits.first().end);
+                        return rects.size() == 1 ? rects.first().center() : QPoint(-1, -1);
+                    });
+            QVERIFY2(point.x() >= 0, glyph);
+            QVERIFY2(fixture.selectWord(page, point + QPoint(0, page->topHeight())), glyph);
+            QTRY_VERIFY(fixture.visible("dictionary"));
+            const auto *headword = qobject_cast<QLabel *>(fixture.widget("dictionaryWord"));
+            QVERIFY(headword);
+            QCOMPARE(headword->text(), term);
+            QVERIFY(page->annotationContains(point));
+            QVERIFY(fixture.press("dictionaryClose"));
+            QTRY_VERIFY(!fixture.visible("dictionary"));
+        }
     }
 
     // Nested definition lookup keeps the book selection and restores the exact previous definition page.

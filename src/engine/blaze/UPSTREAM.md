@@ -401,6 +401,18 @@ Blaze keeps the original family list across inheritance. Generic family mappings
 
 ## Bug fixes
 
+### Strict hit testing rejects text down a vertical column
+
+Vertical text lines store the column thickness in `width` and the end of the formatted text in `inline_end`. The point lookup used `width` as the limit for both writing modes, so a press farther down the column could miss the text. Blaze uses the formatted inline extent for vertical lines.
+
+Document boxes retain widths from horizontal layout. A strict lookup can miss them before checking the line, including when a paragraph inset makes its box narrower than the page. Blaze retries by column offset when exact lookup finds no final block. It checks that the point is within the vertical block's column span and after its inline start before checking the formatted text.
+
+Reproduced with a vertical Japanese EPUB. Presses on glyphs beyond the column thickness and beyond the horizontal page width both missed.
+
+**Code:** `ldomDocument::createXPointer` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
+
+**Upstream:** the bounds check at `a459d926` uses the line width. Its horizontal formatter uses that field for the inline extent.
+
 ### Copying and growing DOM name tables can access invalid memory
 
 Clearing a name table frees its entries. The copy constructor then scans the full name-index capacity, which can contain freed entries, and clones each live entry separately for its two indexes. Blaze clones only the live entries and shares each copy between the indexes.

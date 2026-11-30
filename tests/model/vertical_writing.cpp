@@ -95,14 +95,34 @@ int main(int argc, char **argv)
     auto data = kobalt::test::epub(
             { { "v.xhtml", chapter("vertical-rl") }, { "h.xhtml", chapter("horizontal-tb") } },
             dataPackage);
+    data["v.xhtml"].replace("日本語縦書文章", "日本語縦書文章春夏秋冬花鳥風");
+    data["v.xhtml"].replace("p{margin:0;text-indent:0}",
+                            "p{margin:0;margin-inline-end:2em;text-indent:0}");
     const auto open = [&](EngineDocument &reader, QString *error) {
         return reader.openResources(kobalt::test::memoryResources(data),
                                     kobalt::test::resourceSizes(data), QSize(600, 800), {}, error);
+    };
+    const auto checkLookup = [](EngineDocument &reader, const char *glyph) {
+        const auto text = QString::fromUtf8(glyph);
+        const auto hits = reader.searchPage(text, 0).hits;
+        require(hits.size() == 1, qPrintable("Cannot locate vertical fixture glyph " + text));
+        const auto rects = reader.rangeRects(hits.first().start, hits.first().end);
+        require(rects.size() == 1, qPrintable("Missing vertical glyph geometry for " + text));
+        const auto token = reader.annotationTokenAt(rects.first().center());
+        require(token.text == text,
+                qPrintable("Selecting vertical " + text + " returned '" + token.text + "'"));
+        const auto range =
+                reader.annotationRange(token.start, token.end, token.start, token.end, true, true);
+        require(reader.textRange(range.start, range.end, true).text == text,
+                qPrintable("Cannot extract lookup query for vertical " + text));
     };
     QString error;
     {
         const auto originalChapter = data["v.xhtml"];
         data["v.xhtml"].replace("Noto Serif CJK JP", "Instrument Serif");
+        data["v.xhtml"].replace(
+                "日本語縦書文章春夏秋冬花鳥風",
+                "これは縦書きの日本語です。<ruby>漢字<rt>かんじ</rt></ruby>を読みます。");
         EngineDocument reader(test::readerFonts());
         require(open(reader, &error), qPrintable(error));
         ltext_reset_vert_fallback_size();
@@ -112,6 +132,8 @@ int main(int argc, char **argv)
         ltext_get_vert_fallback_size(&samples, &mismatches, &difference);
         require(samples > 0 && mismatches == 0, "Japanese fallback used the wrong nominal size");
         checkNominalFallback();
+        require(reader.go(0), "Cannot return to the vertical fallback chapter");
+        checkLookup(reader, "漢");
         data["v.xhtml"] = originalChapter;
     }
     EngineDocument model(test::readerFonts());
@@ -151,6 +173,11 @@ int main(int argc, char **argv)
             selected = true;
         }
     require(selected, "Vertical glyphs cannot be selected");
+    for (const auto *glyph :
+         { "日", "本", "語", "縦", "書", "文", "章", "春", "夏", "秋", "冬", "花", "鳥", "風" })
+        checkLookup(model, glyph);
+    require(model.annotationTokenAt({ vb.center().x(), vb.bottom() + 48 }).text.isEmpty(),
+            "Blank space below the vertical text selected a glyph");
     const auto anchor = model.position();
     require(model.style(56, model.spacing()), "Cannot reflow vertical text");
     require(model.goTo(anchor), "Vertical bookmark did not survive reflow");

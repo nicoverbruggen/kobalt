@@ -10626,8 +10626,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         }
         QTRY_VERIFY(reader->flushBeforeStandby());
         // Holds the shared writer thread, so the write stays queued.
-        storage::RecordWriter blocker;
         QSemaphore release;
+        storage::RecordWriter blocker;
         const auto unblock = qScopeGuard([&] { release.release(); });
         blocker.post(
                 [&] {

@@ -70,7 +70,7 @@ void Reader::refresh()
         if (chromeView())
             slotMap->setProgress(page->progressFraction, page->progressTicks);
     }
-    auto *settings = static_cast<SettingsPanel *>(general);
+    auto *settings = general;
     if (settingsVisible() && settings->buttonControlsButton)
         settings->updateButtonControls(buttonControls(), preferences);
     const bool dark = pendingDarkMode >= 0 ? bool(pendingDarkMode)

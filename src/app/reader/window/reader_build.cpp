@@ -1794,7 +1794,7 @@ void Reader::buildSettings(QWidget *parent)
 
 void Reader::connectSettingsPage(SettingsPage section)
 {
-    auto *settings = static_cast<SettingsPanel *>(general);
+    auto *settings = general;
     switch (section) {
     case SettingsPage::Display: {
         darkOption.bind(settings->darkOption);
@@ -1882,7 +1882,7 @@ void Reader::connectSettingsPage(SettingsPage section)
             settingsTimeRemainingFormat = "detailed";
             settingsPercentageFormat = "whole";
             settingsRenderingMode = renderingMode::value(renderingMode::Mode::Hybrid);
-            static_cast<SettingsPanel *>(general)->selectTheme("classic", themeDraft);
+            general->selectTheme("classic", themeDraft);
             publisherPageOption.set(false);
             sideloadedFontsFirstOption.set(false);
             hideTabLabelsOption.set(false);

@@ -807,7 +807,7 @@ void Reader::closeTextPresetGallery()
 // Settings > Defaults: what new books start with.
 void Reader::showTextPresetSettings()
 {
-    auto *panel = static_cast<SettingsPanel *>(general);
+    auto *panel = general;
     if (!panel->textForNewBooksButton)
         return;
     const auto presets = textpresets::load(preferences);

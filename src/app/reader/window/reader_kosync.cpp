@@ -165,7 +165,7 @@ void Reader::refreshKosyncAccount()
                                kosyncClient->serverSystemLabel());
         kosyncPage->setSchedule(kosyncClient->schedule());
     } else if (general) {
-        auto &schedule = static_cast<SettingsPanel *>(general)->kosyncSchedule;
+        auto &schedule = general->kosyncSchedule;
         if (kosyncClient->signedIn())
             schedule.setChoices(kosyncClient->automatic(), kosyncClient->schedule());
         else
@@ -179,7 +179,7 @@ void Reader::dismissKosyncEditors()
     if (kosyncPage)
         kosyncPage->dismissEditor();
     else if (general)
-        static_cast<SettingsPanel *>(general)->kosyncSchedule.dismiss();
+        general->kosyncSchedule.dismiss();
 }
 
 void Reader::buildKosyncPage()
@@ -307,14 +307,14 @@ void Reader::updateKosyncFeatures()
         if (kosyncPage)
             kosyncPage->setScheduleFeatures(sleepWake, wifi);
         else
-            static_cast<SettingsPanel *>(general)->kosyncSchedule.setFeatures({ sleepWake, wifi });
+            general->kosyncSchedule.setFeatures({ sleepWake, wifi });
     }
     showZenSettings();
 }
 
 void Reader::showZenSettings()
 {
-    auto *panel = static_cast<SettingsPanel *>(general);
+    auto *panel = general;
     if (!panel || !panel->zenDarkOption)
         return;
     panel->setZenLightAvailable(services.lightAvailable() && !edgeLightOption.checked());

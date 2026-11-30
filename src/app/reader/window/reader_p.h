@@ -433,7 +433,7 @@ private:
     // preparePanels built one panel in this call; the next waits its turn.
     bool builtPanelNow = false;
 
-    bool settingsVisible() const { return general && general->isVisible(); }
+    bool settingsVisible() const;
 
     // The KOSync client and coordinator. Its page in Settings is wired by
     // buildKosyncPage() when Settings is built.
@@ -618,7 +618,7 @@ private:
     QVector<QWidget *> weightControls;
     std::unique_ptr<kobalt::reader::Navigation> navigation;
     QVector<QWidget *> topActions;
-    kobalt::ui::Panel *general = nullptr;
+    SettingsPanel *general = nullptr;
     std::unique_ptr<kobalt::LightControls> light;
     kobalt::LightPanel *lightPopup = nullptr;
 

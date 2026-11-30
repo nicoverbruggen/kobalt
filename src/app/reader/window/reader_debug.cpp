@@ -49,7 +49,7 @@ struct DebugFacts
 
 void Reader::buildDebugSettings()
 {
-    auto *settings = static_cast<SettingsPanel *>(general);
+    auto *settings = general;
     connect(settings->evictBookCacheButton, &QPushButton::clicked, this,
             [this] { askCacheEviction(false); });
     connect(settings->clearCachesButton, &QPushButton::clicked, this,
@@ -73,7 +73,7 @@ void Reader::buildDebugSettings()
 
 void Reader::showDebugSettings()
 {
-    auto *settings = static_cast<SettingsPanel *>(general);
+    auto *settings = general;
     const bool switchable = !diagnosticsMarker().isEmpty();
     settings->detailedDiagnosticsOption->setChecked(detailedDiagnostics());
     settings->detailedDiagnosticsOption->setEnabled(switchable);
@@ -138,7 +138,7 @@ void Reader::refreshDebugFacts()
                 Qt::QueuedConnection);
     });
     if (!queued) {
-        auto *settings = static_cast<SettingsPanel *>(general);
+        auto *settings = general;
         settings->debugFirmwareButton->setCaption(strings::get("debug.unknown").toUpper());
         settings->debugStorageButton->setCaption(strings::get("debug.unknown").toUpper());
         settings->clearDiagnosticLogButton->setCaption(strings::get("debug.unknown").toUpper());

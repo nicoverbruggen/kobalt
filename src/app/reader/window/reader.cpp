@@ -70,7 +70,7 @@ Reader::~Reader()
     if (appearancePreview)
         appearancePreview->followPanel(nullptr, {});
     if (general)
-        static_cast<SettingsPanel *>(general)->stylingHidden = {};
+        general->stylingHidden = {};
     cancelStylingSamples();
     if (kosyncClient && !releasingForUsb)
         kosyncClient->persistSyncTime();

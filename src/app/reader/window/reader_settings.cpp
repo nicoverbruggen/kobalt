@@ -488,7 +488,7 @@ void Reader::refreshHostPresentation()
         }
     }
     if (general) {
-        auto *settings = static_cast<reader::SettingsPanel *>(general);
+        auto *settings = general;
         const bool devicePreview = services.devicePreview && services.devicePreview();
         settings->showDictionaries(services.downloadableDictionaries && !devicePreview);
         settings->showPowerManagement(wifiPowerSaverVisible());
@@ -510,7 +510,7 @@ void Reader::openSettings()
         return;
     kobalt::ui::PanelTiming timing("settings");
     ensureSettings();
-    auto *panel = static_cast<SettingsPanel *>(general);
+    auto *panel = general;
     timing.stage("build");
     openingSettings = true;
     session->cancelPendingTurn();
@@ -633,7 +633,7 @@ void Reader::openSettings()
 
 void Reader::showSettingsPage(SettingsPage section)
 {
-    auto *panel = static_cast<SettingsPanel *>(general);
+    auto *panel = general;
     switch (section) {
     case SettingsPage::Display:
         panel->columnsButton->setCaption(strings::get(settingsLandscapeColumns
@@ -654,10 +654,10 @@ void Reader::showSettingsPage(SettingsPage section)
     case SettingsPage::Defaults: {
         resetDefaults->setText(strings::get("reader.restore_appearance_defaults"));
         resetDefaults->setEnabled(true);
-        auto *resetPresets = static_cast<SettingsPanel *>(general)->resetPresets;
+        auto *resetPresets = general->resetPresets;
         resetPresets->setText(strings::get("text_presets.restore"));
         resetPresets->setEnabled(true);
-        auto *resetBook = static_cast<SettingsPanel *>(general)->resetBook;
+        auto *resetBook = general->resetBook;
         resetBook->setText(strings::get("reader.restore_book_defaults"));
         resetBook->setEnabled(true);
         showTextPresetSettings();
@@ -701,7 +701,7 @@ void Reader::showSettingsPage(SettingsPage section)
 
 void Reader::showAdvancedText(int changed)
 {
-    auto *panel = static_cast<SettingsPanel *>(general);
+    auto *panel = general;
     if (!panel->beautifierButton)
         return;
     const auto preset = appearance::normalizationPreset(settingsBeautifier);
@@ -767,7 +767,7 @@ int Reader::stylingChoice(int feature) const
 
 void Reader::renderStylingSamples(int requested)
 {
-    auto *panel = static_cast<SettingsPanel *>(general);
+    auto *panel = general;
     if (!settingsVisible() || panel->settingsPages->currentIndex() != int(SettingsPage::Styling)
         || page->image.isNull())
         return;
@@ -921,8 +921,7 @@ void Reader::fitSettings(bool opening)
     // The menu still owns navigation during the first fit, before the panel shows.
     const int top = navigation ? navigation->statusHeight(false)
                                : int(metrics::panel::toolbarHeight - metrics::chrome::actionHeight);
-    const int panelHeight =
-            static_cast<SettingsPanel *>(general)->fitContent(QSize(width(), height() - top));
+    const int panelHeight = general->fitContent(QSize(width(), height() - top));
     general->setGeometry(0, top, width(), panelHeight);
 }
 
@@ -959,6 +958,11 @@ void Reader::saveButtonControls(const QJsonObject &actions)
                                          preferences.value(pageButtons::preferenceKey) } }),
                           qt::object({ { pageButtons::preferenceKey, actions } }));
     refresh();
+}
+
+bool Reader::settingsVisible() const
+{
+    return general && general->isVisible();
 }
 
 // The change applies before this runs. A failed write is rare: the change
@@ -1052,9 +1056,9 @@ void Reader::applySettings()
     if (!general || session->temporaryTypography())
         return;
     // Leaving an unanswered confirmation must not select or save defaults.
-    static_cast<SettingsPanel *>(general)->dismissRestore();
-    static_cast<SettingsPanel *>(general)->dismissStandbyConfirmation();
-    static_cast<SettingsPanel *>(general)->dismissAutomaticOpeningConfirmation();
+    general->dismissRestore();
+    general->dismissStandbyConfirmation();
+    general->dismissAutomaticOpeningConfirmation();
     // Apply the draft and these settings once its preview has opened.
     if (appearanceEdit.queued()
         && appearanceEdit.previewState() == AppearanceEditSession::PreviewState::Opening) {
@@ -1073,7 +1077,7 @@ void Reader::applySettings()
     next["ui_icon_color"] = ui::iconColorId(customTheme.iconColor);
     next["ui_icon_style"] = ui::iconStyleId(customTheme.icons);
     next.remove("ui_colorful_icons");
-    next["ui_theme"] = static_cast<SettingsPanel *>(general)->selectedTheme;
+    next["ui_theme"] = general->selectedTheme;
     next.remove("playful_theme");
     next["publisher_page_numbers"] = publisherPageOption.checked();
     next["sideloaded_fonts_first"] = sideloadedFontsFirstOption.checked();
@@ -1094,8 +1098,7 @@ void Reader::applySettings()
     next["bold_reading"] = bionicOption.checked() ? QStringLiteral("bold") : QStringLiteral("off");
     next["dark_mode"] = darkOption.checked();
     for (const auto *key : features::keys)
-        next[key] =
-                static_cast<SettingsPanel *>(general)->featurePreferences.value(key).toBool(false);
+        next[key] = general->featurePreferences.value(key).toBool(false);
     next["hide_nonlinear_fragments"] = hideNonlinearOption.checked();
     next["inpage_footnotes"] = inpageFootnotesOption.checked();
     next["vertical_justification"] = settingsVerticalSpacing;
@@ -1763,7 +1766,7 @@ void Reader::markThemeCustom()
 {
     customTheme = themeDraft;
     applyInterfaceFonts();
-    static_cast<SettingsPanel *>(general)->selectTheme(QStringLiteral("custom"), themeDraft);
+    general->selectTheme(QStringLiteral("custom"), themeDraft);
 }
 
 void Reader::applyThemeFonts()
@@ -1846,7 +1849,7 @@ void Reader::applyInterfaceFonts()
 
 void Reader::showSettingsFonts()
 {
-    auto *panel = static_cast<SettingsPanel *>(general);
+    auto *panel = general;
     for (const auto section :
          { SettingsPage::System, SettingsPage::Theming, SettingsPage::Defaults })
         if (panel->pageIsBuilt(section))
@@ -1855,7 +1858,7 @@ void Reader::showSettingsFonts()
 
 void Reader::showSettingsFonts(SettingsPage section)
 {
-    auto *panel = static_cast<SettingsPanel *>(general);
+    auto *panel = general;
     const auto sample = [this](ui::CaptionButton *button, const QString &family) {
         if (button->typefacePreview() != family)
             registerPickerFonts(family);
@@ -1951,7 +1954,7 @@ void Reader::openSettingsFont(const QString &key)
         || (!settingsVisible() && !fromStripPanel))
         return;
     ensureSettings();
-    auto *panel = static_cast<SettingsPanel *>(general);
+    auto *panel = general;
     const QStringList titles{ strings::get("settings.serif_font"),
                               strings::get("settings.sans_font"),
                               strings::get("settings.mono_font") };

@@ -2099,7 +2099,7 @@ void Reader::openMenuView()
     QVector<ChoiceOption> options;
     QVector<pageNavigation::MenuView> modes;
     int current = -1;
-    const auto featurePreferences = static_cast<SettingsPanel *>(general)->featurePreferences;
+    const auto featurePreferences = general->featurePreferences;
     for (const auto mode : pageNavigation::menuViews) {
         if ((mode == pageNavigation::MenuView::Seek
              && !features::enabled(featurePreferences, features::Navigate))

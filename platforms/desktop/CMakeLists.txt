@@ -764,7 +764,7 @@ if(BUILD_TESTING)
             target_compile_definitions(kobalt-${name}-tests PRIVATE
                 KOBALT_TEST_ASSET_ROOT="${KOBALT_ASSETS}" KOBALT_FONT_DIRECTORY="${KOBALT_ASSETS}/fonts"
                 KOBALT_INSTALLED_FONTS)
-            if(check MATCHES "^(vertical_spacing|large_toc|links|search|chapter_parity|page_estimate|bookmark_session|document_cache)$")
+            if(check MATCHES "^(vertical_spacing|large_toc|links|search|chapter_parity|page_estimate|bookmark_session|document_cache|reading_book)$")
                 target_compile_definitions(kobalt-${name}-tests PRIVATE KOBALT_TEST_ZIP="${KOBALT_TEST_ZIP}")
             endif()
             if(check MATCHES "^(search|reading_book|legacy_profiles)$")

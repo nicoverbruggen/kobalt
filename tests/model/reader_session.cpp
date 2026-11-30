@@ -1695,76 +1695,6 @@ int run(int argc, char **argv)
                     "Cleared markup queued visible geometry after reflow");
             session->updated = {};
         }
-        {
-            const auto image = session->image();
-            const int page = session->page(), pages = session->pages();
-            bool searchFinished = false;
-            bool searchContinued = false, metadataDuringSearch = false;
-            int searchHits = 0;
-            QEventLoop searched;
-            session->updated = [&] {
-                if (!searchFinished && session->chapters().size() == 1
-                    && session->chapters().first().title == "Search contents") {
-                    metadataDuringSearch = true;
-                }
-            };
-            session->search("passage", [&](SearchBatch batch) {
-                searchHits += batch.hits.size();
-                searchContinued |= !batch.done;
-                if (batch.done) {
-                    searchFinished = true;
-                    searched.quit();
-                }
-            });
-            // Both requests are queued in the same GUI turn. The search must
-            // continue after the chapter metadata reaches the facade.
-            session->setChapters({ { "Search contents", "chapter", 0, 12 } },
-                                 { { "Search graph", "chapter", 1, 12 } });
-            searched.exec();
-            QEventLoop metadata;
-            ReaderSession::drain([&] { metadata.quit(); });
-            metadata.exec();
-            require(searchFinished && searchHits > 0, "Chapter metadata cancelled a valid search");
-            require(searchContinued && metadataDuringSearch,
-                    "Chapter metadata did not arrive during a multi-batch search");
-            require(session->image() == image && session->page() == page
-                            && session->pages() == pages,
-                    "Chapter metadata replaced the readable frame");
-            require(session->chapters().size() == 1
-                            && session->chapters().first().title == "Search contents"
-                            && session->chapterGraph().size() == 1
-                            && session->chapterGraph().first().title == "Search graph",
-                    "Chapter metadata did not update both navigation lists");
-
-            QVector<int> publishedPages;
-            session->updated = [&] { publishedPages.append(session->page()); };
-            session->setChapters({ { "Before navigation", "chapter", 0, 18 } }, {});
-            require(session->go(1), "Cannot supersede a queued chapter update with navigation");
-            ReaderSession::drain([&] { metadata.quit(); });
-            metadata.exec();
-            require(!publishedPages.isEmpty(), "Navigation did not publish its frame");
-            for (const int published : publishedPages) {
-                require(published == 1, "Stale chapter metadata published the previous page");
-            }
-            require(!session->busy() && session->page() == 1 && session->chapters().size() == 1
-                            && session->chapters().first().title == "Before navigation",
-                    "Navigation lost the chapters resolved by an earlier worker job");
-
-            publishedPages.clear();
-            require(session->go(2), "Cannot start navigation before a chapter update");
-            session->setChapters({ { "During navigation", "chapter", 0, 24 } }, {});
-            ReaderSession::drain([&] { metadata.quit(); });
-            metadata.exec();
-            require(!publishedPages.isEmpty(), "Pending navigation did not publish its frame");
-            for (const int published : publishedPages) {
-                require(published == 2, "Chapter metadata replaced a newer navigation frame");
-            }
-            require(!session->busy() && !session->image().isNull()
-                            && session->chapters().size() == 1
-                            && session->chapters().first().title == "During navigation",
-                    "Chapter metadata queued during navigation was lost");
-            session->updated = {};
-        }
         // The comparison status must not depend on how strings are displayed.
         for (const bool keys : { false, true }) {
             strings::showKeys(keys);
@@ -2005,7 +1935,10 @@ int run(int argc, char **argv)
         };
         require(session->turn(1) && session->turn(1), "Cannot queue callback cancellation turn");
         finishBurst([&] { return cancelledFromFrame && turnFrames.size() >= 1; });
-        require(cancelledFromFrame && session->page() == 5 && turnFrames == QVector<int>({ 5 }),
+        // Background work can publish the same page again. A turn that escaped
+        // the cancellation would publish page 6.
+        require(cancelledFromFrame && session->page() == 5 && !turnFrames.isEmpty()
+                        && turnFrames.count(5) == turnFrames.size(),
                 "A frame callback could not cancel the pending turn before dispatch");
         session->updated = [&] {
             if (!session->busy())
@@ -2120,9 +2053,6 @@ int run(int argc, char **argv)
         session->updated = {};
         auto saved = session->state();
         saved["fingerprint"] = QString::fromLatin1(session->sourceHash());
-        int retiredMetadataUpdates = 0;
-        session->updated = [&] { ++retiredMetadataUpdates; };
-        session->setChapters({ { "Retired contents", "chapter", 0, 30 } }, {});
         auto retained = session->retained();
         require(bool(retained), "Readable session did not retain its layout");
         require(retained->syncFilenameDigest() == session->syncFilenameDigest(),
@@ -2130,8 +2060,7 @@ int run(int argc, char **argv)
         QEventLoop drained;
         ReaderSession::drain([&] { drained.quit(); });
         drained.exec();
-        require(retiredMetadataUpdates == 0 && session->image().isNull(),
-                "Queued chapter metadata reached a retired facade");
+        require(session->image().isNull(), "A retired facade kept its page image");
         session.reset();
         ReaderSession::drain([&] { drained.quit(); });
         drained.exec();
@@ -2487,9 +2416,6 @@ int run(int argc, char **argv)
             metadata.annotationTokenAt(
                     live.first.rectangles.first().center(),
                     [&](AnnotationToken token) { emptyReplies += token.text.isEmpty(); });
-            bool published = false;
-            metadata.updated = [&] { published = true; };
-            metadata.setChapters({ { "Ended source", "chapter", 0, 42 } }, {});
             if (hostRevokes)
                 access->revoke();
             else
@@ -2498,10 +2424,6 @@ int run(int argc, char **argv)
             drained.exec();
             require(comparisonStale, "An ended source compared a native reading position");
             require(emptyReplies == 3, "An ended source returned a pending text selection");
-            require(!published
-                            && (metadata.chapters().isEmpty()
-                                || metadata.chapters().first().title != "Ended source"),
-                    "Chapter metadata reached the reader after its source ended");
         }
         // A source can end while the worker draws its next frame. A host may revoke
         // the lease directly, without notifying the facade first.

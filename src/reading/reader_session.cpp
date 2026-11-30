@@ -3255,51 +3255,6 @@ void ReaderSession::applyChapterMarks(const QJsonObject &marks)
     request();
 }
 
-void ReaderSession::setChapters(QVector<ChapterTarget> contents, QVector<ChapterTarget> graph)
-{
-    const auto positions = positions_;
-    const auto lease = lease_;
-    auto engine = engine_;
-    QPointer<ReaderSession> guard(this);
-    const auto job = revision;
-    kobalt::qt::invoke(
-            engineWorker(),
-            [engine, guard, job, contents, graph, positions, lease] {
-                if (!lease || lease->revoked())
-                    return;
-                EngineJob activity;
-                auto resolved = resolveChapterTargets(*engine, positions, contents, graph);
-                engine->setChapters(std::move(resolved.contents), std::move(resolved.graph));
-                ReaderFrame result;
-                captureChapters(result, *engine);
-                kobalt::qt::invoke(
-                        qApp,
-                        [guard, job, result, lease] {
-                            // A later page or layout job captures these chapters itself. This
-                            // metadata update must not cancel a search or replace a newer frame.
-                            if (!guard || guard->lease_ != lease || lease->revoked()
-                                || guard->revision != job || guard->running)
-                                return;
-                            guard->frame.chapters = result.chapters;
-                            guard->frame.chapterPageCount = result.chapterPageCount;
-                            guard->frame.chapterGraph = result.chapterGraph;
-                            guard->frame.totalWords = result.totalWords;
-                            guard->frame.mainWords = result.mainWords;
-                            guard->frame.mainTextPagesEstimated = result.mainTextPagesEstimated;
-                            guard->frame.contentsSelection = result.contentsSelection;
-                            guard->frame.graphSelection = result.graphSelection;
-                            for (auto it = result.state.begin(); it != result.state.end(); ++it)
-                                guard->frame.state[it.key()] = it.value();
-                            if (guard->updated)
-                                guard->updated();
-                            if (guard)
-                                guard->loadImages();
-                        },
-                        Qt::QueuedConnection);
-            },
-            Qt::QueuedConnection);
-}
-
 void ReaderSession::loadImages()
 {
     if (retiring || running || pendingTurn || loadingImage || !lease_ || lease_->revoked()

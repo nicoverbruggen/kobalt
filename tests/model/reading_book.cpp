@@ -1,5 +1,6 @@
 #include "platforms/kobo/common/progress_policy.h"
 #include "reader_inputs.h"
+#include "book_fixtures.h"
 #include "check.h"
 #include "reading/reading_book.h"
 #include "reading/appearance_settings.h"
@@ -1094,19 +1095,13 @@ int main(int argc, char **argv)
             require(snapshot.contains("chapter_title") && snapshot.contains("cached_pages")
                             && snapshot.contains("page"),
                     "Inspection snapshot lost display fields");
-            // A display title can exceed the saved-record budget without
-            // changing the reading position or any persistent preference.
-            const QString title(int(storage::maxJsonBytes) + 1, 'T');
-            book.session()->setChapters({ { title, snapshot.value("position").toString() } }, {});
-            waitUntil([&] { return book.session()->chapterTitle() == title; });
-            require(book.checkpoint(&snapshot), "Cannot checkpoint after changing the title");
-            require(snapshot.value("chapter_title") == title, "Inspection snapshot lost the title");
+            require(book.checkpoint(&snapshot), "Cannot checkpoint again");
             // Hybrid can refine the page estimate between saves. It must match
             // this checkpoint's snapshot, while the other saved fields stay put.
             auto expected = saved;
             expected.insert("page_estimate", snapshot.value("page_estimate"));
             saved = storage::readBookState(paths, identity).object;
-            require(saved == expected, "Display-only chapter change affected the saved checkpoint");
+            require(saved == expected, "A repeated checkpoint changed more than the page estimate");
             for (const auto *key :
                  { "chapter_title", "chapter_page", "chapter_pages", "page", "pages", "next_page",
                    "text_font_face", "embedded_font_count", "cached_pages", "continues_before",
@@ -2353,6 +2348,78 @@ int main(int argc, char **argv)
         setDiagnosticObserver({});
         require(flushDiagnostics(), "Cannot flush native failure diagnostics");
         restored.releaseNative(false);
+    }
+    // A display title can exceed the saved-record budget without changing the
+    // reading position or any persistent preference.
+    {
+        const QByteArray title(int(storage::maxJsonBytes) + 1, 'T');
+        const QMap<QString, QByteArray> files{
+            { "mimetype", "application/epub+zip" },
+            { "META-INF/container.xml",
+              "<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container' "
+              "version='1.0'><rootfiles><rootfile full-path='book.opf' "
+              "media-type='application/oebps-package+xml'/></rootfiles></container>" },
+            { "book.opf",
+              "<package xmlns='http://www.idpf.org/2007/opf' version='2.0' "
+              "unique-identifier='id'><metadata xmlns:dc='http://purl.org/dc/elements/1.1/'>"
+              "<dc:identifier id='id'>long-title</dc:identifier><dc:title>Long title</dc:title>"
+              "<dc:language>en</dc:language></metadata><manifest><item id='text' "
+              "href='text.xhtml' media-type='application/xhtml+xml'/><item id='toc' "
+              "href='toc.ncx' media-type='application/x-dtbncx+xml'/></manifest>"
+              "<spine toc='toc'><itemref idref='text'/></spine></package>" },
+            { "text.xhtml",
+              "<html xmlns='http://www.w3.org/1999/xhtml'><head><title>Text</title></head><body>"
+              "<p>A chapter whose contents entry is longer than a saved record may be.</p>"
+              "</body></html>" },
+            { "toc.ncx",
+              "<ncx xmlns='http://www.daisy.org/z3986/2005/ncx/' version='2005-1'><head/>"
+              "<docTitle><text>Long title</text></docTitle><navMap><navPoint id='n1' "
+              "playOrder='1'><navLabel><text>"
+                      + title
+                      + "</text></navLabel><content src='text.xhtml'/></navPoint>"
+                        "</navMap></ncx>" }
+        };
+        QTemporaryDir books;
+        require(books.isValid(), "Cannot create a directory for the long-title book");
+        const auto bookPath = books.path() + "/long-title.epub";
+        require(test::writeBook(books.path(), "long-title.epub", files),
+                "Cannot write the long-title book");
+        native::ResourceServer bookServer;
+        require(bookServer.open(bookPath,
+                                [bookPath] { return native::openPlainArchive(bookPath); }),
+                "Cannot open the long-title book");
+        auto session =
+                std::make_unique<ReaderSession>(test::readerFonts(), test::readerPlaceholder());
+        auto lease = std::make_shared<SourceLease>();
+        const QString identity = QStringLiteral("long-title");
+        bool ready = false;
+        session->open({ identity,
+                        bookPath,
+                        QSize(758, 900),
+                        {},
+                        {},
+                        lease,
+                        nativeResourceFactory(bookPath, bookServer.port(), lease) },
+                      [&](const OpeningResult &result) {
+                          require(result.ready(), qPrintable(openingMessage(result)));
+                          ready = true;
+                      });
+        waitUntil([&] { return ready; });
+        waitUntil([&] { return !session->busy(); });
+        require(session->chapterTitle() == QString::fromLatin1(title),
+                "The long contents entry did not become the chapter title");
+        const auto hash = session->sourceHash();
+        ReadingBook book(std::move(session), paths.bookState(identity), paths, identity, hash,
+                         nullptr, {}, {});
+        QJsonObject snapshot;
+        require(book.checkpoint(&snapshot), "Cannot checkpoint with an oversized chapter title");
+        require(snapshot.value("chapter_title") == QString::fromLatin1(title),
+                "Inspection snapshot lost the title");
+        waitUntil([&] { return !book.savesPending(); });
+        const auto saved = storage::readBookState(paths, identity).object;
+        require(!saved.contains("chapter_title")
+                        && saved.value("position") == snapshot.value("position"),
+                "An oversized display title reached the saved checkpoint");
     }
     bool drained = false;
     ReaderSession::drain([&] { drained = true; });

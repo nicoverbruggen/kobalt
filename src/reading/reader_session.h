@@ -613,8 +613,6 @@ public:
     qint64 mainWords() const { return frame.mainWords; }
     qint64 totalWords() const { return frame.totalWords; }
 
-    void setChapters(QVector<ChapterTarget> contents, QVector<ChapterTarget> graph);
-
 private:
     friend struct ReaderLocationProbe;
     // Background pagination only offers a document. A foreground render

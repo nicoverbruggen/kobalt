@@ -653,10 +653,8 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     optionsPager->next->setRule(ui::Edges(Qt::LeftEdge) | Qt::RightEdge);
     optionsRows->addWidget(optionsPager);
     optionsPager->hide();
-    connect(optionsPager->previous, &QPushButton::clicked, this,
-            [this] { showOptionsPage(optionsPager->turnTarget(-1)); });
-    connect(optionsPager->next, &QPushButton::clicked, this,
-            [this] { showOptionsPage(optionsPager->turnTarget(1)); });
+    optionsPager->onTurn(
+            this, [this](int direction) { showOptionsPage(optionsPager->turnTarget(direction)); });
     settingsPages = new QStackedWidget(optionsClip);
     settingsPages->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     settingsPages->layout()->setSizeConstraint(QLayout::SetNoConstraint);
@@ -2017,10 +2015,7 @@ public:
         rows->addWidget(choices);
         pager = new ui::PagerBar(card(), "settingsFont");
         rows->addWidget(pager);
-        connect(pager->previous, &QPushButton::clicked, this,
-                [this] { showPage(pager->turnTarget(-1)); });
-        connect(pager->next, &QPushButton::clicked, this,
-                [this] { showPage(pager->turnTarget(1)); });
+        pager->onTurn(this, [this](int direction) { showPage(pager->turnTarget(direction)); });
     }
 
     bool accepts(int count) const

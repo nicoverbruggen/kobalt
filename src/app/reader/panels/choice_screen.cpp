@@ -254,15 +254,9 @@ ChoiceScreen::ChoiceScreen(QWidget *parent) : kobalt::ui::Panel(parent)
     });
     fontClose = close;
     fontPager = new ui::PagerBar(this, "fontPager");
-    connect(fontPager->previous, &QPushButton::clicked, this, [this] {
+    fontPager->onTurn(this, [this](int direction) {
         if (pageCount() > 1) {
-            page = fontPager->turnTarget(-1);
-            redraw();
-        }
-    });
-    connect(fontPager->next, &QPushButton::clicked, this, [this] {
-        if (pageCount() > 1) {
-            page = fontPager->turnTarget(1);
+            page = fontPager->turnTarget(direction);
             redraw();
         }
     });

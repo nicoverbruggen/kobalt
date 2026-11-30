@@ -312,9 +312,7 @@ SleepGallery::SleepGallery(QWidget *parent, QVector<Entry> entries, sleep::Desig
     rows->addWidget(grid_, 1);
     pager_ = new ui::PagerBar(this, "sleepGallery");
     rows->addWidget(pager_);
-    connect(pager_->previous, &QPushButton::clicked, this,
-            [this] { showPage(pager_->turnTarget(-1)); });
-    connect(pager_->next, &QPushButton::clicked, this, [this] { showPage(pager_->turnTarget(1)); });
+    pager_->onTurn(this, [this](int direction) { showPage(pager_->turnTarget(direction)); });
     int start = 0;
     for (int index = 0; index < entries_.size(); ++index)
         if (entries_[index].design == current_)

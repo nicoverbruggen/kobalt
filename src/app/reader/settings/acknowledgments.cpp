@@ -120,8 +120,7 @@ Acknowledgments::Acknowledgments(QWidget *parent) : QFrame(parent)
     text = new LicenseText(this);
     pager = new ui::PagerBar(this, "acknowledgments");
     connect(back, &QPushButton::clicked, this, &Acknowledgments::goBack);
-    connect(pager->previous, &QPushButton::clicked, this, [this] { turnPage(-1); });
-    connect(pager->next, &QPushButton::clicked, this, [this] { turnPage(1); });
+    pager->onTurn(this, [this](int direction) { turnPage(direction); });
 }
 
 void Acknowledgments::goBack()

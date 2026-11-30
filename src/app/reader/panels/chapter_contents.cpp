@@ -253,15 +253,9 @@ ChapterContents::ChapterContents(QWidget *parent, QWidget *overlayHost)
     pager = new ui::PagerBar(this, "contents");
     pager->previous->setAccessibleName(strings::get("chapter_contents.previous_chapters"));
     pager->next->setAccessibleName(strings::get("chapter_contents.next_chapters"));
-    connect(pager->previous, &QPushButton::clicked, this, [this] {
+    pager->onTurn(this, [this](int direction) {
         if (pageCount() > 1) {
-            page = pager->turnTarget(-1);
-            redraw();
-        }
-    });
-    connect(pager->next, &QPushButton::clicked, this, [this] {
-        if (pageCount() > 1) {
-            page = pager->turnTarget(1);
+            page = pager->turnTarget(direction);
             redraw();
         }
     });

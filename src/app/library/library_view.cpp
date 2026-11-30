@@ -704,12 +704,8 @@ public:
         viewport = new QWidget(this);
         content = new QWidget(viewport);
         pager = new ui::PagerBar(this, "libraryFolders");
-        connect(pager->previous, &QPushButton::clicked, this, [this] {
-            page = pager->turnTarget(-1);
-            arrange();
-        });
-        connect(pager->next, &QPushButton::clicked, this, [this] {
-            page = pager->turnTarget(1);
+        pager->onTurn(this, [this](int direction) {
+            page = pager->turnTarget(direction);
             arrange();
         });
         check = new ui::DescribedOption(strings::get("library.check_at_start"),
@@ -964,12 +960,8 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
         sortSheet->raise();
         sort->open = true;
     });
-    connect(pager->previous, &QPushButton::clicked, this, [this] {
-        pages->page = pager->turnTarget(-1);
-        rebuild(true);
-    });
-    connect(pager->next, &QPushButton::clicked, this, [this] {
-        pages->page = pager->turnTarget(1);
+    pager->onTurn(this, [this](int direction) {
+        pages->page = pager->turnTarget(direction);
         rebuild(true);
     });
     pages->openRequested = [this](const QString &key) {

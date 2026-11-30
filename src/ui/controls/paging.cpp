@@ -287,6 +287,12 @@ void PagerBar::setPage(int page, int count, const QString &label, bool wrap, con
     setVisible(count > 1 || showSinglePage);
 }
 
+void PagerBar::onTurn(QObject *context, std::function<void(int direction)> turn)
+{
+    connect(previous, &QPushButton::clicked, context, [turn] { turn(-1); });
+    connect(next, &QPushButton::clicked, context, [turn] { turn(1); });
+}
+
 int PagerBar::turnTarget(int direction) const
 {
     if (count <= 1 || direction == 0) {

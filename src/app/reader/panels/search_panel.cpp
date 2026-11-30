@@ -117,12 +117,8 @@ SearchPanel::SearchPanel(QWidget *parent, KeyboardFactory makeKeyboard)
             dismissed();
     });
     pager = new ui::PagerBar(this, "search");
-    connect(pager->previous, &QPushButton::clicked, this, [this] {
-        resultPage = pager->turnTarget(-1);
-        redraw();
-    });
-    connect(pager->next, &QPushButton::clicked, this, [this] {
-        resultPage = pager->turnTarget(1);
+    pager->onTurn(this, [this](int direction) {
+        resultPage = pager->turnTarget(direction);
         redraw();
     });
     empty = new ui::InterfaceLabel(this);
@@ -272,12 +268,8 @@ void SearchPanel::chooseScope()
             card->fitToWidth(cardWidth);
             popup->centerCard();
         };
-        connect(pages->previous, &QPushButton::clicked, this, [pages, page, showPage] {
-            *page = pages->turnTarget(-1);
-            showPage();
-        });
-        connect(pages->next, &QPushButton::clicked, this, [pages, page, showPage] {
-            *page = pages->turnTarget(1);
+        pages->onTurn(this, [pages, page, showPage](int direction) {
+            *page = pages->turnTarget(direction);
             showPage();
         });
         showPage();

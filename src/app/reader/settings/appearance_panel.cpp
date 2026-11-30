@@ -203,9 +203,7 @@ AppearanceSheet::AppearanceSheet(QWidget *parent) : ui::Panel(parent, Qt::Bottom
     pager->setFixedHeight(metrics::chrome::actionHeight);
     pager->hide();
     rows->addWidget(pager);
-    connect(pager->previous, &QPushButton::clicked, this,
-            [this] { showRows(pager->turnTarget(-1)); });
-    connect(pager->next, &QPushButton::clicked, this, [this] { showRows(pager->turnTarget(1)); });
+    pager->onTurn(this, [this](int direction) { showRows(pager->turnTarget(direction)); });
     message = new ui::InterfaceLabel(this);
     message->setObjectName("previewLabel");
     message->setAlignment(Qt::AlignCenter);

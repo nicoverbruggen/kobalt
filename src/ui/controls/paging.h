@@ -2,6 +2,7 @@
 #include "buttons.h"
 #include <QLabel>
 #include <QPointer>
+#include <functional>
 
 namespace kobalt::ui {
 // Uses the deepest visible pager, including a list inside a paged settings sheet.
@@ -36,6 +37,8 @@ public:
     void setBlankArea(const QRect &bounds);
     // Resolve a user turn using the last presented page and list bounds.
     int turnTarget(int direction) const;
+    // Runs `turn` with -1 for the previous arrow and 1 for the next arrow.
+    void onTurn(QObject *context, std::function<void(int direction)> turn);
     QLabel *counter;
     CellButton *previous, *next;
 

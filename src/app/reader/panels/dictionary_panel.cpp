@@ -175,12 +175,8 @@ DictionaryPanel::DictionaryPanel(QWidget *parent, KeyboardFactory makeKeyboard)
     dropdown->setObjectName("dictionaryChoices");
     choicesPaging = new ui::PagerBar(dropdown, "dictionaryChoices");
     choicesPaging->counter->setObjectName("dictionaryChoicesPages");
-    connect(choicesPaging->previous, &QPushButton::clicked, this, [this] {
-        optionsPage = choicesPaging->turnTarget(-1);
-        redrawChoices();
-    });
-    connect(choicesPaging->next, &QPushButton::clicked, this, [this] {
-        optionsPage = choicesPaging->turnTarget(1);
+    choicesPaging->onTurn(this, [this](int direction) {
+        optionsPage = choicesPaging->turnTarget(direction);
         redrawChoices();
     });
     dropdown->hide();

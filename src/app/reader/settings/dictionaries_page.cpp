@@ -130,14 +130,9 @@ DictionariesPage::DictionariesPage(QWidget *parent) : QWidget(parent)
     storage->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
     storage->setFixedHeight(metrics::list::headerHeight);
     layout->addWidget(storage);
-    connect(pager->previous, &QPushButton::clicked, this, [this] {
+    pager->onTurn(this, [this](int direction) {
         failedId.clear();
-        page = pager->turnTarget(-1);
-        redraw();
-    });
-    connect(pager->next, &QPushButton::clicked, this, [this] {
-        failedId.clear();
-        page = pager->turnTarget(1);
+        page = pager->turnTarget(direction);
         redraw();
     });
 }

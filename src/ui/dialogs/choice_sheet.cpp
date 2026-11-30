@@ -50,13 +50,9 @@ public:
                 name.chop(5);
             pager = new PagerBar(card, name);
             card->rows()->addWidget(pager);
-            connect(pager->previous, &QPushButton::clicked, this, [this] {
+            pager->onTurn(this, [this](int direction) {
                 if (pager->isVisible())
-                    showPage(pager->turnTarget(-1));
-            });
-            connect(pager->next, &QPushButton::clicked, this, [this] {
-                if (pager->isVisible())
-                    showPage(pager->turnTarget(1));
+                    showPage(pager->turnTarget(direction));
             });
         }
         room = qMax(1, availableHeight - card->height() - int(metrics::chrome::actionHeight));

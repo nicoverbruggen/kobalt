@@ -622,9 +622,7 @@ HeaderFooterView::HeaderFooterView(QWidget *parent) : ui::Panel(parent)
     clip->setObjectName("headerFooterClip");
     content = new QWidget(clip);
     pager = new ui::PagerBar(this, "headerFooter");
-    connect(pager->previous, &QPushButton::clicked, this,
-            [this] { showPage(pager->turnTarget(-1)); });
-    connect(pager->next, &QPushButton::clicked, this, [this] { showPage(pager->turnTarget(1)); });
+    pager->onTurn(this, [this](int direction) { showPage(pager->turnTarget(direction)); });
     contentRows = new QVBoxLayout(content);
     // Match the visible top inset, including the space above the preset miniatures.
     QMargins margins = metrics::panel::contentMargins;
@@ -867,12 +865,8 @@ FieldChooser::FieldChooser(QWidget *parent) : ui::Panel(parent)
     pager = new ui::PagerBar(this, "headerFooterFields");
     pager->previous->setAccessibleName(strings::get("header_footer.previous_fields"));
     pager->next->setAccessibleName(strings::get("header_footer.next_fields"));
-    connect(pager->previous, &QPushButton::clicked, this, [this] {
-        page = pager->turnTarget(-1);
-        arrange();
-    });
-    connect(pager->next, &QPushButton::clicked, this, [this] {
-        page = pager->turnTarget(1);
+    pager->onTurn(this, [this](int direction) {
+        page = pager->turnTarget(direction);
         arrange();
     });
     hide();

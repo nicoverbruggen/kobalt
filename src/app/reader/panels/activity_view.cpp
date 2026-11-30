@@ -898,8 +898,7 @@ public:
         ui::readerStyle(months->counter,
                         ui::styles::font(ui::metrics::text::small, true)
                                 + "background:transparent;");
-        connect(months->previous, &QPushButton::clicked, this, [this] { step(-1); });
-        connect(months->next, &QPushButton::clicked, this, [this] { step(1); });
+        months->onTurn(this, [this](int direction) { step(direction); });
         streak =
                 new StatsCell(this, "activityCurrentStreak", strings::get("activity.streak"), true);
         longest = new StatsCell(this, "activityLongest", strings::get("activity.longest"), true);
@@ -1270,10 +1269,7 @@ public:
     {
         setObjectName(name);
         pager = new ui::PagerBar(this, name);
-        connect(pager->previous, &QPushButton::clicked, this,
-                [this] { showPage(pager->turnTarget(-1)); });
-        connect(pager->next, &QPushButton::clicked, this,
-                [this] { showPage(pager->turnTarget(1)); });
+        pager->onTurn(this, [this](int direction) { showPage(pager->turnTarget(direction)); });
         empty = new ui::InterfaceLabel(strings::get("activity.no_books"), this);
         empty->setObjectName(name + "Empty");
         empty->setAlignment(Qt::AlignCenter);
@@ -2065,12 +2061,8 @@ public:
             phrases.append(phrase);
         }
         pager = new ui::PagerBar(this, "activityMilestones");
-        connect(pager->previous, &QPushButton::clicked, this, [this] {
-            page = pager->turnTarget(-1);
-            arrange();
-        });
-        connect(pager->next, &QPushButton::clicked, this, [this] {
-            page = pager->turnTarget(1);
+        pager->onTurn(this, [this](int direction) {
+            page = pager->turnTarget(direction);
             arrange();
         });
     }
@@ -2672,10 +2664,7 @@ public:
         chart = new BookChart(this);
         sessionsBand = band(this, "activitySessionsBand");
         pager = new ui::PagerBar(this, "activitySessions");
-        connect(pager->previous, &QPushButton::clicked, this,
-                [this] { showSessions(pager->turnTarget(-1)); });
-        connect(pager->next, &QPushButton::clicked, this,
-                [this] { showSessions(pager->turnTarget(1)); });
+        pager->onTurn(this, [this](int direction) { showSessions(pager->turnTarget(direction)); });
     }
 
     void forget() { book.clear(); }

@@ -640,12 +640,8 @@ void KosyncScheduleSheet::showIntervals()
             card->fitToWidth(cardWidth);
             list->centerCard();
         };
-        connect(pager->previous, &QPushButton::clicked, list, [page, pager, showPage] {
-            *page = pager->turnTarget(-1);
-            showPage();
-        });
-        connect(pager->next, &QPushButton::clicked, list, [page, pager, showPage] {
-            *page = pager->turnTarget(1);
+        pager->onTurn(list, [page, pager, showPage](int direction) {
+            *page = pager->turnTarget(direction);
             showPage();
         });
         showPage();

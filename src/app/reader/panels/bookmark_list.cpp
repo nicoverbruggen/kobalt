@@ -73,15 +73,9 @@ BookmarkList::BookmarkList(QWidget *parent, KeyboardFactory factory)
     pager = new ui::PagerBar(this, "bookmarkList");
     pager->previous->setAccessibleName(strings::get("bookmarks.previous"));
     pager->next->setAccessibleName(strings::get("bookmarks.next"));
-    connect(pager->previous, &QPushButton::clicked, this, [this] {
+    pager->onTurn(this, [this](int direction) {
         if (pageCount() > 1) {
-            page = pager->turnTarget(-1);
-            redraw();
-        }
-    });
-    connect(pager->next, &QPushButton::clicked, this, [this] {
-        if (pageCount() > 1) {
-            page = pager->turnTarget(1);
+            page = pager->turnTarget(direction);
             redraw();
         }
     });

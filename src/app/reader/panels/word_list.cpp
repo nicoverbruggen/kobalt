@@ -169,12 +169,8 @@ WordList::WordList(QWidget *parent, Scope scope) : ui::Panel(parent), scope(scop
                     ui::styles::font(chrome::descriptionText)
                             + "color:palette(placeholder-text);background:transparent;");
     pager = new ui::PagerBar(this, scope == Scope::Book ? "words" : "myWords");
-    connect(pager->previous, &QPushButton::clicked, this, [this] {
-        page = pager->turnTarget(-1);
-        redraw();
-    });
-    connect(pager->next, &QPushButton::clicked, this, [this] {
-        page = pager->turnTarget(1);
+    pager->onTurn(this, [this](int direction) {
+        page = pager->turnTarget(direction);
         redraw();
     });
     hide();

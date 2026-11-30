@@ -751,9 +751,7 @@ TextPresetGallery::TextPresetGallery(QWidget *parent) : ui::Panel(parent)
     rows->addWidget(grid, 1);
     pager = new ui::PagerBar(this, "textPresetGallery");
     rows->addWidget(pager);
-    connect(pager->previous, &QPushButton::clicked, this,
-            [this] { showPage(pager->turnTarget(-1)); });
-    connect(pager->next, &QPushButton::clicked, this, [this] { showPage(pager->turnTarget(1)); });
+    pager->onTurn(this, [this](int direction) { showPage(pager->turnTarget(direction)); });
 }
 
 void TextPresetGallery::setPresets(const QVector<TextPresetView> &views, const QString &current,

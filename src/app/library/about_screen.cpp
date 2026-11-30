@@ -66,12 +66,8 @@ AboutScreen::AboutScreen(QWidget *parent, CheckForUpdate check, UpdateChannelPre
     content = new AboutPage(viewport, std::move(manage));
     pager = new ui::PagerBar(this, "libraryAbout");
     connect(back, &QPushButton::clicked, this, &QWidget::hide);
-    connect(pager->previous, &QPushButton::clicked, this, [this] {
-        page = pager->turnTarget(-1);
-        arrange();
-    });
-    connect(pager->next, &QPushButton::clicked, this, [this] {
-        page = pager->turnTarget(1);
+    pager->onTurn(this, [this](int direction) {
+        page = pager->turnTarget(direction);
         arrange();
     });
     credits = new Acknowledgments(this);

@@ -376,8 +376,7 @@ void PopupCard::fitToHeight(int height, int fallbackWidth)
             if (auto *overlay = dynamic_cast<ModalOverlay *>(parentWidget()))
                 overlay->centerCard();
         };
-        connect(rowPager->previous, &QPushButton::clicked, this, [turn] { turn(-1); });
-        connect(rowPager->next, &QPushButton::clicked, this, [turn] { turn(1); });
+        rowPager->onTurn(this, [turn](int direction) { turn(direction); });
     }
     // The pager sits above the actions, or last when the card has none.
     contentRows->removeWidget(rowPager);

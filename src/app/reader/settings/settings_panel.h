@@ -334,6 +334,13 @@ private:
 
     QPointer<ui::ChoiceModal> standbyDialog;
     QPointer<ui::ChoiceModal> automaticOpeningDialog;
+    // Builds a confirmation once and keeps it in `dialog`. Cancel and
+    // dismissal run `dismiss`, and the primary button runs `confirmed`.
+    ui::ChoiceModal *confirmation(QPointer<ui::ChoiceModal> &dialog, const char *name,
+                                  const ui::ModalContent &content, const ui::ModalAction &cancel,
+                                  const ui::ModalAction &confirm, std::function<void()> dismiss,
+                                  std::function<void()> confirmed,
+                                  const char *descriptionName = nullptr);
     ui::ChoiceModal *restoreConfirmation();
     ui::ChoiceModal *restorePresetsConfirmation();
     ui::ChoiceModal *restoreBookConfirmation();

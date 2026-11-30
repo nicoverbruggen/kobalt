@@ -3144,129 +3144,113 @@ void SettingsPanel::dialogCreated(ui::ChoiceModal *dialog)
         widgetCreated(dialog);
 }
 
+ui::ChoiceModal *
+SettingsPanel::confirmation(QPointer<ui::ChoiceModal> &dialog, const char *name,
+                            const ui::ModalContent &content, const ui::ModalAction &cancel,
+                            const ui::ModalAction &confirm, std::function<void()> dismiss,
+                            std::function<void()> confirmed, const char *descriptionName)
+{
+    if (dialog)
+        return dialog;
+    dialog = new ui::ChoiceModal(parentWidget(), content, cancel, confirm);
+    dialog->setObjectName(name);
+    if (descriptionName)
+        dialog->descriptionLabel()->setObjectName(descriptionName);
+    connect(dialog->secondaryButton(), &QPushButton::clicked, this, dismiss);
+    connect(dialog->primaryButton(), &QPushButton::clicked, this, std::move(confirmed));
+    dialog->dismissed = std::move(dismiss);
+    dialogCreated(dialog);
+    return dialog;
+}
+
 ui::ChoiceModal *SettingsPanel::restoreConfirmation()
 {
-    if (restoreDialog)
-        return restoreDialog;
-    restoreDialog = new ui::ChoiceModal(
-            parentWidget(),
+    return confirmation(
+            restoreDialog, "settingsRestoreConfirmation",
             { strings::get(
                       "reader.your_reading_position_stays_the_same_the_defaults_apply_when_you_c"),
               strings::get("reader.restore_appearance_defaults_prompt"),
               {},
               "settingsRestoreTitle" },
             { strings::get("common.cancel"), "settingsKeepDefaults" },
-            { strings::get("reader.restore_defaults"), "settingsConfirmDefaults" });
-    restoreDialog->setObjectName("settingsRestoreConfirmation");
-    restoreDialog->descriptionLabel()->setObjectName("settingsRestoreDescription");
-    connect(restoreDialog->secondaryButton(), &QPushButton::clicked, this,
-            [this] { dismissRestore(); });
-    connect(restoreDialog->primaryButton(), &QPushButton::clicked, this, [this] {
-        dismissRestore();
-        if (restoreDefaultsConfirmed)
-            restoreDefaultsConfirmed();
-    });
-    restoreDialog->dismissed = [this] { dismissRestore(); };
-    dialogCreated(restoreDialog);
-    return restoreDialog;
+            { strings::get("reader.restore_defaults"), "settingsConfirmDefaults" },
+            [this] { dismissRestore(); },
+            [this] {
+                dismissRestore();
+                if (restoreDefaultsConfirmed)
+                    restoreDefaultsConfirmed();
+            },
+            "settingsRestoreDescription");
 }
 
 ui::ChoiceModal *SettingsPanel::restoreBookConfirmation()
 {
-    if (restoreBookDialog)
-        return restoreBookDialog;
-    restoreBookDialog = new ui::ChoiceModal(
-            parentWidget(),
+    return confirmation(
+            restoreBookDialog, "settingsRestoreBookConfirmation",
             { strings::get("reader.restore_book_defaults_detail"),
               strings::get("reader.restore_book_defaults_prompt"),
               {} },
             { strings::get("common.cancel"), "settingsKeepBookDefaults" },
-            { strings::get("reader.restore_defaults"), "settingsConfirmBookDefaults" });
-    restoreBookDialog->setObjectName("settingsRestoreBookConfirmation");
-    connect(restoreBookDialog->secondaryButton(), &QPushButton::clicked, this,
-            [this] { dismissRestore(); });
-    connect(restoreBookDialog->primaryButton(), &QPushButton::clicked, this, [this] {
-        dismissRestore();
-        if (restoreBookConfirmed)
-            restoreBookConfirmed();
-    });
-    restoreBookDialog->dismissed = [this] { dismissRestore(); };
-    dialogCreated(restoreBookDialog);
-    return restoreBookDialog;
+            { strings::get("reader.restore_defaults"), "settingsConfirmBookDefaults" },
+            [this] { dismissRestore(); },
+            [this] {
+                dismissRestore();
+                if (restoreBookConfirmed)
+                    restoreBookConfirmed();
+            });
 }
 
 ui::ChoiceModal *SettingsPanel::restorePresetsConfirmation()
 {
-    if (restorePresetsDialog)
-        return restorePresetsDialog;
-    restorePresetsDialog = new ui::ChoiceModal(
-            parentWidget(),
+    return confirmation(
+            restorePresetsDialog, "settingsRestorePresetsConfirmation",
             { strings::get("text_presets.restore_detail"),
               strings::get("text_presets.restore_prompt"),
               {} },
             { strings::get("common.cancel"), "settingsKeepPresets" },
-            { strings::get("text_presets.restore_confirm"), "settingsConfirmPresets" });
-    restorePresetsDialog->setObjectName("settingsRestorePresetsConfirmation");
-    connect(restorePresetsDialog->secondaryButton(), &QPushButton::clicked, this,
-            [this] { dismissRestore(); });
-    connect(restorePresetsDialog->primaryButton(), &QPushButton::clicked, this, [this] {
-        dismissRestore();
-        if (restorePresetsConfirmed)
-            restorePresetsConfirmed();
-    });
-    restorePresetsDialog->dismissed = [this] { dismissRestore(); };
-    dialogCreated(restorePresetsDialog);
-    return restorePresetsDialog;
+            { strings::get("text_presets.restore_confirm"), "settingsConfirmPresets" },
+            [this] { dismissRestore(); },
+            [this] {
+                dismissRestore();
+                if (restorePresetsConfirmed)
+                    restorePresetsConfirmed();
+            });
 }
 
 ui::ChoiceModal *SettingsPanel::automaticOpeningConfirmation()
 {
-    if (automaticOpeningDialog)
-        return automaticOpeningDialog;
     // Turning automatic opening off sends every later book to Kobo's
     // reader, so ask first.
-    automaticOpeningDialog = new ui::ChoiceModal(
-            parentWidget(),
+    return confirmation(
+            automaticOpeningDialog, "settingsAutomaticBookOpeningConfirmation",
             { strings::get("settings.automatic_book_opening_off_description"),
               strings::get("settings.automatic_book_opening_off_title"),
               {} },
             { strings::get("common.cancel"), "settingsKeepAutomaticBookOpening" },
             { strings::get("settings.automatic_book_opening_off"),
-              "settingsConfirmAutomaticBookOpeningOff" });
-    automaticOpeningDialog->setObjectName("settingsAutomaticBookOpeningConfirmation");
-    connect(automaticOpeningDialog->secondaryButton(), &QPushButton::clicked, this,
-            [this] { dismissAutomaticOpeningConfirmation(); });
-    connect(automaticOpeningDialog->primaryButton(), &QPushButton::clicked, this, [this] {
-        dismissAutomaticOpeningConfirmation();
-        if (automaticOpeningChosen)
-            automaticOpeningChosen(false);
-    });
-    automaticOpeningDialog->dismissed = [this] { dismissAutomaticOpeningConfirmation(); };
-    dialogCreated(automaticOpeningDialog);
-    return automaticOpeningDialog;
+              "settingsConfirmAutomaticBookOpeningOff" },
+            [this] { dismissAutomaticOpeningConfirmation(); },
+            [this] {
+                dismissAutomaticOpeningConfirmation();
+                if (automaticOpeningChosen)
+                    automaticOpeningChosen(false);
+            });
 }
 
 ui::ChoiceModal *SettingsPanel::standbyConfirmation()
 {
-    if (standbyDialog)
-        return standbyDialog;
-    standbyDialog = new ui::ChoiceModal(
-            parentWidget(),
+    return confirmation(
+            standbyDialog, "settingsStandbyConfirmation",
             { strings::get("settings.disable_reader_standby_warning"),
               strings::get("settings.disable_reader_standby_title"),
               {} },
             { strings::get("common.cancel"), "settingsKeepReaderStandby" },
-            { strings::get("settings.disable_reader_standby"), "settingsConfirmDisableStandby" });
-    standbyDialog->setObjectName("settingsStandbyConfirmation");
-    connect(standbyDialog->secondaryButton(), &QPushButton::clicked, this,
-            [this] { dismissStandbyConfirmation(); });
-    connect(standbyDialog->primaryButton(), &QPushButton::clicked, this, [this] {
-        disableStandbyOption->setChecked(true);
-        dismissStandbyConfirmation();
-    });
-    standbyDialog->dismissed = [this] { dismissStandbyConfirmation(); };
-    dialogCreated(standbyDialog);
-    return standbyDialog;
+            { strings::get("settings.disable_reader_standby"), "settingsConfirmDisableStandby" },
+            [this] { dismissStandbyConfirmation(); },
+            [this] {
+                disableStandbyOption->setChecked(true);
+                dismissStandbyConfirmation();
+            });
 }
 
 void SettingsPanel::dismissRestore()

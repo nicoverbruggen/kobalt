@@ -9,7 +9,8 @@ namespace kobalt::reader {
 using ExportWriter = std::function<bool(const QUrl &, const QByteArray &)>;
 std::unique_ptr<AnnotationExporter>
 directoryAnnotationExporter(QWidget *reader, QString directory,
-                            ExportWriter write = platform::writeLocalExport);
+                            ExportWriter write = platform::writeLocalExport,
+                            QString displayRoot = {});
 std::unique_ptr<AnnotationExporter>
 pickerAnnotationExporter(QWidget *reader, QWidget *nativeParent,
                          ExportWriter write = platform::writeLocalExport);

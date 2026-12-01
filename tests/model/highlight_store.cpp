@@ -12,7 +12,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QTemporaryDir>
+#include <array>
 #include <utime.h>
 
 using namespace kobalt;
@@ -170,14 +172,46 @@ int main()
     const auto largeMarkdown = annotationExportArchive("<Book & title>", "Author", scale,
                                                        AnnotationExportFormat::Markdown, instant);
     const auto largeMd = member(largeMarkdown, "annotations.md");
+    const auto localStamp =
+            QLocale(QLocale::English)
+                    .toString(instant.toLocalTime(), QStringLiteral("d MMMM yyyy 'at' HH:mm:ss t"))
+                    .toUtf8();
     require(largeHtml.count("<article ") == 500 && largeMd.count("### Annotation ") == 500
                     && largeHtml.count("<section class=\"chapter\"") == 3
                     && largeHtml.count("<aside class=\"note\"") == 125
                     && largeHtml.contains("&lt;Book &amp; title&gt;")
                     && largeHtml.contains("2026-10-24T22:30:07.123Z")
-                    && largeMd.contains("24 October 2026 at 22:30:07 UTC")
+                    && largeMd.contains("Exported " + localStamp)
+                    && largeMd.contains("*Added " + localStamp + '*')
                     && !largeHtml.contains("Page "),
             "Large export lost records, chapters, timestamps or escaped metadata");
+    QVector<Highlight> acrossChapters{ scale[0], scale[1], scale[250], scale[400] };
+    const QStringList passages{ "First passage", "Second passage", "Third passage",
+                                "Fourth passage" };
+    const std::array<int, 4> seconds{ 30, 0, 60, 30 };
+    for (int i = 0; i < acrossChapters.size(); ++i) {
+        acrossChapters[i].text = passages[i];
+        acrossChapters[i].created = instant.addSecs(seconds[i]);
+    }
+    const auto checkOrder = [&](const QString &order, const std::array<int, 4> &expected) {
+        const auto md = member(annotationExportArchive("Book", "", acrossChapters,
+                                                       AnnotationExportFormat::Markdown, instant,
+                                                       {}, order),
+                               "annotations.md");
+        qsizetype previous = -1;
+        for (const int index : expected) {
+            const auto next = md.indexOf("> " + passages[index].toUtf8());
+            require(next > previous, "Markdown export does not follow the selected order");
+            previous = next;
+        }
+    };
+    checkOrder("position", { 0, 1, 2, 3 });
+    checkOrder("newest", { 2, 0, 3, 1 });
+    checkOrder("oldest", { 1, 0, 3, 2 });
+    require(annotationExportArchive("<Book & title>", "Author", scale, AnnotationExportFormat::Html,
+                                    instant, font, "newest")
+                    == large,
+            "The annotation list order changed the HTML export");
     require(largeHtml.contains("data:font/ttf;base64," + font.toBase64())
                     && largeHtml.contains(
                             "<!-- Libron is licensed under the SIL Open Font License (OFL) 1.1.")

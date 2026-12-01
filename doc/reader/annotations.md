@@ -177,6 +177,7 @@
   - Choose the filename and location there. Cancelling the picker creates no export. A failed write shows an error. Local file exports use atomic replacement; Android document providers control how their files are written. Export does not change annotations or Nickel settings.
 - The HTML opens in book order and includes a Sort by list for Book order, Newest first and Oldest first. Date sorts order all annotations together and show each annotation’s chapter. Search filters passages, notes and chapter labels.
   - HTML uses compact `#1`, `#2` annotation links. The numbers stay fixed when the order changes. Exported passages use the saved highlight color and marker or underline style. Libron is embedded for the passages, so the HTML does not need a font download.
-- Timestamps include the time; HTML uses the browser’s locale and timezone, and Markdown uses UTC. Exports do not include page numbers.
+- Markdown follows the annotation list’s sort order at export time. Annotations with the same timestamp stay in book order.
+- Markdown shows timestamps in the device’s timezone at export time. HTML uses the browser’s locale and timezone. Exports omit page numbers.
 - The checked Show annotation styling option below search hides or restores marker fills and underlines.
   - It keeps passages, notes and the embedded font visible, and applies to printing.

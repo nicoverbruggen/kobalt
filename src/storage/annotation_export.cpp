@@ -7,6 +7,7 @@
 #include <QLocale>
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 #include <array>
 #include <limits>
 #include <utility>
@@ -52,11 +53,13 @@ QString utcTimestamp(const QDateTime &value)
                            : QString();
 }
 
-QString stamp(const QDateTime &value)
+QString stamp(const QDateTime &value, bool local = false)
 {
     return value.isValid()
             ? QLocale(QLocale::English)
-                      .toString(value.toUTC(), QStringLiteral("d MMMM yyyy 'at' HH:mm:ss 'UTC'"))
+                      .toString(local ? value.toLocalTime() : value.toUTC(),
+                                local ? QStringLiteral("d MMMM yyyy 'at' HH:mm:ss t")
+                                      : QStringLiteral("d MMMM yyyy 'at' HH:mm:ss 'UTC'"))
             : QStringLiteral("Unknown date");
 }
 
@@ -89,8 +92,7 @@ QByteArray document(const QString &title, const QString &author, const QVector<H
         const auto label = row.chapter.simplified().isEmpty()
                 ? QStringLiteral("Unspecified chapter")
                 : row.chapter.simplified();
-        // Equal labels can occur in different parts of a book. Group consecutive
-        // records only, preserving the source order supplied by the session.
+        // Group consecutive records only so a repeated label cannot change their order.
         if (chapters.isEmpty() || chapters.last().label != label)
             chapters.append({ label, {} });
         chapters.last().rows.append(i);
@@ -104,12 +106,11 @@ QByteArray document(const QString &title, const QString &author, const QVector<H
     const auto counts = QString::number(rows.size())
             + (rows.size() == 1 ? " annotation" : " annotations")
             + (" · " + QString::number(notes) + (notes == 1 ? " note" : " notes"));
-    const auto summary = counts + " · Exported " + stamp(exportedAt);
     if (format == AnnotationExportFormat::Markdown) {
         QString md = "# " + markdown(bookTitle) + "\n\n";
         if (!bookAuthor.isEmpty())
             md += markdown(bookAuthor) + "\n\n";
-        md += summary + "\n\n";
+        md += counts + " · Exported " + stamp(exportedAt, true) + "\n\n";
         for (const auto &group : chapters) {
             md += "## " + markdown(group.label) + "\n\n";
             for (const auto index : group.rows) {
@@ -128,7 +129,7 @@ QByteArray document(const QString &title, const QString &author, const QVector<H
                 md += '\n';
                 if (!row.note.isEmpty())
                     md += "**Note**\n\n" + markdown(row.note) + "\n\n";
-                md += "*Added " + stamp(row.created) + "*\n\n---\n\n";
+                md += "*Added " + stamp(row.created, true) + "*\n\n---\n\n";
             }
         }
         md += "Exported from Kobalt.\n";
@@ -320,9 +321,20 @@ QByteArray archiveDocument(QByteArray payload, const QDateTime &exportedAt,
 
 QByteArray annotationExportArchive(const QString &title, const QString &author,
                                    const QVector<Highlight> &rows, AnnotationExportFormat format,
-                                   const QDateTime &exportedAt, const QByteArray &font)
+                                   const QDateTime &exportedAt, const QByteArray &font,
+                                   const QString &markdownOrder)
 {
-    return archiveDocument(document(title, author, rows, exportedAt, font, format), exportedAt,
+    auto ordered = rows;
+    if (format == AnnotationExportFormat::Markdown
+        && (markdownOrder == "newest" || markdownOrder == "oldest")
+        && ordered.size() <= HighlightStore::maxHighlights) {
+        const bool newest = markdownOrder == "newest";
+        std::stable_sort(ordered.begin(), ordered.end(),
+                         [newest](const Highlight &a, const Highlight &b) {
+                             return newest ? a.created > b.created : a.created < b.created;
+                         });
+    }
+    return archiveDocument(document(title, author, ordered, exportedAt, font, format), exportedAt,
                            format);
 }
 

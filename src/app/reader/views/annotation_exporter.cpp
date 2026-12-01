@@ -57,10 +57,11 @@ class QtAnnotationExporter final : public QObject, public AnnotationExporter
 {
 public:
     QtAnnotationExporter(QWidget *reader, QWidget *nativeParent, QString directory, bool usePicker,
-                         ExportWriter write)
+                         ExportWriter write, QString displayRoot = {})
         : reader(reader),
           nativeParent(nativeParent),
           directory(std::move(directory)),
+          displayRoot(std::move(displayRoot)),
           usePicker(usePicker),
           write(std::move(write))
     {
@@ -107,6 +108,11 @@ public:
     QWidget *dialog() const override { return currentDialog; }
 
 private:
+    QString displayPath(const QString &path) const
+    {
+        return displayRoot.isEmpty() ? path : QDir(displayRoot).relativeFilePath(path);
+    }
+
     void closeDialog()
     {
         const auto dialog = currentDialog;
@@ -141,7 +147,8 @@ private:
                                                      : request.title,
                              request.formatName);
         if (!path.isEmpty())
-            description += "\n\n" + strings::get("annotations.export_destination").arg(path);
+            description +=
+                    "\n\n" + strings::get("annotations.export_destination").arg(displayPath(path));
         auto *dialog = new ui::ChoiceModal(
                 reader,
                 { description,
@@ -236,11 +243,12 @@ private:
                 finish({ AnnotationExportStatus::Cancelled, {} });
             return;
         }
-        finish({ saved ? AnnotationExportStatus::Saved : AnnotationExportStatus::Failed, path });
+        finish({ saved ? AnnotationExportStatus::Saved : AnnotationExportStatus::Failed,
+                 displayPath(path) });
     }
 
     QPointer<QWidget> reader, nativeParent, currentDialog;
-    QString directory;
+    QString directory, displayRoot;
     bool usePicker, cancelled = false;
     ExportWriter write;
     AnnotationExportRequest request;
@@ -250,10 +258,11 @@ private:
 } // namespace
 
 std::unique_ptr<AnnotationExporter> directoryAnnotationExporter(QWidget *reader, QString directory,
-                                                                ExportWriter write)
+                                                                ExportWriter write,
+                                                                QString displayRoot)
 {
     return std::make_unique<QtAnnotationExporter>(reader, nullptr, std::move(directory), false,
-                                                  std::move(write));
+                                                  std::move(write), std::move(displayRoot));
 }
 
 std::unique_ptr<AnnotationExporter> pickerAnnotationExporter(QWidget *reader, QWidget *nativeParent,

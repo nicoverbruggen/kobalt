@@ -96,8 +96,8 @@ My Words stores dictionary lookups in the `saved_words` table.
 Exports are ZIP files for reading outside Kobalt. They are not backups and cannot be imported. They do not change saved-data versions or Nickel settings.
 
 - Each ZIP holds one UTF-8 file: `annotations.md` or `annotations.html`.
-- Both formats group consecutive chapters in source order, number the annotations and leave out page numbers.
-- Each entry has its creation time. Markdown shows UTC. HTML starts with UTC text and shows local time when JavaScript runs.
+- Both formats group consecutive annotations with the same chapter label, number the annotations and leave out page numbers. Markdown follows the list’s sort order, with book order for tied timestamps. HTML starts in book order.
+- Each entry has its creation time. Markdown uses the exporting device’s timezone. HTML starts with UTC text and shows the browser’s local time when JavaScript runs.
 - HTML embeds Libron Regular as base64, with a comment naming the SIL Open Font License 1.1. Without the font asset it falls back to a system serif.
 - HTML has search and three sort orders: Book order, Newest first and Oldest first. Date sorts use source order for ties and keep the numbers.
 - HTML draws the saved marker, underline or dotted underline in the reader's palette, with the reader's fallbacks. The Show annotation styling option hides or shows these, also when printing.
@@ -105,6 +105,6 @@ Exports are ZIP files for reading outside Kobalt. They are not backups and canno
 - Export asks for confirmation, naming the book and the ZIP contents.
 - Export fetches complete records in one revision-checked request, including notes. It waits for the location lookup. Unresolved passages sort after resolved ones, in saved order.
 - The suggested name is the sanitized title, the first 16 hex characters of the SHA-256 book identity, and `-markdown.zip` or `-html.zip`.
-- Kobo writes to `/mnt/onboard/Kobalt/Annotations/`. An existing file needs a separate Replace approval, checked again before writing.
+- Kobo writes to `/mnt/onboard/Kobalt/Annotations/` and displays the path relative to the USB drive root. An existing file needs a separate Replace approval, checked again before writing.
 - Mac and Android use the native save picker, with overwrite confirmation. Cancelling writes nothing.
 - Local files are written with `QSaveFile`. Android `content:` files are written with `QFile`. Whether that replace is atomic depends on the document provider.

@@ -259,7 +259,8 @@ ReaderHostServices readerHostServices()
     result.readerStandbySupported = true;
     result.annotationExporter = [](QWidget *reader) {
         return reader::directoryAnnotationExporter(
-                reader, QStringLiteral("/mnt/onboard/Kobalt/Annotations"));
+                reader, QStringLiteral("/mnt/onboard/Kobalt/Annotations"),
+                platform::writeLocalExport, QStringLiteral("/mnt/onboard"));
     };
 
     result.sleepOverlayDirectories = QStringList{

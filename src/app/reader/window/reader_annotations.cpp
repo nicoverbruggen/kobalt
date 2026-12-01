@@ -116,7 +116,8 @@ QByteArray Reader::marksExportArchive(AnnotationExportFormat format)
                                       QDateTime::currentDateTimeUtc(),
                                       format == AnnotationExportFormat::Html
                                               ? exportFont(session->fontInputs())
-                                              : QByteArray())
+                                              : QByteArray(),
+                                      bookmarkList->sortOrder())
             : QByteArray();
 }
 

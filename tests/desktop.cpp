@@ -568,7 +568,8 @@ struct Fixture
                       if (annotationExports)
                           services.annotationExporter = [this](QWidget *reader) {
                               return reader::directoryAnnotationExporter(
-                                      reader, paths.directory + "/exports/annotations");
+                                      reader, paths.directory + "/Kobalt/Annotations",
+                                      platform::writeLocalExport, paths.directory);
                           };
                       // Dictionary management belongs to standalone hosts. Its
                       // gallery rows use the same reader sizes without Kobo chrome.
@@ -13771,9 +13772,17 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QTRY_VERIFY(cancelledPicker.isNull());
             QVERIFY(!fixture.visible("annotationExportDone"));
         }
-        QVERIFY(!QDir(fixture.paths.directory + "/exports/annotations").exists());
+        QVERIFY(!QDir(fixture.paths.directory + "/Kobalt/Annotations").exists());
         QVERIFY(fixture.pressAnnotationExport(exportAction));
         QTRY_VERIFY(fixture.visible("annotationExportConfirm"));
+        if (!pickerExport) {
+            const auto *dialog =
+                    dynamic_cast<ui::ChoiceModal *>(fixture.widget("annotationExportDialog"));
+            QVERIFY(dialog);
+            const auto description = dialog->descriptionLabel()->text();
+            QVERIFY(description.contains("Save to Kobalt/Annotations/"));
+            QVERIFY(!description.contains(fixture.paths.directory));
+        }
         QVERIFY(fixture.press("annotationExportConfirm"));
         QString exportedPath;
         QPointer<QFileDialog> exportPicker;
@@ -13794,10 +13803,18 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         }
         QTRY_VERIFY(fixture.visible("annotationExportDone"));
         if (!pickerExport) {
-            const QDir exportFolder(fixture.paths.directory + "/exports/annotations");
+            const QDir exportFolder(fixture.paths.directory + "/Kobalt/Annotations");
             const auto exportedFiles = exportFolder.entryList({ "*.zip" }, QDir::Files);
             QCOMPARE(exportedFiles.size(), 1);
             exportedPath = exportFolder.filePath(exportedFiles.first());
+            const ui::NoticeModal *notice = nullptr;
+            for (auto *parent = fixture.widget("annotationExportDone")->parentWidget();
+                 parent && !notice; parent = parent->parentWidget())
+                notice = dynamic_cast<ui::NoticeModal *>(parent);
+            QVERIFY(notice);
+            QCOMPARE(notice->descriptionLabel()->text(),
+                     strings::get("annotations.export_saved")
+                             .arg("Kobalt/Annotations/" + exportedFiles.first()));
         }
         QTRY_VERIFY(!fixture.widget("annotationExportDialog"));
         QTRY_VERIFY(exportPicker.isNull());
@@ -13826,6 +13843,11 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(fixture.pressAnnotationExport(exportAction));
             QTRY_VERIFY(fixture.visible("annotationExportReplace"));
             QVERIFY(!fixture.visible("annotationExportConfirm"));
+            const auto *dialog = dynamic_cast<ui::ChoiceModal *>(
+                    fixture.widget("annotationExportReplaceDialog"));
+            QVERIFY(dialog);
+            QVERIFY(dialog->descriptionLabel()->text().contains("Save to Kobalt/Annotations/"));
+            QVERIFY(!dialog->descriptionLabel()->text().contains(fixture.paths.directory));
             QVERIFY(fixture.press("annotationExportCancel"));
             QTRY_VERIFY(!fixture.widget("annotationExportReplaceDialog"));
             QFile preserved(exportedPath);

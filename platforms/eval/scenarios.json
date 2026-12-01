@@ -258,7 +258,7 @@
         {"event": "panel-open", "panel": "dictionary"}
       ],
       "after": [
-        {"press": "dictionaryClose"},
+        {"press": "readingPage"},
         {"hidden": "dictionary"},
         {"settle": true}
       ],
@@ -275,7 +275,7 @@
         {"event": "panel-open", "panel": "dictionary"}
       ],
       "after": [
-        {"press": "dictionaryClose"},
+        {"press": "readingPage"},
         {"hidden": "dictionary"},
         {"settle": true}
       ],
@@ -1170,11 +1170,11 @@
         {"hold": {"text": "discourtesy"}},
         {"widget": "dictionary", "property": "visible", "is": true, "check": "Holding a word opens the dictionary"},
         {"widget": "dictionaryWord", "property": "text", "is_not": "", "timeout": 10000, "check": "The dictionary shows an entry"},
-        {"press": "dictionaryClose"},
-        {"widget": "dictionary", "property": "visible", "is": false, "check": "Close dismisses the dictionary"}
+        {"press": "readingPage"},
+        {"widget": "dictionary", "property": "visible", "is": false, "check": "Tapping the page dismisses the dictionary"}
       ],
       "teardown": [
-        {"press": "dictionaryClose", "if": "dictionaryClose"}, {"settle": true}
+        {"press": "readingPage", "if": "dictionary"}, {"settle": true}
       ]
     }
   ]

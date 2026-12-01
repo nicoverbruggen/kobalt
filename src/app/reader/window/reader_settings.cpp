@@ -589,6 +589,7 @@ void Reader::openSettings()
     settingsWordSpacing = session->state().value("word_spacing").toInt(100);
     settingsParagraphSpacing = appearance::paragraphSpacing(preferences.value("paragraph_spacing"));
     settingsParagraphIndent = appearance::paragraphIndent(preferences.value("paragraph_indent"));
+    settingsSkipOpeningIndent = preferences.value("paragraph_indent_skip_opening").toBool(true);
     settingsBeautifier = appearance::normalizationSettings(preferences);
     settingsBeautifier[appearance::normalizationPresetKey] =
             appearance::normalizationPreset(preferences);
@@ -847,6 +848,7 @@ void Reader::renderStylingSamples(int requested)
             // the text to see first-line indentation and continuation lines.
             request.settings["font_pixels"] = readingPixels(30);
             request.settings["paragraph_indent"] = settingsParagraphIndent;
+            request.settings["paragraph_indent_skip_opening"] = settingsSkipOpeningIndent;
             const int margin = readingPixels(96), paper = readingPixels(64);
             request.settings["margin_pixels"] = margin;
             request.cropOrigin = { margin - paper, styleSampleReadingArea().top() };
@@ -1113,6 +1115,7 @@ void Reader::applySettings()
     next["word_spacing"] = settingsWordSpacing;
     next["paragraph_spacing"] = settingsParagraphSpacing;
     next["paragraph_indent"] = settingsParagraphIndent;
+    next["paragraph_indent_skip_opening"] = settingsSkipOpeningIndent;
     for (const auto *key : appearance::normalizationKeys)
         next[key] = settingsBeautifier.value(key);
     next[appearance::normalizationPresetKey] = appearance::normalizationPreset(settingsBeautifier);
@@ -1271,6 +1274,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     settings["word_spacing"] = settingsWordSpacing;
     settings["paragraph_spacing"] = settingsParagraphSpacing;
     settings["paragraph_indent"] = settingsParagraphIndent;
+    settings["paragraph_indent_skip_opening"] = settingsSkipOpeningIndent;
     for (const auto *key : appearance::normalizationKeys)
         settings[key] = settingsBeautifier.value(key);
     settings["justification_tracking"] = settingsTracking;

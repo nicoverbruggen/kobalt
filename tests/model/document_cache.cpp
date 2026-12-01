@@ -633,7 +633,10 @@ int main(int argc, char **argv)
                 "A cache created before UTF-16 surrogate pairs and both corner radii were kept "
                 "still matches");
         require(kobalt::documentCacheChecksum(policy, 1)
-                        == kobalt::documentCacheChecksum(policy, 1, 21),
+                        != kobalt::documentCacheChecksum(policy, 1, 21),
+                "A cache created before opening paragraphs were marked still matches");
+        require(kobalt::documentCacheChecksum(policy, 1)
+                        == kobalt::documentCacheChecksum(policy, 1, 22),
                 "The document cache did not use its declared format version");
         require(kobalt::documentCacheChecksum(policy, 1, 16)
                         != kobalt::documentCacheChecksum(policy, 1, 15),

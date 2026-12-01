@@ -209,13 +209,14 @@ New books start with the text style of the last book read.
   - Each placed line records its shared words and baseline. Font size is stored once. The interface draws the text at the preview resolution and uses the stored line measurements for the enlarged bottom edge.
   - Compare both themes and device sizes with the original captures when editing this data.
 
-- Settings > Styling > Paragraphs contains Paragraph adjustments. Its modal reuses three consecutive paragraphs from the Widows and orphans sample, with wider paper margins, above two sliders. The same diagonal hatching as Page spacing marks the extra gap between paragraphs, excluding normal line leading. Continuation lines show the effect of indentation.
+- Settings > Styling > Paragraphs contains Paragraph adjustments. Its modal reuses three consecutive paragraphs from the Widows and orphans sample, with wider paper margins. On short, wide screens the preview sits beside the controls. The same diagonal hatching as Page spacing marks the extra gap between paragraphs, excluding normal line leading. Continuation lines show the effect of indentation.
 - Each slider starts at Publisher, which keeps that part of the book's formatting. Spacing sets a fixed gap from 0% to 200% of the text size. First-line indent sets 0% to 300%.
 - Both sliders snap to Publisher and 25% steps from 0% through 200%. First-line indent also snaps to 300%. Intermediate stops have no extra tick or label. The visible markers keep their original positions. With 12 pt text, a 100% indent is 12 pt. The plus and minus buttons adjust each value by one percent of the text size.
-- Releasing a slider renders the sample with both choices.
+- Releasing a slider or changing the checkbox updates the sample.
+- Skip indent at chapter and section starts is checked by default. With a custom indent, the first prose paragraph after a recognized heading, contents entry or scene break starts without an indent. A larger gap and an unindented publisher paragraph can also mark a scene break. Results depend on how the book file is structured.
 - Custom spacing replaces vertical margins and padding on ordinary text paragraphs; custom indentation replaces their first-line indent. Headings, centered text, illustrations, quotations, lists, tables, notes, recognized verse and decorated or preformatted blocks keep their formatting. Unrecognized publisher markup can still need custom CSS.
   - Custom spacing keeps the publisher's margins and padding on named scene breaks and on paragraphs with unusually large top gaps compared with their neighbors.
-- Both choices apply to every book when Settings closes. Styling preview modals stay centered and are no wider than a seven-inch portrait screen, scaled for display density, including on larger landscape screens.
+- Paragraph adjustments apply to every book when Settings closes. Styling preview modals stay centered and are no wider than a seven-inch portrait screen, scaled for display density, including on larger landscape screens.
 
 ## Text rendering
 

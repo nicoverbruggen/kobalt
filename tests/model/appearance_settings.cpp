@@ -563,7 +563,7 @@ int main()
             "Dictionary UI preferences invalidated the book layout");
     // Appearance settings decide the layout. The list must stay complete, because a
     // missing key would let a retained layout survive a changed setting.
-    require(appearance::keys.size() == 40, "The appearance keys changed without this check");
+    require(appearance::keys.size() == 41, "The appearance keys changed without this check");
     require(appearance::bookDefaults({}).value("paragraph_indent").toInt() == -1,
             "Paragraph indentation no longer defaults to Publisher");
     for (int percent : { -1, 0, 100, 300 }) {
@@ -586,6 +586,13 @@ int main()
                 "Invalid paragraph indentation did not use Publisher");
     require(!appearance::same({ { "paragraph_indent", 0 } }, { { "paragraph_indent", 100 } }),
             "Paragraph indentation reused a stale layout");
+    const auto openingDefault = appearance::bookDefaults({});
+    const auto indentEveryParagraph =
+            appearance::bookDefaults({ { "paragraph_indent_skip_opening", false } });
+    require(openingDefault.value("paragraph_indent_skip_opening") == QJsonValue(true)
+                    && indentEveryParagraph.value("paragraph_indent_skip_opening") == QJsonValue(false)
+                    && !appearance::same(openingDefault, indentEveryParagraph),
+            "The opening indent choice did not change the default layout identity");
     require(appearance::bookDefaults({}).value("paragraph_spacing").toInt() == -1,
             "Paragraph spacing no longer defaults to Publisher");
     for (int percent : { -1, 0, 50, 200 }) {

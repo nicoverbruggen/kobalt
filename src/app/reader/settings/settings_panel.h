@@ -158,7 +158,8 @@ public:
                             std::function<void(QJsonObject)> chosen);
     void showBeautifier(const QJsonObject &current, std::function<void(QJsonObject)> chosen);
     void showPageSpacingChoices(int mode, int scope, std::function<void(int, int)> chosen);
-    void showParagraphAdjustments(int spacing, int indent, std::function<void(int, int)> chosen);
+    void showParagraphAdjustments(int spacing, int indent, bool skipOpening,
+                                  std::function<void(int, int, bool)> chosen);
     // The sheet stays open while choosing, so each choice can be compared in
     // its preview.
     void showAdvancedTextChoices(AdvancedText feature, int current, std::function<void(int)> chosen,
@@ -302,7 +303,8 @@ private:
     void presentChoices(int current, std::function<void(int)> chosen);
     void showStylingChoices(AdvancedText feature, int current, std::function<void(int)> chosen,
                             const QString &alignment, int secondary,
-                            std::function<void(int, int)> pairChosen);
+                            std::function<void(int, int)> pairChosen, bool skipOpening = true,
+                            std::function<void(int, int, bool)> paragraphChosen = {});
     QWidget *tabRail = nullptr, *optionsColumn = nullptr;
     QWidget *themingPage = nullptr;
     const SettingsPanelInputs inputs;

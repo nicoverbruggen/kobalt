@@ -1209,6 +1209,7 @@ private:
     int settingsWordSpacing = 100;
     int settingsParagraphSpacing = -1;
     int settingsParagraphIndent = -1;
+    bool settingsSkipOpeningIndent = true;
     QJsonObject settingsBeautifier;
     int settingsTracking = 0;
     bool settingsHangingPunctuation = false;

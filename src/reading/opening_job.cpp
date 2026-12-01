@@ -213,6 +213,7 @@ void mergeSavedState(OpeningJob &job, OpeningState &state)
     const auto wordSpacing = saved.value("word_spacing");
     const auto paragraphSpacing = saved.value("paragraph_spacing");
     const auto paragraphIndent = saved.value("paragraph_indent");
+    const auto skipOpeningIndent = saved.value("paragraph_indent_skip_opening");
     const auto tracking = saved.value("justification_tracking");
     const auto hanging = saved.value("hanging_punctuation");
     const auto widowsOrphans = saved.value("widows_orphans");
@@ -230,6 +231,7 @@ void mergeSavedState(OpeningJob &job, OpeningState &state)
     saved["word_spacing"] = wordSpacing;
     saved["paragraph_spacing"] = paragraphSpacing;
     saved["paragraph_indent"] = paragraphIndent;
+    saved["paragraph_indent_skip_opening"] = skipOpeningIndent;
     saved["justification_tracking"] = tracking;
     saved["hanging_punctuation"] = hanging;
     saved["widows_orphans"] = widowsOrphans;

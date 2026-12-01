@@ -809,6 +809,7 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
             qBound(100, saved.value("line_spacing").toInt(defaultLineSpacing), maximumLineSpacing);
     paragraphSpacing_ = appearance::paragraphSpacing(saved.value("paragraph_spacing"));
     paragraphIndent_ = appearance::paragraphIndent(saved.value("paragraph_indent"));
+    skipOpeningIndent_ = saved.value("paragraph_indent_skip_opening").toBool(true);
     margin_ = qBound(0, saved.value("margin_pixels").toInt(defaultMarginPixels()),
                      maximumMarginPixels());
     topMargin_ =
@@ -1203,6 +1204,11 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     if (settings.contains("paragraph_indent")
         && settings.value("paragraph_indent") != paragraphIndent)
         return false;
+    if (settings.contains("paragraph_indent_skip_opening")
+        && !settings.value("paragraph_indent_skip_opening").isBool())
+        return false;
+    const bool skipOpeningIndent =
+            settings.value("paragraph_indent_skip_opening").toBool(skipOpeningIndent_);
     for (const auto *key : appearance::normalizationKeys)
         if (settings.contains(key) && !settings.value(key).isBool())
             return false;
@@ -1325,7 +1331,8 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
             || tracking != justificationTracking_ || hanging != hangingPunctuation_
             || widowsOrphans != widowsOrphans_ || bionicChanged || axisChanged || opticalChanged
             || pixels != pixels_ || spacing != spacing_ || paragraphSpacing != paragraphSpacing_
-            || paragraphIndent != paragraphIndent_ || face != face_ || defaultFace != defaultFace_
+            || paragraphIndent != paragraphIndent_ || skipOpeningIndent != skipOpeningIndent_
+            || face != face_ || defaultFace != defaultFace_
             || margin != margin_ || topMargin != topMargin_ || bottomMargin != bottomMargin_
             || alignment != alignment_ || hyphenation != hyphenation_;
     const bool chapterStartsSpread =
@@ -1374,6 +1381,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     spacing_ = spacing;
     paragraphSpacing_ = paragraphSpacing;
     paragraphIndent_ = paragraphIndent;
+    skipOpeningIndent_ = skipOpeningIndent;
     beautifierInitials_ = beautifierInitials;
     beautifierSpacing_ = beautifierSpacing;
     beautifierIndent_ = beautifierIndent;
@@ -1661,6 +1669,8 @@ void EngineDocument::applyStyleSheet()
     if (paragraphIndent_ >= 0)
         overrides += QString("p[data-kobalt-paragraph=\"1\"] { text-indent:%1em !important; }\n")
                              .arg(paragraphIndent_ / 100.0, 0, 'f', 2);
+    if (paragraphIndent_ > 0 && skipOpeningIndent_)
+        overrides += "p[data-kobalt-paragraph-opening=\"1\"] { text-indent:0 !important; }\n";
     // Only marked text blocks override publisher alignment; decorative blocks keep it.
     if (alignment_ != "publisher")
         overrides +=
@@ -2678,6 +2688,7 @@ QJsonObject EngineDocument::settingsState() const
               { "line_spacing", spacing_ },
               { "paragraph_spacing", paragraphSpacing_ },
               { "paragraph_indent", paragraphIndent_ },
+              { "paragraph_indent_skip_opening", skipOpeningIndent_ },
               { "beautifier_initials", beautifierInitials_ },
               { "beautifier_spacing", beautifierSpacing_ },
               { "beautifier_indent", beautifierIndent_ },

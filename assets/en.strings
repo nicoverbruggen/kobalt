@@ -831,10 +831,11 @@
 "settings.section_paragraphs" = "Paragraphs";
 "settings.paragraph_spacing" = "Paragraph adjustments";
 "settings.paragraph_spacing_summary" = "Adjust spacing and first-line indents.";
-"settings.paragraph_spacing_description" = "Values are percentages of the text size: with 12 pt text, a %1 indent is 12 pt. Applies to all books. Headings and special blocks keep their formatting.";
-"settings.paragraph_choices_description" = "Each Publisher choice keeps that part of the book’s formatting. Diagonal lines mark extra space between paragraphs.";
+"settings.paragraph_spacing_description" = "Publisher keeps the book’s formatting. Hatching shows extra paragraph spacing. A %1 indent at 12 pt is 12 pt. Applies to all books. Headings and special blocks keep their formatting.";
 "settings.paragraph_gap" = "Spacing";
 "settings.paragraph_indent" = "First-line indent";
+"settings.paragraph_indent_skip_opening" = "Skip indent at chapter and section starts";
+"settings.paragraph_indent_skip_opening_description" = "Includes scene breaks. Results depend on the book file’s structure.";
 "settings.paragraph_adjustments_value" = "Gap %1 · Indent %2";
 "reader.appearance_preview" = "Preview";
 "reader.text_preview_sample" = "This page has no text to preview. This sample shows how your text settings will look.";

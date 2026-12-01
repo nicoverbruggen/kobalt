@@ -2815,15 +2815,18 @@ void SettingsPanel::showPageSpacingChoices(int mode, int scope,
     showStylingChoices(AdvancedText::VerticalSpacing, mode, {}, {}, scope, std::move(chosen));
 }
 
-void SettingsPanel::showParagraphAdjustments(int spacing, int indent,
-                                             std::function<void(int, int)> chosen)
+void SettingsPanel::showParagraphAdjustments(int spacing, int indent, bool skipOpening,
+                                             std::function<void(int, int, bool)> chosen)
 {
-    showStylingChoices(AdvancedText::ParagraphSpacing, spacing, {}, {}, indent, std::move(chosen));
+    showStylingChoices(AdvancedText::ParagraphSpacing, spacing, {}, {}, indent, {}, skipOpening,
+                       std::move(chosen));
 }
 
 void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
                                        std::function<void(int)> chosen, const QString &alignment,
-                                       int secondary, std::function<void(int, int)> pairChosen)
+                                       int secondary, std::function<void(int, int)> pairChosen,
+                                       bool skipOpening,
+                                       std::function<void(int, int, bool)> paragraphChosen)
 {
     if (sheet)
         return;
@@ -2903,6 +2906,15 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
     connect(close, &QPushButton::clicked, this, [this] { dismissSheet(); });
     rows->addWidget(header);
 
+    QBoxLayout *previewRows = rows;
+    if (paragraph) {
+        // Keep the preview and controls together if the sheet pages its notes.
+        auto *paragraphPage = new QWidget(card);
+        previewRows = new QBoxLayout(QBoxLayout::TopToBottom, paragraphPage);
+        previewRows->setContentsMargins(0, 0, 0, 0);
+        previewRows->setSpacing(0);
+        rows->addWidget(paragraphPage);
+    }
     auto *preview = new StylingPreview(card);
     const qreal ratio = qMax<qreal>(1, devicePixelRatio());
     const int edgeHeight = vertical ? stylingEdgeHeight() : 0;
@@ -2914,7 +2926,7 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
                     + (edgeHeight ? edgeHeight + ui::px(16) : 0);
     preview->setFixedHeight(sampleHeight + 2 * ui::px(stylingPreviewPadding));
     preview->setProperty("preferred_height", preview->height());
-    rows->addWidget(preview);
+    previewRows->addWidget(preview);
     stylingPreview = preview;
     stylingFeature = feature;
     stylingChoice = paragraph ? 0 : current;
@@ -2953,7 +2965,8 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
         buttons.append(
                 segmentButton(choices, choiceRow, group, prefix + "_" + value, text("_" + value)));
     rows->addWidget(choices);
-    const auto [texts, textRows] = padded({ chrome::inset, ui::px(16), chrome::inset, ui::px(24) });
+    const auto [texts, textRows] = padded(
+            { chrome::inset, ui::px(paragraph ? 8 : 16), chrome::inset, ui::px(24) });
     auto *description = new ui::InterfaceLabel(texts);
     description->setObjectName("settingsAdvancedTextDescription");
     description->setWordWrap(true);
@@ -2998,12 +3011,12 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
         description->setText(choiceDescription(index));
     };
     if (paragraph) {
-        const auto section = padded({ chrome::inset, ui::px(12), chrome::inset, ui::px(16) });
+        const auto section = padded({ chrome::inset, ui::px(12), chrome::inset, 0 });
         auto *area = section.first;
         auto *controls = section.second;
         area->setObjectName("settingsParagraphControls");
         rows->removeWidget(area);
-        rows->insertWidget(rows->indexOf(choices), area);
+        previewRows->addWidget(area);
         choices->hide();
         auto *slider = ui::sliderRow(
                 area, controls, "settingsParagraphSpacingSlider", "settingsParagraphSpacingValue",
@@ -3013,7 +3026,8 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
                   strings::percentage(100), strings::percentage(150), strings::percentage(200) });
         slider->setMarkers({ -1, 0, 50, 100, 150, 200 }, ui::SettingSlider::MarkerMode::Stops);
         slider->setAdditionalStops({ 25, 75, 125, 175 });
-        description->setText(strings::get("settings.paragraph_choices_description"));
+        description->setText(note);
+        hint->hide();
         area->findChild<QLabel *>("settingsParagraphSpacingSliderCurrentPrefix")->hide();
         const auto showValue = [slider, area](int value) {
             area->findChild<QLabel *>("settingsParagraphSpacingValue")
@@ -3040,14 +3054,32 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
             indentSlider->setAccessibleDescription(paragraphSpacingLabel(value));
         };
         connect(indentSlider, &QSlider::valueChanged, indentSlider, showIndent);
-        slider->committed = [indentSlider, pairChosen](int value) {
-            pairChosen(value, indentSlider->value());
-        };
-        indentSlider->committed = [slider, pairChosen](int value) {
-            pairChosen(slider->value(), value);
-        };
         indentSlider->setValue(secondary);
         showIndent(secondary);
+
+        auto *skip = settingsOption(
+                area, "settingsParagraphIndentSkipOpening",
+                strings::get("settings.paragraph_indent_skip_opening"),
+                strings::get("settings.paragraph_indent_skip_opening_description"));
+        auto presentation = skip->presentation();
+        presentation.horizontalInset = 0;
+        presentation.dividers = {};
+        presentation.minimumRowHeight = metrics::list::oneLine;
+        presentation.descriptionPadding = ui::px(4);
+        presentation.wrapLabel = true;
+        skip->setPresentation(presentation);
+        skip->setChecked(skipOpening);
+        controls->addWidget(skip);
+
+        slider->committed = [indentSlider, skip, paragraphChosen](int value) {
+            paragraphChosen(value, indentSlider->value(), skip->isChecked());
+        };
+        indentSlider->committed = [slider, skip, paragraphChosen](int value) {
+            paragraphChosen(slider->value(), value, skip->isChecked());
+        };
+        connect(skip, &QCheckBox::clicked, area, [slider, indentSlider, paragraphChosen](bool on) {
+            paragraphChosen(slider->value(), indentSlider->value(), on);
+        });
     } else {
         describe(current);
     }
@@ -3118,7 +3150,7 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
     for (int i = 0; i < values.size(); ++i)
         descriptions.append(choiceDescription(i));
     if (paragraph)
-        descriptions = { strings::get("settings.paragraph_choices_description") };
+        descriptions = { note };
     reserve(description, descriptions);
     // Long labels do not fit their segments on a narrow card. Choices with a
     // short label use it there; the description below names the full choice.
@@ -3151,14 +3183,31 @@ void SettingsPanel::fitStylingCard()
         return;
     auto *card = sheet->card();
     auto *preview = stylingPreview.data();
+    auto *paragraphLayout = stylingFeature == AdvancedText::ParagraphSpacing
+            ? static_cast<QBoxLayout *>(preview->parentWidget()->layout())
+            : nullptr;
+    if (paragraphLayout) {
+        paragraphLayout->setDirection(QBoxLayout::TopToBottom);
+        paragraphLayout->setStretch(0, 0);
+        paragraphLayout->setStretch(1, 0);
+    }
     preview->setFixedHeight(preview->property("preferred_height").toInt());
     card->fitToWidth(card->width());
     const int available = parentWidget()->height() - 2 * metrics::notice::sideClearance;
-    if (card->height() > available) {
+    const int reducedHeight = preview->height() - qMax(0, card->height() - available);
+    if (paragraphLayout && reducedHeight < ui::px(250) && card->width() >= ui::px(1180)
+        && parentWidget()->width() > parentWidget()->height()) {
+        // Use the width of a short landscape screen for a readable preview.
+        paragraphLayout->setDirection(QBoxLayout::LeftToRight);
+        paragraphLayout->setStretch(0, 1);
+        paragraphLayout->setStretch(1, 3);
+        preview->setMaximumHeight(QWIDGETSIZE_MAX);
+        preview->setMinimumHeight(ui::px(120));
+        card->fitToWidth(card->width());
+    } else if (card->height() > available) {
         // Keep the text and controls at their normal size. The visual sample
         // uses the space left above them on a phone or a landscape screen.
-        preview->setFixedHeight(
-                qMax(ui::px(120), preview->height() - (card->height() - available)));
+        preview->setFixedHeight(qMax(ui::px(120), reducedHeight));
         card->fitToWidth(card->width());
     }
     sheet->centerCard();

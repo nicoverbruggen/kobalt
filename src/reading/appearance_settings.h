@@ -80,11 +80,12 @@ inline constexpr std::array<const char *, 7> normalizationKeys{
 QJsonObject normalizationSettings(const QJsonObject &settings);
 QString normalizationPreset(const QJsonObject &settings);
 QJsonObject normalizationPresetSettings(const QString &preset);
-inline constexpr std::array<const char *, 40> keys{ "line_spacing_version",
+inline constexpr std::array<const char *, 41> keys{ "line_spacing_version",
                                                     "font_pixels",
                                                     "line_spacing",
                                                     "paragraph_spacing",
                                                     "paragraph_indent",
+                                                    "paragraph_indent_skip_opening",
                                                     "font_face",
                                                     "default_font_face",
                                                     "margin_pixels",

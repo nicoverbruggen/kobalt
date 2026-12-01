@@ -1918,6 +1918,7 @@ void Reader::connectSettingsPage(SettingsPage section)
             settingsVerticalSpacingScope = "all";
             settingsParagraphSpacing = -1;
             settingsParagraphIndent = -1;
+            settingsSkipOpeningIndent = true;
             settingsBeautifier = appearance::normalizationPresetSettings("recommended");
             showAdvancedText();
             screenRefreshMode = kobalt::ScreenRefresh::Smart;
@@ -1960,12 +1961,14 @@ void Reader::connectSettingsPage(SettingsPage section)
             });
         });
         connect(settings->paragraphSpacingButton, &QPushButton::clicked, this, [this, settings] {
-            settings->showParagraphAdjustments(settingsParagraphSpacing, settingsParagraphIndent,
-                                               [this](int percent, int indent) {
-                                                   settingsParagraphSpacing = percent;
-                                                   settingsParagraphIndent = indent;
-                                                   showAdvancedText();
-                                               });
+            settings->showParagraphAdjustments(
+                    settingsParagraphSpacing, settingsParagraphIndent, settingsSkipOpeningIndent,
+                    [this](int percent, int indent, bool skipOpening) {
+                        settingsParagraphSpacing = percent;
+                        settingsParagraphIndent = indent;
+                        settingsSkipOpeningIndent = skipOpening;
+                        showAdvancedText();
+                    });
         });
         connect(settings->trackingButton, &QPushButton::clicked, this, [this, settings] {
             settings->showAdvancedTextChoices(

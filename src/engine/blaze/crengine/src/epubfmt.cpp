@@ -1806,6 +1806,7 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
     m_doc->getToc()->clear();
     bool has_toc = false;
     bool has_pagemap = false;
+    bool authored_toc = false;
 
     // EPUB3 documents may contain both a toc.ncx and a nav xhtml toc.
     // We would have preferred to read first a toc.ncx if present, as it
@@ -1874,6 +1875,7 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
                 // landmarks list is not used as the table of contents.
                 if (n_landmarks)
                     blaze::readLandmarks(n_landmarks, m_doc, appender);
+                const bool explicitToc = n_toc != nullptr;
                 if ( !n_toc ) {
                     if ( n_landmarks ) {
                         n_toc = n_landmarks;
@@ -1892,6 +1894,7 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
                     ldomNode * ol_root = n_toc->findChildElement( LXML_NS_ANY, navDoc->getElementNameIndex(U"ol"), -1 );
                     if ( ol_root )
                         ReadEpubNavToc( m_doc, ol_root, m_doc->getToc(), appender );
+                    authored_toc = explicitToc && m_doc->getToc()->getChildCount() > 0;
                 }
                 if ( n_page_list ) {
                     ldomNode * ol_root = n_page_list->findChildElement( LXML_NS_ANY, navDoc->getElementNameIndex(U"ol"), -1 );
@@ -1922,6 +1925,7 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
                     ldomNode * navMap = ncxdoc->nodeFromXPath( cs32("ncx/navMap"));
                     if ( navMap!=NULL )
                         ReadEpubNcxToc( m_doc, navMap, m_doc->getToc(), appender );
+                    authored_toc = m_doc->getToc()->getChildCount() > 0;
                 }
                 // http://blog.epubbooks.com/346/marking-up-page-numbers-in-the-epub-ncx/
                 if ( !has_pagemap ) {
@@ -1936,6 +1940,9 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
 
     has_toc = m_doc->getToc()->getChildCount() > 0;
     has_pagemap = m_doc->getPageMap()->getChildCount() > 0;
+
+    // Blaze: paragraph openings use authored contents targets.
+    m_doc->getProps()->setInt("kobalt.epub.authored_toc", authored_toc ? 1 : 0);
 
     // If still no TOC, fallback to using the spine, as Kobo does.
     if ( !has_toc ) {

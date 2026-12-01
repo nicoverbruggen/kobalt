@@ -24454,8 +24454,12 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(
                 fixture.widget("settingsStylingPreview")->property("sample_ready").toBool(), 10000);
         auto *preview = fixture.widget("settingsStylingPreview");
-        QVERIFY(preview->geometry().bottom()
-                < fixture.widget("settingsParagraphControls")->geometry().top());
+        const auto *skip = fixture.widget("settingsParagraphIndentSkipOpening");
+        QVERIFY(skip && skip->isVisible());
+        QVERIFY(skip->property("checked").toBool());
+        const auto controls = fixture.widget("settingsParagraphControls")->geometry();
+        QVERIFY(preview->geometry().bottom() < controls.top()
+                || preview->geometry().right() < controls.left());
         const auto publisher = preview->grab().toImage();
         QCOMPARE(fixture.widget("settingsParagraphSpacingSlider")->property("value").toInt(), -1);
         QVERIFY(!fixture.visible("settingsParagraphSpacingSliderCurrentPrefix"));
@@ -24493,7 +24497,20 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(preview->property("sample_ready").toBool(), 10000);
         QTRY_VERIFY(preview->grab().toImage() != spaced);
         QCOMPARE(fixture.widget("settingsParagraphSpacingSlider")->property("value").toInt(), 0);
+        auto *indentSlider =
+                static_cast<ui::SettingSlider *>(fixture.widget("settingsParagraphIndentSlider"));
+        QVERIFY(fixture.click(
+                indentSlider,
+                QPoint(indentSlider->width() / 2,
+                       (indentSlider->height() + ui::metrics::control::sliderLabelHeight) / 2)));
+        QTRY_COMPARE(indentSlider->value(), 100);
+        QTRY_VERIFY_WITH_TIMEOUT(preview->property("sample_ready").toBool(), 10000);
         QVERIFY(capture(fixture, name + "-styling-paragraph-indent"));
+        const auto skipped = preview->grab().toImage();
+        QVERIFY(fixture.press("settingsParagraphIndentSkipOpening"));
+        QVERIFY(!skip->property("checked").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(preview->property("sample_ready").toBool(), 10000);
+        QTRY_VERIFY(preview->grab().toImage() != skipped);
         QVERIFY(fixture.press("settingsParagraphSpacingClose"));
         QCOMPARE(
                 storage::readJson(fixture.paths.preferences()).value("paragraph_spacing").toInt(-2),
@@ -24503,8 +24520,9 @@ private slots:
         QCOMPARE(
                 storage::readJson(fixture.paths.preferences()).value("paragraph_spacing").toInt(-2),
                 0);
-        QCOMPARE(storage::readJson(fixture.paths.preferences()).value("paragraph_indent").toInt(-2),
-                 0);
+        const auto preferences = storage::readJson(fixture.paths.preferences());
+        QCOMPARE(preferences.value("paragraph_indent").toInt(-2), 100);
+        QCOMPARE(preferences.value("paragraph_indent_skip_opening"), QJsonValue(false));
         QTRY_COMPARE(fixture.state().value("paragraph_spacing").toInt(-2), 0);
         const auto other = fixture.directory.path() + "/other-paragraph-book.epub";
         QVERIFY(QFile::copy(book, other));
@@ -24512,7 +24530,8 @@ private slots:
         QTRY_COMPARE(opened.count(), 2);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         QCOMPARE(fixture.state().value("paragraph_spacing").toInt(-2), 0);
-        QCOMPARE(fixture.state().value("paragraph_indent").toInt(-2), 0);
+        QCOMPARE(fixture.state().value("paragraph_indent").toInt(-2), 100);
+        QCOMPARE(fixture.state().value("paragraph_indent_skip_opening"), QJsonValue(false));
     }
 
     void typography()

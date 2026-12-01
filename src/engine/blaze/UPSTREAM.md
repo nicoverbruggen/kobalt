@@ -369,6 +369,12 @@ A navigation link that holds only an image takes its label from the image's `alt
 
 **Upstream:** not upstream.
 
+### Authored contents targets
+
+**Summary:** the EPUB parser records whether the table of contents came from the book.
+
+**Blaze:** [`epubfmt.cpp`](crengine/src/epubfmt.cpp) records whether the TOC came from an EPUB 3 contents list or an NCX navigation map. Landmarks, printed page lists and the spine can supply fallback entries. Kobalt uses authored targets to find opening paragraphs. An EPUB file can split prose in the middle of a chapter.
+
 ### Reader defaults for paragraphs
 
 **Summary:** user agent styles can set a paragraph indent and a page break rule that the book's own styles override.

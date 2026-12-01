@@ -259,6 +259,9 @@ QJsonObject cleanPreferences(QJsonObject preferences)
         preferences["paragraph_spacing"] = paragraphSpacing(preferences.value("paragraph_spacing"));
     if (preferences.contains("paragraph_indent"))
         preferences["paragraph_indent"] = paragraphIndent(preferences.value("paragraph_indent"));
+    if (preferences.contains("paragraph_indent_skip_opening")
+        && !preferences.value("paragraph_indent_skip_opening").isBool())
+        preferences.remove("paragraph_indent_skip_opening");
     number("dictionary_font_size", 80, 140);
     if (preferences.contains("dictionary_font_size")
         && !validDictionaryFontSize(preferences.value("dictionary_font_size").toInt()))
@@ -316,6 +319,8 @@ QJsonObject bookDefaults(const QJsonObject &preferences)
     defaults["word_spacing"] = preferences.value("word_spacing").toInt(100);
     defaults["paragraph_spacing"] = paragraphSpacing(preferences.value("paragraph_spacing"));
     defaults["paragraph_indent"] = paragraphIndent(preferences.value("paragraph_indent"));
+    defaults["paragraph_indent_skip_opening"] =
+            preferences.value("paragraph_indent_skip_opening").toBool(true);
     defaults["justification_tracking"] = preferences.value("justification_tracking").toInt(0);
     defaults["hanging_punctuation"] = preferences.value("hanging_punctuation").toBool(false);
     defaults["widows_orphans"] = preferences.value("widows_orphans").toString("publisher");
@@ -381,6 +386,8 @@ void applyBookDefaults(QJsonObject &saved, const QJsonObject &defaults)
     saved["word_spacing"] = defaults.value("word_spacing").toInt(100);
     saved["paragraph_spacing"] = paragraphSpacing(defaults.value("paragraph_spacing"));
     saved["paragraph_indent"] = paragraphIndent(defaults.value("paragraph_indent"));
+    saved["paragraph_indent_skip_opening"] =
+            defaults.value("paragraph_indent_skip_opening").toBool(true);
     saved["justification_tracking"] = defaults.value("justification_tracking").toInt(0);
     saved["hanging_punctuation"] = defaults.value("hanging_punctuation").toBool(false);
     saved["widows_orphans"] = defaults.value("widows_orphans").toString("publisher");

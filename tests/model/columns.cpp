@@ -423,6 +423,37 @@ void chapterOpeningBeforeContentsTarget()
     }
 }
 
+void partialLineBeforeChapterOpening()
+{
+    auto files = chapterBook(1, false);
+    files["book.opf"].replace("<itemref idref='a'/>", "");
+    files["toc.ncx"].replace("src='a.xhtml'", "src='b.xhtml#old'");
+    files["toc.ncx"].replace("src='b.xhtml'", "src='b.xhtml#next'");
+    files["b.xhtml"] = "<html xmlns='http://www.w3.org/1999/xhtml'><head>"
+                       "<style>p,h2{margin:0;text-indent:0}#old{font-size:135px}</style>"
+                       "</head><body><p id='old'>M</p><h2>Next chapter</h2>"
+                       "<p id='next'>Opening paragraph.</p></body></html>";
+
+    kobalt::EngineDocument reader(kobalt::test::readerFonts());
+    openResources(reader, files, { { "columns", 1 } }, { 800, 250 });
+    const auto chapters = reader.chapters();
+    require(chapters.size() == 2 && chapters[1].page == 1, "Expected the heading on page two");
+    require(reader.go(0) && reader.turnInWindow(1), "Cannot turn to the shared page");
+    const auto image = reader.image(reader.page());
+    // The oversized M continues onto this page, above the heading that the
+    // normal page turn chose as its first bookmark.
+    require(reader.position().contains("/h2[1]/"),
+            "Expected the page to start at the heading bookmark");
+    bool hasInk = false;
+    for (int x = 0; x < image.width() && !hasInk; ++x)
+        hasInk = qGray(image.pixel(x, 0)) < 128;
+    require(hasInk, "Expected ink from the previous chapter on the top edge of the page");
+    const auto progress = reader.chapterProgress();
+    require(progress.title == "Short chapter",
+            qPrintable(QString("Expected the previous chapter on the shared page, got '%1'")
+                               .arg(progress.title)));
+}
+
 void chapterEstimateAtSpineStart()
 {
     using Paging = kobalt::ChapterProgress::Paging;
@@ -537,6 +568,7 @@ void cachedColumns()
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    partialLineBeforeChapterOpening();
     alignedChapterSpreads();
     chapterBreakInsideSpineItem();
     nonLinearColumns();

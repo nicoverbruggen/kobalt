@@ -18183,6 +18183,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                                   { "ui_font_face", "NV Jost" },
                                   { "ui_mono_font_face", "NV Bitter" },
                                   { "header_footer_font_face", "Libron" },
+                                  { "ui_added_weight", 6 },
                                   { "header_footer_added_weight", 6 } };
         auto preferences = storage::readJson(fixture.paths.preferences());
         for (auto it = custom.begin(); it != custom.end(); ++it)
@@ -18195,6 +18196,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                      custom.value("header_footer_font_face").toString());
             QCOMPARE(ui::headerFooterAddedWeight(),
                      custom.value("header_footer_added_weight").toInt());
+            QCOMPARE(ui::interfaceWeight(),
+                     ui::heavierTextSteps + custom.value("ui_added_weight").toInt());
         };
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
         fixture.window.openBook(book);
@@ -18227,6 +18230,58 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
 
         QVERIFY(fixture.press("readingPage"));
         QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
+        QVERIFY(fixture.press("settingsTheming"));
+        auto *mainRow = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsUiWeight"));
+        auto *stripRow =
+                dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsHeaderFooterWeight"));
+        QVERIFY(mainRow && stripRow);
+        auto *mainSample = dynamic_cast<ui::SampleLabel *>(mainRow->sample());
+        auto *stripSample = dynamic_cast<ui::SampleLabel *>(stripRow->sample());
+        QVERIFY(mainSample && stripSample);
+        for (auto *row : { mainRow, stripRow })
+            QCOMPARE(row->text(), QStringLiteral("UI Font Weight"));
+        QCOMPARE(mainSample->text(), QStringLiteral("Sample"));
+        QCOMPARE(mainSample->font().family(), ui::interfaceFont().family());
+        QCOMPARE(stripSample->text(), QStringLiteral("Sample / SAMPLE"));
+        QCOMPARE(stripSample->font().family(), ui::headerFooterFont().family());
+        QVERIFY(revealSettingsOption(fixture, "settingsHeaderFooterWeight"));
+        QImage stripPreview(stripRow->size(), QImage::Format_RGB32);
+        stripRow->render(&stripPreview);
+        const auto stripInk = returnInkBounds(stripPreview, stripSample->geometry(), false);
+        QVERIFY(!stripInk.isEmpty());
+        QVERIFY(qAbs(stripInk.center().y() - stripRow->rect().center().y()) <= 1);
+        for (auto *sample : { mainSample, stripSample })
+            QCOMPARE(sample->sampleAppearance().weight, ui::heavierTextSteps + 6);
+        const auto heavyPreview = mainSample->grab().toImage();
+        QVERIFY(!heavyPreview.isNull());
+        for (const int steps : { 0, 6 }) {
+            QVERIFY(revealSettingsOption(fixture, "settingsUiWeight"));
+            QVERIFY(fixture.press("settingsUiWeight"));
+            const auto option = QString("settingsUiWeight%1").arg(steps);
+            QVERIFY(fixture.press(qPrintable(option)));
+            QCOMPARE(ui::interfaceWeight(), ui::heavierTextSteps + steps);
+            QCOMPARE(ui::headerFooterAddedWeight(), 6);
+            QCOMPARE(ui::headerFooterTextWeight(), ui::heavierTextSteps + 6);
+            QCOMPARE(mainSample->sampleAppearance().weight, ui::heavierTextSteps + steps);
+            QCOMPARE(stripSample->sampleAppearance().weight, ui::heavierTextSteps + 6);
+            if (!steps)
+                QVERIFY(mainSample->grab().toImage() != heavyPreview);
+        }
+        for (const int steps : { 4, 6 }) {
+            QVERIFY(revealSettingsOption(fixture, "settingsHeaderFooterWeight"));
+            QVERIFY(fixture.press("settingsHeaderFooterWeight"));
+            const auto option = QString("settingsHeaderFooterWeight%1").arg(steps);
+            QVERIFY(fixture.press(qPrintable(option)));
+            QCOMPARE(stripSample->sampleAppearance().weight, ui::heavierTextSteps + steps);
+            QCOMPARE(mainSample->sampleAppearance().weight, ui::heavierTextSteps + 6);
+        }
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel"));
+
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
         QVERIFY(fixture.press("settingsDefaults"));
         QVERIFY(revealSettingsOption(fixture, "settingsRestoreDefaults"));
         QVERIFY(fixture.press("settingsRestoreDefaults"));
@@ -18248,12 +18303,14 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(ui::interfaceFont().family(), QStringLiteral("IBM Plex Sans"));
         QCOMPARE(ui::chromeFont().family(), QStringLiteral("IBM Plex Mono"));
         QCOMPARE(ui::headerFooterFont().family(), QStringLiteral("NV Jost"));
+        QCOMPARE(ui::interfaceWeight(), ui::heavierTextSteps);
         QCOMPARE(ui::headerFooterAddedWeight(), 2);
         const auto restored = storage::readJson(fixture.paths.preferences());
         QCOMPARE(restored.value("ui_theme").toString(), QStringLiteral("classic"));
         for (const char *key : { "ui_font_face", "ui_mono_font_face", "header_footer_font_face" })
             QVERIFY(restored.value(key).toString().isEmpty());
         QCOMPARE(restored.value("header_footer_added_weight").toInt(2), 2);
+        QCOMPARE(restored.value("ui_added_weight").toInt(-1), 0);
     }
 
     void inpageFootnotes_data()

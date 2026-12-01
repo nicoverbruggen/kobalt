@@ -151,7 +151,7 @@ class OpeningDialog final : public QDialog
 {
 public:
     OpeningDialog(QWidget *background, bool dark, PresentationFactory makePresentation,
-                  bool embedded = false, bool showCover = true, bool deferred = false)
+                  bool embedded, bool showCover)
         : QDialog(background, embedded ? Qt::SubWindow : Qt::Dialog | Qt::FramelessWindowHint),
           presentation(makePresentation(this)),
           embedded(embedded),
@@ -169,9 +169,6 @@ public:
         colors.setColor(QPalette::Window, dark ? Qt::black : Qt::white);
         setPalette(colors);
         platform::textRefresh(this);
-        if (!deferred)
-            prepareControls(
-                    qt::object({ { "dark_mode", dark }, { "show_opening_cover", showCover } }));
     }
 
     void prepareControls(const QJsonObject &preferences)
@@ -179,6 +176,8 @@ public:
         if (progress)
             return;
         const bool dark = preferences.value("dark_mode").toBool(false);
+        if (!embedded)
+            ui::setInterfaceAddedWeight(preferences.value("ui_added_weight").toInt());
         showCover = preferences.value("show_opening_cover").toBool(true);
         setProperty("reader_dark", dark);
         const auto paletteId = embedded ? ui::interfacePalette(parentWidget()) : QString();
@@ -645,8 +644,10 @@ public:
                 PresentationFactory presentation, bool embedded = false, bool deferred = false)
         : dialog(new OpeningDialog(background, preferences.value("dark_mode").toBool(false),
                                    std::move(presentation), embedded,
-                                   preferences.value("show_opening_cover").toBool(true), deferred))
+                                   preferences.value("show_opening_cover").toBool(true)))
     {
+        if (!deferred)
+            dialog->prepareControls(preferences);
         if (embedded)
             return;
         auto *screen = QGuiApplication::primaryScreen();

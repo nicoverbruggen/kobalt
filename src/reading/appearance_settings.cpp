@@ -263,9 +263,11 @@ QJsonObject cleanPreferences(QJsonObject preferences)
     if (preferences.contains("dictionary_font_size")
         && !validDictionaryFontSize(preferences.value("dictionary_font_size").toInt()))
         preferences.remove("dictionary_font_size");
-    number("header_footer_added_weight", 0, 8);
-    if (preferences.value("header_footer_added_weight").toInt() % 2 != 0)
-        preferences.remove("header_footer_added_weight");
+    for (const auto *key : { "ui_added_weight", "header_footer_added_weight" }) {
+        number(key, 0, 8);
+        if (preferences.value(key).toInt() % 2 != 0)
+            preferences.remove(key);
+    }
     if (preferences.contains("word_spacing")
         && (!preferences.value("word_spacing").isDouble()
             || preferences.value("word_spacing").toDouble()

@@ -848,7 +848,7 @@ bool ReadingPage::needsImageCleanup(bool colorDisplay)
 
 QRegion ReadingPage::renderStrips(bool geometryChanged, qint64 paletteKey)
 {
-    const int weight = kobalt::ui::interfaceWeight() + kobalt::ui::headerFooterAddedWeight();
+    const int weight = kobalt::ui::interfaceBaseWeight() + kobalt::ui::headerFooterAddedWeight();
     // Each strip draws the bar on its own edge, so only that strip follows
     // the progress.
     const HeaderState nextHeader{ stripSlots(false),

@@ -1893,6 +1893,7 @@ void Reader::connectSettingsPage(SettingsPage section)
             themeDraft = {};
             settingsMonoFace.clear();
             settingsStripFace.clear();
+            settingsUiWeight = 0;
             settingsStripWeight = 2;
             settingsDictionaryFontFace.clear();
             settingsDictionaryFontSize = 100;
@@ -2064,13 +2065,24 @@ void Reader::connectSettingsPage(SettingsPage section)
                 [this] { openSettingsFont("ui_font_face"); });
         connect(settings->uiMonoFontButton, &QPushButton::clicked, this,
                 [this] { openSettingsFont("ui_mono_font_face"); });
+        connect(settings->uiWeightButton, &QPushButton::clicked, this, [this, settings] {
+            settings->showTextWeights(false, settingsUiWeight, ui::interfaceFont(),
+                                      [this](int steps) {
+                                          if (settingsUiWeight != steps) {
+                                              settingsUiWeight = steps;
+                                              applyInterfaceFonts();
+                                          }
+                                          showSettingsFonts();
+                                          refresh();
+                                      });
+        });
         connect(settings->headerFooterFontButton, &QPushButton::clicked, this,
                 [this] { openSettingsFont("header_footer_font_face"); });
         connect(settings->headerFooterWeightButton, &QPushButton::clicked, this, [this, settings] {
             auto sampleFont = ui::headerFooterFont(page->headerTextPixels());
             if (!settingsStripFace.isEmpty())
                 sampleFont.setFamily(settingsStripFace);
-            settings->showHeaderFooterWeights(settingsStripWeight, sampleFont, [this](int steps) {
+            settings->showTextWeights(true, settingsStripWeight, sampleFont, [this](int steps) {
                 if (settingsStripWeight != steps) {
                     settingsStripWeight = steps;
                     applyInterfaceFonts();

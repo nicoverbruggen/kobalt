@@ -280,6 +280,7 @@ void StartScreen::applyLibraryTheme(const QJsonObject &preferences, const FontSo
     ui::keepPrivateInterfaceFamilies({ mainFace, monoFace });
     ui::setInterfaceFontFamily(mainFace);
     ui::setInterfaceMonoFontFamily(monoFace);
+    ui::setInterfaceAddedWeight(preferences.value("ui_added_weight").toInt());
     setProperty("kobalt_icon_style", int(style.icons));
     view->setProperty("kobalt_icon_style", int(style.icons));
     view->setFont(ui::interfaceFont());

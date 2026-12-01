@@ -1796,8 +1796,8 @@
 "settings.theming" = "Theming";
 "settings.theme_selection" = "Preset";
 "settings.theme_details" = "Visual style";
-"settings.primary_typography" = "Primary typography";
-"settings.secondary_typography" = "Secondary typography";
+"settings.primary_typography" = "Main UI Typography";
+"settings.secondary_typography" = "Header and Footer";
 "settings.icon_default" = "Default";
 "settings.icon_nickel_red" = "Nickel Red";
 "settings.icon_nickel_blue" = "Nickel Blue";
@@ -1821,12 +1821,14 @@
 "settings.palette_sage" = "Sage";
 "settings.palette_sepia" = "Sepia";
 "settings.theme_custom" = "Custom";
-"settings.ui_font" = "Sans-serif UI typeface";
-"settings.header_footer_font" = "Header & footer UI typeface";
-"settings.ui_mono_font" = "Monospaced UI typeface";
+"settings.ui_font" = "UI Typeface (sans-serif)";
+"settings.header_footer_font" = "UI Typeface";
+"settings.ui_mono_font" = "UI Typeface (monospace)";
 "settings.font_too_large" = "Font disabled due to size limitations.";
 
-"settings.header_footer_weight" = "Header & footer UI weight";
+"settings.ui_font_weight" = "UI Font Weight";
+"settings.ui_font_weight_sample" = "Sample";
+"settings.header_footer_weight_sample" = "Sample / SAMPLE";
 
 "settings.header_footer_weight_lighter" = "Lighter · 0";
 /* Arguments: %1 */

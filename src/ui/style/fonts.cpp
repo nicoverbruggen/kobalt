@@ -75,6 +75,7 @@ Registration &registration()
 }
 
 int requestedSteps = 0;
+int interfaceAddedSteps = 0;
 int stripAddedWeight = 2;
 QString selectedInterfaceFamily, selectedInterfaceMonoFamily, selectedHeaderFooterFamily;
 
@@ -454,7 +455,17 @@ bool setInterfaceWeight(int steps)
 
 int interfaceWeight()
 {
+    return requestedSteps + interfaceAddedSteps;
+}
+
+int interfaceBaseWeight()
+{
     return requestedSteps;
+}
+
+void setInterfaceAddedWeight(int steps)
+{
+    interfaceAddedSteps = steps >= 0 && steps <= 8 && steps % 2 == 0 ? steps : 0;
 }
 
 QFont renewedFont(const QFont &font)
@@ -564,7 +575,7 @@ int headerFooterAddedWeight()
 
 int headerFooterTextWeight()
 {
-    return stripAddedWeight ? interfaceWeight() + stripAddedWeight : -1;
+    return stripAddedWeight || interfaceAddedSteps ? requestedSteps + stripAddedWeight : -1;
 }
 
 void setHeaderFooterFontFamily(const QString &family)
@@ -573,10 +584,11 @@ void setHeaderFooterFontFamily(const QString &family)
 }
 
 bool interfaceFontsMatch(const QString &mainFace, const QString &monoFace, const QString &stripFace,
-                         int stripWeight)
+                         int uiWeight, int stripWeight)
 {
     return mainFace == selectedInterfaceFamily && monoFace == selectedInterfaceMonoFamily
-            && stripFace == selectedHeaderFooterFamily && stripWeight == stripAddedWeight;
+            && stripFace == selectedHeaderFooterFamily && uiWeight == interfaceAddedSteps
+            && stripWeight == stripAddedWeight;
 }
 
 QString defaultHeaderFooterFontFamily()

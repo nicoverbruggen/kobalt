@@ -899,7 +899,7 @@ void setFieldValue(ui::DescribedOption *row, Field field, const headerfooter::Va
     style.digits = stripDigits;
     if (textPixels > 0) {
         style.sampleFont = ui::headerFooterFont(textPixels);
-        style.sampleWeight = ui::interfaceWeight() + ui::headerFooterAddedWeight();
+        style.sampleWeight = ui::interfaceBaseWeight() + ui::headerFooterAddedWeight();
     }
     row->setValue(shown.text, style);
 }

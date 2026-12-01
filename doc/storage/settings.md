@@ -24,6 +24,7 @@ Kobo OTA stores the selected channel in `update_channel`. Values are `stable`, `
 | `dark_mode` | Boolean | `false` | Dark theme for the reader and its pages. |
 | `ui_font_face` | font name | theme font | Sans-serif interface typeface, used by the Custom theme. This is the primary font override that `ui_theme` checks. At most 512 characters, as for every font key. |
 | `ui_mono_font_face` | font name | theme font | Monospace interface typeface. |
+| `ui_added_weight` | `0`, `2`, `4`, `6`, `8` | `0` | Extra weight for interface text. |
 | `header_footer_font_face` | font name | `NV Jost` | Header and footer typeface. Falls back to IBM Plex Mono if NV Jost is unavailable. |
 | `header_footer_added_weight` | `0`, `2`, `4`, `6`, `8` | `2` | Extra weight for header and footer text. |
 | `sideloaded_fonts_first` | Boolean | `false` | List sideloaded families first in all typeface pickers. |

@@ -125,8 +125,9 @@ public:
     // Shows, raises and focuses the open sheet, then reports it through
     // sheetShown().
     void presentSheet();
-    void showHeaderFooterWeights(int current, const QFont &sampleFont,
-                                 std::function<void(int)> chosen);
+    void showTextWeights(bool headerFooter, int current, const QFont &sampleFont,
+                         std::function<void(int)> chosen);
+    void setTextWeights(int uiWeight, int headerFooterWeight);
     void showDictionaryFontSizes(int current, const QString &family, bool customFont,
                                  std::function<void(int)> chosen);
     static QString dictionaryFontSizeLabel(int percent, bool compact = false);
@@ -248,8 +249,8 @@ public:
     void setZenSync(bool ready, bool enabled, const QString &last, const QString &automatic);
     ui::DescribedOption *automaticOpeningOption = nullptr, *minimalAnnotationOption = nullptr;
     ui::CaptionButton *defaultFontButton = nullptr, *uiFontButton = nullptr,
-                      *uiMonoFontButton = nullptr, *headerFooterFontButton = nullptr,
-                      *headerFooterWeightButton = nullptr;
+                      *uiMonoFontButton = nullptr, *uiWeightButton = nullptr,
+                      *headerFooterFontButton = nullptr, *headerFooterWeightButton = nullptr;
     ui::CaptionButton *serifFontButton = nullptr, *sansFontButton = nullptr,
                       *monoFontButton = nullptr;
     ui::CaptionButton *dictionaryFontButton = nullptr, *dictionaryFontSizeButton = nullptr;

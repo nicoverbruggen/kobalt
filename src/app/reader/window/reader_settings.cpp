@@ -1074,6 +1074,7 @@ void Reader::applySettings()
     next["header_footer_font_face"] = settingsStripFace;
     next["dictionary_font_face"] = settingsDictionaryFontFace;
     next["dictionary_font_size"] = settingsDictionaryFontSize;
+    next["ui_added_weight"] = settingsUiWeight;
     next["header_footer_added_weight"] = settingsStripWeight;
     next["ui_palette"] = customTheme.palette;
     next["ui_icon_color"] = ui::iconColorId(customTheme.iconColor);
@@ -1235,7 +1236,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     // Most edits apply as they are selected. Restore defaults and a face
     // that was unavailable when Settings opened can still need applying.
     if (!ui::interfaceFontsMatch(themeDraft.mainFace, settingsMonoFace, settingsStripFace,
-                                 settingsStripWeight)
+                                 settingsUiWeight, settingsStripWeight)
         || ui::tabIconColor(this)
                 != displayIconColor(themeDraft.iconColor, hasColorDisplay(), services.brand,
                                     activePalette())
@@ -1758,6 +1759,7 @@ void Reader::loadThemeSettings()
     customTheme = customInterfaceStyle(preferences);
     settingsMonoFace = preferences.value("ui_mono_font_face").toString();
     settingsStripFace = preferences.value("header_footer_font_face").toString();
+    settingsUiWeight = preferences.value("ui_added_weight").toInt();
     settingsStripWeight = preferences.value("header_footer_added_weight").toInt(2);
     for (auto *face : { &customTheme.mainFace, &settingsMonoFace, &settingsStripFace })
         if (!session->fontFaces().contains(*face) || !interfaceFontFits(*face))
@@ -1781,6 +1783,7 @@ void Reader::applyThemeFonts()
     ui::setInterfaceFontFamily(themeDraft.mainFace);
     ui::setInterfaceMonoFontFamily(settingsMonoFace);
     ui::setHeaderFooterFontFamily(settingsStripFace);
+    ui::setInterfaceAddedWeight(settingsUiWeight);
     ui::setHeaderFooterAddedWeight(settingsStripWeight);
 }
 
@@ -1794,6 +1797,7 @@ void Reader::applyInterfaceFonts()
     // Read the chosen faces now, so a later screen cannot find them unreadable.
     ui::keepPrivateInterfaceFamilies({ themeDraft.mainFace, settingsMonoFace, settingsStripFace });
     const int previousStripWeight = ui::headerFooterAddedWeight();
+    const int previousUiWeight = ui::interfaceWeight();
     const auto previousUi = ui::interfaceFont().family(),
                previousStrip = ui::headerFooterFont().family(),
                previousMono = ui::chromeFont().family();
@@ -1805,6 +1809,7 @@ void Reader::applyInterfaceFonts()
         applyTheme(darkTheme);
     applyThemeFonts();
     if (previousUi == ui::interfaceFont().family() && previousMono == ui::chromeFont().family()) {
+        const bool weightChanged = previousUiWeight != ui::interfaceWeight();
         if (previousStrip != ui::headerFooterFont().family()
             || previousStripWeight != ui::headerFooterAddedWeight()) {
             readerStyle(page, page->property("reader_style").toString());
@@ -1814,8 +1819,10 @@ void Reader::applyInterfaceFonts()
         }
         // Without a new font nothing repolishes below, so a new palette would
         // keep the text colors it put over the sheets' colors.
-        if (property("kobalt_palette").toString() != previousPalette)
+        if (property("kobalt_palette").toString() != previousPalette || weightChanged)
             ui::refreshInterfaceText(this);
+        if (weightChanged)
+            fitSettings();
         return;
     }
     // Restyling takes a while on a Kobo, so a notice with a bar shows first.
@@ -1891,11 +1898,7 @@ void Reader::showSettingsFonts(SettingsPage section)
         panel->dictionaryFontSizeButton->setCaption(
                 SettingsPanel::dictionaryFontSizeLabel(settingsDictionaryFontSize).toUpper());
     } else if (section == SettingsPage::Theming) {
-        panel->headerFooterWeightButton->setCaption(
-                (settingsStripWeight ? strings::get("settings.header_footer_weight_heavier")
-                                               .arg(settingsStripWeight)
-                                     : strings::get("settings.header_footer_weight_lighter"))
-                        .toUpper());
+        panel->setTextWeights(settingsUiWeight, settingsStripWeight);
         panel->uiFontButton->setCaption(
                 (themeDraft.mainFace.isEmpty()
                          ? strings::get("settings.font_default_value").arg("IBM Plex Sans")

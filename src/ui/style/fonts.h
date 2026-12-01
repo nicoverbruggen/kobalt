@@ -44,7 +44,7 @@ QString defaultHeaderFooterFontFamily();
 QFont headerFooterFont(int pixels = -1);
 void setHeaderFooterAddedWeight(int steps);
 bool interfaceFontsMatch(const QString &mainFace, const QString &monoFace, const QString &stripFace,
-                         int stripWeight);
+                         int uiWeight, int stripWeight);
 int headerFooterAddedWeight();
 // Default keeps the native text path. Extra weight uses synthetic FreeType strokes.
 int headerFooterTextWeight();
@@ -75,6 +75,8 @@ inline constexpr int heavierTextSteps = 3;
 // whether the weight changed.
 bool setInterfaceWeight(int steps);
 int interfaceWeight();
+int interfaceBaseWeight();
+void setInterfaceAddedWeight(int steps);
 // Draws the widgets under `root` again with the current faces. Pass
 // `restyled` when `root` has just been given a changed style sheet, which
 // already repolished every widget under it.

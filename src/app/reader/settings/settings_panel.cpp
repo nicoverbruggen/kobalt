@@ -1314,11 +1314,13 @@ void SettingsPanel::buildTheming()
             strings::get("settings.primary_typography"));
     themeRows->addWidget(uiFontButton);
     themeRows->addWidget(uiMonoFontButton);
+    uiWeightButton = listAction(themingPage, themeRows, "settingsUiWeight",
+                                strings::get("settings.ui_font_weight"), [] { });
     section(themingPage, themeRows, "settingsThemingSecondaryTypographyHeading",
             strings::get("settings.secondary_typography"));
     themeRows->addWidget(headerFooterFontButton);
     headerFooterWeightButton = listAction(themingPage, nullptr, "settingsHeaderFooterWeight",
-                                          strings::get("settings.header_footer_weight"), [] { });
+                                          strings::get("settings.ui_font_weight"), [] { });
     themeRows->addWidget(headerFooterWeightButton);
     themeRows->addStretch(1);
 }
@@ -2340,26 +2342,71 @@ void SettingsPanel::showDictionaryFontSizes(int current, const QString &family, 
                    [chosen](int index) { chosen(appearance::dictionaryFontSizes[index]); });
 }
 
-void SettingsPanel::showHeaderFooterWeights(int current, const QFont &sampleFont,
-                                            std::function<void(int)> chosen)
+namespace {
+QString textWeightLabel(int steps)
+{
+    return steps ? strings::get("settings.header_footer_weight_heavier").arg(steps)
+                 : strings::get("settings.header_footer_weight_lighter");
+}
+
+QString textWeightSample(bool headerFooter)
+{
+    return headerFooter ? strings::get("settings.header_footer_weight_sample")
+                        : strings::get("settings.ui_font_weight_sample");
+}
+} // namespace
+
+void SettingsPanel::setTextWeights(int uiWeight, int headerFooterWeight)
+{
+    const auto setWeight = [](ui::CaptionButton *button, int steps, bool headerFooter) {
+        const auto text = textWeightSample(headerFooter);
+        const auto font = headerFooter ? ui::headerFooterFont(chrome::labelText)
+                                       : ui::interfaceFont(chrome::labelText);
+        button->setCaption(textWeightLabel(steps).toUpper());
+        auto *sample = static_cast<ui::SampleLabel *>(button->sample());
+        if (!sample) {
+            sample = new ui::SampleLabel(button);
+            sample->optical = true;
+            sample->setTextFormat(Qt::PlainText);
+            sample->setAlignment(Qt::AlignCenter);
+            sample->setText(text);
+            button->setSample(sample);
+            button->layout()->setAlignment(sample, Qt::AlignVCenter);
+        }
+        sample->setFont(font);
+        const auto family = headerFooter ? QStringLiteral("font-family:@header-footer-font@;")
+                                         : QStringLiteral("font-family:\"@ui-font-family@\";");
+        ui::readerStyle(sample,
+                        family + ui::styles::font(font.pixelSize()) + "background:transparent;");
+        sample->setFixedSize(ui::interfaceTextWidth(text, font) + ui::px(4),
+                             ui::interfaceLineHeight(font) + ui::px(4));
+        sample->setAppearance({ ui::interfaceBaseWeight() + steps });
+    };
+    setWeight(uiWeightButton, uiWeight, false);
+    setWeight(headerFooterWeightButton, headerFooterWeight, true);
+}
+
+void SettingsPanel::showTextWeights(bool headerFooter, int current, const QFont &sampleFont,
+                                    std::function<void(int)> chosen)
 {
     if (sheet)
         return;
-    auto *choices = openChoiceSheet(
-            "settingsHeaderFooterWeight", strings::get("settings.header_footer_weight"), {},
-            "settingsHeaderFooterWeightTitle", { sampleFont, ui::interfaceWeight() });
+    const auto name =
+            QString::fromLatin1(headerFooter ? "settingsHeaderFooterWeight" : "settingsUiWeight");
+    const auto title = strings::get("settings.ui_font_weight");
+    const int base = ui::interfaceBaseWeight();
+    auto *choices =
+            openChoiceSheet(name, title, {}, name + QStringLiteral("Title"), { sampleFont, base });
     const QVector<int> weights{ 0, 2, 4, 6, 8 };
     if (choices->options().isEmpty()) {
+        const auto text = textWeightSample(headerFooter);
         choices->setMinimumRowHeight(metrics::list::oneLine);
         for (int steps : weights) {
-            auto *option = choices->add(
-                    QString("settingsHeaderFooterWeight%1").arg(steps),
-                    steps ? strings::get("settings.header_footer_weight_heavier").arg(steps)
-                          : strings::get("settings.header_footer_weight_lighter"));
+            auto *option = choices->add(name + QString::number(steps), textWeightLabel(steps));
             ui::DescribedOption::ValueStyle sample;
             sample.sampleFont = sampleFont;
-            sample.sampleWeight = ui::interfaceWeight() + steps;
-            option->setValue(QStringLiteral("SAMPLE TEXT"), sample);
+            sample.sampleWeight = base + steps;
+            option->setValue(text, sample);
         }
     }
     presentChoices(weights.indexOf(current),

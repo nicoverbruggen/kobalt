@@ -249,6 +249,7 @@ void Connections::dismiss()
     bluetoothRow = nullptr;
     overlay->hide();
     overlay->deleteLater();
+    present();
 }
 
 void Connections::switchWifi(bool on)
@@ -347,7 +348,8 @@ void Connections::present()
 {
     const bool wifiShown = wifi.busy ? wifi.target : wifi.on;
     const bool bluetoothShown = bluetooth.busy ? bluetooth.target : bluetooth.on;
-    if (cell)
+    // The dimmed header stays still until the Connections sheet closes.
+    if (cell && !sheet)
         cell->setState({ wifiShown, !wifi.busy && wifiStatus.connected }, capabilities.bluetooth,
                        { bluetoothShown, !bluetooth.busy && bluetoothStatus.connected });
     if (!sheet)

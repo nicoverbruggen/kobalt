@@ -5395,6 +5395,7 @@ private slots:
         // Firmware 4: Bluetooth on turns Wi-Fi on too, so both rows are busy
         // until each radio reports.
         reported(false, false);
+        const auto closedCell = cell.grab().toImage();
         openSheet();
         QCOMPARE(bluetoothRow->descriptionText(),
                  strings::get("connections.bluetooth_turns_on_wifi"));
@@ -5421,13 +5422,18 @@ private slots:
         QVERIFY(!bluetoothRow->busy() && bluetoothRow->isChecked());
         QCOMPARE(bluetoothRow->descriptionText(),
                  strings::get("connections.bluetooth_not_connected"));
+        QCOMPARE(cell.grab().toImage(), closedCell);
+        connections.dismiss();
+        QVERIFY(cell.grab().toImage() != closedCell);
+        QTRY_VERIFY(!findSheet());
+        openSheet();
 
         // Wi-Fi off leaves Bluetooth alone. A change that the host never
         // reports ends at the deadline and shows the reported state.
         switches.clear();
         QTest::mouseClick(wifiRow, Qt::LeftButton);
-        QTRY_COMPARE(switches, (QList<QPair<QByteArray, bool>>{ { "wifi", false } }));
         QVERIFY(wifiRow->busy() && !wifiRow->isChecked() && !bluetoothRow->busy());
+        QTRY_COMPARE(switches, (QList<QPair<QByteArray, bool>>{ { "wifi", false } }));
         QTRY_VERIFY(!wifiRow->busy());
         QVERIFY(wifiRow->isChecked());
 

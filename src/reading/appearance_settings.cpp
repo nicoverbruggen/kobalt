@@ -1,5 +1,6 @@
 #include "reading/reading_progress.h"
 #include "appearance_settings.h"
+#include "dictionaries/web_search.h"
 #include "features.h"
 #include "support/qt_compat.h"
 #include "page_navigation.h"
@@ -271,6 +272,8 @@ QJsonObject cleanPreferences(QJsonObject preferences)
     if (!dictionaryTextAlignment(preferences.value("dictionary_alignment").toString())
         && preferences.value("dictionary_alignment") != QLatin1String("default"))
         preferences.remove("dictionary_alignment");
+    if (websearch::providerIndex(preferences.value(websearch::preference).toString()) < 0)
+        preferences.remove(websearch::preference);
     for (const auto *key : { "ui_added_weight", "header_footer_added_weight" }) {
         number(key, 0, 8);
         if (preferences.value(key).toInt() % 2 != 0)

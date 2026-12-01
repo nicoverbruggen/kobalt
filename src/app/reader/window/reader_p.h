@@ -837,7 +837,7 @@ private:
     // False when the family is too large to stay in memory as an interface font.
     bool interfaceFontFits(const QString &family) const;
     void markThemeCustom();
-    QString settingsDictionaryFontFace, settingsDictionaryAlignment;
+    QString settingsDictionaryFontFace, settingsDictionaryAlignment, settingsWebSearchProvider;
     QString settingsTimeRemainingFormat, settingsPercentageFormat, settingsSecondaryNumbers;
 
     void syncLocationUnits();
@@ -925,12 +925,18 @@ private:
     DictionaryVisit dictionaryVisit;
     QVector<DictionaryVisit> dictionaryHistory;
     QRect lookupBounds;
+    bool lookupVertical = false;
+    bool restoringBrowserLookup = false;
     quint64 lookupEpoch = 0;
     bool lookupPending = false;
     void dismissLookup(bool keepGesture = false);
     void dismissDictionary();
     void lookupSelection();
     void showDictionaryVisit(bool record = true);
+    void restoreBrowserLookup();
+    QRect readingCardArea() const;
+    bool readingCardsExpanded() const;
+    void rememberReadingCardSize(bool expanded);
     // My Words. Null with the JSON diagnostic backend, which has no database.
     std::unique_ptr<kobalt::SavedWords> savedWords;
     // Activity: the reading history behind Stats. The store reads on the

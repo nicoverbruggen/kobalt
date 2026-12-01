@@ -85,5 +85,6 @@ struct LinkDetails
     QString label, target, html, error;
     // The chapter that contains the target, for passages and notes.
     QString chapter;
+    bool vertical = false;
 };
 } // namespace kobalt

@@ -85,12 +85,13 @@ System starts with System integration, which contains Open books automatically i
   - Kobalt keeps the chosen interface typefaces in memory, so interface text never waits for storage.
     - An interface typeface family must use less than 5 MiB across all its files. The main, monospace and header and footer pickers leave out such bundled and built-in families.
     - Sideloaded ones stay in the list, disabled, with the description Font disabled due to size limitations. A saved choice that is too large uses the default typeface.
-  - Automatically save looked-up words is under System > Dictionary. Theming > Dictionary contains the definition appearance settings.
-  - Dictionary font selects the typeface for definitions. Default follows the current book’s resolved body font and its normal reading-font fallback. Explicit dictionary font choices remain independent of the book font.
-  - Dictionary text alignment offers Default, Left, Center and Right. Default uses the dictionary's own formatting. The choice applies to dictionary definitions and definitions in My Words.
-  - Dictionary font size offers Small, Standard, Large and Extra large at 80, 100, 120 and 140 percent.
+  - System > Dictionary contains Automatically save looked-up words and Web search provider. Choose DuckDuckGo Lite or Google for the dictionary’s Search the Web action. DuckDuckGo Lite is the default and works without JavaScript.
+  - Theming > Dictionary and footnotes contains Font, Font size and Text alignment. These settings apply to dictionary definitions, definitions in My Words and footnote panels.
+  - Font defaults to the current book’s resolved body font and its normal reading-font fallback.
+  - Text alignment offers Default, Left, Center and Right. Default follows the source formatting.
+  - Font size offers Small, Standard, Large and Extra large at 80, 100, 120 and 140 percent.
     - Font names preview their typefaces, and each size shows a short definition in the chosen font. Large and Extra large use at least 110 and 120 percent line height.
-    - Choosing a custom dictionary font adds another 20 percent to the automatic line height at every size, including its preview. Existing wider dictionary spacing is preserved. Changes apply across books when Settings closes.
+    - Choosing a custom font adds another 20 percent to the automatic line height at every size, including its preview. Wider spacing from the source is preserved. Changes apply across books when Settings closes.
     - The selected word in the dictionary header keeps the book font.
 - About: version, such as **v1.0** (beta 11), followed by the Qt major version and platform on a smaller line, the short commit of the sources, with `*` when they had uncommitted changes, acknowledgments and an author credit.
 

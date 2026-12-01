@@ -63,7 +63,7 @@ void Reader::buildWords()
         const auto epoch = ++savedLookupEpoch;
         QPointer<Reader> guard(this);
         const auto finished = [guard, epoch, save](bool ok) {
-            if (!guard || guard->savedLookupEpoch != epoch || !guard->dictionaryPanel->isVisible()
+            if (!guard || guard->savedLookupEpoch != epoch || guard->dictionaryPanel->isHidden()
                 || !features::enabled(guard->preferences, features::Words))
                 return;
             if (!ok)
@@ -144,7 +144,7 @@ void Reader::updateLookupSavedState(bool record)
         dictionaryPanel->setSaved(false, true);
         QPointer<Reader> guard(this);
         savedWords->contains(wordsBook(), query, [guard, epoch](bool saved) {
-            if (guard && guard->savedLookupEpoch == epoch && guard->dictionaryPanel->isVisible())
+            if (guard && guard->savedLookupEpoch == epoch && !guard->dictionaryPanel->isHidden())
                 guard->dictionaryPanel->setSaved(saved, true);
         });
         return;

@@ -353,6 +353,17 @@
     ]
   },
   {
+    "group": "icons",
+    "name": "Wikipedia W",
+    "version": "",
+    "description": "Wikipedia search icon, from Jonathan Hoefler’s Hoefler Text typeface. Wikipedia and its associated marks are trademarks of the Wikimedia Foundation.",
+    "license": "Public domain",
+    "url": "https://commons.wikimedia.org/wiki/File:Wikipedia%27s_W.svg",
+    "notices": [
+      "Wikipedia-W"
+    ]
+  },
+  {
     "group": "author",
     "name": "NickelRotate",
     "version": "3efe2fa4ac33",

@@ -27,6 +27,8 @@ class QWidget;
 class QObject;
 
 namespace kobalt {
+enum class BrowserMode { Modal, FullScreen };
+
 struct BatteryStatus
 {
     int percent = -1;
@@ -237,7 +239,7 @@ struct ReaderHostServices
     std::function<void(QObject *owner, std::function<bool()> holding)> holdWifiOff;
     PresentationFactory presentation;
     std::function<bool()> browserAvailable;
-    std::function<bool(const QUrl &, QWidget *)> openBrowser;
+    std::function<bool(const QUrl &, QWidget *, BrowserMode)> openBrowser;
     // Optional notice the reader shows once its first page has painted, for
     // example after profile preparation reset unusable saved data.
     ReaderNotice startupNotice;

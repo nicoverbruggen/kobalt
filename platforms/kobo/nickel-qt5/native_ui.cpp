@@ -10,6 +10,7 @@
 #include <QWidget>
 #include "platforms/kobo/common/native_lifecycle.h"
 #include "platforms/kobo/common/browser_handoff.h"
+#include "platform/api/reader_host_services.h"
 #include <link.h>
 #include <QPointer>
 #include <QThread>
@@ -410,7 +411,7 @@ bool nativeReaderBrowserAvailable()
     return qApp && QThread::currentThread() == qApp->thread() && browserApi().bytes();
 }
 
-bool nativeReaderOpenBrowser(const QUrl &url, QWidget *reader)
+bool nativeReaderOpenBrowser(const QUrl &url, QWidget *reader, BrowserMode mode)
 {
     if (!nativeReaderBrowserAvailable() || !url.isValid() || url.host().isEmpty()
         || (url.scheme() != "http" && url.scheme() != "https"))
@@ -433,8 +434,9 @@ bool nativeReaderOpenBrowser(const QUrl &url, QWidget *reader)
         request->manager = static_cast<QObject *>(memory);
     }
     request->url = url;
-    request->handoff.begin(reader, [] { return !NativeLifecycle::suspended(); });
-    browserApi().open(request->manager, true, request->url, request->css);
+    const bool modal = mode == BrowserMode::Modal;
+    request->handoff.begin(reader, [] { return !NativeLifecycle::suspended(); }, modal);
+    browserApi().open(request->manager, modal, request->url, request->css);
     request->handoff.check();
     return true;
 }

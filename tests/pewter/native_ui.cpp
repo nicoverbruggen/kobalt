@@ -4,6 +4,7 @@
 #include <QPushButton>
 #include "platforms/kobo/common/native_light.h"
 #include "platforms/kobo/common/native_ui.h"
+#include "platforms/kobo/common/browser_handoff.h"
 #include "platforms/kobo/common/reader_host_services.h"
 #include "platform/api/display_refresh.h"
 #include "platform/api/reader_refresh.h"
@@ -443,6 +444,24 @@ static void checkUpdateChannels()
 int main(int argc, char **argv)
 {
     QApplication application(argc, argv);
+    {
+        kobalt::BrowserHandoff handoff;
+        QWidget reader, mainWindow;
+        mainWindow.setObjectName("MainWindow");
+        QWidget browser(&mainWindow);
+        browser.setObjectName("N3BrowserView");
+        browser.hide();
+        reader.show();
+        handoff.begin(&reader, [] { return true; }, false);
+        mainWindow.show();
+        require(reader.isVisible(), "Opening the native main window hid the reader too early");
+        browser.show();
+        require(reader.isHidden() && kobalt::BrowserHandoff::activeFor(&reader),
+                "Full-screen browser did not take over from the reader");
+        browser.hide();
+        require(reader.isVisible() && !kobalt::BrowserHandoff::activeFor(&reader),
+                "Leaving the full-screen browser did not restore the reader");
+    }
     checkUpdateChannels();
     checkSleepRefresh();
     checkReaderRefresh();

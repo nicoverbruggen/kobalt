@@ -16,7 +16,7 @@ namespace kobalt {
 namespace metrics = ui::metrics;
 namespace chrome = ui::metrics::chrome;
 
-LinkPanel::LinkPanel(QWidget *parent) : Panel(parent, Qt::TopEdge)
+LinkPanel::LinkPanel(QWidget *parent) : ReadingCard(parent, "linkResize")
 {
     setEdgeWidth(chrome::heavyRule);
     setObjectName("linkPanel");
@@ -42,11 +42,11 @@ LinkPanel::LinkPanel(QWidget *parent) : Panel(parent, Qt::TopEdge)
     pages = new ui::PagerBar(this, "link");
     pages->counter->setObjectName("linkPages");
     connect(pages->previous, &QPushButton::clicked, this, [this] {
-        text->setPage(text->page() - 1);
+        turnTextPage(-1);
         refresh();
     });
     connect(pages->next, &QPushButton::clicked, this, [this] {
-        text->setPage(text->page() + 1);
+        turnTextPage(1);
         refresh();
     });
     // Like Return to page, the row names where it goes: the chapter that
@@ -65,12 +65,24 @@ LinkPanel::LinkPanel(QWidget *parent) : Panel(parent, Qt::TopEdge)
 
 int LinkPanel::rowTop() const
 {
-    return lower ? chrome::heavyRule : 0;
+    return showingCard() ? cardBorder() : lower ? int(chrome::heavyRule) : 0;
+}
+
+void LinkPanel::setTextStyle(const QString &bookFamily, const QString &customFamily, int percent,
+                             Qt::Alignment alignment)
+{
+    setBodyFont(*text, bookFamily, customFamily, percent);
+    text->setTextAlignment(alignment);
 }
 
 void LinkPanel::open(const LinkDetails &details, const QRect &reference, const QRect &readingArea)
 {
     destination = details.target;
+    this->reference = reference;
+    this->readingArea = readingArea;
+    vertical = details.vertical;
+    if (details.kind != LinkKind::Footnote)
+        setTextStyle({}, {}, 100, {});
     heading->setText(details.kind == LinkKind::Footnote ? strings::get("link_panel.footnote")
                                                         : strings::get("link_panel.link"));
     QString html = details.html;
@@ -85,23 +97,34 @@ void LinkPanel::open(const LinkDetails &details, const QRect &reference, const Q
                                           : strings::get("link_panel.in_chapter").arg(chapter));
     passage->setAccessibleName(passage->text()
                                + (chapter.isEmpty() ? QString() : " " + passage->caption()));
-    const auto area = readingArea.isEmpty() ? parentWidget()->rect() : readingArea;
-    // On short screens the heading, navigation and pager can consume the whole
-    // sheet. Reserve two lines of note text even when all three rows are shown.
+    retainedTextPosition = -1;
+    text->setHtml(html);
+    raise();
+    relayoutCard();
+    show();
+}
+
+void LinkPanel::relayoutCard()
+{
+    // Leave room for two lines even when the heading, navigation and pager all show.
     const int rows = 2 * chrome::actionHeight
             + (destination.isEmpty() ? 0 : int(metrics::links::returnHeight));
-    const int minimum = rows + chrome::heavyRule + metrics::control::border + 2 * chrome::blockTop
+    const int textSpace = chrome::heavyRule + metrics::control::border + 2 * chrome::blockTop
             + 2 * ui::interfaceLineHeight(text->textFont());
+    const int minimum = rows + textSpace;
+    if (placeCard(readingArea, reference, vertical,
+                  { ui::px(440), 2 * chrome::actionHeight + textSpace })) {
+        arrange();
+        return;
+    }
+    const auto area = readingArea.isEmpty() ? parentWidget()->rect() : readingArea;
     const int preferred = parentWidget()->height() * metrics::lookup::heightPercent / 100;
     const int h = qMin(area.height(), qMax(minimum, preferred));
     // Anchor the sheet to the edge opposite the reference.
     lower = reference.center().y() < area.center().y();
-    setEdges(lower ? Qt::TopEdge : Qt::BottomEdge);
-    text->setHtml(html);
+    useSheet(lower ? Qt::TopEdge : Qt::BottomEdge);
     setGeometry(area.left(), lower ? area.bottom() + 1 - h : area.top(), area.width(), h);
     arrange();
-    show();
-    raise();
 }
 
 void LinkPanel::dismiss()
@@ -119,28 +142,41 @@ void LinkPanel::resizeEvent(QResizeEvent *)
 
 void LinkPanel::arrange()
 {
-    const int top = rowTop(), bottom = height() - (lower ? 0 : chrome::heavyRule);
-    heading->setGeometry(chrome::inset, top,
-                         qMax(1, width() - chrome::cellWidth - 2 * chrome::inset),
-                         chrome::actionHeight);
-    close->setGeometry(width() - chrome::cellWidth, top, chrome::cellWidth, chrome::actionHeight);
+    const int top = rowTop();
+    const int bottom = height()
+            - (showingCard()   ? cardBorder()
+                       : lower ? 0
+                               : int(chrome::heavyRule));
+    const int left = cardBorder();
+    const int right = width() - left;
+    const bool showPassage = !showingCard() && !destination.isEmpty();
+    const int resizeWidth =
+            canResizeCard() && !readingArea.isEmpty() ? int(chrome::compactCellWidth) : 0;
+    heading->setGeometry(
+            left + chrome::inset, top,
+            qMax(1, right - left - chrome::cellWidth - resizeWidth - 2 * chrome::inset),
+            chrome::actionHeight);
+    close->setGeometry(right - chrome::cellWidth, top, chrome::cellWidth, chrome::actionHeight);
+    sizeButton->setGeometry(right - chrome::cellWidth - resizeWidth, top, resizeWidth,
+                            chrome::actionHeight);
+    sizeButton->setVisible(resizeWidth > 0);
     const int textTop = top + chrome::actionHeight + metrics::control::border;
     int textBottom = bottom;
-    if (!destination.isEmpty()) {
+    if (showPassage) {
         textBottom -= metrics::links::returnHeight;
-        passage->setGeometry(0, textBottom, width(), metrics::links::returnHeight);
+        passage->setGeometry(left, textBottom, right - left, metrics::links::returnHeight);
     }
-    text->fitWithPager({ 0, textTop, width(), qMax(1, textBottom - textTop) },
-                       chrome::actionHeight);
+    text->fitWithPager({ left, textTop, right - left, qMax(1, textBottom - textTop) },
+                       chrome::actionHeight, resizeTextPosition);
     const bool paginated = text->pages() > 1;
-    if (paginated)
-        passage->move(0, textBottom - chrome::actionHeight);
+    if (showPassage && paginated)
+        passage->move(left, textBottom - chrome::actionHeight);
     // A lower sheet has no edge where it meets the footer strip, so the row
     // closes it. The pager and an upper sheet's heavy rule have their own.
-    passage->setRule(lower && !paginated ? ui::Edges(Qt::TopEdge) | Qt::BottomEdge
-                                         : ui::Edges(Qt::TopEdge));
-    passage->setVisible(!destination.isEmpty());
-    pages->setGeometry(0, bottom - chrome::actionHeight, width(), chrome::actionHeight);
+    passage->setRule(!showingCard() && lower && !paginated ? ui::Edges(Qt::TopEdge) | Qt::BottomEdge
+                                                           : ui::Edges(Qt::TopEdge));
+    passage->setVisible(showPassage);
+    pages->setGeometry(left, bottom - chrome::actionHeight, right - left, chrome::actionHeight);
     refresh();
 }
 
@@ -148,8 +184,8 @@ void LinkPanel::paintEvent(QPaintEvent *event)
 {
     ui::Panel::paintEvent(event);
     QPainter painter(this);
-    painter.fillRect(0, rowTop() + chrome::actionHeight, width(), metrics::control::border,
-                     palette().color(QPalette::Mid));
+    painter.fillRect(cardBorder(), rowTop() + chrome::actionHeight, width() - 2 * cardBorder(),
+                     metrics::control::border, palette().color(QPalette::Mid));
 }
 
 void LinkPanel::refresh()

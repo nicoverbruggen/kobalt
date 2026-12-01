@@ -143,6 +143,7 @@ void Reader::refresh()
     syncAppearancePreview();
     syncLinkDiscovery();
     syncAnnotations();
+    restoreBrowserLookup();
     // The panel needs far longer to draw a page than this function needs
     // for the rest of its work. On a plain page turn, paint now and let the
     // controls, the chapter graph and the saved position follow.
@@ -269,7 +270,7 @@ void Reader::syncFrameState()
     // lookup. Do not cancel its panel-dismiss gesture when that frame updates.
     // A new page or layout invalidates the held text, but not the gesture.
     // A decoded image keeps the text geometry and its pending lookup.
-    if (!appearanceEdit.panelOpen()
+    if (!restoringBrowserLookup && !appearanceEdit.panelOpen()
         && (session->busy() || annotationDraft->viewport() != annotationViewportKey()))
         dismissLookup(true);
     if (!session->busy() && !pendingPassage.position.isEmpty()) {

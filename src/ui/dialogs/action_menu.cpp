@@ -21,6 +21,7 @@ public:
     {
         setObjectName(item.name);
         setAccessibleName(item.text);
+        setAccessibleDescription(item.description);
         setFocusPolicy(Qt::StrongFocus);
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         readerStyle(this,
@@ -63,8 +64,23 @@ protected:
                            QRect(width() - metrics::chrome::inset - side, (height() - side) / 2,
                                  side, side));
         }
-        drawOpticalText(painter, QRect(textLeft, 0, available, height()),
-                        elideInterfaceText(text(), painter.font(), available));
+        const auto title = elideInterfaceText(text(), painter.font(), available);
+        if (item.description.isEmpty()) {
+            drawOpticalText(painter, QRect(textLeft, 0, available, height()), title);
+        } else {
+            const auto detailFont = interfaceFont(metrics::chrome::descriptionText);
+            const auto detail = elideInterfaceText(item.description, detailFont, available);
+            const int titleHeight = interfaceInkBounds(title, painter.font()).height();
+            const int detailHeight = interfaceInkBounds(detail, detailFont).height();
+            const int gap = px(9);
+            const int top = (height() - titleHeight - gap - detailHeight) / 2;
+            drawOpticalText(painter, QRect(textLeft, top, available, titleHeight), title);
+            painter.setFont(detailFont);
+            painter.setPen(noteColor(this));
+            drawOpticalText(painter,
+                            QRect(textLeft, top + titleHeight + gap, available, detailHeight),
+                            detail);
+        }
     }
 
 private:

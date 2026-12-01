@@ -638,6 +638,7 @@ void ReaderCoordinator::prepareOpeningControls()
     openingDark = preferences.value("dark_mode").toBool(false);
     run.interface->setDensity(currentScreenDensity());
     run.interface->setLargeText(nativeFontScale());
+    ui::setSlightlyLargerText(preferences.value(appearance::slightlyLargerTextKey).toBool());
     step("screen");
     if (prepared) {
         const auto epoch = generation;

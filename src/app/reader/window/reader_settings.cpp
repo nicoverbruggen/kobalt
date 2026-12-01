@@ -13,6 +13,7 @@
 #include "ui/style/private_text.h"
 #include "platform/api/display_refresh.h"
 #include "reading/appearance_settings.h"
+#include "dictionaries/web_search.h"
 #include "reading/reading_density.h"
 #include "reading/page_navigation.h"
 #include "support/diagnostics.h"
@@ -538,6 +539,8 @@ void Reader::openSettings()
     settingsDictionaryFontFace = preferences.value("dictionary_font_face").toString();
     settingsDictionaryFontSize = preferences.value("dictionary_font_size").toInt(100);
     settingsDictionaryAlignment = preferences.value("dictionary_alignment").toString("default");
+    settingsWebSearchProvider = QLatin1String(
+            websearch::provider(preferences.value(websearch::preference).toString()).id);
     settingsTimeRemainingFormat =
             remainingTime::approximate(preferences) ? "approximate" : "detailed";
     settingsSecondaryNumbers = secondaryNumberStyle();
@@ -1081,6 +1084,7 @@ void Reader::applySettings()
     next["dictionary_font_face"] = settingsDictionaryFontFace;
     next["dictionary_font_size"] = settingsDictionaryFontSize;
     next["dictionary_alignment"] = settingsDictionaryAlignment;
+    next[websearch::preference] = settingsWebSearchProvider;
     next["ui_added_weight"] = settingsUiWeight;
     next["header_footer_added_weight"] = settingsStripWeight;
     next["ui_palette"] = customTheme.palette;
@@ -1257,6 +1261,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     dictionaryPanel->setDefinitionFont(settingsDictionaryFontFace, settingsDictionaryFontSize);
     dictionaryPanel->setDefinitionAlignment(
             appearance::dictionaryTextAlignment(settingsDictionaryAlignment));
+    dictionaryPanel->setWebSearchProvider(settingsWebSearchProvider);
     navigation->setStatusVisible(!hideNativeStatus());
     const auto chrome = kobalt::headerfooter::select(preferences, services.phoneLayout);
     chromePreset = chrome.preset;
@@ -1889,6 +1894,8 @@ void Reader::showSettingsFonts(SettingsPage section)
         button->setTypefacePreview(family);
     };
     if (section == SettingsPage::System) {
+        panel->webSearchProviderButton->setCaption(
+                strings::get(websearch::provider(settingsWebSearchProvider).label).toUpper());
         panel->secondaryNumbersButton->setCaption(
                 SettingsPanel::secondaryNumberLabel(settingsSecondaryNumbers).toUpper());
         panel->percentageFormatButton->setCaption(

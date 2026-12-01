@@ -13,6 +13,7 @@
 #include "reader_p.h"
 #include "app/about/about_page.h"
 #include "dictionaries/manager.h"
+#include "dictionaries/web_search.h"
 #include "support/qt_compat.h"
 #include "support/strings.h"
 #include "ui/style/styles.h"
@@ -527,10 +528,12 @@ void Reader::buildReadingPage()
     page->setFont(kobalt::ui::headerFooterFont());
     readerStyle(page, "font-family:@header-footer-font@;");
     dictionaryPanel = new kobalt::DictionaryPanel(this, services.keyboard);
+    dictionaryPanel->cardSizeChanged = [this](bool expanded) { rememberReadingCardSize(expanded); };
     dictionaryPanel->prepareEditorFont = [](const QFont &font) { registerEditorFont(font); };
     dictionaryPanel->setDefinitionFont(settingsDictionaryFontFace, settingsDictionaryFontSize);
     dictionaryPanel->setDefinitionAlignment(
             appearance::dictionaryTextAlignment(settingsDictionaryAlignment));
+    dictionaryPanel->setWebSearchProvider(preferences.value(websearch::preference).toString());
     dictionaryPanel->setLanguage(session->state().value("language").toString());
     dictionaryPanel->dismissed = [this] { dismissDictionary(); };
     dictionaryPanel->requested = [this](const QString &query) {
@@ -556,6 +559,16 @@ void Reader::buildReadingPage()
         showDictionaryVisit(false);
     };
     dictionaryPanel->searchRequested = [this](const QString &query) { openSearch(query); };
+    dictionaryPanel->webSearchAvailable = [this] { return services.browserAvailable(); };
+    dictionaryPanel->webSearchRequested = [this](const QUrl &url) {
+        if (closing || lifecycleHidden || services.suspended())
+            return;
+        if (!services.browserAvailable()
+            || !services.openBrowser(url, this, BrowserMode::FullScreen))
+            showAnnotationError(strings::get("link_panel.browser_unavailable"),
+                                strings::get("dictionary_panel.search_web"),
+                                "dictionaryBrowserError");
+    };
     dictionaryPanel->chosen = [this](const QString &id) {
         if (lifecycleHidden || services.suspended() || closing)
             return;
@@ -588,6 +601,7 @@ void Reader::buildReadingPage()
         });
     };
     linkPanel = new kobalt::LinkPanel(this);
+    linkPanel->cardSizeChanged = [this](bool expanded) { rememberReadingCardSize(expanded); };
     linkPanel->dismissed = [this] {
         dismissLookup();
         updateLinkReturn();
@@ -2133,7 +2147,17 @@ void Reader::connectSettingsPage(SettingsPage section)
         saveWordsOption.bind(settings->saveWordsOption);
         // Words are kept in the profile database; the JSON diagnostic backend has none.
         saveWordsOption.widget->setVisible(bool(savedWords));
-        settings->systemDictionaryHeading->setVisible(bool(savedWords));
+        if (!services.browserAvailable()) {
+            settings->webSearchProviderButton->setEnabled(false);
+            settings->webSearchProviderButton->setDescription(
+                    strings::get("link_panel.browser_unavailable"));
+        }
+        connect(settings->webSearchProviderButton, &QPushButton::clicked, this, [this, settings] {
+            settings->showWebSearchProviders(settingsWebSearchProvider, [this](const QString &id) {
+                settingsWebSearchProvider = id;
+                showSettingsFonts();
+            });
+        });
         connect(settings->secondaryNumbersButton, &QPushButton::clicked, this, [this, settings] {
             settings->showSecondaryNumbers(settingsSecondaryNumbers, [this](const QString &style) {
                 settingsSecondaryNumbers = style;

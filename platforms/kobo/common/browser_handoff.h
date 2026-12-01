@@ -7,8 +7,8 @@
 #include <functional>
 
 namespace kobalt {
-// Nickel puts its modal browser inside MainWindow. Hide the reader only when
-// that browser appears, then restore it when the containing dialog closes.
+// Hide the reader when Nickel shows its browser, then restore it when the
+// full-screen view or its modal container closes.
 class BrowserHandoff : public QObject
 {
 public:
@@ -22,10 +22,11 @@ public:
         return reader && reader->property("kobalt_native_browser").toBool();
     }
 
-    void begin(QWidget *anchor, std::function<bool()> restore)
+    void begin(QWidget *anchor, std::function<bool()> restore, bool modal = true)
     {
         reader = anchor;
         canRestore = std::move(restore);
+        this->modal = modal;
         waiting = true;
     }
 
@@ -34,13 +35,8 @@ public:
         if (!waiting)
             return;
         for (auto *widget : QApplication::allWidgets()) {
-            if (widget->isVisible() && widget->objectName() == "N3Dialog"
-                && widget->findChild<QWidget *>("N3BrowserView")) {
-                dialog = widget;
-                waiting = false;
-                hideReader();
+            if (widget->isVisible() && watchBrowser(widget))
                 return;
-            }
         }
     }
 
@@ -55,29 +51,15 @@ protected:
         }
         auto *widget = waiting && event->type() == QEvent::Show ? qobject_cast<QWidget *>(object)
                                                                 : nullptr;
-        if (widget) {
-            QWidget *browserDialog = nullptr;
-            if (widget->objectName() == "N3Dialog" && widget->findChild<QWidget *>("N3BrowserView"))
-                browserDialog = widget;
-            else if (widget->objectName() == "N3BrowserView") {
-                auto *parent = widget->parentWidget();
-                while (parent && parent->objectName() != "N3Dialog")
-                    parent = parent->parentWidget();
-                browserDialog = parent;
-            }
-            if (browserDialog) {
-                dialog = browserDialog;
-                waiting = false;
-                hideReader();
-            }
-        }
+        if (widget)
+            watchBrowser(widget);
         if ((event->type() == QEvent::Hide || event->type() == QEvent::Destroy)
-            && object == dialog) {
+            && object == surface) {
             // Sleep hides Nickel's whole page stack without closing its
-            // browser. Retain the handoff until that dialog really closes.
+            // browser. Retain the handoff until the browser really closes.
             if (event->type() == QEvent::Hide && canRestore && !canRestore())
                 return false;
-            dialog.clear();
+            surface.clear();
             if (reader)
                 reader->setProperty("kobalt_native_browser", false);
             if (reader && canRestore && canRestore()) {
@@ -92,6 +74,30 @@ protected:
     }
 
 private:
+    bool watchBrowser(QWidget *widget)
+    {
+        const bool view =
+                widget->objectName() == "N3BrowserView" || widget->inherits("N3BrowserView");
+        QWidget *browser = nullptr;
+        if (!modal) {
+            if (view)
+                browser = widget;
+        } else if (widget->objectName() == "N3Dialog"
+                   && widget->findChild<QWidget *>("N3BrowserView")) {
+            browser = widget;
+        } else if (view) {
+            browser = widget->parentWidget();
+            while (browser && browser->objectName() != "N3Dialog")
+                browser = browser->parentWidget();
+        }
+        if (!browser)
+            return false;
+        surface = browser;
+        waiting = false;
+        hideReader();
+        return true;
+    }
+
     void hideReader()
     {
         if (!reader)
@@ -102,8 +108,9 @@ private:
         reader->hide();
     }
 
-    QPointer<QWidget> reader, dialog;
+    QPointer<QWidget> reader, surface;
     std::function<bool()> canRestore;
     bool waiting = false;
+    bool modal = true;
 };
 } // namespace kobalt

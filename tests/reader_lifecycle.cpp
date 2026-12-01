@@ -460,7 +460,9 @@ public:
                     services.desktopUi = false;
                     services.suspended = [] { return false; };
                     services.clock = [] { return QStringLiteral("09:00"); };
-                    services.openBrowser = [](const QUrl &, QWidget *) { return false; };
+                    services.openBrowser = [](const QUrl &, QWidget *, BrowserMode) {
+                        return false;
+                    };
                     services.inputMilliseconds = test::inputMilliseconds;
                     if (configureServices)
                         configureServices(services);

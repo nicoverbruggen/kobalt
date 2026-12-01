@@ -980,8 +980,11 @@ LinkDetails EngineDocument::inspectLink(const QString &source, bool preview,
     if (href.empty() || link.isNull())
         return result;
     auto *node = link.getNode();
-    if (preview)
+    if (preview) {
         result.label = text(node->getText(' ', 256)).trimmed();
+        const auto style = node->getStyle();
+        result.vertical = !style.isNull() && css_wm_is_vertical(style->writing_mode);
+    }
     result.kind = LinkKind::Unavailable;
     result.error = strings::get("error.this_passage_is_unavailable");
     if (href[0] != '#') {

@@ -1289,7 +1289,7 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
     // page is visible and no field needs them.
     if (type == QEvent::Show && watched == topControls && clockTimer && isVisible()
         && !services.suspended()) {
-        session->requestMenuPagination();
+        session->requestPagination();
         startClock();
         book->minuteTick();
         updateMenuStatus(true);
@@ -1642,7 +1642,12 @@ void Reader::hideEvent(QHideEvent *event)
     services.cancelAnimation();
     page->animationDirection = 0;
     platform::cancelRefreshAnimation(this);
-    dismissLookup();
+    // A native browser temporarily covers the lookup. Keep the same word and
+    // definition page ready for when its full-screen view closes.
+    restoringBrowserLookup = property("kobalt_native_browser").toBool() && dictionaryPanel
+            && !dictionaryPanel->isHidden();
+    if (!restoringBrowserLookup)
+        dismissLookup();
     kobalt::diagnostic("reader-hidden");
     if (light)
         lightPopup->hide();
@@ -1747,7 +1752,8 @@ void Reader::resizeEvent(QResizeEvent *)
                   { "resize_pending", resizePending } });
     }
     lightPopup->hide();
-    dismissLookup();
+    if (!restoringBrowserLookup)
+        dismissLookup();
     if (marksActions) {
         marksActions->setGeometry(rect());
         marksActions->fitCard();
@@ -2130,7 +2136,8 @@ bool Reader::openLink(QPoint point, bool direct)
                         dialog->openBrowser = [reader](const QUrl &url) {
                             return !reader->closing && !reader->lifecycleHidden
                                     && !reader->services.suspended()
-                                    && reader->services.openBrowser(url, reader);
+                                    && reader->services.openBrowser(url, reader,
+                                                                    BrowserMode::Modal);
                         };
                         dialog->dismissed = [reader] {
                             reader->dismissLookup();
@@ -2139,12 +2146,21 @@ bool Reader::openLink(QPoint point, bool direct)
                         dialog->open(details.target);
                         textRefresh(dialog);
                     } else {
+                        reader->linkPanel->setCardMode(
+                                ReadingCard::availableFor(reader->size(), readingPpi.load()),
+                                reader->readingCardsExpanded());
+                        if (details.kind == kobalt::LinkKind::Footnote) {
+                            reader->linkPanel->setTextStyle(
+                                    reader->bookFace(), reader->settingsDictionaryFontFace,
+                                    reader->settingsDictionaryFontSize,
+                                    appearance::dictionaryTextAlignment(
+                                            reader->settingsDictionaryAlignment));
+                        }
                         reader->linkPanel->open(
                                 details,
                                 bounds.translated(reader->page->mapTo(
                                         reader, QPoint(0, reader->page->topHeight()))),
-                                reader->page->geometry().adjusted(0, reader->page->topHeight(), 0,
-                                                                  -reader->page->bottomHeight()));
+                                reader->readingCardArea());
                         timing.finish(reader->linkPanel);
                         textRefresh(reader->linkPanel);
                     }
@@ -2191,6 +2207,7 @@ void Reader::dismissLookup(bool keepGesture)
     dismissLinks();
     ++lookupEpoch;
     lookupPending = false;
+    restoringBrowserLookup = false;
     dictionaryVisit = {};
     dictionaryHistory.clear();
     ++savedLookupEpoch;
@@ -2222,16 +2239,58 @@ void Reader::dismissDictionary()
     updateLinkReturn();
 }
 
+QRect Reader::readingCardArea() const
+{
+    return page->geometry().adjusted(0, page->topHeight(), 0, -page->bottomHeight());
+}
+
+bool Reader::readingCardsExpanded() const
+{
+    return preferences.value("reading_cards_expanded").toBool();
+}
+
+void Reader::rememberReadingCardSize(bool expanded)
+{
+    const QString key = QStringLiteral("reading_cards_expanded");
+    persistAppliedSetting(qt::object({ { key, preferences.value(key) } }),
+                          qt::object({ { key, expanded } }));
+    syncStatusBoundary();
+    requestFlash("reading card resize");
+}
+
 void Reader::showDictionaryVisit(bool record)
 {
     if (wordNotice)
         wordNotice->hide();
     dictionaryPanel->setChoices(dictionary->choices());
     dictionaryPanel->setBookFont(bookFace());
+    dictionaryPanel->setCardMode(ReadingCard::availableFor(size(), readingPpi.load()),
+                                 readingCardsExpanded());
     dictionaryPanel->open(dictionaryVisit.query, dictionaryVisit.result, lookupBounds,
                           !dictionaryHistory.isEmpty(), dictionaryVisit.page,
-                          dictionaryVisit.definitionWord);
+                          dictionaryVisit.definitionWord, readingCardArea(), lookupVertical);
     updateLookupSavedState(record);
+}
+
+void Reader::restoreBrowserLookup()
+{
+    if (!restoringBrowserLookup || !isVisible() || session->busy() || resizeTimer.isActive())
+        return;
+    restoringBrowserLookup = false;
+    annotationDraft->refreshGeometry([this, epoch = lookupEpoch] {
+        if (epoch != lookupEpoch || dictionaryPanel->isHidden())
+            return;
+        const auto &geometry = annotationDraft->geometry();
+        QRect bounds;
+        for (const auto &rect : geometry.rectangles)
+            bounds = bounds.united(rect);
+        lookupBounds = bounds.translated(page->mapTo(this, QPoint(0, page->topHeight())));
+        lookupVertical = geometry.vertical;
+        dictionaryPanel->setCardMode(ReadingCard::availableFor(size(), readingPpi.load()),
+                                     readingCardsExpanded());
+        dictionaryPanel->reposition(lookupBounds, readingCardArea(), lookupVertical);
+        paintAnnotationDraft();
+    });
 }
 
 void Reader::lookupSelection()
@@ -2259,8 +2318,10 @@ void Reader::lookupSelection()
                     return;
                 }
                 QRect bounds;
-                for (const auto &rect : guard->annotationDraft->geometry().rectangles)
+                const auto &geometry = guard->annotationDraft->geometry();
+                for (const auto &rect : geometry.rectangles)
                     bounds = bounds.united(rect);
+                guard->lookupVertical = geometry.vertical;
                 guard->lookupBounds = bounds.translated(
                         guard->page->mapTo(guard, QPoint(0, guard->page->topHeight())));
                 const auto result = guard->dictionary->lookup(guard->book->identity(), query);

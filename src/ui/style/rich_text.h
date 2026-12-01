@@ -29,6 +29,8 @@ public:
     int height() const;
     int naturalWidth() const;
     QVector<QRectF> lineRectangles() const;
+    int textPositionAtHeight(int height) const;
+    int heightAtTextPosition(int position) const;
 
     struct Word
     {

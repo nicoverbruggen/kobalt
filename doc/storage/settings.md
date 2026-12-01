@@ -124,9 +124,11 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 | `reverse_page_swipes` | Boolean | `false` | Reverses horizontal page-turn swipes against the page progression. Independent of navigation mode and tap zones. |
 | `tappable_links` | `off`, `footnotes`, `all` | `footnotes` | `off` is shown as Always require long press. |
 | `chapter_groups` | `current`, `all`, `off` | `current` | Whether chapter groups can collapse and which open expanded. Does not change layout, chapter statistics or positions. |
-| `dictionary_font_face` | font name | empty | Empty follows the open book's body font, including its fallback. |
-| `dictionary_font_size` | `80`, `100`, `120`, `140` | `100` | Percent. Applies to definition text only. |
-| `dictionary_alignment` | `default`, `left`, `center`, `right` | `default` | Default follows the definition’s source formatting. Applies to dictionary and saved-word definitions. |
+| `reading_cards_expanded` | Boolean | `false` | Last size used for dictionary lookups and footnotes. False uses an anchored card on supported screens when it fits. True uses the full-width panel. Phones and smaller devices use the full-width panel without changing this value. |
+| `dictionary_font_face` | font name | empty | Dictionary and footnote panel font. Empty follows the open book's body font, including its fallback. |
+| `dictionary_font_size` | `80`, `100`, `120`, `140` | `100` | Percent. Applies to definition and footnote panel text. |
+| `dictionary_alignment` | `default`, `left`, `center`, `right` | `default` | Default follows the source formatting. Applies to dictionary and saved-word definitions and footnote panel text. |
+| `web_search_provider` | `duckduckgo`, `google` | `duckduckgo` | Provider for Search the Web in dictionary lookups. DuckDuckGo opens Lite. |
 | `save_looked_up_words` | Boolean | `true` | Invalid values are removed. See [Saved words](annotations.md#saved-words). |
 | `session_timeout_minutes` | `15`, `60`, `240`, `360`, `720`, `0` | `15` | New session after sleep. `0` is Never. See [Reading sessions](database.md#reading-sessions). |
 

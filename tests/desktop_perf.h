@@ -152,7 +152,7 @@ private:
         using namespace kobalt::ui;
         const QStringList paths{ "src/ui/style/", "src/ui/controls/" };
         const int width = 992, height = 560, count = qMax(20, repetitions * 6);
-        const auto body = DictionaryPanel::definitionFont({}, 100);
+        const auto body = ReadingCard::bodyFont({}, 100);
         auto layout = [&](const QString &id, const QFont &font,
                           std::function<void(PrivateRichText &, int)> fill, QJsonObject fixture) {
             auto &scenario = add(id, "micro", paths, fixture);

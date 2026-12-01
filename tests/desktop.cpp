@@ -2,6 +2,7 @@
 #include "reading/header_footer.h"
 #include "support/host_presentation.h"
 #include "platform/posix/diagnostics.h"
+#include "platforms/kobo/common/browser_handoff.h"
 #include "app/reader/views/annotation_exporter.h"
 #include "app/reader/panels/activity_view.h"
 #include "storage/record_writer.h"
@@ -34,6 +35,7 @@
 #include "engine/engine_worker.h"
 #include "reading/style_sample.h"
 #include <QTableWidget>
+#include <QResizeEvent>
 #include "platforms/desktop/services.h"
 #include "app/reader/views/opening.h"
 #include "support/diagnostics.h"
@@ -936,6 +938,34 @@ struct Fixture
                 && press(row);
     }
 
+    bool editDictionary()
+    {
+        if (visible("dictionaryEditWord"))
+            return press("dictionaryEditWord");
+        return lookupAction("dictionaryEdit", "dictionaryMenuEdit");
+    }
+
+    bool dismissDictionary()
+    {
+        if (visible("dictionaryClose"))
+            return press("dictionaryClose");
+        auto *reader = window.readerWindow();
+        auto *page = static_cast<ReadingPage *>(widget("readingPage"));
+        if (!reader || !page)
+            return false;
+        const int top = page->topHeight();
+        const int bodyHeight = page->height() - top - page->bottomHeight();
+        for (const int row : { 1, 5, 9 })
+            for (const int column : { 1, 5, 9 }) {
+                const QPoint body(page->width() * column / 10, bodyHeight * row / 10);
+                const auto point = body + QPoint(0, top);
+                if (reader->childAt(page->mapTo(reader, point)) == page
+                    && !page->annotationContains(body))
+                    return click(page, point);
+            }
+        return false;
+    }
+
     bool bookmarkAction(const char *action)
     {
         return press("bookmarkMore0") && QTest::qWaitFor([&] { return visible(action); }, 5000)
@@ -1016,7 +1046,7 @@ struct Fixture
 
     bool startAnnotation(QWidget *target, QPoint position)
     {
-        if (visible("dictionary") && !press("dictionaryClose"))
+        if (visible("dictionary") && !dismissDictionary())
             return false;
         if (visible("annotationPopover") && !press("annotationCancel"))
             return false;
@@ -2695,7 +2725,7 @@ void verticalJustificationTour(Fixture &fixture, const QString &name, bool scree
     QVERIFY(fixture.selectWord(paper, word));
     QTRY_VERIFY(fixture.visible("dictionary") || fixture.visible("annotationPopover"));
     if (fixture.visible("dictionary"))
-        QVERIFY(fixture.press("dictionaryClose"));
+        QVERIFY(fixture.dismissDictionary());
     else
         QVERIFY(fixture.press("annotationCancel"));
     settings("off", true, false);
@@ -6084,6 +6114,366 @@ void checkAnnotationPageEndMenu(int preset, bool dark, bool vertical = false,
     QCOMPARE(page->annotationHandleRect(false).center(), grip);
     QVERIFY(fixture.press("annotationSave"));
     QTRY_COMPARE(fixture.stored("highlights.json", "highlights").size(), 1);
+}
+
+void checkReadingCards(int preset, bool dark, bool vertical, bool customFont = false)
+{
+    class SampleDictionary final : public DictionaryService
+    {
+    public:
+        QVector<DictionaryChoice> choices() const override
+        {
+            return { { "fixture", "Sample dictionary", {}, true },
+                     { "downloaded:alternate", "Other dictionary", {}, false } };
+        }
+
+        bool select(const QString &, const QString &id, QString *) override
+        {
+            selected = id;
+            return true;
+        }
+
+        DictionaryResult lookup(const QString &, const QString &word) override
+        {
+            DictionaryResult result;
+            result.word = word;
+            result.dictionaryId = selected;
+            result.dictionary = selected == "fixture" ? "Sample dictionary" : "Other dictionary";
+            result.received = result.restored = true;
+            result.html = "<p>A place on the coast where ships can shelter.</p>"
+                    + QString("<p>Pilots guide boats to the sheltered side when the sea is rough. "
+                              "A light marks the way into the harbor.</p>")
+                              .repeated(14);
+            if (selected == "downloaded:alternate")
+                result.source = QStringLiteral("<p>") + QString(400, QLatin1Char('i')) + "</p>";
+            return result;
+        }
+
+    private:
+        QString selected = "fixture";
+    };
+
+    QVector<QUrl> searches;
+    QVector<BrowserMode> browserModes;
+    BrowserHandoff browserHandoff;
+    QWidget nativeBrowser;
+    nativeBrowser.setObjectName("N3BrowserView");
+    bool simulateBrowser = !vertical && captureDirectory.isEmpty();
+    bool browserAvailable = true;
+    Fixture fixture(dark, false, false, true, false, false, [&](ReaderHostServices &services) {
+        services.downloadableDictionaries = false;
+        services.dictionary = [] { return std::make_unique<SampleDictionary>(); };
+        services.browserAvailable = [&] { return browserAvailable; };
+        services.openBrowser = [&](const QUrl &url, QWidget *reader, BrowserMode mode) {
+            searches.append(url);
+            browserModes.append(mode);
+            if (simulateBrowser) {
+                browserHandoff.begin(reader, [] { return true; }, mode == BrowserMode::Modal);
+                nativeBrowser.show();
+            }
+            return true;
+        };
+    });
+    if (customFont) {
+        auto preferences = storage::readJson(fixture.paths.preferences());
+        preferences["dictionary_font_face"] = "Libron";
+        preferences["dictionary_font_size"] = 140;
+        preferences["dictionary_alignment"] = "center";
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+    }
+    selectPreview(fixture, preset);
+    const QByteArray title = vertical ? "冬の港" : "The Winter Harbor";
+    const QByteArray language = vertical ? "ja" : "en";
+    const QByteArray header =
+            "<html xmlns='http://www.w3.org/1999/xhtml' xmlns:epub='http://www.idpf.org/2007/ops' xml:lang='"
+            + language + "'><head><title>" + title + "</title>"
+            + (vertical ? "<style>body{writing-mode:vertical-rl}</style>" : "") + "</head><body>";
+    const QByteArray reference = "<a epub:type='noteref' href='note.xhtml#note'>[1]</a>";
+    const QByteArray chapter = header
+            + (vertical ? "<p>明け方、海を渡った。港で船を降りた。"
+                        : "<p>At dawn we crossed the water. In the harbor, we left the boat. ")
+            + reference
+            + (vertical ? "海岸に沿って家が並んでいた。</p>" : " Houses lined the shore.</p>")
+            + (vertical
+                       ? QByteArray("<p>波の音が聞こえる。遠くの灯台の光が海の上を渡った。</p>")
+                       : QByteArray(
+                                 "<p>We heard the waves. The lighthouse beam swept across the sea.</p>"))
+                      .repeated(22)
+            + "</body></html>";
+    const QByteArray note = header + "<aside epub:type='footnote' id='note'>"
+            + QByteArray("<p>Two harbor lamps marked the center of the channel. From the shore, "
+                         "they appeared one above the other when the boat was on course.</p>")
+                      .repeated(12)
+            + "</aside></body></html>";
+    test::EpubPackage package(title, language);
+    package.version = "3.0";
+    package.spine = { "harbor.xhtml", "note.xhtml" };
+    if (vertical)
+        package.spineAttributes = "page-progression-direction='rtl'";
+    QVERIFY(writeBook(
+            fixture.directory.path(), "harbor.epub",
+            test::epub({ { "harbor.xhtml", chapter }, { "note.xhtml", note } }, package)));
+    const auto path = fixture.directory.filePath("harbor.epub");
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(path);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    auto *reader = fixture.window.readerWindow();
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    auto *dictionary = fixture.widget("dictionary");
+    auto *footnote = fixture.widget("linkPanel");
+    auto *definition = static_cast<ui::PagedText *>(fixture.widget("dictionaryDefinition"));
+    auto *noteText = static_cast<ui::PagedText *>(fixture.widget("linkText"));
+    QVERIFY(reader && page && dictionary && footnote && definition && noteText);
+
+    const QStringList words =
+            vertical ? QStringList{ "港", "船" } : QStringList{ "harbor", "boat" };
+    const auto points =
+            fixture.coordinateQuery(path, QVector<QPoint>{}, [words](EngineDocument &model) {
+                QVector<QPoint> result;
+                for (const auto &word : words) {
+                    const auto hits = model.searchPage(word, model.page()).hits;
+                    if (hits.isEmpty())
+                        return QVector<QPoint>{};
+                    const auto rects = model.rangeRects(hits.first().start, hits.first().end);
+                    if (rects.isEmpty())
+                        return QVector<QPoint>{};
+                    result.append(rects.first().center());
+                }
+                return result;
+            });
+    QCOMPARE(points.size(), 2);
+    const auto readingPoint = [&](int index) {
+        return points[index] + QPoint(0, page->topHeight());
+    };
+    const auto name = screenshotVariant(preset, dark);
+    QVERIFY(fixture.selectWord(page, readingPoint(0)));
+    QTRY_VERIFY(dictionary->isVisible());
+    const auto lookupFont = definition->textFont();
+    if (customFont) {
+        QCOMPARE(lookupFont.family(), QStringLiteral("Libron"));
+        QCOMPARE(lookupFont.pixelSize(), ReadingCard::bodyFont("Libron", 140).pixelSize());
+    }
+    QCOMPARE(qobject_cast<QLabel *>(fixture.widget("dictionaryWord"))->text(), words[0]);
+    if (simulateBrowser) {
+        QVERIFY(fixture.press("dictionaryNext"));
+        QCOMPARE(definition->page(), 1);
+    }
+    QVERIFY(fixture.press("dictionaryActions"));
+    QTRY_VERIFY(fixture.visible("dictionaryMenuWeb"));
+    QCOMPARE(fixture.widget("dictionaryMenuWeb")->accessibleName(),
+             QStringLiteral("Search the Web"));
+    QVERIFY(fixture.visible("dictionaryMenuWikipedia"));
+    if (!vertical)
+        QVERIFY(capture(fixture, name + "-dictionary-search-options"));
+    QVERIFY(fixture.press("dictionaryMenuWeb"));
+    if (std::exchange(simulateBrowser, false)) {
+        QTRY_VERIFY(BrowserHandoff::activeFor(reader) && !reader->isVisible());
+        const auto size = reader->size();
+        QResizeEvent orientationChange(size, size.transposed());
+        QCoreApplication::sendEvent(reader, &orientationChange);
+        nativeBrowser.hide();
+        QTRY_VERIFY(reader->isVisible() && dictionary->isVisible());
+        QVERIFY(!fixture.visible("dictionaryMenu"));
+        QCOMPARE(qobject_cast<QLabel *>(fixture.widget("dictionaryWord"))->text(), words[0]);
+        QTRY_VERIFY(page->annotationContains(points[0]));
+        QCOMPARE(definition->page(), 1);
+        QVERIFY(fixture.press("dictionaryPrevious"));
+    }
+    QVERIFY(fixture.lookupAction("dictionarySearch", "dictionaryMenuWikipedia"));
+    QCOMPARE(browserModes,
+             (QVector<BrowserMode>{ BrowserMode::FullScreen, BrowserMode::FullScreen }));
+    const auto encoded = QUrl::toPercentEncoding(words[0]);
+    QCOMPARE(searches,
+             (QVector<QUrl>{
+                     QUrl::fromEncoded("https://lite.duckduckgo.com/lite/?q=" + encoded),
+                     QUrl::fromEncoded("https://en.wikipedia.org/w/index.php?search=" + encoded),
+             }));
+    browserAvailable = false;
+    QVERIFY(fixture.press("dictionaryActions"));
+    QTRY_VERIFY(fixture.visible("dictionaryMenuSearch"));
+    QVERIFY(!fixture.visible("dictionaryMenuWeb"));
+    QVERIFY(!fixture.visible("dictionaryMenuWikipedia"));
+    QTest::keyClick(fixture.widget("dictionaryMenu"), Qt::Key_Escape);
+    QTRY_VERIFY(!fixture.visible("dictionaryMenu"));
+    browserAvailable = true;
+    if (!vertical) {
+        QByteArray selected = "settingsWebSearchProvider_duckduckgo";
+        const QPair<const char *, const char *> providers[] = {
+            { "google", "https://www.google.com/search?q=" },
+            { "duckduckgo", "https://lite.duckduckgo.com/lite/?q=" },
+        };
+        for (const auto &provider : providers) {
+            const bool showingDefault = selected.endsWith("_duckduckgo");
+            QVERIFY(fixture.dismissDictionary());
+            QVERIFY(fixture.press("readingPage"));
+            QVERIFY(fixture.press("readingMenuSettings"));
+            QVERIFY(fixture.press("settingsSystem"));
+            QVERIFY(revealSettingsOption(fixture, "settingsWebSearchProvider"));
+            if (showingDefault)
+                QVERIFY(capture(fixture, name + "-dictionary-web-search-setting"));
+            QVERIFY(fixture.press("settingsWebSearchProvider"));
+            QTRY_VERIFY(fixture.visible("settingsWebSearchProviderPopup"));
+            const auto *choices = dynamic_cast<ui::RadioList *>(
+                    fixture.widget("settingsWebSearchProviderChoices"));
+            QVERIFY(choices);
+            QCOMPARE(choices->options().size(), 2);
+            const auto *radio = qobject_cast<QCheckBox *>(fixture.widget(selected.constData()));
+            QVERIFY(radio && radio->isChecked());
+            QVERIFY(!radio->accessibleDescription().isEmpty());
+            if (showingDefault)
+                QVERIFY(capture(fixture, name + "-dictionary-web-search-providers"));
+            const auto optionName = QByteArray("settingsWebSearchProvider_") + provider.first;
+            auto *option = fixture.widget(optionName.constData());
+            QVERIFY(option && fixture.revealCardRow(option));
+            QVERIFY(!option->accessibleDescription().isEmpty());
+            QVERIFY(fixture.click(option));
+            QTRY_VERIFY(!fixture.visible("settingsWebSearchProviderPopup"));
+            QVERIFY(fixture.press("settingsClose"));
+            QTRY_VERIFY(!fixture.visible("settingsPanel")
+                        && !fixture.state().value("busy").toBool());
+            QTRY_COMPARE(
+                    storage::readJson(fixture.paths.preferences()).value("web_search_provider"),
+                    QJsonValue(QLatin1String(provider.first)));
+            QVERIFY(fixture.selectWord(page, readingPoint(0)));
+            QTRY_VERIFY(dictionary->isVisible());
+            QVERIFY(fixture.press("dictionaryActions"));
+            QVERIFY(fixture.press("dictionaryMenuWeb"));
+            QCOMPARE(searches.constLast(),
+                     QUrl::fromEncoded(QByteArray(provider.second) + encoded));
+            selected = optionName;
+        }
+    }
+    if (phonePreset(preset)) {
+        const auto preferences = storage::readJson(fixture.paths.preferences());
+        QCOMPARE(dictionary->width(), reader->width());
+        QVERIFY(!fixture.visible("dictionaryResize"));
+        QVERIFY(fixture.visible("dictionarySelect"));
+        QVERIFY(capture(fixture,
+                        name + (vertical ? "-dictionary-card-vertical" : "-dictionary-card")));
+        QVERIFY(capture(fixture,
+                        name
+                                + (vertical ? "-dictionary-card-expanded-vertical"
+                                            : "-dictionary-card-expanded")));
+        QVERIFY(fixture.press("dictionaryNext"));
+        QCOMPARE(definition->page(), 1);
+        QVERIFY(fixture.dismissDictionary());
+
+        const auto reference = fixture.linkPoint(path, "[1]");
+        QVERIFY(reference.x() >= 0);
+        QVERIFY(fixture.click(page, reference));
+        QTRY_VERIFY(footnote->isVisible());
+        QCOMPARE(noteText->textFont().family(), lookupFont.family());
+        QCOMPARE(noteText->textFont().pixelSize(), lookupFont.pixelSize());
+        QCOMPARE(footnote->width(), page->width());
+        QVERIFY(!fixture.visible("linkResize"));
+        QVERIFY(fixture.visible("linkOpen"));
+        QVERIFY(capture(fixture,
+                        name + (vertical ? "-footnotes-card-vertical" : "-footnotes-card")));
+        QVERIFY(fixture.press("linkNext"));
+        QCOMPARE(noteText->page(), 1);
+        QCOMPARE(storage::readJson(fixture.paths.preferences()).value("reading_cards_expanded"),
+                 preferences.value("reading_cards_expanded"));
+        return;
+    }
+    const int availableWidth = page->width() - 2 * ui::px(20);
+    if (preset == 1 || preset == 2)
+        QCOMPARE(dictionary->width(), availableWidth);
+    else
+        QVERIFY(dictionary->width() < reader->width());
+    QVERIFY(!dictionary->geometry().contains(page->mapTo(reader, readingPoint(0))));
+    auto *selector = fixture.widget("dictionarySelect");
+    QVERIFY(selector && selector->isVisible());
+    QVERIFY(fixture.press("dictionarySelect"));
+    QTRY_VERIFY(fixture.visible("dictionaryChoices"));
+    QVERIFY(fixture.press("dictionaryChoice1"));
+    QTRY_COMPARE(selector->toolTip(), QString("Other dictionary"));
+    QVERIFY(dictionary->width() < reader->width());
+    QVERIFY(fixture.visible("dictionaryActions"));
+    QVERIFY(!fixture.visible("dictionarySearch"));
+    QVERIFY(fixture.visible("dictionaryEditWord"));
+    QVERIFY(!fixture.visible("dictionaryClose"));
+    QVERIFY(fixture.press("dictionaryActions"));
+    QTRY_VERIFY(fixture.visible("dictionaryMenuSearch"));
+    QVERIFY(!fixture.visible("dictionaryMenuEdit"));
+    QTest::keyClick(fixture.widget("dictionaryMenu"), Qt::Key_Escape);
+    QTRY_VERIFY(!fixture.visible("dictionaryMenu"));
+    QVERIFY(definition->pages() > 1);
+    QVERIFY(capture(fixture, name + (vertical ? "-dictionary-card-vertical" : "-dictionary-card")));
+    const auto containsPosition = [](ui::PagedText *text, int position) {
+        const int page = text->page();
+        return text->pageStartPosition() <= position
+                && (page + 1 == text->pages() || text->pageStartPosition(page + 1) > position);
+    };
+    QVERIFY(fixture.press("dictionaryNext"));
+    QCOMPARE(definition->page(), 1);
+    const int definitionPosition = definition->pageStartPosition();
+    QVERIFY(definitionPosition > 0);
+    const QPair<int, int> definitionWord{ definitionPosition, definitionPosition + 1 };
+    definition->setWordSelection(definitionWord);
+    QVERIFY(fixture.press("dictionaryResize"));
+    QVERIFY(containsPosition(definition, definitionPosition));
+    QCOMPARE(definition->wordSelection(), definitionWord);
+    QCOMPARE(dictionary->width(), reader->width());
+    QVERIFY(fixture.visible("dictionarySelect"));
+    QVERIFY(fixture.visible("dictionaryActions"));
+    QVERIFY(!fixture.visible("dictionaryClose"));
+    QVERIFY(capture(fixture,
+                    name
+                            + (vertical ? "-dictionary-card-expanded-vertical"
+                                        : "-dictionary-card-expanded")));
+    QTRY_VERIFY(storage::readJson(fixture.paths.preferences())
+                        .value("reading_cards_expanded")
+                        .toBool());
+    QVERIFY(fixture.dismissDictionary());
+
+    QVERIFY(fixture.selectWord(page, readingPoint(1)));
+    QTRY_VERIFY(dictionary->isVisible());
+    QCOMPARE(qobject_cast<QLabel *>(fixture.widget("dictionaryWord"))->text(), words[1]);
+    QCOMPARE(dictionary->width(), reader->width());
+    QVERIFY(fixture.dismissDictionary());
+
+    const auto referencePoint = fixture.linkPoint(path, "[1]");
+    QVERIFY(referencePoint.x() >= 0);
+    QVERIFY(fixture.click(page, referencePoint));
+    QTRY_VERIFY(footnote->isVisible());
+    QCOMPARE(noteText->textFont().family(), lookupFont.family());
+    QCOMPARE(noteText->textFont().pixelSize(), lookupFont.pixelSize());
+    QCOMPARE(footnote->width(), page->width());
+    QVERIFY(fixture.visible("linkOpen"));
+    QVERIFY(fixture.press("linkResize"));
+    if (preset == 1 || preset == 2)
+        QCOMPARE(footnote->width(), availableWidth);
+    else
+        QVERIFY(footnote->width() < page->width());
+    QVERIFY(!footnote->geometry().contains(page->mapTo(reader, referencePoint)));
+    QVERIFY(!fixture.visible("linkOpen"));
+    QVERIFY(noteText->pages() > 1);
+    QVERIFY(capture(fixture, name + (vertical ? "-footnotes-card-vertical" : "-footnotes-card")));
+    QVERIFY(fixture.press("linkNext"));
+    QCOMPARE(noteText->page(), 1);
+    const int notePosition = noteText->pageStartPosition();
+    QVERIFY(notePosition > 0);
+    QVERIFY(fixture.press("linkResize"));
+    QVERIFY(containsPosition(noteText, notePosition));
+    QVERIFY(fixture.press("linkResize"));
+    QCOMPARE(noteText->page(), 1);
+    QVERIFY(fixture.press("linkClose"));
+    QVERIFY(fixture.click(page, referencePoint));
+    QTRY_VERIFY(footnote->isVisible());
+    QVERIFY(footnote->width() < page->width());
+    QCOMPARE(noteText->page(), 0);
+    if (customFont) {
+        noteText->setHtml(QStringLiteral("<p align='left'>A short note.</p>"));
+        const auto sample = noteText->grab().toImage();
+        const auto ink = returnInkBounds(sample, sample.rect(), dark);
+        QVERIFY(!ink.isEmpty());
+        QVERIFY(qAbs(ink.center().x() - sample.rect().center().x()) <= 3);
+    }
+    QVERIFY(fixture.press("linkClose"));
+    QVERIFY(fixture.selectWord(page, readingPoint(0)));
+    QTRY_VERIFY(dictionary->isVisible());
+    QVERIFY(dictionary->width() < reader->width());
 }
 
 class DesktopTests final : public QObject
@@ -9948,6 +10338,55 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(fixture.state().value("position"), position);
     }
 
+    void dictionaryReadingCards_data()
+    {
+        QTest::addColumn<int>("preset");
+        QTest::addColumn<bool>("vertical");
+        QTest::addColumn<bool>("customFont");
+        QTest::newRow("horizontal") << 1 << false << false;
+        QTest::newRow("vertical") << 1 << true << false;
+        QTest::newRow("seven-inch-vertical") << 2 << true << false;
+        QTest::newRow("phone") << 3 << false << false;
+        QTest::newRow("phone-landscape") << 5 << true << false;
+        QTest::newRow("custom-font") << 1 << false << true;
+    }
+
+    // Checks anchored and full-width layouts, paging and remembered size.
+    void dictionaryReadingCards()
+    {
+        QFETCH(int, preset);
+        QFETCH(bool, vertical);
+        QFETCH(bool, customFont);
+        QVERIFY(ReadingCard::availableFor({ 1072, 1448 }, 300));
+        QVERIFY(ReadingCard::availableFor({ 800, 600 }, 167));
+        QVERIFY(!ReadingCard::availableFor({ 1050, 1320 }, 300));
+        QVERIFY(!ReadingCard::availableFor({ 1800, 900 }, 300));
+        checkReadingCards(preset, false, vertical, customFont);
+        if (preset != 1 || vertical || customFont)
+            return;
+
+        QWidget surface;
+        surface.resize(ui::px(1072), ui::px(1448));
+        DictionaryPanel dictionary(&surface);
+        LinkPanel footnote(&surface);
+        LinkDetails note;
+        note.kind = LinkKind::Footnote;
+        note.html = QStringLiteral("<p>A footnote.</p>");
+        // A selection filling the reading area leaves no room for an anchored card.
+        const auto area = surface.rect();
+        for (const bool expanded : { false, true }) {
+            dictionary.setCardMode(true, expanded);
+            dictionary.open(QStringLiteral("Selection"), {}, area, false, 0, {}, area);
+            QVERIFY(dictionary.findChild<QWidget *>("dictionaryResize")->isHidden());
+            QVERIFY(!dictionary.findChild<QWidget *>("dictionaryClose")->isHidden());
+
+            footnote.setCardMode(true, expanded);
+            footnote.open(note, area, area);
+            QVERIFY(footnote.findChild<QWidget *>("linkResize")->isHidden());
+            QVERIFY(!footnote.findChild<QWidget *>("linkClose")->isHidden());
+        }
+    }
+
     // Checks that holding vertical Japanese text selects the glyph and opens the dictionary.
     void dictionaryVerticalJapaneseLookup()
     {
@@ -9984,11 +10423,20 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY2(point.x() >= 0, glyph);
             QVERIFY2(fixture.selectWord(page, point + QPoint(0, page->topHeight())), glyph);
             QTRY_VERIFY(fixture.visible("dictionary"));
-            const auto *headword = qobject_cast<QLabel *>(fixture.widget("dictionaryWord"));
+            auto *headword = qobject_cast<QLabel *>(fixture.widget("dictionaryWord"));
             QVERIFY(headword);
             QCOMPARE(headword->text(), term);
             QVERIFY(page->annotationContains(point));
-            QVERIFY(fixture.press("dictionaryClose"));
+            auto *editor = qobject_cast<QLineEdit *>(fixture.widget("dictionaryQuery"));
+            QVERIFY(editor);
+            const auto font = headword->font();
+            QVERIFY(fixture.click(headword, QPoint(2, headword->height() / 2)));
+            QTRY_VERIFY(editor->isVisible());
+            QCOMPARE(editor->text(), term);
+            QCOMPARE(editor->font().family(), font.family());
+            QCOMPARE(editor->font().pixelSize(), font.pixelSize());
+            QVERIFY(fixture.dismissDictionary());
+            QVERIFY(fixture.dismissDictionary());
             QTRY_VERIFY(!fixture.visible("dictionary"));
         }
     }
@@ -10136,7 +10584,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(page->annotationHandleRect(false), trailing);
         QCOMPARE(fixture.state().value("position"), position);
 
-        QVERIFY(fixture.press("dictionaryClose"));
+        QVERIFY(fixture.dismissDictionary());
         QTRY_VERIFY(!fixture.visible("dictionary"));
         QVERIFY(page->annotationHandleRect(true).isEmpty());
         QCOMPARE(fixture.state().value("position"), position);
@@ -10163,6 +10611,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         const auto original = fixture.state().value("position");
         QVERIFY(fixture.selectWord(page, point));
         QTRY_VERIFY(fixture.visible("dictionary"));
+        if (fixture.visible("dictionaryResize"))
+            QVERIFY(fixture.press("dictionaryResize"));
         auto *headword = qobject_cast<QLabel *>(fixture.widget("dictionaryWord"));
         auto *query = qobject_cast<QLineEdit *>(fixture.widget("searchQuery"));
         auto *lookup = qobject_cast<QLineEdit *>(fixture.widget("dictionaryQuery"));
@@ -10176,8 +10626,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         auto *menu = qobject_cast<QPushButton *>(fixture.widget("dictionaryActions"));
         QVERIFY(menu);
         const bool compact = menu->isVisible();
-        // Only the portrait phone sheet is narrow.
-        QCOMPARE(compact, preset == 3);
+        // Browser-capable readers include web searches in the shared More menu.
+        QVERIFY(compact);
         auto *cell = compact ? menu : action;
         const auto choose = [&fixture, compact](const char *cellName, const char *menuName) {
             if (!compact)
@@ -10216,14 +10666,14 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.press("searchBack"));
         QVERIFY(fixture.selectWord(page, point));
         QTRY_VERIFY(fixture.visible("dictionary"));
-        QVERIFY(choose("dictionaryEdit", "dictionaryMenuEdit"));
+        QVERIFY(fixture.editDictionary());
         QVERIFY(!cell->isVisible());
         lookup->setText("  Trevelyan  ");
         QTest::keyClick(lookup, Qt::Key_Return);
         QTRY_VERIFY(cell->isVisible());
         QCOMPARE(headword->text(), QString("Trevelyan"));
         // Cancelling an unfinished replacement keeps the current lookup term.
-        QVERIFY(choose("dictionaryEdit", "dictionaryMenuEdit"));
+        QVERIFY(fixture.editDictionary());
         lookup->setText("discard this edit");
         QTest::keyClick(lookup, Qt::Key_Escape);
         QTRY_VERIFY(cell->isVisible());
@@ -10433,17 +10883,15 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                             }
                         });
         QVERIFY(fixture.prepared);
-        if (switchDictionary) {
-            auto preferences = storage::readJson(fixture.paths.preferences());
+        auto preferences = storage::readJson(fixture.paths.preferences());
+        preferences["reading_cards_expanded"] = true;
+        if (switchDictionary)
             preferences["save_looked_up_words"] = false;
-            QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
-        }
         if (disabled) {
-            auto preferences = storage::readJson(fixture.paths.preferences());
             preferences["disable_words"] = true;
-            QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
             selectPreview(fixture, 3);
         }
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
         fixture.window.openBook(book);
         QTRY_COMPARE(opened.count(), 1);
@@ -10489,7 +10937,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(fixture.press("dictionaryChoice1"));
             QTRY_COMPARE(selector->toolTip(), QString("alternate"));
             QTRY_VERIFY(!fixture.visible("dictionaryChoices"));
-            QVERIFY(fixture.press("dictionarySave"));
+            QVERIFY(fixture.lookupAction("dictionarySave", "dictionaryMenuSave"));
             QTRY_VERIFY(fixture.visible("wordNotice"));
             bool loaded = false;
             QVector<SavedWord> rows;
@@ -10518,14 +10966,22 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QTRY_COMPARE(rows, 0);
             return;
         }
-        // A lookup with a definition is saved at once; the cell offers to undo it.
-        QTRY_VERIFY(save->isVisible());
-        QCOMPARE(save->accessibleName(), strings::get("dictionary_panel.remove_from_words"));
-        QVERIFY(fixture.widget("dictionarySearch")->geometry().right() < save->geometry().left());
-        QVERIFY(save->geometry().right() < fixture.widget("dictionarySelect")->geometry().left());
-        QCOMPARE(save->size(), fixture.widget("dictionarySearch")->size());
-        QVERIFY(save->width() < fixture.widget("dictionaryClose")->width());
-        QVERIFY(fixture.press("dictionaryClose"));
+        // A lookup with a definition is saved at once; More offers to undo it.
+        auto *more = fixture.widget("dictionaryActions");
+        QVERIFY(more && more->isVisible());
+        QVERIFY(!save->isVisible());
+        QVERIFY(more->geometry().right() < fixture.widget("dictionarySelect")->geometry().left());
+        QVERIFY(fixture.press("dictionaryActions"));
+        QTRY_VERIFY(fixture.visible("dictionaryMenuSave"));
+        QCOMPARE(fixture.widget("dictionaryMenuSave")->accessibleName(),
+                 strings::get("dictionary_panel.remove_from_words"));
+        QCOMPARE(fixture.widget("dictionaryMenuSave")->accessibleDescription(),
+                 QString("This word is currently saved in My Words."));
+        QVERIFY(fixture.widget("dictionaryMenuSave")->y()
+                < fixture.widget("dictionaryMenuSearch")->y());
+        QTest::keyClick(fixture.widget("dictionaryMenu"), Qt::Key_Escape);
+        QTRY_VERIFY(!fixture.visible("dictionaryMenu"));
+        QVERIFY(fixture.dismissDictionary());
         QTRY_VERIFY(!fixture.visible("dictionary"));
         QVERIFY(fixture.press("readingPage"));
         QTRY_VERIFY(fixture.visible("readingMenuBookmarks"));
@@ -10596,22 +11052,28 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         // The sheet's cell saves the word again.
         QVERIFY(fixture.selectWord(page, point));
         QTRY_VERIFY(fixture.visible("dictionary"));
-        QTRY_VERIFY(save->isVisible());
-        QVERIFY(fixture.press("dictionarySave"));
+        QTRY_VERIFY(fixture.visible("dictionaryActions"));
+        QVERIFY(fixture.lookupAction("dictionarySave", "dictionaryMenuSave"));
         QTRY_COMPARE(save->accessibleName(), strings::get("dictionary_panel.save_to_words"));
         QVERIFY(!save->isChecked());
         QTRY_VERIFY(fixture.visible("wordNotice"));
         QCOMPARE(qobject_cast<QLabel *>(fixture.widget("buttonFeedbackText"))->text(),
                  QString("Removed from My Words"));
         auto *notice = static_cast<ui::ModalOverlay *>(fixture.widget("wordNotice"));
-        const QRect anchor(save->mapTo(fixture.window.readerWindow(), QPoint()), save->size());
+        const QRect anchor(more->mapTo(fixture.window.readerWindow(), QPoint()), more->size());
         QVERIFY(notice->card()->geometry().bottom() > anchor.top());
         QVERIFY(notice->card()->geometry().bottom() < anchor.center().y());
         auto *pointer = notice->findChild<QWidget *>("anchorPointer");
         QVERIFY(pointer && pointer->isVisible());
         QVERIFY(qAbs(pointer->geometry().center().x() - anchor.center().x()) <= 1);
         QVERIFY(pointer->geometry().bottom() > anchor.top());
-        QVERIFY(fixture.press("dictionarySave"));
+        QVERIFY(fixture.press("dictionaryActions"));
+        QTRY_VERIFY(fixture.visible("dictionaryMenuSave"));
+        QCOMPARE(fixture.widget("dictionaryMenuSave")->accessibleDescription(),
+                 strings::get("dictionary_panel.word_unsaved"));
+        QVERIFY(fixture.widget("dictionaryMenuSave")->y()
+                < fixture.widget("dictionaryMenuSearch")->y());
+        QVERIFY(fixture.press("dictionaryMenuSave"));
         QTRY_COMPARE(save->accessibleName(), strings::get("dictionary_panel.remove_from_words"));
         QVERIFY(save->isChecked());
         QTRY_COMPARE(qobject_cast<QLabel *>(fixture.widget("buttonFeedbackText"))->text(),
@@ -10630,18 +11092,18 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         // cell saves it, and the list says the reader added it.
         auto *lookup = qobject_cast<QLineEdit *>(fixture.widget("dictionaryQuery"));
         QVERIFY(lookup);
-        QVERIFY(fixture.press("dictionaryEdit"));
+        QVERIFY(fixture.editDictionary());
         lookup->setText("Kaladin");
         QTest::keyClick(lookup, Qt::Key_Return);
         QTRY_COMPARE(qobject_cast<QLabel *>(fixture.widget("dictionaryWord"))->text(),
                      QString("Kaladin"));
-        QTRY_VERIFY(save->isVisible());
+        QTRY_VERIFY(fixture.visible("dictionaryActions"));
         QTRY_COMPARE(save->accessibleName(), strings::get("dictionary_panel.save_to_words"));
         QVERIFY(!save->isChecked());
-        QVERIFY(fixture.press("dictionarySave"));
+        QVERIFY(fixture.lookupAction("dictionarySave", "dictionaryMenuSave"));
         QTRY_COMPARE(save->accessibleName(), strings::get("dictionary_panel.remove_from_words"));
         QVERIFY(save->isChecked());
-        QVERIFY(fixture.press("dictionaryClose"));
+        QVERIFY(fixture.dismissDictionary());
         QTRY_VERIFY(!fixture.visible("dictionary"));
         QVERIFY(fixture.press("readingPage"));
         QTRY_VERIFY(fixture.visible("readingMenuBookmarks"));
@@ -10692,7 +11154,9 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(fixture.press("dictionaryEdit"));
             lookup->setText(term);
             QVERIFY(fixture.press("dictionarySubmit"));
-            QVERIFY(fixture.press("dictionarySearch"));
+            if (!fixture.visible("dictionarySelect"))
+                QVERIFY(fixture.press("dictionaryResize"));
+            QVERIFY(fixture.lookupAction("dictionarySearch", "dictionaryMenuSearch"));
             QCOMPARE(query->text(), term);
             QTRY_VERIFY(fixture.visible("searchResult0"));
             QTRY_VERIFY(fixture.widget("searchResult0")->isEnabled());
@@ -10701,14 +11165,14 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(fixture.press("searchBack"));
         }
         panel->open(longTerm, {}, { 100, 100, 40, 40 });
-        QVERIFY(fixture.press("dictionarySearch"));
+        QVERIFY(fixture.lookupAction("dictionarySearch", "dictionaryMenuSearch"));
         QCOMPARE(query->text(), longTerm);
         QTRY_VERIFY(fixture.visible("searchResult0"));
         QTRY_VERIFY(fixture.widget("searchResult0")->isEnabled());
         QVERIFY(fixture.widget("searchResult0")->accessibleName().contains(longTerm));
         QVERIFY(fixture.press("searchBack"));
         panel->open("Hello", {}, { 100, 100, 40, 40 });
-        QVERIFY(fixture.press("dictionarySearch"));
+        QVERIFY(fixture.lookupAction("dictionarySearch", "dictionaryMenuSearch"));
         // Closing immediately must reject late batches and keep the keyboard hidden.
         QVERIFY(fixture.press("searchBack"));
         panel->open("Hello", {}, { 100, 100, 40, 40 });
@@ -10748,6 +11212,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         const auto position = fixture.state().value("position");
         QVERIFY(fixture.selectWord(page, word));
         QTRY_VERIFY(fixture.visible("dictionary"));
+        QVERIFY(fixture.press("dictionaryResize"));
         auto *headword = qobject_cast<QLabel *>(fixture.widget("dictionaryWord"));
         auto *query = qobject_cast<QLineEdit *>(fixture.widget("dictionaryQuery"));
         QVERIFY(headword && query);
@@ -10768,8 +11233,16 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         const auto selected = headword->text();
         const auto bounds = fixture.widget("dictionary")->geometry();
         QVERIFY(saveCapture("definition"));
-        QVERIFY(fixture.press("dictionaryEdit"));
+        auto *editWord = fixture.widget("dictionaryEditWord");
+        QVERIFY(editWord && editWord->isVisible());
+        QCOMPARE(editWord->height(), headword->height());
+        QCOMPARE(headword->x() - editWord->x(), int(ui::metrics::chrome::inset));
+        const auto displayFont = headword->font();
+        QVERIFY(fixture.click(headword, QPoint(2, headword->height() / 2)));
         QTRY_VERIFY(query->isVisible());
+        QCOMPARE(query->font().family(), displayFont.family());
+        QCOMPARE(query->font().pixelSize(), displayFont.pixelSize());
+        QCOMPARE(query->font().weight(), displayFont.weight());
         QPushButton *dictionaryDone = nullptr;
         for (auto *button : reader->findChildren<QPushButton *>("widgetKeyboardDone")) {
             if (!button->isVisible())
@@ -10794,12 +11267,13 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(fixture.widget("dictionary")->geometry(), bounds);
         QCOMPARE(fixture.state().value("position"), position);
         QVERIFY(page->annotationContains(word - QPoint(0, page->topHeight())));
-        QVERIFY(fixture.press("dictionaryEdit"));
+        QVERIFY(fixture.click(editWord,
+                              QPoint(editWord->width() - ui::px(5), editWord->height() / 2)));
         QCOMPARE(query->text(), QString::fromUtf8("oír"));
         query->setText("discard this edit");
-        QVERIFY(fixture.press("dictionaryClose"));
+        QVERIFY(fixture.dismissDictionary());
         QCOMPARE(headword->text(), QString::fromUtf8("oír"));
-        QVERIFY(fixture.press("dictionaryEdit"));
+        QVERIFY(fixture.editDictionary());
         reader->hide();
         reader->show();
         QTRY_VERIFY(!fixture.visible("dictionary"));
@@ -10808,10 +11282,10 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.selectWord(page, word));
         QTRY_VERIFY(fixture.visible("dictionary"));
         QCOMPARE(headword->text(), selected);
-        QVERIFY(fixture.press("dictionaryEdit"));
+        QVERIFY(fixture.editDictionary());
         QCOMPARE(query->text(), selected);
-        QVERIFY(fixture.press("dictionaryClose"));
-        QVERIFY(fixture.press("dictionaryClose"));
+        QVERIFY(fixture.dismissDictionary());
+        QVERIFY(fixture.dismissDictionary());
         QTRY_VERIFY(!fixture.visible("dictionary"));
         QTRY_VERIFY(!page->annotationContains(word - QPoint(0, page->topHeight())));
     }
@@ -10903,6 +11377,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QFETCH(int, action);
         Fixture fixture(dark);
         QVERIFY(fixture.prepared);
+        if (action == 3)
+            selectPreview(fixture, 3);
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
         fixture.window.openBook(book);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
@@ -11047,7 +11523,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(!fixture.state().value("annotation_dragging").toBool());
         QTRY_VERIFY(fixture.visible("dictionary"));
         QCOMPARE(fixture.state().value("position"), position);
-        QVERIFY(fixture.press("dictionaryClose"));
+        QVERIFY(fixture.dismissDictionary());
         QTRY_VERIFY(page->annotationHandleRect(true).isEmpty()
                     && page->annotationHandleRect(false).isEmpty());
         QVERIFY(!page->annotationContains(first - QPoint(0, page->topHeight())));
@@ -11122,7 +11598,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                     && !page->annotationHandleRect(false).isEmpty());
         QVERIFY(!toggle->isChecked());
         QCOMPARE(fixture.state().value("position"), position);
-        QVERIFY(fixture.press("dictionaryClose"));
+        QVERIFY(fixture.dismissDictionary());
         QTRY_VERIFY(!page->annotationContains(next - QPoint(0, page->topHeight())));
         QVERIFY(!fixture.visible("annotationPopover"));
         QVERIFY(!toggle->isChecked());
@@ -11421,7 +11897,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.press("selectionLookup"));
         QTRY_VERIFY(fixture.visible("dictionary"));
         QVERIFY(!annotate->isChecked());
-        QVERIFY(fixture.press("dictionaryClose"));
+        QVERIFY(fixture.dismissDictionary());
         QTRY_VERIFY(!fixture.visible("dictionary"));
         QCOMPARE(fixture.stored("highlights.json", "highlights").size(), 1);
 
@@ -11683,7 +12159,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(fixture.visible("dictionary"));
         QVERIFY(!fixture.visible("annotationEdit"));
         QVERIFY(!fixture.visible("annotationSave"));
-        QVERIFY(fixture.press("dictionaryClose"));
+        QVERIFY(fixture.dismissDictionary());
         QVERIFY(page->annotationHandleRect(true).isEmpty()
                 && page->annotationHandleRect(false).isEmpty());
         QTRY_VERIFY(!fixture.visible("annotationPopover"));
@@ -14350,7 +14826,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(headword->text() == "short" || headword->text() == "note");
         QTRY_VERIFY(!reading->annotationHandleRect(true).isEmpty()
                     && !reading->annotationHandleRect(false).isEmpty());
-        QVERIFY(fixture.press("dictionaryClose"));
+        QVERIFY(fixture.dismissDictionary());
         QTRY_VERIFY(!reading->annotationContains(note - QPoint(0, reading->topHeight())));
         QVERIFY(!fixture.visible("annotationPopover"));
         // Annotation tools require enabling the mode in the reading menu.
@@ -14384,6 +14860,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(reference.x() >= 0);
             QVERIFY(fixture.hold(page, reference));
             QTRY_VERIFY(fixture.visible("linkPanel"));
+            if (!fixture.visible("linkOpen"))
+                QVERIFY(fixture.press("linkResize"));
             QVERIFY(fixture.press("linkOpen"));
             QTRY_VERIFY(!fixture.state().value("busy").toBool()
                         && fixture.state().value("position") != origin);
@@ -16024,6 +16502,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(page->mapTo(reader, point).y() > reader->height() / 2);
         QVERIFY(fixture.selectWord(page, point));
         QTRY_VERIFY(fixture.visible("dictionary"));
+        QVERIFY(fixture.press("dictionaryResize"));
         QCOMPARE(fixture.widget("dictionary")->y(), safe.top);
     }
 
@@ -16052,7 +16531,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.selectWord(page, fixture.wordPoint()));
         QTRY_VERIFY(fixture.visible("dictionary"));
         QCOMPARE(definition->textFont().family(), bodyFace);
-        QVERIFY(fixture.press("dictionaryClose"));
+        QVERIFY(fixture.dismissDictionary());
         QVERIFY(fixture.press("readingPage"));
         QVERIFY(fixture.press("readingMenuSettings"));
         QVERIFY(fixture.press("settingsSystem"));
@@ -16125,13 +16604,13 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(definition);
         QCOMPARE(definition->textFont().family(), QString("Libron"));
         QCOMPARE(definition->textFont().pixelSize(),
-                 DictionaryPanel::definitionFont("Libron", 140).pixelSize());
+                 ReadingCard::bodyFont("Libron", 140).pixelSize());
         definition->setHtml(QStringLiteral("<p align='left'>Short definition.</p>"));
         const auto sample = definition->grab().toImage();
         const auto ink = returnInkBounds(sample, sample.rect(), dark);
         QVERIFY(!ink.isEmpty());
         QVERIFY(qAbs(ink.center().x() - sample.rect().center().x()) <= 3);
-        QVERIFY(fixture.press("dictionaryClose"));
+        QVERIFY(fixture.dismissDictionary());
         reader->close();
         QTRY_VERIFY(fixture.window.idle());
         fixture.window.openBook(book);
@@ -16141,7 +16620,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(definition);
         QCOMPARE(definition->textFont().family(), QString("Libron"));
         QCOMPARE(definition->textFont().pixelSize(),
-                 DictionaryPanel::definitionFont("Libron", 140).pixelSize());
+                 ReadingCard::bodyFont("Libron", 140).pixelSize());
         QVERIFY(fixture.press("readingPage"));
         QVERIFY(fixture.press("readingMenuSettings"));
         QVERIFY(fixture.press("settingsDefaults"));
@@ -24270,6 +24749,8 @@ private slots:
         auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
         QVERIFY(fixture.selectWord(page, fixture.wordPoint()));
         QTRY_VERIFY(fixture.visible("dictionary"));
+        if (fixture.visible("dictionaryResize"))
+            QVERIFY(fixture.press("dictionaryResize"));
         // The narrow phone sheet keeps saving in its menu.
         QTRY_VERIFY(fixture.visible("dictionarySave") || fixture.visible("dictionaryActions"));
         QVERIFY(capture(fixture, name + "-dictionary-saved-word"));
@@ -24290,7 +24771,7 @@ private slots:
                      QString("Added to My Words!"));
         QVERIFY(capture(fixture, name + "-dictionary-word-added"));
         fixture.widget("wordNotice")->hide();
-        QVERIFY(fixture.press("dictionaryClose"));
+        QVERIFY(fixture.dismissDictionary());
         QTRY_VERIFY(!fixture.visible("dictionary"));
         QVERIFY(fixture.press("readingPage"));
         QTRY_VERIFY(fixture.visible("readingMenuBookmarks"));
@@ -24382,6 +24863,16 @@ private slots:
                            QRect(0, center - side / 2, side, side),
                            {} });
         QVERIFY(capture(fixture, name + "-bookmark-pinned-feedback-preview"));
+    }
+
+    void readingCards_data() { screenshotVariants(); }
+
+    void readingCards()
+    {
+        QFETCH(int, preset);
+        QFETCH(bool, dark);
+        checkReadingCards(preset, dark, false);
+        checkReadingCards(preset, dark, true);
     }
 
     void dictionary_data() { screenshotVariants(); }
@@ -24478,7 +24969,7 @@ private slots:
         QVERIFY(fixture.press("dictionaryBack"));
         QCOMPARE(headword->text(), bookWord);
         QCOMPARE(definition->textFont().family(), family);
-        QVERIFY(fixture.press("dictionaryClose"));
+        QVERIFY(fixture.dismissDictionary());
         QTRY_VERIFY(!panel->isVisible());
 
         panel->setLanguage("en");
@@ -24493,9 +24984,9 @@ private slots:
                 "<p><b>type</b> A printed character, or a design used to print characters.</p>";
         panel->open("type", result, { 100, 100, 50, 40 });
         QTRY_VERIFY(panel->isVisible());
-        QVERIFY(fixture.lookupAction("dictionaryEdit", "dictionaryMenuEdit"));
+        QVERIFY(fixture.editDictionary());
         QVERIFY(capture(fixture, name + "-edit"));
-        QVERIFY(fixture.press("dictionaryClose"));
+        QVERIFY(fixture.dismissDictionary());
         QVERIFY(fixture.press("dictionarySelect"));
         QTRY_VERIFY(fixture.visible("dictionaryChoices"));
         QVERIFY(capture(fixture, name + "-choices"));

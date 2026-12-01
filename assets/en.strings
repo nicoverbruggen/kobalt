@@ -426,6 +426,8 @@
 
 /* dictionary_panel */
 "dictionary_panel.search_in_book" = "Search in book";
+"dictionary_panel.search_web" = "Search the Web";
+"dictionary_panel.search_wikipedia" = "Search Wikipedia";
 "dictionary_panel.choose_dictionary" = "Choose dictionary";
 "dictionary_panel.close_definition" = "Close definition";
 "dictionary_panel.edit_lookup" = "Edit lookup";
@@ -699,6 +701,10 @@
 "link_panel.show_in_book" = "Show in book";
 /* Arguments: %1 = chapter title */
 "link_panel.in_chapter" = "In %1";
+
+/* reading_card */
+"reading_card.expand" = "Expand panel";
+"reading_card.collapse" = "Collapse panel";
 
 /* native_ui */
 /* Arguments: %1 is the installed Kobalt version. */
@@ -1782,18 +1788,25 @@
 "settings.section_default_global_font" = "Default global font";
 "settings.section_user_interface" = "User interface";
 "settings.section_dictionary_ui" = "Dictionary";
+"settings.section_dictionary_and_footnotes" = "Dictionary and footnotes";
 "settings.section_advanced" = "Advanced";
 "settings.disable_reader_standby" = "Disable standby";
 "settings.disable_reader_standby_description" = "Keeps the device awake while reading. Uses more battery power, and is not recommended.";
 "settings.disable_reader_standby_title" = "Disable standby while reading?";
 "settings.disable_reader_standby_warning" = "Disabling standby can significantly reduce battery life. It may help with intermittent freezes or missed page turns on some devices, but is generally not recommended. You can still put the device to sleep. Are you sure you want to disable standby?";
-"settings.dictionary_font" = "Dictionary font";
-"settings.dictionary_font_size" = "Dictionary font size";
-"settings.dictionary_alignment" = "Dictionary text alignment";
+"settings.dictionary_font" = "Font";
+"settings.dictionary_font_size" = "Font size";
+"settings.dictionary_alignment" = "Text alignment";
 "settings.dictionary_alignment_default" = "Default";
 "settings.dictionary_alignment_left" = "Left";
 "settings.dictionary_alignment_center" = "Center";
 "settings.dictionary_alignment_right" = "Right";
+"settings.web_search_provider" = "Web search provider";
+"settings.web_search_provider_description" = "Used by Search the Web in the dictionary.";
+"settings.web_search_duckduckgo" = "DuckDuckGo Lite";
+"settings.web_search_duckduckgo_description" = "No JavaScript. Recommended for e-ink.";
+"settings.web_search_google" = "Google";
+"settings.web_search_google_description" = "The familiar choice for web search.";
 "settings.dictionary_font_small" = "Small";
 "settings.dictionary_font_standard" = "Standard";
 "settings.dictionary_font_large" = "Large";
@@ -2218,6 +2231,8 @@
 "words.first_looked_up" = "first on %1";
 "dictionary_panel.save_to_words" = "Save to My Words";
 "dictionary_panel.remove_from_words" = "Remove from My Words";
+"dictionary_panel.word_saved" = "This word is currently saved in My Words.";
+"dictionary_panel.word_unsaved" = "This word has not been saved yet.";
 "settings.save_words" = "Automatically save looked-up words";
 "settings.save_words_description" = "Words that have a definition are added to My Words.";
 "library.my_words" = "My Words";

@@ -134,11 +134,8 @@ void WordPage::setFonts(const QString &family, const QString &definitionFamily,
                     (family.isEmpty() ? QString() : QString("font-family:'%1';").arg(family))
                             + QString("font-size:%1px;background:transparent;")
                                       .arg(int(ui::metrics::search::excerptText)));
-    definition->setTextFont(DictionaryPanel::definitionFont(
-            definitionFamily.isEmpty() ? family : definitionFamily, definitionPercent));
+    ReadingCard::setBodyFont(*definition, family, definitionFamily, definitionPercent);
     definition->setTextAlignment(definitionAlignment);
-    definition->setMinimumLineHeight(
-            DictionaryPanel::definitionLineHeight(definitionPercent, !definitionFamily.isEmpty()));
     // The first line's leading sits above its capitals. Give the last line the
     // same space below, so the definition has even padding in its section.
     const QFontMetrics metrics(definition->textFont());

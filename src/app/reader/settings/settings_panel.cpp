@@ -17,6 +17,7 @@
 #include "app/about/about_page.h"
 #include "reading/reading_density.h"
 #include "app/reader/panels/dictionary_panel.h"
+#include "dictionaries/web_search.h"
 #include "reading/appearance_settings.h"
 #include "support/percentage_text.h"
 #include "support/qt_font.h"
@@ -1207,8 +1208,13 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
                                         strings::get("settings.opening_cover_description"));
     openingCoverOption->setLeadingIcon(ui::ControlIcon::Image);
     systemRows->addWidget(openingCoverOption);
-    systemDictionaryHeading = section(systemPage, systemRows, "settingsSystemDictionaryHeading",
-                                      strings::get("settings.section_dictionary_ui"));
+    section(systemPage, systemRows, "settingsSystemDictionaryHeading",
+            strings::get("settings.section_dictionary_ui"));
+    webSearchProviderButton = listAction(
+            systemPage, systemRows, "settingsWebSearchProvider",
+            strings::get("settings.web_search_provider"), [] { }, true);
+    webSearchProviderButton->setDescription(
+            strings::get("settings.web_search_provider_description"));
     saveWordsOption =
             settingsOption(systemPage, "settingsSaveWords", strings::get("settings.save_words"),
                            strings::get("settings.save_words_description"));
@@ -1253,6 +1259,7 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
            std::pair{ secondaryNumbersButton, ui::ControlIcon::ChapterTree },
            std::pair{ percentageFormatButton, ui::ControlIcon::Percent },
            std::pair{ themingButton, ui::ControlIcon::Palette },
+           std::pair{ webSearchProviderButton, ui::ControlIcon::Globe },
            std::pair{ renderingButton, ui::ControlIcon::Cpu } }) {
         button->setIconVisible(true);
         ui::buttonIcon(button, icon);
@@ -1287,7 +1294,7 @@ void SettingsPanel::buildTheming()
     headerFooterFontButton = action("settingsHeaderFooterFont", "settings.header_footer_font");
     headerFooterWeightButton = action("settingsHeaderFooterWeight", "settings.ui_font_weight");
     section(themingPage, themeRows, "settingsThemingDictionaryHeading",
-            strings::get("settings.section_dictionary_ui"));
+            strings::get("settings.section_dictionary_and_footnotes"));
     dictionaryFontButton = action("settingsDictionaryFont", "settings.dictionary_font");
     dictionaryFontSizeButton =
             action("settingsDictionaryFontSize", "settings.dictionary_font_size");
@@ -2231,6 +2238,21 @@ void SettingsPanel::showDictionaryAlignments(const QString &current,
                    [alignments, chosen](int index) { chosen(alignments[index]); });
 }
 
+void SettingsPanel::showWebSearchProviders(const QString &current,
+                                           std::function<void(const QString &)> chosen)
+{
+    if (sheet)
+        return;
+    const QString name = QStringLiteral("settingsWebSearchProvider");
+    auto *choices = openChoiceSheet(name, strings::get("settings.web_search_provider"));
+    if (choices->options().isEmpty())
+        for (const auto &provider : websearch::providers)
+            choices->add(name + "_" + QLatin1String(provider.id), strings::get(provider.label),
+                         strings::get(provider.description));
+    presentChoices(qMax(0, websearch::providerIndex(current)),
+                   [chosen](int index) { chosen(QLatin1String(websearch::providers[index].id)); });
+}
+
 QString SettingsPanel::dictionaryFontSizeLabel(int percent, bool compact)
 {
     switch (percent) {
@@ -2291,10 +2313,10 @@ void SettingsPanel::showDictionaryFontSizes(int current, const QString &family, 
     if (sheet)
         return;
     const bool compact = isPhoneScreen(parentWidget()->size(), ui::density());
-    auto *choices = openChoiceSheet(
-            "settingsDictionaryFontSize", strings::get("settings.dictionary_font_size"), {}, {},
-            { family, customFont, compact,
-              ui::privateLayoutKey(DictionaryPanel::definitionFont(family, 100)) });
+    auto *choices = openChoiceSheet("settingsDictionaryFontSize",
+                                    strings::get("settings.dictionary_font_size"), {}, {},
+                                    { family, customFont, compact,
+                                      ui::privateLayoutKey(ReadingCard::bodyFont(family, 100)) });
     if (choices->options().isEmpty()) {
         choices->setMinimumRowHeight(metrics::list::oneLine);
         for (int percent : appearance::dictionaryFontSizes) {
@@ -2302,8 +2324,8 @@ void SettingsPanel::showDictionaryFontSizes(int current, const QString &family, 
                     QString("settingsDictionaryFontSize%1").arg(percent),
                     ui::textScale() >= 1.5 ? QString() : dictionaryFontSizeLabel(percent, compact));
             option->setAccessibleName(dictionaryFontSizeLabel(percent));
-            const auto font = DictionaryPanel::definitionFont(family, percent);
-            const int lineHeight = DictionaryPanel::definitionLineHeight(percent, customFont);
+            const auto font = ReadingCard::bodyFont(family, percent);
+            const int lineHeight = ReadingCard::bodyLineHeight(percent, customFont);
             const auto sample = strings::get("settings.dictionary_font_sample");
             auto *preview = new QWidget(option);
             preview->setObjectName(QString("settingsDictionaryFontPreview%1").arg(percent));

@@ -12,10 +12,11 @@ class QKeyEvent;
 class QObject;
 
 namespace kobalt {
+enum class BrowserMode;
 // Firmware 5.18 owns these widgets and preferences. A firmware 4 adapter can
 // replace this implementation without changing the reader's control layouts.
 bool nativeReaderBrowserAvailable();
-bool nativeReaderOpenBrowser(const QUrl &url, QWidget *reader);
+bool nativeReaderOpenBrowser(const QUrl &url, QWidget *reader, BrowserMode mode);
 QString nativeReaderClock();
 QString nativeReaderTime(QTime time);
 // GUI thread only, after firmwareSupported() accepts Nickel. No native widgets are created.

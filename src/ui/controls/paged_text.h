@@ -36,11 +36,13 @@ public:
     // clamped by that layout, so read pages() before relying on page().
     int pages() const;
     // The pager takes space from the text only if it needs multiple pages.
-    void fitWithPager(const QRect &available, int pagerHeight);
+    void fitWithPager(const QRect &available, int pagerHeight, int textPosition = -1);
     // A single page takes only the height of its content and margins.
     void fitToContent(const QRect &available);
 
     int page() const { return current; }
+
+    int pageStartPosition(int page = -1) const;
 
     void setPage(int number);
     QString wordAt(const QPoint &point) const;

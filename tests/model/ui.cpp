@@ -4602,15 +4602,14 @@ int main(int argc, char **argv)
                 "Kobo normalization changed ordinary dictionary HTML");
     }
     {
-        using kobalt::DictionaryPanel;
-        require(DictionaryPanel::definitionLineHeight(100) == 0
-                        && DictionaryPanel::definitionLineHeight(120) == 110
-                        && DictionaryPanel::definitionLineHeight(140) == 120,
+        using kobalt::ReadingCard;
+        require(ReadingCard::bodyLineHeight(100) == 0 && ReadingCard::bodyLineHeight(120) == 110
+                        && ReadingCard::bodyLineHeight(140) == 120,
                 "Default dictionary font changed its automatic leading");
-        require(DictionaryPanel::definitionLineHeight(80, true) == 120
-                        && DictionaryPanel::definitionLineHeight(100, true) == 120
-                        && DictionaryPanel::definitionLineHeight(120, true) == 132
-                        && DictionaryPanel::definitionLineHeight(140, true) == 144,
+        require(ReadingCard::bodyLineHeight(80, true) == 120
+                        && ReadingCard::bodyLineHeight(100, true) == 120
+                        && ReadingCard::bodyLineHeight(120, true) == 132
+                        && ReadingCard::bodyLineHeight(140, true) == 144,
                 "Custom dictionary font did not add twenty percent to its automatic leading");
     }
     {
@@ -4803,7 +4802,7 @@ int main(int argc, char **argv)
         reader.resize(savedSize);
         kobalt::ui::setLargeText(savedScale);
         int paragraphCommits = 0, chosenGap = -2, chosenIndent = -2;
-        settings.showParagraphAdjustments(-1, 60, [&](int gap, int indent) {
+        settings.showParagraphAdjustments(-1, 60, false, [&](int gap, int indent, bool) {
             ++paragraphCommits;
             chosenGap = gap;
             chosenIndent = indent;
@@ -5421,11 +5420,11 @@ int main(int argc, char **argv)
             panel.grab().save(qEnvironmentVariable("KOBALT_DICTIONARY_CONTROLS_CAPTURE")
                               + "/source-footer.png");
         const auto before = body->grab().toImage();
-        panel.place(QRect(100, 100, 40, 40));
+        panel.open("Trevelyan", entry, QRect(100, 100, 40, 40));
         require(body->grab().toImage() == before,
                 "Unchanged dictionary source layout changed its pixels");
         reader.resize(720, 1448);
-        panel.place(QRect(100, 100, 40, 40));
+        panel.open("Trevelyan", entry, QRect(100, 100, 40, 40));
         require(body->pages() == 1, "Narrow source footer must remain compact");
         reader.resize(1072, 1448);
     }
@@ -5449,7 +5448,7 @@ int main(int argc, char **argv)
                 "The current dictionary name must remain available to accessibility");
         choices.append({ "long", QString(100, 'W') });
         panel.setChoices(choices);
-        panel.place(QRect(100, 100, 40, 40));
+        panel.open("word", result, QRect(100, 100, 40, 40));
         require(selector->width() == currentWidth,
                 "A different dictionary's long name must not widen the current selector");
         result.dictionary = "English";

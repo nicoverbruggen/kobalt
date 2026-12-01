@@ -75,7 +75,7 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device)
     result.showStockSleepScreen = false;
     result.colorDisplay = [] { return false; };
     result.browserAvailable = [] { return false; };
-    result.openBrowser = [](const QUrl &url, QWidget *) {
+    result.openBrowser = [](const QUrl &url, QWidget *, BrowserMode) {
         Q_UNUSED(url);
         return false;
     };

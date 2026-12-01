@@ -22,6 +22,7 @@ struct ActionMenuItem
     bool chevron = false;
     bool startsSection = false;
     QString disabledReason = {};
+    QString description = {};
 };
 
 inline ActionMenuItem actionItem(const QString &text, const QString &name, ControlIcon icon,

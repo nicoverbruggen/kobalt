@@ -518,6 +518,26 @@ QVector<QRectF> PrivateRichText::lineRectangles() const
     return result;
 }
 
+int PrivateRichText::textPositionAtHeight(int height) const
+{
+    for (const auto &line : data->lines)
+        if (line.sourcePosition >= 0 && line.bounds.bottom() > height)
+            return line.sourcePosition;
+    return -1;
+}
+
+int PrivateRichText::heightAtTextPosition(int position) const
+{
+    int chosen = -1, height = 0;
+    for (const auto &line : data->lines) {
+        if (line.sourcePosition > chosen && line.sourcePosition <= position) {
+            chosen = line.sourcePosition;
+            height = qFloor(line.bounds.top());
+        }
+    }
+    return height;
+}
+
 PrivateRichText::Word PrivateRichText::wordAt(const QPointF &point) const
 {
     for (const auto &line : data->lines) {

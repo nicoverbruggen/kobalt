@@ -170,7 +170,10 @@ enum class ControlIcon {
     BluetoothOff,
     // The Mac preview toolbar.
     Camera,
-    Power
+    Power,
+    ExpandPanel,
+    CollapsePanel,
+    WikipediaSearch
 };
 enum class IconStyle { Plain, Tiles, Rings, SoftDisc, Keyline, InsetBadge };
 enum class IconColor { Monochrome, Default, Variety, NickelRed, NickelBlue, Sage, Sepia };

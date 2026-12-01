@@ -131,6 +131,8 @@ public:
                                  std::function<void(int)> chosen);
     void showDictionaryAlignments(const QString &current,
                                   std::function<void(const QString &)> chosen);
+    void showWebSearchProviders(const QString &current,
+                                std::function<void(const QString &)> chosen);
     static QString dictionaryAlignmentLabel(const QString &alignment);
     static QString dictionaryFontSizeLabel(int percent, bool compact = false);
     void showTimeRemainingFormats(const QString &current,
@@ -217,6 +219,7 @@ public:
     ui::DescribedOption *publisherPageOption = nullptr, *sideloadedFontsFirstOption = nullptr,
                         *hideTabLabelsOption = nullptr, *saveWordsOption = nullptr,
                         *slightlyLargerTextOption = nullptr, *softerDividersOption = nullptr;
+    ui::CaptionButton *webSearchProviderButton = nullptr;
     ui::CaptionButton *themingButton = nullptr, *iconThemeButton = nullptr,
                       *iconColorButton = nullptr, *paletteButton = nullptr;
     QString selectedTheme;
@@ -259,7 +262,6 @@ public:
                       *monoFontButton = nullptr;
     ui::CaptionButton *dictionaryFontButton = nullptr, *dictionaryFontSizeButton = nullptr,
                       *dictionaryAlignmentButton = nullptr;
-    ui::ListHeader *systemDictionaryHeading = nullptr;
     ui::CaptionButton *columnsButton = nullptr;
     ui::CaptionButton *timeRemainingFormatButton = nullptr, *percentageFormatButton = nullptr,
                       *secondaryNumbersButton = nullptr;

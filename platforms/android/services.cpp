@@ -83,7 +83,7 @@ ReaderHostServices readerHostServices()
     result.systemRotation = true;
     result.showNativeReaderOptions = false;
     result.browserAvailable = [] { return true; };
-    result.openBrowser = [](const QUrl &url, QWidget *) {
+    result.openBrowser = [](const QUrl &url, QWidget *, BrowserMode) {
         return url.isValid() && !url.host().isEmpty()
                 && (url.scheme() == "http" || url.scheme() == "https")
                 && QDesktopServices::openUrl(url);

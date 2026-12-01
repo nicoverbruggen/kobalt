@@ -16,6 +16,7 @@
 #include "publication/publication.h"
 #include "storage/annotation_database.h"
 #include "reading/features.h"
+#include "reading/appearance_settings.h"
 #include "storage/reader_storage.h"
 #include "storage/saved_words.h"
 #include "support/main_thread.h"
@@ -1709,7 +1710,9 @@ void LibraryView::showWords()
     wordList->setExcerptFont(bookFamily);
     wordList->setGlossFont(dictionaryFamily.isEmpty() ? bookFamily : dictionaryFamily);
     wordPage->setFonts(bookFamily, dictionaryFamily,
-                       preferences.value("dictionary_font_size").toInt(100));
+                       preferences.value("dictionary_font_size").toInt(100),
+                       appearance::dictionaryTextAlignment(
+                               preferences.value("dictionary_alignment").toString()));
     if (!wordList->isVisible())
         wordList->setWords(wordList->words(), wordList->words().isEmpty());
     wordList->show();

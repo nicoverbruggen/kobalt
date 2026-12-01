@@ -65,17 +65,17 @@ System starts with System integration, which contains Open books automatically i
 - Dictionaries: browse, install and remove downloaded dictionaries. This tab is available on Android and in the desktop app's Fill window mode.
 - Styling: Words and letters, Paragraphs, Page breaks, Book Beautifier and Book content group the book-formatting choices.
 - Sync: account, book matching and automatic synchronization choices.
-- System: Each row has an icon beside its title.
-  - System integration comes first, followed by Feature visibility, Sleep and wake, Nitpicks, User interface, Dictionary, Engine and Developer.
+- System: Each row has an icon beside its title. Unsupported options remain visible and explain why they are disabled.
+  - System integration comes first, followed by Feature visibility, User interface, Sleep and wake, Nitpicks, Dictionary, Engine and Developer.
   - Sleep and wake contains sleep-screen privacy, the sleep and power-off design, the session timeout, and the supported Wi-Fi power control.
   - Nitpicks contains Show sideloaded fonts first, Time remaining format, Progress percentages and Do not show book cover while opening.
-  - User interface contains Hide labels in tabs and Theming.
-  - Theming opens at full width with Visual style, Main UI Typography, and Header and Footer sections. Back returns to the System page where you opened Theming. A saved theme preset still applies its typefaces and icons. The Theming row shows it as Custom.
+  - Under User interface, Theming opens at full width. Back returns to the System page where you opened Theming.
+  - Find Hide labels in tabs in Nitpicks at the end of Theming. It hides the bottom tab labels and centers their icons while retaining their size and accessible names.
   - Color theme is available on Android color displays. Kobalt identifies BOOX color panels by model and assumes other Android devices have color displays. Grayscale, Blue, Sage and Sepia set the colors for the reader, Library and opening screen in both light and dark mode. Choosing Blue, Sage or Sepia sets Accent Color to Default, which uses that scheme's accent. You can then change Accent Color separately.
   - Icon Style offers Plain, Tiles, Rings, Soft disc, Keyline and Inset badge. Accent Color starts at Monochrome. The other choices are Default, Color Variety, Nickel Red and Nickel Blue. Default uses the selected Android color scheme's accent, Nickel Red on color Kobo readers, Nickel Blue on color Tolino readers and regular blue on other color displays. The selection applies to the main reader and Settings tabs, the Stats chart, and [Activity](progress.md#activity) charts and earned milestones. Toolbars, chapter arrows and Library controls use the interface palette. On black-and-white screens, Accent Color shows Monochrome and the picker is disabled. The Accent Color row and picker show one dot for a single color or three dots for Color Variety.
     - See [Fonts](typography.md#fonts) for the interface typeface sections. The font button in Customize header and footer opens the same picker. Each palette has light and dark colors for interface text, dividers and section headers.
     - The reading header and footer use the same paper color as the page.
-  - Changes appear immediately. A choice that changes the interface fonts restyles every control, so Applying theme... shows with a progress bar until it is done. Editing the icon style, accent color or sans-serif typeface updates the Custom preset. The monospace typeface and weight settings apply across presets. Close Settings to save.
+  - Changes appear immediately. A choice that changes the interface fonts restyles every control, so Applying theme... shows with a progress bar until it is done. Editing the icon style, accent color or sans-serif typeface updates the current look. Close Settings to save.
   - Main UI Typography offers UI Typeface (sans-serif), UI Typeface (monospace) and UI Font Weight. UI Font Weight adds 0, +2, +4, +6 or +8 thickness steps to interface text. It defaults to 0.
   - Header and Footer offers UI Typeface and UI Font Weight. Its weight adjusts the two reading strips independently and defaults to +2.
     - The Main UI row and picker preview Sample in the selected UI typeface. The Header and Footer row and picker preview Sample / SAMPLE in the selected header and footer typeface. Its picker uses the current header size.
@@ -83,13 +83,13 @@ System starts with System integration, which contains Open books automatically i
   - Kobalt keeps the chosen interface typefaces in memory, so interface text never waits for storage.
     - An interface typeface family must use less than 5 MiB across all its files. The main, monospace and header and footer pickers leave out such bundled and built-in families.
     - Sideloaded ones stay in the list, disabled, with the description Font disabled due to size limitations. A saved choice that is too large uses the default typeface.
-  - Dictionary follows User interface and starts with Automatically save looked-up words.
+  - Automatically save looked-up words is under System > Dictionary. Theming > Dictionary contains the definition appearance settings.
   - Dictionary font selects the typeface for definitions. Default follows the current book’s resolved body font and its normal reading-font fallback. Explicit dictionary font choices remain independent of the book font.
+  - Dictionary text alignment offers Default, Left, Center and Right. Default uses the dictionary's own formatting. The choice applies to dictionary definitions and definitions in My Words.
   - Dictionary font size offers Small, Standard, Large and Extra large at 80, 100, 120 and 140 percent.
     - Font names preview their typefaces, and each size shows a short definition in the chosen font. Large and Extra large use at least 110 and 120 percent line height.
     - Choosing a custom dictionary font adds another 20 percent to the automatic line height at every size, including its preview. Existing wider dictionary spacing is preserved. Changes apply across books when Settings closes.
     - The selected word in the dictionary header keeps the book font.
-  - Hide labels in tabs sits at the top of User interface. It hides the bottom tab labels and centers their icons while retaining their size and accessible names. Unsupported options remain visible and explain why they are disabled.
 - About: version, such as **v1.0** (beta 11), followed by the Qt major version and platform on a smaller line, the short commit of the sources, with `*` when they had uncommitted changes, acknowledgments and an author credit.
 
 ## Settings dialogs and formatting

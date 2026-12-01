@@ -22,6 +22,17 @@ inline bool validDictionaryFontSize(int percent)
     return false;
 }
 
+inline Qt::Alignment dictionaryTextAlignment(const QString &id)
+{
+    if (id == "left")
+        return Qt::AlignLeft | Qt::AlignAbsolute;
+    if (id == "center")
+        return Qt::AlignHCenter;
+    if (id == "right")
+        return Qt::AlignRight | Qt::AlignAbsolute;
+    return {};
+}
+
 // Global generic-family fallbacks. An empty value keeps the bundled default.
 inline constexpr std::array<const char *, 3> fallbackFontKeys{ "serif_font_face", "sans_font_face",
                                                                "monospace_font_face" };

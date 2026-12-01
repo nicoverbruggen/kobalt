@@ -345,6 +345,7 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     loadThemeSettings();
     settingsDictionaryFontFace = preferences.value("dictionary_font_face").toString();
     settingsDictionaryFontSize = preferences.value("dictionary_font_size").toInt(100);
+    settingsDictionaryAlignment = preferences.value("dictionary_alignment").toString("default");
     for (auto *face : { &themeDraft.mainFace, &settingsMonoFace, &settingsStripFace,
                         &settingsDictionaryFontFace }) {
         if (!session->fontFaces().contains(*face))
@@ -527,6 +528,8 @@ void Reader::buildReadingPage()
     dictionaryPanel = new kobalt::DictionaryPanel(this, services.keyboard);
     dictionaryPanel->prepareEditorFont = [](const QFont &font) { registerEditorFont(font); };
     dictionaryPanel->setDefinitionFont(settingsDictionaryFontFace, settingsDictionaryFontSize);
+    dictionaryPanel->setDefinitionAlignment(
+            appearance::dictionaryTextAlignment(settingsDictionaryAlignment));
     dictionaryPanel->setLanguage(session->state().value("language").toString());
     dictionaryPanel->dismissed = [this] { dismissDictionary(); };
     dictionaryPanel->requested = [this](const QString &query) {
@@ -1895,12 +1898,13 @@ void Reader::connectSettingsPage(SettingsPage section)
             settingsStripFace.clear();
             settingsUiWeight = 0;
             settingsStripWeight = 2;
+            general->selectTheme(QStringLiteral("classic"), themeDraft);
             settingsDictionaryFontFace.clear();
             settingsDictionaryFontSize = 100;
+            settingsDictionaryAlignment = QStringLiteral("default");
             settingsTimeRemainingFormat = "detailed";
             settingsPercentageFormat = "whole";
             settingsRenderingMode = renderingMode::value(renderingMode::Mode::Hybrid);
-            general->selectTheme("classic", themeDraft);
             publisherPageOption.set(false);
             sideloadedFontsFirstOption.set(false);
             hideTabLabelsOption.set(false);
@@ -2015,22 +2019,29 @@ void Reader::connectSettingsPage(SettingsPage section)
         break;
     }
     case SettingsPage::Theming: {
-        if (settings->presetButton)
-            connect(settings->presetButton, &QPushButton::clicked, this, [this, settings] {
-                for (const auto *id : { "classic", "playful", "notebook" }) {
-                    const auto face = themePreset(id).mainFace;
-                    registerPickerFonts(face.isEmpty() ? QStringLiteral("IBM Plex Sans") : face);
-                }
-                registerPickerFonts(customTheme.mainFace.isEmpty() ? QStringLiteral("IBM Plex Sans")
-                                                                   : customTheme.mainFace);
-                settings->showThemeChoices(SettingsPanel::ThemeChoice::Preset, customTheme,
-                                           [this, settings](const QString &id) {
-                                               themeDraft = themeStyle(id);
-                                               applyInterfaceFonts();
-                                               settings->selectTheme(id, themeDraft);
-                                               showSettingsFonts();
-                                           });
-            });
+        hideTabLabelsOption.bind(settings->hideTabLabelsOption);
+        hideTabLabelsOption.widget->setVisible(!services.phoneLayout);
+        settings->themingNitpicksHeading->setVisible(!services.phoneLayout);
+        connect(settings->dictionaryFontButton, &QPushButton::clicked, this,
+                [this] { openSettingsFont("dictionary_font_face"); });
+        connect(settings->dictionaryFontSizeButton, &QPushButton::clicked, this, [this, settings] {
+            const auto family =
+                    settingsDictionaryFontFace.isEmpty() ? bookFace() : settingsDictionaryFontFace;
+            registerPickerFonts(family);
+            settings->showDictionaryFontSizes(settingsDictionaryFontSize, family,
+                                              !settingsDictionaryFontFace.isEmpty(),
+                                              [this](int percent) {
+                                                  settingsDictionaryFontSize = percent;
+                                                  showSettingsFonts();
+                                              });
+        });
+        connect(settings->dictionaryAlignmentButton, &QPushButton::clicked, this, [this, settings] {
+            settings->showDictionaryAlignments(settingsDictionaryAlignment,
+                                               [this](const QString &alignment) {
+                                                   settingsDictionaryAlignment = alignment;
+                                                   showSettingsFonts();
+                                               });
+        });
         if (settings->paletteButton)
             connect(settings->paletteButton, &QPushButton::clicked, this, [this, settings] {
                 settings->showThemeChoices(SettingsPanel::ThemeChoice::Palette, themeDraft,
@@ -2111,27 +2122,13 @@ void Reader::connectSettingsPage(SettingsPage section)
         automaticOpeningOption.bind(settings->automaticOpeningOption);
         publisherPageOption.bind(settings->publisherPageOption);
         sideloadedFontsFirstOption.bind(settings->sideloadedFontsFirstOption);
-        hideTabLabelsOption.bind(settings->hideTabLabelsOption);
         wifiPowerSaverOption.bind(settings->wifiPowerSaverOption);
         disableStandbyOption.bind(settings->disableStandbyOption);
         settings->showPowerManagement(wifiPowerSaverVisible());
-        hideTabLabelsOption.widget->setVisible(!services.phoneLayout);
         saveWordsOption.bind(settings->saveWordsOption);
         // Words are kept in the profile database; the JSON diagnostic backend has none.
         saveWordsOption.widget->setVisible(bool(savedWords));
-        connect(settings->dictionaryFontButton, &QPushButton::clicked, this,
-                [this] { openSettingsFont("dictionary_font_face"); });
-        connect(settings->dictionaryFontSizeButton, &QPushButton::clicked, this, [this, settings] {
-            const auto family =
-                    settingsDictionaryFontFace.isEmpty() ? bookFace() : settingsDictionaryFontFace;
-            registerPickerFonts(family);
-            settings->showDictionaryFontSizes(settingsDictionaryFontSize, family,
-                                              !settingsDictionaryFontFace.isEmpty(),
-                                              [this](int percent) {
-                                                  settingsDictionaryFontSize = percent;
-                                                  showSettingsFonts();
-                                              });
-        });
+        settings->systemDictionaryHeading->setVisible(bool(savedWords));
         connect(settings->secondaryNumbersButton, &QPushButton::clicked, this, [this, settings] {
             settings->showSecondaryNumbers(settingsSecondaryNumbers, [this](const QString &style) {
                 settingsSecondaryNumbers = style;

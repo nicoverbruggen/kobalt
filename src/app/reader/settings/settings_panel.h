@@ -33,8 +33,8 @@ QString fontSectionLabel(FontSection section);
 QString radioHostLabel(SimulatedRadios host);
 
 ui::CaptionButton *listAction(QWidget *parent, QBoxLayout *rows, const char *name,
-                              const QString &label, std::function<void()> action,
-                              bool wrap = false);
+                              const QString &label, std::function<void()> action, bool wrap = false,
+                              int rowHeight = ui::metrics::chrome::listActionHeight);
 
 // The brand-face title of a full-screen settings page. It sits where the
 // word "Settings" sits, so every page title shares one baseline.
@@ -111,8 +111,7 @@ public:
     // Receives a confirmed choice for Open books automatically in Kobalt.
     // Turning it off asks first; turning it on applies at once.
     std::function<void(bool)> automaticOpeningChosen;
-    // A confirmed restore of the appearance defaults or of the text presets,
-    // after its dialog closed.
+    // A confirmed restore, after its dialog closed.
     std::function<void()> restoreBookConfirmed, restoreDefaultsConfirmed, restorePresetsConfirmed;
     // Prepares widgets outside a section, such as a dialog or the Zen heading.
     std::function<void(QWidget *)> widgetCreated;
@@ -130,6 +129,9 @@ public:
     void setTextWeights(int uiWeight, int headerFooterWeight);
     void showDictionaryFontSizes(int current, const QString &family, bool customFont,
                                  std::function<void(int)> chosen);
+    void showDictionaryAlignments(const QString &current,
+                                  std::function<void(const QString &)> chosen);
+    static QString dictionaryAlignmentLabel(const QString &alignment);
     static QString dictionaryFontSizeLabel(int percent, bool compact = false);
     void showTimeRemainingFormats(const QString &current,
                                   std::function<void(const QString &)> chosen);
@@ -214,11 +216,11 @@ public:
     int fitContent(QSize availableSize);
     ui::DescribedOption *publisherPageOption = nullptr, *sideloadedFontsFirstOption = nullptr,
                         *hideTabLabelsOption = nullptr, *saveWordsOption = nullptr;
-    ui::CaptionButton *themingButton = nullptr, *presetButton = nullptr, *iconThemeButton = nullptr,
+    ui::CaptionButton *themingButton = nullptr, *iconThemeButton = nullptr,
                       *iconColorButton = nullptr, *paletteButton = nullptr;
     QString selectedTheme;
     void selectTheme(const QString &theme, const InterfaceStyle &style);
-    enum class ThemeChoice { Preset, Icons, IconColor, Palette };
+    enum class ThemeChoice { Icons, IconColor, Palette };
     void showThemeChoices(ThemeChoice kind, const InterfaceStyle &style,
                           std::function<void(const QString &)> chosen);
     ui::DescribedOption *wifiPowerSaverOption = nullptr;
@@ -254,7 +256,9 @@ public:
                       *headerFooterFontButton = nullptr, *headerFooterWeightButton = nullptr;
     ui::CaptionButton *serifFontButton = nullptr, *sansFontButton = nullptr,
                       *monoFontButton = nullptr;
-    ui::CaptionButton *dictionaryFontButton = nullptr, *dictionaryFontSizeButton = nullptr;
+    ui::CaptionButton *dictionaryFontButton = nullptr, *dictionaryFontSizeButton = nullptr,
+                      *dictionaryAlignmentButton = nullptr;
+    ui::ListHeader *systemDictionaryHeading = nullptr, *themingNitpicksHeading = nullptr;
     ui::CaptionButton *columnsButton = nullptr;
     ui::CaptionButton *timeRemainingFormatButton = nullptr, *percentageFormatButton = nullptr,
                       *secondaryNumbersButton = nullptr;

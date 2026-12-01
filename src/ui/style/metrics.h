@@ -205,6 +205,7 @@ inline constexpr TextPx captionText{ 22 }, numberText{ 22 };
 // The small label above a caption dropdown's value.
 inline constexpr TextPx captionLabelText{ 17 };
 inline constexpr Px captionSpacing{ 2 };
+inline constexpr Px themingRowHeight{ 140 };
 inline constexpr Px listActionHeight{ list::twoLines }, menuActionHeight{ 128 },
         optionHeight{ list::twoLines }, checkSize{ 48 };
 // Settings tabs stack an icon over a label, as the bottom tabs do. The rail

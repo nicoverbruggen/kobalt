@@ -247,7 +247,7 @@ public:
         update();
     }
 
-    enum class DescriptionStyle { Standard, Information };
+    enum class DescriptionStyle { Standard, Compact, Information };
     void setDescription(const QString &text, DescriptionStyle style = DescriptionStyle::Standard);
 
     void setValueCaption(bool enabled)

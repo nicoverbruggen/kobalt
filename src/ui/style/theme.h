@@ -14,9 +14,6 @@ struct ThemeColors
     QColor modalFade, modalPattern, sleepDim;
 };
 
-// Theme presets stay paused. Hosts can offer the Color theme picker separately.
-inline constexpr bool themePresets = false;
-
 const ThemeColors &themeColors(bool dark, const QString &palette = {});
 QString interfacePalette(const QWidget *widget);
 const ThemeColors &themeColors(const QWidget *widget);

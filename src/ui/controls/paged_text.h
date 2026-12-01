@@ -24,6 +24,7 @@ public:
     void setPlainText(const QString &text);
     void clear();
     void setTextFont(const QFont &font);
+    void setTextAlignment(Qt::Alignment alignment);
     // Minimum leading relative to the font. Zero keeps the source formatting.
     void setMinimumLineHeight(int percent);
 

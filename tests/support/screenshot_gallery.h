@@ -508,15 +508,6 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "widget-keyboard-qwertz", "German QWERTZ keyboard" },
         { "widget-keyboard-azerty", "French AZERTY keyboard" },
     };
-    if (ui::themePresets)
-        titles.insert(QMap<QString, QString>{
-                { "theme-presets", "Theme preset picker" },
-                { "notebook-settings", "Notebook theme settings" },
-                { "notebook-menu", "Notebook reader menu" },
-                { "playful-reading", "Playful reading page" },
-                { "playful-settings", "Playful theme setting" },
-                { "playful-menu", "Reader menu with Playful theme" },
-        });
     return titles;
 }
 

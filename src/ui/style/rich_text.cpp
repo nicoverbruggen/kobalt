@@ -89,6 +89,7 @@ QImage inlineImage(const QTextCharFormat &format)
 struct PrivateRichText::Data
 {
     HtmlDocument document;
+    Qt::Alignment alignmentOverride;
     QVector<Line> lines;
     QVector<QRectF> rules;
     int width = 1, pageHeight = 0, leading = 0;
@@ -283,7 +284,7 @@ struct PrivateRichText::Data
                     lineEnds.clear();
                 return y;
             }
-            const auto alignment = format.alignment();
+            const auto alignment = alignmentOverride ? alignmentOverride : format.alignment();
             const qreal offset = alignment & Qt::AlignHCenter ? (lineWidth - metrics.advance) / 2.0
                     : alignment & Qt::AlignRight              ? lineWidth - metrics.advance
                     : direction == Qt::RightToLeft && !(alignment & Qt::AlignAbsolute)
@@ -438,6 +439,7 @@ void PrivateRichText::clear()
 {
     PrivateRichText empty;
     empty.setFont(font());
+    empty.setAlignment(data->alignmentOverride);
     data.swap(empty.data);
 }
 
@@ -457,6 +459,11 @@ void PrivateRichText::setFont(const QFont &font)
 {
     data->breaks.clear();
     data->document.setDefaultFont(font);
+}
+
+void PrivateRichText::setAlignment(Qt::Alignment alignment)
+{
+    data->alignmentOverride = alignment;
 }
 
 QFont PrivateRichText::font() const

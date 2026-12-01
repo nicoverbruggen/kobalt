@@ -495,17 +495,6 @@ private:
     int edgeHeight = 0;
 };
 
-QString themeName(const QString &id)
-{
-    return strings::get(("settings.theme_" + id).toUtf8().constData());
-}
-
-// Theming shows a saved preset as Custom while the preset picker is paused.
-QString shownThemeName(const QString &id)
-{
-    return themeName(ui::themePresets ? id : QStringLiteral("custom"));
-}
-
 ui::ListHeader *section(QWidget *parent, QBoxLayout *rows, const char *name, const QString &caption)
 {
     auto *header = new ui::ListHeader(parent);
@@ -520,7 +509,8 @@ ui::ListHeader *section(QWidget *parent, QBoxLayout *rows, const char *name, con
 } // namespace
 
 ui::CaptionButton *listAction(QWidget *parent, QBoxLayout *rows, const char *name,
-                              const QString &label, std::function<void()> action, bool wrap)
+                              const QString &label, std::function<void()> action, bool wrap,
+                              int rowHeight)
 {
     auto *button = ui::makeCaptionButton(parent, rows, name, label, std::move(action));
     button->setRule(Qt::BottomEdge);
@@ -529,15 +519,15 @@ ui::CaptionButton *listAction(QWidget *parent, QBoxLayout *rows, const char *nam
                 button,
                 QString("QPushButton{font-size:%1px;border:0;border-radius:0;text-align:left;padding:0;background:palette(window);color:palette(window-text);}")
                         .arg(int(chrome::labelText)));
-        button->setMinimumHeight(chrome::listActionHeight);
+        button->setMinimumHeight(rowHeight);
     } else {
         ui::readerStyle(
                 button,
                 QString("QPushButton{font-size:%1px;min-height:%2px;max-height:%2px;border:0;border-radius:0;text-align:left;padding:0 %3px;background:palette(window);color:palette(window-text);} QPushButton:pressed{background:palette(midlight);}")
                         .arg(int(chrome::labelText))
-                        .arg(int(chrome::listActionHeight))
+                        .arg(rowHeight)
                         .arg(int(chrome::inset)));
-        button->setFixedHeight(chrome::listActionHeight);
+        button->setFixedHeight(rowHeight);
     }
     return button;
 }
@@ -1152,6 +1142,15 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
     disabledFeaturesButton = listAction(systemPage, systemRows, "settingsDisabledFeatures",
                                         strings::get("settings.hidden_features"),
                                         [this] { showDisabledFeatures(); });
+    section(systemPage, systemRows, "settingsSystemInterfaceHeading",
+            strings::get("settings.section_user_interface"));
+    themingButton = listAction(systemPage, systemRows, "settingsTheming",
+                               strings::get("settings.theming"), [this] {
+                                   returnOptionPage = optionPage;
+                                   settingsPages->setCurrentIndex(int(SettingsPage::Theming));
+                               });
+    themingButton->setDescription(strings::get("settings.theming_description"),
+                                  ui::CaptionButton::DescriptionStyle::Compact);
     section(systemPage, systemRows, "settingsSystemSleepHeading",
             strings::get("settings.section_sleep"));
     hideBookOnSleepOption =
@@ -1208,33 +1207,13 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
                                         strings::get("settings.opening_cover_description"));
     openingCoverOption->setLeadingIcon(ui::ControlIcon::Image);
     systemRows->addWidget(openingCoverOption);
-    section(systemPage, systemRows, "settingsSystemInterfaceHeading",
-            strings::get("settings.section_user_interface"));
-    hideTabLabelsOption = settingsOption(systemPage, "settingsHideTabLabels",
-                                         strings::get("settings.hide_tab_labels"),
-                                         strings::get("settings.hide_tab_labels_description"));
-    hideTabLabelsOption->setLeadingIcon(ui::ControlIcon::TextTSlash);
-    systemRows->addWidget(hideTabLabelsOption);
-    themingButton = listAction(systemPage, systemRows, "settingsTheming",
-                               strings::get("settings.theming"), [this] {
-                                   returnOptionPage = optionPage;
-                                   settingsPages->setCurrentIndex(int(SettingsPage::Theming));
-                               });
-    if (!selectedTheme.isEmpty())
-        themingButton->setCaption(shownThemeName(selectedTheme).toUpper());
-    section(systemPage, systemRows, "settingsSystemDictionaryHeading",
-            strings::get("settings.section_dictionary_ui"));
+    systemDictionaryHeading = section(systemPage, systemRows, "settingsSystemDictionaryHeading",
+                                      strings::get("settings.section_dictionary_ui"));
     saveWordsOption =
             settingsOption(systemPage, "settingsSaveWords", strings::get("settings.save_words"),
                            strings::get("settings.save_words_description"));
     saveWordsOption->setLeadingIcon(ui::ControlIcon::Bookmark);
     systemRows->addWidget(saveWordsOption);
-    dictionaryFontButton = listAction(systemPage, nullptr, "settingsDictionaryFont",
-                                      strings::get("settings.dictionary_font"), [] { });
-    dictionaryFontSizeButton = listAction(systemPage, nullptr, "settingsDictionaryFontSize",
-                                          strings::get("settings.dictionary_font_size"), [] { });
-    systemRows->addWidget(dictionaryFontButton);
-    systemRows->addWidget(dictionaryFontSizeButton);
     section(systemPage, systemRows, "settingsSystemEngineHeading",
             strings::get("settings.section_engine"));
     renderingButton = listAction(
@@ -1274,8 +1253,6 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
            std::pair{ secondaryNumbersButton, ui::ControlIcon::ChapterTree },
            std::pair{ percentageFormatButton, ui::ControlIcon::Percent },
            std::pair{ themingButton, ui::ControlIcon::Palette },
-           std::pair{ dictionaryFontButton, ui::ControlIcon::TextT },
-           std::pair{ dictionaryFontSizeButton, ui::ControlIcon::Typography },
            std::pair{ renderingButton, ui::ControlIcon::Cpu } }) {
         button->setIconVisible(true);
         ui::buttonIcon(button, icon);
@@ -1288,40 +1265,44 @@ void SettingsPanel::buildTheming()
     auto *themeRows = new QVBoxLayout(themingPage);
     themeRows->setContentsMargins(0, 0, 0, 0);
     themeRows->setSpacing(0);
-    if (ui::themePresets) {
-        section(themingPage, themeRows, "settingsThemingSelectionHeading",
-                strings::get("settings.theme_selection"));
-        presetButton = listAction(themingPage, themeRows, "settingsThemePreset",
-                                  strings::get("settings.theme_preset"), [] { });
-    }
+    const auto action = [this, themeRows](const char *name, const char *label) {
+        return listAction(
+                themingPage, themeRows, name, strings::get(label), [] { }, false,
+                chrome::themingRowHeight);
+    };
     section(themingPage, themeRows, "settingsThemingDetailsHeading",
             strings::get("settings.theme_details"));
-    iconThemeButton = listAction(themingPage, themeRows, "settingsIconTheme",
-                                 strings::get("settings.icon_theme"), [] { });
-    iconColorButton = listAction(themingPage, themeRows, "settingsIconColor",
-                                 strings::get("settings.icon_colors"), [] { });
+    iconThemeButton = action("settingsIconTheme", "settings.icon_theme");
+    iconColorButton = action("settingsIconColor", "settings.icon_colors");
     iconColorButton->setEnabled(inputs.colorDisplay);
     if (inputs.colorSchemes)
-        paletteButton = listAction(themingPage, themeRows, "settingsColorTheme",
-                                   strings::get("settings.palette"), [] { });
-    uiFontButton = listAction(themingPage, nullptr, "settingsUiFont",
-                              strings::get("settings.ui_font"), [] { });
-    uiMonoFontButton = listAction(themingPage, nullptr, "settingsUiMonoFont",
-                                  strings::get("settings.ui_mono_font"), [] { });
-    headerFooterFontButton = listAction(themingPage, nullptr, "settingsHeaderFooterFont",
-                                        strings::get("settings.header_footer_font"), [] { });
+        paletteButton = action("settingsColorTheme", "settings.palette");
     section(themingPage, themeRows, "settingsThemingPrimaryTypographyHeading",
             strings::get("settings.primary_typography"));
-    themeRows->addWidget(uiFontButton);
-    themeRows->addWidget(uiMonoFontButton);
-    uiWeightButton = listAction(themingPage, themeRows, "settingsUiWeight",
-                                strings::get("settings.ui_font_weight"), [] { });
+    uiFontButton = action("settingsUiFont", "settings.ui_font");
+    uiMonoFontButton = action("settingsUiMonoFont", "settings.ui_mono_font");
+    uiWeightButton = action("settingsUiWeight", "settings.ui_font_weight");
     section(themingPage, themeRows, "settingsThemingSecondaryTypographyHeading",
             strings::get("settings.secondary_typography"));
-    themeRows->addWidget(headerFooterFontButton);
-    headerFooterWeightButton = listAction(themingPage, nullptr, "settingsHeaderFooterWeight",
-                                          strings::get("settings.ui_font_weight"), [] { });
-    themeRows->addWidget(headerFooterWeightButton);
+    headerFooterFontButton = action("settingsHeaderFooterFont", "settings.header_footer_font");
+    headerFooterWeightButton = action("settingsHeaderFooterWeight", "settings.ui_font_weight");
+    section(themingPage, themeRows, "settingsThemingDictionaryHeading",
+            strings::get("settings.section_dictionary_ui"));
+    dictionaryFontButton = action("settingsDictionaryFont", "settings.dictionary_font");
+    dictionaryFontSizeButton =
+            action("settingsDictionaryFontSize", "settings.dictionary_font_size");
+    dictionaryAlignmentButton =
+            action("settingsDictionaryAlignment", "settings.dictionary_alignment");
+    themingNitpicksHeading = section(themingPage, themeRows, "settingsThemingNitpicksHeading",
+                                     strings::get("settings.section_nitpicks"));
+    hideTabLabelsOption = settingsOption(themingPage, "settingsHideTabLabels",
+                                         strings::get("settings.hide_tab_labels"),
+                                         strings::get("settings.hide_tab_labels_description"));
+    auto presentation = hideTabLabelsOption->presentation();
+    presentation.minimumRowHeight = chrome::themingRowHeight;
+    hideTabLabelsOption->setPresentation(presentation);
+    hideTabLabelsOption->setLeadingIcon(ui::ControlIcon::TextTSlash);
+    themeRows->addWidget(hideTabLabelsOption);
     themeRows->addStretch(1);
 }
 
@@ -1564,8 +1545,7 @@ public:
 
     void setAppearance(const InterfaceStyle &next)
     {
-        setFixedSize((kind == Kind::Preset ? 4 : 2) * chrome::tabIcon + chrome::tabGap,
-                     chrome::tabIcon);
+        setFixedSize(2 * chrome::tabIcon + chrome::tabGap, chrome::tabIcon);
         if (style.mainFace == next.mainFace && style.icons == next.icons
             && style.iconColor == next.iconColor && style.palette == next.palette)
             return;
@@ -1607,22 +1587,11 @@ public:
         }
         int x = 0;
         const int side = height();
-        const auto ink = kind == Kind::Preset ? colors.ink : ui::labelInk(this);
-        if (kind == Kind::Preset)
-            painter.fillRect(rect(), colors.pressedPaper);
+        const auto ink = ui::labelInk(this);
         for (auto icon : { ui::ControlIcon::Compass, ui::ControlIcon::Bookmark }) {
             ui::paintStyledIcon(painter, style.icons, icon, QRect(x, 0, side, side), ink,
                                 style.iconColor);
             x += side + chrome::tabGap;
-        }
-        if (kind == Kind::Preset) {
-            auto font = ui::interfaceFont(chrome::labelText);
-            font.setFamily(style.mainFace.isEmpty() ? QStringLiteral("IBM Plex Sans")
-                                                    : style.mainFace);
-            painter.setFont(font);
-            painter.setPen(ink);
-            ui::drawOpticalText(painter, QRect(x, 0, width() - x, height()), QStringLiteral("Aa"),
-                                true);
         }
     }
 
@@ -1640,9 +1609,6 @@ QString paletteName(const QString &id)
 void SettingsPanel::selectTheme(const QString &theme, const InterfaceStyle &style)
 {
     selectedTheme = theme;
-    const auto caption = shownThemeName(theme).toUpper();
-    if (themingButton)
-        themingButton->setCaption(caption);
     if (!iconThemeButton)
         return;
     auto preview = style;
@@ -1654,10 +1620,6 @@ void SettingsPanel::selectTheme(const QString &theme, const InterfaceStyle &styl
         else
             button->setSample(new ThemeSample(button, preview, kind));
     };
-    if (presetButton) {
-        presetButton->setCaption(caption);
-        setSample(presetButton, ThemeChoice::Preset);
-    }
     if (paletteButton) {
         paletteButton->setCaption(paletteName(style.palette).toUpper());
         setSample(paletteButton, ThemeChoice::Palette);
@@ -1700,23 +1662,15 @@ void SettingsPanel::showThemeChoices(ThemeChoice kind, const InterfaceStyle &sty
         ids = QStringList{ "grayscale", "blue", "sage", "sepia" };
         current = style.palette;
         break;
-    case ThemeChoice::Preset:
-        name = QStringLiteral("settingsTheme");
-        title = strings::get("settings.theme_preset");
-        ids = QStringList{ "classic", "playful", "notebook", "custom" };
-        current = selectedTheme;
-        break;
     }
     auto *choices = openChoiceSheet(name, title);
     const bool buildRows = choices->options().isEmpty();
     for (int index = 0; index < ids.size(); ++index) {
         const auto &id = ids[index];
-        auto *option = buildRows ? choices->add(name + "_" + id,
-                                                (icons || colors) ? iconStyleName(id)
-                                                        : palette ? paletteName(id)
-                                                                  : themeName(id))
-                                 : choices->options()[index];
-        auto preview = kind == ThemeChoice::Preset && id != "custom" ? themePreset(id) : style;
+        auto *option = buildRows
+                ? choices->add(name + "_" + id, palette ? paletteName(id) : iconStyleName(id))
+                : choices->options()[index];
+        auto preview = style;
         if (icons)
             preview.icons = ui::iconStyleFromId(id);
         if (colors)
@@ -1885,8 +1839,13 @@ int SettingsPanel::fitContent(QSize availableSize)
             }
             const int top = sectionStart >= 0 ? sectionStart : geometry.top();
             const int bottom = geometry.bottom() + 1;
-            // Keep section headings with their first option and avoid partial rows.
-            if (bottom - start > pageHeight && top > start && occupied) {
+            // Keep section headings with their first option. The two Header
+            // and Footer controls share their title with other typography rows.
+            const int groupBottom = theming && row == headerFooterFontButton
+                    ? headerFooterWeightButton->geometry().bottom() + content->y() + 1
+                    : bottom;
+            const int requiredBottom = groupBottom - top <= pageHeight ? groupBottom : bottom;
+            if (requiredBottom - start > pageHeight && top > start && occupied) {
                 optionPages.append({ start, top });
                 start = top;
             }
@@ -2235,6 +2194,26 @@ void SettingsPanel::releaseFontChoice()
     static_cast<SettingsFontSheet *>(fontSheet.data())->release();
 }
 
+QString SettingsPanel::dictionaryAlignmentLabel(const QString &alignment)
+{
+    return strings::get(("settings.dictionary_alignment_" + alignment).toUtf8().constData());
+}
+
+void SettingsPanel::showDictionaryAlignments(const QString &current,
+                                             std::function<void(const QString &)> chosen)
+{
+    if (sheet)
+        return;
+    const QString name = QStringLiteral("settingsDictionaryAlignment");
+    const QStringList alignments{ "default", "left", "center", "right" };
+    auto *choices = openChoiceSheet(name, strings::get("settings.dictionary_alignment"));
+    if (choices->options().isEmpty())
+        for (const auto &alignment : alignments)
+            choices->add(name + "_" + alignment, dictionaryAlignmentLabel(alignment));
+    presentChoices(alignments.indexOf(current),
+                   [alignments, chosen](int index) { chosen(alignments[index]); });
+}
+
 QString SettingsPanel::dictionaryFontSizeLabel(int percent, bool compact)
 {
     switch (percent) {
@@ -2370,16 +2349,15 @@ void SettingsPanel::setTextWeights(int uiWeight, int headerFooterWeight)
             sample->setTextFormat(Qt::PlainText);
             sample->setAlignment(Qt::AlignCenter);
             sample->setText(text);
+            sample->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Ignored);
             button->setSample(sample);
-            button->layout()->setAlignment(sample, Qt::AlignVCenter);
         }
         sample->setFont(font);
         const auto family = headerFooter ? QStringLiteral("font-family:@header-footer-font@;")
                                          : QStringLiteral("font-family:\"@ui-font-family@\";");
         ui::readerStyle(sample,
                         family + ui::styles::font(font.pixelSize()) + "background:transparent;");
-        sample->setFixedSize(ui::interfaceTextWidth(text, font) + ui::px(4),
-                             ui::interfaceLineHeight(font) + ui::px(4));
+        sample->setFixedWidth(ui::interfaceTextWidth(text, font) + ui::px(4));
         sample->setAppearance({ ui::interfaceBaseWeight() + steps });
     };
     setWeight(uiWeightButton, uiWeight, false);

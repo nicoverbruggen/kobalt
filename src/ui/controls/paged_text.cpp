@@ -62,6 +62,14 @@ void PagedText::setTextFont(const QFont &font)
     update();
 }
 
+void PagedText::setTextAlignment(Qt::Alignment alignment)
+{
+    cancelWordHold();
+    document.setAlignment(alignment);
+    stale = true;
+    update();
+}
+
 void PagedText::setMinimumLineHeight(int percent)
 {
     if (minimumLineHeight == percent)

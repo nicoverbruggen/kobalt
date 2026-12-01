@@ -373,6 +373,12 @@ void DictionaryPanel::setDefinitionFont(const QString &family, int percent)
     arrange();
 }
 
+void DictionaryPanel::setDefinitionAlignment(Qt::Alignment alignment)
+{
+    text->setTextAlignment(alignment);
+    arrange();
+}
+
 int DictionaryPanel::definitionLineHeight(int percent, bool customFont)
 {
     const int height = 100 + qMax(0, percent - 100) / 2;

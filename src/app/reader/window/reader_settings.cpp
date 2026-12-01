@@ -480,8 +480,10 @@ void Reader::refreshHostPresentation()
             for (auto *card : presetCards)
                 if (card->preset() == headerfooter::Preset::Phone)
                     card->setVisible(phone);
-            if (hideTabLabelsOption.widget)
+            if (hideTabLabelsOption.widget) {
                 hideTabLabelsOption.widget->setVisible(!phone);
+                general->themingNitpicksHeading->setVisible(!phone);
+            }
             loadChrome();
             if (choices->isVisible() && choosingTypography)
                 showFontPicker();
@@ -537,6 +539,7 @@ void Reader::openSettings()
     loadThemeSettings();
     settingsDictionaryFontFace = preferences.value("dictionary_font_face").toString();
     settingsDictionaryFontSize = preferences.value("dictionary_font_size").toInt(100);
+    settingsDictionaryAlignment = preferences.value("dictionary_alignment").toString("default");
     settingsTimeRemainingFormat =
             remainingTime::approximate(preferences) ? "approximate" : "detailed";
     settingsSecondaryNumbers = secondaryNumberStyle();
@@ -1076,6 +1079,7 @@ void Reader::applySettings()
     next["header_footer_font_face"] = settingsStripFace;
     next["dictionary_font_face"] = settingsDictionaryFontFace;
     next["dictionary_font_size"] = settingsDictionaryFontSize;
+    next["dictionary_alignment"] = settingsDictionaryAlignment;
     next["ui_added_weight"] = settingsUiWeight;
     next["header_footer_added_weight"] = settingsStripWeight;
     next["ui_palette"] = customTheme.palette;
@@ -1247,6 +1251,8 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
         || property("kobalt_palette").toString() != activePalette())
         applyInterfaceFonts();
     dictionaryPanel->setDefinitionFont(settingsDictionaryFontFace, settingsDictionaryFontSize);
+    dictionaryPanel->setDefinitionAlignment(
+            appearance::dictionaryTextAlignment(settingsDictionaryAlignment));
     navigation->setStatusVisible(!hideNativeStatus());
     const auto chrome = kobalt::headerfooter::select(preferences, services.phoneLayout);
     chromePreset = chrome.preset;
@@ -1743,11 +1749,6 @@ QString Reader::interfaceTheme() const
     return savedThemeId(preferences);
 }
 
-InterfaceStyle Reader::themeStyle(const QString &theme) const
-{
-    return theme == "custom" ? customTheme : themePreset(theme);
-}
-
 bool Reader::interfaceFontFits(const QString &family) const
 {
     if (family.isEmpty())
@@ -1768,7 +1769,8 @@ void Reader::loadThemeSettings()
     for (auto *face : { &customTheme.mainFace, &settingsMonoFace, &settingsStripFace })
         if (!session->fontFaces().contains(*face) || !interfaceFontFits(*face))
             face->clear();
-    themeDraft = themeStyle(interfaceTheme());
+    const auto savedTheme = interfaceTheme();
+    themeDraft = savedTheme == "custom" ? customTheme : themePreset(savedTheme);
 }
 
 void Reader::markThemeCustom()
@@ -1888,6 +1890,7 @@ void Reader::showSettingsFonts(SettingsPage section)
                 SettingsPanel::timeRemainingFormatLabel(settingsTimeRemainingFormat).toUpper());
         panel->renderingButton->setCaption(
                 SettingsPanel::renderingModeLabel(settingsRenderingMode).toUpper());
+    } else if (section == SettingsPage::Theming) {
         const auto dictionaryDefault = bookFace();
         const auto dictionaryFace = settingsDictionaryFontFace.isEmpty()
                 ? dictionaryDefault
@@ -1901,7 +1904,8 @@ void Reader::showSettingsFonts(SettingsPage section)
         sample(panel->dictionaryFontButton, dictionaryFace);
         panel->dictionaryFontSizeButton->setCaption(
                 SettingsPanel::dictionaryFontSizeLabel(settingsDictionaryFontSize).toUpper());
-    } else if (section == SettingsPage::Theming) {
+        panel->dictionaryAlignmentButton->setCaption(
+                SettingsPanel::dictionaryAlignmentLabel(settingsDictionaryAlignment).toUpper());
         panel->setTextWeights(settingsUiWeight, settingsStripWeight);
         panel->uiFontButton->setCaption(
                 (themeDraft.mainFace.isEmpty()

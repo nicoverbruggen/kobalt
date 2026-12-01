@@ -3660,6 +3660,9 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
         QVERIFY(fixture.widget("dictionaryRow0")->width() > 200);
         QVERIFY(scene("dictionaries"));
         QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(!fixture.visible("settingsDictionaryFontSize"));
+        QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
+        QVERIFY(fixture.press("settingsTheming"));
         QVERIFY(revealSettingsOption(fixture, "settingsDictionaryFontSize"));
         QVERIFY(scene("dictionary-ui"));
         QVERIFY(fixture.press("settingsDictionaryFontSize"));
@@ -9667,10 +9670,6 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             if (view == "settings-fonts") {
                 QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
                 QVERIFY(fixture.press("settingsTheming"));
-                if (ui::themePresets) {
-                    QVERIFY(fixture.press("settingsThemePreset"));
-                    QVERIFY(fixture.press("settingsTheme_custom"));
-                }
                 QVERIFY(revealSettingsOption(fixture, "settingsUiFont"));
                 QVERIFY(fixture.press("settingsUiFont"));
                 counterName = "settingsFontPage";
@@ -14648,10 +14647,6 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.press("settingsSystem"));
         QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
         QVERIFY(fixture.press("settingsTheming"));
-        if (ui::themePresets) {
-            QVERIFY(fixture.press("settingsThemePreset"));
-            QVERIFY(fixture.press("settingsTheme_custom"));
-        }
         QVERIFY(revealSettingsOption(fixture, "settingsUiFont"));
         QVERIFY(fixture.press("settingsUiFont"));
         QTRY_VERIFY(fixture.visible("settingsFontPopup"));
@@ -15166,7 +15161,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(fixture.visible("settingsControls"));
         QCOMPARE(bool(fixture.widget("settingsDarkMode")), !phone);
         for (const char *name : { "settingsEdgeLight", "settingsDefaultFont", "kosyncLogin",
-                                  "settingsDebugClearCaches", "settingsThemePreset" })
+                                  "settingsDebugClearCaches", "settingsIconTheme" })
             QVERIFY2(!fixture.widget(name), name);
 
         QVERIFY(fixture.press("settingsControls"));
@@ -15600,6 +15595,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                                 return true;
                             };
                         });
+        selectPreview(fixture, 1);
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
         fixture.window.openBook(book);
         QTRY_COMPARE(opened.count(), 1);
@@ -15609,6 +15605,20 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.press("settingsSystem"));
         auto *option = qobject_cast<QCheckBox *>(fixture.widget("settingsAutomaticBookOpening"));
         QVERIFY(option && option->isEnabled() && option->isChecked());
+        // On the six-inch portrait layout, these rows fit without paging.
+        int lastTop = -1;
+        auto *panel = fixture.widget("settingsPanel");
+        QVERIFY(panel);
+        for (const auto *name :
+             { "settingsAutomaticBookOpening", "settingsDisabledFeatures", "settingsTheming",
+               "settingsHideBookOnSleepScreen", "settingsSleepScreen", "settingsSessionTimeout" }) {
+            auto *row = fixture.widget(name);
+            QVERIFY2(row && row->visibleRegion().boundingRect() == row->rect(), name);
+            const int top = row->mapTo(panel, QPoint()).y();
+            QVERIFY(top > lastTop);
+            lastTop = top;
+        }
+        QVERIFY(!fixture.widget("settingsHideTabLabels"));
         // Cancel keeps the choice and saves nothing.
         QVERIFY(fixture.press("settingsAutomaticBookOpening"));
         QTRY_VERIFY(fixture.visible("settingsAutomaticBookOpeningConfirmation"));
@@ -15639,6 +15649,26 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(!fixture.visible("settingsAutomaticBookOpeningConfirmation"));
         QVERIFY(*opening);
         QCOMPARE(*saves, 2);
+
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(fixture.press("settingsTheming"));
+        for (const char *name : { "settingsThemingSecondaryTypographyHeading",
+                                  "settingsHeaderFooterFont", "settingsHeaderFooterWeight" }) {
+            auto *row = fixture.widget(name);
+            QVERIFY2(row, name);
+            QTRY_VERIFY2(row->visibleRegion().boundingRect() == row->rect(), name);
+        }
+        QVERIFY(revealSettingsOption(fixture, "settingsHideTabLabels"));
+        auto *hideLabels = qobject_cast<QCheckBox *>(fixture.widget("settingsHideTabLabels"));
+        QVERIFY(hideLabels && hideLabels->isVisible());
+        QVERIFY(!hideLabels->isChecked());
+        QVERIFY(fixture.press("settingsHideTabLabels"));
+        QVERIFY(fixture.press("settingsBack"));
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(
+                storage::readJson(fixture.paths.preferences()).value("hide_tab_labels").toBool());
     }
 
     void dictionarySafeArea()
@@ -15698,6 +15728,9 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.press("readingPage"));
         QVERIFY(fixture.press("readingMenuSettings"));
         QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(!fixture.visible("settingsDictionaryFontSize"));
+        QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
+        QVERIFY(fixture.press("settingsTheming"));
         QVERIFY(revealSettingsOption(fixture, "settingsDictionaryFontSize"));
         QVERIFY(fixture.press("settingsDictionaryFontSize"));
         QTRY_VERIFY(fixture.visible("settingsDictionaryFontSizePopup"));
@@ -15737,6 +15770,9 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(popup->rect().contains(QRect(option->mapTo(popup, QPoint()), option->size())));
         }
         QVERIFY(fixture.press("settingsDictionaryFontSize140"));
+        QVERIFY(revealSettingsOption(fixture, "settingsDictionaryAlignment"));
+        QVERIFY(fixture.press("settingsDictionaryAlignment"));
+        QVERIFY(fixture.press("settingsDictionaryAlignment_center"));
         QVERIFY(!storage::readJson(fixture.paths.preferences()).contains("dictionary_font_face"));
         QVERIFY(fixture.press("settingsClose"));
         QTRY_VERIFY(!fixture.visible("settingsPanel"));
@@ -15749,6 +15785,10 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                          .value("dictionary_font_size")
                          .toInt(),
                  140);
+        QCOMPARE(storage::readJson(fixture.paths.preferences())
+                         .value("dictionary_alignment")
+                         .toString(),
+                 QStringLiteral("center"));
         QCOMPARE(fixture.state().value("position"), position);
         QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
         QVERIFY(fixture.selectWord(page, fixture.wordPoint()));
@@ -15758,6 +15798,11 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(definition->textFont().family(), QString("Libron"));
         QCOMPARE(definition->textFont().pixelSize(),
                  DictionaryPanel::definitionFont("Libron", 140).pixelSize());
+        definition->setHtml(QStringLiteral("<p align='left'>Short definition.</p>"));
+        const auto sample = definition->grab().toImage();
+        const auto ink = returnInkBounds(sample, sample.rect(), dark);
+        QVERIFY(!ink.isEmpty());
+        QVERIFY(qAbs(ink.center().x() - sample.rect().center().x()) <= 3);
         QVERIFY(fixture.press("dictionaryClose"));
         reader->close();
         QTRY_VERIFY(fixture.window.idle());
@@ -15781,6 +15826,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         const auto defaults = storage::readJson(fixture.paths.preferences());
         QVERIFY(defaults.value("dictionary_font_face").toString().isEmpty());
         QCOMPARE(defaults.value("dictionary_font_size").toInt(), 100);
+        QCOMPARE(defaults.value("dictionary_alignment").toString(), QStringLiteral("default"));
     }
 
     void dictionaryRedraw_data() { bookmarks_data(); }
@@ -16577,6 +16623,33 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(
                 reader::savedThemeId({ { "ui_theme", "notebook" }, { "ui_colorful_icons", true } }),
                 QStringLiteral("notebook"));
+
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        auto preferences = storage::readJson(fixture.paths.preferences());
+        preferences["ui_theme"] = QStringLiteral("playful");
+        preferences["ui_font_face"] = QStringLiteral("NV Jost");
+        preferences["ui_icon_style"] = QStringLiteral("rings");
+        preferences["ui_palette"] = QStringLiteral("sepia");
+        preferences["show_opening_cover"] = true;
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QCOMPARE(ui::interfaceFont().family(), QStringLiteral("Kalam"));
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(revealSettingsOption(fixture, "settingsHideOpeningCover"));
+        QVERIFY(fixture.press("settingsHideOpeningCover"));
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel"));
+        QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("show_opening_cover"),
+                     QJsonValue(false));
+        const auto saved = storage::readJson(fixture.paths.preferences());
+        for (const auto *key : { "ui_theme", "ui_font_face", "ui_icon_style", "ui_palette" })
+            QCOMPARE(saved.value(key), preferences.value(key));
     }
 
     void activityCalendarDisplay()
@@ -18121,7 +18194,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.press("settingsTheming"));
         auto *weight = fixture.widget("settingsHeaderFooterWeight");
         QVERIFY(weight);
-        QCOMPARE(timeFormat->height(), weight->height());
+        QCOMPARE(weight->height(), int(ui::metrics::chrome::themingRowHeight));
         QCOMPARE(timeFormat->font(), weight->font());
         QVERIFY(fixture.press("settingsBack"));
         QVERIFY(revealSettingsOption(fixture, "settingsTimeRemainingFormat"));
@@ -18279,6 +18352,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(stripSample->text(), QStringLiteral("Sample / SAMPLE"));
         QCOMPARE(stripSample->font().family(), ui::headerFooterFont().family());
         QVERIFY(revealSettingsOption(fixture, "settingsHeaderFooterWeight"));
+        QCOMPARE(stripSample->geometry().top(), 0);
+        QCOMPARE(stripSample->height(), stripRow->height());
         QImage stripPreview(stripRow->size(), QImage::Format_RGB32);
         stripRow->render(&stripPreview);
         const auto stripInk = returnInkBounds(stripPreview, stripSample->geometry(), false);
@@ -18454,37 +18529,6 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         const auto expected = appearance::bookDefaults(bookDefault).value("font_pixels");
         QVERIFY(expected.toInt() != 60);
         QTRY_COMPARE_WITH_TIMEOUT(fixture.state().value("font_pixels"), expected, 30000);
-    }
-
-    // While presets are paused, the Theming row names a saved preset Custom.
-    void settingsPausedPresetCaption()
-    {
-        Fixture fixture;
-        QVERIFY(fixture.prepared);
-        auto preferences = storage::readJson(fixture.paths.preferences());
-        preferences["ui_theme"] = "playful";
-        QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
-        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
-        fixture.window.openBook(book);
-        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
-        QTRY_VERIFY(!fixture.state().value("busy").toBool());
-        QVERIFY(fixture.press("readingPage"));
-        QVERIFY(fixture.press("readingMenuSettings"));
-        QVERIFY(fixture.press("settingsSystem"));
-        auto *counter = fixture.window.readerWindow()->findChild<QLabel *>("settingsOptionsPage");
-        QVERIFY(counter);
-        const auto firstPage = counter->text();
-        QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
-        const auto systemPage = counter->text();
-        QVERIFY(systemPage != firstPage);
-        auto *theming = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsTheming"));
-        QVERIFY(theming);
-        QCOMPARE(theming->caption(),
-                 strings::get(ui::themePresets ? "settings.theme_playful" : "settings.theme_custom")
-                         .toUpper());
-        QVERIFY(fixture.press("settingsTheming"));
-        QVERIFY(fixture.press("settingsBack"));
-        QCOMPARE(counter->text(), systemPage);
     }
 
     // A new interface font restyles every widget. The busy notice and its bar
@@ -22135,9 +22179,9 @@ private slots:
         }
     }
 
-    void playfulTheme_data() { screenshotVariants(); }
+    void theming_data() { screenshotVariants(); }
 
-    void playfulTheme()
+    void theming()
     {
         QFETCH(int, preset);
         QFETCH(bool, dark);
@@ -22164,159 +22208,18 @@ private slots:
         QVERIFY(fixture.press("settingsIconTheme"));
         QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-theme-styles"));
         QVERIFY(fixture.press("settingsIconTheme_plain"));
-        if (!ui::themePresets) {
-            // The presets pause with color themes. The icon style picker and
-            // the typeface rows stay, so capture those.
-            QVERIFY(!fixture.widget("settingsThemePreset"));
-            QVERIFY(fixture.press("settingsIconColor"));
-            QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-theme-icons"));
-            QVERIFY(fixture.press("settingsIconColor_color"));
-            QVERIFY(revealSettingsOption(fixture, "settingsUiFont"));
-            QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-custom-theme"));
-            QVERIFY(fixture.press("settingsClose"));
-            QTRY_VERIFY(!fixture.visible("settingsPanel"));
-            if (!fixture.visible("readingMenuSettings"))
-                QVERIFY(fixture.press("readingPage"));
-            QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-color-only-menu"));
-            return;
-        }
-        auto *panel = static_cast<reader::SettingsPanel *>(fixture.widget("settingsPanel"));
-        auto *presetButton =
-                static_cast<ui::CaptionButton *>(fixture.widget("settingsThemePreset"));
-        // Without color themes there is no Color theme row.
-        auto *paletteButton =
-                static_cast<ui::CaptionButton *>(fixture.widget("settingsColorTheme"));
-        QVERIFY(panel && presetButton && (paletteButton != nullptr) == ui::themePresets);
-        QPointer<QWidget> presetSample = presetButton->sample();
-        QPointer<QWidget> paletteSample = paletteButton ? paletteButton->sample() : nullptr;
-        QVERIFY(presetSample && (paletteSample || !ui::themePresets));
-        const auto checkSamples = [&](const QString &palette) {
-            QVERIFY(presetSample && presetButton->sample() == presetSample);
-            const int icon = ui::metrics::chrome::tabIcon, gap = ui::metrics::chrome::tabGap;
-            QCOMPARE(presetSample->size(), QSize(4 * icon + gap, icon));
-            const auto &colors = ui::themeColors(dark, palette);
-            const auto presetPixels = presetSample->grab().toImage();
-            QCOMPARE(presetPixels.pixelColor(presetPixels.width() - 1, 0), colors.pressedPaper);
-            if (!ui::themePresets)
-                return;
-            QVERIFY(paletteSample && paletteButton->sample() == paletteSample);
-            QCOMPARE(paletteSample->size(), QSize(2 * icon + gap, icon));
-            const auto swatches = paletteSample->grab().toImage();
-            const int y = swatches.height() / 2;
-            QCOMPARE(swatches.pixelColor(swatches.width() / 6, y), colors.pressedPaper);
-            QCOMPARE(swatches.pixelColor(swatches.width() / 2, y), colors.divider);
-            QCOMPARE(swatches.pixelColor(5 * swatches.width() / 6, y), colors.ink);
-        };
-        const auto style = reader::savedInterfaceStyle(saved);
-        panel->selectTheme(reader::savedThemeId(saved), style);
-        checkSamples(style.palette);
-        QVERIFY(fixture.press("settingsBack"));
-        QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
-        QVERIFY(fixture.press("settingsTheming"));
-        QVERIFY(!fixture.visible("settingsRail"));
-        QVERIFY(fixture.press("settingsThemePreset"));
-        QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-theme-presets"));
-        QVERIFY(fixture.press("settingsTheme_playful"));
-        checkSamples(reader::themePreset("playful").palette);
-        QVERIFY(fixture.press("settingsClose"));
-        QTRY_COMPARE(ui::interfaceFont().family(), QStringLiteral("Kalam"));
-        QCOMPARE(ui::headerFooterAddedWeight(), 6);
-        QTRY_VERIFY(storage::readJson(fixture.paths.preferences()).value("ui_theme").toString()
-                    == "playful");
-        const QString secondBook = fixture.paths.directory + "/second.epub";
-        QVERIFY(QFile::copy(book, secondBook));
-        fixture.window.openBook(secondBook);
-        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);
-        QTRY_VERIFY(!fixture.state().value("busy").toBool());
-        QCOMPARE(ui::interfaceFont().family(), QStringLiteral("Kalam"));
-        QCOMPARE(ui::nativeEditorFontData(ui::interfaceFont()),
-                 assets->fontData("Kalam-Regular.ttf"));
-        QVERIFY(!ui::nativeEditorFontData(ui::interfaceFont()).isEmpty());
         QCOMPARE(fixture.state().value("font_face"), bookFace);
-        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
-        for (bool footer : { false, true }) {
-            if (!(footer ? page->bottomHeight() : page->topHeight()))
-                continue;
-            const auto strip = page->stripSnapshot(footer);
-            QVERIFY(!strip.isNull());
-            QCOMPARE(strip.pixelColor(0, 0), ui::themeColors(dark).paper);
-        }
-        QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-playful-reading"));
-        QVERIFY(fixture.press("readingPage"));
-        QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-playful-menu"));
-        QVERIFY(showTheme());
-        QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-playful-settings"));
+        QCOMPARE(ui::headerFooterAddedWeight(), 6);
         QVERIFY(fixture.press("settingsIconColor"));
         QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-theme-icons"));
         QVERIFY(fixture.press("settingsIconColor_color"));
-        if (ui::themePresets) {
-            QVERIFY(fixture.press("settingsColorTheme"));
-            QVERIFY(fixture.press("settingsColorTheme_sage"));
-            QCOMPARE(ui::dividerColor(fixture.widget("settingsThemePreset")),
-                     ui::themeColors(dark, "sage").divider);
-        }
-        auto *presetRow = static_cast<ui::CaptionButton *>(fixture.widget("settingsThemePreset"));
-        QCOMPARE(presetRow->caption(), QStringLiteral("CUSTOM"));
-        QVERIFY(fixture.press("settingsThemePreset"));
-        QVERIFY(fixture.press("settingsTheme_classic"));
-        QCOMPARE(ui::interfaceFont().family(), QStringLiteral("IBM Plex Sans"));
-        QCOMPARE(presetRow->font().family(), QStringLiteral("IBM Plex Sans"));
-        QCOMPARE(ui::dividerColor(presetRow), ui::themeColors(dark).divider);
-        QTRY_VERIFY(!fixture.visible("settingsThemePopup"));
+        rewindPager(fixture, "settingsOptionsPrevious");
+        capturePages(fixture, screenshotVariant(preset, dark) + "-custom-theme", "settingsOptions");
         QVERIFY(fixture.press("settingsClose"));
-        QTRY_COMPARE(ui::interfaceFont().family(), QStringLiteral("IBM Plex Sans"));
-        if (!fixture.visible("readingMenuSettings"))
-            QVERIFY(fixture.press("readingPage"));
-        QVERIFY(showTheme());
-        QVERIFY(fixture.press("settingsThemePreset"));
-        QVERIFY(fixture.press("settingsTheme_custom"));
-        QVERIFY(revealSettingsOption(fixture, "settingsUiFont"));
-        QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-custom-theme"));
-        QVERIFY(fixture.press("settingsClose"));
-        QTRY_COMPARE(ui::interfaceFont().family(), QStringLiteral("Kalam"));
-        QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("ui_theme").toString(),
-                     QStringLiteral("custom"));
-        if (ui::themePresets)
-            QCOMPARE(storage::readJson(fixture.paths.preferences()).value("ui_palette"),
-                     QJsonValue("sage"));
-        QCOMPARE(storage::readJson(fixture.paths.preferences()).value("ui_icon_color"),
-                 QJsonValue("color"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel"));
         if (!fixture.visible("readingMenuSettings"))
             QVERIFY(fixture.press("readingPage"));
         QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-color-only-menu"));
-        QVERIFY(showTheme());
-        QVERIFY(fixture.press("settingsThemePreset"));
-        QVERIFY(fixture.press("settingsTheme_notebook"));
-        QCOMPARE(ui::interfaceFont().family(), QStringLiteral("Playpen Sans"));
-        QVERIFY(!ui::nativeEditorFontData(ui::interfaceFont()).isEmpty());
-        QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-notebook-settings"));
-        QVERIFY(fixture.press("settingsClose"));
-        if (!fixture.visible("readingMenuSettings"))
-            QVERIFY(fixture.press("readingPage"));
-        if (fixture.visible("menuClock")) {
-            auto *clock = fixture.widget("menuClock");
-            const auto image = clock->grab().toImage();
-            const int paper = qGray(clock->palette().color(QPalette::Window).rgb());
-            int top = image.height(), bottom = -1;
-            for (int y = 0; y < image.height(); ++y)
-                for (int x = 0; x < image.width(); ++x)
-                    if (qAbs(qGray(image.pixel(x, y)) - paper) > 48) {
-                        top = qMin(top, y);
-                        bottom = y;
-                        break;
-                    }
-            QVERIFY(bottom >= top);
-            const int below = image.height() - bottom - 1;
-            QVERIFY(top > 0 && below > 0);
-            QVERIFY(qAbs(top - below) <= 2 * image.devicePixelRatio());
-        }
-        auto *zoomImage = fixture.widget("scrubberImage");
-        QVERIFY(zoomImage->isVisible());
-        QVERIFY2(zoomImage->width() >= zoomImage->sizeHint().width(),
-                 qPrintable(QString("Zoom image width %1, needed %2")
-                                    .arg(zoomImage->width())
-                                    .arg(zoomImage->sizeHint().width())));
-        QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-notebook-menu"));
     }
 
     void paletteViews_data() { screenshotVariants(); }
@@ -22385,7 +22288,10 @@ private slots:
     {
         QFETCH(int, preset);
         QFETCH(bool, dark);
-        Fixture fixture(dark);
+        Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
+            services.automaticBookOpening = [] { return true; };
+            services.setAutomaticBookOpening = [](bool) { return true; };
+        });
         QVERIFY(fixture.prepared);
         selectPreview(fixture, preset);
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
@@ -22540,10 +22446,6 @@ private slots:
         QVERIFY(fixture.press("settingsSystem"));
         QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
         QVERIFY(fixture.press("settingsTheming"));
-        if (ui::themePresets) {
-            QVERIFY(fixture.press("settingsThemePreset"));
-            QVERIFY(fixture.press("settingsTheme_custom"));
-        }
         QVERIFY(revealSettingsOption(fixture, "settingsUiFont"));
         QVERIFY(fixture.press("settingsUiFont"));
         QTRY_VERIFY(fixture.visible("settingsFontPopup"));
@@ -23730,6 +23632,9 @@ private slots:
         dictionaries->setTransfer({}, 0, 0, false);
         dictionaries->setState({}, false, {});
         QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(!fixture.visible("settingsDictionaryFontSize"));
+        QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
+        QVERIFY(fixture.press("settingsTheming"));
         QVERIFY(revealSettingsOption(fixture, "settingsDictionaryFontSize"));
         QVERIFY(capture(fixture, name + "-dictionary-ui"));
         QVERIFY(fixture.press("settingsDictionaryFontSize"));

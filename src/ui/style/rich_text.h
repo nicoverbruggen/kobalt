@@ -19,6 +19,7 @@ public:
     void setHtml(const QString &html);
     void setPlainText(const QString &text);
     void setFont(const QFont &font);
+    void setAlignment(Qt::Alignment alignment);
     QFont font() const;
     void layout(int width, int pageHeight = 0, int minimumLineHeight = 0);
     // Use the full page if the content fits. Otherwise lay it out with the

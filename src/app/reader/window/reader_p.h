@@ -816,12 +816,11 @@ private:
     InterfaceStyle themeDraft, customTheme;
     QString settingsMonoFace, settingsStripFace;
     int settingsUiWeight = 0, settingsStripWeight = 2;
-    InterfaceStyle themeStyle(const QString &theme) const;
     void loadThemeSettings();
     // False when the family is too large to stay in memory as an interface font.
     bool interfaceFontFits(const QString &family) const;
     void markThemeCustom();
-    QString settingsDictionaryFontFace;
+    QString settingsDictionaryFontFace, settingsDictionaryAlignment;
     QString settingsTimeRemainingFormat, settingsPercentageFormat, settingsSecondaryNumbers;
 
     void syncLocationUnits();

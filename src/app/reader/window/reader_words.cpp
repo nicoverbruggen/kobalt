@@ -219,7 +219,8 @@ void Reader::reloadWords()
 
 void Reader::openWord(const kobalt::SavedWord &word)
 {
-    wordPage->setFonts(bookFace(), settingsDictionaryFontFace, settingsDictionaryFontSize);
+    wordPage->setFonts(bookFace(), settingsDictionaryFontFace, settingsDictionaryFontSize,
+                       appearance::dictionaryTextAlignment(settingsDictionaryAlignment));
     wordPage->setGeometry(bookmarkList->rect());
     if (word.book != wordsBook()) {
         wordPage->open(word, {}, strings::get("words.open_book_first"));

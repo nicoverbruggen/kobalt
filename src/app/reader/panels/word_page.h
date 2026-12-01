@@ -19,8 +19,8 @@ public:
     // `action` names the button, such as "Go to page 5". Without one, `note`
     // replaces the button; by default it says the book is not on this device.
     void open(const SavedWord &word, const QString &action, const QString &note = {});
-    void setFonts(const QString &bookFamily, const QString &definitionFamily,
-                  int definitionPercent);
+    void setFonts(const QString &bookFamily, const QString &definitionFamily, int definitionPercent,
+                  Qt::Alignment definitionAlignment);
 
     const SavedWord &word() const { return current; }
 

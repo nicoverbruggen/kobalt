@@ -17,10 +17,10 @@ Kobo OTA stores the selected channel in `update_channel`. Values are `stable`, `
 
 | Key | Values | Default | Notes |
 | --- | --- | --- | --- |
-| `ui_theme` | `classic`, `playful`, `notebook`, `custom` | see notes | A missing value selects Playful for the prototype's `playful_theme: true`, Custom for a primary font override or `ui_colorful_icons: true`, and Classic otherwise. Saving replaces the prototype flag and keeps the custom primary typeface. The monospace typeface and the header and footer typeface and weight do not depend on the theme. |
+| `ui_theme` | `classic`, `custom`; also reads legacy `playful` and `notebook` | see notes | `classic` uses the default visual style. `custom` uses the saved visual style. Legacy Playful and Notebook presets retain their appearance. Editing their visual style selects Custom. Missing keys retain the prototype fallbacks. |
 | `ui_icon_style` | `plain`, `tiles`, `rings`, `soft_disc`, `keyline`, `inset_badge` | `plain` | The older `pastel` style selects tiles. |
 | `ui_icon_color` | `default`, `monochrome`, `color`, `nickel_red`, `nickel_blue` | `monochrome` | A missing color uses a previous combined color selection when present. Old colored icons, tiles and rings use Color Variety. |
-| `ui_palette` | `grayscale`, `blue`, `sage`, `sepia` | `grayscale` | Editing a theme preset replaces the saved custom font, weight and icon values together. |
+| `ui_palette` | `grayscale`, `blue`, `sage`, `sepia` | `grayscale` | Applies where the host offers color themes. |
 | `dark_mode` | Boolean | `false` | Dark theme for the reader and its pages. |
 | `ui_font_face` | font name | theme font | Sans-serif interface typeface, used by the Custom theme. This is the primary font override that `ui_theme` checks. At most 512 characters, as for every font key. |
 | `ui_mono_font_face` | font name | theme font | Monospace interface typeface. |
@@ -124,6 +124,7 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 | `chapter_groups` | `current`, `all`, `off` | `current` | Whether chapter groups can collapse and which open expanded. Does not change layout, chapter statistics or positions. |
 | `dictionary_font_face` | font name | empty | Empty follows the open book's body font, including its fallback. |
 | `dictionary_font_size` | `80`, `100`, `120`, `140` | `100` | Percent. Applies to definition text only. |
+| `dictionary_alignment` | `default`, `left`, `center`, `right` | `default` | Default follows the definition’s source formatting. Applies to dictionary and saved-word definitions. |
 | `save_looked_up_words` | Boolean | `true` | Invalid values are removed. See [Saved words](annotations.md#saved-words). |
 | `session_timeout_minutes` | `15`, `60`, `240`, `360`, `720`, `0` | `15` | New session after sleep. `0` is Never. See [Reading sessions](database.md#reading-sessions). |
 

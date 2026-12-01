@@ -104,7 +104,7 @@ WordPage::WordPage(QWidget *parent) : ui::Panel(parent)
         definition->setPage(definition->page() + 1);
         arrange();
     });
-    setFonts({}, {}, 100);
+    setFonts({}, {}, 100, {});
     hide();
 }
 
@@ -121,7 +121,7 @@ QFont WordPage::bookFont(int pixels) const
 // The headword and the sentence use the book's face, as in the dictionary
 // sheet. The definition uses the dictionary font settings.
 void WordPage::setFonts(const QString &family, const QString &definitionFamily,
-                        int definitionPercent)
+                        int definitionPercent, Qt::Alignment definitionAlignment)
 {
     bookFamily = family;
     headword->setFont(bookFont(chrome::titleText));
@@ -136,6 +136,7 @@ void WordPage::setFonts(const QString &family, const QString &definitionFamily,
                                       .arg(int(ui::metrics::search::excerptText)));
     definition->setTextFont(DictionaryPanel::definitionFont(
             definitionFamily.isEmpty() ? family : definitionFamily, definitionPercent));
+    definition->setTextAlignment(definitionAlignment);
     definition->setMinimumLineHeight(
             DictionaryPanel::definitionLineHeight(definitionPercent, !definitionFamily.isEmpty()));
     // The first line's leading sits above its capitals. Give the last line the

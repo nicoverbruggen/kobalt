@@ -661,7 +661,11 @@ void CaptionButton::paintEvent(QPaintEvent *)
                 interfaceFont(information ? chrome::captionText : chrome::descriptionText);
         const int descriptionInset = information ? descriptionIconSize + descriptionIconGap : 0;
         const int descriptionWidth = qMax(1, textWidth - descriptionInset);
-        const int descriptionGap = information ? px(6) : px(12);
+        const int descriptionGap = descriptionStyle == DescriptionStyle::Compact
+                ? metrics::settings::descriptionTop - metrics::settings::checkboxSize
+                        - metrics::settings::checkboxTop
+                : information ? px(6)
+                              : px(12);
         const int descriptionHeight = description.isEmpty()
                 ? 0
                 : wrappedInterfaceTextHeight(description, descriptionFont, descriptionWidth);

@@ -36,6 +36,7 @@ public:
     static QFont definitionFont(const QString &family, int percent);
     static int definitionLineHeight(int percent, bool customFont = false);
     void setDefinitionFont(const QString &family, int percent);
+    void setDefinitionAlignment(Qt::Alignment alignment);
     void open(const QString &word, const DictionaryResult &result, const QRect &selection,
               bool canGoBack = false, int definitionPage = 0, QPair<int, int> definitionWord = {});
 

@@ -266,6 +266,9 @@ QJsonObject cleanPreferences(QJsonObject preferences)
     if (preferences.contains("dictionary_font_size")
         && !validDictionaryFontSize(preferences.value("dictionary_font_size").toInt()))
         preferences.remove("dictionary_font_size");
+    if (!dictionaryTextAlignment(preferences.value("dictionary_alignment").toString())
+        && preferences.value("dictionary_alignment") != QLatin1String("default"))
+        preferences.remove("dictionary_alignment");
     for (const auto *key : { "ui_added_weight", "header_footer_added_weight" }) {
         number(key, 0, 8);
         if (preferences.value(key).toInt() % 2 != 0)

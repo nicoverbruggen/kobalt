@@ -969,6 +969,13 @@ bool EngineDocument::pageStartsBlock(int page, int *before) const
     return true;
 }
 
+bool EngineDocument::lastCharacterExtendsBelow(ldomXPointerEx text, int top)
+{
+    text.setOffset(qMax(0, int(text.getNode()->getText().length()) - 1));
+    lvRect rect;
+    return text.getRect(rect) && rect.bottom > top;
+}
+
 bool EngineDocument::earlierContentOnPage(ldomNode *block, int page) const
 {
     // Page starts and block rectangles use document y in both writing modes.
@@ -1008,9 +1015,7 @@ bool EngineDocument::earlierContentOnPage(ldomNode *block, int page) const
                     return true;
             }
         }
-        previous.setOffset(qMax(0, int(previous.getNode()->getText().length()) - 1));
-        lvRect rect;
-        if (previous.getRect(rect) && rect.bottom > top)
+        if (lastCharacterExtendsBelow(previous, top))
             return true;
     }
 #ifdef KOBLAZE_TEXT_LENGTHS
@@ -1720,7 +1725,7 @@ void EngineDocument::estimateChapterPages(const QVector<ChapterLink> &links,
     int last = qRound(pageMap().total());
     if (result.next >= 0) {
         const auto &next = links[result.next];
-        const bool shared = next.page >= 0 && chapterEndPage(next) > next.page;
+        const bool shared = next.page >= 0 && chapterEndPage(links, result.next) > next.page;
         last = pages[2] > 0 ? pages[2] - (shared ? 0 : 1) : pages[0];
     }
     last = qMax(first, last);

@@ -393,7 +393,7 @@ private:
     // Sets the current and next entries of `links` around `position`.
     ChapterSelection chapterAround(const QVector<ChapterLink> &links,
                                    const QString &position) const;
-    int chapterEndPage(const ChapterLink &next) const;
+    int chapterEndPage(const QVector<ChapterLink> &links, int next) const;
     ChapterSelection chapterSelectionAt(const QVector<ChapterLink> &links, const QString &position,
                                         int page) const;
     ChapterProgress chapterProgressAt(const QString &position, int page) const;
@@ -522,6 +522,7 @@ private:
     void cutSlice();
     // True when the page starts with the first text of a block.
     bool pageStartsBlock(int page, int *before) const;
+    static bool lastCharacterExtendsBelow(ldomXPointerEx text, int top);
     // True when something before `block` shows on the page: the last line
     // of the text before it, or a block without text.
     bool earlierContentOnPage(ldomNode *block, int page) const;
@@ -772,6 +773,15 @@ private:
         // Keep resolved DOM positions for this layout. Parsing indexed XPath
         // strings again walks sibling nodes in large single-file songbooks.
         std::shared_ptr<ChapterPositions> positions;
+        // Progress can start at a heading just before the publisher's link.
+        // Word counts still use the publisher's positions.
+        std::shared_ptr<ChapterPositions> openingPositions;
+
+        const ChapterPositions &progressPositions() const
+        {
+            return openingPositions ? *openingPositions : *positions;
+        }
+
         // Indexes into `links`, in source order. Equal positions keep list order.
         QVector<int> order;
         // A sole contents entry in each spine item, or -1 for ambiguous items.
@@ -788,6 +798,10 @@ private:
     quint64 layoutSignature() const;
     const ChapterIndex &chapterIndex(ChapterIndex &index, const QVector<ChapterLink> &source,
                                      bool toc) const;
+    const ChapterIndex *chapterIndexFor(const QVector<ChapterLink> &links) const;
+    ldomXPointerEx chapterOpeningHeading(const ChapterLink &link,
+                                         const ldomXPointerEx &target) const;
+    ldomXPointerEx chapterPosition(const QVector<ChapterLink> &links, int entry) const;
     QString face_ = defaultFontFace;
     QString defaultFace_ = defaultFontFace;
     std::array<QString, 3> fallbackFaces_;

@@ -12872,6 +12872,77 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         }
     }
 
+    void headerFooterChapterOpening_data()
+    {
+        QTest::addColumn<int>("mode");
+        QTest::newRow("accurate") << 0;
+        QTest::newRow("hybrid") << 2;
+    }
+
+    // The first normal turn onto a chapter heading updates both header fields.
+    void headerFooterChapterOpening()
+    {
+        using namespace headerfooter;
+        Fixture fixture(false);
+        QVERIFY(fixture.prepared);
+        auto layout = presetLayout(Preset::Default);
+        layout.slotFields[0] = Field::Chapter;
+        layout.slotFields[2] = Field::ChapterPage;
+        layout.uppercase[0] = false;
+        auto preferences = storage::readJson(fixture.paths.preferences());
+        preferences[presetKey] = presetValue(Preset::Custom);
+        preferences[customKey] = toJson(layout);
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+
+        auto files = test::publisherPackage(
+                "en", "Chapter opening",
+                { { "text.xhtml",
+                    test::publisherHtml("<h2 id='old'>Chapter 2</h2><p>Old chapter text.</p>"
+                                        "<h2 style='page-break-before:always'>Chapter 3</h2>"
+                                        "<p id='next'>Opening paragraph.</p>"
+                                        "<p style='page-break-before:always'>Second page.</p>") },
+                  { "nav.xhtml",
+                    test::publisherHtml("<nav epub:type='toc'><ol>"
+                                        "<li><a href='text.xhtml#old'>Chapter 2</a></li>"
+                                        "<li><a href='text.xhtml#next'>Chapter 3</a></li>"
+                                        "</ol></nav>") } },
+                "<itemref idref='text.xhtml'/>");
+        files["book.opf"].replace("id=\"nav.xhtml\"", "id=\"nav.xhtml\" properties=\"nav\"");
+        QVERIFY(writeBook(fixture.directory.path(), "opening.epub", files));
+
+        QFETCH(int, mode);
+        renderingMode::setOverride(mode);
+        const auto restore = qScopeGuard([] { renderingMode::setOverride(-1); });
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(fixture.directory.filePath("opening.epub"));
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        QVERIFY(page);
+        QTRY_COMPARE(page->slotContents[0].text, QString("Chapter 2"));
+        QCOMPARE(fixture.state().contains("book_fraction"), mode == 2);
+        if (mode == 0)
+            QTRY_COMPARE(page->slotContents[2].text, QString("1 / 1"));
+        for (const int step : { 1, 2 }) {
+            const auto before = fixture.state().value("position");
+            test::skipPageTurnWindow();
+            fixture.window.readerWindow()->pageButton(1);
+            QTRY_VERIFY(fixture.state().value("position") != before
+                        && !fixture.state().value("busy").toBool());
+            QCOMPARE(page->slotContents[0].text, QString("Chapter 3"));
+            if (mode == 2
+                && page->slotContents[2].text == strings::get("header_footer.calculating")) {
+                const auto position = fixture.state().value("position");
+                QVERIFY(fixture.press("readingPage"));
+                QTRY_VERIFY(fixture.visible("navigationLayout"));
+                QTRY_VERIFY_WITH_TIMEOUT(fixture.state().value("whole_book_ready").toBool(), 30000);
+                QVERIFY(fixture.press("readingPage"));
+                QCOMPARE(fixture.state().value("position"), position);
+            }
+            QTRY_COMPARE(page->slotContents[2].text, QString("%1 / 2").arg(step));
+            QCOMPARE(page->slotContents[0].text, QString("Chapter 3"));
+        }
+    }
+
     void headerFooterChapterMode_data()
     {
         QTest::addColumn<int>("preset");

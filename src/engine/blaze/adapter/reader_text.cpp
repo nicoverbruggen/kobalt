@@ -2046,10 +2046,14 @@ EngineDocument::SearchBounds EngineDocument::searchBounds(SearchScope scope, con
             document->setChapters(contents_, graph_);
         const auto links = document->chapters();
         const auto selected = document->chapterAround(links, origin);
+        const auto boundary = [&](int entry) {
+            auto anchor = document->chapterPosition(links, entry);
+            return anchor.isNull() ? links[entry].position : qstring(anchor.toString());
+        };
         if (selected.current >= 0)
-            bounds.lower = links[selected.current].position;
+            bounds.lower = boundary(selected.current);
         if (selected.next >= 0)
-            bounds.upper = links[selected.next].position;
+            bounds.upper = boundary(selected.next);
     } else {
         const int page = view->getBookmarkPage(position);
         QString boundary;

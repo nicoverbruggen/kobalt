@@ -63,6 +63,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
 
 - Chapters keeps up to 10,000 total entries, including nested entries and headings without destinations.
   - The existing nesting-depth limit remains unchanged. Titles and the current chapter use source positions, so separate starts on the same page stay distinct.
+  - If a contents entry links to an opening paragraph just below a matching heading that starts the column, the chapter's title, page count and search scope start at the heading. A heading with its own contents destination stays separate. Selecting an entry jumps to the publisher's link.
   - Content beyond the entry limit remains readable through page turns and links, but it has no separate chapter-list entry and can retain the last indexed title.
 
 - Nested chapter groups have a plus or minus in a separate cell on the left.

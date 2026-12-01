@@ -7599,15 +7599,16 @@ private slots:
         ReaderFixture host(paths, testFonts, testPlaceholder);
         CloseHost cleanup{ host };
         std::function<void(WifiStatus)> wifiChanged;
-        std::function<void(bool)> bluetoothChanged;
+        std::function<void(BluetoothStatus)> bluetoothChanged;
         host.configureServices = [&](ReaderHostServices &services) {
             services.observeWifi = [&](QObject *, std::function<void(WifiStatus)> changed) {
                 wifiChanged = changed;
                 changed({ true, true, 4 });
             };
-            services.observeBluetooth = [&](QObject *, std::function<void(bool)> changed) {
+            services.observeBluetooth = [&](QObject *,
+                                            std::function<void(BluetoothStatus)> changed) {
                 bluetoothChanged = changed;
-                changed(true);
+                changed({ true, true });
             };
         };
         QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -7662,7 +7663,7 @@ private slots:
         wifiChanged({ true, true, 4 });
         const int withBluetooth = wifi->x();
         const auto bluetoothSlot = QRectF(bluetooth->geometry()).center().x();
-        bluetoothChanged(false);
+        bluetoothChanged({});
         QTRY_VERIFY(!bluetooth->isVisible());
         QVERIFY(wifi->x() > withBluetooth);
         QCOMPARE(QRectF(wifi->geometry()).center().x(), bluetoothSlot);
@@ -7673,16 +7674,29 @@ private slots:
                                   + QString("/wifi-only-statusbar-%1-%2.png")
                                             .arg(dark ? "dark" : "light")
                                             .arg(ppi)));
+        // Wi-Fi on without a network shows full signal, dimmed.
         wifiChanged({ true, false, -1 });
-        QTRY_VERIFY(!wifi->isVisible());
+        QTRY_VERIFY(wifi->isVisible());
+        const auto offline = wifi->grab().toImage();
         wifiChanged({ true, true, -1 });
-        QTRY_VERIFY(!wifi->isVisible());
+        QTRY_VERIFY(wifi->isVisible());
+        QVERIFY(wifi->grab().toImage() != offline);
         wifiChanged({ true, true, 0 });
-        QTRY_VERIFY(!wifi->isVisible());
-        wifiChanged({ true, true, 1 });
         QTRY_VERIFY(wifi->isVisible());
         wifiChanged({ false, false, -1 });
         QTRY_VERIFY(!wifi->isVisible());
+        // Bluetooth on without a device is dimmed too.
+        wifiChanged({ true, true, 4 });
+        bluetoothChanged({ true, true });
+        QTRY_VERIFY(wifi->isVisible() && bluetooth->isVisible());
+        const auto device = bluetooth->grab().toImage();
+        bluetoothChanged({ true, false });
+        QVERIFY(bluetooth->isVisible());
+        QVERIFY(bluetooth->grab().toImage() != device);
+        QCOMPARE(bluetooth->accessibleName(), strings::get("components.bluetooth_enabled"));
+        // The Settings heading shows both radios instead.
+        QVERIFY(openSettings(host));
+        QTRY_VERIFY(!wifi->isVisible() && !bluetooth->isVisible());
     }
 
     // Uses the real reading clock and Settings checklist to hide session text without stopping time collection.
@@ -7864,7 +7878,7 @@ private slots:
         ReaderFixture host(paths, testFonts, testPlaceholder);
         CloseHost cleanup{ host };
         std::function<void(WifiStatus)> wifiChanged;
-        std::function<void(bool)> bluetoothChanged;
+        std::function<void(BluetoothStatus)> bluetoothChanged;
         QString clockText = "09:00";
         int timeOfDay = 9 * 3600000;
         host.configureServices = [&](ReaderHostServices &services) {
@@ -7874,9 +7888,10 @@ private slots:
                 wifiChanged = changed;
                 changed({ true, true, 4 });
             };
-            services.observeBluetooth = [&](QObject *, std::function<void(bool)> changed) {
+            services.observeBluetooth = [&](QObject *,
+                                            std::function<void(BluetoothStatus)> changed) {
                 bluetoothChanged = changed;
-                changed(true);
+                changed({ true, true });
             };
         };
         const QSize size(ui::px(viewport.width()), ui::px(viewport.height()));
@@ -7906,9 +7921,9 @@ private slots:
             session->setText(strings::get("reader.session_minutes").arg(minutes));
             session->show();
             for (int radios : { 3, 1, 2, 0, 3 }) {
-                bluetoothChanged(!(radios & 2));
+                bluetoothChanged({ !(radios & 2), !(radios & 2) });
                 wifiChanged({ bool(radios & 1), bool(radios & 1), 4 });
-                bluetoothChanged(radios & 2);
+                bluetoothChanged({ bool(radios & 2), bool(radios & 2) });
                 QTRY_VERIFY(session->isVisible());
                 QCOMPARE(session->font(), font);
                 QCOMPARE(battery->geometry(), batteryBounds);
@@ -10534,9 +10549,10 @@ private slots:
         host.configureServices = [&](ReaderHostServices &services) {
             services.syncNetwork = [network] { return std::make_unique<TestSyncNetwork>(network); };
             services.kosyncSleepWake = services.kosyncWifiControl = true;
-            services.observeBluetooth = [bluetooth](QObject *, std::function<void(bool)> changed) {
+            services.observeBluetooth = [bluetooth](QObject *,
+                                                    std::function<void(BluetoothStatus)> changed) {
                 if (bluetooth)
-                    changed(true);
+                    changed({ true, false });
             };
             services.turnOffWifi = [&](QObject *, const char *why, std::function<void(bool)> done) {
                 ++requests;

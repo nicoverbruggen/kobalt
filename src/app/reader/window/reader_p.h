@@ -24,6 +24,7 @@
 #include "sync/kosync.h"
 #include "sync/sync_coordinator.h"
 #include "app/reader/settings/kosync_page.h"
+#include "app/reader/settings/connections.h"
 #include "reading/bookmark_session.h"
 #include "reading/highlight_session.h"
 #include "reading/annotation_draft.h"
@@ -380,6 +381,9 @@ private:
     kobalt::ui::ModalOverlay *annotationPopover = nullptr;
     void startClockTimer();
     void startDeviceObservers();
+    // The radio switches, made on first use so the observers and Settings
+    // share one.
+    kobalt::reader::Connections &radioConnections();
     // The sleep cover, overlay and wallpapers, and today's reading for them.
     void prepareSleepImages();
     void buildToolbar();
@@ -596,6 +600,7 @@ private:
     kobalt::ui::BatteryIndicator *menuBattery;
     kobalt::ui::BluetoothIndicator *menuBluetooth;
     kobalt::ui::WifiIndicator *menuWifi;
+    kobalt::reader::Connections *connections = nullptr;
     kobalt::ReadingPage *page;
     ChapterHeader *header;
     AppearanceSheet *menu;

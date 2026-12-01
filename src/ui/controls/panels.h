@@ -154,15 +154,17 @@ class BluetoothIndicator final : public QWidget
 public:
     explicit BluetoothIndicator(QWidget *parent);
 
+    // The radio is on, whether or not a device is connected.
     bool active() const { return enabled; }
 
-    void setActive(bool value) { enabled = value; }
+    // Returns whether anything changed.
+    bool setStatus(bool enabled, bool connected);
 
 protected:
     void paintEvent(QPaintEvent *) override;
 
 private:
-    bool enabled = false;
+    bool enabled = false, connected = false;
 };
 
 class WifiIndicator final : public QWidget
@@ -170,7 +172,8 @@ class WifiIndicator final : public QWidget
 public:
     explicit WifiIndicator(QWidget *parent);
 
-    bool active() const { return enabled && connected && strength > 0; }
+    // The radio is on, whether or not it has a network.
+    bool active() const { return enabled; }
 
     bool setStatus(bool enabled, bool connected, int strength);
 

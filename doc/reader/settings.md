@@ -29,6 +29,14 @@ System starts with System integration, which contains Open books automatically i
   - A double tap cannot continue through to the Settings button below it. Paged lists show an italic More on the next page hint with a down-right arrow in unused space when another page follows and the hint fits.
   - The hint never takes space from rows or appears on the last page.
 
+- On a host that can switch radios, the heading has a Wi-Fi and Bluetooth cell left of the close cell. It shows a Wi-Fi icon and, on a device with Bluetooth, a Bluetooth icon. Each icon has a slash while its radio is off. It is dimmed while the radio is on without a network or a connected device, and at full strength while connected. It hides with the close cell while a section or Theming is open. Hosts without radio control, such as Android, do not show it.
+  - A tap opens the Connections sheet. The cell never switches a radio by itself.
+  - The sheet has the same header as the Automatic sync sheet: a bold title and a close cell. Below it, Wi-Fi and Bluetooth each have a row with an icon, a caption and a toggle. The Bluetooth row is missing on a device without Bluetooth. Close or a tap outside the sheet closes it.
+  - Turning a toggle starts the change at once. The toggle stays busy until the host reports the new state: its track shows the dimmed backdrop's diagonal lines, a hollow knob waits on the new side, the caption says Turning on… or Turning off… and taps do nothing. After 30 seconds without the new state, the row shows whatever the host reports.
+  - On Kobo firmware 4, Bluetooth needs Wi-Fi, as in Nickel. A line joins the two icons and no rule separates the rows. While both are off, the Bluetooth caption says that turning it on also turns on Wi-Fi, and turning it on makes both rows busy. Turning Wi-Fi off leaves Bluetooth on. On firmware 6 the two radios are separate.
+  - While a radio is on, its caption says Connected, or On, not connected. For Bluetooth, connected means that at least one device, such as a page turner, is connected. The desktop simulator never connects a Bluetooth device.
+  - The desktop app has no real radios. Debug > Simulated radios chooses whether it behaves like Kobo 4.x, Kobo 4.x without Bluetooth, Kobo 6.x or a host without radio control, which is the default. Slow radio changes keeps each change busy for 3 seconds.
+
 - Unsupported settings remain visible with a description that says they are disabled on this device. Settings rows turn gray while pressed, including toggle rows. Settings choice dialogs dim the rest of the screen until you choose an option, tap outside the card or press Back. Their cards stay opaque.
 
 - Pop-ups use the same heading and body text styles. Confirmation buttons use the same height and spacing. Font-section headings have a gray background, and the font panel has the shared thick divider only at its top.

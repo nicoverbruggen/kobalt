@@ -1,8 +1,11 @@
 #include "platforms/kobo/common/native_ui.h"
 #include "platforms/kobo/common/native_wifi_power.h"
+#include "platform/api/reader_host_services.h"
+#include <QDBusArgument>
 #include <QDBusError>
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
@@ -11,6 +14,7 @@
 #include <QElapsedTimer>
 #include <QKeyEvent>
 #include <QObject>
+#include <QSet>
 #include <dlfcn.h>
 #include <utility>
 
@@ -25,11 +29,69 @@ QString bluetoothServiceName()
     return QStringLiteral("org.bluez");
 }
 
-class BluetoothStatus final : public QObject
+QString deviceInterface()
+{
+    return QStringLiteral("org.bluez.Device1");
+}
+
+bool connectedProperty(const QVariantMap &properties)
+{
+    return properties.value(QStringLiteral("Connected")).toBool();
+}
+
+// D-Bus maps arrive as QDBusArgument. Read the nested ones by hand: Qt 5.2
+// has no metatypes for maps of maps.
+QDBusArgument dbusArgument(const QVariant &value)
+{
+    return qvariant_cast<QDBusArgument>(value);
+}
+
+// a{sa{sv}}: an object's interfaces with their properties.
+QMap<QString, QVariantMap> interfaces(const QDBusArgument &argument)
+{
+    QMap<QString, QVariantMap> result;
+    argument.beginMap();
+    while (!argument.atEnd()) {
+        QString name;
+        QVariantMap properties;
+        argument.beginMapEntry();
+        argument >> name >> properties;
+        argument.endMapEntry();
+        result.insert(name, properties);
+    }
+    argument.endMap();
+    return result;
+}
+
+// a{oa{sa{sv}}}, the reply of ObjectManager.GetManagedObjects: the paths
+// of the connected devices.
+QSet<QString> connectedDevices(const QDBusArgument &argument)
+{
+    QSet<QString> result;
+    argument.beginMap();
+    while (!argument.atEnd()) {
+        QDBusObjectPath path;
+        argument.beginMapEntry();
+        argument >> path;
+        if (connectedProperty(interfaces(argument).value(deviceInterface())))
+            result.insert(path.path());
+        argument.endMapEntry();
+    }
+    argument.endMap();
+    return result;
+}
+
+// Follows the adapter's power and its connected devices. Nickel tracks
+// devices through the same Bluetooth service: its BlueZ interface on
+// firmware 6, and Kobo's Bluedroid service with the same object layout on
+// MediaTek firmware 4. Nickel has no signal for a disconnected device, so the
+// observer listens to the service's own object signals. Every call is
+// asynchronous.
+class BluetoothObserver final : public QObject
 {
     Q_OBJECT
 public:
-    BluetoothStatus(QObject *context, std::function<void(bool)> changed)
+    BluetoothObserver(QObject *context, std::function<void(BluetoothStatus)> changed)
         : QObject(context), changed(std::move(changed)), serviceName(bluetoothServiceName())
     {
         // Qt5.2 does not initialize a default-constructed elapsed timer.
@@ -40,10 +102,23 @@ public:
             if (auto *object = manager())
                 connect(object, SIGNAL(adapterPowered(bool)), this, SLOT(powered(bool)));
         }
-        auto *service = new QDBusServiceWatcher(serviceName, QDBusConnection::systemBus(),
+        auto bus = QDBusConnection::systemBus();
+        // An empty path matches every object of the service.
+        bus.connect(serviceName, QString(), QStringLiteral("org.freedesktop.DBus.Properties"),
+                    QStringLiteral("PropertiesChanged"), this,
+                    SLOT(propertiesChanged(QDBusMessage)));
+        bus.connect(serviceName, QString(), QStringLiteral("org.freedesktop.DBus.ObjectManager"),
+                    QStringLiteral("InterfacesAdded"), this, SLOT(interfacesAdded(QDBusMessage)));
+        bus.connect(serviceName, QString(), QStringLiteral("org.freedesktop.DBus.ObjectManager"),
+                    QStringLiteral("InterfacesRemoved"), this,
+                    SLOT(interfacesRemoved(QDBusMessage)));
+        auto *service = new QDBusServiceWatcher(serviceName, bus,
                                                 QDBusServiceWatcher::WatchForOwnerChange, this);
         connect(service, &QDBusServiceWatcher::serviceOwnerChanged, this,
                 [this](const QString &, const QString &, const QString &owner) {
+                    devices.clear();
+                    // A device query from the old owner must not refill the list.
+                    ++deviceGeneration;
                     powered(false);
                     if (!owner.isEmpty())
                         query();
@@ -91,7 +166,46 @@ private slots:
         enabled = value;
         if (!enabled)
             lastHeartbeat.invalidate();
-        changed(value);
+        // Devices that stayed connected while the adapter was off, or that
+        // connected before this observer started, are listed again.
+        if (enabled)
+            queryDevices();
+        report();
+    }
+
+    void propertiesChanged(const QDBusMessage &message)
+    {
+        const auto arguments = message.arguments();
+        if (arguments.size() < 2 || arguments.at(0).toString() != deviceInterface())
+            return;
+        const auto properties = qdbus_cast<QVariantMap>(arguments.at(1));
+        if (!properties.contains(QStringLiteral("Connected")))
+            return;
+        ++deviceGeneration;
+        setConnected(message.path(), connectedProperty(properties));
+    }
+
+    void interfacesAdded(const QDBusMessage &message)
+    {
+        const auto arguments = message.arguments();
+        if (arguments.size() < 2)
+            return;
+        const auto added = interfaces(dbusArgument(arguments.at(1)));
+        if (!added.contains(deviceInterface()))
+            return;
+        ++deviceGeneration;
+        setConnected(qdbus_cast<QDBusObjectPath>(arguments.at(0)).path(),
+                     connectedProperty(added.value(deviceInterface())));
+    }
+
+    void interfacesRemoved(const QDBusMessage &message)
+    {
+        const auto arguments = message.arguments();
+        if (arguments.size() < 2
+            || !qdbus_cast<QStringList>(arguments.at(1)).contains(deviceInterface()))
+            return;
+        ++deviceGeneration;
+        setConnected(qdbus_cast<QDBusObjectPath>(arguments.at(0)).path(), false);
     }
 
 private:
@@ -117,17 +231,65 @@ private:
                 });
     }
 
-    std::function<void(bool)> changed;
+    // Lists the connected devices once. A missing service or method lists
+    // none.
+    void queryDevices()
+    {
+        const auto requestGeneration = deviceGeneration;
+        auto request =
+                QDBusMessage::createMethodCall(serviceName, QStringLiteral("/"),
+                                               QStringLiteral("org.freedesktop.DBus.ObjectManager"),
+                                               QStringLiteral("GetManagedObjects"));
+        auto *pending = new QDBusPendingCallWatcher(
+                QDBusConnection::systemBus().asyncCall(request, 1500), this);
+        connect(pending, &QDBusPendingCallWatcher::finished, this,
+                [this, requestGeneration](QDBusPendingCallWatcher *call) {
+                    const QDBusMessage reply = call->reply();
+                    call->deleteLater();
+                    // A device signal is newer than this snapshot.
+                    if (requestGeneration != deviceGeneration
+                        || reply.type() != QDBusMessage::ReplyMessage
+                        || reply.arguments().isEmpty())
+                        return;
+                    devices = connectedDevices(dbusArgument(reply.arguments().at(0)));
+                    report();
+                });
+    }
+
+    void setConnected(const QString &path, bool connected)
+    {
+        if (connected)
+            devices.insert(path);
+        else
+            devices.remove(path);
+        report();
+    }
+
+    void report()
+    {
+        BluetoothStatus status;
+        status.enabled = enabled;
+        status.connected = enabled && !devices.isEmpty();
+        if (reported && status.enabled == last.enabled && status.connected == last.connected)
+            return;
+        reported = true;
+        last = status;
+        changed(status);
+    }
+
+    std::function<void(BluetoothStatus)> changed;
     const QString serviceName;
-    quint64 generation = 0;
-    bool enabled = false;
+    quint64 generation = 0, deviceGeneration = 0;
+    bool enabled = false, reported = false;
+    QSet<QString> devices;
+    BluetoothStatus last;
     QElapsedTimer lastHeartbeat;
 };
 } // namespace
 
-void observeNativeBluetooth(QObject *context, std::function<void(bool)> changed)
+void observeNativeBluetooth(QObject *context, std::function<void(BluetoothStatus)> changed)
 {
-    new BluetoothStatus(context, std::move(changed));
+    new BluetoothObserver(context, std::move(changed));
 }
 
 void queryNativeBluetoothPower(QObject *context, std::function<void(BluetoothPower)> answer)
@@ -167,8 +329,9 @@ void reportNativeBluetoothActivity(QObject *context, QKeyEvent *event)
 {
     if (!context)
         return;
-    if (auto *status = context->findChild<BluetoothStatus *>(QString(), Qt::FindDirectChildrenOnly))
-        status->activity(event);
+    if (auto *observer =
+                context->findChild<BluetoothObserver *>(QString(), Qt::FindDirectChildrenOnly))
+        observer->activity(event);
 }
 } // namespace kobalt
 

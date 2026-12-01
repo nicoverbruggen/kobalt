@@ -236,6 +236,19 @@ BluetoothIndicator::BluetoothIndicator(QWidget *parent) : QWidget(parent)
     hide();
 }
 
+bool BluetoothIndicator::setStatus(bool radio, bool device)
+{
+    device = radio && device;
+    if (enabled == radio && connected == device)
+        return false;
+    enabled = radio;
+    connected = device;
+    setAccessibleName(strings::get(device ? "components.bluetooth_connected"
+                                          : "components.bluetooth_enabled"));
+    update();
+    return true;
+}
+
 WifiIndicator::WifiIndicator(QWidget *parent) : QWidget(parent)
 {
     const int width = metrics::panel::wifiIconWidth;
@@ -270,10 +283,13 @@ void WifiIndicator::paintEvent(QPaintEvent *)
     const int side = metrics::panel::bluetoothIconSize;
     const ControlIcon levels[] = { ControlIcon::WifiNone, ControlIcon::WifiLow,
                                    ControlIcon::WifiMedium, ControlIcon::WifiHigh };
-    // Map Nickel's 0..4 reports to Phosphor's four signal silhouettes.
-    const auto icon = !connected ? ControlIcon::WifiDisconnected
-            : strength < 0       ? ControlIcon::WifiNone
-                                 : levels[(strength * 3 + 2) / 4];
+    // Map Nickel's 0..4 reports to Phosphor's four signal silhouettes. Before
+    // the first report, and while not connected, the icon shows full signal.
+    // Without a network it is dimmed, as disabled controls are.
+    const auto icon =
+            !connected || strength < 0 ? ControlIcon::WifiHigh : levels[(strength * 3 + 2) / 4];
+    if (!connected)
+        painter.setOpacity(.45);
     paintWifiStatusIcon(painter, icon, QRectF(0, (height() - side) / 2. - px(1), width(), side),
                         palette().color(QPalette::WindowText));
 }
@@ -282,6 +298,9 @@ void BluetoothIndicator::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
     const int side = metrics::panel::bluetoothIconSize;
+    // Dimmed without a device, as the Wi-Fi icon is without a network.
+    if (!connected)
+        painter.setOpacity(.45);
     paintOpeningIcon(painter, ControlIcon::Bluetooth, QRectF(0, (height() - side) / 2., side, side),
                      palette().color(QPalette::WindowText));
 }

@@ -1256,17 +1256,15 @@ void Navigation::placeToolbar(QSize size, const QVector<QWidget *> &actions)
         indicator->move(x, statusTop);
         previousStatus = indicator;
     };
-    if (bluetooth) {
-        bluetooth->setVisible(statusVisible && bluetooth->active());
-        if (bluetooth->active()) {
-            placeStatus(bluetooth);
-        }
-    }
-    if (wifi) {
-        wifi->setVisible(statusVisible && wifi->active());
-        if (wifi->active())
-            placeStatus(wifi);
-    }
+    const auto placeRadio = [&](QWidget *indicator, bool on) {
+        indicator->setVisible(statusVisible && radioShown(on));
+        if (radioShown(on))
+            placeStatus(indicator);
+    };
+    if (bluetooth)
+        placeRadio(bluetooth, bluetooth->active());
+    if (wifi)
+        placeRadio(wifi, wifi->active());
     updateSessionGeometry();
     int actionRight = size.width();
     for (auto *action : actions) {
@@ -1285,7 +1283,7 @@ void Navigation::placeToolbar(QSize size, const QVector<QWidget *> &actions)
 void Navigation::update(QSize size, const NavigationState &state)
 {
     // Settings is built on first use, so the panel can still be missing.
-    const bool settingsOpen = state.settings && state.settings->isVisible();
+    settingsOpen = state.settings && state.settings->isVisible();
     // Zen mode's top group belongs to the reading menu alone. Chapters,
     // Bookmarks, Search and Settings keep the regular top bar.
     zenTop = state.zen && !state.chaptersOpen && !settingsOpen && !state.searchOpen;
@@ -1453,9 +1451,9 @@ void Navigation::updateSessionGeometry()
 {
     clock->resize(qMin(ui::textPx(160), clock->sizeHint().width()), clock->height());
     int right = battery->x();
-    if (bluetooth && bluetooth->active())
+    if (bluetooth && radioShown(bluetooth->active()))
         right = qMin(right, bluetooth->x());
-    if (wifi && wifi->active())
+    if (wifi && radioShown(wifi->active()))
         right = qMin(right, wifi->x());
     right = qMax(0, right - int(chrome::inset));
     const int left = qMin(right, clock->geometry().right() + 1 + int(chrome::inset));

@@ -167,6 +167,7 @@ enum class ControlIcon {
     BookEnd,
     Hourglass,
     Ruler,
+    BluetoothOff,
     // The Mac preview toolbar.
     Camera,
     Power

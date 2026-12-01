@@ -15,6 +15,7 @@ library progress
 library save
 native progress
 opening status before reader input
+radio switch
 remembered layout before reader input
 scenario wifi step
 settings write

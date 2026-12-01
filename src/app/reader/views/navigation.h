@@ -212,8 +212,14 @@ private:
     void placeToolbar(QSize size, const QVector<QWidget *> &actions);
     void placeZenToolbar(QSize size, const QVector<QWidget *> &actions,
                          const NavigationState &state);
+
+    // A radio's status icon shows while the radio is on, except while
+    // Settings is open: its heading shows both radios.
+    bool radioShown(bool on) const { return on && !settingsOpen; }
+
     ui::PageScrubber *scrubber = nullptr;
     bool statusVisible = true;
+    bool settingsOpen = false;
     bool zenTop = false, zenStatsShown = false;
     QLabel *zenMark;
     QPushButton *zenStatsButton;

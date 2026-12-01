@@ -2,6 +2,8 @@
 #include "platform/api/reader_update.h"
 #include "platform/api/page_animation_support.h"
 #include "platform/api/page_buttons.h"
+#include "platform/api/reader_host_services.h"
+#include "connections.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/options.h"
 #include "ui/controls/panels.h"
@@ -27,6 +29,8 @@ class AboutPage;
 
 namespace kobalt::reader {
 QString fontSectionLabel(FontSection section);
+// The name of a simulated radio host in the Debug tab.
+QString radioHostLabel(SimulatedRadios host);
 
 ui::CaptionButton *listAction(QWidget *parent, QBoxLayout *rows, const char *name,
                               const QString &label, std::function<void()> action,
@@ -79,6 +83,8 @@ struct SettingsPanelInputs
     ReaderBrand brand = ReaderBrand::Other;
     bool showNativeReaderOptions = true;
     bool debugProgressAvailable = false;
+    // The Debug tab offers the desktop radio simulator.
+    bool radioSimulation = false;
     bool downloadableDictionaries = true;
     bool sleepScreenSupported = false;
     bool automaticBookOpeningSupported = false;
@@ -163,6 +169,8 @@ public:
     std::function<void(AdvancedText)> stylingRequested;
     // Called when the panel hides, so pending sample renders can stop.
     std::function<void()> stylingHidden;
+    // Called when the panel hides, so sheets that the reader owns close with it.
+    std::function<void()> hidden;
     // Sizes the sample is drawn at, in device pixels, for a reading page.
     // `edge` leaves room for the magnified bottom edge of page spacing.
     QSize stylingPageSize(QSize readingPage, bool edge = false) const;
@@ -176,6 +184,10 @@ public:
     // refresh and keep it above other pop-ups.
     std::function<void(ui::ModalOverlay *)> sheetShown;
     ui::CellButton *closeButton = nullptr;
+    // Left of the close cell, on hosts that can switch radios. It opens the
+    // Connections sheet. It hides with the close cell in a section.
+    ConnectionsCell *connectionsButton = nullptr;
+    void setConnectionsShown(bool shown);
     // Asks the reader to fit the panel again, for changes that do not switch
     // the page, such as returning to the section list.
     std::function<void()> refitRequested;
@@ -192,6 +204,10 @@ public:
     ui::CaptionButton *debugVersionButton = nullptr, *debugQtButton = nullptr,
                       *debugFirmwareButton = nullptr, *debugCoresButton = nullptr,
                       *debugStorageButton = nullptr;
+    // Desktop radio simulation, when the host offers it.
+    ui::CaptionButton *radioHostButton = nullptr;
+    ui::DescribedOption *slowRadiosOption = nullptr;
+    void showRadioHosts(SimulatedRadios current, std::function<void(SimulatedRadios)> chosen);
     void showPowerManagement(bool visible);
     int fitContent(QSize availableSize);
     ui::DescribedOption *publisherPageOption = nullptr, *sideloadedFontsFirstOption = nullptr,
@@ -266,6 +282,8 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    bool connectionsShown = false;
+
     // One small list per built-in chooser. Its inputs describe the rows
     // that were built, independently of this opening's selection and callback.
     struct SavedChoiceSheet

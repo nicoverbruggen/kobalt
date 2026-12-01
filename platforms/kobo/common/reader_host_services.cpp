@@ -9,6 +9,7 @@
 #include "native_lifecycle.h"
 #include "native_light.h"
 #include "native_progress.h"
+#include "native_radios.h"
 #include "native_ui.h"
 #include "native_wifi_power.h"
 #include "platforms/kobo/display/page_animation.h"
@@ -330,6 +331,11 @@ ReaderHostServices readerHostServices()
     if (wifiPowerSaverReleased && nativeConnectWirelessSilently)
         result.holdWifiOff = holdNativeWifiOff;
     result.nickelSyncing = NativeProgress::syncQuery();
+    if (auto radios = nativeRadios(result.nickelSyncing); radios.capabilities.wifi) {
+        result.radios = [capabilities = radios.capabilities] { return capabilities; };
+        result.setWifi = std::move(radios.setWifi);
+        result.setBluetooth = std::move(radios.setBluetooth);
+    }
     if (const auto bindings = wifiPowerBindings(result.nickelSyncing);
         wifiPowerSaverReleased && bindings.valid())
         result.turnOffWifi = [bindings](QObject *context, const char *reason,

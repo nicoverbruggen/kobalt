@@ -68,8 +68,9 @@ The reader's return control combines the arrow and optically centered title in o
   - In the light theme on MediaTek Kobo displays, the tabs keep partial refresh when a panel opens, so an unchanged selected tab does not receive a full flashing refresh.
 
 - On Kobo Qt5 and Qt6 builds, the reading menu's status strip shows a Bluetooth icon beside the battery while Bluetooth is powered on.
-  - It indicates that Bluetooth is enabled, not that a remote is connected. A Wi-Fi indicator appears beside Bluetooth only while connected with a positive signal-quality report. It stays hidden while disconnected or when signal quality is unknown or zero.
-  - Radio and signal changes use Nickel notifications without scans or polling. Both indicators are hidden while the reading controls are closed. Nickel controls both radios. Android and desktop do not show these indicators.
+  - The Bluetooth icon is at full strength while a device, such as a page turner, is connected, and dimmed while none is. On Kindle it appears only while a device is connected. A Wi-Fi indicator appears beside Bluetooth while Wi-Fi is on. While connected it shows the reported signal quality, or full signal before the first report. Without a network it shows full signal, dimmed.
+  - Both indicators are hidden while Settings is open, because the Settings heading shows both radios.
+  - Radio and signal changes use Nickel notifications. Bluetooth device changes use the signals of the Bluetooth service that Nickel uses. Neither scans or polls. Both indicators are hidden while the reading controls are closed. Nickel controls both radios. Android and desktop do not show these indicators.
 
 - When Kobo reports a battery change, the menu, visible reading strips and open header and footer previews show the new level and charging state. Plugging or unplugging the reader updates the charging icon even when the percentage stays the same.
 

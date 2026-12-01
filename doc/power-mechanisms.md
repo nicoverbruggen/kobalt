@@ -58,7 +58,7 @@ The diagnostic log and the profile writer each use their own thread. They wait w
 | Sync | `N3SyncManager::finished`, `userProfileUpdated` | `common/native_progress.cpp` |
 | Battery | `battery_level`, `battery_changed`, plug and AC signals | `common/native_battery.cpp` |
 | Wi-Fi | `WirelessManager::wifiEnabled`, `networkConnected`, `networkDisconnected`, `linkQualityForConnectedNetwork` | `common/native_wifi.cpp` |
-| Bluetooth | `BluetoothManager::adapterPowered`; the D-Bus owner of `org.bluez` (or `com.kobo.mtk.bluedroid` on firmware 4 MediaTek devices); one asynchronous `Properties.Get` of `Adapter1.Powered` at start and when the owner changes | `common/native_bluetooth.cpp` |
+| Bluetooth | `BluetoothManager::adapterPowered`; the D-Bus owner of `org.bluez` (or `com.kobo.mtk.bluedroid` on firmware 4 MediaTek devices); one asynchronous `Properties.Get` of `Adapter1.Powered` at start and when the owner changes. For connected devices, the same service's `PropertiesChanged` of `Device1.Connected`, `InterfacesAdded` and `InterfacesRemoved`, and one asynchronous `ObjectManager.GetManagedObjects` each time the adapter powers on. Nickel has no signal for a disconnected device | `common/native_bluetooth.cpp` |
 
 The reader once checked Nickel's state every 250 ms. That poll is gone; the minute tick above is what remains.
 
@@ -153,7 +153,9 @@ Kobalt's choices exist because of these. From firmware 4.46.23836 and 6.0.279225
 
 ## Bluetooth
 
-Kobalt never turns Bluetooth on or off. It only observes it, for the status icon and the Wi-Fi saver.
+Kobalt turns Bluetooth on or off only when the user asks for it in the Connections sheet (see [Settings](reader/settings.md)). It then calls Nickel's own toggle, so Nickel saves the choice as if its own switch had been used (`common/native_radios.cpp`). On firmware 4 that toggle turns Wi-Fi on before Bluetooth. Otherwise Kobalt only observes Bluetooth, for the status icon and the Wi-Fi saver.
+
+The same sheet switches Wi-Fi through Nickel's airplane mode, as Nickel's own Wi-Fi switch does. Kobalt does not turn Wi-Fi off from the sheet while Nickel's own sync runs.
 
 When a Bluetooth remote turns pages, Kobalt posts Nickel's `BluetoothHeartbeatEvent`, at most once every 5 seconds (`reportNativeBluetoothActivity` in `common/native_bluetooth.cpp`). This keeps Nickel from turning Bluetooth off while the remote is in use, as Nickel's own reader does. It applies only to arrow-key presses with a hardware scan code while Bluetooth is powered; on Qt 6 Nickel's `AVRCPButtonFilter` must also classify the key as Bluetooth input. On firmware 4 the same event also restarts the 15-minute Wi-Fi window above, so Wi-Fi stays on longer while a remote is in use.
 

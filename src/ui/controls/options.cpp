@@ -9,6 +9,7 @@
 #include "panels.h"
 #include "text.h"
 #include <QPainter>
+#include <QPainterPath>
 #include <QResizeEvent>
 #include <QtMath>
 #include <QMouseEvent>
@@ -242,7 +243,18 @@ void DescribedOption::placePreview()
 
 bool DescribedOption::hitButton(const QPoint &position) const
 {
-    return rect().contains(position);
+    return !changing && rect().contains(position);
+}
+
+void DescribedOption::setBusy(bool value)
+{
+    if (changing == value)
+        return;
+    changing = value;
+    // A tap that started before the change began must not finish it.
+    if (changing)
+        setDown(false);
+    update();
 }
 
 QRect DescribedOption::labelLine() const
@@ -368,17 +380,41 @@ void DescribedOption::paintEvent(QPaintEvent *)
             painter.drawPolyline(check);
         }
     } else {
-        painter.setPen(QPen(ink, metrics::control::border));
-        painter.setBrush(isChecked() ? ink : paper);
         const qreal inset = int(metrics::control::border) / 2.0;
         const QRectF roundedTrack = QRectF(box).adjusted(inset, inset, -inset, -inset);
-        painter.drawRoundedRect(roundedTrack, roundedTrack.height() / 2, roundedTrack.height() / 2);
+        const qreal radius = roundedTrack.height() / 2;
         const int thumbInset = px(6), diameter = box.height() - 2 * thumbInset;
         const int thumbX =
                 isChecked() ? box.right() - thumbInset - diameter + 1 : box.left() + thumbInset;
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(isChecked() ? paper : ink);
-        painter.drawEllipse(QRect(thumbX, box.top() + thumbInset, diameter, diameter));
+        const QRect thumb(thumbX, box.top() + thumbInset, diameter, diameter);
+        if (changing) {
+            // The same diagonal lines and pitch as a dimmed backdrop.
+            QPainterPath shape;
+            shape.addRoundedRect(roundedTrack, radius, radius);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(paper);
+            painter.drawPath(shape);
+            painter.save();
+            painter.setClipPath(shape);
+            painter.setRenderHint(QPainter::Antialiasing, false);
+            painter.setPen(QPen(ink, 1));
+            const int pitch = qMax(1, int(metrics::notice::backdropPitch) / 2);
+            for (int x = box.left() - box.height(); x < box.right(); x += pitch)
+                painter.drawLine(x, box.top(), x + box.height(), box.bottom());
+            painter.restore();
+            painter.setPen(QPen(ink, metrics::control::border));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawPath(shape);
+            painter.setBrush(paper);
+            painter.drawEllipse(QRectF(thumb).adjusted(inset, inset, -inset, -inset));
+        } else {
+            painter.setPen(QPen(ink, metrics::control::border));
+            painter.setBrush(isChecked() ? ink : paper);
+            painter.drawRoundedRect(roundedTrack, radius, radius);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(isChecked() ? paper : ink);
+            painter.drawEllipse(thumb);
+        }
     }
     if (leadingIcon >= 0) {
         // The same place as a list action row's icon, balancing its bearings.

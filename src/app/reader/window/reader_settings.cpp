@@ -559,6 +559,8 @@ void Reader::openSettings()
             face->clear();
     debugModeOption.set(features::debugMode(preferences));
     panel->showDebug(debugModeOption.checked());
+    radioConnections().refresh();
+    panel->setConnectionsShown(radioConnections().available());
     timing.stage("prepare");
     // Keep the typography draft until Settings is applied.
     menu->hide();

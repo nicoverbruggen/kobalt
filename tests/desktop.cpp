@@ -22870,6 +22870,61 @@ private slots:
         }
     }
 
+    void connectionsSheet_data() { screenshotVariants(); }
+
+    // The Connections sheet with the desktop's simulated radios.
+    void connectionsSheet()
+    {
+        QFETCH(int, preset);
+        QFETCH(bool, dark);
+        std::function<void(SimulatedRadios)> simulate;
+        Fixture fixture(dark, false, false, true, false, false, [&](ReaderHostServices &services) {
+            simulate = services.development.simulateRadios;
+            simulate(SimulatedRadios::Kobo4);
+        });
+        QVERIFY(fixture.prepared);
+        selectPreview(fixture, preset);
+        const auto name = screenshotDevice(preset) + ('-' + screenshotTheme(dark));
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE(opened.count(), 1);
+        // The window makes the reader's services when the book opens.
+        QVERIFY(simulate);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        openPrologueBody(fixture);
+        if (!fixture.visible("readingMenuControlsTop"))
+            QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QTRY_VERIFY(fixture.visible("settingsConnections"));
+        QVERIFY(capture(fixture, name + "-settings-connections-cell"));
+        QVERIFY(fixture.press("settingsConnections"));
+        QTRY_VERIFY(fixture.visible("connectionsSheet"));
+        QVERIFY(fixture.visible("connectionsBluetooth"));
+        QVERIFY(capture(fixture, name + "-settings-connections-kobo4"));
+        // Wi-Fi is on, so only Bluetooth goes busy; the capture shows it mid-change.
+        QVERIFY(fixture.press("connectionsBluetooth"));
+        auto *bluetooth =
+                dynamic_cast<ui::DescribedOption *>(fixture.widget("connectionsBluetooth"));
+        QVERIFY(bluetooth && bluetooth->busy());
+        QVERIFY(capture(fixture, name + "-settings-connections-kobo4-busy"));
+        QVERIFY(fixture.press("connectionsClose"));
+        QTRY_VERIFY(!fixture.visible("connectionsSheet"));
+        simulate(SimulatedRadios::Kobo6);
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel"));
+        if (!fixture.visible("readingMenuControlsTop"))
+            QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QTRY_VERIFY(fixture.visible("settingsConnections"));
+        QVERIFY(fixture.press("settingsConnections"));
+        QTRY_VERIFY(fixture.visible("connectionsSheet"));
+        QVERIFY(capture(fixture, name + "-settings-connections-kobo6"));
+        // Settings can hide under the sheet, for example when the device
+        // sleeps. The sheet closes with it.
+        fixture.widget("settingsPanel")->hide();
+        QTRY_VERIFY(!fixture.visible("connectionsSheet"));
+    }
+
     void kosyncManual_data() { screenshotVariants(); }
 
     void kosyncManual()

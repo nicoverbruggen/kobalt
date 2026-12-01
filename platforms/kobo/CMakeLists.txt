@@ -255,7 +255,21 @@ if(KOBALT_BUILD_TESTS)
     add_test(NAME pewter.event-history COMMAND kobalt-event-history-tests)
     set_tests_properties(pewter.event-history PROPERTIES LABELS "pewter;kobo;qt${KOBALT_QT_MAJOR}"
         ENVIRONMENT "${test_environment}" TIMEOUT 120)
-    set(tests kobalt-pewter-tests kobalt-tile-cover-tests kobalt-event-history-tests)
+    add_executable(kobalt-radios-tests ${kobo_radios_test_sources})
+    # Only the firmware 6 fakes need moc. Qt 5.2's moc cannot read Kobalt's headers.
+    if(KOBALT_QT_MAJOR EQUAL 6)
+        set_target_properties(kobalt-radios-tests PROPERTIES AUTOMOC ON ENABLE_EXPORTS ON)
+    else()
+        set_target_properties(kobalt-radios-tests PROPERTIES AUTOMOC OFF ENABLE_EXPORTS ON)
+    endif()
+    target_include_directories(kobalt-radios-tests PRIVATE "${KOBALT_ROOT}" "${source}")
+    target_compile_options(kobalt-radios-tests PRIVATE ${kobo_warning_options})
+    target_link_libraries(kobalt-radios-tests PRIVATE kobalt-test-code ${kobalt_libraries})
+    add_test(NAME pewter.radios COMMAND kobalt-radios-tests)
+    set_tests_properties(pewter.radios PROPERTIES LABELS "pewter;kobo;qt${KOBALT_QT_MAJOR}"
+        ENVIRONMENT "${test_environment}" TIMEOUT 60)
+    set(tests kobalt-pewter-tests kobalt-tile-cover-tests kobalt-event-history-tests
+        kobalt-radios-tests)
     if(KOBALT_QT_MAJOR EQUAL 6)
         add_executable(kobalt-display-format-tests "${KOBALT_ROOT}/tests/pewter/display_format.cpp")
         set_target_properties(kobalt-display-format-tests PROPERTIES AUTOMOC OFF)

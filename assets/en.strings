@@ -398,11 +398,23 @@
 "components.battery_percent" = "Battery %1 percent%2";
 "components.battery_unknown" = "--%";
 "components.charging" = ", charging";
-"components.bluetooth_enabled" = "Bluetooth enabled";
+"components.bluetooth_connected" = "Bluetooth device connected";
+"components.bluetooth_enabled" = "Bluetooth on, no device connected";
 "components.wifi_off" = "Wi-Fi off";
 "components.wifi_disconnected" = "Wi-Fi on, not connected";
 "components.wifi_connected" = "Wi-Fi connected";
 "components.wifi_signal" = "Wi-Fi signal: %1 of 4";
+"connections.title" = "Connections";
+"connections.open" = "Wi-Fi and Bluetooth";
+"connections.wifi" = "Wi-Fi";
+"connections.bluetooth" = "Bluetooth";
+"connections.turning_on" = "Turning on…";
+"connections.turning_off" = "Turning off…";
+"connections.wifi_connected" = "Connected";
+"connections.wifi_not_connected" = "On, not connected";
+"connections.bluetooth_connected" = "Connected";
+"connections.bluetooth_not_connected" = "On, not connected";
+"connections.bluetooth_turns_on_wifi" = "Off. Turning it on also turns on Wi-Fi.";
 
 /* controls */
 "controls.currently" = "Currently:";
@@ -1174,6 +1186,19 @@
 "debug.storage" = "Free storage";
 "debug.storage_value" = "%1 free, caches %2";
 "debug.unknown" = "Unknown";
+"debug.section_radios" = "Simulated radios";
+"debug.radio_host" = "Radio host";
+"debug.radio_host_description" = "Simulates the radios of a device. Desktop builds only.";
+"debug.radio_none" = "No radio control";
+"debug.radio_none_description" = "Like Android. The Wi-Fi and Bluetooth button is hidden.";
+"debug.radio_kobo4" = "Kobo 4.x";
+"debug.radio_kobo4_description" = "Turning Bluetooth on turns Wi-Fi on.";
+"debug.radio_kobo4_no_bluetooth" = "Kobo 4.x without Bluetooth";
+"debug.radio_kobo4_no_bluetooth_description" = "Wi-Fi only.";
+"debug.radio_kobo6" = "Kobo 6.x";
+"debug.radio_kobo6_description" = "Wi-Fi and Bluetooth are separate.";
+"debug.slow_radios" = "Slow radio changes";
+"debug.slow_radios_description" = "Each change stays busy for 3 seconds, so you can check the busy state.";
 "settings.edge_light_description" = "Swipe up or down along the left edge for brightness, and along the right edge for warmth.";
 "settings.edge_brightness_description" = "Swipe up or down along the left edge for brightness.";
 

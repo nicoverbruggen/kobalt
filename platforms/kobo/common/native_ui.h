@@ -35,8 +35,10 @@ bool nativeReaderSleepScreenAvailable();
 // GUI thread only, after firmwareSupported() accepts Nickel.
 NativeBatteryStatus nativeReaderBattery();
 void observeNativeBattery(QObject *context, std::function<void()> changed);
-// Observe power state without synchronous native D-Bus getters.
-void observeNativeBluetooth(QObject *context, std::function<void(bool)> changed);
+// Observe power state and connected devices without synchronous native
+// D-Bus getters.
+struct BluetoothStatus;
+void observeNativeBluetooth(QObject *context, std::function<void(BluetoothStatus)> changed);
 enum class BluetoothPower;
 // Asks the Bluetooth stack once whether the adapter is powered. The answer
 // arrives on the GUI thread. No Bluetooth stack on the bus counts as off.

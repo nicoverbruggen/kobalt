@@ -625,6 +625,10 @@ Geometry geometry(ControlIcon icon, bool sideButtons)
         path.lineTo(20, 7);
         line(14, 1, 20, 7);
         line(20, 7, 14, 13);
+    } else if (icon == ControlIcon::BluetoothOff) {
+        result.canvas = 256;
+        result.filled = true;
+        phosphorGeometry(QStringLiteral("bluetooth-slash"), path);
     } else if (icon == ControlIcon::ArrowDownRight) {
         result.canvas = 256;
         result.filled = true;

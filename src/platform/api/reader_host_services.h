@@ -42,6 +42,26 @@ struct WifiStatus
     int strength = -1;
 };
 
+struct BluetoothStatus
+{
+    bool enabled = false;
+    // At least one device, such as a page turner, is connected.
+    bool connected = false;
+};
+
+// The radios that the Connections sheet can switch on this host.
+struct RadioCapabilities
+{
+    bool wifi = false;
+    bool bluetooth = false;
+    // Kobo firmware 4 turns Wi-Fi on before Bluetooth, as Nickel's own
+    // Bluetooth switch does. Turning Wi-Fi off leaves Bluetooth on.
+    bool bluetoothTurnsOnWifi = false;
+};
+
+// Desktop builds can pretend to be one of these hosts.
+enum class SimulatedRadios { None, Kobo4, Kobo4WithoutBluetooth, Kobo6 };
+
 // Constructed by the host and moved into one reader window. Queries stay live
 // across sleep and capability changes. Factories return independently owned
 // non-null controllers; they never return a borrowed native handle. Every
@@ -65,6 +85,12 @@ struct ReaderDevelopment
     QString progressDescription;
     std::function<bool(const QString &identity)> progressAvailable;
     std::function<bool(ProgressSimulation, const ReadingProgress &)> simulateProgress;
+    // Optional radio simulation for the Debug tab. All four are supplied
+    // together. Slow changes keep each switch busy for longer.
+    std::function<SimulatedRadios()> simulatedRadios;
+    std::function<void(SimulatedRadios)> simulateRadios;
+    std::function<bool()> slowRadioChanges;
+    std::function<void(bool)> setSlowRadioChanges;
 };
 
 struct ReaderHostServices
@@ -133,8 +159,16 @@ struct ReaderHostServices
     std::function<void(QObject *context, std::function<void()> changed)> observeBattery;
     // Optional on unsupported hosts. The host owns the subscription under
     // context and reports cached state without blocking the reader thread.
-    std::function<void(QObject *context, std::function<void(bool)> changed)> observeBluetooth;
+    std::function<void(QObject *context, std::function<void(BluetoothStatus)> changed)>
+            observeBluetooth;
     std::function<void(QObject *context, std::function<void(WifiStatus)> changed)> observeWifi;
+    // Optional: switches for the Connections sheet. `radios` is asked again
+    // each time Settings opens. A switch returns false when it does not start
+    // a change, for example while Nickel syncs. Otherwise observeWifi and
+    // observeBluetooth report when the change has happened.
+    std::function<RadioCapabilities()> radios;
+    std::function<bool(bool on)> setWifi;
+    std::function<bool(bool on)> setBluetooth;
     // Report consumed key activity to the host. The host identifies remote
     // input and retains its own radio inactivity policy.
     std::function<void(QObject *context, QKeyEvent *event)> remoteKeyActivity;

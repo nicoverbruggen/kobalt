@@ -89,10 +89,17 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device)
         QObject::connect(device.get(), &Device::wifiChanged, context,
                          [device, changed] { changed(device->state().wifi); });
     };
-    result.observeBluetooth = [device](QObject *context, std::function<void(bool)> changed) {
-        changed(device->state().bluetoothConnected);
+    // The Kindle reports only a connected device, so Bluetooth counts as on
+    // while one is connected.
+    result.observeBluetooth = [device](QObject *context,
+                                       std::function<void(BluetoothStatus)> changed) {
+        const auto status = [device] {
+            const bool connected = device->state().bluetoothConnected;
+            return BluetoothStatus{ connected, connected };
+        };
+        changed(status());
         QObject::connect(device.get(), &Device::bluetoothChanged, context,
-                         [device, changed] { changed(device->state().bluetoothConnected); });
+                         [status, changed] { changed(status()); });
     };
     result.pageButtons = [] { return false; };
     result.reverseLandscapeButtons = [] { return false; };

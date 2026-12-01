@@ -615,6 +615,8 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     settingsTitle->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
     readerStyle(settingsTitle, styles::brand(chrome::titleText) + "background:transparent;");
     headingRows->addWidget(settingsTitle, 1);
+    connectionsButton = new ConnectionsCell(heading);
+    headingRows->addWidget(connectionsButton);
     // The close cell sits on the right, as in Text Presets. An open section
     // replaces it with the back cell on the left.
     closeButton = new ui::CellButton(ui::ControlIcon::Close, heading);
@@ -1388,7 +1390,60 @@ void SettingsPanel::buildDebug(QWidget *debugPage)
     // As Restore defaults: the action asks before it closes the book.
     evictBookCacheButton->setCaption(strings::get("settings.asks_first"));
     clearCachesButton->setCaption(strings::get("settings.asks_first"));
+    if (inputs.radioSimulation) {
+        section(debugPage, debugRows, "settingsDebugRadiosHeading",
+                strings::get("debug.section_radios"));
+        radioHostButton = listAction(debugPage, debugRows, "settingsDebugRadioHost",
+                                     strings::get("debug.radio_host"), [] { });
+        slowRadiosOption = settingsOption(debugPage, "settingsDebugSlowRadios",
+                                          strings::get("debug.slow_radios"),
+                                          strings::get("debug.slow_radios_description"));
+        debugRows->addWidget(slowRadiosOption);
+    }
     debugRows->addStretch(1);
+}
+
+void SettingsPanel::setConnectionsShown(bool shown)
+{
+    connectionsShown = shown;
+    // Visible with the close cell, but not beside the back cell.
+    connectionsButton->setVisible(shown && !closeButton->isHidden() && backButton->isHidden());
+}
+
+QString radioHostLabel(SimulatedRadios host)
+{
+    switch (host) {
+    case SimulatedRadios::Kobo4:
+        return strings::get("debug.radio_kobo4");
+    case SimulatedRadios::Kobo4WithoutBluetooth:
+        return strings::get("debug.radio_kobo4_no_bluetooth");
+    case SimulatedRadios::Kobo6:
+        return strings::get("debug.radio_kobo6");
+    case SimulatedRadios::None:
+        break;
+    }
+    return strings::get("debug.radio_none");
+}
+
+void SettingsPanel::showRadioHosts(SimulatedRadios current,
+                                   std::function<void(SimulatedRadios)> chosen)
+{
+    if (sheet)
+        return;
+    auto *choices = openChoiceSheet("settingsDebugRadioHosts", strings::get("debug.radio_host"),
+                                    strings::get("debug.radio_host_description"));
+    const QVector<QPair<SimulatedRadios, const char *>> hosts{
+        { SimulatedRadios::None, "debug.radio_none_description" },
+        { SimulatedRadios::Kobo4, "debug.radio_kobo4_description" },
+        { SimulatedRadios::Kobo4WithoutBluetooth, "debug.radio_kobo4_no_bluetooth_description" },
+        { SimulatedRadios::Kobo6, "debug.radio_kobo6_description" },
+    };
+    if (choices->options().isEmpty())
+        for (const auto &host : hosts)
+            choices->add(QString("settingsDebugRadioHost%1").arg(int(host.first)),
+                         radioHostLabel(host.first), strings::get(host.second));
+    presentChoices(int(current),
+                   [chosen = std::move(chosen)](int index) { chosen(SimulatedRadios(index)); });
 }
 
 void SettingsPanel::buildZen()
@@ -1760,6 +1815,7 @@ int SettingsPanel::fitContent(QSize availableSize)
     optionsColumn->setVisible(!showList);
     backButton->setVisible(sectionShown || theming);
     closeButton->setVisible(!sectionShown || theming);
+    connectionsButton->setVisible(connectionsShown && !sectionShown && !theming);
     settingsTitle->setText(theming ? strings::get("settings.theming")
                                    : sectionShown
                                    ? settingsTabButtons[settingsPages->currentIndex()]
@@ -3291,6 +3347,8 @@ void SettingsPanel::hideEvent(QHideEvent *event)
     dismissSheet();
     if (stylingHidden)
         stylingHidden();
+    if (hidden)
+        hidden();
     stylingSamples.clear();
     ui::Panel::hideEvent(event);
 }

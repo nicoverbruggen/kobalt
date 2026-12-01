@@ -465,15 +465,21 @@ void Reader::prepareSleepImages()
     prepareSleepWallpapers();
 }
 
+kobalt::reader::Connections &Reader::radioConnections()
+{
+    if (!connections)
+        connections = new kobalt::reader::Connections(this, services);
+    return *connections;
+}
+
 void Reader::startDeviceObservers()
 {
     startClock();
     if (services.observeBluetooth)
-        services.observeBluetooth(this, [this](bool enabled) {
-            if (menuBluetooth->active() == enabled)
-                return;
-            menuBluetooth->setActive(enabled);
-            if (topControls->isVisible() && !lifecycleHidden)
+        services.observeBluetooth(this, [this](BluetoothStatus state) {
+            radioConnections().bluetoothChanged(state);
+            if (menuBluetooth->setStatus(state.enabled, state.connected) && topControls->isVisible()
+                && !lifecycleHidden)
                 syncNavigation();
         });
     // With the Wi-Fi power saver, the host's own background requests must not
@@ -482,6 +488,7 @@ void Reader::startDeviceObservers()
         services.holdWifiOff(this, [this] { return !closing && wifiPowerSaverApplies(); });
     if (services.observeWifi)
         services.observeWifi(this, [this](WifiStatus state) {
+            radioConnections().wifiChanged(state);
             wifiConnected = state.connected;
             if (menuWifi->setStatus(state.enabled, state.connected, state.strength)
                 && topControls->isVisible() && !lifecycleHidden)
@@ -1727,6 +1734,9 @@ void Reader::buildSettings(QWidget *parent)
     settingsInputs.brand = services.brand;
     settingsInputs.readerStandbySupported = services.readerStandbySupported;
     settingsInputs.debugProgressAvailable = bool(services.development.simulateProgress);
+    settingsInputs.radioSimulation = services.development.simulatedRadios
+            && services.development.simulateRadios && services.development.slowRadioChanges
+            && services.development.setSlowRadioChanges;
     auto *settings = new kobalt::reader::SettingsPanel(parent, settingsInputs);
     general = settings;
     connectKosyncSchedule(*settings);
@@ -1760,6 +1770,12 @@ void Reader::buildSettings(QWidget *parent)
         textRefresh(sheet);
         raisePopups();
     };
+    auto &radios = radioConnections();
+    radios.attach(settings->connectionsButton);
+    radios.sheetShown = settings->sheetShown;
+    connect(settings->connectionsButton, &QPushButton::clicked, this,
+            [this] { radioConnections().open(this); });
+    settings->hidden = [this] { radioConnections().dismiss(); };
     // A dialog that the panel makes later gets the reader's text, as the
     // widgets built with the window did.
     settings->widgetCreated = [this](QWidget *widget) { prepareNewWidgets(widget); };

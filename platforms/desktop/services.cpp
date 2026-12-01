@@ -1,5 +1,6 @@
 #include "app/reader/views/annotation_exporter.h"
 #include "services.h"
+#include "simulated_radios.h"
 #include "storage/profile_database.h"
 #include "support/main_thread.h"
 #include "support/strings.h"
@@ -191,6 +192,7 @@ ReaderHostServices readerHostServices()
     result.dictionary = [] { return std::make_unique<Dictionary>(); };
     result.keyboard = ui::makeWidgetKeyboard;
     result.presentation = windowPresentation();
+    addSimulatedRadios(result);
     return result;
 }
 } // namespace kobalt::desktop

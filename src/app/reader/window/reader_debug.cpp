@@ -69,6 +69,25 @@ void Reader::buildDebugSettings()
          { settings->debugVersionButton, settings->debugQtButton, settings->debugFirmwareButton,
            settings->debugCoresButton, settings->debugStorageButton })
         connect(fact, &QPushButton::clicked, this, [this] { refreshDebugFacts(); });
+    if (!settings->radioHostButton)
+        return;
+    const auto &development = services.development;
+    const auto showHost = [settings](SimulatedRadios host) {
+        settings->radioHostButton->setCaption(kobalt::reader::radioHostLabel(host).toUpper());
+    };
+    showHost(development.simulatedRadios());
+    connect(settings->radioHostButton, &QPushButton::clicked, this, [this, settings, showHost] {
+        settings->showRadioHosts(services.development.simulatedRadios(),
+                                 [this, settings, showHost](SimulatedRadios host) {
+                                     services.development.simulateRadios(host);
+                                     showHost(host);
+                                     radioConnections().refresh();
+                                     settings->setConnectionsShown(radioConnections().available());
+                                 });
+    });
+    settings->slowRadiosOption->setChecked(development.slowRadioChanges());
+    connect(settings->slowRadiosOption, &QCheckBox::clicked, this,
+            [this](bool on) { services.development.setSlowRadioChanges(on); });
 }
 
 void Reader::showDebugSettings()

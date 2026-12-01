@@ -108,6 +108,7 @@
 #include <QComboBox>
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QDialog>
 #include <QDir>
 #include <QDynamicPropertyChangeEvent>
 #include <QDirIterator>
@@ -6169,8 +6170,10 @@ void checkReadingCards(int preset, bool dark, bool vertical, bool customFont = f
     QVector<QUrl> searches;
     QVector<BrowserMode> browserModes;
     BrowserHandoff browserHandoff;
-    QWidget nativeBrowser;
-    nativeBrowser.setObjectName("N3BrowserView");
+    QDialog nativeBrowser;
+    nativeBrowser.setObjectName("N3Dialog");
+    QWidget nativeBrowserView(&nativeBrowser);
+    nativeBrowserView.setObjectName("N3BrowserView");
     bool simulateBrowser = !vertical && captureDirectory.isEmpty();
     bool browserAvailable = true;
     Fixture fixture(dark, false, false, true, false, false, [&](ReaderHostServices &services) {
@@ -6282,10 +6285,11 @@ void checkReadingCards(int preset, bool dark, bool vertical, bool customFont = f
     QVERIFY(fixture.press("dictionaryMenuWeb"));
     if (std::exchange(simulateBrowser, false)) {
         QTRY_VERIFY(BrowserHandoff::activeFor(reader) && !reader->isVisible());
+        QVERIFY(nativeBrowser.isVisible());
         const auto size = reader->size();
         QResizeEvent orientationChange(size, size.transposed());
         QCoreApplication::sendEvent(reader, &orientationChange);
-        nativeBrowser.hide();
+        QVERIFY(nativeBrowser.close());
         QTRY_VERIFY(reader->isVisible() && dictionary->isVisible());
         QVERIFY(!fixture.visible("dictionaryMenu"));
         QCOMPARE(qobject_cast<QLabel *>(fixture.widget("dictionaryWord"))->text(), words[0]);
@@ -6294,8 +6298,7 @@ void checkReadingCards(int preset, bool dark, bool vertical, bool customFont = f
         QVERIFY(fixture.press("dictionaryPrevious"));
     }
     QVERIFY(fixture.lookupAction("dictionarySearch", "dictionaryMenuWikipedia"));
-    QCOMPARE(browserModes,
-             (QVector<BrowserMode>{ BrowserMode::FullScreen, BrowserMode::FullScreen }));
+    QCOMPARE(browserModes, (QVector<BrowserMode>{ BrowserMode::Modal, BrowserMode::Modal }));
     const auto encoded = QUrl::toPercentEncoding(words[0]);
     QCOMPARE(searches,
              (QVector<QUrl>{

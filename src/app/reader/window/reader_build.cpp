@@ -563,8 +563,7 @@ void Reader::buildReadingPage()
     dictionaryPanel->webSearchRequested = [this](const QUrl &url) {
         if (closing || lifecycleHidden || services.suspended())
             return;
-        if (!services.browserAvailable()
-            || !services.openBrowser(url, this, BrowserMode::FullScreen))
+        if (!services.browserAvailable() || !services.openBrowser(url, this, BrowserMode::Modal))
             showAnnotationError(strings::get("link_panel.browser_unavailable"),
                                 strings::get("dictionary_panel.search_web"),
                                 "dictionaryBrowserError");

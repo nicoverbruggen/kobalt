@@ -165,27 +165,22 @@ qreal inkMiddle(const QFont &font, qreal top, const QString &value)
     return top + ui::interfaceLineAscent(font) + ui::interfaceInkBounds(value, font).center().y();
 }
 
-// The percentage stays on the line's baseline; the icon centres on its digits.
 // `iconFirst` puts the icon on the left.
 void battery(QPainter &painter, const QFont &font, const QColor &ink, const QColor &paper,
-             QPointF leftCentre, int percent, bool charging, bool iconFirst = false)
+             QPointF leftCentre, int percent, SleepStatus status, bool iconFirst = false)
 {
     const auto label = strings::percentage(percent);
     const qreal body = font.pixelSize() * 0.75;
-    const qreal iconWidth = body * int(ui::metrics::panel::batteryBodyWidth)
-            / int(ui::metrics::panel::batteryBodyHeight);
     const qreal gap = font.pixelSize() * 0.35;
     const int labelWidth = ui::interfaceTextWidth(label, font);
     const int height = lineHeight(font);
-    const qreal top = leftCentre.y() - height / 2.0;
     const qreal labelLeft =
             iconFirst ? leftCentre.x() + ui::batteryWidth(body) + gap : leftCentre.x();
     const qreal iconLeft = iconFirst ? leftCentre.x() : leftCentre.x() + labelWidth + gap;
-    text(painter, font, ink, QRectF(labelLeft, top, labelWidth + 2, height), label,
-         Qt::AlignLeft | Qt::AlignTop);
-    const qreal middle = inkMiddle(font, top, label);
-    ui::paintBattery(painter, QRectF(iconLeft, middle - body / 2, iconWidth, body),
-                     percent >= 0 && percent <= 100 ? percent : -1, charging, ink, paper);
+    const QRect labelArea(qRound(labelLeft), qRound(leftCentre.y() - height / 2.0), labelWidth + 2,
+                          height);
+    painter.setFont(font);
+    paintSleepBattery(painter, labelArea, label, iconLeft, body, percent, status, ink, paper);
 }
 
 // Never split a surrogate pair or a combining sequence when shortening metadata.
@@ -352,7 +347,7 @@ void sealStatus(QPainter &painter, const QFont &font, const QColor &ink, const Q
     const qreal top = baseline.y() - ui::interfaceLineAscent(plain);
     battery(painter, plain, ink, paper,
             QPointF(baseline.x() - width / 2, top + lineHeight(plain) / 2.0), content.battery,
-            true);
+            content.status);
 }
 
 // The seal sits in a corner of the reader's choice, lower right by default.
@@ -501,7 +496,7 @@ void paintPill(QPainter &painter, const Frame &frame, const Content &content, co
         rule(x);
         x += gap;
         battery(painter, font, colors.ink, colors.paper, QPointF(x, top + height / 2.0),
-                content.battery, true);
+                content.battery, content.status);
     }
 }
 
@@ -691,7 +686,7 @@ void paintWidgets(QPainter &painter, const Frame &frame, const Content &content,
         const qreal middle = inkMiddle(state, word.top(), content.word());
         const qreal left = word.right() - batteryWidth(level, content.battery);
         battery(painter, level, colors.ink, background, QPointF(left, middle), content.battery,
-                true);
+                content.status);
     }
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
@@ -978,7 +973,7 @@ void paintRing(QPainter &painter, const Frame &frame, const Content &content, QS
         battery(painter, detail, colors.ink, colors.paper,
                 QPointF(frame.box.center().x() - width / 2,
                         frame.bottom(7) - lineHeight(detail) / 2.0),
-                content.battery, true);
+                content.battery, content.status);
     }
 }
 
@@ -1047,7 +1042,7 @@ void paintFramed(QPainter &painter, const Frame &frame, const Content &content, 
         const qreal width = batteryWidth(detail, content.battery);
         battery(painter, detail, colors.ink, colors.paper,
                 QPointF(frame.box.center().x() - width / 2, layout.battery.center().y()),
-                content.battery, true);
+                content.battery, content.status);
     }
 }
 
@@ -1145,7 +1140,7 @@ void paintLines(QPainter &painter, const Frame &frame, const Content &content, Q
         const QFont plain = mono(2.4 * frame.u, 0);
         const qreal battWidth = batteryWidth(plain, content.battery);
         battery(painter, plain, colors.ink, colors.paper, QPointF(end - battWidth, middle),
-                content.battery, true);
+                content.battery, content.status);
         end -= battWidth + 2 * frame.u;
     }
     painter.fillRect(QRectF(x, middle - 0.125 * frame.u, qMax<qreal>(0, end - x), 0.25 * frame.u),

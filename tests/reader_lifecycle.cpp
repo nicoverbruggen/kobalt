@@ -28,6 +28,7 @@
 #include "ui/dialogs/modals.h"
 #include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
+#include "ui/style/private_text.h"
 #include "ui/style/scale.h"
 #include "app/reader/views/reading_page.h"
 #include "render/page_content.h"
@@ -6113,18 +6114,20 @@ private slots:
             QImage page(size, QImage::Format_RGB32);
             page.fill(QColor(150, 150, 150));
             const auto paint = [&](const QImage &background, reader::SleepStatus status, bool dim,
-                                   int percent = 42) {
+                                   int percent = 42, int battery = 67) {
                 return reader::sleepScreenImage(background, "42% read", "3 h 37 min to go", dark,
-                                                67, status, dim, tile, percent);
+                                                battery, status, dim, tile, percent);
             };
             const auto area = reader::sleepScreenCardRect(size, true, tile);
             const auto sleeping = paint(page, reader::SleepStatus::Sleeping, true);
             const auto charging = paint(page, reader::SleepStatus::Charging, true);
+            const auto charged = paint(page, reader::SleepStatus::Charged, true, 42, 100);
             const auto poweredOff = paint(page, reader::SleepStatus::PoweredOff, true);
             if (tile == sleep::Tile::None) {
                 QVERIFY(area.isEmpty());
                 QVERIFY(sleeping != page);
                 QCOMPARE(charging, sleeping);
+                QCOMPARE(charged, sleeping);
                 QCOMPARE(poweredOff, sleeping);
                 QCOMPARE(paint(page, reader::SleepStatus::Sleeping, false), page);
                 continue;
@@ -6139,6 +6142,16 @@ private slots:
                 QCOMPARE(sleeping.pixelColor(outline), ui::themeColors(dark).ink);
                 QCOMPARE(charging.pixelColor(fill), ui::themeColors(dark).sleepPaper);
                 QCOMPARE(poweredOff.pixelColor(fill), ui::themeColors(true).paper);
+
+                const int captionTop = ui::metrics::sleep::ribbonTop;
+                const int captionHeight =
+                        ui::interfaceLineHeight(ui::captionFont(ui::metrics::sleep::captionText));
+                const QRect aboveCaption(area.left(), area.top(), area.width(), captionTop);
+                const QRect belowCaption = area.adjusted(0, captionTop + captionHeight, 0, 0);
+                QVERIFY(charging.copy(aboveCaption) != sleeping.copy(aboveCaption));
+                QVERIFY(charged.copy(aboveCaption) != sleeping.copy(aboveCaption));
+                QCOMPARE(charging.copy(belowCaption), sleeping.copy(belowCaption));
+                QCOMPARE(charged.copy(belowCaption), sleeping.copy(belowCaption));
             }
             // A battery update refreshes only the tile's area, so nothing outside it may change.
             for (int y = 0; y < size.height(); ++y) {
@@ -6152,6 +6165,7 @@ private slots:
             // same pixels as painting the new status once.
             QCOMPARE(paint(charging, reader::SleepStatus::Sleeping, false), sleeping);
             QCOMPARE(paint(sleeping, reader::SleepStatus::Charging, false), charging);
+            QCOMPARE(paint(charging, reader::SleepStatus::Charged, false, 42, 100), charged);
             if (tile == sleep::Tile::Card)
                 QCOMPARE(paint(page, reader::SleepStatus::Sleeping, true, 90), sleeping);
             else
@@ -6169,6 +6183,7 @@ private slots:
                                 .arg(size.width() > size.height() ? "landscape" : "portrait");
                 QVERIFY(sleeping.save(name + "-sleeping.png"));
                 QVERIFY(charging.save(name + "-charging.png"));
+                QVERIFY(charged.save(name + "-charged.png"));
                 QVERIFY(poweredOff.save(name + "-powered-off.png"));
             }
         }
@@ -6301,6 +6316,8 @@ private slots:
             };
             const auto sleeping = paint(reader::SleepStatus::Sleeping, &underlay);
             const auto charging = paint(reader::SleepStatus::Charging);
+            const auto charged =
+                    reader::sleepDesignImage(backdrop, shot, 100, reader::SleepStatus::Charged);
             const auto poweredOff = paint(reader::SleepStatus::PoweredOff);
             QVERIFY(sleeping != backdrop);
             QVERIFY(sleeping != charging);
@@ -6336,6 +6353,9 @@ private slots:
             QVERIFY(!refreshed.isEmpty());
             QVERIFY(region.boundingRect() == refreshed);
             QCOMPARE(repainted, charging);
+            reader::repaintSleepStatus(repainted, underlay, shot, 100,
+                                       reader::SleepStatus::Charged);
+            QCOMPARE(repainted, charged);
             reader::repaintSleepStatus(repainted, underlay, shot, 67,
                                        reader::SleepStatus::Sleeping);
             QCOMPARE(repainted, sleeping);

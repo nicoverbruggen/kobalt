@@ -101,22 +101,14 @@ Battery sleepBattery(int percent)
     return battery;
 }
 
-// Paints the line from left, centered in a line of the given height.
-void paintSleepBattery(QPainter &painter, const Battery &battery, int left, int top, int height,
-                       const Content &content, const QColor &ink, const QColor &paper)
+void paintTileBattery(QPainter &painter, const Battery &battery, int left, int top, int height,
+                      const Content &content, const QColor &ink, const QColor &paper)
 {
-    const int iconLeft = left + battery.textWidth + battery.gap;
-    const bool valid = content.batteryPercent >= 0 && content.batteryPercent <= 100;
-    ui::paintBattery(painter,
-                     QRectF(iconLeft, top + (height - battery.body) / 2.0,
-                            battery.body * int(ui::metrics::panel::batteryBodyWidth)
-                                    / int(ui::metrics::panel::batteryBodyHeight),
-                            battery.body),
-                     valid ? content.batteryPercent : -1, content.status == SleepStatus::Charging,
-                     ink, paper);
     const QFont previous = painter.font();
     painter.setFont(battery.font);
-    ui::drawInterfaceText(painter, QRect(left, top, battery.textWidth, height), battery.text);
+    paintSleepBattery(painter, QRect(left, top, battery.textWidth, height), battery.text,
+                      left + battery.textWidth + battery.gap, battery.body, content.batteryPercent,
+                      content.status, ink, paper);
     painter.setFont(previous);
 }
 
@@ -138,8 +130,8 @@ void paintCard(QPainter &painter, const QRect &card, const Content &content, con
     int batterySpace = 0;
     if (content.showsBattery()) {
         const auto battery = sleepBattery(content.batteryPercent);
-        paintSleepBattery(painter, battery, left + width - battery.width(), top, titleHeight,
-                          content, ink, paper);
+        paintTileBattery(painter, battery, left + width - battery.width(), top, titleHeight,
+                         content, ink, paper);
         batterySpace = battery.width() + battery.gap;
     }
     const int titleWidth = qMax(0, width - batterySpace);
@@ -220,6 +212,12 @@ void paintBookmark(QPainter &painter, const QRect &ribbon, const Content &conten
     };
     painter.setPen(QPen(ink, int(sleepMetrics::border)));
     int y = ribbon.top() + int(sleepMetrics::ribbonTop);
+    if (content.showsBattery()) {
+        const auto battery = sleepBattery(content.batteryPercent);
+        const int batteryTop = y - lines.batteryHeight - int(sleepMetrics::ribbonGap);
+        paintTileBattery(painter, battery, ribbon.left() + (ribbon.width() - battery.width()) / 2,
+                         batteryTop, lines.batteryHeight, content, ink, fill);
+    }
     centered(sleepStatusText(content.status).toUpper(), lines.caption, y, lines.captionHeight);
     y += lines.captionHeight + int(sleepMetrics::ribbonGap);
     const int rule = qMin(int(sleepMetrics::ribbonRule), width);
@@ -235,14 +233,28 @@ void paintBookmark(QPainter &painter, const QRect &ribbon, const Content &conten
     y += lines.figureHeight + int(sleepMetrics::ribbonGap) / 2;
     if (!content.remaining.isEmpty())
         centered(content.remaining, lines.detail, y, lines.detailHeight);
-    y += lines.detailHeight + int(sleepMetrics::ribbonGap);
-    if (content.showsBattery()) {
-        const auto battery = sleepBattery(content.batteryPercent);
-        paintSleepBattery(painter, battery, ribbon.left() + (ribbon.width() - battery.width()) / 2,
-                          y, lines.batteryHeight, content, ink, fill);
-    }
 }
 } // namespace
+
+void paintSleepBattery(QPainter &painter, const QRect &labelArea, const QString &label,
+                       qreal iconLeft, qreal bodyHeight, int percent, SleepStatus status,
+                       const QColor &ink, const QColor &paper)
+{
+    const qreal middle = labelArea.top() + labelArea.height() / 2.0;
+    const qreal bodyWidth = bodyHeight * int(ui::metrics::panel::batteryBodyWidth)
+            / int(ui::metrics::panel::batteryBodyHeight);
+    const bool valid = percent >= 0 && percent <= 100;
+    ui::paintBattery(painter, QRectF(iconLeft, middle - bodyHeight / 2.0, bodyWidth, bodyHeight),
+                     valid ? percent : -1, status == SleepStatus::Charging, ink, paper);
+
+    painter.setPen(ink);
+    if (ui::needsPrivateText(label, painter.font())) {
+        ui::drawOpticalPrivateText(painter, labelArea, label);
+    } else {
+        const QRectF bounds = ui::interfaceInkBounds(label, painter.font());
+        painter.drawText(QPointF(labelArea.left(), middle - bounds.center().y()), label);
+    }
+}
 
 QString sleepStatusText(SleepStatus status)
 {

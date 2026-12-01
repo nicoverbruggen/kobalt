@@ -14,6 +14,10 @@ namespace kobalt::reader {
 bool sleepViewNeedsImageCleanup(QWidget &view, bool colorDisplay);
 enum class SleepStatus { Sleeping, Charging, Charged, PoweredOff };
 QString sleepStatusText(SleepStatus status);
+// Draw a percentage and icon on the same vertical center. The painter holds the label font.
+void paintSleepBattery(QPainter &painter, const QRect &labelArea, const QString &label,
+                       qreal iconLeft, qreal bodyHeight, int percent, SleepStatus status,
+                       const QColor &ink, const QColor &paper);
 // Keep inverted portrait; fit landscape backdrops into upright portrait without
 // changing the reading page.
 void portraitSleepSnapshot(sleep::Snapshot &snapshot);

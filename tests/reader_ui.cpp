@@ -4,6 +4,7 @@
 #include "render/page_turn_paint.h"
 #include "reading/page_navigation.h"
 #include "ui/input/tap_filter.h"
+#include "ui/panel_timing.h"
 #include "support/paint_regions.h"
 #include "ui/controls/keyboard.h"
 #include <QLineEdit>
@@ -5320,6 +5321,8 @@ private slots:
     void connectionsBusyState()
     {
         QList<QPair<QByteArray, bool>> switches;
+        bool bluetoothPaintFinished = false;
+        bool bluetoothPaintFinishedAtSwitch = false;
         bool accept = true;
         RadioCapabilities capabilities{ true, true, true };
         ReaderHostServices services;
@@ -5329,6 +5332,7 @@ private slots:
             return accept;
         };
         services.setBluetooth = [&](bool on) {
+            bluetoothPaintFinishedAtSwitch = bluetoothPaintFinished;
             switches.append({ "bluetooth", on });
             return accept;
         };
@@ -5362,12 +5366,6 @@ private slots:
             QVERIFY(wifiRow && bluetoothRow);
             QCoreApplication::processEvents();
         };
-        // The host call waits for the busy rows to paint, in a queued call.
-        const auto tap = [](QWidget *row) {
-            QTest::mouseClick(row, Qt::LeftButton);
-            QCoreApplication::processEvents();
-        };
-
         // The header cell draws each radio off, on without a network or
         // device, and connected differently.
         reader::ConnectionsCell cell(&window);
@@ -5405,14 +5403,16 @@ private slots:
         QTest::mouseClick(bluetoothRow, Qt::LeftButton);
         QVERIFY(switches.isEmpty());
         QVERIFY(bluetoothRow->busy() && wifiRow->busy());
-        QCoreApplication::processEvents();
-        QCOMPARE(switches, (QList<QPair<QByteArray, bool>>{ { "bluetooth", true } }));
+        ui::afterNextPaint(bluetoothRow, [&] { bluetoothPaintFinished = true; });
+        QTRY_COMPARE(switches, (QList<QPair<QByteArray, bool>>{ { "bluetooth", true } }));
+        QVERIFY(bluetoothPaintFinishedAtSwitch);
         QVERIFY(bluetoothRow->busy() && wifiRow->busy());
         QVERIFY(bluetoothRow->isChecked() && wifiRow->isChecked());
         QCOMPARE(wifiRow->descriptionText(), strings::get("connections.turning_on"));
         // A tap on a busy row starts nothing.
-        tap(bluetoothRow);
-        tap(wifiRow);
+        QTest::mouseClick(bluetoothRow, Qt::LeftButton);
+        QTest::mouseClick(wifiRow, Qt::LeftButton);
+        QCoreApplication::processEvents();
         QCOMPARE(switches.size(), 1);
         reported(true, false);
         QVERIFY(!wifiRow->busy() && wifiRow->isChecked());
@@ -5425,19 +5425,19 @@ private slots:
         // Wi-Fi off leaves Bluetooth alone. A change that the host never
         // reports ends at the deadline and shows the reported state.
         switches.clear();
-        tap(wifiRow);
-        QCOMPARE(switches, (QList<QPair<QByteArray, bool>>{ { "wifi", false } }));
+        QTest::mouseClick(wifiRow, Qt::LeftButton);
+        QTRY_COMPARE(switches, (QList<QPair<QByteArray, bool>>{ { "wifi", false } }));
         QVERIFY(wifiRow->busy() && !wifiRow->isChecked() && !bluetoothRow->busy());
         QTRY_VERIFY(!wifiRow->busy());
         QVERIFY(wifiRow->isChecked());
 
         // A switch that the host refuses ends at once.
         accept = false;
-        tap(wifiRow);
-        QVERIFY(!wifiRow->busy() && wifiRow->isChecked());
+        QTest::mouseClick(wifiRow, Qt::LeftButton);
+        QTRY_VERIFY(!wifiRow->busy() && wifiRow->isChecked());
         reported(false, false);
-        tap(bluetoothRow);
-        QVERIFY(!bluetoothRow->busy() && !bluetoothRow->isChecked());
+        QTest::mouseClick(bluetoothRow, Qt::LeftButton);
+        QTRY_VERIFY(!bluetoothRow->busy() && !bluetoothRow->isChecked());
         QVERIFY(!wifiRow->busy() && !wifiRow->isChecked());
         accept = true;
 
@@ -5448,8 +5448,8 @@ private slots:
         openSheet();
         QCOMPARE(bluetoothRow->descriptionText(), strings::get("common.off"));
         switches.clear();
-        tap(bluetoothRow);
-        QCOMPARE(switches, (QList<QPair<QByteArray, bool>>{ { "bluetooth", true } }));
+        QTest::mouseClick(bluetoothRow, Qt::LeftButton);
+        QTRY_COMPARE(switches, (QList<QPair<QByteArray, bool>>{ { "bluetooth", true } }));
         QVERIFY(bluetoothRow->busy() && !wifiRow->busy() && !wifiRow->isChecked());
 
         // Without Bluetooth the sheet has only the Wi-Fi row.

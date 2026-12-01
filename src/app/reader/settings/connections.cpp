@@ -291,10 +291,9 @@ void Connections::switchBluetooth(bool on)
 
 void Connections::afterBusyShown(std::function<void()> call)
 {
-    // The host can wait on the GUI thread while it switches a radio, and the
-    // tapped row paints nothing until its click handler returns. Paint the
-    // busy rows from a queued call first, so they are on screen during that
-    // wait.
+    // Let the click handler return before painting the busy rows. Queue the
+    // switch separately so any work Qt posted while painting can run before
+    // the host waits on the GUI thread.
     qt::invoke(
             this,
             [this, call = std::move(call)] {
@@ -302,7 +301,7 @@ void Connections::afterBusyShown(std::function<void()> call)
                     if (row && row->isVisible())
                         row->repaint();
                 }
-                call();
+                qt::invoke(this, std::move(call), Qt::QueuedConnection);
             },
             Qt::QueuedConnection);
 }

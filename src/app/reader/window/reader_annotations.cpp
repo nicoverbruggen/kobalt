@@ -490,9 +490,11 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
         rows->activate();
         card->fitToWidth(cardWidth);
     }
+    const bool preferBelow = selectionMenu
+            || (menu == AnnotationMenu::PageActions && annotationDraft->geometry().vertical);
     annotationPopover->anchorTo(anchor,
-                                selectionMenu ? ui::ModalOverlay::AnchorSide::Below
-                                              : ui::ModalOverlay::AnchorSide::Above);
+                                preferBelow ? ui::ModalOverlay::AnchorSide::Below
+                                            : ui::ModalOverlay::AnchorSide::Above);
     syncPopoverExclusions();
     for (auto *widget : annotationPopover->findChildren<QWidget *>()) {
         widget->setPalette(palette());
@@ -599,10 +601,10 @@ bool Reader::toggleAnnotationPageActions()
         annotationPopover->hide();
         return true;
     }
-    // Keep the pointer aligned with the handle and the card above the word.
-    const auto &rectangles = annotationDraft->geometry().rectangles;
-    if (!rectangles.isEmpty())
-        anchor.setTop(qMin(anchor.top(), rectangles.last().top() + page->topHeight()));
+    // Keep the card above horizontal text. A vertical rectangle can span the whole column.
+    const auto &geometry = annotationDraft->geometry();
+    if (!geometry.vertical && !geometry.rectangles.isEmpty())
+        anchor.setTop(qMin(anchor.top(), geometry.rectangles.last().top() + page->topHeight()));
     QVector<AnnotationAction> actions{
         { "annotationAdjustSelection", ui::ControlIcon::ExtendSelection,
           strings::get("annotations.adjust_selection"), [this] { annotationPopover->hide(); } }
@@ -618,8 +620,8 @@ bool Reader::toggleAnnotationPageActions()
                          rtl ? ui::ControlIcon::Next : ui::ControlIcon::Previous,
                          strings::get("annotations.end_on_previous_page"),
                          [this] { moveAnnotationEndToAdjacentPage(-1); } });
-    annotationActionsFor(actions, anchor.translated(page->mapTo(this, QPoint())),
-                         AnnotationMenu::PageActions);
+    const QPoint offset = page->mapTo(this, QPoint()) - annotationPopover->pos();
+    annotationActionsFor(actions, anchor.translated(offset), AnnotationMenu::PageActions);
     return true;
 }
 

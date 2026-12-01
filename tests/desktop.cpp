@@ -5981,22 +5981,41 @@ void checkAnnotationPageEndMenu(int preset, bool dark, bool vertical = false,
                 > page->annotationHandleRect(true).width());
     const auto grip = page->annotationHandleRect(false).center();
     if (vertical) {
-        // The left side of the light arrow contains its upper diagonal stroke.
+        // The left side contains the arrow's upper diagonal stroke.
         const auto dot = page->grab(page->annotationHandleRect(false)).toImage();
         const auto center = dot.rect().center();
         const int offset = qRound(ui::px(5) * dot.devicePixelRatio());
-        QVERIFY(qGray(dot.pixel(center + QPoint(-offset, -offset)))
-                > qGray(dot.pixel(center + QPoint(offset, -offset))));
+        const auto left = qGray(dot.pixel(center + QPoint(-offset, -offset)));
+        const auto right = qGray(dot.pixel(center + QPoint(offset, -offset)));
+        QVERIFY(dark ? left < right : left > right);
     }
     const auto name = screenshotVariant(preset, dark);
-    QVERIFY(capture(fixture, name + "-annotation-page-end"));
+    const auto checkVerticalPopup = [&](const QRect &gripRect) {
+        auto *popup = static_cast<ui::ModalOverlay *>(fixture.widget("annotationPopover"));
+        auto *reader = fixture.window.readerWindow();
+        const auto anchor =
+                gripRect.translated(page->mapTo(reader, QPoint()) - popup->mapTo(reader, QPoint()));
+        const auto card = popup->card()->geometry();
+        const int gap = ui::px(16);
+        const int below = anchor.bottom() + gap;
+        if (below + card.height() <= popup->height() - ui::px(24))
+            QCOMPARE(card.top(), below);
+        else
+            QCOMPARE(card.top(), anchor.top() - card.height() - gap);
+    };
+    if (!vertical)
+        QVERIFY(capture(fixture, name + "-annotation-page-end"));
     QVERIFY(fixture.click(page, grip));
     QTRY_VERIFY(fixture.visible("annotationExtendNextPage"));
     QVERIFY(fixture.visible("annotationAdjustSelection"));
     QVERIFY(!fixture.visible("annotationEndOnPreviousPage"));
     QVERIFY(!fixture.visible("annotationSave"));
     QCOMPARE(fixture.state().value("page").toInt(), origin);
-    QVERIFY(capture(fixture, name + "-annotation-page-extend"));
+    if (vertical)
+        checkVerticalPopup(page->annotationHandleRect(false));
+    QVERIFY(capture(
+            fixture,
+            name + (vertical ? "-annotation-page-extend-vertical" : "-annotation-page-extend")));
 
     QVERIFY(fixture.press("annotationAdjustSelection"));
     QTRY_VERIFY(!fixture.visible("annotationPopover"));
@@ -6039,13 +6058,18 @@ void checkAnnotationPageEndMenu(int preset, bool dark, bool vertical = false,
         QCOMPARE(page->annotationHandleTapRegion().boundingRect().width(), 2 * radius + 1);
         QCOMPARE(page->annotationHandleHitRegion().boundingRect().width(), 2 * hitRadius + 1);
     }
-    QVERIFY(capture(fixture, name + "-annotation-page-continued"));
+    if (!vertical)
+        QVERIFY(capture(fixture, name + "-annotation-page-continued"));
     QVERIFY(fixture.click(page, nextGrip.center()));
     QTRY_VERIFY(fixture.visible("annotationEndOnPreviousPage"));
     QVERIFY(fixture.visible("annotationAdjustSelection"));
     QVERIFY(!fixture.visible("annotationExtendNextPage"));
     QCOMPARE(fixture.state().value("page").toInt(), origin + 1);
-    QVERIFY(capture(fixture, name + "-annotation-page-return"));
+    if (vertical)
+        checkVerticalPopup(nextGrip);
+    QVERIFY(capture(
+            fixture,
+            name + (vertical ? "-annotation-page-return-vertical" : "-annotation-page-return")));
     QVERIFY(fixture.press("annotationAdjustSelection"));
     QTRY_VERIFY(!fixture.visible("annotationPopover"));
     QCOMPARE(page->annotationHandleRect(false), nextGrip);
@@ -22203,6 +22227,15 @@ private slots:
         QFETCH(int, preset);
         QFETCH(bool, dark);
         checkAnnotationPageEndMenu(preset, dark);
+    }
+
+    void annotationPageEndVertical_data() { screenshotVariants(); }
+
+    void annotationPageEndVertical()
+    {
+        QFETCH(int, preset);
+        QFETCH(bool, dark);
+        checkAnnotationPageEndMenu(preset, dark, true);
     }
 
     void androidBrightness_data() { screenshotVariants(); }

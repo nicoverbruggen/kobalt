@@ -176,20 +176,21 @@ void Reader::paintAnnotationDraft()
 {
     page->annotate(annotationDraft->geometry().rectangles, savedHighlightRects, {},
                    annotationDraft->geometry().vertical);
-    page->setAnnotationHandles(annotationDraft->geometry());
+    requestAnnotationPageEdges();
+    page->setAnnotationHandles(annotationDraft->geometry(), annotationPageEndArrow());
     syncPopoverExclusions();
 }
 
 void Reader::syncPopoverExclusions()
 {
-    // Handles keep their full press area outside the card. Over the card only
-    // the drawn dots pass presses on, so the card's controls stay usable.
+    // Handles keep their full drag area outside the card. Over the card only
+    // the smaller tap targets pass presses through, so the card stays usable.
     const QPoint offset = page->mapTo(this, QPoint()) - annotationPopover->pos();
     auto *card = annotationPopover->card();
     const QRegion cardArea(QRect(card->mapTo(annotationPopover, QPoint()), card->size()));
     annotationPopover->setInputExclusions(
             page->annotationHandleHitRegion().translated(offset).subtracted(cardArea)
-            | page->annotationHandleDotRegion().translated(offset));
+            | page->annotationHandleTapRegion().translated(offset));
 }
 
 void Reader::buildAnnotations()
@@ -249,7 +250,7 @@ void Reader::leaveAnnotations(bool notice)
     annotationStyle = annotationSelectedStyle;
     annotationColorChosen = annotationStyleChosen = false;
     annotationActionAnchor = {};
-    annotationShowActionsPending = false;
+    annotationShowActionsPending = annotationPageActionFailed = false;
     syncMarkupRequest();
     // Discarding a selection clears draft geometry and restores any saved range
     // hidden by editing. Ordinary dismissal keeps the resolved saved marks.
@@ -304,7 +305,7 @@ void Reader::showAnnotationModeNotice()
 }
 
 void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRect anchor,
-                                  bool compactActions, const QString &paletteColor,
+                                  AnnotationMenu menu, const QString &paletteColor,
                                   std::function<void(QString)> colorChanged,
                                   const QString &selectedStyle,
                                   std::function<void(QString)> styleChanged, const QString &note)
@@ -312,6 +313,7 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
     annotationReopen.stop();
     paintAnnotationDraft();
     annotationPopover->hide();
+    annotationMenu = menu;
     auto *card = annotationPopover->card();
     auto *rows = card->rows();
     while (auto *item = rows->takeAt(0)) {
@@ -324,9 +326,13 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
         }
         delete item;
     }
-    if (highlights->error() == "overlap" && !annotationDraft->range().start.isEmpty())
+    const bool selectionMenu = menu == AnnotationMenu::Selection;
+    if (selectionMenu && std::exchange(annotationPageActionFailed, false))
+        card->message(strings::get("annotations.page_action_failed"), "annotationPageActionFailed");
+    if (selectionMenu && highlights->error() == "overlap"
+        && !annotationDraft->range().start.isEmpty())
         card->message(strings::get("annotations.overlap"), "annotationOverlap");
-    if (!highlights->writable() && !highlights->error().isEmpty())
+    if (selectionMenu && !highlights->writable() && !highlights->error().isEmpty())
         card->message(strings::get("annotations.load_failed"), "annotationLoadError");
     int desiredWidth = metrics::links::popupWidth;
     // The choices have no section captions, so that the card covers less of
@@ -372,7 +378,7 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
         desiredWidth = qMax(desiredWidth, ui::px(700));
     }
     auto menuActions = actions;
-    if (!annotationDraft->range().start.isEmpty()) {
+    if (selectionMenu && !annotationDraft->range().start.isEmpty()) {
         // While a saved highlight is adjusted, this drops the changes and
         // keeps the saved highlight, as Discard does in the Color step.
         const bool adjusting = !annotationDraft->editingId().isEmpty();
@@ -382,7 +388,7 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
                   strings::get(adjusting ? "annotations.discard" : "annotations.cancel_selection"),
                   [this] { clearAnnotationDraft(); } });
     }
-    if (compactActions && annotationMode && minimalAnnotationMode() && !quickAnnotations()) {
+    if (selectionMenu && annotationMode && minimalAnnotationMode() && !quickAnnotations()) {
         menuActions.append({ "annotationCloseMode", ui::ControlIcon::Close,
                              strings::get("annotations.close"), [this] { leaveAnnotations(); } });
     }
@@ -394,7 +400,7 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
                            / qMax(1, int(menuActions.size())),
                    int(metrics::links::actionHeight));
     // Load failures can open this menu with no actions: then there is no strip.
-    const bool compact = compactActions && !menuActions.isEmpty() && menuActions.size() <= 6;
+    const bool compact = selectionMenu && !menuActions.isEmpty() && menuActions.size() <= 6;
     QGridLayout *buttons = nullptr;
     int columns = menuActions.size();
     if (compact) {
@@ -484,7 +490,9 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
         rows->activate();
         card->fitToWidth(cardWidth);
     }
-    annotationPopover->anchorTo(anchor);
+    annotationPopover->anchorTo(anchor,
+                                selectionMenu ? ui::ModalOverlay::AnchorSide::Below
+                                              : ui::ModalOverlay::AnchorSide::Above);
     syncPopoverExclusions();
     for (auto *widget : annotationPopover->findChildren<QWidget *>()) {
         widget->setPalette(palette());
@@ -509,7 +517,7 @@ void Reader::clearAnnotationDraft()
     annotationColorChosen = annotationStyleChosen = false;
     annotationColor = annotationSelectedColor;
     annotationStyle = annotationSelectedStyle;
-    annotationShowActionsPending = false;
+    annotationShowActionsPending = annotationPageActionFailed = false;
     annotationActionAnchor = {};
     page->annotate({}, savedHighlightRects);
     annotationPopover->hide();
@@ -526,6 +534,110 @@ void Reader::annotationTap(QPoint point)
         return;
     dismissLookup(true);
     showAnnotationActions();
+}
+
+void Reader::requestAnnotationPageEdges()
+{
+    const auto &viewport = annotationDraft->viewport();
+    if (!annotationMode || session->busy() || lifecycleHidden || closing || services.suspended()
+        || !annotationDraft->geometry().end.visible || viewport.isEmpty()
+        || annotationPageEdgesFrame == viewport)
+        return;
+    annotationPageEdgesFrame = viewport;
+    annotationPageEdges = {};
+    QPointer<Reader> guard(this);
+    session->annotationPageEdges([guard, viewport](AnnotationPageEdges edges) {
+        if (!guard || guard->annotationPageEdgesFrame != viewport
+            || guard->annotationViewportKey() != viewport)
+            return;
+        if (guard->session->busy()) {
+            guard->annotationPageEdgesFrame.clear();
+            return;
+        }
+        guard->annotationPageEdges = std::move(edges);
+        guard->page->setAnnotationHandles(guard->annotationDraft->geometry(),
+                                          guard->annotationPageEndArrow());
+        guard->syncPopoverExclusions();
+    });
+}
+
+bool Reader::annotationPageActionsAvailable() const
+{
+    return annotationMode && !annotationSaving && !session->busy() && !lifecycleHidden && !closing
+            && !services.suspended() && annotationDraft->geometry().end.visible
+            && annotationPageEdgesFrame == annotationDraft->viewport();
+}
+
+Qt::ArrowType Reader::annotationPageEndArrow() const
+{
+    if (!annotationPageActionsAvailable() || !annotationPageEdges.continuesAfter)
+        return Qt::NoArrow;
+    const auto &last = annotationPageEdges.last;
+    const auto &chosenEnd = annotationDraft->range().chosenEnd;
+    const QString end = annotationDraft->end();
+    if (chosenEnd != last.end && end != last.end
+        && (last.endAfterPunctuation.isEmpty() || end != last.endAfterPunctuation))
+        return Qt::NoArrow;
+    return session->state().value("page_progression_rtl").toBool() ? Qt::LeftArrow : Qt::RightArrow;
+}
+
+bool Reader::canEndAnnotationOnPreviousPage() const
+{
+    return annotationPageActionsAvailable() && annotationPageEdges.continuesBefore
+            && !annotationDraft->geometry().start.visible;
+}
+
+bool Reader::toggleAnnotationPageActions()
+{
+    const auto arrow = annotationPageEndArrow();
+    const bool canEndOnPreviousPage = canEndAnnotationOnPreviousPage();
+    auto anchor = page->annotationHandleRect(false);
+    if ((arrow == Qt::NoArrow && !canEndOnPreviousPage) || anchor.isEmpty()
+        || annotationDrag.active())
+        return false;
+    if (annotationMenu == AnnotationMenu::PageActions && annotationPopover->isVisible()) {
+        annotationPopover->hide();
+        return true;
+    }
+    // Keep the pointer aligned with the handle and the card above the word.
+    const auto &rectangles = annotationDraft->geometry().rectangles;
+    if (!rectangles.isEmpty())
+        anchor.setTop(qMin(anchor.top(), rectangles.last().top() + page->topHeight()));
+    QVector<AnnotationAction> actions{
+        { "annotationAdjustSelection", ui::ControlIcon::ExtendSelection,
+          strings::get("annotations.adjust_selection"), [this] { annotationPopover->hide(); } }
+    };
+    const bool rtl = session->state().value("page_progression_rtl").toBool();
+    if (arrow != Qt::NoArrow)
+        actions.append({ "annotationExtendNextPage",
+                         rtl ? ui::ControlIcon::Previous : ui::ControlIcon::Next,
+                         strings::get("annotations.extend_next_page"),
+                         [this] { moveAnnotationEndToAdjacentPage(1); } });
+    if (canEndOnPreviousPage)
+        actions.append({ "annotationEndOnPreviousPage",
+                         rtl ? ui::ControlIcon::Next : ui::ControlIcon::Previous,
+                         strings::get("annotations.end_on_previous_page"),
+                         [this] { moveAnnotationEndToAdjacentPage(-1); } });
+    annotationActionsFor(actions, anchor.translated(page->mapTo(this, QPoint())),
+                         AnnotationMenu::PageActions);
+    return true;
+}
+
+void Reader::moveAnnotationEndToAdjacentPage(int direction)
+{
+    const bool available = direction > 0 ? annotationPageEndArrow() != Qt::NoArrow
+                                         : canEndAnnotationOnPreviousPage();
+    if (!available || annotationDrag.active())
+        return;
+    annotationPopover->hide();
+    annotationDraft->invalidate();
+    annotationDrag.begin(AnnotationDrag::Boundary::End, {});
+    annotationDrag.released = true;
+    annotationDrag.pageAction = true;
+    if (!turnAnnotationDrag(direction)) {
+        annotationDrag.end();
+        showAnnotationActions();
+    }
 }
 
 bool Reader::beginAnnotationDrag(QPoint point, int boundary)
@@ -566,7 +678,6 @@ void Reader::loadAnnotationDragEdges()
             || !guard->annotationDrag.active())
             return;
         guard->annotationDrag.loadingEdges = false;
-        guard->annotationDrag.edges = edges;
         const int direction = std::exchange(guard->annotationDrag.turn, 0);
         guard->annotationDrag.requestPending = false;
         if (edges.first.text.isEmpty() || edges.last.text.isEmpty()) {
@@ -574,13 +685,16 @@ void Reader::loadAnnotationDragEdges()
             return;
         }
         if (!direction) {
+            guard->annotationDrag.edges = std::move(edges);
             guard->requestAnnotationDrag();
             return;
         }
+        const auto token = direction > 0 ? edges.first : edges.last;
+        guard->annotationPageEdgesFrame = guard->annotationDraft->viewport();
+        guard->annotationPageEdges = std::move(edges);
         // Complete this gesture at the adjacent page boundary. Further movement
         // belongs to the old press until the user releases and grabs a handle again.
         guard->annotationDrag.requestPending = true;
-        const auto token = direction > 0 ? edges.first : edges.last;
         const bool start = guard->annotationDrag.boundary == AnnotationDrag::Boundary::Start;
         guard->resolveAnnotationTokens(
                 start ? token : guard->annotationDraft->endpoints().start,
@@ -598,9 +712,18 @@ void Reader::loadAnnotationDragEdges()
                 },
                 [guard, direction] {
                     // An adjacent saved highlight is a boundary, never an overlapping draft.
+                    const bool pageAction = guard->annotationDrag.pageAction;
                     guard->annotationDrag.end();
-                    guard->session->turn(-direction);
-                });
+                    if (pageAction) {
+                        guard->annotationPageActionFailed = true;
+                        guard->annotationShowActionsPending = true;
+                    }
+                    if (!guard->session->turn(-direction) && pageAction) {
+                        guard->annotationShowActionsPending = false;
+                        guard->showAnnotationActions();
+                    }
+                },
+                guard->annotationDrag.pageAction && direction < 0);
     });
 }
 
@@ -696,6 +819,17 @@ void Reader::finishAnnotationDrag(bool cancelled)
     requestAnnotationDrag();
 }
 
+bool Reader::turnAnnotationDrag(int direction)
+{
+    annotationDrag.turn = direction;
+    annotationDrag.requestPending = true;
+    if (session->turn(direction))
+        return true;
+    annotationDrag.turn = 0;
+    annotationDrag.requestPending = false;
+    return false;
+}
+
 void Reader::requestAnnotationDrag()
 {
     if (!annotationDrag.active() || annotationDrag.requestPending || session->busy()
@@ -731,12 +865,8 @@ void Reader::requestAnnotationDrag()
                         stopped, stopped);
                 return;
             }
-            annotationDrag.turn = direction;
-            annotationDrag.requestPending = true;
-            if (session->turn(direction))
+            if (turnAnnotationDrag(direction))
                 return;
-            annotationDrag.turn = 0;
-            annotationDrag.requestPending = false;
         }
     }
     if (annotationDrag.boundary == AnnotationDrag::Boundary::Anchored) {
@@ -853,7 +983,7 @@ void Reader::requestAnnotationDrag()
 
 void Reader::resolveAnnotationTokens(AnnotationToken start, AnnotationToken end, bool startPolicy,
                                      bool endPolicy, std::function<void()> after,
-                                     std::function<void()> reject)
+                                     std::function<void()> reject, bool keepStart)
 {
     AnnotationDraft::Ranges others;
     if (annotationMode)
@@ -881,7 +1011,7 @@ void Reader::resolveAnnotationTokens(AnnotationToken start, AnnotationToken end,
                 if (after)
                     after();
             },
-            std::move(reject));
+            std::move(reject), keepStart);
 }
 
 void Reader::prepareAnnotation(bool leave, std::function<void()> after)
@@ -1010,7 +1140,7 @@ void Reader::showAnnotationActions()
                              } });
     }
     annotationActionsFor(
-            actions, bounds, true, annotationColor,
+            actions, bounds, AnnotationMenu::Selection, annotationColor,
             [this](QString color) {
                 annotationColor = color;
                 annotationColorChosen = true;
@@ -1138,7 +1268,7 @@ void Reader::syncAnnotationControls()
     const bool selectionEnabled = annotationMenuSelectionEnabled();
     page->setAnnotationInputEnabled(readingOnly || dictionaryPanel->isVisible()
                                     || selectionEnabled);
-    page->setAnnotationHandles(annotationDraft->geometry());
+    page->setAnnotationHandles(annotationDraft->geometry(), annotationPageEndArrow());
     syncPopoverExclusions();
 }
 
@@ -1335,7 +1465,8 @@ void Reader::syncAnnotations()
                                      markup.draft, unchangedViewport);
         page->installAnnotationFrame(annotationDraft->geometry().rectangles, markup.saved,
                                      annotationDraft->geometry().vertical,
-                                     &annotationDraft->geometry());
+                                     &annotationDraft->geometry(), annotationPageEndArrow());
+        requestAnnotationPageEdges();
         if (showActions) {
             annotationShowActionsPending = false;
             showAnnotationActions();
@@ -1548,7 +1679,7 @@ void Reader::showSavedAnnotationAt(const QString &id, QRect anchor, bool navigat
                     annotationPopover->hide();
                     removeAnnotation(id);
                 } } },
-            anchor, true, {}, {}, {}, {}, detail.note);
+            anchor, AnnotationMenu::Selection, {}, {}, {}, {}, detail.note);
 }
 
 void Reader::showSavedAppearance(const QString &id, QRect anchor, bool navigate, bool colorStep)
@@ -1611,7 +1742,7 @@ void Reader::showSavedAppearance(const QString &id, QRect anchor, bool navigate,
                          } });
     }
     annotationActionsFor(
-            actions, anchor, true, annotationColor,
+            actions, anchor, AnnotationMenu::Selection, annotationColor,
             [this](QString color) {
                 annotationColor = color;
                 syncAnnotationAppearance();

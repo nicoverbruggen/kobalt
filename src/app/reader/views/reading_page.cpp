@@ -491,10 +491,31 @@ QRect ReadingPage::annotationHandleRect(bool start) const
     if (!handle.visible)
         return {};
     // A held handle is drawn larger, so its repaint covers that size.
-    const int radius = index == pressedHandle ? int(metrics::selection::handlePressedRadius)
-                                              : int(metrics::selection::handleRadius);
+    const int radius = annotationHandleRadius(index);
     return QRect(handle.center - QPoint(radius, radius) + QPoint(0, topHeight()),
                  QSize(2 * radius + 1, 2 * radius + 1));
+}
+
+int ReadingPage::annotationHandleRadius(int index) const
+{
+    const auto &handle = annotationHandles[index];
+    const int radius = index == pressedHandle || handle.arrow != Qt::NoArrow
+            ? int(metrics::selection::handlePressedRadius)
+            : int(metrics::selection::handleRadius);
+    return radius - handle.radiusReduction;
+}
+
+QRect ReadingPage::annotationHandlePaintRect(int index) const
+{
+    const auto &handle = annotationHandles[index];
+    if (!handle.visible)
+        return {};
+    const int padding = ui::px(4);
+    const auto bar = QRect(handle.bar.p1(), handle.bar.p2())
+                             .normalized()
+                             .translated(0, topHeight())
+                             .adjusted(-padding, -padding, padding, padding);
+    return annotationHandleRect(index == 0).united(bar);
 }
 
 QRegion ReadingPage::annotationHandleRegion(int radius) const
@@ -503,8 +524,11 @@ QRegion ReadingPage::annotationHandleRegion(int radius) const
     for (const auto &handle : annotationHandles) {
         if (handle.visible) {
             const QPoint center = handle.center + QPoint(0, topHeight());
+            const int extent = handle.arrow == Qt::NoArrow
+                    ? radius
+                    : qMax(radius, int(metrics::selection::handlePressedRadius));
             region += QRegion(
-                    QRect(center - QPoint(radius, radius), QSize(2 * radius + 1, 2 * radius + 1)),
+                    QRect(center - QPoint(extent, extent), QSize(2 * extent + 1, 2 * extent + 1)),
                     QRegion::Ellipse);
         }
     }
@@ -524,7 +548,7 @@ void ReadingPage::setPressedHandle(int handle)
     pressedHandle = handle;
 }
 
-QRegion ReadingPage::annotationHandleDotRegion() const
+QRegion ReadingPage::annotationHandleTapRegion() const
 {
     return annotationHandleRegion(metrics::selection::handleRadius);
 }
@@ -534,7 +558,7 @@ QRegion ReadingPage::annotationHandleHitRegion() const
     return annotationHandleRegion(metrics::selection::handleHitRadius);
 }
 
-void ReadingPage::setAnnotationHandles(const AnnotationGeometry &geometry)
+void ReadingPage::setAnnotationHandles(const AnnotationGeometry &geometry, Qt::ArrowType endArrow)
 {
     QRegion dirty;
     for (int i = 0; i < 2; ++i) {
@@ -543,23 +567,31 @@ void ReadingPage::setAnnotationHandles(const AnnotationGeometry &geometry)
         AnnotationHandle next;
         next.visible = annotationInputEnabled && edge.visible && !geometry.rectangles.isEmpty();
         if (next.visible) {
-            const QPoint span = edge.last - edge.first;
-            const QPoint axis(span.x() == 0 ? 0 : (span.x() > 0 ? 1 : -1),
-                              span.y() == 0 ? 0 : (span.y() > 0 ? 1 : -1));
-            const int radius = metrics::selection::handleRadius;
-            next.center = (i == 0 ? edge.first - axis * radius : edge.last + axis * radius);
-            next.center.setX(qBound(radius, next.center.x(), qMax(radius, width() - radius - 1)));
+            next.arrow = i == 1 ? endArrow : Qt::NoArrow;
+            const auto corner = i == 0 ? edge.first : edge.last;
+            const auto span = (i == 0 ? edge.last : edge.first) - corner;
+            const int length = span.manhattanLength();
+            const auto inward = span / qMax(1, length);
+            next.center = corner - inward * ui::px(6);
+            next.bar = QLine(edge.first, edge.last);
+            // Use the size of the text edge, including in vertical writing.
+            next.radiusReduction = qBound(0, (ui::px(55) - length) / 4, ui::px(4));
+            const int extent = next.arrow == Qt::NoArrow
+                    ? int(metrics::selection::handleRadius)
+                    : int(metrics::selection::handlePressedRadius);
+            next.center.setX(qBound(extent, next.center.x(), qMax(extent, width() - extent - 1)));
             next.center.setY(
-                    qBound(radius, next.center.y(),
-                           qMax(radius, height() - topHeight() - bottomHeight() - radius - 1)));
+                    qBound(extent, next.center.y(),
+                           qMax(extent, height() - topHeight() - bottomHeight() - extent - 1)));
             next.target = (edge.first + edge.last) / 2 - edge.outward * ui::px(4);
         }
         if (handle.visible == next.visible && handle.center == next.center
-            && handle.target == next.target)
+            && handle.target == next.target && handle.bar == next.bar && handle.arrow == next.arrow
+            && handle.radiusReduction == next.radiusReduction)
             continue;
-        dirty += annotationHandleRect(i == 0).translated(0, -topHeight());
+        dirty += annotationHandlePaintRect(i).translated(0, -topHeight());
         handle = next;
-        dirty += annotationHandleRect(i == 0).translated(0, -topHeight());
+        dirty += annotationHandlePaintRect(i).translated(0, -topHeight());
     }
     damageAnnotations(dirty);
 }
@@ -657,7 +689,7 @@ void ReadingPage::damageAnnotations(const QRegion &dirty)
 
 void ReadingPage::installAnnotationFrame(const QVector<QRect> &draft,
                                          const QVector<HighlightGeometry> &saved, bool vertical,
-                                         const AnnotationGeometry *geometry)
+                                         const AnnotationGeometry *geometry, Qt::ArrowType endArrow)
 {
     QVector<QRect> rectangles;
     for (const auto &group : saved) {
@@ -666,7 +698,7 @@ void ReadingPage::installAnnotationFrame(const QVector<QRect> &draft,
     installingAnnotationFrame = true;
     annotate(draft, rectangles, {}, vertical);
     setSavedHighlights(saved);
-    setAnnotationHandles(geometry ? *geometry : AnnotationGeometry{});
+    setAnnotationHandles(geometry ? *geometry : AnnotationGeometry{}, endArrow);
     installingAnnotationFrame = false;
 }
 
@@ -1163,14 +1195,31 @@ void ReadingPage::paintBody(QPainter &painter) const
     painter.setBrush(Qt::NoBrush);
     painter.drawPath(draftOutline);
     painter.drawPath(candidateOutline);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(palette().color(QPalette::WindowText));
+    const QColor selectionInk = palette().color(QPalette::WindowText);
+    const QPen barPen(selectionInk, ui::px(5), Qt::SolidLine, Qt::RoundCap);
+    painter.setBrush(selectionInk);
     for (int i = 0; i < 2; ++i) {
         const auto &handle = annotationHandles[i];
-        const int radius = i == pressedHandle ? int(metrics::selection::handlePressedRadius)
-                                              : int(metrics::selection::handleRadius);
-        if (handle.visible)
-            painter.drawEllipse(handle.center, radius, radius);
+        if (!handle.visible)
+            continue;
+        painter.setPen(barPen);
+        painter.drawLine(handle.bar);
+        painter.setPen(Qt::NoPen);
+        const int radius = annotationHandleRadius(i);
+        painter.drawEllipse(handle.center, radius, radius);
+        if (handle.arrow == Qt::NoArrow)
+            continue;
+        const int direction = handle.arrow == Qt::LeftArrow ? -1 : 1;
+        const int half = ui::px(10);
+        const QPoint tip = handle.center + QPoint(direction * half, 0);
+        QPainterPath arrow;
+        arrow.moveTo(handle.center - QPoint(direction * half, 0));
+        arrow.lineTo(tip);
+        arrow.moveTo(tip + QPoint(-direction * ui::px(8), -ui::px(8)));
+        arrow.lineTo(tip);
+        arrow.lineTo(tip + QPoint(-direction * ui::px(8), ui::px(8)));
+        painter.strokePath(
+                arrow, QPen(pagePaper(), ui::px(3), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     }
     painter.restore();
     if (!revealedCircles.isEmpty()) {
@@ -1410,6 +1459,7 @@ void ReadingPage::beginPointer(QPointF point, const QInputEvent *event)
     tracking = true;
     pressTime = quint32(event->timestamp());
     moved = consumed = false;
+    annotationEndHandlePressed = false;
     holdTarget = HoldTarget::Current;
     origin = latest = point;
     if (!revealedLinks.isEmpty()) {
@@ -1438,6 +1488,10 @@ void ReadingPage::beginPointer(QPointF point, const QInputEvent *event)
             // Resolve a press as a drag only after movement. The larger hit
             // area overlaps nearby words, which must still accept taps.
             annotationPointerBoundary = nearest;
+            const int radius = handle.arrow == Qt::NoArrow
+                    ? int(metrics::selection::handleRadius)
+                    : int(metrics::selection::handlePressedRadius);
+            annotationEndHandlePressed = nearest == 1 && distance <= radius * radius;
             setPressedHandle(nearest);
             return;
         }
@@ -1723,6 +1777,9 @@ void ReadingPage::finishGesture()
     if (brightnessActive && lightFinished)
         lightFinished(true);
     if (consumed)
+        return;
+    if (!moved && annotationEndHandlePressed && annotationEndHandleTapped
+        && annotationEndHandleTapped())
         return;
     const auto delta = latest - origin;
     if (qAbs(delta.x()) >= qMax(100, width() / 10) && qAbs(delta.x()) > qAbs(delta.y()) * 1.5) {

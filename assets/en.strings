@@ -1700,6 +1700,10 @@
 "annotations.highlight_word" = "Highlight word";
 "annotations.mark_text" = "Mark text";
 "annotations.apply_changes" = "Apply changes";
+"annotations.adjust_selection" = "Adjust selection";
+"annotations.extend_next_page" = "Extend to next page";
+"annotations.end_on_previous_page" = "End selection at previous page";
+"annotations.page_action_failed" = "Could not move the selection to that page.";
 "annotations.end_here" = "Highlight to here";
 "annotations.export" = "Export all annotations";
 "annotations.more" = "More annotation actions";

@@ -1136,9 +1136,9 @@ struct Fixture
                 });
     }
 
-    AnnotationPageEdges pageEdges()
+    AnnotationPageEdges pageEdges(const QString &path = book)
     {
-        return coordinateQuery(book, AnnotationPageEdges{}, [](EngineDocument &coordinates) {
+        return coordinateQuery(path, AnnotationPageEdges{}, [](EngineDocument &coordinates) {
             return coordinates.annotationPageEdges();
         });
     }
@@ -5924,6 +5924,142 @@ void checkAndroidBrightness(int preset, bool dark, bool supportsWarmth, bool scr
     QVERIFY(!fixture.widget("settingsSystemIntegrationHeading"));
     if (screenshots)
         capturePages(fixture, name + "-android-brightness-system", "settingsOptions");
+}
+
+// The end handle extends across a page turn and can end the draft back on the previous page.
+void checkAnnotationPageEndMenu(int preset, bool dark, bool vertical = false,
+                                bool smallText = false)
+{
+    Fixture fixture(dark);
+    selectPreview(fixture, preset);
+    if (smallText) {
+        auto preferences = storage::readJson(fixture.paths.preferences());
+        preferences["new_book_text"] = "last";
+        preferences["last_text_layout"] =
+                QJsonObject{ { "font_pixels", 32 }, { "reading_ppi", 300 } };
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+    }
+    QString path = book;
+    if (vertical) {
+        const QByteArray chapter = "<html xmlns='http://www.w3.org/1999/xhtml' xml:lang='ja'><head>"
+                                   "<style>body{writing-mode:vertical-rl}</style></head><body>"
+                + QByteArray("<p>これは縦書きの日本語です。辞書で意味を調べます。</p>").repeated(90)
+                + "</body></html>";
+        test::EpubPackage package("Vertical annotations", "ja");
+        package.version = "3.0";
+        package.spine = { "vertical.xhtml" };
+        package.spineAttributes = "page-progression-direction='rtl'";
+        QVERIFY(writeBook(fixture.directory.path(), "vertical.epub",
+                          test::epub({ { "vertical.xhtml", chapter } }, package)));
+        path = fixture.directory.filePath("vertical.epub");
+    }
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(path);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    if (!vertical)
+        openPrologueBody(fixture);
+    const int advance = vertical ? 1 : 3;
+    for (int i = 0; i < advance; ++i) {
+        QVERIFY(fixture.turnPage(1));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    }
+
+    const int origin = fixture.state().value("page").toInt();
+    const auto edges = fixture.pageEdges(path);
+    QCOMPARE(edges.vertical, vertical);
+    QCOMPARE(fixture.state().value("page_progression_rtl").toBool(), vertical);
+    QVERIFY(edges.continuesAfter && !edges.last.rectangles.isEmpty());
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QVERIFY(page);
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuAnnotate"));
+    const auto lastWord = edges.last.rectangles.last().center();
+    QVERIFY(fixture.selectWord(page, lastWord + QPoint(0, page->topHeight())));
+    QTRY_VERIFY(fixture.visible("annotationSave"));
+    QTRY_VERIFY(page->annotationHandleRect(false).width()
+                > page->annotationHandleRect(true).width());
+    const auto grip = page->annotationHandleRect(false).center();
+    if (vertical) {
+        // The left side of the light arrow contains its upper diagonal stroke.
+        const auto dot = page->grab(page->annotationHandleRect(false)).toImage();
+        const auto center = dot.rect().center();
+        const int offset = qRound(ui::px(5) * dot.devicePixelRatio());
+        QVERIFY(qGray(dot.pixel(center + QPoint(-offset, -offset)))
+                > qGray(dot.pixel(center + QPoint(offset, -offset))));
+    }
+    const auto name = screenshotVariant(preset, dark);
+    QVERIFY(capture(fixture, name + "-annotation-page-end"));
+    QVERIFY(fixture.click(page, grip));
+    QTRY_VERIFY(fixture.visible("annotationExtendNextPage"));
+    QVERIFY(fixture.visible("annotationAdjustSelection"));
+    QVERIFY(!fixture.visible("annotationEndOnPreviousPage"));
+    QVERIFY(!fixture.visible("annotationSave"));
+    QCOMPARE(fixture.state().value("page").toInt(), origin);
+    QVERIFY(capture(fixture, name + "-annotation-page-extend"));
+
+    QVERIFY(fixture.press("annotationAdjustSelection"));
+    QTRY_VERIFY(!fixture.visible("annotationPopover"));
+    QCOMPARE(fixture.state().value("page").toInt(), origin);
+    QVERIFY(page->annotationContains(lastWord));
+    if (smallText) {
+        // An ordinary page turn can take over while the page action is rendering.
+        QVERIFY(fixture.click(page, grip));
+        QTRY_VERIFY(fixture.visible("annotationExtendNextPage"));
+        const auto gate = std::make_shared<QSemaphore>();
+        auto unblock = qScopeGuard([gate] { gate->release(); });
+        qt::invoke(engineWorker(), [gate] { gate->acquire(); }, Qt::QueuedConnection);
+        QVERIFY(fixture.press("annotationExtendNextPage"));
+        test::skipPageTurnWindow();
+        fixture.window.readerWindow()->pageButton(1);
+        unblock.dismiss();
+        gate->release();
+        QTRY_VERIFY(fixture.state().value("page").toInt() == origin + 2
+                    && !fixture.state().value("busy").toBool());
+        QVERIFY(fixture.turnPage(-1));
+        QVERIFY(fixture.turnPage(-1));
+        QTRY_VERIFY(page->annotationContains(lastWord));
+    }
+    QVERIFY(fixture.click(page, grip));
+    QTRY_VERIFY(fixture.visible("annotationExtendNextPage"));
+    QVERIFY(fixture.press("annotationExtendNextPage"));
+    QTRY_VERIFY(fixture.state().value("page").toInt() == origin + 1
+                && !fixture.state().value("busy").toBool());
+    const auto next = fixture.pageEdges(path);
+    QVERIFY(!next.first.rectangles.isEmpty());
+    QTRY_VERIFY(page->annotationContains(next.first.rectangles.first().center()));
+    QVERIFY(page->annotationHandleRect(true).isEmpty());
+    QTRY_VERIFY(!page->annotationHandleRect(false).isEmpty());
+    const auto nextGrip = page->annotationHandleRect(false);
+    QVERIFY(nextGrip.width() <= 2 * int(ui::metrics::selection::handleRadius) + 1);
+    if (smallText) {
+        const int radius = ui::metrics::selection::handleRadius;
+        const int hitRadius = ui::metrics::selection::handleHitRadius;
+        QVERIFY(nextGrip.width() < 2 * radius + 1);
+        QCOMPARE(page->annotationHandleTapRegion().boundingRect().width(), 2 * radius + 1);
+        QCOMPARE(page->annotationHandleHitRegion().boundingRect().width(), 2 * hitRadius + 1);
+    }
+    QVERIFY(capture(fixture, name + "-annotation-page-continued"));
+    QVERIFY(fixture.click(page, nextGrip.center()));
+    QTRY_VERIFY(fixture.visible("annotationEndOnPreviousPage"));
+    QVERIFY(fixture.visible("annotationAdjustSelection"));
+    QVERIFY(!fixture.visible("annotationExtendNextPage"));
+    QCOMPARE(fixture.state().value("page").toInt(), origin + 1);
+    QVERIFY(capture(fixture, name + "-annotation-page-return"));
+    QVERIFY(fixture.press("annotationAdjustSelection"));
+    QTRY_VERIFY(!fixture.visible("annotationPopover"));
+    QCOMPARE(page->annotationHandleRect(false), nextGrip);
+    QVERIFY(fixture.click(page, nextGrip.center()));
+    QTRY_VERIFY(fixture.visible("annotationEndOnPreviousPage"));
+    QVERIFY(fixture.press("annotationEndOnPreviousPage"));
+    QTRY_VERIFY(fixture.state().value("page").toInt() == origin
+                && !fixture.state().value("busy").toBool());
+    QTRY_VERIFY(fixture.visible("annotationSave"));
+    QVERIFY(page->annotationContains(lastWord));
+    QVERIFY(!page->annotationHandleRect(true).isEmpty());
+    QCOMPARE(page->annotationHandleRect(false).center(), grip);
+    QVERIFY(fixture.press("annotationSave"));
+    QTRY_COMPARE(fixture.stored("highlights.json", "highlights").size(), 1);
 }
 
 class DesktopTests final : public QObject
@@ -11270,6 +11406,26 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(fixture.visible("annotationApply"));
         QVERIFY(fixture.click(page, QPoint(10, page->height() / 2)));
         QTRY_VERIFY(!fixture.visible("annotationPopover") && !annotate->isChecked());
+
+        if (!zen) {
+            // Dismissing page actions ends a quick selection just like the marking menu.
+            for (int i = 0; i < 3; ++i) {
+                QVERIFY(fixture.turnPage(1));
+                QTRY_VERIFY(!fixture.state().value("busy").toBool());
+            }
+            const auto edges = fixture.pageEdges();
+            QVERIFY(edges.continuesAfter && !edges.last.rectangles.isEmpty());
+            const auto word = edges.last.rectangles.last().center();
+            QVERIFY(fixture.selectWord(page, word + QPoint(0, page->topHeight())));
+            QTRY_VERIFY(fixture.visible("annotationSave"));
+            QTRY_VERIFY(page->annotationHandleRect(false).width()
+                        > page->annotationHandleRect(true).width());
+            QVERIFY(fixture.click(page, page->annotationHandleRect(false).center()));
+            QTRY_VERIFY(fixture.visible("annotationExtendNextPage"));
+            QVERIFY(fixture.click(page, QPoint(10, page->height() / 2)));
+            QTRY_VERIFY(!fixture.visible("annotationPopover") && !annotate->isChecked());
+            QVERIFY(page->annotationHandleRect(false).isEmpty());
+        }
     }
 
     void annotationSelection_data()
@@ -11648,6 +11804,22 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
 
     void annotationCrossPageDrag() { checkCrossPageDrag(true); }
 
+    void annotationPageEndMenu_data()
+    {
+        QTest::addColumn<bool>("vertical");
+        QTest::addColumn<bool>("smallText");
+        QTest::newRow("horizontal-ltr") << false << false;
+        QTest::newRow("vertical-rtl") << true << false;
+        QTest::newRow("vertical-rtl-small-text") << true << true;
+    }
+
+    void annotationPageEndMenu()
+    {
+        QFETCH(bool, vertical);
+        QFETCH(bool, smallText);
+        checkAnnotationPageEndMenu(1, false, vertical, smallText);
+    }
+
     void selectionCrossPageDrag_data() { annotationCrossPageDrag_data(); }
 
     void selectionCrossPageDrag() { checkCrossPageDrag(false); }
@@ -11859,7 +12031,22 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(fixture.stored("highlights.json", "highlights"), saved);
         // Moves before the boundary remain valid. The blocked turn must not
         // include the saved passage, and the remaining draft can still be saved.
-        QVERIFY(fixture.click(page, first));
+        if (direction > 0) {
+            const auto last = bounds.last.rectangles.last().center();
+            QVERIFY(fixture.selectWord(page, last + QPoint(0, page->topHeight())));
+            QTRY_VERIFY(fixture.visible("annotationSave"));
+            QTRY_VERIFY(page->annotationHandleRect(false).width()
+                        > page->annotationHandleRect(true).width());
+            QVERIFY(fixture.click(page, page->annotationHandleRect(false).center()));
+            QTRY_VERIFY(fixture.visible("annotationExtendNextPage"));
+            QVERIFY(fixture.press("annotationExtendNextPage"));
+            QTRY_VERIFY(fixture.visible("annotationPageActionFailed"));
+            QCOMPARE(fixture.state().value("page").toInt(), origin);
+            QVERIFY(page->annotationContains(last));
+            QCOMPARE(fixture.stored("highlights.json", "highlights"), saved);
+        } else {
+            QVERIFY(fixture.click(page, first));
+        }
         QTRY_VERIFY(fixture.visible("annotationSave"));
         QVERIFY(fixture.press("annotationSave"));
         QTRY_COMPARE(fixture.stored("highlights.json", "highlights").size(), 2);
@@ -22008,6 +22195,15 @@ class ScreenshotTests final : public QObject
 {
     Q_OBJECT
 private slots:
+
+    void annotationPageEnd_data() { screenshotVariants(); }
+
+    void annotationPageEnd()
+    {
+        QFETCH(int, preset);
+        QFETCH(bool, dark);
+        checkAnnotationPageEndMenu(preset, dark);
+    }
 
     void androidBrightness_data() { screenshotVariants(); }
 

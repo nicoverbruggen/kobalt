@@ -224,6 +224,15 @@ int main(int argc, char **argv)
     require(model.annotationRange(period.start, period.end, quoted.start, quoted.end).text
                     == model.textRange(period.start, quoted.end).text,
             "Reverse punctuation token range changed source boundaries");
+    const auto reversedSavedStart =
+            model.annotationRange(ellipsis.start, ellipsis.start, quoted.start, quoted.end);
+    require(reversedSavedStart.chosenStart == quoted.start
+                    && reversedSavedStart.chosenEnd == ellipsis.end
+                    && model.annotationRange(ellipsis.start, reversedSavedStart.chosenEnd,
+                                             ellipsis.start, reversedSavedStart.chosenEnd)
+                                    .text
+                            == ellipsis.text,
+            "The reversed range must provide a complete token for a saved punctuation start");
     const auto alpha = tokenFor("Alpha"), clearly = tokenFor("clearly"),
                finishes = tokenFor("finishes");
     const auto fully = tokenFor("fully");

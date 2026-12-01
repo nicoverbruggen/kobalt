@@ -3304,7 +3304,12 @@ void Reader::turnPage(int direction, quint32 sourceTime, bool userInput, ui::Inp
     }
     if (session->turn(direction)) {
         if (annotationMode) {
-            annotationDraft->invalidate();
+            if (annotationDrag.active() && annotationDrag.pageAction)
+                finishAnnotationDrag(true);
+            else
+                annotationDraft->invalidate();
+            if (std::exchange(annotationPageActionFailed, false))
+                annotationShowActionsPending = false;
             annotationPopover->hide();
         }
         ++savedHighlightEpoch;

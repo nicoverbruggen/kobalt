@@ -1,5 +1,6 @@
 #pragma once
 #include <utility>
+#include <QLine>
 #include <QPainterPath>
 #include "ui/style/metrics.h"
 #include "reading/header_footer.h"
@@ -156,15 +157,17 @@ public:
     std::function<void(bool)> lightFinished;
     static QRegion annotationContour(const QVector<QRect> &rectangles, bool vertical = false);
     void setAnnotationInputEnabled(bool enabled);
-    void setAnnotationHandles(const AnnotationGeometry &geometry);
+    void setAnnotationHandles(const AnnotationGeometry &geometry,
+                              Qt::ArrowType endArrow = Qt::NoArrow);
     QRect annotationHandleRect(bool start) const;
     QRegion annotationHandleHitRegion() const;
-    // Only the drawn handle dots. A popover over a handle passes these on.
-    QRegion annotationHandleDotRegion() const;
+    // The full tap targets, even when the dots are drawn smaller.
+    QRegion annotationHandleTapRegion() const;
     // Boundary -1 starts a new drag; 0 and 1 move the source start and end.
     std::function<bool(QPoint, int)> annotationDragStarted;
     std::function<void(QPoint)> annotationDragMoved;
     std::function<void(bool)> annotationDragFinished;
+    std::function<bool()> annotationEndHandleTapped;
 
     bool annotationContains(QPoint point) const { return draftContour.contains(point); }
 
@@ -175,7 +178,8 @@ public:
     // refreshContent consumes its old and new damage with the page image.
     void installAnnotationFrame(const QVector<QRect> &draft,
                                 const QVector<HighlightGeometry> &saved, bool vertical = false,
-                                const AnnotationGeometry *geometry = nullptr);
+                                const AnnotationGeometry *geometry = nullptr,
+                                Qt::ArrowType endArrow = Qt::NoArrow);
     void mark(const QVector<QRect> &rectangles);
     void revealLinks(const QVector<QRect> &rectangles, const QVector<QRect> &footnotes = {});
     std::function<void(QPoint)> tapped;
@@ -293,15 +297,21 @@ private:
     struct AnnotationHandle
     {
         QPoint center, target;
+        QLine bar;
         bool visible = false;
+        Qt::ArrowType arrow = Qt::NoArrow;
+        int radiusReduction = 0;
     };
 
     std::array<AnnotationHandle, 2> annotationHandles;
+    int annotationHandleRadius(int index) const;
+    QRect annotationHandlePaintRect(int index) const;
     QRegion annotationHandleRegion(int radius) const;
     // The handle under the finger, drawn larger until the press ends; -1 for none.
     int pressedHandle = -1;
     void setPressedHandle(int handle);
     bool annotationInputEnabled = false, annotationDragging = false;
+    bool annotationEndHandlePressed = false;
     QPoint annotationDragOffset;
     int annotationPointerBoundary = -1;
     void beginPointer(QPointF point, const QInputEvent *event);

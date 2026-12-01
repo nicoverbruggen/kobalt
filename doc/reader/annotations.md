@@ -105,6 +105,9 @@
   - Expanding requires dragging past the far edge of the added word. At a line boundary, dragging into the adjacent margin includes the first or last word. Off-page endpoints have no handle.
 - Clear selection discards the draft. Tapping outside the menu closes it and keeps the draft. Swipes and hardware page buttons still turn pages.
 - A highlight can cross pages within a section. Automatic handle dragging stops at EPUB spine sections, semantic sections and table-of-contents chapter boundaries. At those boundaries it selects the first or last word on the current page and ends the drag. Ordinary paragraph endings do not block continuation.
+- When a highlight ends at the last selectable word on a page and the section continues, its end handle grows and shows an arrow in the book's forward page direction. Tap it for Adjust selection or Extend to next page. Adjust selection closes the pop-up and leaves the handles available to drag. Extend to next page turns the page and adds its first word to the draft.
+  - If a saved highlight blocks the extension, Kobalt returns to the previous page, keeps your selection and shows a message.
+  - If the highlight starts on an earlier page, tap the end handle for End selection at previous page. This goes back one page and ends the selection at its last word. The handle is a plain dot until the selection reaches a word that allows forward extension.
 - In highlight mode, drag either handle beyond the first or last word to turn to the previous or next page and continue selecting.
   - Each cross-page extension ends the drag at the last word of the previous page or the first word of the next page. Holding or moving the same press cannot turn another page or move that boundary.
   - Release and grab a handle again to continue adjusting the selection. An extension cannot cross another saved highlight.
@@ -155,9 +158,9 @@
   - Annotation mode lasts only as long as one selection, its menu, the note editor or the delete confirmation, so link taps, edge light gestures and other reading input work as usual between selections.
   - Changing the setting while a selection is open ends it.
 
-- Selection handles are dots 36 pixels across at 300 ppi, about 3 mm.
-  - A held handle grows to 48 pixels until the finger lifts. A drag starts within 48 pixels of a handle's center, about 8 mm across, also while the selection menu is open.
-  - Where the menu card covers part of that area, only the drawn dot passes presses to the handle, so the card's controls stay usable.
+- Selection handles have a thick bar across the full leading or trailing edge of the text outline and a dot just outside the corner. The dots are up to 36 pixels across at 300 ppi, about 3 mm. Smaller text uses slightly smaller dots with the same touch targets.
+  - A held handle grows until the finger lifts, to a maximum of 48 pixels across. A drag starts within 48 pixels of a handle's center, about 8 mm across, also while the selection menu is open.
+  - Where the menu card covers part of that area, only the tap target passes presses through, so the card's controls stay usable.
 
 - Ordinary reading taps keep their page and menu actions. A tap on ordinary book text does not open word actions. Link taps follow the Tappable links setting. Long press still opens dictionary or link options deliberately.
 

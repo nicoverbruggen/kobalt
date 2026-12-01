@@ -2431,6 +2431,7 @@ void Reader::connectPageInput()
     };
     page->annotationDragMoved = [this](QPoint point) { moveAnnotationDrag(point); };
     page->annotationDragFinished = [this](bool cancelled) { finishAnnotationDrag(cancelled); };
+    page->annotationEndHandleTapped = [this] { return toggleAnnotationPageActions(); };
     page->annotationRequested = [this] {
         if (!usesAnnotationToggle() || annotationMode || !isEnabled() || !isVisible()
             || lifecycleHidden || closing || exitPending || exportRunning || services.suspended()

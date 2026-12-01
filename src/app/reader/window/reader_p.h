@@ -221,15 +221,22 @@ private:
     void leaveAnnotations(bool notice = true);
     void showAnnotationModeNotice();
     void annotationTap(QPoint point);
+    void requestAnnotationPageEdges();
+    bool annotationPageActionsAvailable() const;
+    Qt::ArrowType annotationPageEndArrow() const;
+    bool canEndAnnotationOnPreviousPage() const;
+    bool toggleAnnotationPageActions();
+    void moveAnnotationEndToAdjacentPage(int direction);
     void loadAnnotationDragEdges();
     int annotationDragPageDirection(QPoint point) const;
+    bool turnAnnotationDrag(int direction);
     bool beginAnnotationDrag(QPoint point, int boundary);
     void moveAnnotationDrag(QPoint point);
     void finishAnnotationDrag(bool cancelled);
     void requestAnnotationDrag();
     void resolveAnnotationTokens(kobalt::AnnotationToken start, kobalt::AnnotationToken end,
                                  bool startPolicy, bool endPolicy, std::function<void()> after = {},
-                                 std::function<void()> reject = {});
+                                 std::function<void()> reject = {}, bool keepStart = false);
     void prepareAnnotation(bool leave = false, std::function<void()> after = {});
     void clearAnnotationDraft();
     bool annotationMenuSelectionEnabled() const;
@@ -268,8 +275,10 @@ private:
         std::function<void()> run;
     };
 
+    enum class AnnotationMenu { Selection, PageActions };
     void annotationActionsFor(const QVector<AnnotationAction> &actions, QRect anchor,
-                              bool compactActions = true, const QString &paletteColor = {},
+                              AnnotationMenu menu = AnnotationMenu::Selection,
+                              const QString &paletteColor = {},
                               std::function<void(QString)> colorChanged = {},
                               const QString &selectedStyle = {},
                               std::function<void(QString)> styleChanged = {},
@@ -292,8 +301,12 @@ private:
     }
 
     bool annotationMode = false, annotationSaving = false, annotationShowActionsPending = false;
+    bool annotationPageActionFailed = false;
     std::unique_ptr<kobalt::AnnotationDraft> annotationDraft;
     QString annotationFrame;
+    QString annotationPageEdgesFrame;
+    kobalt::AnnotationPageEdges annotationPageEdges;
+    AnnotationMenu annotationMenu = AnnotationMenu::Selection;
     QRect annotationActionAnchor;
     quint64 savedHighlightEpoch = 0;
     QVector<QRect> savedHighlightRects;
@@ -320,6 +333,8 @@ private:
         // The finger lifted while a request was running.
         bool released = false;
         bool loadingEdges = false;
+        // The menu started this adjustment without a pointer drag.
+        bool pageAction = false;
         // The page turn that this press asked for: -1, 1 or 0 for none.
         int turn = 0;
         kobalt::AnnotationPageEdges edges;
@@ -333,7 +348,7 @@ private:
         void begin(Boundary pressed, QPoint at)
         {
             phase = Phase::Active;
-            requestPending = released = false;
+            requestPending = released = loadingEdges = pageAction = false;
             boundary = pressed;
             handle = movesEnd();
             turn = 0;
@@ -344,7 +359,8 @@ private:
         void end()
         {
             phase = Phase::Idle;
-            requestPending = false;
+            requestPending = loadingEdges = false;
+            turn = 0;
         }
 
         // The gesture is complete, but the finger may still be down.

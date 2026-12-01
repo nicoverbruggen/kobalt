@@ -62,8 +62,10 @@ public:
     Endpoints moved(const AnnotationToken &token, int boundary) const;
     // Publish only after range and overlap checks. accepted runs before the
     // geometry request, letting the owner update its next render's markup.
+    // keepStart clamps an end that would cross the start to the start token.
     void resolve(Endpoints endpoints, Ranges excluded, std::function<void(bool reversed)> accepted,
-                 std::function<void()> ready, std::function<void()> rejected);
+                 std::function<void()> ready, std::function<void()> rejected,
+                 bool keepStart = false);
     void refreshGeometry(std::function<void()> ready);
     void acceptFrame(const QString &start, const QString &end, AnnotationGeometry geometry,
                      bool unchangedViewport);

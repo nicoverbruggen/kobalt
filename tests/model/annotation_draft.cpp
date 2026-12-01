@@ -78,6 +78,34 @@ Highlight highlight()
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    for (bool saved : { false, true }) {
+        Queries queries;
+        AnnotationDraft draft(queries.callbacks(), [] { return true; });
+        auto punctuation = token("punctuation", true);
+        punctuation.end = "after-punctuation";
+        if (saved) {
+            auto mark = highlight();
+            mark.start = punctuation.start;
+            mark.sentenceStartPolicy = false;
+            draft.edit(mark);
+        }
+        const auto start = saved ? draft.endpoints().start : punctuation;
+        bool ready = false;
+        draft.resolve(
+                { start, token("word"), false, true }, {}, {}, [&] { ready = true; }, {}, true);
+        queries.ranges.takeFirst()(range("word", punctuation.end));
+        require(queries.overlaps.isEmpty() && queries.endpoints.size() == 2
+                        && queries.endpoints.last().start.start == punctuation.start
+                        && queries.endpoints.last().end.start == punctuation.start
+                        && queries.endpoints.last().end.end == punctuation.end,
+                "Ending on the previous page must not extend the start past punctuation");
+        queries.ranges.takeFirst()(range(punctuation.start, punctuation.end));
+        queries.overlaps.takeFirst()({});
+        queries.geometries.takeFirst()(geometry(10));
+        require(ready && draft.endpoints().start.start == punctuation.start
+                        && draft.endpoints().end.start == punctuation.start,
+                "Returning before the original start must keep the original token selected");
+    }
     // Rejection, stale replies and destroyed owners must release the save drain.
     for (int ending = 0; ending < 3; ++ending) {
         Queries queries;

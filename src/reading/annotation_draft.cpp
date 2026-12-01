@@ -118,19 +118,35 @@ bool AnnotationDraft::apply(Endpoints endpoints, TextRange range)
 
 void AnnotationDraft::resolve(Endpoints endpoints, Ranges excluded,
                               std::function<void(bool)> accepted, std::function<void()> ready,
-                              std::function<void()> rejected)
+                              std::function<void()> rejected, bool keepStart)
 {
     const auto generation = generation_, query = ++query_;
     ++geometryQuery_;
     QPointer<AnnotationDraft> guard(this);
     queries_.range(endpoints,
-                   [guard, generation, query, endpoints, excluded, accepted, ready,
+                   [guard, generation, query, endpoints, excluded, accepted, ready, keepStart,
                     rejected](TextRange range) {
                        if (!guard || !guard->current(generation, query))
                            return;
                        if (range.text.isEmpty()) {
                            if (rejected)
                                rejected();
+                           return;
+                       }
+                       if (keepStart && range.chosenStart != endpoints.start.start) {
+                           auto start = endpoints.start;
+                           // Saved highlights store a position in place of each token.
+                           // The reversed range gives the original start token's end.
+                           if (start.start == start.end)
+                               start.end = range.chosenEnd;
+                           if (start.end.isEmpty() || start.start == start.end) {
+                               if (rejected)
+                                   rejected();
+                               return;
+                           }
+                           guard->resolve(
+                                   { start, start, endpoints.startPolicy, endpoints.startPolicy },
+                                   excluded, accepted, ready, rejected);
                            return;
                        }
                        guard->queries_.overlaps(

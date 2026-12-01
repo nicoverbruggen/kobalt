@@ -27,7 +27,7 @@ In chapter mode only the slice on the screen has a layout. The rough page number
 
 - The book page fields of the header and footer use the page map. Until every spine item is measured or counted, these fields show Calculating… and the book percentage uses the bytes and characters before the page.
 - When the map is complete, it gives the first page estimate without a turn. Hybrid then publishes the exact page and main-text limits from the prepared whole-book layout before the reader adopts it.
-- In Hybrid, the chapter fields can use a spine item's count when its pages cover the chapter from the contents. When the estimate cannot establish that range, the chapter page fields show Calculating… until the whole book is ready. The prepared layout supplies the exact chapter count, including chapters that span several spine items or share a spine item.
+- In Hybrid, the chapter fields can use a spine item's count when its pages cover the chapter from the contents. When the estimate cannot establish that range, a visible chapter page field requests the whole-book layout and shows Calculating… while it runs. The prepared layout supplies the exact chapter count, including chapters that span several spine items or share a spine item.
 - Fast uses the spine item for its chapter fields.
 
 ## When measuring runs

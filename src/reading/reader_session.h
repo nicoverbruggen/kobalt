@@ -222,7 +222,7 @@ public:
     void cancelPendingTurn();
     // Suspend optional work for the next Hybrid turn while the reader is closing.
     void pauseHybridTurnPreparation(bool paused);
-    void requestMenuPagination();
+    void requestPagination();
     bool paginationPending() const;
     bool go(int page);
     bool goTo(const QString &anchor, bool keepLayout = false);

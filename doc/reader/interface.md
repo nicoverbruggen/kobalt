@@ -254,7 +254,7 @@ The reader's return control combines the arrow and optically centered title in o
   - They then show the estimate as soon as every chapter is measured, marked with ~ before the total, and the exact count once the whole book is laid out.
   - Page in book uses the main-text boundaries from the same layout as the exact page count. When a book reopens, its saved total can be exact while a custom main-text boundary still needs layout. The main-text total keeps its ~ until the reader can place both boundaries.
   - Both counts appear without a page turn, and the header and footer refresh only for those two steps. The book percentage stays visible.
-  - Chapter page fields keep showing Calculating… if the estimate cannot identify the complete chapter. This can happen when a chapter spans several files inside the EPUB or when a file contains several chapters.
+  - If the estimate cannot identify the complete chapter, a visible chapter page field starts the full count in the background without waiting for a turn or the menu. This can happen when a chapter spans several files inside the EPUB or when a file contains several chapters.
 
 - Customize header and footer fills the space below the reader status bar. The font button beside Close selects the typeface for both strips and saves the same preference as Settings. Close returns to Layout. The desktop preview toolbar remains available.
 

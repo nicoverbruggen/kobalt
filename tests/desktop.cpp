@@ -13553,6 +13553,52 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(!timer || !timer->isActive());
     }
 
+    // The visible chapter count needs the whole layout when the contents omit the notes.
+    void headerFooterChapterCountsWithoutMenu()
+    {
+        Fixture fixture(false);
+        QVERIFY(fixture.prepared);
+        const auto vertical = [](const QByteArray &body) {
+            return "<html xmlns='http://www.w3.org/1999/xhtml' xml:lang='ja'><head>"
+                   "<style>body{writing-mode:vertical-rl}</style></head><body>"
+                    + body + "</body></html>";
+        };
+        test::EpubPackage package("Vertical Japanese with notes", "ja");
+        package.version = "3.0";
+        package.spine = { "vertical.xhtml", "notes.xhtml" };
+        package.spineAttributes = "page-progression-direction='rtl'";
+        auto files = test::epub(
+                { { "vertical.xhtml",
+                    vertical(QByteArray("<p>これは縦書きの日本語です。</p>").repeated(60)) },
+                  { "notes.xhtml", vertical("<p>これは注です。</p>") },
+                  { "nav.xhtml",
+                    "<html xmlns='http://www.w3.org/1999/xhtml' "
+                    "xmlns:epub='http://www.idpf.org/2007/ops'><body><nav epub:type='toc'><ol>"
+                    "<li><a href='vertical.xhtml'>縦書き</a></li></ol></nav></body></html>" } },
+                package);
+        files["book.opf"].replace("id='nav-xhtml'", "id='nav-xhtml' properties='nav'");
+        QVERIFY(writeBook(fixture.directory.path(), "vertical-notes.epub", files));
+        const auto path = qEnvironmentVariable("KOBALT_CHAPTER_COUNT_BOOK",
+                                               fixture.directory.filePath("vertical-notes.epub"));
+        const auto requested = qEnvironmentVariable("KOBALT_CHAPTER_COUNT_POSITION");
+        renderingMode::setOverride(2);
+        const auto restore = qScopeGuard([] { renderingMode::setOverride(-1); });
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(path, requested);
+        QTRY_COMPARE(opened.count(), 1);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        QVERIFY(page);
+        const auto position = fixture.state().value("position");
+        QVERIFY2(requested.isEmpty() || position.toString().startsWith(requested),
+                 qPrintable(position.toString()));
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.state().value("whole_book_ready").toBool(), 15000);
+        QTRY_VERIFY(QRegularExpression(QStringLiteral("\\d+"))
+                            .match(page->slotContents[3].text)
+                            .hasMatch());
+        QCOMPARE(fixture.state().value("position"), position);
+    }
+
     // In Hybrid, a book reopened without its whole-book layout shows its
     // estimated pages without a page turn. Once the whole book is laid out,
     // the exact count shows without a turn too.

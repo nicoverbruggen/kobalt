@@ -242,7 +242,7 @@ void Reader::syncFrameState()
 {
     // Applying Text or Layout can start a new count while the menu stays open.
     if (topControls->isVisible() && !session->busy() && !closing && !services.suspended()) {
-        session->requestMenuPagination();
+        session->requestPagination();
         updateMenuSession();
     }
     if (choices->isVisible() && !choosingTypography) {
@@ -337,9 +337,21 @@ void Reader::showChapterText()
     page->notice = !session->error().isEmpty() ? session->error() : session->imageWarning();
     page->stripPageMargin = session->margin();
     const auto values = chromeValues(ChromeFields::Reading);
-    for (int slot = 0; slot < kobalt::headerfooter::slotCount; ++slot)
-        page->slotContents[slot] = kobalt::headerfooter::content(
-                page->chrome.slotFields[slot], values, page->chrome.uppercase[slot]);
+    using namespace headerfooter;
+    const bool needsChapterCount = values.chapterPagesPending && values.percentTenths < 0
+            && !session->busy() && !closing && !services.suspended();
+    const bool headerShown = page->showHeader();
+    const bool footerShown = page->notice.isEmpty() && page->showFooter();
+    for (int slot = 0; slot < slotCount; ++slot) {
+        const auto field = page->chrome.slotFields[slot];
+        page->slotContents[slot] = content(field, values, page->chrome.uppercase[slot]);
+        // The estimate cannot resolve this chapter. A visible count can
+        // request the whole layout without waiting for a turn or the menu.
+        if (needsChapterCount && (footerSlot(slot) ? footerShown : headerShown)
+            && (field == Field::ChapterPage || field == Field::ChapterPagesLeft
+                || field == Field::ChapterAndPage))
+            session->requestPagination();
+    }
     updateHeaderText(values.chapter);
 }
 

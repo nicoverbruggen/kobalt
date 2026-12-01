@@ -1558,7 +1558,7 @@ bool ReaderSession::paginationPending() const
             && !frame.state.value("whole_book_failed").toBool();
 }
 
-void ReaderSession::requestMenuPagination()
+void ReaderSession::requestPagination()
 {
     if (!paginationPending() || background_->count.exchange(true))
         return;

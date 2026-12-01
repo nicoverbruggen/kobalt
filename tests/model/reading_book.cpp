@@ -2243,7 +2243,7 @@ int main(int argc, char **argv)
                 return saved;
             };
             // The unchanged-record case needs a stable page estimate on disk.
-            book.session()->requestMenuPagination();
+            book.session()->requestPagination();
             waitUntil([&] {
                 return !book.session()->paginationPending() && !book.session()->busy();
             });

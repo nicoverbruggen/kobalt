@@ -1237,9 +1237,10 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     if (!ui::interfaceFontsMatch(themeDraft.mainFace, settingsMonoFace, settingsStripFace,
                                  settingsStripWeight)
         || ui::tabIconColor(this)
-                != displayIconColor(themeDraft.iconColor, hasColorDisplay(), services.brand)
+                != displayIconColor(themeDraft.iconColor, hasColorDisplay(), services.brand,
+                                    activePalette())
         || property("kobalt_icon_style").toInt() != int(themeDraft.icons)
-        || property("kobalt_palette").toString() != themeDraft.palette)
+        || property("kobalt_palette").toString() != activePalette())
         applyInterfaceFonts();
     dictionaryPanel->setDefinitionFont(settingsDictionaryFontFace, settingsDictionaryFontSize);
     navigation->setStatusVisible(!hideNativeStatus());
@@ -1408,8 +1409,8 @@ void Reader::themeWidget(QWidget *widget, const QPalette &colors, bool builtInTh
 
 void Reader::applyTheme(bool dark)
 {
-    if (themeReady && darkTheme == dark
-        && property("kobalt_palette").toString() == themeDraft.palette)
+    const auto paletteId = activePalette();
+    if (themeReady && darkTheme == dark && property("kobalt_palette").toString() == paletteId)
         return;
     // The first theme is part of showing the reader.
     const bool first = !themeReady;
@@ -1418,8 +1419,8 @@ void Reader::applyTheme(bool dark)
     themeReady = true;
     darkTheme = dark;
     // Theme this window only. Nickel keeps its own palette when we close.
-    setProperty("kobalt_palette", themeDraft.palette);
-    const auto colors = ui::readerPalette(palette(), dark, themeDraft.palette);
+    setProperty("kobalt_palette", paletteId);
+    const auto colors = ui::readerPalette(palette(), dark, paletteId);
     themePalette = colors;
     setProperty("reader_dark", dark);
     ui::applyReaderPalette(this, colors);
@@ -1774,7 +1775,8 @@ void Reader::markThemeCustom()
 void Reader::applyThemeFonts()
 {
     setProperty("kobalt_icon_color",
-                int(displayIconColor(themeDraft.iconColor, hasColorDisplay(), services.brand)));
+                int(displayIconColor(themeDraft.iconColor, hasColorDisplay(), services.brand,
+                                     activePalette())));
     setProperty("kobalt_icon_style", int(themeDraft.icons));
     ui::setInterfaceFontFamily(themeDraft.mainFace);
     ui::setInterfaceMonoFontFamily(settingsMonoFace);

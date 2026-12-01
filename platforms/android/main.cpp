@@ -91,6 +91,7 @@ public:
         layout = new QStackedLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
         const auto services = android::readerHostServices();
+        colorSchemes = services.colorSchemes;
         start = new standalone::StartScreen(services.presentation, store, services.textScale);
         start->setUpdates(services.checkForUpdate);
         start->setLibrarySystemBarBorders(true);
@@ -374,7 +375,7 @@ private:
     void applyLibraryTheme()
     {
         const bool dark = controller.preferences().value("dark_mode").toBool(false);
-        start->applyLibraryTheme(controller.preferences(), controller.fontSources());
+        start->applyLibraryTheme(controller.preferences(), controller.fontSources(), colorSchemes);
         setPalette(start->palette());
         android::setLibraryDark(dark);
     }
@@ -396,6 +397,7 @@ private:
     QTimer openingHandoff;
     QElapsedTimer openingWait;
     bool closing = false, layoutRepairPending = false, failedOpening = false;
+    bool colorSchemes = false;
 
     QSize pixels() const
     {

@@ -114,6 +114,7 @@ struct ReaderHostServices
     AnnotationExporterFactory annotationExporter;
     // Missing capability means monochrome; independent of theme and animation preferences.
     std::function<bool()> colorDisplay;
+    bool colorSchemes = false;
     // Optional desktop query. Device previews retain simulated status chrome.
     std::function<bool()> devicePreview;
     // The host asks flushBeforeStandby before suspending an active reader,

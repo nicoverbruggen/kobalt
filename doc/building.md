@@ -29,7 +29,7 @@ cmake --build --preset mac
 
 The selected SDK stays in the CMake cache. Use a fresh output directory when changing SDKs, or clear cached Qt package paths with `'-UQt6*'` while selecting the new SDK. The build rejects mixed Qt component paths.
 
-`KOBALT_ACTIVITY_CALENDAR_COLORS` is a shared CMake option and defaults to `ON`. On color displays, the Activity calendar shades follow the reader's active color scheme. Configure with `-DKOBALT_ACTIVITY_CALENDAR_COLORS=OFF` and rebuild to use grayscale shading on every display.
+`KOBALT_ACTIVITY_CALENDAR_COLORS` is a shared CMake option and defaults to `ON`. On color displays, the Activity calendar shades follow the reader's accent color. Configure with `-DKOBALT_ACTIVITY_CALENDAR_COLORS=OFF` and rebuild to use grayscale shading on every display.
 
 Use `--screen` on Mac or Linux to launch into a specific view. Start the path with `library` or `reader`, followed by slash-separated QWidget object names. Kobalt presses each intermediate control and leaves the last widget visible. A reader path opens the checked-in Type Tester by default. Pass an EPUB path as a positional argument to use another book. For example, run these from the repository root on macOS:
 

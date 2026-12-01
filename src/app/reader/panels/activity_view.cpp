@@ -23,6 +23,7 @@
 #include <QSet>
 #include <QtMath>
 #include <algorithm>
+#include <array>
 
 namespace kobalt {
 namespace chrome = ui::metrics::chrome;
@@ -167,19 +168,23 @@ QColor levelColor(const QWidget *widget, int value, bool strong = false)
                       strong);
 }
 
-QColor calendarColor(const QWidget *widget, int shade, bool colorDisplay, bool strong = false)
+std::array<QColor, 5> calendarColors(const QWidget *widget, bool colorDisplay, bool strong = false)
 {
     const auto paper = widget->palette().color(QPalette::Window);
-    if (!shade)
-        return paper;
-    if (colorDisplay) {
-        // Use the same shades in both grids and the legend. At level three
-        // the month switches to paper-colored text, so keep the fill close to ink.
-        static constexpr qreal stops[] = { 0, .12, .32, .75, 1 };
-        return mix(paper, ui::labelInk(widget), stops[shade]);
+    std::array<QColor, 5> colors{ paper };
+    const auto accent = colorDisplay ? ui::tabIconColor(widget) : ui::IconColor::Monochrome;
+    if (accent != ui::IconColor::Monochrome) {
+        const auto ink = ui::labelInk(widget);
+        const auto swatch = ui::tabIconSwatch(ui::ControlIcon::Calendar, ink, accent);
+        // Keep paper-colored text readable on the two levels with the most reading.
+        const auto dayInk = mix(ink, swatch, .60);
+        return { paper, mix(paper, dayInk, .12), mix(paper, dayInk, .32), mix(paper, dayInk, .80),
+                 dayInk };
     }
     const auto &gray = ui::themeColors(ui::darkTheme(widget));
-    return levelColor(gray.paper, gray.ink, shade, strong);
+    for (int shade = 1; shade < int(colors.size()); ++shade)
+        colors[shade] = levelColor(gray.paper, gray.ink, shade, strong);
+    return colors;
 }
 
 void drawCaption(QPainter &painter, const QRect &area, const QString &text, Qt::Alignment flags,
@@ -335,6 +340,7 @@ protected:
         const auto note = ui::noteColor(this);
         if (week.size() != 7)
             return;
+        const auto accent = ui::accentColor(this, ui::ControlIcon::Graph, ink);
         const QFont value(ui::interfaceFont(chapters::unitText));
         const QFont label(ui::captionFont());
         const int valueHeight = ui::interfaceLineHeight(value) + sizes::valueGap;
@@ -381,13 +387,13 @@ protected:
             const QRect bar(left, base - barHeight, barWidth, barHeight);
             if (barHeight) {
                 if (index == today)
-                    painter.fillRect(bar, ink);
+                    painter.fillRect(bar, accent);
                 else {
                     painter.fillRect(bar, paper);
                     ui::paintEdges(painter, bar,
                                    ui::Edges(Qt::TopEdge) | Qt::BottomEdge | Qt::LeftEdge
                                            | Qt::RightEdge,
-                                   ink, chapters::outline);
+                                   accent, chapters::outline);
                 }
             } else {
                 painter.fillRect(left, base - ui::metrics::control::border, barWidth,
@@ -637,6 +643,7 @@ protected:
         const auto ink = ui::labelInk(this);
         const auto paper = palette().color(QPalette::Window);
         const auto note = ui::noteColor(this);
+        const auto colors = calendarColors(this, colorDisplay);
         const int inner = width() - 2 * chrome::inset;
         const int head = headerHeight();
         painter.fillRect(0, 0, width(), ui::metrics::control::border, ui::dividerColor(this));
@@ -676,7 +683,7 @@ protected:
             const bool future = date > today, other = date.month() != month.month();
             const qint64 time = future ? 0 : days.value(date);
             const int shade = future ? 0 : level(time);
-            painter.fillRect(cell, calendarColor(this, shade, colorDisplay));
+            painter.fillRect(cell, colors[shade]);
             if (shade < 3) {
                 QPen edge(future ? ui::dividerColor(this) : palette().color(QPalette::Mid),
                           ui::metrics::control::border, future ? Qt::DashLine : Qt::SolidLine);
@@ -748,6 +755,7 @@ protected:
     {
         QPainter painter(this);
         const auto ink = ui::labelInk(this);
+        const auto colors = calendarColors(this, colorDisplay);
         const QFont caption(ui::captionFont());
         const auto less = strings::get("activity.less").toUpper();
         int x = chrome::inset;
@@ -757,7 +765,7 @@ protected:
         const int side = sizes::legendSwatch;
         for (int shade = 0; shade < 5; ++shade) {
             const QRect swatch(x, (height() - side) / 2, side, side);
-            painter.fillRect(swatch, calendarColor(this, shade, colorDisplay));
+            painter.fillRect(swatch, colors[shade]);
             if (shade < 3)
                 ui::paintEdges(painter, swatch,
                                ui::Edges(Qt::TopEdge) | Qt::BottomEdge | Qt::LeftEdge
@@ -822,6 +830,7 @@ protected:
         if (!today.isValid())
             return;
         QPainter painter(this);
+        const auto colors = calendarColors(this, colorDisplay, true);
         const QDate start = activity::weekStart(QDate(today.year(), 1, 1));
         const int weeks = weekCount();
         const int labels = labelHeight();
@@ -837,7 +846,7 @@ protected:
                 const bool known = first.isValid() && date >= first && date <= today;
                 const int shade = known ? level(days.value(date)) : 0;
                 if (shade)
-                    painter.fillRect(area, calendarColor(this, shade, colorDisplay, true));
+                    painter.fillRect(area, colors[shade]);
                 else
                     ui::paintEdges(painter, area,
                                    ui::Edges(Qt::TopEdge) | Qt::BottomEdge | Qt::LeftEdge
@@ -1533,6 +1542,7 @@ protected:
         const auto paper = palette().color(QPalette::Window);
         if (hours.size() != 24)
             return;
+        const auto accent = ui::accentColor(this, ui::ControlIcon::Graph, ink);
         const QFont caption(ui::captionFont());
         const int labels = ui::interfaceLineHeight(caption) + sizes::labelGap;
         const int base = height() - chrome::blockTop - labels;
@@ -1555,13 +1565,13 @@ protected:
                 painter.setPen(dash);
                 painter.drawLine(x, base - 1, x + bar, base - 1);
             } else if (busiest >= 0 && (index == busiest || index == (busiest + 1) % 24)) {
-                painter.fillRect(area, ink);
+                painter.fillRect(area, accent);
             } else {
                 painter.fillRect(area, paper);
                 ui::paintEdges(painter, area,
                                ui::Edges(Qt::TopEdge) | Qt::BottomEdge | Qt::LeftEdge
                                        | Qt::RightEdge,
-                               ink, chapters::outline);
+                               accent, chapters::outline);
             }
         }
         for (int index = 0; index <= 24; index += 6) {
@@ -1762,6 +1772,7 @@ protected:
         const int count = milestones.size();
         if (!count || columns <= 0)
             return;
+        const auto badgeInk = mix(ink, ui::accentColor(this, ui::ControlIcon::Crown, ink), .60);
         // A ladder wraps before its captions would touch.
         const int columns = qMax(1, qMin(this->columns, width() / badgeColumn(milestones)));
         const int rows = (count + columns - 1) / columns;
@@ -1790,7 +1801,7 @@ protected:
                                                  -sizes::badgeRule / 2.0, -sizes::badgeRule / 2.0));
             if (reached) {
                 painter.setPen(Qt::NoPen);
-                painter.setBrush(ink);
+                painter.setBrush(badgeInk);
             } else {
                 painter.setPen(QPen(ui::dividerColor(this), sizes::badgeRule, Qt::DashLine));
                 painter.setBrush(Qt::NoBrush);
@@ -2361,6 +2372,7 @@ private:
     {
         painter.setRenderHint(QPainter::Antialiasing);
         const auto ink = ui::labelInk(this);
+        const auto accent = ui::accentColor(this, ui::ControlIcon::Graph, ink);
         const QFont caption(ui::captionFont());
         const int captionHeight = ui::interfaceLineHeight(caption);
         // The percent column grows with the text, so "100%" keeps its digits.
@@ -2402,7 +2414,7 @@ private:
             previous = point.second;
         }
         line.lineTo(x(today), y(previous));
-        QPen solid(ink, sizes::lineWidth);
+        QPen solid(accent, sizes::lineWidth);
         solid.setJoinStyle(Qt::MiterJoin);
         painter.setPen(solid);
         painter.setBrush(Qt::NoBrush);
@@ -2411,14 +2423,14 @@ private:
         painter.drawLine(QPointF(x(today), plot.top() - ui::px(6)),
                          QPointF(x(today), plot.bottom()));
         if (ahead) {
-            painter.setPen(QPen(ink, ui::px(3), Qt::DashLine));
+            painter.setPen(QPen(accent, ui::px(3), Qt::DashLine));
             painter.drawLine(QPointF(x(today), y(previous)), QPointF(x(end), y(100)));
-            painter.setPen(QPen(ink, ui::px(3)));
+            painter.setPen(QPen(accent, ui::px(3)));
             painter.setBrush(palette().color(QPalette::Window));
             painter.drawEllipse(QPointF(x(end), y(100)), sizes::dotRadius, sizes::dotRadius);
         }
         painter.setPen(Qt::NoPen);
-        painter.setBrush(ink);
+        painter.setBrush(accent);
         painter.drawEllipse(QPointF(x(today), y(previous)), sizes::dotRadius, sizes::dotRadius);
         const int labelTop = plot.bottom() + sizes::labelGap;
         const auto area = [&](const QDate &date, const QString &text, Qt::Alignment flags) {
@@ -2453,6 +2465,7 @@ private:
     {
         const auto ink = ui::labelInk(this);
         const auto paper = palette().color(QPalette::Window);
+        const auto accent = ui::accentColor(this, ui::ControlIcon::Graph, ink);
         const QFont caption(ui::captionFont());
         const int captionHeight = ui::interfaceLineHeight(caption);
         const int plotTop = forecastHint.isEmpty()
@@ -2517,7 +2530,7 @@ private:
             painter.fillRect(area, paper);
             ui::paintEdges(painter, area,
                            ui::Edges(Qt::TopEdge) | Qt::BottomEdge | Qt::LeftEdge | Qt::RightEdge,
-                           ink, chapters::outline);
+                           accent, chapters::outline);
         }
         drawCaption(painter, QRect(plotLeft, base + sizes::labelGap, inner, captionHeight),
                     day(first), Qt::AlignLeft | Qt::AlignTop, ink);

@@ -1,4 +1,3 @@
-#include "app/reader/settings/interface_style.h"
 #include "support/diagnostics.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/icons.h"
@@ -182,7 +181,7 @@ public:
         const bool dark = preferences.value("dark_mode").toBool(false);
         showCover = preferences.value("show_opening_cover").toBool(true);
         setProperty("reader_dark", dark);
-        const auto paletteId = reader::savedPalette(preferences);
+        const auto paletteId = embedded ? ui::interfacePalette(parentWidget()) : QString();
         setProperty("kobalt_palette", paletteId);
         QPalette colors = ui::readerPalette(palette(), dark, paletteId);
         colors.setColor(QPalette::Midlight, ui::themeColors(this).openingTrack);

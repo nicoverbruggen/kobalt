@@ -52,8 +52,9 @@ public:
     // saves them off the GUI thread. An empty check hides the update controls.
     void setUpdates(CheckForUpdate check);
     void setLibraryExitAction(std::function<void()> action);
-    // Follows the reader's dark mode setting.
-    void applyLibraryTheme(const QJsonObject &preferences, const FontSources &sources);
+    // Follows the reader's dark mode and any color scheme supported by the host.
+    void applyLibraryTheme(const QJsonObject &preferences, const FontSources &sources,
+                           bool colorSchemes = false);
     void setDark(bool dark, const QString &palette = {});
     library::LibraryView *library();
     WidgetCanvas *libraryCanvas();

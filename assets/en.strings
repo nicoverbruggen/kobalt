@@ -1808,7 +1808,7 @@
 "settings.icon_keyline" = "Keyline";
 "settings.icon_inset_badge" = "Inset badge";
 "settings.icon_tiles" = "Tiles";
-"settings.icon_colors" = "Icon Color";
+"settings.icon_colors" = "Accent Color";
 "settings.theme_preset" = "Theme preset";
 "settings.icon_theme" = "Icon Style";
 "settings.theme_classic" = "Classic";

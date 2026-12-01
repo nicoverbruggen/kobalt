@@ -149,6 +149,12 @@ IconPaintColors iconPaintColors(IconStyle style, ControlIcon icon, const QColor 
     } else if (color == IconColor::NickelBlue) {
         ink = QColor(0, 106, 172);
         paper = QColor(154, 219, 255);
+    } else if (color == IconColor::Sage) {
+        ink = QColor(39, 101, 63);
+        paper = QColor(179, 221, 181);
+    } else if (color == IconColor::Sepia) {
+        ink = QColor(139, 75, 35);
+        paper = QColor(242, 201, 145);
     } else if (color == IconColor::Default) {
         ink = QColor(35, 86, 156);
         paper = QColor(169, 208, 255);
@@ -167,6 +173,11 @@ IconPaintColors iconPaintColors(IconStyle style, ControlIcon icon, const QColor 
 QColor tabIconSwatch(ControlIcon icon, const QColor &normalInk, IconColor color)
 {
     return iconPaintColors(IconStyle::Plain, icon, normalInk, color).ink;
+}
+
+QColor accentColor(const QWidget *widget, ControlIcon icon, const QColor &normalInk)
+{
+    return tabIconSwatch(icon, normalInk, tabIconColor(widget));
 }
 
 QColor paintIconBackground(QPainter &painter, IconStyle style, ControlIcon icon, const QRect &area,

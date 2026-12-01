@@ -500,11 +500,10 @@ QString themeName(const QString &id)
     return strings::get(("settings.theme_" + id).toUtf8().constData());
 }
 
-// While the presets pause with color themes, a saved preset shows as Custom:
-// Theming offers its parts, not the preset.
+// Theming shows a saved preset as Custom while the preset picker is paused.
 QString shownThemeName(const QString &id)
 {
-    return themeName(ui::colorThemes ? id : QStringLiteral("custom"));
+    return themeName(ui::themePresets ? id : QStringLiteral("custom"));
 }
 
 ui::ListHeader *section(QWidget *parent, QBoxLayout *rows, const char *name, const QString &caption)
@@ -1289,8 +1288,7 @@ void SettingsPanel::buildTheming()
     auto *themeRows = new QVBoxLayout(themingPage);
     themeRows->setContentsMargins(0, 0, 0, 0);
     themeRows->setSpacing(0);
-    // The presets differ mostly in color, so they pause with color themes.
-    if (ui::colorThemes) {
+    if (ui::themePresets) {
         section(themingPage, themeRows, "settingsThemingSelectionHeading",
                 strings::get("settings.theme_selection"));
         presetButton = listAction(themingPage, themeRows, "settingsThemePreset",
@@ -1303,7 +1301,7 @@ void SettingsPanel::buildTheming()
     iconColorButton = listAction(themingPage, themeRows, "settingsIconColor",
                                  strings::get("settings.icon_colors"), [] { });
     iconColorButton->setEnabled(inputs.colorDisplay);
-    if (ui::colorThemes)
+    if (inputs.colorSchemes)
         paletteButton = listAction(themingPage, themeRows, "settingsColorTheme",
                                    strings::get("settings.palette"), [] { });
     uiFontButton = listAction(themingPage, nullptr, "settingsUiFont",
@@ -1595,8 +1593,11 @@ public:
             return;
         }
         if (kind == Kind::Palette) {
+            const auto accent = style.palette == "grayscale"
+                    ? colors.ink
+                    : ui::tabIconSwatch(ui::ControlIcon::Calendar, colors.ink, style.iconColor);
             int x = 0;
-            for (const auto &ink : { colors.pressedPaper, colors.divider, colors.ink }) {
+            for (const auto &ink : { colors.pressedPaper, colors.divider, accent }) {
                 painter.fillRect(x, height() / 5, width() / 3, height() * 3 / 5, ink);
                 x += width() / 3;
             }
@@ -1643,7 +1644,8 @@ void SettingsPanel::selectTheme(const QString &theme, const InterfaceStyle &styl
     if (!iconThemeButton)
         return;
     auto preview = style;
-    preview.iconColor = displayIconColor(preview.iconColor, inputs.colorDisplay, inputs.brand);
+    preview.iconColor = displayIconColor(preview.iconColor, inputs.colorDisplay, inputs.brand,
+                                         inputs.colorSchemes ? preview.palette : QString());
     const auto setSample = [&preview](ui::CaptionButton *button, ThemeChoice kind) {
         if (auto *sample = static_cast<ThemeSample *>(button->sample()))
             sample->setAppearance(preview);
@@ -1717,9 +1719,12 @@ void SettingsPanel::showThemeChoices(ThemeChoice kind, const InterfaceStyle &sty
             preview.icons = ui::iconStyleFromId(id);
         if (colors)
             preview.iconColor = ui::iconColorFromId(id);
-        preview.iconColor = displayIconColor(preview.iconColor, inputs.colorDisplay, inputs.brand);
-        if (palette)
+        if (palette) {
             preview.palette = id;
+            preview.iconColor = ui::IconColor::Default;
+        }
+        preview.iconColor = displayIconColor(preview.iconColor, inputs.colorDisplay, inputs.brand,
+                                             inputs.colorSchemes ? preview.palette : QString());
         if (buildRows) {
             auto *sample = new ThemeSample(option, preview, kind);
             option->setPreview(sample, sample->size());

@@ -247,7 +247,8 @@ bool StartScreen::libraryShown() const
     return canvas && currentWidget() == canvas;
 }
 
-void StartScreen::applyLibraryTheme(const QJsonObject &preferences, const FontSources &sources)
+void StartScreen::applyLibraryTheme(const QJsonObject &preferences, const FontSources &sources,
+                                    bool colorSchemes)
 {
     view->setReaderPreferences(preferences);
     const auto style = reader::savedInterfaceStyle(preferences);
@@ -282,7 +283,7 @@ void StartScreen::applyLibraryTheme(const QJsonObject &preferences, const FontSo
     setProperty("kobalt_icon_style", int(style.icons));
     view->setProperty("kobalt_icon_style", int(style.icons));
     view->setFont(ui::interfaceFont());
-    setDark(preferences.value("dark_mode").toBool(), style.palette);
+    setDark(preferences.value("dark_mode").toBool(), colorSchemes ? style.palette : QString());
 }
 
 void StartScreen::setDark(bool value, const QString &paletteId)
@@ -385,6 +386,7 @@ void StartScreen::showOpening(const QString &bookKey, bool showCover)
     // embedding, applying Android's pixel ratio to the scene dimensions again.
     auto *content = new QWidget;
     content->setProperty("reader_dark", dark);
+    content->setProperty("kobalt_palette", property("kobalt_palette"));
     auto *body = new QVBoxLayout(content);
     body->setContentsMargins(0, 0, 0, 0);
     opening = createEmbeddedOpening(content, presentation, showCover);

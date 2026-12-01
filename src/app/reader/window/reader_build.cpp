@@ -1731,6 +1731,7 @@ void Reader::buildSettings(QWidget *parent)
             services.automaticBookOpening && services.setAutomaticBookOpening;
     settingsInputs.wifiPowerSaverSupported = bool(services.turnOffWifi);
     settingsInputs.colorDisplay = hasColorDisplay();
+    settingsInputs.colorSchemes = hasColorSchemes();
     settingsInputs.brand = services.brand;
     settingsInputs.readerStandbySupported = services.readerStandbySupported;
     settingsInputs.debugProgressAvailable = bool(services.development.simulateProgress);
@@ -2032,6 +2033,9 @@ void Reader::connectSettingsPage(SettingsPage section)
                                            [this](const QString &id) {
                                                if (themeDraft.palette != id) {
                                                    themeDraft.palette = id;
+                                                   if (id != "grayscale")
+                                                       themeDraft.iconColor =
+                                                               ui::IconColor::Default;
                                                    markThemeCustom();
                                                }
                                            });

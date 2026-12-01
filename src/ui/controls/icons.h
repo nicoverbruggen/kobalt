@@ -173,7 +173,7 @@ enum class ControlIcon {
     Power
 };
 enum class IconStyle { Plain, Tiles, Rings, SoftDisc, Keyline, InsetBadge };
-enum class IconColor { Monochrome, Default, Variety, NickelRed, NickelBlue };
+enum class IconColor { Monochrome, Default, Variety, NickelRed, NickelBlue, Sage, Sepia };
 QStringList iconStyleIds();
 QString iconStyleId(IconStyle style);
 IconStyle iconStyleFromId(const QString &id);
@@ -182,6 +182,7 @@ IconColor iconColorFromId(const QString &id);
 IconStyle widgetIconStyle(const QWidget *widget);
 IconColor tabIconColor(const QWidget *widget);
 QColor tabIconSwatch(ControlIcon icon, const QColor &normalInk, IconColor color);
+QColor accentColor(const QWidget *widget, ControlIcon icon, const QColor &normalInk);
 // Paint the decoration and return the ink for the glyph or live Aa sample.
 QColor paintIconBackground(QPainter &painter, IconStyle style, ControlIcon icon, const QRect &area,
                            const QColor &normalInk, IconColor color);

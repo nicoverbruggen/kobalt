@@ -79,7 +79,7 @@ struct SettingsPanelInputs
     bool strongPageTurnRefreshSupported = false;
     bool lightSupported = false, warmthSupported = false;
     bool screenBrightness = false;
-    bool colorDisplay = false;
+    bool colorDisplay = false, colorSchemes = false;
     ReaderBrand brand = ReaderBrand::Other;
     bool showNativeReaderOptions = true;
     bool debugProgressAvailable = false;

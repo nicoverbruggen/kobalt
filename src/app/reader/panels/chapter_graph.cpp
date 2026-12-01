@@ -38,6 +38,7 @@ protected:
         QPainter painter(this);
         const auto ink = palette().color(QPalette::WindowText);
         const auto paper = palette().color(QPalette::Window);
+        const auto accent = ui::accentColor(this, ui::ControlIcon::Graph, ink);
         painter.fillRect(rect(), paper);
         const int visible = qMin(count, int(chapters.size()) - first);
         if (visible <= 0)
@@ -60,13 +61,13 @@ protected:
                                          int(double(words) / double(maximum) * chart)));
             const QRect bar(left(i), chart - height, barWidth, height);
             if (selection.current >= 0 && i < selection.current) {
-                painter.fillRect(bar, ink);
+                painter.fillRect(bar, accent);
             } else {
                 painter.fillRect(bar, paper);
                 ui::paintEdges(painter, bar,
                                ui::Edges(Qt::TopEdge) | Qt::BottomEdge | Qt::LeftEdge
                                        | Qt::RightEdge,
-                               ink, chapters::outline);
+                               i == selection.current ? accent : ink, chapters::outline);
                 if (i == selection.current && selection.pages > 0) {
                     const int inset = barWidth < chapters::narrowBarWidth
                             ? chapters::narrowFillInset
@@ -78,7 +79,7 @@ protected:
                                              / selection.pages);
                         painter.fillRect(QRect(inside.left(), inside.bottom() - read + 1,
                                                inside.width(), read),
-                                         ink);
+                                         accent);
                     }
                 }
             }

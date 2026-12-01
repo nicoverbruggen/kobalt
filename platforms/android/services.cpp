@@ -153,6 +153,7 @@ ReaderHostServices readerHostServices()
         colorDisplay = colorPanel(model) || colorPanel(product);
     }
     result.colorDisplay = [colorDisplay] { return colorDisplay; };
+    result.colorSchemes = colorDisplay;
     if (boox) {
         result.screenRefreshSupported = refreshAvailable;
         result.strongPageTurnRefreshSupported = refreshAvailable;

@@ -14,6 +14,7 @@
 #include "ui/controls/options.h"
 #include "ui/controls/rows.h"
 #include <future>
+#include <initializer_list>
 #include "ui/controls/keyboard.h"
 #include "assets/assets.h"
 #include "assets/bundled_fonts.h"
@@ -9665,7 +9666,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             if (view == "settings-fonts") {
                 QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
                 QVERIFY(fixture.press("settingsTheming"));
-                if (ui::colorThemes) {
+                if (ui::themePresets) {
                     QVERIFY(fixture.press("settingsThemePreset"));
                     QVERIFY(fixture.press("settingsTheme_custom"));
                 }
@@ -14646,7 +14647,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.press("settingsSystem"));
         QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
         QVERIFY(fixture.press("settingsTheming"));
-        if (ui::colorThemes) {
+        if (ui::themePresets) {
             QVERIFY(fixture.press("settingsThemePreset"));
             QVERIFY(fixture.press("settingsTheme_custom"));
         }
@@ -16039,6 +16040,10 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
     {
         Fixture fixture;
         QVERIFY(fixture.prepared);
+        auto saved = storage::readJson(fixture.paths.preferences());
+        saved["ui_theme"] = QStringLiteral("custom");
+        saved["ui_icon_color"] = QStringLiteral("nickel_red");
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), saved));
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
         fixture.window.openBook(book);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
@@ -16063,23 +16068,57 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                 && chart->text(QAccessible::Name) == expectedName)
                 charts.insert(expectedName, chart->text(QAccessible::Description));
         };
+        const auto checkShading = [&](bool red, bool enabled,
+                                      std::initializer_list<const char *> surfaces) {
+            for (const auto *name : surfaces) {
+                auto *widget = fixture.widget(name);
+                QVERIFY2(widget && widget->isVisible(), name);
+                const auto image = widget->grab().toImage().convertToFormat(QImage::Format_RGB32);
+                int reds = 0, blues = 0;
+                for (int y = 0; y < image.height(); ++y) {
+                    const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+                    for (int x = 0; x < image.width(); ++x) {
+                        reds += qRed(line[x]) - qBlue(line[x]) > 35;
+                        blues += qBlue(line[x]) - qRed(line[x]) > 35;
+                    }
+                }
+                QVERIFY2((reds > 30) == (enabled && red), name);
+                QVERIFY2((blues > 30) == (enabled && !red), name);
+            }
+        };
+        const auto checkCalendarShading = [&](bool red) {
+            checkShading(red, KOBALT_ACTIVITY_CALENDAR_COLORS,
+                         { "activityMonth", "activityYear", "activityLegend" });
+        };
+        QPointer<QWidget> calendarView;
         activityTour(
                 fixture,
                 [&](const QString &scene) {
-                    if (scene == "stats-activity-overview")
+                    if (scene == "stats-activity")
+                        checkShading(true, true, { "chapterBars" });
+                    if (scene == "stats-activity-overview") {
+                        checkShading(true, true, { "activityWeek" });
                         readChart("activityWeek", "This week");
+                    }
                     if (scene == "stats-activity-calendar") {
+                        calendarView = fixture.widget("activity");
+                        checkCalendarShading(true);
                         readChart("activityMonth", "November 2026");
                         readChart("activityYear", "2026");
                     }
                     if (scene == "stats-activity-records") {
+                        checkShading(true, true, { "activityHours", "activityMilestones" });
                         readChart("activityHours", "When you read");
                         readChart("activityMilestones", "Milestones");
                     }
-                    if (scene == "stats-activity-book")
+                    if (scene == "stats-activity-book") {
+                        checkShading(true, true, { "activityBookChart" });
                         readChart("activityBookChart", "Time per day");
-                    if (scene == "stats-activity-open-book")
+                    }
+                    if (scene == "stats-activity-open-book") {
+                        checkShading(true, true, { "activityBookChart" });
                         readChart("activityBookChart", "Progress");
+                    }
                     if (scene == "stats-activity-records")
                         records = rowDescriptions("activityRecords");
                     if (scene == "stats-activity-open-book")
@@ -16167,6 +16206,32 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(fixture.press("readingPage"));
         QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
         QVERIFY(fixture.turnPage(1));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
+        QVERIFY(fixture.press("settingsTheming"));
+        QVERIFY(fixture.press("settingsIconColor"));
+        if (!fixture.visible("settingsIconColor_nickel_blue"))
+            QVERIFY(fixture.press("settingsIconColorNext"));
+        QVERIFY(fixture.press("settingsIconColor_nickel_blue"));
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel"));
+        if (!fixture.visible("navigationStats"))
+            QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("navigationStats"));
+        QTRY_VERIFY(fixture.visible(entry));
+        checkShading(false, true, { "chapterBars" });
+        QVERIFY(fixture.press(entry));
+        QTRY_VERIFY(fixture.visible("activityOverview"));
+        checkShading(false, true, { "activityWeek" });
+        QVERIFY(fixture.press("activityCalendarTab"));
+        QCOMPARE(fixture.widget("activity"), calendarView.data());
+        checkCalendarShading(false);
+        QVERIFY(fixture.press("activityRecordsTab"));
+        checkShading(false, true, { "activityHours", "activityMilestones" });
     }
 
     void activityVisibility_data()
@@ -16362,6 +16427,92 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                 color ? QStringLiteral("default") : QStringLiteral("monochrome"));
     }
 
+    void androidColorSchemes_data()
+    {
+        QTest::addColumn<bool>("android");
+        QTest::addColumn<bool>("color");
+        QTest::addColumn<bool>("dark");
+        QTest::newRow("android-light") << true << true << false;
+        QTest::newRow("android-dark") << true << true << true;
+        QTest::newRow("android-monochrome") << true << false << false;
+        QTest::newRow("other-color") << false << true << false;
+    }
+
+    // Checks that Android color displays apply a scheme and its accent, and other hosts keep a neutral palette.
+    void androidColorSchemes()
+    {
+        QFETCH(bool, android);
+        QFETCH(bool, color);
+        QFETCH(bool, dark);
+        Fixture fixture(dark, false, false, true, false, false,
+                        [android, color](ReaderHostServices &host) {
+                            host.colorDisplay = [color] { return color; };
+                            host.colorSchemes = android;
+                        });
+        auto saved = storage::readJson(fixture.paths.preferences());
+        saved["ui_theme"] = QStringLiteral("custom");
+        saved["ui_palette"] = QStringLiteral("blue");
+        saved["ui_icon_color"] = QStringLiteral("nickel_red");
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), saved));
+        selectPreview(fixture, 1);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        auto *reader = fixture.window.readerWindow();
+        const bool available = android && color;
+        QCOMPARE(reader->palette().color(QPalette::Window),
+                 ui::themeColors(dark, available ? QStringLiteral("blue") : QString()).paper);
+        QCOMPARE(ui::tabIconColor(reader),
+                 color ? ui::IconColor::NickelRed : ui::IconColor::Monochrome);
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
+        QVERIFY(fixture.press("settingsTheming"));
+        QCOMPARE(fixture.widget("settingsColorTheme") != nullptr, available);
+        QVERIFY(!fixture.widget("settingsThemePreset"));
+        if (!available)
+            return;
+
+        const auto chooseScheme = [&](const char *id, ui::IconColor accent) {
+            QVERIFY(fixture.press("settingsColorTheme"));
+            const auto option = QByteArray("settingsColorTheme_") + id;
+            if (!fixture.visible(option.constData()))
+                QVERIFY(fixture.press("settingsColorThemeNext"));
+            QVERIFY(fixture.press(option.constData()));
+            const auto &scheme = ui::themeColors(dark, QString::fromLatin1(id));
+            QCOMPARE(reader->palette().color(QPalette::Window), scheme.paper);
+            QCOMPARE(fixture.widget("settingsColorTheme")
+                             ->parentWidget()
+                             ->palette()
+                             .color(QPalette::Window),
+                     scheme.paper);
+            QCOMPARE(ui::tabIconColor(reader), accent);
+        };
+        chooseScheme("sage", ui::IconColor::Sage);
+        chooseScheme("sepia", ui::IconColor::Sepia);
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel"));
+        QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("ui_palette").toString(),
+                     QStringLiteral("sepia"));
+        saved = storage::readJson(fixture.paths.preferences());
+        QCOMPARE(saved.value("ui_icon_color").toString(), QStringLiteral("default"));
+        reader->close();
+        QTRY_VERIFY(fixture.window.idle());
+
+        auto *start = fixture.window.findChild<standalone::StartScreen *>();
+        QVERIFY(start && start->libraryShown());
+        start->applyLibraryTheme(saved, engineFontInputs(*assets, {}, {}).sources, true);
+        const auto paper = ui::themeColors(dark, QStringLiteral("sepia")).paper;
+        QCOMPARE(start->library()->palette().color(QPalette::Window), paper);
+        start->showOpening();
+        auto *opening = start->openingCanvas()->content->findChild<QDialog *>("opening");
+        QVERIFY(opening);
+        QCOMPARE(opening->palette().color(QPalette::Window), paper);
+        start->releaseOpening();
+    }
+
     // An old pastel profile keeps its tiles on every toolbar, with color confined to the tabs.
     void zenToolbarIconStyle()
     {
@@ -16456,6 +16607,11 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             }
             return counts;
         };
+        const auto shadeColor = [](const QColor &paper, const QColor &ink, qreal amount) {
+            return QColor::fromRgbF(paper.redF() + (ink.redF() - paper.redF()) * amount,
+                                    paper.greenF() + (ink.greenF() - paper.greenF()) * amount,
+                                    paper.blueF() + (ink.blueF() - paper.blueF()) * amount);
+        };
         // The year grid uses palette colors for thin outlines even on monochrome displays.
         // Sample solid interiors so those outlines do not count as reading-day fills.
         const int yearInset = ui::px(3);
@@ -16464,16 +16620,16 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                 QWidget host;
                 host.setProperty("reader_dark", dark);
                 const auto neutral = ui::readerPalette(host.palette(), dark);
-                const QColor paper(dark ? "#101d2c" : "#f8fbff");
-                const QColor ink(dark ? "#e6f2ff" : "#183758");
-                auto tinted = neutral;
-                tinted.setColor(QPalette::Window, paper);
-                tinted.setColor(QPalette::WindowText, ink);
-                host.setPalette(tinted);
+                const auto paper = neutral.color(QPalette::Window);
+                const auto ink = neutral.color(QPalette::WindowText);
+                const auto blue = shadeColor(ink, QColor(dark ? "#9adbff" : "#006aac"), .60);
+                const auto red = shadeColor(ink, QColor(dark ? "#ffaeae" : "#c00000"), .60);
+                host.setPalette(neutral);
                 host.resize(1264, 1640);
                 host.show();
                 for (const bool large : { false, true }) {
                     ui::setLargeText(large ? 1.5 : 1);
+                    host.setProperty("kobalt_icon_color", int(ui::IconColor::NickelBlue));
                     ActivityView view(&host, color);
                     view.setGeometry(0, 0, 1072, 1408);
                     view.setRecords({}, summary);
@@ -16494,13 +16650,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                     const auto yearColors = pixelCounts(year, yearInset);
                     view.resize(1264, 1640);
                     const auto largerYear = pixelCounts(year, yearInset);
-                    for (const qreal amount : { .12, .32, .75, 1. }) {
-                        const auto shade =
-                                QColor::fromRgbF(
-                                        paper.redF() + (ink.redF() - paper.redF()) * amount,
-                                        paper.greenF() + (ink.greenF() - paper.greenF()) * amount,
-                                        paper.blueF() + (ink.blueF() - paper.blueF()) * amount)
-                                        .rgb();
+                    for (const qreal amount : { .12, .32, .80, 1. }) {
+                        const auto shade = shadeColor(paper, blue, amount).rgb();
                         if (color) {
                             QVERIFY(legendColors.value(shade) >= 16 * 16);
                             QVERIFY(monthColors.value(shade) >= 16 * 16);
@@ -16510,11 +16661,17 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                             QCOMPARE(yearColors.value(shade), 0);
                         }
                     }
-                    if (color) {
-                        host.setPalette(neutral);
-                        QCOMPARE(pixelCounts(year, yearInset).value(ink.rgb()), 0);
-                        host.setPalette(tinted);
+                    host.setProperty("kobalt_icon_color", int(ui::IconColor::NickelRed));
+                    const auto before = shadeColor(paper, blue, .32).rgb();
+                    const auto after = shadeColor(paper, red, .32).rgb();
+                    for (auto *surface : { month, year, legend }) {
+                        const auto colors = pixelCounts(surface, surface == year ? yearInset : 0);
+                        QCOMPARE(colors.value(before), 0);
+                        QCOMPARE(colors.value(after) > 0, color);
                     }
+                    host.setProperty("kobalt_icon_color", int(ui::IconColor::Monochrome));
+                    for (auto *surface : { month, year, legend })
+                        QCOMPARE(pixelCounts(surface).value(after), 0);
                 }
             }
         }
@@ -18234,7 +18391,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         auto *theming = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsTheming"));
         QVERIFY(theming);
         QCOMPARE(theming->caption(),
-                 strings::get(ui::colorThemes ? "settings.theme_playful" : "settings.theme_custom")
+                 strings::get(ui::themePresets ? "settings.theme_playful" : "settings.theme_custom")
                          .toUpper());
         QVERIFY(fixture.press("settingsTheming"));
         QVERIFY(fixture.press("settingsBack"));
@@ -21918,7 +22075,7 @@ private slots:
         QVERIFY(fixture.press("settingsIconTheme"));
         QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-theme-styles"));
         QVERIFY(fixture.press("settingsIconTheme_plain"));
-        if (!ui::colorThemes) {
+        if (!ui::themePresets) {
             // The presets pause with color themes. The icon style picker and
             // the typeface rows stay, so capture those.
             QVERIFY(!fixture.widget("settingsThemePreset"));
@@ -21940,10 +22097,10 @@ private slots:
         // Without color themes there is no Color theme row.
         auto *paletteButton =
                 static_cast<ui::CaptionButton *>(fixture.widget("settingsColorTheme"));
-        QVERIFY(panel && presetButton && (paletteButton != nullptr) == ui::colorThemes);
+        QVERIFY(panel && presetButton && (paletteButton != nullptr) == ui::themePresets);
         QPointer<QWidget> presetSample = presetButton->sample();
         QPointer<QWidget> paletteSample = paletteButton ? paletteButton->sample() : nullptr;
-        QVERIFY(presetSample && (paletteSample || !ui::colorThemes));
+        QVERIFY(presetSample && (paletteSample || !ui::themePresets));
         const auto checkSamples = [&](const QString &palette) {
             QVERIFY(presetSample && presetButton->sample() == presetSample);
             const int icon = ui::metrics::chrome::tabIcon, gap = ui::metrics::chrome::tabGap;
@@ -21951,7 +22108,7 @@ private slots:
             const auto &colors = ui::themeColors(dark, palette);
             const auto presetPixels = presetSample->grab().toImage();
             QCOMPARE(presetPixels.pixelColor(presetPixels.width() - 1, 0), colors.pressedPaper);
-            if (!ui::colorThemes)
+            if (!ui::themePresets)
                 return;
             QVERIFY(paletteSample && paletteButton->sample() == paletteSample);
             QCOMPARE(paletteSample->size(), QSize(2 * icon + gap, icon));
@@ -22003,7 +22160,7 @@ private slots:
         QVERIFY(fixture.press("settingsIconColor"));
         QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-theme-icons"));
         QVERIFY(fixture.press("settingsIconColor_color"));
-        if (ui::colorThemes) {
+        if (ui::themePresets) {
             QVERIFY(fixture.press("settingsColorTheme"));
             QVERIFY(fixture.press("settingsColorTheme_sage"));
             QCOMPARE(ui::dividerColor(fixture.widget("settingsThemePreset")),
@@ -22030,7 +22187,7 @@ private slots:
         QTRY_COMPARE(ui::interfaceFont().family(), QStringLiteral("Kalam"));
         QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("ui_theme").toString(),
                      QStringLiteral("custom"));
-        if (ui::colorThemes)
+        if (ui::themePresets)
             QCOMPARE(storage::readJson(fixture.paths.preferences()).value("ui_palette"),
                      QJsonValue("sage"));
         QCOMPARE(storage::readJson(fixture.paths.preferences()).value("ui_icon_color"),
@@ -22294,7 +22451,7 @@ private slots:
         QVERIFY(fixture.press("settingsSystem"));
         QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
         QVERIFY(fixture.press("settingsTheming"));
-        if (ui::colorThemes) {
+        if (ui::themePresets) {
             QVERIFY(fixture.press("settingsThemePreset"));
             QVERIFY(fixture.press("settingsTheme_custom"));
         }

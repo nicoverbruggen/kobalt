@@ -169,8 +169,7 @@ void Reader::openActivity()
     session->cancelPendingTurn();
     ++activityOpening;
     if (!activityView) {
-        const bool calendarColors =
-                KOBALT_ACTIVITY_CALENDAR_COLORS && services.colorDisplay && services.colorDisplay();
+        const bool calendarColors = KOBALT_ACTIVITY_CALENDAR_COLORS && hasColorDisplay();
         activityView = new ActivityView(this, calendarColors);
         activityView->closed = [this] { closeActivity(); };
         activityView->hideRequested = [this](const QString &key, bool hidden) {

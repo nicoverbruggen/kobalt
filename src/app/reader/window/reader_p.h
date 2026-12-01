@@ -277,6 +277,10 @@ private:
 
     bool hasColorDisplay() const { return services.colorDisplay && services.colorDisplay(); }
 
+    bool hasColorSchemes() const { return services.colorSchemes && hasColorDisplay(); }
+
+    QString activePalette() const { return hasColorSchemes() ? themeDraft.palette : QString(); }
+
     QString annotationColor = "yellow", annotationSelectedColor = "yellow";
     QString annotationStyle = "shaded", annotationSelectedStyle = "shaded";
     void syncAnnotationAppearance();

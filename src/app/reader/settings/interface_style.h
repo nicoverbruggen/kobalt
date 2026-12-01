@@ -12,11 +12,16 @@ struct InterfaceStyle
     QString palette = QStringLiteral("grayscale");
 };
 
-inline ui::IconColor displayIconColor(ui::IconColor choice, bool colorDisplay, ReaderBrand brand)
+inline ui::IconColor displayIconColor(ui::IconColor choice, bool colorDisplay, ReaderBrand brand,
+                                      const QString &palette = {})
 {
     if (!colorDisplay)
         return ui::IconColor::Monochrome;
     if (choice == ui::IconColor::Default) {
+        if (palette == "sage")
+            return ui::IconColor::Sage;
+        if (palette == "sepia")
+            return ui::IconColor::Sepia;
         if (brand == ReaderBrand::Kobo)
             return ui::IconColor::NickelRed;
         if (brand == ReaderBrand::Tolino)
@@ -80,10 +85,5 @@ inline InterfaceStyle savedInterfaceStyle(const QJsonObject &preferences)
 {
     const auto id = savedThemeId(preferences);
     return id == "custom" ? customInterfaceStyle(preferences) : themePreset(id);
-}
-
-inline QString savedPalette(const QJsonObject &preferences)
-{
-    return savedInterfaceStyle(preferences).palette;
 }
 } // namespace kobalt::reader

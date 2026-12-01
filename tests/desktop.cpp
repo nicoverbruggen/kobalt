@@ -5911,8 +5911,9 @@ void checkAndroidBrightness(int preset, bool dark, bool supportsWarmth, bool scr
     QVERIFY(revealSettingsOption(fixture, "settingsEdgeLight"));
     auto *edge = qobject_cast<QCheckBox *>(fixture.widget("settingsEdgeLight"));
     QVERIFY(edge && edge->isEnabled());
-    QCOMPARE(edge->text(), supportsWarmth ? QString("Adjust light with edge swipes")
-                                         : QString("Swipe along the left edge to adjust brightness"));
+    QCOMPARE(edge->text(),
+             supportsWarmth ? QString("Adjust light with edge swipes")
+                            : QString("Swipe along the left edge to adjust brightness"));
     if (screenshots)
         capturePages(fixture, name + "-android-brightness-controls", "settingsOptions");
     QVERIFY(fixture.press("settingsSystem"));
@@ -16582,16 +16583,20 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
     {
         const auto previousScale = ui::textScale();
         const auto restoreScale = qScopeGuard([previousScale] { ui::setLargeText(previousScale); });
-        const QDate today(2026, 11, 14);
+        const QDate today(2026, 11, 11);
         const auto summary = activity::summarize({}, today,
                                                  { { today.addDays(-14), 10 * 60000 },
                                                    { today.addDays(-10), 35 * 60000 },
                                                    { today.addDays(-5), 75 * 60000 },
                                                    { today.addDays(-2), 150 * 60000 } });
-        const auto pixelCounts = [](QWidget *widget, int inset = 0) {
+        const auto render = [](QWidget *widget) {
             QImage image(widget->size(), QImage::Format_RGB32);
             image.fill(widget->palette().color(QPalette::Window));
             widget->render(&image);
+            return image;
+        };
+        const auto pixelCounts = [&](QWidget *widget, int inset = 0) {
+            const auto image = render(widget);
             QHash<QRgb, int> counts;
             for (int y = inset; y < image.height() - inset; ++y) {
                 for (int x = inset; x < image.width() - inset; ++x) {
@@ -16612,8 +16617,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                                     paper.greenF() + (ink.greenF() - paper.greenF()) * amount,
                                     paper.blueF() + (ink.blueF() - paper.blueF()) * amount);
         };
-        // The year grid uses palette colors for thin outlines even on monochrome displays.
-        // Sample solid interiors so those outlines do not count as reading-day fills.
+        // Sample solid year cell interiors so outlines do not count as reading-day fills.
         const int yearInset = ui::px(3);
         for (const bool color : { false, true }) {
             for (const bool dark : { false, true }) {
@@ -16648,6 +16652,18 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                     const auto legendColors = pixelCounts(legend);
                     const auto monthColors = pixelCounts(month);
                     const auto yearColors = pixelCounts(year, yearInset);
+                    if (color && !large) {
+                        // Only the today outline uses full ink in the colored year grid.
+                        const auto image = render(year);
+                        QRect outline;
+                        for (int y = 0; y < image.height(); ++y)
+                            for (int x = 0; x < image.width(); ++x)
+                                if (image.pixel(x, y) == ink.rgb())
+                                    outline |= QRect(x, y, 1, 1);
+                        QVERIFY(!outline.isEmpty());
+                        QCOMPARE(image.pixel(outline.right(), outline.center().y()), ink.rgb());
+                        QCOMPARE(image.pixel(outline.center().x(), outline.bottom()), ink.rgb());
+                    }
                     view.resize(1264, 1640);
                     const auto largerYear = pixelCounts(year, yearInset);
                     for (const qreal amount : { .12, .32, .80, 1. }) {
@@ -16669,9 +16685,25 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                         QCOMPARE(colors.value(before), 0);
                         QCOMPARE(colors.value(after) > 0, color);
                     }
-                    host.setProperty("kobalt_icon_color", int(ui::IconColor::Monochrome));
-                    for (auto *surface : { month, year, legend })
-                        QCOMPARE(pixelCounts(surface).value(after), 0);
+                    // On Android the surrounding UI stays tinted with a neutral calendar.
+                    const auto &tinted = ui::themeColors(dark, QStringLiteral("sepia"));
+                    host.setProperty("kobalt_palette", QStringLiteral("sepia"));
+                    host.setPalette(ui::readerPalette(neutral, dark, QStringLiteral("sepia")));
+                    if (color)
+                        host.setProperty("kobalt_icon_color", int(ui::IconColor::Monochrome));
+                    for (auto *surface : { month, year, legend }) {
+                        const auto colors = pixelCounts(surface);
+                        const auto interior = pixelCounts(surface, surface == year ? yearInset : 0);
+                        QVERIFY(interior.value(paper.rgb()) > 0);
+                        QVERIFY(interior.value(
+                                        shadeColor(paper, ink, surface == year ? .55 : .32).rgb())
+                                > 0);
+                        QVERIFY(colors.value(neutral.color(QPalette::Mid).rgb()) > 0);
+                        QCOMPARE(colors.value(tinted.disabledInk.rgb()), 0);
+                        QCOMPARE(colors.value(after), 0);
+                    }
+                    host.setProperty("kobalt_palette", QVariant());
+                    host.setPalette(neutral);
                 }
             }
         }

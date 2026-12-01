@@ -168,23 +168,33 @@ QColor levelColor(const QWidget *widget, int value, bool strong = false)
                       strong);
 }
 
-std::array<QColor, 5> calendarColors(const QWidget *widget, bool colorDisplay, bool strong = false)
+struct CalendarColors
 {
-    const auto paper = widget->palette().color(QPalette::Window);
-    std::array<QColor, 5> colors{ paper };
+    const ui::ThemeColors &theme;
+    std::array<QColor, 5> shades;
+    bool colored;
+};
+
+CalendarColors calendarColors(const QWidget *widget, bool colorDisplay, bool strong = false)
+{
     const auto accent = colorDisplay ? ui::tabIconColor(widget) : ui::IconColor::Monochrome;
-    if (accent != ui::IconColor::Monochrome) {
-        const auto ink = ui::labelInk(widget);
+    const bool colored = accent != ui::IconColor::Monochrome;
+    const auto &theme = colored ? ui::themeColors(widget) : ui::themeColors(ui::darkTheme(widget));
+    const auto &paper = theme.paper;
+    const auto &ink = theme.ink;
+    if (colored) {
         const auto swatch = ui::tabIconSwatch(ui::ControlIcon::Calendar, ink, accent);
         // Keep paper-colored text readable on the two levels with the most reading.
         const auto dayInk = mix(ink, swatch, .60);
-        return { paper, mix(paper, dayInk, .12), mix(paper, dayInk, .32), mix(paper, dayInk, .80),
-                 dayInk };
+        return { theme,
+                 { paper, mix(paper, dayInk, .12), mix(paper, dayInk, .32), mix(paper, dayInk, .80),
+                   dayInk },
+                 true };
     }
-    const auto &gray = ui::themeColors(ui::darkTheme(widget));
-    for (int shade = 1; shade < int(colors.size()); ++shade)
-        colors[shade] = levelColor(gray.paper, gray.ink, shade, strong);
-    return colors;
+    std::array<QColor, 5> shades{ paper };
+    for (int shade = 1; shade < int(shades.size()); ++shade)
+        shades[shade] = levelColor(paper, ink, shade, strong);
+    return { theme, shades, false };
 }
 
 void drawCaption(QPainter &painter, const QRect &area, const QString &text, Qt::Alignment flags,
@@ -640,13 +650,13 @@ protected:
     void paintEvent(QPaintEvent *) override
     {
         QPainter painter(this);
-        const auto ink = ui::labelInk(this);
-        const auto paper = palette().color(QPalette::Window);
-        const auto note = ui::noteColor(this);
         const auto colors = calendarColors(this, colorDisplay);
+        const auto &ink = colors.theme.ink;
+        const auto &paper = colors.theme.paper;
+        const auto &note = colors.theme.secondaryInk;
         const int inner = width() - 2 * chrome::inset;
         const int head = headerHeight();
-        painter.fillRect(0, 0, width(), ui::metrics::control::border, ui::dividerColor(this));
+        painter.fillRect(0, 0, width(), ui::metrics::control::border, colors.theme.divider);
         for (int column = 0; column < 7; ++column)
             drawCaption(painter, QRect(chrome::inset + inner * column / 7, 0, inner / 7, head),
                         english().dayName(column + 1, QLocale::ShortFormat), Qt::AlignCenter, ink);
@@ -683,9 +693,9 @@ protected:
             const bool future = date > today, other = date.month() != month.month();
             const qint64 time = future ? 0 : days.value(date);
             const int shade = future ? 0 : level(time);
-            painter.fillRect(cell, colors[shade]);
+            painter.fillRect(cell, colors.shades[shade]);
             if (shade < 3) {
-                QPen edge(future ? ui::dividerColor(this) : palette().color(QPalette::Mid),
+                QPen edge(future ? colors.theme.divider : colors.theme.disabledInk,
                           ui::metrics::control::border, future ? Qt::DashLine : Qt::SolidLine);
                 edge.setJoinStyle(Qt::MiterJoin);
                 painter.setPen(edge);
@@ -700,7 +710,7 @@ protected:
             if (tightLines)
                 dateArea.setHeight(dateInk);
             paintLabel(dateArea, number, Qt::AlignLeft | Qt::AlignTop, numeral,
-                       (future || other) && shade < 3 && !(colorDisplay && shade) ? note : text);
+                       (future || other) && shade < 3 && !(colors.colored && shade) ? note : text);
             if (shade && showDuration) {
                 QRect timeArea = inside;
                 if (tightLines)
@@ -754,8 +764,8 @@ protected:
     void paintEvent(QPaintEvent *) override
     {
         QPainter painter(this);
-        const auto ink = ui::labelInk(this);
         const auto colors = calendarColors(this, colorDisplay);
+        const auto &ink = colors.theme.ink;
         const QFont caption(ui::captionFont());
         const auto less = strings::get("activity.less").toUpper();
         int x = chrome::inset;
@@ -765,12 +775,12 @@ protected:
         const int side = sizes::legendSwatch;
         for (int shade = 0; shade < 5; ++shade) {
             const QRect swatch(x, (height() - side) / 2, side, side);
-            painter.fillRect(swatch, colors[shade]);
+            painter.fillRect(swatch, colors.shades[shade]);
             if (shade < 3)
                 ui::paintEdges(painter, swatch,
                                ui::Edges(Qt::TopEdge) | Qt::BottomEdge | Qt::LeftEdge
                                        | Qt::RightEdge,
-                               palette().color(QPalette::Mid));
+                               colors.theme.disabledInk);
             x += side + ui::px(8);
         }
         drawCaption(painter, QRect(x + ui::px(4), 0, width(), height()),
@@ -839,33 +849,35 @@ protected:
         const int square = qMax(2, step - sizes::yearGap);
         const int left = (width() - (weeks * step - (step - square))) / 2;
         const int top = qMax(0, (height() - labels - 7 * step) / 2);
+        QRect todayCell;
         for (int week = 0; week < weeks; ++week)
             for (int weekday = 0; weekday < 7; ++weekday) {
                 const auto date = start.addDays(week * 7 + weekday);
                 const QRect area(left + week * step, top + weekday * step, square, square);
                 const bool known = first.isValid() && date >= first && date <= today;
                 const int shade = known ? level(days.value(date)) : 0;
-                if (shade)
-                    painter.fillRect(area, colors[shade]);
-                else
-                    ui::paintEdges(painter, area,
-                                   ui::Edges(Qt::TopEdge) | Qt::BottomEdge | Qt::LeftEdge
-                                           | Qt::RightEdge,
-                                   known ? palette().color(QPalette::Mid) : levelColor(this, 1), 1);
-                if (date == today) {
-                    QPen outline(ui::labelInk(this), ui::px(3));
-                    outline.setJoinStyle(Qt::MiterJoin);
-                    painter.setPen(outline);
-                    painter.setBrush(Qt::NoBrush);
-                    painter.drawRect(area.adjusted(-ui::px(3), -ui::px(3), ui::px(3), ui::px(3)));
-                }
+                painter.fillRect(area, colors.shades[shade]);
+                if (!shade)
+                    ui::paintEdges(
+                            painter, area,
+                            ui::Edges(Qt::TopEdge) | Qt::BottomEdge | Qt::LeftEdge | Qt::RightEdge,
+                            known ? colors.theme.disabledInk
+                                  : levelColor(colors.theme.paper, colors.theme.ink, 1, false),
+                            1);
+                if (date == today)
+                    todayCell = area;
             }
+        QPen outline(colors.theme.ink, ui::px(3));
+        outline.setJoinStyle(Qt::MiterJoin);
+        painter.setPen(outline);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRect(todayCell.adjusted(-ui::px(3), -ui::px(3), ui::px(3), ui::px(3)));
         for (int month = 1; month <= 12; ++month) {
             const int week = int(start.daysTo(QDate(today.year(), month, 1))) / 7;
             drawCaption(painter,
                         QRect(left + week * step, top + 7 * step + ui::px(4), step * 4, labels),
                         english().monthName(month, QLocale::ShortFormat).left(1),
-                        Qt::AlignLeft | Qt::AlignTop, ui::noteColor(this),
+                        Qt::AlignLeft | Qt::AlignTop, colors.theme.secondaryInk,
                         chrome::captionLabelText);
         }
     }

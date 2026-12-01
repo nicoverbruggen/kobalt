@@ -12971,11 +12971,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 20000);
         auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
         QVERIFY(page && page->chrome.progressTicks);
-        // Hybrid prepares the whole book once the reader has turned a few
-        // pages. The ticks then come without another turn, still in the
-        // chapter.
-        for (int turn = 0; turn < 3; ++turn)
-            QVERIFY(fixture.turnPage(1));
+        // The visible chapter count requests the whole layout. Wait on the
+        // opening page so a turn cannot adopt it before we check the ticks.
         QTRY_VERIFY_WITH_TIMEOUT(!page->shownTicks().isEmpty(), 30000);
         QVERIFY(fixture.state().contains("book_fraction"));
         const auto ticks = page->shownTicks();
@@ -14093,10 +14090,10 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         using namespace headerfooter;
         Fixture fixture;
         QVERIFY(fixture.prepared);
-        // Use one chapter with enough songs to observe progress before the next turn.
-        QVERIFY(test::writeBook(fixture.directory.path(), "songs.epub", test::songbook(300)));
-        const auto large = fixture.directory.filePath("songs.epub");
+        QVERIFY(test::writeBook(fixture.directory.path(), "songs.epub", test::songbook(60)));
+        const auto path = fixture.directory.filePath("songs.epub");
         auto layout = presetLayout(Preset::Default);
+        layout.slotFields.fill(Field::Nothing);
         layout.slotFields[1] = Field::BookStatus;
         layout.uppercase[1] = false;
         auto preferences = storage::readJson(fixture.paths.preferences());
@@ -14111,7 +14108,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             renderingMode::setBuildQuietMilliseconds(quiet);
         });
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
-        fixture.window.openBook(large);
+        fixture.window.openBook(path);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
         auto *reader = fixture.window.readerWindow();
         auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
@@ -14120,38 +14117,42 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         auto *timer = reader->findChild<QTimer *>("bookStatusTimer");
         QVERIFY(timer && timer->isActive());
         QCOMPARE(timer->interval(), 5000);
-        // Reading starts the build of the whole book.
+        // Keep the build at its first reported percentage until the status
+        // timer has had a chance to show it.
+        QTemporaryDir logs;
+        QVERIFY(logs.isValid());
+        const auto gate = std::make_shared<EngineGate>();
+        auto *worker = engineWorkerForIdle()->thread();
+        auto *gui = QThread::currentThread();
+        initializeDiagnostics(logs.path());
+        pauseDiagnostics(false);
+        setDiagnosticObserver([gate, worker, gui](const QJsonObject &event) {
+            if (event.value("event") == "operation-start"
+                && event.value("operation") == "engine-open" && QThread::currentThread() != worker
+                && QThread::currentThread() != gui && !gate->entered.exchange(true))
+                gate->release.acquire();
+        });
+        const auto releaseBuild = qScopeGuard([gate] {
+            gate->release.release();
+            setDiagnosticObserver({});
+            pauseDiagnostics(true);
+        });
         QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 30000);
-        QTest::keyClick(&fixture.window, Qt::Key_PageDown);
-        // Every value the strip showed, in order, until the whole book shows.
-        QStringList seen;
-        QElapsedTimer waited, sinceTurn;
-        waited.start();
-        sinceTurn.start();
-        // Allow extra time when running with sanitizers.
-        const int layoutTimeout = KOBALT_TEST_SANITIZED ? 60000 : 30000;
-        while (waited.elapsed() < layoutTimeout) {
-            if (seen.isEmpty() || seen.last() != status())
-                seen.append(status());
-            if (status().contains(QStringLiteral("layout: full")))
-                break;
-            // The whole book shows from the next turn after its build.
-            if (sinceTurn.elapsed() > 3000 && !fixture.state().value("busy").toBool()) {
-                QTest::keyClick(&fixture.window, Qt::Key_PageDown);
-                sinceTurn.restart();
-            }
-            QTest::qWait(50);
-        }
-        qInfo() << "Book status:" << seen;
-        // The layout's progress shows on the way, and the whole book at the end.
+        for (int turn = 0; turn < 3; ++turn)
+            QVERIFY(fixture.turnPage(1));
+        QTRY_VERIFY_WITH_TIMEOUT(gate->entered.load(), 10000);
         const QRegularExpression progress(
                 QStringLiteral("^turn: \\d+ms \\| layout: fast \\(([1-9]|[1-9]\\d)%\\)$"));
-        QVERIFY2(!seen.filter(progress).isEmpty(), qPrintable(seen.join(" / ")));
+        QTRY_VERIFY_WITH_TIMEOUT(progress.match(status()).hasMatch(), 10000);
+        gate->release.release();
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.state().value("whole_book_ready").toBool(), 30000);
+        for (int turn = 0; turn < 10 && fixture.state().contains("book_fraction"); ++turn)
+            QVERIFY(fixture.turnPage(turn % 2 ? -1 : 1));
         QVERIFY2(QRegularExpression(
                          QStringLiteral("^turn: \\d+ms \\| layout: full \\(\\d+(\\.\\d)?s\\)$"))
-                         .match(seen.last())
+                         .match(status())
                          .hasMatch(),
-                 qPrintable(seen.join(" / ")));
+                 qPrintable(status()));
         // Without the field in a strip, nothing refreshes it.
         layout.slotFields[1] = Field::BookPage;
         preferences[customKey] = toJson(layout);

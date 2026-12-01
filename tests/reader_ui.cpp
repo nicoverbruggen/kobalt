@@ -5904,8 +5904,8 @@ private slots:
         page.setAnnotationHandles(geometry);
         const auto first = page.annotationHandleRect(true), last = page.annotationHandleRect(false);
         QVERIFY(!first.isEmpty() && !last.isEmpty());
-        QVERIFY(first.bottom() <= geometry.rectangles.first().top() + page.topHeight());
-        QVERIFY(last.top() >= geometry.rectangles.last().bottom() + page.topHeight());
+        QCOMPARE(first.center(), geometry.start.first + QPoint(0, page.topHeight() - ui::px(6)));
+        QCOMPARE(last.center(), geometry.end.last + QPoint(0, page.topHeight() + ui::px(6)));
         int boundary = -2, taps = 0, swipes = 0, finishes = 0;
         bool cancelled = false;
         QPoint moved;

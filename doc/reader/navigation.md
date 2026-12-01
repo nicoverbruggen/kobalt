@@ -36,7 +36,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
   - List swipes remain available regardless of the reading page's navigation setting.
 
 - Settings > Controls > Page navigation opens a choice of Swipes and taps, Taps only or Swipes only.
-  - Swipes and taps is the default. Hosts with page buttons also offer Hardware page turn buttons only. This setting controls page-turn tap zones and horizontal page swipes. Tapping the middle or title still opens the menu in every mode.
+  - Swipes and taps is the default. Hosts with page buttons also offer Hardware page turn buttons only. This setting controls page-turn tap zones and horizontal page swipes. The menu gesture and the title tap work in every mode.
   - Controls also has the separate option for vertical brightness and warmth gestures. The Controls tab uses a hand icon and sits directly below Display. The same modal has a Reverse swipe direction checkbox, off by default.
   - It flips only horizontal reading page-turn swipes, relative to the book’s page progression. It does not change tap zones, buttons, light gestures or swipes in panels and the Library.
   - The direction can be saved while Taps only or button-only is selected without enabling swipes. Both choices are saved for all books. A saved button-only choice falls back to swipes and taps on hosts without page buttons.
@@ -54,6 +54,8 @@ In Chapters, tap the three dots beside Close for publisher navigation.
   - Top / bottom uses the top 40% to go back, the bottom 40% to go forward and the middle 20% to open the menu. One-handed turns forward when you tap outside the marked center menu zone. Swipe to go back or forward.
   - Choosing One-handed enables Swipes and taps. Taps only and Hardware page turn buttons only are unavailable until you choose another tap-zone preset. Invalid saved combinations fall back to Swipes and taps.
   - Left / right follows the book's page progression; Reversed, Top / bottom and One-handed keep their logical back and forward actions. The title and bookmark corner keep their existing actions in every preset.
+
+- System > Nitpicks > Swipe up to open the menu is off by default. When on, an upward swipe starting in the middle third of the page width replaces the menu tap on the reading page. The title still opens the menu, and the left and right edge swipes still adjust brightness and warmth where supported.
 
 - Non-linear content starts on its own page: spine items marked `linear="no"`, footnote asides and footnote sections.
   - Page turns skip it. A link opens it, and page turns then stay in it until it ends. Page numbers and progress still count its pages.

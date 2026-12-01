@@ -65,7 +65,8 @@ enum class SettingsPage {
     Debug,
     // Zen mode's own page. It has no tab: the rail is hidden in Zen mode.
     Zen,
-    Theming
+    Theming,
+    Nitpicks
 };
 
 struct SettingsPanelInputs
@@ -218,6 +219,7 @@ public:
     int fitContent(QSize availableSize);
     ui::DescribedOption *publisherPageOption = nullptr, *sideloadedFontsFirstOption = nullptr,
                         *hideTabLabelsOption = nullptr, *saveWordsOption = nullptr,
+                        *swipeUpForMenuOption = nullptr,
                         *slightlyLargerTextOption = nullptr, *softerDividersOption = nullptr;
     ui::CaptionButton *webSearchProviderButton = nullptr;
     ui::CaptionButton *themingButton = nullptr, *iconThemeButton = nullptr,
@@ -322,6 +324,7 @@ private:
     void buildStyling(QWidget *stylingPage);
     void buildSystem(QWidget *systemPage);
     void buildTheming();
+    void buildNitpicks(QWidget *page);
     void buildAbout();
     void buildDebug(QWidget *debugPage);
     void buildZen();

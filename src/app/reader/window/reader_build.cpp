@@ -1837,16 +1837,12 @@ void Reader::connectSettingsPage(SettingsPage section)
         zenModeOption.bind(settings->zenModeOption);
         bionicOption.bind(settings->bionicOption);
         refreshButton = settings->refreshButton;
-        refreshStrengthButton = settings->refreshStrengthButton;
         connect(darkOption.widget, &QCheckBox::clicked, this,
                 [this](bool enabled) { applyDarkMode(enabled); });
         connect(bionicOption.widget, &QCheckBox::clicked, this,
                 [this](bool enabled) { applyBoldReading(enabled); });
         if (refreshButton)
             connect(refreshButton, &QPushButton::clicked, this, [this] { openScreenRefresh(); });
-        if (refreshStrengthButton)
-            connect(refreshStrengthButton, &QPushButton::clicked, this,
-                    [this] { openPageTurnRefreshStrength(); });
         connect(settings->columnsButton, &QPushButton::clicked, this, [this, settings] {
             settings->showColumns(settingsLandscapeColumns, settingsChapterSpread,
                                   settingsColumnSpacing,
@@ -2128,7 +2124,6 @@ void Reader::connectSettingsPage(SettingsPage section)
     }
     case SettingsPage::System: {
         hideBookOnSleepOption.bind(settings->hideBookOnSleepOption);
-        openingCoverOption.bind(settings->openingCoverOption);
         debugModeOption.bind(settings->debugModeOption);
         connect(settings->debugModeOption, &QCheckBox::toggled, this, [this](bool on) {
             if (!on && settingsRenderingMode == QLatin1String("fast")) {
@@ -2139,8 +2134,6 @@ void Reader::connectSettingsPage(SettingsPage section)
         sleepScreenButton = settings->sleepScreenButton;
         sessionTimeoutButton = settings->sessionTimeoutButton;
         automaticOpeningOption.bind(settings->automaticOpeningOption);
-        publisherPageOption.bind(settings->publisherPageOption);
-        sideloadedFontsFirstOption.bind(settings->sideloadedFontsFirstOption);
         wifiPowerSaverOption.bind(settings->wifiPowerSaverOption);
         disableStandbyOption.bind(settings->disableStandbyOption);
         settings->showPowerManagement(wifiPowerSaverVisible());
@@ -2158,6 +2151,27 @@ void Reader::connectSettingsPage(SettingsPage section)
                 showSettingsFonts();
             });
         });
+        connect(settings->renderingButton, &QPushButton::clicked, this, [this, settings] {
+            settings->showRenderingModes(settingsRenderingMode, [this](const QString &mode) {
+                settingsRenderingMode = mode;
+                showSettingsFonts();
+            });
+        });
+        connect(sleepScreenButton, &QPushButton::clicked, this, [this] { openSleepScreen(); });
+        connect(sessionTimeoutButton, &QPushButton::clicked, this,
+                [this] { openSessionTimeout(); });
+        settings->automaticOpeningChosen = [this](bool enabled) { applyAutomaticOpening(enabled); };
+        break;
+    }
+    case SettingsPage::Nitpicks: {
+        refreshStrengthButton = settings->refreshStrengthButton;
+        if (refreshStrengthButton)
+            connect(refreshStrengthButton, &QPushButton::clicked, this,
+                    [this] { openPageTurnRefreshStrength(); });
+        openingCoverOption.bind(settings->openingCoverOption);
+        swipeUpForMenuOption.bind(settings->swipeUpForMenuOption);
+        publisherPageOption.bind(settings->publisherPageOption);
+        sideloadedFontsFirstOption.bind(settings->sideloadedFontsFirstOption);
         connect(settings->secondaryNumbersButton, &QPushButton::clicked, this, [this, settings] {
             settings->showSecondaryNumbers(settingsSecondaryNumbers, [this](const QString &style) {
                 settingsSecondaryNumbers = style;
@@ -2178,16 +2192,6 @@ void Reader::connectSettingsPage(SettingsPage section)
                                                    showSettingsFonts();
                                                });
         });
-        connect(settings->renderingButton, &QPushButton::clicked, this, [this, settings] {
-            settings->showRenderingModes(settingsRenderingMode, [this](const QString &mode) {
-                settingsRenderingMode = mode;
-                showSettingsFonts();
-            });
-        });
-        connect(sleepScreenButton, &QPushButton::clicked, this, [this] { openSleepScreen(); });
-        connect(sessionTimeoutButton, &QPushButton::clicked, this,
-                [this] { openSessionTimeout(); });
-        settings->automaticOpeningChosen = [this](bool enabled) { applyAutomaticOpening(enabled); };
         break;
     }
     case SettingsPage::Dictionaries: {
@@ -2501,6 +2505,14 @@ void Reader::connectPageInput()
                 != preferences.value(pageNavigation::reverseSwipesKey).toBool();
         turnPage(reverse ? -direction : direction, page->gestureTimestamp());
     };
+    page->swipedUpForMenu = [this] {
+        if (preferences.value(pageNavigation::swipeUpForMenuKey).toBool() && takesInput()
+            && !book->deviceTransition() && !topControls->isVisible() && !sheetOpen()
+            && !readingToolOpen() && !positionPromptOpen() && !appearanceEdit.applying()
+            && !revealingLinks && !bookmarkList->isVisible()) {
+            showControls();
+        }
+    };
     page->tapped = [this](QPoint point) { tapPage(point, page->gestureTimestamp()); };
 }
 
@@ -2564,13 +2576,16 @@ void Reader::tapPage(QPoint point, quint32 sourceTime)
         toggleBookmark();
         return;
     }
-    // A tap on the header strip opens the menus, like a tap on the title.
-    if (!devicePreview && point.y() < page->topHeight()) {
+    const bool swipeUpForMenu = preferences.value(pageNavigation::swipeUpForMenuKey).toBool();
+    // Device previews keep the centered title available alongside the menu swipe.
+    if ((!devicePreview || (swipeUpForMenu && tapZones::inMenuSwipeZone(x)))
+        && point.y() < page->topHeight()) {
         showControls();
         return;
     }
     if (menuTap) {
-        showControls();
+        if (!swipeUpForMenu)
+            showControls();
         return;
     }
     if (!pageNavigation::taps(pageNavigation::mode(preferences, services.pageButtons()))) {

@@ -2455,6 +2455,18 @@ bool revealSettingsOption(Fixture &fixture, const char *name)
     return false;
 }
 
+bool openNitpicks(Fixture &fixture)
+{
+    return fixture.visible("settingsNitpicksOptions")
+            || (revealSettingsOption(fixture, "settingsNitpicks")
+                && fixture.press("settingsNitpicks"));
+}
+
+bool revealNitpick(Fixture &fixture, const char *name)
+{
+    return openNitpicks(fixture) && revealSettingsOption(fixture, name);
+}
+
 void inpageFootnotesTour(Fixture &fixture, const QString &name, bool screenshots)
 {
     const auto scene = [&](const QString &suffix) {
@@ -3614,12 +3626,13 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
         QVERIFY(fixture.press("settingsKeepBookDefaults"));
         QTRY_VERIFY(!fixture.visible("settingsRestoreBookConfirmation"));
         QVERIFY(fixture.press("settingsSystem"));
-        QVERIFY(revealSettingsOption(fixture, "settingsTimeRemainingFormat"));
+        QVERIFY(revealNitpick(fixture, "settingsTimeRemainingFormat"));
         QVERIFY(fixture.press("settingsTimeRemainingFormat"));
         QTRY_VERIFY(fixture.visible("settingsTimeRemainingFormatPopup"));
         QVERIFY(scene("settings-time-remaining-format"));
         QVERIFY(fixture.press("settingsTimeRemainingFormat_detailed"));
         QTRY_VERIFY(!fixture.visible("settingsTimeRemainingFormatPopup"));
+        QVERIFY(fixture.press("settingsBack"));
         QVERIFY(revealSettingsOption(fixture, "settingsRendering"));
         QVERIFY(fixture.press("settingsRendering"));
         QTRY_VERIFY(fixture.visible("settingsRenderingPopup"));
@@ -3894,7 +3907,7 @@ void checkPercentageFormat(int preset, bool dark, bool screenshots)
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("readingMenuSettings"));
     QVERIFY(fixture.press("settingsSystem"));
-    QVERIFY(revealSettingsOption(fixture, "settingsPercentageFormat"));
+    QVERIFY(revealNitpick(fixture, "settingsPercentageFormat"));
     auto *button = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsPercentageFormat"));
     auto *time = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsTimeRemainingFormat"));
     QVERIFY(button && time);
@@ -3961,14 +3974,14 @@ void checkPercentageFormat(int preset, bool dark, bool screenshots)
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("readingMenuSettings"));
     QVERIFY(fixture.press("settingsSystem"));
-    QVERIFY(revealSettingsOption(fixture, "settingsPercentageFormat"));
+    QVERIFY(revealNitpick(fixture, "settingsPercentageFormat"));
     button = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsPercentageFormat"));
     QVERIFY(button);
     QCOMPARE(button->caption(), strings::get("settings.percentage_decimal").toUpper());
     QVERIFY(fixture.press("settingsPercentageFormat"));
     QTRY_VERIFY(fixture.visible("settingsPercentageFormatPopup"));
     QVERIFY(fixture.press("settingsPercentageFormat_whole"));
-    QVERIFY(revealSettingsOption(fixture, "settingsSecondaryNumbers"));
+    QVERIFY(revealNitpick(fixture, "settingsSecondaryNumbers"));
     QVERIFY(fixture.press("settingsSecondaryNumbers"));
     QTRY_VERIFY(fixture.visible("settingsSecondaryNumbersPopup"));
     for (const auto &style : secondaryNumberStyles()) {
@@ -6739,9 +6752,15 @@ private slots:
         for (const auto *row : { "settingsScreenRefresh", "settingsPageTurnRefreshStrength",
                                  "settingsChapterGroups" }) {
             const auto popup = QByteArray(row) + "Popup", title = QByteArray(row) + "Title";
-            QVERIFY(fixture.press(qstrcmp(row, "settingsChapterGroups") == 0 ? "settingsControls"
-                                                                             : "settingsDisplay"));
-            QTRY_VERIFY(fixture.reveal(fixture.widget(row)));
+            const bool strength = qstrcmp(row, "settingsPageTurnRefreshStrength") == 0;
+            const char *tab = strength                           ? "settingsSystem"
+                    : qstrcmp(row, "settingsChapterGroups") == 0 ? "settingsControls"
+                                                                 : "settingsDisplay";
+            QVERIFY(fixture.press(tab));
+            if (strength)
+                QVERIFY(revealNitpick(fixture, row));
+            else
+                QTRY_VERIFY(fixture.reveal(fixture.widget(row)));
             QVERIFY(fixture.press(row));
             QTRY_VERIFY(fixture.visible(popup.constData()));
             auto *overlay = static_cast<ui::ModalOverlay *>(fixture.widget(popup.constData()));
@@ -6766,6 +6785,8 @@ private slots:
             QVERIFY(fixture.click(
                     static_cast<ui::ModalOverlay *>(fixture.widget(popup.constData())), backdrop));
             QTRY_VERIFY(!fixture.widget(popup.constData()));
+            if (strength)
+                QVERIFY(fixture.press("settingsBack"));
         }
     }
 
@@ -6901,6 +6922,118 @@ private slots:
         QTRY_VERIFY(relaunched.idle());
     }
 
+    void swipeUpForMenu()
+    {
+        auto light = std::make_shared<GestureLightState>();
+        Fixture fixture(false, false, false, true, false, false,
+                        [light](ReaderHostServices &services) {
+                            services.lightAvailable = [] { return true; };
+                            services.light = [light](QWidget *) {
+                                return std::make_unique<GestureLight>(light);
+                            };
+                        });
+        QVERIFY(fixture.prepared);
+        selectPreview(fixture, 1);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        const auto center = page->rect().center();
+        const int fromY = page->height() * 3 / 4;
+        const int toY = page->height() / 8;
+        const QPoint from(center.x(), fromY), to(center.x(), toY);
+        const auto menuVisible = [&] { return fixture.visible("readingMenuControlsTop"); };
+        QVERIFY(fixture.drag(page, from, to));
+        QVERIFY(!menuVisible());
+        QVERIFY(fixture.click(page, center));
+        QTRY_VERIFY(menuVisible());
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsSystem"));
+        auto *nitpicks = fixture.widget("settingsNitpicks");
+        QVERIFY(nitpicks);
+        QCOMPARE(nitpicks->accessibleDescription(), strings::get("settings.nitpicks_description"));
+        auto *systemRows = nitpicks->parentWidget()->layout();
+        QCOMPARE(systemRows->indexOf(nitpicks),
+                 systemRows->indexOf(fixture.widget("settingsTheming")) + 1);
+        QCOMPARE(systemRows->indexOf(fixture.widget("settingsSystemDictionaryHeading")),
+                 systemRows->indexOf(fixture.widget("settingsHideBookOnSleepScreen")) + 1);
+        QVERIFY(revealNitpick(fixture, "settingsSwipeUpForMenu"));
+        auto *option = qobject_cast<QCheckBox *>(fixture.widget("settingsSwipeUpForMenu"));
+        QVERIFY(option && option->isVisible() && !option->isChecked());
+        auto *rows = option->parentWidget()->layout();
+        QStringList rowNames;
+        for (int index = 0; index < rows->count(); ++index)
+            if (auto *row = rows->itemAt(index)->widget())
+                rowNames.append(row->objectName());
+        const QStringList expectedRows{
+            "settingsNitpicksControlsHeading",    "settingsSwipeUpForMenu",
+            "settingsPageTurnRefreshStrength",    "settingsNitpicksProgressHeading",
+            "settingsTimeRemainingFormat",        "settingsPercentageFormat",
+            "settingsNitpicksPageNumbersHeading", "settingsSecondaryNumbers",
+            "settingsPublisherPageNumbers",       "settingsNitpicksStartupHeading",
+            "settingsHideOpeningCover",           "settingsNitpicksTypographyHeading",
+            "settingsSideloadedFontsFirst"
+        };
+        QCOMPARE(rowNames, expectedRows);
+        QVERIFY(fixture.press("settingsBack"));
+        QVERIFY(!fixture.visible("settingsNitpicksOptions"));
+        QVERIFY(revealNitpick(fixture, "settingsSwipeUpForMenu"));
+        QVERIFY(fixture.press("settingsSwipeUpForMenu"));
+        QTRY_VERIFY(option->isChecked());
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel"));
+        QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("swipe_up_for_menu"),
+                     QJsonValue(true));
+        if (menuVisible())
+            QVERIFY(fixture.click(page, center));
+        QVERIFY(!menuVisible());
+
+        const int before = fixture.state().value("page").toInt();
+        QVERIFY(fixture.click(page, center));
+        QVERIFY(!menuVisible());
+        QCOMPARE(fixture.state().value("page").toInt(), before);
+        QVERIFY(fixture.drag(page, to, from));
+        QVERIFY(!menuVisible());
+        QVERIFY(fixture.drag(page, QPoint(page->width() / 4, fromY), to));
+        QVERIFY(!menuVisible());
+        QCOMPARE(light->changes, 0);
+        QVERIFY(fixture.drag(page, QPoint(page->width() / 10, fromY), to));
+        QTRY_VERIFY(light->savedBrightness > 40);
+        QVERIFY(!menuVisible());
+        QVERIFY(fixture.drag(page, QPoint(page->width() * 9 / 10, fromY), to));
+        QTRY_VERIFY(light->savedWarmth > 30);
+        QVERIFY(!menuVisible());
+
+        test::skipPageTurnWindow();
+        QVERIFY(fixture.click(page, QPoint(page->width() * 5 / 6, center.y())));
+        QTRY_COMPARE(fixture.state().value("page").toInt(), before + 1);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(fixture.drag(page, from, to));
+        QTRY_VERIFY(menuVisible());
+        QVERIFY(fixture.click(page, center));
+        QVERIFY(!menuVisible());
+        QVERIFY(page->topHeight() > 0);
+        QVERIFY(fixture.click(page, QPoint(center.x(), page->topHeight() / 2)));
+        QTRY_VERIFY(menuVisible());
+
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(revealNitpick(fixture, "settingsSwipeUpForMenu"));
+        option = qobject_cast<QCheckBox *>(fixture.widget("settingsSwipeUpForMenu"));
+        QVERIFY(option && option->isChecked());
+        QVERIFY(fixture.press("settingsSwipeUpForMenu"));
+        QTRY_VERIFY(!option->isChecked());
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel"));
+        QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("swipe_up_for_menu"),
+                     QJsonValue(false));
+        if (menuVisible())
+            QVERIFY(fixture.click(page, center));
+        QVERIFY(fixture.click(page, center));
+        QTRY_VERIFY(menuVisible());
+    }
+
     // Checks independent navigation and swipe-direction choices through the production modal.
     void swipeChoices_data() { screenshotVariants(); }
 
@@ -6961,7 +7094,7 @@ private slots:
             QVERIFY(fixture.press("readingPage"));
         QVERIFY(fixture.press("readingMenuSettings"));
         QVERIFY(fixture.press("settingsSystem"));
-        QVERIFY(revealSettingsOption(fixture, "settingsPublisherPageNumbers"));
+        QVERIFY(revealNitpick(fixture, "settingsPublisherPageNumbers"));
         QVERIFY(fixture.press("settingsPublisherPageNumbers"));
         // Apply a layout change together with the label change. The previous
         // jump still returns to the exact passage marked 42.
@@ -7160,7 +7293,7 @@ private slots:
             QTRY_VERIFY(fixture.visible("readingMenuSettings"));
             QVERIFY(fixture.press("readingMenuSettings"));
             QVERIFY(fixture.press("settingsSystem"));
-            QVERIFY(revealSettingsOption(fixture, "settingsSecondaryNumbers"));
+            QVERIFY(revealNitpick(fixture, "settingsSecondaryNumbers"));
             QVERIFY(fixture.press("settingsSecondaryNumbers"));
             QVERIFY(fixture.press("settingsSecondaryNumbers_prefixed"));
             QVERIFY(fixture.press("settingsClose"));
@@ -7185,7 +7318,7 @@ private slots:
                     QVERIFY(fixture.press("readingPage"));
                 QVERIFY(fixture.press("readingMenuSettings"));
                 QVERIFY(fixture.press("settingsSystem"));
-                QVERIFY(revealSettingsOption(fixture, "settingsSecondaryNumbers"));
+                QVERIFY(revealNitpick(fixture, "settingsSecondaryNumbers"));
                 QVERIFY(fixture.press("settingsSecondaryNumbers"));
                 QVERIFY(fixture.press(style.option));
                 QVERIFY(fixture.press("settingsClose"));
@@ -15520,7 +15653,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         if (personalFirst) {
             QVERIFY(fixture.press("readingMenuSettings"));
             QVERIFY(fixture.press("settingsSystem"));
-            QVERIFY(revealSettingsOption(fixture, "settingsSideloadedFontsFirst"));
+            QVERIFY(revealNitpick(fixture, "settingsSideloadedFontsFirst"));
             QVERIFY(fixture.press("settingsSideloadedFontsFirst"));
             QVERIFY(fixture.press("settingsClose"));
             QTRY_VERIFY(storage::readJson(fixture.paths.preferences())
@@ -16221,7 +16354,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(fixture.press("readingPage"));
             QVERIFY(fixture.press("readingMenuSettings"));
             QVERIFY(fixture.press("settingsSystem"));
-            QVERIFY(revealSettingsOption(fixture, "settingsHideOpeningCover"));
+            QVERIFY(revealNitpick(fixture, "settingsHideOpeningCover"));
             auto *option = qobject_cast<QCheckBox *>(fixture.widget("settingsHideOpeningCover"));
             QVERIFY(option);
             QCOMPARE(option->isChecked(), !showCover);
@@ -16313,7 +16446,12 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(revealSettingsOption(fixture, "settingsRendering"));
             auto *row = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsRendering"));
             QVERIFY(row);
-            QVERIFY(fixture.visible("settingsSystemEngineHeading"));
+            auto *heading = fixture.widget("settingsSystemDeveloperHeading");
+            QVERIFY(heading && heading->isVisible());
+            auto *rows = row->parentWidget()->layout();
+            QCOMPARE(rows->indexOf(row), rows->indexOf(heading) + 1);
+            QCOMPARE(rows->indexOf(fixture.widget("settingsDebugMode")), rows->indexOf(row) + 1);
+            QVERIFY(row->accessibleDescription().isEmpty());
             QCOMPARE(row->text(), strings::get("settings.rendering"));
             QCOMPARE(row->caption(), before.toUpper());
             // The captures show the default choice.
@@ -16417,7 +16555,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(panel);
         for (const auto *name :
              { "settingsAutomaticBookOpening", "settingsDisabledFeatures", "settingsTheming",
-               "settingsHideBookOnSleepScreen", "settingsSleepScreen", "settingsSessionTimeout" }) {
+               "settingsNitpicks", "settingsSleepScreen", "settingsSessionTimeout" }) {
             auto *row = fixture.widget(name);
             QVERIFY2(row && row->visibleRegion().boundingRect() == row->rect(), name);
             const int top = row->mapTo(panel, QPoint()).y();
@@ -16425,6 +16563,10 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             lastTop = top;
         }
         QVERIFY(!fixture.widget("settingsHideTabLabels"));
+        QVERIFY(revealSettingsOption(fixture, "settingsHideBookOnSleepScreen"));
+        auto *sleepPrivacy = fixture.widget("settingsHideBookOnSleepScreen");
+        QCOMPARE(sleepPrivacy->visibleRegion().boundingRect(), sleepPrivacy->rect());
+        QVERIFY(revealSettingsOption(fixture, "settingsAutomaticBookOpening"));
         // Cancel keeps the choice and saves nothing.
         QVERIFY(fixture.press("settingsAutomaticBookOpening"));
         QTRY_VERIFY(fixture.visible("settingsAutomaticBookOpeningConfirmation"));
@@ -17448,7 +17590,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.press("readingPage"));
         QVERIFY(fixture.press("readingMenuSettings"));
         QVERIFY(fixture.press("settingsSystem"));
-        QVERIFY(revealSettingsOption(fixture, "settingsHideOpeningCover"));
+        QVERIFY(revealNitpick(fixture, "settingsHideOpeningCover"));
         QVERIFY(fixture.press("settingsHideOpeningCover"));
         QVERIFY(fixture.press("settingsClose"));
         QTRY_VERIFY(!fixture.visible("settingsPanel"));
@@ -18993,10 +19135,11 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         }
         QVERIFY(fixture.press("settingsDisplay"));
         QVERIFY(fixture.press("settingsSystem"));
-        QVERIFY(revealSettingsOption(fixture, "settingsTimeRemainingFormat"));
+        QVERIFY(revealNitpick(fixture, "settingsTimeRemainingFormat"));
         auto *timeFormat =
                 dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsTimeRemainingFormat"));
         QVERIFY(timeFormat);
+        QVERIFY(fixture.press("settingsBack"));
         QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
         QVERIFY(fixture.press("settingsTheming"));
         auto *weight = fixture.widget("settingsHeaderFooterWeight");
@@ -19004,7 +19147,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(weight->height(), int(ui::metrics::chrome::themingRowHeight));
         QCOMPARE(timeFormat->font(), weight->font());
         QVERIFY(fixture.press("settingsBack"));
-        QVERIFY(revealSettingsOption(fixture, "settingsTimeRemainingFormat"));
+        QVERIFY(revealNitpick(fixture, "settingsTimeRemainingFormat"));
         QCOMPARE(timeFormat->caption(), strings::get("settings.time_remaining_detailed").toUpper());
         const auto timeCapture = qEnvironmentVariable("KOBALT_TIME_FORMAT_CAPTURE");
         if (!timeCapture.isEmpty())
@@ -19023,6 +19166,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
 
         // Text for new books saves at once, like the other popup choices,
         // and keeps the old inheritance switch for older builds.
+        QVERIFY(fixture.press("settingsBack"));
         QVERIFY(fixture.press("settingsDefaults"));
         QVERIFY(revealSettingsOption(fixture, "settingsTextForNewBooks"));
         QVERIFY(fixture.press("settingsTextForNewBooks"));
@@ -19050,9 +19194,10 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.press("readingPage"));
         QVERIFY(fixture.press("readingMenuSettings"));
         QVERIFY(fixture.press("settingsSystem"));
-        QVERIFY(revealSettingsOption(fixture, "settingsTimeRemainingFormat"));
+        QVERIFY(revealNitpick(fixture, "settingsTimeRemainingFormat"));
         QCOMPARE(timeFormat->caption(),
                  strings::get("settings.time_remaining_approximate").toUpper());
+        QVERIFY(fixture.press("settingsBack"));
         QVERIFY(fixture.press("settingsDefaults"));
         QTRY_VERIFY(fixture.visible("settingsRestoreDefaults"));
         QVERIFY(fixture.press("settingsRestoreDefaults"));
@@ -20762,7 +20907,17 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         };
         QVERIFY(settings());
         QCOMPARE(bool(fixture.widget("settingsScreenRefresh")), !android);
+        QVERIFY(!fixture.widget("settingsPageTurnRefreshStrength"));
+        if (!fixture.visible("settingsSystem"))
+            QVERIFY(fixture.press("settingsBack"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(openNitpicks(fixture));
         QCOMPARE(bool(fixture.widget("settingsPageTurnRefreshStrength")), !android);
+        QVERIFY(fixture.press("settingsBack"));
+        if (!fixture.visible("settingsDisplay"))
+            QVERIFY(fixture.press("settingsBack"));
+        QVERIFY(fixture.press("settingsDisplay"));
+        QVERIFY(revealSettingsOption(fixture, "settingsPageAnimations"));
         auto *row = dynamic_cast<ui::DescribedOption *>(fixture.widget("settingsPageAnimations"));
         QVERIFY(row);
         QVERIFY(!row->isChecked());
@@ -22708,21 +22863,28 @@ void checkPageAnimationCompatibility(int preset, bool dark)
                                                                       : "unsupported";
         QVERIFY(capture(fixture,
                         screenshotVariant(preset, dark) + "-settings-animations-" + state));
-        auto *strength = dynamic_cast<ui::CaptionButton *>(
-                fixture.widget("settingsPageTurnRefreshStrength"));
-        QCOMPARE(bool(strength), support == PageAnimationSupport::Supported);
+        QVERIFY(!fixture.widget("settingsPageTurnRefreshStrength"));
         auto *frequency =
                 dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsScreenRefresh"));
         QCOMPARE(bool(frequency), support != PageAnimationSupport::Unavailable);
-        if (strength) {
+        if (support == PageAnimationSupport::Supported) {
             QVERIFY(frequency);
-            QCOMPARE(strength->font(), frequency->font());
             QTRY_VERIFY(fixture.reveal(frequency));
             QVERIFY(fixture.press("settingsScreenRefresh"));
             QTRY_VERIFY(fixture.reveal(fixture.widget("refresh_manual")));
             QVERIFY(fixture.press("refresh_manual"));
             QTRY_VERIFY(!fixture.visible("refresh_manual"));
-            QTRY_VERIFY(fixture.reveal(strength));
+        }
+        if (!fixture.visible("settingsSystem"))
+            QVERIFY(fixture.press("settingsBack"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(openNitpicks(fixture));
+        auto *strength = dynamic_cast<ui::CaptionButton *>(
+                fixture.widget("settingsPageTurnRefreshStrength"));
+        QCOMPARE(bool(strength), support == PageAnimationSupport::Supported);
+        if (strength) {
+            QCOMPARE(strength->font(), frequency->font());
+            QVERIFY(revealNitpick(fixture, "settingsPageTurnRefreshStrength"));
             QVERIFY(fixture.press("settingsPageTurnRefreshStrength"));
             QTRY_VERIFY(fixture.visible("refreshStrengthStandard"));
             QVERIFY(capture(fixture,
@@ -22731,6 +22893,10 @@ void checkPageAnimationCompatibility(int preset, bool dark)
             QVERIFY(fixture.press("refreshStrengthStrong"));
             QTRY_VERIFY(!fixture.visible("refreshStrengthStrong"));
         }
+        QVERIFY(fixture.press("settingsBack"));
+        if (!fixture.visible("settingsDisplay"))
+            QVERIFY(fixture.press("settingsBack"));
+        QVERIFY(fixture.press("settingsDisplay"));
         if (option->isEnabled()) {
             QTRY_VERIFY(fixture.reveal(option));
             QVERIFY(fixture.press("settingsPageAnimations"));
@@ -22882,6 +23048,45 @@ private slots:
                         });
         selectPreview(fixture, preset);
         ::buttonMapping(fixture, screenshotVariant(preset, dark), volume);
+    }
+
+    void nitpicksMenuSwipe_data() { screenshotVariants(); }
+
+    void nitpicksMenuSwipe()
+    {
+        QFETCH(int, preset);
+        QFETCH(bool, dark);
+        Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
+            services.automaticBookOpening = [] { return true; };
+            services.setAutomaticBookOpening = [](bool) { return true; };
+        });
+        QVERIFY(fixture.prepared);
+        selectPreview(fixture, preset);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsSystem"));
+        const auto variant = screenshotVariant(preset, dark);
+        QVERIFY(revealSettingsOption(fixture, "settingsHideBookOnSleepScreen"));
+        QVERIFY(capture(fixture, variant + "-settings-sleep-and-wake"));
+        QVERIFY(revealSettingsOption(fixture, "settingsNitpicks"));
+        QVERIFY(capture(fixture, variant + "-settings-engine-after-nitpicks"));
+        QVERIFY(revealSettingsOption(fixture, "settingsRendering"));
+        QVERIFY(capture(fixture, variant + "-settings-system-developer"));
+        QVERIFY(revealNitpick(fixture, "settingsSwipeUpForMenu"));
+        capturePages(fixture, variant + "-settings-nitpicks-sections", "settingsOptions");
+        QVERIFY(revealNitpick(fixture, "settingsSwipeUpForMenu"));
+        const auto name = variant + "-settings-menu-swipe";
+        auto *option = qobject_cast<QCheckBox *>(fixture.widget("settingsSwipeUpForMenu"));
+        QVERIFY(option && option->isVisible());
+        QVERIFY(!option->isChecked());
+        QVERIFY(capture(fixture, name));
+        QVERIFY(fixture.press("settingsSwipeUpForMenu"));
+        QTRY_VERIFY(option->isChecked());
+        QVERIFY(capture(fixture, name + "-enabled"));
     }
 
     void swipeChoices_data() { screenshotVariants(); }
@@ -24624,7 +24829,7 @@ private slots:
         QVERIFY(fixture.press("readingPage"));
         QVERIFY(fixture.press("readingMenuSettings"));
         QVERIFY(fixture.press("settingsSystem"));
-        QVERIFY(revealSettingsOption(fixture, "settingsHideOpeningCover"));
+        QVERIFY(revealNitpick(fixture, "settingsHideOpeningCover"));
         QVERIFY(fixture.press("settingsHideOpeningCover"));
         QVERIFY(capture(fixture, name + "-settings-opening-cover-logo"));
     }

@@ -181,7 +181,8 @@ QJsonObject cleanPreferences(QJsonObject preferences)
                              "show_clock",
                              "auto_rotate",
                              "turn_off_wifi_on_open",
-                             "reverse_page_swipes" })
+                             "reverse_page_swipes",
+                             pageNavigation::swipeUpForMenuKey })
         if (preferences.contains(key) && !preferences.value(key).isBool())
             preferences.remove(key);
     for (const auto *key : beautifierKeys)

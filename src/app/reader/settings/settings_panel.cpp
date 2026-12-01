@@ -591,7 +591,8 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     backButton->hide();
     headingRows->addWidget(backButton);
     connect(backButton, &QPushButton::clicked, this, [this] {
-        if (settingsPages->currentWidget() == themingPage || zen) {
+        if (settingsPages->currentWidget() == themingPage
+            || settingsPages->currentIndex() == int(SettingsPage::Nitpicks) || zen) {
             settingsPages->setCurrentIndex(int(zen ? SettingsPage::Zen : SettingsPage::System));
             showOptionsPage(returnOptionPage);
             return;
@@ -709,7 +710,7 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     settingsTabs->removeWidget(settingsTabButtons[int(SettingsPage::Kosync)]);
     settingsTabs->insertWidget(int(SettingsPage::About),
                                settingsTabButtons[int(SettingsPage::Kosync)], 1);
-    for (int index = 0; index <= int(SettingsPage::Theming); ++index)
+    for (int index = 0; index <= int(SettingsPage::Nitpicks); ++index)
         settingsPages->addWidget(new QWidget(settingsPages));
     themingPage = settingsPages->widget(int(SettingsPage::Theming));
     settingsError = new ui::InterfaceLabel(this);
@@ -717,9 +718,9 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     settingsError->hide();
     generalRows->addWidget(settingsError);
     connect(settingsPages, &QStackedWidget::currentChanged, this, [this](int index) {
-        if (isVisible() && (!listMode || sectionOpen || zen || index == int(SettingsPage::Theming)))
+        if (isVisible() && (!listMode || sectionOpen || zen || index >= int(SettingsPage::Theming)))
             ensurePage(SettingsPage(index));
-        // Zen and Theming have no tab.
+        // Zen and the System subpages have no tab.
         if (index < settingsTabButtons.size())
             settingsTabButtons[index]->setChecked(true);
         optionPage = 0;
@@ -790,6 +791,9 @@ void SettingsPanel::ensurePage(SettingsPage page)
     case SettingsPage::Theming:
         buildTheming();
         break;
+    case SettingsPage::Nitpicks:
+        buildNitpicks(content);
+        break;
     }
     if (content != placeholder) {
         // Preserve the selected section and send only its original currentChanged.
@@ -857,13 +861,6 @@ void SettingsPanel::buildDisplay(QWidget *displayPage)
                                    strings::get("reader.refresh_the_screen"), [] { });
         refreshButton->setIconVisible(true);
         ui::buttonIcon(refreshButton, ui::ControlIcon::Refresh);
-    }
-    if (inputs.strongPageTurnRefreshSupported) {
-        refreshStrengthButton =
-                listAction(displayPage, generalOptions, "settingsPageTurnRefreshStrength",
-                           strings::get("settings.page_turn_refresh_strength"), [] { });
-        refreshStrengthButton->setIconVisible(true);
-        ui::buttonIcon(refreshStrengthButton, ui::ControlIcon::Refresh);
     }
     generalOptions->addWidget(animationOption);
     generalOptions->addStretch(1);
@@ -1152,15 +1149,17 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
                                });
     themingButton->setDescription(strings::get("settings.theming_description"),
                                   ui::CaptionButton::DescriptionStyle::Compact);
+    auto *nitpicks = listAction(systemPage, systemRows, "settingsNitpicks",
+                                strings::get("settings.section_nitpicks"), [this] {
+                                    returnOptionPage = optionPage;
+                                    settingsPages->setCurrentIndex(int(SettingsPage::Nitpicks));
+                                });
+    nitpicks->setDescription(strings::get("settings.nitpicks_description"),
+                             ui::CaptionButton::DescriptionStyle::Compact);
+    nitpicks->setIconVisible(true);
+    ui::buttonIcon(nitpicks, ui::ControlIcon::Advanced);
     section(systemPage, systemRows, "settingsSystemSleepHeading",
             strings::get("settings.section_sleep"));
-    hideBookOnSleepOption =
-            settingsOption(systemPage, "settingsHideBookOnSleepScreen",
-                           strings::get("settings.hide_book_on_sleep_screen"),
-                           strings::get("settings.hide_book_on_sleep_screen_description"));
-    hideBookOnSleepOption->setEnabled(inputs.sleepScreenSupported);
-    hideBookOnSleepOption->setLeadingIcon(ui::ControlIcon::EyeClosed);
-    systemRows->addWidget(hideBookOnSleepOption);
     sleepScreenButton = listAction(systemPage, nullptr, "settingsSleepScreen",
                                    strings::get("settings.sleep_screen"), [] { });
     sleepScreenButton->setEnabled(inputs.sleepScreenSupported);
@@ -1177,37 +1176,13 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
         wifiPowerSaverOption->setLeadingIcon(ui::ControlIcon::WifiHigh);
         systemRows->addWidget(wifiPowerSaverOption);
     }
-    section(systemPage, systemRows, "settingsSystemNitpicksHeading",
-            strings::get("settings.section_nitpicks"));
-    timeRemainingFormatButton = listAction(systemPage, nullptr, "settingsTimeRemainingFormat",
-                                           strings::get("settings.time_remaining_format"), [] { });
-    systemRows->addWidget(timeRemainingFormatButton);
-    percentageFormatButton = listAction(systemPage, nullptr, "settingsPercentageFormat",
-                                        strings::get("settings.percentage_format"), [] { });
-    systemRows->addWidget(percentageFormatButton);
-    secondaryNumbersButton = listAction(systemPage, nullptr, "settingsSecondaryNumbers",
-                                        strings::get("settings.secondary_numbers"), [] { });
-    systemRows->addWidget(secondaryNumbersButton);
-    publisherPageOption =
-            settingsOption(systemPage, "settingsPublisherPageNumbers",
-                           strings::get("settings.publisher_page_numbers"),
-                           strings::get("settings.publisher_page_numbers_description"));
-    auto publisherPageStyle = publisherPageOption->presentation();
-    publisherPageStyle.wrapLabel = true;
-    publisherPageOption->setPresentation(publisherPageStyle);
-    publisherPageOption->setLeadingIcon(ui::ControlIcon::Books);
-    systemRows->addWidget(publisherPageOption);
-    sideloadedFontsFirstOption =
-            settingsOption(systemPage, "settingsSideloadedFontsFirst",
-                           strings::get("settings.sideloaded_fonts_first"),
-                           strings::get("settings.sideloaded_fonts_first_description"));
-    sideloadedFontsFirstOption->setLeadingIcon(ui::ControlIcon::Typography);
-    systemRows->addWidget(sideloadedFontsFirstOption);
-    openingCoverOption = settingsOption(systemPage, "settingsHideOpeningCover",
-                                        strings::get("settings.opening_cover"),
-                                        strings::get("settings.opening_cover_description"));
-    openingCoverOption->setLeadingIcon(ui::ControlIcon::Image);
-    systemRows->addWidget(openingCoverOption);
+    hideBookOnSleepOption =
+            settingsOption(systemPage, "settingsHideBookOnSleepScreen",
+                           strings::get("settings.hide_book_on_sleep_screen"),
+                           strings::get("settings.hide_book_on_sleep_screen_description"));
+    hideBookOnSleepOption->setEnabled(inputs.sleepScreenSupported);
+    hideBookOnSleepOption->setLeadingIcon(ui::ControlIcon::EyeClosed);
+    systemRows->addWidget(hideBookOnSleepOption);
     section(systemPage, systemRows, "settingsSystemDictionaryHeading",
             strings::get("settings.section_dictionary_ui"));
     webSearchProviderButton = listAction(
@@ -1220,14 +1195,10 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
                            strings::get("settings.save_words_description"));
     saveWordsOption->setLeadingIcon(ui::ControlIcon::Bookmark);
     systemRows->addWidget(saveWordsOption);
-    section(systemPage, systemRows, "settingsSystemEngineHeading",
-            strings::get("settings.section_engine"));
-    renderingButton = listAction(
-            systemPage, systemRows, "settingsRendering", strings::get("settings.rendering"), [] { },
-            true);
-    renderingButton->setDescription(strings::get("settings.rendering_summary"));
     section(systemPage, systemRows, "settingsSystemDeveloperHeading",
             strings::get("settings.section_developer"));
+    renderingButton = listAction(systemPage, systemRows, "settingsRendering",
+                                 strings::get("settings.rendering"), [] { });
     debugModeOption =
             settingsOption(systemPage, "settingsDebugMode", strings::get("settings.debug_mode"),
                            strings::get("settings.debug_mode_description"));
@@ -1255,9 +1226,6 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
          { std::pair{ disabledFeaturesButton, ui::ControlIcon::Hidden },
            std::pair{ sleepScreenButton, ui::ControlIcon::MoonStars },
            std::pair{ sessionTimeoutButton, ui::ControlIcon::ClockCountdown },
-           std::pair{ timeRemainingFormatButton, ui::ControlIcon::Clock },
-           std::pair{ secondaryNumbersButton, ui::ControlIcon::ChapterTree },
-           std::pair{ percentageFormatButton, ui::ControlIcon::Percent },
            std::pair{ themingButton, ui::ControlIcon::Palette },
            std::pair{ webSearchProviderButton, ui::ControlIcon::Globe },
            std::pair{ renderingButton, ui::ControlIcon::Cpu } }) {
@@ -1265,6 +1233,70 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
         ui::buttonIcon(button, icon);
     }
     systemRows->addStretch(1);
+}
+
+void SettingsPanel::buildNitpicks(QWidget *page)
+{
+    page->setObjectName("settingsNitpicksOptions");
+    auto *rows = new QVBoxLayout(page);
+    rows->setContentsMargins(0, 0, 0, 0);
+    rows->setSpacing(0);
+    section(page, rows, "settingsNitpicksControlsHeading", strings::get("settings.controls"));
+    swipeUpForMenuOption = settingsOption(page, "settingsSwipeUpForMenu",
+                                          strings::get("settings.swipe_up_for_menu"),
+                                          strings::get("settings.swipe_up_for_menu_hint"));
+    swipeUpForMenuOption->setLeadingIcon(ui::ControlIcon::Up);
+    rows->addWidget(swipeUpForMenuOption);
+    if (inputs.strongPageTurnRefreshSupported) {
+        refreshStrengthButton =
+                listAction(page, rows, "settingsPageTurnRefreshStrength",
+                           strings::get("settings.page_turn_refresh_strength"), [] { });
+        refreshStrengthButton->setIconVisible(true);
+        ui::buttonIcon(refreshStrengthButton, ui::ControlIcon::Refresh);
+    }
+    section(page, rows, "settingsNitpicksProgressHeading",
+            strings::get("settings.nitpicks_progress"));
+    timeRemainingFormatButton = listAction(page, nullptr, "settingsTimeRemainingFormat",
+                                           strings::get("settings.time_remaining_format"), [] { });
+    rows->addWidget(timeRemainingFormatButton);
+    percentageFormatButton = listAction(page, nullptr, "settingsPercentageFormat",
+                                        strings::get("settings.percentage_format"), [] { });
+    rows->addWidget(percentageFormatButton);
+    section(page, rows, "settingsNitpicksPageNumbersHeading",
+            strings::get("settings.nitpicks_page_numbers"));
+    secondaryNumbersButton = listAction(page, nullptr, "settingsSecondaryNumbers",
+                                        strings::get("settings.secondary_numbers"), [] { });
+    rows->addWidget(secondaryNumbersButton);
+    publisherPageOption = settingsOption(
+            page, "settingsPublisherPageNumbers", strings::get("settings.publisher_page_numbers"),
+            strings::get("settings.publisher_page_numbers_description"));
+    auto publisherPageStyle = publisherPageOption->presentation();
+    publisherPageStyle.wrapLabel = true;
+    publisherPageOption->setPresentation(publisherPageStyle);
+    publisherPageOption->setLeadingIcon(ui::ControlIcon::Books);
+    rows->addWidget(publisherPageOption);
+    section(page, rows, "settingsNitpicksStartupHeading",
+            strings::get("settings.nitpicks_startup"));
+    openingCoverOption =
+            settingsOption(page, "settingsHideOpeningCover", strings::get("settings.opening_cover"),
+                           strings::get("settings.opening_cover_description"));
+    openingCoverOption->setLeadingIcon(ui::ControlIcon::Image);
+    rows->addWidget(openingCoverOption);
+    section(page, rows, "settingsNitpicksTypographyHeading",
+            strings::get("settings.nitpicks_typography"));
+    sideloadedFontsFirstOption = settingsOption(
+            page, "settingsSideloadedFontsFirst", strings::get("settings.sideloaded_fonts_first"),
+            strings::get("settings.sideloaded_fonts_first_description"));
+    sideloadedFontsFirstOption->setLeadingIcon(ui::ControlIcon::Typography);
+    rows->addWidget(sideloadedFontsFirstOption);
+    for (const auto &[button, icon] :
+         { std::pair{ timeRemainingFormatButton, ui::ControlIcon::Clock },
+           std::pair{ percentageFormatButton, ui::ControlIcon::Percent },
+           std::pair{ secondaryNumbersButton, ui::ControlIcon::ChapterTree } }) {
+        button->setIconVisible(true);
+        ui::buttonIcon(button, icon);
+    }
+    rows->addStretch(1);
 }
 
 void SettingsPanel::buildTheming()
@@ -1794,14 +1826,17 @@ int SettingsPanel::fitContent(QSize availableSize)
     const bool zenPageShown = zen && settingsPages->currentIndex() == int(SettingsPage::Zen);
     const bool sectionShown = zen ? !zenPageShown : listMode && sectionOpen;
     const bool theming = settingsPages->currentWidget() == themingPage;
-    const bool showList = !theming && !zen && listMode && !sectionOpen;
-    const bool rail = !theming && !zen && !listMode;
+    const bool nitpicks = settingsPages->currentIndex() == int(SettingsPage::Nitpicks);
+    const bool subpage = theming || nitpicks;
+    const bool showList = !subpage && !zen && listMode && !sectionOpen;
+    const bool rail = !subpage && !zen && !listMode;
     tabRail->setVisible(rail || showList);
     optionsColumn->setVisible(!showList);
-    backButton->setVisible(sectionShown || theming);
-    closeButton->setVisible(!sectionShown || theming);
-    connectionsButton->setVisible(connectionsShown && !sectionShown && !theming);
-    settingsTitle->setText(theming ? strings::get("settings.theming")
+    backButton->setVisible(sectionShown || subpage);
+    closeButton->setVisible(!sectionShown || subpage);
+    connectionsButton->setVisible(connectionsShown && !sectionShown && !subpage);
+    settingsTitle->setText(theming            ? strings::get("settings.theming")
+                                   : nitpicks ? strings::get("settings.section_nitpicks")
                                    : sectionShown
                                    ? settingsTabButtons[settingsPages->currentIndex()]
                                              ->property("reader_tab_label")

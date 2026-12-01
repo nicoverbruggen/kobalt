@@ -45,7 +45,7 @@ System starts with System integration, which contains Open books automatically i
 
 - Display: Modes comes first and contains [Zen Mode](interface.md#zen-mode), off by default, Dark Mode and Bold Mode.
   - Each row has an icon beside its title. Page layout contains Multiple columns in landscape mode. In Zen Mode, Settings shows a short page of its own instead of the tabs.
-  - Screen refresh includes the cleanup interval on Kobo and Kindle devices with refresh support, and on BOOX devices with a working refresh API. [Page turn refresh strength](display.md) appears on supported MediaTek Kobo and BOOX devices. Desktop shows both options for testing.
+  - Screen refresh includes the cleanup interval on Kobo and Kindle devices with refresh support, and on BOOX devices with a working refresh API. Desktop shows the cleanup interval for testing.
   - Page animations apply only while reading in Kobalt. A handoff to Nickel uses Nickel's own page turns.
 - Controls: Navigation contains page navigation, hardware buttons when available, and tap zones.
   - Each Controls row has an icon beside its title. Reading menu follows Navigation and contains Default menu style. Links contains Tappable links. Annotations contains Highlighting, which chooses Toggleable annotation mode or Quick annotation mode. The Annotations section is hidden when the feature is hidden.
@@ -66,9 +66,9 @@ System starts with System integration, which contains Open books automatically i
 - Styling: Words and letters, Paragraphs, Page breaks, Book Beautifier and Book content group the book-formatting choices.
 - Sync: account, book matching and automatic synchronization choices.
 - System: Each row has an icon beside its title. Unsupported options remain visible and explain why they are disabled.
-  - System integration comes first, followed by Feature visibility, User interface, Sleep and wake, Nitpicks, Dictionary, Engine and Developer.
-  - Sleep and wake contains sleep-screen privacy, the sleep and power-off design, the session timeout, and the supported Wi-Fi power control.
-  - Nitpicks contains Show sideloaded fonts first, Time remaining format, Progress percentages and Do not show book cover while opening.
+  - System integration comes first, followed by Feature visibility, User interface, Sleep and wake, Dictionary and Developer. Rendering engine is the first row in Developer.
+  - Sleep and wake contains the sleep and power-off design, the session timeout, the supported Wi-Fi power control, and Hide this book while asleep.
+  - Open Nitpicks below Theming in User interface. Controls contains Swipe up to open the menu and [Page turn refresh strength](display.md), which appears on supported MediaTek Kobo and BOOX devices and in Desktop for testing. Progress and time remaining contains Time remaining format and Progress percentages. Page numbers contains Secondary page numbers and Always display publisher provided page numbers. Startup contains Do not show book cover while opening. Typography contains Show sideloaded fonts first.
   - Under User interface, Theming opens at full width. Back returns to the System page where you opened Theming.
   - Find Hide labels in tabs in Nitpicks at the end of Theming. It hides the bottom tab labels and centers their icons while retaining their size and accessible names.
   - Slightly larger text is in the same section. It makes interface text 15% larger after reopening the book. Icons, screen zoom and book text keep their size. Kobo Large Print and larger system text sizes take precedence. Turning them off restores the saved choice.

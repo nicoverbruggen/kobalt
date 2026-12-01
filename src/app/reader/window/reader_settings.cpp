@@ -581,6 +581,7 @@ void Reader::openSettings()
     settingsError->hide();
     darkOption.set(session->state().value("dark_mode").toBool(false));
     openingCoverOption.set(!preferences.value("show_opening_cover").toBool(true));
+    swipeUpForMenuOption.set(preferences.value(pageNavigation::swipeUpForMenuKey).toBool());
     panel->featurePreferences = preferences;
     panel->updateFeatureOptions();
     inpageFootnotesOption.set(session->state().value("inpage_footnotes").toBool(false));
@@ -680,6 +681,10 @@ void Reader::showSettingsPage(SettingsPage section)
     case SettingsPage::System:
         showSleepScreen();
         panel->updateFeatureOptions();
+        showSettingsFonts(section);
+        break;
+    case SettingsPage::Nitpicks:
+        showScreenRefresh();
         showSettingsFonts(section);
         break;
     case SettingsPage::Theming:
@@ -1095,6 +1100,7 @@ void Reader::applySettings()
     next.remove("playful_theme");
     next["publisher_page_numbers"] = publisherPageOption.checked();
     next["sideloaded_fonts_first"] = sideloadedFontsFirstOption.checked();
+    next[pageNavigation::swipeUpForMenuKey] = swipeUpForMenuOption.checked();
     next["hide_tab_labels"] = hideTabLabelsOption.checked();
     if (ui::platformTextScale() == 1 || restoringDefaults)
         next[appearance::slightlyLargerTextKey] = slightlyLargerTextOption.checked();
@@ -1879,8 +1885,8 @@ void Reader::applyInterfaceFonts()
 void Reader::showSettingsFonts()
 {
     auto *panel = general;
-    for (const auto section :
-         { SettingsPage::System, SettingsPage::Theming, SettingsPage::Defaults })
+    for (const auto section : { SettingsPage::System, SettingsPage::Theming, SettingsPage::Nitpicks,
+                                SettingsPage::Defaults })
         if (panel->pageIsBuilt(section))
             showSettingsFonts(section);
 }
@@ -1896,14 +1902,15 @@ void Reader::showSettingsFonts(SettingsPage section)
     if (section == SettingsPage::System) {
         panel->webSearchProviderButton->setCaption(
                 strings::get(websearch::provider(settingsWebSearchProvider).label).toUpper());
+        panel->renderingButton->setCaption(
+                SettingsPanel::renderingModeLabel(settingsRenderingMode).toUpper());
+    } else if (section == SettingsPage::Nitpicks) {
         panel->secondaryNumbersButton->setCaption(
                 SettingsPanel::secondaryNumberLabel(settingsSecondaryNumbers).toUpper());
         panel->percentageFormatButton->setCaption(
                 SettingsPanel::percentageFormatLabel(settingsPercentageFormat).toUpper());
         panel->timeRemainingFormatButton->setCaption(
                 SettingsPanel::timeRemainingFormatLabel(settingsTimeRemainingFormat).toUpper());
-        panel->renderingButton->setCaption(
-                SettingsPanel::renderingModeLabel(settingsRenderingMode).toUpper());
     } else if (section == SettingsPage::Theming) {
         const auto dictionaryDefault = bookFace();
         const auto dictionaryFace = settingsDictionaryFontFace.isEmpty()

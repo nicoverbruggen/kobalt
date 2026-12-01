@@ -8,6 +8,13 @@ enum class Action { Previous, Menu, Next };
 inline constexpr Layout layouts[] = { Layout::LeftRight, Layout::Reversed, Layout::TopBottom,
                                       Layout::OneHanded };
 
+inline constexpr qreal menuSwipeInset = 1.0 / 3;
+
+inline bool inMenuSwipeZone(qreal x)
+{
+    return x > menuSwipeInset && x < 1 - menuSwipeInset;
+}
+
 struct Region
 {
     QRectF bounds;

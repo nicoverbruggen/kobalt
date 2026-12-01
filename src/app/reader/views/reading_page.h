@@ -184,6 +184,7 @@ public:
     void revealLinks(const QVector<QRect> &rectangles, const QVector<QRect> &footnotes = {});
     std::function<void(QPoint)> tapped;
     std::function<void(int)> swiped;
+    std::function<void()> swipedUpForMenu;
 
     // Available only while a completed input gesture calls tapped or swiped.
     quint32 gestureTimestamp() const { return gestureTime; }

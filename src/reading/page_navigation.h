@@ -79,6 +79,7 @@ inline QString value(Mode mode)
 }
 
 inline constexpr auto tapPreferenceKey = "tap_zones";
+inline constexpr auto swipeUpForMenuKey = "swipe_up_for_menu";
 
 inline QString tapValue(tapZones::Layout layout)
 {

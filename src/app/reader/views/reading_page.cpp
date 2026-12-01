@@ -1,4 +1,5 @@
 #include "render/page_content.h"
+#include "render/tap_zones.h"
 #include "render/highlight_paint.h"
 #include "ui/style/theme.h"
 #include "support/qt_font.h"
@@ -1785,7 +1786,12 @@ void ReadingPage::finishGesture()
     if (qAbs(delta.x()) >= qMax(100, width() / 10) && qAbs(delta.x()) > qAbs(delta.y()) * 1.5) {
         if (swiped)
             swiped(delta.x() < 0 ? 1 : -1);
-    } else if (!moved && tapped)
+    } else if (-delta.y() >= qMax(48, height() / 12) && -delta.y() > qAbs(delta.x()) * 1.5
+               && tapZones::inMenuSwipeZone(origin.x() / qMax(1, width()))) {
+        if (swipedUpForMenu)
+            swipedUpForMenu();
+    } else if (!moved && tapped) {
         tapped(origin.toPoint());
+    }
 }
 } // namespace kobalt

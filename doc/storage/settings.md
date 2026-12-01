@@ -114,7 +114,8 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 | Key | Values | Default | Notes |
 | --- | --- | --- | --- |
 | `page_navigation` | `taps_and_swipes`, `taps_only`, `swipes_only`, `buttons_only` | `taps_and_swipes` | How pages turn. `buttons_only` needs page buttons; without them the saved value acts as the default. One-handed tap zones turn Taps only and Buttons only into Taps and swipes. |
-| `tap_zones` | `left_right`, `reversed`, `top_bottom`, `one_handed` | `left_right` | Where taps turn pages. The middle zone always opens the menu. |
+| `tap_zones` | `left_right`, `reversed`, `top_bottom`, `one_handed` | `left_right` | Where taps turn pages and where taps open the menu by default. |
+| `swipe_up_for_menu` | Boolean | `false` | Replaces the menu tap on the reading page with an upward swipe starting in the middle third of its width. |
 | `navigation_bar_buttons` | `chapters`, `pages` | `chapters` | Whether the jump buttons of the Navigate page bar move by chapter or by page. |
 | `default_menu_view` | `minimal`, `none`, `seek`, `stats` | `minimal` | View shown when the reading menu opens. `none` selects Standard, the former Default style. Older profiles map enabled `pin_stats` to `stats` and enabled `show_navigation_thumbnails` to `seek`. |
 | `annotation_interaction` | `toggle`, `quick` | `toggle` | Toggle: holding text highlights only in Annotate mode, and otherwise looks it up. Quick: holding text always offers highlight, note and lookup, and the Annotate button is hidden. |

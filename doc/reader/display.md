@@ -12,7 +12,7 @@ Loading-cover replacements use partial mode within the old and new cover bounds.
 
 - On BOOX, Android uses a separate refresh policy.
   - With Standard, light-background text turns request REGAL for the reading body. Changed header and footer content uses GU in separate rectangles, leaving unchanged content outside those rectangles. Controls use GU throughout the app, including the Library and book-opening screen.
-  - Page turn refresh strength is available when Android can use the BOOX refresh API. Standard keeps the existing refresh modes. Strong requests GC for the changed reading area on completed turns, including turns away from images. Header and footer updates still use GU. The cleanup interval still controls whole-screen GC requests. The BOOX API takes a region and waveform. Firmware controls how the panel applies them.
+  - System > Nitpicks > Page turn refresh strength is available when Android can use the BOOX refresh API. Standard keeps the existing refresh modes. Strong requests GC for the changed reading area on completed turns, including turns away from images. Header and footer updates still use GU. The cleanup interval still controls whole-screen GC requests. The BOOX API takes a region and waveform. Firmware controls how the panel applies them.
   - Returning from a book keeps the previous frame visible until Android restores its system bars and the Library has its final layout, then requests cleanup. A requested cleanup covers the whole Android surface with GC.
   - Tapping the centre of the page to dismiss the reading menu requests this cleanup, as on Kobo. BOOX app optimization must allow the app to control refreshes. These Android rules do not change Kobo page turns.
 
@@ -38,7 +38,7 @@ The shared reader decides when to request a screen cleanup and supplies refresh 
   - Every 6, 10 or 20 pages flashes on that many turns since the last flash, in either direction. Manually skips scheduled cleanup on page turns.
 - Dismissing a visible sync notice requests one full cleanup, including after success, cancellation or a timeout. Sleep and closing keep their own screen handoff.
 - Any requested screen cleanup restarts the count and logs a `full-flash` event with its reason. A cleanup on a page turn replaces its animation.
-- Page turn refresh strength appears beside Refresh the screen on MediaTek Kobo devices where the display hook is available. Standard is the default. Strong uses one whole-screen update in full mode with the normal reading waveform on eligible turns, like the stock reader. This takes the place of the sweep. The selected cleanup frequency still applies.
+- System > Nitpicks > Page turn refresh strength appears on MediaTek Kobo devices where the display hook is available. Standard is the default. Strong uses one whole-screen update in full mode with the normal reading waveform on eligible turns, like the stock reader. This takes the place of the sweep. The selected cleanup frequency still applies.
 
 ## Targeted updates
 

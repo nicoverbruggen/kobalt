@@ -269,6 +269,7 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
                            { { "status", kobalt::storage::readStatusName(savedSettings.status) } },
                            false);
     preferences = appearance::readerPreferences(savedSettings.object, book->layoutPreferences());
+    ui::setSlightlyLargerText(preferences.value(appearance::slightlyLargerTextKey).toBool());
     if (kobalt::annotationDatabaseEnabled())
         savedWords = std::make_unique<kobalt::SavedWords>(book->paths().directory);
     session->setPublisherPageNumbers(publisherPagesEnabled());
@@ -1908,6 +1909,8 @@ void Reader::connectSettingsPage(SettingsPage section)
             publisherPageOption.set(false);
             sideloadedFontsFirstOption.set(false);
             hideTabLabelsOption.set(false);
+            slightlyLargerTextOption.set(false);
+            softerDividersOption.set(false);
             zenModeOption.set(false);
             if (services.turnOffWifi)
                 wifiPowerSaverOption.set(false);
@@ -2021,7 +2024,9 @@ void Reader::connectSettingsPage(SettingsPage section)
     case SettingsPage::Theming: {
         hideTabLabelsOption.bind(settings->hideTabLabelsOption);
         hideTabLabelsOption.widget->setVisible(!services.phoneLayout);
-        settings->themingNitpicksHeading->setVisible(!services.phoneLayout);
+        slightlyLargerTextOption.bind(settings->slightlyLargerTextOption);
+        slightlyLargerTextOption.widget->setEnabled(ui::platformTextScale() == 1);
+        softerDividersOption.bind(settings->softerDividersOption);
         connect(settings->dictionaryFontButton, &QPushButton::clicked, this,
                 [this] { openSettingsFont("dictionary_font_face"); });
         connect(settings->dictionaryFontSizeButton, &QPushButton::clicked, this, [this, settings] {

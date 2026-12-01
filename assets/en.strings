@@ -1841,6 +1841,11 @@
 
 "settings.hide_tab_labels" = "Hide labels in tabs";
 "settings.hide_tab_labels_description" = "Tabs at the bottom of the screen only display an icon when this is selected.";
+"settings.slightly_larger_text" = "Slightly larger text";
+"settings.slightly_larger_text_description" = "Makes interface text 15% larger when you reopen the book.";
+"settings.slightly_larger_text_unavailable" = "Unavailable while the system uses larger text.";
+"settings.softer_dividers" = "Softer dividers";
+"settings.softer_dividers_description" = "Reduces the contrast of separators in menus and panels.";
 "settings.zen_mode" = "Zen Mode";
 "settings.zen_mode_description" = "A special mode for those who want to focus on reading. Simplifies the reading menu user interface.";
 "settings.zen_leave" = "Hold to leave Zen Mode";

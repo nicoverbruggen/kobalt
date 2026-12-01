@@ -1115,7 +1115,8 @@ void LibraryView::setScanning(bool value, int count)
 void LibraryView::setDark(bool value)
 {
     dark = value;
-    const auto colors = ui::readerPalette(palette(), dark, ui::interfacePalette(this));
+    const auto colors = ui::readerPalette(palette(), dark, ui::interfacePalette(this),
+                                          ui::softerDividers(this));
     setProperty("reader_dark", dark);
     ui::applyReaderPalette(this, colors);
     for (auto *widget : findChildren<QWidget *>()) {

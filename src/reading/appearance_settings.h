@@ -12,6 +12,8 @@ inline constexpr int defaultVariableFontWeight = 450;
 inline constexpr int defaultColumnSpacingPercent = 150;
 
 namespace appearance {
+inline constexpr auto slightlyLargerTextKey = "slightly_larger_text";
+inline constexpr auto softerDividersKey = "softer_dividers";
 inline constexpr std::array<int, 4> dictionaryFontSizes{ 80, 100, 120, 140 };
 
 inline bool validDictionaryFontSize(int percent)

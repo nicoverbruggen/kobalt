@@ -480,10 +480,8 @@ void Reader::refreshHostPresentation()
             for (auto *card : presetCards)
                 if (card->preset() == headerfooter::Preset::Phone)
                     card->setVisible(phone);
-            if (hideTabLabelsOption.widget) {
+            if (hideTabLabelsOption.widget)
                 hideTabLabelsOption.widget->setVisible(!phone);
-                general->themingNitpicksHeading->setVisible(!phone);
-            }
             loadChrome();
             if (choices->isVisible() && choosingTypography)
                 showFontPicker();
@@ -549,6 +547,9 @@ void Reader::openSettings()
     publisherPageOption.set(preferences.value("publisher_page_numbers").toBool());
     sideloadedFontsFirstOption.set(preferences.value("sideloaded_fonts_first").toBool());
     hideTabLabelsOption.set(preferences.value("hide_tab_labels").toBool(false));
+    slightlyLargerTextOption.set(ui::platformTextScale() == 1
+                                 && preferences.value(appearance::slightlyLargerTextKey).toBool());
+    softerDividersOption.set(preferences.value(appearance::softerDividersKey).toBool());
     saveWordsOption.set(preferences.value("save_looked_up_words").toBool(true));
     zenModeOption.set(preferences.value("zen_mode").toBool(false));
     hideBookOnSleepOption.set(book->hideBookOnSleepScreen());
@@ -1091,6 +1092,9 @@ void Reader::applySettings()
     next["publisher_page_numbers"] = publisherPageOption.checked();
     next["sideloaded_fonts_first"] = sideloadedFontsFirstOption.checked();
     next["hide_tab_labels"] = hideTabLabelsOption.checked();
+    if (ui::platformTextScale() == 1 || restoringDefaults)
+        next[appearance::slightlyLargerTextKey] = slightlyLargerTextOption.checked();
+    next[appearance::softerDividersKey] = softerDividersOption.checked();
     next[features::debugModeKey] = debugModeOption.checked();
     next["save_looked_up_words"] = saveWordsOption.checked();
     next["zen_mode"] = zenModeOption.checked();
@@ -1421,7 +1425,9 @@ void Reader::themeWidget(QWidget *widget, const QPalette &colors, bool builtInTh
 void Reader::applyTheme(bool dark)
 {
     const auto paletteId = activePalette();
-    if (themeReady && darkTheme == dark && property("kobalt_palette").toString() == paletteId)
+    const bool softer = preferences.value(appearance::softerDividersKey).toBool();
+    if (themeReady && darkTheme == dark && property("kobalt_palette").toString() == paletteId
+        && ui::softerDividers(this) == softer)
         return;
     // The first theme is part of showing the reader.
     const bool first = !themeReady;
@@ -1431,7 +1437,8 @@ void Reader::applyTheme(bool dark)
     darkTheme = dark;
     // Theme this window only. Nickel keeps its own palette when we close.
     setProperty("kobalt_palette", paletteId);
-    const auto colors = ui::readerPalette(palette(), dark, paletteId);
+    setProperty(ui::softerDividersProperty, softer);
+    const auto colors = ui::readerPalette(palette(), dark, paletteId, softer);
     themePalette = colors;
     setProperty("reader_dark", dark);
     ui::applyReaderPalette(this, colors);

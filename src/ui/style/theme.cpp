@@ -189,9 +189,30 @@ bool darkTheme(const QWidget *widget)
     return false;
 }
 
+bool softerDividers(const QWidget *widget)
+{
+    for (; widget; widget = widget->parentWidget()) {
+        const auto value = widget->property(softerDividersProperty);
+        if (value.isValid())
+            return value.toBool();
+    }
+    return false;
+}
+
+static QColor themeDivider(const ThemeColors &colors, bool softer)
+{
+    const auto &line = colors.divider;
+    if (!softer)
+        return line;
+    const auto &paper = colors.paper;
+    return QColor((2 * line.red() + paper.red() + 1) / 3,
+                  (2 * line.green() + paper.green() + 1) / 3,
+                  (2 * line.blue() + paper.blue() + 1) / 3);
+}
+
 QColor dividerColor(const QWidget *widget)
 {
-    return themeColors(widget).divider;
+    return themeDivider(themeColors(widget), softerDividers(widget));
 }
 
 QColor sectionColor(const QWidget *widget)
@@ -240,8 +261,9 @@ void readerStyle(QWidget *widget, const QString &source)
                                                     : headerFooterFont())
                                       .family();
     const auto palette = interfacePalette(widget);
+    const bool softer = softerDividers(widget);
     const auto key = palette + QString(dark ? "1\n" : "0\n") + families[0] + '\n' + families[1]
-            + '\n' + families[2] + '\n' + source;
+            + '\n' + families[2] + (softer ? "\n1\n" : "\n0\n") + source;
     static QHash<QString, QString> sheets;
     auto sheet = sheets.constFind(key);
     if (sheet == sheets.constEnd()) {
@@ -267,7 +289,7 @@ void readerStyle(QWidget *widget, const QString &source)
         style.replace("palette(window)", colors.paper.name());
         style.replace("palette(midlight)", colors.pressedPaper.name());
         style.replace("palette(mid)", colors.disabledInk.name());
-        style.replace("palette(light)", colors.divider.name());
+        style.replace("palette(light)", themeDivider(colors, softer).name());
         // Captions and notes name palette(placeholder-text). In light they use
         // plain ink, because grey text is dithered on e-ink. Dark uses the
         // secondary ink. Plain ink is also what the light palette gives, so
@@ -283,7 +305,7 @@ void readerStyle(QWidget *widget, const QString &source)
         applyStyleSheet(widget, *sheet);
 }
 
-QPalette readerPalette(QPalette colors, bool dark, const QString &palette)
+QPalette readerPalette(QPalette colors, bool dark, const QString &palette, bool softenDividers)
 {
     const auto &theme = themeColors(dark, palette);
     for (const auto role :
@@ -294,7 +316,7 @@ QPalette readerPalette(QPalette colors, bool dark, const QString &palette)
         colors.setColor(role, theme.ink);
     colors.setColor(QPalette::Mid, theme.disabledInk);
     colors.setColor(QPalette::Midlight, theme.pressedPaper);
-    colors.setColor(QPalette::Light, theme.divider);
+    colors.setColor(QPalette::Light, themeDivider(theme, softenDividers));
     colors.setColor(QPalette::Dark, theme.outline);
 #if QT_VERSION >= QT_VERSION_CHECK(5, 12, 0)
     colors.setColor(QPalette::PlaceholderText, theme.secondaryInk);

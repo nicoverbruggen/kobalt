@@ -209,6 +209,8 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "dictionary-long-definition", "Long dictionary definition" },
         { "dictionary-no-definition", "No definition found" },
         { "dictionary-ui", "Dictionary appearance settings" },
+        { "slightly-larger-text", "Slightly larger text setting" },
+        { "softer-dividers", "Softer dividers in Theming" },
         { "dictionary-unavailable", "Dictionary unavailable" },
         { "dictionary-search-action", "Search in book from a definition" },
         { "dictionary-search-results", "Book results for the lookup term" },

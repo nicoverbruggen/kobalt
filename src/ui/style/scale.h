@@ -11,6 +11,8 @@ inline constexpr int designPpi = 300;
 namespace detail {
 inline int ppi = designPpi;
 inline qreal textScale = 1;
+inline qreal platformTextScale = 1;
+inline bool slightlyLargerText = false;
 inline qreal iconScale = 1;
 } // namespace detail
 
@@ -84,11 +86,30 @@ inline qreal largeTextScale(qreal requested)
     return qBound<qreal>(1, requested, 1.5);
 }
 
+inline qreal platformTextScale()
+{
+    return detail::platformTextScale;
+}
+
+inline void setSlightlyLargerText(bool enabled)
+{
+    const auto platform = platformTextScale();
+    detail::slightlyLargerText = enabled && platform == 1;
+    setTextScale(detail::slightlyLargerText ? 1.15 : platform);
+}
+
+inline bool slightlyLargerText()
+{
+    return detail::slightlyLargerText;
+}
+
 // Applies a platform's text size setting. Icons in cells grow less than the
 // text, to 120% at the largest step.
 inline void setLargeText(qreal requested)
 {
     const qreal text = largeTextScale(requested);
+    detail::platformTextScale = text;
+    detail::slightlyLargerText = false;
     setTextScale(text);
     setIconScale(1 + (text - 1) * 0.4);
 }

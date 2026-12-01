@@ -111,6 +111,7 @@ private:
     std::function<void(int, bool)> chooseResourceFolder;
     // The text scale the library was built with.
     qreal builtTextScale = 1;
+    bool slightlyLargerText = false;
     bool libraryRepairPending = false;
     bool dark = false, hostScaled = false, singleBooksAreCopies = false;
 

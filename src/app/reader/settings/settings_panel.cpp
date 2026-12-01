@@ -1293,8 +1293,25 @@ void SettingsPanel::buildTheming()
             action("settingsDictionaryFontSize", "settings.dictionary_font_size");
     dictionaryAlignmentButton =
             action("settingsDictionaryAlignment", "settings.dictionary_alignment");
-    themingNitpicksHeading = section(themingPage, themeRows, "settingsThemingNitpicksHeading",
-                                     strings::get("settings.section_nitpicks"));
+    section(themingPage, themeRows, "settingsThemingNitpicksHeading",
+            strings::get("settings.section_nitpicks"));
+    slightlyLargerTextOption =
+            settingsOption(themingPage, "settingsSlightlyLargerText",
+                           strings::get("settings.slightly_larger_text"),
+                           strings::get(ui::platformTextScale() > 1
+                                                ? "settings.slightly_larger_text_unavailable"
+                                                : "settings.slightly_larger_text_description"));
+    auto textSizeStyle = slightlyLargerTextOption->presentation();
+    textSizeStyle.minimumRowHeight = chrome::themingRowHeight;
+    slightlyLargerTextOption->setPresentation(textSizeStyle);
+    slightlyLargerTextOption->setLeadingIcon(ui::ControlIcon::Typography);
+    themeRows->addWidget(slightlyLargerTextOption);
+    softerDividersOption = settingsOption(themingPage, "settingsSofterDividers",
+                                          strings::get("settings.softer_dividers"),
+                                          strings::get("settings.softer_dividers_description"));
+    softerDividersOption->setPresentation(textSizeStyle);
+    softerDividersOption->setLeadingIcon(ui::ControlIcon::Rows);
+    themeRows->addWidget(softerDividersOption);
     hideTabLabelsOption = settingsOption(themingPage, "settingsHideTabLabels",
                                          strings::get("settings.hide_tab_labels"),
                                          strings::get("settings.hide_tab_labels_description"));

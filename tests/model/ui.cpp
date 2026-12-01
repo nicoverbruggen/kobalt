@@ -1042,6 +1042,28 @@ int main(int argc, char **argv)
                             && theme.sleepDim == QColor(0, 0, 0, 40),
                     "Theme flattened an intentional surface or caption color");
         }
+        QLabel rule(&host);
+        for (bool dark : { false, true }) {
+            host.setProperty("reader_dark", dark);
+            host.setProperty("kobalt_palette", QStringLiteral("sepia"));
+            const auto &theme = themeColors(dark, "sepia");
+            for (bool softer : { false, true, false }) {
+                host.setProperty(softerDividersProperty, softer);
+                const auto line = dividerColor(&rule);
+                const int contrast = qAbs(qGray(line.rgb()) - qGray(theme.paper.rgb()));
+                const int standard = qAbs(qGray(theme.divider.rgb()) - qGray(theme.paper.rgb()));
+                require(softer ? contrast > 0 && contrast < standard : line == theme.divider,
+                        "Divider contrast did not follow the preference");
+                const auto colors = readerPalette({}, dark, "sepia", softer);
+                require(colors.color(QPalette::Light) == line
+                                && colors.color(QPalette::WindowText) == theme.ink
+                                && colors.color(QPalette::Dark) == theme.outline,
+                        "A softer divider changed a color outside the separator role");
+                readerStyle(&rule, "border:1px solid palette(light);");
+                require(rule.styleSheet().contains(line.name()),
+                        "Cached stylesheet did not follow the divider preference");
+            }
+        }
         // Reader sheets are cached, so the same source must follow a new
         // interface font as well as a new theme.
         QLabel sample(&host);

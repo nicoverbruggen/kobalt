@@ -215,7 +215,8 @@ public:
     void showPowerManagement(bool visible);
     int fitContent(QSize availableSize);
     ui::DescribedOption *publisherPageOption = nullptr, *sideloadedFontsFirstOption = nullptr,
-                        *hideTabLabelsOption = nullptr, *saveWordsOption = nullptr;
+                        *hideTabLabelsOption = nullptr, *saveWordsOption = nullptr,
+                        *slightlyLargerTextOption = nullptr, *softerDividersOption = nullptr;
     ui::CaptionButton *themingButton = nullptr, *iconThemeButton = nullptr,
                       *iconColorButton = nullptr, *paletteButton = nullptr;
     QString selectedTheme;
@@ -258,7 +259,7 @@ public:
                       *monoFontButton = nullptr;
     ui::CaptionButton *dictionaryFontButton = nullptr, *dictionaryFontSizeButton = nullptr,
                       *dictionaryAlignmentButton = nullptr;
-    ui::ListHeader *systemDictionaryHeading = nullptr, *themingNitpicksHeading = nullptr;
+    ui::ListHeader *systemDictionaryHeading = nullptr;
     ui::CaptionButton *columnsButton = nullptr;
     ui::CaptionButton *timeRemainingFormatButton = nullptr, *percentageFormatButton = nullptr,
                       *secondaryNumbersButton = nullptr;

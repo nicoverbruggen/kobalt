@@ -20471,6 +20471,59 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         QCOMPARE(ui::textScale(), 1.0);
         QCOMPARE(fixture.state().value("position"), position);
+        const auto fontSize = fixture.state().value("font_pixels");
+        const int stripText = fixture.state().value("header_text_pixels").toInt();
+        const int standardIcon = ui::iconPx(100);
+        const auto openNitpicks = [&] {
+            return fixture.press("readingPage") && fixture.press("readingMenuSettings")
+                    && fixture.press("settingsSystem")
+                    && revealSettingsOption(fixture, "settingsTheming")
+                    && fixture.press("settingsTheming")
+                    && revealSettingsOption(fixture, "settingsSlightlyLargerText");
+        };
+        QVERIFY(openNitpicks());
+        const auto divider = ui::dividerColor(fixture.window.readerWindow());
+        QVERIFY(revealSettingsOption(fixture, "settingsSofterDividers"));
+        QVERIFY(fixture.press("settingsSofterDividers"));
+        QVERIFY(revealSettingsOption(fixture, "settingsSlightlyLargerText"));
+        QVERIFY(fixture.press("settingsSlightlyLargerText"));
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+        QTRY_VERIFY(storage::readJson(fixture.paths.preferences())
+                            .value("slightly_larger_text")
+                            .toBool());
+        QTRY_VERIFY(ui::dividerColor(fixture.window.readerWindow()) != divider);
+        const auto softer = ui::dividerColor(fixture.window.readerWindow());
+        QCOMPARE(fixture.window.readerWindow()->palette().color(QPalette::Light), softer);
+        QCOMPARE(ui::textScale(), 1.0);
+        fixture.window.readerWindow()->close();
+        QTRY_VERIFY(fixture.window.idle());
+        QCOMPARE(ui::textScale(), 1.15);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 4, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QCOMPARE(ui::textScale(), 1.15);
+        QCOMPARE(ui::iconPx(100), standardIcon);
+        QCOMPARE(ui::dividerColor(fixture.window.readerWindow()), softer);
+        QCOMPARE(fixture.state().value("font_pixels"), fontSize);
+        QCOMPARE(fixture.state().value("header_text_pixels").toInt(), qRound(stripText * 1.15));
+        QCOMPARE(fixture.state().value("position"), position);
+        textSize->setCurrentIndex(textSize->findData(150));
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 5, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QCOMPARE(ui::textScale(), 1.5);
+        QCOMPARE(fixture.state().value("header_text_pixels").toInt(), stripText);
+        QVERIFY(openNitpicks());
+        auto *slightly = qobject_cast<QCheckBox *>(fixture.widget("settingsSlightlyLargerText"));
+        QVERIFY(slightly && !slightly->isEnabled() && !slightly->isChecked());
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+        QVERIFY(storage::readJson(fixture.paths.preferences())
+                        .value("slightly_larger_text")
+                        .toBool());
+        textSize->setCurrentIndex(textSize->findData(100));
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 6, 10000);
+        QCOMPARE(ui::textScale(), 1.15);
     }
 
     // The status bar sizes the device. Automatic fits it to the window; a
@@ -23986,6 +24039,21 @@ private slots:
         QVERIFY(fixture.press("settingsDictionaryFontSize"));
         QTRY_VERIFY(fixture.visible("settingsDictionaryFontSizePopup"));
         QVERIFY(capture(fixture, name + "-dictionary-font-sizes"));
+        QTest::keyClick(fixture.widget("settingsDictionaryFontSizePopup"), Qt::Key_Escape);
+        QTRY_VERIFY(!fixture.visible("settingsDictionaryFontSizePopup"));
+        QVERIFY(revealSettingsOption(fixture, "settingsSlightlyLargerText"));
+        QVERIFY(capture(fixture, name + "-slightly-larger-text"));
+        QVERIFY(revealSettingsOption(fixture, "settingsSofterDividers"));
+        QVERIFY(fixture.press("settingsSofterDividers"));
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
+        QVERIFY(fixture.press("settingsTheming"));
+        QVERIFY(revealSettingsOption(fixture, "settingsSofterDividers"));
+        QVERIFY(capture(fixture, name + "-softer-dividers"));
     }
 
     void loadingScreens_data() { screenshotVariants(); }

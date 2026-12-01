@@ -672,8 +672,9 @@ private:
     SettingsCheck darkOption, animationOption, edgeLightOption, lightGestureFeedbackOption,
             automaticOpeningOption, minimalAnnotationOption, publisherPageOption,
             sideloadedFontsFirstOption, hideTabLabelsOption, zenModeOption, saveWordsOption,
-            wifiPowerSaverOption, disableStandbyOption, hideNonlinearOption, inpageFootnotesOption,
-            bionicOption, hideBookOnSleepOption, openingCoverOption, debugModeOption;
+            slightlyLargerTextOption, softerDividersOption, wifiPowerSaverOption,
+            disableStandbyOption, hideNonlinearOption, inpageFootnotesOption, bionicOption,
+            hideBookOnSleepOption, openingCoverOption, debugModeOption;
     QPushButton *autoRotateOption = nullptr, *lockRotationOption = nullptr;
     bool hideNativeStatus() const;
 

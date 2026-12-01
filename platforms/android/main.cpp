@@ -263,7 +263,7 @@ public:
                     // An open book gets a new reader window with the new size.
                     if (state == Qt::ApplicationActive && layout->currentWidget() == canvas
                         && controller.window() && textScale
-                        && ui::largeTextScale(textScale()) != ui::textScale())
+                        && ui::largeTextScale(textScale()) != ui::platformTextScale())
                         controller.reload(pixels());
                     syncPageButtons();
                     if (state != Qt::ApplicationActive && controller.window())

@@ -292,7 +292,9 @@ inline constexpr Px defaultHeaderText{ 24 }, defaultFooterText{ 24 };
 
 inline int textPixels(int size, bool footer)
 {
-    return px(size + (footer ? defaultFooterText.design() - defaultHeaderText.design() : 0));
+    const int design =
+            size + (footer ? defaultFooterText.design() - defaultHeaderText.design() : 0);
+    return slightlyLargerText() ? textPx(design) : px(design);
 }
 
 inline int stripDesignHeight(int size)

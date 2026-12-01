@@ -92,6 +92,7 @@ void StartScreen::buildLibrary()
     view->setKeyboardFactory(keyboard);
     view->setProperty("kobalt_icon_style", property("kobalt_icon_style"));
     view->setProperty("kobalt_palette", property("kobalt_palette"));
+    view->setProperty(ui::softerDividersProperty, ui::softerDividers(this));
     view->setDark(dark);
     view->show();
     if (hostScaled)
@@ -104,6 +105,7 @@ void StartScreen::buildLibrary()
 void StartScreen::applyTextSize()
 {
     ui::setLargeText(textScale ? textScale() : 1);
+    ui::setSlightlyLargerText(slightlyLargerText);
     if (!view || ui::textScale() == builtTextScale)
         return;
     // The old view can be running one of its own callbacks, such as a menu
@@ -250,6 +252,10 @@ bool StartScreen::libraryShown() const
 void StartScreen::applyLibraryTheme(const QJsonObject &preferences, const FontSources &sources,
                                     bool colorSchemes)
 {
+    slightlyLargerText = preferences.value(appearance::slightlyLargerTextKey).toBool();
+    setProperty(ui::softerDividersProperty,
+                preferences.value(appearance::softerDividersKey).toBool());
+    applyTextSize();
     view->setReaderPreferences(preferences);
     const auto style = reader::savedInterfaceStyle(preferences);
     QString mainFace, monoFace;
@@ -292,9 +298,11 @@ void StartScreen::setDark(bool value, const QString &paletteId)
     dark = value;
     setProperty("kobalt_palette", paletteId);
     setProperty("reader_dark", dark);
-    ui::applyReaderPalette(this, ui::readerPalette(palette(), dark, paletteId));
+    const bool softer = ui::softerDividers(this);
+    ui::applyReaderPalette(this, ui::readerPalette(palette(), dark, paletteId, softer));
     if (view) {
         view->setProperty("kobalt_palette", paletteId);
+        view->setProperty(ui::softerDividersProperty, softer);
         view->setDark(dark);
     }
     if (canvas) {

@@ -26,6 +26,8 @@ void paintButtonShape(QPainter &painter, const QRect &rect, const QColor &paper,
                       const QColor &border);
 // The reader may be embedded in a desktop or fixture window with its own theme.
 bool darkTheme(const QWidget *widget);
+inline constexpr auto softerDividersProperty = "kobalt_softer_dividers";
+bool softerDividers(const QWidget *widget);
 // Light dividers between rows and grey secondary text follow the reader theme.
 QColor dividerColor(const QWidget *widget);
 QColor sectionColor(const QWidget *widget);
@@ -37,7 +39,8 @@ QColor labelInk(const QWidget *widget, QPalette::ColorRole role = QPalette::Wind
 void paintHeaderRules(QPainter &painter, const QWidget *view);
 void readerStyle(QWidget *widget, const QString &source);
 // The reader's paper, ink and gray roles in light or dark mode.
-QPalette readerPalette(QPalette base, bool dark, const QString &palette = {});
+QPalette readerPalette(QPalette base, bool dark, const QString &palette = {},
+                       bool softenDividers = false);
 // Sets the palette, then replays the widget's reader style sheet. Qt can replace
 // gray roles while applying QSS, so restore the fixed theme roles afterwards.
 void applyReaderPalette(QWidget *widget, const QPalette &colors, bool builtInTheme = false);

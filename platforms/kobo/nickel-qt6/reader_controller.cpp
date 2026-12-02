@@ -515,6 +515,10 @@ public:
             if (coordinator)
                 coordinator->openLibrary();
         });
+        kobalt::standalone::setInterfaceFonts(
+                [coordinator = QPointer<ReaderCoordinator>(candidate)] {
+                    return coordinator && coordinator->loadInterfaceFonts();
+                });
         retry.stop();
         finish(false);
         environment().reportSession({ { "status", "ready" } });

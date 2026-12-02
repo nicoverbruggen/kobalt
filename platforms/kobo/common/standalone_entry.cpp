@@ -1,14 +1,17 @@
 #include "standalone_entry.h"
 #include "native_lifecycle.h"
 #include "native_symbol.h"
+#include "platform/api/reader_brand.h"
 #include "storage/reader_storage.h"
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
 #include "support/strings.h"
+#include "kobalt_logo.h"
 #include <QApplication>
 #include <QBoxLayout>
 #include <QEvent>
 #include <QFontDatabase>
+#include <QFontMetrics>
 #include <QImage>
 #include <QLabel>
 #include <QPainter>
@@ -21,6 +24,11 @@
 #include <new>
 
 namespace kobalt {
+// From reader_host_services.h, whose C++17 namespace Qt 5.2's moc cannot read.
+namespace nickel {
+ReaderBrand readerBrand();
+}
+
 namespace standalone {
 void (*nativeMainNavView)(QWidget *, QWidget *) = nullptr;
 
@@ -127,6 +135,26 @@ QColor iconInk(const char *resource, const QColor &fallback)
 
 // The six-bar mark of assets/kobalt.svg as an outline icon: thin bars on the
 // canvas of Nickel's icons, so it lines up with the stock buttons.
+// The width that wraps `text` into as few lines as `maximum` does, with the
+// lines as even as possible, so the last line is not a single word.
+int balancedWidth(const QString &text, const QFont &font, int maximum)
+{
+    const QFontMetrics metrics(font);
+    const auto height = [&](int width) {
+        return metrics.boundingRect(QRect(0, 0, width, 0), Qt::TextWordWrap, text).height();
+    };
+    const int lines = height(maximum);
+    int low = maximum / 2, high = maximum;
+    while (low < high) {
+        const int middle = (low + high) / 2;
+        if (height(middle) > lines)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    return low;
+}
+
 QPixmap markIcon(const QWidget *widget, bool active)
 {
     const QPixmap reference(QStringLiteral(":/images/home/main_nav_more.png"));
@@ -137,16 +165,10 @@ QPixmap markIcon(const QWidget *widget, bool active)
     const QColor ink = active ? iconInk(":/images/home/main_nav_more_active.png", Qt::black)
                               : iconInk(":/images/home/main_nav_more.png", Qt::black);
     QPainter painter(&pixmap);
-    const int stroke = qMax(2, canvas.height() / 14);
-    const qreal height = canvas.height() * 0.86;
-    const qreal width = height * 58.5 / 63.0;
-    const qreal left = (canvas.width() - width) / 2.0;
-    const qreal top = (canvas.height() - height) / 2.0;
-    for (int bar = 0; bar < 6; ++bar) {
-        const qreal length = bar == 5 ? width * 42.3 / 58.5 : width;
-        const qreal y = top + bar * (height - stroke) / 5.0;
-        painter.fillRect(QRectF(left, qRound(y), length, stroke), ink);
-    }
+    // Thin bars, as the outlines of Nickel's own icons, filling 0.86 of the canvas.
+    const int inner = qRound(canvas.height() * 0.86);
+    drawBars(painter, QRect(0, (canvas.height() - inner) / 2, canvas.width(), inner),
+             qMax(2, canvas.height() / 14), ink);
     return pixmap;
 }
 
@@ -214,14 +236,20 @@ private:
     bool pressed_ = false;
 };
 
+std::function<bool()> &interfaceFonts()
+{
+    static std::function<bool()> load;
+    return load;
+}
+
 std::function<void()> &openAction()
 {
     static std::function<void()> action;
     return action;
 }
 
-// Laid out like Nickel's empty My Books screen: an illustration, a serif
-// title, serif text and a grey button with an italic serif label.
+// Laid out like Nickel's empty My Books screen: Kobalt's logo, serif text and
+// a grey button with an italic serif label.
 class EntryPanel final : public QWidget
 {
     Q_OBJECT
@@ -243,26 +271,35 @@ public:
         column->setContentsMargins(px(this, 96), 0, px(this, 96), 0);
         column->setSpacing(0);
         column->addStretch(3);
+        // Kobalt's logo as on its About page, with the wordmark in Kobalt's
+        // own serif. That font loads with Kobalt's interface fonts.
+        if (interfaceFonts())
+            interfaceFonts()();
         auto *mark = new QLabel(this);
         mark->setObjectName("kobaltStandaloneMark");
         mark->setAlignment(Qt::AlignCenter);
-        mark->setPixmap(illustration());
+        mark->setPixmap(QPixmap::fromImage(logo(px(this, 160), QColor(0x16, 0x16, 0x16))));
         column->addWidget(mark);
-        column->addSpacing(px(this, 56));
-        auto *title = new QLabel(strings::get("standalone.panel_title"), this);
-        title->setObjectName("kobaltStandaloneTitle");
-        title->setAlignment(Qt::AlignCenter);
-        title->setWordWrap(true);
-        applyFont(title, fonts.serif, 48);
-        column->addWidget(title);
-        column->addSpacing(px(this, 28));
-        auto *body = new QLabel(strings::get("standalone.panel_body"), this);
+        column->addSpacing(px(this, 80));
+        auto *body = new QLabel(strings::get(nickel::readerBrand() == ReaderBrand::Tolino
+                                                     ? "standalone.panel_body_tolino"
+                                                     : "standalone.panel_body"),
+                                this);
         body->setObjectName("kobaltStandaloneBody");
         body->setAlignment(Qt::AlignCenter);
         body->setWordWrap(true);
         applyFont(body, fonts.serif, 32);
-        column->addWidget(body);
-        column->addSpacing(px(this, 44));
+        // Narrower than the panel, with even lines. Measure with the font the
+        // stylesheet gives it: Tolino's Bariol has taller lines than Kobo's serif.
+        body->ensurePolished();
+        const int bodyWidth = balancedWidth(body->text(), body->font(), px(this, 720));
+        const int bodyHeight =
+                QFontMetrics(body->font())
+                        .boundingRect(QRect(0, 0, bodyWidth, 0), Qt::TextWordWrap, body->text())
+                        .height();
+        body->setFixedSize(bodyWidth + 2, bodyHeight + px(this, 4));
+        column->addWidget(body, 0, Qt::AlignHCenter);
+        column->addSpacing(px(this, 64));
         auto *open = new QPushButton(strings::get("standalone.open"), this);
         open->setObjectName("kobaltStandaloneOpen");
         open->setFocusPolicy(Qt::NoFocus);
@@ -363,22 +400,6 @@ public:
 private:
     bool hiddenForPower = false;
 
-    // The mark at the size of Nickel's empty-state illustrations.
-    QPixmap illustration() const
-    {
-        const int height = px(this, 160);
-        const qreal unit = height / 63.0;
-        QPixmap pixmap(qRound(58.5 * unit) + 2, height);
-        pixmap.fill(Qt::transparent);
-        QPainter painter(&pixmap);
-        for (int bar = 0; bar < 6; ++bar) {
-            const qreal width = bar == 5 ? 42.3 : 58.5;
-            painter.fillRect(QRectF(1, bar * 11.3 * unit, width * unit, 6.5 * unit),
-                             QColor(0x16, 0x16, 0x16));
-        }
-        return pixmap;
-    }
-
     void setTabActive(bool active)
     {
         const auto &api = navApi();
@@ -464,6 +485,11 @@ bool enabled()
 void addTab(QWidget *navigation)
 {
     addNavigationTab(navigation);
+}
+
+void setInterfaceFonts(std::function<bool()> load)
+{
+    interfaceFonts() = std::move(load);
 }
 
 void setOpenAction(std::function<void()> action)

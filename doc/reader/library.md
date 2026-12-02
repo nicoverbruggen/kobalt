@@ -72,10 +72,10 @@ The library is the starting screen on Android and in the desktop app.
   - Kobalt does not prepare Nickel's last book in the background at startup, because Nickel's books never open in Kobalt.
 
 - Nickel's navigation bar gets a Kobalt tab before More, with Kobalt's mark drawn on the canvas and in the ink colors of Nickel's icons.
-  - The tab shows a panel between Nickel's status bar and navigation bar. In Nickel's own fonts and sizes, it explains the mode and offers Open Kobalt.
+  - The tab shows a panel between Nickel's status bar and navigation bar. In Nickel's own fonts and sizes, it shows Kobalt's logo as on its About page, says that Kobalt is in Standalone Mode and offers Open Library.
   - Another tab hides the panel. Nickel's sleep and power-off view covers it.
 
-- Open Kobalt shows this library over Nickel.
+- Open Library shows this library over Nickel.
   - It lists the EPUB files on the Kobo storage, also in hidden folders, but not in `.adds`, `.kobo` or `.kobo-images`, apart from `.adds/kobalt/books` and the downloaded store books in `.kobo/kepub`.
   - A store book without an extension counts as a book when its content is an EPUB. Books that Nickel's database marks as protected stay out. A store book also stays out when Nickel's database cannot be read.
   - `.adds/kobalt/books` holds books that only Kobalt shows. Kobalt keeps `.adds/kobalt` out of Nickel's library scan.
@@ -86,5 +86,6 @@ The library is the starting screen on Android and in the desktop app.
 
 - Kobalt names each book by Nickel's ContentID, a literal `file://` path or a store book's ID. Settings, positions, highlights and statistics are therefore the same in both modes.
 
-- Sleep and power-off while the library shows draw the [sleep screen](sleep.md) that Home gets, for the library's most recently opened book instead of Nickel's last-read book. The title, author and progress come from the library, and the full-size cover from the book file, so it also works for books that Nickel does not know.
+- Sleep and power-off while the library shows draw the [sleep screen](sleep.md) that Home gets, for the library's most recently opened book instead of Nickel's last-read book. The title, author and progress come from the library, and the full-size cover from the book file, so it also works for books that Nickel does not know. Before the library has opened any book, the sleep screen shows Kobalt's logo with the status bookmark instead of Nickel's last book: black on white while asleep, white on black when powered off. This screen does not follow the sleep style.
 - A book from the library shows its own sleep screen, as in normal mode. Sleep, USB and power-off close a book from the library and save the library first.
+- While the library shows, Nickel's own dialogs, such as the USB connection question, open above it, as they do above an open book, and Nickel's screen does not draw through it. Sleep goes straight from the library to the sleep screen, and wake straight back.

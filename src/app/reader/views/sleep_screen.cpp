@@ -150,7 +150,9 @@ void paintCard(QPainter &painter, const QRect &card, const Content &content, con
 }
 
 // The ribbon's lines from its top edge. The height never depends on the
-// status, so a battery update stays inside the same area.
+// status, so a battery update stays inside the same area. Without a figure
+// (no percentage, progress or time left), such as Kobalt's logo screen, the
+// ribbon shows only the status, without its rule.
 struct RibbonLines
 {
     QFont caption = ui::captionFont(sleepMetrics::captionText),
@@ -162,10 +164,13 @@ struct RibbonLines
         detailHeight = ui::interfaceLineHeight(detail),
         batteryHeight = ui::interfaceLineHeight(battery);
 
-    int height() const
+    int height(bool figures = true) const
     {
-        return int(sleepMetrics::ribbonTop) + captionHeight + int(sleepMetrics::ribbonGap)
-                + int(sleepMetrics::border) + int(sleepMetrics::ribbonGap) / 2 + figureHeight
+        const int status =
+                int(sleepMetrics::ribbonTop) + captionHeight + int(sleepMetrics::ribbonGap);
+        if (!figures)
+            return status + int(sleepMetrics::ribbonNotch);
+        return status + int(sleepMetrics::border) + int(sleepMetrics::ribbonGap) / 2 + figureHeight
                 + int(sleepMetrics::ribbonGap) / 2 + detailHeight + int(sleepMetrics::ribbonGap)
                 + batteryHeight + int(sleepMetrics::ribbonGap) + int(sleepMetrics::ribbonNotch);
     }
@@ -211,6 +216,22 @@ void paintBookmark(QPainter &painter, const QRect &ribbon, const Content &conten
                               Qt::AlignHCenter | Qt::AlignVCenter);
     };
     painter.setPen(QPen(ink, int(sleepMetrics::border)));
+    if (content.percent < 0 && content.progress.isEmpty() && content.remaining.isEmpty()) {
+        // Only the status, or the battery over it while charging: centred
+        // in the bookmark's body, above the notch.
+        const bool battery = content.showsBattery();
+        const int block = lines.captionHeight
+                + (battery ? lines.batteryHeight + int(sleepMetrics::ribbonGap) : 0);
+        int y = ribbon.top() + (ribbon.height() - qRound(notch) - block) / 2;
+        if (battery) {
+            const auto shown = sleepBattery(content.batteryPercent);
+            paintTileBattery(painter, shown, ribbon.left() + (ribbon.width() - shown.width()) / 2,
+                             y, lines.batteryHeight, content, ink, fill);
+            y += lines.batteryHeight + int(sleepMetrics::ribbonGap);
+        }
+        centered(sleepStatusText(content.status).toUpper(), lines.caption, y, lines.captionHeight);
+        return;
+    }
     int y = ribbon.top() + int(sleepMetrics::ribbonTop);
     if (content.showsBattery()) {
         const auto battery = sleepBattery(content.batteryPercent);
@@ -325,7 +346,8 @@ QImage sleepWallpaperBackground(const QImage &wallpaper, QSize size)
     return background;
 }
 
-QRect sleepScreenCardRect(QSize size, bool showRemaining, sleep::Tile tile, sleep::Place place)
+QRect sleepScreenCardRect(QSize size, bool showRemaining, sleep::Tile tile, sleep::Place place,
+                          bool figures)
 {
     switch (tile) {
     case sleep::Tile::None:
@@ -334,7 +356,7 @@ QRect sleepScreenCardRect(QSize size, bool showRemaining, sleep::Tile tile, slee
         const int width = qMin(int(sleepMetrics::ribbonWidth), size.width() / 3);
         const int right = qMin(int(sleepMetrics::ribbonRight), size.width() / 10);
         const int left = place == sleep::Place::Left ? right : size.width() - right - width;
-        return { qMax(0, left), 0, width, qMin(size.height(), RibbonLines().height()) };
+        return { qMax(0, left), 0, width, qMin(size.height(), RibbonLines().height(figures)) };
     }
     case sleep::Tile::Card:
         break;
@@ -371,7 +393,9 @@ void paintSleepTile(QPainter &painter, QSize size, const QString &progress,
             poweredOff ? ui::themeColors(true).paper : ui::themeColors(dark).sleepPaper;
     const QColor ink = ui::themeColors(poweredOff || dark).ink;
     const Content content{ status, progress, remaining, percent, batteryPercent };
-    const QRect area = sleepScreenCardRect(size, !remaining.isEmpty(), tile, place);
+    const QRect area =
+            sleepScreenCardRect(size, !remaining.isEmpty(), tile, place,
+                                percent >= 0 || !progress.isEmpty() || !remaining.isEmpty());
     switch (tile) {
     case sleep::Tile::Card:
         paintCard(painter, area, content, ink, paper, size.width());

@@ -100,7 +100,7 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
   - Desktop previews do not show the setting.
 
 - The gallery replaces the separate Sleep indicator setting.
-  - Reading page and PNG over text retain their previously saved Bookmark, Card or None indicator. Bookmark and Card show the status, percentage read and estimated time left when available. A finished book shows 100%.
+  - Reading page and PNG over text retain their previously saved Bookmark, Card or None indicator. Bookmark and Card show the status, percentage read and estimated time left when available. Without any of them, the bookmark is shorter and holds only the status, or the battery and the status while charging, centred above its notch. A finished book shows 100%.
   - Both styles show battery level only while charging or charged, and update when Nickel reports a change. None shows only the page and any selected PNG. With a PNG, Bookmark and Card appear above the artwork.
   - During foreground shutdown the selected design shows Powered off. Restart uses Kobo's restart screen.
 

@@ -585,6 +585,7 @@ if(BUILD_TESTING)
         LABELS "platform;integration" TIMEOUT 35)
     add_executable(kobalt-power-screen-tests "${KOBALT_ROOT}/tests/kobo_power_screen.cpp"
         "${KOBALT_ROOT}/platforms/kobo/common/home_sleep_screen.cpp"
+        "${KOBALT_ROOT}/platforms/kobo/common/kobalt_logo.cpp"
         "${KOBALT_ROOT}/platforms/kobo/common/window_presentation.cpp"
         "${KOBALT_ROOT}/platforms/kobo/common/native_font_scale.cpp")
     set_target_properties(kobalt-power-screen-tests PROPERTIES ENABLE_EXPORTS ON)

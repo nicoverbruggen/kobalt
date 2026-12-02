@@ -4,6 +4,7 @@
 #include "app/library/library_view.h"
 #include "book_protection.h"
 #include "local_book_path.h"
+#include "window_presentation.h"
 #include "platform/api/display_refresh.h"
 #include "support/diagnostics.h"
 #include <QApplication>
@@ -89,6 +90,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
       root(QFileInfo(root).absoluteFilePath())
 {
     setObjectName("kobaltLibrarySession");
+    presentation = makeWindowPresentation(this, false);
     controller.setIdentity(contentId);
     // The Qt 5 touch filter turns taps into clicks only in Kobalt's windows.
     setProperty("kobalt_touch_window", true);
@@ -143,6 +145,8 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
         window->setWindowModality(Qt::ApplicationModal);
         window->setProperty("kobalt_touch_window", true);
         start->releaseOpening();
+        // The reader's own presentation pauses Nickel while the book is open.
+        presentation->resumeBackground();
         window->ensurePolished();
         window->showFullScreen();
         window->raise();
@@ -311,31 +315,66 @@ void LibrarySession::finish(std::function<void()> done)
 
 // While the Library shows, Nickel's own sleep screen shows, as on Home. A
 // book keeps the reader's own sleep handling.
+// Without a book, the Library stays on screen until Nickel's sleep view holds
+// Kobalt's sleep frame, and returns before that view goes away. Hiding it any
+// earlier, or showing it any later, shows Nickel's own screen for a frame.
+void LibrarySession::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    // Returning from sleep, PIN and USB windows must stay able to draw.
+    if (!controller.reading())
+        presentation->pauseBackground(asleep);
+}
+
+void LibrarySession::hideEvent(QHideEvent *event)
+{
+    QWidget::hideEvent(event);
+    presentation->resumeBackground();
+}
+
 void LibrarySession::sleep()
 {
     asleep = true;
     if (auto *window = controller.reading() ? controller.window() : nullptr)
         window->sleepReader();
-    else
-        hide();
 }
 
 void LibrarySession::sleepViewReady()
 {
-    if (auto *window = controller.reading() ? controller.window() : nullptr)
+    if (auto *window = controller.reading() ? controller.window() : nullptr) {
         window->sleepViewReady();
+        return;
+    }
+    if (!asleep || isHidden())
+        return;
+    // As the reader does at sleep: hiding a top-level window submits the
+    // backing store under it at once, and Nickel's store still holds the
+    // screen from before sleep. Paint Nickel's sleep view into it first,
+    // with the refresh hook holding its flushes back, then uncover it.
+    platform::setReaderRefreshWindow(this);
+    setProperty("reader_preparing_handoff", true);
+    presentation->resumeAndRepaintBackground();
+    setProperty("reader_preparing_handoff", false);
+    hide();
+    platform::setReaderRefreshWindow(nullptr);
 }
 
 void LibrarySession::prepareWake()
 {
-    if (auto *window = controller.reading() ? controller.window() : nullptr)
+    if (auto *window = controller.reading() ? controller.window() : nullptr) {
         window->prepareWake();
+    } else if (asleep && !afterClose) {
+        showFullScreen();
+        raise();
+    }
 }
 
 void LibrarySession::cancelWake()
 {
     if (auto *window = controller.reading() ? controller.window() : nullptr)
         window->cancelWake();
+    else if (asleep)
+        hide();
 }
 
 void LibrarySession::wake()

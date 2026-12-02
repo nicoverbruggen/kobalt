@@ -966,6 +966,56 @@ private slots:
         QSqlDatabase::removeDatabase(connection);
     }
 
+    void homeScreenShowsLibraryLogoWithoutBook()
+    {
+        using namespace kobalt;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const storage::Paths paths{ directory.path() };
+        const auto connection = Device::getCurrentDevice()->getDbName();
+        auto database = QSqlDatabase::addDatabase("QSQLITE", connection);
+        database.setDatabaseName(directory.path() + "/native.sqlite");
+        QVERIFY(database.open());
+        QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
+        // A style that needs a book; the Library's own screen ignores it.
+        QJsonObject preferences;
+        sleep::setDesign(preferences, sleep::Design::Seal);
+        QVERIFY(storage::writePreferences(paths.preferences(), preferences));
+        MainWindowView window;
+        window.resize(QGuiApplication::primaryScreen()->size());
+        AbstractPowerView power(&window);
+        power.setGeometry(window.rect());
+        window.show();
+        power.show();
+        nickel::HomeSleepScreen owner(paths, nullptr);
+        // The Library is open and has opened no book yet.
+        nickel::LibrarySleepSource source;
+        source.identity = [] { return QString(); };
+        source.open = [] { return true; };
+        owner.setLibrarySource(source);
+        for (const bool poweredOff : { false, true }) {
+            QVERIFY(owner.prepareHomeScreen(poweredOff));
+            owner.present();
+            auto *frame = power.findChild<QWidget *>("sleepFrame");
+            QVERIFY(frame);
+            const auto image = frame->grab().toImage().convertToFormat(QImage::Format_RGB32);
+            // Asleep: black on white. Powered off: white on black.
+            const int paper = poweredOff ? 0 : 255;
+            QCOMPARE(qGray(image.pixel(5, image.height() - 5)), paper);
+            int logo = 0;
+            const QRect middle(image.width() * 2 / 5, image.height() * 2 / 5, image.width() / 5,
+                               image.height() / 5);
+            for (int y = middle.top(); y <= middle.bottom(); ++y)
+                for (int x = middle.left(); x <= middle.right(); ++x)
+                    logo += qAbs(qGray(image.pixel(x, y)) - paper) > 128;
+            QVERIFY2(logo > middle.width() * middle.height() / 20,
+                     "Kobalt's logo is missing from the middle of the screen");
+            owner.clear();
+        }
+        database.close();
+        QSqlDatabase::removeDatabase(connection);
+    }
+
     void homeRandomStatusKeepsBackground()
     {
         using namespace kobalt;

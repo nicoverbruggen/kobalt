@@ -1695,9 +1695,9 @@
 "native_ui.restarting_device" = "Restarting your device...";
 "native_ui.applying_standalone_mode" = "Applying Standalone Mode";
 "standalone.tab" = "Kobalt";
-"standalone.panel_title" = "Kobalt is in Standalone Mode";
-"standalone.panel_body" = "Kobalt has its own library and keeps its own reading progress, like KOReader. Books in My Books still open in the built-in reader.";
-"standalone.open" = "Open Kobalt";
+"standalone.panel_body" = "Kobalt is installed and currently set to Standalone Mode, which means it’s no longer integrated with your Kobo’s books.";
+"standalone.panel_body_tolino" = "Kobalt is installed and currently set to Standalone Mode, which means it’s no longer integrated with your tolino’s books.";
+"standalone.open" = "Open Library";
 
 "reader.lock_portrait" = "Lock portrait";
 "reader.lock_landscape" = "Lock landscape";

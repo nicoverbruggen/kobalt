@@ -268,13 +268,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
     // load with the first book otherwise. Load them once, only when the home
     // screen draws, and never while a reader owns them. Input cannot arrive
     // while the device sleeps or powers off.
-    homeSleep->setFontSource(environment_, [this] {
-        if (!environment_.assetsAvailable())
-            return false;
-        if (!interfaceFontsLoaded && !run.reader && !lifecycle->storageBlocked())
-            interfaceFontsLoaded = kobalt::ui::initializeInterfaceFonts(environment_.assets);
-        return interfaceFontsLoaded;
-    });
+    homeSleep->setFontSource(environment_, [this] { return loadInterfaceFonts(); });
     lifecycle->sleep = [this] {
         if (lifecycle->shuttingDown())
             return;
@@ -1981,6 +1975,15 @@ ReaderCoordinator::~ReaderCoordinator() = default;
 } // namespace kobalt::nickel
 
 namespace kobalt::nickel {
+bool ReaderCoordinator::loadInterfaceFonts()
+{
+    if (!environment_.assetsAvailable())
+        return false;
+    if (!interfaceFontsLoaded && !run.reader && !lifecycle->storageBlocked())
+        interfaceFontsLoaded = kobalt::ui::initializeInterfaceFonts(environment_.assets);
+    return interfaceFontsLoaded;
+}
+
 void ReaderCoordinator::openLibrary()
 {
     if (!standalone::enabled() || lifecycle->blocked())
@@ -2042,6 +2045,7 @@ void ReaderCoordinator::openLibrary()
         return library ? library->cover(identity, screen) : QImage();
     };
     source.page = [this] { return library ? library->screen() : QImage(); };
+    source.open = [this] { return bool(library); };
     homeSleep->setLibrarySource(std::move(source));
     // Nickel's own reader never opens in this mode, so the Library's book owns standby.
     lifecycle->beforeStandby = [this] {
@@ -2079,12 +2083,23 @@ void ReaderCoordinator::routeLifecycleToLibrary()
         if (library)
             library->sleep();
     };
-    route(lifecycle->sleepViewReady, &LibrarySession::sleepViewReady, true);
+    // A book in the Library presents its own sleep frame first. Without one,
+    // the coordinator presents its Home frame before the Library uncovers it.
+    lifecycle->sleepViewReady = [this, original = std::move(lifecycle->sleepViewReady)] {
+        const bool reading = library && library->reader();
+        if (reading)
+            library->sleepViewReady();
+        if (original)
+            original();
+        if (library && !reading)
+            library->sleepViewReady();
+    };
     route(lifecycle->beforeWake, &LibrarySession::prepareWake, false);
     route(lifecycle->cancelWake, &LibrarySession::cancelWake, false);
     route(lifecycle->wake, &LibrarySession::wake, false);
     lifecycle->readerInputActive = [this, original = std::move(lifecycle->readerInputActive)] {
-        return (library && library->isVisible()) || (original && original());
+        return (library && library->isVisible() && !library->sleeping())
+                || (original && original());
     };
     lifecycle->sleepWorkPending = [this, original = std::move(lifecycle->sleepWorkPending)] {
         auto *reader = library ? library->reader() : nullptr;

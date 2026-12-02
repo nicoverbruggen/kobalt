@@ -1460,7 +1460,9 @@ QVector<QRect> sleepStatusAreas(QSize size, const sleep::Snapshot &source)
         return {};
     if (sleep::tiled(snapshot.design)) {
         const auto area = sleepScreenCardRect(size, !snapshot.remaining.isEmpty(), snapshot.tile,
-                                              snapshot.place);
+                                              snapshot.place,
+                                              snapshot.percent >= 0 || !snapshot.progress.isEmpty()
+                                                      || !snapshot.remaining.isEmpty());
         return area.isEmpty() ? QVector<QRect>() : QVector<QRect>{ area };
     }
     const Frame frame(size);

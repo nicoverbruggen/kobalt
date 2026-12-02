@@ -25,7 +25,9 @@ bool enabled();
 bool saved();
 // Saves the choice and restarts the device to apply it.
 bool save(bool on);
-// What Open Kobalt on the Kobalt tab's panel does, once Kobalt is ready.
+// Loads Kobalt's interface fonts for the panel's logo; false while they cannot load.
+void setInterfaceFonts(std::function<bool()> load);
+// What Open Library on the Kobalt tab's panel does, once Kobalt is ready.
 void setOpenAction(std::function<void()> action);
 
 // Nickel's MainNavView constructor. The hook adds the Kobalt tab after it.

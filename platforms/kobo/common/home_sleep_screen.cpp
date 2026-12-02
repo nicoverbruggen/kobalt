@@ -1,4 +1,6 @@
 #include "home_sleep_screen.h"
+#include "kobalt_logo.h"
+#include <QPainter>
 #include <utility>
 #include "last_read_book.h"
 #include "reader_environment.h"
@@ -287,9 +289,11 @@ sleep::Design HomeSleepScreen::statusPick(const QJsonObject &preferences, bool p
 
 bool HomeSleepScreen::preparePrivateScreen(bool powerOff, const QString &openingIdentity)
 {
+    // In Kobalt's Library before any book, Nickel's last book stays out.
+    const bool libraryLogo = openingIdentity.isEmpty() && library.open && library.open();
     auto identity = openingIdentity;
     QJsonObject bookState;
-    if (identity.isEmpty()) {
+    if (identity.isEmpty() && !libraryLogo) {
         const auto token = readToken(databasePath());
         const auto fields = QJsonDocument::fromJson(token.toUtf8()).array();
         identity = fields.isEmpty() ? QString() : fields.at(0).toString();
@@ -345,6 +349,20 @@ bool HomeSleepScreen::preparePrivateScreen(bool powerOff, const QString &opening
     if (source.privateBook && source.design == sleep::Design::Overlay
         && sleep::design(preferences) == sleep::Design::Overlay && !source.image.isNull())
         snapshot.image = source.image;
+    if (libraryLogo && !snapshot.image.isNull()) {
+        // Before any book, the Library has its own screen, whatever the sleep
+        // style: Kobalt's logo with the status bookmark, black on white
+        // asleep and white on black when powered off.
+        snapshot = sleep::privateSnapshot(snapshot.image.size(), powerOff);
+        snapshot.design = sleep::Design::Bookmark;
+        snapshot.tile = sleep::Tile::Bookmark;
+        auto &image = snapshot.image;
+        const QPoint middle(image.width() / 2, image.height() / 2);
+        const auto logo = standalone::logo(qRound(qMin(image.width(), image.height()) * 0.15),
+                                           powerOff ? Qt::white : Qt::black);
+        QPainter painter(&image);
+        painter.drawImage(middle - QPoint(logo.width() / 2, logo.height() / 2), logo);
+    }
     poweredOff = powerOff;
     composeHome();
     return true;

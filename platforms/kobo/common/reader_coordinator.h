@@ -93,6 +93,9 @@ public:
     // Standalone Mode: shows Kobalt's own Library over Nickel. Books opened
     // there never use Nickel's opening, progress or reading sessions.
     void openLibrary();
+    // Kobalt's interface fonts, loaded once. The home sleep screen and the
+    // Kobalt tab's logo use them outside a book.
+    bool loadInterfaceFonts();
 
 private:
     QPointer<nickel::LibrarySession> library;

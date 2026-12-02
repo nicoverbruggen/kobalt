@@ -28,6 +28,8 @@ struct LibrarySleepSource
     std::function<QImage(const QString &identity, QSize screen)> cover;
     // The Library screen, for the designs that dim the current screen.
     std::function<QImage()> page;
+    // Whether Kobalt's Library is open; without a book it sleeps with Kobalt's logo.
+    std::function<bool()> open;
 };
 
 class HomeSleepScreen final : public QObject

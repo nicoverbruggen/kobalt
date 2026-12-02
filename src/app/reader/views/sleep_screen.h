@@ -34,9 +34,10 @@ QImage sleepWallpaperBackground(const QImage &wallpaper, QSize size);
 void drawSleepWallpaper(QPainter &painter, const QRect &screen, const QImage &wallpaper);
 // The area a tile covers. It does not depend on the status, so a battery
 // update can repaint and refresh only this area. `place` moves the bookmark
-// to the left or the card to another corner.
+// to the left or the card to another corner. Without `figures` (no
+// percentage, progress or time left), the bookmark is shorter.
 QRect sleepScreenCardRect(QSize size, bool showRemaining, sleep::Tile tile = sleep::Tile::Card,
-                          sleep::Place place = sleep::Place::Default);
+                          sleep::Place place = sleep::Place::Default, bool figures = true);
 void dimSleepPage(QImage &page, bool dark);
 // Takes ownership of one background and paints in place. The caller
 // releases the completed frame to the host before the device suspends.

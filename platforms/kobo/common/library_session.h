@@ -3,10 +3,13 @@
 #include "library/library_store.h"
 #include <QWidget>
 #include <functional>
+#include <memory>
 
 class QStackedWidget;
 
 namespace kobalt {
+class WindowPresentation;
+
 namespace standalone {
 class StartScreen;
 }
@@ -27,6 +30,9 @@ public:
     ReaderWindow *reader() const { return controller.window(); }
 
     bool idle() const { return controller.idle(); }
+
+    // Between Nickel's sleep and wake, also while the Library still covers the screen.
+    bool sleeping() const { return asleep; }
 
     // The open book's ContentID, or empty.
     QString bookIdentity() const;
@@ -52,6 +58,12 @@ signals:
     // The session finished and can be deleted.
     void exited();
 
+protected:
+    // While the Library shows without a book, Nickel's windows are paused
+    // and its dialogs, such as the USB question, open above the Library.
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
+
 private:
     standalone::ReaderController controller;
     library::Store store;
@@ -59,6 +71,7 @@ private:
     QStackedWidget *stack = nullptr;
     standalone::StartScreen *start = nullptr;
     std::function<void()> afterClose;
+    std::unique_ptr<WindowPresentation> presentation;
     bool failed = false, asleep = false;
     void openBook(const QString &path, const QString &position = {});
     void recordProgress();

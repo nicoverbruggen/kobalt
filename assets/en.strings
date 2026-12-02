@@ -1308,11 +1308,9 @@
 "dictionary_panel.no_definition_for" = "No definition found for “%1”.";
 "dictionary_panel.try_another_dictionary" = "Edit the lookup above, or choose another dictionary.";
 "dictionary_panel.try_another_word" = "Edit the lookup above to try another word.";
-"dictionary_panel.dictionary_sources" = "Dictionary sources: %1";
 "dictionaries.download" = "Download";
 "dictionaries.download_title" = "Download %1?";
 "dictionaries.download_description" = "This is a %1 download.\nThis dictionary is licensed under %2.";
-"dictionary_panel.source" = "Source";
 "search_panel.search_this_book" = "Search this book";
 "search_panel.search_hint" = "Search ignores case. Tap Search on the keyboard to start.";
 "search_panel.no_matches_hint" = "Check the spelling or try a shorter phrase.";

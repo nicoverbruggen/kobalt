@@ -30,6 +30,12 @@ namespace metrics = ui::metrics;
 namespace chrome = ui::metrics::chrome;
 
 namespace {
+QString attributionColor(const QWidget *widget)
+{
+    const auto ink = ui::themeColors(widget).ink;
+    return QString("rgba(%1,%2,%3,128)").arg(ink.red()).arg(ink.green()).arg(ink.blue());
+}
+
 class LookupWordLabel final : public ui::PrivateTextLabel
 {
 public:
@@ -382,16 +388,18 @@ void DictionaryPanel::open(const QString &word, const DictionaryResult &result,
                 + "</p>";
     const bool downloaded = dictionaryIds::has(result.dictionaryId, dictionaryIds::downloaded);
     sourceText = downloaded && !result.source.isEmpty()
-            ? strings::get("dictionary_panel.dictionary_sources")
-                      .arg(QTextDocumentFragment::fromHtml(result.source).toPlainText())
+            ? QTextDocumentFragment::fromHtml(result.source).toPlainText()
             : QString();
-    if (!downloaded && !result.source.isEmpty())
-        html += QString("<hr><div style=\"font-size:%1px;color:%2;\">"
-                        "<p style=\"font-family:'%3';margin-bottom:0;\">%4</p>%5</div>")
+    if (!downloaded && !result.source.isEmpty()) {
+        const auto source = QTextDocumentFragment::fromHtml(result.source)
+                                    .toPlainText()
+                                    .trimmed()
+                                    .toHtmlEscaped()
+                                    .replace('\n', "<br>");
+        html += QString("<hr><p style=\"font-size:%1px;color:%2;\">%3</p>")
                         .arg(int(chrome::captionText))
-                        .arg(ui::noteColor(this).name(), ui::chromeFont().family(),
-                             strings::get("dictionary_panel.source").toUpper().toHtmlEscaped(),
-                             result.source);
+                        .arg(attributionColor(this), source);
+    }
     definitionHtml = html;
     renderedHtml.clear();
     retainedTextPosition = -1;
@@ -629,7 +637,7 @@ void DictionaryPanel::updateDefinition()
         html += QString("<hr><p style=\"font-family:'%1';font-size:%2px;color:%3;\">%4</p>")
                         .arg(font.family().toHtmlEscaped())
                         .arg(font.pixelSize())
-                        .arg(ui::noteColor(this).name(), source.toHtmlEscaped());
+                        .arg(attributionColor(this), source.toHtmlEscaped());
     }
     if (html == renderedHtml)
         return;

@@ -1601,8 +1601,8 @@ int main(int argc, char **argv)
                     "failure has two actions and explanation");
             require(failureTitle->text() == kobalt::strings::get("opening.failed"),
                     "failure caption");
-            require(failureTitle->font().pixelSize() == int(kobalt::ui::metrics::chrome::labelText),
-                    "failure uses the shared title size");
+            require(failureTitle->font().pixelSize() == int(kobalt::ui::metrics::notice::titleText),
+                    "failure uses the modal title size");
             for (auto *widget :
                  { static_cast<QWidget *>(failureTitle), static_cast<QWidget *>(failureBody),
                    static_cast<QWidget *>(retry), static_cast<QWidget *>(back) })

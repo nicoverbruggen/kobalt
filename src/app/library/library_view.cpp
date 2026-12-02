@@ -453,8 +453,9 @@ private:
                                 const QColor &ink, const QColor &paper)
     {
         painter.fillRect(rect, paper);
-        ui::paintEdges(painter, rect, Qt::LeftEdge | Qt::TopEdge | Qt::RightEdge | Qt::BottomEdge,
-                       ink, qMax(1, ui::px(2)));
+        ui::paintEdges(painter, rect,
+                       ui::Edges(Qt::LeftEdge) | Qt::TopEdge | Qt::RightEdge | Qt::BottomEdge, ink,
+                       qMax(1, ui::px(2)));
         const int inset = qMax(4, rect.width() / 12);
         const int top = rect.top() + rect.height() / 3, bottom = rect.bottom() - rect.height() / 5;
         painter.fillRect(rect.left() + inset, top, rect.width() - 2 * inset, qMax(1, ui::px(2)),
@@ -549,8 +550,9 @@ private:
                                 column.center().y() + captionHeight / 2, metrics::barWidth,
                                 metrics::barHeight);
                 ui::paintEdges(painter, bar,
-                               Qt::LeftEdge | Qt::TopEdge | Qt::RightEdge | Qt::BottomEdge, ink,
-                               qMax(1, ui::px(2)));
+                               ui::Edges(Qt::LeftEdge) | Qt::TopEdge | Qt::RightEdge
+                                       | Qt::BottomEdge,
+                               ink, qMax(1, ui::px(2)));
                 painter.fillRect(QRect(bar.left(), bar.top(), bar.width() * book.percent / 100,
                                        bar.height()),
                                  ink);
@@ -569,15 +571,17 @@ private:
             // progress bar and the neighbouring covers.
             if (isHighlighted(hit))
                 ui::paintEdges(painter, hit.cover,
-                               Qt::LeftEdge | Qt::TopEdge | Qt::RightEdge | Qt::BottomEdge, ink,
-                               ui::px(8));
+                               ui::Edges(Qt::LeftEdge) | Qt::TopEdge | Qt::RightEdge
+                                       | Qt::BottomEdge,
+                               ink, ui::px(8));
             // A book in progress shows the list's outlined bar, without a number.
             if (book.status() == Status::Reading) {
                 const QRect bar(hit.cover.left(), hit.cover.bottom() + 1 + metrics::gridBarGap,
                                 hit.cover.width(), metrics::barHeight);
                 ui::paintEdges(painter, bar,
-                               Qt::LeftEdge | Qt::TopEdge | Qt::RightEdge | Qt::BottomEdge, ink,
-                               qMax(1, ui::px(2)));
+                               ui::Edges(Qt::LeftEdge) | Qt::TopEdge | Qt::RightEdge
+                                       | Qt::BottomEdge,
+                               ink, qMax(1, ui::px(2)));
                 painter.fillRect(QRect(bar.left(), bar.top(), bar.width() * book.percent / 100,
                                        bar.height()),
                                  ink);
@@ -1657,7 +1661,7 @@ void LibraryView::setWordsDirectory(const QString &directory)
         return;
     savedWords = std::make_unique<SavedWords>(directory);
     if (savedWordsDirectory != directory)
-        savedPreferences.reset();
+        preferencesRead = false;
     savedWordsDirectory = directory;
     savedWords->changed = [this] {
         if (wordList && wordList->isVisible())
@@ -1668,12 +1672,14 @@ void LibraryView::setWordsDirectory(const QString &directory)
 const QJsonObject &LibraryView::readerPreferences()
 {
     // A standalone Library without a host snapshot reads its profile once.
-    if (!savedPreferences)
+    if (!preferencesRead) {
         savedPreferences = savedWordsDirectory.isEmpty()
                 ? QJsonObject()
                 : storage::readPreferences(storage::Paths{ savedWordsDirectory }.preferences())
                           .object;
-    return *savedPreferences;
+        preferencesRead = true;
+    }
+    return savedPreferences;
 }
 
 void LibraryView::showWords()

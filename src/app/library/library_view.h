@@ -4,7 +4,6 @@
 #include "platform/api/keyboard_controller.h"
 #include "platform/api/reader_update.h"
 #include <functional>
-#include <optional>
 
 class QLineEdit;
 class QPushButton;
@@ -59,7 +58,11 @@ public:
     void setWordsDirectory(const QString &directory);
 
     // The host supplies the current settings when the reader returns to the Library.
-    void setReaderPreferences(const QJsonObject &preferences) { savedPreferences = preferences; }
+    void setReaderPreferences(const QJsonObject &preferences)
+    {
+        savedPreferences = preferences;
+        preferencesRead = true;
+    }
 
     const QJsonObject &readerPreferences();
     // The Library book a saved word came from, found by its path first and
@@ -102,7 +105,9 @@ private:
     AboutScreen *about = nullptr;
     std::unique_ptr<SavedWords> savedWords;
     QString savedWordsDirectory;
-    std::optional<QJsonObject> savedPreferences;
+    // Firmware 4's GCC 4.9 has no std::optional.
+    QJsonObject savedPreferences;
+    bool preferencesRead = false;
     bool moreSheetWords = false;
     WordList *wordList = nullptr;
     WordPage *wordPage = nullptr;

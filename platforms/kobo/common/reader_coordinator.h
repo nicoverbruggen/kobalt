@@ -39,6 +39,7 @@ inline std::function<bool()> readerStandbyCheck(ReaderWindow *reader)
 
 struct ReaderEnvironment;
 class HomeSleepScreen;
+class LibrarySession;
 // Every accepted native opening invalidates a closed reader snapshot.
 void forgetHomeSleepScreen();
 
@@ -52,6 +53,9 @@ struct CoordinatorBindings
                                 const QString &) = nullptr;
     bool (*automaticBookOpening)() = nullptr;
     bool (*setAutomaticBookOpening)(bool) = nullptr;
+    // The saved Standalone Mode choice; saving restarts the device.
+    bool (*standaloneMode)() = nullptr;
+    bool (*setStandaloneMode)(bool) = nullptr;
     // -1 clears the in-memory benchmark choice; 0 and 1 select a reader.
     bool (*setBenchmarkReader)(int) = nullptr;
 };
@@ -86,8 +90,14 @@ public:
     // Tapping it then takes the fast reopening path. Any opening, USB or
     // other transition cancels a preload that is still running.
     void preloadLastBook();
+    // Standalone Mode: shows Kobalt's own Library over Nickel. Books opened
+    // there never use Nickel's opening, progress or reading sessions.
+    void openLibrary();
 
 private:
+    QPointer<nickel::LibrarySession> library;
+    // Sends Nickel's lifecycle to the Library session while it exists.
+    void routeLifecycleToLibrary();
 #ifdef KOBALT_SCENARIO_PLAYER
     // Evaluation packages run the scenarios in the profile's scenarios folder
     // once per process, after the first reader has opened.
@@ -167,7 +177,8 @@ private:
     void status(const QString &value, const QString &reason = {});
     void hideLoading();
     void drainReadingJobs(std::function<void()> finished);
-    void disposeForTransition(std::function<void()> finished, bool nativeAllowed = true, bool usb = false);
+    void disposeForTransition(std::function<void()> finished, bool nativeAllowed = true,
+                              bool usb = false);
     void finishDisposal(const QString &finalStatus, bool nativeAllowed);
     void release(bool endAuthorization = true);
     void cancelOpening();

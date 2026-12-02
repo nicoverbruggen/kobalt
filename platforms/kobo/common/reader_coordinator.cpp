@@ -3,6 +3,9 @@
 #include "native_tile_cover.h"
 #include "reading/appearance_settings.h"
 #include "reader_coordinator.h"
+#include "native_wifi_power.h"
+#include "standalone_entry.h"
+#include "library_session.h"
 #include "home_sleep_screen.h"
 #include "window_presentation.h"
 #include "support/qt_compat.h"
@@ -414,6 +417,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         } else
             disposeForTransition([] { });
     };
+    routeLifecycleToLibrary();
     if (bindings_.installInput)
         bindings_.installInput(this);
     connect(&timer, &QTimer::timeout, this, [this] { poll(); });
@@ -617,8 +621,9 @@ void ReaderCoordinator::prepareOpeningControls()
     }
     // Each step until the book work starts, to find time spent outside Kobalt.
     const auto step = [this](const char *name) {
-        diagnostic("opening-step", { { "step", QString::fromLatin1(name) },
-                                     { "elapsed_ms", double(run.openingTimer.elapsed()) } });
+        diagnostic("opening-step",
+                   { { "step", QString::fromLatin1(name) },
+                     { "elapsed_ms", double(run.openingTimer.elapsed()) } });
     };
     step("fonts");
     const bool armed = writeJson(activePath, kobalt::qt::object({ { "book", run.identity } }));
@@ -1347,6 +1352,9 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
     services.startupNotice = std::exchange(pendingNotice, kobalt::ReaderNotice{});
     services.automaticBookOpening = bindings_.automaticBookOpening;
     services.setAutomaticBookOpening = bindings_.setAutomaticBookOpening;
+    services.standaloneMode = bindings_.standaloneMode;
+    services.setStandaloneMode = bindings_.setStandaloneMode;
+    services.standaloneModeActive = kobalt::standalone::enabled();
     const auto suspended = services.suspended;
     services.suspended = [this, suspended] {
         return NativeDialogOverlay::activeFor(run.reader) || suspended();
@@ -1601,9 +1609,10 @@ void ReaderCoordinator::rememberLastBook()
 
 void ReaderCoordinator::preloadLastBook()
 {
-    if (updating || !bindings_.enabled() || busy || run.reader || run.session || preload.session
-        || lifecycle->blocked() || lifecycle->draining || NativeLifecycle::suspended()
-        || !environment_.assetsAvailable())
+    // In Standalone Mode, Nickel's books never open in Kobalt.
+    if (standalone::enabled() || updating || !bindings_.enabled() || busy || run.reader
+        || run.session || preload.session || lifecycle->blocked() || lifecycle->draining
+        || NativeLifecycle::suspended() || !environment_.assetsAvailable())
         return;
     if (!lastBook)
         lastBook = std::make_unique<storage::RecordWriter>();
@@ -1969,4 +1978,151 @@ void ReaderCoordinator::runScenarios(const QString &path)
 #endif
 
 ReaderCoordinator::~ReaderCoordinator() = default;
+} // namespace kobalt::nickel
+
+namespace kobalt::nickel {
+void ReaderCoordinator::openLibrary()
+{
+    if (!standalone::enabled() || lifecycle->blocked())
+        return;
+    if (library) {
+        library->showFullScreen();
+        library->raise();
+        return;
+    }
+    if (!environment_.assetsAvailable()) {
+        kobalt::diagnostic("standalone-library-assets-unavailable", {},
+                           kobalt::DiagnosticSeverity::Warning);
+        return;
+    }
+    if (!interfaceFontsLoaded)
+        interfaceFontsLoaded = kobalt::ui::initializeInterfaceFonts(environment_.assets);
+    auto services = [this] {
+        auto services = readerHostServices();
+        // The session holds Nickel's silent Wi-Fi connections off for as long
+        // as it exists, so the reader must not replace that hold with its own.
+        services.holdWifiOff = nullptr;
+        services.standaloneModeActive = true;
+        services.standaloneMode = bindings_.standaloneMode;
+        services.setStandaloneMode = bindings_.setStandaloneMode;
+        // As for a Nickel book: the reader's sleep frame goes to the sleep screen.
+        services.presentation = [this](QWidget *reader) {
+            return makeWindowPresentation(
+                    reader, nativeReaderSleepScreenAvailable(),
+                    [this](const sleep::Snapshot &snapshot) {
+                        if (library && !lifecycle->blocked() && !NativeLifecycle::suspended())
+                            homeSleep->remember(snapshot, library->bookIdentity());
+                    });
+        };
+        return services;
+    };
+    library = new LibrarySession(environment_.paths, environment_.fonts(),
+                                 environment_.placeholderFamily(), services,
+                                 QStringLiteral("/mnt/onboard"));
+    // Nickel connects to Wi-Fi silently after every wake and may sync on that
+    // connection. Kobalt's Library has no use for either. KOSync and the
+    // browser still connect: nativeWifiHeldOff() lets them through.
+    // This does not depend on the Wi-Fi power saver setting.
+    holdNativeWifiOff(library, [] { return true; });
+    connect(library, &LibrarySession::exited, this, [this] {
+        if (library)
+            library->deleteLater();
+    });
+    // Outside a book, the sleep and power-off screen follows the Library's last
+    // book, as Home follows Nickel's last-read book.
+    LibrarySleepSource source;
+    source.identity = [this] { return library ? library->lastBookIdentity() : QString(); };
+    source.book = [this](const QString &identity) {
+        LibrarySleepSource::Book book;
+        if (library)
+            library->bookDetails(identity, &book.title, &book.author, &book.percent);
+        return book;
+    };
+    source.cover = [this](const QString &identity, QSize screen) {
+        return library ? library->cover(identity, screen) : QImage();
+    };
+    source.page = [this] { return library ? library->screen() : QImage(); };
+    homeSleep->setLibrarySource(std::move(source));
+    // Nickel's own reader never opens in this mode, so the Library's book owns standby.
+    lifecycle->beforeStandby = [this] {
+        auto *reader = library ? library->reader() : nullptr;
+        return !reader || reader->flushBeforeStandby();
+    };
+    kobalt::diagnostic("standalone-library-opened");
+    library->showFullScreen();
+    library->raise();
+}
+
+void ReaderCoordinator::routeLifecycleToLibrary()
+{
+    // The coordinator keeps its own part of each transition: its sleep screen
+    // and authorization. It has no Nickel book open in Standalone Mode.
+    const auto route = [this](std::function<void()> &callback, auto toLibrary, bool libraryFirst) {
+        callback = [this, original = std::move(callback), toLibrary, libraryFirst] {
+            if (library && libraryFirst)
+                (library->*toLibrary)();
+            if (original)
+                original();
+            if (library && !libraryFirst)
+                (library->*toLibrary)();
+        };
+    };
+    // A book open in the Library hands its own sleep frame to the sleep
+    // screen, so the coordinator must not prepare its Home frame over it.
+    lifecycle->sleep = [this, original = std::move(lifecycle->sleep)] {
+        if (library && library->reader()) {
+            library->sleep();
+            return;
+        }
+        if (original)
+            original();
+        if (library)
+            library->sleep();
+    };
+    route(lifecycle->sleepViewReady, &LibrarySession::sleepViewReady, true);
+    route(lifecycle->beforeWake, &LibrarySession::prepareWake, false);
+    route(lifecycle->cancelWake, &LibrarySession::cancelWake, false);
+    route(lifecycle->wake, &LibrarySession::wake, false);
+    lifecycle->readerInputActive = [this, original = std::move(lifecycle->readerInputActive)] {
+        return (library && library->isVisible()) || (original && original());
+    };
+    lifecycle->sleepWorkPending = [this, original = std::move(lifecycle->sleepWorkPending)] {
+        auto *reader = library ? library->reader() : nullptr;
+        return (reader && (reader->pendingNetworkSync() || reader->pendingStorageSave()))
+                || (original && original());
+    };
+    lifecycle->afterStandby = [this, original = std::move(lifecycle->afterStandby)] {
+        if (auto *reader = library ? library->reader() : nullptr)
+            reader->resumeReadingClock();
+        else if (original)
+            original();
+    };
+    // USB and shutdown close the Library's book and save it first, then run
+    // the coordinator's own preparation, which finds no Nickel book open.
+    lifecycle->prepareUsb =
+            [this, original = std::move(lifecycle->prepareUsb)](std::function<void()> ready) {
+                if (!library) {
+                    original(std::move(ready));
+                    return;
+                }
+                library->finish([this, original, ready = std::move(ready)]() mutable {
+                    if (library)
+                        library->deleteLater();
+                    original(std::move(ready));
+                });
+            };
+    lifecycle->prepareShutdown =
+            [this, original = std::move(lifecycle->prepareShutdown)](NativeLifecycle::Shutdown mode,
+                                                                     std::function<void()> ready) {
+                if (!library) {
+                    original(mode, std::move(ready));
+                    return;
+                }
+                library->finish([this, original, mode, ready = std::move(ready)]() mutable {
+                    if (library)
+                        library->deleteLater();
+                    original(mode, std::move(ready));
+                });
+            };
+}
 } // namespace kobalt::nickel

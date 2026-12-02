@@ -7,7 +7,7 @@
 - A file with a newer schema blocks writes until profile preparation moves it aside. See [Unusable saved data](database.md#unusable-saved-data).
 - The Reader and the standalone Library share the file. Each applies only its changed fields, on the profile writer. Removing a setting removes its field.
 - Independent settings and unknown keys survive edits, also inside the `library` object. That object holds the Library view, sort and filter preferences.
-- `config.json` is the small Kobo enable and disable configuration.
+- `config.json` is the small Kobo enable and disable configuration. `enabled` holds Open books automatically in Kobalt. `standalone_mode` holds the Standalone Mode choice; a missing value is off, and a change applies after the restart that saving it starts.
 
 Every key below is optional and keeps settings schema 1. Missing or invalid values use the default. Older builds ignore keys they do not know, unless a row says otherwise.
 

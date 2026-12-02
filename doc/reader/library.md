@@ -2,7 +2,7 @@
 
 The library is the starting screen on Android and in the desktop app.
 
-- It shows books in the folders the user adds and books opened individually, including external Open With requests. Closing a book returns to the library. There is no separate intro screen. Kobo has no library; Nickel shows the books there.
+- It shows books in the folders the user adds and books opened individually, including external Open With requests. Closing a book returns to the library. There is no separate intro screen. On Kobo the library appears only in [Standalone Mode](#kobo-standalone-mode); otherwise Nickel shows the books.
 
 - On first use, the library header stays visible above a compact empty state with Open a single book and Choose folder. Sorting, view choices and paging stay hidden until books or a folder are added.
 
@@ -61,3 +61,30 @@ The library is the starting screen on Android and in the desktop app.
 - The library follows the reader's dark mode setting.
 
 - On Android, the Qt window and activity both use edge-to-edge layout. The activity reports its surface bounds and visible system-bar and cutout insets together. The Library reserves this space on cold launch as well as after closing a book. Showing or hiding the bars updates the content area even when the screen dimensions stay the same.
+
+## Kobo Standalone Mode
+
+- Standalone Mode makes Kobalt a separate reader on Kobo and Tolino, with its own library, as KOReader is. It is off by default; see [Settings](settings.md) for turning it on.
+
+- Nickel keeps its own books in this mode.
+  - My Books opens every book in the built-in reader, and book menus have no Read with Kobalt.
+  - Kobalt writes no progress, reading sessions or read status to Nickel's database, and Nickel's progress is not copied to Kobalt.
+  - Kobalt does not prepare Nickel's last book in the background at startup, because Nickel's books never open in Kobalt.
+
+- Nickel's navigation bar gets a Kobalt tab before More, with Kobalt's mark drawn on the canvas and in the ink colors of Nickel's icons.
+  - The tab shows a panel between Nickel's status bar and navigation bar. In Nickel's own fonts and sizes, it explains the mode and offers Open Kobalt.
+  - Another tab hides the panel. Nickel's sleep and power-off view covers it.
+
+- Open Kobalt shows this library over Nickel.
+  - It lists the EPUB files on the Kobo storage, also in hidden folders, but not in `.adds`, `.kobo` or `.kobo-images`, apart from `.adds/kobalt/books` and the downloaded store books in `.kobo/kepub`.
+  - A store book without an extension counts as a book when its content is an EPUB. Books that Nickel's database marks as protected stay out. A store book also stays out when Nickel's database cannot be read.
+  - `.adds/kobalt/books` holds books that only Kobalt shows. Kobalt keeps `.adds/kobalt` out of Nickel's library scan.
+
+- Books open straight from their files. The reader's arrow reads Library and returns there. Closing a book shows the plain Kobalt screen of the opening until the library is back. Exit Kobalt, in the library's More menu, returns to the Kobalt tab.
+
+- While the library is open, also with a book open from it, Nickel does not connect to Wi-Fi in the background. Nickel usually connects after every wake and for image downloads, and it can sync on that connection. Kobalt's own connections still work, such as KOSync and a page that opens in the browser. Exit Kobalt ends the hold.
+
+- Kobalt names each book by Nickel's ContentID, a literal `file://` path or a store book's ID. Settings, positions, highlights and statistics are therefore the same in both modes.
+
+- Sleep and power-off while the library shows draw the [sleep screen](sleep.md) that Home gets, for the library's most recently opened book instead of Nickel's last-read book. The title, author and progress come from the library, and the full-size cover from the book file, so it also works for books that Nickel does not know.
+- A book from the library shows its own sleep screen, as in normal mode. Sleep, USB and power-off close a book from the library and save the library first.

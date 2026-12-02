@@ -350,10 +350,14 @@ bool HomeSleepScreen::preparePrivateScreen(bool powerOff, const QString &opening
     return true;
 }
 
-bool HomeSleepScreen::prepareHomeScreen(bool powerOff, const QString &openingIdentity)
+bool HomeSleepScreen::prepareHomeScreen(bool powerOff, const QString &requestedIdentity)
 {
     auto previous = std::move(homeBackdrop);
     const bool hadSleepScreen = !snapshot.image.isNull();
+    auto openingIdentity = requestedIdentity;
+    if (openingIdentity.isEmpty() && library.identity)
+        openingIdentity = library.identity();
+    const bool fromLibrary = requestedIdentity.isEmpty() && !openingIdentity.isEmpty();
     if (preparePrivateScreen(powerOff, openingIdentity))
         return true;
     clearFrame();
@@ -365,7 +369,7 @@ bool HomeSleepScreen::prepareHomeScreen(bool powerOff, const QString &openingIde
         const auto fields = QJsonDocument::fromJson(readToken(database).toUtf8()).array();
         identity = fields.isEmpty() ? QString() : fields.at(0).toString();
     }
-    if (identity.isEmpty() || nativeReading())
+    if (identity.isEmpty() || (!fromLibrary && nativeReading()))
         return false;
     // Kobalt keeps state only for the books it opened.
     const auto state = storage::readBookState(paths, identity, paths.bookState(identity));
@@ -393,7 +397,7 @@ bool HomeSleepScreen::prepareHomeScreen(bool powerOff, const QString &openingIde
     const bool keepPage = !powerOff && needsPage(sleep::look(preferences.object, true).mode);
     if (!reuseArt && (needsPage(look.mode) || keepPage)) {
         if (!powerOff || !hadSleepScreen)
-            page = nativeScreen();
+            page = fromLibrary && library.page ? library.page() : nativeScreen();
         else if (previous.mode == sleep::Mode::Page)
             page = std::move(previous.image);
     }
@@ -408,7 +412,13 @@ bool HomeSleepScreen::prepareHomeScreen(bool powerOff, const QString &openingIde
     const auto *screen = QGuiApplication::primaryScreen();
     QSize size = screen ? screen->size() : QSize(800, 1200);
     size = QSize(qMin(size.width(), size.height()), qMax(size.width(), size.height()));
-    const auto book = readNativeBook(database, identity);
+    auto book = fromLibrary ? NativeBook{} : readNativeBook(database, identity);
+    if (fromLibrary && library.book) {
+        const auto details = library.book(identity);
+        book.title = details.title;
+        book.author = details.author;
+        book.percent = details.percent;
+    }
     sleep::Snapshot shot;
     shot.orientation = Qt::PortraitOrientation;
     shot.dark = preferences.object.value("dark_mode").toBool(false);
@@ -450,7 +460,8 @@ bool HomeSleepScreen::prepareHomeScreen(bool powerOff, const QString &openingIde
             }
         }
     } else if (look.mode == sleep::Mode::Cover) {
-        const auto cover = readCover(nativeCoverPath(book.imageId), size);
+        const auto cover = fromLibrary ? (library.cover ? library.cover(identity, size) : QImage())
+                                       : readCover(nativeCoverPath(book.imageId), size);
         if (!cover.isNull()) {
             shot.image = sleep::coverBackground(cover, size);
             shot.coverArea = sleep::coverArea(cover.size(), size);

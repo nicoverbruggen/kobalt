@@ -30,6 +30,9 @@ inline constexpr QSize coverSize{ 240, 360 };
 // Raise this when readBookMetadata reads something new. Books read by an
 // older version are read again by the next scan.
 inline constexpr int metadataVersion = 1;
-BookMetadata readBookMetadata(QIODevice &source);
-BookMetadata readBookMetadata(QIODevice &source, const Publication &publication);
+// The cover is scaled to fit maxCover; the shelf size unless a caller needs
+// more, as a sleep screen does.
+BookMetadata readBookMetadata(QIODevice &source, QSize maxCover = coverSize);
+BookMetadata readBookMetadata(QIODevice &source, const Publication &publication,
+                              QSize maxCover = coverSize);
 } // namespace kobalt::library

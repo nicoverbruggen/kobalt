@@ -34,7 +34,7 @@ QString recentText(QString text)
 {
     // Keep metadata and the optional cover below the 256 KiB record limit.
     text.truncate(4096);
-    if (!text.isEmpty() && text.back().isHighSurrogate())
+    if (!text.isEmpty() && text.at(text.size() - 1).isHighSurrogate())
         text.chop(1);
     return text;
 }
@@ -80,11 +80,17 @@ QJsonObject ReaderController::lastBook() const
     return book;
 }
 
+QString ReaderController::identity(const QString &path) const
+{
+    const auto absolute = QFileInfo(path).absoluteFilePath();
+    return identityOf ? identityOf(absolute) : QUrl::fromLocalFile(absolute).toString();
+}
+
 QJsonObject ReaderController::savedState(const QString &path) const
 {
     // Known exception: the library reads a book's progress on the main thread.
     mainthread::AllowBlocking allow("library progress");
-    const auto identity = QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath()).toString();
+    const auto identity = this->identity(path);
     const auto saved = storage::readBookState(paths, identity).object;
     return saved.value("book").toString() == identity ? saved : QJsonObject();
 }
@@ -98,12 +104,12 @@ bool ReaderController::resetBook(const QString &path)
 {
     if (!idle() || path.isEmpty())
         return false;
-    const auto identity = QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath()).toString();
+    const auto identity = this->identity(path);
     // Reset progress and reading preferences, retaining this book's privacy choice.
     const auto saved = storage::readBookState(paths, identity, paths.bookState(identity));
     if (saved.status != storage::ReadStatus::Ok && saved.status != storage::ReadStatus::Missing)
         return false;
-    QJsonObject reset{ { "book", identity } };
+    QJsonObject reset = qt::object({ { "book", identity } });
     if (saved.object.value("hide_book_on_sleep_screen").toBool(false))
         reset["hide_book_on_sleep_screen"] = true;
     // Moved sleep-screen positions belong to the book, like its privacy choice.
@@ -166,7 +172,7 @@ void ReaderController::begin(BookOpen book)
         retire();
         return;
     }
-    const auto identity = QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath()).toString();
+    const auto identity = this->identity(path);
     QDir().mkpath(paths.directory);
     const auto statePath = paths.bookState(identity);
     const auto stored = storage::readBookState(paths, identity);
@@ -283,9 +289,10 @@ void ReaderController::begin(BookOpen book)
                 emit guard->openingProgress(openingBarEngine);
                 if (!guard || guard->phase != Phase::Opening)
                     return;
-                QJsonObject last{ { "path", guard->current },
-                                  { "title", recentText(guard->opening->title()) },
-                                  { "author", recentText(guard->opening->author()) } };
+                QJsonObject last =
+                        qt::object({ { "path", guard->current },
+                                     { "title", recentText(guard->opening->title()) },
+                                     { "author", recentText(guard->opening->author()) } });
                 QByteArray cover;
                 QBuffer buffer(&cover);
                 buffer.open(QIODevice::WriteOnly);
@@ -364,9 +371,9 @@ void ReaderController::begin(BookOpen book)
                         pendingWindow->showPosition(std::exchange(guard->openingPosition, {}));
                     pendingWindow->setOpeningTiming(
                             guard->openingStarted,
-                            QJsonObject{ { "engine_ms", engine },
+                            qt::object({ { "engine_ms", engine },
                                          { "window_ms", created },
-                                         { "wait_ms", waiting.nsecsElapsed() / 1e6 } });
+                                         { "wait_ms", waiting.nsecsElapsed() / 1e6 } }));
                     emit guard->openingProgress(100);
                     if (guard && guard->phase == Phase::Reading && pendingWindow)
                         emit guard->opened();

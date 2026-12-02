@@ -1,6 +1,6 @@
 # Settings
 
-System starts with System integration, which contains Open books automatically in Kobalt.
+System starts with System integration, which contains Open books automatically in Kobalt and, on Kobo and Tolino, Standalone Mode.
 
 - Feature visibility follows it. Do not show book cover while opening is under Nitpicks and is off by default. Select it to use the Kobalt logo while opening and reopening books. This global choice also applies to the built-in reader handoff screen. Sleep screens keep their own settings.
 
@@ -12,6 +12,8 @@ System starts with System integration, which contains Open books automatically i
   - Open books automatically in Kobalt uses the same preference as the device’s Reading settings. A change in either place appears when the other settings page opens. Turning it off keeps the current book open and uses the built-in reader for future library openings.
   - Turning it off in Kobalt asks “Open books in the built-in reader by default?” The dialog explains that a long press offers Read with Kobalt. Cancel, or closing Settings without an answer, keeps it on.
   - Turning it on, and the switch in Kobo's Reading settings, apply without a question. A failed save keeps the previous selection.
+  - [Standalone Mode](library.md#kobo-standalone-mode) follows it and is off by default. Turning it on or off asks first. The confirmation says what changes and offers Restart now; the choice applies after the restart. Cancel, or closing Settings without an answer, keeps the current mode.
+  - While Standalone Mode is on, Open books automatically in Kobalt is disabled with a note, and Kobalt adds no switch to Nickel's Reading settings.
 
 - Settings uses section headings within Display, Controls, Defaults, Styling and System. Defaults contains new-book choices, fallback fonts and Restore defaults. Styling contains text spacing, page breaks, book normalization and Book content. Dictionaries keeps its existing installed and available groups; About keeps its identity and version block.
 - Settings fills the screen below the top toolbar and covers the reading tab bar while open.

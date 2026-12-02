@@ -29,6 +29,7 @@ Use this reply when a contributor can try to reproduce a problem on their Kobo:
   - `setting` names the preference key. `previous` and `value` hold the old and new values when they are true/false, numbers or short lowercase choice tokens such as `bold` or `smart`. Other text values, such as font names, are logged by key only, so the log keeps no input text.
   - `restore_defaults` marks changes made by Restore defaults.
   - The open-books-in-Kobalt choice in `config.json` is logged as `open_books_in_kobalt`, with `source` set to `kobalt` for Kobalt's Settings > System or `nickel` for Nickel's Reading Settings.
+  - The Standalone Mode choice is logged as `standalone_mode`. Standalone Mode also logs `standalone-tab-added`, `standalone-tab-tapped`, `standalone-open-requested` and `standalone-library-opened`, and `standalone-tab-unavailable`, `standalone-tab-no-layout` or `standalone-library-assets-unavailable` when it cannot add the tab or open the library.
   - A key that the preferences file did not hold yet is not logged, because the first save of Settings writes every key. A value that Settings corrects while it saves, such as an unavailable font, is logged as a change.
   - Events are queued to the logging worker; the main thread does not wait for the log.
 

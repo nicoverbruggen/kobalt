@@ -50,6 +50,8 @@ public:
     static void restartForPackageUpdate(bool progressWindowVisible = false);
 #endif
     bool requestRestart(const QString &message);
+    // requestRestart on the running lifecycle, for callers that do not own it.
+    static bool restart(const QString &message);
     static bool suspended();
     static bool deviceSleeping();
     // PIN entry can own native rotation while the reader remains suspended.

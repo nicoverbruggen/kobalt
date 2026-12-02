@@ -3,6 +3,7 @@
 #include "platforms/kobo/common/native_event_history.h"
 #include "platforms/kobo/common/native_tile_cover.h"
 #include "platforms/kobo/common/book_menu.h"
+#include "platforms/kobo/common/standalone_entry.h"
 #include "refresh.h"
 #include "platforms/kobo/common/native_lifecycle.h"
 #include "platforms/kobo/common/standby_diagnostics.h"
@@ -228,7 +229,7 @@ static nh_hook readerHooks[] = {
       .sym_new = "kobalt_connect_wireless_silently",
       .lib = "libnickel.so.1.0.0",
       .out = nh_symoutptr(kobalt::nativeConnectWirelessSilently),
-      .desc = "Keep Nickel's background connections off while the Wi-Fi power saver applies",
+      .desc = "Keep Nickel's background connections off for the Wi-Fi power saver and Standalone Mode",
       .optional = true },
     { .sym = "_ZNK25PrerenderToPersistManager25isAllowedToDoPrerenderingEv",
       .sym_new = "kobalt_prerender_allowed",
@@ -248,6 +249,12 @@ static nh_hook readerHooks[] = {
       .out = nh_symoutptr(settingsConstructor),
       .desc = "Add the Kobalt preference to Reading Settings",
       .optional = false },
+    { .sym = "_ZN11MainNavViewC1EP7QWidget",
+      .sym_new = "kobalt_main_nav_view",
+      .lib = "libnickel.so.1.0.0",
+      .out = nh_symoutptr(kobalt::standalone::nativeMainNavView),
+      .desc = "Add the Kobalt tab in Standalone Mode",
+      .optional = true },
     { 0 },
 };
 #ifdef KOBALT_READER_HARDWARE

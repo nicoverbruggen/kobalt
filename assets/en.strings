@@ -957,6 +957,14 @@
 "settings.automatic_book_opening_off_title" = "Open books in the built-in reader by default?";
 "settings.automatic_book_opening_off_description" = "Books from your library will open in the built-in reader. To open a book in Kobalt, long-press it and choose Read with Kobalt.";
 "settings.automatic_book_opening_off" = "Use built-in reader";
+"settings.automatic_book_opening_standalone" = "Not used in Standalone Mode. My Books always opens the built-in reader.";
+"settings.standalone_mode" = "Standalone Mode";
+"settings.standalone_mode_description" = "Use Kobalt as a separate reader with its own library, opened from its own tab.";
+"settings.standalone_mode_on_title" = "Turn on Standalone Mode?";
+"settings.standalone_mode_on_description" = "Kobalt gets its own library and keeps its own reading progress, like KOReader. Books in My Books open in the built-in reader, and Kobalt stops sharing progress and reading sessions with it. Your device restarts to apply this.";
+"settings.standalone_mode_off_title" = "Turn off Standalone Mode?";
+"settings.standalone_mode_off_description" = "Books in My Books open in Kobalt again. Progress from Standalone Mode is not copied to the built-in reader. Your device restarts to apply this.";
+"settings.restart_now" = "Restart now";
 "settings.hide_book_on_sleep_screen" = "Hide this book while asleep";
 "settings.hide_book_on_sleep_screen_description" = "Hide the cover and book details while asleep or off.";
 "settings.sleep_screen" = "Sleep and power-off screen";
@@ -1675,6 +1683,11 @@
 
 "native_ui.removing_kobalt" = "Removing Kobalt";
 "native_ui.restarting_device" = "Restarting your device...";
+"native_ui.applying_standalone_mode" = "Applying Standalone Mode";
+"standalone.tab" = "Kobalt";
+"standalone.panel_title" = "Kobalt is in Standalone Mode";
+"standalone.panel_body" = "Kobalt has its own library and keeps its own reading progress, like KOReader. Books in My Books still open in the built-in reader.";
+"standalone.open" = "Open Kobalt";
 
 "reader.lock_portrait" = "Lock portrait";
 "reader.lock_landscape" = "Lock landscape";

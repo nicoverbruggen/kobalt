@@ -9,16 +9,21 @@ namespace kobalt {
 struct FontSources;
 }
 
-namespace kobalt::library {
+namespace kobalt {
+namespace library {
 class LibraryView;
 class Store;
-} // namespace kobalt::library
+} // namespace library
+} // namespace kobalt
 
-namespace kobalt::storage {
+namespace kobalt {
+namespace storage {
 class RecordWriter;
 }
+} // namespace kobalt
 
-namespace kobalt::standalone {
+namespace kobalt {
+namespace standalone {
 class WidgetCanvas;
 
 // Qt-only library and book-opening UI. The host supplies document and folder
@@ -34,6 +39,8 @@ public:
                 QString fixedBookFolder = {});
     ~StartScreen() override;
     void showOpening(const QString &bookKey = {}, bool showCover = true);
+    // The plain Kobalt splash, while a book closes and the library returns.
+    void showReturning();
     void releaseOpening();
     void setProgress(int percent);
     void setReopening();
@@ -95,6 +102,8 @@ protected:
     bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
+    // Shows an opening view on its own canvas, replacing any earlier one.
+    void showOpeningView(std::unique_ptr<ReaderOpeningView> view, QWidget *content);
     std::unique_ptr<ReaderOpeningView> opening;
     PresentationFactory presentation;
     library::Store &store;
@@ -127,4 +136,5 @@ private:
     void fitLibrary();
     void fitOpening();
 };
-} // namespace kobalt::standalone
+} // namespace standalone
+} // namespace kobalt

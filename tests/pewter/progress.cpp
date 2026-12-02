@@ -119,6 +119,14 @@ QList<QByteArray> boundaries()
     return result;
 }
 
+// The production archive reaches the display hooks through Standalone Mode's
+// Library, which requests screen refreshes. This test never installs hooks.
+extern "C" void *nh_dlhook(void *, const char *, void *)
+{
+    require(false, "the progress test attempted to install a loader hook");
+    return nullptr;
+}
+
 void requireMainThread()
 {
     for (const auto &call : pewter::calls())
@@ -498,9 +506,9 @@ int main(int argc, char **argv)
         QSemaphore entered, release;
         kobalt::storage::RecordWriter blocker;
         require(blocker.tryPost([&] {
-                    entered.release();
-                    return release.tryAcquire(1, 5000);
-                }),
+            entered.release();
+            return release.tryAcquire(1, 5000);
+        }),
                 "hold the progress worker");
         require(entered.tryAcquire(1, 5000), "progress worker is held");
         require(!progress.poll(true, result), "a queued progress query returns pending");

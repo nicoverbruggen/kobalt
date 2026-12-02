@@ -8,7 +8,8 @@
 #include "publication/publication_endpoint.h"
 #include <QPointer>
 
-namespace kobalt::standalone {
+namespace kobalt {
+namespace standalone {
 // Own the publication until engine work has drained.
 // A newer document replaces a pending opening; closing always cancels it.
 class ReaderController : public QObject
@@ -48,6 +49,13 @@ public:
 
     const QString &path() const { return current; }
 
+    // How a book file is named in saved data. By default a file URL; Kobo's
+    // Standalone Mode uses Nickel's ContentID, so both modes share a book's data.
+    void setIdentity(std::function<QString(const QString &path)> identity)
+    {
+        identityOf = std::move(identity);
+    }
+
 signals:
     void opened();
     void openingProgress(int percent);
@@ -76,6 +84,8 @@ private:
     std::shared_ptr<ReadingHistory::Profile> historyProfile;
     bool restartAtStart = false;
     std::function<ReaderHostServices()> services;
+    std::function<QString(const QString &path)> identityOf;
+    QString identity(const QString &path) const;
     ReaderOrientation orientation;
     std::unique_ptr<native::PublicationEndpoint> source;
     std::unique_ptr<ReaderSession> opening;
@@ -99,4 +109,5 @@ private:
     void retire();
     void release();
 };
-} // namespace kobalt::standalone
+} // namespace standalone
+} // namespace kobalt

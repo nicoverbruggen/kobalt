@@ -11,12 +11,15 @@
 #include <QMouseEvent>
 #include <QPointer>
 #include <QTouchEvent>
-#include <QPointingDevice>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#  include <QPointingDevice>
+#endif
 #include <QResizeEvent>
 #include <QPaintEvent>
 #include <QtMath>
 #include <functional>
 #include "ui/input/input.h"
+#include "support/qt_compat.h"
 
 namespace kobalt::standalone {
 // Qt caches each damaged rectangle, but its default proxy paints their bounding
@@ -156,7 +159,7 @@ public:
 
     QSize pixelSize() const
     {
-        const auto dpr = devicePixelRatioF();
+        const auto dpr = qt::pixelRatio(this);
         return { qRound(viewport()->width() * dpr), qRound(viewport()->height() * dpr) };
     }
 
@@ -167,7 +170,7 @@ public:
             return;
         if (content)
             content->resize(pixels);
-        const auto dpr = devicePixelRatioF();
+        const auto dpr = qt::pixelRatio(this);
         setTransform(QTransform::fromScale(1.0 / dpr, 1.0 / dpr));
         setSceneRect(QRectF(QPointF(), pixels));
     }
@@ -190,7 +193,11 @@ protected:
     {
         const auto type = event->type();
         const bool handled = QGraphicsView::event(event);
+#if QT_VERSION >= QT_VERSION_CHECK(5, 4, 0)
         bool scaleChanged = type == QEvent::ScreenChangeInternal;
+#else
+        bool scaleChanged = false;
+#endif
 #if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
         scaleChanged = scaleChanged || type == QEvent::DevicePixelRatioChange;
 #endif
@@ -217,6 +224,7 @@ protected:
         }
         if (type == QEvent::TouchBegin || type == QEvent::TouchUpdate || type == QEvent::TouchEnd
             || type == QEvent::TouchCancel) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
             const auto *touch = static_cast<QTouchEvent *>(event);
             // Trackpads already send pointer events. Their finger positions
             // are not screen coordinates and must not become a second mouse gesture.
@@ -225,6 +233,7 @@ protected:
                 event->accept();
                 return true;
             }
+#endif
         }
         if (type == QEvent::TouchCancel) {
             cancel();
@@ -234,9 +243,10 @@ protected:
         if (type != QEvent::TouchBegin && type != QEvent::TouchUpdate && type != QEvent::TouchEnd)
             return QGraphicsView::viewportEvent(event);
         const auto *touch = static_cast<QTouchEvent *>(event);
-        if (content && type == QEvent::TouchBegin && !touch->points().isEmpty()) {
-            const auto position =
-                    mapToScene(touch->points().first().position().toPoint()).toPoint();
+        // Qt 5.2 and Qt 6 name touch points differently; the helper reads both.
+        const auto points = ui::touchContacts(touch);
+        if (content && type == QEvent::TouchBegin && !points.isEmpty()) {
+            const auto position = mapToScene(points.first().position.toPoint()).toPoint();
             target = content->childAt(position);
             if (!target)
                 target = content;
@@ -244,10 +254,9 @@ protected:
         }
         if (nativeTouch && target && content) {
             QVector<ui::TouchContact> contacts;
-            for (const auto &point : touch->points()) {
-                const auto scene = mapToScene(point.position().toPoint()).toPoint();
-                contacts.append({ point.id(), target->mapFrom(content, scene),
-                                  point.state() == QEventPoint::Released });
+            for (const auto &point : points) {
+                const auto scene = mapToScene(point.position.toPoint()).toPoint();
+                contacts.append({ point.id, target->mapFrom(content, scene), point.released });
             }
             ui::MappedTouchEvent mapped(*touch, std::move(contacts));
             QApplication::sendEvent(target, &mapped);
@@ -258,12 +267,12 @@ protected:
             event->accept();
             return true;
         }
-        if (!content || touch->points().size() != 1) {
+        if (!content || points.size() != 1) {
             cancel();
             event->accept();
             return true;
         }
-        const auto position = mapToScene(touch->points().first().position().toPoint()).toPoint();
+        const auto position = mapToScene(points.first().position.toPoint()).toPoint();
         if (type == QEvent::TouchBegin) {
             target = content->childAt(position);
             if (!target)
@@ -295,6 +304,10 @@ private:
 
     void updateInputGeometry()
     {
+#if QT_VERSION < QT_VERSION_CHECK(5, 7, 0)
+        // Qt 5.2 has no input item clip rectangle. Kobo's keyboard is Kobalt's own.
+        return;
+#else
         auto *focus = QGuiApplication::focusObject();
         if (updatingInputGeometry || (focus != this && focus != viewport()) || !proxy
             || !proxy->hasFocus() || !QGraphicsView::inputMethodQuery(Qt::ImEnabled).toBool()) {
@@ -318,6 +331,7 @@ private:
         input->setInputItemRectangle(rectangle);
         const QPoint offset = viewport()->mapTo(window(), QPoint());
         input->setInputItemTransform(QTransform::fromTranslate(offset.x(), offset.y()));
+#endif
     }
 
     void cancel()

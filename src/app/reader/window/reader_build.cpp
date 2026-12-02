@@ -1746,6 +1746,8 @@ void Reader::buildSettings(QWidget *parent)
     settingsInputs.sleepScreenSupported = presentation->supportsSleepScreen();
     settingsInputs.automaticBookOpeningSupported =
             services.automaticBookOpening && services.setAutomaticBookOpening;
+    settingsInputs.standaloneModeSupported = services.standaloneMode && services.setStandaloneMode;
+    settingsInputs.standaloneModeActive = services.standaloneModeActive;
     settingsInputs.wifiPowerSaverSupported = bool(services.turnOffWifi);
     settingsInputs.colorDisplay = hasColorDisplay();
     settingsInputs.colorSchemes = hasColorSchemes();
@@ -1977,14 +1979,14 @@ void Reader::connectSettingsPage(SettingsPage section)
             });
         });
         connect(settings->paragraphSpacingButton, &QPushButton::clicked, this, [this, settings] {
-            settings->showParagraphAdjustments(
-                    settingsParagraphSpacing, settingsParagraphIndent, settingsSkipOpeningIndent,
-                    [this](int percent, int indent, bool skipOpening) {
-                        settingsParagraphSpacing = percent;
-                        settingsParagraphIndent = indent;
-                        settingsSkipOpeningIndent = skipOpening;
-                        showAdvancedText();
-                    });
+            settings->showParagraphAdjustments(settingsParagraphSpacing, settingsParagraphIndent,
+                                               settingsSkipOpeningIndent,
+                                               [this](int percent, int indent, bool skipOpening) {
+                                                   settingsParagraphSpacing = percent;
+                                                   settingsParagraphIndent = indent;
+                                                   settingsSkipOpeningIndent = skipOpening;
+                                                   showAdvancedText();
+                                               });
         });
         connect(settings->trackingButton, &QPushButton::clicked, this, [this, settings] {
             settings->showAdvancedTextChoices(
@@ -2058,16 +2060,15 @@ void Reader::connectSettingsPage(SettingsPage section)
         });
         if (settings->paletteButton)
             connect(settings->paletteButton, &QPushButton::clicked, this, [this, settings] {
-                settings->showThemeChoices(SettingsPanel::ThemeChoice::Palette, themeDraft,
-                                           [this](const QString &id) {
-                                               if (themeDraft.palette != id) {
-                                                   themeDraft.palette = id;
-                                                   if (id != "grayscale")
-                                                       themeDraft.iconColor =
-                                                               ui::IconColor::Default;
-                                                   markThemeCustom();
-                                               }
-                                           });
+                settings->showThemeChoices(
+                        SettingsPanel::ThemeChoice::Palette, themeDraft, [this](const QString &id) {
+                            if (themeDraft.palette != id) {
+                                themeDraft.palette = id;
+                                if (id != "grayscale")
+                                    themeDraft.iconColor = ui::IconColor::Default;
+                                markThemeCustom();
+                            }
+                        });
             });
         connect(settings->iconThemeButton, &QPushButton::clicked, this, [this, settings] {
             settings->showThemeChoices(SettingsPanel::ThemeChoice::Icons, themeDraft,
@@ -2133,6 +2134,8 @@ void Reader::connectSettingsPage(SettingsPage section)
         sleepScreenButton = settings->sleepScreenButton;
         sessionTimeoutButton = settings->sessionTimeoutButton;
         automaticOpeningOption.bind(settings->automaticOpeningOption);
+        if (settings->standaloneModeOption)
+            standaloneModeOption.bind(settings->standaloneModeOption);
         wifiPowerSaverOption.bind(settings->wifiPowerSaverOption);
         disableStandbyOption.bind(settings->disableStandbyOption);
         settings->showPowerManagement(wifiPowerSaverVisible());
@@ -2160,6 +2163,7 @@ void Reader::connectSettingsPage(SettingsPage section)
         connect(sessionTimeoutButton, &QPushButton::clicked, this,
                 [this] { openSessionTimeout(); });
         settings->automaticOpeningChosen = [this](bool enabled) { applyAutomaticOpening(enabled); };
+        settings->standaloneModeChosen = [this](bool enabled) { applyStandaloneMode(enabled); };
         break;
     }
     case SettingsPage::Nitpicks: {

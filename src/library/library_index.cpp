@@ -1,4 +1,5 @@
 #include "library_index.h"
+#include "support/qt_compat.h"
 #include "book_metadata.h"
 #include "storage/reader_storage.h"
 #include <QFileInfo>
@@ -46,11 +47,11 @@ Status Book::status() const
 
 QJsonObject Book::json() const
 {
-    QJsonObject value{ { "key", key },
-                       { "name", name },
-                       { "size", double(size) },
-                       { "modified", double(modified) },
-                       { "added", double(added) } };
+    QJsonObject value = qt::object({ { "key", key },
+                                     { "name", name },
+                                     { "size", double(size) },
+                                     { "modified", double(modified) },
+                                     { "added", double(added) } });
     const auto text = [&value](const char *field, const QString &content) {
         if (!content.isEmpty())
             value[field] = content;
@@ -148,19 +149,20 @@ bool Index::save(const QString &path) const
 {
     QJsonArray folderList, bookList;
     for (const auto &folder : folders)
-        folderList.append(QJsonObject{ { "key", folder.key }, { "label", folder.label } });
+        folderList.append(qt::object({ { "key", folder.key }, { "label", folder.label } }));
     for (const auto &book : books)
         bookList.append(book.json());
-    const QJsonObject options{ { "view", QLatin1String(views[int(settings.view)]) },
-                               { "sort", QLatin1String(sorts[int(settings.sort)]) },
-                               { "hide_finished", settings.hideFinished },
-                               { "cover_size", QLatin1String(coverSizes[int(settings.coverSize)]) },
-                               { "check_at_start", settings.checkAtStart } };
+    const QJsonObject options =
+            qt::object({ { "view", QLatin1String(views[int(settings.view)]) },
+                         { "sort", QLatin1String(sorts[int(settings.sort)]) },
+                         { "hide_finished", settings.hideFinished },
+                         { "cover_size", QLatin1String(coverSizes[int(settings.coverSize)]) },
+                         { "check_at_start", settings.checkAtStart } });
     return storage::writeJson(path,
-                              QJsonObject{ { "schema", 1 },
+                              qt::object({ { "schema", 1 },
                                            { "folders", folderList },
                                            { "books", bookList },
-                                           { "settings", options } });
+                                           { "settings", options } }));
 }
 
 bool Index::hasFolder(const QString &key) const

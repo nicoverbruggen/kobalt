@@ -1,4 +1,5 @@
 #include "library_store.h"
+#include "support/qt_compat.h"
 #include "book_metadata.h"
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
@@ -267,7 +268,8 @@ void Store::queueSave()
                 if (!ok)
                     diagnostic("library-save-failed", {}, kobalt::DiagnosticSeverity::Error);
                 if (ok && !covers.isEmpty()) {
-                    for (const auto &book : std::as_const(index.books))
+                    const auto &books = index.books;
+                    for (const auto &book : books)
                         covers.remove(book.cover);
                     QSet<QString> removed;
                     mainthread::blocking("library-cover-cleanup");
@@ -276,7 +278,7 @@ void Store::queueSave()
                         if (QFile::remove(path) || !QFile::exists(path))
                             removed.insert(name);
                     }
-                    QMetaObject::invokeMethod(guard.data(), [guard, removed] {
+                    qt::invoke(guard.data(), [guard, removed] {
                         if (guard)
                             guard->obsoleteCovers.subtract(removed);
                     });

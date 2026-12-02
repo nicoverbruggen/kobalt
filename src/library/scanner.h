@@ -25,12 +25,37 @@ public:
 class LocalSource final : public Source
 {
 public:
+    struct Options
+    {
+        // Also walk hidden folders, such as Kobo's .kobo/kepub with
+        // downloaded store books. By default they hold application data.
+        bool hiddenFolders = false;
+        // Accept a file without an extension when its content is an EPUB,
+        // as store books are saved on Kobo.
+        bool unnamedBooks = false;
+        // Absolute folders to leave out, and folders inside them to walk anyway.
+        QStringList skipped, kept;
+        // Leaves out a file. Runs on the scan thread, so it may read storage.
+        std::function<bool(const QString &path)> excluded;
+    };
+
+    LocalSource() = default;
+
+    explicit LocalSource(Options options) : options(std::move(options)) { }
+
     bool list(const Folder &folder, QVector<Entry> &files,
               const std::atomic<bool> &cancelled) override;
     std::unique_ptr<QIODevice> open(const Entry &entry) override;
+
+private:
+    Options options;
+    bool skippedFolder(const QString &directory) const;
 };
 
 bool isBookName(const QString &name);
+// An EPUB container: a ZIP whose first entry is the stored mimetype
+// application/epub+zip. Reads only the first local file header.
+bool isEpubFile(const QString &path);
 // Each replacement has its own file until the new catalogue has been saved.
 QString saveCover(const QString &directory, const QImage &cover);
 

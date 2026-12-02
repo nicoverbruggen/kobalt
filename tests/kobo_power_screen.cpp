@@ -903,6 +903,69 @@ private slots:
         QTest::newRow("ambiguous-last-book") << false << true;
     }
 
+    // In Standalone Mode the Library's last book takes the place of Nickel's
+    // last-read book, with the Library's details, also for a book Nickel
+    // does not know.
+    void homeScreenFollowsLibraryBook()
+    {
+        using namespace kobalt;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const storage::Paths paths{ directory.path() };
+        const auto connection = Device::getCurrentDevice()->getDbName();
+        auto database = QSqlDatabase::addDatabase("QSQLITE", connection);
+        database.setDatabaseName(directory.path() + "/native.sqlite");
+        QVERIFY(database.open());
+        QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
+        QVERIFY(storage::writeBookState(paths, "library-book",
+                                        { { "book", "library-book" }, { "percent", 5 } }));
+        QJsonObject preferences;
+        sleep::setDesign(preferences, sleep::Design::Seal);
+        QVERIFY(storage::writePreferences(paths.preferences(), preferences));
+        MainWindowView window;
+        window.resize(QGuiApplication::primaryScreen()->size());
+        AbstractPowerView power(&window);
+        power.setGeometry(window.rect());
+        window.show();
+        power.show();
+        nickel::HomeSleepScreen owner(paths, nullptr);
+        // Nickel's database has no last-read book; the Library supplies it.
+        nickel::LibrarySleepSource source;
+        source.identity = [] { return QStringLiteral("library-book"); };
+        source.book = [](const QString &identity) {
+            nickel::LibrarySleepSource::Book book;
+            if (identity == "library-book")
+                book = { "Moby Dick", "Herman Melville", 12 };
+            return book;
+        };
+        owner.setLibrarySource(source);
+        QVERIFY(owner.prepareHomeScreen());
+        owner.present();
+        auto *frame = power.findChild<QWidget *>("sleepFrame");
+        QVERIFY(frame);
+        QSize size = window.size();
+        size = QSize(qMin(size.width(), size.height()), qMax(size.width(), size.height()));
+        sleep::Snapshot expected;
+        expected.image = QImage(size, QImage::Format_RGB32);
+        expected.image.fill(Qt::white);
+        expected.orientation = Qt::PortraitOrientation;
+        expected.mode = sleep::Mode::Plain;
+        expected.design = sleep::Design::Seal;
+        expected.tile = sleep::Tile::None;
+        expected.place = sleep::place(preferences, {}, sleep::look(preferences, false, {}));
+        expected.dimPage = false;
+        expected.percent = 12;
+        expected.progress = strings::get("sleep.percent_read").arg(strings::percentArgument(12));
+        expected.details.title = "Moby Dick";
+        expected.details.author = "Herman Melville";
+        QCOMPARE(frame->grab().toImage().convertToFormat(QImage::Format_RGB32),
+                 reader::sleepDesignImage(expected.image, expected, 67,
+                                          reader::SleepStatus::Charging));
+        owner.clear();
+        database.close();
+        QSqlDatabase::removeDatabase(connection);
+    }
+
     void homeRandomStatusKeepsBackground()
     {
         using namespace kobalt;

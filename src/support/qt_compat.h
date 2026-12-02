@@ -96,6 +96,18 @@ inline QJsonArray array(std::initializer_list<QJsonValue> values)
     return result;
 }
 
+// devicePixelRatioF arrived in Qt 5.6; Qt 5.2 has only the whole-number ratio.
+// A template, so Core-only code can include this header without QtGui.
+template <class PaintDevice>
+qreal pixelRatio(const PaintDevice *device)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(5, 6, 0)
+    return device->devicePixelRatioF();
+#else
+    return device->devicePixelRatio();
+#endif
+}
+
 template <class Function>
 bool invoke(QObject *context, Function function, Qt::ConnectionType type = Qt::AutoConnection)
 {

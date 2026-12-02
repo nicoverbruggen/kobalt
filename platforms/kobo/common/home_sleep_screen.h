@@ -11,6 +11,25 @@
 namespace kobalt::nickel {
 struct ReaderEnvironment;
 
+// Standalone Mode: Kobalt's own Library stands in for Nickel's last-read book.
+struct LibrarySleepSource
+{
+    struct Book
+    {
+        QString title, author;
+        // The Library's percentage; -1 when unknown.
+        int percent = -1;
+    };
+
+    // The open or last opened Library book, or empty to use Nickel's.
+    std::function<QString()> identity;
+    std::function<Book(const QString &identity)> book;
+    // The book's own cover, decoded no larger than the screen.
+    std::function<QImage(const QString &identity, QSize screen)> cover;
+    // The Library screen, for the designs that dim the current screen.
+    std::function<QImage()> page;
+};
+
 class HomeSleepScreen final : public QObject
 {
 public:
@@ -28,6 +47,10 @@ public:
     // Nickel's own reading view keeps Nickel's screen. A private book keeps
     // its neutral screen. Returns false to leave Nickel's screen.
     bool prepareHomeScreen(bool powerOff = false, const QString &identity = {});
+
+    // While set, the screen outside the reader follows the Library's last book.
+    void setLibrarySource(LibrarySleepSource source) { library = std::move(source); }
+
     void setFontSource(ReaderEnvironment &environment, std::function<bool()> install);
 
     bool waitingForFonts() const { return !fontBackdrop.image.isNull(); }
@@ -54,6 +77,7 @@ private:
     // Clean Home page or shared artwork, before the sleeping status was painted.
     sleep::Snapshot homeBackdrop;
     NativeBatteryStatus paintedBattery;
+    LibrarySleepSource library;
     void save(const sleep::Snapshot &, const QString &identity);
     bool poweredOff = false, invalidated = false;
     std::function<bool()> prepareFonts;

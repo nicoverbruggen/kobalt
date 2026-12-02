@@ -1,4 +1,5 @@
 #include "library_index.h"
+#include "support/qt_compat.h"
 #include "storage/profile_database.h"
 #include "storage/reader_storage.h"
 #include <QCryptographicHash>
@@ -266,7 +267,8 @@ bool Index::saveDatabase(const QString &directory) const
         updated[it.key()] = it.value();
     if (updated != known
         && !storage::updatePreferences(directory + "/reader-settings.json",
-                                       { { "library", known } }, { { "library", updated } }))
+                                       qt::object({ { "library", known } }),
+                                       qt::object({ { "library", updated } })))
         return false;
     return storage::profileTransaction(directory, [&](QSqlDatabase &db) {
         QSqlQuery query(db);

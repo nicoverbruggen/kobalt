@@ -118,11 +118,13 @@ public:
     ~Reader() override;
     Reader(std::unique_ptr<kobalt::ReadingBook> openedBook, kobalt::ReaderOrientation *orientation,
            kobalt::ReaderHostServices hostServices);
+
     bool statsUseWholeVolume() const
     {
         return !session->hasMainTextBoundary()
                 || preferences.value("stats_word_scope").toString() == "volume";
     }
+
     void updateGraph();
     void openStatsWordScope();
     void refresh();
@@ -673,8 +675,9 @@ private:
             automaticOpeningOption, minimalAnnotationOption, publisherPageOption,
             sideloadedFontsFirstOption, hideTabLabelsOption, zenModeOption, saveWordsOption,
             slightlyLargerTextOption, softerDividersOption, wifiPowerSaverOption,
-            disableStandbyOption, hideNonlinearOption, inpageFootnotesOption, bionicOption,
-            hideBookOnSleepOption, openingCoverOption, swipeUpForMenuOption, debugModeOption;
+            disableStandbyOption, standaloneModeOption, hideNonlinearOption, inpageFootnotesOption,
+            bionicOption, hideBookOnSleepOption, openingCoverOption, swipeUpForMenuOption,
+            debugModeOption;
     QPushButton *autoRotateOption = nullptr, *lockRotationOption = nullptr;
     bool hideNativeStatus() const;
 
@@ -841,6 +844,7 @@ private:
     QString settingsTimeRemainingFormat, settingsPercentageFormat, settingsSecondaryNumbers;
 
     void syncLocationUnits();
+
     bool publisherPagesEnabled() const
     {
         return preferences.value("publisher_page_numbers").toBool();
@@ -857,10 +861,12 @@ private:
         return printed.isEmpty() ? session->displayBookPosition(secondaryNumberStyle())
                                  : strings::get("search_panel.page_number").arg(printed);
     }
+
     QString secondaryNumberStyle() const
     {
         return preferences.value(secondaryNumberKey).toString(secondaryNumberStyles().first());
     }
+
     QString settingsRenderingMode;
     int settingsDictionaryFontSize = 100;
     QString interfaceTheme() const;
@@ -1141,6 +1147,7 @@ private:
     void showNavigationBarButtons();
     void openNavigationBarButtons();
     void applyAutomaticOpening(bool enabled);
+    void applyStandaloneMode(bool enabled);
     void applySettings();
     storage::RecordWriter::Write preferenceWrite(const QJsonObject &next) const;
     void recordPreferenceChanges(const QJsonObject &next);
@@ -1320,8 +1327,8 @@ private:
     void saveExit(quint64 request);
     void finishExitNative(quint64 request, const QString &location, const QString &error);
     void finishExitSaved(quint64 request);
-    void saveTransition(quint64 request, const QString &location, const QString &error,
-                        bool mapped, std::function<void()> finished, int failures = 0);
+    void saveTransition(quint64 request, const QString &location, const QString &error, bool mapped,
+                        std::function<void()> finished, int failures = 0);
     void finishStorageData(std::function<void(bool)> finished, bool nativeAllowed, int failures = 0,
                            bool retriedAnnotations = false);
     OpeningSaveState openingSaveState = OpeningSaveState::Inactive;

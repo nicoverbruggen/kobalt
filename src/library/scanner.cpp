@@ -1,11 +1,11 @@
 #include "scanner.h"
+#include "support/qt_compat.h"
 #include "book_metadata.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QEvent>
 #include "support/main_thread.h"
 #include <QDir>
-#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QPointer>
@@ -14,13 +14,18 @@
 
 namespace kobalt::library {
 namespace {
-bool hiddenPath(const QString &root, const QString &directory)
+// QThread::create arrived in Qt 5.10; firmware 4 has Qt 5.2.
+class FunctionThread final : public QThread
 {
-    for (const auto &part : QDir(root).relativeFilePath(directory).split('/'))
-        if (part.startsWith('.') && part != QLatin1String("."))
-            return true;
-    return false;
-}
+public:
+    explicit FunctionThread(std::function<void()> body) : body(std::move(body)) { }
+
+protected:
+    void run() override { body(); }
+
+private:
+    std::function<void()> body;
+};
 } // namespace
 
 bool isBookName(const QString &name)
@@ -32,10 +37,38 @@ QString saveCover(const QString &directory, const QImage &cover)
 {
     if (cover.isNull())
         return {};
-    const auto name = QUuid::createUuid().toString(QUuid::WithoutBraces) + ".png";
+    // Qt 5.2 has no QUuid::WithoutBraces.
+    const auto name = QUuid::createUuid().toString().mid(1, 36) + ".png";
     QSaveFile file(directory + '/' + name);
     return file.open(QIODevice::WriteOnly) && cover.save(&file, "PNG") && file.commit() ? name
                                                                                         : QString();
+}
+
+bool isEpubFile(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+    // The EPUB container stores "mimetype" first and uncompressed. Its local
+    // file header holds the name length at 26 and the extra length at 28;
+    // the name follows at 30, then the extra field, then the data.
+    static const QByteArray name("mimetype"), type("application/epub+zip");
+    const auto header = file.read(30);
+    if (header.size() < 30 || !header.startsWith("PK\x03\x04") || quint8(header[26]) != name.size()
+        || quint8(header[27]) != 0)
+        return false;
+    const int extra = quint8(header[28]) | quint8(header[29]) << 8;
+    if (file.read(name.size()) != name || !file.seek(30 + name.size() + extra))
+        return false;
+    return file.read(type.size()) == type;
+}
+
+bool LocalSource::skippedFolder(const QString &directory) const
+{
+    for (const auto &skipped : options.skipped)
+        if (directory == skipped || directory.startsWith(skipped + '/'))
+            return true;
+    return false;
 }
 
 bool LocalSource::list(const Folder &folder, QVector<Entry> &files,
@@ -44,18 +77,42 @@ bool LocalSource::list(const Folder &folder, QVector<Entry> &files,
     const QFileInfo root(folder.key);
     if (!root.isDir() || !root.isReadable())
         return false;
-    // Hidden folders hold application data, not books. Symbolic links are not
-    // followed, so a link back up the tree cannot repeat the walk.
-    QDirIterator walk(folder.key, QDir::Files | QDir::Readable | QDir::NoDotAndDotDot,
-                      QDirIterator::Subdirectories);
-    while (walk.hasNext() && !cancelled.load()) {
-        walk.next();
-        const auto info = walk.fileInfo();
-        if (!isBookName(info.fileName()) || info.isSymLink()
-            || hiddenPath(root.absoluteFilePath(), info.absolutePath()))
-            continue;
-        files.append({ info.absoluteFilePath(), folder.key, info.fileName(), info.size(),
-                       info.lastModified().toMSecsSinceEpoch() });
+    // Hidden folders hold application data, not books, unless the host asks
+    // for them. Skipped folders are never entered, apart from the way to a
+    // kept folder inside them, so a large cache costs no listing. Symbolic
+    // links are not followed, so a link back up the tree cannot repeat the walk.
+    auto filters =
+            QDir::Files | QDir::Dirs | QDir::Readable | QDir::NoDotAndDotDot | QDir::NoSymLinks;
+    if (options.hiddenFolders)
+        filters |= QDir::Hidden;
+    QStringList pending{ root.absoluteFilePath() };
+    while (!pending.isEmpty() && !cancelled.load()) {
+        const QDir directory(pending.takeLast());
+        for (const auto &info : directory.entryInfoList(filters, QDir::Name)) {
+            if (cancelled.load())
+                break;
+            const auto path = info.absoluteFilePath();
+            if (info.isDir()) {
+                if (!skippedFolder(path)) {
+                    pending.append(path);
+                    continue;
+                }
+                // Enter a skipped folder only on the way to a kept one.
+                for (const auto &kept : options.kept)
+                    if (kept.startsWith(path + '/') && QFileInfo(kept).isDir()
+                        && !pending.contains(kept))
+                        pending.append(kept);
+                continue;
+            }
+            if (info.fileName().startsWith('.'))
+                continue;
+            const bool book = isBookName(info.fileName())
+                    || (options.unnamedBooks && info.suffix().isEmpty() && isEpubFile(path));
+            if (!book || (options.excluded && options.excluded(path)))
+                continue;
+            files.append({ path, folder.key, info.fileName(), info.size(),
+                           info.lastModified().toMSecsSinceEpoch() });
+        }
     }
     return !cancelled.load();
 }
@@ -100,10 +157,10 @@ void Scanner::start(const Index &index, QVector<Folder> folders, QStringList sin
     auto stop = cancelled;
     auto access = source;
     const auto directory = covers;
-    worker = QThread::create([guard, stop, access, directory, index, folders, singles] {
+    worker = new FunctionThread([guard, stop, access, directory, index, folders, singles] {
         QDir().mkpath(directory);
         const auto deliver = [guard](std::function<void(Scanner &)> call) {
-            QMetaObject::invokeMethod(guard.data(), [guard, call] {
+            qt::invoke(guard.data(), [guard, call] {
                 if (guard)
                     call(*guard);
             });

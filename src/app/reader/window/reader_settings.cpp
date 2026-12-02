@@ -613,6 +613,8 @@ void Reader::openSettings()
     minimalAnnotationOption.set(minimalAnnotationMode());
     if (services.automaticBookOpening)
         automaticOpeningOption.set(services.automaticBookOpening());
+    if (services.standaloneMode)
+        standaloneModeOption.set(services.standaloneMode());
     screenRefreshMode = kobalt::screenRefresh(preferences.value("screen_refresh").toString());
     refreshStrength =
             pageTurnRefreshStrength(preferences.value(pageTurnRefreshStrengthKey).toString());
@@ -1075,6 +1077,7 @@ void Reader::applySettings()
     general->dismissRestore();
     general->dismissStandbyConfirmation();
     general->dismissAutomaticOpeningConfirmation();
+    general->dismissStandaloneModeConfirmation();
     // Apply the draft and these settings once its preview has opened.
     if (appearanceEdit.queued()
         && appearanceEdit.previewState() == AppearanceEditSession::PreviewState::Opening) {
@@ -1419,6 +1422,22 @@ void Reader::applyAutomaticOpening(bool enabled)
     }
     settingsError->clear();
     settingsError->hide();
+}
+
+void Reader::applyStandaloneMode(bool enabled)
+{
+    if (!services.standaloneMode || !services.setStandaloneMode)
+        return;
+    // A saved choice restarts the device, which applies it.
+    if (!services.setStandaloneMode(enabled)) {
+        standaloneModeOption.set(services.standaloneMode());
+        settingsError->setText(strings::get("native_ui.could_not_save_reader_preference"));
+        settingsError->show();
+        return;
+    }
+    standaloneModeOption.set(enabled);
+    settingsError->setText(strings::get("native_ui.restarting_device"));
+    settingsError->show();
 }
 
 void Reader::themeWidget(QWidget *widget, const QPalette &colors, bool builtInTheme)

@@ -1,4 +1,5 @@
 #include "arrangement.h"
+#include "support/qt_compat.h"
 #include <algorithm>
 
 namespace kobalt::library {
@@ -44,9 +45,10 @@ QString surnameKey(const QString &author)
 {
     if (author.contains(','))
         return author;
-    const auto parts = author.split(' ', Qt::SkipEmptyParts);
-    return parts.isEmpty() ? QString()
-                           : parts.last() + ' ' + parts.mid(0, parts.size() - 1).join(' ');
+    const auto parts = author.split(' ', qt::skipEmptyParts);
+    return parts.isEmpty()
+            ? QString()
+            : parts.last() + ' ' + QStringList(parts.mid(0, parts.size() - 1)).join(' ');
 }
 } // namespace
 

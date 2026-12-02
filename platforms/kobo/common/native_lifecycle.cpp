@@ -922,6 +922,11 @@ void NativeLifecycle::restartForPackageUpdate(bool progressWindowVisible)
 }
 #endif
 
+bool NativeLifecycle::restart(const QString &message)
+{
+    return active && active->requestRestart(message);
+}
+
 bool NativeLifecycle::requestRestart(const QString &message)
 {
     if (removalPending)

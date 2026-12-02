@@ -140,6 +140,13 @@ struct ReaderHostServices
     // together; a successful write affects future book openings.
     std::function<bool()> automaticBookOpening;
     std::function<bool(bool)> setAutomaticBookOpening;
+    // Optional Kobo Standalone Mode. standaloneModeActive tells whether this
+    // start runs in it; standaloneMode reports the saved choice. Both
+    // callbacks are supplied together; a successful write restarts the device,
+    // because the mode applies from the next start.
+    bool standaloneModeActive = false;
+    std::function<bool()> standaloneMode;
+    std::function<bool(bool)> setStandaloneMode;
     std::function<QString()> clock;
     // Optional monotonic milliseconds for interval checks; tests replace it.
     // Kobo supplies a clock that includes suspended time, so the intervals
@@ -250,7 +257,8 @@ struct ReaderHostServices
 
     bool complete() const
     {
-        return bool(automaticBookOpening) == bool(setAutomaticBookOpening) && clock && battery
+        return bool(automaticBookOpening) == bool(setAutomaticBookOpening)
+                && bool(standaloneMode) == bool(setStandaloneMode) && clock && battery
                 && pageButtons && reverseLandscapeButtons && pageButtonDirection && fontFamilies
                 && uiFont && suspended && lightAvailable && animationSupport && cancelAnimation
                 && light && dictionary && keyboard && presentation && browserAvailable

@@ -19,18 +19,22 @@ if(CMAKE_SCRIPT_MODE_FILE)
 endif()
 
 # Shared application sources and headers. The scenario player is built only
-# into evaluation packages, and the Library belongs to the standalone apps.
+# into evaluation packages. The Library runs in Standalone Mode.
 file(GLOB_RECURSE kobo_shared_sources ${kobo_glob_options} "${kobo_source}/*.cpp" "${kobo_source}/*.h")
 list(FILTER kobo_shared_sources EXCLUDE REGEX "/src/scenario/")
 list(FILTER kobo_shared_sources EXCLUDE REGEX "/src/engine/blaze/")
 file(GLOB_RECURSE engine_adapter ${kobo_glob_options} "${kobo_source}/engine/blaze/adapter/*.cpp" "${kobo_source}/engine/blaze/adapter/*.h")
 list(APPEND kobo_shared_sources ${engine_adapter})
-list(FILTER kobo_shared_sources EXCLUDE REGEX "/(library|app/library)/")
-# Activity's book covers use the Library's EPUB cover reader and its
-# thumbnail loader on every platform.
+# Standalone Mode hosts the same Library and reader controller as the
+# standalone apps.
 list(APPEND kobo_shared_sources
-    "${kobo_source}/library/book_metadata.cpp" "${kobo_source}/library/book_metadata.h"
-    "${kobo_source}/library/cover_thumbnails.cpp" "${kobo_source}/library/cover_thumbnails.h")
+    "${KOBALT_ROOT}/platforms/standalone/start_screen.cpp"
+    "${KOBALT_ROOT}/platforms/standalone/start_screen.h"
+    "${KOBALT_ROOT}/platforms/standalone/reader.cpp"
+    "${KOBALT_ROOT}/platforms/standalone/reader.h"
+    "${KOBALT_ROOT}/platforms/standalone/canvas.h"
+    "${KOBALT_ROOT}/platforms/standalone/library_sleep_frame.cpp"
+    "${KOBALT_ROOT}/platforms/standalone/library_sleep_frame.h")
 # The adapters of this SDK's firmware.
 file(GLOB kobo_adapter_sources ${kobo_glob_options}
     "${kobo_directory}/common/*.cpp" "${kobo_directory}/common/*.h"
@@ -90,6 +94,7 @@ set(kobo_native_ui_test_sources "${kobo_pewter}/native_ui.cpp")
 set(kobo_tile_cover_test_sources "${kobo_pewter}/tile_cover.cpp")
 set(kobo_event_history_test_sources "${kobo_pewter}/event_history.cpp")
 set(kobo_radios_test_sources "${kobo_pewter}/radios.cpp")
+set(kobo_standalone_tab_test_sources "${kobo_pewter}/standalone_tab.cpp")
 set(kobo_custom_pins_test_sources "${KOBALT_ROOT}/tests/model/custom_pins.cpp")
 set(kobo_custom_pins_test_definitions
     KOBALT_TEST_CUSTOM_PIN_SVG=\"${KOBALT_ROOT}/tests/fixtures/custom-pins/cat.svg\")
@@ -101,7 +106,8 @@ if(KOBALT_QT_MAJOR EQUAL 5)
 endif()
 set(kobo_test_sources ${kobo_wifi_idle_test_sources} ${kobo_progress_test_sources} ${kobo_keyboard_test_sources}
     ${kobo_native_ui_test_sources} ${kobo_tile_cover_test_sources} ${kobo_event_history_test_sources}
-    ${kobo_radios_test_sources} ${kobo_custom_pins_test_sources} ${kobo_save_wait_test_sources})
+    ${kobo_radios_test_sources} ${kobo_standalone_tab_test_sources} ${kobo_custom_pins_test_sources}
+    ${kobo_save_wait_test_sources})
 # The Qt5 refresh test fakes the display driver call itself. It compiles its
 # own copy of two adapter sources and does not use pewter's Nickel.
 set(kobo_sdk_test_sources "")

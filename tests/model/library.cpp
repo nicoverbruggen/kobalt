@@ -218,6 +218,12 @@ int main(int argc, char **argv)
                 "EPUB 3 title or author is wrong");
         require(three.cover.size() == QSize(240, 360),
                 "The cover was not scaled to the stored size");
+        // A sleep screen asks for a cover the size of the screen.
+        QBuffer large;
+        large.setData(epub("Persuasion", "Jane Austen", true));
+        large.open(QIODevice::ReadOnly);
+        require(readBookMetadata(large, QSize(1072, 1448)).cover.size() == QSize(600, 900),
+                "A cover for a larger size was still scaled to the stored size");
         const auto two = metadataOf(epub("  Middle\n march ", "George Eliot", false, { 100, 150 }));
         require(two.title == "Middle march", "Title white space was not simplified");
         require(two.cover.size() == QSize(100, 150), "A small cover was enlarged");
@@ -400,6 +406,43 @@ int main(int argc, char **argv)
                 "The folder listing included hidden folders or other files");
         require(!local.list({ root.filePath("absent"), "" }, files, cancelled),
                 "A missing folder was listed");
+
+        // Kobo's Standalone Mode walks hidden folders apart from Kobalt's own
+        // data and Nickel's caches, finds store books without an extension
+        // and leaves out the books that the host excludes.
+        {
+            const auto device = root.filePath("onboard");
+            write(device + "/one.epub", epub("One", "", true));
+            write(device + "/.adds/kobalt/books/two.epub", epub("Two", "", true));
+            write(device + "/.adds/kobalt/three.epub", epub("Three", "", true));
+            write(device + "/.adds/other/four.epub", epub("Four", "", true));
+            write(device + "/.kobo/kepub/store-book", epub("Store", "", true));
+            write(device + "/.kobo/kepub/protected-book", epub("Protected", "", true));
+            write(device + "/.kobo/kepub/not-a-book", "PK\x03\x04not an EPUB");
+            write(device + "/.kobo/images/five.epub", epub("Five", "", true));
+            write(device + "/.kobo-images/six.epub", epub("Six", "", true));
+            write(device + "/.private/seven.epub", epub("Seven", "", true));
+            LocalSource::Options options;
+            options.hiddenFolders = true;
+            options.unnamedBooks = true;
+            options.skipped = { device + "/.adds", device + "/.kobo", device + "/.kobo-images" };
+            options.kept = { device + "/.adds/kobalt/books", device + "/.kobo/kepub" };
+            options.excluded = [](const QString &path) { return path.endsWith("/protected-book"); };
+            LocalSource kobo(options);
+            QVector<Entry> found;
+            require(kobo.list({ device, "Kobo" }, found, cancelled), "The device was not listed");
+            QStringList names;
+            for (const auto &entry : found)
+                names << entry.name;
+            names.sort();
+            const QStringList expected{ "one.epub", "seven.epub", "store-book", "two.epub" };
+            require(names == expected,
+                    "Hidden folders, kept folders or unnamed books were listed wrongly");
+            require(isEpubFile(device + "/.kobo/kepub/store-book")
+                            && !isEpubFile(device + "/.kobo/kepub/not-a-book")
+                            && !isEpubFile(device + "/one.epub/absent"),
+                    "An EPUB container was not recognized by its content");
+        }
 
         Index index;
         index.addFolder({ folder, "Shelf" });

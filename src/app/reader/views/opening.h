@@ -9,6 +9,10 @@ std::unique_ptr<ReaderOpeningView> createOpening(QWidget *background,
 // The standalone host sizes this loading view and handles system Back itself.
 std::unique_ptr<ReaderOpeningView>
 createEmbeddedOpening(QWidget *parent, PresentationFactory presentation, bool showCover = true);
+// The plain Kobalt splash of the opening, for a standalone host to show while
+// a book closes. It keeps the logo and never shows controls.
+std::unique_ptr<ReaderOpeningView> createEmbeddedSplash(QWidget *parent,
+                                                        PresentationFactory presentation);
 // Paint the centered logo without fonts, images or controls until prepareControls().
 std::unique_ptr<ReaderOpeningView> createOpeningSurface(QWidget *parent, bool dark,
                                                         PresentationFactory presentation);

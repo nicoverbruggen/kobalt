@@ -89,6 +89,9 @@ struct SettingsPanelInputs
     bool downloadableDictionaries = true;
     bool sleepScreenSupported = false;
     bool automaticBookOpeningSupported = false;
+    bool standaloneModeSupported = false;
+    // This start runs in Standalone Mode, so Nickel always opens its own books.
+    bool standaloneModeActive = false;
     // The host can turn Wi-Fi off when a book opens, or previews a host that can.
     bool wifiPowerSaverSupported = false;
     bool readerStandbySupported = false;
@@ -109,9 +112,13 @@ public:
     void dismissRestore();
     void dismissStandbyConfirmation();
     void dismissAutomaticOpeningConfirmation();
+    void dismissStandaloneModeConfirmation();
     // Receives a confirmed choice for Open books automatically in Kobalt.
     // Turning it off asks first; turning it on applies at once.
     std::function<void(bool)> automaticOpeningChosen;
+    // Receives a confirmed Standalone Mode choice. Both directions ask first,
+    // because saving it restarts the device.
+    std::function<void(bool)> standaloneModeChosen;
     // A confirmed restore, after its dialog closed.
     std::function<void()> restoreBookConfirmed, restoreDefaultsConfirmed, restorePresetsConfirmed;
     // Prepares widgets outside a section, such as a dialog or the Zen heading.
@@ -219,8 +226,8 @@ public:
     int fitContent(QSize availableSize);
     ui::DescribedOption *publisherPageOption = nullptr, *sideloadedFontsFirstOption = nullptr,
                         *hideTabLabelsOption = nullptr, *saveWordsOption = nullptr,
-                        *swipeUpForMenuOption = nullptr,
-                        *slightlyLargerTextOption = nullptr, *softerDividersOption = nullptr;
+                        *swipeUpForMenuOption = nullptr, *slightlyLargerTextOption = nullptr,
+                        *softerDividersOption = nullptr;
     ui::CaptionButton *webSearchProviderButton = nullptr;
     ui::CaptionButton *themingButton = nullptr, *iconThemeButton = nullptr,
                       *iconColorButton = nullptr, *paletteButton = nullptr;
@@ -257,6 +264,7 @@ public:
     void setZenLightAvailable(bool available);
     void setZenSync(bool ready, bool enabled, const QString &last, const QString &automatic);
     ui::DescribedOption *automaticOpeningOption = nullptr, *minimalAnnotationOption = nullptr;
+    ui::DescribedOption *standaloneModeOption = nullptr;
     ui::CaptionButton *defaultFontButton = nullptr, *uiFontButton = nullptr,
                       *uiMonoFontButton = nullptr, *uiWeightButton = nullptr,
                       *headerFooterFontButton = nullptr, *headerFooterWeightButton = nullptr;
@@ -365,6 +373,7 @@ private:
 
     QPointer<ui::ChoiceModal> standbyDialog;
     QPointer<ui::ChoiceModal> automaticOpeningDialog;
+    QPointer<ui::ChoiceModal> standaloneOnDialog, standaloneOffDialog;
     // Builds a confirmation once and keeps it in `dialog`. Cancel and
     // dismissal run `dismiss`, and the primary button runs `confirmed`.
     ui::ChoiceModal *confirmation(QPointer<ui::ChoiceModal> &dialog, const char *name,
@@ -377,6 +386,7 @@ private:
     ui::ChoiceModal *restoreBookConfirmation();
     ui::ChoiceModal *standbyConfirmation();
     ui::ChoiceModal *automaticOpeningConfirmation();
+    ui::ChoiceModal *standaloneModeConfirmation(bool on);
     void dialogCreated(ui::ChoiceModal *dialog);
     QPointer<ui::ModalOverlay> fontSheet;
     void releaseFontChoice();

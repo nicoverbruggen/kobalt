@@ -964,6 +964,60 @@ private slots:
         QVERIFY2(!dialog, "The detached confirmation still refers to the deleted Settings panel");
     }
 
+    void settingsStandaloneModeAsksBeforeRestart()
+    {
+        {
+            QWidget window;
+            reader::SettingsPanel settings(&window, {});
+            settings.settingsTabButtons[int(reader::SettingsPage::System)]->click();
+            QVERIFY2(!settings.findChild<QCheckBox *>("settingsStandaloneMode"),
+                     "A host without Standalone Mode still showed its row");
+        }
+        QWidget window;
+        reader::SettingsPanelInputs inputs;
+        inputs.automaticBookOpeningSupported = true;
+        inputs.standaloneModeSupported = true;
+        window.resize(720, 1440);
+        reader::SettingsPanel settings(&window, inputs);
+        window.show();
+        settings.settingsTabButtons[int(reader::SettingsPage::System)]->click();
+        QList<bool> chosen;
+        settings.standaloneModeChosen = [&](bool on) { chosen.append(on); };
+        auto *mode = settings.findChild<QCheckBox *>("settingsStandaloneMode");
+        QVERIFY(mode && mode->isEnabled() && !mode->isChecked());
+        auto *automatic = settings.findChild<QCheckBox *>("settingsAutomaticBookOpening");
+        QVERIFY(automatic && automatic->isEnabled());
+
+        // Turning it on asks first, because saving it restarts the device.
+        mode->click();
+        QVERIFY2(!mode->isChecked(), "The row changed before the confirmation");
+        auto *on = window.findChild<QWidget *>("settingsStandaloneModeOnConfirmation");
+        QVERIFY(on && on->isVisible());
+        on->findChild<QPushButton *>("settingsKeepStandaloneMode")->click();
+        QVERIFY(!on->isVisible() && !mode->isChecked() && chosen.isEmpty());
+        mode->click();
+        on->findChild<QPushButton *>("settingsConfirmStandaloneMode")->click();
+        QCOMPARE(chosen, QList<bool>{ true });
+
+        // Turning it off asks too.
+        mode->setChecked(true);
+        mode->click();
+        QVERIFY2(mode->isChecked(), "The row changed before the confirmation");
+        auto *off = window.findChild<QWidget *>("settingsStandaloneModeOffConfirmation");
+        QVERIFY(off && off->isVisible());
+        off->findChild<QPushButton *>("settingsConfirmStandaloneMode")->click();
+        QCOMPARE(chosen, (QList<bool>{ true, false }));
+
+        // In Standalone Mode, Nickel always opens its own books.
+        QWidget activeWindow;
+        inputs.standaloneModeActive = true;
+        reader::SettingsPanel active(&activeWindow, inputs);
+        active.settingsTabButtons[int(reader::SettingsPage::System)]->click();
+        auto *disabled = active.findChild<QCheckBox *>("settingsAutomaticBookOpening");
+        QVERIFY2(disabled && !disabled->isEnabled(),
+                 "Open books automatically stayed available in Standalone Mode");
+    }
+
     void settingsChoiceSheetReusesRows()
     {
         QWidget window;
@@ -2383,7 +2437,9 @@ private slots:
         QVERIFY(toolbar);
         const auto menu = [&] {
             if (!QTest::qWaitFor(
-                        [&] { return host.window()->readyForPresentation() && !notice->isVisible(); },
+                        [&] {
+                            return host.window()->readyForPresentation() && !notice->isVisible();
+                        },
                         30000))
                 return false;
             if (!toolbar->isVisible()
@@ -3551,7 +3607,7 @@ private slots:
                 page->annotationRequested();
             // Keep the decoded frame off screen until the chosen input stage.
             // An estimate update can also publish the frame already in the session.
-            host.session()->updated = [] {};
+            host.session()->updated = [] { };
             engineActivity().pause(false);
             QTRY_VERIFY(host.session()->image().cacheKey() != sessionImageKey);
             QCOMPARE(page->image.cacheKey(), imageKey);
@@ -7383,7 +7439,7 @@ private slots:
         QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("sleepGreetingSave")));
         QTRY_VERIFY(!host.window()->findChild<QWidget *>("sleepGreeting"));
         QTRY_COMPARE(storage::readJson(paths.preferences()).value(sleep::greetingKey).toString(),
-                 QString("Sleep well"));
+                     QString("Sleep well"));
         QVERIFY(openEditor());
         editor = host.window()->findChild<QLineEdit *>("sleepGreetingInput");
         QVERIFY(editor);
@@ -7856,7 +7912,8 @@ private slots:
         message = host.window()->findChild<QLabel *>("menuSession");
         QVERIFY(message);
         QTRY_VERIFY_WITH_TIMEOUT(!host.session()->paginationPending(), 30000);
-        QCOMPARE(message->text(), hidden ? QString() : strings::get("reader.session_minutes").arg(12));
+        QCOMPARE(message->text(),
+                 hidden ? QString() : strings::get("reader.session_minutes").arg(12));
         QCOMPARE(message->isVisible(), !hidden);
         QCOMPARE(host.book()->sessionReadingMilliseconds(), qint64(12 * 60000));
     }
@@ -12777,6 +12834,7 @@ private slots:
         {
             std::atomic_bool entered{ false }, released{ false };
         };
+
         const auto gate = std::make_shared<Gate>();
         QTemporaryDir directory;
         QVERIFY(directory.isValid());

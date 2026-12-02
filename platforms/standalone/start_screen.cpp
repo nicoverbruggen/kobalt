@@ -169,11 +169,11 @@ void StartScreen::setUpdates(CheckForUpdate check)
                            preferenceWrites->post(
                                    [path, key, value] {
                                        return storage::updatePreferences(
-                                               path, {}, QJsonObject{ { key, value } });
+                                               path, {}, qt::object({ { key, value } }));
                                    },
                                    [this](bool ok) {
                                        if (!ok)
-                                           QMetaObject::invokeMethod(
+                                           qt::invoke(
                                                    this,
                                                    [this] {
                                                        showLibraryError(QStringLiteral(
@@ -206,7 +206,7 @@ WidgetCanvas *StartScreen::libraryCanvas()
 void StartScreen::setLibrarySystemBarBorders(bool visible)
 {
     const int width = visible
-            ? qMax(1, qRound(int(ui::metrics::control::border) / canvas->devicePixelRatioF()))
+            ? qMax(1, qRound(int(ui::metrics::control::border) / qt::pixelRatio(canvas)))
             : 0;
     ui::readerStyle(
             canvas,
@@ -386,22 +386,43 @@ StartScreen::~StartScreen()
     store.changed = {};
 }
 
-void StartScreen::showOpening(const QString &bookKey, bool showCover)
+namespace {
+QWidget *openingContent(bool dark, const QVariant &palette)
 {
-    releaseOpening();
-    openingSurface = new WidgetCanvas(this);
-    openingSurface->setObjectName("androidOpeningCanvas");
     // A parentless QDialog can become a native Android window before proxy
     // embedding, applying Android's pixel ratio to the scene dimensions again.
     auto *content = new QWidget;
     content->setProperty("reader_dark", dark);
-    content->setProperty("kobalt_palette", property("kobalt_palette"));
+    content->setProperty("kobalt_palette", palette);
     auto *body = new QVBoxLayout(content);
     body->setContentsMargins(0, 0, 0, 0);
-    opening = createEmbeddedOpening(content, presentation, showCover);
-    opening->loadCover(store.coverPath(store.index().books.value(bookKey).cover));
-    connect(opening->window(), &QDialog::rejected, this, &StartScreen::exitRequested);
-    body->addWidget(opening->window());
+    return content;
+}
+} // namespace
+
+void StartScreen::showOpening(const QString &bookKey, bool showCover)
+{
+    releaseOpening();
+    auto *content = openingContent(dark, property("kobalt_palette"));
+    auto view = createEmbeddedOpening(content, presentation, showCover);
+    view->loadCover(store.coverPath(store.index().books.value(bookKey).cover));
+    connect(view->window(), &QDialog::rejected, this, &StartScreen::exitRequested);
+    showOpeningView(std::move(view), content);
+}
+
+void StartScreen::showReturning()
+{
+    releaseOpening();
+    auto *content = openingContent(dark, property("kobalt_palette"));
+    showOpeningView(createEmbeddedSplash(content, presentation), content);
+}
+
+void StartScreen::showOpeningView(std::unique_ptr<ReaderOpeningView> view, QWidget *content)
+{
+    opening = std::move(view);
+    openingSurface = new WidgetCanvas(this);
+    openingSurface->setObjectName("androidOpeningCanvas");
+    content->layout()->addWidget(opening->window());
     openingSurface->setContent(content);
     openingSurface->viewportResized = [this] { fitOpening(); };
     addWidget(openingSurface);

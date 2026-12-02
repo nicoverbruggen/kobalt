@@ -22,6 +22,7 @@
 #include "platforms/kobo/common/reader_environment.h"
 #include "platforms/kobo/common/reader_coordinator.h"
 #include "platforms/kobo/common/address_hook.h"
+#include "platforms/kobo/common/standalone_entry.h"
 #include <NickelHook.h>
 #include <QApplication>
 #include <QDir>
@@ -83,7 +84,7 @@ extern "C" __attribute__((visibility("default"))) void
 kobalt_handle_opener(void *mixin, const void *volume, const void *context)
 {
     kobalt::nickel::forgetHomeSleepScreen();
-    if (!kobalt::NativeLifecycle::stockStorageBlocked()
+    if (!kobalt::NativeLifecycle::stockStorageBlocked() && !kobalt::standalone::enabled()
         && kobalt::readerChoice(volume, alternativeEnabled()) && beginOpening
         && beginOpening(volume, context))
         return;
@@ -230,7 +231,8 @@ extern "C" __attribute__((visibility("default"))) void kobalt_settings_construct
                                                                                    QWidget *parent)
 {
     settingsConstructor(view, parent);
-    if (!settingsReady)
+    // In Standalone Mode, Nickel always opens its own books.
+    if (!settingsReady || kobalt::standalone::enabled())
         return;
     kobalt::installNativeReaderSetting(view, alternativeEnabled, setAlternativeFromNickel);
 }
@@ -467,6 +469,8 @@ public:
         }
         CoordinatorBindings bindings{ readerAvailable };
         bindings.automaticBookOpening = alternativeEnabled;
+        bindings.standaloneMode = kobalt::standalone::saved;
+        bindings.setStandaloneMode = kobalt::standalone::save;
         bindings.setAutomaticBookOpening = setAlternativeFromKobalt;
 #if defined(KOBALT_BENCHMARK_API) || defined(KOBALT_SCENARIO_PLAYER)
         bindings.setBenchmarkReader = setBenchmarkReader;
@@ -499,6 +503,10 @@ public:
         }
 #endif
         controller = candidate;
+        kobalt::standalone::setOpenAction([coordinator = QPointer<ReaderCoordinator>(candidate)] {
+            if (coordinator)
+                coordinator->openLibrary();
+        });
         retry.stop();
         finish(false);
         environment().reportSession({ { "status", "ready" } });
@@ -617,8 +625,12 @@ int initialize()
     nativeInitializationFinished = [startup] {
         kobalt::qt::later(0, startup, [startup] { startup->attempt(false); });
     };
-    kobalt::configureBookMenu([] { return readerAvailable() && bool(beginOpening); },
-                              alternativeEnabled);
+    // In Standalone Mode book menus stay as Nickel made them.
+    kobalt::configureBookMenu(
+            [] {
+                return !kobalt::standalone::enabled() && readerAvailable() && bool(beginOpening);
+            },
+            alternativeEnabled);
     environment().assetsChanged = updatePrerendering;
     startup->start();
 #ifdef KOBALT_PACKAGE_READER

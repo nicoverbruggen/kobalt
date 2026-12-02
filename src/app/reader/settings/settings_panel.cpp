@@ -1109,13 +1109,15 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
     if (inputs.showNativeReaderOptions)
         section(systemPage, systemRows, "settingsSystemIntegrationHeading",
                 strings::get("settings.section_system_integration"));
-    automaticOpeningOption =
-            settingsOption(systemPage, "settingsAutomaticBookOpening",
-                           strings::get("settings.automatic_book_opening"),
-                           inputs.automaticBookOpeningSupported
-                                   ? strings::get("settings.automatic_book_opening_description")
-                                   : strings::get("settings.unsupported_description"));
-    automaticOpeningOption->setEnabled(inputs.automaticBookOpeningSupported);
+    automaticOpeningOption = settingsOption(
+            systemPage, "settingsAutomaticBookOpening",
+            strings::get("settings.automatic_book_opening"),
+            inputs.standaloneModeActive ? strings::get("settings.automatic_book_opening_standalone")
+                    : inputs.automaticBookOpeningSupported
+                    ? strings::get("settings.automatic_book_opening_description")
+                    : strings::get("settings.unsupported_description"));
+    automaticOpeningOption->setEnabled(inputs.automaticBookOpeningSupported
+                                       && !inputs.standaloneModeActive);
     automaticOpeningOption->setVisible(inputs.showNativeReaderOptions);
     automaticOpeningOption->setLeadingIcon(ui::ControlIcon::Dictionary);
     systemRows->addWidget(automaticOpeningOption);
@@ -1131,6 +1133,22 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
             // An unanswered confirmation must never turn the choice off.
             automaticOpeningOption->setChecked(true);
             auto *dialog = automaticOpeningConfirmation();
+            showConfirmation(dialog);
+            dialog->secondaryButton()->setFocus();
+        });
+    }
+    // Only Nickel hosts can run Kobalt on its own, so other platforms omit the row.
+    if (inputs.standaloneModeSupported) {
+        standaloneModeOption = settingsOption(systemPage, "settingsStandaloneMode",
+                                              strings::get("settings.standalone_mode"),
+                                              strings::get("settings.standalone_mode_description"));
+        standaloneModeOption->setLeadingIcon(ui::ControlIcon::Grid);
+        systemRows->addWidget(standaloneModeOption);
+        connect(standaloneModeOption, &QCheckBox::clicked, this, [this](bool checked) {
+            // The saved choice changes only after the confirmation, and then
+            // the device restarts. Keep the shown state until then.
+            standaloneModeOption->setChecked(!checked);
+            auto *dialog = standaloneModeConfirmation(checked);
             showConfirmation(dialog);
             dialog->secondaryButton()->setFocus();
         });
@@ -3017,8 +3035,8 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
         buttons.append(
                 segmentButton(choices, choiceRow, group, prefix + "_" + value, text("_" + value)));
     rows->addWidget(choices);
-    const auto [texts, textRows] = padded(
-            { chrome::inset, ui::px(paragraph ? 8 : 16), chrome::inset, ui::px(24) });
+    const auto [texts, textRows] =
+            padded({ chrome::inset, ui::px(paragraph ? 8 : 16), chrome::inset, ui::px(24) });
     auto *description = new ui::InterfaceLabel(texts);
     description->setObjectName("settingsAdvancedTextDescription");
     description->setWordWrap(true);
@@ -3109,10 +3127,10 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
         indentSlider->setValue(secondary);
         showIndent(secondary);
 
-        auto *skip = settingsOption(
-                area, "settingsParagraphIndentSkipOpening",
-                strings::get("settings.paragraph_indent_skip_opening"),
-                strings::get("settings.paragraph_indent_skip_opening_description"));
+        auto *skip =
+                settingsOption(area, "settingsParagraphIndentSkipOpening",
+                               strings::get("settings.paragraph_indent_skip_opening"),
+                               strings::get("settings.paragraph_indent_skip_opening_description"));
         auto presentation = skip->presentation();
         presentation.horizontalInset = 0;
         presentation.dividers = {};
@@ -3441,6 +3459,26 @@ ui::ChoiceModal *SettingsPanel::automaticOpeningConfirmation()
             });
 }
 
+ui::ChoiceModal *SettingsPanel::standaloneModeConfirmation(bool on)
+{
+    return confirmation(
+            on ? standaloneOnDialog : standaloneOffDialog,
+            on ? "settingsStandaloneModeOnConfirmation" : "settingsStandaloneModeOffConfirmation",
+            { strings::get(on ? "settings.standalone_mode_on_description"
+                              : "settings.standalone_mode_off_description"),
+              strings::get(on ? "settings.standalone_mode_on_title"
+                              : "settings.standalone_mode_off_title"),
+              {} },
+            { strings::get("common.cancel"), "settingsKeepStandaloneMode" },
+            { strings::get("settings.restart_now"), "settingsConfirmStandaloneMode" },
+            [this] { dismissStandaloneModeConfirmation(); },
+            [this, on] {
+                dismissStandaloneModeConfirmation();
+                if (standaloneModeChosen)
+                    standaloneModeChosen(on);
+            });
+}
+
 ui::ChoiceModal *SettingsPanel::standbyConfirmation()
 {
     return confirmation(
@@ -3479,6 +3517,18 @@ void SettingsPanel::dismissAutomaticOpeningConfirmation()
         return;
     automaticOpeningDialog->hide();
     automaticOpeningOption->setFocus();
+}
+
+void SettingsPanel::dismissStandaloneModeConfirmation()
+{
+    bool dismissed = false;
+    for (auto *dialog : { standaloneOnDialog.data(), standaloneOffDialog.data() })
+        if (dialog && !dialog->isHidden()) {
+            dialog->hide();
+            dismissed = true;
+        }
+    if (dismissed && standaloneModeOption)
+        standaloneModeOption->setFocus();
 }
 
 void SettingsPanel::dismissStandbyConfirmation()

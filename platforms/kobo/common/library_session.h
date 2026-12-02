@@ -29,6 +29,10 @@ public:
 
     ReaderWindow *reader() const { return controller.window(); }
 
+    // A book is open and reading. The reader window also exists while a book
+    // opens or closes; those moments sleep like the Library without a book.
+    bool reading() const { return controller.reading(); }
+
     bool idle() const { return controller.idle(); }
 
     // Between Nickel's sleep and wake, also while the Library still covers the screen.

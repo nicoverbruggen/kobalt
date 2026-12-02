@@ -166,6 +166,10 @@ private:
     bool updateSaveFailed = false;
     void installUpdate(const QString &receipt, UpdateChannel channel);
     void recoverFailedTrial();
+    // Accepts a new package's trial, or finishes a profile migration, at the
+    // first page a reader paints. `readerOpen` tells whether it is still open.
+    std::function<void(std::function<void()>)>
+    firstPageAcceptance(std::function<bool()> readerOpen);
 #endif
     bool profilePrepared = false;
     // The interface fonts are registered; the Home sleep screen reuses them.

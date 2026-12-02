@@ -75,7 +75,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
 
 ## Links and footnotes
 
-- Settings > Styling > Book content > Footnotes below the text shows explicit EPUB notes below the reading text.
+- Settings > Styling > Book Content > Footnotes below the text shows explicit EPUB notes below the reading text.
   - It is off by default. Supported bodies use `epub:type` note, footnote, endnote or rearnote, the corresponding document roles, individual InDesign `._idFootnotes > ._idFootnote` blocks, or labeled Gutenberg note paragraphs inside `.footnotes > .footnote`.
   - Groups and numeric links alone do not become page notes. Kobalt controls page-note margins, padding, borders and paragraph gaps. Emphasis, lists, links and equations retain their content and structure. Publisher note-section boxes are removed while page notes are enabled.
   - Long notes continue across pages. Popup interactions and the Tappable links choice remain available. Turning the option off restores ordinary page layout. The choice applies to all books; Restore appearance defaults turns it off.
@@ -87,7 +87,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
   - Follow link performs the link action directly without another action menu.
   - By default, taps open recognised footnotes in a panel. Taps on other links still turn pages or open the reading menu.
   - Follow link opens a recognised footnote or endnote in an anchored card on e-readers six inches and larger. Cards use the available width on readers under eight inches when they fit above or below the selection. Phones and smaller devices use the full-width panel. Use Expand panel or Collapse panel to switch sizes where both are available. Dictionary lookups and footnotes share the last size. Long notes use page arrows.
-    - Text in a footnote panel uses the same font, size, line spacing and alignment as dictionary definitions. These settings are under System > Theming > Dictionary and footnotes.
+    - Text in a footnote panel uses the same font, size, line spacing and alignment as dictionary definitions. These settings are under System > Theming > Dictionary and Footnotes.
     - Kobalt uses explicit note markup when available. Without it, short numbered or lettered references, Roman numerals and superscript or subscript references can identify a note. Links can include images, including image-only references inside superscript or subscript markup.
     - Inferred notes must follow the reference, stay within 10,000 characters and have readable text. Chapter destinations and links that fill a paragraph stay ordinary links.
   - On short screens the sheet grows to leave room for the note above its controls.

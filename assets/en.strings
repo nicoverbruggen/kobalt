@@ -937,8 +937,10 @@
 "settings.unsupported_description" = "Disabled because this option is not supported on this device.";
 "settings.dark_mode" = "Dark Mode";
 "settings.night_mode_description" = "Also known as Night Mode. Displays light text on a dark background, and inverts some colors.";
-"settings.section_opening" = "Opening books";
+"settings.section_opening" = "Opening Books";
 "settings.section_developer" = "Developer";
+"settings.section_experimental" = "Experimental";
+"settings.section_power_savings" = "Power Savings";
 "settings.debug_mode" = "Debug mode";
 "settings.debug_mode_description" = "Show the Debug tab, the debug fields of the header and footer, and the Faster engine.";
 "settings.opening_cover" = "Do not show book cover while opening";
@@ -963,7 +965,7 @@
 "settings.mono_font" = "Monospace typeface";
 "settings.system" = "System";
 "settings.automatic_book_opening" = "Open books automatically in Kobalt";
-"settings.automatic_book_opening_description" = "Use Kobalt for supported books. Also in Reading settings.";
+"settings.automatic_book_opening_description" = "Use Kobalt for supported books. Also in Manage Kobalt.";
 "settings.automatic_book_opening_off_title" = "Open books in the built-in reader by default?";
 "settings.automatic_book_opening_off_description" = "Books from your library will open in the built-in reader. To open a book in Kobalt, long-press it and choose Read with Kobalt.";
 "settings.automatic_book_opening_off" = "Use built-in reader";
@@ -988,7 +990,7 @@
 "settings.session_timeout_0" = "Never";
 "settings.session_timeout_never_description" = "A session always continues when the device wakes, even after a longer period of inactivity.";
 "settings.page_navigation" = "Page navigation";
-"settings.section_navigation_bar" = "Navigate panel";
+"settings.section_navigation_bar" = "Navigate Panel";
 "settings.navigation_bar_buttons" = "Button action";
 "settings.navigation_bar_hint" = "Choose how the arrows beside the scrubber move the page preview.";
 "settings.navigation_bar_pages" = "Page jumps";
@@ -1004,7 +1006,7 @@
 "settings.tap_one_handed_hint" = "One-handed: tap to go forward, swipe to go back or forward.";
 "settings.navigation_needs_swipes" = "Choose another tap-zone preset to turn off swipes.";
 "settings.section_modes" = "Modes";
-"settings.section_screen" = "Screen refresh";
+"settings.section_screen" = "Screen Refresh";
 "settings.section_navigation" = "Navigation";
 "settings.section_links" = "Links";
 "settings.section_annotations" = "Annotations";
@@ -1028,9 +1030,9 @@
 "settings.chapter_groups_off_description" = "Show every chapter without expand or collapse buttons.";
 "settings.section_frontlight" = "Frontlight";
 "settings.section_new_books" = "New Book";
-"settings.section_book_content" = "Book content";
-"settings.section_words_letters" = "Words and letters";
-"settings.section_page_breaks" = "Page breaks";
+"settings.section_book_content" = "Book Content";
+"settings.section_words_letters" = "Words and Letters";
+"settings.section_page_breaks" = "Page Breaks";
 "settings.styling_preview_same" = "These sample pages look the same with every option.";
 "settings.justification_tracking" = "Justification tracking";
 "settings.justification_tracking_off" = "Normal";
@@ -1041,9 +1043,9 @@
 "settings.widows_orphans_publisher" = "Publisher";
 "settings.widows_orphans_avoid" = "Avoid both";
 "settings.widows_orphans_allow" = "Allow both";
-"settings.section_reading_menu" = "Reading menu";
-"settings.section_feature_visibility" = "Feature visibility";
-"settings.section_system_integration" = "System integration";
+"settings.section_reading_menu" = "Reading Menu";
+"settings.section_feature_visibility" = "Feature Visibility";
+"settings.section_system_integration" = "System Integration";
 "settings.publisher_page_numbers" = "Always display publisher provided page numbers";
 "settings.publisher_page_numbers_description" = "Use the print edition’s page labels when available.";
 "settings.sideloaded_fonts_first" = "Show sideloaded fonts first";
@@ -1056,8 +1058,8 @@
 "settings.nitpicks_description" = "Set up Kobalt exactly the way you like it.";
 "settings.swipe_up_for_menu" = "Swipe up to open the menu";
 "settings.swipe_up_for_menu_hint" = "Start in the middle third of the page. Replaces the menu tap.";
-"settings.section_sleep" = "Sleep and wake";
-"settings.section_power" = "Power management";
+"settings.section_sleep" = "Sleep and Wake";
+"settings.section_power" = "Power Management";
 "settings.wifi_power_saver" = "Smart Wi-Fi power saving";
 "settings.wifi_power_saver_description" = "Turns Wi-Fi off when a book opens and when the device sleeps. Wi-Fi stays on while Bluetooth is on or a sync needs it.";
 "settings.navigation_taps_and_swipes" = "Swipes and taps";
@@ -1811,10 +1813,10 @@
 "settings.menu_view_stats_description" = "Shows chapter and book statistics above the tab bar, as you would normally find using the Stats tab.";
 "settings.menu_view_minimal_description" = "Leaves more room for the page by hiding the book progress panel.";
 
-"settings.section_default_global_font" = "Default global font";
-"settings.section_user_interface" = "User interface";
+"settings.section_default_global_font" = "Default Global Font";
+"settings.section_user_interface" = "User Interface";
 "settings.section_dictionary_ui" = "Dictionary";
-"settings.section_dictionary_and_footnotes" = "Dictionary and footnotes";
+"settings.section_dictionary_and_footnotes" = "Dictionary and Footnotes";
 "settings.section_advanced" = "Advanced";
 "settings.disable_reader_standby" = "Disable standby";
 "settings.disable_reader_standby_description" = "Keeps the device awake while reading. Uses more battery power, and is not recommended.";

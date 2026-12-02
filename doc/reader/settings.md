@@ -1,10 +1,10 @@
 # Settings
 
-System starts with System integration, which contains Open books automatically in Kobalt and, on Kobo and Tolino, Standalone Mode.
+System starts with System Integration, which contains Open books automatically in Kobalt and, on Kobo and Tolino, Standalone Mode.
 
-- Feature visibility follows it. Do not show book cover while opening is under Nitpicks and is off by default. Select it to use the Kobalt logo while opening and reopening books. This global choice also applies to the built-in reader handoff screen. Sleep screens keep their own settings.
+- Feature Visibility follows it. Do not show book cover while opening is under Nitpicks and is off by default. Select it to use the Kobalt logo while opening and reopening books. This global choice also applies to the built-in reader handoff screen. Sleep screens keep their own settings.
 
-- On Kobo, Disable standby is the last option in System > Developer, after Debug mode.
+- On Kobo, Disable standby is in System > Power Savings, the section after Dictionary.
   - It is off by default. Selecting it opens a confirmation that warns about reduced battery life and says it may help with intermittent freezes or missed page turns. Cancel leaves standby enabled. Confirm selects the setting; closing Settings applies and saves it.
   - Clearing the checkbox restores standby without a warning. The setting affects standby while reading, not the sleep screen, closing a book, USB export or shutdown.
 
@@ -12,11 +12,11 @@ System starts with System integration, which contains Open books automatically i
   - Open books automatically in Kobalt uses the same preference as Open books in Kobalt in Manage Kobalt, in Nickel's More > Settings. A change in either place appears when the other settings page opens. Turning it off keeps the current book open and uses the built-in reader for future library openings.
   - Turning it off in Kobalt asks “Open books in the built-in reader by default?” The dialog explains that a long press offers Read with Kobalt. Cancel, or closing Settings without an answer, keeps it on.
   - Turning it on, and the switch in Nickel's settings, apply without a question. A failed save keeps the previous selection.
-  - [Standalone Mode](library.md#kobo-standalone-mode) follows it and is off by default. Turning it on or off asks first. The confirmation says what changes and offers Restart now; the choice applies after the restart. Cancel, or closing Settings without an answer, keeps the current mode.
+  - [Standalone Mode](library.md#kobo-standalone-mode) is in its own Experimental section, right above Developer, and is off by default. Turning it on or off asks first. The confirmation says what changes and offers Restart now; the choice applies after the restart. Cancel, or closing Settings without an answer, keeps the current mode.
   - Manage Kobalt in Nickel's More > Settings also has Standalone Mode, with the same confirmation in Nickel's own dialog.
   - While Standalone Mode is on, Open books automatically in Kobalt is disabled with a note. Manage Kobalt greys out Open books in Kobalt with the same note.
 
-- Settings uses section headings within Display, Controls, Defaults, Styling and System. Defaults contains new-book choices, fallback fonts and Restore defaults. Styling contains text spacing, page breaks, book normalization and Book content. Dictionaries keeps its existing installed and available groups; About keeps its identity and version block.
+- Settings uses section headings within Display, Controls, Defaults, Styling and System. Defaults contains new-book choices, fallback fonts and Restore defaults. Styling contains text spacing, page breaks, book normalization and Book Content. Dictionaries keeps its existing installed and available groups; About keeps its identity and version block.
 - Settings fills the screen below the top toolbar and covers the reading tab bar while open.
 - Long settings pages use the shared Previous and Next pager below the list, with a page count. The pager has the same width as the list. The tab rail keeps the full panel height and does not shrink when the pager appears.
 - A window narrower than 3.4 inches shows the sections as a list instead, each row with its icon beside its name.
@@ -48,15 +48,15 @@ System starts with System integration, which contains Open books automatically i
 
 - Display: Modes comes first and contains [Zen Mode](interface.md#zen-mode), off by default, Dark Mode and Bold Mode.
   - Each row has an icon beside its title. Page layout contains Multiple columns in landscape mode. In Zen Mode, Settings shows a short page of its own instead of the tabs.
-  - Screen refresh includes the cleanup interval on Kobo and Kindle devices with refresh support, and on BOOX devices with a working refresh API. Desktop shows the cleanup interval for testing.
+  - Screen Refresh includes the cleanup interval on Kobo and Kindle devices with refresh support, and on BOOX devices with a working refresh API. Desktop shows the cleanup interval for testing.
   - Page animations apply only while reading in Kobalt. A handoff to Nickel uses Nickel's own page turns.
 - Controls: Navigation contains page navigation, hardware buttons when available, and tap zones.
-  - Each Controls row has an icon beside its title. Reading menu follows Navigation and contains Default menu style. Links contains Tappable links. Annotations contains Highlighting, which chooses Toggleable annotation mode or Quick annotation mode. The Annotations section is hidden when the feature is hidden.
+  - Each Controls row has an icon beside its title. Reading Menu follows Navigation and contains Default menu style. Links contains Tappable links. Annotations contains Highlighting, which chooses Toggleable annotation mode or Quick annotation mode. The Annotations section is hidden when the feature is hidden.
   - Chapter List follows Annotations and contains Collapsible chapters. Other sections contain the Navigate panel button action and frontlight edge swipes. More accurate rendering includes the Navigate slider and book map.
   - Hybrid rendering, until it has the whole book, shows a read-only position indicator, chapter buttons and adjacent page previews. Minimal annotation mode is hidden for now; saved preferences remain in effect.
 - Defaults: New Book contains Text for new books.
   - It opens the text preset grid with Book default, Same as last book (the default) and every text preset, each as a sample paragraph. It applies to books without saved text settings. Layout settings apply to all books.
-  - Default global font contains Default font, which includes Publisher Fonts and selects the same new-book font as Make default in Text. Existing books keep their selected font. Restore book defaults, Restore appearance defaults and Restore default presets share the Restore defaults section.
+  - Default Global Font contains Default font, which includes Publisher Fonts and selects the same new-book font as Make default in Text. Existing books keep their selected font. Restore book defaults, Restore appearance defaults and Restore default presets share the Restore defaults section.
   - Each asks first and applies when Settings closes; none changes what the others restore.
   - Restore book defaults returns the open book's font, size, line spacing, alignment, weight, optical size and hyphenation to what a new book would start with now, following Text for new books and the default font.
   - When Text for new books is Same as last book, it restores Book default instead, because the last book is usually this one. Margins, Styling and other books stay as they are.
@@ -66,13 +66,13 @@ System starts with System integration, which contains Open books automatically i
   - The popup fits the rows on that page. Typeface selection rows, including Default font and the UI typefaces, show an Aa preview in the selected face before their chevron. Default names the bundled fallback and restores it.
   - Choices apply when Settings closes and persist across books. They resolve generic font families and books without embedded fonts. Named publisher fonts and embedded fonts keep precedence, and a reading font selected in Text keeps its override for non-code text.
 - Dictionaries: browse, install and remove downloaded dictionaries. This tab is available on Android and in the desktop app's Fill window mode.
-- Styling: Words and letters, Paragraphs, Page breaks, Book Beautifier and Book content group the book-formatting choices.
+- Styling: Words and Letters, Paragraphs, Page Breaks, Book Beautifier and Book Content group the book-formatting choices.
 - Sync: account, book matching and automatic synchronization choices.
 - System: Each row has an icon beside its title. Unsupported options remain visible and explain why they are disabled.
-  - System integration comes first, followed by Feature visibility, User interface, Sleep and wake, Dictionary and Developer. Rendering engine is the first row in Developer.
-  - Sleep and wake contains the sleep and power-off design, the session timeout, the supported Wi-Fi power control, and Hide this book while asleep.
-  - Open Nitpicks below Theming in User interface. Controls contains Swipe up to open the menu and [Page turn refresh strength](display.md), which appears on supported MediaTek Kobo and BOOX devices and in Desktop for testing. Progress and time remaining contains Time remaining format and Progress percentages. Page numbers contains Secondary page numbers and Always display publisher provided page numbers. Startup contains Do not show book cover while opening. Typography contains Show sideloaded fonts first.
-  - Under User interface, Theming opens at full width. Back returns to the System page where you opened Theming.
+  - System Integration comes first, followed by Feature Visibility, User Interface, Sleep and Wake, Dictionary, Power Savings (with Disable standby, where the platform offers it), Experimental (only on Kobo and Tolino, with Standalone Mode) and Developer. Rendering engine is the first row in Developer.
+  - Sleep and Wake contains the sleep and power-off design, the session timeout, the supported Wi-Fi power control, and Hide this book while asleep.
+  - Open Nitpicks below Theming in User Interface. Controls contains Swipe up to open the menu and [Page turn refresh strength](display.md), which appears on supported MediaTek Kobo and BOOX devices and in Desktop for testing. Progress and time remaining contains Time remaining format and Progress percentages. Page numbers contains Secondary page numbers and Always display publisher provided page numbers. Startup contains Do not show book cover while opening. Typography contains Show sideloaded fonts first.
+  - Under User Interface, Theming opens at full width. Back returns to the System page where you opened Theming.
   - Find Hide labels in tabs in Nitpicks at the end of Theming. It hides the bottom tab labels and centers their icons while retaining their size and accessible names.
   - Slightly larger text is in the same section. It makes interface text 15% larger after reopening the book. Icons, screen zoom and book text keep their size. Kobo Large Print and larger system text sizes take precedence. Turning them off restores the saved choice.
   - Softer dividers reduces the contrast of row separators in menus and panels when Settings closes. The standard contrast is the default.
@@ -89,7 +89,7 @@ System starts with System integration, which contains Open books automatically i
     - An interface typeface family must use less than 5 MiB across all its files. The main, monospace and header and footer pickers leave out such bundled and built-in families.
     - Sideloaded ones stay in the list, disabled, with the description Font disabled due to size limitations. A saved choice that is too large uses the default typeface.
   - System > Dictionary contains Automatically save looked-up words and Web search provider. Choose DuckDuckGo Lite or Google for the dictionary’s Search the Web action. DuckDuckGo Lite is the default and works without JavaScript.
-  - Theming > Dictionary and footnotes contains Font, Font size and Text alignment. These settings apply to dictionary definitions, definitions in My Words and footnote panels.
+  - Theming > Dictionary and Footnotes contains Font, Font size and Text alignment. These settings apply to dictionary definitions, definitions in My Words and footnote panels.
   - Font defaults to the current book’s resolved body font and its normal reading-font fallback.
   - Text alignment offers Default, Left, Center and Right. Default follows the source formatting.
   - Font size offers Small, Standard, Large and Extra large at 80, 100, 120 and 140 percent.
@@ -114,11 +114,11 @@ System starts with System integration, which contains Open books automatically i
 
 ## Hide unneeded features
 
-- System > Feature visibility > Hidden features follows System integration.
+- System > Feature Visibility > Hidden features follows System Integration.
   - It shows the hidden feature names, or None. It opens the Hide unneeded features checklist. Navigation and Stats come first. Activity sits under Stats. Reading menu progress hides the strip above the reading menu tabs. Next are the toolbar features KOSync, Annotations and Bookmarks, followed by Highlight links and My Words.
   - Hiding Stats also hides Activity. Showing Stats again restores the separate Activity choice. Reading history continues in either case. Each row shows the feature icon on the left and its checkbox on the right. Tapping anywhere on the row toggles the checkbox.
   - Done accepts the checklist; Cancel or tapping outside discards its changes. Accepted items are hidden when Settings closes. The remaining toolbar actions and tabs fill the available space. Navigate and Stats choices also disappear from the default menu view selector.
-  - In Controls, hiding Navigate hides the Navigate panel section. Minimal and Standard stay available under Default menu style. An incompatible default menu view resets to Minimal. Related feature options return to their defaults. Unchecking an item restores its UI.
+  - In Controls, hiding Navigate hides the Navigate Panel section. Minimal and Standard stay available under Default menu style. An incompatible default menu view resets to Minimal. Related feature options return to their defaults. Unchecking an item restores its UI.
 
 - Hiding Highlight links removes its reading-menu button and link count. Link taps still follow the Tappable links choice, and long presses still offer Follow link. Unchecking Highlight links restores the button on pages with links.
 
@@ -176,7 +176,7 @@ System starts with System integration, which contains Open books automatically i
   - In Hybrid, the debug header gives the initial page estimate a small share of the percentage. Most of the range follows the work of laying out the whole book.
   - Faster, which never lays out the whole book, is offered only in debug mode. Turning debug mode off changes a Faster choice back to Hybrid, and a saved Faster opens as Hybrid. Saved bookmarks and annotations stay in the open session.
 
-- System > Developer > Debug mode is off by default. On Kobo, Disable standby follows it. Checking it shows the Debug tab after About at once. Closing Settings saves the choice. Debug mode also offers Faster in Rendering engine and the Page turn time, Chapter load time and Book status fields in the header and footer picker.
+- System > Developer > Debug mode is off by default. Checking it shows the Debug tab after About at once. Closing Settings saves the choice. Debug mode also offers Faster in Rendering engine and the Page turn time, Chapter load time and Book status fields in the header and footer picker.
 
 The Debug tab has three sections:
 

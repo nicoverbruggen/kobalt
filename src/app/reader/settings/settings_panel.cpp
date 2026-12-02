@@ -1137,22 +1137,6 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
             dialog->secondaryButton()->setFocus();
         });
     }
-    // Only Nickel hosts can run Kobalt on its own, so other platforms omit the row.
-    if (inputs.standaloneModeSupported) {
-        standaloneModeOption = settingsOption(systemPage, "settingsStandaloneMode",
-                                              strings::get("settings.standalone_mode"),
-                                              strings::get("settings.standalone_mode_description"));
-        standaloneModeOption->setLeadingIcon(ui::ControlIcon::Grid);
-        systemRows->addWidget(standaloneModeOption);
-        connect(standaloneModeOption, &QCheckBox::clicked, this, [this](bool checked) {
-            // The saved choice changes only after the confirmation, and then
-            // the device restarts. Keep the shown state until then.
-            standaloneModeOption->setChecked(!checked);
-            auto *dialog = standaloneModeConfirmation(checked);
-            showConfirmation(dialog);
-            dialog->secondaryButton()->setFocus();
-        });
-    }
     section(systemPage, systemRows, "settingsSystemVisibilityHeading",
             strings::get("settings.section_feature_visibility"));
     disabledFeaturesButton = listAction(systemPage, systemRows, "settingsDisabledFeatures",
@@ -1213,17 +1197,10 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
                            strings::get("settings.save_words_description"));
     saveWordsOption->setLeadingIcon(ui::ControlIcon::Bookmark);
     systemRows->addWidget(saveWordsOption);
-    section(systemPage, systemRows, "settingsSystemDeveloperHeading",
-            strings::get("settings.section_developer"));
-    renderingButton = listAction(systemPage, systemRows, "settingsRendering",
-                                 strings::get("settings.rendering"), [] { });
-    debugModeOption =
-            settingsOption(systemPage, "settingsDebugMode", strings::get("settings.debug_mode"),
-                           strings::get("settings.debug_mode_description"));
-    debugModeOption->setLeadingIcon(ui::ControlIcon::Debug);
-    systemRows->addWidget(debugModeOption);
-    connect(debugModeOption, &QCheckBox::toggled, this, [this](bool on) { showDebug(on); });
+    // Power savings will also hold the Wi-Fi and Bluetooth power savers.
     if (inputs.readerStandbySupported) {
+        section(systemPage, systemRows, "settingsSystemPowerHeading",
+                strings::get("settings.section_power_savings"));
         disableStandbyOption =
                 settingsOption(systemPage, "settingsDisableReaderStandby",
                                strings::get("settings.disable_reader_standby"),
@@ -1240,6 +1217,34 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
             dialog->secondaryButton()->setFocus();
         });
     }
+    // Only Nickel hosts can run Kobalt on its own, so other platforms omit the row.
+    if (inputs.standaloneModeSupported) {
+        section(systemPage, systemRows, "settingsSystemExperimentalHeading",
+                strings::get("settings.section_experimental"));
+        standaloneModeOption = settingsOption(systemPage, "settingsStandaloneMode",
+                                              strings::get("settings.standalone_mode"),
+                                              strings::get("settings.standalone_mode_description"));
+        standaloneModeOption->setLeadingIcon(ui::ControlIcon::Grid);
+        systemRows->addWidget(standaloneModeOption);
+        connect(standaloneModeOption, &QCheckBox::clicked, this, [this](bool checked) {
+            // The saved choice changes only after the confirmation, and then
+            // the device restarts. Keep the shown state until then.
+            standaloneModeOption->setChecked(!checked);
+            auto *dialog = standaloneModeConfirmation(checked);
+            showConfirmation(dialog);
+            dialog->secondaryButton()->setFocus();
+        });
+    }
+    section(systemPage, systemRows, "settingsSystemDeveloperHeading",
+            strings::get("settings.section_developer"));
+    renderingButton = listAction(systemPage, systemRows, "settingsRendering",
+                                 strings::get("settings.rendering"), [] { });
+    debugModeOption =
+            settingsOption(systemPage, "settingsDebugMode", strings::get("settings.debug_mode"),
+                           strings::get("settings.debug_mode_description"));
+    debugModeOption->setLeadingIcon(ui::ControlIcon::Debug);
+    systemRows->addWidget(debugModeOption);
+    connect(debugModeOption, &QCheckBox::toggled, this, [this](bool on) { showDebug(on); });
     for (const auto &[button, icon] :
          { std::pair{ disabledFeaturesButton, ui::ControlIcon::Hidden },
            std::pair{ sleepScreenButton, ui::ControlIcon::MoonStars },

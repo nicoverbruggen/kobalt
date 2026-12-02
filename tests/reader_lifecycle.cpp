@@ -985,6 +985,13 @@ private slots:
         settings.standaloneModeChosen = [&](bool on) { chosen.append(on); };
         auto *mode = settings.findChild<QCheckBox *>("settingsStandaloneMode");
         QVERIFY(mode && mode->isEnabled() && !mode->isChecked());
+        // It has its own Experimental section, right above Developer.
+        auto *rows = mode->parentWidget()->layout();
+        auto *experimental = settings.findChild<QWidget *>("settingsSystemExperimentalHeading");
+        auto *developer = settings.findChild<QWidget *>("settingsSystemDeveloperHeading");
+        QVERIFY(experimental && developer);
+        QCOMPARE(rows->indexOf(mode), rows->indexOf(experimental) + 1);
+        QCOMPARE(rows->indexOf(developer), rows->indexOf(mode) + 1);
         auto *automatic = settings.findChild<QCheckBox *>("settingsAutomaticBookOpening");
         QVERIFY(automatic && automatic->isEnabled());
 

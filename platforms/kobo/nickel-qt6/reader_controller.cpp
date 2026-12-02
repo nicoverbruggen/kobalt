@@ -165,7 +165,16 @@ extern "C" __attribute__((visibility("default"))) bool kobalt_prerender_allowed(
 
 void updatePrerendering()
 {
-    const bool next = settingsReady && readerAvailable() && alternativeEnabled();
+    // Nickel's prerendering prepares books for its own reader in the
+    // background. Kobalt blocks it whenever Kobalt is available, whichever
+    // reader opens Nickel's books, to keep background work low.
+    bool block = true;
+#if defined(KOBALT_BENCHMARK_API) || defined(KOBALT_SCENARIO_PLAYER)
+    // A benchmark of Nickel's reader measures it as it ships.
+    if (benchmarkReader >= 0)
+        block = benchmarkReader != 0;
+#endif
+    const bool next = block && settingsReady && readerAvailable();
     if (next == prerenderSuppressed)
         return;
     prerenderSuppressed = next;
@@ -213,7 +222,6 @@ bool setAlternativeEnabled(bool on, const char *source)
     if (!writeJson(selectionPath, config))
         return false;
     logReaderChoice(previous, on, source);
-    updatePrerendering();
     return true;
 }
 

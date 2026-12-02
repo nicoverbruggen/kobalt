@@ -52,6 +52,7 @@ On Kobo, the first reading page after opening a book gets a full-screen refresh 
 - The `page-formatting-warning` log identifies the displayed page and its canonical source position. Retained and parsed-cache reopenings derive the warning from the newly displayed image, rather than keeping a warning for the whole book.
 
 - Nickel's Reading Settings has a Kobalt section with Open books in Kobalt. It is on after installation. Turning it off sends later openings to Nickel's reader and keeps Kobalt installed. Long-press a book to open it once with the other reader, without changing the setting.
+- On firmware 6, Nickel prepares pages of its books in the background for its own reader. Kobalt stops this work while it is installed, also when Open books in Kobalt is off and in [Standalone Mode](library.md#kobo-standalone-mode).
 
 - Kobalt supports horizontal Chinese, Japanese and Korean text and Japanese vertical text declared with `writing-mode: vertical-rl`.
   - The `-epub-` and `-webkit-` forms are also supported. A book can alternate vertical and horizontal chapters. Blocks that change writing direction within a chapter start on separate pages.

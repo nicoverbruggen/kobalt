@@ -30,7 +30,8 @@ set(layout_policy "849b421de582bf6b89f84263eab8e27dabd97cc0a8cfc807504f170a6ac35
 # and stale metrics in font fallback, the style of the final element at a node-part boundary,
 # footnotes in expanded full-page tables and the legacy HTML font size clamp.
 # Version 27: repaginate oversized keep-together groups with widow and orphan protection.
-set(rendering_version 27)
+# Version 28: keep full-size metrics for uncased letters in synthetic small caps.
+set(rendering_version 28)
 file(GLOB cache_patterns CONFIGURE_DEPENDS
     "${KOBALT_ROOT}/assets/hyph/*.pattern" "${KOBALT_ROOT}/assets/hyph/*.khg")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${cache_patterns})

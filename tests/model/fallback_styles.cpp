@@ -48,6 +48,22 @@ QByteArray renameGsubFeature(QByteArray font, const QByteArray &from, const QByt
     return font;
 }
 
+void uncasedSmallCaps(const char *family, const lString32 &letter)
+{
+    const auto normal = fontMan->GetFont(64, 400, false, css_ff_serif, lString8(family), 0);
+    require(!normal.isNull() && normal->getTypeFace() == lString8(family)
+                    && normal->hasOwnGlyph(letter[0]),
+            "Uncased small-caps fixture must contain the test letter");
+    for (const int feature : { LFNT_OT_FEATURES_P_SMCP, LFNT_OT_FEATURES_P_C2SC }) {
+        const auto caps = fontMan->GetFont(64, 400, false, css_ff_serif, lString8(family), feature);
+        require(!caps.isNull(), "Cannot load uncased small-caps fixture");
+        require(caps->getTextWidth(letter.c_str(), 1) == normal->getTextWidth(letter.c_str(), 1),
+                "Small caps changed the width of an uncased letter");
+        require(shapedPixels(caps, letter) == shapedPixels(normal, letter),
+                "Small caps changed the shape of an uncased letter");
+    }
+}
+
 void embeddedSmallCaps()
 {
     const auto directory = kobalt::test::readerAssets().file("fonts").toUtf8();
@@ -246,6 +262,8 @@ int main(int argc, char **argv)
             "Mathematical symbols fell through to a text or CJK font");
     require(shapedPixels(primary, lString32(U"漢")) == shapedPixels(cjk, lString32(U"漢")),
             "CJK text lost its covering fallback font");
+    uncasedSmallCaps("Noto Serif Hebrew", lString32(U"ש"));
+    uncasedSmallCaps("Noto Serif Devanagari", lString32(U"ह"));
     embeddedSmallCaps();
     puts("PASS: production fallback styles, Arabic joining, mathematical symbols and CJK text");
 }

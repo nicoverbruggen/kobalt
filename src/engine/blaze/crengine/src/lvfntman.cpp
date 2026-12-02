@@ -6139,7 +6139,13 @@ class LVFontSmallCapsTransform : public LVFontProxy
         lChar32 buf[1] = { ch }; lStr_lowercase(buf, 1); return buf[0];
     }
     static bool isLowercase(lChar32 ch) {
-        return (lGetCharProps(ch) & CH_PROP_LOWER) != 0;
+        // Blaze: CH_PROP_LOWER also marks uncased letters for hyphenation.
+#if USE_HARFBUZZ==1
+        return hb_unicode_general_category(hb_unicode_funcs_get_default(), ch)
+                == HB_UNICODE_GENERAL_CATEGORY_LOWERCASE_LETTER;
+#else
+        return (lGetCharProps(ch) & CH_PROP_LOWER) != 0 && toUppercase(ch) != ch;
+#endif
     }
     static bool isUppercase(lChar32 ch) {
         return (lGetCharProps(ch) & CH_PROP_UPPER) != 0;

@@ -342,6 +342,7 @@ Upstream's `8d29401c` covers part of this. For all small caps in a font with `sm
 
 - A character uses native `smcp` or `c2sc` only when the font has the feature for that character's script and language. Upstream decides once for each face, for any script.
 - A capital that the font does not have falls back at its original size.
+- Uncased letters keep their normal size. The pinned upstream code uses the hyphenation flag `CH_PROP_LOWER`, which also covers uncased letters. We reproduced the smaller glyphs in Blaze with Hebrew ש and Devanagari ह.
 - Combining marks stay in the small caps run with their base.
 - Synthesized small caps use the face that is already selected, with all its variations, so an embedded face is not lost.
 

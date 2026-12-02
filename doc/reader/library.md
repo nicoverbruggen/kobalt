@@ -76,7 +76,7 @@ The library is the starting screen on Android and in the desktop app.
   - Another tab hides the panel. Nickel's sleep and power-off view covers it.
 
 - Open Library shows this library over Nickel.
-  - It lists the EPUB files on the Kobo storage, also in hidden folders, but not in `.adds`, `.kobo` or `.kobo-images`, apart from `.adds/kobalt/books` and the downloaded store books in `.kobo/kepub`.
+  - It lists the EPUB files on the Kobo storage and in its folders, apart from hidden folders and `.adds`, `.kobo` and `.kobo-images`. Two of those folders are listed with all their subfolders: `.adds/kobalt/books` and the downloaded store books in `.kobo/kepub`. Hidden folders such as `.Trashes`, where a Mac keeps deleted files, stay out.
   - A store book without an extension counts as a book when its content is an EPUB. Books that Nickel's database marks as protected stay out. A store book also stays out when Nickel's database cannot be read.
   - `.adds/kobalt/books` holds books that only Kobalt shows. Kobalt keeps `.adds/kobalt` out of Nickel's library scan.
 

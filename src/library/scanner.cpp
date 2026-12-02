@@ -65,10 +65,10 @@ bool isEpubFile(const QString &path)
 
 bool LocalSource::skippedFolder(const QString &directory) const
 {
-    for (const auto &skipped : options.skipped)
-        if (directory == skipped || directory.startsWith(skipped + '/'))
-            return true;
-    return false;
+    for (const auto &kept : options.kept)
+        if (directory == kept || directory.startsWith(kept + '/'))
+            return false;
+    return QFileInfo(directory).fileName().startsWith('.');
 }
 
 bool LocalSource::list(const Folder &folder, QVector<Entry> &files,
@@ -77,14 +77,11 @@ bool LocalSource::list(const Folder &folder, QVector<Entry> &files,
     const QFileInfo root(folder.key);
     if (!root.isDir() || !root.isReadable())
         return false;
-    // Hidden folders hold application data, not books, unless the host asks
-    // for them. Skipped folders are never entered, apart from the way to a
-    // kept folder inside them, so a large cache costs no listing. Symbolic
+    // Hidden folders are never entered, apart from the way to a kept folder
+    // inside them, so a large cache costs no listing. Symbolic
     // links are not followed, so a link back up the tree cannot repeat the walk.
-    auto filters =
-            QDir::Files | QDir::Dirs | QDir::Readable | QDir::NoDotAndDotDot | QDir::NoSymLinks;
-    if (options.hiddenFolders)
-        filters |= QDir::Hidden;
+    const auto filters = QDir::Files | QDir::Dirs | QDir::Hidden | QDir::Readable
+            | QDir::NoDotAndDotDot | QDir::NoSymLinks;
     QStringList pending{ root.absoluteFilePath() };
     while (!pending.isEmpty() && !cancelled.load()) {
         const QDir directory(pending.takeLast());
@@ -97,7 +94,7 @@ bool LocalSource::list(const Folder &folder, QVector<Entry> &files,
                     pending.append(path);
                     continue;
                 }
-                // Enter a skipped folder only on the way to a kept one.
+                // Enter a hidden folder only on the way to a kept one.
                 for (const auto &kept : options.kept)
                     if (kept.startsWith(path + '/') && QFileInfo(kept).isDir()
                         && !pending.contains(kept))

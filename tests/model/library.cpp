@@ -407,9 +407,10 @@ int main(int argc, char **argv)
         require(!local.list({ root.filePath("absent"), "" }, files, cancelled),
                 "A missing folder was listed");
 
-        // Kobo's Standalone Mode walks hidden folders apart from Kobalt's own
-        // data and Nickel's caches, finds store books without an extension
-        // and leaves out the books that the host excludes.
+        // Kobo's Standalone Mode walks Kobalt's books folder and Nickel's store
+        // books, with their subfolders, but no other hidden folder, finds store
+        // books without an extension and leaves out the books that the host
+        // excludes.
         {
             const auto device = root.filePath("onboard");
             write(device + "/one.epub", epub("One", "", true));
@@ -422,10 +423,10 @@ int main(int argc, char **argv)
             write(device + "/.kobo/images/five.epub", epub("Five", "", true));
             write(device + "/.kobo-images/six.epub", epub("Six", "", true));
             write(device + "/.private/seven.epub", epub("Seven", "", true));
+            write(device + "/.Trashes/501/deleted.epub", epub("Deleted", "", true));
+            write(device + "/.adds/kobalt/books/Series/eight.epub", epub("Eight", "", true));
             LocalSource::Options options;
-            options.hiddenFolders = true;
             options.unnamedBooks = true;
-            options.skipped = { device + "/.adds", device + "/.kobo", device + "/.kobo-images" };
             options.kept = { device + "/.adds/kobalt/books", device + "/.kobo/kepub" };
             options.excluded = [](const QString &path) { return path.endsWith("/protected-book"); };
             LocalSource kobo(options);
@@ -435,7 +436,7 @@ int main(int argc, char **argv)
             for (const auto &entry : found)
                 names << entry.name;
             names.sort();
-            const QStringList expected{ "one.epub", "seven.epub", "store-book", "two.epub" };
+            const QStringList expected{ "eight.epub", "one.epub", "store-book", "two.epub" };
             require(names == expected,
                     "Hidden folders, kept folders or unnamed books were listed wrongly");
             require(isEpubFile(device + "/.kobo/kepub/store-book")

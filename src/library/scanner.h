@@ -27,14 +27,14 @@ class LocalSource final : public Source
 public:
     struct Options
     {
-        // Also walk hidden folders, such as Kobo's .kobo/kepub with
-        // downloaded store books. By default they hold application data.
-        bool hiddenFolders = false;
         // Accept a file without an extension when its content is an EPUB,
         // as store books are saved on Kobo.
         bool unnamedBooks = false;
-        // Absolute folders to leave out, and folders inside them to walk anyway.
-        QStringList skipped, kept;
+        // Absolute hidden folders to walk anyway, with everything inside
+        // them, such as Kobo's .kobo/kepub with downloaded store books.
+        // Other hidden folders hold application data or deleted files, so
+        // they are left out.
+        QStringList kept;
         // Leaves out a file. Runs on the scan thread, so it may read storage.
         std::function<bool(const QString &path)> excluded;
     };

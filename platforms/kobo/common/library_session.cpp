@@ -70,11 +70,10 @@ bool protectedBook(const QString &path)
 std::shared_ptr<library::LocalSource> bookSource()
 {
     library::LocalSource::Options options;
-    options.hiddenFolders = true;
     options.unnamedBooks = true;
-    // Kobalt's own data, other modifications and Nickel's caches are not
-    // books. Kobalt's books folder and Nickel's store books are.
-    options.skipped = { onboard + "/.adds", onboard + "/.kobo", onboard + "/.kobo-images" };
+    // Kobalt's own data, other modifications and Nickel's caches sit in
+    // hidden folders and are not books. Kobalt's books folder and Nickel's
+    // store books are.
     options.kept = { onboard + "/.adds/kobalt/books", storeBooks };
     options.excluded = protectedBook;
     return std::make_shared<library::LocalSource>(std::move(options));

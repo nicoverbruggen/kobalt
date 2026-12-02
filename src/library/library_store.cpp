@@ -242,6 +242,13 @@ void Store::setSettings(const Settings &settings)
     touch();
 }
 
+void Store::finishScan()
+{
+    // A queued rescan would start a new scan once this one ends.
+    rescan = false;
+    scanner.finish();
+}
+
 void Store::save()
 {
     saving.stop();

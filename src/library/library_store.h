@@ -29,6 +29,9 @@ public:
 
     // Lists every folder and reads new and changed books.
     void scan();
+    // Stops a running scan and keeps the books it already read. Waits for
+    // the scan thread, so call it only where no input can arrive.
+    void finishScan();
     void addFolder(const Folder &folder);
     void removeFolder(const QString &key);
     // Adds a local file opened on its own. Returns false for a file that is

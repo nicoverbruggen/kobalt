@@ -7,6 +7,7 @@
 #include "window_presentation.h"
 #include "platform/api/display_refresh.h"
 #include "support/diagnostics.h"
+#include "support/main_thread.h"
 #include <QApplication>
 #include <QFile>
 #include <QFileInfo>
@@ -280,6 +281,10 @@ void LibrarySession::closed()
         start->showLibrary();
     stack->setCurrentWidget(start);
     if (auto done = std::exchange(afterClose, {})) {
+        {
+            mainthread::AllowBlocking allow("library save");
+            store.finishScan();
+        }
         store.save();
         uncoverNickel();
         done();
@@ -307,6 +312,13 @@ void LibrarySession::finish(std::function<void()> done)
         return;
     }
     if (controller.idle()) {
+        // The Library closes, for Exit Kobalt, USB export or shutdown. After
+        // the last two nothing may read or write the storage, including the
+        // scan of /mnt/onboard.
+        {
+            mainthread::AllowBlocking allow("library save");
+            store.finishScan();
+        }
         store.save();
         uncoverNickel();
         done();

@@ -19,9 +19,9 @@ namespace saves {
 void settled();
 
 namespace detail {
-inline QVector<SaveWait *> &waits()
+inline QVector<QPointer<SaveWait>> &waits()
 {
-    static QVector<SaveWait *> list;
+    static QVector<QPointer<SaveWait>> list;
     return list;
 }
 
@@ -58,7 +58,16 @@ public:
         saves::detail::waits().append(this);
     }
 
-    ~SaveWait() override { saves::detail::waits().removeAll(this); }
+    ~SaveWait() override
+    {
+        // Not removeAll(): the Qt 5.2 SDK's backport of it corrupts a vector
+        // whose data is shared, and settled() shares the list while it runs
+        // checks that can destroy a waiter.
+        auto &waits = saves::detail::waits();
+        const int index = waits.indexOf(this);
+        if (index >= 0)
+            waits.remove(index);
+    }
 
     void after(std::function<void()> check)
     {
@@ -101,10 +110,10 @@ inline void settled()
             application,
             [] {
                 detail::queued().store(false);
-                // A check can destroy another waiter.
+                // A check can destroy a waiter and create another at the same address.
                 const auto waiting = detail::waits();
-                for (auto *wait : waiting)
-                    if (detail::waits().contains(wait))
+                for (const auto &wait : waiting)
+                    if (wait)
                         wait->run();
             },
             Qt::QueuedConnection);

@@ -4,6 +4,8 @@
 #include <QElapsedTimer>
 #include <cstdio>
 #include <functional>
+#include <memory>
+#include <new>
 #include <thread>
 #include "check.h"
 
@@ -85,5 +87,40 @@ int main(int argc, char **argv)
     }
     QCoreApplication::processEvents();
     require(!late, "A check ran after its waiter was destroyed");
+    // A close can replace another waiter at the same address during delivery.
+    // Firmware 4's C++ library has no std::optional, so build the waiters in
+    // one storage block by hand.
+    SaveWait closing;
+    alignas(SaveWait) unsigned char bookStorage[sizeof(SaveWait)];
+    auto *book = new (bookStorage) SaveWait;
+    SaveWait surviving;
+    int replacementRuns = 0, survivingRuns = 0;
+    closing.after([&] {
+        book->~SaveWait();
+        book = new (bookStorage) SaveWait;
+        book->after([&] { ++replacementRuns; });
+    });
+    surviving.after([&] { ++survivingRuns; });
+    saves::settled();
+    QCoreApplication::processEvents();
+    require(replacementRuns == 0 && survivingRuns == 1,
+            "An old save report reached the replacement waiter or skipped a live waiter");
+    saves::settled();
+    QCoreApplication::processEvents();
+    require(replacementRuns == 1, "The replacement waiter missed its own save report");
+    book->~SaveWait();
+    // A check can destroy another waiter while the report still holds the
+    // list, as a USB release does. The waiter must still leave the list.
+    {
+        const int listed = saves::detail::waits().size();
+        SaveWait releasing;
+        auto released = std::make_unique<SaveWait>();
+        releasing.after([&] { released.reset(); });
+        released->after([] { });
+        saves::settled();
+        QCoreApplication::processEvents();
+        require(!released && saves::detail::waits().size() == listed + 1,
+                "A waiter destroyed during a report stayed in the list");
+    }
     std::puts("PASS: save waits follow reports, with a fallback timer");
 }

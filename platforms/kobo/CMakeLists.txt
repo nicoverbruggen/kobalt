@@ -291,6 +291,15 @@ if(KOBALT_BUILD_TESTS)
     set_tests_properties(model.custom-pins PROPERTIES LABELS "annotations;kobo;qt${KOBALT_QT_MAJOR}"
         ENVIRONMENT "${test_environment}" TIMEOUT 120)
     list(APPEND tests kobalt-custom-pins-tests)
+    add_executable(kobalt-save-wait-tests ${kobo_save_wait_test_sources})
+    set_target_properties(kobalt-save-wait-tests PROPERTIES AUTOMOC OFF)
+    target_include_directories(kobalt-save-wait-tests PRIVATE "${source}" "${KOBALT_ROOT}/tests/support")
+    target_compile_options(kobalt-save-wait-tests PRIVATE ${kobo_warning_options})
+    target_link_libraries(kobalt-save-wait-tests PRIVATE kobalt-test-code ${kobalt_libraries})
+    add_test(NAME model.save-wait COMMAND kobalt-save-wait-tests)
+    set_tests_properties(model.save-wait PROPERTIES LABELS "storage;kobo;qt${KOBALT_QT_MAJOR}"
+        ENVIRONMENT "${test_environment}" TIMEOUT 60)
+    list(APPEND tests kobalt-save-wait-tests)
     set_tests_properties(pewter.progress PROPERTIES LABELS "pewter;qt${KOBALT_QT_MAJOR}"
         ENVIRONMENT "${test_environment}" TIMEOUT 120)
 

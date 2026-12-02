@@ -82,7 +82,8 @@ private:
 QString buildPlatform()
 {
 #if defined(KOBALT_CONFIG_DIR)
-    return QStringLiteral("Kobo");
+    // Kobo and Tolino both run Kobalt inside Nickel.
+    return QStringLiteral("Nickel");
 #elif defined(Q_OS_ANDROID)
     return QStringLiteral("Android");
 #elif defined(Q_OS_MACOS)

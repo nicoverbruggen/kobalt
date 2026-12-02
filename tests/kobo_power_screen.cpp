@@ -19,6 +19,9 @@
 #include <QTemporaryDir>
 #include <QPointer>
 #include <QPainter>
+#include <QGraphicsProxyWidget>
+#include <QGraphicsScene>
+#include <QGraphicsView>
 #include <QLabel>
 #include <QTest>
 #include <QScreen>
@@ -1561,6 +1564,31 @@ private slots:
         QVERIFY(window.updatesEnabled());
         QVERIFY(sleep.paints > 0);
         QCOMPARE(sleep.painted, sleep.color);
+    }
+
+    // The Library shows its book list through a graphics scene, which makes
+    // the list a top-level widget of its own. Pausing the background must
+    // leave it able to paint, or the Library stops drawing after its header.
+    void pauseKeepsTheReadersSceneWidgets()
+    {
+        QWidget nickel;
+        nickel.show();
+        QWidget reader;
+        auto *view = new QGraphicsView(&reader);
+        auto *scene = new QGraphicsScene(view);
+        view->setScene(scene);
+        auto *list = new QWidget;
+        scene->addWidget(list);
+        reader.show();
+        QCoreApplication::processEvents();
+        QVERIFY(list->isWindow() && list->isVisible());
+
+        auto presentation = kobalt::nickel::makeWindowPresentation(&reader, false);
+        presentation->pauseBackground(false);
+        QVERIFY(!nickel.updatesEnabled());
+        QVERIFY(list->updatesEnabled());
+        presentation->resumeBackground();
+        QVERIFY(nickel.updatesEnabled());
     }
 
     void handoffCompletesDeferredChildPaints()

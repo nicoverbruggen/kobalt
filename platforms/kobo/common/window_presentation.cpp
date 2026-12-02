@@ -7,6 +7,9 @@
 #include <QApplication>
 #include <QDialog>
 #include <QEvent>
+#include <QGraphicsProxyWidget>
+#include <QGraphicsScene>
+#include <QGraphicsView>
 #include <QLabel>
 #include <QPointer>
 #include <QVector>
@@ -18,6 +21,22 @@
 
 namespace kobalt::nickel {
 namespace {
+// A widget shown through a graphics scene, as the Library's book list is,
+// is a top-level widget of its own. It belongs to the reader when a view of
+// its scene does.
+bool partOf(const QWidget *reader, const QWidget *widget)
+{
+    if (widget == reader || reader->isAncestorOf(widget))
+        return true;
+    const auto *proxy = widget->graphicsProxyWidget();
+    if (!proxy || !proxy->scene())
+        return false;
+    for (const auto *view : proxy->scene()->views())
+        if (partOf(reader, view->window()))
+            return true;
+    return false;
+}
+
 bool nativeDialog(const QWidget *widget)
 {
     return qobject_cast<const QDialog *>(widget) || widget->inherits("ConfirmationDialog")
@@ -186,8 +205,7 @@ public:
             // PIN and USB windows must remain able to draw and respond.
             if (waking && !window->inherits("MainWindowView"))
                 continue;
-            if (window != reader && !reader->isAncestorOf(window) && window->isVisible()
-                && window->updatesEnabled()) {
+            if (!partOf(reader, window) && window->isVisible() && window->updatesEnabled()) {
                 paused.append(window);
                 window->setUpdatesEnabled(false);
             }

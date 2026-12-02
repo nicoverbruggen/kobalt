@@ -282,13 +282,17 @@ void LibrarySession::closed()
     stack->setCurrentWidget(start);
     if (auto done = std::exchange(afterClose, {})) {
         store.save();
-        hide();
+        uncoverNickel();
         done();
         return;
     }
     if (!asleep) {
         showFullScreen();
         raise();
+        // The Library showed again while the reader still held Nickel paused,
+        // and the reader resumed it when it closed. Hold Nickel again, or the
+        // next sleep shows Nickel's own screen before the sleep frame.
+        presentation->pauseBackground(false);
     }
     platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
 }
@@ -305,7 +309,7 @@ void LibrarySession::finish(std::function<void()> done)
     }
     if (controller.idle()) {
         store.save();
-        hide();
+        uncoverNickel();
         done();
         return;
     }
@@ -347,10 +351,16 @@ void LibrarySession::sleepViewReady()
     }
     if (!asleep || isHidden())
         return;
-    // As the reader does at sleep: hiding a top-level window submits the
-    // backing store under it at once, and Nickel's store still holds the
-    // screen from before sleep. Paint Nickel's sleep view into it first,
-    // with the refresh hook holding its flushes back, then uncover it.
+    uncoverNickel();
+}
+
+// As the reader does at sleep: hiding a top-level window submits the backing
+// store under it at once. Nickel's store holds what it showed when the Library
+// paused it, such as its sleep view after a wake. Paint Nickel's current
+// screen into it first, with the refresh hook holding its flushes back, then
+// uncover it.
+void LibrarySession::uncoverNickel()
+{
     platform::setReaderRefreshWindow(this);
     setProperty("reader_preparing_handoff", true);
     presentation->resumeAndRepaintBackground();
@@ -374,7 +384,7 @@ void LibrarySession::cancelWake()
     if (auto *window = controller.reading() ? controller.window() : nullptr)
         window->cancelWake();
     else if (asleep)
-        hide();
+        uncoverNickel();
 }
 
 void LibrarySession::wake()

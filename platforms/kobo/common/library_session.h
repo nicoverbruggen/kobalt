@@ -65,6 +65,8 @@ protected:
     void hideEvent(QHideEvent *event) override;
 
 private:
+    // Hides the Library after Nickel's window has repainted under it.
+    void uncoverNickel();
     standalone::ReaderController controller;
     library::Store store;
     QString root, openedKey;

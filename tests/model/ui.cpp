@@ -5426,6 +5426,28 @@ int main(int argc, char **argv)
         reader.resize(720, 1448);
         panel.open("Trevelyan", entry, QRect(100, 100, 40, 40));
         require(body->pages() == 1, "Narrow source footer must remain compact");
+        const auto capturePath = qEnvironmentVariable("KOBALT_DICTIONARY_CONTROLS_CAPTURE");
+        const auto *resize = panel.findChild<QWidget *>("dictionaryResize");
+        for (const bool expanded : { false, true }) {
+            reader.resize(expanded ? 1072 : 720, 1448);
+            panel.setCardMode(expanded, expanded);
+            const auto layout = expanded ? QStringLiteral("expanded") : QStringLiteral("narrow");
+            const QRect anchor(100, 100, 40, 40);
+            for (const bool downloaded : { false, true }) {
+                entry.dictionaryId = downloaded ? "downloaded:en-en" : "native";
+                entry.source = downloaded
+                        ? QString::fromUtf8("WordNet 3.0 · English Wiktionary")
+                        : QString::fromUtf8(
+                                  "<p>© Sample Dictionary Press. All rights reserved.</p>");
+                panel.open("Trevelyan", entry, anchor, false, 0, {}, reader.rect());
+                require(resize && resize->isVisible() == expanded,
+                        "Attribution fixture did not open in the expected dictionary layout");
+                require(body->pages() == 1, "Short dictionary attribution must fit on one page");
+                if (!capturePath.isEmpty())
+                    panel.grab().save(capturePath + "/" + layout
+                                      + (downloaded ? "-source.png" : "-copyright.png"));
+            }
+        }
         reader.resize(1072, 1448);
     }
     {

@@ -386,12 +386,12 @@ void DictionaryPanel::open(const QString &word, const DictionaryResult &result,
                       .arg(QTextDocumentFragment::fromHtml(result.source).toPlainText())
             : QString();
     if (!downloaded && !result.source.isEmpty())
-        html += QString("<hr><p style=\"font-family:'%1';font-size:%2px;color:%3;\">%4</p><p style=\"%5\">%6</p>")
-                        .arg(ui::chromeFont().family())
+        html += QString("<hr><div style=\"font-size:%1px;color:%2;\">"
+                        "<p style=\"font-family:'%3';margin-bottom:0;\">%4</p>%5</div>")
                         .arg(int(chrome::captionText))
-                        .arg(ui::noteColor(this).name())
-                        .arg(strings::get("dictionary_panel.source").toUpper().toHtmlEscaped(),
-                             note, result.source);
+                        .arg(ui::noteColor(this).name(), ui::chromeFont().family(),
+                             strings::get("dictionary_panel.source").toUpper().toHtmlEscaped(),
+                             result.source);
     definitionHtml = html;
     renderedHtml.clear();
     retainedTextPosition = -1;
@@ -623,12 +623,12 @@ void DictionaryPanel::updateDefinition()
 {
     QString html = definitionHtml;
     if (!sourceText.isEmpty()) {
-        const auto font = ui::interfaceFont(chrome::descriptionText);
+        const auto font = ui::interfaceFont(chrome::captionText);
         const auto source =
                 ui::elideInterfaceText(sourceText, font, qMax(1, width() - 2 * chrome::inset));
         html += QString("<hr><p style=\"font-family:'%1';font-size:%2px;color:%3;\">%4</p>")
                         .arg(font.family().toHtmlEscaped())
-                        .arg(int(chrome::descriptionText))
+                        .arg(font.pixelSize())
                         .arg(ui::noteColor(this).name(), source.toHtmlEscaped());
     }
     if (html == renderedHtml)

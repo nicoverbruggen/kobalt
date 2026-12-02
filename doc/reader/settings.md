@@ -9,11 +9,12 @@ System starts with System integration, which contains Open books automatically i
   - Clearing the checkbox restores standby without a warning. The setting affects standby while reading, not the sleep screen, closing a book, USB export or shutdown.
 
 - On Kobo, the System tab sits above About.
-  - Open books automatically in Kobalt uses the same preference as the device’s Reading settings. A change in either place appears when the other settings page opens. Turning it off keeps the current book open and uses the built-in reader for future library openings.
+  - Open books automatically in Kobalt uses the same preference as Open books in Kobalt in Manage Kobalt, in Nickel's More > Settings. A change in either place appears when the other settings page opens. Turning it off keeps the current book open and uses the built-in reader for future library openings.
   - Turning it off in Kobalt asks “Open books in the built-in reader by default?” The dialog explains that a long press offers Read with Kobalt. Cancel, or closing Settings without an answer, keeps it on.
-  - Turning it on, and the switch in Kobo's Reading settings, apply without a question. A failed save keeps the previous selection.
+  - Turning it on, and the switch in Nickel's settings, apply without a question. A failed save keeps the previous selection.
   - [Standalone Mode](library.md#kobo-standalone-mode) follows it and is off by default. Turning it on or off asks first. The confirmation says what changes and offers Restart now; the choice applies after the restart. Cancel, or closing Settings without an answer, keeps the current mode.
-  - While Standalone Mode is on, Open books automatically in Kobalt is disabled with a note, and Kobalt adds no switch to Nickel's Reading settings.
+  - Manage Kobalt in Nickel's More > Settings also has Standalone Mode, with the same confirmation in Nickel's own dialog.
+  - While Standalone Mode is on, Open books automatically in Kobalt is disabled with a note. Manage Kobalt greys out Open books in Kobalt with the same note.
 
 - Settings uses section headings within Display, Controls, Defaults, Styling and System. Defaults contains new-book choices, fallback fonts and Restore defaults. Styling contains text spacing, page breaks, book normalization and Book content. Dictionaries keeps its existing installed and available groups; About keeps its identity and version block.
 - Settings fills the screen below the top toolbar and covers the reading tab bar while open.

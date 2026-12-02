@@ -64,7 +64,7 @@ The library is the starting screen on Android and in the desktop app.
 
 ## Kobo Standalone Mode
 
-- Standalone Mode makes Kobalt a separate reader on Kobo and Tolino, with its own library, as KOReader is. It is off by default; see [Settings](settings.md) for turning it on.
+- Standalone Mode makes Kobalt a separate reader on Kobo and Tolino, with its own library, as KOReader is. It is off by default; see [Settings](settings.md) for turning it on. Manage Kobalt in Nickel's More > Settings also turns it on and off.
 
 - Nickel keeps its own books in this mode.
   - My Books opens every book in the built-in reader, and book menus have no Read with Kobalt.

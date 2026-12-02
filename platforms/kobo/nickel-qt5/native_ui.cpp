@@ -1,10 +1,7 @@
 #include "support/qt_compat.h"
 #include "platforms/kobo/common/native_symbol.h"
 #include "platforms/kobo/common/native_ui.h"
-#include "support/strings.h"
 #include "support/diagnostics.h"
-#include "platforms/kobo/common/publication_source.h"
-#include "native_labels.h"
 #include <QApplication>
 #include <QUrl>
 #include <QWidget>
@@ -21,12 +18,7 @@
 #include <QFont>
 #include <QGuiApplication>
 #include <QScreen>
-#include <QLabel>
 #include <QPointer>
-#include <QEvent>
-#include <QCheckBox>
-#include <QBoxLayout>
-#include <QFrame>
 #include <NickelHook.h>
 #include <QKeyEvent>
 #include <QLocale>
@@ -168,151 +160,6 @@ QString nativeReaderTime(QTime time)
         }
     }
     return text;
-}
-
-namespace {
-// Returns the index of the item in a box layout that holds the widget, at any depth.
-int itemIndex(QLayout *layout, const QWidget *widget)
-{
-    for (int i = 0; layout && i < layout->count(); ++i) {
-        auto *item = layout->itemAt(i);
-        if (item->widget() == widget || (item->widget() && item->widget()->isAncestorOf(widget)))
-            return i;
-        if (item->layout() && itemIndex(item->layout(), widget) >= 0)
-            return i;
-    }
-    return -1;
-}
-} // namespace
-
-void installNativeReaderSetting(QWidget *view, std::function<bool()> enabled,
-                                std::function<bool(bool)> save)
-{
-    if (view->findChild<QWidget *>("alternativeReader"))
-        return;
-    // Firmware 4 builds each Reading Settings row from a label and a
-    // TouchCheckBox. It has no SettingItemWithCheckBox, and its label classes
-    // export no constructor. TouchCheckBox requires 88 bytes on 4.46.23836.
-    auto *section = view->findChild<QWidget *>("newReadingProgressContainer");
-    auto *rows = section ? qobject_cast<QBoxLayout *>(section->layout()) : nullptr;
-    auto *referenceTitle = view->findChild<QLabel *>("newReadingProgressTitle");
-    auto *referenceLabel = view->findChild<QLabel *>("bookProgressBar");
-    auto *referenceCheck = view->findChild<QCheckBox *>("showBookProgressBar");
-    const auto construct = symbol<void (*)(void *, QWidget *)>("_ZN13TouchCheckBoxC1EP7QWidget");
-    diagnostic("native-settings-controls",
-               { { "rows", bool(rows) },
-                 { "title", bool(referenceTitle) },
-                 { "label", bool(referenceLabel) },
-                 { "checkbox", bool(referenceCheck) },
-                 { "constructor", bool(construct) },
-                 { "archive", native::publicationSource().available() } });
-    if (!rows || !referenceTitle || !referenceLabel || !referenceCheck || !construct
-        || !native::publicationSource().available()) {
-        nh_log("reader: native settings controls unavailable");
-        return;
-    }
-    void *storage = ::operator new(88);
-    construct(storage, section);
-    auto *check = qobject_cast<QCheckBox *>(static_cast<QObject *>(storage));
-    if (!check) {
-        delete static_cast<QObject *>(storage);
-        nh_log("reader: native settings controls unavailable");
-        return;
-    }
-    check->setObjectName("alternativeReaderEnabled");
-    check->setText(referenceCheck->text());
-    check->setFont(referenceCheck->font());
-    check->setSizePolicy(referenceCheck->sizePolicy());
-    check->setMinimumSize(referenceCheck->minimumSize());
-    check->setMaximumSize(referenceCheck->maximumSize());
-    check->setChecked(enabled());
-    auto *heading = new MetaDataHeaderLabel(section);
-    heading->setObjectName("alternativeReaderHeading");
-    heading->setText(strings::get("app.name").toUpper());
-    heading->setSizePolicy(referenceTitle->sizePolicy());
-    heading->setAlignment(referenceTitle->alignment());
-    auto *label = new RegularLabelVPadded(section);
-    label->setObjectName("alternativeReaderLabel");
-    label->setText(strings::get("native_ui.open_books_in_kobalt"));
-    label->setSizePolicy(referenceLabel->sizePolicy());
-    label->setAlignment(referenceLabel->alignment());
-    auto *row = new QWidget(section);
-    row->setObjectName("alternativeReader");
-    auto *rowLayout = new QHBoxLayout(row);
-    rowLayout->setContentsMargins(0, 0, 0, 0);
-    rowLayout->setSpacing(0);
-    rowLayout->addWidget(label, 1);
-    rowLayout->addWidget(check, 0, Qt::AlignVCenter);
-    auto *error = new QLabel(strings::get("native_ui.could_not_save_reader_preference"), section);
-    error->setObjectName("alternativeReaderError");
-    error->setFont(referenceLabel->font());
-    error->setWordWrap(true);
-    error->hide();
-    QObject::connect(check, &QCheckBox::toggled, row, [check, error, enabled, save](bool on) {
-        if (!save(on)) {
-            const kobalt::qt::SignalBlocker blocked(check);
-            check->setChecked(enabled());
-            error->show();
-        } else
-            error->hide();
-    });
-
-    // Nickel sets these fonts through rules for its own widget names. They
-    // resolve when the page is polished, so copy them when it is first shown.
-    class Fonts : public QObject
-    {
-    public:
-        Fonts(QObject *parent, std::function<void()> apply)
-            : QObject(parent), apply(std::move(apply))
-        {
-        }
-
-        bool eventFilter(QObject *, QEvent *event) override
-        {
-            if (event->type() == QEvent::Show || event->type() == QEvent::Polish)
-                apply();
-            return false;
-        }
-
-    private:
-        std::function<void()> apply;
-    };
-
-    const QPointer<QLabel> title = referenceTitle, text = referenceLabel;
-    const QPointer<QCheckBox> box = referenceCheck;
-    view->installEventFilter(new Fonts(row, [=] {
-        const kobalt::qt::SignalBlocker blocked(check);
-        check->setChecked(enabled());
-        error->hide();
-        if (!title || !text || !box)
-            return;
-        heading->setFont(title->font());
-        label->setFont(text->font());
-        check->setFont(box->font());
-        label->setMinimumHeight(text->height());
-        heading->setFixedHeight(title->height());
-        // Nickel's stylesheet sets these when it polishes its own labels. The
-        // class rules give Kobalt's labels the same padding; add padding only
-        // where a rule for a widget name gave Nickel's label more.
-        heading->setIndent(title->indent());
-        label->setIndent(text->indent());
-        heading->setAlignment(title->alignment());
-        label->setAlignment(text->alignment());
-        const auto indent = [](QLabel *own, const QLabel *reference) {
-            const int wanted = reference->contentsRect().left();
-            if (own->styleSheet().isEmpty() && own->contentsRect().left() != wanted)
-                own->setStyleSheet(QString("padding-left:%1px;").arg(wanted));
-        };
-        indent(heading, title);
-        indent(label, text);
-    }));
-    // Place the Kobalt group above Nickel's first group, as on firmware 5.
-    const int first = qMax(0, itemIndex(rows, referenceTitle));
-    rows->insertWidget(first, heading);
-    rows->insertWidget(first + 1, row);
-    rows->insertWidget(first + 2, error);
-    diagnostic("native-settings-inserted");
-    nh_log("reader: inserted Kobalt setting");
 }
 
 QFont nativeReaderUiFont()

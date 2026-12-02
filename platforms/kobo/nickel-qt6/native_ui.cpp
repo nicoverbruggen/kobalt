@@ -15,16 +15,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <QFont>
-#include <QFrame>
 #include <NickelHook.h>
-#include <QBoxLayout>
-#include <QCheckBox>
-#include <QLabel>
 #include <QKeyEvent>
 #include <QEvent>
 #include <utility>
 #include <QLocale>
-#include <QMetaType>
 #include <QSettings>
 #include <QTime>
 #include <QCoreApplication>
@@ -33,21 +28,6 @@
 #include <dlfcn.h>
 
 namespace kobalt {
-namespace {
-QWidget *nativeWidget(const char *typeSymbol, QWidget *parent)
-{
-    const auto *interface = symbol<const QtPrivate::QMetaTypeInterface *>(typeSymbol);
-    if (!interface)
-        return nullptr;
-    const QMetaType type(interface);
-    auto *widget = static_cast<QWidget *>(type.create());
-    if (widget)
-        widget->setParent(parent);
-    return widget;
-}
-
-} // namespace
-
 QStringList nativeReaderFontFamilies()
 {
     if (!qApp || QThread::currentThread() != qApp->thread())
@@ -183,93 +163,6 @@ QString nativeReaderTime(QTime time)
         }
     }
     return text;
-}
-
-void installNativeReaderSetting(QWidget *view, std::function<bool()> enabled,
-                                std::function<bool(bool)> save)
-{
-    auto *section = view->findChild<QWidget *>("newReadingProgressContainer");
-    auto *rows = section ? qobject_cast<QBoxLayout *>(section->layout()) : nullptr;
-    auto *reference = view->findChild<QWidget *>("showBookProgressBar");
-    auto *referenceCheck = reference ? reference->findChild<QCheckBox *>() : nullptr;
-    const auto setLabel =
-            symbol<void (*)(void *, const QString &)>("_ZN15SettingItemBase8setLabelERK7QString");
-    const auto setText = symbol<void (*)(void *, const QString &)>(
-            "_ZN23SettingItemWithCheckBox7setTextERK7QString");
-    const auto setChecked =
-            symbol<void (*)(void *, bool)>("_ZN23SettingItemWithCheckBox10setCheckedEb");
-    if (!rows || !referenceCheck || !setLabel || !setText || !setChecked)
-        return;
-    auto *heading = qobject_cast<QLabel *>(nativeWidget(
-            "_ZN9QtPrivate25QMetaTypeInterfaceWrapperI19MetaDataHeaderLabelE8metaTypeE", section));
-    auto *row = nativeWidget(
-            "_ZN9QtPrivate25QMetaTypeInterfaceWrapperI23SettingItemWithCheckBoxE8metaTypeE",
-            section);
-    auto *check = row ? row->findChild<QCheckBox *>() : nullptr;
-    if (!heading || !check) {
-        delete heading;
-        delete row;
-        nh_log("reader: native settings controls unavailable");
-        return;
-    }
-    heading->setObjectName("alternativeReaderHeading");
-    heading->setText(strings::get("app.name"));
-    row->setObjectName("alternativeReader");
-    check->setObjectName("alternativeReaderEnabled");
-    for (const auto &name : reference->dynamicPropertyNames())
-        row->setProperty(name.constData(), reference->property(name.constData()));
-    row->setSizePolicy(reference->sizePolicy());
-    row->setMinimumSize(reference->minimumSize());
-    row->setMaximumSize(reference->maximumSize());
-    row->setContentsMargins(reference->contentsMargins());
-    setLabel(row, strings::get("native_ui.open_books_in_kobalt"));
-    setText(row, referenceCheck->text());
-    setChecked(row, enabled());
-    auto *error = new QLabel(strings::get("native_ui.could_not_save_reader_preference"), section);
-    error->setObjectName("alternativeReaderError");
-    error->setWordWrap(true);
-    error->hide();
-    QObject::connect(check, &QCheckBox::toggled, row, [check, error, enabled, save](bool on) {
-        if (!save(on)) {
-            const kobalt::qt::SignalBlocker blocked(check);
-            check->setChecked(enabled());
-            error->show();
-        } else
-            error->hide();
-    });
-
-    class SelectionState final : public QObject
-    {
-    public:
-        SelectionState(QObject *parent, std::function<void()> refresh)
-            : QObject(parent), refresh(std::move(refresh))
-        {
-        }
-
-        bool eventFilter(QObject *, QEvent *event) override
-        {
-            if (event->type() == QEvent::Show)
-                refresh();
-            return false;
-        }
-
-    private:
-        std::function<void()> refresh;
-    };
-
-    view->installEventFilter(new SelectionState(row, [=] {
-        const kobalt::qt::SignalBlocker blocked(check);
-        check->setChecked(enabled());
-        error->hide();
-    }));
-    auto *divider = new QFrame(section);
-    divider->setFixedHeight(1);
-    divider->setStyleSheet("background:#999;");
-    rows->insertWidget(0, heading);
-    rows->insertWidget(1, row);
-    rows->insertWidget(2, error);
-    rows->insertWidget(3, divider);
-    nh_log("reader: inserted Kobalt setting");
 }
 
 QFont nativeReaderUiFont()

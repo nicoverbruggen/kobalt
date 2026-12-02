@@ -24,6 +24,26 @@ namespace kobalt {
 namespace standalone {
 void (*nativeMainNavView)(QWidget *, QWidget *) = nullptr;
 
+SystemFonts systemFonts(const QString &nativeFamily)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    const auto families = QFontDatabase::families();
+#else
+    const auto families = QFontDatabase().families();
+#endif
+    if (nativeFamily.compare(QLatin1String("Bariol"), Qt::CaseInsensitive) == 0)
+        return { nativeFamily, nativeFamily };
+    const auto pick = [&families](const char *modern, const char *legacy, const char *fallback) {
+        if (families.contains(QLatin1String(modern), Qt::CaseInsensitive))
+            return QString::fromLatin1(modern);
+        if (families.contains(QLatin1String(legacy), Qt::CaseInsensitive))
+            return QString::fromLatin1(legacy);
+        return QString::fromLatin1(fallback);
+    };
+    return { pick("Rakuten Serif", "Georgia", "DefaultSerif"),
+             pick("Rakuten Sans", "Avenir Next", "DefaultSansSerif") };
+}
+
 namespace {
 struct NavApi
 {
@@ -44,34 +64,6 @@ const NavApi &navApi()
 {
     static const NavApi api;
     return api;
-}
-
-// Nickel's UI families: Rakuten fonts on current Kobo firmware, Georgia and
-// Avenir Next on older firmware, and Bariol alone on Tolino. The stock label
-// font tells Tolino apart, because Tolino also ships the Rakuten fonts.
-struct SystemFonts
-{
-    QString serif, sans;
-};
-
-SystemFonts systemFonts(const QString &nativeFamily)
-{
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    const auto families = QFontDatabase::families();
-#else
-    const auto families = QFontDatabase().families();
-#endif
-    if (nativeFamily.compare(QLatin1String("Bariol"), Qt::CaseInsensitive) == 0)
-        return { nativeFamily, nativeFamily };
-    const auto pick = [&families](const char *modern, const char *legacy, const char *fallback) {
-        if (families.contains(QLatin1String(modern), Qt::CaseInsensitive))
-            return QString::fromLatin1(modern);
-        if (families.contains(QLatin1String(legacy), Qt::CaseInsensitive))
-            return QString::fromLatin1(legacy);
-        return QString::fromLatin1(fallback);
-    };
-    return { pick("Rakuten Serif", "Georgia", "DefaultSerif"),
-             pick("Rakuten Sans", "Avenir Next", "DefaultSansSerif") };
 }
 
 // Sizes are designed at 300 dpi. Nickel ships its navigation icons 42

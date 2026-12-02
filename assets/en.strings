@@ -712,6 +712,16 @@
 "native_ui.missing_assets_title" = "Kobalt can't start";
 "native_ui.could_not_save_reader_preference" = "Could not save reader preference.";
 "native_ui.open_books_in_kobalt" = "Open books in Kobalt";
+"native_ui.manage_kobalt" = "Manage Kobalt";
+"native_ui.standalone_mode_note" = "Kobalt keeps its own progress, highlights and statistics in both modes. Your device restarts to apply a change.";
+"native_ui.standalone_off" = "Off";
+"native_ui.standalone_on" = "On";
+"native_ui.standalone_row_my_books" = "Can open books from My Books";
+"native_ui.standalone_row_progress" = "Progress in My Books";
+"native_ui.standalone_row_activity" = "Reading time in Activity";
+"native_ui.yes" = "Yes";
+"native_ui.no" = "No";
+"native_ui.build" = "Build";
 "native_ui.read_with_kobalt" = "Read with Kobalt";
 "native_ui.read_with_nickel" = "Read with Nickel";
 

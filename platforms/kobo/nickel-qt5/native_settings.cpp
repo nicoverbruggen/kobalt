@@ -2,6 +2,7 @@
 #include <QApplication>
 #include <QEvent>
 #include <QWidget>
+#include <cstring>
 #include <utility>
 
 namespace kobalt::nickel_qt5 {
@@ -16,7 +17,8 @@ public:
 
     void inspect(QWidget *view)
     {
-        if (view->inherits("N3SettingsReadingView"))
+        // The list itself; Nickel's settings pages are other classes.
+        if (std::strcmp(view->metaObject()->className(), "N3SettingsView") == 0)
             install(view);
     }
 
@@ -34,7 +36,7 @@ private:
 };
 } // namespace
 
-void watchReadingSettings(QObject *owner, std::function<void(QWidget *)> install)
+void watchSettings(QObject *owner, std::function<void(QWidget *)> install)
 {
     auto *pages = new SettingsPages(owner, std::move(install));
     qApp->installEventFilter(pages);

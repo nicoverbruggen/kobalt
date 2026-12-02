@@ -70,8 +70,6 @@ bool nativePageButtonsRotated();
 // book, and anything that changes the setting itself, forgets the kept value.
 bool nativeInvertedPageButtons();
 void forgetNativeInvertedPageButtons();
-void installNativeReaderSetting(QWidget *view, std::function<bool()> enabled,
-                                std::function<bool(bool)> save);
 // GUI thread only. Use the firmware font alias used by native navigation and clock controls.
 QFont nativeReaderUiFont();
 } // namespace kobalt

@@ -95,6 +95,7 @@ set(kobo_tile_cover_test_sources "${kobo_pewter}/tile_cover.cpp")
 set(kobo_event_history_test_sources "${kobo_pewter}/event_history.cpp")
 set(kobo_radios_test_sources "${kobo_pewter}/radios.cpp")
 set(kobo_standalone_tab_test_sources "${kobo_pewter}/standalone_tab.cpp")
+set(kobo_settings_screen_test_sources "${kobo_pewter}/settings_screen.cpp")
 set(kobo_custom_pins_test_sources "${KOBALT_ROOT}/tests/model/custom_pins.cpp")
 set(kobo_custom_pins_test_definitions
     KOBALT_TEST_CUSTOM_PIN_SVG=\"${KOBALT_ROOT}/tests/fixtures/custom-pins/cat.svg\")
@@ -106,8 +107,8 @@ if(KOBALT_QT_MAJOR EQUAL 5)
 endif()
 set(kobo_test_sources ${kobo_wifi_idle_test_sources} ${kobo_progress_test_sources} ${kobo_keyboard_test_sources}
     ${kobo_native_ui_test_sources} ${kobo_tile_cover_test_sources} ${kobo_event_history_test_sources}
-    ${kobo_radios_test_sources} ${kobo_standalone_tab_test_sources} ${kobo_custom_pins_test_sources}
-    ${kobo_save_wait_test_sources})
+    ${kobo_radios_test_sources} ${kobo_standalone_tab_test_sources} ${kobo_settings_screen_test_sources}
+    ${kobo_custom_pins_test_sources} ${kobo_save_wait_test_sources})
 # The Qt5 refresh test fakes the display driver call itself. It compiles its
 # own copy of two adapter sources and does not use pewter's Nickel.
 set(kobo_sdk_test_sources "")

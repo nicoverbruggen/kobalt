@@ -23,6 +23,7 @@
 #include "platforms/kobo/common/reader_coordinator.h"
 #include "platforms/kobo/common/address_hook.h"
 #include "platforms/kobo/common/standalone_entry.h"
+#include "platforms/kobo/common/kobalt_settings.h"
 #include <NickelHook.h>
 #include <QApplication>
 #include <QDir>
@@ -239,10 +240,9 @@ extern "C" __attribute__((visibility("default"))) void kobalt_settings_construct
                                                                                    QWidget *parent)
 {
     settingsConstructor(view, parent);
-    // In Standalone Mode, Nickel always opens its own books.
-    if (!settingsReady || kobalt::standalone::enabled())
+    if (!settingsReady)
         return;
-    kobalt::installNativeReaderSetting(view, alternativeEnabled, setAlternativeFromNickel);
+    kobalt::nickel::installKobaltSettings(view, { alternativeEnabled, setAlternativeFromNickel });
 }
 #ifdef KOBALT_READER_HARDWARE
 #  ifdef KOBALT_READER_TEMPORARY

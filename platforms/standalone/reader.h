@@ -16,9 +16,14 @@ class ReaderController : public QObject
 {
     Q_OBJECT
 public:
+    // `rotate` and the optional sensor, ownership and permission functions
+    // are those of ReaderOrientation. Kobo passes its own, as for Nickel books.
     ReaderController(storage::Paths paths, EngineFontInputs fonts, QString placeholder,
                      std::function<ReaderHostServices()> services,
-                     std::function<void(Qt::ScreenOrientation)> rotate, QObject *parent = nullptr);
+                     std::function<void(Qt::ScreenOrientation)> rotate,
+                     QOrientationSensor *sensor = nullptr,
+                     std::function<void(bool)> rotationOwnership = {},
+                     std::function<bool()> nativeRotationAllowed = {}, QObject *parent = nullptr);
     ~ReaderController() override;
     // An opening may show a saved passage when the book becomes ready.
     void open(const QString &path, QSize pixels, QString sourceKey = {},

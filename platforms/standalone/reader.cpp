@@ -44,13 +44,16 @@ ReaderController::ReaderController(storage::Paths paths, EngineFontInputs fonts,
                                    QString placeholder,
                                    std::function<ReaderHostServices()> services,
                                    std::function<void(Qt::ScreenOrientation)> rotate,
-                                   QObject *parent)
+                                   QOrientationSensor *sensor,
+                                   std::function<void(bool)> rotationOwnership,
+                                   std::function<bool()> nativeRotationAllowed, QObject *parent)
     : QObject(parent),
       paths(std::move(paths)),
       fonts(std::move(fonts)),
       placeholder(std::move(placeholder)),
       services(std::move(services)),
-      orientation(nullptr, std::move(rotate))
+      orientation(sensor, std::move(rotate), std::move(rotationOwnership),
+                  std::move(nativeRotationAllowed))
 {
     prepareProfile();
 }

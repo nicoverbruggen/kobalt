@@ -4,6 +4,8 @@
 #include "app/library/library_view.h"
 #include "book_protection.h"
 #include "local_book_path.h"
+#include "native_lifecycle.h"
+#include "orientation.h"
 #include "window_presentation.h"
 #include "platform/api/display_refresh.h"
 #include "support/diagnostics.h"
@@ -84,8 +86,9 @@ std::shared_ptr<library::LocalSource> bookSource()
 LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QString placeholder,
                                std::function<ReaderHostServices()> services, QString root)
     : QWidget(nullptr, Qt::FramelessWindowHint),
-      controller(paths, std::move(fonts), std::move(placeholder), services,
-                 [](Qt::ScreenOrientation) { }),
+      // A book rotates as a book opened from Nickel does.
+      controller(paths, std::move(fonts), std::move(placeholder), services, turnReaderScreen,
+                 nativeOrientationSensor(), ownReaderRotation, NativeLifecycle::pinScreenActive),
       store(paths.directory, bookSource()),
       root(QFileInfo(root).absoluteFilePath())
 {

@@ -316,9 +316,10 @@ set(moc_sources ${qt5_cxx_sources} ${qt6_cxx_sources} ${qt5_test_sources} ${qt6_
     ${kobo_eval_sources})
 list(REMOVE_DUPLICATES moc_sources)
 foreach(source IN LISTS moc_sources)
-    file(STRINGS "${source}" lines REGEX "^#include \"([^\"]+\\.moc|moc_[^\"]+\\.cpp)\"")
+    # Conditional includes are indented after the hash, as in "#  include".
+    file(STRINGS "${source}" lines REGEX "^# *include \"([^\"]+\\.moc|moc_[^\"]+\\.cpp)\"")
     foreach(line IN LISTS lines)
-        string(REGEX REPLACE "^#include \"([^\"]+)\".*" "\\1" name "${line}")
+        string(REGEX REPLACE "^# *include \"([^\"]+)\".*" "\\1" name "${line}")
         if(NOT EXISTS "${moc}/${name}")
             file(WRITE "${moc}/${name}" "")
         endif()

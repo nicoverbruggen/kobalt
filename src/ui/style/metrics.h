@@ -373,6 +373,9 @@ inline constexpr Px cardWidth{ 760 }, height{ 144 }, sideClearance{ 32 };
 inline constexpr PxMargins cardMargins{ 32, 28, 32, 28 };
 inline constexpr Px cardGap{ 20 }, headingGap{ 12 };
 inline constexpr Px progressHeight{ 32 };
+// Modal titles and descriptions are larger than Settings rows, so a dialog
+// reads as its own text rather than as a row.
+inline constexpr TextPx titleText{ 34 }, descriptionText{ 28 };
 
 inline QRect centered(const QSize &size)
 {

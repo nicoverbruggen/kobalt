@@ -50,8 +50,8 @@ PopupCard::Heading PopupCard::heading(const QString &text, const QString &descri
         result->setBalancedWrapping(true);
         result->setAlignment(Qt::AlignCenter);
         readerStyle(result,
-                    styles::font(bold ? int(metrics::chrome::labelText)
-                                      : int(metrics::chrome::descriptionText),
+                    styles::font(bold ? int(metrics::notice::titleText)
+                                      : int(metrics::notice::descriptionText),
                                  bold));
         rows->addWidget(result);
         return result;

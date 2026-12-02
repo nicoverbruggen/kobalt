@@ -202,7 +202,7 @@ Kobalt talks to the KOSync server over HTTPS with the standard KOSync protocol:
 - To read the server's position, it sends `GET /syncs/progress/{document}`.
 - To save its own position, it sends `PUT /syncs/progress` with five values:
   - `document`: the book's identifier. By default this is an MD5 hash of parts of the file. With filename matching, it is the MD5 hash of the file name.
-  - `progress`: the position in the book.
+  - `progress`: the position in the book, as a CREngine XPointer. For an EPUB book it starts with `/body/DocFragment[N]/body/`. See [Progress sync](reader/sync.md#document-matching-and-metadata).
   - `percentage`: how far into the book, from 0 to 1.
   - `device`: the device name, for example "Kobo Libra Colour (Kobalt)".
   - `device_id`: a random identifier for this installation.

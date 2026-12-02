@@ -8864,7 +8864,7 @@ private slots:
             QVERIFY(queued.isEmpty());
             return;
         }
-        QCOMPARE(queued.value("progress").toString(), position);
+        QCOMPARE(queued.value("progress").toString(), kosync::uploadPosition(position));
         QCOMPARE(persisted, position);
         QCOMPARE(queued.value("percentage").toDouble(-1), percentage);
         QCOMPARE(queued.value("account_path").toString(), paths.syncAccount());

@@ -352,6 +352,21 @@ bool parseProgress(const QJsonObject &object, Progress *progress)
     return true;
 }
 
+QString uploadPosition(const QString &position)
+{
+    static const QRegularExpression body(
+            QStringLiteral("^/body\\[1\\]/DocFragment(\\[\\d+\\])/body\\[1\\](?=[/.]|$)"));
+    return QString(position).replace(body, QStringLiteral("/body/DocFragment\\1/body"));
+}
+
+bool samePosition(const QString &a, const QString &b)
+{
+    if (a == b)
+        return true;
+    static const QString first = QStringLiteral("[1]");
+    return QString(a).remove(first) == QString(b).remove(first);
+}
+
 Reconciler::Action Reconciler::observe(const Progress &remote, const QString &position,
                                        const QString &deviceId)
 {
@@ -362,13 +377,13 @@ Reconciler::Action Reconciler::observe(const Progress &remote, const QString &po
                 || remote.deviceId != observed_.deviceId
                 || remote.timestamp != observed_.timestamp);
     observed_ = remote;
-    if (changed && remote.deviceId != deviceId && remote.position != position) {
+    if (changed && remote.deviceId != deviceId && !samePosition(remote.position, position)) {
         pending_ = remote;
         return Action::Choose;
     }
     if (!remote.found)
         uploaded_.clear();
-    else if (remote.position == position)
+    else if (samePosition(remote.position, position))
         uploaded_ = position;
     return position.isEmpty() || position == uploaded_ ? Action::Current : Action::Upload;
 }
@@ -379,7 +394,8 @@ QJsonObject Reconciler::deferredBaseline() const
                         { "position", observed_.position },
                         { "device_id", observed_.deviceId },
                         { "timestamp", double(observed_.timestamp) },
-                        { "uploaded", uploaded_ },
+                        // The Android job compares this with what the server holds.
+                        { "uploaded", uploadPosition(uploaded_) },
                         { "pending", pending() } });
 }
 
@@ -1286,7 +1302,7 @@ void Client::push(const QByteArray &document, const Progress &progress, const Me
     }
     QJsonObject object;
     object["document"] = QString::fromLatin1(document);
-    object["progress"] = progress.position;
+    object["progress"] = uploadPosition(progress.position);
     object["percentage"] = progress.percentage;
     object["device"] = deviceName();
     object["device_id"] = deviceId_;

@@ -156,7 +156,7 @@ void Reader::checkpoint()
             cancelKosync();
             auto job = kosyncClient->deferredAccount();
             job["document"] = QString::fromLatin1(kosyncDocument());
-            job["progress"] = session->state().value("position").toString();
+            job["progress"] = kosync::uploadPosition(session->state().value("position").toString());
             job["percentage"] = kosyncPercentage();
             job["baseline"] = syncCoordinator->deferredBaseline();
             job["device"] = kosyncClient->deviceName();

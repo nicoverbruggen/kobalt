@@ -938,6 +938,41 @@ int main(int argc, char **argv)
         require(sync.observe(remote, "later-local", "this-device") == Action::Upload,
                 "a completed older upload does not hide a later page turn");
     }
+    {
+        // CrossPoint finds the chapter only after /body/DocFragment[N]/body/.
+        const QString blaze = "/body[1]/DocFragment[2]/body[1]/div[1]/p[11]/text()[1].4";
+        const QString sent = "/body/DocFragment[2]/body/div[1]/p[11]/text()[1].4";
+        require(kosync::uploadPosition(blaze) == sent && kosync::uploadPosition(sent) == sent
+                        && kosync::samePosition(blaze, sent),
+                "an upload drops [1] from both bodies and keeps the place");
+        require(kosync::uploadPosition("/body[1]/DocFragment[3]/body[1].0")
+                                == "/body/DocFragment[3]/body.0"
+                        && kosync::uploadPosition("/body[1]/p[1]/text().0")
+                                == "/body[1]/p[1]/text().0"
+                        && kosync::uploadPosition("/body[1]/DocFragment[2]/body[10]/p")
+                                == "/body[1]/DocFragment[2]/body[10]/p",
+                "an upload rewrites only the root and fragment bodies of an EPUB position");
+        // The Android job checks that the server still holds what this device uploaded.
+        kosync::Reconciler sync;
+        sync.uploaded(blaze);
+        require(sync.deferredBaseline().value("uploaded").toString() == sent,
+                "the deferred baseline names the uploaded form");
+    }
+    {
+        // Another device can write [1] on every first sibling for the place Kobalt sends without it.
+        using Action = kosync::Reconciler::Action;
+        const QString sent = "/body/DocFragment[2]/body/div/p[11]/text().4";
+        const QString blaze = "/body/DocFragment[2]/body[1]/div[1]/p[11]/text()[1].4";
+        require(kosync::samePosition(sent, blaze)
+                        && !kosync::samePosition(sent,
+                                                 "/body/DocFragment[2]/body/div/p[1]/text().4")
+                        && !kosync::samePosition("/body/p[1]", "/body/p[11]"),
+                "a position with [1] on first siblings names the same place, and no other");
+        kosync::Reconciler sync;
+        const kosync::Progress remote{ blaze, "Kobalt", "other-device", 0.5, 100, true };
+        require(sync.observe(remote, sent, "this-device") == Action::Current && !sync.pending(),
+                "the same place in the other form does not ask for a choice or upload");
+    }
     QTemporaryDir directory;
     require(directory.isValid(), "create profile");
     initializeDiagnostics(directory.path() + "/diagnostics");
@@ -1368,6 +1403,17 @@ int main(int argc, char **argv)
                     && received.deviceId == "other",
             "KOReader progress parses without changing its XPointer");
     network.response = "{\"document\":\"" + digest + "\",\"timestamp\":124}";
+    auto blaze = received;
+    blaze.position = "/body[1]/DocFragment[2]/body[1]/p[3]/text()[1].0";
+    client.push(digest, blaze, {}, done);
+    wait(client);
+    require(error.isEmpty()
+                    && QJsonDocument::fromJson(network.payload)
+                                    .object()
+                                    .value("progress")
+                                    .toString()
+                            == "/body/DocFragment[2]/body/p[3]/text()[1].0",
+            "an upload sends both bodies without [1]");
     client.push(digest, received, {}, done);
     wait(client);
     const auto payload = QJsonDocument::fromJson(network.payload).object();

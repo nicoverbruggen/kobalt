@@ -153,7 +153,9 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
         QCoreApplication::sendPostedEvents(window, QEvent::UpdateLater);
         // Qt posts the frame request to the top-level window: Nickel's.
         QCoreApplication::sendPostedEvents(window->window(), QEvent::UpdateRequest);
-        window->checkpoint();
+        // No checkpoint here, unlike desktop and Kindle: the book takes input
+        // now, and the main thread must not write storage then. The reader
+        // saves at the usual moments, as for a Nickel book.
         if (asleep) {
             window->sleepReader();
             window->sleepViewReady();

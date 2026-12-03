@@ -2135,7 +2135,8 @@ void ReaderCoordinator::openLibrary()
     source.page = [this] { return library ? library->screen() : QImage(); };
     source.open = [this] { return bool(library); };
     homeSleep->setLibrarySource(std::move(source));
-    // Nickel's own reader never opens in this mode, so the Library's book owns standby.
+    // Kobalt's reader never opens Nickel's books in this mode, so the
+    // Library's book owns standby.
     lifecycle->beforeStandby = [this] {
         auto *reader = library && library->reading() ? library->reader() : nullptr;
         return !reader || reader->flushBeforeStandby();

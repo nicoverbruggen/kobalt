@@ -69,8 +69,10 @@ Reader::~Reader()
     // callbacks now; removing this Reader's own event filters does not stop them.
     if (appearancePreview)
         appearancePreview->followPanel(nullptr, {});
-    if (general)
+    if (general) {
         general->stylingHidden = {};
+        general->hidden = {};
+    }
     cancelStylingSamples();
     if (kosyncClient && !releasingForUsb)
         kosyncClient->persistSyncTime();

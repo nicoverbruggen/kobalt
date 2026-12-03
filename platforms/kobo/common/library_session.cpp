@@ -243,7 +243,9 @@ LibrarySession::~LibrarySession()
 
 void LibrarySession::openBook(const QString &path, const QString &position)
 {
-    if (!controller.idle() || afterClose)
+    // While a closed book drains, the Library already shows, and the
+    // controller opens the chosen book once the drain ends.
+    if ((!controller.idle() && !returnedEarly) || afterClose)
         return;
     const auto absolute = QFileInfo(path).absoluteFilePath();
     if (!store.index().books.contains(absolute))

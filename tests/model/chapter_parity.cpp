@@ -1254,10 +1254,15 @@ Action sessionLists()
                 for (int page = 1; page <= 3; ++page)
                     readingBook.pace().observe(page, true);
                 readingClock = ReadingPace::minimumMilliseconds;
-                const auto estimates = readingBook.estimates();
+                // The whole volume uses pages. The main text uses its word
+                // range instead, so it only needs an estimate here.
+                const auto estimates = readingBook.estimates(true);
                 require(estimates.bookMilliseconds
                                 == readingClock * (session.bookPages() - session.bookPage()) / 3,
                         "Fallback time left still uses slice-local pages");
+                require(!session.hasMainTextBoundary()
+                                || readingBook.estimates().bookMilliseconds > 0,
+                        "Fallback time left has no main-text estimate");
                 if (session.state().contains("book_fraction"))
                     require(layout() != oldKey,
                             "Fast chapter jump retained the old list cache key");

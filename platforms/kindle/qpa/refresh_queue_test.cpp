@@ -170,18 +170,27 @@ int main(int argc, char **argv)
         queue.stop();
         check(calls == 3, "Unexpected retry count");
     }
-    {
+    for (bool invalidate : { false, true }) {
+        QSemaphore entered, release;
         std::atomic<unsigned> calls{ 0 };
         RefreshQueue queue([&](const RefreshFrame &) {
-            ++calls;
+            if (++calls == 1) {
+                entered.release();
+                release.tryAcquire(1, 3000);
+            }
             return RefreshResult{ false, true, QStringLiteral("uncertain completion") };
         });
         bool failed = false;
         QObject::connect(&queue, &RefreshQueue::failed, &app,
                          [&](const QString &) { failed = true; });
         check(queue.enqueue(frame(1, queue.epoch(), 10)), "Fatal test frame rejected");
+        check(wait([&] { return entered.tryAcquire(); }), "Fatal test driver did not start");
+        if (invalidate)
+            queue.invalidate();
+        check(queue.enqueue(frame(2, queue.epoch(), 20)), "Pending frame rejected");
+        release.release();
         check(wait([&] { return failed; }), "Fatal driver failure not reported");
-        check(!queue.enqueue(frame(2, queue.epoch(), 20)) && calls == 1,
+        check(!queue.enqueue(frame(3, queue.epoch(), 20)) && calls == 1,
               "Queue continued after fatal failure");
     }
     {

@@ -38,7 +38,9 @@ static void *events(void *unused)
 void *LipcOpenEx(const char *name, int *error)
 {
     *error = 17;
-    if (strcmp(name, "com.lab126.kaf") || getenv("FAKE_DUPLICATE"))
+    const int stock_running = getenv("FAKE_STOCK_RUNNING") != NULL;
+    if (strcmp(name, stock_running ? "com.lab126.kobalt.power" : "com.lab126.kaf")
+        || getenv("FAKE_DUPLICATE"))
         return NULL;
     *error = 0;
     if (pthread_create(&worker, NULL, events, NULL))
@@ -57,6 +59,8 @@ void LipcClose(void *handle)
 int LipcRegisterIntProperty(void *handle, const char *name, PropertyCallback get,
                             PropertyCallback set, void *data)
 {
+    if (getenv("FAKE_STOCK_RUNNING"))
+        return 17;
     int value = 0;
     return strcmp(name, "frameworkStarted") || set || !get || get(handle, name, &value, data)
             || value != 1;

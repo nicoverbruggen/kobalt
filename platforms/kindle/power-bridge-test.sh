@@ -15,6 +15,9 @@ export LD_LIBRARY_PATH="$scratch"
 [[ $(grep -c '^readyToSuspend$' "$scratch/output") == 3 ]]
 grep -q '^ready$' "$scratch/output"
 grep -q '^closed$' "$scratch/errors"
+{ sleep 0.2; } | timeout --kill-after=1s 3s env KOBALT_KINDLE_DISPLAY_PROFILE=colorsoft300 FAKE_STOCK_RUNNING=1 "$scratch/bridge" >"$scratch/output" 2>"$scratch/errors"
+grep -q '^ready$' "$scratch/output"
+grep -q '^outOfScreenSaver$' "$scratch/output"
 for failure in FAKE_DUPLICATE FAKE_SUBSCRIBE_FAIL; do
     result=0
     timeout --kill-after=1s 3s env "$failure=1" "$scratch/bridge" </dev/null >"$scratch/output" 2>"$scratch/errors" || result=$?

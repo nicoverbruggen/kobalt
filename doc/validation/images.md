@@ -8,6 +8,6 @@ Run `ctest --preset mac -R '^engine.reader$'` for the bundled image decoders and
 
 The reader test checks reduced JPEG decoding for baseline and progressive images, including images with incomplete MCU rows. It compares smooth PNG downscaling with the full-image filter pixel for pixel for both ordinary and interlaced images with transparency.
 
-`engine.image-proportions` includes both figures from [GitHub #87](https://github.com/nicoverbruggen/kobalt/discussions/87) and a portrait cover that uses `object-fit: contain` in a landscape box. Set `KOBALT_TEST_IMAGE_PROPORTIONS_CAPTURE_DIR` to keep its rendered fixture pages, and run it alone with `ctest --preset mac -R '^engine.image-proportions$'`.
+`engine.image-proportions` includes two figures with explicit dimensions and a 95% width limit and a portrait cover that uses `object-fit: contain` in a landscape box. Set `KOBALT_TEST_IMAGE_PROPORTIONS_CAPTURE_DIR` to keep its rendered fixture pages, and run it alone with `ctest --preset mac -R '^engine.image-proportions$'`.
 
 SVG images are rendered at their source dimensions in this prototype. These checks do not establish physical touch-driver behavior, pan refresh quality or memory use on Kobo and Android. Physical Kobo rendering and the original reported EPUB need separate validation.

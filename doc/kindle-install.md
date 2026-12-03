@@ -2,16 +2,15 @@
 
 This is an experimental reader for jailbroken Kindles. Keep a backup of your books and Kobalt profile. This ZIP does not install a jailbreak, launcher or firmware update.
 
-The launcher accepts these models. Earlier Kobalt builds were tested on a physical standard Paperwhite 5. The other models are experimental and need physical testing.
+## Experimentally supported Kindles
 
-| Model | Firmware target | Display adapter |
-| --- | --- | --- |
-| Paperwhite 5 (11th generation), standard edition | 5.19.2 | MediaTek |
-| Kindle Basic (2022) | 5.19.2 | MediaTek |
-| Paperwhite 4 (10th generation) | 5.18.1.1.1 | Rex |
-| Kindle Basic (2019) | 5.18.1.1.1 | Rex |
-
-Install on a listed model and firmware only. Rex models use ordinary page turns and have no warm light.
+- Kindle Basic (2019, 2022 and 2024)
+- Kindle Paperwhite 4 (10th generation)
+- Kindle Paperwhite 5 (11th generation), including Signature Edition
+- Kindle Paperwhite 6 (12th generation), including Signature Edition
+- Kindle Oasis 3 (10th generation)
+- Kindle Scribe (2022 and 2024)
+- Kindle Colorsoft (2024), model code `3H9`
 
 ## Before installation
 

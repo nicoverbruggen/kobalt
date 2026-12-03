@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QLabel>
+#include <QKeyEvent>
 #include <QTime>
 #include <QApplication>
 #include <QWindow>
@@ -445,6 +446,25 @@ bool Window::eventFilter(QObject *object, QEvent *event)
                 == "kobalt.displayFailure") {
         deviceFailure = true;
         close();
+    }
+    if (object == windowHandle()
+        && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        const int direction = pageButtonDirection(key->key());
+        if (direction && stack->currentWidget() == canvas) {
+            // The standalone reader is embedded in a graphics view. Route
+            // device keys from the host window without depending on focus
+            // inside the embedded widget.
+            if (event->type() == QEvent::KeyPress && !key->isAutoRepeat() && !closing
+                && !device->state().sleeping) {
+                if (auto *reader = controller.window()) {
+                    device->activity();
+                    reader->physicalPageButton(key->key(), direction);
+                }
+            }
+            event->accept();
+            return true;
+        }
     }
     if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick
         || event->type() == QEvent::MouseMove || event->type() == QEvent::TouchBegin

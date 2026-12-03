@@ -14,6 +14,31 @@ static void check(bool condition, const char *message)
 
 int main()
 {
+    bool oppositeGrip = false;
+    check(kindle::oasisPageDirection(104, oppositeGrip) == 1
+                  && kindle::oasisPageDirection(109, oppositeGrip) == -1,
+          "The top Oasis button should advance in the upright grip");
+    check(kindle::oasisPortraitGrip(16, oppositeGrip) && oppositeGrip,
+          "The opposite portrait grip was ignored");
+    check(kindle::oasisPageDirection(109, oppositeGrip) == 1
+                  && kindle::oasisPageDirection(104, oppositeGrip) == -1
+                  && kindle::oasisPageDirection(116, oppositeGrip) == 0,
+          "The opposite grip must swap only the two page keys");
+    check(!kindle::oasisPortraitGrip(17, oppositeGrip) && oppositeGrip
+                  && kindle::oasisPortraitGrip(15, oppositeGrip) && !oppositeGrip,
+          "A landscape event changed the portrait grip or upright was ignored");
+
+    kindle::TouchState cypress;
+    cypress.slot = 255;
+    cypress.position(true, 314);
+    cypress.tracking(1);
+    check(cypress.down && cypress.primarySlot == 255 && cypress.x == 314,
+          "The highest advertised Oasis slot was rejected");
+    cypress.slot = 256;
+    cypress.position(true, 999);
+    cypress.tracking(-1);
+    check(cypress.down && cypress.x == 314, "An out-of-range slot disturbed the primary contact");
+
     kindle::TouchState touch;
     touch.slot = 3;
     touch.tracking(100);

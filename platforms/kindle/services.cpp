@@ -68,12 +68,26 @@ private:
 };
 } // namespace
 
+int pageButtonDirection(int key)
+{
+    switch (key) {
+    case Qt::Key_VolumeDown:
+    case Qt::Key_PageDown:
+        return 1;
+    case Qt::Key_VolumeUp:
+    case Qt::Key_PageUp:
+        return -1;
+    default:
+        return 0;
+    }
+}
+
 ReaderHostServices readerServices(std::shared_ptr<Device> device)
 {
     ReaderHostServices result;
     result.deviceName = QStringLiteral("Kindle");
     result.showStockSleepScreen = false;
-    result.colorDisplay = [] { return false; };
+    result.colorDisplay = [] { return qgetenv("KOBALT_KINDLE_DISPLAY_PROFILE") == "colorsoft300"; };
     result.browserAvailable = [] { return false; };
     result.openBrowser = [](const QUrl &url, QWidget *, BrowserMode) {
         Q_UNUSED(url);
@@ -101,20 +115,9 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device)
         QObject::connect(device.get(), &Device::bluetoothChanged, context,
                          [status, changed] { changed(status()); });
     };
-    result.pageButtons = [] { return false; };
+    result.pageButtons = [] { return qApp && qApp->property("kobalt.pageButtons").toBool(); };
     result.reverseLandscapeButtons = [] { return false; };
-    result.pageButtonDirection = [](QKeyEvent *event) {
-        switch (event->key()) {
-        case Qt::Key_VolumeDown:
-        case Qt::Key_PageDown:
-            return 1;
-        case Qt::Key_VolumeUp:
-        case Qt::Key_PageUp:
-            return -1;
-        default:
-            return 0;
-        }
-    };
+    result.pageButtonDirection = [](QKeyEvent *event) { return pageButtonDirection(event->key()); };
     result.fontFamilies = [] { return QStringList{}; };
     result.uiFont = [] { return ui::interfaceFont(); };
     result.suspended = [device] { return device->state().sleeping; };

@@ -27,9 +27,33 @@
     "timestampEpdc": 92
   },
   "gc16": 2,
+  "gcc16": 14,
+  "glrc16": 15,
   "auto": 257,
   "ambient": 4096,
   "swipe_flag": 65536,
   "swipe_left": 2,
-  "swipe_right": 3
+  "swipe_right": 3,
+  "zelda": {
+    "send_update": 1079526958,
+    "update_bytes": 88,
+    "offsets": {
+      "region": 0,
+      "waveform": 16,
+      "mode": 20,
+      "marker": 24,
+      "temperature": 28,
+      "flags": 32,
+      "dither": 36,
+      "quantization": 40,
+      "alternateAddress": 44,
+      "alternateWidth": 48,
+      "alternateHeight": 52,
+      "alternateRegion": 56,
+      "histogramBlackWhite": 72,
+      "histogramGray": 76,
+      "timestampPxp": 80,
+      "timestampEpdc": 84
+    }
+  }
 }

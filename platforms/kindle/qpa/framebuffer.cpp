@@ -64,12 +64,12 @@ QByteArray readWaveformHeader(const QByteArray &path)
 }
 } // namespace
 #endif
-QImage initialFrame(const QSize &size)
+QImage initialFrame(const QSize &size, bool color)
 {
-    QImage image(size, QImage::Format_Grayscale8);
+    QImage image(size, color ? QImage::Format_RGB32 : QImage::Format_Grayscale8);
     // QPA construction precedes font initialization. The QColor overload uses
     // a painter for grayscale images and cannot run at this point.
-    image.fill(uint(255));
+    image.fill(color ? 0xffffffffu : 255u);
     return image;
 }
 
@@ -85,21 +85,39 @@ bool supportsSwipe(const QByteArray &header, const QByteArray &loadedName)
 bool validLayout(const Layout &layout)
 {
     return layout.width > 0 && layout.height > 0 && layout.width <= 8192 && layout.height <= 8192
-            && layout.stride >= size_t(layout.width) && layout.stride <= 65536
+            && (layout.pixelBytes == 1 || layout.pixelBytes == 4)
+            && layout.stride >= size_t(layout.width) * layout.pixelBytes && layout.stride <= 65536
             && layout.bytes >= layout.stride * size_t(layout.height);
 }
 
 bool copyPixels(unsigned char *destination, const Layout &layout, const QImage &pixels,
-                const QRect &area)
+                const QRect &area, bool *colorDamage)
 {
-    if (!destination || !validLayout(layout) || pixels.format() != QImage::Format_Grayscale8
+    bool colorChanged = colorDamage && *colorDamage;
+    if (!destination || !validLayout(layout)
+        || pixels.format()
+                != (layout.pixelBytes == 4 ? QImage::Format_RGB32 : QImage::Format_Grayscale8)
         || pixels.size() != QSize(layout.width, layout.height) || area.isEmpty()
         || !pixels.rect().contains(area))
         return false;
     for (int y = area.top(); y <= area.bottom(); ++y) {
-        auto *out = destination + size_t(y) * layout.stride + size_t(area.left());
-        const auto *in = pixels.constScanLine(y) + area.left();
-        if (layout.inverted) {
+        auto *out =
+                destination + size_t(y) * layout.stride + size_t(area.left()) * layout.pixelBytes;
+        const auto *in = pixels.constScanLine(y) + size_t(area.left()) * layout.pixelBytes;
+        if (layout.pixelBytes == 4) {
+            const auto *colors = reinterpret_cast<const QRgb *>(in);
+            for (int x = 0; x < area.width(); ++x) {
+                const QRgb color = colors[x] ^ (layout.inverted ? 0x00ffffffu : 0u);
+                // Clearing a colored pixel also needs a color waveform.
+                colorChanged =
+                        colorChanged || !qIsGray(color) || out[0] != out[1] || out[1] != out[2];
+                out[0] = layout.blueFirst ? qBlue(color) : qRed(color);
+                out[1] = qGreen(color);
+                out[2] = layout.blueFirst ? qRed(color) : qBlue(color);
+                out[3] = 255;
+                out += 4;
+            }
+        } else if (layout.inverted) {
             // Preserve the firmware's global grayscale mode. The driver will
             // invert this buffer in night mode; pixels already include theme.
             for (int x = 0; x < area.width(); ++x)
@@ -108,10 +126,13 @@ bool copyPixels(unsigned char *destination, const Layout &layout, const QImage &
             std::memcpy(out, in, size_t(area.width()));
         }
     }
+    if (colorDamage)
+        *colorDamage = colorChanged;
     return true;
 }
 
-Update makeUpdate(const QRect &area, bool full, uint32_t marker, int direction, bool swipeAvailable)
+Update makeUpdate(const QRect &area, bool full, uint32_t marker, int direction, bool swipeAvailable,
+                  bool colorDamage)
 {
     Update update{};
     update.region = { uint32_t(area.y()), uint32_t(area.x()), uint32_t(area.width()),
@@ -120,6 +141,13 @@ Update makeUpdate(const QRect &area, bool full, uint32_t marker, int direction, 
     update.mode = full ? 1 : 0;
     update.marker = marker;
     update.temperature = 0x1000; // Ambient sensor.
+    if (colorDamage) {
+        // AUTO does not select a CFA waveform. Both color modes use a full
+        // drive sequence within the submitted rectangle.
+        update.waveform = full ? 14 : 15; // GCC16 or GLRC16
+        update.mode = 1;
+        return update;
+    }
     if (!full && swipeAvailable && (direction == -1 || direction == 1) && area.width() >= 12
         && area.height() >= 12) {
         update.flags = 0x10000;
@@ -141,6 +169,11 @@ RexUpdate makeRexUpdate(const QRect &area, bool full, uint32_t marker)
     update.histogramBlackWhite = 1; // DU.
     update.histogramGray = 2; // GC16.
     return update;
+}
+
+ZeldaUpdate makeZeldaUpdate(const QRect &area, bool full, uint32_t marker)
+{
+    return { makeRexUpdate(area, full, marker), 0, 0 };
 }
 
 Display::Display() = default;
@@ -165,9 +198,9 @@ RefreshResult submit(unsigned long request, void *update, uint32_t marker, const
         qInfo("kindle: refresh marker=%u full=%u area=%ux%u swipe=%u direction=%u submit=%lldms wait=%lldms",
               marker, mode, region.width, region.height, swipe, direction,
               static_cast<long long>(submitted), static_cast<long long>(finished - submitted));
-    // This firmware returns zero even when its five-second wait expires.
-    // Never overwrite the buffer after an uncertain completion.
-    if (result < 0 || finished - submitted >= 4900)
+    // MediaTek firmware can return zero after its five-second timeout.
+    // Zelda returns ETIMEDOUT, or zero when the marker already completed.
+    if (result < 0 || (request != sendZeldaUpdate && finished - submitted >= 4900))
         return { false, true, QStringLiteral("Kindle refresh completion is uncertain") };
     return {};
 }
@@ -188,6 +221,15 @@ RefreshResult submitUpdate(RexUpdate &update, const std::function<int(unsigned l
                   clock);
 }
 
+RefreshResult submitUpdate(ZeldaUpdate &update,
+                           const std::function<int(unsigned long, void *)> &call,
+                           const std::function<qint64()> &clock)
+{
+    const auto &request = update.request;
+    return submit(sendZeldaUpdate, &update, request.marker, request.region, request.mode, 0, 0,
+                  call, clock);
+}
+
 Display::~Display()
 {
 #ifdef __linux__
@@ -198,19 +240,25 @@ Display::~Display()
 #endif
 }
 
-bool Display::open(const QByteArray &profile)
+bool Display::open(const QByteArray &profile, bool inspectOnly)
 {
 #ifdef __linux__
     if (fd >= 0)
         return mapping != nullptr;
-    rex_ = profile == "rex167" || profile == "rex300";
-    if (!rex_ && !profile.isEmpty() && profile != "mtk300") {
+    if (profile == "rex167" || profile == "rex300")
+        driver_ = Driver::Rex;
+    else if (profile == "zelda300")
+        driver_ = Driver::Zelda;
+    else if (profile.isEmpty() || profile == "mtk300" || profile == "colorsoft300")
+        driver_ = Driver::MediaTek;
+    else {
         error_ = QStringLiteral("Unknown Kindle display profile");
         return false;
     }
     dpi_ = profile == "rex167" ? 167 : 300;
-    const char *controller = rex_ ? "mxc_epdc_fb" : "hwtcon_v2";
-    fd = ::open("/dev/fb0", O_RDWR | O_CLOEXEC);
+    const bool mediaTek = driver_ == Driver::MediaTek;
+    const char *controller = mediaTek ? "hwtcon_v2" : "mxc_epdc_fb";
+    fd = ::open("/dev/fb0", (inspectOnly ? O_RDONLY : O_RDWR) | O_CLOEXEC);
     fb_var_screeninfo variable{};
     fb_fix_screeninfo fixed{};
     if (fd < 0 || ::ioctl(fd, FBIOGET_VSCREENINFO, &variable) < 0
@@ -219,18 +267,40 @@ bool Display::open(const QByteArray &profile)
                          .arg(QString::fromLocal8Bit(std::strerror(errno)));
         return false;
     }
-    layout_ = { int(variable.xres), int(variable.yres), fixed.line_length, fixed.smem_len,
-                variable.grayscale == 2 };
+    const bool colorsoft = profile == "colorsoft300";
+    const bool rgbx = variable.bits_per_pixel == 32 && variable.red.length == 8
+            && variable.green.length == 8 && variable.blue.length == 8 && !variable.red.msb_right
+            && !variable.green.msb_right && !variable.blue.msb_right && variable.green.offset == 8
+            && ((variable.red.offset == 0 && variable.blue.offset == 16)
+                || (variable.red.offset == 16 && variable.blue.offset == 0))
+            && (!variable.transp.length
+                || (variable.transp.length == 8 && variable.transp.offset == 24));
+    const bool gray8 =
+            variable.bits_per_pixel == 8 && (variable.grayscale == 1 || variable.grayscale == 2);
+    layout_ = { int(variable.xres),
+                int(variable.yres),
+                fixed.line_length,
+                fixed.smem_len,
+                variable.grayscale == (colorsoft ? 3u : 2u),
+                colorsoft ? 4u : 1u,
+                colorsoft && variable.blue.offset == 0 };
     rotation_ = variable.rotate;
-    if (std::strncmp(fixed.id, controller, sizeof(fixed.id)) != 0 || variable.bits_per_pixel != 8
-        || (variable.grayscale != 1 && variable.grayscale != 2) || variable.xoffset
-        || variable.yoffset || fixed.type != FB_TYPE_PACKED_PIXELS || rotation_ > 3
-        || !validLayout(layout_)) {
-        error_ =
-                QStringLiteral(
-                        "Unsupported framebuffer layout; expected %1, 8-bit grayscale, first plane")
-                        .arg(QString::fromLatin1(controller));
+    if (std::strncmp(fixed.id, controller, sizeof(fixed.id)) != 0 || !(colorsoft ? rgbx : gray8)
+        || variable.xoffset || variable.yoffset || fixed.type != FB_TYPE_PACKED_PIXELS
+        || rotation_ > 3 || !validLayout(layout_)) {
+        error_ = QStringLiteral("Unsupported framebuffer layout; expected %1, %2, first plane")
+                         .arg(QString::fromLatin1(controller),
+                              colorsoft ? QStringLiteral("32-bit RGBX or BGRX")
+                                        : QStringLiteral("8-bit grayscale"));
         return false;
+    }
+    if (inspectOnly) {
+        qInfo("kindle: %s %dx%d %u bpp stride=%zu grayscale=%u rotation=%u", controller,
+              layout_.width, layout_.height, variable.bits_per_pixel, layout_.stride,
+              variable.grayscale, rotation_);
+        ::close(fd);
+        fd = -1;
+        return true;
     }
     void *memory = ::mmap(nullptr, layout_.bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (memory == MAP_FAILED) {
@@ -243,7 +313,8 @@ bool Display::open(const QByteArray &profile)
     // controller name alone does not prove that swipe waveforms are available.
     QFile pathFile(QStringLiteral("/sys/module/hwtcon_v2/parameters/waveform_path"));
     QFile nameFile(QStringLiteral("/proc/eink/waveform/human_version"));
-    if (!rex_ && pathFile.open(QIODevice::ReadOnly) && nameFile.open(QIODevice::ReadOnly)) {
+    if (mediaTek && !colorsoft && pathFile.open(QIODevice::ReadOnly)
+        && nameFile.open(QIODevice::ReadOnly)) {
         const auto path = pathFile.read(4096).trimmed();
         const auto loadedName = nameFile.read(256).trimmed();
         if (path.startsWith('/') && !path.contains('\0')) {
@@ -256,6 +327,7 @@ bool Display::open(const QByteArray &profile)
     return true;
 #else
     Q_UNUSED(profile);
+    Q_UNUSED(inspectOnly);
     error_ = QStringLiteral("Kindle framebuffer requires Linux");
     return false;
 #endif
@@ -266,7 +338,7 @@ RefreshResult Display::present(const RefreshFrame &frame)
 #ifdef __linux__
     const auto area = frame.full ? frame.pixels.rect()
                                  : frame.damage.boundingRect().intersected(frame.pixels.rect());
-    if (!copyPixels(mapping, layout_, frame.pixels, area))
+    if (!copyPixels(mapping, layout_, frame.pixels, area, &pendingColorRefresh))
         return { false, true, QStringLiteral("Invalid framebuffer snapshot or damage") };
     if (!++marker)
         ++marker;
@@ -276,12 +348,20 @@ RefreshResult Display::present(const RefreshFrame &frame)
         return ::ioctl(fd, request, data);
     };
     const auto clock = [&elapsed] { return elapsed.elapsed(); };
-    if (rex_) {
+    if (driver_ == Driver::Zelda) {
+        auto update = makeZeldaUpdate(area, frame.full, marker);
+        return submitUpdate(update, call, clock);
+    }
+    if (driver_ == Driver::Rex) {
         auto update = makeRexUpdate(area, frame.full, marker);
         return submitUpdate(update, call, clock);
     }
-    auto update = makeUpdate(area, frame.full, marker, frame.animationDirection, swipeAvailable_);
-    return submitUpdate(update, call, clock);
+    auto update = makeUpdate(area, frame.full, marker, frame.animationDirection, swipeAvailable_,
+                             pendingColorRefresh);
+    const auto result = submitUpdate(update, call, clock);
+    if (result.ok)
+        pendingColorRefresh = false;
+    return result;
 #else
     Q_UNUSED(frame);
     return { false, true, QStringLiteral("Kindle framebuffer requires Linux") };

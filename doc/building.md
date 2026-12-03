@@ -189,7 +189,7 @@ The APK is `build/android-HOST/android-build/build/outputs/apk/debug/android-bui
 
 ## Kindle
 
-Kobalt for Kindle is a standalone reader for recent jailbroken Kindles. Its display adapter supports MediaTek and Rex controllers. It uses touch input and stock power and light services. Run it from the Kindle Library with its scriptlet or through an extension launcher such as KUALA. The launcher returns to the stock interface when Kobalt exits.
+Kobalt for Kindle is a standalone reader for recent jailbroken Kindles. Its display adapter supports MediaTek, Rex and Zelda controllers. It uses touch input and stock power and light services. Run it from the Kindle Library with its scriptlet or through an extension launcher such as KUALA. The launcher returns to the stock interface when Kobalt exits.
 
 The launcher pins the kobuild `kindle-v0.6.0` SDK by digest. It provides Qt 6.8.3 and an ARM hard-float toolchain for glibc 2.20. The image runs as Linux amd64 and needs emulation on ARM64 hosts. From the Kobalt root, pull the image and build:
 
@@ -204,7 +204,7 @@ The launcher uses the [shared dependency cache](#dependency-cache) and writes `b
 
 Set `KOBALT_KINDLE_SDK_IMAGE` to test another prepared image. Runtime preparation extracts the stock libraries from checksum-pinned PW5 firmware. Verification checks the ARM ABI and dependency closure, then runs the packaged reader against those libraries in a native-architecture QEMU userspace container. A generated archive is not a verified release. Run package verification and record the result before sharing it.
 
-Follow the [installation instructions](kindle-install.md) for a supervised device test. The launcher checks the model code before stopping stock services and selects the display adapter and density from that code. See the [Kindle compatibility assessment](kindle-compatibility.md) for the remaining work on other Kindles.
+Follow the [installation instructions](kindle-install.md) for a supervised device test. The model code selects the display adapter and density. Before stopping stock services, the launcher checks the ARM dependency loader, framebuffer layout and multitouch capabilities. See the [list of experimentally supported Kindles](kindle-compatibility.md).
 
 For a headless host check, run the following from `platforms/kindle/`. See [Kindle validation](validation.md#kindle) for coverage.
 

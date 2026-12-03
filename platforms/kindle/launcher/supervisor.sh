@@ -5,6 +5,9 @@ APP_DIR=$1
 RUN_DIR=$2
 shift 2
 framework_stopped=no
+pillow_disabled=no
+window_held=no
+window_pid=
 child=
 exit_status=1
 volume_held=no
@@ -42,7 +45,7 @@ restore_scriptlet_home()
                 if [ "$has_kpp" = no ] || status kppmainapp 2>/dev/null | grep -q 'start/running'; then
                     # Acceptance only queues navigation. Retry if the launcher
                     # still owns the foreground after it has had time to yield.
-                    lipc-set-prop -s -q com.lab126.appmgrd start app://com.lab126.booklet.home || :
+                    lipc-set-prop -s -q com.lab126.appmgrd start "$1" || :
                     next_request=$((attempt + 5))
                 fi
             fi
@@ -51,6 +54,7 @@ restore_scriptlet_home()
         attempt=$((attempt + 1))
     done
     record_handoff 'Timed out waiting for the scriptlet launcher to release the foreground.'
+    return 1
 }
 
 has_screensaver()
@@ -150,6 +154,25 @@ cleanup()
             echo "Could not resume volumd PID $volume_pid. Recovery files remain in $RUN_DIR." >&2
         fi
     fi
+    if [ "$pillow_disabled" = yes ]; then
+        recovery_ok=yes
+        restore_screensaver || recovery_ok=no
+        if [ "$window_held" = yes ] && [ "$(pidof awesome)" = "$window_pid" ]; then
+            kill -CONT "$window_pid" || recovery_ok=no
+        fi
+        lipc-set-prop com.lab126.pillow disableEnablePillow enable || recovery_ok=no
+        # Stock still owns its windows. Repaint them after our last direct
+        # framebuffer write, even if the foreground app never changed.
+        DISPLAY=:0 xrefresh || recovery_ok=no
+        if [ "$started_from_scriptlet" = 1 ]; then
+            # The legacy Home booklet opens setup on an unregistered Colorsoft.
+            restore_scriptlet_home 'app://com.lab126.KPPMainApp?view=KPP_HOME' || recovery_ok=no
+        fi
+        if [ "$recovery_ok" != yes ]; then
+            record_handoff 'Colorsoft Home recovery failed. See the supervisor log.'
+            return
+        fi
+    fi
     if [ "$framework_stopped" = yes ]; then
         record_handoff 'Restoring stock screensaver.'
         screen_restored=yes
@@ -163,7 +186,7 @@ cleanup()
             framework_stopped=no
             record_handoff 'Stock GUI startup accepted.'
             if [ "$started_from_scriptlet" = 1 ]; then
-                restore_scriptlet_home
+                restore_scriptlet_home app://com.lab126.booklet.home
             fi
         else
             record_handoff 'Stock GUI startup failed.'
@@ -202,6 +225,23 @@ else
 fi
 echo "$screensaver_loaded" >"$RUN_DIR/screensaver.loaded"
 
+# Capture the stock grip while the window manager still owns the screen.
+if [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" = zelda300 ]; then
+    KOBALT_KINDLE_OASIS_GRIP=$(lipc-get-prop -s -q com.lab126.winmgr accelerometer) ||
+        KOBALT_KINDLE_OASIS_GRIP=
+    export KOBALT_KINDLE_OASIS_GRIP
+fi
+
+# On Colorsoft keep the stock GUI alive. Check who owns the window manager
+# before changing any service, and refuse a session paused by another reader.
+if [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" = colorsoft300 ]; then
+    command -v xrefresh >/dev/null || { echo "Missing stock X repaint tool." >&2; exit 1; }
+    window_pid=$(pidof awesome) || exit 1
+    case "$window_pid" in ''|*[!0-9]*) exit 1 ;; esac
+    window_state=$(ps -o stat= -p "$window_pid") || exit 1
+    case "$window_state" in ''|*T*|*t*|*Z*|*X*) exit 1 ;; esac
+fi
+
 # Freeze only the current stock volume daemon. It must not unmount USB
 # storage while Kobalt still maps its executable, Qt libraries and profile.
 volume_state=$(status volumd 2>&1) || { echo "$volume_state" >&2; exit 1; }
@@ -224,20 +264,27 @@ export KOBALT_KINDLE_USB_NETWORK
 volume_held=yes
 kill -STOP "$volume_pid" || exit 1
 
-# Stopping the framework may signal the KUAL process tree. Ignore TERM until
-# ownership is recorded, as in the upstream Kindle framework-stop launch flow.
-trap '' INT TERM
-if stop lab126_gui; then
-    framework_stopped=yes
-    # Upstream KOReader waits for the final framework black frame and delayed
-    # TERM before restoring its handler and starting a framebuffer client.
-    usleep 1250000 || exit 1
+if [ -n "$window_pid" ]; then
+    pillow_disabled=yes
+    lipc-set-prop com.lab126.pillow disableEnablePillow disable || exit 1
+    window_held=yes
+    kill -STOP "$window_pid" || exit 1
 else
+    # Stopping the framework may signal the KUAL process tree. Ignore TERM until
+    # ownership is recorded, as in the upstream Kindle framework-stop launch flow.
+    trap '' INT TERM
+    if stop lab126_gui; then
+        framework_stopped=yes
+        # Upstream KOReader waits for the final framework black frame and delayed
+        # TERM before restoring its handler and starting a framebuffer client.
+        usleep 1250000 || exit 1
+    else
+        trap terminate INT TERM
+        echo 'Could not stop lab126_gui; Kobalt was not started.' >&2
+        exit 1
+    fi
     trap terminate INT TERM
-    echo 'Could not stop lab126_gui; Kobalt was not started.' >&2
-    exit 1
 fi
-trap terminate INT TERM
 
 record_handoff 'Launching Kobalt.'
 

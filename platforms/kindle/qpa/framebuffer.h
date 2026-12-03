@@ -40,8 +40,14 @@ struct RexUpdate
     uint32_t histogramBlackWhite, histogramGray;
 };
 
-struct Completion
+// Zelda shares the Rex prefix and adds two driver timestamps.
+struct ZeldaUpdate
+{
+    RexUpdate request;
+    uint32_t timestampPxp, timestampEpdc;
+};
 
+struct Completion
 {
     uint32_t marker, collision;
 };
@@ -52,6 +58,8 @@ static_assert(sizeof(Completion) == 8);
 constexpr unsigned long sendUpdate = 0x4060462e;
 static_assert(sizeof(RexUpdate) == 80 && offsetof(RexUpdate, histogramBlackWhite) == 72);
 constexpr unsigned long sendRexUpdate = 0x4050462e;
+static_assert(sizeof(ZeldaUpdate) == 88 && offsetof(ZeldaUpdate, timestampPxp) == 80);
+constexpr unsigned long sendZeldaUpdate = 0x4058462e;
 constexpr unsigned long waitComplete = 0xc008462f;
 
 struct Layout
@@ -59,15 +67,18 @@ struct Layout
     int width = 0, height = 0;
     size_t stride = 0, bytes = 0;
     bool inverted = false;
+    size_t pixelBytes = 1;
+    bool blueFirst = false;
 };
 
 bool validLayout(const Layout &layout);
-QImage initialFrame(const QSize &size);
+QImage initialFrame(const QSize &size, bool color = false);
 bool copyPixels(unsigned char *destination, const Layout &layout, const QImage &pixels,
-                const QRect &area);
-Update makeUpdate(const QRect &area, bool full, uint32_t marker, int direction,
-                  bool swipeAvailable);
+                const QRect &area, bool *colorDamage = nullptr);
+Update makeUpdate(const QRect &area, bool full, uint32_t marker, int direction, bool swipeAvailable,
+                  bool colorDamage = false);
 RexUpdate makeRexUpdate(const QRect &area, bool full, uint32_t marker);
+ZeldaUpdate makeZeldaUpdate(const QRect &area, bool full, uint32_t marker);
 bool supportsSwipe(const QByteArray &header, const QByteArray &loadedName);
 
 // Keep the real submission/completion sequence available to a fake driver.
@@ -76,6 +87,10 @@ RefreshResult submitUpdate(Update &update, const std::function<int(unsigned long
                            const std::function<qint64()> &clock);
 
 RefreshResult submitUpdate(RexUpdate &update, const std::function<int(unsigned long, void *)> &call,
+                           const std::function<qint64()> &clock);
+
+RefreshResult submitUpdate(ZeldaUpdate &update,
+                           const std::function<int(unsigned long, void *)> &call,
                            const std::function<qint64()> &clock);
 
 // One worker owns present(). Destruction follows RefreshQueue::stop(), so the
@@ -87,7 +102,7 @@ public:
     ~Display();
     Display(const Display &) = delete;
     Display &operator=(const Display &) = delete;
-    bool open(const QByteArray &profile);
+    bool open(const QByteArray &profile, bool inspectOnly = false);
     RefreshResult present(const RefreshFrame &frame);
 
     const Layout &layout() const { return layout_; }
@@ -105,7 +120,10 @@ private:
     int fd = -1;
     unsigned char *mapping = nullptr;
     uint32_t marker = 0;
-    bool rex_ = false;
+    // A rejected update changes framebuffer memory but leaves color on the panel.
+    bool pendingColorRefresh = false;
+    enum class Driver { MediaTek, Rex, Zelda };
+    Driver driver_ = Driver::MediaTek;
 #endif
     Layout layout_;
     unsigned rotation_ = 0;

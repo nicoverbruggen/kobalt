@@ -5,6 +5,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <sys/prctl.h>
@@ -128,14 +129,19 @@ int main(void)
     LOAD(LipcGetStringProperty);
     LOAD(LipcFreeString);
     int error = 0;
-    Lipc *handle = LipcOpenEx("com.lab126.kaf", &error);
+    const char *profile = getenv("KOBALT_KINDLE_DISPLAY_PROFILE");
+    const int stock_running = profile && strcmp(profile, "colorsoft300") == 0;
+    const char *service = stock_running ? "com.lab126.kobalt.power" : "com.lab126.kaf";
+    Lipc *handle = LipcOpenEx(service, &error);
     if (!handle) {
-        fprintf(stderr, "Cannot own framework service: %d\n", error);
+        fprintf(stderr, "Cannot open power service %s: %d\n", service, error);
         return 1;
     }
     int result = 1;
-    error = LipcRegisterIntProperty(handle, "frameworkStarted", framework_started, NULL, NULL);
-    if (error != 0) {
+    if (!stock_running
+        && (error = LipcRegisterIntProperty(handle, "frameworkStarted", framework_started, NULL,
+                                            NULL))
+                != 0) {
         fprintf(stderr, "Cannot publish framework state: %d\n", error);
         goto done;
     }

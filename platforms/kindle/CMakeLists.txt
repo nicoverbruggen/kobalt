@@ -93,10 +93,11 @@ add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/bin/assets/manifest.json"
     DEPENDS ${KOBALT_ASSET_INPUTS} VERBATIM)
 add_custom_target(kindle-assets DEPENDS "${CMAKE_BINARY_DIR}/bin/assets/manifest.json")
 add_dependencies(kobalt_kindle kindle-assets)
-add_executable(kobalt-device-info device_info.cpp device.cpp device.h properties.cpp properties.h)
+add_executable(kobalt-device-info device_info.cpp device.cpp device.h properties.cpp properties.h
+    qpa/framebuffer.cpp)
 target_include_directories(kobalt-device-info PRIVATE "${source}")
 target_compile_options(kobalt-device-info PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(kobalt-device-info PRIVATE Qt6::Gui Qt6::Network)
+target_link_libraries(kobalt-device-info PRIVATE Qt6::Gui Qt6::Network ZLIB::ZLIB)
 if(UNIX AND NOT APPLE)
     set_target_properties(kobalt-device-info PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
 endif()

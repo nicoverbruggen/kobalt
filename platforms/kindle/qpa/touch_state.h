@@ -5,6 +5,22 @@
 
 namespace kindle {
 
+// The Oasis 3 sends fixed page codes regardless of which edge is on top.
+inline int oasisPageDirection(unsigned code, bool oppositeGrip)
+{
+    const int direction = code == 104 ? 1 : code == 109 ? -1 : 0;
+    return oppositeGrip ? -direction : direction;
+}
+
+// The bma2x2 driver reports portrait orientations on bma_interrupt (ABS_PRESSURE).
+inline bool oasisPortraitGrip(int value, bool &oppositeGrip)
+{
+    if (value != 15 && value != 16)
+        return false;
+    oppositeGrip = value == 16;
+    return true;
+}
+
 struct ContactGate
 {
     bool blocked = false, waitingForLift = false;
@@ -30,7 +46,8 @@ struct ContactGate
 // The prototype exposes one finger as a pointer. Other slots cannot steal a drag.
 struct TouchState
 {
-    static constexpr int maximumSlots = 64;
+    // Oasis 3's Cypress driver advertises slots 0 through 255.
+    static constexpr int maximumSlots = 256;
 
     struct Position
     {

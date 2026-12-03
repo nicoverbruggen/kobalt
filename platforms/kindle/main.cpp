@@ -20,6 +20,8 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QKeyEvent>
+#include <QWindow>
 #include <QScreen>
 #include <QSocketNotifier>
 #include <QTimer>
@@ -309,8 +311,10 @@ int main(int argc, char **argv)
                 }
                 // Neighbour preparation can still be busy when opened fires.
                 // Retry the input until a completed frame advances the page.
-                if (state->stage == 1)
-                    window.readerWindow()->pageButton(1);
+                if (state->stage == 1) {
+                    QKeyEvent turn(QEvent::KeyPress, Qt::Key_PageDown, Qt::NoModifier);
+                    QCoreApplication::sendEvent(window.windowHandle(), &turn);
+                }
             } else if (state->stage == 3) {
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
                 if (qEnvironmentVariableIsSet("KOBALT_KINDLE_MIGRATION_CHECK")

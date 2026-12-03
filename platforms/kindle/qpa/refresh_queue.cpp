@@ -125,7 +125,8 @@ void RefreshQueue::run()
             {
                 std::unique_lock<std::mutex> lock(mutex);
                 needsFull = true;
-                if (stopping || frame.epoch != epoch_) {
+                // A stale frame can still own the framebuffer after a failed completion.
+                if (stopping || (!result.fatal && frame.epoch != epoch_)) {
                     lock.unlock();
                     emit discarded(frame.serial);
                     break;

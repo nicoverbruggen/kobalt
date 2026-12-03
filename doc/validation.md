@@ -85,13 +85,13 @@ CI does not run the sanitizer checks. Run them when you evaluate a release candi
 
 - Use the [Kindle build commands](building.md#kindle) for native headless testing and stock-runtime package verification.
   - Native checks exercise the standalone reader, profile persistence, touch handling, display refresh requests and launcher recovery with simulated services.
-  - The fake display driver uses the production submission and completion path for MediaTek and Rex. It checks busy submissions, failed waits, the firmware's silent timeout boundary and the positive completion result returned by Rex.
+  - The fake display driver uses the production submission and completion path for MediaTek, Rex and Zelda. It checks busy submissions, failed waits, the firmware's silent timeout boundary and the positive completion results returned by Rex and Zelda.
   - The independent ABI fixture records facts from a checksum-pinned KOReader declaration: structure offsets, ioctl values, waveform numbers and swipe flags.
   - It is a static contract comparison, not a captured KOReader execution or a comparison of refresh policy.
-  - Kobalt uses AUTO for ordinary partial updates; KOReader also selects REAGL and model-specific waveforms.
+  - Kobalt uses AUTO for ordinary grayscale partial updates. On Colorsoft the tests cover RGBX and BGRX byte order, inversion, stride padding, and the GCC16 and GLRC16 requests for painting or clearing color.
 
 - Archive checks exercise package generation without an SDK, including profile and build-cache exclusion, provenance, checksum regeneration, missing files, symlinks and failed generation preserving the previous ZIP. ZIP metadata can vary between runs; these checks do not establish byte-for-byte reproducible archives.
-- Model checks map the supported model codes to display family and density, and reject unlisted devices before stock services are stopped.
+- Model checks map the supported model codes to display family and density, and reject unlisted devices before stock services are stopped. The launcher test also checks that loader or framebuffer and touch preflight failures leave stock services running. Colorsoft tests check that the window manager resumes after a normal exit or a display initialization failure, and that Kobalt refuses a window manager already paused by another process.
 - Package verification runs the ARM application against the PW5 firmware's stock libraries through QEMU userspace. It uses an offscreen Qt plugin and does not exercise the real Kindle QPA or a firmware kernel.
 
 To independently recheck the ABI fixture, download the [pinned KOReader declaration](https://raw.githubusercontent.com/koreader/koreader-base/43c2e1c4c29f8b6caa95d1a0996cc2b55fc682ed/ffi/mxcfb_kindle_h.lua) into `build/kindle-abi/mxcfb.lua`, then run `cmake -DBUILD="$PWD/build/kindle-abi" -DHEADER="$PWD/build/kindle-abi/mxcfb.lua" -P platforms/kindle/compare-abi.cmake` from the root. The script verifies its checksum, compiles its C declarations with a host compiler, and checks the constants and offsets against the fixture. It also reports the legacy, Rex, Zelda and MTK structure sizes. This check does not download dependencies or run firmware.
@@ -292,7 +292,7 @@ The lane labels select a run size. `fast` and `integration` are disjoint, and `c
 
 ## Book fixtures
 
-`tests/fixtures/cross-reader-progress-test.kepub.epub` is the unmodified synthetic KEPUB shared with [discussion #185](https://github.com/nicoverbruggen/kobalt/discussions/185) in the [reproduction gist](https://gist.github.com/babariviere/718d3b9e58f547670d673f7defa4b414). Its SHA-256 is `1dca19f0a6a31cf547e3785e82516ee7489134f194a1d3c78ab2f2c693a13e88`, checked by `engine.reader`. Keep its XHTML whitespace unchanged. The test reads the local fixture and runs no downloaded harness or script.
+`tests/fixtures/cross-reader-progress-test.kepub.epub` is the synthetic KEPUB used to check cross-reader progress. Its SHA-256 is `1dca19f0a6a31cf547e3785e82516ee7489134f194a1d3c78ab2f2c693a13e88`, checked by `engine.reader`. Keep its XHTML whitespace unchanged. The test reads the local fixture and runs no downloaded harness or script.
 
 - The hyphenation fixture covers known difficult words.
   - The publisher-markup check also uses the unmodified TeX Users Group US English hyphenation exception list, `tests/fixtures/hyphenation/ushyphex.tex`, from [CTAN's hyphenex package](https://mirrors.ctan.org/info/digests/tugboat/hyphenex/ushyphex.tex). Its header permits use, modification and redistribution and retains the 2021 copyright notice.

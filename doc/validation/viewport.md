@@ -22,7 +22,7 @@ Build `kobalt-alternate-layout-tests`, then run `ctest --preset mac -R '^engine.
 
 ## Touch rotation
 
-`model.touch-rotation` compiles the production Qt5 input adapter against native Qt, without rebuilding the reader. Its device guard rejects the Clara HD, including firmware 4.38.23828 from [discussion #48](https://github.com/nicoverbruggen/kobalt/discussions/48), and keeps the correction for the Clara BW and Clara Colour. Unaffected devices keep the native transform in all four orientations. The check does not exercise a physical touch controller.
+`model.touch-rotation` compiles the production Qt5 input adapter against native Qt, without rebuilding the reader. Its device guard rejects the Clara HD, including firmware 4.38.23828, and keeps the correction for the Clara BW and Clara Colour. Unaffected devices keep the native transform in all four orientations. The check does not exercise a physical touch controller.
 
 ## Android emulator
 

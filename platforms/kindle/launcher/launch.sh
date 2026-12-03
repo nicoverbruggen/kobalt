@@ -18,12 +18,22 @@ if [ -e /var/local/system/userpasswdenabled ]; then
     exit 1
 fi
 [ -x "$APP_DIR/bin/kobalt" ] || { echo 'Kobalt executable is missing.' >&2; exit 1; }
+[ -x "$APP_DIR/bin/kobalt-device-info" ] || { echo 'Kindle device check is missing.' >&2; exit 1; }
 [ -x "$APP_DIR/bin/kobalt-power-bridge" ] || { echo 'Kindle power bridge is missing.' >&2; exit 1; }
 [ -f "$APP_DIR/launcher/supervisor.sh" ] || exit 1
 sh "$APP_DIR/launcher/check-storage.sh" "$APP_DIR" || exit 1
 for tool in status start stop nohup usleep readlink ps grep umount lipc-get-prop lipc-set-prop; do
     command -v "$tool" >/dev/null || { echo "Required Kindle command missing: $tool" >&2; exit 1; }
 done
+
+# Limit the bundled library search path to the packaged binaries.
+if ! LD_LIBRARY_PATH="$APP_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    /lib/ld-linux-armhf.so.3 --list "$APP_DIR/bin/kobalt" >/dev/null; then
+    echo 'The Kindle runtime cannot load Kobalt.' >&2
+    exit 1
+fi
+LD_LIBRARY_PATH="$APP_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    "$APP_DIR/bin/kobalt-device-info" --preflight "$KOBALT_KINDLE_DISPLAY_PROFILE" || exit 1
 
 # A stale lock is kept after an uncatchable supervisor failure. Do not start a
 # second reader over a UI whose ownership needs to be checked first.

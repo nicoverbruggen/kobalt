@@ -72,6 +72,45 @@ int main(int argc, char **argv)
     check(!validLayout(layout), "Short scanline accepted");
     layout = { 8193, 1, 8193, 8193, false };
     check(!validLayout(layout), "Unbounded dimensions accepted");
+    Layout colorsoft{ 5, 4, 24, 96, false, 4 };
+    QByteArray rgbx(96, char(0x77));
+    auto colors = initialFrame(pixels.size(), true);
+    check(colors.pixel(0, 0) == qRgb(255, 255, 255), "Color frame did not start white");
+    colors.fill(qRgb(17, 83, 201));
+    for (bool blueFirst : { false, true }) {
+        colorsoft.blueFirst = blueFirst;
+        for (bool inverted : { false, true }) {
+            colorsoft.inverted = inverted;
+            check(copyPixels(reinterpret_cast<uchar *>(rgbx.data()), colorsoft, colors, area),
+                  "Colorsoft RGB copy failed");
+            const int mask = inverted ? 255 : 0;
+            const int channels[] = { (blueFirst ? 201 : 17) ^ mask, 83 ^ mask,
+                                     (blueFirst ? 17 : 201) ^ mask, 255 };
+            for (int y = 0; y < 4; ++y)
+                for (int byte = 0; byte < 24; ++byte)
+                    check(uchar(rgbx[y * 24 + byte])
+                                  == (area.contains(byte / 4, y) ? channels[byte % 4] : 0x77),
+                          "Colorsoft channel order, inversion or padding incorrect");
+        }
+    }
+    bool colorDamage = false;
+    colors.fill(qRgb(32, 32, 32));
+    check(copyPixels(reinterpret_cast<uchar *>(rgbx.data()), colorsoft, colors, area, &colorDamage)
+                  && colorDamage,
+          "Erasing color requires a color waveform");
+    check(copyPixels(reinterpret_cast<uchar *>(rgbx.data()), colorsoft, colors, area, &colorDamage)
+                  && colorDamage,
+          "Retry lost the color waveform after the framebuffer was already gray");
+    colorDamage = false; // The color refresh completed.
+    check(copyPixels(reinterpret_cast<uchar *>(rgbx.data()), colorsoft, colors, area, &colorDamage)
+                  && !colorDamage,
+          "Grayscale repaint requested a color waveform");
+    const auto fullColor = makeUpdate(area, true, 10, 0, false, true);
+    const auto partialColor = makeUpdate(area, false, 11, 1, true, true);
+    check(fullColor.mode == 1 && partialColor.mode == 1 && !partialColor.flags,
+          "Incorrect CFA refresh");
+    colorsoft.stride = 19;
+    check(!validLayout(colorsoft), "Colorsoft accepted a truncated scanline");
     const auto full = makeUpdate(QRect(0, 0, 1236, 1648), true, 42, 1, true);
     check(full.mode == 1 && full.waveform == 2 && full.marker == 42 && !full.flags
                   && full.temperature == 0x1000,
@@ -120,7 +159,8 @@ int main(int argc, char **argv)
     CHECK_OFFSET(timestampPxp);
     CHECK_OFFSET(timestampEpdc);
 #undef CHECK_OFFSET
-    check(full.waveform == number("gc16") && full.temperature == number("ambient")
+    check(fullColor.waveform == number("gcc16") && partialColor.waveform == number("glrc16")
+                  && full.waveform == number("gc16") && full.temperature == number("ambient")
                   && forward.waveform == number("auto") && forward.flags == number("swipe_flag")
                   && forward.swipeDirection == number("swipe_left")
                   && makeUpdate(QRect(0, 0, 1200, 1600), false, 1, -1, true).swipeDirection
@@ -194,5 +234,57 @@ int main(int argc, char **argv)
             },
             [] { return 0; });
     check(result.ok && calls == 2, "Positive Rex completion was rejected");
+    const auto zeldaABI = abi.value("zelda").toObject();
+    const auto zeldaOffsets = zeldaABI.value("offsets").toObject();
+    check(offsetof(ZeldaUpdate, request) == 0
+                  && zeldaABI.value("update_bytes").toInt() == sizeof(ZeldaUpdate)
+                  && zeldaABI.value("send_update").toInteger() == sendZeldaUpdate,
+          "Zelda request header differs from the independent fixture");
+#define ZELDA_FIELD(name)                                                 \
+    check(zeldaOffsets.value(#name).toInt() == offsetof(RexUpdate, name), \
+          "Wrong Zelda offset: " #name)
+    ZELDA_FIELD(region);
+    ZELDA_FIELD(waveform);
+    ZELDA_FIELD(mode);
+    ZELDA_FIELD(marker);
+    ZELDA_FIELD(temperature);
+    ZELDA_FIELD(flags);
+    ZELDA_FIELD(dither);
+    ZELDA_FIELD(quantization);
+    ZELDA_FIELD(alternateAddress);
+    ZELDA_FIELD(alternateWidth);
+    ZELDA_FIELD(alternateHeight);
+    ZELDA_FIELD(alternateRegion);
+    ZELDA_FIELD(histogramBlackWhite);
+    ZELDA_FIELD(histogramGray);
+#undef ZELDA_FIELD
+    check(zeldaOffsets.value("timestampPxp").toInt() == offsetof(ZeldaUpdate, timestampPxp)
+                  && zeldaOffsets.value("timestampEpdc").toInt()
+                          == offsetof(ZeldaUpdate, timestampEpdc),
+          "Wrong Zelda timestamp offsets");
+    for (const int waitResult : { -1, 0, 490 }) {
+        auto zelda = makeZeldaUpdate(area, true, 103);
+        check(zelda.request.mode == 1 && zelda.request.waveform == 2 && !zelda.request.flags
+                      && zelda.timestampPxp == 0 && zelda.timestampEpdc == 0,
+              "Zelda full update has wrong waveform, flags or timestamps");
+        calls = 0;
+        int ticks = 0;
+        result = submitUpdate(
+                zelda,
+                [&](unsigned long code, void *payload) {
+                    if (++calls == 1) {
+                        check(code == sendZeldaUpdate && payload == &zelda,
+                              "Zelda did not send its complete request");
+                        return 0;
+                    }
+                    const auto *done = static_cast<Completion *>(payload);
+                    check(code == waitComplete && done->marker == 103 && !done->collision,
+                          "Zelda did not wait for the submitted marker");
+                    return waitResult;
+                },
+                [&] { return ticks++ == 0 ? 0 : 5100; });
+        check(calls == 2 && result.ok == (waitResult >= 0) && result.fatal == (waitResult < 0),
+              "Zelda mishandled its completion result");
+    }
     std::puts("Kindle MTK ABI, damage bounds, stride, inversion and swipe guards passed.");
 }

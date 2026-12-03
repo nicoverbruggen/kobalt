@@ -1,4 +1,4 @@
-#include "touch_state.h"
+#include "touch_probe.h"
 #include "pointer_delivery.h"
 #include "sleep_frame.h"
 #include "framebuffer.h"
@@ -41,9 +41,12 @@ public:
     {
         if (!display.open(qgetenv("KOBALT_KINDLE_DISPLAY_PROFILE")))
             qFatal("kindle: %s", qPrintable(display.error()));
+        stockOppositeGrip = qgetenv("KOBALT_KINDLE_OASIS_GRIP") == "D";
+        oppositeGrip = stockOppositeGrip;
         qApp->setProperty("kobalt.swipeAvailable", display.swipeAvailable());
         const auto &layout = display.layout();
-        frame = kindle::display::initialFrame(QSize(layout.width, layout.height));
+        frame = kindle::display::initialFrame(QSize(layout.width, layout.height),
+                                              layout.pixelBytes == 4);
         queue = std::make_unique<kindle::RefreshQueue>(
                 [this](const kindle::RefreshFrame &value) { return display.present(value); });
         connect(
@@ -113,7 +116,13 @@ public:
                          { window, generation, window->property("kobalt.exitRequested").toBool() });
         // QImage detaches on the next GUI paint, retaining this exact snapshot
         // until the worker's completion fence. No worker touches a QWindow.
-        if (!queue->enqueue({ frame, damage, serial, queue->epoch(), full,
+        const bool flip = flipped();
+        const auto pixels = flip ? frame.mirrored(true, true) : frame;
+        const auto physicalDamage = flip ? QRect(frame.width() - damage.x() - damage.width(),
+                                                 frame.height() - damage.y() - damage.height(),
+                                                 damage.width(), damage.height())
+                                         : damage;
+        if (!queue->enqueue({ pixels, physicalDamage, serial, queue->epoch(), full,
                               generation || window->property("kobalt.exitRequested").toBool()
                                       ? 0
                                       : direction })) {
@@ -121,6 +130,22 @@ public:
             return false;
         }
         return true;
+    }
+
+    bool flipped() const { return oppositeGrip != stockOppositeGrip; }
+
+    bool isOppositeGrip() const { return oppositeGrip; }
+
+    void setGrip(bool nextGrip)
+    {
+        if (nextGrip == oppositeGrip)
+            return;
+        oppositeGrip = nextGrip;
+        auto *window = QGuiApplication::focusWindow();
+        if (!window || window->property("kobalt.displaySleeping").toBool())
+            return;
+        queue->invalidate();
+        present(window, frame.rect(), true);
     }
 
     QImage frame;
@@ -147,6 +172,8 @@ private:
         bool exitFrame;
     };
 
+    bool stockOppositeGrip = false;
+    bool oppositeGrip = false;
     kindle::display::Display display;
     std::unique_ptr<kindle::RefreshQueue> queue;
     QHash<quint64, Token> submitted;
@@ -225,40 +252,109 @@ private:
     bool first_ = true;
 };
 
+class OasisControls final : public QObject
+{
+public:
+    OasisControls(KindleScreen *screen, std::function<void()> cancelTouch, QObject *parent)
+        : QObject(parent), screen_(screen), cancelTouch_(std::move(cancelTouch))
+    {
+        const QDir input(QStringLiteral("/dev/input"));
+        for (const QString &name : input.entryList({ QStringLiteral("event*") },
+                                                   QDir::System | QDir::Files, QDir::Name)) {
+            const int fd = ::open(QFile::encodeName(input.filePath(name)).constData(),
+                                  O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+            if (fd < 0)
+                continue;
+            unsigned char keys[(KEY_MAX + 8) / 8]{};
+            char label[128]{};
+            const bool pageButtons = ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) >= 0
+                    && (keys[KEY_PAGEUP / 8] & (1U << (KEY_PAGEUP % 8)))
+                    && (keys[KEY_PAGEDOWN / 8] & (1U << (KEY_PAGEDOWN % 8)));
+            ioctl(fd, EVIOCGNAME(sizeof(label) - 1), label);
+            const bool gripSensor = QByteArray(label) == "bma_interrupt";
+            if ((!pageButtons && !gripSensor) || ioctl(fd, EVIOCGRAB, 1) < 0) {
+                ::close(fd);
+                continue;
+            }
+            auto *file = new QFile(this);
+            if (!file->open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle)) {
+                delete file;
+                ::close(fd);
+                continue;
+            }
+            auto *notifier = new QSocketNotifier(fd, QSocketNotifier::Read, file);
+            connect(notifier, &QSocketNotifier::activated, this,
+                    [this, fd, notifier, pageButtons, gripSensor, dropped = false]() mutable {
+                        input_event event;
+                        for (;;) {
+                            const ssize_t size = ::read(fd, &event, sizeof(event));
+                            if (size < 0 && errno == EINTR)
+                                continue;
+                            if (size < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+                                return;
+                            if (size != sizeof(event)) {
+                                notifier->setEnabled(false);
+                                return;
+                            }
+                            if (event.type == EV_SYN && event.code == SYN_DROPPED)
+                                dropped = true;
+                            if (dropped) {
+                                if (event.type == EV_SYN && event.code == SYN_REPORT)
+                                    dropped = false;
+                                continue;
+                            }
+                            if (pageButtons && event.type == EV_KEY)
+                                pageEvent(event);
+                            if (gripSensor && event.type == EV_ABS && event.code == ABS_PRESSURE) {
+                                bool nextGrip;
+                                if (kindle::oasisPortraitGrip(event.value, nextGrip)
+                                    && nextGrip != screen_->isOppositeGrip()) {
+                                    cancelTouch_();
+                                    screen_->setGrip(nextGrip);
+                                }
+                            }
+                        }
+                    });
+            if (pageButtons)
+                qApp->setProperty("kobalt.pageButtons", true);
+            qInfo("kindle: Oasis input %s (%s)", qPrintable(name), label);
+        }
+    }
+
+private:
+    void pageEvent(const input_event &event)
+    {
+        if (event.value != 1)
+            return;
+        auto *window = QGuiApplication::focusWindow();
+        const int direction = kindle::oasisPageDirection(event.code, screen_->isOppositeGrip());
+        if (!window || !direction || window->property("kobalt.inputBlocked").toBool())
+            return;
+        const auto timestamp = ulong(event.time.tv_sec) * 1000 + ulong(event.time.tv_usec) / 1000;
+        const auto key = direction > 0 ? Qt::Key_PageDown : Qt::Key_PageUp;
+        QWindowSystemInterface::handleKeyEvent(window, timestamp, QEvent::KeyPress, key,
+                                               Qt::NoModifier);
+        QWindowSystemInterface::handleKeyEvent(window, timestamp, QEvent::KeyRelease, key,
+                                               Qt::NoModifier);
+    }
+
+    KindleScreen *screen_;
+    std::function<void()> cancelTouch_;
+};
+
 class KindleTouch final : public QObject
 {
 public:
     explicit KindleTouch(KindleScreen *screen) : screen_(screen)
     {
         qApp->installEventFilter(this);
-        QStringList devices;
-        const QString selected = qEnvironmentVariable("KOBALT_KINDLE_TOUCH_DEVICE");
-        if (!selected.isEmpty())
-            devices << selected;
-        else {
-            const QDir input(QStringLiteral("/dev/input"));
-            for (const QString &name : input.entryList({ QStringLiteral("event*") },
-                                                       QDir::System | QDir::Files, QDir::Name))
-                devices << input.filePath(name);
-        }
-        for (const QString &device : devices) {
+        for (const QString &device : kindle::touchDevices()) {
             const int candidate = ::open(QFile::encodeName(device).constData(),
                                          O_RDONLY | O_NONBLOCK | O_CLOEXEC);
             if (candidate < 0)
                 continue;
-            unsigned char axes[(ABS_MAX + 8) / 8]{};
-            if (ioctl(candidate, EVIOCGBIT(EV_ABS, sizeof(axes)), axes) < 0) {
-                ::close(candidate);
-                continue;
-            }
-            const auto hasAxis = [&axes](unsigned axis) {
-                return axes[axis / 8] & (1U << (axis % 8));
-            };
-            input_absinfo x{}, y{}, slotInfo{};
-            const bool mt = hasAxis(ABS_MT_POSITION_X) && hasAxis(ABS_MT_POSITION_Y)
-                    && ioctl(candidate, EVIOCGABS(ABS_MT_POSITION_X), &x) == 0
-                    && ioctl(candidate, EVIOCGABS(ABS_MT_POSITION_Y), &y) == 0;
-            if (!mt || x.maximum <= x.minimum || y.maximum <= y.minimum) {
+            kindle::TouchAxes axes;
+            if (!kindle::readTouchAxes(candidate, axes)) {
                 ::close(candidate);
                 continue;
             }
@@ -268,23 +364,18 @@ public:
                 continue;
             }
             fd_ = candidate;
-            x_ = x;
-            y_ = y;
-            // Some packet-based drivers answer EVIOCGABS for unadvertised axes.
-            slots_ = hasAxis(ABS_MT_SLOT);
-            if (slots_) {
+            x_ = axes.x;
+            y_ = axes.y;
+            slotCount_ = axes.slotCount;
+            if (slotCount_) {
                 // Protocol B omits unchanged axes, including on a reused
                 // slot. Snapshot every slot before consuming its deltas.
-                if (ioctl(fd_, EVIOCGABS(ABS_MT_SLOT), &slotInfo) < 0 || slotInfo.minimum != 0
-                    || slotInfo.maximum < 0 || slotInfo.maximum >= kindle::TouchState::maximumSlots)
-                    qFatal("kindle: unsupported multitouch slot range");
-                slotCount_ = slotInfo.maximum + 1;
                 snapshotSlots();
             }
             char name[128]{};
-            ioctl(fd_, EVIOCGNAME(sizeof(name)), name);
+            ioctl(fd_, EVIOCGNAME(sizeof(name) - 1), name);
             qInfo("kindle: touch %s (%s), x %d..%d y %d..%d, %s", qPrintable(device), name,
-                  x.minimum, x.maximum, y.minimum, y.maximum, slots_ ? "slots" : "packets");
+                  x_.minimum, x_.maximum, y_.minimum, y_.maximum, slotCount_ ? "slots" : "packets");
             auto *notifier = new QSocketNotifier(fd_, QSocketNotifier::Read, this);
             connect(notifier, &QSocketNotifier::activated, this, [this, notifier] {
                 input_event events[32];
@@ -304,6 +395,17 @@ public:
                         consume(events[i]);
                 }
             });
+            if (qgetenv("KOBALT_KINDLE_DISPLAY_PROFILE") == "zelda300")
+                new OasisControls(
+                        screen_,
+                        [this] {
+                            if (!gate_.blocked) {
+                                gate_.setBlocked(true, touch_.down);
+                                release();
+                                gate_.setBlocked(false, touch_.down);
+                            }
+                        },
+                        this);
             return;
         }
         qFatal("kindle: no usable multitouch device; set KOBALT_KINDLE_TOUCH_DEVICE to its event path");
@@ -365,6 +467,10 @@ private:
         double y = kindle::axisPosition(touch_.y, y_.minimum, y_.maximum);
         // The Kindle input driver reports logical panel coordinates. Its
         // axes do not follow the framebuffer controller's native rotation.
+        if (screen_->flipped()) {
+            x = 1 - x;
+            y = 1 - y;
+        }
         const QPointF point(x * (screen_->frame.width() - 1), y * (screen_->frame.height() - 1));
         QWindow *window = QGuiApplication::focusWindow();
         if (!window)
@@ -394,7 +500,7 @@ private:
         if (touch_.dropped) {
             if (event.type == EV_SYN && event.code == SYN_REPORT) {
                 touch_.dropped = false;
-                if (slots_)
+                if (slotCount_)
                     snapshotSlots();
             }
             return;
@@ -405,20 +511,20 @@ private:
             else if (!touch_.skipPacket && event.code == ABS_MT_TRACKING_ID)
                 touch_.tracking(event.value);
             else if (event.code == ABS_MT_POSITION_X || event.code == ABS_MT_POSITION_Y) {
-                if (!slots_ && !touch_.skipPacket)
+                if (!slotCount_ && !touch_.skipPacket)
                     touch_.contact(true);
                 touch_.position(event.code == ABS_MT_POSITION_X, event.value);
             }
         } else if (event.type == EV_KEY && event.code == BTN_TOUCH) {
-            touch_.contact(event.value != 0, slots_);
-        } else if (event.type == EV_SYN && event.code == SYN_MT_REPORT && !slots_) {
+            touch_.contact(event.value != 0, slotCount_);
+        } else if (event.type == EV_SYN && event.code == SYN_MT_REPORT && !slotCount_) {
             touch_.skipPacket = true;
         } else if (event.type == EV_SYN && event.code == SYN_REPORT) {
             lastTimestamp_ = ulong(event.time.tv_sec) * 1000 + ulong(event.time.tv_usec) / 1000;
             if (gate_.deliver(touch_.down))
                 send(lastTimestamp_);
             touch_.frameSent();
-            if (!slots_) {
+            if (!slotCount_) {
                 touch_.slot = 0;
                 // An empty protocol A frame means every contact was lifted.
                 touch_.down = false;
@@ -429,7 +535,6 @@ private:
     KindleScreen *screen_;
     int fd_ = -1;
     input_absinfo x_{}, y_{};
-    bool slots_ = false;
     kindle::ContactGate gate_;
     int slotCount_ = 0;
     ulong lastTimestamp_ = 0;

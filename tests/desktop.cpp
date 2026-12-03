@@ -19456,6 +19456,34 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(fixture.state().value("margin_pixels").toInt(), margin);
     }
 
+    // A saved preset does not name the Theming row, which shows its
+    // description, and Back from Theming returns to the row's options page.
+    void settingsPausedPresetCaption()
+    {
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        auto preferences = storage::readJson(fixture.paths.preferences());
+        preferences["ui_theme"] = "playful";
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsSystem"));
+        auto *counter = fixture.window.readerWindow()->findChild<QLabel *>("settingsOptionsPage");
+        QVERIFY(counter);
+        QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
+        const auto systemPage = counter->text();
+        auto *theming = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsTheming"));
+        QVERIFY(theming);
+        QVERIFY(theming->caption().isEmpty());
+        QVERIFY(fixture.press("settingsTheming"));
+        QVERIFY(fixture.press("settingsBack"));
+        QCOMPARE(counter->text(), systemPage);
+    }
+
     // With Same as last book, Restore book defaults restores Book default:
     // the last book's text is usually this book's own.
     void settingsRestoreBookLast()

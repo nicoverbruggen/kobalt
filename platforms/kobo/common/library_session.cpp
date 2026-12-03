@@ -24,14 +24,11 @@ namespace kobalt {
 namespace nickel {
 namespace {
 const QString onboard = QStringLiteral("/mnt/onboard");
-const QString storeBooks = onboard + QStringLiteral("/.kobo/kepub");
 
-// Nickel's ContentID: the store book's ID for a downloaded store book, and a
-// literal file URL otherwise. Both modes then name a book the same way.
+// Nickel's ContentID of a sideloaded book: a literal file URL. Both modes then
+// name a book the same way.
 QString contentId(const QString &path)
 {
-    if (path.startsWith(storeBooks + '/'))
-        return QFileInfo(path).fileName();
     return QStringLiteral("file://") + path;
 }
 
@@ -60,24 +57,20 @@ private:
 
 // Kobalt reads only books without DRM. Kobo's DRM shows only in Nickel's
 // database, which holds the content keys, so the files themselves cannot tell.
-// A store book whose state is unknown stays out.
 bool protectedBook(const QString &path)
 {
     thread_local NickelDatabase database;
     const auto protection = bookProtection(database.get(), contentId(path));
-    if (protection == BookProtection::Unavailable)
-        return path.startsWith(storeBooks + '/');
-    return protection != BookProtection::None;
+    return protection != BookProtection::None && protection != BookProtection::Unavailable;
 }
 
 std::shared_ptr<library::LocalSource> bookSource()
 {
     library::LocalSource::Options options;
-    options.unnamedBooks = true;
-    // Kobalt's own data, other modifications and Nickel's caches sit in
-    // hidden folders and are not books. Kobalt's books folder and Nickel's
-    // store books are.
-    options.kept = { onboard + "/.adds/kobalt/books", storeBooks };
+    // The user's own folders. Hidden folders hold Kobalt's data, other
+    // modifications, Nickel's store files and caches, or deleted files.
+    // Kobalt's own books folder is the one hidden folder that holds books.
+    options.kept = { onboard + "/.adds/kobalt/books" };
     options.excluded = protectedBook;
     return std::make_shared<library::LocalSource>(std::move(options));
 }

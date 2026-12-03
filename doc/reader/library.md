@@ -76,15 +76,15 @@ The library is the starting screen on Android and in the desktop app.
   - Another tab shows that tab's page again. Nickel's own views, such as its settings, the USB screen and the sleep and power-off view, cover the panel as they cover Home.
 
 - Open Library shows this library over Nickel.
-  - It lists the EPUB files on the Kobo storage and in its folders, apart from hidden folders and `.adds`, `.kobo` and `.kobo-images`. Two of those folders are listed with all their subfolders: `.adds/kobalt/books` and the downloaded store books in `.kobo/kepub`. Hidden folders such as `.Trashes`, where a Mac keeps deleted files, stay out.
-  - A store book without an extension counts as a book when its content is an EPUB. Books that Nickel's database marks as protected stay out. A store book also stays out when Nickel's database cannot be read.
+  - It lists the EPUB files in the folders on the Kobo storage, and in `.adds/kobalt/books` with its subfolders. Other hidden folders stay out: they hold Kobalt's data, other modifications, Nickel's caches and store files, or deleted files, such as `.Trashes` on a Mac. Store books and the samples that Kobo preloads in `.kobo/kepub` therefore stay in Nickel.
+  - Books that Nickel's database marks as protected stay out.
   - `.adds/kobalt/books` holds books that only Kobalt shows. Kobalt keeps `.adds/kobalt` out of Nickel's library scan.
 
 - Books open straight from their files. The reader's arrow reads Library and returns there. Closing a book shows the plain Kobalt screen of the opening until the library is back. Exit Kobalt, in the library's More menu, returns to the Kobalt tab.
 
 - While the library is open, also with a book open from it, Nickel does not connect to Wi-Fi in the background. Nickel usually connects after every wake and for image downloads, and it can sync on that connection. Kobalt's own connections still work, such as KOSync and a page that opens in the browser. Exit Kobalt ends the hold.
 
-- Kobalt names each book by Nickel's ContentID, a literal `file://` path or a store book's ID. Settings, positions, highlights and statistics are therefore the same in both modes.
+- Kobalt names each book by Nickel's ContentID, a literal `file://` path. Settings, positions, highlights and statistics are therefore the same in both modes.
 
 - Sleep and power-off while the library shows draw the [sleep screen](sleep.md) that Home gets, for the library's most recently opened book instead of Nickel's last-read book. The title, author and progress come from the library, and the full-size cover from the book file, so it also works for books that Nickel does not know. Before the library has opened any book, the sleep screen shows Kobalt's logo with the status bookmark instead of Nickel's last book: black on white while asleep, white on black when powered off. This screen does not follow the sleep style.
 - A book from the library shows its own sleep screen, as in normal mode. USB and power-off close a book from the library and save the library first; sleep keeps it open.

@@ -44,15 +44,20 @@ bool block(ldomNode *node)
 QByteArray encode(const DocumentWordCounts &counts)
 {
     QByteArray result = "{\"total\":\"" + QByteArray::number(counts.total) + "\",\"chapters\":[";
+    // A chapter's start is written only when it does not follow the last
+    // counted chapter, so a large TOC fits the same bound as counts alone.
+    qint64 next = 0;
     for (const auto &chapter : counts.chapters) {
         // Bound the temporary entry, then charge its actual escaped size.
         // A worst-case estimate for the whole list rejects ordinary large TOCs.
         if (chapter.position.size() > maximumCacheBytes / 6)
             return {};
-        const auto entry =
-                QJsonDocument(qt::array({ chapter.position, QString::number(chapter.words),
-                                          QString::number(chapter.firstWord) }))
-                        .toJson(QJsonDocument::Compact);
+        auto fields = qt::array({ chapter.position, QString::number(chapter.words) });
+        if (chapter.firstWord != (chapter.words < 0 ? -1 : next))
+            fields.append(QString::number(chapter.firstWord));
+        if (chapter.words >= 0)
+            next = chapter.firstWord + chapter.words;
+        const auto entry = QJsonDocument(fields).toJson(QJsonDocument::Compact);
         if (result.size() + entry.size() + 3 > maximumCacheBytes)
             return {};
         if (!result.endsWith('['))
@@ -85,10 +90,10 @@ DocumentWordCounts decode(const QByteArray &bytes, const QVector<ChapterLink> &c
     DocumentWordCounts result;
     result.total = total;
     result.cached = true;
-    qint64 covered = 0;
+    qint64 covered = 0, next = 0;
     for (int i = 0; i < entries.size(); ++i) {
         const auto entry = entries[i].toArray();
-        if (entry.size() != 3 || entry[0].toString() != chapters[i].position) {
+        if (entry.size() < 2 || entry.size() > 3 || entry[0].toString() != chapters[i].position) {
             return {};
         }
         const auto words = entry[1].toString().toLongLong(&valid);
@@ -101,9 +106,14 @@ DocumentWordCounts decode(const QByteArray &bytes, const QVector<ChapterLink> &c
             }
             covered += words;
         }
-        const auto first = entry[2].toString().toLongLong(&valid);
+        // A chapter without a stored start follows the last counted one.
+        qint64 first = words < 0 ? -1 : next;
+        if (entry.size() == 3)
+            first = entry[2].toString().toLongLong(&valid);
         if (!valid || (words < 0 ? first != -1 : first < 0 || first > total - words))
             return {};
+        if (words >= 0)
+            next = first + words;
         result.chapters.append({ chapters[i].position, words, first });
     }
     return result;

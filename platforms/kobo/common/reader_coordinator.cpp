@@ -244,7 +244,11 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         if (run.sourceLease)
             run.sourceLease->revoke();
         timer.stop();
-        if (reader)
+        // Hiding a reader inside a page would leave Nickel's page empty until
+        // disposal ends, so the page goes at once and Nickel shows its view.
+        if (readerPage)
+            releaseReaderPage();
+        else if (reader)
             reader->hide();
         // Save the local checkpoint and release all content without native
         // progress writeback or retrying the retained opening request.

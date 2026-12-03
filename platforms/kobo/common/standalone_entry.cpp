@@ -18,6 +18,8 @@
 #include <QPainter>
 #include <QPointer>
 #include <QPushButton>
+#include <QResizeEvent>
+#include <QShowEvent>
 #include <QTouchEvent>
 #include <QVBoxLayout>
 #include <cstring>
@@ -261,7 +263,40 @@ public:
         build(nativeFamily);
     }
 
+protected:
+    void showEvent(QShowEvent *event) override
+    {
+        QWidget::showEvent(event);
+        clearStatusBar();
+    }
+
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QWidget::resizeEvent(event);
+        clearStatusBar();
+    }
+
 private:
+    QVBoxLayout *column = nullptr;
+
+    // Nickel's status bar lies over the top of the page. Centre the content
+    // in the part of the page below it.
+    void clearStatusBar()
+    {
+        int top = 0;
+        auto *host = window();
+        for (const auto *bar : host->findChildren<QWidget *>())
+            if (bar->inherits("StatusBarView") && bar->isVisible()) {
+                // mapTo() needs an ancestor, so map through the shared window.
+                const QRect area(mapFrom(host, bar->mapTo(host, QPoint())), bar->size());
+                if (area.intersects(rect()))
+                    top = qMax(top, area.bottom() + 1);
+            }
+        const auto margins = column->contentsMargins();
+        if (margins.top() != top)
+            column->setContentsMargins(margins.left(), top, margins.right(), margins.bottom());
+    }
+
     void build(const QString &nativeFamily)
     {
         if (layout())
@@ -269,10 +304,11 @@ private:
         const auto fonts = systemFonts(nativeFamily);
         setAttribute(Qt::WA_StyledBackground);
         setStyleSheet("#kobaltStandalonePanel { background: white; }");
-        auto *column = new QVBoxLayout(this);
+        column = new QVBoxLayout(this);
         column->setContentsMargins(px(this, 96), 0, px(this, 96), 0);
         column->setSpacing(0);
-        column->addStretch(3);
+        // The content is centred as one group.
+        column->addStretch(1);
         // Kobalt's logo, with the wordmark in Kobalt's own serif and as far
         // below the mark as on its loading screen. That font loads with
         // Kobalt's interface fonts.
@@ -318,7 +354,7 @@ private:
                                     .arg(px(this, 24)));
         new TouchClick(open);
         column->addWidget(open, 0, Qt::AlignHCenter);
-        column->addStretch(4);
+        column->addStretch(1);
         connect(open, &QPushButton::clicked, this, [] {
             diagnostic("standalone-open-requested");
             if (openAction())

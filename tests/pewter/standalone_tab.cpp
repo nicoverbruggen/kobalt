@@ -18,6 +18,17 @@ namespace {
 QStringList calls;
 } // namespace
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+// Nickel's status bar: a child of its window that lies over the top of the
+// page stack.
+class StatusBarView : public QWidget
+{
+    Q_OBJECT
+public:
+    using QWidget::QWidget;
+};
+#endif
+
 class MainNavButton : public QWidget
 {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -198,7 +209,14 @@ int main(int argc, char **argv)
     button(navigation, row, "activityButton");
     auto *more = button(navigation, row, "moreButton");
     column->addWidget(navigation);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    auto *statusBar = new StatusBarView(&window);
+    statusBar->setGeometry(0, 0, 1072, 108);
+#endif
     window.show();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    statusBar->raise();
+#endif
 
     kobalt::standalone::addTab(navigation);
     auto *tab = navigation->findChild<QWidget *>("kobaltButton");
@@ -218,6 +236,18 @@ int main(int argc, char **argv)
           "a tap on the tab pushes the panel with Nickel's bars as Home has them, and no Nickel tab");
     check(panel && pages->currentWidget() == panel->parentWidget() && panel->isVisible(),
           "the panel is Nickel's current view");
+    // Let the panel lay out again after it moved its content off the status bar.
+    QCoreApplication::processEvents();
+    const auto placed = [&window, &panel](const char *name) {
+        auto *widget = panel ? panel->findChild<QWidget *>(name) : nullptr;
+        return widget ? QRect(widget->mapTo(&window, QPoint()), widget->size()) : QRect();
+    };
+    const int markTop = placed("kobaltStandaloneMark").top();
+    const int openBottom = placed("kobaltStandaloneOpen").bottom() + 1;
+    const int panelBottom = panel ? panel->mapTo(&window, QPoint()).y() + panel->height() : 0;
+    check(markTop >= 108, "the panel's content starts below Nickel's status bar");
+    check(qAbs((markTop - 108) - (panelBottom - openBottom)) <= 2,
+          "the panel's content is centred in the part of the page below the status bar");
     check(calls.contains(QStringLiteral("kobaltButton.setActive(1)"))
                   && calls.contains(QStringLiteral("booksButton.setActive(0)")),
           "the tab is the active tab");

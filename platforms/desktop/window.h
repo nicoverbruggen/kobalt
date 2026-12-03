@@ -88,6 +88,9 @@ private:
     bool resetOnClose = false;
     bool closing = false, repairPending = false, failed = false;
     bool phonePreview() const;
+    // Whether the configured host offers color schemes, as Android does.
+    bool hostColorSchemes = false;
+    void applyLibraryTheme();
     QPushButton *powerButton;
     QLabel *offScreen;
     // The old page, shown while a text size change builds a new reader window.

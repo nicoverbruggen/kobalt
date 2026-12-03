@@ -23344,7 +23344,12 @@ private slots:
         QFETCH(int, preset);
         QFETCH(bool, dark);
         for (const auto *palette : { "sage", "sepia" }) {
-            Fixture fixture(dark);
+            // Color schemes are an Android feature, so the scene runs as an
+            // Android host with a color display.
+            Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &host) {
+                host.colorDisplay = [] { return true; };
+                host.colorSchemes = true;
+            });
             QVERIFY(fixture.prepared);
             auto saved = storage::readJson(fixture.paths.preferences());
             saved["ui_theme"] = QStringLiteral("custom");

@@ -557,7 +557,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     : clockSource(std::move(clock)),
       controller(
               paths, std::move(fonts), std::move(placeholder),
-              [this, configureServices = std::move(configureServices)] {
+              [this, configureServices] {
                   auto services = readerHostServices();
                   services.presentation = windowPresentation([this](const QImage &image) {
                       if (powerState != PowerState::Asleep || image.isNull())
@@ -600,6 +600,13 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
               [](Qt::ScreenOrientation) {}),
       store(paths.directory, std::make_shared<library::LocalSource>())
 {
+    // Desktop offers no color schemes. A test can configure the host as
+    // Android to check that path.
+    if (configureServices) {
+        ReaderHostServices host;
+        configureServices(host);
+        hostColorSchemes = host.colorSchemes;
+    }
     setWindowTitle(QStringLiteral(""));
     setMinimumSize(420, 500);
     resize(800, 1136);
@@ -792,7 +799,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         reloadFrame->raise();
         setPreviewControlsEnabled(false);
     });
-    start->applyLibraryTheme(controller.preferences(), controller.fontSources());
+    applyLibraryTheme();
     connect(start, &standalone::StartScreen::bookRequested, this,
             [this](const QString &path) { openBook(path); });
     connect(start, &standalone::StartScreen::passageRequested, this,
@@ -848,6 +855,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         if (auto *reader = controller.window()) {
             platform::takeReaderRefresh(reader);
             reader->refreshHostPresentation();
+        } else {
+            applyLibraryTheme();
         }
         if (profile == NoSimulation)
             canvas->framePainted = {};
@@ -1041,7 +1050,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             &Window::updateDeviceControls);
     connect(&controller, &standalone::ReaderController::closed, this, [this] {
         recordProgress();
-        start->applyLibraryTheme(controller.preferences(), controller.fontSources());
+        applyLibraryTheme();
         if (!failed)
             start->showLibrary();
         stack->setCurrentWidget(start);
@@ -1117,6 +1126,15 @@ QString Window::saveScreenshot(const QString &directory, QString *error)
 bool Window::phonePreview() const
 {
     return screenPreset == 3;
+}
+
+void Window::applyLibraryTheme()
+{
+    // The Library follows the reader's rule: a color scheme needs a host that
+    // offers them, such as Android, and a color display.
+    start->applyLibraryTheme(controller.preferences(), controller.fontSources(),
+                             hostColorSchemes
+                                     && refreshPreviewPicker->currentData().toInt() != Carta1300);
 }
 
 void Window::fitPowerFrame()

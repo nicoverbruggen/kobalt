@@ -407,11 +407,11 @@ void StartScreen::showOpening(const QString &bookKey, bool showCover)
     auto *content = openingContent(dark, property("kobalt_palette"));
     auto view = createEmbeddedOpening(content, presentation, showCover);
     const auto coverPath = store.coverPath(store.index().books.value(bookKey).cover);
-    // Give the opening its cover before it first paints. Read later, the cover
-    // replaces the logo and moves the text, which an e-ink screen shows as a
-    // second redraw. The Library's cover files are small thumbnails.
+    // Read later, the cover replaces the logo and moves the text, which an
+    // e-ink screen shows as a second redraw. The Library's cover files are
+    // small thumbnails.
     QImage cover;
-    if (showCover && !coverPath.isEmpty())
+    if (coverBeforeFirstPaint && showCover && !coverPath.isEmpty())
         cover.load(coverPath);
     if (!cover.isNull())
         view->setCover(std::move(cover));

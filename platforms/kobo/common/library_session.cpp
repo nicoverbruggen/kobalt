@@ -101,6 +101,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     start = new standalone::StartScreen(hostServices.presentation, store, hostServices.textScale,
                                         stack, this->root);
     start->setLibraryExitAction([this] { finish([this] { emit exited(); }); });
+    start->setCoverBeforeFirstPaint(true);
     start->setKeyboardFactory(hostServices.keyboard);
     start->applyLibraryTheme(controller.preferences(), controller.fontSources());
     stack->addWidget(start);

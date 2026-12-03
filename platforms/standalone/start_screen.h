@@ -39,6 +39,10 @@ public:
                 QString fixedBookFolder = {});
     ~StartScreen() override;
     void showOpening(const QString &bookKey = {}, bool showCover = true);
+
+    // Gives the opening its cover before it first paints, reading the cover
+    // file on the GUI thread, for an e-ink host. Off by default.
+    void setCoverBeforeFirstPaint(bool on) { coverBeforeFirstPaint = on; }
     void releaseOpening();
     void setProgress(int percent);
     void setReopening();
@@ -121,6 +125,7 @@ private:
     bool slightlyLargerText = false;
     bool libraryRepairPending = false;
     bool dark = false, hostScaled = false, singleBooksAreCopies = false;
+    bool coverBeforeFirstPaint = false;
 
     struct Scale
     {

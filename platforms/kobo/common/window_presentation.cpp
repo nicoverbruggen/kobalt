@@ -3,6 +3,7 @@
 #include "native_font_scale.h"
 #include "native_ui.h"
 #include "../display/sleep_refresh.h"
+#include "platform/api/reader_refresh.h"
 #include "support/qt_compat.h"
 #include <QApplication>
 #include <QDialog>
@@ -198,14 +199,20 @@ public:
 
     void pauseBackground(bool waking) override
     {
-        if (!reader)
+        // A reader in a page of Nickel's view stack draws in Nickel's window,
+        // and Nickel's own views and dialogs lie over it as over Nickel's
+        // reader. There is no background to pause.
+        if (!reader || reader->window()->inherits("MainWindowView"))
             return;
         for (auto *window : QApplication::topLevelWidgets()) {
             // During wake only pause the library/sleep backing store. Native
             // PIN and USB windows must remain able to draw and respond.
             if (waking && !window->inherits("MainWindowView"))
                 continue;
-            if (!partOf(reader, window) && window->isVisible() && window->updatesEnabled()) {
+            // The reader's window: the reader itself, or the Library's window
+            // that holds the reader.
+            if (!partOf(reader->window(), window) && window->isVisible()
+                && window->updatesEnabled()) {
                 paused.append(window);
                 window->setUpdatesEnabled(false);
             }
@@ -236,6 +243,24 @@ public:
             }
     }
 
+    // As a page of Nickel's view stack, the reader shows and hides with its
+    // page: Nickel's power view covers the page at sleep, and Nickel shows the
+    // page again at wake. Hiding the reader itself would leave an empty page
+    // on screen at wake.
+    void showReader(QWidget *reader, bool fullScreen) override
+    {
+        if (reader->isWindow())
+            WindowPresentation::showReader(reader, fullScreen);
+        else
+            reader->show();
+    }
+
+    void hideReader(QWidget *reader) override
+    {
+        if (reader->isWindow())
+            WindowPresentation::hideReader(reader);
+    }
+
     void acceptHandoff(QDialog &dialog, const std::function<void()> &accept) override
     {
         if (!dialog.parentWidget()) {
@@ -261,13 +286,30 @@ public:
 private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        // A Nickel dialog over the reader's page closed.
+        if ((event->type() == QEvent::Hide || event->type() == QEvent::Destroy)
+            && object->property("kobalt_native_dialog_followed").toBool()) {
+            object->setProperty("kobalt_native_dialog_followed", false);
+            object->removeEventFilter(this);
+            // Nickel cleans the screen once when a dialog over its library
+            // closes. Do the same for the reader's page.
+            if (reader && reader->isVisible()) {
+                platform::requestScreenCleanup(reader);
+                reader->update();
+            }
+            resumeAfterDialog();
+            return false;
+        }
         // An application-wide filter: check the event type first.
         if (event->type() != QEvent::Polish && event->type() != QEvent::Show)
             return false;
         if (reader && reader->isVisible()) {
             // Nickel's dialogs keep Nickel's Large Print scale over the reader.
+            // Over a reader that is a page of Nickel's window, they are child
+            // widgets of that window, not windows.
             auto *widget = qobject_cast<QWidget *>(object);
-            if (widget && widget->isWindow() && nativeDialog(widget) && !ownedByReader(widget))
+            if (widget && (widget->isWindow() || !reader->isWindow()) && nativeDialog(widget)
+                && !ownedByReader(widget))
                 allowNativeFontScale(widget, event->type() == QEvent::Polish);
         }
         if (reader && reader->isVisible() && event->type() == QEvent::Show) {
@@ -281,6 +323,19 @@ private:
             }
         }
         return false;
+    }
+
+    void resumeAfterDialog()
+    {
+        // Leave the native dialog's hide or destruction stack before
+        // continuing a sync. A new dialog or sleep can still block it.
+        qt::later(0, this, [this] {
+            if (reader && reader->isVisible() && !NativeDialogOverlay::activeFor(reader)
+                && inputResumed) {
+                const auto resumed = inputResumed;
+                resumed();
+            }
+        });
     }
 
     bool ownedByReader(const QWidget *widget) const
@@ -306,6 +361,15 @@ private:
         // The browser retains its existing full-screen handoff and wake guard.
         if (dialog->findChild<QWidget *>(QStringLiteral("N3BrowserView")))
             return;
+        // As a page of Nickel's window, the reader lies under Nickel's
+        // dialogs already. Follow the dialog only to continue when it closes.
+        if (!reader->isWindow()) {
+            if (!dialog->property("kobalt_native_dialog_followed").toBool()) {
+                dialog->setProperty("kobalt_native_dialog_followed", true);
+                dialog->installEventFilter(this);
+            }
+            return;
+        }
         dialogs.erase(std::remove_if(dialogs.begin(), dialogs.end(),
                                      [](const auto &overlay) { return !overlay->active(); }),
                       dialogs.end());
@@ -319,17 +383,7 @@ private:
             native = native || overlay->contains(dialog->parentWidget());
         if (!native)
             return;
-        auto overlay = std::make_unique<NativeDialogOverlay>([this] {
-            // Leave the native dialog's hide or destruction stack before
-            // continuing a sync. A new dialog or sleep can still block it.
-            qt::later(0, this, [this] {
-                if (reader && reader->isVisible() && !NativeDialogOverlay::activeFor(reader)
-                    && inputResumed) {
-                    const auto resumed = inputResumed;
-                    resumed();
-                }
-            });
-        });
+        auto overlay = std::make_unique<NativeDialogOverlay>([this] { resumeAfterDialog(); });
         overlay->present(dialog, reader->window());
         dialogs.push_back(std::move(overlay));
     }

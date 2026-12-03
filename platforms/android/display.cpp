@@ -24,6 +24,11 @@ void requestRefresh(QWidget *widget, RefreshIntent intent)
 }
 
 void setReaderRefreshWindow(QWidget *) { }
+
+QWidget *readerRefreshWindow()
+{
+    return nullptr;
+}
 } // namespace kobalt::platform
 
 namespace kobalt::platform {

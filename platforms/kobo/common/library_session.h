@@ -8,17 +8,17 @@
 class QStackedWidget;
 
 namespace kobalt {
-class WindowPresentation;
-
 namespace standalone {
 class StartScreen;
 }
 
 namespace nickel {
-// Standalone Mode's full-screen Library over Nickel. It opens book files
-// directly, like the standalone apps: no Nickel volume, no Nickel progress
-// and no reading sessions in Nickel's database. It shares Kobalt's profile, so
-// settings, positions and annotations stay the same in both modes.
+// Standalone Mode's Library, shown as a page of Nickel's view stack. It opens
+// book files directly, like the standalone apps: no Nickel volume, no Nickel
+// progress and no reading sessions in Nickel's database. It shares Kobalt's
+// profile, so settings, positions and annotations stay the same in both
+// modes. A book's reader replaces the Library inside the session, as it does
+// in the standalone apps' windows.
 class LibrarySession final : public QWidget
 {
     Q_OBJECT
@@ -35,7 +35,7 @@ public:
 
     bool idle() const { return controller.idle(); }
 
-    // Between Nickel's sleep and wake, also while the Library still covers the screen.
+    // Between Nickel's sleep and wake.
     bool sleeping() const { return asleep; }
 
     // The open book's ContentID, or empty.
@@ -54,8 +54,8 @@ public:
     void prepareWake();
     void cancelWake();
     void wake();
-    // Closes an open book, saves the library and hides the session, then runs
-    // `done`. Used for Exit Kobalt, USB and shutdown.
+    // Closes an open book and saves the library, then runs `done`. Used for
+    // Exit Kobalt, USB and shutdown.
     void finish(std::function<void()> done);
 
 signals:
@@ -63,25 +63,21 @@ signals:
     void exited();
 
 protected:
-    // While the Library shows without a book, Nickel's windows are paused
-    // and its dialogs, such as the USB question, open above the Library.
     void showEvent(QShowEvent *event) override;
-    void hideEvent(QHideEvent *event) override;
 
 private:
-    // Hides the Library after Nickel's window has repainted under it.
-    void uncoverNickel();
     standalone::ReaderController controller;
     library::Store store;
     QString root, openedKey;
     QStackedWidget *stack = nullptr;
     standalone::StartScreen *start = nullptr;
     std::function<void()> afterClose;
-    std::unique_ptr<WindowPresentation> presentation;
     bool failed = false, asleep = false;
     void openBook(const QString &path, const QString &position = {});
     void recordProgress();
     void closed();
+    // Kobalt's refresh rules apply to the Library while no book is open.
+    void claimRefresh();
     const library::Book *bookFor(const QString &identity) const;
 };
 } // namespace nickel

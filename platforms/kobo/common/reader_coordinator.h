@@ -2,6 +2,7 @@
 #include "app/reader_interface.h"
 #include "platform/api/update_channel.h"
 #include "native_dialog_overlay.h"
+#include "nickel_page.h"
 #include "engine/blaze/adapter/engine_document.h"
 #include "reading/reading_progress.h"
 #include "storage/reading_history.h"
@@ -99,6 +100,18 @@ public:
 
 private:
     QPointer<nickel::LibrarySession> library;
+    // The Library's page in Nickel's view stack.
+    std::unique_ptr<nickel::NickelPage> libraryPage;
+    // Removes the Library page and deletes its session.
+    void closeLibrary();
+    // A Nickel book's reader shows as a page of Nickel's view stack, as
+    // Nickel's own reader does, where the firmware has the functions for it.
+    // Nickel then lays its own views and dialogs over the book.
+    std::unique_ptr<nickel::NickelPage> readerPage;
+    void presentReader(QWidget *reader);
+    // Takes the reader out of its page, so that only Kobalt deletes it, and
+    // pops the page. Nickel shows its view under the page again.
+    void releaseReaderPage();
     // Sends Nickel's lifecycle to the Library session while it exists.
     void routeLifecycleToLibrary();
 #ifdef KOBALT_SCENARIO_PLAYER

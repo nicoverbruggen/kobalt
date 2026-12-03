@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QApplication>
+#include "platforms/kobo/display/reader_screen.h"
 #include <QEvent>
 #include <QPointer>
 #include <QWidget>
@@ -28,8 +29,12 @@ public:
 
     bool active() const { return !dialog_.isNull(); }
 
+    // Whether a Nickel dialog lies over the reader: over its window, or over
+    // its page in Nickel's window.
     static bool activeFor(const QWidget *reader)
     {
+        if (reader && !reader->isWindow())
+            return reader->isVisible() && platform::nickelOverPage(reader);
         return reader && reader->window()->property("kobalt_native_dialog_count").toInt() > 0;
     }
 

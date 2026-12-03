@@ -1,4 +1,5 @@
 #include "support/qt_compat.h"
+#include "platform/api/reader_root.h"
 #include "platforms/kobo/common/native_symbol.h"
 #include "platforms/kobo/common/native_keyboard.h"
 #include "platform/api/display_refresh.h"
@@ -50,7 +51,7 @@ NativeKeyboard::NativeKeyboard(QWidget *parent, QWidget *editor)
     : QObject(parent),
       editor(editor),
       host(parent),
-      window(parent->window()),
+      window(platform::readerRoot(parent)),
       submitText(strings::get("search_panel.search"))
 {
     editor->installEventFilter(this);

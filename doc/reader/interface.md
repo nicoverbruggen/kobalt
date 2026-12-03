@@ -74,7 +74,7 @@ The reader's return control combines the arrow and optically centered title in o
 
 - When Kobo reports a battery change, the menu, visible reading strips and open header and footer previews show the new level and charging state. Plugging or unplugging the reader updates the charging icon even when the percentage stays the same.
 
-- Native Kobo dialogs, including software-update prompts, accept input above the open reader. Closing a native dialog returns input to Kobalt. Sleeping or closing Kobalt restores the dialog's original window state.
+- Native Kobo dialogs, including software-update prompts, accept input above the open reader. Closing a native dialog returns input to Kobalt. Where the firmware lets Kobalt show its reader as a page of Nickel's view stack, the dialogs keep their own place in Nickel's window. Otherwise Kobalt lifts them above its own window, and sleeping or closing Kobalt restores the dialog's original window state.
 
 - Kobalt has one interface, in `src/app/reader/`.
   - Its navigation has Exit Kobalt, Search, Annotate, Bookmarks and Settings at the top, and Chapters, Navigate, Text, Layout, Light and Stats in bottom tabs. Chapters covers the top row with its own Chapters bar and keeps the status strip and the tabs.

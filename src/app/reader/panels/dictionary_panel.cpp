@@ -1,4 +1,5 @@
 #include "ui/controls/buttons.h"
+#include "platform/api/reader_root.h"
 #include "ui/controls/icons.h"
 #include "ui/controls/rows.h"
 #include "ui/controls/paging.h"
@@ -281,7 +282,7 @@ void DictionaryPanel::relayoutCard()
     }
     if (editing) {
         const auto keyboardBounds =
-                parentWidget()->window()->property("reader_keyboard_bounds").toRect();
+                platform::readerRoot(parentWidget())->property("reader_keyboard_bounds").toRect();
         if (!keyboardBounds.isEmpty()) {
             const int keyboardTop =
                     parentWidget()->mapFrom(parentWidget()->window(), keyboardBounds.topLeft()).y();

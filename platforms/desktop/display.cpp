@@ -8,6 +8,11 @@ namespace kobalt::platform {
 void requestRefresh(QWidget *, RefreshIntent) { }
 
 void setReaderRefreshWindow(QWidget *) { }
+
+QWidget *readerRefreshWindow()
+{
+    return nullptr;
+}
 } // namespace kobalt::platform
 
 namespace kobalt::platform {

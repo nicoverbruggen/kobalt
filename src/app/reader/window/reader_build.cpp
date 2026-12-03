@@ -1,4 +1,5 @@
 #include <algorithm>
+#include "platform/api/reader_root.h"
 #include "render/page_content.h"
 #include "ui/controls/text.h"
 #include "ui/controls/buttons.h"
@@ -241,6 +242,8 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     turnStarted.invalidate();
     setObjectName("readerWindow");
     setProperty("kobalt_touch_window", true);
+    // Panels and display adapters find the reader's refresh hints here.
+    kobalt::platform::markReaderRoot(this);
     setAttribute(Qt::WA_DeleteOnClose);
     // Member timers belong to the window, so a check of its children finds them.
     for (auto *timer : { &kosyncOpeningGrace, &renderNoticeTimer, &resizeTimer, &annotationModeHide,
@@ -417,9 +420,11 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     };
     this->session->turnBoundary = [this](int direction) { turnPage(direction, 0, false); };
     this->session->settled = [this] { preparePanels(); };
+    // Kobo's Qt 5 does not resize a full-screen window when the screen
+    // turns. A reader inside another window follows that window's layout.
     connect(QGuiApplication::primaryScreen(), &QScreen::geometryChanged, this,
             [this](const QRect &geometry) {
-                if (isVisible() && !closing)
+                if (isWindow() && isVisible() && !closing)
                     setGeometry(geometry);
             });
     resize(QGuiApplication::primaryScreen()->size());

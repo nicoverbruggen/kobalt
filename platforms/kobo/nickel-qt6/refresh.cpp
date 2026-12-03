@@ -1,4 +1,5 @@
 #include "display_format.h"
+#include "platform/api/reader_root.h"
 #include "support/diagnostics.h"
 #include "../display/annotation_damage.h"
 #include "platform/api/display_refresh.h"
@@ -13,6 +14,7 @@
 #include "platforms/kobo/display/page_animation_hook.h"
 #include "platforms/kobo/display/page_transition.h"
 #include "platforms/kobo/display/refresh_policy.h"
+#include "platforms/kobo/display/reader_screen.h"
 #include "platforms/kobo/display/sleep_refresh.h"
 #include <QPushButton>
 #include <QVariant>
@@ -82,13 +84,15 @@ void choosePageFormat(QBackingStore *store)
 
 bool readerOwnsScreen()
 {
-    if (!qApp || QThread::currentThread() != qApp->thread() || !readerWindow
-        || !readerWindow->isVisible())
-        return false;
-    auto *active = QApplication::activeModalWidget();
-    return active == readerWindow;
+    return qApp && QThread::currentThread() == qApp->thread()
+            && platform::readerOwnsScreen(readerWindow);
 }
 } // namespace
+
+QWidget *readerRefreshWindow()
+{
+    return readerWindow;
+}
 
 void setReaderRefreshWindow(QWidget *widget)
 {
@@ -109,9 +113,9 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
     cancelPageAnimation();
     if (qApp && QThread::currentThread() == qApp->thread() && readerWindow
         && ((readerWindow->property("reader_preparing_handoff").toBool()
-             && store->window() != readerWindow->windowHandle())
+             && store->window() != readerHandle(readerWindow))
             || (readerWindow->property("reader_preparing_wake").toBool()
-                && store->window() == readerWindow->windowHandle()))
+                && store->window() == readerHandle(readerWindow)))
         && (!target || target == store->window()) && offset.isNull())
         return;
     if (!qApp || QThread::currentThread() != qApp->thread()) {
@@ -120,8 +124,8 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
     }
     auto *window = store->window();
     const QScopedValueRollback<QWindow *> submission(flushingWindow, target ? target : window);
-    if (window && (!readerWindow || window != readerWindow->windowHandle())
-        && (!target || target == window) && offset.isNull() && !region.isEmpty()
+    if (window && nickelsFlush(readerWindow, window) && (!target || target == window)
+        && offset.isNull() && !region.isEmpty()
         && SleepRefresh::submit(
                 window,
                 readerWindow && readerWindow->property("reader_sleep_handoff").toBool()
@@ -136,7 +140,7 @@ void flushReader(QBackingStore *store, const QRegion &region, QWindow *target, c
     }
     verifyDisplayFormat(store);
     choosePageFormat(store);
-    if (!readerOwnsScreen() || store->window() != readerWindow->windowHandle()
+    if (!readerOwnsScreen() || store->window() != readerHandle(readerWindow)
         || (target && target != store->window()) || !offset.isNull() || region.isEmpty()
         || !readerWindow->rect().contains(region.boundingRect())) {
         keyboardPixels.clear();
@@ -469,8 +473,9 @@ void lookupReaderRefreshFlags(void *screen, quint64 &flags, const QRect &rect)
 {
     nativeRefreshFlags(screen, flags, rect);
     if (!rect.isEmpty() && qApp && QThread::currentThread() == qApp->thread()
-        && (!readerWindow || !readerWindow->windowHandle()
-            || !readerWindow->windowHandle()->isVisible()
+        && (!readerWindow || !readerHandle(readerWindow)
+            || (readerWindow->isWindow() ? !readerHandle(readerWindow)->isVisible()
+                                         : !readerOwnsScreen())
             || (flushingWindow && readerWindow->property("reader_sleep_handoff").toBool()))
         && SleepRefresh::take(flushingWindow, rect, readerWindow)) {
         flags = bit(Qt::WA_KoboEpdWfModeGC16) | bit(Qt::WA_KoboEpdUpdateModeFull);
@@ -480,7 +485,8 @@ void lookupReaderRefreshFlags(void *screen, quint64 &flags, const QRect &rect)
     // changes. It can reuse the removed reader's dirty flags. Replace those
     // flags only after the native window has left the compositor's stack.
     if (qApp && QThread::currentThread() == qApp->thread() && readerWindow
-        && readerWindow->windowHandle() && !readerWindow->windowHandle()->isVisible()
+        && readerWindow->isWindow() && readerWindow->windowHandle()
+        && !readerWindow->windowHandle()->isVisible()
         && (readerWindow->property("reader_sleep_clean_pending").toBool()
             || readerWindow->property("reader_exit_clean_pending").toBool())
         && rect == readerWindow->rect()) {
@@ -496,11 +502,16 @@ void lookupReaderRefreshFlags(void *screen, quint64 &flags, const QRect &rect)
     if (!qApp || QThread::currentThread() != qApp->thread() || !readerWindow
         || !readerWindow->isVisible())
         return;
-    auto *active = QApplication::activeModalWidget();
-    while (active && active != readerWindow)
-        active = active->parentWidget();
-    if (!active)
+    if (readerWindow->isWindow()) {
+        // The reader's own modal window, or a modal dialog of the reader.
+        auto *active = QApplication::activeModalWidget();
+        while (active && active != readerWindow)
+            active = active->parentWidget();
+        if (!active)
+            return;
+    } else if (!readerOwnsScreen()) {
         return;
+    }
     // Merged adjacent rectangles can miss Kobo's per-widget flag table. Only
     // repair that empty/default result while our modal reader owns the screen.
     // Explicit clean refreshes and every native window keep their own flags.
@@ -522,7 +533,7 @@ void applyTextPolicy(QWidget *widget)
     widget->setAttribute(Qt::WA_KoboEpdWfModeAutoText);
     widget->setAttribute(Qt::WA_KoboEpdUpdateModeHeuristic);
     widget->setAttribute(Qt::WA_KoboEpdFlagDarkMode,
-                         widget->window()->property("reader_dark").toBool());
+                         platform::readerRoot(widget)->property("reader_dark").toBool());
 }
 
 void applyCoverPolicy(QWidget *widget)
@@ -534,7 +545,7 @@ void applyCoverPolicy(QWidget *widget)
 
 void applyPagePolicy(QWidget *widget, bool clean)
 {
-    const bool dark = widget->window()->property("reader_dark").toBool();
+    const bool dark = platform::readerRoot(widget)->property("reader_dark").toBool();
     pageWidget = widget;
     const auto chosen = clean ? repairPolicy(dark) : ordinaryPolicy(dark);
     for (int attribute = Qt::WA_KoboEpdUpdateModeHeuristic; attribute <= Qt::WA_KoboEpdWfModeGLK16;

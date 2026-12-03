@@ -6,8 +6,9 @@
 #include "local_book_path.h"
 #include "native_lifecycle.h"
 #include "orientation.h"
-#include "window_presentation.h"
 #include "platform/api/display_refresh.h"
+#include "platform/api/reader_refresh.h"
+#include "platform/api/reader_root.h"
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
 #include <QApplication>
@@ -78,7 +79,7 @@ std::shared_ptr<library::LocalSource> bookSource()
 
 LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QString placeholder,
                                std::function<ReaderHostServices()> services, QString root)
-    : QWidget(nullptr, Qt::FramelessWindowHint),
+    : QWidget(nullptr),
       // A book rotates as a book opened from Nickel does.
       controller(paths, std::move(fonts), std::move(placeholder), services, turnReaderScreen,
                  nativeOrientationSensor(), ownReaderRotation, NativeLifecycle::pinScreenActive),
@@ -86,20 +87,21 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
       root(QFileInfo(root).absoluteFilePath())
 {
     setObjectName("kobaltLibrarySession");
-    presentation = makeWindowPresentation(this, false);
-    controller.setIdentity(contentId);
-    // The Qt 5 touch filter turns taps into clicks only in Kobalt's windows.
+    // Kobalt's Qt 5 touch filter turns taps into clicks in Kobalt's widgets,
+    // and the refresh hooks and panels find the Library's hints here.
     setProperty("kobalt_touch_window", true);
+    platform::markReaderRoot(this);
+    controller.setIdentity(contentId);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     stack = new QStackedWidget(this);
     layout->addWidget(stack, 1);
-    const auto host = services();
-    start = new standalone::StartScreen(host.presentation, store, host.textScale, stack,
-                                        this->root);
+    const auto hostServices = services();
+    start = new standalone::StartScreen(hostServices.presentation, store, hostServices.textScale,
+                                        stack, this->root);
     start->setLibraryExitAction([this] { finish([this] { emit exited(); }); });
-    start->setKeyboardFactory(host.keyboard);
+    start->setKeyboardFactory(hostServices.keyboard);
     start->applyLibraryTheme(controller.preferences(), controller.fontSources());
     stack->addWidget(start);
 
@@ -132,34 +134,25 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
             store.setOpened(openedKey);
         }
         auto *window = controller.window();
-        // Kobo's flush hook recognizes the reader by its own native window,
-        // so the reader is a full-screen window above the Library, as in the
-        // coordinator, not a page of this stack.
-        window->setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
-        // The controller makes its window non-modal for embedding. On Kobo the
-        // flush hook gives the screen only to the active modal reader.
-        window->setWindowModality(Qt::ApplicationModal);
-        window->setProperty("kobalt_touch_window", true);
         start->releaseOpening();
-        // The reader's own presentation pauses Nickel while the book is open.
-        presentation->resumeBackground();
         window->ensurePolished();
-        window->showFullScreen();
-        window->raise();
+        // The reader replaces the Library inside the session, so Nickel never
+        // shows between the Library and the book.
+        if (stack->indexOf(window) < 0)
+            stack->addWidget(window);
+        stack->setCurrentWidget(window);
+        window->show();
         // Finish deferred widget paints, as the coordinator does after its show.
         for (auto *widget : window->findChildren<QWidget *>())
             QCoreApplication::sendPostedEvents(widget, QEvent::UpdateLater);
         QCoreApplication::sendPostedEvents(window, QEvent::UpdateLater);
-        QCoreApplication::sendPostedEvents(window, QEvent::UpdateRequest);
-        // Nickel's platform plugin can keep an older full-screen window on
-        // top, so the Library leaves the screen to the reader until it closes.
-        hide();
+        // Qt posts the frame request to the top-level window: Nickel's.
+        QCoreApplication::sendPostedEvents(window->window(), QEvent::UpdateRequest);
         window->checkpoint();
         if (asleep) {
             window->sleepReader();
             window->sleepViewReady();
         }
-        platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
     });
     connect(&controller, &standalone::ReaderController::failed, this, [this](const QString &error) {
         failed = true;
@@ -171,12 +164,9 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
         if (asleep || afterClose || !window || !window->isVisible())
             return;
         // The reader closes before its engine has drained, and the Library
-        // returns only then. Show the plain Kobalt splash in between, or
-        // Nickel's screen underneath shows for a moment.
+        // returns only then. Show the plain Kobalt splash in between.
         start->showReturning();
         stack->setCurrentWidget(start);
-        showFullScreen();
-        raise();
     });
     connect(&controller, &standalone::ReaderController::closed, this, &LibrarySession::closed);
 
@@ -273,6 +263,8 @@ void LibrarySession::closed()
 {
     recordProgress();
     start->applyLibraryTheme(controller.preferences(), controller.fontSources());
+    // The theme can have changed in the book.
+    setProperty("reader_dark", start->property("reader_dark"));
     if (!failed)
         start->showLibrary();
     stack->setCurrentWidget(start);
@@ -282,19 +274,28 @@ void LibrarySession::closed()
             store.finishScan();
         }
         store.save();
-        uncoverNickel();
         done();
         return;
     }
+    // The book held the focus. When it hides, Qt can leave no window active,
+    // and firmware 4 then sends touches to the window that has the focus: the
+    // hidden native window of the Library's embedded list, not Nickel's
+    // window. Nickel's dialogs over the Library would miss every tap.
+    if (!QApplication::activeWindow())
+        window()->activateWindow();
+    claimRefresh();
     if (!asleep) {
-        showFullScreen();
-        raise();
-        // The Library showed again while the reader still held Nickel paused,
-        // and the reader resumed it when it closed. Hold Nickel again, or the
-        // next sleep shows Nickel's own screen before the sleep frame.
-        presentation->pauseBackground(false);
+        // The book's last frame is still on screen.
+        platform::requestScreenCleanup(this);
+        update();
     }
-    platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
+}
+
+void LibrarySession::claimRefresh()
+{
+    // Registering again resets the hooks' page policy, so only take over.
+    if (platform::readerRefreshWindow() != this)
+        platform::setReaderRefreshWindow(this);
 }
 
 void LibrarySession::finish(std::function<void()> done)
@@ -316,7 +317,6 @@ void LibrarySession::finish(std::function<void()> done)
             store.finishScan();
         }
         store.save();
-        uncoverNickel();
         done();
         return;
     }
@@ -324,23 +324,22 @@ void LibrarySession::finish(std::function<void()> done)
     controller.close();
 }
 
-// While the Library shows, Nickel's own sleep screen shows, as on Home. A
-// book keeps the reader's own sleep handling.
-// Without a book, the Library stays on screen until Nickel's sleep view holds
-// Kobalt's sleep frame, and returns before that view goes away. Hiding it any
-// earlier, or showing it any later, shows Nickel's own screen for a frame.
 void LibrarySession::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
-    // Returning from sleep, PIN and USB windows must stay able to draw.
-    if (!controller.reading())
-        presentation->pauseBackground(asleep);
-}
-
-void LibrarySession::hideEvent(QHideEvent *event)
-{
-    QWidget::hideEvent(event);
-    presentation->resumeBackground();
+    setProperty("reader_dark", start->property("reader_dark"));
+    // An open book keeps its own refresh policy. Nickel shows the page again
+    // at every wake and when its own views go.
+    if (controller.reading())
+        return;
+    claimRefresh();
+    // Nickel's platform picks each update's waveform from the widgets that
+    // paint it. The reader marks its widgets for text without a flash; mark
+    // the Library's the same way. Its pages paint through their canvas
+    // viewports, which are widgets of this window.
+    platform::textRefresh(this);
+    for (auto *widget : findChildren<QWidget *>())
+        platform::textRefresh(widget);
 }
 
 void LibrarySession::sleep()
@@ -350,62 +349,36 @@ void LibrarySession::sleep()
         window->sleepReader();
 }
 
+// A book keeps the reader's own sleep handling. Without a book, Nickel's
+// power view covers the Library's page, and the coordinator draws Kobalt's
+// sleep frame into it, as on Home.
 void LibrarySession::sleepViewReady()
 {
-    if (auto *window = controller.reading() ? controller.window() : nullptr) {
+    if (auto *window = controller.reading() ? controller.window() : nullptr)
         window->sleepViewReady();
-        return;
-    }
-    if (!asleep || isHidden())
-        return;
-    uncoverNickel();
-}
-
-// As the reader does at sleep: hiding a top-level window submits the backing
-// store under it at once. Nickel's store holds what it showed when the Library
-// paused it, such as its sleep view after a wake. Paint Nickel's current
-// screen into it first, with the refresh hook holding its flushes back, then
-// uncover it.
-void LibrarySession::uncoverNickel()
-{
-    platform::setReaderRefreshWindow(this);
-    setProperty("reader_preparing_handoff", true);
-    presentation->resumeAndRepaintBackground();
-    setProperty("reader_preparing_handoff", false);
-    hide();
-    platform::setReaderRefreshWindow(nullptr);
 }
 
 void LibrarySession::prepareWake()
 {
-    if (auto *window = controller.reading() ? controller.window() : nullptr) {
+    if (auto *window = controller.reading() ? controller.window() : nullptr)
         window->prepareWake();
-    } else if (asleep && !afterClose) {
-        showFullScreen();
-        raise();
-    }
 }
 
 void LibrarySession::cancelWake()
 {
     if (auto *window = controller.reading() ? controller.window() : nullptr)
         window->cancelWake();
-    else if (asleep)
-        uncoverNickel();
 }
 
+// Nickel shows the page again when its sleep view goes. The coordinator
+// gives that page one clean refresh.
 void LibrarySession::wake()
 {
     asleep = false;
     if (afterClose)
         return;
-    if (auto *window = controller.reading() ? controller.window() : nullptr) {
+    if (auto *window = controller.reading() ? controller.window() : nullptr)
         window->wakeReader();
-        return;
-    }
-    showFullScreen();
-    raise();
-    platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
 }
 } // namespace nickel
 } // namespace kobalt

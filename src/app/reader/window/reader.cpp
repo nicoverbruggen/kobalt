@@ -321,7 +321,7 @@ void Reader::prepareTransition(std::function<void()> finished, bool usb)
     }
     auto completed = std::make_shared<bool>(false);
     auto complete = [this, request, finished](const QString &location, const QString &error,
-                                                   bool mapped) {
+                                              bool mapped) {
         if (request != closeRequest)
             return;
         saveTransition(request, location, error, mapped, finished);
@@ -371,9 +371,8 @@ void Reader::releaseUsbWrites(std::function<void()> finished)
     saveWait.after([this, finished] { releaseUsbWrites(finished); });
 }
 
-void Reader::saveTransition(quint64 request, const QString &location,
-                            const QString &error, bool mapped, std::function<void()> finished,
-                            int failures)
+void Reader::saveTransition(quint64 request, const QString &location, const QString &error,
+                            bool mapped, std::function<void()> finished, int failures)
 {
     if (request != closeRequest)
         return;
@@ -399,8 +398,8 @@ void Reader::saveTransition(quint64 request, const QString &location,
     }
     if (failures >= 3) {
         setProperty("reader_transition_save_failed", true);
-        kobalt::diagnostic("shutdown-save-failed",
-                           { { "attempts", failures } }, kobalt::DiagnosticSeverity::Error);
+        kobalt::diagnostic("shutdown-save-failed", { { "attempts", failures } },
+                           kobalt::DiagnosticSeverity::Error);
         if (allowFailedTransition || closeWithoutSaving) {
             closeWithoutSaving = true;
             finished();
@@ -946,7 +945,9 @@ void Reader::cancelWake()
 
 void Reader::sleepViewReady()
 {
-    if (!lifecycleHidden || !isVisible())
+    // As a page of another window, the reader stays in its page while that
+    // window covers it with its sleep view.
+    if (!lifecycleHidden || (isWindow() ? !isVisible() : isHidden()))
         return;
     const bool presented = !sleepImage.isNull()
             && presentation->presentSleepScreen(sleepImage, sleepOrientation,
@@ -963,7 +964,7 @@ void Reader::sleepViewReady()
     // the full-screen handoff refresh.
     setProperty("reader_sleep_clean_pending", !presented);
     setProperty("reader_sleep_handoff", true);
-    hide();
+    presentation->hideReader(this);
     setProperty("reader_sleep_handoff", false);
 }
 
@@ -1003,11 +1004,16 @@ void Reader::wakeReader()
     QTimer::singleShot(0, this, [this] { synchronizeKosync(); });
     if (finishDialog)
         finishDialog->show();
-    setProperty("reader_preparing_wake", true);
+    // Showing the reader's own window again flushes it before its widgets
+    // repaint. Hold that flush back until the repaint below. A reader that is
+    // a page of another window is shown by that window, which may already
+    // have done so: its next flush must reach the screen.
+    if (isWindow())
+        setProperty("reader_preparing_wake", true);
     if (orientation) {
         orientation->start(kobalt::shownOrientation(QGuiApplication::primaryScreen()));
     }
-    showFullScreen();
+    presentation->showReader(this, true);
     // A wake before the native sleep handoff did not hide and reshow the toolbar.
     if (menuStayedVisible)
         updateMenuStatus(true);
@@ -1018,7 +1024,8 @@ void Reader::wakeReader()
         for (auto *widget : findChildren<QWidget *>())
             QCoreApplication::sendPostedEvents(widget, QEvent::UpdateLater);
         QCoreApplication::sendPostedEvents(this, QEvent::UpdateLater);
-        QCoreApplication::sendPostedEvents(this, QEvent::UpdateRequest);
+        // Qt posts the frame request to the top-level window.
+        QCoreApplication::sendPostedEvents(window(), QEvent::UpdateRequest);
         setProperty("reader_preparing_wake", false);
         if (!lifecycleHidden && isVisible())
             repaint();
@@ -1142,12 +1149,22 @@ bool Reader::event(QEvent *event)
 {
     // Qt can already be delivering a batch of posted events when input
     // queues a command. Apply it before this window starts a queued paint.
-    if (event->type() == lightCommandEventType() || event->type() == QEvent::UpdateRequest) {
+    if (event->type() == lightCommandEventType()) {
         dispatchLightGesture();
-        if (event->type() == lightCommandEventType())
-            return true;
+        return true;
     }
-    if (event->type() == QEvent::UpdateRequest && isVisible()) {
+    if (event->type() == QEvent::UpdateRequest)
+        prepareFrame();
+    return QWidget::event(event);
+}
+
+// Qt posts each frame request to the top-level window. The reader is that
+// window, or a page inside it, such as a page of Nickel's view stack. Its
+// refresh hints for the frame must be set before the window paints.
+void Reader::prepareFrame()
+{
+    dispatchLightGesture();
+    if (isVisible()) {
         setProperty("reader_navigation_dismissal", false);
         if (flashAfterZenSwitch && !settingsVisible() && !appearanceEdit.applying()) {
             flashAfterZenSwitch = false;
@@ -1214,12 +1231,23 @@ bool Reader::event(QEvent *event)
             partialControls |= appearancePreview->geometry();
         setProperty("reader_partial_controls", partialControls);
     }
-    return QWidget::event(event);
+}
+
+// Page keys go to the application, not to a widget. The reader takes them
+// while it is the active modal window, or, as a page inside another window,
+// such as Nickel's, while no modal window is open and no dialog of that
+// window lies over the page.
+bool Reader::takesPageKeys() const
+{
+    const auto *modal = QApplication::activeModalWidget();
+    return modal == this || (!isWindow() && !modal && !platform::coveredInWindow(this));
 }
 
 bool Reader::eventFilter(QObject *watched, QEvent *event)
 {
     const auto type = event->type();
+    if (type == QEvent::UpdateRequest && watched != this && watched == window())
+        prepareFrame();
     // This filter sees every event in the application. Leave at once for the
     // frequent types it never handles. A new branch for one of these types
     // must remove it from this list.
@@ -1321,7 +1349,7 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
             return true;
     }
     if ((type == QEvent::KeyPress || type == QEvent::KeyRelease) && isVisible() && !lifecycleHidden
-        && !services.suspended() && QApplication::activeModalWidget() == this) {
+        && !services.suspended() && takesPageKeys()) {
         auto *key = static_cast<QKeyEvent *>(event);
         const int direction = services.pageButtonDirection(key);
         if (direction) {
@@ -1733,8 +1761,8 @@ void Reader::resizeEvent(QResizeEvent *)
     annotationFrame.clear();
     if (annotationPopover)
         annotationPopover->hide();
-    if (isVisible() && windowHandle() && windowHandle()->isExposed() && !page->image.isNull()
-        && updatesEnabled()) {
+    if (isVisible() && window()->windowHandle() && window()->windowHandle()->isExposed()
+        && !page->image.isNull() && updatesEnabled()) {
         // Kobo Qt replaces the backing store when the screen turns. Keep
         // painting the current page until reflow finishes, or the new buffer
         // reaches the panel as black while the engine is busy.
@@ -3444,8 +3472,8 @@ void Reader::recordOpening()
 void Reader::finishExit()
 {
     if (!exitPending || closing || exportRunning || closeSaveError || session->busy()
-        || appearanceEdit.panelOpen() || appearanceEdit.applying()
-        || appearanceEdit.finishPending() || lifecycleHidden || services.suspended())
+        || appearanceEdit.panelOpen() || appearanceEdit.applying() || appearanceEdit.finishPending()
+        || lifecycleHidden || services.suspended())
         return;
     if (finishDialog || annotationErrorDialog || settingsWriteErrorDialog)
         return;
@@ -3650,7 +3678,7 @@ void Reader::transitionSaveError(std::function<void()> retry, std::function<void
                 dismiss();
                 discard();
             });
-    show();
+    presentation->showReader(this, false);
     notice->show();
     notice->raise();
     notice->primaryButton()->setFocus();
@@ -3868,7 +3896,7 @@ void Reader::setOpeningSaveState(OpeningSaveState state)
     // Retry dismisses the notice before its write finishes. The disabled
     // reader can still be visible when Nickel begins the next sleep.
     if (state == OpeningSaveState::Sleeping || dismissError)
-        hide();
+        presentation->hideReader(this);
     if (previous == state || !retryDisposal)
         return;
     if (previous == OpeningSaveState::Sleeping

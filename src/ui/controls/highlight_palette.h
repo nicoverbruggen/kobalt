@@ -1,5 +1,6 @@
 #pragma once
 #include "ui/style/fonts.h"
+#include "platform/api/reader_root.h"
 #include "buttons.h"
 #include "render/highlight_paint.h"
 #include "ui/style/theme.h"
@@ -145,12 +146,12 @@ private:
 
     void retireRepairBounds()
     {
-        window()->setProperty(
+        auto *root = platform::readerRoot(this);
+        root->setProperty(
                 "reader_palette_repairs",
-                QVariant::fromValue(
-                        window()->property("reader_palette_repairs").value<QRegion>()
-                        | window()->property("reader_palette_regions").value<QRegion>()));
-        window()->setProperty("reader_palette_regions", QVariant::fromValue(QRegion()));
+                QVariant::fromValue(root->property("reader_palette_repairs").value<QRegion>()
+                                    | root->property("reader_palette_regions").value<QRegion>()));
+        root->setProperty("reader_palette_regions", QVariant::fromValue(QRegion()));
     }
 
 protected:
@@ -194,12 +195,13 @@ public:
     void syncRepairBounds()
     {
         const QRegion region(QRect(mapTo(window(), QPoint()), size()));
-        window()->setProperty(
+        auto *root = platform::readerRoot(this);
+        root->setProperty(
                 "reader_palette_repairs",
-                QVariant::fromValue(window()->property("reader_palette_repairs").value<QRegion>()
-                                    | window()->property("reader_palette_regions").value<QRegion>()
+                QVariant::fromValue(root->property("reader_palette_repairs").value<QRegion>()
+                                    | root->property("reader_palette_regions").value<QRegion>()
                                     | region));
-        window()->setProperty("reader_palette_regions", QVariant::fromValue(region));
+        root->setProperty("reader_palette_regions", QVariant::fromValue(region));
     }
 };
 

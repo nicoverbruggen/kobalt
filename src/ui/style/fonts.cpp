@@ -526,8 +526,9 @@ public:
         if (event->type() != QEvent::FontChange && event->type() != QEvent::Polish)
             return false;
         auto *widget = qobject_cast<QWidget *>(object);
+        // The window, or a page of a host that holds it.
         if (!widget || widget->font().hintingPreference() == QFont::PreferNoHinting
-            || widget->window() != window)
+            || (widget != window && !window->isAncestorOf(widget)))
             return false;
         // Setting the font again sends another font change, which now matches.
         auto font = widget->font();

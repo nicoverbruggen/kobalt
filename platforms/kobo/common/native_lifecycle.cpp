@@ -219,9 +219,15 @@ extern "C" __attribute__((visibility("default"))) void kobalt_show_sleep_view(vo
 {
 #ifndef KOBALT_READER_HARDWARE
     if (active) {
-        auto *modal = QApplication::activeModalWidget();
-        active->testSleepCovered =
-                modal && modal->objectName() == "readerWindow" && modal->isVisible();
+        // The reader is its own window, or a page of Nickel's window.
+        bool covered = false;
+        for (auto *top : QApplication::topLevelWidgets()) {
+            const auto *reader = top->objectName() == "readerWindow"
+                    ? top
+                    : top->findChild<QWidget *>("readerWindow");
+            covered = covered || (reader && reader->isVisible());
+        }
+        active->testSleepCovered = covered;
     }
 #endif
     nativeShowSleepView(manager);

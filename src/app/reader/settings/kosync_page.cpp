@@ -1,4 +1,5 @@
 #include "ui/style/fonts.h"
+#include "platform/api/reader_root.h"
 #include "kosync_page.h"
 #include "kosync_schedule_sheet.h"
 #include "ui/controls/text.h"
@@ -162,7 +163,7 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
     setLastSync({});
     setFilenameMatching(false);
     rows->addStretch(1);
-    overlayParent_->window()->installEventFilter(this);
+    platform::readerRoot(overlayParent_)->installEventFilter(this);
     connect(qApp, &QGuiApplication::applicationStateChanged, this,
             [this](Qt::ApplicationState state) {
                 if (state != Qt::ApplicationActive)
@@ -658,7 +659,8 @@ void KosyncPage::placeEditor()
 {
     if (!editorDialog)
         return;
-    const auto bounds = overlayParent_->window()->property("reader_keyboard_bounds").toRect();
+    const auto bounds =
+            platform::readerRoot(overlayParent_)->property("reader_keyboard_bounds").toRect();
     int bottom = editorDialog->height() / 2;
     if (!bounds.isEmpty())
         bottom = editorDialog->mapFrom(overlayParent_->window(), bounds.topLeft()).y();

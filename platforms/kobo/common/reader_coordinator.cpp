@@ -36,6 +36,7 @@
 #include "native_fallback.h"
 #include "native_font_scale.h"
 #include "platform/api/reader_orientation.h"
+#include "platform/api/reader_refresh.h"
 #include "orientation.h"
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
@@ -94,8 +95,9 @@ QString usbPath(QString path)
 bool externalScreenVisible(const QWidget *reader)
 {
     auto *active = QApplication::activeWindow();
+    const auto *window = reader->window();
     return !reader->isVisible() || NativeDialogOverlay::activeFor(reader)
-            || (active && active != reader && !reader->isAncestorOf(active));
+            || (active && active != window && !window->isAncestorOf(active));
 }
 
 QPointer<ReaderCoordinator> activeCoordinator;
@@ -928,6 +930,7 @@ void ReaderCoordinator::finishDisposal(const QString &finalStatus, bool nativeAl
                                    kobalt::DiagnosticSeverity::Error);
             if (reader == guard->sleepingOpening)
                 guard->sleepingOpening.clear();
+            guard->releaseReaderPage();
             delete reader.data();
             if (guard)
                 guard->finishDisposal(finalStatus, nativeAllowed);
@@ -1083,9 +1086,12 @@ void ReaderCoordinator::poll()
         return;
     if (run.reader && !busy) {
         const bool hide = kobalt::NativeLifecycle::suspended();
-        if (hide && run.reader->isVisible())
+        // A reader that is its own window hides for sleep. As a page of
+        // Nickel's view stack it stays in its page, and Nickel covers the page.
+        const bool awake = run.reader->isWindow() ? run.reader->isVisible() : !run.reader->asleep();
+        if (hide && awake)
             run.reader->sleepReader(externalScreenVisible(run.reader));
-        else if (!hide && !run.reader->isVisible() && !BrowserHandoff::activeFor(run.reader)) {
+        else if (!hide && !awake && !BrowserHandoff::activeFor(run.reader)) {
             authorization->setBlocked(false);
             if (!authorization->checkNow() || !run.reader)
                 return;
@@ -1377,12 +1383,10 @@ void ReaderCoordinator::recoverFailedTrial()
     // the disposal below closes the profile.
     if (library) {
         library->finish([this] {
-            // Clear the pointer first: deleteLater() leaves it set, and the
-            // call below must take the disposal path.
-            if (auto *session = library.data()) {
-                library.clear();
-                session->deleteLater();
-            }
+            // deleteLater() leaves the pointer set. Clear it, so the call
+            // below takes the disposal path.
+            closeLibrary();
+            library.clear();
             recoverFailedTrial();
         });
         return;
@@ -1488,6 +1492,7 @@ void ReaderCoordinator::showReader()
         // closeEvent has accepted this close. Do not let the visibility
         // poll show the reader again before Qt processes deleteLater().
         run.reader.clear();
+        releaseReaderPage();
         if (!retained || lifecycle->blocked() || kobalt::NativeLifecycle::suspended()) {
             // A Home press that closed this reader still goes Home.
             disposeForTransition([this] { finishHomeNavigation(); });
@@ -1567,7 +1572,7 @@ void ReaderCoordinator::showReader()
         }
         {
             DiagnosticOperation showing("reader-show");
-            reader->showFullScreen();
+            guard->presentReader(reader);
         }
         {
             // Finish deferred widget paints before removing the opening view.
@@ -1576,7 +1581,9 @@ void ReaderCoordinator::showReader()
                 QCoreApplication::sendPostedEvents(widget, QEvent::UpdateLater);
             }
             QCoreApplication::sendPostedEvents(reader, QEvent::UpdateLater);
-            QCoreApplication::sendPostedEvents(reader, QEvent::UpdateRequest);
+            // Qt posts the frame request to the top-level window: the reader,
+            // or Nickel's window that holds its page.
+            QCoreApplication::sendPostedEvents(reader->window(), QEvent::UpdateRequest);
         }
         guard->hideLoading();
         guard->run.openingTimings["total_ms"] = guard->run.openingTimer.elapsed();
@@ -2007,13 +2014,62 @@ bool ReaderCoordinator::loadInterfaceFonts()
     return interfaceFontsLoaded;
 }
 
+namespace {
+// Shows Kobalt's content as a page of Nickel's view stack, where the firmware
+// has the functions for it. Returns false otherwise.
+bool showAsPage(std::unique_ptr<nickel::NickelPage> &slot, QWidget *content)
+{
+    if (!nickel::NickelPage::available())
+        return false;
+    QPointer<QWidget> shown = content;
+    // Nickel shows the page again when a view of its own that covered it
+    // goes, such as its sleep view at wake. The screen still shows that view,
+    // so the content returns with one clean refresh. Firmware 6 calls this
+    // before it shows the page, so paint once Nickel is done.
+    auto appeared = std::make_shared<bool>(false);
+    const auto appearing = [shown, appeared] {
+        if (!std::exchange(*appeared, true) || !shown)
+            return;
+        platform::requestScreenCleanup(shown);
+        kobalt::qt::later(0, shown, [shown] {
+            if (shown && shown->isVisible())
+                shown->update();
+        });
+    };
+    // Nickel also removes the page itself when it clears its stack, as at a
+    // USB connect. The content then leaves the page, and Kobalt's own
+    // transition closes it.
+    auto page = std::make_unique<nickel::NickelPage>();
+    if (!page->push(content, { appearing, {}, {} }))
+        return false;
+    slot = std::move(page);
+    return true;
+}
+} // namespace
+
+void ReaderCoordinator::presentReader(QWidget *reader)
+{
+    if (!showAsPage(readerPage, reader))
+        reader->showFullScreen();
+}
+
+void ReaderCoordinator::releaseReaderPage()
+{
+    readerPage.reset();
+}
+
 void ReaderCoordinator::openLibrary()
 {
     if (!standalone::enabled() || lifecycle->blocked())
         return;
-    if (library) {
-        library->showFullScreen();
-        library->raise();
+    if (library)
+        return;
+    // The Library is a page of Nickel's view stack. Without Nickel's
+    // controller functions it would be a window over Nickel's sleep and USB
+    // views, so it does not open.
+    if (!nickel::NickelPage::available()) {
+        kobalt::diagnostic("standalone-library-unavailable", {},
+                           kobalt::DiagnosticSeverity::Warning);
         return;
     }
     if (!environment_.assetsAvailable()) {
@@ -2058,10 +2114,7 @@ void ReaderCoordinator::openLibrary()
     holdNativeWifiOff(library, [this] {
         return !(library && library->reading() && BrowserHandoff::activeFor(library->reader()));
     });
-    connect(library, &LibrarySession::exited, this, [this] {
-        if (library)
-            library->deleteLater();
-    });
+    connect(library, &LibrarySession::exited, this, [this] { closeLibrary(); });
     // Outside a book, the sleep and power-off screen follows the Library's last
     // book, as Home follows Nickel's last-read book.
     LibrarySleepSource source;
@@ -2084,8 +2137,20 @@ void ReaderCoordinator::openLibrary()
         return !reader || reader->flushBeforeStandby();
     };
     kobalt::diagnostic("standalone-library-opened");
-    library->showFullScreen();
-    library->raise();
+    if (!showAsPage(libraryPage, library)) {
+        kobalt::diagnostic("standalone-library-push-failed", {},
+                           kobalt::DiagnosticSeverity::Warning);
+        closeLibrary();
+    }
+}
+
+void ReaderCoordinator::closeLibrary()
+{
+    if (!library)
+        return;
+    // Nickel shows its view under the page again, such as the Kobalt tab.
+    libraryPage.reset();
+    library->deleteLater();
 }
 
 void ReaderCoordinator::routeLifecycleToLibrary()
@@ -2112,8 +2177,8 @@ void ReaderCoordinator::routeLifecycleToLibrary()
         if (library)
             library->sleep();
     };
-    // A book in the Library presents its own sleep frame first. Without one,
-    // the coordinator presents its Home frame before the Library uncovers it.
+    // A book in the Library presents its own sleep frame. Without one, the
+    // coordinator presents its Home frame on Nickel's power view.
     lifecycle->sleepViewReady = [this, original = std::move(lifecycle->sleepViewReady)] {
         const bool reading = library && library->reading();
         if (reading)
@@ -2126,10 +2191,8 @@ void ReaderCoordinator::routeLifecycleToLibrary()
     route(lifecycle->beforeWake, &LibrarySession::prepareWake);
     route(lifecycle->cancelWake, &LibrarySession::cancelWake);
     route(lifecycle->wake, &LibrarySession::wake);
-    // The Library hides while its book is open, so the book counts on its own.
     lifecycle->readerInputActive = [this, original = std::move(lifecycle->readerInputActive)] {
-        const bool bookVisible = library && library->reading() && library->reader()->isVisible();
-        return (library && (library->isVisible() || bookVisible) && !library->sleeping())
+        return (library && library->isVisible() && !library->sleeping())
                 || (original && original());
     };
     lifecycle->sleepWorkPending = [this, original = std::move(lifecycle->sleepWorkPending)] {
@@ -2165,8 +2228,7 @@ void ReaderCoordinator::routeLifecycleToLibrary()
                     return;
                 }
                 library->finish([this, original, ready = std::move(ready)]() mutable {
-                    if (library)
-                        library->deleteLater();
+                    closeLibrary();
                     original(std::move(ready));
                 });
             };
@@ -2178,8 +2240,7 @@ void ReaderCoordinator::routeLifecycleToLibrary()
                     return;
                 }
                 library->finish([this, original, mode, ready = std::move(ready)]() mutable {
-                    if (library)
-                        library->deleteLater();
+                    closeLibrary();
                     original(mode, std::move(ready));
                 });
             };

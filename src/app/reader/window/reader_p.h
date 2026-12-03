@@ -147,6 +147,8 @@ public:
     sleep::Snapshot powerScreenSnapshot() override;
     void sleepReader(bool externalScreenVisible) override;
 
+    bool asleep() const override { return lifecycleHidden; }
+
     bool pendingNetworkSync() const override
     {
         return syncCoordinator && syncCoordinator->finalPending();
@@ -197,6 +199,8 @@ public:
 
 protected:
     bool event(QEvent *event) override;
+    void prepareFrame();
+    bool takesPageKeys() const;
     bool eventFilter(QObject *watched, QEvent *event) override;
     void showEvent(QShowEvent *event) override;
     void hideEvent(QHideEvent *event) override;

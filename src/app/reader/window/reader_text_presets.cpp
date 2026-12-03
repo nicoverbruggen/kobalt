@@ -476,8 +476,7 @@ void Reader::editTextPresetName(const QString &id)
     if (textPresetKeyboard)
         textPresetKeyboard->show();
     // Keep the card above the keyboard.
-    const auto bounds =
-            textPresetKeyboard ? window()->property("reader_keyboard_bounds").toRect() : QRect();
+    const auto bounds = textPresetKeyboard ? property("reader_keyboard_bounds").toRect() : QRect();
     if (!bounds.isEmpty()) {
         const int bottom = dialog->mapFrom(window(), bounds.topLeft()).y();
         // As for the Night greeting: a wider card on a short landscape.

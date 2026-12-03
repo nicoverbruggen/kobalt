@@ -1,0 +1,189 @@
+#include "nickel_page.h"
+#include "nickel_controller.h"
+#include "native_symbol.h"
+#include "support/diagnostics.h"
+#include <QObject>
+#include <QVariant>
+#include <QVBoxLayout>
+#include <utility>
+
+namespace kobalt::nickel {
+namespace {
+struct Stack
+{
+    void *(*instance)() = symbol<void *(*)()>("_ZN20MainWindowController14sharedInstanceEv");
+    void (*push)(void *, AbstractController *, bool) =
+            symbol<void (*)(void *, AbstractController *, bool)>(
+                    "_ZN20MainWindowController4pushEP18AbstractControllerb");
+    void (*pop)(void *, AbstractController *) = symbol<void (*)(void *, AbstractController *)>(
+            "_ZN20MainWindowController3popEP18AbstractController");
+    QWidget *(*current)(const void *) =
+            symbol<QWidget *(*)(const void *)>("_ZNK20MainWindowController11currentViewEv");
+
+    bool valid() const { return instance && push && pop; }
+};
+
+const Stack &stack()
+{
+    static const Stack functions;
+    return functions;
+}
+} // namespace
+
+// QObject first and AbstractController second, as Nickel's own controllers:
+// Nickel finds the QObject with dynamic_cast and watches its destroyed signal.
+// Nickel makes the controller a child of its page, so deleting the page
+// deletes the controller.
+class PageController final : public QObject, public AbstractController
+{
+public:
+    PageController(QWidget *page, NickelPage::Events events, NickelPage::Bars bars)
+        : page(page), events(std::move(events)), bars(bars)
+    {
+        // Nickel's prepareView shows its status bar for a view only while one
+        // of these is true. A page with Nickel's bars takes the state of the
+        // view it covers, which keeps the bar as it is.
+        const QWidget *covered = nullptr;
+        if (bars == NickelPage::Bars::Kept && stack().current)
+            covered = stack().current(stack().instance());
+        for (const char *name : { "showTitle", "showIndicators", "showStatusBottomLine" }) {
+            bool visible = false;
+            if (bars == NickelPage::Bars::Kept) {
+                const QVariant value = covered ? covered->property(name) : QVariant();
+                visible = !value.isValid() || value.toBool();
+            }
+            page->setProperty(name, visible);
+        }
+    }
+
+    bool shown = false;
+    // Nickel is removing the page, so popping it again would re-enter Nickel.
+    bool removing = false;
+
+    void loadView() override { view = page; }
+
+    // Firmware 6 calls this before it loads the view.
+    void viewWillAppear() override
+    {
+        diagnostic("nickel-page-appearing", { { "visible", page && page->isVisible() } }, false);
+        shown = true;
+        if (events.appearing)
+            events.appearing();
+    }
+
+    void viewWillDisappear() override
+    {
+        diagnostic("nickel-page-disappearing", { { "visible", page && page->isVisible() } }, false);
+        shown = false;
+        if (events.disappearing)
+            events.disappearing();
+    }
+
+    // Nickel removes the page. Firmware 4 does not call viewWillDisappear
+    // first when the page is not the top view.
+    void viewWillBeDestroyed() override
+    {
+        diagnostic("nickel-page-leaving", { { "visible", page && page->isVisible() } }, false);
+        shown = false;
+        removing = true;
+        if (events.leaving)
+            events.leaving();
+    }
+
+    // Kobalt's full-screen pages follow the screen. A page with Nickel's bars
+    // keeps Nickel's default, as its tabs do.
+    int allowedOrientations() const override
+    {
+        return bars == NickelPage::Bars::Hidden ? 0xf : AbstractController::allowedOrientations();
+    }
+
+    // 0 hides the nav footer. Nickel's sections are 1 to 6 on firmware 4 and
+    // 6, and MainNavController::setActiveSection marks no tab for another value.
+    int navSection() const override { return bars == NickelPage::Bars::Hidden ? 0 : tabSection; }
+
+private:
+    static constexpr int tabSection = 7;
+    QPointer<QWidget> page;
+    NickelPage::Events events;
+    NickelPage::Bars bars;
+};
+
+NickelPage::~NickelPage()
+{
+    pop();
+}
+
+bool NickelPage::available()
+{
+    return stack().valid() && stack().instance();
+}
+
+namespace {
+// The content leaves the page before Nickel deletes it.
+void release(QWidget *content, QWidget *page)
+{
+    if (content && page && content->parentWidget() == page) {
+        content->hide();
+        content->setParent(nullptr);
+    }
+}
+} // namespace
+
+bool NickelPage::push(QWidget *content, Events events, Bars bars)
+{
+    if (!content || controller || !available()) {
+        diagnostic("nickel-page-push-refused",
+                   { { "content", bool(content) },
+                     { "pushed", bool(controller) },
+                     { "available", available() } },
+                   DiagnosticSeverity::Warning);
+        return false;
+    }
+    page = new QWidget;
+    page->setObjectName(content->objectName() + QStringLiteral("Page"));
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    content->setWindowFlags(Qt::Widget);
+    content->setWindowModality(Qt::NonModal);
+    layout->addWidget(content);
+    content->show();
+    content_ = content;
+    QPointer<QWidget> shownPage = page, shownContent = content;
+    auto leaving = std::move(events.leaving);
+    events.leaving = [shownPage, shownContent, leaving] {
+        release(shownContent, shownPage);
+        if (leaving)
+            leaving();
+    };
+    controller = new PageController(page, std::move(events), bars);
+    stack().push(stack().instance(), controller.data(), false);
+    diagnostic("nickel-page-pushed",
+               { { "page", page->objectName() },
+                 { "title", page->property("showTitle").toBool() },
+                 { "indicators", page->property("showIndicators").toBool() },
+                 { "line", page->property("showStatusBottomLine").toBool() } });
+    return true;
+}
+
+void NickelPage::pop()
+{
+    if (!controller || controller->removing)
+        return;
+    release(content_, page);
+    // Nickel deletes the page, and the controller with it, after the pop.
+    AbstractController *pushed = controller.data();
+    controller.clear();
+    stack().pop(stack().instance(), pushed);
+    diagnostic("nickel-page-popped");
+}
+
+QWidget *NickelPage::content() const
+{
+    return content_ && page && content_->parentWidget() == page ? content_.data() : nullptr;
+}
+
+bool NickelPage::shown() const
+{
+    return controller && controller->shown;
+}
+} // namespace kobalt::nickel

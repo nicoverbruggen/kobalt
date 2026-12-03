@@ -73,6 +73,10 @@ public:
     virtual sleep::Snapshot powerScreenSnapshot() { return {}; }
 
     virtual void sleepReader(bool externalScreenVisible = false) = 0;
+    // From sleepReader() to wakeReader(), and once a storage transition or
+    // close has taken the reader. A reader that is a page of another window
+    // does not hide itself for sleep: that window covers it.
+    virtual bool asleep() const = 0;
 
     // A bounded final upload can briefly keep the CPU awake after the sleep view appears.
     virtual bool pendingNetworkSync() const { return false; }

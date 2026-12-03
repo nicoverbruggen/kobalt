@@ -1,5 +1,6 @@
 #pragma once
 #include "display_refresh.h"
+#include "platform/api/reader_root.h"
 #include <QRegion>
 #include <QVariant>
 #include <QWidget>
@@ -55,7 +56,7 @@ struct ReadingRefreshRequest
 inline void requestReadingRefresh(QWidget *page, const ReadingRefreshRequest &request)
 {
     requestRefresh(page, request.intent);
-    auto *window = page->window();
+    auto *window = readerRoot(page);
     setPageRefreshContent(window, request.content);
     window->setProperty("reader_page_turn", int(request.pageTurn));
     window->setProperty("reader_animation_direction", request.animationDirection);

@@ -1,3 +1,4 @@
+#include "platforms/kobo/common/nickel_controller.h"
 #include "platforms/kobo/common/standalone_entry.h"
 #include <QApplication>
 #include <QHBoxLayout>
@@ -55,15 +56,19 @@ void MainNavButton::setActive(bool active)
     calls << QStringLiteral("%1.setActive(%2)").arg(objectName()).arg(int(active));
 }
 
-// Nickel's view stack, as far as the tab uses it: pushView shows a widget as
-// the current page, popView removes and deletes it and shows the page before.
+// Nickel's view stack, as far as the tab uses it: push loads a controller's
+// view and shows it as the current page, pop removes and deletes it and
+// shows the page before. See doc/nickel-views.md.
 class MainWindowController
 {
 public:
     static MainWindowController *sharedInstance();
-    void pushView(QWidget *view);
-    void popView(QWidget *view);
+    void push(AbstractController *controller, bool flag);
+    void pop(AbstractController *controller);
+
+    QWidget *currentView() const;
     QStackedWidget *pages = nullptr;
+    QList<AbstractController *> controllers;
     QList<QWidget *> history;
 };
 
@@ -73,17 +78,54 @@ MainWindowController *MainWindowController::sharedInstance()
     return &controller;
 }
 
-void MainWindowController::pushView(QWidget *view)
+QWidget *MainWindowController::currentView() const
 {
-    calls << QStringLiteral("pushView(%1)").arg(view->objectName());
-    history.append(pages->currentWidget());
-    pages->addWidget(view);
-    pages->setCurrentWidget(view);
+    return pages->currentWidget();
 }
 
-void MainWindowController::popView(QWidget *view)
+namespace {
+QWidget *loadedView(AbstractController *controller)
 {
-    calls << QStringLiteral("popView(%1)").arg(view->objectName());
+    struct Access : AbstractController
+    {
+        static QWidget *viewOf(AbstractController *controller)
+        {
+            return static_cast<Access *>(controller)->view;
+        }
+    };
+
+    if (!Access::viewOf(controller))
+        controller->loadView();
+    QWidget *view = Access::viewOf(controller);
+    if (auto *object = dynamic_cast<QObject *>(controller))
+        object->setParent(view);
+    return view;
+}
+} // namespace
+
+void MainWindowController::push(AbstractController *controller, bool)
+{
+    QWidget *view = loadedView(controller);
+    calls << QStringLiteral("push(%1, section %2, status bar %3%4%5)")
+                     .arg(view->objectName())
+                     .arg(controller->navSection())
+                     .arg(int(view->property("showTitle").toBool()))
+                     .arg(int(view->property("showIndicators").toBool()))
+                     .arg(int(view->property("showStatusBottomLine").toBool()));
+    history.append(pages->currentWidget());
+    controllers.append(controller);
+    pages->addWidget(view);
+    pages->setCurrentWidget(view);
+    controller->viewWillAppear();
+}
+
+void MainWindowController::pop(AbstractController *controller)
+{
+    QWidget *view = loadedView(controller);
+    calls << QStringLiteral("pop(%1)").arg(view->objectName());
+    controller->viewWillDisappear();
+    controller->viewWillBeDestroyed();
+    controllers.removeOne(controller);
     if (!history.isEmpty())
         pages->setCurrentWidget(history.takeLast());
     pages->removeWidget(view);
@@ -139,6 +181,9 @@ int main(int argc, char **argv)
     auto *pages = new QStackedWidget(content);
     auto *home = new QWidget(pages);
     home->setObjectName("HomePageView");
+    home->setProperty("showTitle", false);
+    home->setProperty("showIndicators", true);
+    home->setProperty("showStatusBottomLine", true);
     pages->addWidget(home);
     auto *otherPage = new QWidget(pages);
     otherPage->setObjectName("SettingsView");
@@ -168,9 +213,10 @@ int main(int argc, char **argv)
     auto *nickelTab = static_cast<MainNavButton *>(tab);
     emit nickelTab->tapped();
     QPointer<QWidget> panel = window.findChild<QWidget *>("kobaltStandalonePanel");
-    check(calls.contains(QStringLiteral("pushView(kobaltStandalonePanel)")),
-          "a tap on the tab pushes the panel as a Nickel view");
-    check(panel && pages->currentWidget() == panel && panel->isVisible(),
+    check(calls.contains(
+                  QStringLiteral("push(kobaltStandalonePanelPage, section 7, status bar 011)")),
+          "a tap on the tab pushes the panel with Nickel's bars as Home has them, and no Nickel tab");
+    check(panel && pages->currentWidget() == panel->parentWidget() && panel->isVisible(),
           "the panel is Nickel's current view");
     check(calls.contains(QStringLiteral("kobaltButton.setActive(1)"))
                   && calls.contains(QStringLiteral("booksButton.setActive(0)")),
@@ -178,9 +224,10 @@ int main(int argc, char **argv)
 
     // Nickel shows its own views as pages, so they cover the panel, and the
     // panel returns when Nickel goes back to it.
+    QWidget *panelPage = panel ? panel->parentWidget() : nullptr;
     pages->setCurrentWidget(otherPage);
     check(panel && !panel->isVisible(), "Nickel's own view covers the panel");
-    pages->setCurrentWidget(panel);
+    pages->setCurrentWidget(panelPage);
     check(panel && panel->isVisible(), "the panel returns with its page");
 
     // The fake Nickel does not replace the view for its tabs, as Nickel does
@@ -189,7 +236,7 @@ int main(int argc, char **argv)
     emit books->tapped();
     QCoreApplication::processEvents();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    check(calls.contains(QStringLiteral("popView(kobaltStandalonePanel)")) && !panel
+    check(calls.contains(QStringLiteral("pop(kobaltStandalonePanelPage)")) && !panel
                   && pages->currentWidget() == home,
           "a tap on another tab removes the panel and shows Nickel's page again");
     check(calls.contains(QStringLiteral("kobaltButton.setActive(0)")),

@@ -1,4 +1,5 @@
 #include "note_editor.h"
+#include "platform/api/reader_root.h"
 #include "render/highlight_paint.h"
 #include "support/strings.h"
 #include "ui/controls/text.h"
@@ -50,7 +51,7 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
     dialog->setObjectName("noteEditor");
     dialog->setDimmed(true);
     dialog->installEventFilter(this);
-    parent->window()->installEventFilter(this);
+    platform::readerRoot(parent)->installEventFilter(this);
     heading = dialog->titleLabel()->parentWidget();
     auto *card = dialog->card();
 
@@ -219,7 +220,7 @@ void NoteEditor::place()
         return;
     auto *host = dialog->parentWidget();
     dialog->setGeometry(host->rect());
-    const auto bounds = host->window()->property("reader_keyboard_bounds").toRect();
+    const auto bounds = platform::readerRoot(host)->property("reader_keyboard_bounds").toRect();
     const int bottom = bounds.isEmpty() ? dialog->height()
                                         : dialog->mapFrom(host->window(), bounds.topLeft()).y();
     dialog->setCardArea(QRect(0, 0, dialog->width(), qMax(1, bottom)));

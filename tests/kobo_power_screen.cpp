@@ -1591,6 +1591,37 @@ private slots:
         QVERIFY(nickel.updatesEnabled());
     }
 
+    // Over a reader that is a page of Nickel's window, Nickel's dialogs are
+    // child widgets of that window. They keep Nickel's Large Print scale;
+    // the reader's own dialogs do not.
+    void pageDialogsKeepNickelsFontScale()
+    {
+        MainWindowView window;
+        window.resize(400, 600);
+        QWidget reader(&window);
+        reader.setGeometry(window.rect());
+        window.show();
+        QCoreApplication::processEvents();
+        QVERIFY(!reader.isWindow() && reader.isVisible());
+        auto presentation = kobalt::nickel::makeWindowPresentation(&reader, false);
+
+        QWidget nickel(&window);
+        nickel.setObjectName("N3Dialog");
+        nickel.setGeometry(50, 100, 300, 200);
+        QWidget own(&reader);
+        own.setObjectName("N3Dialog");
+        nickel.show();
+        own.show();
+        QCoreApplication::processEvents();
+        const auto scaled = [](const QWidget &dialog) {
+            return dialog.findChild<QObject *>(QStringLiteral("kobaltNativeDialogScale"),
+                                               Qt::FindDirectChildrenOnly)
+                    != nullptr;
+        };
+        QVERIFY(scaled(nickel));
+        QVERIFY(!scaled(own));
+    }
+
     void handoffCompletesDeferredChildPaints()
     {
         MainWindowView window;

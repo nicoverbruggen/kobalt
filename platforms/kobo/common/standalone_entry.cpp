@@ -1,6 +1,7 @@
 #include "standalone_entry.h"
 #include "native_lifecycle.h"
 #include "native_symbol.h"
+#include "nickel_page.h"
 #include "platform/api/reader_brand.h"
 #include "storage/reader_storage.h"
 #include "support/diagnostics.h"
@@ -21,6 +22,7 @@
 #include <QVBoxLayout>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <new>
 
 namespace kobalt {
@@ -323,28 +325,10 @@ private:
     }
 };
 
-// Nickel's own way to show a plain widget as one of its views, as its
-// settings screens are. Nickel keeps the view in its history: its own views,
-// such as Search, return to it, and another tab or a popView removes and
-// deletes it.
-struct NickelViews
-{
-    void *(*instance)() = symbol<void *(*)()>("_ZN20MainWindowController14sharedInstanceEv");
-    void (*push)(void *, QWidget *) =
-            symbol<void (*)(void *, QWidget *)>("_ZN20MainWindowController8pushViewEP7QWidget");
-    void (*pop)(void *, QWidget *) =
-            symbol<void (*)(void *, QWidget *)>("_ZN20MainWindowController7popViewEP7QWidget");
-
-    bool valid() const { return instance && push && pop; }
-};
-
-const NickelViews &nickelViews()
-{
-    static const NickelViews views;
-    return views;
-}
-
-// The Kobalt tab: shows the panel as a Nickel view and keeps the tab marks.
+// The Kobalt tab: shows the panel as a page of Nickel's view stack, with
+// Nickel's bars, and keeps the tab marks. Nickel keeps the page in its
+// history: its own views, such as Search, return to it. Another tab, or a
+// USB connect, removes it.
 class TabController final : public QObject
 {
     Q_OBJECT
@@ -359,37 +343,53 @@ public slots:
     void showFromTab()
     {
         diagnostic("standalone-tab-tapped");
-        const auto &views = nickelViews();
-        auto *main = views.valid() ? views.instance() : nullptr;
-        if (!main) {
+        if (!nickel::NickelPage::available()) {
             diagnostic("standalone-views-unavailable", {}, DiagnosticSeverity::Warning);
             if (openAction())
                 openAction()();
             return;
         }
-        if (!panel || !panel->isVisible()) {
+        if (!page || !page->shown()) {
+            // A view of Nickel's own covers an earlier panel. Replace it.
+            page.reset();
             auto *label = navigation_ ? navigation_->findChild<QLabel *>("label") : nullptr;
-            panel = new EntryPanel(label ? label->font().family() : QString());
-            views.push(main, panel);
+            auto *panel = new EntryPanel(label ? label->font().family() : QString());
+            QPointer<TabController> guard(this);
+            nickel::NickelPage::Events events;
+            events.appearing = [guard] {
+                if (guard)
+                    guard->markTabLater();
+            };
+            // The panel has left the page. It is made again for the next tap.
+            events.leaving = [guard, shown = QPointer<QWidget>(panel)] {
+                if (shown)
+                    shown->deleteLater();
+                if (guard)
+                    guard->page.reset();
+            };
+            page = std::make_unique<nickel::NickelPage>();
+            if (!page->push(panel, std::move(events), nickel::NickelPage::Bars::Kept)) {
+                page.reset();
+                delete panel;
+                return;
+            }
             diagnostic("standalone-panel-pushed");
         }
         setTabActive(true);
     }
 
-    // Runs after Nickel's own handler for the tab. Nickel replaces its
-    // pushed views when it shows a tab's page; if the panel remains, as when
-    // Nickel's page under it was already that tab's, remove it here.
+    // Runs after Nickel's own handler for the tab. Nickel pops the current
+    // page when it shows a tab's view; if the panel remains, as when Nickel's
+    // page under it was already that tab's, remove it here.
     void otherTabTapped()
     {
         setTabActive(false);
         QPointer<QWidget> tapped = qobject_cast<QWidget *>(sender());
         QPointer<TabController> guard(this);
         qt::later(0, this, [guard, tapped] {
-            if (!guard || !guard->panel || !guard->panel->isVisible())
+            if (!guard || !guard->page || !guard->page->shown())
                 return;
-            const auto &views = nickelViews();
-            if (auto *main = views.valid() ? views.instance() : nullptr)
-                views.pop(main, guard->panel);
+            guard->page.reset();
             // Nickel did not handle the tap, so it does not mark its tab.
             guard->setTabActive(false);
             if (tapped)
@@ -398,26 +398,25 @@ public slots:
     }
 
 protected:
-    // Nickel marks the tab of its own current view after a wake or when a
-    // view of its own closes over the panel. Mark the Kobalt tab again after
-    // Nickel, while the panel shows.
+    // Nickel marks the tab of its own current view after a wake. Mark the
+    // Kobalt tab again after Nickel, while the panel shows.
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (panel && object->isWidgetType()
-            && ((event->type() == QEvent::Hide && object->inherits("AbstractPowerView"))
-                || (event->type() == QEvent::Show && object == panel)))
+        if (page && event->type() == QEvent::Hide && object->isWidgetType()
+            && object->inherits("AbstractPowerView"))
             markTabLater();
         return false;
     }
 
 private:
-    QPointer<EntryPanel> panel;
+    std::unique_ptr<nickel::NickelPage> page;
 
+    // Nickel clears its tab marks when it shows the page.
     void markTabLater()
     {
         QPointer<TabController> guard(this);
         qt::later(0, this, [guard] {
-            if (guard && guard->panel && guard->panel->isVisible())
+            if (guard && guard->page && guard->page->shown())
                 guard->setTabActive(true);
         });
     }

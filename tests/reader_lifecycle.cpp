@@ -1,4 +1,5 @@
 #include "app/reader/settings/sleep_editor.h"
+#include "platform/api/reader_root.h"
 #include "library/cover_thumbnails.h"
 #include "app/reader/views/annotation_exporter.h"
 #include "app/reader/panels/search_panel.h"
@@ -106,6 +107,8 @@
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QSlider>
+#include <QStackedWidget>
+#include <QVBoxLayout>
 #include <QStyle>
 #include <QTemporaryDir>
 #include <QSettings>
@@ -3208,6 +3211,135 @@ private slots:
         test::skipPageTurnWindow();
         host.window()->pageButton(-1);
         QTRY_VERIFY(!host.session()->busy() && position() == beforeSleep);
+    }
+
+    // Runs the reader as a page of another window's view stack, as Nickel
+    // holds it on Kobo: the window is not modal, and the reader keeps its
+    // refresh hints, takes page keys, sleeps, wakes and closes as a page.
+    void readerAsPageOfAnotherWindow()
+    {
+        // Declared before the fixture, so the fixture deletes the reader
+        // before the window goes away.
+        QWidget mainWindow;
+        ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+        CloseHost cleanup{ host };
+        QSignalSpy opened(&host, &ReaderFixture::opened);
+        const QSize screenSize = QGuiApplication::primaryScreen()->geometry().size();
+        host.open(fixture(), screenSize);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        auto *reader = host.window();
+        QPointer<QWidget> readerPage = reader;
+
+        mainWindow.setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
+        auto *layout = new QVBoxLayout(&mainWindow);
+        layout->setContentsMargins({});
+        auto *stack = new QStackedWidget(&mainWindow);
+        layout->addWidget(stack);
+        // Stands in for the view under the reader, such as Nickel's library.
+        auto *underneath = new QWidget;
+        stack->addWidget(underneath);
+        reader->setWindowFlags(Qt::Widget);
+        reader->setWindowModality(Qt::NonModal);
+        stack->addWidget(reader);
+        stack->setCurrentWidget(reader);
+        mainWindow.resize(screenSize);
+        mainWindow.showFullScreen();
+        QVERIFY(QTest::qWaitForWindowExposed(&mainWindow));
+        QVERIFY(!reader->isWindow());
+        QCOMPARE(reader->window(), &mainWindow);
+        QVERIFY(!QApplication::activeModalWidget());
+        QTRY_VERIFY(reader->isVisible());
+        QTRY_COMPARE(reader->size(), screenSize);
+        QTRY_VERIFY(!host.session()->busy());
+        host.session()->go(0);
+        QTRY_VERIFY(!host.session()->busy() && host.session()->page() == 0);
+
+        const auto position = [&] { return host.session()->state().value("position").toString(); };
+        // A hardware page key reaches the active window.
+        const auto pressPageKey = [&](int key) {
+            QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+            QCoreApplication::sendEvent(&mainWindow, &press);
+            QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+            QCoreApplication::sendEvent(&mainWindow, &release);
+        };
+
+        // With no modal window open, the page takes the keys.
+        const auto start = position();
+        QVERIFY(!start.isEmpty());
+        test::skipPageTurnWindow();
+        pressPageKey(Qt::Key_PageDown);
+        QTRY_VERIFY(!host.session()->busy() && !position().isEmpty() && position() != start);
+        const auto turned = position();
+        // The refresh hints stay on the reader, which panels and the display
+        // adapters find as the reader's root.
+        QVERIFY(reader->property("reader_page_turn").isValid());
+        QVERIFY(!mainWindow.property("reader_page_turn").isValid());
+        QCOMPARE(platform::readerRoot(reader->findChild<QWidget *>("readingPage")), reader);
+        test::skipPageTurnWindow();
+        pressPageKey(Qt::Key_PageUp);
+        QTRY_VERIFY(!host.session()->busy() && position() == start);
+
+        // A modal window above takes the keys away from the page.
+        {
+            QWidget dialog;
+            dialog.setWindowModality(Qt::ApplicationModal);
+            dialog.show();
+            QTRY_COMPARE(QApplication::activeModalWidget(), &dialog);
+            test::skipPageTurnWindow();
+            pressPageKey(Qt::Key_PageDown);
+            QVERIFY(!host.session()->busy());
+            QCOMPARE(position(), start);
+        }
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        test::skipPageTurnWindow();
+        pressPageKey(Qt::Key_PageDown);
+        QTRY_VERIFY(!host.session()->busy() && position() == turned);
+
+        // Sleep hides the reader page, never the window that holds it.
+        reader->sleepReader();
+        test::skipPageTurnWindow();
+        pressPageKey(Qt::Key_PageDown);
+        QCOMPARE(position(), turned);
+        reader->sleepViewReady();
+        QVERIFY(!reader->isVisible());
+        QVERIFY(mainWindow.isVisible());
+        QVERIFY(reader->property("reader_sleep_clean_pending").isValid());
+        QVERIFY(!mainWindow.property("reader_sleep_clean_pending").isValid());
+
+        // Wake shows the page again, at the window's size.
+        reader->prepareWake();
+        reader->wakeReader();
+        QVERIFY(reader->isVisible());
+        QTRY_VERIFY(!reader->property("reader_preparing_wake").toBool());
+        QCOMPARE(stack->currentWidget(), reader);
+        QTRY_COMPARE(reader->size(), screenSize);
+        QCOMPARE(position(), turned);
+        test::skipPageTurnWindow();
+        pressPageKey(Qt::Key_PageDown);
+        QTRY_VERIFY(!host.session()->busy() && !position().isEmpty() && position() != turned);
+        test::skipPageTurnWindow();
+        pressPageKey(Qt::Key_PageUp);
+        QTRY_VERIFY(!host.session()->busy() && position() == turned);
+
+        // Closing hides the page. The window stays shown and decides what to
+        // show next.
+        int finishedCalls = 0;
+        bool pageHiddenAtFinish = false;
+        auto fixtureFinished = reader->finished;
+        reader->finished = [&, fixtureFinished](std::unique_ptr<ReaderSession> session) {
+            ++finishedCalls;
+            // Runs after the close event returns and before the fixture
+            // deletes the reader, which it also posts.
+            QTimer::singleShot(0, &mainWindow,
+                               [&] { pageHiddenAtFinish = readerPage && readerPage->isHidden(); });
+            fixtureFinished(std::move(session));
+        };
+        reader->close();
+        QTRY_COMPARE_WITH_TIMEOUT(finishedCalls, 1, 10000);
+        QTRY_VERIFY(host.idle());
+        QVERIFY(pageHiddenAtFinish);
+        QVERIFY(!readerPage);
+        QVERIFY(mainWindow.isVisible());
     }
 
     void closeWithPendingBookmark()

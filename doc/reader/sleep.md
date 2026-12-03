@@ -105,8 +105,10 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
   - During foreground shutdown the selected design shows Powered off. Restart uses Kobo's restart screen.
 
 - Nickel's standard confirmations, progress dialogs and native dialog containers appear above the open Kobalt page, including Wi-Fi permission, connection and USB prompts.
-  - They keep Nickel’s widget parent and styling, with a temporary window above Kobalt. One copy of the covered reader area supplies the background until the dialog closes. Their native buttons and callbacks remain in charge.
-  - Reader shortcuts are paused until the dialogs close. Closing a dialog, sleeping or closing the reader restores the native window flags. The browser keeps its separate handoff. Cancel on the USB confirmation keeps the book open.
+  - On firmware 4 and 6, Kobalt's reader and Library are pages of Nickel's view stack, as Nickel's own reader is. The dialogs then lie over the page as Nickel places them, with their own styling, buttons and callbacks. See [Nickel views and display](../nickel-views.md).
+  - Where the firmware lacks the functions for that, Kobalt's reader is its own window. The dialogs then keep Nickel’s widget parent and styling, with a temporary window above Kobalt. One copy of the covered reader area supplies the background until the dialog closes. Closing a dialog, sleeping or closing the reader restores the native window flags.
+  - Reader shortcuts are paused until the dialogs close. Cancel on the USB confirmation keeps the book open.
+  - Nickel's browser lies over the page, or covers it, as Nickel's own views do. A reader that is its own window hides while the browser shows and returns when it closes.
 
 - A confirmed USB connection first saves the open book: the position, reading time, Nickel's progress and queued bookmarks and highlights.
   - Kobalt gives this save at most three seconds. A save that fails gets the usual attempts and no Retry dialog. When the save ends or the time is up, Kobalt drops the saves that have not started.

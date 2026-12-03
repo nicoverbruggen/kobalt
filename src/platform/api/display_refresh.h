@@ -14,6 +14,8 @@ enum class RefreshIntent {
 // the request using its display and theme. Qt supplies the actual flush damage.
 void requestRefresh(QWidget *widget, RefreshIntent intent);
 void setReaderRefreshWindow(QWidget *widget);
+// The window registered above, or null where the platform keeps none.
+QWidget *readerRefreshWindow();
 
 inline void textRefresh(QWidget *widget)
 {

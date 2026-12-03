@@ -1518,7 +1518,7 @@ void Reader::editSleepGreeting()
     editor->setFocus();
     greetingKeyboard->show();
     // Keep the card above the keyboard.
-    const auto bounds = window()->property("reader_keyboard_bounds").toRect();
+    const auto bounds = property("reader_keyboard_bounds").toRect();
     if (!bounds.isEmpty()) {
         const int bottom = dialog->mapFrom(window(), bounds.topLeft()).y();
         if (card->height() > bottom && dialog->width() > dialog->height())

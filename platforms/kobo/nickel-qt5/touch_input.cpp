@@ -9,12 +9,12 @@
 
 namespace kobalt::nickel_qt5 {
 namespace {
-// Popups inherit touch handling from their owning reader or opening window.
+// Kobalt's windows, and Kobalt's pages inside Nickel's window. Popups
+// inherit touch handling from their owning reader or opening window.
 bool ownWindow(const QWidget *widget)
 {
-    for (const QWidget *window = widget ? widget->window() : nullptr; window;
-         window = window->parentWidget() ? window->parentWidget()->window() : nullptr)
-        if (window->property("kobalt_touch_window").toBool())
+    for (const QWidget *ancestor = widget; ancestor; ancestor = ancestor->parentWidget())
+        if (ancestor->property("kobalt_touch_window").toBool())
             return true;
     return false;
 }

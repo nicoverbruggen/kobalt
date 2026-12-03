@@ -7,8 +7,11 @@
 #include <functional>
 
 namespace kobalt {
-// Hide the reader when Nickel shows its browser, then restore it when the
-// full-screen view or its modal container closes.
+// Tracks Nickel's browser over the reader, from the moment it shows until the
+// full-screen view or its modal container closes. A reader that is its own
+// window hides meanwhile and shows again after. A reader in a page of Nickel's
+// view stack stays in its page: Nickel lays the browser over the page, or
+// covers the page, as for its own views.
 class BrowserHandoff : public QObject
 {
 public:
@@ -62,7 +65,7 @@ protected:
             surface.clear();
             if (reader)
                 reader->setProperty("kobalt_native_browser", false);
-            if (reader && canRestore && canRestore()) {
+            if (reader && reader->isWindow() && canRestore && canRestore()) {
                 reader->show();
                 reader->raise();
                 reader->activateWindow();
@@ -105,7 +108,8 @@ private:
         // The coordinator also restores readers hidden for sleep. Keep that
         // visibility check from raising the reader over the native browser.
         reader->setProperty("kobalt_native_browser", true);
-        reader->hide();
+        if (reader->isWindow())
+            reader->hide();
     }
 
     QPointer<QWidget> reader, surface;

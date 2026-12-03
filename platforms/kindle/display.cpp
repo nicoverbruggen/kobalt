@@ -23,6 +23,11 @@ void requestRefresh(QWidget *, RefreshIntent intent)
 
 void setReaderRefreshWindow(QWidget *) { }
 
+QWidget *readerRefreshWindow()
+{
+    return nullptr;
+}
+
 bool configureLoopback(int *error)
 {
     if (error)

@@ -281,6 +281,14 @@ if(KOBALT_BUILD_TESTS)
     add_test(NAME pewter.standalone-tab COMMAND kobalt-standalone-tab-tests)
     set_tests_properties(pewter.standalone-tab PROPERTIES LABELS "pewter;kobo;qt${KOBALT_QT_MAJOR}"
         ENVIRONMENT "${test_environment}" TIMEOUT 60)
+    add_executable(kobalt-nickel-page-tests ${kobo_nickel_page_test_sources})
+    set_target_properties(kobalt-nickel-page-tests PROPERTIES AUTOMOC OFF ENABLE_EXPORTS ON)
+    target_include_directories(kobalt-nickel-page-tests PRIVATE "${KOBALT_ROOT}" "${source}")
+    target_compile_options(kobalt-nickel-page-tests PRIVATE ${kobo_warning_options})
+    target_link_libraries(kobalt-nickel-page-tests PRIVATE kobalt-test-code ${kobalt_libraries})
+    add_test(NAME pewter.nickel-page COMMAND kobalt-nickel-page-tests)
+    set_tests_properties(pewter.nickel-page PROPERTIES LABELS "pewter;kobo;qt${KOBALT_QT_MAJOR}"
+        ENVIRONMENT "${test_environment}" TIMEOUT 60)
     add_executable(kobalt-settings-screen-tests ${kobo_settings_screen_test_sources})
     if(KOBALT_QT_MAJOR EQUAL 6)
         set_target_properties(kobalt-settings-screen-tests PROPERTIES AUTOMOC ON ENABLE_EXPORTS ON)
@@ -294,7 +302,7 @@ if(KOBALT_BUILD_TESTS)
     set_tests_properties(pewter.settings-screen PROPERTIES LABELS "pewter;kobo;qt${KOBALT_QT_MAJOR}"
         ENVIRONMENT "${test_environment}" TIMEOUT 60)
     set(tests kobalt-pewter-tests kobalt-tile-cover-tests kobalt-event-history-tests
-        kobalt-radios-tests kobalt-standalone-tab-tests kobalt-settings-screen-tests)
+        kobalt-radios-tests kobalt-standalone-tab-tests kobalt-nickel-page-tests kobalt-settings-screen-tests)
     if(KOBALT_QT_MAJOR EQUAL 6)
         add_executable(kobalt-display-format-tests "${KOBALT_ROOT}/tests/pewter/display_format.cpp")
         set_target_properties(kobalt-display-format-tests PROPERTIES AUTOMOC OFF)

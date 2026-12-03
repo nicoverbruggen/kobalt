@@ -1,4 +1,5 @@
 #include "ui/controls/text.h"
+#include "platform/api/reader_root.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/icons.h"
 #include "ui/controls/rows.h"
@@ -47,7 +48,7 @@ namespace chrome = ui::metrics::chrome;
 BookmarkList::BookmarkList(QWidget *parent, KeyboardFactory factory)
     : Panel(parent), makeKeyboard(std::move(factory))
 {
-    window()->installEventFilter(this);
+    platform::readerRoot(this)->installEventFilter(this);
     setObjectName("bookmarkList");
     close = new ui::CellButton(ui::ControlIcon::Close, this);
     close->setObjectName("bookmarkListClose");
@@ -310,7 +311,7 @@ void BookmarkList::placePin()
     if (!pinPopup)
         return;
     pinPopup->setGeometry(parentWidget()->rect());
-    const auto bounds = window()->property("reader_keyboard_bounds").toRect();
+    const auto bounds = platform::readerRoot(this)->property("reader_keyboard_bounds").toRect();
     const int bottom = bounds.isEmpty() ? pinPopup->height()
                                         : pinPopup->mapFrom(window(), bounds.topLeft()).y();
     if (auto *icons = pinPopup->findChild<QWidget *>("pinIconSection"))

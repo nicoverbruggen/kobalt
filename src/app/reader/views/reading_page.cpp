@@ -1,4 +1,5 @@
 #include "render/page_content.h"
+#include "platform/api/reader_root.h"
 #include "render/tap_zones.h"
 #include "render/highlight_paint.h"
 #include "ui/style/theme.h"
@@ -662,14 +663,15 @@ void ReadingPage::setSavedHighlights(const QVector<HighlightGeometry> &groups)
         }
     }
     const QPoint offset = mapTo(window(), QPoint(0, topHeight()));
-    window()->setProperty("reader_annotation_regions",
-                          QVariant::fromValue(annotationColorRegion.translated(offset)));
-    window()->setProperty(
+    auto *root = platform::readerRoot(this);
+    root->setProperty("reader_annotation_regions",
+                      QVariant::fromValue(annotationColorRegion.translated(offset)));
+    root->setProperty(
             "reader_annotation_repairs",
-            QVariant::fromValue(window()->property("reader_annotation_repairs").value<QRegion>()
+            QVariant::fromValue(root->property("reader_annotation_repairs").value<QRegion>()
                                 | (previousColor | annotationColorRegion).translated(offset)));
     kobalt::platform::setPageRefreshColour(
-            window(), !annotationColorRegion.isEmpty() || pageHasColour(image));
+            root, !annotationColorRegion.isEmpty() || pageHasColour(image));
     damageAnnotations(dirty);
 }
 
@@ -681,7 +683,8 @@ void ReadingPage::damageAnnotations(const QRegion &dirty)
         stopPageAnimation();
         animationFrame = {};
         const auto pageDamage = dirty.translated(0, topHeight());
-        if (previewDirectDamage && window()->property("reader_annotation_drag").toBool())
+        if (previewDirectDamage
+            && platform::readerRoot(this)->property("reader_annotation_drag").toBool())
             previewDirectDamage(pageDamage.translated(mapTo(window(), QPoint())));
         // MTK refreshes each damage rectangle separately, even after one Qt paint.
         update(pageDamage.boundingRect());

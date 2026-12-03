@@ -268,6 +268,14 @@ public:
     {
     }
 
+    // Kobalt's screen is not a child of the Settings view, so it goes with
+    // it here, as when a USB connect clears Nickel's stack.
+    ~KobaltSettings() override
+    {
+        if (screen)
+            screen->deleteLater();
+    }
+
 protected:
     // Waking, Nickel brings its Settings list to the front again. Kobalt's
     // screen follows once Nickel's sleep view has gone.
@@ -313,7 +321,7 @@ public slots:
         api.enableBack(dialog, true);
         // Nickel shows its dialogs through controllers that Kobalt cannot
         // create. Kobalt's screen lies over the Settings list instead, so Back
-        // uncovers the list and Close closes both.
+        // and Close uncover the list.
         dialog->setParent(list->parentWidget());
         dialog->setGeometry(list->geometry());
         connect(dialog, SIGNAL(backTapped()), this, SLOT(close()));

@@ -80,7 +80,7 @@ Kobo lock screens use the percentage shown in Stats.
 
 - Without manual or publisher-declared boundaries, Stats shows figures for the whole volume.
   - When either boundary is set, Stats uses the saved scope (Main text by default) and shows a books icon. Tap the books icon beside chart zoom to choose **Book stats for**.
-  - The Book cell updates its pages left, percentage, estimated time left and word total when you select a scope. **Main text** counts the active range, including its last chapter. **Whole volume** counts all the text in the publication.
+  - The Book cell updates its pages left, percentage, estimated time left and word total when you select a scope. **Main text** counts the active range, including its last chapter. Its time estimate uses the remaining words in that range. **Whole volume** counts all the text in the publication.
   - The choice applies across books. Both show a total for the selected range, including words already read.
 
 - Stats uses the same word counter on Kobo, Android and the desktop testing app.

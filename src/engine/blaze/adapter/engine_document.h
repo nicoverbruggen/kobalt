@@ -101,8 +101,8 @@ public:
     // properties, so reflow and cached reopening do not scan text again.
     DocumentWordCounts wordCounts(std::function<bool()> current = {}) override;
 
-    qint64 wordsInMainText(const QString &first, const QString &after,
-                           const std::function<bool()> &current) override;
+    WordRange mainWordRange(const QString &first, const QString &after,
+                            const std::function<bool()> &current) override;
 
     qint64 totalWords() const override { return totalWords_; }
 
@@ -755,7 +755,8 @@ private:
     QVector<ChapterLink> contents_, graph_;
     // Native chapter metadata is separate from a graph derived from the DOM.
     bool externalChapters_ = false;
-    qint64 totalWords_ = -1, rangeWords_ = -1;
+    qint64 totalWords_ = -1;
+    WordRange rangeWords_;
     QPair<QString, QString> countedRange_;
     using ChapterPositions = QVector<ldomXPointerEx>;
     QVector<ChapterLink> chapterPages(QVector<ChapterLink> links,

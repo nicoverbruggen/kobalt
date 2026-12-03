@@ -778,7 +778,7 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     externalChapters_ = false;
     totalWords_ = -1;
     countedRange_ = {};
-    rangeWords_ = -1;
+    rangeWords_ = {};
     nativeLocation_ = saved.value("imported_native_location").toString();
     cache_.clear();
     spareImage_ = {};

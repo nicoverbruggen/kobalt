@@ -117,10 +117,10 @@ public:
     virtual DocumentWordCounts wordCounts(std::function<bool()> current = {}) = 0;
     virtual qint64 totalWords() const = 0;
 
-    virtual qint64 wordsInMainText(const QString &first, const QString &after,
-                                   const std::function<bool()> &)
+    virtual WordRange mainWordRange(const QString &first, const QString &after,
+                                    const std::function<bool()> &)
     {
-        return first.isEmpty() && after.isEmpty() ? totalWords() : -1;
+        return first.isEmpty() && after.isEmpty() ? WordRange{ 0, totalWords() } : WordRange{};
     }
 
     virtual QString resourceError() const = 0;

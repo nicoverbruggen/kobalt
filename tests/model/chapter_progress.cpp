@@ -35,6 +35,42 @@ int main()
     const QVector<ChapterLink> chapters{ { "One", "a", 4, 0, 0 },
                                          { "Two", "b", 12, 0, 0 },
                                          { "Three", "c", 21, 0, 0 } };
+    // Discussion 266: 28 pages remain in the final main chapter. Five sparse
+    // pages follow it, so scaling the book time by 28/33 would give 17 minutes.
+    auto marked = activity(2, 35, { 0, 1, 1, 28 },
+                           { { "Final chapter", "a", 2, 0, 4320, {}, 100 },
+                             { "Back matter", "b", 30, 0, 480, {}, 4420 } });
+    marked.totalWords = 4900;
+    require(wordEstimates::readingEstimates(marked, 0.25).bookMilliseconds == 1200000,
+            "Whole volume must include the two minutes of back matter");
+    marked.estimateRange = WordRange{ 100, 4420 };
+    const auto main = wordEstimates::readingEstimates(marked, 0.25);
+    require(main.chapterMilliseconds == 1080000 && main.bookMilliseconds == 1080000,
+            "The same 28 pages must take 18 minutes in both estimates");
+    marked.chapter = { 0, 1, 15, 28 };
+    marked.page = 16;
+    marked.estimateRange = WordRange{ 0, 4420 };
+    const auto halfway = wordEstimates::readingEstimates(marked, 0.25);
+    require(halfway.chapterMilliseconds == 540000 && halfway.bookMilliseconds == 540000,
+            "The main estimate must exclude the part of the final chapter already read");
+    marked.estimateRange = WordRange{ 3340, 4420 };
+    require(wordEstimates::readingEstimates(marked, 0.25).bookMilliseconds == 270000,
+            "Before the marked start, only words within the range count");
+    marked.chapter = { 1, -1, 1, 5 };
+    marked.page = 30;
+    require(wordEstimates::readingEstimates(marked, 0.25).bookMilliseconds == 0,
+            "Back matter must have no main-text time remaining");
+    // The TOC lists the appendix first. The marked end still follows the
+    // main chapter in the source.
+    std::swap(marked.chapters[0], marked.chapters[1]);
+    marked.page = 2;
+    marked.chapter = { 1, 0, 1, 28 };
+    marked.estimateRange = WordRange{ 100, 4420 };
+    require(wordEstimates::readingEstimates(marked, 0.25).bookMilliseconds == 1080000,
+            "The main estimate followed TOC order instead of source word offsets");
+    marked.estimateRange = ReadingActivity{}.estimateRange;
+    require(wordEstimates::readingEstimates(marked, 0.25).bookMilliseconds == 1200000,
+            "Whole volume must include later text even when the TOC lists it first");
     // Nickel's reader divides the pages before the current one by the
     // chapter's pages: page 5 of 8 is 0.5, page 6 of 7 is 0.714.
     require(same(wordEstimates::chapterProgress(activity(15, 30, { 0, 1, 5, 8 }, chapters)), 0.5),

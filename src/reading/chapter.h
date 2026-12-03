@@ -21,11 +21,13 @@ struct ChapterLink
     int page = -1, depth = 0;
     qint64 words = 0;
     QString labelImage = {};
+    qint64 firstWord = -1;
 
     bool operator==(const ChapterLink &other) const
     {
         return title == other.title && position == other.position && page == other.page
-                && depth == other.depth && words == other.words && labelImage == other.labelImage;
+                && depth == other.depth && words == other.words && labelImage == other.labelImage
+                && firstWord == other.firstWord;
     }
 
     bool operator!=(const ChapterLink &other) const { return !(*this == other); }

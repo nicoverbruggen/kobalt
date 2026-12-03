@@ -15,8 +15,9 @@ void check(const kobalt::DocumentWordCounts &counts)
     require(counts.total == 40, qPrintable(QString("Wrong logical total: %1").arg(counts.total)));
     require(counts.chapters.size() == 5, "Duplicate chapter destinations disappeared");
     const qint64 expected[]{ 23, 0, 6, 0, 9 };
+    const qint64 first[]{ 2, 25, 25, 31, 31 };
     for (int i = 0; i < counts.chapters.size(); ++i) {
-        require(counts.chapters[i].words == expected[i],
+        require(counts.chapters[i].words == expected[i] && counts.chapters[i].firstWord == first[i],
                 qPrintable(QString("Wrong interval %1: %2").arg(i).arg(counts.chapters[i].words)));
     }
 }
@@ -50,6 +51,7 @@ int main(int argc, char **argv)
             "Shared count did not populate the Stats metadata");
     for (int i = 0; i < cold.chapters.size(); ++i) {
         require(model.chapterGraph()[i].words == cold.chapters[i].words
+                        && model.chapterGraph()[i].firstWord == cold.chapters[i].firstWord
                         && model.chapterGraph()[i].position == cold.chapters[i].position,
                 "Stats graph changed a counted source interval");
     }

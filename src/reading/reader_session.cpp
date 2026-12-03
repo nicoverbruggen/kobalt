@@ -232,7 +232,7 @@ void captureChapters(ReaderFrame &result, Engine &engine, const std::function<bo
         lastPage = qMax(firstPage, lastPage);
     result.state["main_text_bounded"] =
             !first.isEmpty() || !after.isEmpty() || !engine.mainTextMarks.isEmpty();
-    result.mainWords = engine.wordsInMainText(first, after, current);
+    result.mainWordRange = engine.mainWordRange(first, after, current);
     // The whole book is shown at a later turn. It does this work now, on the
     // background capture that follows its preparation. Only a capture that
     // can stop for the reader does it: a turn must not walk the whole book.
@@ -474,7 +474,7 @@ bool ReaderSession::publishPageEstimate(Engine &engine, const std::function<bool
                         || newTicks || newChapterPaging
                         || frame.chapterGraph != estimate.chapterGraph
                         || frame.totalWords != estimate.totalWords
-                        || frame.mainWords != estimate.mainWords
+                        || frame.mainWordRange != estimate.mainWordRange
                         || frame.contentsSelection != estimate.contentsSelection
                         || frame.graphSelection != estimate.graphSelection;
                 for (auto it = estimate.state.begin(); it != estimate.state.end(); ++it) {
@@ -488,7 +488,7 @@ bool ReaderSession::publishPageEstimate(Engine &engine, const std::function<bool
                 frame.chapterPageCount = estimate.chapterPageCount;
                 frame.chapterGraph = estimate.chapterGraph;
                 frame.totalWords = estimate.totalWords;
-                frame.mainWords = estimate.mainWords;
+                frame.mainWordRange = estimate.mainWordRange;
                 frame.mainTextPagesEstimated = estimate.mainTextPagesEstimated;
                 frame.contentsSelection = estimate.contentsSelection;
                 frame.graphSelection = estimate.graphSelection;

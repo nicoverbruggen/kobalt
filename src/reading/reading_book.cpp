@@ -324,30 +324,39 @@ ReadingActivity ReadingBook::readingActivity() const
 
 ReadingEstimates ReadingBook::estimates(bool wholeVolume) const
 {
-    const int remaining = wholeVolume ? qMax(0, session_->bookPages() - session_->bookPage())
-            : qBound(0, session_->mainPages() - session_->mainPage(), session_->mainPages());
-    const auto mainTime = [&](ReadingEstimates estimate) {
-        if (!wholeVolume && estimate.bookMilliseconds >= 0 && session_->mainPages() != session_->bookPages()) {
-            const int wholeRemaining = qMax(1, session_->bookPages() - session_->bookPage());
-            estimate.bookMilliseconds =
-                    qint64(double(estimate.bookMilliseconds) * remaining / wholeRemaining);
-        }
-        return estimate;
-    };
+    auto activity = readingActivity();
+    const bool bounded = !wholeVolume && session_->hasMainTextBoundary();
+    if (bounded)
+        activity.estimateRange = session_->mainWordRange();
     if (speed)
-        return mainTime(speed->estimates(readingActivity()));
+        return speed->estimates(activity);
     if (bridge && !released && bridge->writable()) {
         ReadingEstimates result;
-        if (bridge->estimates(readingActivity(), &result))
-            return mainTime(result);
+        if (bridge->estimates(activity, &result))
+            return result;
     }
+
     const auto reading = readingMilliseconds();
+    const auto pageTime = pace_.estimate(1, reading);
     const int chapterLeft = session_->chapterPages() > 0
             ? session_->chapterPages() - session_->chapterPage() + 1
             : -1;
-    const int bookLeft = session_->bookPages() > 0 && session_->bookPage() >= 0 ? remaining : -1;
-    return { pace_.estimate(chapterLeft, reading), pace_.estimate(bookLeft, reading),
-             pace_.estimate(0, reading) < 0 };
+    const int bookLeft =
+            activity.pages > 0 && activity.page >= 0 ? qMax(0, activity.pages - activity.page) : -1;
+    ReadingEstimates result{ pace_.estimate(chapterLeft, reading),
+                             pace_.estimate(bookLeft, reading), pageTime < 0 };
+    if (bounded) {
+        const auto chapter = wordEstimates::readingChapter(activity);
+        const double wordsPerPage = chapter.words > 0 ? double(chapter.words) / chapter.pages
+                : activity.pages > 0                  ? double(activity.totalWords) / activity.pages
+                                                      : 0;
+        const double perWord = wordsPerPage > 0 && pace_.forwardTurns() > 0
+                ? double(reading) / pace_.forwardTurns() / wordsPerPage
+                : 0;
+        result.bookMilliseconds = wordEstimates::boundedBookTime(
+                activity, chapter, result.chapterMilliseconds, perWord);
+    }
+    return result;
 }
 
 void ReadingBook::sleepReading(const QJsonObject &preferences)

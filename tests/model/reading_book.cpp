@@ -275,6 +275,41 @@ int main(int argc, char **argv)
         waitUntil([&] { return ready; });
         return session;
     };
+    for (bool pagePace : { false, true }) {
+        const QString identity = pagePace ? "marked-end-session-pace" : "marked-end-estimate";
+        Calls calls;
+        qint64 now = 1000;
+        auto session = open(QSize(758, 900), {}, identity);
+        auto *reader = session.get();
+        const auto hash = reader->sourceHash();
+        ReadingBook book(std::move(session), paths.bookState(identity), paths, identity, hash,
+                         pagePace ? std::make_unique<Bridge>(calls) : nullptr, {}, {}, {}, {},
+                         [&] { return now; });
+        require(reader->goToChapter(1), "Cannot reach the chapter to mark as the end");
+        waitUntil([&] { return !reader->busy(); });
+        bool marked = false;
+        reader->chapterBoundaryActions(1, [&](const auto &actions) {
+            for (const auto &action : actions)
+                if (!action.start && !action.reset)
+                    marked = action.apply();
+            require(marked, "Cannot mark the end of the current chapter");
+        });
+        waitUntil([&] { return marked && !reader->busy() && reader->mainWords() >= 0; });
+        if (pagePace) {
+            book.observeReading();
+            for (int page = 0; page <= ReadingPace::minimumTurns; ++page)
+                book.pace().observe(page, true);
+            now += ReadingPace::minimumMilliseconds + 3;
+        }
+        const auto main = book.estimates(false);
+        const auto volume = book.estimates(true);
+        require(main.chapterMilliseconds > 0 && main.bookMilliseconds == main.chapterMilliseconds,
+                "Main text must end at the same time as its last chapter");
+        require(volume.chapterMilliseconds == main.chapterMilliseconds,
+                "Switching book scope changed the chapter estimate");
+        require(volume.bookMilliseconds > main.bookMilliseconds,
+                "Whole volume must also count the words after the marked end");
+    }
     // Both opening paths must replace an unresolvable position before any user input.
     for (bool retained : { false, true }) {
         enum Source { KnownChapter, UnknownChapter, ReplacedBook };

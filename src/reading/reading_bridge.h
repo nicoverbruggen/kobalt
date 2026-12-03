@@ -3,6 +3,8 @@
 #include "native_activity_result.h"
 #include "native_sync_policy.h"
 #include "chapter.h"
+#include "engine/word_counts.h"
+#include <limits>
 #include <functional>
 
 namespace kobalt {
@@ -18,6 +20,8 @@ struct ReadingActivity
     ChapterSelection chapter;
     // Native mapping captured with the displayed frame; empty when unsupported.
     QString nativePosition = {};
+    // Scope for time estimates. Activity observations cover the whole volume.
+    WordRange estimateRange{ 0, std::numeric_limits<qint64>::max() };
 };
 
 struct ReadingEstimates

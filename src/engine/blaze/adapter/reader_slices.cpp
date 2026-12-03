@@ -1489,7 +1489,7 @@ void EngineDocument::prepareWholeBookText(const QString &first, const QString &a
     if (windowFirst_ < 0 || !fullDocumentReady())
         return;
     full_->mainTextHints();
-    full_->wordsInMainText(first, after, current);
+    full_->mainWordRange(first, after, current);
 }
 
 QVector<ChapterLink> EngineDocument::wholeBookChapters() const

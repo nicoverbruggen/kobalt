@@ -18,7 +18,7 @@
 
 namespace kobalt {
 namespace {
-constexpr auto property = "kobalt.word-count-v2";
+constexpr auto property = "kobalt.word-count-v3";
 constexpr int maximumCacheBytes = 512 * 1024;
 constexpr int maximumDepth = 512;
 constexpr int chunkCharacters = 4096;
@@ -50,7 +50,8 @@ QByteArray encode(const DocumentWordCounts &counts)
         if (chapter.position.size() > maximumCacheBytes / 6)
             return {};
         const auto entry =
-                QJsonDocument(qt::array({ chapter.position, QString::number(chapter.words) }))
+                QJsonDocument(qt::array({ chapter.position, QString::number(chapter.words),
+                                          QString::number(chapter.firstWord) }))
                         .toJson(QJsonDocument::Compact);
         if (result.size() + entry.size() + 3 > maximumCacheBytes)
             return {};
@@ -87,7 +88,7 @@ DocumentWordCounts decode(const QByteArray &bytes, const QVector<ChapterLink> &c
     qint64 covered = 0;
     for (int i = 0; i < entries.size(); ++i) {
         const auto entry = entries[i].toArray();
-        if (entry.size() != 2 || entry[0].toString() != chapters[i].position) {
+        if (entry.size() != 3 || entry[0].toString() != chapters[i].position) {
             return {};
         }
         const auto words = entry[1].toString().toLongLong(&valid);
@@ -100,7 +101,10 @@ DocumentWordCounts decode(const QByteArray &bytes, const QVector<ChapterLink> &c
             }
             covered += words;
         }
-        result.chapters.append({ chapters[i].position, words });
+        const auto first = entry[2].toString().toLongLong(&valid);
+        if (!valid || (words < 0 ? first != -1 : first < 0 || first > total - words))
+            return {};
+        result.chapters.append({ chapters[i].position, words, first });
     }
     return result;
 }
@@ -251,11 +255,11 @@ qint64 countPrefixes(ldomDocument *document, const QVector<ldomXPointerEx> &posi
 
 } // namespace
 
-qint64 EngineDocument::wordsInMainText(const QString &first, const QString &after,
-                                       const std::function<bool()> &current)
+WordRange EngineDocument::mainWordRange(const QString &first, const QString &after,
+                                        const std::function<bool()> &current)
 {
     if (totalWords_ < 0 || (first.isEmpty() && after.isEmpty()))
-        return totalWords_;
+        return { 0, totalWords_ };
     const QPair<QString, QString> range{ first, after };
     if (range == countedRange_)
         return rangeWords_;
@@ -264,7 +268,7 @@ qint64 EngineDocument::wordsInMainText(const QString &first, const QString &afte
     if (windowFirst_ >= 0) {
         auto &map = pageMap();
         if (!map.allMeasured())
-            return -1;
+            return {};
         const auto prefix = [&](const QString &position) -> qint64 {
             const int item = spineItemIndex(position);
             if (item < 0 || item >= map.items())
@@ -299,16 +303,17 @@ qint64 EngineDocument::wordsInMainText(const QString &first, const QString &afte
         };
         QVector<Prefix> prefixes;
         if (countPrefixes(document, { pointer(first), pointer(after) }, prefixes, current, false) < 0)
-            return -1;
+            return {};
         if (!first.isEmpty())
             begin = prefixes[0].words;
         if (!after.isEmpty())
             end = prefixes[1].words;
     }
     if (current && !current())
-        return -1;
+        return {};
     countedRange_ = range;
-    rangeWords_ = begin >= 0 && end >= begin && end <= totalWords_ ? end - begin : -1;
+    rangeWords_ = begin >= 0 && end >= begin && end <= totalWords_ ? WordRange{ begin, end }
+                                                                   : WordRange{};
     return rangeWords_;
 }
 
@@ -327,7 +332,7 @@ DocumentWordCounts EngineDocument::wordCounts(std::function<bool()> current)
             result.total = totalWords_;
             result.cached = true;
             for (const auto &chapter : graph_)
-                result.chapters.append({ chapter.position, chapter.words });
+                result.chapters.append({ chapter.position, chapter.words, chapter.firstWord });
             return result;
         }
         auto &map = pageMap();
@@ -377,6 +382,7 @@ DocumentWordCounts EngineDocument::wordCounts(std::function<bool()> current)
         for (int rank = 0; rank < ordered.size(); ++rank) {
             const int index = ordered[rank];
             const auto end = rank + 1 < ordered.size() ? prefixes[ordered[rank + 1]] : result.total;
+            result.chapters[index].firstWord = prefixes[index];
             result.chapters[index].words = qMax<qint64>(0, end - prefixes[index]);
         }
         if (current && !current())
@@ -384,8 +390,10 @@ DocumentWordCounts EngineDocument::wordCounts(std::function<bool()> current)
         totalWords_ = result.total;
         graph_ = chapters;
         externalChapters_ = false;
-        for (int i = 0; i < graph_.size(); ++i)
+        for (int i = 0; i < graph_.size(); ++i) {
             graph_[i].words = result.chapters[i].words;
+            graph_[i].firstWord = result.chapters[i].firstWord;
+        }
         graphIndex_ = {};
         return result;
     }
@@ -404,6 +412,7 @@ DocumentWordCounts EngineDocument::wordCounts(std::function<bool()> current)
         externalChapters_ = false;
         for (int i = 0; i < graph_.size(); ++i) {
             graph_[i].words = counts.chapters[i].words;
+            graph_[i].firstWord = counts.chapters[i].firstWord;
         }
         return counts;
     };
@@ -437,6 +446,7 @@ DocumentWordCounts EngineDocument::wordCounts(std::function<bool()> current)
         const auto start = prefixes[ordered[i]].words;
         const auto end = i + 1 < ordered.size() ? prefixes[ordered[i + 1]].words : result.total;
         result.chapters[ordered[i]].words = end - start;
+        result.chapters[ordered[i]].firstWord = start;
     }
     const auto bytes = encode(result);
     engineActivity().checkpoint();

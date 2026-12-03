@@ -9,6 +9,7 @@ struct ReadingChapter
 {
     qint64 words = -1;
     int page = 0, pages = 0;
+    qint64 firstWord = -1;
 };
 
 inline ReadingChapter readingChapter(const ReadingActivity &activity)
@@ -23,7 +24,8 @@ inline ReadingChapter readingChapter(const ReadingActivity &activity)
     if (selection.current >= 0 && selection.current < activity.chapters.size()) {
         if (selection.pages <= 0 || selection.page < 1 || selection.page > selection.pages)
             return {};
-        return { activity.chapters[selection.current].words, selection.page, selection.pages };
+        const auto &link = activity.chapters[selection.current];
+        return { link.words, selection.page, selection.pages, link.firstWord };
     }
     // The source total includes text before the first table-of-contents entry.
     // Keep that text in the estimate even when it has no chapter of its own.
@@ -36,7 +38,7 @@ inline ReadingChapter readingChapter(const ReadingActivity &activity)
     const int pages = selection.next >= 0 && selection.next < activity.chapters.size()
             ? qMax(1, activity.chapters[selection.next].page)
             : activity.pages;
-    return { words, qBound(1, activity.page + 1, pages), pages };
+    return { words, qBound(1, activity.page + 1, pages), pages, 0 };
 }
 
 // The current page within its chapter, from 1, and the chapter's pages. The
@@ -87,6 +89,31 @@ inline int pageWords(const ReadingActivity &activity)
     return int(qMin<qint64>(chapter.words / chapter.pages, std::numeric_limits<int>::max()));
 }
 
+// Only the unread part of the current chapter uses chapter progress. All
+// later words use the supplied pace, up to the exclusive end of the range.
+inline qint64 boundedBookTime(const ReadingActivity &activity, const ReadingChapter &chapter,
+                              qint64 chapterTime, double millisecondsPerWord)
+{
+    const auto range = activity.estimateRange;
+    if (chapterTime < 0 || chapter.firstWord < 0 || chapter.words < 0 || chapter.pages <= 0
+        || chapter.firstWord > activity.totalWords - chapter.words || range.first < 0
+        || range.after < range.first || range.after > activity.totalWords)
+        return -1;
+
+    const qint64 end = chapter.firstWord + chapter.words;
+    const double unread =
+            double(chapter.words) * (chapter.pages - chapter.page + 1) / chapter.pages;
+    const double remaining = qMax(
+            0.0, double(qMin(end, range.after)) - qMax(double(range.first), double(end) - unread));
+    const qint64 later = qMax(qint64(0), range.after - qMax(end, range.first));
+    if (later && !(millisecondsPerWord > 0))
+        return -1;
+    const double time =
+            (unread > 0 ? chapterTime * (remaining / unread) : 0) + later * millisecondsPerWord;
+    return std::isfinite(time) && time < double(std::numeric_limits<qint64>::max()) ? qRound64(time)
+                                                                                    : -1;
+}
+
 // Apply a supplied pace to source counts and the current layout. Learning and
 // filtering belong to the caller.
 inline ReadingEstimates readingEstimates(const ReadingActivity &activity, double secondsPerWord)
@@ -107,15 +134,26 @@ inline ReadingEstimates readingEstimates(const ReadingActivity &activity, double
         return result;
     const double progress = double(current.page - 1) / current.pages;
     const qint64 left = chapter - qint64(std::ceil(double(chapter) * progress));
+    result.chapterMilliseconds = left * 1000;
+    if (activity.estimateRange.after != std::numeric_limits<qint64>::max()) {
+        result.bookMilliseconds = boundedBookTime(activity, current, result.chapterMilliseconds,
+                                                  1000 * secondsPerWord);
+        return result;
+    }
     qint64 book = left;
-    const int next = activity.chapter.current < 0 ? 0 : activity.chapter.current + 1;
-    for (int i = next; i < activity.chapters.size(); ++i) {
-        const auto remaining = seconds(activity.chapters[i].words);
+    for (int i = 0; i < activity.chapters.size(); ++i) {
+        const auto &link = activity.chapters[i];
+        const bool follows = current.firstWord >= 0 && link.firstWord >= 0
+                ? link.firstWord >= current.firstWord
+                        && link.firstWord - current.firstWord >= current.words
+                : i > activity.chapter.current;
+        if (!follows || i == activity.chapter.current)
+            continue;
+        const qint64 remaining = seconds(link.words);
         if (remaining < 0 || remaining > std::numeric_limits<int>::max() - book)
             return result;
         book += remaining;
     }
-    result.chapterMilliseconds = left * 1000;
     result.bookMilliseconds = book * 1000;
     return result;
 }

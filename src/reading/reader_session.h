@@ -78,7 +78,8 @@ struct ReaderFrame
     QString title, author, error;
     // Source identity of the painted page, independent of later slice preparation.
     QString pageStart, printedPage, printedPosition;
-    qint64 totalWords = -1, mainWords = -1;
+    qint64 totalWords = -1;
+    WordRange mainWordRange;
     bool mainTextPagesEstimated = false;
     QString nativePosition, nativePositionError;
     QImage cover;
@@ -610,7 +611,9 @@ public:
 
     ChapterSelection graphSelection() const { return frame.graphSelection; }
 
-    qint64 mainWords() const { return frame.mainWords; }
+    qint64 mainWords() const { return frame.mainWordRange.count(); }
+
+    WordRange mainWordRange() const { return frame.mainWordRange; }
     qint64 totalWords() const { return frame.totalWords; }
 
 private:

@@ -48,7 +48,10 @@ public:
     NickelPage(const NickelPage &) = delete;
     NickelPage &operator=(const NickelPage &) = delete;
 
-    // Whether this firmware has the controller functions.
+    // Whether this firmware has the controller functions. Resolves symbols
+    // only, so it is safe while Nickel starts.
+    static bool supported();
+    // Whether the controller functions exist and Nickel's window is there.
     static bool available();
 
     // Shows `content` in a new page. Returns false, and leaves `content` as it

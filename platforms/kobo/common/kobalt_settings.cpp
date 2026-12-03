@@ -415,8 +415,10 @@ private:
         column->setSpacing(0);
 
         automaticSwitch = nativeCheckBox(content);
-        standaloneSwitch = nativeCheckBox(content);
-        if (!automaticSwitch || !standaloneSwitch) {
+        // The setting shows only where the mode can run.
+        const bool standaloneSupported = standalone::supported();
+        standaloneSwitch = standaloneSupported ? nativeCheckBox(content) : nullptr;
+        if (!automaticSwitch || (standaloneSupported && !standaloneSwitch)) {
             delete content;
             return nullptr;
         }
@@ -439,14 +441,16 @@ private:
             column->addWidget(unavailable);
         }
 
-        column->addWidget(heading(content, strings::get("settings.standalone_mode"), look));
-        standaloneSwitch->setObjectName("kobaltStandaloneMode");
-        standaloneSwitch->setChecked(standalone::saved());
-        connect(standaloneSwitch, SIGNAL(toggled(bool)), this, SLOT(standaloneToggled(bool)));
-        column->addWidget(switchRow(content, strings::get("settings.standalone_mode"),
-                                    standaloneSwitch, "kobaltStandaloneModeRow", look));
-        column->addWidget(standaloneTable(content, look, standaloneSwitch->sizeHint().width()));
-        column->addWidget(note(content, strings::get("native_ui.standalone_mode_note"), look));
+        if (standaloneSupported) {
+            column->addWidget(heading(content, strings::get("settings.standalone_mode"), look));
+            standaloneSwitch->setObjectName("kobaltStandaloneMode");
+            standaloneSwitch->setChecked(standalone::saved());
+            connect(standaloneSwitch, SIGNAL(toggled(bool)), this, SLOT(standaloneToggled(bool)));
+            column->addWidget(switchRow(content, strings::get("settings.standalone_mode"),
+                                        standaloneSwitch, "kobaltStandaloneModeRow", look));
+            column->addWidget(standaloneTable(content, look, standaloneSwitch->sizeHint().width()));
+            column->addWidget(note(content, strings::get("native_ui.standalone_mode_note"), look));
+        }
 
         column->addWidget(heading(content, strings::get("library.about"), look));
         column->addWidget(valueRow(content, strings::get("debug.version"),

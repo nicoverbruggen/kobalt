@@ -414,8 +414,11 @@ public:
         }
         CoordinatorBindings bindings{ readerAvailable };
         bindings.automaticBookOpening = alternativeEnabled;
-        bindings.standaloneMode = kobalt::standalone::saved;
-        bindings.setStandaloneMode = kobalt::standalone::save;
+        // The setting shows only where the mode can run.
+        if (kobalt::standalone::supported()) {
+            bindings.standaloneMode = kobalt::standalone::saved;
+            bindings.setStandaloneMode = kobalt::standalone::save;
+        }
         bindings.setAutomaticBookOpening = setAlternativeFromKobalt;
         bindings.installInput = kobalt::nickel_qt5::installTouchInput;
         if (nativeHomeKeyFilter

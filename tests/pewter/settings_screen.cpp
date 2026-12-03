@@ -1,4 +1,6 @@
 #include "platforms/kobo/common/kobalt_settings.h"
+#include "platforms/kobo/common/nickel_controller.h"
+#include "platforms/kobo/common/standalone_entry.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QDialog>
@@ -150,9 +152,47 @@ extern "C" void *nh_dlhook(void *, const char *, void *)
     return nullptr;
 }
 
+// Nickel's view stack functions, which Standalone Mode needs. Their presence
+// makes the firmware support the mode; this test never calls them.
+class MainWindowController
+{
+public:
+    static MainWindowController *sharedInstance();
+    void push(AbstractController *controller, bool flag);
+    void pop(AbstractController *controller);
+};
+
+MainWindowController *MainWindowController::sharedInstance()
+{
+    return nullptr;
+}
+
+void MainWindowController::push(AbstractController *, bool) { }
+
+void MainWindowController::pop(AbstractController *) { }
+
+// Nickel's tab button, the way into the Library. This test never calls it.
+class MainNavButton
+{
+public:
+    explicit MainNavButton(QWidget *parent);
+    void setText(const QString &text);
+    void setActive(bool active);
+};
+
+MainNavButton::MainNavButton(QWidget *) { }
+
+void MainNavButton::setText(const QString &) { }
+
+void MainNavButton::setActive(bool) { }
+
+void mainNavView(QWidget *, QWidget *) { }
+
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    // The tab hook that a firmware with Standalone Mode resolves.
+    kobalt::standalone::nativeMainNavView = mainNavView;
     // Nickel's main window, and its Settings dialog with a title and the list.
     QWidget root;
     root.resize(1072, 1448);

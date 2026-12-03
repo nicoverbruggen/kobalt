@@ -17,6 +17,9 @@ struct SystemFonts
 
 SystemFonts systemFonts(const QString &nativeFamily);
 
+// Whether this firmware can run Standalone Mode: it has the functions that
+// show Kobalt's pages in Nickel's view stack.
+bool supported();
 // Whether this start runs in Standalone Mode. Nickel then opens every book
 // itself, and Kobalt is entered from its own navigation tab. The choice is
 // read once, because it applies from the start that reads it.

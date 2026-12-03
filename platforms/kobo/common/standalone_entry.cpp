@@ -529,9 +529,18 @@ const QString key = QStringLiteral("standalone_mode");
 // The same file as nickel::selectionPath, which also holds the reader choice.
 const QString configPath = QStringLiteral(KOBALT_CONFIG_DIR "/config.json");
 
+bool supported()
+{
+    // The Library is reached only through the tab, so the mode also needs
+    // the navigation hook and Nickel's tab button.
+    return nickel::NickelPage::supported() && nativeMainNavView && navApi().valid();
+}
+
 bool enabled()
 {
-    static const bool value = saved();
+    // A saved choice on firmware that cannot show Kobalt's pages starts in
+    // normal mode, so Kobalt still opens Nickel's books.
+    static const bool value = saved() && supported();
     return value;
 }
 

@@ -113,6 +113,11 @@ NickelPage::~NickelPage()
     pop();
 }
 
+bool NickelPage::supported()
+{
+    return stack().valid();
+}
+
 bool NickelPage::available()
 {
     return stack().valid() && stack().instance();

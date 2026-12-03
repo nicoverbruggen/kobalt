@@ -314,7 +314,7 @@ void ReadingPage::cancelHold(bool cancelTurn)
     if (cancelTurn) {
         stopPageAnimation();
         cancelAnimation();
-        kobalt::platform::cancelRefreshAnimation(window());
+        kobalt::platform::cancelRefreshAnimation(platform::readerRoot(this));
         animationDirection = 0;
     }
     clearRevealedPress();

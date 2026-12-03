@@ -565,7 +565,13 @@ bool save(bool on)
     diagnostic("setting-changed",
                qt::object({ { "setting", key }, { "previous", previous }, { "value", on } }),
                DiagnosticSeverity::Activity);
-    return NativeLifecycle::restart(strings::get("native_ui.applying_standalone_mode"));
+    if (NativeLifecycle::restart(strings::get("native_ui.applying_standalone_mode")))
+        return true;
+    // Without the restart the change would only apply at the next start.
+    // Keep the choice that is in effect, as the failed save reports.
+    config[key] = previous;
+    storage::writeJson(configPath, config);
+    return false;
 }
 } // namespace standalone
 } // namespace kobalt

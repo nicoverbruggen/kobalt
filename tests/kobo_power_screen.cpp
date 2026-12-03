@@ -1622,6 +1622,38 @@ private slots:
         QVERIFY(!scaled(own));
     }
 
+    // Kobalt's Library logo screen on Kobo shows a short bookmark with only
+    // the status. Other screens without a figure, such as the Library sleep
+    // frame on desktop and Kindle, keep the full bookmark.
+    void libraryLogoBookmarkIsShort()
+    {
+        const QSize size(1072, 1448);
+        auto shot = kobalt::sleep::privateSnapshot(size);
+        shot.design = kobalt::sleep::Design::Bookmark;
+        shot.tile = kobalt::sleep::Tile::Bookmark;
+        auto logo = shot;
+        logo.statusOnly = true;
+        const auto full = kobalt::reader::sleepStatusAreas(size, shot);
+        const auto shortArea = kobalt::reader::sleepStatusAreas(size, logo);
+        QCOMPARE(full.size(), 1);
+        QCOMPARE(shortArea.size(), 1);
+        QCOMPARE(full.first(),
+                 kobalt::reader::sleepScreenCardRect(size, false, kobalt::sleep::Tile::Bookmark));
+        QVERIFY(shortArea.first().height() < full.first().height());
+
+        // The painted bookmark ends inside its short area.
+        const auto image = kobalt::reader::sleepDesignImage(logo.image, logo, -1,
+                                                            kobalt::reader::SleepStatus::Sleeping);
+        const auto area = shortArea.first();
+        int lowestInk = -1;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = area.left(); x <= area.right(); ++x)
+                if (qGray(image.pixel(x, y)) < 128)
+                    lowestInk = y;
+        QVERIFY(lowestInk >= area.top());
+        QVERIFY(lowestInk <= area.bottom());
+    }
+
     void handoffCompletesDeferredChildPaints()
     {
         MainWindowView window;

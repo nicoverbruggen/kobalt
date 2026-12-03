@@ -356,6 +356,7 @@ bool HomeSleepScreen::preparePrivateScreen(bool powerOff, const QString &opening
         snapshot = sleep::privateSnapshot(snapshot.image.size(), powerOff);
         snapshot.design = sleep::Design::Bookmark;
         snapshot.tile = sleep::Tile::Bookmark;
+        snapshot.statusOnly = true;
         auto &image = snapshot.image;
         const QPoint middle(image.width() / 2, image.height() / 2);
         const auto logo = standalone::logo(qRound(qMin(image.width(), image.height()) * 0.15),

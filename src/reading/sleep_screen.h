@@ -94,6 +94,9 @@ struct Snapshot
     QString coverPath{};
     qint64 coverBytes = 0, coverModified = 0;
     bool privateBook = false;
+    // Kobalt's Library logo screen on Kobo: the bookmark shows only the
+    // status and is shorter. Never saved.
+    bool statusOnly = false;
 };
 
 // Safe fallback when the book or its chosen design is unavailable.

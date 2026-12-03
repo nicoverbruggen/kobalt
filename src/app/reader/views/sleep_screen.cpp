@@ -64,6 +64,7 @@ struct Content
     SleepStatus status = SleepStatus::Sleeping;
     QString progress, remaining;
     int percent = -1, batteryPercent = -1;
+    bool statusOnly = false;
 
     bool showsBattery() const
     {
@@ -150,9 +151,8 @@ void paintCard(QPainter &painter, const QRect &card, const Content &content, con
 }
 
 // The ribbon's lines from its top edge. The height never depends on the
-// status, so a battery update stays inside the same area. Without a figure
-// (no percentage, progress or time left), such as Kobalt's logo screen, the
-// ribbon shows only the status, without its rule.
+// status, so a battery update stays inside the same area. On Kobalt's logo
+// screen the ribbon shows only the status, without its rule.
 struct RibbonLines
 {
     QFont caption = ui::captionFont(sleepMetrics::captionText),
@@ -216,7 +216,7 @@ void paintBookmark(QPainter &painter, const QRect &ribbon, const Content &conten
                               Qt::AlignHCenter | Qt::AlignVCenter);
     };
     painter.setPen(QPen(ink, int(sleepMetrics::border)));
-    if (content.percent < 0 && content.progress.isEmpty() && content.remaining.isEmpty()) {
+    if (content.statusOnly) {
         // Only the status, or the battery over it while charging: centred
         // in the bookmark's body, above the notch.
         const bool battery = content.showsBattery();
@@ -384,7 +384,7 @@ void dimSleepPage(QImage &page, bool dark)
 
 void paintSleepTile(QPainter &painter, QSize size, const QString &progress,
                     const QString &remaining, bool dark, int batteryPercent, SleepStatus status,
-                    sleep::Tile tile, int percent, sleep::Place place)
+                    sleep::Tile tile, int percent, sleep::Place place, bool statusOnly)
 {
     if (tile == sleep::Tile::None)
         return;
@@ -392,10 +392,8 @@ void paintSleepTile(QPainter &painter, QSize size, const QString &progress,
     const QColor paper =
             poweredOff ? ui::themeColors(true).paper : ui::themeColors(dark).sleepPaper;
     const QColor ink = ui::themeColors(poweredOff || dark).ink;
-    const Content content{ status, progress, remaining, percent, batteryPercent };
-    const QRect area =
-            sleepScreenCardRect(size, !remaining.isEmpty(), tile, place,
-                                percent >= 0 || !progress.isEmpty() || !remaining.isEmpty());
+    const Content content{ status, progress, remaining, percent, batteryPercent, statusOnly };
+    const QRect area = sleepScreenCardRect(size, !remaining.isEmpty(), tile, place, !statusOnly);
     switch (tile) {
     case sleep::Tile::Card:
         paintCard(painter, area, content, ink, paper, size.width());
@@ -411,7 +409,7 @@ void paintSleepTile(QPainter &painter, QSize size, const QString &progress,
 
 QImage sleepScreenImage(QImage page, const QString &progress, const QString &remaining, bool dark,
                         int batteryPercent, SleepStatus status, bool dimPage, sleep::Tile tile,
-                        int percent, sleep::Place place)
+                        int percent, sleep::Place place, bool statusOnly)
 {
     if (page.isNull())
         return page;
@@ -421,7 +419,7 @@ QImage sleepScreenImage(QImage page, const QString &progress, const QString &rem
         return page;
     QPainter painter(&page);
     paintSleepTile(painter, page.size(), progress, remaining, dark, batteryPercent, status, tile,
-                   percent, place);
+                   percent, place, statusOnly);
     painter.end();
     return page;
 }

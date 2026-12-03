@@ -1434,7 +1434,8 @@ QImage sleepDesignImage(QImage backdrop, const sleep::Snapshot &source, int batt
     if (sleep::tiled(snapshot.design) || backdrop.isNull())
         return sleepScreenImage(std::move(backdrop), snapshot.progress, snapshot.remaining,
                                 snapshot.dark, batteryPercent, status, snapshot.dimPage,
-                                snapshot.tile, snapshot.percent, snapshot.place);
+                                snapshot.tile, snapshot.percent, snapshot.place,
+                                snapshot.statusOnly);
     if (snapshot.dimPage)
         dimSleepPage(backdrop, snapshot.dark);
     {
@@ -1460,9 +1461,7 @@ QVector<QRect> sleepStatusAreas(QSize size, const sleep::Snapshot &source)
         return {};
     if (sleep::tiled(snapshot.design)) {
         const auto area = sleepScreenCardRect(size, !snapshot.remaining.isEmpty(), snapshot.tile,
-                                              snapshot.place,
-                                              snapshot.percent >= 0 || !snapshot.progress.isEmpty()
-                                                      || !snapshot.remaining.isEmpty());
+                                              snapshot.place, !snapshot.statusOnly);
         return area.isEmpty() ? QVector<QRect>() : QVector<QRect>{ area };
     }
     const Frame frame(size);
@@ -1525,7 +1524,7 @@ QRect repaintSleepStatus(QImage &screen, const QVector<QImage> &underlay,
     if (sleep::tiled(snapshot.design)) {
         screen = sleepScreenImage(std::move(screen), snapshot.progress, snapshot.remaining,
                                   snapshot.dark, batteryPercent, status, false, snapshot.tile,
-                                  snapshot.percent, snapshot.place);
+                                  snapshot.percent, snapshot.place, snapshot.statusOnly);
         return areas.first();
     }
     // Each area is drawn into its own image, starting from the saved backdrop
@@ -1626,7 +1625,8 @@ void paintSleepPreview(QPainter &painter, const QRectF &target, QSize size, cons
     }
     if (sleep::tiled(snapshot.design)) {
         paintSleepTile(painter, size, snapshot.progress, snapshot.remaining, snapshot.dark, -1,
-                       status, snapshot.tile, snapshot.percent, snapshot.place);
+                       status, snapshot.tile, snapshot.percent, snapshot.place,
+                       snapshot.statusOnly);
     } else {
         QImage tileCover;
         if (drawsCover(snapshot.design))

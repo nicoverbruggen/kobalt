@@ -410,13 +410,6 @@ void StartScreen::showOpening(const QString &bookKey, bool showCover)
     showOpeningView(std::move(view), content);
 }
 
-void StartScreen::showReturning()
-{
-    releaseOpening();
-    auto *content = openingContent(dark, property("kobalt_palette"));
-    showOpeningView(createEmbeddedSplash(content, presentation), content);
-}
-
 void StartScreen::showOpeningView(std::unique_ptr<ReaderOpeningView> view, QWidget *content)
 {
     opening = std::move(view);

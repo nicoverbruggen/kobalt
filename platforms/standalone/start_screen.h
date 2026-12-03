@@ -39,8 +39,6 @@ public:
                 QString fixedBookFolder = {});
     ~StartScreen() override;
     void showOpening(const QString &bookKey = {}, bool showCover = true);
-    // The plain Kobalt splash, while a book closes and the library returns.
-    void showReturning();
     void releaseOpening();
     void setProgress(int percent);
     void setReopening();

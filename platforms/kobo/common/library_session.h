@@ -73,9 +73,16 @@ private:
     standalone::StartScreen *start = nullptr;
     std::function<void()> afterClose;
     bool failed = false, asleep = false;
+    // The Library returned when the book hid, before its engine drained.
+    bool returnedEarly = false;
     void openBook(const QString &path, const QString &position = {});
     void recordProgress();
     void closed();
+    // Shows the Library in the session's stack, in the book's theme.
+    void showLibrary();
+    // Shows the Library after a book, with one clean refresh.
+    void returnToLibrary();
+    void keepWindowActive();
     // Kobalt's refresh rules apply to the Library while no book is open.
     void claimRefresh();
     const library::Book *bookFor(const QString &identity) const;

@@ -128,6 +128,10 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     connect(&controller, &standalone::ReaderController::exitRequested, &controller,
             &standalone::ReaderController::close);
     connect(&controller, &standalone::ReaderController::opened, this, [this] {
+        // A book chosen while the last one drained opens without a close in
+        // between. The last book's progress is saved by now.
+        recordProgress();
+        returnedEarly = false;
         const auto &path = controller.path();
         if (store.index().books.contains(path)) {
             openedKey = path;
@@ -163,10 +167,10 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
         auto *window = controller.window();
         if (asleep || afterClose || !window || !window->isVisible())
             return;
-        // The reader closes before its engine has drained, and the Library
-        // returns only then. Show the plain Kobalt splash in between.
-        start->showReturning();
-        stack->setCurrentWidget(start);
+        // The reader closes before its engine has drained. Show the Library
+        // at once: a book chosen meanwhile opens once the drain ends.
+        returnToLibrary();
+        returnedEarly = true;
     });
     connect(&controller, &standalone::ReaderController::closed, this, &LibrarySession::closed);
 
@@ -261,14 +265,11 @@ void LibrarySession::recordProgress()
 
 void LibrarySession::closed()
 {
+    // The book's progress is saved once its engine has drained. The Library
+    // updates the book's tile then, if it already shows.
     recordProgress();
-    start->applyLibraryTheme(controller.preferences(), controller.fontSources());
-    // The theme can have changed in the book.
-    setProperty("reader_dark", start->property("reader_dark"));
-    if (!failed)
-        start->showLibrary();
-    stack->setCurrentWidget(start);
     if (auto done = std::exchange(afterClose, {})) {
+        showLibrary();
         {
             mainthread::AllowBlocking allow("library save");
             store.finishScan();
@@ -277,12 +278,38 @@ void LibrarySession::closed()
         done();
         return;
     }
-    // The book held the focus. When it hides, Qt can leave no window active,
-    // and firmware 4 then sends touches to the window that has the focus: the
-    // hidden native window of the Library's embedded list, not Nickel's
-    // window. Nickel's dialogs over the Library would miss every tap.
+    if (!std::exchange(returnedEarly, false)) {
+        returnToLibrary();
+        return;
+    }
+    // The book's widgets went with the drain.
+    keepWindowActive();
+}
+
+void LibrarySession::showLibrary()
+{
+    start->applyLibraryTheme(controller.preferences(), controller.fontSources());
+    // The theme can have changed in the book.
+    setProperty("reader_dark", start->property("reader_dark"));
+    if (!failed)
+        start->showLibrary();
+    stack->setCurrentWidget(start);
+}
+
+void LibrarySession::keepWindowActive()
+{
+    // The book held the focus. When it hides or goes, Qt can leave no window
+    // active, and firmware 4 then sends touches to the window that has the
+    // focus: the hidden native window of the Library's embedded list, not
+    // Nickel's window. Nickel's dialogs over the Library would miss every tap.
     if (!QApplication::activeWindow())
         window()->activateWindow();
+}
+
+void LibrarySession::returnToLibrary()
+{
+    showLibrary();
+    keepWindowActive();
     claimRefresh();
     if (!asleep) {
         // The book's last frame is still on screen.

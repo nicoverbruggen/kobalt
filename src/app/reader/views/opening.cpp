@@ -739,15 +739,6 @@ createEmbeddedOpening(QWidget *parent, PresentationFactory presentation, bool sh
     return std::make_unique<OpeningView>(parent, preferences, std::move(presentation), true);
 }
 
-std::unique_ptr<ReaderOpeningView> createEmbeddedSplash(QWidget *parent,
-                                                        PresentationFactory presentation)
-{
-    QJsonObject preferences;
-    preferences["dark_mode"] = ui::darkTheme(parent);
-    preferences["show_opening_cover"] = false;
-    return std::make_unique<OpeningView>(parent, preferences, std::move(presentation), true, true);
-}
-
 std::unique_ptr<ReaderOpeningView> createOpeningSurface(QWidget *parent, bool dark,
                                                         PresentationFactory presentation)
 {

@@ -44,25 +44,6 @@ QString saveCover(const QString &directory, const QImage &cover)
                                                                                         : QString();
 }
 
-bool isEpubFile(const QString &path)
-{
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
-        return false;
-    // The EPUB container stores "mimetype" first and uncompressed. Its local
-    // file header holds the name length at 26 and the extra length at 28;
-    // the name follows at 30, then the extra field, then the data.
-    static const QByteArray name("mimetype"), type("application/epub+zip");
-    const auto header = file.read(30);
-    if (header.size() < 30 || !header.startsWith("PK\x03\x04") || quint8(header[26]) != name.size()
-        || quint8(header[27]) != 0)
-        return false;
-    const int extra = quint8(header[28]) | quint8(header[29]) << 8;
-    if (file.read(name.size()) != name || !file.seek(30 + name.size() + extra))
-        return false;
-    return file.read(type.size()) == type;
-}
-
 bool LocalSource::skippedFolder(const QString &directory) const
 {
     for (const auto &kept : options.kept)
@@ -103,9 +84,7 @@ bool LocalSource::list(const Folder &folder, QVector<Entry> &files,
             }
             if (info.fileName().startsWith('.'))
                 continue;
-            const bool book = isBookName(info.fileName())
-                    || (options.unnamedBooks && info.suffix().isEmpty() && isEpubFile(path));
-            if (!book || (options.excluded && options.excluded(path)))
+            if (!isBookName(info.fileName()) || (options.excluded && options.excluded(path)))
                 continue;
             files.append({ path, folder.key, info.fileName(), info.size(),
                            info.lastModified().toMSecsSinceEpoch() });

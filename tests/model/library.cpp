@@ -407,9 +407,9 @@ int main(int argc, char **argv)
         require(!local.list({ root.filePath("absent"), "" }, files, cancelled),
                 "A missing folder was listed");
 
-        // Kobo's Standalone Mode walks Kobalt's books folder and Nickel's store
-        // books, with their subfolders, but no other hidden folder, finds store
-        // books without an extension and leaves out the books that the host
+        // Kobo's Standalone Mode walks Kobalt's books folder with its
+        // subfolders, but no other hidden folder, such as Nickel's store
+        // books in .kobo/kepub, and leaves out the books that the host
         // excludes.
         {
             const auto device = root.filePath("onboard");
@@ -417,18 +417,16 @@ int main(int argc, char **argv)
             write(device + "/.adds/kobalt/books/two.epub", epub("Two", "", true));
             write(device + "/.adds/kobalt/three.epub", epub("Three", "", true));
             write(device + "/.adds/other/four.epub", epub("Four", "", true));
-            write(device + "/.kobo/kepub/store-book", epub("Store", "", true));
-            write(device + "/.kobo/kepub/protected-book", epub("Protected", "", true));
-            write(device + "/.kobo/kepub/not-a-book", "PK\x03\x04not an EPUB");
+            write(device + "/.kobo/kepub/store-book.epub", epub("Store", "", true));
+            write(device + "/protected.epub", epub("Protected", "", true));
             write(device + "/.kobo/images/five.epub", epub("Five", "", true));
             write(device + "/.kobo-images/six.epub", epub("Six", "", true));
             write(device + "/.private/seven.epub", epub("Seven", "", true));
             write(device + "/.Trashes/501/deleted.epub", epub("Deleted", "", true));
             write(device + "/.adds/kobalt/books/Series/eight.epub", epub("Eight", "", true));
             LocalSource::Options options;
-            options.unnamedBooks = true;
-            options.kept = { device + "/.adds/kobalt/books", device + "/.kobo/kepub" };
-            options.excluded = [](const QString &path) { return path.endsWith("/protected-book"); };
+            options.kept = { device + "/.adds/kobalt/books" };
+            options.excluded = [](const QString &path) { return path.endsWith("/protected.epub"); };
             LocalSource kobo(options);
             QVector<Entry> found;
             require(kobo.list({ device, "Kobo" }, found, cancelled), "The device was not listed");
@@ -436,13 +434,8 @@ int main(int argc, char **argv)
             for (const auto &entry : found)
                 names << entry.name;
             names.sort();
-            const QStringList expected{ "eight.epub", "one.epub", "store-book", "two.epub" };
-            require(names == expected,
-                    "Hidden folders, kept folders or unnamed books were listed wrongly");
-            require(isEpubFile(device + "/.kobo/kepub/store-book")
-                            && !isEpubFile(device + "/.kobo/kepub/not-a-book")
-                            && !isEpubFile(device + "/one.epub/absent"),
-                    "An EPUB container was not recognized by its content");
+            const QStringList expected{ "eight.epub", "one.epub", "two.epub" };
+            require(names == expected, "Hidden folders or kept folders were listed wrongly");
         }
 
         Index index;

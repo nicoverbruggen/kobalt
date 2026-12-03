@@ -30,6 +30,7 @@ Read only the doc relevant to your task:
 | Tests, area labels, fixtures, guards | [doc/validation.md](doc/validation.md), then only the matching `doc/validation/<area>.md` |
 | Storage schemas and cache policy | [doc/storage.md](doc/storage.md), then only the matching `doc/storage/<area>.md` |
 | Rendering engine and Hybrid rules | [doc/engines.md](doc/engines.md) |
+| Nickel's window, view stack, controllers and backing store | [doc/nickel-views.md](doc/nickel-views.md) |
 | UI review workflow | [doc/screen-review.md](doc/screen-review.md) |
 | Benchmarks and release evaluation | [doc/release-evaluation.md](doc/release-evaluation.md), [doc/device-benchmarks.md](doc/device-benchmarks.md) |
 | Writing and maintaining docs | [doc/documentation.md](doc/documentation.md) |

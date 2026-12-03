@@ -2096,6 +2096,11 @@ void ReaderCoordinator::openLibrary()
         services.standaloneModeActive = true;
         services.standaloneMode = bindings_.standaloneMode;
         services.setStandaloneMode = bindings_.setStandaloneMode;
+        // As for a Nickel book: a dialog of Nickel's over the book holds it.
+        services.suspended = [this, suspended = services.suspended] {
+            auto *reader = library ? library->reader() : nullptr;
+            return (reader && NativeDialogOverlay::activeFor(reader)) || suspended();
+        };
         // As for a Nickel book: the reader's sleep frame goes to the sleep screen.
         services.presentation = [this](QWidget *reader) {
             return makeWindowPresentation(

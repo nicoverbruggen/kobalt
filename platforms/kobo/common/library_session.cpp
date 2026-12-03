@@ -162,6 +162,10 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
         }
     });
     connect(&controller, &standalone::ReaderController::failed, this, [this](const QString &error) {
+        // A book chosen while the last one drained can fail to open. The
+        // last book's progress is saved by now.
+        recordProgress();
+        returnedEarly = false;
         failed = true;
         start->showLibraryError(error);
         stack->setCurrentWidget(start);

@@ -280,7 +280,8 @@ private:
         mark->setAlignment(Qt::AlignCenter);
         mark->setPixmap(QPixmap::fromImage(logo(px(this, 160), QColor(0x16, 0x16, 0x16))));
         column->addWidget(mark);
-        column->addSpacing(px(this, 80));
+        // The logo stands apart from the text, as a title above it.
+        column->addSpacing(px(this, 128));
         auto *body = new QLabel(strings::get(nickel::readerBrand() == ReaderBrand::Tolino
                                                      ? "standalone.panel_body_tolino"
                                                      : "standalone.panel_body"),

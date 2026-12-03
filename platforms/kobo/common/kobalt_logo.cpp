@@ -1,6 +1,7 @@
 #include "kobalt_logo.h"
 #include "support/strings.h"
 #include "ui/style/fonts.h"
+#include "ui/style/metrics.h"
 #include <QFontMetrics>
 #include <QPainter>
 
@@ -20,7 +21,7 @@ void drawBars(QPainter &painter, const QRect &area, int stroke, const QColor &in
         painter.fillRect(QRect(left, top + bar * step, bar == 5 ? lastWidth : width, stroke), ink);
 }
 
-QImage logo(int markHeight, const QColor &ink)
+QImage logo(int markHeight, const QColor &ink, LogoSpacing spacing)
 {
     // About shows the mark 112 high over a 72-pixel wordmark.
     const auto font = ui::brandFont(qRound(markHeight * 72.0 / 112.0));
@@ -28,7 +29,18 @@ QImage logo(int markHeight, const QColor &ink)
     const auto word = strings::get("app.wordmark");
     const QRect text = metrics.tightBoundingRect(word);
     const int markWidth = qRound(markHeight * 58.5 / 63.0);
-    const int gap = qRound(markHeight * 0.22);
+    int gap = qRound(markHeight * 0.22);
+    if (spacing == LogoSpacing::Loading) {
+        // The loading screen centres the wordmark optically in its own box
+        // under the mark: by its font size and ink descent, as
+        // ui::paintBrandSplash does. The wordmark has the same size relative
+        // to the mark.
+        namespace opening = ui::metrics::opening;
+        const qreal scale = markHeight / opening::icon.height();
+        const qreal baseline = (opening::brand.center().y() - opening::icon.top()) * scale
+                + (font.pixelSize() - text.bottom()) / 2.0;
+        gap = qRound(baseline) + text.top() - markHeight;
+    }
     const int width = qMax(markWidth, text.width()) + 2;
     QImage image(width, markHeight + gap + text.height() + 1, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);

@@ -72,7 +72,7 @@ The library is the starting screen on Android and in the desktop app.
   - Kobalt does not prepare Nickel's last book in the background at startup, because Nickel's books never open in Kobalt.
 
 - Nickel's navigation bar gets a Kobalt tab before More, with Kobalt's mark drawn on the canvas and in the ink colors of Nickel's icons.
-  - The tab shows a panel as one of Nickel's own pages, as Home and My Books are, between Nickel's status bar and navigation bar. Kobalt pushes it through its own controller, as Nickel pushes its pages, so a USB connect removes it with Nickel's other pages. In Nickel's own fonts and sizes, it shows Kobalt's logo as on its About page, says that Kobalt is in Standalone Mode and offers Open Library.
+  - The tab shows a panel as one of Nickel's own pages, as Home and My Books are, between Nickel's status bar and navigation bar. Kobalt pushes it through its own controller, as Nickel pushes its pages, so a USB connect removes it with Nickel's other pages. In Nickel's own fonts and sizes, it shows Kobalt's logo as on its About page, with the wordmark as far below the mark as on the loading screen, says that Kobalt is in Standalone Mode and offers Open Library.
   - Another tab shows that tab's page again. Nickel's own views, such as its settings, the USB screen and the sleep and power-off view, cover the panel as they cover Home.
 
 - Open Library shows this library as a page of Nickel's view stack, as Nickel shows its own reader. A book opened from the library replaces it inside that page, so opening and closing a book never shows Nickel in between. Nickel's own dialogs and views, such as the USB question and the sleep view, lie over the page as they lie over Nickel's reader. See [Nickel views and display](../nickel-views.md).

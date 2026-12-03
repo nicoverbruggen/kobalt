@@ -273,14 +273,16 @@ private:
         column->setContentsMargins(px(this, 96), 0, px(this, 96), 0);
         column->setSpacing(0);
         column->addStretch(3);
-        // Kobalt's logo as on its About page, with the wordmark in Kobalt's
-        // own serif. That font loads with Kobalt's interface fonts.
+        // Kobalt's logo, with the wordmark in Kobalt's own serif and as far
+        // below the mark as on its loading screen. That font loads with
+        // Kobalt's interface fonts.
         if (interfaceFonts())
             interfaceFonts()();
         auto *mark = new QLabel(this);
         mark->setObjectName("kobaltStandaloneMark");
         mark->setAlignment(Qt::AlignCenter);
-        mark->setPixmap(QPixmap::fromImage(logo(px(this, 160), QColor(0x16, 0x16, 0x16))));
+        mark->setPixmap(QPixmap::fromImage(
+                logo(px(this, 160), QColor(0x16, 0x16, 0x16), LogoSpacing::Loading)));
         column->addWidget(mark);
         // The logo stands apart from the text, as a title above it.
         column->addSpacing(px(this, 128));

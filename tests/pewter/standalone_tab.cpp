@@ -2,6 +2,8 @@
 #include <QApplication>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPointer>
+#include <QStackedWidget>
 #include <QStringList>
 #include <QVBoxLayout>
 #include <cstdio>
@@ -53,15 +55,41 @@ void MainNavButton::setActive(bool active)
     calls << QStringLiteral("%1.setActive(%2)").arg(objectName()).arg(int(active));
 }
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-// Nickel's sleep and power-off view, a child of its main window.
-class AbstractPowerView : public QWidget
+// Nickel's view stack, as far as the tab uses it: pushView shows a widget as
+// the current page, popView removes and deletes it and shows the page before.
+class MainWindowController
 {
-    Q_OBJECT
 public:
-    using QWidget::QWidget;
+    static MainWindowController *sharedInstance();
+    void pushView(QWidget *view);
+    void popView(QWidget *view);
+    QStackedWidget *pages = nullptr;
+    QList<QWidget *> history;
 };
-#endif
+
+MainWindowController *MainWindowController::sharedInstance()
+{
+    static MainWindowController controller;
+    return &controller;
+}
+
+void MainWindowController::pushView(QWidget *view)
+{
+    calls << QStringLiteral("pushView(%1)").arg(view->objectName());
+    history.append(pages->currentWidget());
+    pages->addWidget(view);
+    pages->setCurrentWidget(view);
+}
+
+void MainWindowController::popView(QWidget *view)
+{
+    calls << QStringLiteral("popView(%1)").arg(view->objectName());
+    if (!history.isEmpty())
+        pages->setCurrentWidget(history.takeLast());
+    pages->removeWidget(view);
+    view->hide();
+    view->deleteLater();
+}
 
 namespace {
 int failures = 0;
@@ -97,13 +125,28 @@ MainNavButton *button(QWidget *parent, QHBoxLayout *row, const char *name)
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    // Nickel's main window on firmware 4: a content widget holds the page
+    // stack and, below it, the navigation bar.
     QWidget window;
     window.setObjectName("MainWindow");
     window.resize(1072, 1448);
-    auto *column = new QVBoxLayout(&window);
+    auto *windowColumn = new QVBoxLayout(&window);
+    windowColumn->setContentsMargins(0, 0, 0, 0);
+    auto *content = new QWidget(&window);
+    windowColumn->addWidget(content);
+    auto *column = new QVBoxLayout(content);
     column->setContentsMargins(0, 0, 0, 0);
-    column->addStretch(1);
-    auto *navigation = new QWidget(&window);
+    auto *pages = new QStackedWidget(content);
+    auto *home = new QWidget(pages);
+    home->setObjectName("HomePageView");
+    pages->addWidget(home);
+    auto *otherPage = new QWidget(pages);
+    otherPage->setObjectName("SettingsView");
+    pages->addWidget(otherPage);
+    pages->setCurrentWidget(home);
+    column->addWidget(pages, 1);
+    MainWindowController::sharedInstance()->pages = pages;
+    auto *navigation = new QWidget(content);
     navigation->setObjectName("MainNavView");
     auto *row = new QHBoxLayout(navigation);
     auto *books = button(navigation, row, "booksButton");
@@ -124,30 +167,38 @@ int main(int argc, char **argv)
     check(icon && !icon->pixmap().isNull(), "the tab draws Kobalt's mark");
     auto *nickelTab = static_cast<MainNavButton *>(tab);
     emit nickelTab->tapped();
-    auto *panel = window.findChild<QWidget *>("kobaltStandalonePanel");
-    check(panel && panel->isVisible(), "a tap on the tab shows the panel");
-    check(panel && panel->geometry().bottom() < navigation->geometry().top(),
-          "the panel leaves the navigation bar uncovered");
+    QPointer<QWidget> panel = window.findChild<QWidget *>("kobaltStandalonePanel");
+    check(calls.contains(QStringLiteral("pushView(kobaltStandalonePanel)")),
+          "a tap on the tab pushes the panel as a Nickel view");
+    check(panel && pages->currentWidget() == panel && panel->isVisible(),
+          "the panel is Nickel's current view");
     check(calls.contains(QStringLiteral("kobaltButton.setActive(1)"))
                   && calls.contains(QStringLiteral("booksButton.setActive(0)")),
           "the tab is the active tab");
 
-    // Nickel's sleep view must cover the panel, with Kobalt's sleep frame inside.
-    AbstractPowerView power(&window);
-    power.setGeometry(window.rect());
-    power.show();
-    const auto order = window.children();
-    check(panel && order.indexOf(panel) < order.indexOf(&power),
-          "the panel steps under Nickel's sleep view");
-    power.hide();
+    // Nickel shows its own views as pages, so they cover the panel, and the
+    // panel returns when Nickel goes back to it.
+    pages->setCurrentWidget(otherPage);
+    check(panel && !panel->isVisible(), "Nickel's own view covers the panel");
+    pages->setCurrentWidget(panel);
+    check(panel && panel->isVisible(), "the panel returns with its page");
 
+    // The fake Nickel does not replace the view for its tabs, as Nickel does
+    // not when its page under the panel already is that tab's: the tab then
+    // pops the panel itself.
     emit books->tapped();
-    check(panel && !panel->isVisible(), "a tap on another tab hides the panel");
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    check(calls.contains(QStringLiteral("popView(kobaltStandalonePanel)")) && !panel
+                  && pages->currentWidget() == home,
+          "a tap on another tab removes the panel and shows Nickel's page again");
     check(calls.contains(QStringLiteral("kobaltButton.setActive(0)")),
           "the Kobalt tab is no longer active");
 #else
     Q_UNUSED(icon);
     Q_UNUSED(books);
+    Q_UNUSED(home);
+    Q_UNUSED(otherPage);
 #endif
     if (failures) {
         std::fprintf(stderr, "%d standalone tab checks failed\n", failures);

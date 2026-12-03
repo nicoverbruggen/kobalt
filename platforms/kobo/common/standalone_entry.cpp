@@ -252,14 +252,14 @@ std::function<void()> &openAction()
 // a grey button with an italic serif label.
 class EntryPanel final : public QWidget
 {
-    Q_OBJECT
 public:
-    EntryPanel() : QWidget(nullptr)
+    explicit EntryPanel(const QString &nativeFamily) : QWidget(nullptr)
     {
         setObjectName("kobaltStandalonePanel");
-        qApp->installEventFilter(this);
+        build(nativeFamily);
     }
 
+private:
     void build(const QString &nativeFamily)
     {
         if (layout())
@@ -320,85 +320,106 @@ public:
                 openAction()();
         });
     }
+};
 
-    // Covers the content area between Nickel's status bar and its navigation bar.
-    void showAbove(QWidget *navigation)
-    {
-        auto *window = navigation ? navigation->window() : nullptr;
-        if (!window)
-            return;
-        // MainNavView joins the main window after its constructor, so the
-        // panel finds its parent when it is first shown.
-        if (parentWidget() != window)
-            setParent(window);
-        auto *label = navigation->findChild<QLabel *>("label");
-        build(label ? label->font().family() : QString());
-        auto *status = window->findChild<QWidget *>("StatusBarView");
-        const int top = status && status->isVisible()
-                ? status->mapTo(window, QPoint(0, status->height())).y()
-                : 0;
-        const int bottom = navigation->mapTo(window, QPoint()).y();
-        setGeometry(0, top, window->width(), bottom - top);
-        show();
-        raise();
-    }
+// Nickel's own way to show a plain widget as one of its views, as its
+// settings screens are. Nickel keeps the view in its history: its own views,
+// such as Search, return to it, and another tab or a popView removes and
+// deletes it.
+struct NickelViews
+{
+    void *(*instance)() = symbol<void *(*)()>("_ZN20MainWindowController14sharedInstanceEv");
+    void (*push)(void *, QWidget *) =
+            symbol<void (*)(void *, QWidget *)>("_ZN20MainWindowController8pushViewEP7QWidget");
+    void (*pop)(void *, QWidget *) =
+            symbol<void (*)(void *, QWidget *)>("_ZN20MainWindowController7popViewEP7QWidget");
 
-protected:
-    // The panel is a child of Nickel's main window, raised over its content.
-    // Nickel's sleep and power-off view must cover it, with Kobalt's sleep
-    // frame inside, so the panel steps aside while that view shows.
-    bool eventFilter(QObject *object, QEvent *event) override
-    {
-        const auto type = event->type();
-        if ((type != QEvent::Show && type != QEvent::Hide) || !object->isWidgetType()
-            || !object->inherits("AbstractPowerView"))
-            return false;
-        auto *view = static_cast<QWidget *>(object);
-        if (type == QEvent::Show && isVisible()) {
-            if (view->parentWidget() == parentWidget())
-                stackUnder(view);
-            else {
-                hiddenForPower = true;
-                hide();
-            }
-        } else if (type == QEvent::Hide) {
-            if (hiddenForPower) {
-                hiddenForPower = false;
-                show();
-            }
-            // Waking, Nickel marks its own current tab active again. Mark the
-            // Kobalt tab after Nickel has finished, while the panel still shows.
-            QPointer<EntryPanel> guard(this);
-            qt::later(0, this, [guard] {
-                if (guard && guard->isVisible())
-                    guard->setTabActive(true);
-            });
-        }
-        return false;
-    }
+    bool valid() const { return instance && push && pop; }
+};
+
+const NickelViews &nickelViews()
+{
+    static const NickelViews views;
+    return views;
+}
+
+// The Kobalt tab: shows the panel as a Nickel view and keeps the tab marks.
+class TabController final : public QObject
+{
+    Q_OBJECT
+public:
+    TabController() { qApp->installEventFilter(this); }
+
+    QPointer<QWidget> navigation_, tab_;
+    QList<QPointer<QWidget>> others_;
 
 public slots:
 
     void showFromTab()
     {
         diagnostic("standalone-tab-tapped");
-        showAbove(navigation_);
+        const auto &views = nickelViews();
+        auto *main = views.valid() ? views.instance() : nullptr;
+        if (!main) {
+            diagnostic("standalone-views-unavailable", {}, DiagnosticSeverity::Warning);
+            if (openAction())
+                openAction()();
+            return;
+        }
+        if (!panel || !panel->isVisible()) {
+            auto *label = navigation_ ? navigation_->findChild<QLabel *>("label") : nullptr;
+            panel = new EntryPanel(label ? label->font().family() : QString());
+            views.push(main, panel);
+            diagnostic("standalone-panel-pushed");
+        }
         setTabActive(true);
     }
 
+    // Runs after Nickel's own handler for the tab. Nickel replaces its
+    // pushed views when it shows a tab's page; if the panel remains, as when
+    // Nickel's page under it was already that tab's, remove it here.
     void otherTabTapped()
     {
-        hiddenForPower = false;
-        hide();
         setTabActive(false);
+        QPointer<QWidget> tapped = qobject_cast<QWidget *>(sender());
+        QPointer<TabController> guard(this);
+        qt::later(0, this, [guard, tapped] {
+            if (!guard || !guard->panel || !guard->panel->isVisible())
+                return;
+            const auto &views = nickelViews();
+            if (auto *main = views.valid() ? views.instance() : nullptr)
+                views.pop(main, guard->panel);
+            // Nickel did not handle the tap, so it does not mark its tab.
+            guard->setTabActive(false);
+            if (tapped)
+                navApi().setActive(tapped, true);
+        });
     }
 
-public:
-    QPointer<QWidget> navigation_, tab_;
-    QList<QPointer<QWidget>> others_;
+protected:
+    // Nickel marks the tab of its own current view after a wake or when a
+    // view of its own closes over the panel. Mark the Kobalt tab again after
+    // Nickel, while the panel shows.
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (panel && object->isWidgetType()
+            && ((event->type() == QEvent::Hide && object->inherits("AbstractPowerView"))
+                || (event->type() == QEvent::Show && object == panel)))
+            markTabLater();
+        return false;
+    }
 
 private:
-    bool hiddenForPower = false;
+    QPointer<EntryPanel> panel;
+
+    void markTabLater()
+    {
+        QPointer<TabController> guard(this);
+        qt::later(0, this, [guard] {
+            if (guard && guard->panel && guard->panel->isVisible())
+                guard->setTabActive(true);
+        });
+    }
 
     void setTabActive(bool active)
     {
@@ -415,9 +436,9 @@ private:
     }
 };
 
-QPointer<EntryPanel> &panel()
+QPointer<TabController> &tabController()
 {
-    static QPointer<EntryPanel> value;
+    static QPointer<TabController> value;
     return value;
 }
 
@@ -457,17 +478,17 @@ void addNavigationTab(QWidget *view)
     layout->insertWidget(index, tab, layout->stretch(index));
     tab->show();
 
-    if (!panel())
-        panel() = new EntryPanel();
-    panel()->hide();
-    panel()->navigation_ = view;
-    panel()->tab_ = tab;
-    panel()->others_.clear();
+    auto &controller = tabController();
+    if (!controller)
+        controller = new TabController();
+    controller->navigation_ = view;
+    controller->tab_ = tab;
+    controller->others_.clear();
     for (auto *button : buttons) {
-        panel()->others_.append(button);
-        QObject::connect(button, SIGNAL(tapped()), panel(), SLOT(otherTabTapped()));
+        controller->others_.append(button);
+        QObject::connect(button, SIGNAL(tapped()), controller, SLOT(otherTabTapped()));
     }
-    QObject::connect(tab, SIGNAL(tapped()), panel(), SLOT(showFromTab()));
+    QObject::connect(tab, SIGNAL(tapped()), controller, SLOT(showFromTab()));
     diagnostic("standalone-tab-added", { { "buttons", buttons.size() + 1 } });
 }
 } // namespace

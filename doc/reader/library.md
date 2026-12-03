@@ -72,8 +72,8 @@ The library is the starting screen on Android and in the desktop app.
   - Kobalt does not prepare Nickel's last book in the background at startup, because Nickel's books never open in Kobalt.
 
 - Nickel's navigation bar gets a Kobalt tab before More, with Kobalt's mark drawn on the canvas and in the ink colors of Nickel's icons.
-  - The tab shows a panel between Nickel's status bar and navigation bar. In Nickel's own fonts and sizes, it shows Kobalt's logo as on its About page, says that Kobalt is in Standalone Mode and offers Open Library.
-  - Another tab hides the panel. Nickel's sleep and power-off view covers it.
+  - The tab shows a panel as one of Nickel's own pages, as Home and My Books are, between Nickel's status bar and navigation bar. In Nickel's own fonts and sizes, it shows Kobalt's logo as on its About page, says that Kobalt is in Standalone Mode and offers Open Library.
+  - Another tab shows that tab's page again. Nickel's own views, such as its settings, the USB screen and the sleep and power-off view, cover the panel as they cover Home.
 
 - Open Library shows this library over Nickel.
   - It lists the EPUB files on the Kobo storage and in its folders, apart from hidden folders and `.adds`, `.kobo` and `.kobo-images`. Two of those folders are listed with all their subfolders: `.adds/kobalt/books` and the downloaded store books in `.kobo/kepub`. Hidden folders such as `.Trashes`, where a Mac keeps deleted files, stay out.

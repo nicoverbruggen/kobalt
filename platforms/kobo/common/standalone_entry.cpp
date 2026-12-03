@@ -381,12 +381,6 @@ public slots:
     void showFromTab()
     {
         diagnostic("standalone-tab-tapped");
-        if (!nickel::NickelPage::available()) {
-            diagnostic("standalone-views-unavailable", {}, DiagnosticSeverity::Warning);
-            if (openAction())
-                openAction()();
-            return;
-        }
         if (!page || !page->shown()) {
             // A view of Nickel's own covers an earlier panel. Replace it.
             page.reset();
@@ -580,7 +574,8 @@ extern "C" __attribute__((visibility("default"))) void kobalt_main_nav_view(QWid
                                                                             QWidget *parent)
 {
     kobalt::standalone::nativeMainNavView(self, parent);
-    if (kobalt::standalone::enabled())
+    // The tab's panel and the Library are pages of Nickel's view stack.
+    if (kobalt::standalone::enabled() && kobalt::nickel::NickelPage::available())
         kobalt::standalone::addTab(self);
 }
 

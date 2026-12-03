@@ -2342,7 +2342,7 @@ void chapterGroups(Fixture &fixture, const QString &name = {})
     const auto *preferenceTitle = fixture.widget("settingsChapterGroupsTitle");
     const auto *preferenceHint = fixture.widget("settingsChapterGroupsHint");
     QVERIFY(preferenceHint->y() > preferenceTitle->geometry().bottom() + ui::px(8));
-    QCOMPARE(preferenceHint->font().pixelSize(), int(ui::metrics::chrome::descriptionText));
+    QCOMPARE(preferenceHint->font().pixelSize(), int(ui::metrics::notice::descriptionText));
     QVERIFY(preferenceHint->font().pixelSize() < preferenceTitle->font().pixelSize());
     if (!name.isEmpty())
         QVERIFY(capture(fixture, name + "-chapter-groups-preference"));

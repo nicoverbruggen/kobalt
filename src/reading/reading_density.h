@@ -65,7 +65,7 @@ inline int maximumMarginPixels()
 
 inline int defaultVerticalMarginPixels(int sideMargin)
 {
-    return qMin(sideMargin, readingPixels(24));
+    return qMin(sideMargin, readingPixels(12));
 }
 
 // The text size control counts half points, so a size reads the same on every

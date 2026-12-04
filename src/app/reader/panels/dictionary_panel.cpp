@@ -338,7 +338,9 @@ void DictionaryPanel::open(const QString &word, const DictionaryResult &result,
     this->word = word.simplified();
     // The word appears as it does in the book. A word the book face cannot draw
     // in full uses the interface sans, so fallback glyphs never mix in one word.
-    const QFont book = bookFont(chrome::titleText);
+    QFont book = bookFont(chrome::titleText);
+    if (keyboardFactory && !bookFamily.isEmpty() && ui::registerEditorFont(book))
+        book = ui::renewedFont(book);
     // QRawFont checks this face alone; QFontMetrics also counts fallback fonts.
     const auto bookRaw = QRawFont::fromFont(book);
     bool covered = !bookFamily.isEmpty() && bookRaw.familyName() == book.family();
@@ -346,8 +348,8 @@ void DictionaryPanel::open(const QString &word, const DictionaryResult &result,
         if (covered && !bookRaw.supportsCharacter(character))
             covered = false;
     headwordFont = covered ? book : ui::interfaceFont(chrome::titleText);
-    if (keyboardFactory && prepareEditorFont)
-        prepareEditorFont(headwordFont);
+    if (keyboardFactory && !covered)
+        ui::registerEditorFont(headwordFont);
     headwordFont = ui::renewedFont(headwordFont);
     headword->setFont(headwordFont);
     query->setFont(headwordFont);

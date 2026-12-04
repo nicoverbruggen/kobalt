@@ -25,7 +25,6 @@ public:
     std::function<void(QString)> requested, searchRequested, nestedRequested;
     std::function<bool()> webSearchAvailable;
     std::function<void(const QUrl &)> webSearchRequested;
-    std::function<void(const QFont &)> prepareEditorFont;
     // The My Words cell uses a checkbox to show whether the word is saved.
     // Hidden while `available` is false, such as without a definition.
     void setSaved(bool saved, bool available = true);

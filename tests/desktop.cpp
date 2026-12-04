@@ -11424,6 +11424,15 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.dismissDictionary());
         QTRY_VERIFY(!fixture.visible("dictionary"));
         QTRY_VERIFY(!page->annotationContains(word - QPoint(0, page->topHeight())));
+        auto *panel = static_cast<DictionaryPanel *>(fixture.widget("dictionary"));
+        const QString family = QStringLiteral("NV Bitter");
+        QVERIFY(ui::registerPrivateInterfaceFont(
+                assets->file("fonts/ebook-core/NV_Bitter-Regular.ttf"), family));
+        panel->setBookFont(family);
+        panel->open("Reading", {}, QRect(10, 10, 10, 10));
+        QCOMPARE(QFontInfo(headword->font()).family(), family);
+        QVERIFY(fixture.editDictionary());
+        QCOMPARE(QFontInfo(query->font()).family(), family);
     }
 
     void dictionaryDismissal_data()

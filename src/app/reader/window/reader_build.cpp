@@ -533,7 +533,6 @@ void Reader::buildReadingPage()
     readerStyle(page, "font-family:@header-footer-font@;");
     dictionaryPanel = new kobalt::DictionaryPanel(this, services.keyboard);
     dictionaryPanel->cardSizeChanged = [this](bool expanded) { rememberReadingCardSize(expanded); };
-    dictionaryPanel->prepareEditorFont = [](const QFont &font) { ui::registerEditorFont(font); };
     dictionaryPanel->setDefinitionFont(settingsDictionaryFontFace, settingsDictionaryFontSize);
     dictionaryPanel->setDefinitionAlignment(
             appearance::dictionaryTextAlignment(settingsDictionaryAlignment));

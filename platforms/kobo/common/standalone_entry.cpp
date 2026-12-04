@@ -19,6 +19,8 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QRunnable>
+#include <QThreadPool>
 #include <QShowEvent>
 #include <QTouchEvent>
 #include <QVBoxLayout>
@@ -564,23 +566,81 @@ bool saved()
     return storage::readJson(configPath).value(key).toBool(false);
 }
 
-bool save(bool on)
+namespace {
+struct Written
+{
+    bool saved = false;
+    bool previous = false;
+};
+
+// Writes the choice and reports the one it replaced.
+Written write(bool on)
 {
     auto config = storage::readJson(configPath);
-    const bool previous = config.value(key).toBool(false);
+    Written result;
+    result.previous = config.value(key).toBool(false);
     config[key] = on;
-    if (!storage::writeJson(configPath, config))
-        return false;
+    result.saved = storage::writeJson(configPath, config);
+    return result;
+}
+
+bool restartWith(bool on, bool previous)
+{
     diagnostic("setting-changed",
                qt::object({ { "setting", key }, { "previous", previous }, { "value", on } }),
                DiagnosticSeverity::Activity);
-    if (NativeLifecycle::restart(strings::get("native_ui.applying_standalone_mode")))
+    return NativeLifecycle::restart(strings::get("native_ui.applying_standalone_mode"));
+}
+
+void inBackground(std::function<void()> work)
+{
+    struct Job final : QRunnable
+    {
+        std::function<void()> work;
+
+        void run() override { work(); }
+    };
+
+    auto *job = new Job;
+    job->work = std::move(work);
+    QThreadPool::globalInstance()->start(job);
+}
+} // namespace
+
+bool save(bool on)
+{
+    const auto written = write(on);
+    if (!written.saved)
+        return false;
+    if (restartWith(on, written.previous))
         return true;
     // Without the restart the change would only apply at the next start.
     // Keep the choice that is in effect, as the failed save reports.
-    config[key] = previous;
-    storage::writeJson(configPath, config);
+    write(written.previous);
     return false;
+}
+
+void saveInBackground(bool on, std::function<void(bool)> done)
+{
+    inBackground([on, done] {
+        const auto written = write(on);
+        qt::invoke(
+                qApp,
+                [on, written, done] {
+                    if (!written.saved) {
+                        done(false);
+                        return;
+                    }
+                    if (restartWith(on, written.previous)) {
+                        done(true);
+                        return;
+                    }
+                    // As in save(): keep the choice that is in effect.
+                    inBackground([restored = written.previous] { write(restored); });
+                    done(false);
+                },
+                Qt::QueuedConnection);
+    });
 }
 } // namespace standalone
 } // namespace kobalt

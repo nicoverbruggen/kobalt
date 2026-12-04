@@ -56,7 +56,7 @@ struct CoordinatorBindings
     bool (*setAutomaticBookOpening)(bool) = nullptr;
     // The saved Standalone Mode choice; saving restarts the device.
     bool (*standaloneMode)() = nullptr;
-    bool (*setStandaloneMode)(bool) = nullptr;
+    void (*setStandaloneMode)(bool, std::function<void(bool)>) = nullptr;
     // -1 clears the in-memory benchmark choice; 0 and 1 select a reader.
     bool (*setBenchmarkReader)(int) = nullptr;
 };

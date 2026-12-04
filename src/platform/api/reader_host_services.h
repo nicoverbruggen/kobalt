@@ -142,11 +142,12 @@ struct ReaderHostServices
     std::function<bool(bool)> setAutomaticBookOpening;
     // Optional Kobo Standalone Mode. standaloneModeActive tells whether this
     // start runs in it; standaloneMode reports the saved choice. Both
-    // callbacks are supplied together; a successful write restarts the device,
-    // because the mode applies from the next start.
+    // callbacks are supplied together. setStandaloneMode saves off the main
+    // thread and reports on it whether the choice was saved; a saved choice
+    // restarts the device, because the mode applies from the next start.
     bool standaloneModeActive = false;
     std::function<bool()> standaloneMode;
-    std::function<bool(bool)> setStandaloneMode;
+    std::function<void(bool, std::function<void(bool)>)> setStandaloneMode;
     std::function<QString()> clock;
     // Optional monotonic milliseconds for interval checks; tests replace it.
     // Kobo supplies a clock that includes suspended time, so the intervals

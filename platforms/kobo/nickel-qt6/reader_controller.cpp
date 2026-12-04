@@ -480,7 +480,7 @@ public:
         // The setting shows only where the mode can run.
         if (kobalt::standalone::supported()) {
             bindings.standaloneMode = kobalt::standalone::saved;
-            bindings.setStandaloneMode = kobalt::standalone::save;
+            bindings.setStandaloneMode = kobalt::standalone::saveInBackground;
         }
         bindings.setAutomaticBookOpening = setAlternativeFromKobalt;
 #if defined(KOBALT_BENCHMARK_API) || defined(KOBALT_SCENARIO_PLAYER)

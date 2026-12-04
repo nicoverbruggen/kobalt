@@ -1429,15 +1429,20 @@ void Reader::applyStandaloneMode(bool enabled)
     if (!services.standaloneMode || !services.setStandaloneMode)
         return;
     // A saved choice restarts the device, which applies it.
-    if (!services.setStandaloneMode(enabled)) {
-        standaloneModeOption.set(services.standaloneMode());
-        settingsError->setText(strings::get("native_ui.could_not_save_reader_preference"));
-        settingsError->show();
-        return;
-    }
-    standaloneModeOption.set(enabled);
-    settingsError->setText(strings::get("native_ui.restarting_device"));
-    settingsError->show();
+    services.setStandaloneMode(enabled, [guard = QPointer<Reader>(this), enabled](bool saved) {
+        if (!guard)
+            return;
+        if (!saved) {
+            guard->standaloneModeOption.set(guard->services.standaloneMode());
+            guard->settingsError->setText(
+                    strings::get("native_ui.could_not_save_reader_preference"));
+            guard->settingsError->show();
+            return;
+        }
+        guard->standaloneModeOption.set(enabled);
+        guard->settingsError->setText(strings::get("native_ui.restarting_device"));
+        guard->settingsError->show();
+    });
 }
 
 void Reader::themeWidget(QWidget *widget, const QPalette &colors, bool builtInTheme)

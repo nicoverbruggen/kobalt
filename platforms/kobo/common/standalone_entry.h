@@ -26,8 +26,12 @@ bool supported();
 bool enabled();
 // The saved choice for the next start, in config.json.
 bool saved();
-// Saves the choice and restarts the device to apply it.
+// Saves the choice and restarts the device to apply it. For Nickel's Manage
+// Kobalt screen, where no book is open.
 bool save(bool on);
+// The same for an open reader: the write runs on a worker, and `done` gets the
+// result on the main thread, after the restart has started.
+void saveInBackground(bool on, std::function<void(bool)> done);
 // Loads Kobalt's interface fonts for the panel's logo; false while they cannot load.
 void setInterfaceFonts(std::function<bool()> load);
 // What Open Library on the Kobalt tab's panel does, once Kobalt is ready.

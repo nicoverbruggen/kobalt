@@ -417,7 +417,7 @@ public:
         // The setting shows only where the mode can run.
         if (kobalt::standalone::supported()) {
             bindings.standaloneMode = kobalt::standalone::saved;
-            bindings.setStandaloneMode = kobalt::standalone::save;
+            bindings.setStandaloneMode = kobalt::standalone::saveInBackground;
         }
         bindings.setAutomaticBookOpening = setAlternativeFromKobalt;
         bindings.installInput = kobalt::nickel_qt5::installTouchInput;

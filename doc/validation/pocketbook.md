@@ -54,7 +54,9 @@ On Era Lite firmware `U710_6.11.2124`, ZIP `5bb90b70e64f0b71cbd39fc0096ab48ff453
 
 The Era Lite firmware test also found the open book path in the InkView current-book marker. Tapping Exit in Kobalt cleared it. Asking the process to close through its local socket also left the marker absent. Neither action tests the firmware’s power-off and startup sequence.
 
-On virtual Era Lite firmware `U710_6.11.2124`, launching a second EPUB while the first was open forwarded its path to the existing process. The second launch exited successfully, the original process stayed alive, and the firmware current-book marker changed to the second EPUB. This check launched the reader directly. The Home tile and a failed save still need the hardware check below.
+PocketBook build 1512 from `c4844925` (ZIP SHA-256 `205f7bb81d4b985f3f608f3dc02a08887e58cf85f3fa783e9d236087e4a82171`) opened two EPUBs on each firmware in the table. The second launch returned successfully, the first process stayed alive, and the firmware current-book marker changed to the second EPUB. Each run preserved a replacement stock lock bitmap, removed Kobalt’s previous power-off bitmap and closed normally. These checks launched the packaged executable directly.
+
+On virtual Era Lite firmware, a temporary database write failure kept the first book open. The firmware displayed Retry after the second process exited. Once storage accepted writes again, tapping Retry in the existing task opened the requested EPUB. Repeat the test from the stock Home tile on hardware to check focus and physical refresh.
 
 Native checks verify that saved Kobalt artwork and per-book privacy settings do not override the firmware screens on PocketBook. Upgrade checks restore a bitmap installed by an older build and preserve a bitmap changed in PocketBook Settings.
 

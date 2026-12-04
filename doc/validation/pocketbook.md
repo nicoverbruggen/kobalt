@@ -54,9 +54,12 @@ On Era Lite firmware `U710_6.11.2124`, ZIP `5bb90b70e64f0b71cbd39fc0096ab48ff453
 
 The Era Lite firmware test also found the open book path in the InkView current-book marker. Tapping Exit in Kobalt cleared it. Asking the process to close through its local socket also left the marker absent. Neither action tests the firmware’s power-off and startup sequence.
 
+On virtual Era Lite firmware `U710_6.11.2124`, launching a second EPUB while the first was open forwarded its path to the existing process. The second launch exited successfully, the original process stayed alive, and the firmware current-book marker changed to the second EPUB. This check launched the reader directly. The Home tile and a failed save still need the hardware check below.
+
 ## Era Lite hardware checks
 
 - Install through the website over USB. Open Applications after disconnecting. Check the tile name and both the idle and selected icons.
+- Launch an EPUB from Home with another Kobalt book open and a failed save pending. Verify that Retry is visible in the existing task, restore writable storage and tap Retry. Check that the selected EPUB opens and exits to Home.
 - Open two different EPUBs from PocketBook, including one while Kobalt’s Library is open. Check the title and the destination after closing each book. Turn off EPUB handling in Settings and try both the previous default and Kobalt from Open with.
 - Compare the same EPUB, chapter, font settings and Library folder on the fork and the candidate. Start each run after indexing and pagination finish. Film the button and panel together. For page turns, menu opening and Library paging, measure from the press to the first changed pixels and to the settled frame. Alternate builds and compare the median and slowest of ten repetitions per action. Record the steps for any stall.
 - Check upper and lower page buttons upright, upside down and in landscape. Repeat with custom actions and orientation lock. Check the stock Home and power keys.

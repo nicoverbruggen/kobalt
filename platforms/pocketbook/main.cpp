@@ -46,19 +46,19 @@
 #include <utility>
 
 namespace kobalt::pocketbook {
-// PocketBook starts a new process for a Home book even if the Applications
-// task is still running. Ask the old task to close normally before opening
-// the exclusive profile. The kernel drops an abstract socket after a crash.
-bool claimProfile(QLocalServer &owner)
+// A Home launch forwards its book to the task that owns the profile.
+enum class ProfileClaim { Owner, Forwarded, Failed };
+
+ProfileClaim claimProfile(QLocalServer &owner, const QString &book)
 {
     const QString name = QStringLiteral("kobalt-pocketbook-%1").arg(geteuid());
     owner.setSocketOptions(QLocalServer::AbstractNamespaceOption);
     QDeadlineTimer deadline(10000);
     while (!deadline.hasExpired()) {
         if (owner.listen(name))
-            return true;
+            return ProfileClaim::Owner;
         if (owner.serverError() != QAbstractSocket::AddressInUseError)
-            return false;
+            return ProfileClaim::Failed;
         QLocalSocket previous;
         previous.setSocketOptions(QLocalSocket::AbstractNamespaceOption);
         previous.connectToServer(name);
@@ -67,16 +67,25 @@ bool claimProfile(QLocalServer &owner)
             if (previous.error() == QLocalSocket::ServerNotFoundError
                 || previous.error() == QLocalSocket::ConnectionRefusedError)
                 continue;
-            return false;
+            return ProfileClaim::Failed;
+        }
+        if (!book.isEmpty()) {
+            previous.write("open " + book.toUtf8().toBase64() + '\n');
+            while (!previous.canReadLine()) {
+                if (!previous.waitForReadyRead(deadline.remainingTime()))
+                    return ProfileClaim::Failed;
+            }
+            return previous.readLine() == "accepted\n" ? ProfileClaim::Forwarded
+                                                       : ProfileClaim::Failed;
         }
         previous.write("close\n");
         if (!previous.waitForBytesWritten(deadline.remainingTime()))
-            return false;
+            return ProfileClaim::Failed;
         if (previous.state() != QLocalSocket::UnconnectedState
             && !previous.waitForDisconnected(deadline.remainingTime()))
-            return false;
+            return ProfileClaim::Failed;
     }
-    return false;
+    return ProfileClaim::Failed;
 }
 
 class Window final : public QStackedWidget
@@ -90,9 +99,9 @@ public:
           artworkBackup(paths.directory + "/native-artwork/"),
           controller(
                   paths, std::move(fonts), std::move(placeholder),
-                  [this, profile = paths.directory, launchedForBook] {
+                  [this, profile = paths.directory] {
                       auto host = services(profile);
-                      if (launchedForBook)
+                      if (external)
                           host.backButtonLabel = strings::get("reader.exit");
                       host.bookClosed = [this](int page, int pages, bool finished,
                                                const QString &position) {
@@ -217,6 +226,18 @@ public:
         });
         connect(&controller, &standalone::ReaderController::closed, this,
                 [this, color = host.colorSchemes] {
+                    if (!closing && !nextHomeBook.isEmpty()) {
+                        if (!external && !opened.isEmpty()) {
+                            const auto progress =
+                                    library::savedProgress(controller.savedState(opened));
+                            store.setProgress(opened, progress.percent, progress.finished);
+                        }
+                        opened.clear();
+                        external = true;
+                        finishOpening();
+                        openBook(std::exchange(nextHomeBook, {}));
+                        return;
+                    }
                     if (external) {
                         if (!failed || closing)
                             close();
@@ -280,6 +301,19 @@ public:
         delete start;
     }
 
+    bool openFromHome(const QString &path)
+    {
+        if (closing || !QDir::isAbsolutePath(path)
+            || !library::isBookName(QFileInfo(path).fileName()))
+            return false;
+        SetActiveTask(GetCurrentTask(), 0);
+        nextHomeBook = path;
+        // The current reader owns any save-error prompt. Keep it foreground
+        // until its normal close finishes, then open the requested book.
+        controller.close();
+        return true;
+    }
+
     void openBook(const QString &path, const QString &position = {})
     {
         if (closing || openingBook || !controller.idle())
@@ -301,31 +335,32 @@ public:
         // Queue the read behind the previous book's close, even when the user
         // immediately reopens it from Kobalt's Library.
         ++pendingHomeWrites;
-        homeWrites.post(
-                [snapshot = homeProgress] { return snapshot->capture(); },
-                [this, snapshot = homeProgress, absolute, position](bool) {
-                    qt::invoke(
-                            this,
-                            [this, snapshot, absolute, position] {
-                                --pendingHomeWrites;
-                                if (closing) {
-                                    close();
-                                    return;
-                                }
-                                const auto observed = snapshot->observed();
-                                const auto book = store.index().books.value(absolute);
-                                // Explicit Library marks last until the next successful open,
-                                // including a launch from PocketBook Home.
-                                const bool restart = observed.status == 2
-                                        || book.mark != library::Book::Mark::None
-                                        || (!external && !observed.valid
-                                            && book.status() == library::Status::Finished);
-                                controller.setHostProgress(positionCodec(), observed);
-                                controller.open(absolute, contentsRect().size(), {}, restart,
-                                                position);
-                            },
-                            Qt::QueuedConnection);
-                });
+        homeWrites.post([snapshot = homeProgress] { return snapshot->capture(); },
+                        [this, snapshot = homeProgress, absolute, position](bool) {
+                            qt::invoke(
+                                    this,
+                                    [this, snapshot, absolute, position] {
+                                        --pendingHomeWrites;
+                                        if (snapshot != homeProgress)
+                                            return;
+                                        if (closing) {
+                                            close();
+                                            return;
+                                        }
+                                        const auto observed = snapshot->observed();
+                                        const auto book = store.index().books.value(absolute);
+                                        // Explicit Library marks last until the next successful open,
+                                        // including a launch from PocketBook Home.
+                                        const bool restart = observed.status == 2
+                                                || book.mark != library::Book::Mark::None
+                                                || (!external && !observed.valid
+                                                    && book.status() == library::Status::Finished);
+                                        controller.setHostProgress(positionCodec(), observed);
+                                        controller.open(absolute, contentsRect().size(), {},
+                                                        restart, position);
+                                    },
+                                    Qt::QueuedConnection);
+                        });
     }
 
 protected:
@@ -626,7 +661,8 @@ private:
                 });
     }
 
-    const bool external;
+    bool external;
+    QString nextHomeBook;
     const QString preferencesPath, bookFolder, artworkBackup;
     QTimer artworkTimer;
     const bool menuComparison =
@@ -797,7 +833,11 @@ int main(int argc, char **argv)
     const bool external =
             !arguments.isEmpty() || qEnvironmentVariableIsSet("KOBALT_POCKETBOOK_BOOK_LAUNCH");
     QLocalServer owner;
-    if (!pocketbook::claimProfile(owner)) {
+    const auto claim = pocketbook::claimProfile(
+            owner, book.isEmpty() ? QString() : QFileInfo(book).absoluteFilePath());
+    if (claim == pocketbook::ProfileClaim::Forwarded)
+        return 0;
+    if (claim == pocketbook::ProfileClaim::Failed) {
         QWidget background;
         ui::NoticeModal notice(&background,
                                { strings::get("error.profile_already_in_use"),
@@ -830,11 +870,25 @@ int main(int argc, char **argv)
                 peer->deleteLater();
                 continue;
             }
-            peer->setReadBufferSize(16);
+            constexpr int requestLimit = 8192;
+            peer->setReadBufferSize(requestLimit);
             QObject::connect(peer, &QLocalSocket::disconnected, peer, &QObject::deleteLater);
             const auto request = [peer, &window] {
-                if (peer->canReadLine() && peer->readLine(16) == "close\n")
+                if (!peer->canReadLine()) {
+                    if (peer->bytesAvailable() >= requestLimit)
+                        peer->abort();
+                    return;
+                }
+                const auto line = peer->readLine();
+                if (line == "close\n") {
                     window.close();
+                } else {
+                    const bool accepted = line.startsWith("open ")
+                            && window.openFromHome(QString::fromUtf8(
+                                    QByteArray::fromBase64(line.mid(5).trimmed())));
+                    peer->write(accepted ? "accepted\n" : "failed\n");
+                    peer->disconnectFromServer();
+                }
             };
             QObject::connect(peer, &QLocalSocket::readyRead, &window, request);
             request();

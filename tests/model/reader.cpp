@@ -1752,7 +1752,7 @@ int main(int argc, char **argv)
         require(invalid.open(QIODevice::WriteOnly), "Cannot create invalid font");
         invalid.write("not a font");
         invalid.close();
-        auto catalog = kobalt::discoverReadingFonts({ bundled, temp.path() + "/absent", side });
+        auto catalog = kobalt::discoverReadingFonts({ bundled, temp.path() + "/absent", { side } });
         kobalt::sortFontSections(catalog, false);
         QStringList supplementalFamilies;
         int core = 0, variableCore = 0, sideloaded = 0, interface = 0, arabicFallback = 0,

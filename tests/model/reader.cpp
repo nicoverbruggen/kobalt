@@ -2072,15 +2072,15 @@ int main(int argc, char **argv)
         kobalt::readingPpi.store(212);
         kobalt::EngineDocument lowerDensity(kobalt::test::readerFonts());
         require(lowerDensity.open(bytes, QSize(758, 940), {}, &error), qPrintable(error));
-        require(lowerDensity.state().value("top_margin_pixels").toInt() == kobalt::readingPixels(12)
+        require(lowerDensity.state().value("top_margin_pixels").toInt() == kobalt::readingPixels(24)
                         && lowerDensity.state().value("bottom_margin_pixels").toInt()
-                                == kobalt::readingPixels(12),
+                                == kobalt::readingPixels(24),
                 "Fresh vertical margins changed when restoring untouched defaults at 212 ppi");
         require(lowerDensity.open(bytes, QSize(758, 940),
-                                  kobalt::qt::object({ { "margin_pixels", 6 } }), &error),
+                                  kobalt::qt::object({ { "margin_pixels", 12 } }), &error),
                 qPrintable(error));
-        require(lowerDensity.state().value("top_margin_pixels").toInt() == 6
-                        && lowerDensity.state().value("bottom_margin_pixels").toInt() == 6,
+        require(lowerDensity.state().value("top_margin_pixels").toInt() == 12
+                        && lowerDensity.state().value("bottom_margin_pixels").toInt() == 12,
                 "Older saved side margins did not cap default vertical margins");
         kobalt::readingPpi.store(300);
     }

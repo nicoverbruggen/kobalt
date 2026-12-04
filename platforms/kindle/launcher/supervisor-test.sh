@@ -419,6 +419,35 @@ test "$result" = 143
 test ! -e "$TEST_DIR/run"
 test "$(cat "$TEST_DIR/actions")" = "$(printf 'indexing\ninterrupted')"
 case "$(ps -o stat= -p "$KINDLE_TEST_VOLUME_PID")" in *T*) exit 1 ;; esac
+# A slow import continues in the same process after launch. A normal app
+# exit cancels a still-running importer before the volume daemon resumes.
+for outcome in finish cancel; do
+    mkdir "$TEST_DIR/run"
+    sed "s|/mnt/us/documents/dictionaries|$TEST_DIR/dictionaries|g" "$SUPERVISOR" >"$TEST_DIR/run/supervisor.sh"
+    cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt" <<'EOF'
+#!/bin/sh
+if [ "$1" = --index-kindle-dictionaries ]; then
+    trap 'echo cancelled >"$KINDLE_TEST_ROOT/import-result"; exit 0' TERM
+    echo "$$" >"$KINDLE_TEST_ROOT/import-owner"
+    while [ ! -e "$KINDLE_TEST_ROOT/finish-import" ]; do sleep 0.01; done
+    echo finished >"$KINDLE_TEST_ROOT/import-result"
+else
+    kill -0 "$(cat "$KINDLE_TEST_ROOT/import-owner")" || exit 2
+    if [ "$KINDLE_TEST_IMPORT" = finish ]; then
+        touch "$KINDLE_TEST_ROOT/finish-import"
+        while [ ! -e "$KINDLE_TEST_ROOT/import-result" ]; do sleep 0.01; done
+    fi
+fi
+EOF
+    KINDLE_TEST_IMPORT="$outcome" sh "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" "$TEST_DIR/app/runtime/kindle-armhf"
+    case "$outcome" in
+        finish) test "$(cat "$TEST_DIR/import-result")" = finished ;;
+        cancel) test "$(cat "$TEST_DIR/import-result")" = cancelled ;;
+    esac
+    test ! -e "$TEST_DIR/run"
+    case "$(ps -o stat= -p "$KINDLE_TEST_VOLUME_PID")" in *T*) exit 1 ;; esac
+    rm -f "$TEST_DIR/import-result" "$TEST_DIR/import-owner" "$TEST_DIR/finish-import"
+done
 # Use the grip reported after the user turns the Oasis during indexing.
 mkdir "$TEST_DIR/run"
 sed "s|/mnt/us/documents/dictionaries|$TEST_DIR/dictionaries|g" "$SUPERVISOR" >"$TEST_DIR/run/supervisor.sh"

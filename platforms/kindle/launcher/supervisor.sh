@@ -10,6 +10,7 @@ pillow_disabled=no
 window_held=no
 window_pid=
 child=
+indexer=
 exit_status=1
 volume_held=no
 volume_pid=
@@ -143,6 +144,22 @@ cleanup()
         fi
         wait "$child" 2>/dev/null || :
     fi
+    if [ -n "$indexer" ]; then
+        # The importer can finish hours before the reader closes. Only signal
+        # a process still owned by this shell, since the PID can be reused.
+        if [ "$(ps -o ppid= -p "$indexer" 2>/dev/null | tr -d ' ')" = "$$" ]; then
+            kill -TERM "$indexer" 2>/dev/null || :
+            attempts=0
+            while kill -0 "$indexer" 2>/dev/null && [ "$attempts" -lt 10 ]; do
+                usleep 100000 || :
+                attempts=$((attempts + 1))
+            done
+            if [ "$(ps -o ppid= -p "$indexer" 2>/dev/null | tr -d ' ')" = "$$" ]; then
+                kill -KILL "$indexer" 2>/dev/null || :
+            fi
+        fi
+        wait "$indexer" 2>/dev/null || :
+    fi
     stop_bridge || echo 'Could not inspect the power bridge PID.' >&2
     restore_waveform_mounts
     if [ -f "$RUN_DIR/launcher.log" ]; then
@@ -267,10 +284,16 @@ if [ -d /mnt/us/documents/dictionaries ]; then
     export KOBALT_KINDLE_DICTIONARY_DEFAULTS
     QT_PLUGIN_PATH="$runtime/plugins" LD_LIBRARY_PATH="$runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
         "$runtime/bin/kobalt" --index-kindle-dictionaries /mnt/us/documents/dictionaries "$APP_DIR/data/kindle-dictionaries" &
-    child=$!
-    wait "$child" ||
-        record_handoff 'Some Kindle dictionaries could not be indexed.'
-    child=
+    indexer=$!
+    attempts=0
+    while kill -0 "$indexer" 2>/dev/null && [ "$attempts" -lt 50 ]; do
+        usleep 100000 || exit 1
+        attempts=$((attempts + 1))
+    done
+    if ! kill -0 "$indexer" 2>/dev/null; then
+        wait "$indexer" || record_handoff 'Some Kindle dictionaries could not be indexed.'
+        indexer=
+    fi
     # Home stayed active during the import. Recheck before taking it over.
     check_stock_ui
 fi

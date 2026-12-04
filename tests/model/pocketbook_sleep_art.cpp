@@ -1,7 +1,9 @@
 #include "platforms/pocketbook/sleep_art.h"
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
-#include <QImageReader>
+#include <QFileInfo>
+#include <QCryptographicHash>
 #include <QTemporaryDir>
 
 using namespace kobalt::pocketbook;
@@ -31,36 +33,31 @@ int main(int argc, char **argv)
     QTemporaryDir directory;
     const auto path = directory.filePath("resources/Line/taskmgr_lock_background.bmp");
     const auto backup = directory.filePath("kobalt/lock");
-    QImage frame(100, 160, QImage::Format_RGB32);
-    frame.fill(QColor(160, 25, 30));
-    auto apply = [&](const QImage &image, bool color = false) {
-        return updateFirmwareArtwork(path, backup, image, color);
+    check(QDir().mkpath(QFileInfo(path).path()) && QDir().mkpath(QFileInfo(backup).path()),
+          "Create fixture");
+    auto restore = [&] { return restoreFirmwareArtwork(path, backup); };
+    auto hash = [](const QByteArray &bytes) {
+        return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
     };
-    check(apply({}) == ArtworkResult::Unchanged && !QFile::exists(backup),
-          "Stock creates no files");
-    check(apply(frame) == ArtworkResult::Changed, "Install grayscale image");
-    const auto gray = QImageReader(path).read();
-    check(gray.size() == frame.size()
-                  && gray.pixel(0, 0)
-                          == frame.convertToFormat(QImage::Format_Grayscale8).pixel(0, 0),
-          "Firmware BMP carries the grayscale pixels");
-    check(apply(frame) == ArtworkResult::Unchanged, "Skip identical artwork");
-    check(apply({}) == ArtworkResult::Changed && !QFile::exists(path) && !QFile::exists(backup),
-          "Stock restores the missing override");
-    const QByteArray original("existing user image");
-    put(path, original);
-    check(apply(frame, true) == ArtworkResult::Changed
-                  && QImageReader(path).read().pixel(0, 0) == frame.pixel(0, 0),
-          "Keep RGB pixels");
-    frame.fill(Qt::black);
-    check(apply(frame) == ArtworkResult::Changed && apply({}) == ArtworkResult::Changed
-                  && contents(path) == original,
-          "Restore the original after later frame changes");
-    check(apply(frame) == ArtworkResult::Changed, "Reinstall custom artwork");
-    put(path, "a change made outside Kobalt");
-    check(apply({}) == ArtworkResult::Failed && contents(path) == "a change made outside Kobalt",
-          "Preserve the user's independent change");
+    auto install = [&](bool hadOriginal) {
+        const QByteArray original = hadOriginal ? "original" : "";
+        const QByteArray record = (hadOriginal ? "1" : "0") + original;
+        put(backup, hash(record) + record);
+        put(backup + ".hashes", hash(original) + hash("kobalt"));
+        put(path, "kobalt");
+    };
+    check(restore() == ArtworkResult::Unchanged, "Fresh installation creates no lock artwork");
+    install(true);
+    check(restore() == ArtworkResult::Changed && contents(path) == "original", "Restore original");
+    install(false);
+    check(restore() == ArtworkResult::Changed && !QFile::exists(path), "Remove owned override");
+    install(true);
+    put(path, "user replacement");
+    check(restore() == ArtworkResult::Unchanged && contents(path) == "user replacement"
+                  && !QFile::exists(backup),
+          "Relinquish an externally changed bitmap");
+    install(true);
     put(backup, "broken");
-    check(apply(frame) == ArtworkResult::Failed && contents(path) == "a change made outside Kobalt",
-          "Refuse to replace artwork without a usable backup");
+    check(restore() == ArtworkResult::Failed && contents(path) == "kobalt",
+          "Keep damaged backup for recovery");
 }

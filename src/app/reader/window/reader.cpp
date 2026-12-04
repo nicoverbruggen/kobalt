@@ -649,26 +649,14 @@ sleep::Design Reader::sleepStatusPick(bool poweredOff)
     return pickedStatus;
 }
 
-bool Reader::standbyArtwork(sleep::Snapshot &lock, sleep::Snapshot &off)
+bool Reader::privateSleepScreen() const
 {
-    if (!readyForPresentation() || closing || lifecycleHidden)
-        return false;
-    const auto capture = [this](bool poweredOff, sleep::Snapshot &snapshot) {
-        if (!book->hideBookOnSleepScreen()
-            && sleep::look(preferences, poweredOff, sleepStatusPick(poweredOff)).mode
-                    == sleep::Mode::Stock) {
-            snapshot = {};
-            return true;
-        }
-        snapshot = captureSleepScreen(poweredOff);
-        return !snapshot.image.isNull();
-    };
-    return capture(false, lock) && capture(true, off);
+    return services.brand != ReaderBrand::PocketBook && book->hideBookOnSleepScreen();
 }
 
 sleep::Snapshot Reader::powerScreenSnapshot()
 {
-    if (book->hideBookOnSleepScreen())
+    if (privateSleepScreen())
         return privateSleepSnapshot(true);
     if (exportRunning)
         return exitSleepSnapshot;
@@ -753,7 +741,7 @@ sleep::Snapshot Reader::privateSleepSnapshot(bool poweredOff)
 sleep::Snapshot Reader::captureSleepScreen(bool poweredOff)
 {
     // Privacy must also cover Stock, previews, modal dialogs and unavailable pages.
-    if (book->hideBookOnSleepScreen())
+    if (privateSleepScreen())
         return privateSleepSnapshot(poweredOff);
     // RGB32 needs four bytes per pixel. Bound the optional capture to 16 MiB;
     // oversized viewports keep Nickel's power screen instead.
@@ -853,7 +841,7 @@ void Reader::sleepReader(bool externalScreenVisible)
     sleepShot.image = {};
     sleepImage = sleepDesignImage(std::move(snapshot.image), sleepShot, sleepBattery.percent,
                                   status, &sleepUnderlay);
-    if (book->hideBookOnSleepScreen()) {
+    if (privateSleepScreen()) {
         // Cover the reader before any save pumps events. If the native handoff
         // fails, this opaque frame remains instead of exposing the reading page.
         privateSleepFrame = new QLabel(this);
@@ -994,7 +982,7 @@ void Reader::sleepViewReady()
     const bool presented = !sleepImage.isNull()
             && presentation->presentSleepScreen(sleepImage, sleepOrientation,
                                                 sleepNeedsImageCleanup);
-    if (!presented && book->hideBookOnSleepScreen())
+    if (!presented && privateSleepScreen())
         return;
     // Hiding a top-level window immediately submits the backing store
     // underneath it. Paint Nickel's sleep view first, or that store still
@@ -1923,14 +1911,14 @@ void Reader::closeEvent(QCloseEvent *event)
         finishExit();
         return;
     }
-    if (!closeWithoutSaving && book->hideBookOnSleepScreen()) {
+    if (!closeWithoutSaving && privateSleepScreen()) {
         // The accepted close no longer takes input. Drain any earlier backdrop
         // write before handing the anonymous snapshot to the host.
         mainthread::AllowBlocking allow("closing reader");
         presentation->saveSleepScreen(exitSleepSnapshot);
     }
 #ifdef KOBALT_SCENARIO_PLAYER
-    if (!closeWithoutSaving && !book->hideBookOnSleepScreen()
+    if (!closeWithoutSaving && !privateSleepScreen()
         && scenario::sleepPersistenceOptions().mode >= 0) {
         QElapsedTimer sleepDispatch;
         sleepDispatch.start();
@@ -3559,7 +3547,7 @@ void Reader::finishExit()
     if (!closingTimes.started.isValid())
         closingTimes.started.start();
     diagnostic("exit-save-ready", { { "elapsed_ms", double(closingTimes.started.elapsed()) } });
-    if (book->hideBookOnSleepScreen())
+    if (privateSleepScreen())
         exitSleepSnapshot = privateSleepSnapshot(true);
     exportRunning = true;
     dismissProgressChoice();

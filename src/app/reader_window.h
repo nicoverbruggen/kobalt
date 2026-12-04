@@ -70,10 +70,6 @@ public:
 
     virtual void prepareShutdown(std::function<void()> finished, bool allowFailedSave = false) = 0;
 
-    // Some firmware caches the artwork before taking the display for standby.
-    // False means the current page is unavailable. An empty image selects Stock.
-    virtual bool standbyArtwork(sleep::Snapshot &, sleep::Snapshot &) { return false; }
-
     virtual sleep::Snapshot powerScreenSnapshot() { return {}; }
 
     virtual void sleepReader(bool externalScreenVisible = false) = 0;

@@ -1,6 +1,5 @@
 #include "sleep_art.h"
 #include "support/main_thread.h"
-#include <QBuffer>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
@@ -38,36 +37,16 @@ bool replace(const QString &path, const QByteArray &bytes)
             && file.write(bytes) == bytes.size() && file.commit();
 }
 
-QByteArray bitmap(const QImage &image, bool color)
-{
-    if (image.sizeInBytes() > maximumSize)
-        return {};
-    QImage converted =
-            image.convertToFormat(color ? QImage::Format_RGB888 : QImage::Format_Grayscale8);
-    if (!color) {
-        converted.reinterpretAsFormat(QImage::Format_Indexed8);
-        QList<QRgb> palette;
-        for (int i = 0; i < 256; ++i)
-            palette.append(qRgb(i, i, i));
-        converted.setColorTable(palette);
-    }
-    QByteArray bytes;
-    QBuffer buffer(&bytes);
-    if (!buffer.open(QIODevice::WriteOnly) || !converted.save(&buffer, "BMP"))
-        return {};
-    return bytes;
-}
 } // namespace
 
-ArtworkResult updateFirmwareArtwork(const QString &target, const QString &backup,
-                                    const QImage &image, bool color)
+ArtworkResult restoreFirmwareArtwork(const QString &target, const QString &backup)
 {
     mainthread::blocking("PocketBook firmware artwork");
     QByteArray saved;
     bool savedExists = false;
     if (!read(backup, saved, savedExists))
         return ArtworkResult::Failed;
-    if (!savedExists && image.isNull())
+    if (!savedExists)
         return ArtworkResult::Unchanged;
     QByteArray current;
     bool exists = false;
@@ -79,45 +58,18 @@ ArtworkResult updateFirmwareArtwork(const QString &target, const QString &backup
     if (!read(journal, hashes, journalExists) || (journalExists && hashes.size() != 64))
         return ArtworkResult::Failed;
     const auto currentHash = hash(current);
-    // Record both sides before replacing the bitmap. If a power loss splits
-    // the two writes, either complete file is still recognized on restart.
+    // Older packages recorded both hashes before replacing the bitmap. Either
+    // complete file belongs to Kobalt if power failed during that write.
     const bool owned = exists && journalExists
             && (hashes.left(32) == currentHash || hashes.mid(32) == currentHash);
-    QByteArray original;
-    bool originallyPresent = exists;
-    if (savedExists) {
-        if (saved.size() < 33 || (saved[32] != '0' && saved[32] != '1')
-            || hash(saved.mid(32)) != saved.left(32))
-            return ArtworkResult::Failed;
-        originallyPresent = saved[32] == '1';
-        original = saved.mid(33);
-        if (!owned && (exists != originallyPresent || current != original))
-            return ArtworkResult::Failed;
-    } else {
-        if (journalExists)
-            return ArtworkResult::Failed;
-        original = current;
-    }
-
-    if (image.isNull()) {
-        if (owned && !(originallyPresent ? replace(target, original) : QFile::remove(target)))
-            return ArtworkResult::Failed;
-        if ((journalExists && !QFile::remove(journal)) || !QFile::remove(backup))
-            return ArtworkResult::Failed;
-        return owned ? ArtworkResult::Changed : ArtworkResult::Unchanged;
-    }
-    const auto next = bitmap(image, color);
-    if (next.isEmpty() || next.size() > maximumSize)
+    if (saved.size() < 33 || (saved[32] != '0' && saved[32] != '1')
+        || hash(saved.mid(32)) != saved.left(32))
         return ArtworkResult::Failed;
-    if (next == current)
-        return ArtworkResult::Unchanged;
-    if (!savedExists) {
-        const auto record = QByteArray(1, exists ? '1' : '0') + current;
-        if (record.size() + 32 > maximumSize || !replace(backup, hash(record) + record))
-            return ArtworkResult::Failed;
-    }
-    if (!replace(journal, currentHash + hash(next)) || !replace(target, next))
+    const bool originallyPresent = saved[32] == '1';
+    if (owned && !(originallyPresent ? replace(target, saved.mid(33)) : QFile::remove(target)))
         return ArtworkResult::Failed;
-    return ArtworkResult::Changed;
+    if ((journalExists && !QFile::remove(journal)) || !QFile::remove(backup))
+        return ArtworkResult::Failed;
+    return owned ? ArtworkResult::Changed : ArtworkResult::Unchanged;
 }
 } // namespace kobalt::pocketbook

@@ -5798,6 +5798,42 @@ private slots:
         QTRY_VERIFY(host.window()->readyForPresentation());
     }
 
+    void sleepPocketBookKeepsFirmwareArtwork()
+    {
+        const auto paths = testPaths();
+        QJsonObject preferences;
+        sleep::setDesign(preferences, sleep::Design::Cover);
+        QVERIFY(storage::writePreferences(paths.preferences(), preferences));
+        ReaderFixture host(paths, testFonts, testPlaceholder);
+        CloseHost cleanup{ host };
+        host.configureServices = [](ReaderHostServices &services) {
+            services.brand = ReaderBrand::PocketBook;
+            services.presentation = [](QWidget *) {
+                return std::make_unique<test::HostPresentation>();
+            };
+        };
+        QSignalSpy opened(&host, &ReaderFixture::opened);
+        host.open(coverBook, nativeSize);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        Canvas canvas(host.window(), nativeSize);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        QTRY_VERIFY(host.window()->readyForPresentation());
+        host.book()->setHideBookOnSleepScreen(true);
+        QVERIFY(host.window()->powerScreenSnapshot().image.isNull());
+        host.window()->sleepReader(true);
+        QVERIFY(!host.window()->findChild<QLabel *>("privateSleepFrame"));
+        host.window()->wakeReader();
+        QTRY_VERIFY(host.window()->readyForPresentation());
+        QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+        QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("readingMenuSettings")));
+        QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("settingsSystem")));
+        for (const auto *name : { "settingsSleepScreen", "settingsHideBookOnSleepScreen" }) {
+            const auto *row = host.window()->findChild<QWidget *>(name);
+            QVERIFY(!row || !row->isVisible());
+        }
+    }
+
     void sleepPrivateBookOverridesEveryDesign_data()
     {
         QTest::addColumn<QString>("design");
@@ -5836,11 +5872,6 @@ private slots:
         const auto backdrop = sleep::privateSnapshot(dark ? nativeSize : nativeSize.transposed(),
                                                      preferences, {}, true);
         const auto awake = host.window()->powerScreenSnapshot();
-        sleep::Snapshot lock, off;
-        QVERIFY(host.window()->standbyArtwork(lock, off));
-        QVERIFY(lock.privateBook && off.privateBook);
-        QCOMPARE(lock.image, backdrop.image);
-        QCOMPARE(off.image, awake.image);
         QCOMPARE(awake.image, backdrop.image);
         QCOMPARE(awake.mode, sleep::Mode::Plain);
         // Kobo's screen becomes the card; Custom becomes the status it chose.

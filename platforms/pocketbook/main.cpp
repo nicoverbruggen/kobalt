@@ -6,7 +6,6 @@
 #include "positions.h"
 #include "sleep_art.h"
 #include "power_logo.h"
-#include "app/reader/views/sleep_screen.h"
 #include "services.h"
 #include "platform/api/reader_refresh.h"
 #include "platform/posix/diagnostics.h"
@@ -96,7 +95,6 @@ public:
         : external(launchedForBook),
           preferencesPath(paths.preferences()),
           bookFolder(std::move(books)),
-          artworkBackup(paths.directory + "/native-artwork/"),
           controller(
                   paths, std::move(fonts), std::move(placeholder),
                   [this, profile = paths.directory] {
@@ -122,9 +120,23 @@ public:
             pbtrace::mark("interaction-idle");
             updateSleepMode();
         });
-        artworkTimer.setSingleShot(true);
-        artworkTimer.setInterval(1500);
-        connect(&artworkTimer, &QTimer::timeout, this, &Window::prepareArtwork);
+        // Earlier packages installed firmware logo overrides. Relinquish them
+        // once on upgrade, even if the user opens only the application tile.
+        artworkWrites.tryPost([backup = paths.directory + "/native-artwork/"] {
+            const auto lock = restoreFirmwareArtwork(
+                    QStringLiteral(USERDATA "/resources/Line/taskmgr_lock_background.bmp"),
+                    backup + "lock");
+            if (lock == ArtworkResult::Changed && get_keylock() == 0) {
+                const int task = FindTaskByAppName("taskmgr.app");
+                if (task > 0)
+                    SendEventTo(task, EVT_CONFIGCHANGED, 0, 0);
+            }
+            return restorePowerLogo(backup + "off-selection")
+                    && restoreFirmwareArtwork(QStringLiteral(USEROFFLOGOPATH "/Kobalt.bmp"),
+                                              backup + "off")
+                    != ArtworkResult::Failed
+                    && lock != ArtworkResult::Failed;
+        });
         controller.setUserDictionaryDirectory(userDictionaries(paths.directory));
         qApp->installEventFilter(this);
         platform::setReaderRefreshWindow(this);
@@ -162,8 +174,6 @@ public:
         addWidget(canvas);
         canvas->framePainted = [this](const QRegion &) {
             if (auto *reader = controller.window()) {
-                if (!closing && !reader->asleep())
-                    artworkTimer.start();
                 const auto refresh = platform::takeReaderRefresh(reader);
                 if (refresh.clean && windowHandle())
                     windowHandle()->setProperty("kobalt.fullRefresh", true);
@@ -186,8 +196,6 @@ public:
             // shutdown leaves the boot decision to PocketBook.
             if (!opened.isEmpty()) {
                 markCurrentBook(opened, false);
-                artworkTimer.stop();
-                writeArtwork({}, {}, 0);
             }
             controller.close();
         });
@@ -456,61 +464,6 @@ protected:
     }
 
 private:
-    void prepareArtwork()
-    {
-        auto *reader = controller.window();
-        if (!reader || !controller.reading() || closing
-            || qApp->applicationState() != Qt::ApplicationActive)
-            return;
-        sleep::Snapshot lock, off;
-        if (!reader->standbyArtwork(lock, off))
-            return;
-        const int angle = screen()->angleBetween(Qt::PortraitOrientation, screen()->orientation());
-        const int battery = GetBatteryPower();
-        const auto status =
-                IsCharging() > 0 ? reader::SleepStatus::Charging : reader::SleepStatus::Sleeping;
-        auto lockFrame = reader::sleepDesignImage(std::move(lock.image), lock, battery, status);
-        // The cover-only design has no sleep tile. Keep the cover at power-off
-        // and give it the shared status-only bookmark for the shutdown label.
-        if (sleep::tiled(off.design) && off.tile == sleep::Tile::None) {
-            off.tile = sleep::Tile::Bookmark;
-            off.statusOnly = true;
-        }
-        auto offFrame = reader::sleepDesignImage(std::move(off.image), off, battery,
-                                                 reader::SleepStatus::PoweredOff);
-        writeArtwork(std::move(lockFrame), std::move(offFrame), angle);
-    }
-
-    void writeArtwork(QImage lock, QImage off, int angle)
-    {
-        const bool color = qApp->property("kobalt.colorDisplay").toBool();
-        artworkWrites.tryPost([lock = std::move(lock), off = std::move(off), angle, color,
-                               backup = artworkBackup] {
-            auto panelFrame = [angle](const QImage &frame) {
-                // A design fixed to portrait already has the panel dimensions.
-                if (frame.isNull() || !angle || (angle % 180 && frame.width() <= frame.height()))
-                    return frame;
-                return frame.transformed(QTransform().rotate(angle));
-            };
-            const auto result = updateFirmwareArtwork(
-                    QStringLiteral(USERDATA "/resources/Line/taskmgr_lock_background.bmp"),
-                    backup + "lock", panelFrame(lock), color);
-            if (result == ArtworkResult::Changed && get_keylock() == 0) {
-                const int task = FindTaskByAppName("taskmgr.app");
-                if (task > 0)
-                    SendEventTo(task, EVT_CONFIGCHANGED, 0, 0);
-            }
-            const auto selection = backup + "off-selection";
-            if (off.isNull() && !selectPowerLogo(selection, false))
-                return false;
-            const auto power = updateFirmwareArtwork(QStringLiteral(USEROFFLOGOPATH "/Kobalt.bmp"),
-                                                     backup + "off", panelFrame(off), color);
-            const bool powerReady = power != ArtworkResult::Failed
-                    && (off.isNull() || selectPowerLogo(selection, true));
-            return result != ArtworkResult::Failed && powerReady;
-        });
-    }
-
     void markCurrentBook(const QString &path, bool open)
     {
         ++pendingHomeWrites;
@@ -663,8 +616,7 @@ private:
 
     bool external;
     QString nextHomeBook;
-    const QString preferencesPath, bookFolder, artworkBackup;
-    QTimer artworkTimer;
+    const QString preferencesPath, bookFolder;
     const bool menuComparison =
             pbtrace::tracing() && qEnvironmentVariableIsSet("KOBALT_PB_MENU_AB");
     QPointer<QWidget> trialMenu;

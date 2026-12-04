@@ -1171,6 +1171,7 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
     sleepScreenButton->setEnabled(inputs.sleepScreenSupported);
     if (!inputs.sleepScreenSupported)
         sleepScreenButton->setCaption(strings::get("settings.unsupported_caption"));
+    sleepScreenButton->setVisible(inputs.brand != ReaderBrand::PocketBook);
     systemRows->addWidget(sleepScreenButton);
     sessionTimeoutButton = listAction(systemPage, nullptr, "settingsSessionTimeout",
                                       strings::get("settings.session_timeout"), [] { });
@@ -1188,6 +1189,7 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
                            strings::get("settings.hide_book_on_sleep_screen_description"));
     hideBookOnSleepOption->setEnabled(inputs.sleepScreenSupported);
     hideBookOnSleepOption->setLeadingIcon(ui::ControlIcon::EyeClosed);
+    hideBookOnSleepOption->setVisible(inputs.brand != ReaderBrand::PocketBook);
     systemRows->addWidget(hideBookOnSleepOption);
     section(systemPage, systemRows, "settingsSystemDictionaryHeading",
             strings::get("settings.section_dictionary_ui"));

@@ -1,6 +1,6 @@
 # Sleep, USB and power
 
-On PocketBook, choose **Stock** to use the firmware lock screen and its selected power-off logo. With a Kobalt design, PocketBook displays the prepared artwork when it locks. The power-off logo uses the selected design with the “Powered off” status. Kobalt prepares the files after the page settles and backs up existing artwork. Choosing Stock or closing the book from the reader restores the previous files and logo choice.
+On PocketBook, the firmware controls the lock screen and the power-off logo. Use PocketBook Settings to choose artwork. Kobalt does not offer a sleep design or per-book sleep-screen privacy on this platform.
 
 Saving a highlight immediately before sleep finishes the accepted save before hardware suspend. The engine pauses after the save's text queries finish, and a write that completes after the initial sleep checkpoint requests another checkpoint before suspend. Sleep alone does not save an unconfirmed selection.
 

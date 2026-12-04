@@ -56,6 +56,8 @@ The Era Lite firmware test also found the open book path in the InkView current-
 
 On virtual Era Lite firmware `U710_6.11.2124`, launching a second EPUB while the first was open forwarded its path to the existing process. The second launch exited successfully, the original process stayed alive, and the firmware current-book marker changed to the second EPUB. This check launched the reader directly. The Home tile and a failed save still need the hardware check below.
 
+Native checks verify that saved Kobalt artwork and per-book privacy settings do not override the firmware screens on PocketBook. Upgrade checks restore a bitmap installed by an older build and preserve a bitmap changed in PocketBook Settings.
+
 ## Era Lite hardware checks
 
 - Install through the website over USB. Open Applications after disconnecting. Check the tile name and both the idle and selected icons.
@@ -63,7 +65,7 @@ On virtual Era Lite firmware `U710_6.11.2124`, launching a second EPUB while the
 - Open two different EPUBs from PocketBook, including one while Kobalt’s Library is open. Check the title and the destination after closing each book. Turn off EPUB handling in Settings and try both the previous default and Kobalt from Open with.
 - Compare the same EPUB, chapter, font settings and Library folder on the fork and the candidate. Start each run after indexing and pagination finish. Film the button and panel together. For page turns, menu opening and Library paging, measure from the press to the first changed pixels and to the settled frame. Alternate builds and compare the median and slowest of ten repetitions per action. Record the steps for any stall.
 - Check upper and lower page buttons upright, upside down and in landscape. Repeat with custom actions and orientation lock. Check the stock Home and power keys.
-- Sleep and wake on a known passage. Check both the Stock and a custom design at sleep and power-off. After power-on, check PocketBook’s selected startup destination.
+- Sleep and wake on a known passage. Check that the stock lock and power-off artwork survive an upgrade, page turns and closing the book. After power-on, check PocketBook’s selected startup destination.
 - With both frontlight schedules active, adjust brightness and then warmth in separate runs. Check which schedule stayed on.
 - With Wi-Fi off, start a manual sync or dictionary download and check the firmware prompt. Try automatic sync with an unavailable network while turning pages. Repeat with Wi-Fi already on and check that it stays on.
 - Read forward in one reader and back a chapter in the other, using different font sizes. Compare the first visible passage after each handoff. Mark the book finished in Kobalt and check the status in PocketBook Home.

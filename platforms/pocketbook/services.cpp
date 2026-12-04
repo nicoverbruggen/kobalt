@@ -20,8 +20,6 @@ namespace {
 class Presentation final : public WindowPresentation
 {
 public:
-    bool supportsSleepScreen() const override { return true; }
-
     void showReader(QWidget *reader, bool) override { reader->show(); }
 
     void pauseBackground(bool) override { }
@@ -100,8 +98,6 @@ ReaderHostServices services(const QString &profile)
                         });
         };
     }
-    host.sleepOverlayDirectories = { QDir(profile).absoluteFilePath("../../screensaver") };
-    host.sleepWallpaperDirectories = { QDir(profile).absoluteFilePath("../../wallpapers") };
     host.syncNetwork = network;
     host.kosyncSleepWake = true;
     host.kosyncWifiControl = true;

@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLockFile>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QTemporaryDir>
@@ -31,7 +32,8 @@ QStringList sources(const QString &source)
 
 QString cacheName(const QFileInfo &file)
 {
-    const auto key = file.absoluteFilePath().toUtf8() + '\0' + QByteArray::number(file.size()) + ':'
+    const auto key = QByteArray("headwords-v2:") + file.absoluteFilePath().toUtf8() + '\0'
+            + QByteArray::number(file.size()) + ':'
             + QByteArray::number(file.lastModified().toMSecsSinceEpoch());
     return QCryptographicHash::hash(key, QCryptographicHash::Sha256).toHex() + ".sqlite";
 }
@@ -60,7 +62,7 @@ public:
 
 QString normalized(const QString &word)
 {
-    return word.trimmed().normalized(QString::NormalizationForm_C).toCaseFolded();
+    return word.trimmed().normalized(QString::NormalizationForm_C);
 }
 
 // MOBI dictionary records use UTF-8 or Windows-1252. Qt builds without ICU
@@ -101,7 +103,8 @@ bool indexFile(const QFileInfo &file, const QString &path)
     QSqlQuery query(connection.db);
     if (!connection.db.isOpen() || !connection.db.transaction()
         || !query.exec("CREATE TABLE dictionary(title TEXT, language TEXT)")
-        || !query.exec("CREATE TABLE words(word TEXT PRIMARY KEY, html TEXT) WITHOUT ROWID"))
+        || !query.exec(
+                "CREATE TABLE words(folded TEXT, word TEXT, offset INTEGER, html TEXT, PRIMARY KEY(folded,word,offset)) WITHOUT ROWID"))
         return false;
     std::unique_ptr<char, decltype(&free)> title(mobi_meta_get_title(book.get()), free);
     const auto *language = book->mh->dict_input_lang;
@@ -110,7 +113,7 @@ bool indexFile(const QFileInfo &file, const QString &path)
     query.addBindValue(
             language ? QString::fromLatin1(mobi_get_locale_string(*language)).section('-', 0, 0)
                      : QString());
-    if (!query.exec() || !query.prepare("INSERT OR IGNORE INTO words VALUES(?, ?)"))
+    if (!query.exec() || !query.prepare("INSERT OR IGNORE INTO words VALUES(?, ?, ?, ?)"))
         return false;
 
     // Older dictionaries omit entry lengths. Text order can differ from
@@ -135,8 +138,10 @@ bool indexFile(const QFileInfo &file, const QString &path)
                 decode(entry.label, int(strlen(entry.label)), raw->orth->encoding == MOBI_CP1252));
         if (word.isEmpty())
             continue;
-        query.bindValue(0, word);
-        query.bindValue(1,
+        query.bindValue(0, word.toCaseFolded());
+        query.bindValue(1, word);
+        query.bindValue(2, start);
+        query.bindValue(3,
                         decode(reinterpret_cast<const char *>(raw->flow->data + start), length,
                                book->mh->text_encoding && *book->mh->text_encoding == MOBI_CP1252));
         if (!query.exec())
@@ -198,13 +203,22 @@ public:
         }
         Connection connection(databases.value(selected));
         QSqlQuery query(connection.db);
-        query.prepare("SELECT html FROM words WHERE word=?");
-        query.addBindValue(normalized(word));
+        const auto spelling = normalized(word);
+        query.prepare(
+                "SELECT word, html FROM words WHERE folded=? ORDER BY (word=?) DESC, word, offset");
+        query.addBindValue(spelling.toCaseFolded());
+        query.addBindValue(spelling);
         result.received = query.exec();
         if (!result.received)
             result.error = strings::get("dictionaries.dictionary_index_is_damaged");
-        else if (query.next())
-            result.html = query.value(0).toString();
+        else if (query.next()) {
+            const bool exact = query.value(0).toString() == spelling;
+            QStringList articles;
+            do {
+                articles.append(query.value(1).toString());
+            } while (query.next() && (!exact || query.value(0).toString() == spelling));
+            result.html = articles.join(QStringLiteral("<hr/>"));
+        }
         result.dictionaryId = selected;
         return result;
     }
@@ -224,6 +238,22 @@ bool prepareDictionaries(const QString &source, const QString &cache)
         return true;
     if (!QDir().mkpath(cache))
         return false;
+    QDir directory(cache);
+    QLockFile lock(directory.filePath("import.lock"));
+    lock.setStaleLockTime(0);
+    if (!lock.tryLock())
+        return false;
+    // A terminated importer cannot run its QTemporaryDir destructor. Only
+    // remove files created by SQLite inside our staging directories.
+    static const QRegularExpression staging(QStringLiteral("^import-[A-Za-z0-9]{6}$"));
+    for (const auto &name : directory.entryList({ "import-*" }, QDir::Dirs | QDir::NoSymLinks)) {
+        if (!staging.match(name).hasMatch())
+            continue;
+        QDir partial(directory.filePath(name));
+        for (const auto *file : { "dictionary.sqlite", "dictionary.sqlite-journal" })
+            partial.remove(file);
+        directory.rmdir(name);
+    }
     bool ok = true;
     QSet<QString> current;
     for (const auto &path : files) {
@@ -240,7 +270,6 @@ bool prepareDictionaries(const QString &source, const QString &cache)
             ok = false;
     }
     static const QRegularExpression generated(QStringLiteral("^[a-f0-9]{64}\\.sqlite$"));
-    QDir directory(cache);
     for (const auto &name : directory.entryList({ "*.sqlite" }, QDir::Files | QDir::NoSymLinks))
         if (generated.match(name).hasMatch() && !current.contains(name))
             ok = directory.remove(name) && ok;

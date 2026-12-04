@@ -510,7 +510,8 @@ void Reader::showPageImage(const QImage &nextImage)
                         && !services.suspended()
                         && (services.softwarePageAnimations
                                     ? pageTurn::selected(preferences) != pageTurn::Style::Off
-                                    : preferences.value("page_animations").toBool(false))
+                                    : preferences.value("page_animations")
+                                              .toBool(services.pageAnimationsDefaultOn))
                         && pageAnimationsEnabled(services.animationSupport(),
                                                  session->state().value("dark_mode").toBool(false))
                 ? session->turnDirection()

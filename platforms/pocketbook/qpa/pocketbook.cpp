@@ -1,6 +1,7 @@
 #include "../frame_handoff.h"
 #include "../tap_trace.h"
 #include "input.h"
+#include "strip_sweep.h"
 #include <cstring>
 #include <memory>
 #include <QPainter>
@@ -86,6 +87,18 @@ public:
             dpi = 300;
         mPhysicalSize = QSizeF(panel.size()) * (25.4 / dpi);
         initializeCompositor();
+        // Pace the strips without blocking input. InkView has no per-band submission marker.
+        sweepTimer.setInterval(30);
+        sweepTimer.setTimerType(Qt::PreciseTimer);
+        connect(&sweepTimer, &QTimer::timeout, this, &Screen::submitStrip);
+        connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
+                [this](Qt::ApplicationState state) {
+                    if (state != Qt::ApplicationActive && sweepTimer.isActive()) {
+                        sweepTimer.stop();
+                        sweep = {};
+                        firstFrame = true;
+                    }
+                });
         QCoreApplication::instance()->setProperty("kobalt.colorDisplay", color);
         return true;
     }
@@ -140,13 +153,30 @@ protected:
             return damage;
         }
         bool full = firstFrame;
+        int direction = 0;
         for (auto *window : QGuiApplication::topLevelWindows()) {
+            const int turn = window->property("kobalt.pageTurnDirection").toInt();
+            if (turn) {
+                if (!mWindowStack.isEmpty() && window == mWindowStack.first()->window()
+                    && window->isVisible())
+                    direction = turn;
+                window->setProperty("kobalt.pageTurnDirection", 0);
+            }
             if (window->property("kobalt.fullRefresh").toBool()) {
                 full = true;
                 window->setProperty("kobalt.fullRefresh", false);
             }
         }
-        const QRect rect = toPanel.mapRect(damage.boundingRect());
+        QRect logical = damage.boundingRect();
+        // Another paint supersedes a partly submitted turn. Include every strip
+        // so rapid turns or opening the menu cannot strand old page pixels.
+        if (sweepTimer.isActive()) {
+            sweepTimer.stop();
+            logical = logical.united(sweep.area);
+            sweep = {};
+            direction = 0;
+        }
+        const QRect rect = toPanel.mapRect(logical);
         if (pbtrace::tracing()) {
             if (canvas->addr != panel.constBits())
                 pbtrace::mark("panel-image-detached");
@@ -175,6 +205,11 @@ protected:
             else
                 FullUpdate();
             firstFrame = false;
+        } else if (direction && logical.width() >= 128 && logical.height() >= 128
+                   && QGuiApplication::applicationState() == Qt::ApplicationActive) {
+            sweep = { logical, direction };
+            sweepTimer.start();
+            submitStrip();
         } else {
             if (color)
                 PartialUpdateHQ(rect.x(), rect.y(), rect.width(), rect.height());
@@ -199,6 +234,23 @@ protected:
     }
 
 private:
+    void submitStrip()
+    {
+        const QRect rect = toPanel.mapRect(sweep.next());
+        if (color)
+            PartialUpdateHQ(rect.x(), rect.y(), rect.width(), rect.height());
+        else
+            DynamicUpdate(rect.x(), rect.y(), rect.width(), rect.height());
+        pbtrace::mark("strip-submitted", sweep.direction * sweep.submitted, rect);
+        if (sweep.submitted == sweep.count()) {
+            sweepTimer.stop();
+            sweep = {};
+        }
+    }
+
+    QTimer sweepTimer;
+    pocketbook::StripSweep sweep;
+
     QFbBackingStore *fullscreenBackingStore() const
     {
         if (mCursor)
@@ -257,6 +309,8 @@ public:
     {
         if (requested == orientation || requested == Qt::PrimaryOrientation)
             return;
+        sweepTimer.stop();
+        sweep = {};
         const int angle = screen()->angleBetween(Qt::PortraitOrientation, requested);
         const QSize logical = angle % 180 ? panel.size().transposed() : panel.size();
         QTransform rotation;

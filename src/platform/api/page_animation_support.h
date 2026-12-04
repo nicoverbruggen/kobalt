@@ -10,8 +10,7 @@ inline bool pageAnimationsAvailable(PageAnimationSupport support)
 
 inline bool pageAnimationsEnabled(PageAnimationSupport support, bool dark)
 {
-    // Uncertain is the older i.MX backend. Keep its saved preference, but
-    // suppress the sweep in dark mode regardless of the board revision.
+    // PocketBook and older Kobo i.MX displays only attempt the sweep in light mode.
     return pageAnimationsAvailable(support)
             && !(dark && support == PageAnimationSupport::Uncertain);
 }

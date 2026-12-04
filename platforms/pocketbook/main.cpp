@@ -177,6 +177,16 @@ public:
         canvas->framePainted = [this](const QRegion &) {
             if (auto *reader = controller.window()) {
                 const auto refresh = platform::takeReaderRefresh(reader);
+                if (auto *handle = windowHandle()) {
+                    const bool color = qApp->property("kobalt.colorDisplay").toBool();
+                    const bool eligible = !closing && !reader->asleep() && currentWidget() == canvas
+                            && !QApplication::activeModalWidget() && refresh.pageTurn
+                            && !refresh.clean && !refresh.strongPageTurn
+                            && !platform::pageRefreshContent(reader).needsFullUpdate(reader->rect(),
+                                                                                     color);
+                    handle->setProperty("kobalt.pageTurnDirection",
+                                        eligible ? refresh.animationDirection : 0);
+                }
                 if (refresh.clean && windowHandle())
                     windowHandle()->setProperty("kobalt.fullRefresh", true);
             }

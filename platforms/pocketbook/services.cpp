@@ -146,7 +146,8 @@ ReaderHostServices services(const QString &profile)
     host.lightAvailable = [] { return GetFrontlightState() >= 0; };
     host.light = [](QWidget *) { return frontlight(); };
     host.screenRefreshSupported = [] { return true; };
-    host.animationSupport = [] { return PageAnimationSupport::Unavailable; };
+    host.pageAnimationsDefaultOn = true;
+    host.animationSupport = [] { return PageAnimationSupport::Uncertain; };
     host.cancelAnimation = [] { };
     host.browserAvailable = [] { return false; };
     host.openBrowser = [](const QUrl &, QWidget *, BrowserMode) { return false; };

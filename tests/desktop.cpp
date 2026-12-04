@@ -7757,6 +7757,8 @@ private slots:
             Fixture fixture(dark, false, false, true, false, false,
                             [support, light](ReaderHostServices &services) {
                                 services.softwarePageAnimations = false;
+                                services.pageAnimationsDefaultOn =
+                                        support == PageAnimationSupport::Uncertain;
                                 services.animationSupport = [support] { return support; };
                                 services.lightAvailable = [] { return true; };
                                 services.light = [light](QWidget *) {
@@ -7765,7 +7767,10 @@ private slots:
                             });
             QVERIFY(fixture.prepared);
             auto saved = storage::readJson(fixture.paths.preferences());
-            saved["page_animations"] = true;
+            if (support == PageAnimationSupport::Uncertain)
+                saved.remove("page_animations");
+            else
+                saved["page_animations"] = true;
             saved["screen_refresh"] = "manual";
             QVERIFY(storage::writeJson(fixture.paths.preferences(), saved));
             QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
@@ -7812,7 +7817,7 @@ private slots:
                 QCOMPARE(watch.animated, expected);
                 QCOMPARE(storage::readJson(fixture.paths.preferences())
                                  .value("page_animations")
-                                 .toBool(),
+                                 .toBool(support == PageAnimationSupport::Uncertain),
                          configured);
             };
             turn(true, dark);

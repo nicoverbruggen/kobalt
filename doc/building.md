@@ -146,8 +146,8 @@ The Kobo target selects the suspend-inclusive boot clock for reading duration on
 The `qt5` and `qt6` presets consume prepared kobuild SDKs, including Sensors. Compiler, sysroot and Qt repairs belong in kobuild. Pull the selected SDK images before building:
 
 ```sh
-docker pull ghcr.io/nicoverbruggen/kobuild:qt5-v0.5.3
-docker pull ghcr.io/nicoverbruggen/kobuild:qt6-v0.5.3
+docker pull ghcr.io/nicoverbruggen/kobuild:nickel-qt5-v0.7.0
+docker pull ghcr.io/nicoverbruggen/kobuild:nickel-qt6-v0.7.0
 bash platforms/kobo/build.sh qt5
 bash platforms/kobo/build.sh qt6
 ```
@@ -177,7 +177,7 @@ Run `bash platforms/kobo/build.sh qt5-diagnostic` for firmware 4, or `qt6-diagno
 The Android project builds a signed debug APK through Qt's standard CMake `apk` target. Its build first runs the plain Java selected-folder checks with the SDK JDK. See [Android resource folders](reader/android.md#resource-folders) for choosing font, dictionary and custom-icon folders. It uses the prepared multi-architecture kobuild image; Docker selects its native host variant. Both variants target Android `arm64-v8a`.
 
 ```sh
-docker pull ghcr.io/nicoverbruggen/kobuild:android-v0.5.3
+docker pull ghcr.io/nicoverbruggen/kobuild:android-v0.7.0
 bash platforms/android/build.sh
 ```
 
@@ -191,10 +191,11 @@ The APK is `build/android-HOST/android-build/build/outputs/apk/debug/android-bui
 
 Kobalt for Kindle is a standalone reader for recent jailbroken Kindles. Its display adapter supports MediaTek, Wario, Rex and Zelda controllers. It uses touch input and stock power and light services. Run it from the Kindle Library with its scriptlet or through an extension launcher such as KUALA. The launcher returns to the stock interface when Kobalt exits.
 
-The hard-float build pins the kobuild `kindle-v0.6.0` SDK by digest. It provides Qt 6.8.3 and an ARM hard-float toolchain for glibc 2.20. The image runs as Linux amd64 and needs emulation on ARM64 hosts. Build the local soft-float SDK with `./build.sh kindle-softfp` in kobuild. Then run these commands from the Kobalt root:
+The Kindle build pins both kobuild v0.7.0 SDKs by digest. Each provides Qt 6.8.3 and an ARM toolchain for its firmware ABI. Both images run as Linux amd64 and need emulation on ARM64 hosts. Run these commands from the Kobalt root:
 
 ```sh
 docker pull --platform linux/amd64 "$(sh platforms/sdk-image.sh kindle)"
+docker pull --platform linux/amd64 "$(sh platforms/sdk-image.sh kindle-softfp)"
 bash platforms/kindle/build.sh
 bash platforms/kindle/sdk/prepare-runtime.sh
 KOBALT_KINDLE_TARGET=kindle-softfp bash platforms/kindle/sdk/prepare-runtime.sh
@@ -207,7 +208,7 @@ Set `KOBALT_KINDLE_SDK_IMAGE` or `KOBALT_KINDLE_SOFTFP_SDK_IMAGE` to override th
 
 Follow the [installation instructions](kindle-install.md) for a supervised device test. The model code selects the display adapter and density. Before stopping stock services, the launcher checks the ARM dependency loader, framebuffer layout and multitouch capabilities. See the [list of experimentally supported Kindles](kindle-compatibility.md).
 
-The build compiles both runtimes and writes one ZIP. The soft-float build uses `localhost/kobuild:kindle-softfp`. Each runtime includes its reader, power bridge, libraries and Qt plugins. Both use the same assets, launcher and reading profile. The verifier extracts the same ZIP for both stock firmware tests.
+The build compiles both runtimes and writes one ZIP. Each runtime includes its reader, power bridge, libraries and Qt plugins. Both use the same assets, launcher and reading profile. The verifier extracts the same ZIP for both stock firmware tests.
 
 For a headless host check, run the following from `platforms/kindle/`. See [Kindle validation](validation.md#kindle) for coverage.
 
@@ -265,7 +266,7 @@ Stop and reap run-owned helper processes and remove temporary profiles, staging 
 
 ## GitHub builds and tagged releases
 
-`.github/workflows/ci.yml` builds Qt5, Qt6 and a signed Android release APK on branch pushes and tags. Helper checks validate version inputs, source pins and missing-key failures. Before the package builds, `native-build` compiles the native suite once and `native-tests` runs it in two parallel shards on Linux with `platforms/ci/native-tests.sh`, in the pinned kobuild Linux image `linux-v0.5.3`. Branch runs use representative variants. Tagged runs, including a manual run on a tag, require all variants across the shards. The Kobo and Android jobs wait for both shards. Each Kobo job then runs the [Kobo adapter tests](validation/kobo.md#pewter-the-fake-nickel) before it builds its package, and checks the system archive member, numeric root ownership and executable permissions. Desktop application builds and screenshot galleries run locally through the Mac or Linux presets; they are not CI jobs.
+`.github/workflows/ci.yml` builds Qt5, Qt6 and a signed Android release APK on branch pushes and tags. Helper checks validate version inputs, source pins and missing-key failures. Before the package builds, `native-build` compiles the native suite once and `native-tests` runs it in two parallel shards on Linux with `platforms/ci/native-tests.sh`, in the pinned kobuild Linux image `linux-v0.7.0`. Branch runs use representative variants. Tagged runs, including a manual run on a tag, require all variants across the shards. The Kobo and Android jobs wait for both shards. Each Kobo job then runs the [Kobo adapter tests](validation/kobo.md#pewter-the-fake-nickel) before it builds its package, and checks the system archive member, numeric root ownership and executable permissions. Desktop application builds and screenshot galleries run locally through the Mac or Linux presets; they are not CI jobs.
 
 CI saves the compiled dependency cache separately for Linux, Qt5, Qt6 and Android. The cache action uses Node.js 24 on the GitHub-hosted runner. Cache keys include the prepared SDK pins, dependency recipes and platform build definitions. Workflow and CI shell edits do not invalidate the dependency cache. A fallback cache can supply older source downloads and dependency sets; configuration still selects its own content key and builds a missing set. Android also saves Gradle packages, and the source archive job saves checksum-verified upstream downloads. Linux also saves a bounded `ccache` compiler cache. Its content checks select reusable application and test objects; each commit can save an updated cache. Reruns of the same commit reuse that cache without saving another copy. Signing keys and test profiles are not cached. The package jobs use the runner's available CPUs by default; set `JOBS` to select another limit. In CI, the Kobo container CPU allowance follows `JOBS` unless `KOBALT_DOCKER_CPUS` overrides it. Local platform launchers still default to two jobs.
 

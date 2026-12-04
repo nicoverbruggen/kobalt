@@ -4,7 +4,7 @@ if [[ $# -ne 0 ]]; then echo "Usage: bash platforms/kindle/build-runtime.sh" >&2
 root=$(cd "$(dirname "$0")/../.." && pwd)
 source "$root/platforms/kindle/target.sh"
 if [[ $target == kindle-softfp ]]; then
-    image=${KOBALT_KINDLE_SOFTFP_SDK_IMAGE:-localhost/kobuild:kindle-softfp}
+    image=${KOBALT_KINDLE_SOFTFP_SDK_IMAGE:-$(sh "$root/platforms/sdk-image.sh" kindle-softfp)}
 else
     image=${KOBALT_KINDLE_SDK_IMAGE:-$(sh "$root/platforms/sdk-image.sh" kindle)}
 fi

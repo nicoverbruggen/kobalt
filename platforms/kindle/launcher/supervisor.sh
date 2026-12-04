@@ -226,6 +226,14 @@ case "$(status framework 2>/dev/null)" in
         exit 1 ;;
 esac
 
+if [ -d /mnt/us/documents/dictionaries ]; then
+    KOBALT_KINDLE_DICTIONARY_DEFAULTS=$(lipc-get-prop -s -q com.lab126.LocalizationServices dictionaryLanguageData 2>/dev/null) || KOBALT_KINDLE_DICTIONARY_DEFAULTS=
+    export KOBALT_KINDLE_DICTIONARY_DEFAULTS
+    QT_PLUGIN_PATH="$runtime/plugins" LD_LIBRARY_PATH="$runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+        "$runtime/bin/kobalt" --index-kindle-dictionaries /mnt/us/documents/dictionaries "$APP_DIR/data/kindle-dictionaries" ||
+        record_handoff 'Some Kindle dictionaries could not be indexed.'
+fi
+
 if has_screensaver; then
     screensaver_loaded=yes
 else

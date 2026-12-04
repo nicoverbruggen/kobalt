@@ -48,7 +48,7 @@ list(FILTER shared EXCLUDE REGEX "/src/scenario/")
 list(FILTER shared EXCLUDE REGEX "/src/engine/blaze/")
 file(GLOB_RECURSE engine_adapter CONFIGURE_DEPENDS "${source}/engine/blaze/adapter/*.cpp" "${source}/engine/blaze/adapter/*.h")
 list(APPEND shared ${engine_adapter})
-set(adapters main.cpp window.cpp window.h services.cpp services.h display.cpp device.cpp device.h properties.cpp properties.h
+set(adapters dictionary.cpp main.cpp window.cpp window.h services.cpp services.h display.cpp device.cpp device.h properties.cpp properties.h
     ../standalone/native_image.cpp ../standalone/library_sleep_frame.cpp ../standalone/reader.cpp ../standalone/reader.h
     ../standalone/start_screen.cpp ../standalone/start_screen.h)
 list(TRANSFORM adapters PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
@@ -77,7 +77,7 @@ else()
         "LINKER:--whole-archive,${prefix}/lib/libfreetype.a,--no-whole-archive")
 endif()
 add_dependencies(kobalt_kindle kobalt-local-engine)
-target_link_libraries(kobalt_kindle PRIVATE Qt6::Widgets Qt6::Network Qt6::Sensors Qt6::Sql "${engine}"
+target_link_libraries(kobalt_kindle PRIVATE Qt6::Widgets Qt6::Network Qt6::Sensors Qt6::Sql "${engine}" "${prefix}/lib/libmobi.a"
     "${prefix}/lib/libharfbuzz.a" "${prefix}/lib/libxxhash.a" "${prefix}/lib/libutf8proc.a"
     "${prefix}/lib/libjpeg.a" "${prefix}/lib/liblunasvg.a" "${prefix}/lib/libfreetype.a"
     "${prefix}/lib/libbrotlidec.a" "${prefix}/lib/libbrotlicommon.a" "${prefix}/lib/libwebpdemux.a"
@@ -147,6 +147,11 @@ else()
         target_compile_definitions(kindle-device-test PRIVATE KOBALT_KINDLE_NATIVE_TESTING)
         target_compile_options(kindle-device-test PRIVATE -Wall -Wextra -Werror)
         target_link_libraries(kindle-device-test PRIVATE Qt6::Widgets)
+        add_executable(kindle-dictionary-test dictionary_test.cpp dictionary.cpp)
+        target_include_directories(kindle-dictionary-test PRIVATE "${source}" "${prefix}/include" "${CMAKE_CURRENT_BINARY_DIR}")
+        target_link_libraries(kindle-dictionary-test PRIVATE Qt6::Core Qt6::Sql "${prefix}/lib/libmobi.a")
+        add_test(NAME kindle.dictionaries COMMAND kindle-dictionary-test
+            "${prefix}/../sources/libmobi/tests/samples/sample-dict-infl2.mobi")
         add_test(NAME kindle.device COMMAND "${CMAKE_COMMAND}" "-DAPP=$<TARGET_FILE:kindle-device-test>"
             "-DBUILD=${CMAKE_BINARY_DIR}" -P "${CMAKE_CURRENT_SOURCE_DIR}/run-device-test.cmake")
         set_tests_properties(kindle.device PROPERTIES TIMEOUT 15)

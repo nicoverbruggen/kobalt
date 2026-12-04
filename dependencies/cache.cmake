@@ -193,7 +193,7 @@ function(kobalt_dependencies)
     # A dependency set belongs to one SDK and compiler. A different identity
     # gets a new set, rather than reusing objects compiled with old flags.
     # Checkout paths are not part of the key; containers mount at fixed paths.
-    set(identity "${CMAKE_C_COMPILER};${CMAKE_C_COMPILER_ID};${CMAKE_C_COMPILER_VERSION};${CMAKE_CXX_COMPILER};${CMAKE_CXX_COMPILER_VERSION};${CMAKE_SYSTEM_NAME};${CMAKE_SYSTEM_PROCESSOR};${CMAKE_OSX_DEPLOYMENT_TARGET};${CMAKE_OSX_ARCHITECTURES};${CMAKE_C_FLAGS};${CMAKE_CXX_FLAGS};${Qt6_DIR};${Qt6_VERSION};${Qt5_DIR};${Qt5_VERSION};${CMAKE_TOOLCHAIN_FILE};${ANDROID_NDK};${ANDROID_ABI};${ANDROID_PLATFORM};${KOBALT_SDK_ID};${png};${png_include}")
+    set(identity "${KOBALT_KINDLE};${CMAKE_C_COMPILER};${CMAKE_C_COMPILER_ID};${CMAKE_C_COMPILER_VERSION};${CMAKE_CXX_COMPILER};${CMAKE_CXX_COMPILER_VERSION};${CMAKE_SYSTEM_NAME};${CMAKE_SYSTEM_PROCESSOR};${CMAKE_OSX_DEPLOYMENT_TARGET};${CMAKE_OSX_ARCHITECTURES};${CMAKE_C_FLAGS};${CMAKE_CXX_FLAGS};${Qt6_DIR};${Qt6_VERSION};${Qt5_DIR};${Qt5_VERSION};${CMAKE_TOOLCHAIN_FILE};${ANDROID_NDK};${ANDROID_ABI};${ANDROID_PLATFORM};${KOBALT_SDK_ID};${png};${png_include}")
     if(CMAKE_TOOLCHAIN_FILE)
         file(SHA256 "${CMAKE_TOOLCHAIN_FILE}" toolchain_hash)
         string(APPEND identity ";${toolchain_hash}")
@@ -217,7 +217,7 @@ function(kobalt_dependencies)
     foreach(name CMAKE_C_COMPILER CMAKE_CXX_COMPILER CMAKE_C_FLAGS CMAKE_CXX_FLAGS CMAKE_MAKE_PROGRAM)
         kobalt_settings_line(settings ${name} "${${name}}")
     endforeach()
-    foreach(name CMAKE_TOOLCHAIN_FILE CMAKE_OSX_DEPLOYMENT_TARGET ANDROID_ABI ANDROID_PLATFORM ANDROID_NDK
+    foreach(name KOBALT_KINDLE CMAKE_TOOLCHAIN_FILE CMAKE_OSX_DEPLOYMENT_TARGET ANDROID_ABI ANDROID_PLATFORM ANDROID_NDK
             ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES QT_HOST_PATH KOBALT_QT_MAJOR)
         if(DEFINED ${name} AND NOT "${${name}}" STREQUAL "")
             kobalt_settings_line(settings ${name} "${${name}}")

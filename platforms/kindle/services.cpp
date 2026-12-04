@@ -1,5 +1,6 @@
 #include "services.h"
 #include "device.h"
+#include "dictionary.h"
 #include "ui/style/fonts.h"
 #include "ui/controls/keyboard.h"
 #include "support/strings.h"
@@ -12,27 +13,6 @@
 
 namespace kobalt::kindle {
 namespace {
-class Dictionary final : public DictionaryService
-{
-public:
-    QVector<DictionaryChoice> choices() const override { return {}; }
-
-    bool select(const QString &, const QString &, QString *error) override
-    {
-        if (error)
-            *error = QStringLiteral("No dictionary installed.");
-        return false;
-    }
-
-    DictionaryResult lookup(const QString &, const QString &word) override
-    {
-        DictionaryResult result;
-        result.word = word;
-        result.error = QStringLiteral("No dictionary installed.");
-        return result;
-    }
-};
-
 class Presentation final : public WindowPresentation
 {
 public:
@@ -146,7 +126,12 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device)
         }
     };
     result.light = [device](QWidget *) { return makeLight(device); };
-    result.dictionary = [] { return std::make_unique<Dictionary>(); };
+    result.dictionary = [] {
+        return installedDictionaries(QStringLiteral("/mnt/us/documents/dictionaries"),
+                                     qEnvironmentVariable("KOBALT_KINDLE_HOME")
+                                             + "/data/kindle-dictionaries",
+                                     qgetenv("KOBALT_KINDLE_DICTIONARY_DEFAULTS"));
+    };
     result.keyboard = ui::makeWidgetKeyboard;
     result.presentation = [device](QWidget *) { return std::make_unique<Presentation>(device); };
     return result;

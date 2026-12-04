@@ -1,4 +1,5 @@
 #include "window.h"
+#include "dictionary.h"
 #include "assets/assets.h"
 #include "assets/bundled_fonts.h"
 #include "ui/style/fonts.h"
@@ -118,6 +119,12 @@ private:
 int main(int argc, char **argv)
 {
     using namespace kobalt;
+    if (argc == 4 && QByteArray(argv[1]) == "--index-kindle-dictionaries") {
+        QCoreApplication app(argc, argv);
+        return kindle::prepareDictionaries(QFile::decodeName(argv[2]), QFile::decodeName(argv[3]))
+                ? 0
+                : 1;
+    }
     FontCopies copies;
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("Kobalt"));

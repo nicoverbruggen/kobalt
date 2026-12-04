@@ -112,7 +112,7 @@ set(host)
             DOWNLOAD_COMMAND "" UPDATE_COMMAND ""
             CONFIGURE_COMMAND "${CMAKE_COMMAND}" -E env ${environment}
                 "CC=${cc}" "AR=${CMAKE_AR}" "RANLIB=${CMAKE_RANLIB}" "CFLAGS=${cflags}"
-                sh <SOURCE_DIR>/configure "--prefix=${prefix}" --disable-shared --enable-static --with-pic ${host}
+                sh <SOURCE_DIR>/configure "--prefix=${prefix}" --disable-shared --enable-static --with-pic ${host} ${lib_OPTIONS}
             BUILD_COMMAND "${CMAKE_COMMAND}" -E env ${environment} "${MAKE_EXECUTABLE}" -j "${KOBALT_DEPENDENCY_JOBS}" ${lib_MAKE_OPTIONS}
             INSTALL_COMMAND "${CMAKE_COMMAND}" -E env ${environment} "${MAKE_EXECUTABLE}" install ${lib_MAKE_OPTIONS}
             BUILD_BYPRODUCTS "${prefix}/lib/${lib_ARCHIVE}"
@@ -129,6 +129,11 @@ set(host)
             DEPENDS ${lib_DEPENDS})
     endif()
 endfunction()
+
+if(KOBALT_KINDLE)
+    kobalt_source(libmobi)
+    kobalt_library(libmobi AUTOTOOLS ARCHIVE libmobi.a OPTIONS --disable-encryption --disable-xmlwriter --without-zlib MAKE_OPTIONS SUBDIRS=src)
+endif()
 
 kobalt_source(freetype PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/patches/freetype-woff2-size.patch")
 foreach(name brotli libwebp harfbuzz fribidi utf8proc libjpeg-turbo xxhash libunibreak koreader-base)

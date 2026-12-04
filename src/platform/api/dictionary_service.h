@@ -44,6 +44,9 @@ class DictionaryService
 public:
     virtual ~DictionaryService() = default;
     virtual QVector<DictionaryChoice> choices() const = 0;
+
+    virtual QString preferredDictionary(const QString &) const { return {}; }
+
     virtual bool select(const QString &book, const QString &id, QString *error) = 0;
     virtual DictionaryResult lookup(const QString &book, const QString &word) = 0;
 };

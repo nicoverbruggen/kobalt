@@ -380,7 +380,9 @@ DictionaryResult DictionaryManager::lookup(const QString &book, const QString &w
         present |= choice.id == id;
     if (!present) {
         data->selected.remove(book);
-        id = available.isEmpty() ? QString() : available.first().id;
+        id = data->fallback->preferredDictionary(data->language);
+        if (id.isEmpty() && !available.isEmpty())
+            id = available.first().id;
     }
     if (id.isEmpty())
         return data->fallback->lookup(book, word);

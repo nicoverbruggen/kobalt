@@ -187,6 +187,19 @@
   },
   {
     "group": "engine",
+    "name": "libmobi",
+    "version": "0.12",
+    "description": "Mobipocket dictionary indexes on Kindle, by Bartek Fabiszewski and contributors.",
+    "license": "GNU LGPL v3 or later",
+    "url": "https://github.com/bfabiszewski/libmobi",
+    "notices": [
+      "libmobi",
+      "Qt-LGPL-3",
+      "Qt-GPL-3"
+    ]
+  },
+  {
+    "group": "engine",
     "name": "FriBidi",
     "version": "1.0.18",
     "description": "Unicode bidirectional text support, by the FriBidi contributors.",

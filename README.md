@@ -17,7 +17,7 @@ The reader UI is its own thing, and it comes with a library organization option 
 - **Kindle** (jailbroken devices only)
 - **macOS and Linux** (for desktop development and testing)
 
-See the [device support list](doc/device-support.md) for individual models and test coverage.
+See the [device support list](doc/device-support.md) for compatible models and platform requirements.
 
 ### Desktop development
 

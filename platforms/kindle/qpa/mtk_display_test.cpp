@@ -33,6 +33,16 @@ int main(int argc, char **argv)
     check(!supportsSwipe(header, "OTHER") && !supportsSwipe(header.left(0x50), "TEST")
                   && !supportsSwipe(header, {}),
           "Unverified waveform capability accepted");
+    const QByteArray malbecFixture("SYNTHETIC_MALBEC_HWTCON_V2_EMULATOR_ONLY");
+    auto fixtureHeader = header;
+    fixtureHeader.replace(0, malbecFixture.size(), malbecFixture);
+    check(!supportsSwipe(fixtureHeader, malbecFixture), "Known failing PW5 waveform accepted");
+    for (const int mode : { 0x71, 0xff }) {
+        header[0x50] = char(mode);
+        check(supportsSwipe(header, "TEST", true) && !supportsSwipe(header, "TEST")
+                      && !supportsSwipe(header, "OTHER", true),
+              "Colorsoft swipe capability requires a matching waveform");
+    }
     header[0x50] = 0x58;
     check(!supportsSwipe(header, "TEST"), "Non-TL waveform advertised swipe");
     Layout layout{ 5, 4, 8, 32, false };
@@ -109,8 +119,22 @@ int main(int argc, char **argv)
     const auto partialColor = makeUpdate(area, false, 11, 1, true, true);
     check(fullColor.mode == 1 && partialColor.mode == 1 && !partialColor.flags,
           "Incorrect CFA refresh");
+    const QRect page(0, 0, 1272, 1696);
+    for (int direction : { -1, 1 }) {
+        const auto grayTurn = makeUpdate(page, false, 12, direction, true, false);
+        const auto colorTurn = makeUpdate(page, false, 13, direction, true, true);
+        check(grayTurn.swipeSteps == 12 && grayTurn.flags == 0x10000 && colorTurn.waveform == 15
+                      && !colorTurn.flags && !colorTurn.swipeSteps,
+              "Color updates must keep their CFA waveform during animated page turns");
+    }
     colorsoft.stride = 19;
     check(!validLayout(colorsoft), "Colorsoft accepted a truncated scanline");
+    const auto wario = makeWarioUpdate(QRect(1061, 21, 11, 24), 1072, false, 55);
+    check(sendWarioUpdate == 1078478382 && wario.region.left == 1056 && wario.region.width == 16
+                  && wario.region.top == 21 && wario.region.height == 24 && wario.marker == 55
+                  && wario.waveform == 257 && !wario.mode && wario.histogramBlackWhite == 1
+                  && wario.histogramGray == 3 && wario.temperature == 0x1000,
+          "Incorrect Paperwhite 3 update layout or alignment");
     const auto full = makeUpdate(QRect(0, 0, 1236, 1648), true, 42, 1, true);
     check(full.mode == 1 && full.waveform == 2 && full.marker == 42 && !full.flags
                   && full.temperature == 0x1000,

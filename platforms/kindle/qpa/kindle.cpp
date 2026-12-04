@@ -32,6 +32,11 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
+// The soft-float SDK predates this ioctl. Oasis 2 firmware implements it.
+#ifndef EVIOCGMTSLOTS
+#  define EVIOCGMTSLOTS(len) _IOC(_IOC_READ, 'E', 0x0a, len)
+#endif
+
 namespace {
 
 class KindleScreen final : public QObject, public QPlatformScreen
@@ -451,8 +456,14 @@ private:
         const size_t length = size_t(slotCount_ + 1) * sizeof(int);
         for (const auto axis : { ABS_MT_POSITION_X, ABS_MT_POSITION_Y }) {
             values[0] = axis;
-            if (ioctl(fd_, EVIOCGMTSLOTS(length), values) < 0)
-                qFatal("kindle: cannot read multitouch slot state");
+            if (ioctl(fd_, EVIOCGMTSLOTS(length), values) < 0) {
+                if (errno != EINVAL && errno != ENOTTY)
+                    qFatal("kindle: cannot read multitouch slot state: %s", strerror(errno));
+                // Older Cypress kernels report slot deltas but cannot snapshot them.
+                // Wait for both coordinates before sending a press, also after SYN_DROPPED.
+                touch_.forgetPositions();
+                return;
+            }
             for (int slot = 0; slot < slotCount_; ++slot)
                 (axis == ABS_MT_POSITION_X ? touch_.positions[slot].x : touch_.positions[slot].y) =
                         values[slot + 1];
@@ -461,7 +472,7 @@ private:
 
     void send(ulong timestamp, bool cancelled = false)
     {
-        if (!touch_.down && !touch_.sentDown)
+        if ((touch_.down && !touch_.hasPosition()) || (!touch_.down && !touch_.sentDown))
             return;
         double x = kindle::axisPosition(touch_.x, x_.minimum, x_.maximum);
         double y = kindle::axisPosition(touch_.y, y_.minimum, y_.maximum);

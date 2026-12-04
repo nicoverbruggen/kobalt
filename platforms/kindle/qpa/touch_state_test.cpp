@@ -28,6 +28,18 @@ int main()
                   && kindle::oasisPortraitGrip(15, oppositeGrip) && !oppositeGrip,
           "A landscape event changed the portrait grip or upright was ignored");
 
+    kindle::TouchState legacy;
+    legacy.forgetPositions();
+    legacy.tracking(1);
+    legacy.position(true, 12);
+    legacy.frameSent();
+    check(!legacy.sentDown, "A partial slot snapshot caused a press");
+    legacy.position(false, 37);
+    legacy.frameSent();
+    check(legacy.sentDown && legacy.x == 12 && legacy.y == 37, "A complete slot was ignored");
+    legacy.forgetPositions();
+    check(!legacy.hasPosition(), "A dropped frame retained stale coordinates");
+
     kindle::TouchState cypress;
     cypress.slot = 255;
     cypress.position(true, 314);

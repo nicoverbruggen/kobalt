@@ -52,6 +52,7 @@ struct TouchState
     struct Position
     {
         int x = 0, y = 0;
+        bool knownX = true, knownY = true;
     };
 
     std::array<Position, maximumSlots> positions{};
@@ -99,6 +100,7 @@ struct TouchState
             return;
         auto &position = positions[slot];
         (horizontal ? position.x : position.y) = value;
+        (horizontal ? position.knownX : position.knownY) = true;
         if (primarySlot == slot) {
             x = position.x;
             y = position.y;
@@ -107,9 +109,16 @@ struct TouchState
 
     bool acceptsPosition() const { return !skipPacket && (primarySlot < 0 || slot == primarySlot); }
 
+    void forgetPositions() { positions.fill({ 0, 0, false, false }); }
+
+    bool hasPosition() const
+    {
+        return primarySlot >= 0 && positions[primarySlot].knownX && positions[primarySlot].knownY;
+    }
+
     void frameSent()
     {
-        sentDown = down;
+        sentDown = down && hasPosition();
         if (!down)
             primarySlot = -1;
         skipPacket = false;

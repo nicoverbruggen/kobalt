@@ -26,6 +26,21 @@ struct Update
     uint32_t histogramBlackWhite, histogramGray, timestampPxp, timestampEpdc;
 };
 
+// On Wario, the histogram fields precede the temperature and alternate buffer.
+struct WarioUpdate
+{
+    Rect region;
+    uint32_t waveform, mode, marker, histogramBlackWhite, histogramGray;
+    int32_t temperature;
+    uint32_t flags, alternateAddress, alternateWidth, alternateHeight;
+    Rect alternateRegion;
+};
+
+static_assert(sizeof(WarioUpdate) == 72 && offsetof(WarioUpdate, histogramBlackWhite) == 28
+              && offsetof(WarioUpdate, temperature) == 36);
+constexpr unsigned long sendWarioUpdate = 0x4048462e;
+WarioUpdate makeWarioUpdate(const QRect &area, int screenWidth, bool full, uint32_t marker);
+
 // Amazon's Rex EPDC update ABI. The prefix is shared with MediaTek,
 // but Rex has no swipe or timestamp fields.
 struct RexUpdate
@@ -79,7 +94,8 @@ Update makeUpdate(const QRect &area, bool full, uint32_t marker, int direction, 
                   bool colorDamage = false);
 RexUpdate makeRexUpdate(const QRect &area, bool full, uint32_t marker);
 ZeldaUpdate makeZeldaUpdate(const QRect &area, bool full, uint32_t marker);
-bool supportsSwipe(const QByteArray &header, const QByteArray &loadedName);
+bool supportsSwipe(const QByteArray &header, const QByteArray &loadedName,
+                   bool supportsJbAndTest = false);
 
 // Keep the real submission/completion sequence available to a fake driver.
 // The clock is elapsed milliseconds since this transaction started.
@@ -122,7 +138,7 @@ private:
     uint32_t marker = 0;
     // A rejected update changes framebuffer memory but leaves color on the panel.
     bool pendingColorRefresh = false;
-    enum class Driver { MediaTek, Rex, Zelda };
+    enum class Driver { MediaTek, Rex, Zelda, Wario };
     Driver driver_ = Driver::MediaTek;
 #endif
     Layout layout_;

@@ -68,6 +68,10 @@ The shared reader decides when to request a screen cleanup and supplies refresh 
   - The selection is global and uses the optional `page_turn_animation` preference, with `off` and `sweep` values. Missing or unknown values use Off. Earlier `curl` and `fade` selections load as enabled Sweep. This does not change Kobo's `page_animations` preference.
   - ONYX/BOOX devices keep their native e-ink refresh path. A BOOX-specific native animation is not implemented.
 
+## Kindle page animations
+
+On MediaTek Kindles, Settings > Display offers Page turn animations when Kobalt can match the loaded waveform to a file that supports native swipes. The display controller sweeps left or right on eligible page turns. Screen cleanups and updates that paint or erase color use their normal waveforms.
+
 ## Kobo page animations
 
 - Page animations use NickelDissolve's runtime compatibility policy.

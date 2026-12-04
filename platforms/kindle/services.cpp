@@ -87,7 +87,10 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device)
     ReaderHostServices result;
     result.deviceName = QStringLiteral("Kindle");
     result.showStockSleepScreen = false;
-    result.colorDisplay = [] { return qgetenv("KOBALT_KINDLE_DISPLAY_PROFILE") == "colorsoft300"; };
+    result.colorDisplay = [] {
+        const auto profile = qgetenv("KOBALT_KINDLE_DISPLAY_PROFILE");
+        return profile == "colorsoft300" || profile == "scribecolor300";
+    };
     result.browserAvailable = [] { return false; };
     result.openBrowser = [](const QUrl &url, QWidget *, BrowserMode) {
         Q_UNUSED(url);

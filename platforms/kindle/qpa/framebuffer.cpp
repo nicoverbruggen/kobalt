@@ -73,13 +73,19 @@ QImage initialFrame(const QSize &size, bool color)
     return image;
 }
 
-bool supportsSwipe(const QByteArray &header, const QByteArray &loadedName)
+bool supportsSwipe(const QByteArray &header, const QByteArray &loadedName, bool supportsJbAndTest)
 {
     if (header.size() < 0x51 || loadedName.isEmpty() || loadedName.size() >= 0x50)
         return false;
+    // This PW5 fixture times out in the driver with both AUTO and GLR16 swipes.
+    if (loadedName == "SYNTHETIC_MALBEC_HWTCON_V2_EMULATOR_ONLY")
+        return false;
     const auto end = header.indexOf('\0');
-    return end == loadedName.size() && header.left(end) == loadedName
-            && uchar(header[0x50]) == 0x59;
+    if (end != loadedName.size() || header.left(end) != loadedName)
+        return false;
+    const auto version = uchar(header[0x50]);
+    // The Colorsoft and Scribe V5 drivers also accept JB and TEST waveforms.
+    return version == 0x59 || (supportsJbAndTest && (version == 0x71 || version == 0xff));
 }
 
 bool validLayout(const Layout &layout)
@@ -154,6 +160,22 @@ Update makeUpdate(const QRect &area, bool full, uint32_t marker, int direction, 
         update.swipeDirection = direction > 0 ? 2 : 3; // Logical left/right; kernel rotates.
         update.swipeSteps = 12;
     }
+    return update;
+}
+
+WarioUpdate makeWarioUpdate(const QRect &area, int screenWidth, bool full, uint32_t marker)
+{
+    WarioUpdate update{};
+    const int left = area.left() & ~7;
+    const int end = qMin(screenWidth, (area.right() + 8) & ~7);
+    update.region = { uint32_t(area.top()), uint32_t(left), uint32_t(end - left),
+                      uint32_t(area.height()) };
+    update.waveform = full ? 2 : 257;
+    update.mode = full ? 1 : 0;
+    update.marker = marker;
+    update.temperature = 0x1000;
+    update.histogramBlackWhite = 1;
+    update.histogramGray = 3;
     return update;
 }
 
@@ -243,13 +265,16 @@ Display::~Display()
 bool Display::open(const QByteArray &profile, bool inspectOnly)
 {
 #ifdef __linux__
+    const bool scribeV5 = profile == "scribe300" || profile == "scribecolor300";
     if (fd >= 0)
         return mapping != nullptr;
     if (profile == "rex167" || profile == "rex300")
         driver_ = Driver::Rex;
+    else if (profile == "wario300")
+        driver_ = Driver::Wario;
     else if (profile == "zelda300")
         driver_ = Driver::Zelda;
-    else if (profile.isEmpty() || profile == "mtk300" || profile == "colorsoft300")
+    else if (scribeV5 || profile.isEmpty() || profile == "mtk300" || profile == "colorsoft300")
         driver_ = Driver::MediaTek;
     else {
         error_ = QStringLiteral("Unknown Kindle display profile");
@@ -257,7 +282,7 @@ bool Display::open(const QByteArray &profile, bool inspectOnly)
     }
     dpi_ = profile == "rex167" ? 167 : 300;
     const bool mediaTek = driver_ == Driver::MediaTek;
-    const char *controller = mediaTek ? "hwtcon_v2" : "mxc_epdc_fb";
+    const char *controller = scribeV5 ? "hwtcon" : mediaTek ? "hwtcon_v2" : "mxc_epdc_fb";
     fd = ::open("/dev/fb0", (inspectOnly ? O_RDONLY : O_RDWR) | O_CLOEXEC);
     fb_var_screeninfo variable{};
     fb_fix_screeninfo fixed{};
@@ -267,7 +292,7 @@ bool Display::open(const QByteArray &profile, bool inspectOnly)
                          .arg(QString::fromLocal8Bit(std::strerror(errno)));
         return false;
     }
-    const bool colorsoft = profile == "colorsoft300";
+    const bool colorsoft = profile == "colorsoft300" || profile == "scribecolor300";
     const bool rgbx = variable.bits_per_pixel == 32 && variable.red.length == 8
             && variable.green.length == 8 && variable.blue.length == 8 && !variable.red.msb_right
             && !variable.green.msb_right && !variable.blue.msb_right && variable.green.offset == 8
@@ -311,14 +336,16 @@ bool Display::open(const QByteArray &profile, bool inspectOnly)
     mapping = static_cast<unsigned char *>(memory);
     // Match the file header to the waveform the kernel actually loaded. A
     // controller name alone does not prove that swipe waveforms are available.
-    QFile pathFile(QStringLiteral("/sys/module/hwtcon_v2/parameters/waveform_path"));
+    QFile pathFile(QStringLiteral("/sys/module/%1/parameters/waveform_path")
+                           .arg(QString::fromLatin1(controller)));
     QFile nameFile(QStringLiteral("/proc/eink/waveform/human_version"));
-    if (mediaTek && !colorsoft && pathFile.open(QIODevice::ReadOnly)
+    // The V5 Scribe driver panicked in its LUT pipeline on a native swipe.
+    if (mediaTek && !scribeV5 && pathFile.open(QIODevice::ReadOnly)
         && nameFile.open(QIODevice::ReadOnly)) {
         const auto path = pathFile.read(4096).trimmed();
         const auto loadedName = nameFile.read(256).trimmed();
         if (path.startsWith('/') && !path.contains('\0')) {
-            swipeAvailable_ = supportsSwipe(readWaveformHeader(path), loadedName);
+            swipeAvailable_ = supportsSwipe(readWaveformHeader(path), loadedName, colorsoft);
         }
     }
     qInfo("kindle: native %s %dx%d stride=%zu rotation=%u inverted=%d swipe=%d", controller,
@@ -348,6 +375,11 @@ RefreshResult Display::present(const RefreshFrame &frame)
         return ::ioctl(fd, request, data);
     };
     const auto clock = [&elapsed] { return elapsed.elapsed(); };
+    if (driver_ == Driver::Wario) {
+        auto update = makeWarioUpdate(area, layout_.width, frame.full, marker);
+        return submit(sendWarioUpdate, &update, marker, update.region, update.mode, 0, 0, call,
+                      clock);
+    }
     if (driver_ == Driver::Zelda) {
         auto update = makeZeldaUpdate(area, frame.full, marker);
         return submitUpdate(update, call, clock);

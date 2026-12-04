@@ -212,52 +212,33 @@ trap terminate INT TERM
 trap '' HUP
 echo "$$" >"$RUN_DIR/pid"
 
-state=$(status lab126_gui 2>&1) || { echo "$state" >&2; exit 1; }
-case "$state" in
-    *'start/running'*) ;;
-    *) echo "Refusing to launch: lab126_gui is not running: $state" >&2; exit 1 ;;
-esac
+check_stock_ui()
+{
+    state=$(status lab126_gui 2>&1) || { echo "$state" >&2; exit 1; }
+    case "$state" in
+        *'start/running'*) ;;
+        *) echo "Refusing to launch: lab126_gui is not running: $state" >&2; exit 1 ;;
+    esac
 
-# lab126_gui can report running while its framework job is still starting.
-# Stopping it at that point can leave both jobs waiting on each other.
-case "$(status framework 2>/dev/null)" in
-    *'/starting'*|*'/pre-start'*|*'/post-start'*|*'/stopping'*|*'/pre-stop'*|*'/post-stop'*)
-        echo 'Wait for Kindle Home to finish starting before opening Kobalt.' >&2
-        exit 1 ;;
-esac
+    # lab126_gui can report running while its framework job is still starting.
+    # Stopping it at that point can leave both jobs waiting on each other.
+    case "$(status framework 2>/dev/null)" in
+        *'/starting'*|*'/pre-start'*|*'/post-start'*|*'/stopping'*|*'/pre-stop'*|*'/post-stop'*)
+            echo 'Wait for Kindle Home to finish starting before opening Kobalt.' >&2
+            exit 1 ;;
+    esac
 
-if [ -d /mnt/us/documents/dictionaries ]; then
-    KOBALT_KINDLE_DICTIONARY_DEFAULTS=$(lipc-get-prop -s -q com.lab126.LocalizationServices dictionaryLanguageData 2>/dev/null) || KOBALT_KINDLE_DICTIONARY_DEFAULTS=
-    export KOBALT_KINDLE_DICTIONARY_DEFAULTS
-    QT_PLUGIN_PATH="$runtime/plugins" LD_LIBRARY_PATH="$runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-        "$runtime/bin/kobalt" --index-kindle-dictionaries /mnt/us/documents/dictionaries "$APP_DIR/data/kindle-dictionaries" ||
-        record_handoff 'Some Kindle dictionaries could not be indexed.'
-fi
-
-if has_screensaver; then
-    screensaver_loaded=yes
-else
-    module_status=$?
-    [ "$module_status" != 2 ] || { echo 'Cannot inspect stock screensaver modules.' >&2; exit 1; }
-fi
-echo "$screensaver_loaded" >"$RUN_DIR/screensaver.loaded"
-
-# Capture the stock grip while the window manager still owns the screen.
-if [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" = zelda300 ]; then
-    KOBALT_KINDLE_OASIS_GRIP=$(lipc-get-prop -s -q com.lab126.winmgr accelerometer) ||
-        KOBALT_KINDLE_OASIS_GRIP=
-    export KOBALT_KINDLE_OASIS_GRIP
-fi
-
-# On Colorsoft keep the stock GUI alive. Check who owns the window manager
-# before changing any service, and refuse a session paused by another reader.
-if [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" = colorsoft300 ]; then
-    command -v xrefresh >/dev/null || { echo "Missing stock X repaint tool." >&2; exit 1; }
-    window_pid=$(pidof awesome) || exit 1
-    case "$window_pid" in ''|*[!0-9]*) exit 1 ;; esac
-    window_state=$(ps -o stat= -p "$window_pid") || exit 1
-    case "$window_state" in ''|*T*|*t*|*Z*|*X*) exit 1 ;; esac
-fi
+    # On Colorsoft keep the stock GUI alive. Check who owns the window manager
+    # before changing any service, and refuse a session paused by another reader.
+    if [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" = colorsoft300 ]; then
+        command -v xrefresh >/dev/null || { echo "Missing stock X repaint tool." >&2; exit 1; }
+        window_pid=$(pidof awesome) || exit 1
+        case "$window_pid" in ''|*[!0-9]*) exit 1 ;; esac
+        window_state=$(ps -o stat= -p "$window_pid") || exit 1
+        case "$window_state" in ''|*T*|*t*|*Z*|*X*) exit 1 ;; esac
+    fi
+}
+check_stock_ui
 
 # Freeze only the current stock volume daemon. It must not unmount USB
 # storage while Kobalt still maps its executable, Qt libraries and profile.
@@ -280,6 +261,34 @@ export KOBALT_KINDLE_USB_NETWORK
 # after the signal, before the shell executes its next assignment.
 volume_held=yes
 kill -STOP "$volume_pid" || exit 1
+
+if [ -d /mnt/us/documents/dictionaries ]; then
+    KOBALT_KINDLE_DICTIONARY_DEFAULTS=$(lipc-get-prop -s -q com.lab126.LocalizationServices dictionaryLanguageData 2>/dev/null) || KOBALT_KINDLE_DICTIONARY_DEFAULTS=
+    export KOBALT_KINDLE_DICTIONARY_DEFAULTS
+    QT_PLUGIN_PATH="$runtime/plugins" LD_LIBRARY_PATH="$runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+        "$runtime/bin/kobalt" --index-kindle-dictionaries /mnt/us/documents/dictionaries "$APP_DIR/data/kindle-dictionaries" &
+    child=$!
+    wait "$child" ||
+        record_handoff 'Some Kindle dictionaries could not be indexed.'
+    child=
+    # Home stayed active during the import. Recheck before taking it over.
+    check_stock_ui
+fi
+
+if has_screensaver; then
+    screensaver_loaded=yes
+else
+    module_status=$?
+    [ "$module_status" != 2 ] || { echo 'Cannot inspect stock screensaver modules.' >&2; exit 1; }
+fi
+echo "$screensaver_loaded" >"$RUN_DIR/screensaver.loaded"
+
+# Capture the stock grip while the window manager still owns the screen.
+if [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" = zelda300 ]; then
+    KOBALT_KINDLE_OASIS_GRIP=$(lipc-get-prop -s -q com.lab126.winmgr accelerometer) ||
+        KOBALT_KINDLE_OASIS_GRIP=
+    export KOBALT_KINDLE_OASIS_GRIP
+fi
 
 if [ -n "$window_pid" ]; then
     pillow_disabled=yes

@@ -94,6 +94,7 @@ cat >"$TEST_DIR/tools/lipc-get-prop" <<'EOF'
 #!/bin/sh
 case "$4" in
     load) echo "${KINDLE_TEST_MODULES-screensaver langpicker blankwindow}" ;;
+    accelerometer) cat "$KINDLE_TEST_ROOT/grip" ;;
     activeApp)
         if [ "$(wc -l <"$KINDLE_TEST_ROOT/home-waits")" -lt "${KINDLE_TEST_ACTIVE_WAIT:-0}" ]; then
             exit 1
@@ -399,6 +400,64 @@ result=0
 wait "$supervisor_pid" || result=$?
 [ "$result" = 143 ] && [ ! -e "$TEST_DIR/run" ]
 [ "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nsaved\nstart')" ]
+# Indexing runs while Home is still active and USB storage is guarded.
+mkdir "$TEST_DIR/dictionaries" "$TEST_DIR/run"
+sed "s|/mnt/us/documents/dictionaries|$TEST_DIR/dictionaries|g" "$SUPERVISOR" >"$TEST_DIR/run/supervisor.sh"
+cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt" <<'EOF'
+#!/bin/sh
+[ "$1" = --index-kindle-dictionaries ] || exit 1
+case "$(ps -o stat= -p "$KINDLE_TEST_VOLUME_PID")" in *T*) ;; *) exit 99 ;; esac
+trap 'echo interrupted >>"$KINDLE_TEST_ROOT/actions"; exit 0' TERM
+echo indexing >>"$KINDLE_TEST_ROOT/actions"
+kill -TERM "$PPID"
+while :; do :; done
+EOF
+: >"$TEST_DIR/actions"
+result=0
+sh "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" "$TEST_DIR/app/runtime/kindle-armhf" || result=$?
+test "$result" = 143
+test ! -e "$TEST_DIR/run"
+test "$(cat "$TEST_DIR/actions")" = "$(printf 'indexing\ninterrupted')"
+case "$(ps -o stat= -p "$KINDLE_TEST_VOLUME_PID")" in *T*) exit 1 ;; esac
+# Use the grip reported after the user turns the Oasis during indexing.
+mkdir "$TEST_DIR/run"
+sed "s|/mnt/us/documents/dictionaries|$TEST_DIR/dictionaries|g" "$SUPERVISOR" >"$TEST_DIR/run/supervisor.sh"
+echo 15 >"$TEST_DIR/grip"
+cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt" <<'EOF'
+#!/bin/sh
+if [ "$1" = --index-kindle-dictionaries ]; then
+    echo 16 >"$KINDLE_TEST_ROOT/grip"
+else
+    test "$KOBALT_KINDLE_OASIS_GRIP" = 16
+fi
+EOF
+KOBALT_KINDLE_DISPLAY_PROFILE=zelda300 sh "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" "$TEST_DIR/app/runtime/kindle-armhf"
+test ! -e "$TEST_DIR/run"
+# Refuse to stop a framework that entered a transition during the import.
+mkdir "$TEST_DIR/run"
+sed "s|/mnt/us/documents/dictionaries|$TEST_DIR/dictionaries|g" "$SUPERVISOR" >"$TEST_DIR/run/supervisor.sh"
+cat >"$TEST_DIR/tools/status" <<'EOF'
+#!/bin/sh
+case "$1" in
+    volumd) echo "volumd start/running, process $KINDLE_TEST_VOLUME_PID" ;;
+    framework) echo "framework $(cat "$KINDLE_TEST_ROOT/framework")" ;;
+    *) echo 'lab126_gui start/running, process 123' ;;
+esac
+EOF
+cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt" <<'EOF'
+#!/bin/sh
+test "$1" = --index-kindle-dictionaries || exit 99
+echo indexing >>"$KINDLE_TEST_ROOT/actions"
+echo stop/stopping >"$KINDLE_TEST_ROOT/framework"
+EOF
+: >"$TEST_DIR/actions"
+echo start/running >"$TEST_DIR/framework"
+result=0
+sh "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" "$TEST_DIR/app/runtime/kindle-armhf" || result=$?
+test "$result" = 1
+test ! -e "$TEST_DIR/run"
+test "$(cat "$TEST_DIR/actions")" = indexing
+echo start/running >"$TEST_DIR/framework"
 # A hung application cannot hold the stock UI and volume daemon forever.
 cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt" <<'EOF'
 #!/bin/sh

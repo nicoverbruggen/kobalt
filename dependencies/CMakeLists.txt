@@ -131,7 +131,7 @@ set(host)
 endfunction()
 
 if(KOBALT_KINDLE)
-    kobalt_source(libmobi)
+    kobalt_source(libmobi PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/patches/libmobi-ordt-labels.patch")
     kobalt_library(libmobi AUTOTOOLS ARCHIVE libmobi.a OPTIONS --disable-encryption --disable-xmlwriter --without-zlib MAKE_OPTIONS SUBDIRS=src)
 endif()
 

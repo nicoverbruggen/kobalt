@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLockFile>
+#include <QSaveFile>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QTemporaryDir>
@@ -32,7 +33,7 @@ QStringList sources(const QString &source)
 
 QString cacheName(const QFileInfo &file)
 {
-    const auto key = QByteArray("headwords-v2:") + file.absoluteFilePath().toUtf8() + '\0'
+    const auto key = QByteArray("headwords-v3:") + file.absoluteFilePath().toUtf8() + '\0'
             + QByteArray::number(file.size()) + ':'
             + QByteArray::number(file.lastModified().toMSecsSinceEpoch());
     return QCryptographicHash::hash(key, QCryptographicHash::Sha256).toHex() + ".sqlite";
@@ -82,23 +83,34 @@ QString decode(const char *text, int length, bool western)
     return value;
 }
 
-bool indexFile(const QFileInfo &file, const QString &path)
+bool indexFile(const QFileInfo &file, const QString &path, bool &unsupported)
 {
     std::unique_ptr<FILE, decltype(&fclose)> input(fopen(QFile::encodeName(file.filePath()), "rb"),
                                                    fclose);
     std::unique_ptr<MOBIData, decltype(&mobi_free)> book(mobi_init(), mobi_free);
-    if (!input || !book || mobi_load_file(book.get(), input.get()) != MOBI_SUCCESS
-        || !mobi_is_dictionary(book.get()) || mobi_is_encrypted(book.get()))
+    if (!input || !book)
         return false;
-    // The parser materializes the text and indexes. Bound its working set on
-    // older readers and keep the original dictionary untouched.
-    if (mobi_get_text_maxsize(book.get()) > 64 * 1024 * 1024)
+    const auto parsed = [&](MOBI_RET status) {
+        unsupported = !ferror(input.get())
+                && (status == MOBI_DATA_CORRUPT || status == MOBI_FILE_ENCRYPTED
+                    || status == MOBI_FILE_UNSUPPORTED);
+        return status == MOBI_SUCCESS;
+    };
+    if (!parsed(mobi_load_file(book.get(), input.get())))
         return false;
+    if (!mobi_is_dictionary(book.get()) || mobi_is_encrypted(book.get())
+        || mobi_get_text_maxsize(book.get()) > 64 * 1024 * 1024) {
+        unsupported = true;
+        return false;
+    }
     std::unique_ptr<MOBIRawml, decltype(&mobi_free_rawml)> raw(mobi_init_rawml(book.get()),
                                                                mobi_free_rawml);
-    if (!raw || mobi_parse_rawml_opt(raw.get(), book.get(), false, true, false) != MOBI_SUCCESS
-        || !raw->orth || !raw->flow || !raw->flow->data || !raw->orth->entries_count)
+    if (!raw || !parsed(mobi_parse_rawml_opt(raw.get(), book.get(), false, true, false)))
         return false;
+    if (!raw->orth || !raw->flow || !raw->flow->data || !raw->orth->entries_count) {
+        unsupported = true;
+        return false;
+    }
     Connection connection(path, true);
     QSqlQuery query(connection.db);
     if (!connection.db.isOpen() || !connection.db.transaction()
@@ -134,8 +146,9 @@ bool indexFile(const QFileInfo &file, const QString &path)
             length = *std::upper_bound(offsets.begin(), offsets.end(), start) - start;
         if (length > raw->flow->size - start || length > 1024 * 1024)
             continue;
-        const auto word = normalized(
-                decode(entry.label, int(strlen(entry.label)), raw->orth->encoding == MOBI_CP1252));
+        const auto word =
+                normalized(decode(entry.label, int(strlen(entry.label)),
+                                  !raw->orth->labels_utf8 && raw->orth->encoding == MOBI_CP1252));
         if (word.isEmpty())
             continue;
         query.bindValue(0, word.toCaseFolded());
@@ -148,6 +161,7 @@ bool indexFile(const QFileInfo &file, const QString &path)
             return false;
         ++indexed;
     }
+    unsupported = !indexed;
     return indexed && connection.db.commit();
 }
 
@@ -261,16 +275,29 @@ bool prepareDictionaries(const QString &source, const QString &cache)
         const auto name = cacheName(file);
         current.insert(name);
         const auto output = QDir(cache).filePath(name);
-        if (QFileInfo::exists(output) || file.size() > 64 * 1024 * 1024)
+        const auto skipped = name + ".unsupported";
+        current.insert(skipped);
+        if (directory.exists(skipped) || QFileInfo::exists(output)
+            || file.size() > 64 * 1024 * 1024)
             continue;
         QTemporaryDir temp(QDir(cache).filePath("import-XXXXXX"));
         const auto partial = temp.filePath("dictionary.sqlite");
-        if (!temp.isValid() || !indexFile(file, partial) || cacheName(QFileInfo(path)) != name
-            || !QFile::rename(partial, output))
+        bool unsupported = false;
+        if (temp.isValid() && indexFile(file, partial, unsupported)) {
+            if (cacheName(QFileInfo(path)) != name || !QFile::rename(partial, output))
+                ok = false;
+        } else if (unsupported && cacheName(QFileInfo(path)) == name) {
+            QSaveFile marker(directory.filePath(skipped));
+            if (!marker.open(QIODevice::WriteOnly) || !marker.commit())
+                ok = false;
+        } else {
             ok = false;
+        }
     }
-    static const QRegularExpression generated(QStringLiteral("^[a-f0-9]{64}\\.sqlite$"));
-    for (const auto &name : directory.entryList({ "*.sqlite" }, QDir::Files | QDir::NoSymLinks))
+    static const QRegularExpression generated(
+            QStringLiteral("^[a-f0-9]{64}\\.sqlite(?:\\.unsupported)?$"));
+    for (const auto &name : directory.entryList({ "*.sqlite", "*.sqlite.unsupported" },
+                                                QDir::Files | QDir::NoSymLinks))
         if (generated.match(name).hasMatch() && !current.contains(name))
             ok = directory.remove(name) && ok;
     return ok;

@@ -1,3 +1,5 @@
+#include <csignal>
+#include <unistd.h>
 #include "window.h"
 #include "dictionary.h"
 #include "assets/assets.h"
@@ -119,6 +121,10 @@ int main(int argc, char **argv)
 {
     using namespace kobalt;
     if (argc == 4 && QByteArray(argv[1]) == "--index-kindle-dictionaries") {
+        // The supervisor pauses USB for this helper. A parser call can block
+        // inside one file, so a deadline checked between files is insufficient.
+        std::signal(SIGALRM, SIG_DFL);
+        alarm(5);
         QCoreApplication app(argc, argv);
         return kindle::prepareDictionaries(QFile::decodeName(argv[2]), QFile::decodeName(argv[3]))
                 ? 0

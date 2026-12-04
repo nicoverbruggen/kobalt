@@ -1,0 +1,20 @@
+--- a/src/index.c
++++ b/src/index.c
+@@ -626,6 +626,7 @@
+                 debug_print("Orth index name: %s\n", name);
+             }
+         }
++        indx->labels_utf8 = ordt->ordt2 != NULL;
+         indx->encoding = encoding;
+         indx->type = type;
+         indx->entries_count = entries_count;
+--- a/src/mobi.h
++++ b/src/mobi.h
+@@ -443,6 +443,7 @@
+         MOBIPdbRecord *cncx_record; /**< Link to CNCX record */
+         MOBIIndexEntry *entries; /**< Index entries array */
+         char *orth_index_name; /**< Orth index name */
++        bool labels_utf8; /**< ORDT2 labels have already been converted to UTF-8 */
+     } MOBIIndx;
+     
+     /**

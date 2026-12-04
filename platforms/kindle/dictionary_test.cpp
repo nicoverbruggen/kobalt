@@ -61,6 +61,46 @@ int main(int argc, char **argv)
         || !QDir(cache).entryList({ "*.sqlite" }, QDir::Files).isEmpty()
         || !kobalt::kindle::installedDictionaries(source, cache, defaults)->choices().isEmpty())
         return 1;
+    // The sample's first INDX has an ORDT2 table. Older files can declare
+    // CP1252 here although libmobi returns the translated labels in UTF-8.
+    QFile legacy(file);
+    QFile sample(QFile::decodeName(argv[1]));
+    if (!sample.open(QIODevice::ReadOnly))
+        return 1;
+    auto bytes = sample.readAll();
+    const auto index = bytes.indexOf("INDX");
+    if (index < 0 || bytes.mid(index + 28, 4).toHex() != "0000fdea")
+        return 1;
+    bytes.replace(index + 28, 4, QByteArray::fromHex("000004e4"));
+    if (!legacy.open(QIODevice::WriteOnly) || legacy.write(bytes) != bytes.size())
+        return 1;
+    legacy.close();
+    if (!kobalt::kindle::prepareDictionaries(source, cache))
+        return 1;
+    dictionary = kobalt::kindle::installedDictionaries(source, cache, defaults);
+    if (!dictionary->select("book", dictionary->preferredDictionary("pl"), &error)
+        || !dictionary->lookup("book", QStringLiteral("być")).html.contains("to be"))
+        return 1;
+    // A MOBI with no orthographic index is permanently ineligible until
+    // replaced. The marker must never be treated as a selectable dictionary.
+    const auto unsupportedPath = source + "/unsupported.mobi";
+    QFile unsupported(unsupportedPath);
+    auto invalid = bytes;
+    const auto mobi = invalid.indexOf("MOBI");
+    if (mobi < 0)
+        return 1;
+    invalid.replace(mobi + 24, 4, QByteArray(4, char(0xff)));
+    if (!unsupported.open(QIODevice::WriteOnly) || unsupported.write(invalid) != invalid.size())
+        return 1;
+    unsupported.close();
+    if (!kobalt::kindle::prepareDictionaries(source, cache)
+        || QDir(cache).entryList({ "*.unsupported" }, QDir::Files).size() != 1
+        || !kobalt::kindle::prepareDictionaries(source, cache)
+        || kobalt::kindle::installedDictionaries(source, cache, defaults)->choices().size() != 1)
+        return 1;
+    if (!QFile::remove(unsupportedPath) || !kobalt::kindle::prepareDictionaries(source, cache)
+        || !QDir(cache).entryList({ "*.unsupported" }, QDir::Files).isEmpty())
+        return 1;
     qInfo() << "Kindle dictionary selection, headword lookup and removal passed";
     return 0;
 }

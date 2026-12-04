@@ -5,6 +5,7 @@
 #include "ui/controls/page_scrubber.h"
 #include "ui/style/theme.h"
 #include "navigation.h"
+#include "app/reader/panels/chapter_graph.h"
 #include "ui/controls/text.h"
 #include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
@@ -600,12 +601,12 @@ BottomNavigation::BottomNavigation(QWidget *parent) : ui::Panel(parent, Qt::TopE
 {
     setObjectName("bottomNavigation");
     setProperty("reader_navigation_bar", true);
-    auto *rows = new QVBoxLayout(this);
+    rows = new QVBoxLayout(this);
     rows->setContentsMargins(0, toolbarBorder, 0, 0);
     rows->setSpacing(0);
     returnRow = new QWidget(this);
     returnRow->setFixedHeight(ui::metrics::links::returnHeight);
-    rows->addWidget(returnRow);
+    rows->addWidget(returnRow, 1);
     auto *returnLayout = new QHBoxLayout(returnRow);
     returnLayout->setContentsMargins(0, 0, 0, 0);
     returnLayout->setSpacing(0);
@@ -614,7 +615,7 @@ BottomNavigation::BottomNavigation(QWidget *parent) : ui::Panel(parent, Qt::TopE
     returnButton->setRule(Qt::BottomEdge);
     returnButton->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     returnLayout->addWidget(returnButton, 1);
-    auto *stay = new ui::CellButton(ui::ControlIcon::Close, returnRow);
+    stay = new ui::CellButton(ui::ControlIcon::Close, returnRow);
     stay->setObjectName("navigationLinkStay");
     stay->setAccessibleName(strings::get("reader.stay_here"));
     stay->setToolTip(stay->accessibleName());
@@ -632,7 +633,7 @@ BottomNavigation::BottomNavigation(QWidget *parent) : ui::Panel(parent, Qt::TopE
     });
     auto *tabRow = new QWidget(this);
     tabRow->setFixedHeight(barHeight() - toolbarBorder);
-    rows->addWidget(tabRow);
+    rows->addWidget(tabRow, 2);
     auto *row = new QHBoxLayout(tabRow);
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(0);
@@ -852,6 +853,7 @@ void BottomNavigation::setDefaultView(int destination, bool navigateEnabled, boo
 void BottomNavigation::setLabelsHidden(bool hidden)
 {
     labelsHidden = hidden;
+    rows->activate();
     updateLabels();
 }
 
@@ -874,7 +876,8 @@ void BottomNavigation::updateLabels()
     for (auto *tab : tabs)
         if (!tab->isHidden()
             && ui::interfaceTextWidth(tab->text(), font)
-                    > (zen ? tab->width() : width() / qMax(1, shown)) - ui::px(4))
+                    > (zen ? tab->width() : tabLayout->parentWidget()->width() / qMax(1, shown))
+                            - ui::px(4))
             fit = false;
     for (auto *tab : tabs) {
         static_cast<Tab *>(tab)->setLabelsHidden(labelsHidden || !fit);
@@ -882,8 +885,16 @@ void BottomNavigation::updateLabels()
     }
 }
 
-void BottomNavigation::setReturnLabel(const QString &label, const QString &note)
+void BottomNavigation::setReturnLabel(const QString &label, const QString &note, bool besideTabs)
 {
+    const auto direction = besideTabs ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom;
+    if (rows->direction() != direction) {
+        rows->setDirection(direction);
+        returnButton->setRule(besideTabs ? ui::Edges{} : ui::Edges(Qt::BottomEdge));
+        stay->setRule(ui::Edges(Qt::LeftEdge) | (besideTabs ? Qt::RightEdge : Qt::BottomEdge));
+    }
+    returnRow->setFixedHeight(besideTabs ? barHeight() - toolbarBorder
+                                         : int(ui::metrics::links::returnHeight));
     returnRow->setVisible(!label.isEmpty());
     returnButton->setText(label);
     returnButton->setCaption(note);
@@ -906,7 +917,9 @@ int BottomNavigation::barHeight()
 int BottomNavigation::navigationHeight() const
 {
     return barHeight() + (zen ? zenOutset() : 0)
-            + (returnRow->isHidden() ? 0 : ui::metrics::links::returnHeight);
+            + (returnRow->isHidden() || rows->direction() == QBoxLayout::LeftToRight
+                       ? 0
+                       : ui::metrics::links::returnHeight);
 }
 
 Navigation::Navigation(QWidget *parent, const ToolbarComposition &controls)
@@ -1310,7 +1323,9 @@ void Navigation::update(QSize size, const NavigationState &state)
             && (state.active < 0 || state.active == int(NavigationDestination::Seek))
             && !state.chaptersOpen && !settingsOpen && !state.appearance->isVisible()
             && !state.stats->isVisible() && !state.light->isVisible();
-    bar->setReturnLabel(scrubber ? QString() : state.returnLabel, state.returnNote);
+    const bool statsOpen = state.active == int(NavigationDestination::Stats);
+    bar->setReturnLabel(!scrubber || statsOpen ? state.returnLabel : QString(), state.returnNote,
+                        statsOpen && size.width() > size.height());
     bar->setZen(state.zen, state.showAnnotate, state.bookmarksEnabled, state.annotating,
                 state.bookmarksOpen, annotate && annotate->isEnabled(),
                 bookmarks && bookmarks->isEnabled(), state.annotationsOnly);
@@ -1374,9 +1389,13 @@ void Navigation::update(QSize size, const NavigationState &state)
     bar->setLightTab(state.lightAvailable);
     bar->setDefaultView(state.defaultView, state.navigateEnabled, state.statsEnabled);
     bar->setLabelsHidden(state.hideTabLabels);
-    for (auto *panel : { state.appearance, state.stats })
-        if (panel->isVisible())
-            panel->setGeometry(panelBounds(size, panel->height()));
+    if (state.appearance->isVisible())
+        state.appearance->setGeometry(panelBounds(size, state.appearance->height()));
+    if (state.stats->isVisible()) {
+        state.stats->setAvailableHeight(bar->y() - toolbarHeight());
+        state.stats->setGeometry(0, bar->y() - state.stats->height(), size.width(),
+                                 state.stats->height());
+    }
     // Chapters covers the header's action row with its own bar; the status strip stays.
     if (state.chaptersOpen) {
         // In Zen mode the view ends on the attached tabs' heavy rule, as it
@@ -1388,7 +1407,7 @@ void Navigation::update(QSize size, const NavigationState &state)
     int top = toolbarHeight(), bottom = bar->y();
     if (settingsOpen)
         top = state.settings->geometry().bottom() + 1;
-    for (auto *panel : { state.appearance, state.stats, state.light })
+    for (auto *panel : { state.appearance, static_cast<QWidget *>(state.stats), state.light })
         if (panel->isVisible())
             bottom = qMin(bottom, panel->y());
     const bool attachedScrubber = scrubberShown && state.scrubberVisible;

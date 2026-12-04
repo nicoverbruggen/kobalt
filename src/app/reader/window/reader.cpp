@@ -2134,7 +2134,8 @@ void Reader::updateLinkReturn()
             && !acknowledgmentsVisible() && !bookmarkList->isVisible() && !lightPopup->isVisible()
             && !syncDialog && !kosyncDialog && !finishDialog
             && (bottomControls->isVisible()
-                || (topControls->isVisible() && !menu->isVisible() && !chapterGraph->isVisible()))
+                || (topControls->isVisible() && !menu->isVisible()
+                    && (navigation || !chapterGraph->isVisible())))
             && !choices->isVisible() && !searchPanel->isVisible() && !dictionaryPanel->isVisible();
     linkReturnAvailable = available;
     linkReturn->setVisible(available);

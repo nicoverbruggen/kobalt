@@ -3860,6 +3860,36 @@ private slots:
         QVERIFY(requests.isEmpty());
     }
 
+    // Checks tab labels when Return takes or releases space in landscape Stats.
+    void landscapeStatsReturnFitsTabLabels()
+    {
+        QWidget owner;
+        reader::BottomNavigation bar(&owner);
+        bar.setDefaultView(int(NavigationDestination::Stats));
+        bar.setReturnLabel({}, {}, true);
+        auto *chapters = bar.findChild<QPushButton *>("navigationChapters");
+        QVERIFY(chapters);
+        int widest = 0, count = 0;
+        for (auto *tab : chapters->parentWidget()->findChildren<QPushButton *>()) {
+            if (tab->isHidden())
+                continue;
+            widest = qMax(widest, ui::interfaceTextWidth(tab->text(), tab->font()));
+            ++count;
+        }
+        // All labels just fit at full width. Return shares this row in landscape.
+        bar.resize(count * (widest + ui::px(4) + 1), bar.barHeight());
+        bar.show();
+        owner.show();
+        QCoreApplication::processEvents();
+        for (const bool returning : { false, true, false }) {
+            bar.setReturnLabel(returning ? QStringLiteral("Return to page 6") : QString(), {},
+                               true);
+            bar.setLabelsHidden(false);
+            QCoreApplication::processEvents();
+            QCOMPARE(chapters->property("labels_hidden").toBool(), returning);
+        }
+    }
+
     void navigationPressKeepsDamageInItsTab_data()
     {
         QTest::addColumn<bool>("dark");

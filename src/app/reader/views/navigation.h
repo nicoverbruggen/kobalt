@@ -50,9 +50,13 @@ enum class NavigationDestination {
     Bookmarks
 };
 
+class ChapterGraph;
+
 struct NavigationState
 {
-    QWidget *footer, *appearance, *stats, *chapters;
+    QWidget *footer, *appearance;
+    ChapterGraph *stats;
+    QWidget *chapters;
     bool chaptersOpen, visible, enabled, lightAvailable;
     int active;
     QString returnLabel;
@@ -98,7 +102,7 @@ public:
     void setPanelOpen(bool open);
     void setProgressAttached(bool attached);
     void setTextFace(const QString &face);
-    void setReturnLabel(const QString &label, const QString &note);
+    void setReturnLabel(const QString &label, const QString &note, bool besideTabs = false);
     void setLightTab(bool shown);
     void setDefaultView(int destination, bool navigateEnabled = true, bool statsEnabled = true);
     void setLabelsHidden(bool hidden);
@@ -132,9 +136,11 @@ private:
     bool zenAnnotating = false, zenBookmarksOpen = false, zenAnnotateAvailable = true,
          zenBookmarksAvailable = true;
     QVector<QPushButton *> tabs;
+    QBoxLayout *rows;
     QBoxLayout *tabLayout = nullptr;
     QWidget *zenFrame = nullptr;
     ui::CaptionButton *returnButton;
+    ui::CellButton *stay;
     QWidget *returnRow;
 };
 

@@ -51,6 +51,8 @@ public:
     // landscape, shortens the chart; the chapter row and the figures keep theirs.
     void setAvailableHeight(int height)
     {
+        if (availableHeight == height)
+            return;
         availableHeight = height;
         arrange();
     }

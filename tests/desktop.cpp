@@ -5356,8 +5356,8 @@ void checkPinnedBookmarks(int preset, bool dark)
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("chapterGraph"));
     checkStatsPins(fixture, 7);
-    QVERIFY(capture(fixture, name + "-pinned-bookmark-stats-default"));
     QTRY_VERIFY_WITH_TIMEOUT(fixture.widget("pinnedBookmark0")->isEnabled(), 10000);
+    const auto statsOrigin = fixture.state().value("position");
     const auto destination = fixture.widget("pinnedBookmark0")->property("bookmark_position");
     QVERIFY(fixture.press("pinnedBookmark0"));
     QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool()
@@ -5367,6 +5367,33 @@ void checkPinnedBookmarks(int preset, bool dark)
     QVERIFY(!fixture.visible("pinnedBookmarks"));
     QVERIFY(fixture.press("readingPage"));
     checkStatsPins(fixture, 7);
+    QTRY_VERIFY(fixture.visible("navigationLinkReturn"));
+    QVERIFY(fixture.visible("navigationLinkStay"));
+    QVERIFY(fixture.widget("chapterGraph")->geometry().bottom()
+            < fixture.widget("bottomNavigation")->y());
+    QVERIFY(capture(fixture, name + "-pinned-bookmark-stats-default"));
+    if (preset == 1)
+        QVERIFY(fixture.visible("pinnedBookmark1"));
+    if (fixture.visible("pinnedBookmark1")) {
+        const auto second = fixture.widget("pinnedBookmark1")->property("bookmark_position");
+        QVERIFY(fixture.press("pinnedBookmark1"));
+        QTRY_COMPARE(fixture.state().value("position").toString(), second.toString());
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("navigationLinkReturn"));
+    }
+    QVERIFY(fixture.press("navigationLinkReturn"));
+    QTRY_COMPARE(fixture.state().value("position"), statsOrigin);
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("chapterGraph"));
+    QVERIFY(!fixture.visible("navigationLinkReturn"));
+    QVERIFY(fixture.press("pinnedBookmark0"));
+    QTRY_COMPARE(fixture.state().value("position").toString(), destination.toString());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationLinkStay"));
+    QVERIFY(fixture.press("navigationLinkStay"));
+    QTRY_VERIFY(!fixture.visible("navigationLinkReturn"));
+    QVERIFY(fixture.visible("chapterGraph"));
+    QCOMPARE(fixture.state().value("position").toString(), destination.toString());
     QVERIFY(fixture.press("navigationSeek"));
     QTRY_VERIFY(fixture.visible("pageScrubber"));
     QVERIFY(!fixture.visible("pinnedBookmarks"));

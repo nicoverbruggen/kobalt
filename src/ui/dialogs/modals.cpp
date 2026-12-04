@@ -855,8 +855,12 @@ QLineEdit *ChoiceModal::addPageKeypad(const QString &prefix, const QString &plac
     auto *content = card();
     auto *entry = new QWidget(content);
     auto *layout = new QVBoxLayout(entry);
-    layout->setContentsMargins(chrome::inset, 0, chrome::inset,
-                               metrics::notice::cardMargins.bottom());
+    // A short screen has no height to spare, and the keypad stays on the
+    // page of its input.
+    const int bottom = parentWidget()->height() >= ui::px(900)
+            ? int(metrics::notice::cardMargins.bottom())
+            : ui::px(20);
+    layout->setContentsMargins(chrome::inset, 0, chrome::inset, bottom);
     ui::readerStyle(descriptionLabel(), ui::styles::font(chrome::labelText));
     layout->setSpacing(metrics::notice::cardGap);
     auto *number = new QLineEdit(entry);

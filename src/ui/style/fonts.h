@@ -12,6 +12,7 @@ class AssetBundle;
 }
 
 namespace kobalt::ui {
+bool registerEditorFont(const QFont &font);
 // Load native-editor script fallbacks only when their characters are displayed.
 void prepareNativeEditor(QLineEdit *editor);
 // Consume verified bytes on the GUI thread before constructing reading controls.

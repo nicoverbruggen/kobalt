@@ -82,7 +82,6 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QFontDatabase>
 #include <QImageWriter>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -15082,9 +15081,6 @@ int main(int argc, char **argv)
     auto &assets = test::readerAssets();
     if (!assets.available() || !ui::initializeInterfaceFonts(assets))
         return 2;
-    for (const auto &path : bundledFontFiles(assets))
-        if (QFontDatabase::addApplicationFont(path) < 0)
-            return 2;
     testFonts = test::readerFonts();
     testPlaceholder = test::readerPlaceholder();
     ui::setDensity(300);

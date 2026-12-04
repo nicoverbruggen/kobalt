@@ -23,7 +23,6 @@
 #include "support/qt_font.h"
 #include "support/percentage_text.h"
 #include "ui/style/fonts.h"
-#include "app/reader/window/font_registration.h"
 #include <QFileInfo>
 #include <QFontInfo>
 #include <QFontDatabase>
@@ -4105,10 +4104,14 @@ int main(int argc, char **argv)
         editorFont.setPixelSize(36);
         require(QRawFont::fromFont(editorFont).familyName() != nativeFamily,
                 "The private editor fixture was already registered with Qt");
-        require(kobalt::reader::registerEditorFont(editorFont)
-                        && QRawFont::fromFont(renewedFont(editorFont)).familyName() == nativeFamily,
-                "A native editor must resolve the private reading face instead of a fallback");
-        require(!kobalt::reader::registerEditorFont(editorFont),
+        QLineEdit editor;
+        prepareNativeEditor(&editor);
+        editor.setFont(editorFont);
+        editor.setText(QStringLiteral("Reading"));
+        editor.grab();
+        require(QRawFont::fromFont(editor.font()).familyName() == nativeFamily,
+                "Showing a native editor must load its selected private face");
+        require(!kobalt::ui::registerEditorFont(editorFont),
                 "Reopening the editor must not register its face again");
         PagedText preview;
         preview.resize(500, 150);

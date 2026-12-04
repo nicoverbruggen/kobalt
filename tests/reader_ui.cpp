@@ -52,7 +52,6 @@
 #include "engine/blaze/adapter/engine_document.h"
 #include <QApplication>
 #include <QtGui/private/qeventpoint_p.h>
-#include <QFontDatabase>
 #include <QLocale>
 #include <QScopeGuard>
 #include <QDir>
@@ -6043,9 +6042,6 @@ int main(int argc, char **argv)
     auto &assets = test::readerAssets();
     if (!assets.available() || !ui::initializeInterfaceFonts(assets))
         return 2;
-    for (const auto &path : bundledFontFiles(assets))
-        if (QFontDatabase::addApplicationFont(path) < 0)
-            return 2;
     ui::setDensity(300);
     app.setFont(ui::interfaceFont());
     ReaderUiTests tests;

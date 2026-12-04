@@ -14,7 +14,6 @@
 #include "support/diagnostics.h"
 #include <QApplication>
 #include <QFileOpenEvent>
-#include <QFontDatabase>
 #include <QScreen>
 #include <QStandardPaths>
 #include <QDir>
@@ -80,11 +79,6 @@ int main(int argc, char **argv)
         qCritical() << "Kobalt bundled assets are unavailable";
         return 2;
     }
-    for (const auto &file : bundledFontFiles(assets))
-        if (QFontDatabase::addApplicationFont(file) < 0) {
-            qCritical() << "Cannot register font" << file;
-            return 2;
-        }
     readingPpi.store(300);
     ui::setDensity(300);
     app.setFont(ui::interfaceFont());

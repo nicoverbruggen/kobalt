@@ -30,7 +30,6 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
-#include <QFontDatabase>
 #include <QPushButton>
 #include <QSettings>
 #include "app/library/library_view.h"
@@ -620,11 +619,6 @@ int main(int argc, char **argv)
         qCritical() << "Kobalt bundled assets are unavailable";
         return 2;
     }
-    for (const auto &file : bundledFontFiles(*assets))
-        if (QFontDatabase::addApplicationFont(file) < 0) {
-            qCritical() << "Cannot register font" << file;
-            return 2;
-        }
     const auto physicalPpi = android::screenDensity();
     readingPpi.store(physicalPpi);
     ui::setDensity(physicalPpi);

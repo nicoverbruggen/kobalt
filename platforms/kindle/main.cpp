@@ -20,7 +20,6 @@
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
-#include <QFontDatabase>
 #include <QKeyEvent>
 #include <QWindow>
 #include <QScreen>
@@ -180,12 +179,6 @@ int main(int argc, char **argv)
     if (!assets.available() || !ui::initializeInterfaceFonts(assets)) {
         qCritical() << "Kobalt bundled assets are unavailable" << assets.root();
         return 2;
-    }
-    for (const auto &file : bundledFontFiles(assets)) {
-        if (QFontDatabase::addApplicationFont(file) < 0) {
-            qCritical() << "Cannot register font" << file;
-            return 2;
-        }
     }
     const auto *screen =
             app.platformName() == QStringLiteral("kindle") ? app.primaryScreen() : nullptr;

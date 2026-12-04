@@ -346,6 +346,19 @@ bool initializeInterfaceFonts(const AssetBundle &assets, bool *changed)
     return true;
 }
 
+// Reading-font previews stay private, outside Qt's font database. Load just
+// the edited face when a native editor needs it. The face stays registered
+// for the whole process: removing a font makes Qt rebuild its database on the
+// next text it draws, which made closing a book slow. Returns whether this
+// call added the face.
+bool registerEditorFont(const QFont &font)
+{
+    if (QRawFont::fromFont(ui::renewedFont(font)).familyName() == font.family())
+        return false;
+    const auto bytes = ui::nativeEditorFontData(font);
+    return !bytes.isEmpty() && QFontDatabase::addApplicationFontFromData(bytes) >= 0;
+}
+
 namespace {
 class EditorFallbacks : public QObject
 {
@@ -367,8 +380,9 @@ public:
             && generation == current.fallbackGeneration)
             return false;
         preparing = true;
-        const auto primary = QRawFont::fromFont(font);
-        bool added = false;
+        bool added = (font != previousFont || generation != current.fallbackGeneration)
+                && registerEditorFont(font);
+        const auto primary = QRawFont::fromFont(added ? renewedFont(font) : font);
         for (const auto character : text.toUcs4()) {
             if (primary.isValid() && primary.supportsCharacter(character))
                 continue;

@@ -24520,7 +24520,11 @@ private slots:
                 QCOMPARE(key->font().family(), family);
             }
             QVERIFY(capture(fixture, name + "-mono-300ppi", view));
-            QVERIFY(QFontDatabase::families().contains(QStringLiteral("Libron")));
+            const int libron = QFontDatabase::addApplicationFont(
+                    assets->file(QStringLiteral("fonts/ebook-core/Libron-Regular.ttf")));
+            QVERIFY(libron >= 0);
+            const auto removeLibron =
+                    qScopeGuard([libron] { QFontDatabase::removeApplicationFont(libron); });
             for (auto it = originalStyles.begin(); it != originalStyles.end(); ++it) {
                 ui::readerStyle(
                         it.key(),
@@ -26670,12 +26674,6 @@ int main(int argc, char **argv)
         || !ui::initializeInterfaceFonts(bundle)) {
         qCritical() << "Cannot prepare the test book or runtime assets.";
         return 2;
-    }
-    for (const auto &path : bundledFontFiles(bundle)) {
-        if (QFontDatabase::addApplicationFont(path) < 0) {
-            qCritical() << "Cannot register bundled font:" << path;
-            return 2;
-        }
     }
     readingPpi.store(300);
     ui::setDensity(300);

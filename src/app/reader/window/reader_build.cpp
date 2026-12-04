@@ -20,7 +20,6 @@
 #include "ui/style/styles.h"
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
-#include "app/reader/window/font_registration.h"
 #include "platform/api/display_refresh.h"
 #include "support/diagnostics.h"
 #include "ui/style/metrics.h"
@@ -534,7 +533,7 @@ void Reader::buildReadingPage()
     readerStyle(page, "font-family:@header-footer-font@;");
     dictionaryPanel = new kobalt::DictionaryPanel(this, services.keyboard);
     dictionaryPanel->cardSizeChanged = [this](bool expanded) { rememberReadingCardSize(expanded); };
-    dictionaryPanel->prepareEditorFont = [](const QFont &font) { registerEditorFont(font); };
+    dictionaryPanel->prepareEditorFont = [](const QFont &font) { ui::registerEditorFont(font); };
     dictionaryPanel->setDefinitionFont(settingsDictionaryFontFace, settingsDictionaryFontSize);
     dictionaryPanel->setDefinitionAlignment(
             appearance::dictionaryTextAlignment(settingsDictionaryAlignment));

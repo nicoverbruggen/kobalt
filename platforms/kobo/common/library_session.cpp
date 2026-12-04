@@ -99,7 +99,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     layout->addWidget(stack, 1);
     const auto hostServices = services();
     start = new standalone::StartScreen(hostServices.presentation, store, hostServices.textScale,
-                                        stack, this->root);
+                                        stack, this->root, QGraphicsItem::NoCache);
     start->setLibraryExitAction([this] { finish([this] { emit exited(); }); });
     start->setCoverBeforeFirstPaint(true);
     start->setKeyboardFactory(hostServices.keyboard);

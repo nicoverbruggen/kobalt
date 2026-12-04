@@ -22,14 +22,13 @@
 #include "support/qt_compat.h"
 
 namespace kobalt::standalone {
-// Qt caches each damaged rectangle, but its default proxy paints their bounding
-// rectangle. Pass the cache's clip region to QWidget to keep the work local.
+// Pass the painter's clip region to QWidget so separate damaged rectangles stay separate.
 class RegionProxy final : public QGraphicsProxyWidget
 {
 public:
-    explicit RegionProxy(bool nativePixels = false) : nativePixels(nativePixels)
+    RegionProxy(bool nativePixels, CacheMode mode) : nativePixels(nativePixels)
     {
-        setCacheMode(QGraphicsItem::DeviceCoordinateCache);
+        setCacheMode(mode);
     }
 
     void setNativePixels(bool value)
@@ -37,10 +36,7 @@ public:
         if (nativePixels == value)
             return;
         nativePixels = value;
-        pixels = {};
-        setCacheMode(QGraphicsItem::NoCache);
-        setCacheMode(QGraphicsItem::DeviceCoordinateCache);
-        update();
+        resetRaster();
     }
 
     void setRasterScale(qreal value)
@@ -49,10 +45,7 @@ public:
         if (rasterScale == value)
             return;
         rasterScale = value;
-        pixels = {};
-        setCacheMode(QGraphicsItem::NoCache);
-        setCacheMode(QGraphicsItem::DeviceCoordinateCache);
-        update();
+        resetRaster();
     }
 
     QSize rasterSize() const { return pixels.size(); }
@@ -78,7 +71,7 @@ public:
             return;
         }
         // Keep the source layout fixed while choosing the preview's raster resolution.
-        // This buffer is at most 64 MiB. The scene owns its separate display cache.
+        // This buffer is at most 64 MiB and is independent of the proxy cache.
         constexpr qreal maximumPixels = 16 * 1024 * 1024;
         const QSize screen = widget()->size();
         if (screen.isEmpty())
@@ -111,6 +104,17 @@ public:
     }
 
 private:
+    void resetRaster()
+    {
+        pixels = {};
+        const auto mode = cacheMode();
+        if (mode != NoCache) {
+            setCacheMode(NoCache);
+            setCacheMode(mode);
+        }
+        update();
+    }
+
     bool nativePixels;
     qreal rasterScale = 1;
     QImage pixels;
@@ -122,7 +126,9 @@ private:
 class WidgetCanvas : public QGraphicsView
 {
 public:
-    explicit WidgetCanvas(QWidget *parent) : QGraphicsView(parent)
+    explicit WidgetCanvas(QWidget *parent,
+                          QGraphicsItem::CacheMode cache = QGraphicsItem::DeviceCoordinateCache)
+        : QGraphicsView(parent), proxyCache(cache)
     {
         viewport()->setAttribute(Qt::WA_AcceptTouchEvents);
         setFrameShape(QFrame::NoFrame);
@@ -137,7 +143,7 @@ public:
     void setContent(QWidget *widget, bool nativePixels = false, qreal rasterScale = 1)
     {
         content = widget;
-        proxy = new RegionProxy(nativePixels);
+        proxy = new RegionProxy(nativePixels, proxyCache);
         proxy->setRasterScale(rasterScale);
         scene()->addItem(proxy);
         proxy->setWidget(widget);
@@ -297,6 +303,7 @@ protected:
     }
 
 private:
+    const QGraphicsItem::CacheMode proxyCache;
     QPointer<RegionProxy> proxy;
     QPointer<QWidget> target;
     bool nativeTouch = false;

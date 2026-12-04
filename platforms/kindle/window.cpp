@@ -93,11 +93,11 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     });
     qApp->installEventFilter(this);
     start = new standalone::StartScreen(readerServices(device).presentation, store, {}, stack,
-                                        libraryRoot);
+                                        libraryRoot, QGraphicsItem::NoCache);
     start->setLibraryExitAction([this] { close(); });
     start->setKeyboardFactory(readerServices(device).keyboard);
     start->applyLibraryTheme(controller.preferences(), controller.fontSources());
-    canvas = new standalone::WidgetCanvas(stack);
+    canvas = new standalone::WidgetCanvas(stack, QGraphicsItem::NoCache);
     canvas->setObjectName("kindleReaderCanvas");
     stack->addWidget(start);
     stack->addWidget(canvas);

@@ -2,6 +2,7 @@
 #include "platform/api/reader_update.h"
 #include "app/reader_interface.h"
 #include "platform/api/keyboard_controller.h"
+#include <QGraphicsItem>
 #include <QStackedWidget>
 #include <functional>
 
@@ -36,7 +37,8 @@ public:
     // standard. The library takes it when it is built and whenever it is shown.
     StartScreen(PresentationFactory presentation, library::Store &store,
                 std::function<qreal()> textScale = {}, QWidget *parent = nullptr,
-                QString fixedBookFolder = {});
+                QString fixedBookFolder = {},
+                QGraphicsItem::CacheMode proxyCache = QGraphicsItem::DeviceCoordinateCache);
     ~StartScreen() override;
     void showOpening(const QString &bookKey = {}, bool showCover = true);
 
@@ -115,6 +117,7 @@ private:
     library::LibraryView *view = nullptr;
     std::function<qreal()> textScale;
     const QString fixedBookFolder;
+    const QGraphicsItem::CacheMode proxyCache;
     KeyboardFactory keyboard;
     std::function<void()> libraryExitAction, disableStandaloneMode;
     CheckForUpdate updateCheck;

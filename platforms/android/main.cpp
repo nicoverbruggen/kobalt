@@ -91,7 +91,8 @@ public:
         layout->setContentsMargins(0, 0, 0, 0);
         const auto services = android::readerHostServices();
         colorSchemes = services.colorSchemes;
-        start = new standalone::StartScreen(services.presentation, store, services.textScale);
+        start = new standalone::StartScreen(services.presentation, store, services.textScale,
+                                            nullptr, {}, QGraphicsItem::NoCache);
         start->setUpdates(services.checkForUpdate);
         start->setLibrarySystemBarBorders(true);
         // A book picked while the library is shown joins it; see openBook.
@@ -135,7 +136,7 @@ public:
         start->setResourceFolders(android::resourceFolderLabels, android::chooseResourceFolder);
         applyLibraryTheme();
         layout->addWidget(start);
-        canvas = new standalone::WidgetCanvas(this);
+        canvas = new standalone::WidgetCanvas(this, QGraphicsItem::NoCache);
         layout->addWidget(canvas);
         new android::CanvasRefresh(canvas, android::refreshAvailable, submitRefresh);
         libraryRefresh = new android::CanvasRefresh(start->libraryCanvas(),
@@ -608,7 +609,8 @@ int main(int argc, char **argv)
                        .compare(QStringLiteral("ONYX"), Qt::CaseInsensitive)
                 == 0;
     };
-    qputenv("QT_ANDROID_SURFACE_CONTAINER_TYPE", onyx("MANUFACTURER") || onyx("BRAND") ? "0" : "1");
+    const bool boox = onyx("MANUFACTURER") || onyx("BRAND");
+    qputenv("QT_ANDROID_SURFACE_CONTAINER_TYPE", boox ? "0" : "1");
     QApplication app(argc, argv);
     app.setApplicationName("Kobalt");
     app.setOrganizationName("Kobalt");

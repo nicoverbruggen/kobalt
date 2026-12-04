@@ -2301,7 +2301,8 @@ private slots:
         window.setWindowFlag(Qt::ExpandedClientAreaHint);
         auto *layout = new QStackedLayout(&window);
         layout->setContentsMargins(0, 0, 0, 0);
-        auto *start = new standalone::StartScreen(test::makeHostPresentation, store);
+        auto *start = new standalone::StartScreen(test::makeHostPresentation, store, {}, nullptr,
+                                                  {}, QGraphicsItem::NoCache);
         start->setDark(dark);
         start->setLibrarySystemBarBorders(true);
         layout->addWidget(start);
@@ -2310,6 +2311,10 @@ private slots:
         window.resize(1680, 1264);
         auto *canvas = start->libraryCanvas();
         auto *view = start->library();
+        QCOMPARE(view->graphicsProxyWidget()->cacheMode(), QGraphicsItem::NoCache);
+        canvas->setRasterScale(.5);
+        canvas->setRasterScale(1);
+        QCOMPARE(view->graphicsProxyWidget()->cacheMode(), QGraphicsItem::NoCache);
         for (const auto pixels :
              { QSize(1264, 1680), QSize(1680, 1264), QSize(1264, 1680), QSize(600, 400) }) {
             const int side = pixels.width() > pixels.height() ? 84 : 0;
@@ -2387,6 +2392,8 @@ private slots:
         QCOMPARE(window.size(), previous);
         start->showOpening();
         QVERIFY(!canvas->isVisible());
+        QCOMPARE(start->openingCanvas()->scene()->items().last()->cacheMode(),
+                 QGraphicsItem::NoCache);
         start->showLibrary();
         QVERIFY(canvas->isVisible());
         start->setLibrarySystemBarBorders(false);
@@ -2408,7 +2415,8 @@ private slots:
         bool targetAvailable = true;
         int rejected = 0;
         QVector<android::RefreshFrame> frames;
-        standalone::StartScreen start(test::makeHostPresentation, store);
+        standalone::StartScreen start(test::makeHostPresentation, store, {}, nullptr, {},
+                                      QGraphicsItem::NoCache);
         start.setDark(dark);
         start.resize(600, 800);
         auto attach = [&](standalone::WidgetCanvas *canvas) {
@@ -2577,7 +2585,8 @@ private slots:
         auto palette = reader->palette();
         palette.setColor(QPalette::Window, QColor(80, 90, 100));
         reader->setPalette(palette);
-        auto *start = new standalone::StartScreen(test::makeHostPresentation, store);
+        auto *start = new standalone::StartScreen(test::makeHostPresentation, store, {}, nullptr,
+                                                  {}, QGraphicsItem::NoCache);
         start->setDark(dark);
         layout->addWidget(reader);
         layout->addWidget(start);

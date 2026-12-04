@@ -24,12 +24,14 @@
 
 namespace kobalt::standalone {
 StartScreen::StartScreen(PresentationFactory presentation, library::Store &store,
-                         std::function<qreal()> textScale, QWidget *parent, QString fixedBookFolder)
+                         std::function<qreal()> textScale, QWidget *parent, QString fixedBookFolder,
+                         QGraphicsItem::CacheMode proxyCache)
     : QStackedWidget(parent),
       presentation(std::move(presentation)),
       store(store),
       textScale(std::move(textScale)),
-      fixedBookFolder(std::move(fixedBookFolder))
+      fixedBookFolder(std::move(fixedBookFolder)),
+      proxyCache(proxyCache)
 {
     setObjectName("androidStart");
     qApp->installEventFilter(this);
@@ -48,7 +50,7 @@ void StartScreen::buildLibrary()
     // The library uses the reader's controls, which are sized in device
     // pixels. Its canvas maps them onto this logical-pixel window.
     if (!canvas) {
-        canvas = new WidgetCanvas(this);
+        canvas = new WidgetCanvas(this, proxyCache);
         canvas->setObjectName("androidLibraryCanvas");
         canvas->setStyleSheet("QGraphicsView{border:0;}");
         canvas->viewportResized = [this] { fitLibrary(); };
@@ -429,7 +431,7 @@ void StartScreen::showOpening(const QString &bookKey, bool showCover)
 void StartScreen::showOpeningView(std::unique_ptr<ReaderOpeningView> view, QWidget *content)
 {
     opening = std::move(view);
-    openingSurface = new WidgetCanvas(this);
+    openingSurface = new WidgetCanvas(this, proxyCache);
     openingSurface->setObjectName("androidOpeningCanvas");
     content->layout()->addWidget(opening->window());
     openingSurface->setContent(content);

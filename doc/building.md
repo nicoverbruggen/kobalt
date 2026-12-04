@@ -189,22 +189,25 @@ The APK is `build/android-HOST/android-build/build/outputs/apk/debug/android-bui
 
 ## Kindle
 
-Kobalt for Kindle is a standalone reader for recent jailbroken Kindles. Its display adapter supports MediaTek, Rex and Zelda controllers. It uses touch input and stock power and light services. Run it from the Kindle Library with its scriptlet or through an extension launcher such as KUALA. The launcher returns to the stock interface when Kobalt exits.
+Kobalt for Kindle is a standalone reader for recent jailbroken Kindles. Its display adapter supports MediaTek, Wario, Rex and Zelda controllers. It uses touch input and stock power and light services. Run it from the Kindle Library with its scriptlet or through an extension launcher such as KUALA. The launcher returns to the stock interface when Kobalt exits.
 
-The launcher pins the kobuild `kindle-v0.6.0` SDK by digest. It provides Qt 6.8.3 and an ARM hard-float toolchain for glibc 2.20. The image runs as Linux amd64 and needs emulation on ARM64 hosts. From the Kobalt root, pull the image and build:
+The hard-float build pins the kobuild `kindle-v0.6.0` SDK by digest. It provides Qt 6.8.3 and an ARM hard-float toolchain for glibc 2.20. The image runs as Linux amd64 and needs emulation on ARM64 hosts. Build the local soft-float SDK with `./build.sh kindle-softfp` in kobuild. Then run these commands from the Kobalt root:
 
 ```sh
 docker pull --platform linux/amd64 "$(sh platforms/sdk-image.sh kindle)"
 bash platforms/kindle/build.sh
 bash platforms/kindle/sdk/prepare-runtime.sh
+KOBALT_KINDLE_TARGET=kindle-softfp bash platforms/kindle/sdk/prepare-runtime.sh
 bash platforms/kindle/verify-package.sh
 ```
 
-The launcher uses the [shared dependency cache](#dependency-cache) and writes `build/kindle/Kobalt-Kindle-experimental.zip` and its `.sha256` checksum. The ZIP includes [installation instructions](kindle-install.md) and `Kobalt-build.json` with the compiled source revision, modified flag and executable checksum. `platforms/kindle/archive.cmake` selects runtime files from the incremental installation, excludes user profiles, logs and asset-verification caches, and rejects symlinks. Entry order and modification times are fixed, but libarchive also records creation and access times, so regenerated ZIP checksums can differ. Neither archive bytes nor compiler output are guaranteed to match across runs. To regenerate only the ZIP after a successful build, run `cmake -DBUILD="$PWD/build/kindle" -P platforms/kindle/archive.cmake` from the repository root.
+The launcher uses the [shared dependency cache](#dependency-cache) and writes `build/kindle/Kobalt-Kindle-experimental.zip` and its `.sha256` checksum. The ZIP includes [installation instructions](kindle-install.md) and `Kobalt-build.json` with the compiled source revision, modified flag and a checksum for each executable. `platforms/kindle/archive.cmake` selects runtime files from the incremental installation, excludes user profiles, logs and asset-verification caches, and rejects symlinks. Entry order and modification times are fixed, but libarchive also records creation and access times, so regenerated ZIP checksums can differ. Neither archive bytes nor compiler output are guaranteed to match across runs. To regenerate only the ZIP after a successful build, run `cmake -DBUILD="$PWD/build/kindle" -P platforms/kindle/archive.cmake` from the repository root.
 
-Set `KOBALT_KINDLE_SDK_IMAGE` to test another prepared image. Runtime preparation extracts the stock libraries from checksum-pinned PW5 firmware. Verification checks the ARM ABI and dependency closure, then runs the packaged reader against those libraries in a native-architecture QEMU userspace container. A generated archive is not a verified release. Run package verification and record the result before sharing it.
+Set `KOBALT_KINDLE_SDK_IMAGE` or `KOBALT_KINDLE_SOFTFP_SDK_IMAGE` to override the hard-float or soft-float SDK image. Runtime preparation extracts the stock libraries from checksum-pinned PW5 and PW3 firmware. Verification checks the ARM ABI and dependency closure, then runs the packaged reader against those libraries in a native-architecture QEMU userspace container. A generated archive is not a verified release. Run package verification and record the result before sharing it.
 
 Follow the [installation instructions](kindle-install.md) for a supervised device test. The model code selects the display adapter and density. Before stopping stock services, the launcher checks the ARM dependency loader, framebuffer layout and multitouch capabilities. See the [list of experimentally supported Kindles](kindle-compatibility.md).
+
+The build compiles both runtimes and writes one ZIP. The soft-float build uses `localhost/kobuild:kindle-softfp`. Each runtime includes its reader, power bridge, libraries and Qt plugins. Both use the same assets, launcher and reading profile. The verifier extracts the same ZIP for both stock firmware tests.
 
 For a headless host check, run the following from `platforms/kindle/`. See [Kindle validation](validation.md#kindle) for coverage.
 

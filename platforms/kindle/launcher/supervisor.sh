@@ -3,7 +3,8 @@
 set -u
 APP_DIR=$1
 RUN_DIR=$2
-shift 2
+runtime=$3
+shift 3
 framework_stopped=no
 pillow_disabled=no
 window_held=no
@@ -217,6 +218,14 @@ case "$state" in
     *) echo "Refusing to launch: lab126_gui is not running: $state" >&2; exit 1 ;;
 esac
 
+# lab126_gui can report running while its framework job is still starting.
+# Stopping it at that point can leave both jobs waiting on each other.
+case "$(status framework 2>/dev/null)" in
+    *'/starting'*|*'/pre-start'*|*'/post-start'*|*'/stopping'*|*'/pre-stop'*|*'/post-stop'*)
+        echo 'Wait for Kindle Home to finish starting before opening Kobalt.' >&2
+        exit 1 ;;
+esac
+
 if has_screensaver; then
     screensaver_loaded=yes
 else
@@ -291,14 +300,14 @@ record_handoff 'Launching Kobalt.'
 # Stock recovery commands must keep their original library environment even
 # when the app cannot execute or its bundled libraries cannot be mapped.
 QT_QPA_PLATFORM=kindle \
-QT_QPA_PLATFORM_PLUGIN_PATH="$APP_DIR/plugins/platforms" \
-QT_PLUGIN_PATH="$APP_DIR/plugins" \
+QT_QPA_PLATFORM_PLUGIN_PATH="$runtime/plugins/platforms" \
+QT_PLUGIN_PATH="$runtime/plugins" \
 QT_QPA_FONTDIR="$APP_DIR/assets/fonts" \
-LD_LIBRARY_PATH="$APP_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+LD_LIBRARY_PATH="$runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 KOBALT_KINDLE_HOME="$APP_DIR" \
 KOBALT_KINDLE_RUN_DIR="$RUN_DIR" \
 KOBALT_KINDLE_POWER_BRIDGE="$RUN_DIR/power-bridge" \
-"$APP_DIR/bin/kobalt" --assets "$APP_DIR/assets" "$@" &
+"$runtime/bin/kobalt" --assets "$APP_DIR/assets" "$@" &
 child=$!
 wait "$child"
 exit_status=$?

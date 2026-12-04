@@ -186,7 +186,7 @@ DiagnosticSystem processDiagnosticSystem(DescriptorName name)
     DiagnosticSystem system;
     system.sample = processSample;
     system.descriptors = [name = std::move(name)] { return descriptorSample(name); };
-#ifdef __linux__
+#if defined(__linux__) && defined(CLOCK_BOOTTIME)
     system.bootMilliseconds = [] {
         timespec boot{};
         return clock_gettime(CLOCK_BOOTTIME, &boot) == 0

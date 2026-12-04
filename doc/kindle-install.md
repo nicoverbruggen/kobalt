@@ -5,12 +5,17 @@ This is an experimental reader for jailbroken Kindles. Keep a backup of your boo
 ## Experimentally supported Kindles
 
 - Kindle Basic (2019, 2022 and 2024)
+- Kindle Paperwhite 3 (7th generation), firmware 5.16.2.1.1
 - Kindle Paperwhite 4 (10th generation)
 - Kindle Paperwhite 5 (11th generation), including Signature Edition
 - Kindle Paperwhite 6 (12th generation), including Signature Edition
+- Kindle Oasis 2 (9th generation), firmware 5.16.2.1.1
 - Kindle Oasis 3 (10th generation)
 - Kindle Scribe (2022 and 2024)
-- Kindle Colorsoft (2024), model code `3H9`
+- Kindle Scribe 3 and Kindle Scribe Colorsoft (finger-touch reading)
+- Kindle Colorsoft (first generation), standard and Signature Edition
+
+Use `Kobalt-Kindle-experimental.zip` for every Kindle in this list. Copy both runtime folders. The launcher selects the matching runtime automatically.
 
 ## Before installation
 
@@ -27,7 +32,7 @@ Use the current [Kindle Modding guide](https://kindlemodding.org/) for jailbreak
 1. Exit any running Kobalt or KOReader session and wait for Kindle Home.
 2. Connect the Kindle for USB file transfer. If USB networking is enabled, switch to USB storage mode using your jailbreak's tools.
 3. Extract the ZIP on your computer. Copy the `kobalt` folder and the contents of `extensions` to the top level of the Kindle USB storage. Merge `extensions` with the existing folder. Do not replace or delete other launchers' folders.
-4. Confirm that `kobalt/bin/kobalt` and `extensions/kobalt/menu.json` are on the device. They must not be inside an extra ZIP-named folder. `INSTALL.md` and `Kobalt-build.json` are reference files and do not need to be copied.
+4. Confirm that `kobalt/runtime/kindle-armhf/bin/kobalt`, `kobalt/runtime/kindle-softfp/bin/kobalt` and `extensions/kobalt/menu.json` are on the device. They must not be inside an extra ZIP-named folder. `INSTALL.md` and `Kobalt-build.json` are reference files and do not need to be copied.
 5. Copy `documents/Kobalt.sh` from the ZIP into your Kindle’s `documents` folder. Put any DRM-free EPUBs you want to read in that folder too.
 6. Eject the Kindle safely. Tap **Kobalt** in the Kindle Library. If your setup uses KUALA, open it and select **Start Kobalt experimental**. The Kobalt Library should appear.
 

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+source "$root/platforms/kindle/target.sh"
 
 glibc_compatible() {
     [[ "$1" =~ ^[0-9]+(\.[0-9]+)+$ ]] || return 1
@@ -15,7 +17,7 @@ glibc_compatible() {
 
 glibc_library() {
     case "$1" in
-        libc.so.6|libm.so.6|libdl.so.2|libpthread.so.0|librt.so.1|libutil.so.1|libresolv.so.2|libnsl.so.1|libanl.so.1|libcrypt.so.1|ld-linux-armhf.so.3) return 0 ;;
+        libc.so.6|libm.so.6|libdl.so.2|libpthread.so.0|librt.so.1|libutil.so.1|libresolv.so.2|libnsl.so.1|libanl.so.1|libcrypt.so.1|${interpreter##*/}) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -35,15 +37,25 @@ if [[ "${1:-}" == --self-test && $# == 1 ]]; then
     exit 0
 fi
 
-root=$(cd "$(dirname "$0")/../.." && pwd)
 export DOCKER_CONFIG=${DOCKER_CONFIG:-"$root/build/kindle-sdk/docker-config"}
 mkdir -p "$DOCKER_CONFIG"
+archive_name=Kobalt-Kindle-experimental.zip
 if [[ $# == 0 ]]; then
-    [[ -f "$root/build/kindle/package/kobalt/bin/kobalt" ]] || fail 'build/package the ARM app first'
+    output=$root/build/kindle
+    snapshot=$(mktemp -d "$output/verify-package.XXXXXX")
+    trap 'cmake "-DPATHS=$snapshot" -P "$root/platforms/cleanup.cmake"' EXIT
+    cp "$output/$archive_name" "$output/$archive_name.sha256" "$snapshot/"
+    for target in kindle kindle-softfp; do
+        KOBALT_KINDLE_TARGET=$target bash "$0" --runtime "$snapshot"
+    done
+    exit 0
+fi
+if [[ $# == 2 && $1 == --runtime ]]; then
+    [[ -f "$root/build/$target/package/kobalt/bin/kobalt" ]] || fail 'build/package the ARM app first'
     image=$(bash "$root/platforms/kindle/sdk/prepare-runtime-image.sh")
     exec docker run --rm --pull=never --init \
         --label kobalt.purpose=kindle-userspace-check \
-        -v "$root:/work" -v "$root/build/kindle-sdk:/fixture" \
+        -v "$2:/archive:ro" -v "$root:/work" -e KOBALT_KINDLE_TARGET="$target" -v "$root/build/$target-sdk:/fixture" \
         --workdir /work "$image" bash /work/platforms/kindle/verify-package.sh --inside
 fi
 [[ $# == 1 && "$1" == --inside && "$root" == /work ]] || {
@@ -51,16 +63,16 @@ fi
     exit 2
 }
 
-exec 9>/work/build/kindle/application.lock
+exec 9>/work/build/$target/application.lock
 flock -n 9 || fail 'the Kindle output is already in use'
 exec 8>/fixture/firmware-runtime.lock
 flock -n 8 || fail 'the stock runtime fixture is being prepared'
-archive=/work/build/kindle/Kobalt-Kindle-experimental.zip
+archive=/archive/$archive_name
 [[ -f "$archive" && -f "$archive.sha256" ]] || fail 'generate the experimental ZIP first'
-(cd /work/build/kindle && sha256sum --check --status Kobalt-Kindle-experimental.zip.sha256) \
+(cd /archive && sha256sum --check --status "$archive_name.sha256") \
     || fail 'experimental ZIP checksum mismatch'
-mkdir -p /work/build/kindle/test-tmp
-profile=$(mktemp -d /work/build/kindle/test-tmp/arm-smoke.XXXXXX)
+mkdir -p /work/build/$target/test-tmp
+profile=$(mktemp -d /work/build/$target/test-tmp/arm-smoke.XXXXXX)
 cleanup() { cmake "-DPATHS=$profile" -P /work/platforms/cleanup.cmake; }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -69,12 +81,13 @@ mkdir -p "$profile/package"
 (cd "$profile/package" && cmake -E tar xf "$archive") || fail 'cannot extract experimental ZIP'
 [[ -s "$profile/package/INSTALL.md" && -s "$profile/package/Kobalt-build.json" ]] \
     || fail 'experimental instructions or provenance missing'
-app=$profile/package/kobalt
+bundle=$profile/package/kobalt
+app=$bundle/runtime/$runtime_abi
 sysroot=/fixture/firmware-runtime
 readelf=/usr/bin/readelf
 [[ -x "$readelf" ]] || fail 'SDK readelf missing'
 [[ -f "$sysroot/firmware.sha256" && $(cat "$sysroot/firmware.sha256") == \
-    64ddcbae52f0009b5d3f9974d93610db7f26a8787c895c55f413127af474b987 ]] \
+    "$firmware_sha" ]] \
     || fail 'prepare the stock runtime first: bash platforms/kindle/sdk/prepare-runtime.sh'
 (cd "$sysroot" && sha256sum --check --status files.sha256) || fail 'stock runtime checksum mismatch'
 for binary in "$app/bin/kobalt" "$app/plugins/platforms/libqkindle.so"; do
@@ -89,7 +102,7 @@ while IFS= read -r -d '' binary; do
     grep -Eq 'Class:[[:space:]]+ELF32' <<<"$header" || fail "not ELF32: $binary"
     grep -Eq 'Machine:[[:space:]]+ARM[[:space:]]*$' <<<"$header" || fail "not ARM: $binary"
     grep -Eq 'Data:.*little endian' <<<"$header" || fail "not little endian: $binary"
-    grep -q 'hard-float ABI' <<<"$header" || fail "not hard-float ABI: $binary"
+    grep -q "$abi ABI" <<<"$header" || fail "unexpected float ABI: $binary"
     dynamic=$("$readelf" --dynamic --wide "$binary")
     while IFS= read -r needed; do
         [[ -n "$needed" ]] || continue
@@ -108,32 +121,32 @@ while IFS= read -r -d '' binary; do
 done < <(find "$app/bin" "$app/lib" "$app/plugins" -type f -print0)
 
 program_headers=$("$readelf" --program-headers --wide "$app/bin/kobalt")
-grep -Fq '[Requesting program interpreter: /lib/ld-linux-armhf.so.3]' <<<"$program_headers" \
+grep -Fq "[Requesting program interpreter: $interpreter]" <<<"$program_headers" \
     || fail 'unexpected executable interpreter'
-echo "ARM ELF audit passed: $count objects, dependency closure, hard-float ABI, GLIBC <= 2.20."
-bash /work/platforms/kindle/power-bridge-test.sh /work/build/kindle/test-tmp
+echo "ARM ELF audit passed: $count objects, dependency closure, $abi ABI, GLIBC <= 2.20."
+bash /work/platforms/kindle/power-bridge-test.sh /work/build/$target/test-tmp
 
 # The SDK offscreen plugin uses the same FreeType database as the device QPA.
 # qemu-user executes ARM userspace; it does not emulate a Kindle kernel or EPDC.
-[[ -f /work/build/kindle/sdk-platforms/libqoffscreen.so ]] || fail 'matching SDK offscreen plugin missing; rebuild the application'
+[[ -f /work/build/$target/sdk-platforms/libqoffscreen.so ]] || fail 'matching SDK offscreen plugin missing; rebuild the application'
 mkdir -p "$profile/tmp" "$profile/runtime"
 chmod 700 "$profile/runtime"
-log=/work/build/kindle/arm-smoke.log
+log=/work/build/$target/arm-smoke.log
 result=0
 ulimit -c 0
-timeout --signal=TERM --kill-after=10s 180s qemu-arm -cpu cortex-a7 -L "$sysroot" \
+timeout --signal=TERM --kill-after=10s 180s qemu-arm -cpu "$cpu" -L "$sysroot" \
     -E "LD_LIBRARY_PATH=$app/lib" \
     -E QT_QPA_PLATFORM=offscreen \
-    -E QT_QPA_PLATFORM_PLUGIN_PATH=/work/build/kindle/sdk-platforms \
+    -E QT_QPA_PLATFORM_PLUGIN_PATH=/work/build/$target/sdk-platforms \
     -E "QT_PLUGIN_PATH=$app/plugins" \
-    -E "QT_QPA_FONTDIR=$app/assets/fonts" \
+    -E "QT_QPA_FONTDIR=$bundle/assets/fonts" \
     -E "TMPDIR=$profile/tmp" \
     -E "XDG_RUNTIME_DIR=$profile/runtime" \
-    "$app/bin/kobalt" --assets "$app/assets" \
+    "$app/bin/kobalt" --assets "$bundle/assets" \
     --smoke-test --profile "$profile/data" --library /work/tests/fixtures \
     --book /work/tests/fixtures/trevelyans-type-tester.kepub.epub >"$log" 2>&1 || result=$?
 cat "$log"
-[[ "$result" == 0 ]] || fail "ARM userspace smoke exited $result; see build/kindle/arm-smoke.log"
+[[ "$result" == 0 ]] || fail "ARM userspace smoke exited $result; see build/$target/arm-smoke.log"
 grep -q 'Kindle smoke passed:' "$log" || fail 'ARM app exited without the smoke completion marker'
 [[ -s "$profile/data/config/kobalt.sqlite" ]] || fail 'ARM smoke did not create its SQLite profile'
 echo 'ARM userspace smoke passed. This check does not exercise framebuffer, input, suspend or stock UI.'

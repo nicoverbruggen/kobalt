@@ -13,7 +13,7 @@ sleep 120 &
 KINDLE_TEST_WINDOW_PID=$!
 export KINDLE_TEST_WINDOW_PID KINDLE_TEST_VOLUME_PID
 trap 'kill -CONT "$KINDLE_TEST_WINDOW_PID"; kill -TERM "$KINDLE_TEST_WINDOW_PID"; wait "$KINDLE_TEST_WINDOW_PID" 2>/dev/null || :; kill -CONT "$KINDLE_TEST_VOLUME_PID" 2>/dev/null || :; kill -TERM "$KINDLE_TEST_VOLUME_PID" 2>/dev/null || :; wait "$KINDLE_TEST_VOLUME_PID" 2>/dev/null || :; rm -rf "$TEST_DIR"' EXIT HUP INT TERM
-mkdir -p "$TEST_DIR/tools" "$TEST_DIR/app/bin" "$TEST_DIR/app/logs"
+mkdir -p "$TEST_DIR/tools" "$TEST_DIR/app/runtime/kindle-armhf/bin" "$TEST_DIR/app/logs"
 export KINDLE_TEST_ROOT="$TEST_DIR"
 storage_check=$(dirname "$SUPERVISOR")/check-storage.sh
 printf 'root / ext4 rw 0 0\nfsp /mnt/us fuse.fsp rw,noexec 0 0\n' >"$TEST_DIR/mounts"
@@ -33,6 +33,7 @@ fi
 cat >"$TEST_DIR/tools/status" <<'EOF'
 #!/bin/sh
 case "$1" in
+    framework) echo "framework ${KINDLE_TEST_FRAMEWORK:-start/running}" ;;
     volumd) echo "volumd start/running, process $KINDLE_TEST_VOLUME_PID" ;;
     kppmainapp)
         [ "${KINDLE_TEST_KPP:-yes}" = yes ] || exit 1
@@ -62,7 +63,7 @@ EOF
 cat >"$TEST_DIR/tools/start" <<'EOF'
 #!/bin/sh
 echo start >>"$KINDLE_TEST_ROOT/actions"
-case "${LD_LIBRARY_PATH:-}" in "$KINDLE_TEST_ROOT/app/lib"*)
+case "${LD_LIBRARY_PATH:-}" in "$KINDLE_TEST_ROOT/app/runtime/kindle-armhf/lib"*)
     echo 'Stock recovery inherited application libraries.' >&2
     exit 97
 esac
@@ -76,11 +77,11 @@ case "$1" in
 *) exit 1 ;;
 esac
 EOF
-cat >"$TEST_DIR/app/bin/kobalt" <<'EOF'
+cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt" <<'EOF'
 #!/bin/sh
 case "$(ps -o stat= -p "$KINDLE_TEST_VOLUME_PID")" in *T*) ;; *) exit 99 ;; esac
 [ "$(pwd)" = / ] || exit 98
-case "${LD_LIBRARY_PATH:-}" in "$KINDLE_TEST_ROOT/app/lib"*) ;; *) exit 96 ;; esac
+case "${LD_LIBRARY_PATH:-}" in "$KINDLE_TEST_ROOT/app/runtime/kindle-armhf/lib"*) ;; *) exit 96 ;; esac
 if [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" = colorsoft300 ]; then
     case "$(ps -o stat= -p "$KINDLE_TEST_WINDOW_PID")" in *T*) ;; *) exit 95 ;; esac
 fi
@@ -88,7 +89,7 @@ echo app >>"$KINDLE_TEST_ROOT/actions"
 mkdir "$KOBALT_KINDLE_RUN_DIR/waveform-abandoned"
 exit "${KINDLE_TEST_APP_EXIT:-0}"
 EOF
-chmod +x "$TEST_DIR/tools/status" "$TEST_DIR/tools/start" "$TEST_DIR/tools/stop" "$TEST_DIR/tools/usleep" "$TEST_DIR/app/bin/kobalt"
+chmod +x "$TEST_DIR/tools/status" "$TEST_DIR/tools/start" "$TEST_DIR/tools/stop" "$TEST_DIR/tools/usleep" "$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt"
 cat >"$TEST_DIR/tools/lipc-get-prop" <<'EOF'
 #!/bin/sh
 case "$4" in
@@ -138,6 +139,7 @@ cp "$SUPERVISOR" "$(dirname "$SUPERVISOR")/check-model.sh" "$TEST_DIR/app/launch
 printf '#!/bin/sh\nexit 0\n' >"$TEST_DIR/app/launcher/check-storage.sh"
 printf 'G000WL1234567890\n' >"$TEST_DIR/usid"
 sed -e "s|/proc/usid|$TEST_DIR/usid|" \
+    -e "s|/lib/ld-linux.so.3|$TEST_DIR/tools/soft-loader|g" \
     -e "s|/lib/ld-linux-armhf.so.3|$TEST_DIR/tools/arm-loader|g" \
     -e "s|/var/local/system/userpasswdenabled|$TEST_DIR/passcode|" \
     -e "s|/var/tmp/kobalt-kindle-prototype|$TEST_DIR/run|" \
@@ -148,19 +150,19 @@ echo Linux
 EOF
 cat >"$TEST_DIR/tools/arm-loader" <<'EOF'
 #!/bin/sh
-test "$1" = --list && test "$2" = "$KINDLE_TEST_ROOT/app/bin/kobalt" || exit 99
+test "$1" = --list && test "$2" = "$KINDLE_TEST_ROOT/app/runtime/kindle-armhf/bin/kobalt" || exit 99
 echo loader >>"$KINDLE_TEST_ROOT/actions"
 exit "${KINDLE_TEST_LOADER_EXIT:-0}"
 EOF
-cat >"$TEST_DIR/app/bin/kobalt-device-info" <<'EOF'
+cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt-device-info" <<'EOF'
 #!/bin/sh
 test "$1" = --preflight && test "$2" = zelda300 || exit 99
 echo probe >>"$KINDLE_TEST_ROOT/actions"
 exit 1
 EOF
-printf '#!/bin/sh\nexit 0\n' >"$TEST_DIR/app/bin/kobalt-power-bridge"
+printf '#!/bin/sh\nexit 0\n' >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt-power-bridge"
 chmod +x "$TEST_DIR/tools/uname" "$TEST_DIR/tools/arm-loader" \
-    "$TEST_DIR/app/bin/kobalt-device-info" "$TEST_DIR/app/bin/kobalt-power-bridge"
+    "$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt-device-info" "$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt-power-bridge"
 for loader_exit in 1 0; do
     : >"$TEST_DIR/actions"
     if KINDLE_TEST_LOADER_EXIT=$loader_exit sh "$TEST_DIR/app/launcher/launch.sh"; then
@@ -175,6 +177,21 @@ for loader_exit in 1 0; do
     fi
 done
 
+# Even when both loaders exist, a PW3 must select only the soft-float tree.
+cp -R "$TEST_DIR/app/runtime/kindle-armhf" "$TEST_DIR/app/runtime/kindle-softfp"
+sed 's/kindle-armhf/kindle-softfp/g' "$TEST_DIR/tools/arm-loader" >"$TEST_DIR/tools/soft-loader"
+sed 's/zelda300/wario300/g' "$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt-device-info" >"$TEST_DIR/app/runtime/kindle-softfp/bin/kobalt-device-info"
+chmod +x "$TEST_DIR/tools/soft-loader"
+printf 'G000G11234567890\n' >"$TEST_DIR/usid"
+: >"$TEST_DIR/actions"
+if sh "$TEST_DIR/app/launcher/launch.sh"; then exit 1; fi
+test "$(cat "$TEST_DIR/actions")" = "$(printf 'loader\nprobe')"
+chmod -x "$TEST_DIR/tools/soft-loader"
+: >"$TEST_DIR/actions"
+if sh "$TEST_DIR/app/launcher/launch.sh"; then exit 1; fi
+test ! -s "$TEST_DIR/actions"
+test ! -e "$TEST_DIR/run"
+
 run_case()
 {
     mkdir "$TEST_DIR/run"
@@ -184,10 +201,16 @@ run_case()
     : >"$TEST_DIR/home-waits"
     : >"$TEST_DIR/app/logs/launcher.log"
     result=0
-    sh "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" || result=$?
+    sh "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" "$TEST_DIR/app/runtime/kindle-armhf" || result=$?
     kill -0 "$KINDLE_TEST_VOLUME_PID"
     case "$(ps -o stat= -p "$KINDLE_TEST_VOLUME_PID")" in *T*) echo 'Volume daemon was not resumed.' >&2; exit 1 ;; esac
 }
+
+KINDLE_TEST_FRAMEWORK=start/starting run_case
+unset KINDLE_TEST_FRAMEWORK
+test "$result" = 1
+test ! -e "$TEST_DIR/run"
+test ! -s "$TEST_DIR/actions"
 
 # Colorsoft keeps the framework alive and returns Home even after a QPA abort.
 for app_exit in 0 134; do
@@ -213,7 +236,7 @@ mkdir "$TEST_DIR/run"
 cp "$SUPERVISOR" "$TEST_DIR/run/supervisor.sh"
 : >"$TEST_DIR/actions"
 result=0
-sh "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" || result=$?
+sh "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" "$TEST_DIR/app/runtime/kindle-armhf" || result=$?
 [ "$result" = 1 ] && [ ! -e "$TEST_DIR/run" ] && [ ! -s "$TEST_DIR/actions" ]
 case "$(ps -o stat= -p "$KINDLE_TEST_VOLUME_PID")" in *T*) ;; *) echo 'Another reader lost its volume guard.' >&2; exit 1 ;; esac
 kill -CONT "$KINDLE_TEST_VOLUME_PID"
@@ -268,11 +291,11 @@ rm -rf "$TEST_DIR/run"
 unset KOBALT_KINDLE_DISPLAY_PROFILE KOBALT_KINDLE_SCRIPTLET KINDLE_TEST_KPP_WAIT
 
 # Execution can still fail after preflight, for example after a mount change.
-chmod -x "$TEST_DIR/app/bin/kobalt"
+chmod -x "$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt"
 run_case
 [ "$result" = 126 ] && [ ! -e "$TEST_DIR/run" ]
 [ "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\nstart')" ]
-chmod +x "$TEST_DIR/app/bin/kobalt"
+chmod +x "$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt"
 export KINDLE_TEST_APP_EXIT=23
 run_case
 [ "$result" = 23 ] && [ ! -e "$TEST_DIR/run" ]
@@ -325,7 +348,7 @@ mkdir "$TEST_DIR/run"
 cp "$SUPERVISOR" "$TEST_DIR/run/supervisor.sh"
 : >"$TEST_DIR/actions"
 result=0
-sh "$TEST_DIR/interrupt-after-stop" "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" || result=$?
+sh "$TEST_DIR/interrupt-after-stop" "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" "$TEST_DIR/app/runtime/kindle-armhf" || result=$?
 [ "$result" = 143 ] && [ ! -e "$TEST_DIR/run" ] && [ ! -s "$TEST_DIR/actions" ]
 case "$(ps -o stat= -p "$KINDLE_TEST_VOLUME_PID")" in *T*) echo 'Interrupted STOP leaked volume ownership.' >&2; exit 1 ;; esac
 
@@ -345,7 +368,7 @@ cat >"$TEST_DIR/tools/status" <<'EOF'
 if [ "$1" = volumd ]; then echo "volumd start/running, process $KINDLE_TEST_VOLUME_PID"; exit 0; fi
 echo 'lab126_gui start/running, process 123'
 EOF
-cat >"$TEST_DIR/app/bin/kobalt" <<'EOF'
+cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt" <<'EOF'
 #!/bin/sh
 trap 'echo saved >>"$KINDLE_TEST_ROOT/actions"; exit 0' TERM
 if [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" = colorsoft300 ]; then
@@ -358,7 +381,7 @@ export KINDLE_TEST_START_FAIL=0
 mkdir "$TEST_DIR/run"
 cp "$SUPERVISOR" "$TEST_DIR/run/supervisor.sh"
 : >"$TEST_DIR/actions"
-sh "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" &
+sh "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" "$TEST_DIR/app/runtime/kindle-armhf" &
 supervisor_pid=$!
 attempt=0
 until [ "$(tail -n 1 "$TEST_DIR/actions")" = app ]; do
@@ -377,7 +400,7 @@ wait "$supervisor_pid" || result=$?
 [ "$result" = 143 ] && [ ! -e "$TEST_DIR/run" ]
 [ "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nsaved\nstart')" ]
 # A hung application cannot hold the stock UI and volume daemon forever.
-cat >"$TEST_DIR/app/bin/kobalt" <<'EOF'
+cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt" <<'EOF'
 #!/bin/sh
 trap '' TERM
 if [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" = colorsoft300 ]; then
@@ -389,7 +412,7 @@ EOF
 mkdir "$TEST_DIR/run"
 cp "$SUPERVISOR" "$TEST_DIR/run/supervisor.sh"
 : >"$TEST_DIR/actions"
-sh "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" &
+sh "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" "$TEST_DIR/app/runtime/kindle-armhf" &
 supervisor_pid=$!
 attempt=0
 until [ "$(tail -n 1 "$TEST_DIR/actions")" = app ]; do

@@ -5,12 +5,15 @@ The [experimental package](kindle-install.md) checks the model code, ARM loader,
 ## Experimentally supported devices
 
 - Kindle Basic (2019, 2022 and 2024)
+- Kindle Paperwhite 3 (7th generation), firmware 5.16.2.1.1
 - Kindle Paperwhite 4 (10th generation)
 - Kindle Paperwhite 5 (11th generation), including Signature Edition
 - Kindle Paperwhite 6 (12th generation), including Signature Edition
+- Kindle Oasis 2 (9th generation), firmware 5.16.2.1.1
 - Kindle Oasis 3 (10th generation)
 - Kindle Scribe (2022 and 2024)
-- Kindle Colorsoft (2024), model code `3H9`
+- Kindle Scribe 3 and Kindle Scribe Colorsoft (finger-touch reading)
+- Kindle Colorsoft (first generation), standard and Signature Edition
 
 ## Firmware observations
 
@@ -39,6 +42,10 @@ The following stock firmware probes were made in headless full-system emulators.
 | `3V0`, Scribe 2024 5.20.2 | ARM hard-float, glibc 2.35 | `hwtcon_v2` 1860 × 2480, gray8, 1872 bytes | Goodix slots, separate Wacom and stylus input, brightness and warmth. |
 | `3H9`, Colorsoft 5.20.2 | ARM hard-float, glibc 2.35 | `hwtcon_v2` 1272 × 1696, RGBX, 5088 bytes | FocalTech slots, brightness and warmth. The emulator bypasses the panel's CFA stage. |
 | `0WL`, Oasis 3 5.18.2.1.1 | ARM hard-float, glibc 2.20 | `mxc_epdc_fb` 1264 × 1680, gray8, 1280 bytes | Cypress slots advertised as 0–255, two GPIO page buttons, `bma_interrupt` orientation, brightness and warmth. |
+| `0G1`, PW3 5.16.2.1.1 | ARM soft-float, glibc 2.20 | `mxc_epdc_fb` 1072 × 1448, gray8, 1088 bytes | Cypress `cyttsp4_mt` advertises 11 slots but rejects `EVIOCGMTSLOTS` with `EINVAL`. Kobalt waits for both coordinates before sending a press. A 72-byte Wario GC16 request completed. |
+| `0SA`, Oasis 2 5.16.2.1.1 | ARM soft-float, glibc 2.20 | `mxc_epdc_fb` 1264 × 1680, gray8, 1280 bytes | Cypress `cyttsp5_mt` supports snapshots of all 256 slots. GPIO buttons and `bma_interrupt` report page and grip events. An 88-byte Zelda GC16 request completed. |
+| `4PG`, Scribe 3 5.20.2 | 32-bit ARM hard-float userspace on a 64-bit kernel | `hwtcon` 1986 × 2648, gray8, 2000 bytes | Finger touch and a separate Wacom digitizer. |
+| `4VX`, Scribe Colorsoft 5.20.2 | 32-bit ARM hard-float userspace on a 64-bit kernel | `hwtcon` 1986 × 2648, RGBX, 8000 bytes | Finger touch and a separate Wacom digitizer. |
 
 Amazon's Basic 2024 and PW6 headers both compile to a 96-byte MediaTek update, send ioctl `0x4060462e` and wait ioctl `0xc008462f`. The two stock drivers expose slot-based finger touch in the fixtures. [Basic 2024 source for 5.18.5.0.1](https://fireos-eink-src.s3.amazonaws.com/NQtSLjKKxZu9BkaupYoTVPBr1x/Kindle_src_5.18.5.0.1_4556790001.tar.gz), [PW6 source for 5.20.1](https://fireos-eink-src.s3.amazonaws.com/TSzz83PPBmmHdHBEu4bfJV056M/Kindle_src_5.20.1_4893900050.tar.gz).
 
@@ -46,7 +53,7 @@ Amazon's Oasis 3 kernel UAPI confirms the 88-byte Zelda request, submit ioctl `0
 
 The regular Kindle 2019 uses nominal 167 DPI and reports unknown physical dimensions. Its touch controller is `cyttsp5_mt` on `event2`. The 2022 fixture uses `goodix-ts` on `event1` and 300 DPI. Both report no warm light. The device diagnostic treats warmth as optional. Rex has no native swipe fields.
 
-Earlier full-system emulators ran the packaged reader on PW5, PW4 and the 2019 and 2022 Basic. Touch opened Type Tester, turned a page and returned through the Library's Exit Kobalt action to the stock framework. The PW5 and the 2019 Basic also produced a full-screen driver request after dismissing the reader menu. A PW5 swipe completed, but a later swipe timed out in the firmware's waveform pipeline and Kobalt exited through its display failure path. These checks do not establish repeated swipe reliability or panel behavior on hardware.
+Earlier full-system emulators ran the packaged reader on PW5, PW4 and the 2019 and 2022 Basic. Touch opened Type Tester, turned a page and returned through the Library's Exit Kobalt action to the stock framework. The PW5 and the 2019 Basic also produced a full-screen driver request after dismissing the reader menu. A PW5 swipe completed, but a later swipe timed out in the firmware's waveform pipeline and Kobalt exited through its display failure path. On a second PW5 run, AUTO timed out on the second turn and GLR16 timed out on the first. Kobalt disables animation with that specific synthetic PW5 waveform. With that guard, ZIP `f13d98de` completed two forward turns and one backward turn on the PW5 guest and returned to Home. Retail PW5 TL waveforms remain eligible. Repeated turns and panel quality still need a physical check.
 
 The 2019 Basic advertises packet touch even though its driver can answer an unadvertised slot query. Kobalt uses the advertised axis bitmap to choose the touch protocol. The launcher also accommodates firmware that rejects unloading an absent overlay or keeps reporting splash after accepting its unload. It waits for the screensaver module to disappear before the power bridge reports readiness.
 
@@ -78,7 +85,23 @@ For the Colorsoft Home checks, the emulator needed the original Amazon `framewor
 
 The Colorsoft launcher pauses the stock window manager and keeps the framework running. Its power bridge uses a separate LIPC name. The original bridge failed at startup with error 17 because the live framework owned `com.lab126.kaf`. On 5.20.2, ZIP `e76a12e4` rendered the test EPUB’s red, green and blue stripes with the original RGB values in the emulator. Its panel preview bypasses the physical color filter. A separate boot reproduced the earlier guest kernel panic during stock setup before Kobalt had launched. The underlying kernel or emulator defect remains undiagnosed.
 
-The build still needs supervised physical checks for the new families. Check physical Oasis grip startup, sleep and recovery, PW6 Signature light differences, Scribe pen and rotation, and Colorsoft CFA and stock UI recovery. The older ARM and keyboard-only families need their own firmware and input work.
+The build still needs supervised physical checks for the new families. Check physical Oasis grip startup, sleep and recovery, PW6 Signature light differences, Scribe pen and rotation, and Colorsoft CFA and stock UI recovery. The older ARM and keyboard-only families need their own firmware and input work. The non-touch Kindle 4 emulator (Tequila) requires a matching bootloader (`u-boot.bin`), kernel (`uImage`) and filesystem (`rootfs.img`). Kobalt currently requires multitouch during preflight. This port also needs navigation through the Library, reader and exit menu using only the device keys.
+
+On firmware 5.20.2, a first-generation Colorsoft emulator (`3H2`) opened Kobalt from the stock Library tile, opened Type Tester, turned pages and returned to Home by touch. The ZIP was built from `f8dd7b84` with local changes (SHA-256 prefix `0974a1e0`). The emulator used a synthetic waveform.
+
+The Scribe 3 and Scribe Colorsoft 5.20.2.0.1 kernel headers define the same 96-byte request and eight-byte completion marker as the older MediaTek interface. These models expose the controller as `hwtcon`. The V5 and first-generation Colorsoft drivers accept TL, JB and TEST waveform versions for swipes. Both Scribe guests opened an EPUB and turned pages by touch on 5.20.2 (ZIP `cc62e401`). With native animation enabled in test ZIP `afa956a5`, both guest kernels panicked in the display pipeline with an invalid LUT ID. These guests loaded synthetic V50 waveforms. Kobalt keeps native swipes disabled on both V5 Scribes. With this guard, both emulators opened Type Tester, turned a page by touch and returned to stock Home after normal exit (ZIP `d13a3ba7`, based on `f8dd7b84` with local changes). [Amazon Kindle source archives](https://fireos-eink-src.s3.amazonaws.com/sOWZpneAqEhkBzj4AMF7W8OvtS/index.html)
+
+The soft-float ZIP built from `f8dd7b84` with local changes passed its 25-object ELF audit and the EPUB save-and-reopen test against stock PW3 libraries. On PW3 (`0G1`, firmware 5.16.2.1.1), ZIP `aae9f2b2` opened Type Tester, turned forward and back by touch, slept and woke. The final ZIP (`97614fdc`) opened the EPUB and returned to stock Home. A second launch with an invalid touch device exited before stopping the framework. Its process ID stayed the same.
+
+On Oasis 2 (`0SA`, firmware 5.16.2.1.1), ZIP `97614fdc` opened Type Tester by touch. Both page buttons turned pages in each portrait grip. The opposite grip used an injected `bma_interrupt` event. Finger touch also turned a page in that grip. Stock powerd entered screenSaver and returned to active. Both older guests launched the packaged launcher from a shell on executable test storage. The initial Oasis fixture stalled during extraction. The clean firmware fixture and a second guest completed the reading test and returned to stock Home after normal exit.
+
+The universal ZIP (SHA-256 `3287382d480d9dff05c8acfd8cf67204363a8b25b38b70147078287cb2bda55c`, based on `f8dd7b84` with local changes) passed the package audit against both stock runtimes. PW3 (`0G1`, 5.16.2.1.1) and PW5 (`1PX`, 5.19.2) verified that same ZIP before extraction. Starting the packaged Library scriptlet from a shell selected `kindle-softfp` and `kindle-armhf` respectively. The running process and its mapped Qt libraries and display plugin came from the selected directory. Both emulators opened Type Tester, turned forward and back by touch and returned to stock Home with exit status 0. PW3 used an existing reading profile and PW5 used a fresh one.
+
+A second test used the same ZIP on fresh PW3 and PW5 emulators with shell integration installed. On both, tapping the Kobalt tile in the stock Library opened Kobalt with the expected runtime. Tapping the Type Tester EPUB opened its cover. A page tap advanced to the title page. Selecting Exit Kobalt returned to stock Kindle Home on both devices with exit status 0.
+
+The same universal ZIP ran on the Scribe Colorsoft emulator (`4VX`, 5.20.2). The test started the packaged launcher from a shell and opened the color test EPUB by touch. The captured page preserved all three source colors (`#E01030`, `#10C040` and `#2040E0`). A forward tap opened the text page. A backward tap restored each stripe with the same pixel count. Exit Kobalt returned to stock Home with status 0. This check covers the emulated display. Panel appearance and ghosting still require a physical Scribe Colorsoft.
+
+On a fresh `4VX` emulator with the same firmware and ZIP, the stock Library showed no Kobalt tile. The jb.sh 2.2.1 fixture deferred scriptlet registration to its system patch stage, then skipped that stage on this rootless configuration. The packaged scriptlet and color EPUB were present. Launching from the stock Library remains unverified on this model.
 
 ## Stock display helper fallback
 
@@ -92,7 +115,7 @@ This fallback is not implemented or enabled in the ZIP. The selected implementat
 
 ## Build and service compatibility
 
-The current SDK builds ARMv7-A/NEON hard-float binaries for glibc 2.20. The package supplies Qt 6.8, zlib, OpenSSL and the GCC runtime. The firmware supplies the hard-float loader and system C libraries. The power bridge loads the stock LIPC library at runtime. KOReader distinguishes newer hard-float firmware from older soft-float targets. Supporting a recent model on current firmware does not imply support on its original firmware. Inspect the loader, ELF attributes, dependency closure and CPU instructions for every proposed firmware target. A separate SDK belongs in kobuild, not in an application-side compiler workaround.
+The default SDK builds ARMv7-A/NEON hard-float binaries for glibc 2.20. The local soft-float SDK uses the ARM base calling convention for Paperwhite 3 and Oasis 2. Both can use floating-point instructions. The package supplies Qt 6.8, zlib, OpenSSL and the GCC runtime. The firmware provides the loader and system C libraries. The hard-float runtime uses `/lib/ld-linux-armhf.so.3`. The soft-float runtime uses `/lib/ld-linux.so.3`. The power bridge loads the stock LIPC library at runtime. KOReader distinguishes newer hard-float firmware from older soft-float targets. Supporting a recent model on current firmware does not imply support on its original firmware. Inspect the loader, ELF attributes, dependency closure and CPU instructions for every proposed firmware target. A separate SDK belongs in kobuild, not in an application-side compiler workaround.
 
 Support parity also requires model detection, touch release and dropped-event recovery, buttons, rotation, brightness, warmth where present, battery, Wi-Fi, suspend/resume, USB export, and reliable restoration of the stock UI. Automatic brightness and pen input are separate capabilities. Kobalt already has many service adapters for PW5, but their property names and lifecycle must be checked against each firmware family.
 
@@ -111,6 +134,6 @@ Full-system emulator and live KOReader trace comparisons are not part of the cur
 
 ## Installation parity
 
-The ZIP contains the runtime, an extension menu, experimental instructions and build provenance. Users copy it through USB storage and start it with their installed compatible launcher. It does not require SSH, replace KOReader, install a jailbreak, or update firmware. See [installation](kindle-install.md) and [package generation](building.md#kindle).
+The ZIP contains both runtimes, an extension menu, experimental instructions and build provenance. Users copy it through USB storage and start it with their installed compatible launcher. It does not require SSH, replace KOReader, install a jailbreak, or update firmware. See [installation](kindle-install.md) and [package generation](building.md#kindle).
 
-KOReader's current [installation guide](https://github.com/koreader/koreader/wiki/Installation-on-Kindle-devices) describes package-manager installation, scriptlets, booklets and legacy launchers. Kobalt includes a Library scriptlet and an extension menu for compatible launchers. Matching those installation routes would require maintained recipes and launcher entries for each ecosystem, update and removal tests that preserve profiles, and separate artifacts where CPU or firmware ABIs differ. Do not use KOReader's package name or installation commands for Kobalt.
+KOReader's current [installation guide](https://github.com/koreader/koreader/wiki/Installation-on-Kindle-devices) describes package-manager installation, scriptlets, booklets and legacy launchers. Kobalt includes a Library scriptlet and an extension menu for compatible launchers. Matching those installation routes would require maintained recipes and launcher entries for each ecosystem, and update and removal tests that preserve profiles. Do not use KOReader's package name or installation commands for Kobalt.

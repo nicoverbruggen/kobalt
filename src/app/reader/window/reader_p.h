@@ -1136,6 +1136,7 @@ private:
     void savePreferences(const QJsonObject &next, storage::RecordWriter::Done done = {});
     void showTapZones();
     void openTapZones();
+    void openLongPressDuration();
     void showPageNavigation();
     void openPageNavigation();
     void showTappableLinks();
@@ -1236,8 +1237,9 @@ private:
     bool textPresetChoosingNewBook = false;
     kobalt::ui::CaptionButton *pageNavigationButton = nullptr, *tapZonesButton = nullptr,
                               *navigationBarButton = nullptr, *chapterGroupsButton = nullptr;
-    QPointer<kobalt::ui::ModalOverlay> pageNavigationPopup, tapZonesPopup, navigationBarPopup,
-            menuViewPopup, tappableLinksPopup, chapterGroupsPopup, annotationInteractionPopup;
+    QPointer<kobalt::ui::ModalOverlay> pageNavigationPopup, tapZonesPopup, longPressPopup,
+            navigationBarPopup, menuViewPopup, tappableLinksPopup, chapterGroupsPopup,
+            annotationInteractionPopup;
     kobalt::ui::CaptionButton *menuViewButton = nullptr, *tappableLinksButton = nullptr,
                               *annotationInteractionButton = nullptr;
     bool settingsLandscapeColumns = false, settingsChapterSpread = false;

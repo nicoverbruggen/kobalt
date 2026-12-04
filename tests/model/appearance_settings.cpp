@@ -45,6 +45,15 @@ int main()
                         && checkpoint.value("unknown").toInt() == 7,
                 "Persisted appearance must preserve null and absent keys without moving the book");
     }
+    require(pageNavigation::longPressDuration({}) == 500,
+            "Existing profiles must keep the original reading-page hold duration");
+    for (const auto &invalid : { QJsonValue(600), QJsonValue("750"), QJsonValue(750.5) }) {
+        const auto clean =
+                appearance::cleanPreferences({ { pageNavigation::longPressKey, invalid } });
+        require(!clean.contains(pageNavigation::longPressKey)
+                        && pageNavigation::longPressDuration(clean) == 500,
+                "Invalid hold duration did not fall back to 500 ms");
+    }
     require(!QJsonObject().value(pageNavigation::reverseSwipesKey).toBool(),
             "Old profiles must retain normal swipe direction");
     for (const bool reversed : { false, true }) {

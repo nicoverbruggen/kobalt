@@ -527,6 +527,7 @@ void Reader::buildReadingPage()
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     page = new kobalt::ReadingPage(this, services.cancelAnimation);
+    page->setLongPressDuration(pageNavigation::longPressDuration(preferences));
     page->rightClickAnnotations = services.rightClickAnnotations;
     layout->addWidget(page, 1);
     page->setFont(kobalt::ui::headerFooterFont());
@@ -1864,6 +1865,8 @@ void Reader::connectSettingsPage(SettingsPage section)
         lightGestureFeedbackOption.bind(settings->lightGestureFeedbackOption);
         pageNavigationButton = settings->pageNavigationButton;
         tapZonesButton = settings->tapZonesButton;
+        connect(settings->longPressButton, &QPushButton::clicked, this,
+                &Reader::openLongPressDuration);
         tappableLinksButton = settings->tappableLinksButton;
         annotationInteractionButton = settings->annotationInteractionButton;
         navigationBarButton = settings->navigationBarButton;

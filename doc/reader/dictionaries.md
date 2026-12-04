@@ -1,6 +1,6 @@
 # Dictionaries
 
-- Hold a word for 500 ms to look it up in an installed dictionary. A full-width definition panel opens on the half away from the word. On a screen shorter than 3.4 inches, it can grow to 62% of the screen height when there is room beside the selection.
+- Hold a word to look it up in an installed dictionary. A full-width definition panel opens on the half away from the word. On a screen shorter than 3.4 inches, it can grow to 62% of the screen height when there is room beside the selection.
 - Dictionary lookup accepts individual Han characters in Chinese and Japanese text, including vertical Japanese text. It uses Unicode boundaries, not a Japanese morphological dictionary, so it does not infer compound words.
 - Hold a word in a definition until it is outlined, then release to look it up in the same sheet. Tap Back to return to the previous definition, with its page and word selection restored. The original book selection stays in place while you move between definitions.
 

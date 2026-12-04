@@ -116,6 +116,7 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 | Key | Values | Default | Notes |
 | --- | --- | --- | --- |
 | `page_navigation` | `taps_and_swipes`, `taps_only`, `swipes_only`, `buttons_only` | `taps_and_swipes` | How pages turn. `buttons_only` needs page buttons; without them the saved value acts as the default. One-handed tap zones turn Taps only and Buttons only into Taps and swipes. |
+| `long_press_duration_ms` | `500`, `750`, `1000`, `1500` | `500` | Time to recognize a long press on the reading page, in milliseconds. |
 | `tap_zones` | `left_right`, `reversed`, `top_bottom`, `one_handed` | `left_right` | Where taps turn pages and where taps open the menu by default. |
 | `swipe_up_for_menu` | Boolean | `false` | Replaces the menu tap on the reading page with an upward swipe starting in the middle third of its width. |
 | `navigation_bar_buttons` | `chapters`, `pages` | `chapters` | Whether the jump buttons of the Navigate page bar move by chapter or by page. |

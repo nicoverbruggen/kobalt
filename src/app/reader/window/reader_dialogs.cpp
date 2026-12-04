@@ -1723,6 +1723,35 @@ void Reader::showTapZones()
         tapZonesButton->setCaption(tapZoneLabel(pageNavigation::tapLayout(preferences)).toUpper());
 }
 
+void Reader::openLongPressDuration()
+{
+    QVector<ChoiceOption> options;
+    int current = 0;
+    for (const int duration : pageNavigation::longPressDurations) {
+        if (duration == pageNavigation::longPressDuration(preferences))
+            current = options.size();
+        options.append({ QStringLiteral("settingsLongPress_%1").arg(duration),
+                         strings::get("header_footer.milliseconds").arg(duration),
+                         {} });
+    }
+    openChoicePopup(
+            longPressPopup, "settingsLongPress", strings::get("settings.long_press_duration"),
+            strings::get("settings.long_press_hint"), options, current, [this](int index) {
+                auto next = preferences;
+                next[pageNavigation::longPressKey] = pageNavigation::longPressDurations[index];
+                savePreferences(next, [this, popup = longPressPopup](bool saved) {
+                    if (saved) {
+                        const int duration = pageNavigation::longPressDuration(preferences);
+                        page->setLongPressDuration(duration);
+                        general->longPressButton->setCaption(
+                                strings::get("header_footer.milliseconds").arg(duration).toUpper());
+                    }
+                    if (popup && popup == longPressPopup)
+                        closePopup(longPressPopup);
+                });
+            });
+}
+
 void Reader::openTapZones()
 {
     if (tapZonesPopup)

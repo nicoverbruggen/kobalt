@@ -78,6 +78,18 @@ inline QString value(Mode mode)
     return {};
 }
 
+inline constexpr auto longPressKey = "long_press_duration_ms";
+inline constexpr int longPressDurations[] = { 500, 750, 1000, 1500 };
+
+inline int longPressDuration(const QJsonObject &preferences)
+{
+    const int saved = preferences.value(longPressKey).toInt();
+    for (const int duration : longPressDurations)
+        if (saved == duration)
+            return duration;
+    return longPressDurations[0];
+}
+
 inline constexpr auto tapPreferenceKey = "tap_zones";
 inline constexpr auto swipeUpForMenuKey = "swipe_up_for_menu";
 

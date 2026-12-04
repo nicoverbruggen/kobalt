@@ -659,6 +659,10 @@ void Reader::showSettingsPage(SettingsPage section)
     case SettingsPage::Controls:
         showPageNavigation();
         showTapZones();
+        panel->longPressButton->setCaption(
+                strings::get("header_footer.milliseconds")
+                        .arg(pageNavigation::longPressDuration(preferences))
+                        .toUpper());
         showTappableLinks();
         showAnnotationInteraction();
         showNavigationBarButtons();
@@ -1207,6 +1211,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     const bool pageLabelsChanged =
             publisherPagesEnabled() != next.value("publisher_page_numbers").toBool();
     preferences = next;
+    page->setLongPressDuration(pageNavigation::longPressDuration(preferences));
     session->setPublisherPageNumbers(publisherPagesEnabled());
     if (pageLabelsChanged) {
         syncLocationUnits();

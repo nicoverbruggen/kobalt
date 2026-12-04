@@ -284,8 +284,9 @@ public:
                       *menuViewButton = nullptr;
     ui::CaptionButton *buttonControlsButton = nullptr;
     ui::CaptionButton *pageNavigationButton = nullptr, *tapZonesButton = nullptr,
-                      *navigationBarButton = nullptr, *tappableLinksButton = nullptr,
-                      *annotationInteractionButton = nullptr, *chapterGroupsButton = nullptr;
+                      *longPressButton = nullptr, *navigationBarButton = nullptr,
+                      *tappableLinksButton = nullptr, *annotationInteractionButton = nullptr,
+                      *chapterGroupsButton = nullptr;
     ui::DescribedOption *bionicOption = nullptr;
     ui::CaptionButton *refreshButton = nullptr, *refreshStrengthButton = nullptr;
     ui::CaptionButton *resetDefaults = nullptr, *resetPresets = nullptr, *resetBook = nullptr;

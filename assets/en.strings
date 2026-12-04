@@ -1006,6 +1006,8 @@
 "settings.navigation_bar_pages_description" = "Preview the previous or next page.";
 "settings.navigation_bar_chapters" = "Chapter jumps";
 "settings.navigation_bar_chapters_description" = "Preview the previous or next chapter. Default.";
+"settings.long_press_duration" = "Long press duration";
+"settings.long_press_hint" = "How long to hold the reading page to trigger a long press. Increase this if you accidentally look up words when trying to turn the page.";
 "settings.tap_zones" = "Tap zones";
 "settings.tap_left_right" = "Left / right";
 "settings.tap_reversed" = "Reversed";

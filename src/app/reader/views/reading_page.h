@@ -136,6 +136,13 @@ public:
     std::function<void(QPoint)> held;
     // An image hold takes precedence over text selection, including annotation mode.
     std::function<bool(QPoint)> imageHeld;
+
+    void setLongPressDuration(int ms)
+    {
+        if (holdTimer.interval() != ms)
+            holdTimer.setInterval(ms);
+    }
+
     // Ends the current touch: no lookup, tap, swipe or light change follows.
     void cancelHold(bool cancelTurn = true);
 

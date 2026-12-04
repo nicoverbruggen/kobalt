@@ -230,6 +230,10 @@ QJsonObject cleanPreferences(QJsonObject preferences)
     choice("navigation_bar_buttons", { "chapters", "pages" });
     choice("chapter_groups", { "current", "all", "off" });
     choice("page_navigation", { "taps_and_swipes", "taps_only", "swipes_only", "buttons_only" });
+    if (preferences.contains(pageNavigation::longPressKey)
+        && preferences.value(pageNavigation::longPressKey)
+                != pageNavigation::longPressDuration(preferences))
+        preferences.remove(pageNavigation::longPressKey);
     choice("tap_zones", { "left_right", "reversed", "top_bottom", "one_handed" });
     choice("screen_refresh", { "smart", "1", "chapter", "6", "10", "20", "manual" });
     choice(pageTurnRefreshStrengthKey, { "standard", "strong" });

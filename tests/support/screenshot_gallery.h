@@ -183,6 +183,7 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "button-controls", "Button controls: physical buttons" },
         { "button-actions", "Button controls: actions" },
         { "button-controls-none", "Button controls: Do nothing" },
+        { "long-press-duration", "Controls: long press duration" },
         { "swipe-controls", "Controls: page navigation entry" },
         { "navigate", "Navigate: reading position and chapter jumps" },
         { "settings-engine-after-nitpicks", "Nitpicks in System settings" },

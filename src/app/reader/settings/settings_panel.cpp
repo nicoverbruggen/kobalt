@@ -883,6 +883,8 @@ void SettingsPanel::buildControls(QWidget *controlsPage)
     tapZonesButton = listAction(controlsPage, nullptr, "settingsTapZones",
                                 strings::get("settings.tap_zones"), [] { });
     controlsRows->addWidget(tapZonesButton);
+    longPressButton = listAction(controlsPage, controlsRows, "settingsLongPress",
+                                 strings::get("settings.long_press_duration"), [] { });
     section(controlsPage, controlsRows, "settingsControlsMenuHeading",
             strings::get("settings.section_reading_menu"));
     menuViewButton = listAction(controlsPage, nullptr, "settingsDefaultMenuView",
@@ -943,6 +945,7 @@ void SettingsPanel::buildControls(QWidget *controlsPage)
          { std::pair{ pageNavigationButton, ui::ControlIcon::SpreadHorizontal },
            std::pair{ buttonControlsButton, ui::ControlIcon::HardwareButtons },
            std::pair{ tapZonesButton, ui::ControlIcon::HandTap },
+           std::pair{ longPressButton, ui::ControlIcon::ClockCountdown },
            std::pair{ menuViewButton, ui::ControlIcon::Layout },
            std::pair{ tappableLinksButton, ui::ControlIcon::Link },
            std::pair{ annotationInteractionButton, ui::ControlIcon::Annotate },

@@ -2063,6 +2063,8 @@ void openPrologueBody(Fixture &fixture)
 }
 
 // Exercises the existing navigation chooser and its independent swipe direction checkbox.
+bool revealSettingsOption(Fixture &fixture, const char *name);
+
 void swipeChoices(Fixture &fixture, const QString &name = {})
 {
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
@@ -2075,6 +2077,29 @@ void swipeChoices(Fixture &fixture, const QString &name = {})
     QVERIFY(fixture.press("settingsControls"));
     if (!name.isEmpty())
         capturePages(fixture, name + "-swipe-controls", "settingsOptions");
+    auto *hold = fixture.widget("readingPage")->findChild<QTimer *>("readingPageHoldTimer");
+    QVERIFY(hold);
+    QCOMPARE(hold->interval(), 500);
+    int previous = 500;
+    for (const int duration : { 750, 1000, 1500, 500 }) {
+        QVERIFY(revealSettingsOption(fixture, "settingsLongPress"));
+        QVERIFY(fixture.press("settingsLongPress"));
+        QTRY_VERIFY(fixture.visible("settingsLongPressPopup"));
+        QVERIFY(fixture.widget(qPrintable(QString("settingsLongPress_%1").arg(previous)))
+                        ->property("checked")
+                        .toBool());
+        if (!name.isEmpty() && duration == 750)
+            QVERIFY(capture(fixture, name + "-long-press-duration"));
+        QVERIFY(fixture.press(qPrintable(QString("settingsLongPress_%1").arg(duration))));
+        QTRY_VERIFY(!fixture.visible("settingsLongPressPopup"));
+        QCOMPARE(hold->interval(), duration);
+        QCOMPARE(storage::readJson(fixture.paths.preferences())
+                         .value("long_press_duration_ms")
+                         .toInt(),
+                 duration);
+        previous = duration;
+    }
+    QVERIFY(revealSettingsOption(fixture, "settingsPageNavigation"));
     QVERIFY(fixture.press("settingsPageNavigation"));
     QTRY_VERIFY(fixture.visible("settingsPageNavigationPopup"));
     auto *popup = static_cast<ui::ModalOverlay *>(fixture.widget("settingsPageNavigationPopup"));

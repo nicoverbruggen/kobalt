@@ -49,6 +49,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
   - Invert page buttons in landscape swaps the reading actions in either landscape orientation. This also swaps the native directions for buttons without a custom action. It is off by default.
   - Volume buttons keep their actions in every rotation.
 
+- Settings > Controls > Long press duration sets how long to hold the reading page to trigger a long press. Choose 500 ms (default), 750 ms, 1000 ms or 1500 ms. Increase it if you accidentally look up words when trying to turn the page.
 - Settings > Controls > Tap zones offers four diagrams: Left / right (the default), Reversed, Top / bottom and One-handed.
   - Reversed uses the left third to go forward, the right third to go back and the middle third to open the menu, regardless of the book's page progression.
   - Top / bottom uses the top 40% to go back, the bottom 40% to go forward and the middle 20% to open the menu. One-handed turns forward when you tap outside the marked center menu zone. Swipe to go back or forward.
@@ -83,7 +84,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
 
 - Standard Ebooks Kobo link wrappers use their publisher border without a second default underline. Ordinary links retain their default underline. Publisher link colors and decorations remain available.
 
-- Hold link text for 500 ms to select its word and open the shared selection popover.
+- Hold link text to select its word and open the shared selection popover.
   - Follow link performs the link action directly without another action menu.
   - By default, taps open recognised footnotes in a panel. Taps on other links still turn pages or open the reading menu.
   - Follow link opens a recognised footnote or endnote in an anchored card on e-readers six inches and larger. Cards use the available width on readers under eight inches when they fit above or below the selection. Phones and smaller devices use the full-width panel. Use Expand panel or Collapse panel to switch sizes where both are available. Dictionary lookups and footnotes share the last size. Long notes use page arrows.

@@ -2,6 +2,11 @@ cmake_minimum_required(VERSION 3.22)
 if(NOT IS_ABSOLUTE "${BUILD}" OR NOT IS_ABSOLUTE "${SDK}")
     message(FATAL_ERROR "Specify absolute BUILD and SDK directories")
 endif()
+# Use the number configured for the reader binary, even if HEAD has moved since it was compiled.
+load_cache("${BUILD}" READ_WITH_PREFIX built_ KOBALT_BUILD_NUMBER)
+if(NOT built_KOBALT_BUILD_NUMBER MATCHES "^[1-9][0-9]*$" OR built_KOBALT_BUILD_NUMBER GREATER 2100000000)
+    message(FATAL_ERROR "Configure a valid KOBALT_BUILD_NUMBER before packaging PocketBook")
+endif()
 set(stage "${BUILD}/package")
 set(app "${stage}/applications/kobalt")
 foreach(file bin/kobalt plugins/platforms/libqpocketbook.so assets/manifest.json)
@@ -42,6 +47,10 @@ file(WRITE "${app}/bin/qt.conf" "[Paths]\nPrefix=..\nPlugins=plugins\nLibraries=
 # PocketBook indexes .txt files under applications as books.
 file(REMOVE_RECURSE "${app}/assets/notices/qt-licenses" "${app}/assets/notices/gcc")
 include("${CMAKE_CURRENT_LIST_DIR}/check-runtime.cmake")
+file(READ "${app}/assets/manifest.json" assets)
+string(JSON assets SET "${assets}" buildNumber "${built_KOBALT_BUILD_NUMBER}")
+file(WRITE "${app}/assets/manifest.json" "${assets}\n")
+
 # Archive only installed program files. Profiles and books belong to the device.
 execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${BUILD}/Kobalt-PocketBook-experimental.zip"
     --format=zip applications/kobalt.app applications/kobalt/bin applications/kobalt/lib

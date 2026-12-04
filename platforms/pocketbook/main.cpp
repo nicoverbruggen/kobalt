@@ -197,7 +197,7 @@ public:
             auto *reader = controller.window();
             opened = controller.path();
             markCurrentBook(opened, true);
-            if (!external)
+            if (!external || store.index().books.value(opened).mark != library::Book::Mark::None)
                 store.setOpened(opened);
             const auto title = QFileInfo(opened).completeBaseName().toUtf8();
             SetSubtaskInfo(GetCurrentTask(), 0, title.constData(),
@@ -301,23 +301,31 @@ public:
         // Queue the read behind the previous book's close, even when the user
         // immediately reopens it from Kobalt's Library.
         ++pendingHomeWrites;
-        homeWrites.post([snapshot = homeProgress] { return snapshot->capture(); },
-                        [this, snapshot = homeProgress, absolute, position](bool) {
-                            qt::invoke(
-                                    this,
-                                    [this, snapshot, absolute, position] {
-                                        --pendingHomeWrites;
-                                        if (closing) {
-                                            close();
-                                            return;
-                                        }
-                                        controller.setHostProgress(positionCodec(),
-                                                                   snapshot->observed());
-                                        controller.open(absolute, contentsRect().size(), {}, false,
-                                                        position);
-                                    },
-                                    Qt::QueuedConnection);
-                        });
+        homeWrites.post(
+                [snapshot = homeProgress] { return snapshot->capture(); },
+                [this, snapshot = homeProgress, absolute, position](bool) {
+                    qt::invoke(
+                            this,
+                            [this, snapshot, absolute, position] {
+                                --pendingHomeWrites;
+                                if (closing) {
+                                    close();
+                                    return;
+                                }
+                                const auto observed = snapshot->observed();
+                                const auto book = store.index().books.value(absolute);
+                                // Explicit Library marks last until the next successful open,
+                                // including a launch from PocketBook Home.
+                                const bool restart = observed.status == 2
+                                        || book.mark != library::Book::Mark::None
+                                        || (!external && !observed.valid
+                                            && book.status() == library::Status::Finished);
+                                controller.setHostProgress(positionCodec(), observed);
+                                controller.open(absolute, contentsRect().size(), {}, restart,
+                                                position);
+                            },
+                            Qt::QueuedConnection);
+                });
     }
 
 protected:

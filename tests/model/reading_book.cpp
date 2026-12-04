@@ -244,7 +244,8 @@ int main(int argc, char **argv)
     const auto open = [&](QSize size = QSize(758, 900), const QJsonObject &state = QJsonObject(),
                           const QString &identity = QStringLiteral("test-book"),
                           PositionCodec positions = {}, bool restart = false,
-                          std::unique_ptr<ReaderSession> session = {}, bool *reused = nullptr) {
+                          std::unique_ptr<ReaderSession> session = {}, bool *reused = nullptr,
+                          const QString &exactHostPassage = {}) {
         if (!session)
             session =
                     std::make_unique<ReaderSession>(test::readerFonts(), test::readerPlaceholder());
@@ -258,6 +259,7 @@ int main(int argc, char **argv)
                              lease,
                              nativeResourceFactory(path, server.port(), lease) };
         request.positions = positions;
+        request.exactHostPassage = exactHostPassage;
         request.restartAtStart = restart;
         if (restart)
             request.platformLocation = "invalid-finished-native-location";
@@ -887,7 +889,18 @@ int main(int argc, char **argv)
             auto continued = open(QSize(758, 900), reading, identity);
             require(continued->page() == continued->pages() - 1,
                     "Unfinished book lost its saved position");
-            auto hostFinished = open(QSize(758, 900), reading, identity, {}, true);
+            const PositionCodec direct{
+                [](const Engine &, const QString &location, QString *) { return location; },
+                [](const Engine &engine, QString *) { return engine.position(); },
+                [](const QString &location) { return location; }
+            };
+            // PBReader started the book again after Kobalt had finished it.
+            auto hostReread = open(QSize(758, 900), finished, identity, direct, false, {}, nullptr,
+                                   position.toString());
+            require(hostReread->page() == continued->page(),
+                    "A newer host passage must win over the old local finish");
+            auto hostFinished = open(QSize(758, 900), reading, identity, direct, true, {}, nullptr,
+                                     position.toString());
             require(hostFinished->page() == 0, "Host-finished book did not restart");
             auto hostFirstOpen = open(QSize(758, 900), {}, identity, {}, true);
             require(hostFirstOpen->page() == 0,

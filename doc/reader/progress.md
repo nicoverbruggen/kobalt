@@ -54,6 +54,7 @@ Kobo lock screens use the percentage shown in Stats.
 
 - If Kobo is syncing when you select Exit Kobalt, the menu closes and Kobalt waits for sync to finish.
   - Wait for sync to complete confirms the wait. Dismiss the dialog to cancel the exit and keep reading. Exit without sending progress saves your place in Kobalt and closes the book. Kobo keeps its own position.
+  - A book that Kobo does not track, such as a book from the Library in [Standalone Mode](library.md#kobo-standalone-mode), does not wait for Kobo's sync. Kobo's sync cannot change its position.
   - If you wait, Kobalt checks for a changed Kobo position before it closes.
 
 - On exit, Kobalt asks whether to mark the book finished when the zero-based page index is at least 90% of the total page count.

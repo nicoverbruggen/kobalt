@@ -2093,6 +2093,9 @@ void ReaderCoordinator::openLibrary()
         // The session holds Nickel's silent Wi-Fi connections off for as long
         // as it exists, so the reader must not replace that hold with its own.
         services.holdWifiOff = nullptr;
+        // Nickel's sync cannot change a Library book, so closing one does not
+        // wait for it.
+        services.nickelSyncing = nullptr;
         services.standaloneModeActive = true;
         services.standaloneMode = bindings_.standaloneMode;
         services.setStandaloneMode = bindings_.setStandaloneMode;

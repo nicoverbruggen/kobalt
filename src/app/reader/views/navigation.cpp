@@ -468,13 +468,12 @@ protected:
         if (!isEnabled())
             painter.setOpacity(.45);
         const auto color = active ? paper : ink;
-        // Centering the icon box and the label's ink as one group lines every
-        // tab up.
+        // Lift the icon and label together for optical centering.
         const auto label = ui::chromeFont(chrome::bottomTabText);
         const int capital = tabCapital(chrome::bottomTabText);
         const int top = labelsHidden
                 ? (height() - chrome::tabIcon) / 2
-                : (height() - chrome::tabIcon - chrome::bottomTabGap - capital) / 2;
+                : (height() - chrome::tabIcon - chrome::bottomTabGap - capital) / 2 - ui::px(3);
         const QRect icon((width() - chrome::tabIcon) / 2, top, chrome::tabIcon, chrome::tabIcon);
         const auto style = ui::widgetIconStyle(this);
         if (glyph == ui::ControlIcon::Typography) {

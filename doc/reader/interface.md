@@ -128,7 +128,7 @@ The reader's return control combines the arrow and optically centered title in o
 
 ## Reading status
 
-- In Hybrid, opening the reading menu lets the engine lay out the whole book at the next quiet moment. While pages are being counted, the top status row shows a centered hourglass. The indicator follows the background layout state. When the count finishes, the usual reading time returns if the session is over five minutes.
+- In Hybrid, opening the reading menu lets the engine lay out the whole book at the next quiet moment. While pages are being counted, the top status row shows an hourglass next to the clock. The indicator follows the background layout state. When the count finishes, the usual reading time returns if the session is over five minutes.
 - After five minutes, the top menu shows how many whole minutes the book has been open since the last opening. On Kobo, this count includes kernel standby while the reading page remains visible. Putting the reader to sleep or hiding the reading window pauses the count. Closing the book or a USB connection resets it.
 
 ## Battery benchmark

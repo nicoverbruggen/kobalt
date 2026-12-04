@@ -823,12 +823,11 @@ void MenuSessionLabel::paintEvent(QPaintEvent *event)
     }
     QPainter painter(this);
     const QRect bounds = contentsRect();
-    const int side = qMin(bounds.height(), fontMetrics().height());
-    const int center = parentWidget()->rect().center().x() - x();
-    const int left = qBound(bounds.left(), center - side / 2,
-                            qMax(bounds.left(), bounds.right() - side + 1));
-    ui::controlIcon(ControlIcon::Hourglass, palette().color(QPalette::WindowText))
-            .paint(&painter, QRect(left, bounds.y() + (bounds.height() - side) / 2, side, side));
+    const int side = metrics::panel::bluetoothIconSize;
+    ui::paintOpeningIcon(
+            painter, ControlIcon::Hourglass,
+            QRectF(bounds.left(), bounds.top() + (bounds.height() - side) / 2., side, side),
+            palette().color(QPalette::WindowText));
 }
 
 void Reader::buildToolbar()

@@ -14088,6 +14088,13 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(label && label->isVisible());
         QVERIFY(label->text().isEmpty());
         QCOMPARE(label->accessibleName(), strings::get("reader.counting_pages"));
+        const auto status = label->grab();
+        const auto ink = returnInkBounds(status.toImage(), status.rect(), false);
+        QVERIFY(!ink.isEmpty());
+        QVERIFY(ink.right() < ui::metrics::panel::bluetoothIconSize * status.devicePixelRatio());
+        const int expectedHeight =
+                qRound(ui::metrics::panel::batteryBodyHeight * status.devicePixelRatio());
+        QVERIFY(qAbs(ink.height() - expectedHeight) <= qCeil(2 * status.devicePixelRatio()));
         auto *timer = fixture.window.readerWindow()->findChild<QTimer *>("bookStatusTimer");
         QVERIFY(!timer || !timer->isActive());
         QVERIFY(fixture.press("readingPage"));

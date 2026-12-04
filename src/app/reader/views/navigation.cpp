@@ -1454,8 +1454,9 @@ void Navigation::updateSessionGeometry()
         right = qMin(right, bluetooth->x());
     if (wifi && radioShown(wifi->active()))
         right = qMin(right, wifi->x());
-    right = qMax(0, right - int(chrome::inset));
-    const int left = qMin(right, clock->geometry().right() + 1 + int(chrome::inset));
+    const int gap = ui::metrics::panel::bluetoothGap;
+    right = qMax(0, right - gap);
+    const int left = qMin(right, clock->geometry().right() + 1 + gap);
     // Center the session in the gap after the time text, without reserving
     // the clock's unused width or moving the status icons.
     session->setGeometry(left, clock->y(), right - left, ui::metrics::panel::statusHeight);

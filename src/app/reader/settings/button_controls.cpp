@@ -224,14 +224,12 @@ void SettingsPanel::showButtonControls(const pageButtons::Buttons &buttons,
         overviewRows->addWidget(note);
     }
     rows->addWidget(overview);
-    auto *mapping = new QWidget(card);
-    auto *mappingRows = new QVBoxLayout(mapping);
-    mappingRows->setContentsMargins(0, 0, 0, 0);
-    mappingRows->setSpacing(0);
+    // Each button is its own card row, so a screen too short for all of them
+    // can page between them. Where they fit, they stay on one page.
     for (int i = 0; i < buttons.size(); ++i) {
         const auto &button = buttons[i];
         auto *row = ui::makeCaptionButton(
-                mapping, nullptr, ("buttonAction_" + button.id).toUtf8().constData(),
+                card, nullptr, ("buttonAction_" + button.id).toUtf8().constData(),
                 strings::get(button.labelKey.toUtf8().constData()), [] { });
         ui::readerStyle(
                 row,
@@ -239,16 +237,14 @@ void SettingsPanel::showButtonControls(const pageButtons::Buttons &buttons,
                         .arg(int(chrome::labelText))
                         .arg(int(chrome::listActionHeight))
                         .arg(int(chrome::inset)));
-        ui::Edges rule(Qt::BottomEdge);
-        if (i == 0)
-            rule |= Qt::TopEdge;
-        row->setRule(rule);
+        // The card adds the top rule where a row follows other content.
+        row->setRule(Qt::BottomEdge);
         row->setFixedHeight(chrome::listActionHeight);
         row->setCaption(previewValues[i]->text().toUpper());
-        mappingRows->addWidget(row);
+        row->setProperty("keepWithNext", i + 1 < buttons.size());
+        rows->addWidget(row);
         controls.append(row);
     }
-    rows->addWidget(mapping);
     auto choose = [this, buttons, draft, controls, previewValues](int index) {
         const int pickerWidth =
                 qMin<int>(ui::metrics::notice::cardWidth,
@@ -329,8 +325,6 @@ void SettingsPanel::showButtonControls(const pageButtons::Buttons &buttons,
     note->setContentsMargins(chrome::inset, notePadding, chrome::inset, notePadding);
     if (volume) {
         ui::readerStyle(note, ui::styles::font(chrome::descriptionText));
-        rows->removeWidget(note);
-        mappingRows->addWidget(note);
     } else {
         ui::readerStyle(note, ui::styles::font(chrome::descriptionText) + "font-style:italic;");
         auto *invert = checklistOption(card, "invertLandscapeButtons",

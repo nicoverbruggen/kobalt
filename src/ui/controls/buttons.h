@@ -271,6 +271,8 @@ public:
 
     QString typefacePreview() const { return previewFace; }
 
+    Edges rules() const { return rule; }
+
     void setRule(Edges edges)
     {
         if (rule == edges)

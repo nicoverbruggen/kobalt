@@ -213,6 +213,15 @@ void PopupCard::updateListDividers()
                     option->setPresentation(presentation);
                 }
                 previousBottom = true;
+            } else if (auto *button = dynamic_cast<CaptionButton *>(widget);
+                       button && (button->rules() & Qt::BottomEdge)) {
+                auto rules = button->rules();
+                if (top)
+                    rules |= Qt::TopEdge;
+                else
+                    rules &= ~Edges(Qt::TopEdge);
+                button->setRule(rules);
+                previousBottom = true;
             } else if (auto *list = dynamic_cast<RadioList *>(widget)) {
                 list->setTopDivider(top);
                 previousBottom = !list->options().isEmpty()

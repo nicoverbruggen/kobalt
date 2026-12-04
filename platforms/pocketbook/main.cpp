@@ -142,12 +142,13 @@ public:
                         platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
                 });
         auto host = services(paths.directory);
-        start = new standalone::StartScreen(host.presentation, store, {}, this, bookFolder);
+        start = new standalone::StartScreen(host.presentation, store, {}, this, bookFolder,
+                                            QGraphicsItem::NoCache);
         start->setLibraryExitAction([this] { close(); }, [this] { saveMode(false); });
         start->setKeyboardFactory(host.keyboard);
         start->applyLibraryTheme(controller.preferences(), controller.fontSources(),
                                  host.colorSchemes);
-        canvas = new standalone::WidgetCanvas(this);
+        canvas = new standalone::WidgetCanvas(this, QGraphicsItem::NoCache);
         addWidget(start);
         addWidget(canvas);
         canvas->framePainted = [this](const QRegion &) {

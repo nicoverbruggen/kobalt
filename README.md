@@ -9,8 +9,15 @@ The reader UI is its own thing, and it comes with a library organization option 
 ### Which platforms are currently supported?
 
 - **Kobo** (the primary platform; Kobo OS 4.x and Kobo OS 6.x beta)
+
+### Which platforms are currently experimental?
+
 - **Android** (see also [building for Android](doc/building.md#android))
+- **PocketBook** (32-bit ARM)
+- **Kindle** (jailbroken devices only)
 - **macOS and Linux** (for desktop development and testing)
+
+See the [device support list](doc/device-support.md) for individual models and test coverage.
 
 ### Desktop development
 
@@ -39,7 +46,7 @@ For a complete list, please check out [the acknowledgements](doc/acknowledgement
 
 ## Disclaimers
 
-1. This project is not affiliated with Rakuten Kobo Inc. or the tolino alliance. Kobo and tolino are trademarks of their respective owners.
+1. This project is not affiliated with Rakuten Kobo Inc., the tolino alliance, PocketBook International SA, Amazon, or Google LLC. Kobo, tolino, PocketBook, Kindle and Android are trademarks of their respective owners.
 2. The creator of Kobalt does not encourage or endorse the removal of DRM, and Kobalt does not allow for it. Kobalt only opens DRM-free books. Support your favorite author by purchasing their books.
 3. This project was made with the help of agentic engineering with models from OpenAI and Anthropic. I would not have been able to make this project otherwise. Instructions intended for agents are included in [AGENTS.md](AGENTS.md).
 

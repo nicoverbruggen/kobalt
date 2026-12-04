@@ -22,6 +22,12 @@ Opening a note repairs visible colour highlights on the dimmed page. Repainting 
 
 The Kobo test `pewter.qt5-refresh`, in `tests/pewter/refresh_qt5.cpp`, drives the production Qt5 refresh adapter through both policy-list ABIs, against the firmware Qt 5.2.1 libraries of the prepared Qt5 image. It also checks that a selection drag uses the direct waveform in partial mode, and that the next update redraws the dragged area once with REAGL in full mode. The Qt6 adapter applies the same rule without a pewter check, and the physical refresh speed is not measured. `bash platforms/kobo/build.sh qt5 --check` builds and runs it with the [Kobo adapter tests](kobo.md#pewter-the-fake-nickel).
 
+## Android display checks
+
+Use the `KobaltBOOX` log to identify the selected transport and any initialization or submission failure. On BOOX, Qt uses a SurfaceView. Kobalt calls `Surface.addEpdc` before the frame flush. Check REGAL for text, GU for other partial updates and GC for cleaning. Only a physical panel shows whether it flashed. Pending requests retry while the app is active. Pausing the activity or losing focus clears the target surface.
+
+On other Android devices Qt uses a TextureView so the reader can apply its warmth filter. Check the Library after closing a fullscreen book and after rotation. The Library retains the reader frame until the system-bar insets settle or 1.5 seconds elapse, then requests GC. Only the Library draws rules beside the status and navigation bars.
+
 ## Device results and limits
 
 These are synthetic policy, submission and transport checks. They do not resolve firmware symbols or verify physical panels, waveforms, pixel smoothness or Android inset timing.

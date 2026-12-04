@@ -555,58 +555,15 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
                std::function<QString()> clock,
                std::function<void(ReaderHostServices &)> configureServices)
     : clockSource(std::move(clock)),
+      configureServices(std::move(configureServices)),
       controller(
-              paths, std::move(fonts), std::move(placeholder),
-              [this, configureServices] {
-                  auto services = readerHostServices();
-                  services.presentation = windowPresentation([this](const QImage &image) {
-                      if (powerState != PowerState::Asleep || image.isNull())
-                          return false;
-                      showPowerFrame(image, tr("Asleep"));
-                      return true;
-                  });
-                  services.annotationExporter = [this](QWidget *reader) {
-                      return reader::pickerAnnotationExporter(reader, this);
-                  };
-                  services.devicePreview = [this] { return screenPreset != 0; };
-                  services.einkRefreshPreview = [this] {
-                      return refreshPreviewPicker->currentData().toInt() != NoSimulation;
-                  };
-                  services.colorDisplay = [this] {
-                      return refreshPreviewPicker->currentData().toInt() != Carta1300;
-                  };
-                  services.readerStandbySupported = true;
-                  // An emulated sleep or power-off suspends the reader as on Kobo.
-                  services.suspended = [this, host = services.suspended] {
-                      return powerState != PowerState::Awake || (host && host());
-                  };
-                  services.pageButtons = [this] { return screenPreset == 2; };
-                  services.buttonControls = [this] {
-                      return screenPreset == 2 ? pageButtons::paging() : pageButtons::Buttons{};
-                  };
-                  services.clock = [this] { return previewClock(); };
-                  services.battery = [this] { return previewBattery(); };
-                  services.textScale = [this] { return textSize / 100.0; };
-                  // Only the portrait phone has a camera band inside the reader.
-                  services.safeArea = [this](QSize size) {
-                      if (!phonePreview() || size.width() > size.height())
-                          return SafeArea{};
-                      return SafeArea{ phoneCameraBand, 0, phoneCornerRadius };
-                  };
-                  if (configureServices)
-                      configureServices(services);
-                  return services;
-              },
+              paths, std::move(fonts), std::move(placeholder), [this] { return hostServices(); },
               [](Qt::ScreenOrientation) {}),
       store(paths.directory, std::make_shared<library::LocalSource>())
 {
     // Desktop offers no color schemes. A test can configure the host as
     // Android to check that path.
-    if (configureServices) {
-        ReaderHostServices host;
-        configureServices(host);
-        hostColorSchemes = host.colorSchemes;
-    }
+    hostColorSchemes = hostServices().colorSchemes;
     setWindowTitle(QStringLiteral(""));
     setMinimumSize(420, 500);
     resize(800, 1136);
@@ -1126,6 +1083,48 @@ QString Window::saveScreenshot(const QString &directory, QString *error)
 bool Window::phonePreview() const
 {
     return screenPreset == 3;
+}
+
+ReaderHostServices Window::hostServices()
+{
+    auto services = readerHostServices();
+    services.presentation = windowPresentation([this](const QImage &image) {
+        if (powerState != PowerState::Asleep || image.isNull())
+            return false;
+        showPowerFrame(image, tr("Asleep"));
+        return true;
+    });
+    services.annotationExporter = [this](QWidget *reader) {
+        return reader::pickerAnnotationExporter(reader, this);
+    };
+    services.devicePreview = [this] { return screenPreset != 0; };
+    services.einkRefreshPreview = [this] {
+        return refreshPreviewPicker->currentData().toInt() != NoSimulation;
+    };
+    services.colorDisplay = [this] {
+        return refreshPreviewPicker->currentData().toInt() != Carta1300;
+    };
+    services.readerStandbySupported = true;
+    // An emulated sleep or power-off suspends the reader as on Kobo.
+    services.suspended = [this, host = services.suspended] {
+        return powerState != PowerState::Awake || (host && host());
+    };
+    services.pageButtons = [this] { return screenPreset == 2; };
+    services.buttonControls = [this] {
+        return screenPreset == 2 ? pageButtons::paging() : pageButtons::Buttons{};
+    };
+    services.clock = [this] { return previewClock(); };
+    services.battery = [this] { return previewBattery(); };
+    services.textScale = [this] { return textSize / 100.0; };
+    // Only the portrait phone has a camera band inside the reader.
+    services.safeArea = [this](QSize size) {
+        if (!phonePreview() || size.width() > size.height())
+            return SafeArea{};
+        return SafeArea{ phoneCameraBand, 0, phoneCornerRadius };
+    };
+    if (configureServices)
+        configureServices(services);
+    return services;
 }
 
 void Window::applyLibraryTheme()

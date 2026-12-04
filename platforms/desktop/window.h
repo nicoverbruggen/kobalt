@@ -62,6 +62,10 @@ protected:
 
 private:
     const std::function<QString()> clockSource;
+    // A test's changes to the desktop services, applied last.
+    const std::function<void(ReaderHostServices &)> configureServices;
+    // The services the reader gets when a book opens.
+    ReaderHostServices hostServices();
     // This controller and canvas contain no Android API calls. Reuse their
     // publication lifetime and physical-pixel rendering on the desktop.
     standalone::ReaderController controller;

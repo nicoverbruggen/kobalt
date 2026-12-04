@@ -4097,6 +4097,8 @@ int main(int argc, char **argv)
         require(registerPrivateInterfaceFont(
                         kobalt::test::readerAssets().file("fonts/NotoSansMath-Regular.ttf"), alias),
                 "Preparing a native editor must not change private preview registration");
+        require(nativeEditorFontData(font, QString::fromUtf8("A\xF4\x8F\xBF\xBF")).isEmpty(),
+                "An uncovered word must not import the private face into Qt");
         const auto bytes = nativeEditorFontData(font);
         const auto nativeFamily = QRawFont(bytes, 36, QFont::PreferNoHinting).familyName();
         require(!nativeFamily.isEmpty(), "The editor fixture has no native font family");

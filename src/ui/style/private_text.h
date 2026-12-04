@@ -49,7 +49,7 @@ void retryFailedPrivateInterfaceFonts();
 void forgetPrivateInterfaceFonts(const QString &directory);
 // A native editor needs a Qt face. Only single-face TrueType files are safe
 // to pass to Qt's font loader; private previews keep their existing renderer.
-QByteArray nativeEditorFontData(const QFont &font);
+QByteArray nativeEditorFontData(const QFont &font, const QString &word = {});
 // Bundled interface and fallback font files by name, for font previews.
 QMap<QString, QString> privateInterfaceFontFiles();
 

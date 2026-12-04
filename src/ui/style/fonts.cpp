@@ -351,11 +351,11 @@ bool initializeInterfaceFonts(const AssetBundle &assets, bool *changed)
 // for the whole process: removing a font makes Qt rebuild its database on the
 // next text it draws, which made closing a book slow. Returns whether this
 // call added the face.
-bool registerEditorFont(const QFont &font)
+bool registerEditorFont(const QFont &font, const QString &word)
 {
     if (QRawFont::fromFont(ui::renewedFont(font)).familyName() == font.family())
         return false;
-    const auto bytes = ui::nativeEditorFontData(font);
+    const auto bytes = ui::nativeEditorFontData(font, word);
     return !bytes.isEmpty() && QFontDatabase::addApplicationFontFromData(bytes) >= 0;
 }
 

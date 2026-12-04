@@ -803,7 +803,7 @@ qint64 privateInterfaceFontBytes()
     return bytes;
 }
 
-QByteArray nativeEditorFontData(const QFont &font)
+QByteArray nativeEditorFontData(const QFont &font, const QString &word)
 {
     const auto *registered = registeredFace(font);
     if (!registered)
@@ -811,6 +811,9 @@ QByteArray nativeEditorFontData(const QFont &font)
     const auto face = fonts().face(registered->file, registered->index);
     if (!face || face->num_faces != 1 || QByteArray(FT_Get_Font_Format(face)) != "TrueType")
         return {};
+    for (const auto character : word.toUcs4())
+        if (!FT_Get_Char_Index(face, character))
+            return {};
     return fonts().sources.value(registered->file);
 }
 

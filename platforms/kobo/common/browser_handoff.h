@@ -52,6 +52,16 @@ protected:
             canRestore = {};
             waiting = false;
         }
+        // Nickel hides the page that holds the reader before it shows the
+        // browser. Mark the reader on that hide, so it keeps its lookup for
+        // when the browser closes. A reader that shows again before any
+        // browser appeared was not covered by one.
+        if (waiting && object == reader && canRestore && canRestore()) {
+            if (event->type() == QEvent::Hide)
+                reader->setProperty("kobalt_native_browser", true);
+            else if (event->type() == QEvent::Show)
+                reader->setProperty("kobalt_native_browser", false);
+        }
         auto *widget = waiting && event->type() == QEvent::Show ? qobject_cast<QWidget *>(object)
                                                                 : nullptr;
         if (widget)

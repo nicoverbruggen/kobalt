@@ -1549,6 +1549,50 @@ int main(int argc, char **argv)
         require(reader.isHidden() && !kobalt::BrowserHandoff::activeFor(&reader),
                 "Destroyed browser left a suspended reader held indefinitely");
     }
+    {
+        // A reader in a page of Nickel's view stack hides with its page, before
+        // the browser shows. It must already count as covered on that hide, or
+        // it drops its dictionary lookup.
+        struct PageReader final : QWidget
+        {
+            using QWidget::QWidget;
+            bool coveredOnHide = false;
+
+            void hideEvent(QHideEvent *event) override
+            {
+                coveredOnHide = kobalt::BrowserHandoff::activeFor(this);
+                QWidget::hideEvent(event);
+            }
+        };
+
+        QWidget page;
+        auto *reader = new PageReader(&page);
+        page.show();
+        QApplication::processEvents();
+        kobalt::BrowserHandoff handoff;
+        handoff.begin(reader, [] { return true; });
+        page.hide();
+        QApplication::processEvents();
+        require(reader->coveredOnHide,
+                "A reader page hidden for the browser did not count as covered while hiding");
+        QWidget dialog;
+        dialog.setObjectName("N3Dialog");
+        QWidget browser(&dialog);
+        browser.setObjectName("N3BrowserView");
+        dialog.show();
+        QApplication::processEvents();
+        dialog.hide();
+        page.show();
+        QApplication::processEvents();
+        require(!kobalt::BrowserHandoff::activeFor(reader),
+                "Closing the browser kept the reader page covered");
+        handoff.begin(reader, [] { return true; });
+        page.hide();
+        page.show();
+        QApplication::processEvents();
+        require(!kobalt::BrowserHandoff::activeFor(reader),
+                "A reader page shown again before any browser stayed covered");
+    }
     const int openingDensity = kobalt::ui::density();
 
     struct OpeningScreen

@@ -654,8 +654,9 @@ bool Reader::standbyArtwork(sleep::Snapshot &lock, sleep::Snapshot &off)
     if (!readyForPresentation() || closing || lifecycleHidden)
         return false;
     const auto capture = [this](bool poweredOff, sleep::Snapshot &snapshot) {
-        if (sleep::look(preferences, poweredOff, sleepStatusPick(poweredOff)).mode
-            == sleep::Mode::Stock) {
+        if (!book->hideBookOnSleepScreen()
+            && sleep::look(preferences, poweredOff, sleepStatusPick(poweredOff)).mode
+                    == sleep::Mode::Stock) {
             snapshot = {};
             return true;
         }

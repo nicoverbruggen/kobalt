@@ -5836,6 +5836,11 @@ private slots:
         const auto backdrop = sleep::privateSnapshot(dark ? nativeSize : nativeSize.transposed(),
                                                      preferences, {}, true);
         const auto awake = host.window()->powerScreenSnapshot();
+        sleep::Snapshot lock, off;
+        QVERIFY(host.window()->standbyArtwork(lock, off));
+        QVERIFY(lock.privateBook && off.privateBook);
+        QCOMPARE(lock.image, backdrop.image);
+        QCOMPARE(off.image, awake.image);
         QCOMPARE(awake.image, backdrop.image);
         QCOMPARE(awake.mode, sleep::Mode::Plain);
         // Kobo's screen becomes the card; Custom becomes the status it chose.

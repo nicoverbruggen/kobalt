@@ -150,6 +150,36 @@ int main(int argc, char **argv)
                                      return QFileInfo(path).fileName().startsWith("Libron-");
                                  }),
                   bundled.end());
+    {
+        // A font manager restart reuses the last discovery only while the font files are unchanged.
+        QTemporaryDir sideloads;
+        expect(sideloads.isValid(), "create sideload directory for restarts");
+        const auto bitter = test::readerAssets().file("fonts/ebook-core/NV_Bitter-Regular.ttf");
+        auto restarted = inputs;
+        restarted.sources.sideloadDirectory = sideloads.path();
+        const auto catalog = [&] {
+            EngineDocument document(restarted);
+            return families(document.fontCatalog());
+        };
+        expect(test::renamedFontFixture(bitter, sideloads.filePath("one.ttf"), "NV Bitter",
+                                        "Side Font"),
+               "create first sideloaded font");
+        expect(catalog().contains("Side Font"), "first start finds the sideloaded font");
+        expect(test::renamedFontFixture(bitter, sideloads.filePath("two.ttf"), "NV Bitter",
+                                        "Side Next"),
+               "add a sideloaded font between starts");
+        const auto added = catalog();
+        expect(added.contains("Side Font") && added.contains("Side Next"),
+               "restart finds a sideloaded font added after the last start");
+        expect(catalog() == added, "restart without changes keeps the catalog");
+        expect(QFile::remove(sideloads.filePath("two.ttf"))
+                       && test::renamedFontFixture(bitter, sideloads.filePath("two.ttf"),
+                                                   "NV Bitter", "Side Swap"),
+               "replace a sideloaded font in place");
+        const auto replaced = catalog();
+        expect(replaced.contains("Side Swap") && !replaced.contains("Side Next"),
+               "restart reads a sideloaded font replaced under the same name and size");
+    }
     inputs.sources.sideloadDirectory = kfDirectory;
     EngineDocument model(inputs);
     bool registered = false;

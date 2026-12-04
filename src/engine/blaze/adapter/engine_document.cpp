@@ -58,6 +58,18 @@ QStringList readingFontFaces;
 QVector<ReadingFont> readingFontCatalog;
 bool fontFacesReady = false, fontCatalogReady = false;
 
+// The last discovery outlives the font manager. Its metadata holds no open
+// file, so storage can still be released for USB, and the next start with
+// unchanged font files does not open every file again.
+struct FontDiscovery
+{
+    QByteArray stamp;
+    QVector<ReadingFont> fonts;
+    QMap<QString, std::shared_ptr<const LVFontFace>> metadata;
+};
+
+FontDiscovery lastDiscovery;
+
 QString qstring(const lString32 &s)
 {
     return QString::fromUtf8(UnicodeToUtf8(s).c_str());
@@ -446,12 +458,21 @@ bool EngineDocument::initializeFonts()
         fontMan->SetContentAddressedFontDirectory(
                 lString8(fonts_.contentAddressedFontDirectory.toUtf8().constData()));
     QMap<QString, std::shared_ptr<const LVFontFace>> inspected;
-    readingFonts =
-            discoverReadingFonts(fonts_.sources, [&](const QString &file, FT_FaceRec_ *face) {
-                auto metadata = fontMan->InspectOpenFont(lString8(file.toUtf8().constData()), face);
-                if (metadata)
-                    inspected.insert(file, std::move(metadata));
-            });
+    const auto stamp = fontDiscoveryStamp(fonts_.sources);
+    if (stamp.isEmpty() || stamp != lastDiscovery.stamp) {
+        lastDiscovery = {};
+        lastDiscovery.fonts =
+                discoverReadingFonts(fonts_.sources, [&](const QString &file, FT_FaceRec_ *face) {
+                    auto metadata =
+                            fontMan->InspectOpenFont(lString8(file.toUtf8().constData()), face);
+                    if (metadata)
+                        lastDiscovery.metadata.insert(file, std::move(metadata));
+                });
+        if (!lastDiscovery.fonts.isEmpty())
+            lastDiscovery.stamp = stamp;
+    }
+    readingFonts = lastDiscovery.fonts;
+    inspected = lastDiscovery.metadata;
     if (readingFonts.isEmpty()) {
         ShutdownFontManager();
         return false;

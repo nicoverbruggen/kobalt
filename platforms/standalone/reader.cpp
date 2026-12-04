@@ -427,6 +427,16 @@ bool ReaderController::reload(QSize pixels)
 
 void ReaderController::close()
 {
+    requestClose(false);
+}
+
+void ReaderController::closeForShutdown()
+{
+    requestClose(true);
+}
+
+void ReaderController::requestClose(bool allowFailedSave)
+{
     pending = {};
     reloading = false;
     kept.reset();
@@ -434,7 +444,7 @@ void ReaderController::close()
     if (idle())
         emit closed();
     else
-        retire();
+        retire(allowFailedSave);
 }
 
 void ReaderController::notifyRetirement()
@@ -444,19 +454,23 @@ void ReaderController::notifyRetirement()
     emit retiring();
 }
 
-void ReaderController::retire()
+void ReaderController::retire(bool allowFailedSave)
 {
-    if (phase == Phase::Closing)
+    // A mandatory shutdown can supersede an interactive save-error prompt.
+    const bool supersede = phase == Phase::Closing && allowFailedSave && window_;
+    if (phase == Phase::Closing && !supersede)
         return;
-    const bool reading = phase == Phase::Reading;
+    const bool reading = phase == Phase::Reading || supersede;
     phase = Phase::Closing;
     notifyRetirement();
     QPointer<ReaderController> guard(this);
     if (reading && window_)
-        window_->prepareShutdown([guard] {
-            if (guard)
-                guard->release();
-        });
+        window_->prepareShutdown(
+                [guard] {
+                    if (guard && guard->window_)
+                        guard->release();
+                },
+                allowFailedSave);
     else
         release();
 }

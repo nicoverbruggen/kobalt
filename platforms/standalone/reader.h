@@ -38,6 +38,8 @@ public:
     void setUserDictionaryDirectory(QString path) { userDictionaryDirectory = std::move(path); }
 
     void close();
+    // Firmware has withdrawn input, so a failed final save cannot ask for a retry.
+    void closeForShutdown();
     // Builds a new reader window for the open book, for example after the
     // interface text size changed. The old window closes and saves as when
     // leaving the book. The engine keeps the book loaded, so the new window
@@ -121,7 +123,8 @@ private:
     QElapsedTimer openingStarted;
     ActionTiming closing;
     void notifyRetirement();
-    void retire();
+    void requestClose(bool allowFailedSave);
+    void retire(bool allowFailedSave = false);
     void release();
 };
 } // namespace standalone

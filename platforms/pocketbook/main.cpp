@@ -393,7 +393,12 @@ protected:
             }
         }
         if (object == qApp && event->type() == QEvent::Close) {
-            close();
+            if (controller.idle()) {
+                close();
+            } else {
+                closing = true;
+                controller.closeForShutdown();
+            }
             return true;
         }
         return QStackedWidget::eventFilter(object, event);
@@ -411,10 +416,8 @@ protected:
             return;
         }
         event->ignore();
-        if (!std::exchange(closing, true)) {
-            setEnabled(false);
+        if (!std::exchange(closing, true))
             controller.close();
-        }
     }
 
 private:

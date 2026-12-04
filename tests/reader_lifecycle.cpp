@@ -13372,7 +13372,8 @@ private slots:
     {
         QTest::addColumn<QString>("outcome");
         for (const auto &outcome : { "saved", "failed", "persistent-failure", "persistent-retry",
-                                     "battery-low", "battery-low-held", "newer", "timeout" }) {
+                                     "persistent-firmware-exit", "battery-low", "battery-low-held",
+                                     "newer", "timeout" }) {
             QTest::newRow(outcome) << QString::fromLatin1(outcome);
         }
     }
@@ -13485,6 +13486,9 @@ private slots:
             if (outcome == "persistent-retry") {
                 host.progress->failWrite = false;
                 host.window()->findChild<QPushButton *>("closeSaveRetry")->click();
+            } else if (outcome == "persistent-firmware-exit") {
+                host.window()->prepareShutdown([&] { ++completed; }, true);
+                QVERIFY(!host.window()->findChild<QPushButton *>("closeSaveQuit")->isVisible());
             } else
                 host.window()->findChild<QPushButton *>("closeSaveQuit")->click();
         }

@@ -26,6 +26,8 @@
 #include <inkview.h>
 #include "ui/style/fonts.h"
 #include "ui/style/scale.h"
+#include "ui/style/theme.h"
+#include "ui/style/styles.h"
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDir>
@@ -563,6 +565,7 @@ private:
                     { strings::get("pocketbook.open_from_library"), QStringLiteral("Kobalt"), {} },
                     { strings::get("reader.exit"), "pocketbookExit" },
                     { strings::get("pocketbook.enable_standalone"), "pocketbookEnableStandalone" });
+            ui::readerStyle(modeNotice->card(), ui::styles::reader() + ui::styles::popup());
             connect(modeNotice->secondaryButton(), &QPushButton::clicked, this,
                     [this] { close(); });
             connect(modeNotice->primaryButton(), &QPushButton::clicked, this,

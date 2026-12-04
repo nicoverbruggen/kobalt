@@ -106,6 +106,7 @@ New books start with the text style of the last book read.
 
 - The reading picker also shows a saved international typeface under Supplemental Fonts (International) while it is selected for the book or set as the default.
 
+- On PocketBook, copy fonts into `system/fonts/` or `applications/kobalt/profile/fonts/` on the USB drive. Both folders appear under Sideloaded Fonts.
 - Turn on Show sideloaded fonts first in System > Nitpicks to move Sideloaded Fonts ahead of Recommended Fonts in every picker.
 
 - The Kobalt Collection lists families alphabetically by display name. It includes Adelph, Alegreya, Aleo, Alizar, Andada, Appleton, Basker, Cartisse, Caslon, Castoro, Clara, Elstob, Erewhon, Halcyon, Membo, Publica, Readerly, Sable, Scarlet, Technical, Yrsa and Zilla Slab.

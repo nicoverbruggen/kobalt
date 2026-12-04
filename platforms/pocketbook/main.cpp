@@ -1,0 +1,838 @@
+#include "frame_handoff.h"
+#include "tap_trace.h"
+#include <time.h>
+#include "home_progress.h"
+#include "network.h"
+#include "positions.h"
+#include "sleep_art.h"
+#include "power_logo.h"
+#include "app/reader/views/sleep_screen.h"
+#include "services.h"
+#include "platform/api/reader_refresh.h"
+#include "platform/posix/diagnostics.h"
+#include "platforms/standalone/canvas.h"
+#include "platforms/standalone/reader.h"
+#include "platforms/standalone/start_screen.h"
+#include "app/library/library_view.h"
+#include "assets/assets.h"
+#include "assets/bundled_fonts.h"
+#include "library/library_store.h"
+#include "library/scanner.h"
+#include "reading/reading_density.h"
+#include "support/diagnostics.h"
+#include "support/main_thread.h"
+#include "support/strings.h"
+#include "storage/record_writer.h"
+#include "ui/dialogs/modals.h"
+#include <inkview.h>
+#include "ui/style/fonts.h"
+#include "ui/style/scale.h"
+#include <QApplication>
+#include <QCloseEvent>
+#include <QDir>
+#include <QFileInfo>
+#include <QFile>
+#include <QFontDatabase>
+#include <QKeyEvent>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QDeadlineTimer>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <QScreen>
+#include <QSaveFile>
+#include <QTimer>
+#include <QWindow>
+#include <utility>
+
+namespace kobalt::pocketbook {
+// PocketBook starts a new process for a Home book even if the Applications
+// task is still running. Ask the old task to close normally before opening
+// the exclusive profile. The kernel drops an abstract socket after a crash.
+bool claimProfile(QLocalServer &owner)
+{
+    const QString name = QStringLiteral("kobalt-pocketbook-%1").arg(geteuid());
+    owner.setSocketOptions(QLocalServer::AbstractNamespaceOption);
+    QDeadlineTimer deadline(10000);
+    while (!deadline.hasExpired()) {
+        if (owner.listen(name))
+            return true;
+        if (owner.serverError() != QAbstractSocket::AddressInUseError)
+            return false;
+        QLocalSocket previous;
+        previous.setSocketOptions(QLocalSocket::AbstractNamespaceOption);
+        previous.connectToServer(name);
+        if (!previous.waitForConnected(deadline.remainingTime())) {
+            // The previous reader may have finished between listen and connect.
+            if (previous.error() == QLocalSocket::ServerNotFoundError
+                || previous.error() == QLocalSocket::ConnectionRefusedError)
+                continue;
+            return false;
+        }
+        previous.write("close\n");
+        if (!previous.waitForBytesWritten(deadline.remainingTime()))
+            return false;
+        if (previous.state() != QLocalSocket::UnconnectedState
+            && !previous.waitForDisconnected(deadline.remainingTime()))
+            return false;
+    }
+    return false;
+}
+
+class Window final : public QStackedWidget
+{
+public:
+    Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder, QString books,
+           bool launchedForBook)
+        : external(launchedForBook),
+          preferencesPath(paths.preferences()),
+          bookFolder(std::move(books)),
+          artworkBackup(paths.directory + "/native-artwork/"),
+          controller(
+                  paths, std::move(fonts), std::move(placeholder),
+                  [this, profile = paths.directory, launchedForBook] {
+                      auto host = services(profile);
+                      if (launchedForBook)
+                          host.backButtonLabel = strings::get("reader.exit");
+                      host.bookClosed = [this](int page, int pages, bool finished,
+                                               const QString &position) {
+                          saveHomeProgress(page, pages, finished, position);
+                      };
+                      return host;
+                  },
+                  [this](Qt::ScreenOrientation value) {
+                      if (auto *handle = windowHandle())
+                          handle->reportContentOrientationChange(value);
+                  },
+                  orientationSensor(this)),
+          store(paths.directory, std::make_shared<library::LocalSource>())
+    {
+        interactionTimer.setSingleShot(true);
+        interactionTimer.setInterval(2000);
+        connect(&interactionTimer, &QTimer::timeout, this, [this] {
+            pbtrace::mark("interaction-idle");
+            updateSleepMode();
+        });
+        artworkTimer.setSingleShot(true);
+        artworkTimer.setInterval(1500);
+        connect(&artworkTimer, &QTimer::timeout, this, &Window::prepareArtwork);
+        controller.setUserDictionaryDirectory(userDictionaries(paths.directory));
+        qApp->installEventFilter(this);
+        platform::setReaderRefreshWindow(this);
+        connect(qApp, &QGuiApplication::applicationStateChanged, this,
+                [this](Qt::ApplicationState state) {
+                    if (state == Qt::ApplicationHidden || state == Qt::ApplicationSuspended) {
+                        interactionTimer.stop();
+                        if (auto *handle = windowHandle())
+                            handle->setProperty(kobalt::pocketbook::handoff::requested, {});
+                    }
+                    updateSleepMode();
+                    if (auto *reader = controller.window()) {
+                        if (state == Qt::ApplicationHidden) {
+                            if (get_keylock() > 0 && !reader->asleep())
+                                reader->sleepReader(true);
+                            else if (!reader->asleep())
+                                reader->checkpoint();
+                        } else if (state == Qt::ApplicationActive && reader->asleep()) {
+                            reader->prepareWake();
+                            reader->wakeReader();
+                        }
+                    }
+                    if (state == Qt::ApplicationActive)
+                        platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
+                });
+        auto host = services(paths.directory);
+        start = new standalone::StartScreen(host.presentation, store, {}, this, bookFolder);
+        start->setLibraryExitAction([this] { close(); }, [this] { saveMode(false); });
+        start->setKeyboardFactory(host.keyboard);
+        start->applyLibraryTheme(controller.preferences(), controller.fontSources(),
+                                 host.colorSchemes);
+        canvas = new standalone::WidgetCanvas(this);
+        addWidget(start);
+        addWidget(canvas);
+        canvas->framePainted = [this](const QRegion &) {
+            if (auto *reader = controller.window()) {
+                if (!closing && !reader->asleep())
+                    artworkTimer.start();
+                const auto refresh = platform::takeReaderRefresh(reader);
+                if (refresh.clean && windowHandle())
+                    windowHandle()->setProperty("kobalt.fullRefresh", true);
+            }
+        };
+        canvas->viewportResized = [this] { canvas->fitContent(); };
+        connect(start, &standalone::StartScreen::bookRequested, this,
+                [this](const QString &path) { openBook(path); });
+        connect(start, &standalone::StartScreen::passageRequested, this, &Window::openBook);
+        connect(start, &standalone::StartScreen::exitRequested, this, [this] { close(); });
+        connect(start, &standalone::StartScreen::removeBookRequested, &store,
+                &library::Store::removeBook);
+        connect(start, &standalone::StartScreen::markUnreadRequested, this,
+                [this](const QString &key) {
+                    if (controller.resetBook(key))
+                        store.setMark(key, library::Book::Mark::Unread);
+                });
+        connect(&controller, &standalone::ReaderController::exitRequested, this, [this] {
+            // An explicit book close clears the firmware boot target. A system
+            // shutdown leaves the boot decision to PocketBook.
+            if (!opened.isEmpty()) {
+                markCurrentBook(opened, false);
+                artworkTimer.stop();
+                writeArtwork({}, {}, 0);
+            }
+            controller.close();
+        });
+        connect(&controller, &standalone::ReaderController::openingProgress, start,
+                &standalone::StartScreen::setProgress);
+        connect(&controller, &standalone::ReaderController::openingCover, start,
+                &standalone::StartScreen::setCover);
+        connect(&controller, &standalone::ReaderController::reopeningBook, start,
+                &standalone::StartScreen::setReopening);
+        connect(&controller, &standalone::ReaderController::retiring, this, [this] {
+            trialMenu.clear();
+            endMenuTrial();
+            finishOpening();
+        });
+        connect(&controller, &standalone::ReaderController::opened, this, [this] {
+            auto *reader = controller.window();
+            opened = controller.path();
+            markCurrentBook(opened, true);
+            if (!external)
+                store.setOpened(opened);
+            const auto title = QFileInfo(opened).completeBaseName().toUtf8();
+            SetSubtaskInfo(GetCurrentTask(), 0, title.constData(),
+                           QFile::encodeName(opened).constData());
+            if (menuComparison) {
+                trialMenu = reader->findChild<QWidget *>("readingMenuControlsTop");
+            }
+            canvas->setContent(reader);
+            // Reader construction registered its own widget. The canvas now
+            // paints that widget into this host's native backing store.
+            platform::setReaderRefreshWindow(this);
+            setCurrentWidget(canvas);
+            canvas->fitContent();
+            reader->show();
+            start->releaseOpening();
+            finishOpening();
+        });
+        connect(&controller, &standalone::ReaderController::closed, this,
+                [this, color = host.colorSchemes] {
+                    if (external) {
+                        if (!failed || closing)
+                            close();
+                        return;
+                    }
+                    if (!opened.isEmpty()) {
+                        SetSubtaskInfo(GetCurrentTask(), 0, "Kobalt", "N/A");
+                        const auto progress = library::savedProgress(controller.savedState(opened));
+                        store.setProgress(std::exchange(opened, {}), progress.percent,
+                                          progress.finished);
+                    }
+                    if (closing) {
+                        close();
+                        return;
+                    }
+                    start->applyLibraryTheme(controller.preferences(), controller.fontSources(),
+                                             color);
+                    if (!failed)
+                        start->showLibrary();
+                    setCurrentWidget(start);
+                });
+        connect(&controller, &standalone::ReaderController::failed, this,
+                [this](const QString &error) {
+                    failed = true;
+                    if (external) {
+                        showError(error);
+                        return;
+                    }
+                    setCurrentWidget(start);
+                    start->showLibraryError(error);
+                });
+        if (!external) {
+            if (controller.preferences().value("pocketbook_standalone_mode").toBool())
+                showStandalone();
+            else
+                showNotice();
+        }
+    }
+
+    void showError(const QString &message)
+    {
+        auto *notice =
+                new ui::NoticeModal(this, { message, strings::get("library.open_failed"), {} },
+                                    { strings::get("reader.exit"), "pocketbookExit" });
+        connect(notice->primaryButton(), &QPushButton::clicked, this, [this] { close(); });
+        notice->dismissed = [this] { close(); };
+        addWidget(notice);
+        setCurrentWidget(notice);
+    }
+
+    ~Window() override
+    {
+        interactionTimer.stop();
+        endMenuTrial();
+        if (auto *handle = windowHandle())
+            handle->setProperty(kobalt::pocketbook::handoff::requested, {});
+        finishOpening();
+        qApp->removeEventFilter(this);
+        platform::setReaderRefreshWindow(nullptr);
+        // StartScreen releases its callbacks while the library store still exists.
+        delete start;
+    }
+
+    void openBook(const QString &path, const QString &position = {})
+    {
+        if (closing || openingBook || !controller.idle())
+            return;
+        openingBook = true;
+        updateSleepMode();
+        const QString absolute = QFileInfo(path).absoluteFilePath();
+        const char *profileName = GetCurrentProfile();
+        homeProgress = std::make_shared<HomeProgress>(
+                "/mnt/ext1/system/explorer-3/explorer-3.db", absolute,
+                profileName && *profileName ? QString::fromUtf8(profileName)
+                                            : QStringLiteral("default"));
+        if (!external && !store.index().books.contains(absolute))
+            store.addBook(absolute);
+        failed = false;
+        setCurrentWidget(start);
+        start->showOpening(absolute,
+                           controller.preferences().value("show_opening_cover").toBool(true));
+        // Queue the read behind the previous book's close, even when the user
+        // immediately reopens it from Kobalt's Library.
+        ++pendingHomeWrites;
+        homeWrites.post([snapshot = homeProgress] { return snapshot->capture(); },
+                        [this, snapshot = homeProgress, absolute, position](bool) {
+                            qt::invoke(
+                                    this,
+                                    [this, snapshot, absolute, position] {
+                                        --pendingHomeWrites;
+                                        if (closing) {
+                                            close();
+                                            return;
+                                        }
+                                        controller.setHostProgress(positionCodec(),
+                                                                   snapshot->observed());
+                                        controller.open(absolute, contentsRect().size(), {}, false,
+                                                        position);
+                                    },
+                                    Qt::QueuedConnection);
+                        });
+    }
+
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (menuComparison && object == trialMenu && !closing) {
+            if (event->type() == QEvent::Show && !menuTrialActive) {
+                ++menuTrial;
+                menuTrialActive = true;
+                pbtrace::mark(menuTrial % 2 ? "menu-idle-control" : "menu-idle-hold", menuTrial);
+                updateSleepMode();
+            } else if (event->type() == QEvent::Hide) {
+                endMenuTrial();
+            }
+        }
+        if (object == windowHandle() && !closing) {
+            switch (event->type()) {
+            case QEvent::DynamicPropertyChange:
+                if (static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
+                    == kobalt::pocketbook::handoff::requested) {
+                    const auto ticket = object->property(kobalt::pocketbook::handoff::requested);
+                    if (ticket.isValid())
+                        interactionTimer.stop();
+                    pbtrace::mark("chapter-frame-hold", ticket.toInt());
+                    updateSleepMode();
+                }
+                break;
+            case QEvent::TouchBegin:
+            case QEvent::TouchUpdate:
+            case QEvent::TouchEnd:
+            case QEvent::KeyPress:
+            case QEvent::KeyRelease: {
+                const bool first = !interactionTimer.isActive();
+                interactionTimer.start();
+                if (first) {
+                    pbtrace::mark("interaction-awake");
+                    updateSleepMode();
+                }
+                break;
+            }
+            default:
+                break;
+            }
+        }
+        if (object == windowHandle()
+            && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
+            const auto *key = static_cast<QKeyEvent *>(event);
+            if (key->key() == Qt::Key_PageDown || key->key() == Qt::Key_PageUp) {
+                const int direction = key->key() == Qt::Key_PageDown ? 1 : -1;
+                pbtrace::mark(event->type() == QEvent::KeyPress ? "qt-page-key-down"
+                                                                : "qt-page-key-up",
+                              direction);
+                const bool pressed = event->type() == QEvent::KeyPress && !key->isAutoRepeat();
+                if (currentWidget() == canvas && controller.reading()) {
+                    if (pressed && !closing)
+                        controller.window()->physicalPageButton(physicalPageKey(direction),
+                                                                direction);
+                    return true;
+                }
+                if (currentWidget() == start && start->libraryShown()) {
+                    if (pressed && !closing)
+                        start->library()->pageButton(direction);
+                    return true;
+                }
+            }
+        }
+        if (object == qApp && event->type() == QEvent::Close) {
+            close();
+            return true;
+        }
+        return QStackedWidget::eventFilter(object, event);
+    }
+
+    void closeEvent(QCloseEvent *event) override
+    {
+        if (controller.idle() && pendingHomeWrites) {
+            closing = true;
+            event->ignore();
+            return;
+        }
+        if (controller.idle()) {
+            event->accept();
+            return;
+        }
+        event->ignore();
+        if (!std::exchange(closing, true)) {
+            setEnabled(false);
+            controller.close();
+        }
+    }
+
+private:
+    void prepareArtwork()
+    {
+        auto *reader = controller.window();
+        if (!reader || !controller.reading() || closing
+            || qApp->applicationState() != Qt::ApplicationActive)
+            return;
+        sleep::Snapshot lock, off;
+        if (!reader->standbyArtwork(lock, off))
+            return;
+        const int angle = screen()->angleBetween(Qt::PortraitOrientation, screen()->orientation());
+        const int battery = GetBatteryPower();
+        const auto status =
+                IsCharging() > 0 ? reader::SleepStatus::Charging : reader::SleepStatus::Sleeping;
+        auto lockFrame = reader::sleepDesignImage(std::move(lock.image), lock, battery, status);
+        // The cover-only design has no sleep tile. Keep the cover at power-off
+        // and give it the shared status-only bookmark for the shutdown label.
+        if (sleep::tiled(off.design) && off.tile == sleep::Tile::None) {
+            off.tile = sleep::Tile::Bookmark;
+            off.statusOnly = true;
+        }
+        auto offFrame = reader::sleepDesignImage(std::move(off.image), off, battery,
+                                                 reader::SleepStatus::PoweredOff);
+        writeArtwork(std::move(lockFrame), std::move(offFrame), angle);
+    }
+
+    void writeArtwork(QImage lock, QImage off, int angle)
+    {
+        const bool color = qApp->property("kobalt.colorDisplay").toBool();
+        artworkWrites.tryPost([lock = std::move(lock), off = std::move(off), angle, color,
+                               backup = artworkBackup] {
+            auto panelFrame = [angle](const QImage &frame) {
+                // A design fixed to portrait already has the panel dimensions.
+                if (frame.isNull() || !angle || (angle % 180 && frame.width() <= frame.height()))
+                    return frame;
+                return frame.transformed(QTransform().rotate(angle));
+            };
+            const auto result = updateFirmwareArtwork(
+                    QStringLiteral(USERDATA "/resources/Line/taskmgr_lock_background.bmp"),
+                    backup + "lock", panelFrame(lock), color);
+            if (result == ArtworkResult::Changed && get_keylock() == 0) {
+                const int task = FindTaskByAppName("taskmgr.app");
+                if (task > 0)
+                    SendEventTo(task, EVT_CONFIGCHANGED, 0, 0);
+            }
+            const auto selection = backup + "off-selection";
+            if (off.isNull() && !selectPowerLogo(selection, false))
+                return false;
+            const auto power = updateFirmwareArtwork(QStringLiteral(USEROFFLOGOPATH "/Kobalt.bmp"),
+                                                     backup + "off", panelFrame(off), color);
+            const bool powerReady = power != ArtworkResult::Failed
+                    && (off.isNull() || selectPowerLogo(selection, true));
+            return result != ArtworkResult::Failed && powerReady;
+        });
+    }
+
+    void markCurrentBook(const QString &path, bool open)
+    {
+        ++pendingHomeWrites;
+        homeWrites.post(
+                [bytes = QFile::encodeName(path), open] {
+                    mainthread::blocking("PocketBook current book marker");
+                    const auto marker = QString::fromLatin1(CURRENTBOOK);
+                    if (QFileInfo(marker).isSymLink())
+                        return false;
+                    if (open) {
+                        QSaveFile file(marker);
+                        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size()
+                                && file.commit();
+                    }
+                    QFile file(marker);
+                    if (!file.open(QIODevice::ReadOnly) || file.read(bytes.size() + 1) != bytes)
+                        return true;
+                    return file.remove();
+                },
+                [this](bool saved) {
+                    qt::invoke(
+                            this,
+                            [this, saved] {
+                                if (!saved)
+                                    qInfo("PocketBook current book marker unavailable");
+                                homeWriteFinished();
+                            },
+                            Qt::QueuedConnection);
+                });
+    }
+
+    void homeWriteFinished()
+    {
+        --pendingHomeWrites;
+        if (closing && controller.idle() && !pendingHomeWrites)
+            close();
+    }
+
+    void saveHomeProgress(int page, int pages, bool finished, const QString &position)
+    {
+        if (!homeProgress)
+            return;
+        ++pendingHomeWrites;
+        homeWrites.post([snapshot = homeProgress, page, pages, finished,
+                         position] { return snapshot->save(page, pages, finished, position); },
+                        [this](bool saved) {
+                            qt::invoke(
+                                    this,
+                                    [this, saved] {
+                                        if (!saved)
+                                            qInfo("PocketBook library progress unchanged");
+                                        homeWriteFinished();
+                                    },
+                                    Qt::QueuedConnection);
+                        });
+    }
+
+    void finishOpening()
+    {
+        openingBook = false;
+        updateSleepMode();
+    }
+
+    void endMenuTrial()
+    {
+        if (std::exchange(menuTrialActive, false)) {
+            pbtrace::mark("menu-idle-dismissed", menuTrial);
+            updateSleepMode();
+        }
+    }
+
+    void updateSleepMode()
+    {
+        // A chapter frame can stay queued in Qt after input has settled.
+        const auto state = qApp->applicationState();
+        const bool pendingFrame = windowHandle()
+                && windowHandle()->property(kobalt::pocketbook::handoff::requested).isValid();
+        const bool holdMenu = menuTrialActive && menuTrial % 2 == 0;
+        const bool keepAwake =
+                (openingBook || pendingFrame || holdMenu || interactionTimer.isActive())
+                && state != Qt::ApplicationHidden && state != Qt::ApplicationSuspended;
+        if (keepAwake && !restoreSleep && GetSleepmode() == 1) {
+            iv_sleepmode(0);
+            restoreSleep = true;
+            pbtrace::mark("sleep-mode-changed", GetSleepmode());
+        } else if (!keepAwake && std::exchange(restoreSleep, false)) {
+            iv_sleepmode(1);
+            pbtrace::mark("sleep-mode-changed", GetSleepmode());
+        }
+    }
+
+    void showNotice()
+    {
+        if (!modeNotice) {
+            modeNotice = new ui::ChoiceModal(
+                    this,
+                    { strings::get("pocketbook.open_from_library"), QStringLiteral("Kobalt"), {} },
+                    { strings::get("reader.exit"), "pocketbookExit" },
+                    { strings::get("pocketbook.enable_standalone"), "pocketbookEnableStandalone" });
+            connect(modeNotice->secondaryButton(), &QPushButton::clicked, this,
+                    [this] { close(); });
+            connect(modeNotice->primaryButton(), &QPushButton::clicked, this,
+                    [this] { saveMode(true); });
+            modeNotice->dismissed = [this] { close(); };
+            addWidget(modeNotice);
+        }
+        setCurrentWidget(modeNotice);
+    }
+
+    void showStandalone()
+    {
+        start->showLibrary();
+        setCurrentWidget(start);
+        if (!QFileInfo(bookFolder).isDir())
+            return;
+        for (const auto &folder : store.index().folders) {
+            if (folder.key == bookFolder) {
+                if (store.index().settings.checkAtStart)
+                    store.scan();
+                return;
+            }
+        }
+        store.addFolder({ bookFolder, QFileInfo(bookFolder).fileName() });
+    }
+
+    void saveMode(bool on)
+    {
+        setEnabled(false);
+        modeWrites.post(
+                [path = preferencesPath, on] {
+                    return storage::updatePreferences(
+                            path, {}, { { QStringLiteral("pocketbook_standalone_mode"), on } });
+                },
+                [this, on](bool saved) {
+                    qt::invoke(
+                            this,
+                            [this, on, saved] {
+                                setEnabled(true);
+                                if (!saved)
+                                    showError(strings::get(
+                                            "reader.settings_write_error_description"));
+                                else if (on)
+                                    showStandalone();
+                                else
+                                    showNotice();
+                            },
+                            Qt::QueuedConnection);
+                });
+    }
+
+    const bool external;
+    const QString preferencesPath, bookFolder, artworkBackup;
+    QTimer artworkTimer;
+    const bool menuComparison =
+            pbtrace::tracing() && qEnvironmentVariableIsSet("KOBALT_PB_MENU_AB");
+    QPointer<QWidget> trialMenu;
+    int menuTrial = 0;
+    bool menuTrialActive = false;
+    QTimer interactionTimer;
+    storage::RecordWriter artworkWrites;
+    ui::ChoiceModal *modeNotice = nullptr;
+    storage::RecordWriter modeWrites;
+    storage::RecordWriter homeWrites{ storage::RecordWriter::Delivery::All };
+    std::shared_ptr<HomeProgress> homeProgress;
+    int pendingHomeWrites = 0;
+    standalone::ReaderController controller;
+    library::Store store;
+    standalone::StartScreen *start = nullptr;
+    standalone::WidgetCanvas *canvas = nullptr;
+    QString opened;
+    bool closing = false, failed = false;
+    bool openingBook = false, restoreSleep = false;
+};
+} // namespace kobalt::pocketbook
+
+namespace {
+// The PocketBook sysroot predates the libc name for Linux CLOCK_BOOTTIME.
+#ifdef CLOCK_BOOTTIME
+constexpr clockid_t bootClock = CLOCK_BOOTTIME;
+#else
+constexpr clockid_t bootClock = 7;
+#endif
+
+double clockMs(clockid_t clock)
+{
+    timespec stamp{};
+    return clock_gettime(clock, &stamp) == 0 ? stamp.tv_sec * 1000.0 + stamp.tv_nsec / 1e6 : -1;
+}
+
+// Read cpu0's kernel counters only at chapter frame boundaries. Continuous
+// polling would itself give the interactive governor more work to do.
+QByteArray cpuPolicyValue(const char *entry)
+{
+    QFile file(QStringLiteral("/sys/devices/system/cpu/cpu0/cpufreq/") + QLatin1String(entry));
+    return file.open(QIODevice::ReadOnly) ? file.read(4096).trimmed() : QByteArray();
+}
+
+void addCpuClockSample(QJsonObject &fields, bool opening)
+{
+    const auto start = clockMs(CLOCK_MONOTONIC);
+    bool ok = false;
+    const auto khz = cpuPolicyValue("scaling_cur_freq").toInt(&ok);
+    fields["cpu0_policy_khz"] = ok ? QJsonValue(khz) : QJsonValue(QJsonValue::Null);
+    const auto residency = cpuPolicyValue("stats/time_in_state");
+    fields["cpu0_time_in_state"] = residency.isEmpty() ? QJsonValue(QJsonValue::Null)
+                                                       : QJsonValue(QString::fromLatin1(residency));
+    if (opening) {
+        fields["cpu0_governor"] = QString::fromLatin1(cpuPolicyValue("scaling_governor"));
+        fields["cpu0_min_khz"] = QString::fromLatin1(cpuPolicyValue("scaling_min_freq"));
+        fields["cpu0_max_khz"] = QString::fromLatin1(cpuPolicyValue("scaling_max_freq"));
+    }
+    fields["cpu_sample_ms"] = clockMs(CLOCK_MONOTONIC) - start;
+}
+
+class PocketBookApplication final : public QApplication
+{
+public:
+    using QApplication::QApplication;
+    int traceType = 0;
+    int sequence = 0;
+    int chapterTicket = 0;
+
+    bool notify(QObject *target, QEvent *event) override
+    {
+        if (traceType) {
+            if (target == this && event->type() == traceType) {
+                const auto *sample = static_cast<pbtrace::Event *>(event);
+                QJsonObject fields{ { "wall_ms", clockMs(CLOCK_MONOTONIC) },
+                                    { "sample_boot_ms", clockMs(bootClock) },
+                                    { "gui_cpu_ms", clockMs(CLOCK_THREAD_CPUTIME_ID) },
+                                    { "seq", ++sequence },
+                                    { "stage", sample->stage },
+                                    { "detail", sample->detail } };
+                const QByteArrayView stage(sample->stage);
+                if (stage == "chapter-frame-hold")
+                    chapterTicket = sample->detail;
+                if (chapterTicket
+                    && (stage == "chapter-frame-hold" || stage == "chapters-rows-ready"
+                        || stage == "chapters-redrawn" || stage == "backing-paint-begin"
+                        || stage == "backing-paint-end" || stage == "chapter-frame-submitted")) {
+                    fields["chapter_ticket"] = chapterTicket;
+                    addCpuClockSample(fields, stage == "chapter-frame-hold");
+                }
+                if (!sample->bounds.isEmpty()) {
+                    fields["x"] = sample->bounds.x();
+                    fields["y"] = sample->bounds.y();
+                    fields["width"] = sample->bounds.width();
+                    fields["height"] = sample->bounds.height();
+                }
+                kobalt::diagnostic("pb-tap-trace", fields, false);
+                return true;
+            }
+            if (target->isWindowType() || target->isWidgetType()) {
+                const char *stage = nullptr;
+                switch (event->type()) {
+                case QEvent::TouchBegin:
+                    stage = "qt-touch-begin";
+                    break;
+                case QEvent::TouchEnd:
+                    stage = "qt-touch-end";
+                    break;
+                case QEvent::TouchCancel:
+                    stage = "qt-touch-cancel";
+                    break;
+                default:
+                    break;
+                }
+                if (stage)
+                    pbtrace::mark(stage, target->isWidgetType());
+            }
+        }
+        return QApplication::notify(target, event);
+    }
+};
+} // namespace
+
+int main(int argc, char **argv)
+{
+    using namespace kobalt;
+    if (argc == 2 && QByteArray(argv[1]) == "--connect-known-network")
+        return pocketbook::connectKnownNetwork();
+    FontCopies copies;
+    PocketBookApplication app(argc, argv);
+    const QDir home(QCoreApplication::applicationDirPath() + "/..");
+    setDiagnosticSystem(platform::processDiagnosticSystem());
+    AssetBundle assets(home.filePath("assets"), QStringLiteral(KOBALT_VERSION));
+    if (!assets.available() || !ui::initializeInterfaceFonts(assets)) {
+        qCritical() << "Cannot load bundled assets from" << assets.root();
+        return 2;
+    }
+    for (const auto &font : bundledFontFiles(assets)) {
+        if (QFontDatabase::addApplicationFont(font) < 0) {
+            qCritical() << "Cannot register bundled font" << font;
+            return 2;
+        }
+    }
+    const int dpi = qRound(app.primaryScreen()->physicalDotsPerInch());
+    readingPpi.store(dpi);
+    ui::setDensity(dpi);
+    app.setFont(ui::interfaceFont());
+    storage::Paths paths{ home.filePath("profile/config") };
+    if (!QDir().mkpath(paths.directory)) {
+        qCritical() << "Cannot create settings directory" << paths.directory;
+        return 2;
+    }
+    const QString books = QFileInfo(QStringLiteral("/mnt/ext1/books")).isDir()
+            ? QStringLiteral("/mnt/ext1/books")
+            : QStringLiteral("/mnt/ext1/Books");
+    QString book;
+    const auto arguments = app.arguments().mid(1);
+    for (const QString &argument : arguments) {
+        const QUrl url(argument);
+        const auto path = url.isLocalFile() ? url.toLocalFile() : argument;
+        if (library::isBookName(QFileInfo(path).fileName())) {
+            book = path;
+            break;
+        }
+    }
+    const bool external =
+            !arguments.isEmpty() || qEnvironmentVariableIsSet("KOBALT_POCKETBOOK_BOOK_LAUNCH");
+    QLocalServer owner;
+    if (!pocketbook::claimProfile(owner)) {
+        QWidget background;
+        ui::NoticeModal notice(&background,
+                               { strings::get("error.profile_already_in_use"),
+                                 strings::get("library.open_failed"),
+                                 {} },
+                               { strings::get("reader.exit"), "pocketbookExit" });
+        QObject::connect(notice.primaryButton(), &QPushButton::clicked, &app, &QApplication::quit);
+        notice.dismissed = [&app] { app.quit(); };
+        background.showFullScreen();
+        notice.show();
+        return app.exec();
+    }
+    initializeDiagnostics(home.filePath("profile/diagnostics"));
+    if (qEnvironmentVariableIsSet("KOBALT_PB_TAP_TRACE")) {
+        app.traceType = QEvent::registerEventType();
+        app.setProperty("kobalt.tapTraceType", app.traceType);
+        pbtrace::mark("start");
+    }
+    auto fonts = engineFontInputs(assets, {}, home.filePath("profile/fonts"));
+    fonts.sources.sideloadDirectories.append(QStringLiteral("/mnt/ext1/system/fonts"));
+    pocketbook::Window window(paths, std::move(fonts), placeholderFontFamily(assets, copies), books,
+                              external);
+    QObject::connect(&owner, &QLocalServer::newConnection, &window, [&] {
+        while (auto *peer = owner.nextPendingConnection()) {
+            ucred credentials{};
+            socklen_t length = sizeof(credentials);
+            if (getsockopt(peer->socketDescriptor(), SOL_SOCKET, SO_PEERCRED, &credentials, &length)
+                        != 0
+                || credentials.uid != geteuid()) {
+                peer->deleteLater();
+                continue;
+            }
+            peer->setReadBufferSize(16);
+            QObject::connect(peer, &QLocalSocket::disconnected, peer, &QObject::deleteLater);
+            const auto request = [peer, &window] {
+                if (peer->canReadLine() && peer->readLine(16) == "close\n")
+                    window.close();
+            };
+            QObject::connect(peer, &QLocalSocket::readyRead, &window, request);
+            request();
+        }
+    });
+    window.resize(app.primaryScreen()->size());
+    if (!book.isEmpty())
+        window.openBook(book);
+    else if (external)
+        window.showError(strings::get("pocketbook.no_book"));
+    window.showFullScreen();
+    return app.exec();
+}

@@ -134,7 +134,7 @@ QStringList sideloadedFontFiles(const QString &directory)
 bool FontSources::operator==(const FontSources &other) const
 {
     return bundled == other.bundled && systemDirectory == other.systemDirectory
-            && sideloadDirectory == other.sideloadDirectory && systemFiles == other.systemFiles;
+            && sideloadDirectories == other.sideloadDirectories && systemFiles == other.systemFiles;
 }
 
 bool EngineFontInputs::operator==(const EngineFontInputs &other) const
@@ -197,8 +197,9 @@ QVector<QPair<QString, FontOrigin>> candidateFontFiles(const FontSources &source
         for (const auto &name : directory.entryList({ "*.ttf", "*.otf" }, QDir::Files, QDir::Name))
             files.append({ directory.filePath(name), FontOrigin::BuiltIn });
     }
-    for (const auto &path : sideloadedFontFiles(sources.sideloadDirectory))
-        files.append({ path, FontOrigin::Sideloaded });
+    for (const auto &directory : sources.sideloadDirectories)
+        for (const auto &path : sideloadedFontFiles(directory))
+            files.append({ path, FontOrigin::Sideloaded });
     // The UI family remains available for renderer-generated image notices,
     // but it is not a recommended reading font from the Core Collection.
     for (const auto &path : sources.bundled)

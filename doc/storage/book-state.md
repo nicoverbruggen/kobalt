@@ -18,6 +18,8 @@ Each book has one record in `kobalt.sqlite`: `book_state(identity, format, revis
 - Display and session values are not saved: chapter titles, page counts, current and next page numbers, the resolved display font, cached-page counts, Fast source-word counts, estimated bookmark and highlight page labels, and the loaded slice start. The next save removes them from older records. Diagnostic snapshots still include them.
 - Older annotations without a chapter label get a display label from their position. The record is not rewritten.
 
+On PocketBook, the native progress field records the stock profile, book path, position and timestamp observed when Kobalt opened the book. A different stock position or a changed position timestamp triggers an exact passage lookup on the next open. An unchanged stock checkpoint leaves Kobalt at its saved position. Closing the book updates the matching PocketBook Home row only if it still matches the opening snapshot. If the EPUB location cannot be encoded exactly, Kobalt keeps the stock position and its timestamp.
+
 ## Mark as unread and reopening
 
 - When Nickel marks a book as unread, Kobalt keeps the book identity and the fields listed below.

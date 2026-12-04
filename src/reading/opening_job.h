@@ -15,7 +15,7 @@ struct OpeningJob
     QSize size;
     // The saved book state. mergeSavedState edits it in place.
     QJsonObject saved;
-    QString nativeLocation;
+    QString nativeLocation, exactHostPassage;
     std::shared_ptr<SourceLease> lease;
     ResourceFactory factory;
     PositionCodec positions;

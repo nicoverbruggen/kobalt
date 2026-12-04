@@ -251,6 +251,12 @@ void mergeSavedState(OpeningJob &job, OpeningState &state)
             : QString();
 }
 
+static void restoreHostPassage(const OpeningJob &job)
+{
+    if (!job.restartAtStart && !job.exactHostPassage.isEmpty())
+        job.engine->goToPlatform(job.positions, job.exactHostPassage, nullptr);
+}
+
 void openRetained(OpeningJob &job, OpeningState &state)
 {
     const auto &engine = job.engine;
@@ -268,6 +274,7 @@ void openRetained(OpeningJob &job, OpeningState &state)
     else if (!job.saved.value("position").toString().isEmpty())
         state.outcome = engine->restoreSavedPosition(job.saved.value("position").toString());
     if (state.outcome.ready() && !job.cancelled()) {
+        restoreHostPassage(job);
         state.frame = capture(*engine, job.positions, false, job.markup, job.markupGeneration,
                               job.printed);
         state.frame.author = engine->author();
@@ -283,8 +290,8 @@ void openCold(OpeningJob &job, OpeningState &state)
     auto &outcome = state.outcome;
     // A cached book reads no text from Nickel either. A parsed book
     // reads the probed resource from memory afterwards.
-    const bool cached =
-            !job.documentCachePath.isEmpty() && !state.probe.isEmpty() && readable(state)
+    const bool cached = !job.documentCachePath.isEmpty() && !state.probe.isEmpty()
+            && readable(state)
             && (!job.migrateKoboDocumentCache
                 || storage::prepareDocumentCache(
                         { QFileInfo(job.documentCachePath).absolutePath() },
@@ -304,6 +311,7 @@ void openCold(OpeningJob &job, OpeningState &state)
         else if (!state.initial.isEmpty())
             locate(job, state, state.initial);
         if (outcome.ready()) {
+            restoreHostPassage(job);
             job.report(OpeningStage::Ready, 0);
             state.frame = capture(*engine, job.positions, false, job.markup, job.markupGeneration,
                                   job.printed);

@@ -1333,7 +1333,11 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
             run.nativePublication ? run.nativePublication->coverPath() : QString();
     services.startupNotice = std::exchange(pendingNotice, kobalt::ReaderNotice{});
     services.automaticBookOpening = bindings_.automaticBookOpening;
-    services.setAutomaticBookOpening = bindings_.setAutomaticBookOpening;
+    if (bindings_.setAutomaticBookOpening)
+        services.setAutomaticBookOpening = [save = bindings_.setAutomaticBookOpening](
+                                                   bool enabled, std::function<void(bool)> done) {
+            done(save(enabled));
+        };
     services.standaloneMode = bindings_.standaloneMode;
     services.setStandaloneMode = bindings_.setStandaloneMode;
     services.standaloneModeActive = kobalt::standalone::enabled();

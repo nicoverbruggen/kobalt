@@ -1,0 +1,22 @@
+#pragma once
+
+#include "reading/reading_progress.h"
+#include <QString>
+#include <QVariantList>
+
+namespace kobalt::pocketbook {
+// Only access this snapshot on the profile writer. A later PocketBook edit
+// invalidates it, including a deliberate move to an earlier chapter.
+class HomeProgress
+{
+public:
+    HomeProgress(QString database, QString book, QString profile);
+    bool capture();
+    ReadingProgress observed() const;
+    bool save(int page, int pages, bool finished, const QString &position = {});
+
+private:
+    QString database, book, profile;
+    QVariantList baseline;
+};
+} // namespace kobalt::pocketbook

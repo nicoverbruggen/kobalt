@@ -10,89 +10,16 @@ if(NOT KOBALT_KINDLE_NATIVE_TESTING AND NOT CMAKE_CROSSCOMPILING)
     message(FATAL_ERROR "Use the Kindle SDK toolchain, or explicitly enable KOBALT_KINDLE_NATIVE_TESTING")
 endif()
 set(KOBALT_KINDLE ON)
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network Sensors Sql)
-find_package(ZLIB REQUIRED)
-find_package(Threads REQUIRED)
-if(CMAKE_CROSSCOMPILING)
-    # The prepared Kindle Qt SDK provides libpng as a bundled archive.
-    get_filename_component(qt "${Qt6_DIR}/../../.." ABSOLUTE)
-    set(PNG_LIBRARY "${qt}/lib/libQt6BundledLibpng.a")
-    set(PNG_PNG_INCLUDE_DIR "${qt}/include/QtPng")
-endif()
-get_filename_component(KOBALT_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
-set(source "${KOBALT_ROOT}/src")
-include("${KOBALT_ROOT}/dependencies/cache.cmake")
-kobalt_dependencies()
-include("${KOBALT_ROOT}/dependencies/local-engine.cmake")
-kobalt_local_engine()
-add_subdirectory("${KOBALT_ROOT}/assets" "${CMAKE_CURRENT_BINARY_DIR}/assets")
-file(READ "${KOBALT_ASSETS}/manifest.json" assets)
-string(JSON KOBALT_VERSION GET "${assets}" version)
-include("${KOBALT_ROOT}/platforms/shared-inputs.cmake")
-set(KOBALT_COMMIT "" CACHE STRING "Source commit supplied by the container launcher")
-option(KOBALT_COMMIT_MODIFIED "Source has uncommitted changes" OFF)
-if(NOT KOBALT_COMMIT)
-    execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY "${KOBALT_ROOT}"
-        OUTPUT_VARIABLE KOBALT_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
-    execute_process(COMMAND git status --porcelain WORKING_DIRECTORY "${KOBALT_ROOT}"
-        OUTPUT_VARIABLE modified COMMAND_ERROR_IS_FATAL ANY)
-    if(modified)
-        set(KOBALT_COMMIT_MODIFIED ON)
-    endif()
-endif()
-configure_file("${source}/support/build_info.h.in" build_info.h @ONLY)
-
-file(GLOB_RECURSE shared CONFIGURE_DEPENDS "${source}/*.cpp" "${source}/*.h")
-# The scenario player is built only into evaluation builds.
-list(FILTER shared EXCLUDE REGEX "/src/scenario/")
-list(FILTER shared EXCLUDE REGEX "/src/engine/blaze/")
-file(GLOB_RECURSE engine_adapter CONFIGURE_DEPENDS "${source}/engine/blaze/adapter/*.cpp" "${source}/engine/blaze/adapter/*.h")
-list(APPEND shared ${engine_adapter})
 set(adapters dictionary.cpp main.cpp window.cpp window.h services.cpp services.h display.cpp device.cpp device.h properties.cpp properties.h
     ../standalone/native_image.cpp ../standalone/library_sleep_frame.cpp ../standalone/reader.cpp ../standalone/reader.h
     ../standalone/start_screen.cpp ../standalone/start_screen.h)
-list(TRANSFORM adapters PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-qt_add_executable(kobalt_kindle ${shared} ${adapters})
-set_target_properties(kobalt_kindle PROPERTIES OUTPUT_NAME kobalt RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
-target_include_directories(kobalt_kindle PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-target_include_directories(kobalt_kindle SYSTEM PRIVATE "${CRENGINE_SOURCE}/crengine/include" "${CRENGINE_BUILD}"
-    "${prefix}/include" "${prefix}/include/harfbuzz" "${prefix}/include/freetype2" "${prefix}/include/fribidi"
-    "${KOBALT_TEST_PNG_INCLUDE}")
-target_compile_options(kobalt_kindle PRIVATE -Wall -Wextra "-iquote${KOBALT_ROOT}" "-iquote${source}")
-target_compile_definitions(kobalt_kindle PRIVATE ${kobalt_shared_definitions})
-if(APPLE)
-    set(engine "${CRENGINE_BUILD}/libcrengine.a")
-    target_compile_definitions(kobalt_kindle PRIVATE fdatasync=fsync)
-    target_link_options(kobalt_kindle PRIVATE "LINKER:-force_load,${prefix}/lib/libfreetype.a")
-else()
-    set(engine "${CMAKE_CURRENT_BINARY_DIR}/libcrengine-reader.a")
-    add_custom_command(OUTPUT "${engine}"
-        COMMAND "${CMAKE_OBJCOPY}" --redefine-sym FT_Load_Glyph=kobalt_font_load_glyph
-            --redefine-sym FT_Render_Glyph=kobalt_font_render_glyph "${CRENGINE_BUILD}/libcrengine.a" "${engine}"
-        DEPENDS "${CRENGINE_BUILD}/libcrengine.a" VERBATIM)
-    add_custom_target(kindle-engine DEPENDS "${engine}")
-    add_dependencies(kindle-engine kobalt-local-engine)
-    add_dependencies(kobalt_kindle kindle-engine)
-    target_link_options(kobalt_kindle PRIVATE -Wl,--no-undefined -Wl,--exclude-libs,ALL
-        "LINKER:--whole-archive,${prefix}/lib/libfreetype.a,--no-whole-archive")
-endif()
-add_dependencies(kobalt_kindle kobalt-local-engine)
-target_link_libraries(kobalt_kindle PRIVATE Qt6::Widgets Qt6::Network Qt6::Sensors Qt6::Sql "${engine}" "${prefix}/lib/libmobi.a"
-    "${prefix}/lib/libharfbuzz.a" "${prefix}/lib/libxxhash.a" "${prefix}/lib/libutf8proc.a"
-    "${prefix}/lib/libjpeg.a" "${prefix}/lib/liblunasvg.a" "${prefix}/lib/libfreetype.a"
-    "${prefix}/lib/libbrotlidec.a" "${prefix}/lib/libbrotlicommon.a" "${prefix}/lib/libwebpdemux.a"
-    "${prefix}/lib/libwebpdecoder.a" "${prefix}/lib/libfribidi.a" "${prefix}/lib/libunibreak.a"
-    "${KOBALT_TEST_PNG}" ZLIB::ZLIB)
+set(reader_platform kindle)
+set(reader_target kobalt_kindle)
+include(../standalone/device-build.cmake)
+target_link_libraries(kobalt_kindle PRIVATE "${prefix}/lib/libmobi.a")
 if(UNIX AND NOT APPLE)
-    target_link_libraries(kobalt_kindle PRIVATE dl pthread rt)
-    set_target_properties(kobalt_kindle PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
+    target_link_libraries(kobalt_kindle PRIVATE rt)
 endif()
-qt_add_resources(kobalt_kindle notices PREFIX "/kobalt" BASE "${kobalt_notice_base}" FILES ${kobalt_notice_resources})
-add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/bin/assets/manifest.json"
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${KOBALT_ASSETS}" "${CMAKE_BINARY_DIR}/bin/assets"
-    DEPENDS ${KOBALT_ASSET_INPUTS} VERBATIM)
-add_custom_target(kindle-assets DEPENDS "${CMAKE_BINARY_DIR}/bin/assets/manifest.json")
-add_dependencies(kobalt_kindle kindle-assets)
 add_executable(kobalt-device-info device_info.cpp device.cpp device.h properties.cpp properties.h
     qpa/framebuffer.cpp)
 target_include_directories(kobalt-device-info PRIVATE "${source}")

@@ -81,6 +81,10 @@ CI does not run the sanitizer checks. Run them when you evaluate a release candi
   - CTest does not build tests automatically.
   - A failed test prints its assertion and captured output. CTest keeps the latest run in `build/desktop-mac/Testing/Temporary/LastTest.log`.
 
+## PocketBook
+
+See [PocketBook validation](validation/pocketbook.md) for per-model firmware results, package checksums, stock-reader handoff tests and the physical Era Lite checklist.
+
 ## Kindle
 
 - Use the [Kindle build commands](building.md#kindle) for native headless testing and stock-runtime package verification.

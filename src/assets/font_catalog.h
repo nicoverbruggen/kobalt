@@ -53,7 +53,8 @@ inline bool fitsInterfaceFont(const ReadingFont &font)
 struct FontSources
 {
     QStringList bundled;
-    QString systemDirectory, sideloadDirectory;
+    QString systemDirectory;
+    QStringList sideloadDirectories;
     QStringList systemFiles = {};
     bool operator==(const FontSources &other) const;
 };

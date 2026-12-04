@@ -28,10 +28,16 @@ QString EngineDocument::decodePosition(const PositionCodec &codec, const QString
         return anchor;
     // An unloaded chapter has a fragment in the DOM but no text. Its native
     // chapter start identifies the spine item without changing the visible page.
-    const auto start = codec.chapterStart(location);
-    if (start.isEmpty() || start == location)
-        return {};
-    const int item = spineItemIndex(codec.decode(*this, start, nullptr));
+    QString chapter;
+    if (codec.chapterAnchor) {
+        chapter = codec.chapterAnchor(*this, location);
+    } else {
+        const auto start = codec.chapterStart(location);
+        if (start.isEmpty() || start == location)
+            return {};
+        chapter = codec.decode(*this, start, nullptr);
+    }
+    const int item = spineItemIndex(chapter);
     if (item < 0 || (item >= windowFirst_ && item <= windowLast_))
         return {};
     auto *document = documentFor(item);

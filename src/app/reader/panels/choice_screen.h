@@ -55,6 +55,7 @@ public:
     std::function<QString(int)> pageLabel, printedLabel;
 
     void refreshPageLabels() { redraw(); }
+
     std::function<void(const QString &)> selected;
     std::function<void()> back, changed;
 
@@ -63,6 +64,8 @@ protected:
     void resizeEvent(QResizeEvent *) override;
 
 private:
+    quint64 chapterFrameTicket = 0;
+    void showEvent(QShowEvent *event) override;
     void hideEvent(QHideEvent *event) override;
     void openListMenu();
     void closeListMenu();
@@ -102,6 +105,7 @@ public:
     std::function<QString(int)> pageLabel, printedLabel;
 
     void refreshPageLabels() { contents->refreshPageLabels(); }
+
     std::function<void(const QString &)> selected;
     std::function<void()> back, changed;
     std::function<void(const QString &, bool instructions)> defaultRequested;

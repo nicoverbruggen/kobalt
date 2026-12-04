@@ -46,8 +46,8 @@ function(kobalt_local_engine)
         -DAUTO=OFF -DFREETYPE=ON -DHARFBUZZ=ON -DLIBPNG=ON -DLIBJPEG=ON -DLIBWEBP=ON -DGIF=ON -DLUNASVG=ON
         -DZLIB=ON -DUTF8PROC=ON -DFRIBIDI=ON -DLIBUNIBREAK=ON
         -DMATHML=ON)
-    if(KOBALT_KINDLE AND CMAKE_CROSSCOMPILING)
-        # The Kindle SDK keeps zlib in its runtime prefix outside the sysroot.
+    if((KOBALT_KINDLE OR KOBALT_POCKETBOOK) AND CMAKE_CROSSCOMPILING)
+        # The standalone device SDKs keep zlib in its runtime prefix outside the sysroot.
         list(APPEND options
             "-DCMAKE_C_STANDARD_INCLUDE_DIRECTORIES=${ZLIB_INCLUDE_DIRS}"
             "-DCMAKE_CXX_STANDARD_INCLUDE_DIRECTORIES=${ZLIB_INCLUDE_DIRS}")

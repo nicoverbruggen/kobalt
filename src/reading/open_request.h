@@ -39,5 +39,7 @@ struct OpenRequest
     QString dictionariesPath{};
     // The Kobo host reuses its original parsed-book cache path.
     bool migrateKoboDocumentCache = false;
+    // Try after restoring local progress. An unresolvable point keeps that progress.
+    QString exactHostPassage{};
 };
 } // namespace kobalt

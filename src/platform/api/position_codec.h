@@ -13,6 +13,9 @@ struct PositionCodec
     QString (*encode)(const Engine &, QString *) = nullptr;
     QString (*chapterStart)(const QString &) = nullptr;
 
+    // The local chapter anchor for loading an exact passage outside the current slice.
+    QString (*chapterAnchor)(const Engine &, const QString &) = nullptr;
+
     explicit operator bool() const { return decode && encode && chapterStart; }
 };
 

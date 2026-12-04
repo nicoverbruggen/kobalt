@@ -1,9 +1,7 @@
 #include "platform/api/display_refresh.h"
-#include "platform/api/loopback.h"
 #include <QApplication>
 #include <QWidget>
 #include <QWindow>
-#include <cerrno>
 
 namespace kobalt::platform {
 void requestRefresh(QWidget *, RefreshIntent intent)
@@ -28,10 +26,4 @@ QWidget *readerRefreshWindow()
     return nullptr;
 }
 
-bool configureLoopback(int *error)
-{
-    if (error)
-        *error = ENOTSUP;
-    return false;
-}
 } // namespace kobalt::platform

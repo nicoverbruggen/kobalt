@@ -155,28 +155,32 @@ void Reader::showFontDefaultDialog(const QString &face, bool instructions)
                 auto next = preferences;
                 next["default_font_face"] = face;
                 const QPointer<ui::ModalOverlay> pending(dialog);
-                writePreferences(next, [this, pending, face, message, card, dismiss](
-                                               const QJsonObject &applied, bool saved) {
-                    if (saved)
-                        preferences = applied;
-                    if (!pending || pending != fontDefaultDialog)
-                        return;
-                    if (!saved) {
-                        message->setText(strings::get("reader.could_not_save_reader_settings"));
-                        card->fitToWidth(card->width());
-                        pending->centerCard();
-                        return;
-                    }
-                    dismiss();
-                    mutateAppearance([face](ReaderSession &preview) {
-                        const auto patch = appearance::Patch(
-                                qt::object({ { "default_font_face",
-                                               face.isEmpty() ? QString(defaultFontFace) : face } }));
-                        preview.requestAppearance(preview.displayedAppearance().settings.edited(patch));
-                    });
-                    showFontPicker();
-                    diagnostic("font-default-applied", {}, false);
-                });
+                writePreferences(
+                        next,
+                        [this, pending, face, message, card, dismiss](const QJsonObject &applied,
+                                                                      bool saved) {
+                            if (saved)
+                                preferences = applied;
+                            if (!pending || pending != fontDefaultDialog)
+                                return;
+                            if (!saved) {
+                                message->setText(
+                                        strings::get("reader.could_not_save_reader_settings"));
+                                card->fitToWidth(card->width());
+                                pending->centerCard();
+                                return;
+                            }
+                            dismiss();
+                            mutateAppearance([face](ReaderSession &preview) {
+                                const auto patch = appearance::Patch(qt::object(
+                                        { { "default_font_face",
+                                            face.isEmpty() ? QString(defaultFontFace) : face } }));
+                                preview.requestAppearance(
+                                        preview.displayedAppearance().settings.edited(patch));
+                            });
+                            showFontPicker();
+                            diagnostic("font-default-applied", {}, false);
+                        });
             });
     for (auto *button : card->findChildren<QPushButton *>()) {
         button->setFocusPolicy(Qt::StrongFocus);
@@ -1055,7 +1059,8 @@ void Reader::openStatsWordScope()
                         strings::get("stats.scope_volume_hint") } },
                     statsUseWholeVolume() ? 1 : 0, [this](int index) {
                         auto next = preferences;
-                        next["stats_word_scope"] = index ? QStringLiteral("volume") : QStringLiteral("main");
+                        next["stats_word_scope"] =
+                                index ? QStringLiteral("volume") : QStringLiteral("main");
                         savePreferences(next, [this, popup = wordScopePopup](bool saved) {
                             if (saved) {
                                 if (popup && popup == wordScopePopup)
@@ -1128,7 +1133,7 @@ void Reader::showSleepScreen()
     if (!sleepScreenButton->isEnabled())
         caption = strings::get("settings.unsupported_caption");
     else if (design != sleep::Design::Stock || services.showStockSleepScreen)
-        caption = SleepGallery::label(design, services.brand).toUpper();
+        caption = SleepGallery::label(design).toUpper();
     sleepScreenButton->setCaption(caption);
 }
 
@@ -1203,10 +1208,10 @@ void Reader::openSleepScreen()
                                     page ? page->size() : size(),
                                     services.nativeSleepPreview ? services.nativeSleepPreview()
                                                                 : sleep::NativePreview{},
-                                    sleep::followsReading(preferences), services.brand);
+                                    sleep::followsReading(preferences));
     sleepGallery->setGeometry(general ? general->geometry() : rect());
     sleepGallery->followOrientationChanged = [this](bool checked,
-                                                     storage::RecordWriter::Done done) {
+                                                    storage::RecordWriter::Done done) {
         auto next = preferences;
         next[sleep::followOrientationKey] = checked;
         saveSleepPreferences(next, std::move(done));
@@ -1848,8 +1853,7 @@ void Reader::openPageNavigation()
         rows->addWidget(control);
         card->rows()->addWidget(group);
     };
-    section(strings::get("settings.navigation_choice"), "navigationChoiceSection",
-            sheet.list);
+    section(strings::get("settings.navigation_choice"), "navigationChoiceSection", sheet.list);
     auto *reverse =
             new ui::DescribedOption(strings::get("settings.reverse_swipe_direction"),
                                     strings::get("settings.reverse_swipe_direction_hint"), card);
@@ -1946,8 +1950,7 @@ void Reader::openNavigationBarButtons()
                                   : strings::key("settings.navigation_bar_pages_description")) });
     }
     openChoicePopup(
-            navigationBarPopup, "navigationBar",
-            strings::get("settings.navigation_bar_buttons"),
+            navigationBarPopup, "navigationBar", strings::get("settings.navigation_bar_buttons"),
             strings::get("settings.navigation_bar_hint"), options, current, [this](int index) {
                 auto next = preferences;
                 next[pageNavigation::barButtonsKey] =
@@ -2073,17 +2076,18 @@ void Reader::openAnnotationInteraction()
                     [this, modes](int index) {
                         auto next = preferences;
                         next["annotation_interaction"] = modes[index];
-                        savePreferences(next, [this, popup = annotationInteractionPopup](bool saved) {
-                            if (saved) {
-                                showAnnotationInteraction();
-                                // A mode that the toggle opened ends with the toggle.
-                                if (quickAnnotations() && annotationMode)
-                                    leaveAnnotations(false);
-                                syncReadingControls();
-                            }
-                            if (popup && popup == annotationInteractionPopup)
-                                closePopup(annotationInteractionPopup);
-                        });
+                        savePreferences(next,
+                                        [this, popup = annotationInteractionPopup](bool saved) {
+                                            if (saved) {
+                                                showAnnotationInteraction();
+                                                // A mode that the toggle opened ends with the toggle.
+                                                if (quickAnnotations() && annotationMode)
+                                                    leaveAnnotations(false);
+                                                syncReadingControls();
+                                            }
+                                            if (popup && popup == annotationInteractionPopup)
+                                                closePopup(annotationInteractionPopup);
+                                        });
                     });
 }
 

@@ -1548,6 +1548,11 @@ void LibraryView::showMoreSheet()
                                  strings::get("library.resource_folders"),
                                  "libraryMoreResourceFolders", ui::ControlIcon::Folders,
                                  [this] { showResourceFolders(); }, true));
+        if (disableStandaloneMode)
+            items.append(ui::actionItem(strings::get("pocketbook.disable_standalone"),
+                                        "libraryDisableStandalone", ui::ControlIcon::Back, [this] {
+                                            QTimer::singleShot(0, this, disableStandaloneMode);
+                                        }));
         if (exitApp)
             items.append(ui::actionItem(strings::get("reader.exit"), "libraryMoreExit",
                                         ui::ControlIcon::Close,

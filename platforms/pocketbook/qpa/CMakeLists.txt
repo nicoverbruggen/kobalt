@@ -1,0 +1,8 @@
+find_package(Qt6 6.8 REQUIRED COMPONENTS Gui FbSupportPrivate)
+find_path(inkview_headers inkview.h REQUIRED)
+find_library(inkview_library inkview REQUIRED)
+add_library(qpocketbook MODULE pocketbook.cpp input.cpp)
+set_target_properties(qpocketbook PROPERTIES AUTOMOC ON LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/platforms")
+target_include_directories(qpocketbook PRIVATE "${inkview_headers}")
+target_link_libraries(qpocketbook PRIVATE Qt6::GuiPrivate Qt6::FbSupportPrivate "${inkview_library}" ${CMAKE_DL_LIBS})
+target_link_options(qpocketbook PRIVATE LINKER:--no-undefined)

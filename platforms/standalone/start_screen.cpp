@@ -88,6 +88,7 @@ void StartScreen::buildLibrary()
     view->resourceFolderLabels = resourceFolderLabels;
     view->chooseResourceFolder = chooseResourceFolder;
     view->exitApp = libraryExitAction;
+    view->disableStandaloneMode = disableStandaloneMode;
     view->checkForUpdate = updateCheck;
     view->updatePreference = updatePreference;
     view->setKeyboardFactory(keyboard);
@@ -185,11 +186,15 @@ void StartScreen::setUpdates(CheckForUpdate check)
                        }));
 }
 
-void StartScreen::setLibraryExitAction(std::function<void()> action)
+void StartScreen::setLibraryExitAction(std::function<void()> action,
+                                       std::function<void()> disableStandalone)
 {
     libraryExitAction = std::move(action);
-    if (view)
+    disableStandaloneMode = std::move(disableStandalone);
+    if (view) {
         view->exitApp = libraryExitAction;
+        view->disableStandaloneMode = disableStandaloneMode;
+    }
 }
 
 library::LibraryView *StartScreen::library()

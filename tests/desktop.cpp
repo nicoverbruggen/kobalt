@@ -174,7 +174,7 @@ EngineFontInputs fixtureFonts(QString sideloadDirectory = {})
     // sideload directory changes between rows of a test matrix.
     static const auto bundled = engineFontInputs(*assets, {}, {});
     auto inputs = bundled;
-    inputs.sources.sideloadDirectory = std::move(sideloadDirectory);
+    inputs.sources.sideloadDirectories = QStringList{ std::move(sideloadDirectory) };
     return inputs;
 }
 
@@ -16546,11 +16546,12 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         Fixture fixture(false, false, false, true, false, false,
                         [opening, saves](ReaderHostServices &services) {
                             services.automaticBookOpening = [opening] { return *opening; };
-                            services.setAutomaticBookOpening = [opening, saves](bool on) {
-                                *opening = on;
-                                ++*saves;
-                                return true;
-                            };
+                            services.setAutomaticBookOpening =
+                                    [opening, saves](bool on, std::function<void(bool)> done) {
+                                        *opening = on;
+                                        ++*saves;
+                                        done(true);
+                                    };
                         });
         selectPreview(fixture, 1);
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
@@ -23099,7 +23100,9 @@ private slots:
         QFETCH(bool, dark);
         Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
             services.automaticBookOpening = [] { return true; };
-            services.setAutomaticBookOpening = [](bool) { return true; };
+            services.setAutomaticBookOpening = [](bool, std::function<void(bool)> done) {
+                done(true);
+            };
         });
         QVERIFY(fixture.prepared);
         selectPreview(fixture, preset);
@@ -23419,7 +23422,9 @@ private slots:
         QFETCH(bool, dark);
         Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
             services.automaticBookOpening = [] { return true; };
-            services.setAutomaticBookOpening = [](bool) { return true; };
+            services.setAutomaticBookOpening = [](bool, std::function<void(bool)> done) {
+                done(true);
+            };
         });
         QVERIFY(fixture.prepared);
         selectPreview(fixture, preset);
@@ -23497,7 +23502,9 @@ private slots:
         // A Kobo host supplies the reader choice. The desktop app has none.
         Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
             services.automaticBookOpening = [] { return true; };
-            services.setAutomaticBookOpening = [](bool) { return true; };
+            services.setAutomaticBookOpening = [](bool, std::function<void(bool)> done) {
+                done(true);
+            };
         });
         QVERIFY(fixture.prepared);
         selectPreview(fixture, preset);

@@ -218,6 +218,12 @@ cmake --build --preset kindle-native
 ctest --preset kindle-native
 ```
 
+## PocketBook
+
+Build the experimental 32-bit ARM package locally with `bash platforms/pocketbook/build.sh`. The script uses the prepared `localhost/kobuild:pocketbook` SDK image. Set `KOBALT_POCKETBOOK_SDK_IMAGE` to select another local image. The build checks the ARM ABI, loader, shared libraries and GLIBC requirements and writes `build/pocketbook/Kobalt-PocketBook-experimental.zip`.
+
+See [device support](device-support.md#pocketbook) and [PocketBook validation](validation/pocketbook.md) for compatibility and test coverage.
+
 ## Code formatting
 
 First-party C and C++ code uses the Qt project style in `.clang-format`. Format changed files with clang-format 21 before you commit, for example `xcrun clang-format -i FILE` on the Mac. A newer major version can format untouched lines differently. The style keeps string literals and comment text as written. `.clang-format-ignore` excludes `dependencies/`, the vendored NickelHook files and the hand-kept icon geometry. `.git-blame-ignore-revs` lists whole-tree formatting commits. Run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once, and `git blame` skips them.

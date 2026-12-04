@@ -53,7 +53,9 @@ class ButtonDiagram final : public QWidget
 public:
     ButtonDiagram(QWidget *parent, const pageButtons::Buttons &buttons, int width, int turns,
                   std::function<void(int)> choose)
-        : QWidget(parent), volume(buttons.first().id.startsWith("volume_"))
+        : QWidget(parent),
+          volume(buttons.first().id.startsWith("volume_")),
+          bottom(buttons.first().id == "page_left")
     {
         const QRectF outline(0, 0, 260, 350);
         QTransform rotation;
@@ -72,8 +74,9 @@ public:
                                         : int(buttons[i].key == Qt::Key_F24);
             if (!volume)
                 button->setText(QString::number(i + 1));
-            const QRectF key(volume ? 211 : 201, 100 + position * 82, volume ? 10 : 24,
-                             volume ? 52 : 64);
+            const QRectF key = bottom ? QRectF(62 + position * 78, 291, 54, 30)
+                                      : QRectF(volume ? 211 : 201, 100 + position * 82,
+                                               volume ? 10 : 24, volume ? 52 : 64);
             button->setGeometry(transform.mapRect(key).toRect());
             keys.append(button);
             ui::readerStyle(button,
@@ -108,11 +111,12 @@ protected:
         } else {
             p.drawRoundedRect(QRect(12, 8, 224, 330), 16, 16);
             p.setPen(QPen(colors.ink, 1));
-            p.drawRect(QRect(29, 25, 158, 296));
+            p.drawRect(bottom ? QRect(29, 25, 190, 248) : QRect(29, 25, 158, 296));
         }
         if (!volume) {
             // The page text stays upright when the reader rotates.
-            const auto screen = transform.mapRect(QRectF(29, 25, 158, 296));
+            const auto screen =
+                    transform.mapRect(bottom ? QRectF(29, 25, 190, 248) : QRectF(29, 25, 158, 296));
             p.resetTransform();
             p.translate(screen.center());
             p.scale(screen.width() / 158., screen.height() / 296.);
@@ -128,6 +132,7 @@ private:
     QTransform transform;
     QVector<DiagramButton *> keys;
     bool volume;
+    bool bottom;
 };
 } // namespace
 

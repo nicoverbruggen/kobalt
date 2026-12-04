@@ -60,8 +60,9 @@ kobalt::EngineFontInputs kobalt::engineFontInputs(const AssetBundle &assets,
     if (!assets.available())
         return inputs;
     inputs.verifiedFontDigests = assets.verifiedFontDigests();
-    inputs.sources = { bundledFontFiles(assets), std::move(systemDirectory),
-                       std::move(sideloadDirectory) };
+    inputs.sources = { bundledFontFiles(assets),
+                       std::move(systemDirectory),
+                       { std::move(sideloadDirectory) } };
     for (const auto *name : serifFallbackFontFiles) {
         inputs.fallbackFiles.append(assets.file(QString("fonts/") + name));
     }

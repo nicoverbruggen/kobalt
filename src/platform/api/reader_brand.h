@@ -2,7 +2,7 @@
 #include <QString>
 
 namespace kobalt {
-enum class ReaderBrand { Other, Kobo, Tolino };
+enum class ReaderBrand { Other, Kobo, Tolino, PocketBook };
 
 inline QString readerBrandName(ReaderBrand brand)
 {
@@ -11,8 +11,10 @@ inline QString readerBrandName(ReaderBrand brand)
         return QStringLiteral("Kobo");
     case ReaderBrand::Tolino:
         return QStringLiteral("Tolino");
+    case ReaderBrand::PocketBook:
+        return QStringLiteral("PocketBook");
     default:
         return {};
     }
 }
-}
+} // namespace kobalt

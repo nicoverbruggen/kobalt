@@ -1,5 +1,4 @@
 #pragma once
-#include "platform/api/reader_brand.h"
 #include "reading/sleep_screen.h"
 #include "ui/controls/panels.h"
 
@@ -35,7 +34,7 @@ public:
     // `sample` carries the text and theme the previews draw; its image is unused.
     SleepGallery(QWidget *parent, QVector<Entry> entries, sleep::Design current,
                  const sleep::Snapshot &sample, QSize screen, sleep::NativePreview native = {},
-                 bool followReading = true, ReaderBrand brand = ReaderBrand::Other);
+                 bool followReading = true);
     ~SleepGallery() override;
 
     // Images that arrive later redraw the previews that use them.
@@ -65,7 +64,7 @@ public:
     // A long press on an entry with options; see customizable().
     std::function<void(sleep::Design)> customize;
 
-    static QString label(sleep::Design design, ReaderBrand brand = ReaderBrand::Other);
+    static QString label(sleep::Design design);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -80,7 +79,6 @@ private:
     sleep::Design current_;
     sleep::Snapshot sample_;
     sleep::NativePreview native_;
-    ReaderBrand brand_;
     QImage cover_, pageImage_, overlay_, wallpaper_, offWallpaper_;
     sleep::Custom custom_;
     QHash<int, sleep::Place> places_;

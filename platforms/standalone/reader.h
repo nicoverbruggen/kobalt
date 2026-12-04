@@ -29,6 +29,14 @@ public:
     void open(const QString &path, QSize pixels, QString sourceKey = {},
               bool restartAtStart = false, QString position = {});
 
+    void setHostProgress(PositionCodec positions, ReadingProgress progress)
+    {
+        hostPositions = positions;
+        hostProgress = std::move(progress);
+    }
+
+    void setUserDictionaryDirectory(QString path) { userDictionaryDirectory = std::move(path); }
+
     void close();
     // Builds a new reader window for the open book, for example after the
     // interface text size changed. The old window closes and saves as when
@@ -77,7 +85,7 @@ private:
     Phase phase = Phase::Idle;
     storage::Paths paths;
     EngineFontInputs fonts;
-    QString placeholder, current, currentSourceKey, openingPosition;
+    QString placeholder, current, currentSourceKey, openingPosition, userDictionaryDirectory;
 
     struct BookOpen
     {
@@ -88,6 +96,8 @@ private:
 
     std::shared_ptr<ReadingHistory::Profile> historyProfile;
     bool restartAtStart = false;
+    PositionCodec hostPositions;
+    ReadingProgress hostProgress;
     std::function<ReaderHostServices()> services;
     std::function<QString(const QString &path)> identityOf;
     QString identity(const QString &path) const;

@@ -2,7 +2,7 @@
 
 The library is the starting screen on Android and in the desktop app.
 
-- It shows books in the folders the user adds and books opened individually, including external Open With requests. Closing a book returns to the library. There is no separate intro screen. On Kobo the library appears only in [Standalone Mode](#kobo-standalone-mode); otherwise Nickel shows the books.
+- It shows books in the folders the user adds and books opened individually, including external Open With requests. Closing a book returns to the library. On PocketBook, the Applications tile offers Standalone Mode on first use. Turning it on opens Kobalt’s Library. Turn it off from the Library’s More menu. An EPUB selected in PocketBook Home or Library opens directly in the reader in either mode. Closing that book exits to PocketBook. On Kobo the library appears only in [Standalone Mode](#kobo-standalone-mode); otherwise Nickel shows the books.
 
 - On first use, the library header stays visible above a compact empty state with Open a single book and Choose folder. Sorting, view choices and paging stay hidden until books or a folder are added.
 

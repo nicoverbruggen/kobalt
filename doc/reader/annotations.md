@@ -174,7 +174,7 @@
 - It exports every saved highlight, including its chapter, creation timestamp and any saved note, in a ZIP containing either UTF-8 `annotations.md` or `annotations.html`, according to the selected format.
   - Each document includes the book title and author. Its suggested filename uses a shortened book title, a book identity hash and a `-markdown.zip` or `-html.zip` suffix. The two formats have separate destinations.
 - Confirm Export ZIP before exporting.
-  - The confirmation identifies the book and selected format. On Kobo, it also shows the destination under `Kobalt/Annotations/` at the root of the drive. If an export exists, the dialog asks Replace annotation export? and requires Replace ZIP. Cancelling preserves the existing file.
+  - The confirmation identifies the book and selected format. On Kobo, it also shows the destination under `Kobalt/Annotations/` at the root of the drive. PocketBook saves exports in `applications/kobalt/exports/` on the USB drive. If an export exists, the dialog asks Replace annotation export? and requires Replace ZIP. Cancelling preserves the existing file.
   - Kobalt checks again before writing if a file appeared while the first confirmation was open.
 - On Mac and Android, confirming Export ZIP opens the system save picker, with its overwrite confirmation enabled.
   - Choose the filename and location there. Cancelling the picker creates no export. A failed write shows an error. Local file exports use atomic replacement; Android document providers control how their files are written. Export does not change annotations or Nickel settings.

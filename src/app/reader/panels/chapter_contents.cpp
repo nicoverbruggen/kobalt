@@ -1,3 +1,10 @@
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+#  include "platforms/pocketbook/tap_trace.h"
+#  include "platforms/pocketbook/frame_handoff.h"
+#  include "platform/api/display_refresh.h"
+#  include <QElapsedTimer>
+#  include <QWindow>
+#endif
 #include "ui/controls/text.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/icons.h"
@@ -24,6 +31,14 @@ namespace contents = ui::metrics::contents;
 namespace chrome = ui::metrics::chrome;
 
 namespace {
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+QWindow *chapterHostWindow()
+{
+    auto *root = platform::readerRefreshWindow();
+    return root ? root->windowHandle() : nullptr;
+}
+#endif
+
 QFont pageCaptionFont()
 {
     auto font = ui::captionFont();
@@ -73,12 +88,16 @@ public:
     {
         startMarker = start;
         endMarker = end;
+        if (!start && !end) {
+            update();
+            return 0;
+        }
         // A lone flag is centered in the image cell. With an image, the flags
         // end at the left edge of its tap target.
         markerRightInset = numberWidth
                 + (hasImage ? int(chrome::cellWidth) : (int(chrome::cellWidth) - markerSize()) / 2);
         update();
-        return start || end ? markerRightInset - numberWidth + markerWidth() : 0;
+        return markerRightInset - numberWidth + markerWidth();
     }
 
 protected:
@@ -103,7 +122,8 @@ protected:
     {
         consumed = false;
         ListRow::mousePressEvent(event);
-        if (property("reader_swipe_hold").toBool() && event->button() == Qt::LeftButton && isDown()) {
+        if (property("reader_swipe_hold").toBool() && event->button() == Qt::LeftButton
+            && isDown()) {
             origin = ui::mousePosition(event).toPoint();
             timer.start(event);
         }
@@ -376,8 +396,25 @@ void ChapterContents::closeListMenu()
     }
 }
 
+void ChapterContents::showEvent(QShowEvent *event)
+{
+    Panel::showEvent(event);
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+    pbtrace::mark("chapters-show", isVisible());
+#endif
+}
+
 void ChapterContents::hideEvent(QHideEvent *event)
 {
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+    if (auto *handle = chapterHostWindow()) {
+        if (chapterFrameTicket
+            && handle->property(kobalt::pocketbook::handoff::requested).toULongLong()
+                    == chapterFrameTicket)
+            handle->setProperty(kobalt::pocketbook::handoff::requested, {});
+    }
+    pbtrace::mark("chapters-hide");
+#endif
     closeListMenu();
     Panel::hideEvent(event);
 }
@@ -455,6 +492,15 @@ void ChapterContents::setPages(const QVector<int> &pages)
 void ChapterContents::showChapters(const QString &title, QVector<Choice> choices,
                                    const QString &current, ChapterGroups groups)
 {
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+    if (auto *handle = chapterHostWindow()) {
+        static quint64 nextTicket = 0;
+        const auto ticket = ++nextTicket;
+        chapterFrameTicket = ticket;
+        handle->setProperty(kobalt::pocketbook::handoff::requested, ticket);
+    }
+    pbtrace::mark("chapters-open", choices.size());
+#endif
     setAccessibleDescription(title);
     items = std::move(choices);
     this->current = current;
@@ -477,7 +523,13 @@ void ChapterContents::showChapters(const QString &title, QVector<Choice> choices
     rebuildVisible();
     page = 0;
     arrange(selected);
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+    pbtrace::mark("chapters-arranged", rows);
+#endif
     redraw();
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+    pbtrace::mark("chapters-redrawn");
+#endif
     show();
     raise();
 }
@@ -490,6 +542,15 @@ void ChapterContents::resizeEvent(QResizeEvent *)
 
 void ChapterContents::paintEvent(QPaintEvent *event)
 {
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+    if (auto *handle = chapterHostWindow()) {
+        if (chapterFrameTicket
+            && handle->property(kobalt::pocketbook::handoff::requested).toULongLong()
+                    == chapterFrameTicket)
+            handle->setProperty(kobalt::pocketbook::handoff::painted, chapterFrameTicket);
+    }
+    pbtrace::mark("chapters-paint");
+#endif
     ui::Panel::paintEvent(event);
     QPainter painter(this);
     painter.fillRect(0, chrome::actionHeight - chrome::heavyRule, width(), chrome::heavyRule,
@@ -561,6 +622,9 @@ void ChapterContents::redraw()
             + qMin(rows, qMax(0, int(visible.size()) - page * rows))
                     * int(ui::metrics::list::oneLine);
     pager->setBlankArea({ chrome::inset, used, width() - 2 * chrome::inset, pager->y() - used });
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+    pbtrace::mark("chapters-rows-begin", buttons.size());
+#endif
     while (buttons.size() < qMin(rows, int(visible.size()))) {
         const int row = buttons.size();
         auto *button = new ChapterRow(this);
@@ -569,25 +633,19 @@ void ChapterContents::redraw()
             if (index >= 0 && !items[index].value.isEmpty() && boundaryRequested)
                 boundaryRequested(index);
         };
-        auto *disclosure = new ChapterDisclosure(this);
         buttons.append(button);
-        disclosures.append(disclosure);
-        auto *preview = new ChapterImageButton(button, this);
-        previews.append(preview);
-        connect(preview, &QPushButton::clicked, this, [this, row] {
-            const int index = itemIndex(row);
-            if (index >= 0 && previewImage)
-                previewImage(items[index].labelImage);
-        });
+        disclosures.append(nullptr);
+        previews.append(nullptr);
         labels.append(button->titleLabel());
         connect(button, &QPushButton::clicked, this, [this, row] {
             const int index = itemIndex(row);
             if (index >= 0 && !items[index].value.isEmpty() && selected)
                 selected(items[index].value);
         });
-        connect(disclosure, &QPushButton::clicked, this,
-                [this, row] { toggleGroup(itemIndex(row)); });
     }
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+    pbtrace::mark("chapters-rows-ready", buttons.size());
+#endif
     int rootDepth = items.isEmpty() ? 0 : qMax(0, items.first().depth);
     for (const auto &item : items)
         rootDepth = qMin(rootDepth, qMax(0, item.depth));
@@ -603,7 +661,8 @@ void ChapterContents::redraw()
                                  ui::interfaceTextWidth(pageLabel(items[index].page), pageFont));
         }
     for (const auto &label : printed)
-        pageWidth = qMax(pageWidth, ui::interfaceTextWidth(label, pageFont));
+        if (!label.isEmpty())
+            pageWidth = qMax(pageWidth, ui::interfaceTextWidth(label, pageFont));
     const int digits = qMax(2, int(QString::number(items.size()).size()));
     const int numberWidth = ui::interfaceTextWidth(QString(digits, QChar('0')), ui::captionFont());
     const bool grouped = collapsible
@@ -612,18 +671,41 @@ void ChapterContents::redraw()
     const int cellWidth = grouped ? int(chrome::cellWidth) : 0;
     const bool chapter = listMode == ContentsList::Chapters;
     const int numberColumn = pagesKnown ? pageWidth : numberWidth;
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+    pbtrace::mark("chapters-widths-ready");
+    // Sum each phase over all visible rows. Logging inside this loop would
+    // charge the trace writer's overhead to the very setters being measured.
+    const bool measureRows = pbtrace::tracing();
+    QElapsedTimer rowClock;
+    qint64 totals[7] = {};
+    auto record = [&](int phase) {
+        if (measureRows) {
+            totals[phase] += rowClock.nsecsElapsed();
+            rowClock.start();
+        }
+    };
+    if (measureRows)
+        rowClock.start();
+#endif
     for (int row = 0; row < buttons.size(); ++row) {
         const int index = itemIndex(row);
         auto *button = buttons[row];
-        auto *disclosure = disclosures[row];
+        auto *&disclosure = disclosures[row];
+        auto *&preview = previews[row];
         auto *label = labels[row];
         const bool hasImage = index >= 0 && !items[index].labelImage.isEmpty();
-        button->setObjectName({});
-        disclosure->setObjectName({});
-        if (index < 0) {
-            button->hide();
+        const bool hasDisclosure = collapsible && hasChildren(index);
+        if (!hasDisclosure && disclosure) {
             disclosure->hide();
-            previews[row]->hide();
+            disclosure->setObjectName({});
+        }
+        if (!hasImage && preview) {
+            preview->hide();
+            preview->setObjectName({});
+        }
+        if (index < 0) {
+            button->setObjectName({});
+            button->hide();
             continue;
         }
         const auto &item = items[index];
@@ -638,6 +720,9 @@ void ChapterContents::redraw()
         button->setEnabled(!item.value.isEmpty());
         button->setCheckable(true);
         button->setChecked(active);
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+        record(0);
+#endif
         const int rowLeft = hasChildren(index) ? cellWidth : 0;
         button->setContentsMargins(cellWidth - rowLeft, 0, 0, 0);
         button->setGeometry(rowLeft,
@@ -650,22 +735,44 @@ void ChapterContents::redraw()
                 chapter && index == startRow, chapter && index == endRow, numberColumn, hasImage);
         const int imageSpace = hasImage ? int(chrome::cellWidth) : 0;
         const int accessoryWidth = numberColumn + qMax(flagSpace, imageSpace);
-        if (hasImage) {
-            const int left = width() - ui::metrics::list::inset - numberColumn - imageSpace;
-            previews[row]->setGeometry(left, button->y(), chrome::cellWidth, button->height());
-            previews[row]->setObjectName(item.name + "Image");
-            previews[row]->setAccessibleName(
-                    strings::get("chapter_contents.preview_image").arg(item.label));
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+        record(1);
+#endif
+        if (hasDisclosure) {
+            if (!disclosure) {
+                disclosure = new ChapterDisclosure(this);
+                QWidget::setTabOrder(button, disclosure);
+                connect(disclosure, &QPushButton::clicked, this,
+                        [this, row] { toggleGroup(itemIndex(row)); });
+            }
+            disclosure->setGeometry(0, button->y(), cellWidth, button->height());
+            disclosure->setObjectName(item.name + "Toggle");
+            disclosure->setChecked(expanded[index]);
+            disclosure->setAccessibleName(strings::get(expanded[index]
+                                                               ? "chapter_contents.collapse_group"
+                                                               : "chapter_contents.expand_group")
+                                                  .arg(item.label));
+            disclosure->setAccessibleDescription(strings::get(
+                    expanded[index] ? "chapter_contents.expanded" : "chapter_contents.collapsed"));
+            disclosure->show();
         }
-        disclosure->setGeometry(0, button->y(), cellWidth, button->height());
-        disclosure->setObjectName(item.name + "Toggle");
-        disclosure->setChecked(expanded[index]);
-        disclosure->setAccessibleName(strings::get(expanded[index]
-                                                           ? "chapter_contents.collapse_group"
-                                                           : "chapter_contents.expand_group")
-                                              .arg(item.label));
-        disclosure->setAccessibleDescription(strings::get(
-                expanded[index] ? "chapter_contents.expanded" : "chapter_contents.collapsed"));
+        if (hasImage) {
+            if (!preview) {
+                preview = new ChapterImageButton(itemRow, this);
+                QWidget::setTabOrder(disclosure ? disclosure : button, preview);
+                connect(preview, &QPushButton::clicked, this, [this, row] {
+                    const int index = itemIndex(row);
+                    if (index >= 0 && previewImage)
+                        previewImage(items[index].labelImage);
+                });
+            }
+            const int left = width() - ui::metrics::list::inset - numberColumn - imageSpace;
+            preview->setGeometry(left, button->y(), chrome::cellWidth, button->height());
+            preview->setObjectName(item.name + "Image");
+            preview->setAccessibleName(
+                    strings::get("chapter_contents.preview_image").arg(item.label));
+            preview->show();
+        }
         QString title = item.label;
         if (chapter && (index == startRow || index == endRow)) {
             const auto marker =
@@ -674,10 +781,16 @@ void ChapterContents::redraw()
                                                                       : "chapter_contents.end");
             title = marker + QStringLiteral(" · ") + title;
         }
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+        record(2);
+#endif
         itemRow->setTitle(item.label);
         label->setObjectName(item.name + "Title");
         const auto number = QString("%1").arg(index + 1, digits, 10, QChar('0'));
         const int indent = qBound(0, item.depth - rootDepth, 6) * contents::indent;
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+        record(3);
+#endif
         if (listMode != ContentsList::Chapters) {
             itemRow->setLeading({}, 0);
             itemRow->setAccessory(ui::ListRow::Caption{ {}, 0 });
@@ -699,14 +812,32 @@ void ChapterContents::redraw()
             itemRow->setAccessory(ui::ListRow::Caption{ number, accessoryWidth });
             itemRow->trailingLabel()->setObjectName(item.name + "Number");
         }
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+        record(4);
+#endif
         button->setAccessibleName(
                 (listMode != ContentsList::Chapters)
                         ? item.label
                         : strings::get("common.numbered_title").arg(index + 1).arg(title));
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+        record(5);
+#endif
         button->show();
-        disclosure->setVisible(collapsible && hasChildren(index));
-        previews[row]->setVisible(hasImage);
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+        record(6);
+#endif
     }
+#ifdef KOBALT_POCKETBOOK_CHAPTERS
+    if (measureRows && !buttons.isEmpty()) {
+        const char *names[] = {
+            "rows-state-us", "rows-geometry-markers-us", "rows-extra-controls-us",
+            "rows-title-us", "rows-columns-us",          "rows-accessibility-us",
+            "rows-show-us"
+        };
+        for (int i = 0; i < 7; ++i)
+            pbtrace::mark(names[i], int(totals[i] / 1000));
+    }
+#endif
     if (changed && isVisible())
         changed();
 }

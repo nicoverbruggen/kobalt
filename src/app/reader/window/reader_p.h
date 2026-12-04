@@ -144,6 +144,7 @@ public:
     void prepareUsb(std::function<void()> finished, bool save = false) override;
     void showShutdownNotice(bool restarting) override;
     void prepareShutdown(std::function<void()> finished, bool allowFailedSave = false) override;
+    bool standbyArtwork(sleep::Snapshot &lock, sleep::Snapshot &off) override;
     sleep::Snapshot powerScreenSnapshot() override;
     void sleepReader(bool externalScreenVisible) override;
 
@@ -212,6 +213,7 @@ private:
     void observeReading();
     void prepareTransition(std::function<void()> finished, bool usb);
     void releaseUsbWrites(std::function<void()> finished);
+    void publishClosedBook();
     void releaseForUsb(std::function<void()> finished);
     // Construction, in this order. Each step builds one group of widgets and
     // connects its signals.
@@ -923,6 +925,7 @@ private:
     void goToPassage(const QString &target, bool pinnedShortcut = false);
     kobalt::DictionaryPanel *dictionaryPanel = nullptr;
     std::unique_ptr<kobalt::DictionaryService> dictionary;
+    std::unique_ptr<SyncNetwork> dictionaryNetwork;
 
     struct DictionaryVisit
     {

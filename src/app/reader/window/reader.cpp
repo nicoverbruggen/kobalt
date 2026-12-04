@@ -1,3 +1,6 @@
+#ifdef KOBALT_POCKETBOOK_TAP_TRACE
+#  include "platforms/pocketbook/tap_trace.h"
+#endif
 #include "ui/dialogs/action_menu.h"
 #include "reading/header_footer.h"
 #include "app/reader/settings/sleep_editor.h"
@@ -193,6 +196,17 @@ void Reader::observeReading()
     }
 }
 
+void Reader::publishClosedBook()
+{
+    if (!services.bookClosed || closeWithoutSaving || exitProgress == ExitProgress::LocalOnly)
+        return;
+    auto publish = std::exchange(services.bookClosed, {});
+    QString error;
+    const auto location = session->savedNativePosition(&error);
+    publish(session->bookPage(), session->bookPages(), book->finishedHere(),
+            error.isEmpty() ? location : QString());
+}
+
 void Reader::prepareShutdown(std::function<void()> finished, bool allowFailedSave)
 {
     allowFailedTransition = allowFailedSave;
@@ -209,7 +223,16 @@ void Reader::prepareShutdown(std::function<void()> finished, bool allowFailedSav
         });
         return;
     }
-    prepareTransition(std::move(finished), false);
+    if (!services.bookClosed) {
+        prepareTransition(std::move(finished), false);
+        return;
+    }
+    prepareTransition(
+            [this, finished = std::move(finished)] {
+                publishClosedBook();
+                finished();
+            },
+            false);
 }
 
 void Reader::prepareUsb(std::function<void()> finished, bool save)
@@ -624,6 +647,22 @@ sleep::Design Reader::sleepStatusPick(bool poweredOff)
         statusPickDue = false;
     }
     return pickedStatus;
+}
+
+bool Reader::standbyArtwork(sleep::Snapshot &lock, sleep::Snapshot &off)
+{
+    if (!readyForPresentation() || closing || lifecycleHidden)
+        return false;
+    const auto capture = [this](bool poweredOff, sleep::Snapshot &snapshot) {
+        if (sleep::look(preferences, poweredOff, sleepStatusPick(poweredOff)).mode
+            == sleep::Mode::Stock) {
+            snapshot = {};
+            return true;
+        }
+        snapshot = captureSleepScreen(poweredOff);
+        return !snapshot.image.isNull();
+    };
+    return capture(false, lock) && capture(true, off);
 }
 
 sleep::Snapshot Reader::powerScreenSnapshot()
@@ -1910,6 +1949,7 @@ void Reader::closeEvent(QCloseEvent *event)
     setProperty("reader_preparing_handoff", false);
     QElapsedTimer step;
     step.start();
+    publishClosedBook();
     book->releaseNative(!closeWithoutSaving && exitProgress != ExitProgress::LocalOnly);
     closingTimes.add("session", step);
     session->updated = {};
@@ -2874,6 +2914,9 @@ void Reader::showControls()
     const bool topVisible = topControls->isVisible();
     const bool opening = !topVisible && !bottomControls->isVisible();
     kobalt::ui::PanelTiming timing("menu");
+#ifdef KOBALT_POCKETBOOK_TAP_TRACE
+    pbtrace::mark("menu-enter");
+#endif
     session->cancelPendingTurn();
     if (opening) {
         // A page turn can defer control updates until after its first paint,
@@ -2883,6 +2926,9 @@ void Reader::showControls()
             syncStaleControls();
         else
             syncReadingControls();
+#ifdef KOBALT_POCKETBOOK_TAP_TRACE
+        pbtrace::mark("controls-ready");
+#endif
         flashAfterMenu = property("reader_dark").toBool();
         if (flashAfterMenu) {
             requestFlash("menu-open");
@@ -2891,6 +2937,9 @@ void Reader::showControls()
     dismissLinks();
     linkReturn->hide();
     updateMenuStatus();
+#ifdef KOBALT_POCKETBOOK_TAP_TRACE
+    pbtrace::mark("status-ready");
+#endif
     if (orientation)
         orientation->setBlocked(true);
     platform::requestRefresh(page, platform::RefreshIntent::ReadingPage);
@@ -2925,13 +2974,23 @@ void Reader::showControls()
             break;
         }
     }
+#ifdef KOBALT_POCKETBOOK_TAP_TRACE
+    pbtrace::mark("navigation-ready");
+#endif
     syncAnnotationControls();
     if (opening) {
         // The display submits disjoint bars separately. Paint their completed
         // frame together so they appear in one screen update.
         setProperty("reader_controls_opening", true);
         update();
+#ifdef KOBALT_POCKETBOOK_TAP_TRACE
+        pbtrace::mark("menu-built");
+#endif
         timing.finish(topControls);
+#ifdef KOBALT_POCKETBOOK_TAP_TRACE
+        if (qEnvironmentVariableIsSet("KOBALT_PB_TAP_TRACE"))
+            ui::afterNextPaint(topControls, [] { pbtrace::mark("menu-painted"); });
+#endif
     }
 }
 

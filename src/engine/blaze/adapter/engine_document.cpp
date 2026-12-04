@@ -787,6 +787,7 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     searchText_.reset();
     sourceIndex_.reset();
     nativePositions_.reset();
+    pocketbookPositions_.reset();
     contentsIndex_ = {};
     graphIndex_ = {};
     engine_.reset();
@@ -1354,9 +1355,9 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
             || widowsOrphans != widowsOrphans_ || bionicChanged || axisChanged || opticalChanged
             || pixels != pixels_ || spacing != spacing_ || paragraphSpacing != paragraphSpacing_
             || paragraphIndent != paragraphIndent_ || skipOpeningIndent != skipOpeningIndent_
-            || face != face_ || defaultFace != defaultFace_
-            || margin != margin_ || topMargin != topMargin_ || bottomMargin != bottomMargin_
-            || alignment != alignment_ || hyphenation != hyphenation_;
+            || face != face_ || defaultFace != defaultFace_ || margin != margin_
+            || topMargin != topMargin_ || bottomMargin != bottomMargin_ || alignment != alignment_
+            || hyphenation != hyphenation_;
     const bool chapterStartsSpread =
             settings.value("chapter_starts_spread").toBool(chapterStartsSpread_);
     const bool regroup = columns > 1

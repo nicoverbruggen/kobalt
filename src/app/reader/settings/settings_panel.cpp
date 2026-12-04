@@ -1111,8 +1111,12 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
                 strings::get("settings.section_system_integration"));
     automaticOpeningOption = settingsOption(
             systemPage, "settingsAutomaticBookOpening",
-            strings::get("settings.automatic_book_opening"),
+            strings::get(inputs.brand == ReaderBrand::PocketBook
+                                 ? "pocketbook.default_reader"
+                                 : "settings.automatic_book_opening"),
             inputs.standaloneModeActive ? strings::get("settings.automatic_book_opening_standalone")
+                    : inputs.brand == ReaderBrand::PocketBook
+                    ? strings::get("pocketbook.default_reader_description")
                     : inputs.automaticBookOpeningSupported
                     ? strings::get("settings.automatic_book_opening_description")
                     : strings::get("settings.unsupported_description"));
@@ -3450,11 +3454,17 @@ ui::ChoiceModal *SettingsPanel::automaticOpeningConfirmation()
     // reader, so ask first.
     return confirmation(
             automaticOpeningDialog, "settingsAutomaticBookOpeningConfirmation",
-            { strings::get("settings.automatic_book_opening_off_description"),
-              strings::get("settings.automatic_book_opening_off_title"),
+            { strings::get(inputs.brand == ReaderBrand::PocketBook
+                                   ? "pocketbook.default_reader_off_description"
+                                   : "settings.automatic_book_opening_off_description"),
+              strings::get(inputs.brand == ReaderBrand::PocketBook
+                                   ? "pocketbook.default_reader_off_title"
+                                   : "settings.automatic_book_opening_off_title"),
               {} },
             { strings::get("common.cancel"), "settingsKeepAutomaticBookOpening" },
-            { strings::get("settings.automatic_book_opening_off"),
+            { strings::get(inputs.brand == ReaderBrand::PocketBook
+                                   ? "pocketbook.default_reader_off"
+                                   : "settings.automatic_book_opening_off"),
               "settingsConfirmAutomaticBookOpeningOff" },
             [this] { dismissAutomaticOpeningConfirmation(); },
             [this] {

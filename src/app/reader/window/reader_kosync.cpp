@@ -387,9 +387,10 @@ void Reader::requestManualKosync()
 
 void Reader::prepareKosyncPresentation(std::function<void(bool)> finished)
 {
-    if (kosyncStarted || book->usesNativeCloudSync() || !kosyncClient->signedIn()
-        || !kosyncAutomatic() || !kosyncClient->schedule().onOpen || book->pendingProgress()
-        || book->deviceTransition() || session->pages() <= 0 || session->temporaryTypography()) {
+    if (services.brand == ReaderBrand::PocketBook || kosyncStarted || book->usesNativeCloudSync()
+        || !kosyncClient->signedIn() || !kosyncAutomatic() || !kosyncClient->schedule().onOpen
+        || book->pendingProgress() || book->deviceTransition() || session->pages() <= 0
+        || session->temporaryTypography()) {
         finished(true);
         return;
     }
@@ -519,7 +520,7 @@ void Reader::synchronizeKosync(bool interactive)
         return;
     kosyncStarted = true;
     kosyncSubmitted = kosyncClock();
-    if (opening)
+    if (opening && services.brand != ReaderBrand::PocketBook)
         showKosyncOpening();
     using Connection = kosync::SyncCoordinator::Connection;
     const auto connection = interactive    ? Connection::Interactive

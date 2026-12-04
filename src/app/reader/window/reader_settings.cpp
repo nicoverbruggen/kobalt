@@ -1413,15 +1413,23 @@ void Reader::applyAutomaticOpening(bool enabled)
 {
     if (!services.automaticBookOpening || !services.setAutomaticBookOpening)
         return;
-    const bool saved = services.setAutomaticBookOpening(enabled);
-    automaticOpeningOption.set(services.automaticBookOpening());
-    if (!saved) {
-        settingsError->setText(strings::get("native_ui.could_not_save_reader_preference"));
-        settingsError->show();
-        return;
-    }
-    settingsError->clear();
-    settingsError->hide();
+    if (automaticOpeningOption.widget)
+        automaticOpeningOption.widget->setEnabled(false);
+    services.setAutomaticBookOpening(enabled, [guard = QPointer<Reader>(this)](bool saved) {
+        if (!guard)
+            return;
+        guard->automaticOpeningOption.set(guard->services.automaticBookOpening());
+        if (guard->automaticOpeningOption.widget)
+            guard->automaticOpeningOption.widget->setEnabled(true);
+        if (!saved) {
+            guard->settingsError->setText(
+                    strings::get("native_ui.could_not_save_reader_preference"));
+            guard->settingsError->show();
+            return;
+        }
+        guard->settingsError->clear();
+        guard->settingsError->hide();
+    });
 }
 
 void Reader::applyStandaloneMode(bool enabled)

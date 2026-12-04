@@ -43,6 +43,7 @@ public:
     // Gives the opening its cover before it first paints, reading the cover
     // file on the GUI thread, for an e-ink host. Off by default.
     void setCoverBeforeFirstPaint(bool on) { coverBeforeFirstPaint = on; }
+
     void releaseOpening();
     void setProgress(int percent);
     void setReopening();
@@ -60,7 +61,8 @@ public:
     // Keeps the update choices in the library profile's reader settings and
     // saves them off the GUI thread. An empty check hides the update controls.
     void setUpdates(CheckForUpdate check);
-    void setLibraryExitAction(std::function<void()> action);
+    void setLibraryExitAction(std::function<void()> action,
+                              std::function<void()> disableStandalone = {});
     // Follows the reader's dark mode and any color scheme supported by the host.
     void applyLibraryTheme(const QJsonObject &preferences, const FontSources &sources,
                            bool colorSchemes = false);
@@ -114,7 +116,7 @@ private:
     std::function<qreal()> textScale;
     const QString fixedBookFolder;
     KeyboardFactory keyboard;
-    std::function<void()> libraryExitAction;
+    std::function<void()> libraryExitAction, disableStandaloneMode;
     CheckForUpdate updateCheck;
     UpdateChannelPreference updatePreference;
     std::unique_ptr<storage::RecordWriter> preferenceWrites;

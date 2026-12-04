@@ -1,5 +1,7 @@
 # Sleep, USB and power
 
+On PocketBook, choose **Stock** to use the firmware lock screen and its selected power-off logo. With a Kobalt design, PocketBook displays the prepared artwork when it locks. The power-off logo uses the selected design with the “Powered off” status. Kobalt prepares the files after the page settles and backs up existing artwork. Choosing Stock or closing the book from the reader restores the previous files and logo choice.
+
 Saving a highlight immediately before sleep finishes the accepted save before hardware suspend. The engine pauses after the save's text queries finish, and a write that completes after the initial sleep checkpoint requests another checkpoint before suspend. Sleep alone does not save an unconfirmed selection.
 
 - If sleep interrupts a book opening and the final checkpoint fails three times, Kobalt keeps the unsaved position in memory.
@@ -15,7 +17,7 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
   - If Screensaver has replaced Kobalt's hook, Kobalt reconnects its save gate through Screensaver's call-through pointer. Both load orders retain Screensaver's image preparation and block new Kobalt saves before Nickel powers off. This also applies to battery-low software shutdown.
   - An unrecognized callback chain leaves Kobalt unavailable for that startup attempt and records `screensaver-power-hook` with `ready=false`. Kobalt does not rename libraries or reinstall another mod.
 
-- Use Kobo's built-in sleep-screen option when Nickel Screensaver should supply the image.
+- Select **Stock** when Nickel Screensaver should supply the image.
   - The Kobalt options display their own image above Nickel's sleep view. Nickel Screensaver 1.3.1 recognizes only Nickel's built-in reader for its reading-page overlay. Kobalt can use the same PNG files directly in its own overlay mode.
   - Nickel Screensaver still handles its own wallpaper settings when Nickel controls the sleep screen.
 
@@ -35,12 +37,12 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
   - If the last book or its choice cannot be read, Kobalt uses the neutral screen until it can verify the choice. This requires Kobalt to remain installed and enabled; older builds and another reader do not apply the choice.
 
 - On Kobo and Tolino, Settings > System > Sleep screen while reading opens the Lock screen gallery. It shows four previews per page with the current book and reading progress. Tap a preview to save it and close the gallery.
-- The first page offers Use Kobo’s screen or Use Tolino’s screen, followed by Custom, Reading page and Bookmark. On Kindle, Custom comes first.
+- The first page offers **Stock** on Kobo and Tolino, followed by Custom, Reading page and Bookmark. On Kindle, Custom comes first.
   - The setting also applies outside the reader, such as on Home and in My Books, when Kobalt opened Nickel's last-read book. A book marked as unread or finished, also through Kobalt's finish prompt, is no longer the last-read book. The book read before it takes its place.
   - Kobalt then draws the screen at sleep or power-off from current data: the book's saved position for its status, Nickel's progress, title, author and full-size cover, and the wallpaper folder.
   - Nickel's progress matches My Books, also after reading the book in Nickel's own reader. While Nickel's own reader shows a book, Nickel keeps its own sleep screen.
 - Reading page and PNG over text dim Nickel's current screen, such as Home, and draw the status over it. PNG over text adds a PNG from the same folders as in the reader. If Kobalt cannot capture that screen, it uses the cover. Without a cover or wallpaper, the status stays on blank paper.
-- Use Kobo’s screen, a last-read book that Kobalt never opened, or an unreadable Kobalt book state leaves Nickel's screen. Outside the reader, the text and remaining time that need an open book are left out.
+- Selecting **Stock**, a last-read book that Kobalt never opened, or an unreadable Kobalt book state leaves Nickel's screen. Outside the reader, the text and remaining time that need an open book are left out.
 - Kobalt keeps the reader backdrop in memory for the current sleep. Closing a book or connecting USB does not save a backdrop for later use.
 
 - In Custom, set Status to Random status to choose a new indicator each time the device sleeps.
@@ -50,7 +52,7 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
 - Bookmark is the default. While charging or fully charged, it shows the battery percentage and icon above the status label. The status label, reading progress and remaining time stay in place as the battery row appears or disappears.
 - Bookmark, Card and Cover use Kobo's full-screen cached cover if available, then the cover embedded in the book. On Tolino, these designs try the embedded cover first because the cached image can show the title page. The image fits without cropping and empty space is black. If no cover is usable, Kobalt uses the reading page.
 - Reading page dims the current page. An unavailable or changing page uses Kobo's sleep screen. Menus and dialogs are omitted and clock slots show a lock icon.
-- Use Kobo’s screen and Use Tolino’s screen both use the device’s built-in sleep image.
+- **Stock** uses the device’s built-in sleep image.
 
 - Seal, Stamp, Pill and Caption add status information to the full-screen cover. Pill omits the reading percentage when it is unavailable.
 - Widgets places a smaller cover above reading progress, today's reading time and the remaining time.

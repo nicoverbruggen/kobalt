@@ -30,7 +30,9 @@ private:
 
 bool isBookName(const QString &name)
 {
-    return name.endsWith(QLatin1String(".epub"), Qt::CaseInsensitive) && !name.startsWith('.');
+    return !name.startsWith('.')
+            && (name.endsWith(QLatin1String(".epub"), Qt::CaseInsensitive)
+                || name.endsWith(QLatin1String(".epub3"), Qt::CaseInsensitive));
 }
 
 QString saveCover(const QString &directory, const QImage &cover)

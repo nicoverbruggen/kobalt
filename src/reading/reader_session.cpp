@@ -1078,6 +1078,7 @@ void ReaderSession::open(OpenRequest request, std::function<void(OpeningResult)>
     opening.size = size;
     opening.saved = std::move(saved);
     opening.nativeLocation = nativeLocation;
+    opening.exactHostPassage = std::move(request.exactHostPassage);
     opening.lease = lease;
     opening.factory = factory;
     opening.positions = positions;

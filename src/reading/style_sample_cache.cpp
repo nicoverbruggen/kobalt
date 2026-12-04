@@ -108,8 +108,11 @@ void streamFonts(QDataStream &stream, const EngineFontInputs &fonts,
                  const QVector<ReadingFont> &catalog)
 {
     stream << fonts.sources.bundled << fonts.sources.systemDirectory
-           << fonts.sources.sideloadDirectory << fontFiles(fonts.sources.systemFiles)
+           << fonts.sources.sideloadDirectories.value(0) << fontFiles(fonts.sources.systemFiles)
            << fontFiles(fonts.fallbackFiles) << fonts.hyphenationDirectory;
+    // Keep existing single-directory preview keys.
+    if (fonts.sources.sideloadDirectories.size() > 1)
+        stream << fonts.sources.sideloadDirectories.mid(1);
     for (const auto &font : catalog)
         if (!font.directoryFileVersions.isEmpty())
             stream << font.family << font.directoryFileVersions;

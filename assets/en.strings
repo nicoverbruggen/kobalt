@@ -205,6 +205,15 @@
 "library.count_one" = "1 book";
 "library.search" = "Search library";
 "library.search_placeholder" = "Title, author or series";
+"pocketbook.open_from_library" = "Open a book in PocketBook’s Library. To choose Kobalt, press and hold an EPUB and select Open with → Kobalt. Turn on Standalone Mode to browse books in Kobalt instead.";
+"pocketbook.enable_standalone" = "Turn on Standalone Mode";
+"pocketbook.disable_standalone" = "Turn off Standalone Mode";
+"pocketbook.default_reader" = "Use Kobalt as the default EPUB reader";
+"pocketbook.default_reader_description" = "Open EPUB and EPUB3 books from PocketBook in Kobalt.";
+"pocketbook.default_reader_off_title" = "Restore the previous EPUB readers?";
+"pocketbook.default_reader_off_description" = "PocketBook will use the previous default for each extension. You can still select Kobalt in Open with.";
+"pocketbook.default_reader_off" = "Restore defaults";
+"pocketbook.no_book" = "PocketBook opened Kobalt without a readable EPUB. Select the book again in PocketBook’s Library.";
 "library.close_search" = "Close search";
 "library.add_folder" = "Add folder";
 "library.more" = "More";
@@ -1141,8 +1150,7 @@
 "sleep.letter_restart" = "Press the power button to start me again.";
 "sleep.letter_closing" = "Yours,";
 "sleep.gallery_title" = "Sleep and Power-Off Screen";
-"sleep.design_stock" = "Use the built-in sleep screen";
-"sleep.design_stock_brand" = "Use %1’s screen";
+"sleep.design_stock" = "Stock";
 "sleep.design_bookmark" = "Bookmark";
 "sleep.design_card" = "Card";
 "sleep.design_cover" = "Cover only";
@@ -2123,6 +2131,10 @@
 /* Physical button controls */
 "buttons.title" = "Button controls";
 "buttons.upper" = "Button 1";
+"buttons.upper_page" = "Upper page button";
+"buttons.lower_page" = "Lower page button";
+"buttons.left_page" = "Left page button";
+"buttons.right_page" = "Right page button";
 "buttons.lower" = "Button 2";
 "buttons.volume_up" = "Volume up (+)";
 "buttons.volume_down" = "Volume down (−)";

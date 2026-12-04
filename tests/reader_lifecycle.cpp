@@ -7381,7 +7381,7 @@ private slots:
         auto *row = dynamic_cast<ui::CaptionButton *>(
                 host.window()->findChild<QPushButton *>("settingsSleepScreen"));
         QVERIFY(row);
-        QCOMPARE(row->caption(), nativeScreen ? QStringLiteral("USE TOLINO’S SCREEN") : QString());
+        QCOMPARE(row->caption(), nativeScreen ? QStringLiteral("STOCK") : QString());
         QVERIFY(click(canvas, row));
         auto *gallery = host.window()->findChild<QWidget *>("sleepGallery");
         QVERIFY(gallery && gallery->isVisible());

@@ -117,11 +117,11 @@ struct ReaderLocationProbe
         return model.source_->boundaries.pendingTocFragments.contains(path);
     }
 
-    static std::unique_ptr<ReaderSession> chapterActionSession(
-            EngineDocument &engine, const QJsonObject &marks)
+    static std::unique_ptr<ReaderSession> chapterActionSession(EngineDocument &engine,
+                                                               const QJsonObject &marks)
     {
         auto session = std::unique_ptr<ReaderSession>(
-                new ReaderSession(std::shared_ptr<Engine>(&engine, [](Engine *) {}), {}));
+                new ReaderSession(std::shared_ptr<Engine>(&engine, [](Engine *) { }), {}));
         session->lease_ = std::make_shared<SourceLease>();
         session->frame.chapters = engine.chapters();
         session->frame.state["main_text_marks"] = marks;
@@ -3637,8 +3637,9 @@ static void lazyChapterFragments()
     auto files = test::publisherPackage(
             "en", "TOC fragments",
             { { "first.xhtml",
-                test::publisherHtml("<p id='start'>First target.</p><p id='start'>Last duplicate.</p>"
-                                    "<p id='end'>Exclusive end.</p>")
+                test::publisherHtml(
+                        "<p id='start'>First target.</p><p id='start'>Last duplicate.</p>"
+                        "<p id='end'>Exclusive end.</p>")
                         + "<broken" },
               { "second.xhtml", test::publisherHtml("<p id='other'>Another chapter.</p>") },
               { "third.xhtml",
@@ -3692,10 +3693,8 @@ static void lazyChapterFragments()
     require(model.mainTextMarks == marks && frame.state.value("main_text_marks").toObject() == marks
                     && Probe::fragmentsPending(model, "first.xhtml"),
             "A temporary read failure removed saved marks or consumed the pending fragments");
-    const auto chapterActionMarks = QJsonObject{
-        { "start", QJsonObject{ { "anchor", first } } },
-        { "end", QJsonObject{ { "anchor", after } } }
-    };
+    const auto chapterActionMarks = QJsonObject{ { "start", QJsonObject{ { "anchor", first } } },
+                                                 { "end", QJsonObject{ { "anchor", after } } } };
     {
         const auto session = Probe::chapterActionSession(model, chapterActionMarks);
         const auto startOffered = [&] {
@@ -3818,7 +3817,7 @@ int main(int argc, char **argv)
         require(QFile::copy(QStringLiteral(KOBALT_TEST_FIXTURES) + "/AmstelvarAlpha-VF.ttf", path),
                 "Cannot copy the estimate test font");
         auto inputs = test::readerFonts();
-        inputs.sources.sideloadDirectory = directory.path();
+        inputs.sources.sideloadDirectories = QStringList{ directory.path() };
         const auto layout = [&] {
             EngineDocument model(inputs);
             return ReaderLocationProbe::estimateLayout(model);

@@ -139,7 +139,7 @@ struct ReaderHostServices
     // Optional host reader-selection preference. Both callbacks are supplied
     // together; a successful write affects future book openings.
     std::function<bool()> automaticBookOpening;
-    std::function<bool(bool)> setAutomaticBookOpening;
+    std::function<void(bool, std::function<void(bool)>)> setAutomaticBookOpening;
     // Optional Kobo Standalone Mode. standaloneModeActive tells whether this
     // start runs in it; standaloneMode reports the saved choice. Both
     // callbacks are supplied together. setStandaloneMode saves off the main
@@ -221,6 +221,8 @@ struct ReaderHostServices
     // Optional on hosts whose operating system already supplies connectivity.
     std::function<bool()> nickelSyncing;
     SyncNetworkFactory syncNetwork;
+    // Publish a saved close to the firmware Library. The host queues the write.
+    std::function<void(int page, int pages, bool finished, const QString &position)> bookClosed;
     // Optional durable handoff after a successful local checkpoint on app pause.
     std::function<void(const QJsonObject &)> deferKosync;
     // Optional HTTP access for KOSync requests; tests replace it. Hosts leave

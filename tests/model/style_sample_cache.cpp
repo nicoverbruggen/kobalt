@@ -47,7 +47,7 @@ int main(int argc, char **argv)
     request.thumbnail = { 150, 200 };
     QTemporaryDir directory;
     require(directory.isValid(), "Could not create the sideloaded font directory");
-    fonts.sources.sideloadDirectory = directory.path();
+    fonts.sources.sideloadDirectories = QStringList{ directory.path() };
     const auto beforeInstall = discoverReadingFonts(fonts.sources);
     const auto key = styleSampleKey(fonts, request, beforeInstall);
     const auto face = directory.filePath("Reader.ttf");

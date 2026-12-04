@@ -1,0 +1,15 @@
+{
+  "version": 3,
+  "configurePresets": [{
+    "name": "pocketbook",
+    "generator": "Ninja",
+    "binaryDir": "${sourceDir}/../../build/pocketbook",
+    "toolchainFile": "/opt/pocketbook/qt/lib/cmake/Qt6/qt.toolchain.cmake",
+    "cacheVariables": {
+      "CMAKE_BUILD_TYPE": "Release",
+      "QT_HOST_PATH": "/sdk/qt-host",
+      "CMAKE_INSTALL_PREFIX": "${sourceDir}/../../build/pocketbook/package"
+    }
+  }],
+  "buildPresets": [{"name": "pocketbook", "configurePreset": "pocketbook"}]
+}

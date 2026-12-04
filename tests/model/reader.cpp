@@ -1,4 +1,5 @@
 #include "platforms/kobo/common/engine_positions.h"
+#include "platforms/pocketbook/positions.h"
 #include "reader_inputs.h"
 #include "engine_fixtures.h"
 #include "support/qt_compat.h"
@@ -1613,9 +1614,38 @@ static void checkDeferredCjkFont()
     }
 }
 
+static void checkPocketBookPassages()
+{
+    const auto files = kobalt::test::epub(
+            { { "chapter.xhtml",
+                "<html xmlns='http://www.w3.org/1999/xhtml'><head/><body><p id='p'>A😀BCD</p>"
+                "<p>Other text</p></body></html>" } });
+    QList<QPair<QByteArray, QByteArray>> entries;
+    for (auto it = files.cbegin(); it != files.cend(); ++it)
+        entries.append({ it.key().toUtf8(), it.value() });
+    kobalt::EngineDocument engine(kobalt::test::readerFonts());
+    QString error;
+    require(engine.open(storedEpub(entries), { 650, 860 }, {}, &error), qPrintable(error));
+    const auto codec = kobalt::pocketbook::positionCodec();
+    const QString prefix = "pbr:/webkit?##epubcfi(";
+    for (int offset : { 4, 1, 3 }) {
+        const auto location = prefix + "/6/2!/4/2[p]/1:" + QString::number(offset) + ')';
+        require(engine.goToPlatform(codec, location, &error), qPrintable(location));
+        require(engine.platformPosition(codec, &error) == location, "PocketBook CFI round trip");
+    }
+    const auto saved = engine.position();
+    for (const auto *invalid :
+         { "/6/2!/4/2[p]/1:2)", "/6/2!/4/2[q]/1:3)", "/6/2!/4/2/1:100)", "/6/2!/4/4/1:0,1,2)",
+           "/6/4!/4/2/1)", "/4/2!/4/2/1)", "/6/2!/4/99)", "/6/2!/4/99999999999)" }) {
+        require(!engine.goToPlatform(codec, prefix + invalid, &error) && engine.position() == saved,
+                "Unreliable PocketBook passage changed the local position");
+    }
+}
+
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    checkPocketBookPassages();
     checkDeferredCjkFont();
     checkNativeWhitespace();
     checkNestedNativeIds();
@@ -1665,7 +1695,7 @@ int main(int argc, char **argv)
     {
         auto initial = kobalt::test::readerFonts();
         initial.sources.systemDirectory.clear();
-        initial.sources.sideloadDirectory.clear();
+        initial.sources.sideloadDirectories.clear();
         auto changed = initial;
         changed.hyphenationDirectory += "/.";
         for (const auto &file : initial.fallbackFiles)

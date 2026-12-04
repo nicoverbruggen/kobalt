@@ -226,6 +226,16 @@ void ReaderController::begin(BookOpen book)
     keptPath.clear();
     QPointer<ReaderController> guard(this);
     OpenRequest request{ identity, path, viewport, saved, {}, lease, source->resources(lease) };
+    request.dictionariesPath = userDictionaryDirectory;
+    request.positions = hostPositions;
+    const auto observed = std::exchange(hostProgress, ReadingProgress{});
+    const auto previous = hostPositions
+            ? ReadingProgress::fromJson(saved.value("nickel_progress").toObject())
+            : ReadingProgress{};
+    if (openingPosition.isEmpty() && observed.valid && !observed.location.isEmpty()
+        && (!previous.valid || previous.book != observed.book
+            || previous.location != observed.location || observed.modified != previous.modified))
+        request.exactHostPassage = observed.location;
 #ifdef Q_OS_ANDROID
     // The parsed book, as on Kobo: Hybrid shows the whole book soon after a
     // reopening instead of building it again. The app's cache folder holds
@@ -280,7 +290,7 @@ void ReaderController::begin(BookOpen book)
     }
     opening->open(
             std::move(request),
-            [guard, identity, statePath, pixels](const OpeningResult &result) {
+            [guard, identity, statePath, pixels, observed, previous](const OpeningResult &result) {
                 if (!guard || guard->phase != Phase::Opening)
                     return;
                 mainthread::AllowBlocking allow("library opening");
@@ -307,7 +317,7 @@ void ReaderController::begin(BookOpen book)
                 const auto hash = guard->opening->sourceHash();
                 auto book = std::make_unique<ReadingBook>(
                         std::move(guard->opening), statePath, guard->paths, identity, hash, nullptr,
-                        ReadingProgress{}, ReadingProgress{}, guard->currentSourceKey);
+                        observed.valid ? observed : previous, observed, guard->currentSourceKey);
                 auto services = guard->services();
                 services.phoneLayout = isPhoneScreen(pixels, readingPpi.load());
                 services.startupNotice = std::exchange(guard->recoveryNotice, ReaderNotice{});

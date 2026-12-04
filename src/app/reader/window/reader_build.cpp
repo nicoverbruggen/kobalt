@@ -2226,8 +2226,22 @@ void Reader::connectSettingsPage(SettingsPage section)
                                              manager->removingIds());
                 dictionaryPanel->setChoices(manager->choices());
             };
-            dictionarySettings->installRequested = [manager](const QString &id) {
-                manager->download(id);
+            dictionarySettings->installRequested = [this, manager](const QString &id) {
+                if (!services.syncNetwork) {
+                    manager->download(id);
+                    return;
+                }
+                if (!dictionaryNetwork)
+                    dictionaryNetwork = services.syncNetwork();
+                if (!dictionaryNetwork) {
+                    manager->download(id);
+                    return;
+                }
+                dictionaryNetwork->prepare(
+                        true, [guard = QPointer<DictionaryManager>(manager), id](bool ready) {
+                            if (guard && ready)
+                                guard->download(id);
+                        });
             };
             dictionarySettings->removeRequested = [manager, dictionarySettings,
                                                    catalog](const QString &id) {
@@ -2242,7 +2256,11 @@ void Reader::connectSettingsPage(SettingsPage section)
                                                  manager->removingIds());
                 }
             };
-            dictionarySettings->cancelRequested = [manager] { manager->cancel(); };
+            dictionarySettings->cancelRequested = [this, manager] {
+                if (dictionaryNetwork)
+                    dictionaryNetwork->cancel();
+                manager->cancel();
+            };
             connect(manager, &kobalt::DictionaryManager::changed, this, updateDictionaries);
             updateDictionaries();
         }

@@ -81,7 +81,7 @@ int main(int argc, char **argv)
     expect(QDir::setCurrent(previous), "restore working directory");
     FontSources sources{ { root + "/ebook-core/Regular.ttf" },
                          root + "/system",
-                         root + "/sideload" };
+                         { root + "/sideload" } };
     const auto file = sources.bundled.first();
     const lString8 fontPath(file.toUtf8().constData());
     expect(InitFontManager(lString8()) && fontMan->RegisterFont(fontPath),
@@ -156,7 +156,9 @@ int main(int argc, char **argv)
         expect(sideloads.isValid(), "create sideload directory for restarts");
         const auto bitter = test::readerAssets().file("fonts/ebook-core/NV_Bitter-Regular.ttf");
         auto restarted = inputs;
-        restarted.sources.sideloadDirectory = sideloads.path();
+        QTemporaryDir deviceFonts;
+        expect(deviceFonts.isValid(), "create the device font folder");
+        restarted.sources.sideloadDirectories = QStringList{ sideloads.path(), deviceFonts.path() };
         const auto catalog = [&] {
             EngineDocument document(restarted);
             return families(document.fontCatalog());
@@ -165,22 +167,22 @@ int main(int argc, char **argv)
                                         "Side Font"),
                "create first sideloaded font");
         expect(catalog().contains("Side Font"), "first start finds the sideloaded font");
-        expect(test::renamedFontFixture(bitter, sideloads.filePath("two.ttf"), "NV Bitter",
+        expect(test::renamedFontFixture(bitter, deviceFonts.filePath("two.ttf"), "NV Bitter",
                                         "Side Next"),
                "add a sideloaded font between starts");
         const auto added = catalog();
         expect(added.contains("Side Font") && added.contains("Side Next"),
                "restart finds a sideloaded font added after the last start");
         expect(catalog() == added, "restart without changes keeps the catalog");
-        expect(QFile::remove(sideloads.filePath("two.ttf"))
-                       && test::renamedFontFixture(bitter, sideloads.filePath("two.ttf"),
+        expect(QFile::remove(deviceFonts.filePath("two.ttf"))
+                       && test::renamedFontFixture(bitter, deviceFonts.filePath("two.ttf"),
                                                    "NV Bitter", "Side Swap"),
                "replace a sideloaded font in place");
         const auto replaced = catalog();
         expect(replaced.contains("Side Swap") && !replaced.contains("Side Next"),
                "restart reads a sideloaded font replaced under the same name and size");
     }
-    inputs.sources.sideloadDirectory = kfDirectory;
+    inputs.sources.sideloadDirectories = QStringList{ kfDirectory };
     EngineDocument model(inputs);
     bool registered = false;
     for (const auto &font : model.fontCatalog()) {
@@ -262,7 +264,7 @@ int main(int argc, char **argv)
     expect(sideloadedFontFiles({}).isEmpty(),
            "empty sideload source never scans working directory");
     expect(QDir::setCurrent(previous), "restore working directory");
-    const auto nestedCatalog = discoverReadingFonts(FontSources{ {}, {}, nested });
+    const auto nestedCatalog = discoverReadingFonts(FontSources{ {}, {}, { nested } });
     expect(nestedCatalog.size() == 1 && nestedCatalog.first().origin == FontOrigin::Sideloaded
                    && nestedCatalog.first().files == found,
            "nested sideloaded files join one family");

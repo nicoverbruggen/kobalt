@@ -34,6 +34,11 @@ struct ldomNode;
 namespace kobalt {
 class ColumnView;
 
+namespace pocketbook {
+class PocketBookPositionCodec;
+struct PassageCache;
+} // namespace pocketbook
+
 namespace nickel {
 class NickelPositionCodec;
 struct NativePositionCache;
@@ -405,6 +410,8 @@ private:
     PageNoteLayout pageNoteLayout();
     void markPageNotes();
     EngineFontInputs fonts_;
+    friend class pocketbook::PocketBookPositionCodec;
+    mutable std::shared_ptr<pocketbook::PassageCache> pocketbookPositions_;
     friend class nickel::NickelPositionCodec;
     // The chapter files that NickelPositionCodec parsed last, released with
     // this document.

@@ -84,6 +84,20 @@ We did not measure this change on its own. The output of a scaled still image is
 
 **Upstream:** present upstream.
 
+### SVG images with plain sizes read only their root element for the size
+
+**Summary:** when the root `<svg>` element gives `width` and `height` as plain numbers or px values, the size comes from the first 1 KB of the file, and LunaSVG does not build the document.
+
+Upstream learns the size of an SVG image by calling `Decode(NULL)`, which builds the whole LunaSVG document and lays it out. Layout needs the size of every image, so a book with many SVG images builds each document once before its first page. Blaze reads the first 1,024 and the last 16 bytes of the file. It skips the XML declaration, comments and a document type, reads the attributes of the root element, and uses its `width` and `height` when both are plain numbers or px values and the file ends with `</svg>`. Any other unit, a percentage, zero, a missing attribute, a root that sets its display, a prefixed root element or a document type with an internal subset uses LunaSVG as before. The document is built when the image is drawn.
+
+For the 2,273 MathJax SVG images of Project Gutenberg's *Calculus Made Easy*, every size is the same as LunaSVG's, and the pages are the same pixel for pixel. A fresh opening of that book, which lays out the whole book, took 211 ms before and 122 ms after (medians of five interleaved pairs on a Mac).
+
+LunaSVG can still refuse a file for a reason after its root element: damaged XML, a style sheet that hides the root, or the element nesting limit that Kobalt's LunaSVG build adds (`dependencies/patches/lunasvg-resource-limits.patch`). If such a file has plain root sizes and ends with `</svg>`, it now gets an image source with those sizes and draws nothing. Upstream gets no image source for it and lays out its 16 by 16 placeholder image instead.
+
+**Code:** `LVSvgImageSource::ReadHeaderSize` in [lvimg.cpp](crengine/src/lvimg.cpp) and `svgHeaderSize` in [svg_size.h](extensions/svg_size.h).
+
+**Upstream:** present upstream.
+
 ### Packed hyphenation patterns
 
 **Summary:** hyphenation patterns can load from a compact binary file, with the XML patterns as a fallback.

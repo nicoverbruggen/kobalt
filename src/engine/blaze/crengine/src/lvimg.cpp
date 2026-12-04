@@ -53,6 +53,7 @@ typedef boolean wxjpeg_boolean;
 #undef USE_NANOSVG
 #define USE_NANOSVG 0
 #include <lunasvg.h>
+#include "../../extensions/svg_size.h"
 #endif
 
 #if (USE_NANOSVG==1)
@@ -2218,7 +2219,48 @@ public:
     virtual lUInt8 * Render(int &width, int &height, lUInt32 fillcolor=0x00000000, bool unpremultiply=false);
     bool LoadSVGDocument();
     void ResetSVGDocument() { lunasvg_doc = nullptr; }
+    bool ReadHeaderSize();
+    void SetIntrinsicSize(double svg_width, double svg_height);
 };
+
+// Blaze: keep the intrinsic size in a range that later integer arithmetic can
+// scale. Reduce both sides together to keep the ratio.
+void LVSvgImageSource::SetIntrinsicSize(double svg_width, double svg_height) {
+    const double svg_limit = 1000000;
+    if ( !(svg_width >= 0) || !(svg_height >= 0) )
+        svg_width = svg_height = 0;
+    const double svg_largest = svg_width > svg_height ? svg_width : svg_height;
+    if ( svg_largest > svg_limit ) {
+        svg_width = svg_width * svg_limit / svg_largest;
+        svg_height = svg_height * svg_limit / svg_largest;
+    }
+    _width = (int)svg_width;
+    _height = (int)svg_height;
+}
+
+// Blaze: the intrinsic size of a file whose root element gives plain width and
+// height attributes, without building the LunaSVG document. See svg_size.h.
+bool LVSvgImageSource::ReadHeaderSize() {
+    if ( _stream.isNull() )
+        return false;
+    const lvsize_t size = _stream->GetSize();
+    if ( size < blaze::svgTrailerBytes )
+        return false;
+    char head[blaze::svgHeaderBytes];
+    char tail[blaze::svgTrailerBytes];
+    const lvsize_t headSize = size < (lvsize_t)sizeof(head) ? size : (lvsize_t)sizeof(head);
+    lvsize_t got = 0;
+    _stream->SetPos(0);
+    bool read = _stream->Read(head, headSize, &got) == LVERR_OK && got == headSize;
+    _stream->SetPos(size - sizeof(tail));
+    read = read && _stream->Read(tail, sizeof(tail), &got) == LVERR_OK && got == sizeof(tail);
+    _stream->SetPos(0);
+    double svg_width = 0, svg_height = 0;
+    if ( !read || !blaze::svgHeaderSize(head, headSize, tail, sizeof(tail), svg_width, svg_height) )
+        return false;
+    SetIntrinsicSize(svg_width, svg_height);
+    return true;
+}
 
 LVSvgImageSource::LVSvgImageSource( ldomNode * node, LVStreamRef stream )
         : LVNodeImageSource(node, stream)
@@ -2266,20 +2308,7 @@ bool LVSvgImageSource::LoadSVGDocument() {
                 _stream = LVStreamRef(); // don't try again
             }
             else {
-                // Blaze: keep the intrinsic size in a range that later integer
-                // arithmetic can scale. Reduce both sides together to keep the ratio.
-                double svg_width = lunasvg_doc->width();
-                double svg_height = lunasvg_doc->height();
-                const double svg_limit = 1000000;
-                if ( !(svg_width >= 0) || !(svg_height >= 0) )
-                    svg_width = svg_height = 0;
-                const double svg_largest = svg_width > svg_height ? svg_width : svg_height;
-                if ( svg_largest > svg_limit ) {
-                    svg_width = svg_width * svg_limit / svg_largest;
-                    svg_height = svg_height * svg_limit / svg_largest;
-                }
-                _width = (int)svg_width;
-                _height = (int)svg_height;
+                SetIntrinsicSize(lunasvg_doc->width(), lunasvg_doc->height());
             }
         }
         delete[] buf;
@@ -2344,6 +2373,9 @@ bool LVSvgImageSource::Decode( LVImageDecoderCallback * callback ) {
         // does not have it used for <img src=file.svg>, only for <svg>,
         // which we handle via writeSNGNode().
     }
+    // Blaze: the size alone does not need the whole document.
+    if ( ! callback && lunasvg_doc == nullptr && ReadHeaderSize() )
+        return true;
     if ( ! LoadSVGDocument() )
         return false;
     if ( ! callback ) // If no callback provided, only size is wanted

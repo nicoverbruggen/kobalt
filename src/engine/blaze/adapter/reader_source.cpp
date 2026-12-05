@@ -1206,6 +1206,26 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
         retire(std::move(full));
         return false;
     }
+    // Only the page size changes, and the whole book is shown.
+    bool resizeOnly =
+            fast && windowFirst_ < 0 && !source_->parent && size.isValid() && size != size_;
+    if (resizeOnly) {
+        const auto before = settingsState();
+        for (auto it = patch.fields().begin(); it != patch.fields().end() && resizeOnly; ++it)
+            resizeOnly = !before.contains(it.key()) || before.value(it.key()) == it.value();
+    }
+    // The whole book kept the layout of this page size: it stays on screen
+    // with that layout. No chapter is opened and nothing is built again.
+    // When the kept layout does not fit after all, for example after a
+    // change of the reading density, the chapter is shown as usual: a new
+    // layout of the whole book would hold up the reader.
+    if (resizeOnly && size == alternateViewport_) {
+        swapOnly_ = true;
+        const bool swapped = applyAppearance(patch, size, progress);
+        swapOnly_ = false;
+        if (swapped)
+            return true;
+    }
     // Opening a document repairs invalid saved settings. A live edit must
     // pass the same checks as an edit that keeps the current layout.
     if (!patch.fields().isEmpty() && !updateAppearance(patch, size, {}, AppearanceAction::Validate))
@@ -1264,7 +1284,19 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
             next.externalChapters_ = true;
         }
     }
-    return adoptLayout(next, current);
+    if (!adoptLayout(next, current))
+        return false;
+    if (resizeOnly && !retired_.empty()) {
+        // The whole book of the old page size is laid out for the new one
+        // in idle time. See prepareFullDocument().
+        resized_ = std::move(retired_.back());
+        retired_.pop_back();
+        resized_->cache_.clear();
+        resized_->spareImage_ = {};
+        resized_->damage_.clear();
+        resizedKey_ = fullDocumentKey(settingsState());
+    }
+    return true;
 #else
     Q_UNUSED(fast);
     Q_UNUSED(current);
@@ -1676,6 +1708,9 @@ struct EngineDocument::FullBuild
     std::unique_ptr<EngineDocument> document;
     QString key;
     QSize size;
+    // The build lays out a whole book that was shown before, for another
+    // page size.
+    bool resize = false;
     int parks = 0;
     QThread *thread = nullptr;
     QString failure;
@@ -1935,13 +1970,17 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
     const auto key = fullDocumentKey(settingsState());
     if (full_ && (key != fullKey_ || size_ != fullSize_))
         full_.reset();
+    // The key holds the page size: the kept whole book serves only the page
+    // size that followed it.
+    if (resized_ && key != resizedKey_)
+        resized_.reset();
     if (full_)
         return FullDocument::Ready;
-    if (key == fullFailed_ || (cachedOnly && key == fullUncached_))
+    if (key == fullFailed_ || (cachedOnly && key == fullUncached_ && !resized_))
         return FullDocument::None;
     if (current && !current())
         return FullDocument::Stopped;
-    if (cachedOnly) {
+    if (cachedOnly && !resized_) {
         // A parsed cache for another policy cannot supply this layout.
         const QString name = documentCacheName(cacheFingerprint_);
         const auto stem = name.size() > 25 ? name.left(12) + '-' + name.right(12) : name;
@@ -1979,19 +2018,26 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
         build->size = size_;
         // What the build reads is copied here: this document goes on with
         // other work between the runs of the build.
+        // The whole book of another page size is laid out again. It is
+        // not opened again, and it keeps its old layout as the alternate
+        // layout, so that a return to the old page size lays out nothing.
+        const bool resize = resized_ != nullptr;
+        build->resize = resize;
         auto next = std::make_shared<std::unique_ptr<EngineDocument>>(
-                std::make_unique<EngineDocument>(fonts_));
-        (*next)->slicePages_ = 0;
-        (*next)->userStyleSheet_ = userStyleSheet_;
-        (*next)->cacheDirectory_ = cacheDirectory_;
-        (*next)->cacheFingerprint_ = cacheFingerprint_;
-        (*next)->cachePolicy_ = cachePolicy_;
-        (*next)->cacheBytes_ = cacheBytes_;
+                resize ? std::move(resized_) : std::make_unique<EngineDocument>(fonts_));
+        if (!resize) {
+            (*next)->slicePages_ = 0;
+            (*next)->userStyleSheet_ = userStyleSheet_;
+            (*next)->cacheDirectory_ = cacheDirectory_;
+            (*next)->cacheFingerprint_ = cacheFingerprint_;
+            (*next)->cachePolicy_ = cachePolicy_;
+            (*next)->cacheBytes_ = cacheBytes_;
+        }
         const auto source = source_;
         const auto size = size_;
         auto *state = build.get();
         const auto bookProgress = progress;
-        build->thread = new BuildThread([state, next, source, saved, size, bookProgress] {
+        build->thread = new BuildThread([state, next, source, saved, size, bookProgress, resize] {
             {
                 // The first run of the build starts it.
                 QMutexLocker lock(&state->mutex);
@@ -2013,10 +2059,22 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
                         bookProgress->setBuildProgress(openingProgressPercent(stage, percent) * 99
                                                        / openingBarEngine);
                     };
-                    opened = source->resources
-                            ? document->openResources(source->resources->fresh(), source->sizes,
-                                                      size, saved, &error, progress)
-                            : document->open(source->bytes, size, saved, &error, progress);
+                    if (resize) {
+                        // The layout asks this check, as the layout of an
+                        // opening asks openInterrupt_: it parks the build
+                        // and stops one that was given up. The check of the
+                        // reader's jobs is set again when the document is
+                        // shown.
+                        document->interrupt_ = [state] { return !state->wanted(); };
+                        opened = document->applyAppearance(appearance::Patch(QJsonObject{}), size,
+                                                           progress);
+                        document->interrupt_ = nullptr;
+                    } else {
+                        opened = source->resources
+                                ? document->openResources(source->resources->fresh(), source->sizes,
+                                                          size, saved, &error, progress)
+                                : document->open(source->bytes, size, saved, &error, progress);
+                    }
                     if (opened && document->pages() > 0) {
                         bookProgress->setBuildProgress(99);
                         document->wordCounts(wanted);
@@ -2049,7 +2107,9 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
                 // meanwhile has marked the file dirty already.
                 if (document->engine_ && document->engine_->getDocument()) {
                     auto *book = document->engine_->getDocument();
-                    if (document->openedFromCache())
+                    // A whole book that was shown before keeps its file as
+                    // it is too.
+                    if (resize || document->openedFromCache())
                         book->setCacheFileStale(false);
                     else
                         book->invalidateCacheFile();
@@ -2077,7 +2137,12 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
     auto next = std::move(building_->document);
     const int parks = building_->parks;
     const auto failure = building_->failure;
+    const bool resize = building_->resize;
     building_.reset();
+    // The kept whole book could not be laid out again. The next idle moment
+    // builds the whole book from the start.
+    if (!next && resize)
+        return FullDocument::Stopped;
     if (!next) {
         fullFailed_ = key;
         // The chapter path read this book, so a whole book that does not
@@ -2187,6 +2252,7 @@ void EngineDocument::dropSideDocuments()
     lookupUnit_ = {};
     building_.reset();
     full_.reset();
+    resized_.reset();
     ahead_.reset();
     kept_.clear();
 }
@@ -2227,6 +2293,8 @@ bool EngineDocument::adoptAhead(int first, int last)
     fullFailed_ = std::move(old->fullFailed_);
     fullUncached_ = std::move(old->fullUncached_);
     fullSize_ = old->fullSize_;
+    resized_ = std::move(old->resized_);
+    resizedKey_ = std::move(old->resizedKey_);
     // Idle cleanup runs on the displayed document after a chapter turn.
     retired_ = std::move(old->retired_);
     kept_ = std::move(old->kept_);

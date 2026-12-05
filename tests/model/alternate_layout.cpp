@@ -146,9 +146,91 @@ void roundTrip(EngineDocument &model)
     model.releaseImages();
     require(model.alternateLayoutBytes() == 0, "An idle book retained an alternate layout");
 }
+
+// Hybrid rendering shows the chapter after a rotation and lays out the whole
+// book in idle time. That whole book must be the document that was shown
+// before, so that it keeps the layouts of both page sizes.
+void hybridRoundTrip()
+{
+    using kobalt::Engine;
+    const auto files = kobalt::test::engineBook(false, 4, 60);
+    EngineDocument model(kobalt::test::readerFonts()), fresh(kobalt::test::readerFonts());
+    kobalt::setChapterModeOverride(1);
+    open(model, files);
+    kobalt::setChapterModeOverride(0);
+    open(fresh, files);
+    kobalt::setChapterModeOverride(-1);
+    require(model.partOfBook() && !fresh.partOfBook(), "Hybrid did not open with a chapter");
+    const auto adopt = [&] {
+        require(model.prepareFullDocument({}) == Engine::FullDocument::Ready,
+                "Cannot prepare the whole book");
+        require(model.setChapterMode(false, {}, {}) && !model.partOfBook(),
+                "Cannot show the whole book");
+    };
+    // The session asks for the chapter when the page size changes.
+    const auto rotate = [&](QSize size, QJsonObject settings = {}) {
+        int formats = 0;
+        const auto progress = [&](kobalt::OpeningStage stage, int percent) {
+            if (stage == kobalt::OpeningStage::Pages && percent == 0)
+                ++formats;
+        };
+        const kobalt::appearance::Patch patch(settings);
+        require(model.partOfBook() ? model.applyAppearance(patch, size, progress)
+                                   : model.setChapterMode(true, patch, size, progress),
+                "Cannot rotate the Hybrid book");
+        return formats;
+    };
+    adopt();
+    require(model.go(model.pages() / 2) && fresh.goTo(model.position()),
+            "Cannot place the Hybrid readers");
+    const auto anchor = model.position();
+    const int portraitPages = model.pages();
+    const auto portraitImage = pixels(model.image(model.page()));
+    require(portraitImage == pixels(fresh.image(fresh.page())),
+            "The Hybrid whole book differs from a fresh layout");
+    require(rotate(landscape) > 0 && model.partOfBook() && model.position() == anchor,
+            "The first rotation did not show the chapter at the same place");
+    adopt();
+    reflow(fresh, landscape);
+    const int landscapePages = model.pages();
+    const auto landscapeImage = pixels(model.image(model.page()));
+    require(model.position() == anchor && landscapePages == fresh.pages()
+                    && landscapeImage == pixels(fresh.image(fresh.page())),
+            "The whole book laid out again differs from a fresh layout");
+    require(model.alternateLayoutBytes() > 0, "The whole book did not keep its portrait layout");
+    for (int i = 0; i < 2; ++i) {
+        require(rotate(portrait) == 0 && !model.partOfBook(),
+                "Returning to portrait left the whole book or laid it out again");
+        require(model.position() == anchor && model.pages() == portraitPages
+                        && pixels(model.image(model.page())) == portraitImage,
+                "The kept portrait layout changed place, pages or pixels");
+        require(rotate(landscape) == 0 && !model.partOfBook(),
+                "Returning to landscape left the whole book or laid it out again");
+        require(model.position() == anchor && model.pages() == landscapePages
+                        && pixels(model.image(model.page())) == landscapeImage,
+                "The kept landscape layout changed place, pages or pixels");
+    }
+    // Other typography goes back to the chapter, and no old layout is kept.
+    require(rotate(portrait, { { "font_pixels", 55 } }) > 0 && model.partOfBook(),
+            "Changed typography kept the whole book of the old typography");
+    adopt();
+    reflow(fresh, portrait, { { "font_pixels", 55 } });
+    require(model.alternateLayoutBytes() == 0 && model.pages() == fresh.pages()
+                    && pixels(model.image(model.page())) == pixels(fresh.image(fresh.page())),
+            "Changed typography kept stale geometry in the whole book");
+    // A kept layout that no longer fits must not hold up the rotation with
+    // a layout of the whole book: the chapter is shown.
+    require(rotate(landscape) > 0 && model.partOfBook(), "Cannot rotate to landscape again");
+    adopt();
+    require(model.alternateLayoutBytes() > 0, "The whole book did not keep a layout to refuse");
+    kobalt::readingPpi.store(212);
+    const bool chapter = rotate(portrait) > 0 && model.partOfBook();
+    kobalt::readingPpi.store(300);
+    require(chapter, "A stale kept layout laid out the whole book during the rotation");
+}
 } // namespace
 
-// Checks that a retained portrait or landscape layout, also two columns with hanging punctuation, is reused only when it matches and renders like a full reflow.
+// Checks that a retained portrait or landscape layout, also two columns with hanging punctuation and the whole book of Hybrid rendering, is reused only when it matches and renders like a full reflow.
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
@@ -306,6 +388,7 @@ int main(int argc, char **argv)
         require(reflow(oversized, portrait) > 0 && oversized.position() == anchor,
                 "Oversized fallback did not reflow or lost the source position");
     }
+    hybridRoundTrip();
     if (argc > 1) {
         QFile file(QString::fromLocal8Bit(argv[1]));
         require(file.open(QIODevice::ReadOnly), "Cannot open Type Tester");

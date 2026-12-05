@@ -577,6 +577,13 @@ private:
     // the page it was built for. `fullFailed_` holds the page for which the
     // whole book did not open, so that it is not tried again.
     std::unique_ptr<EngineDocument> full_;
+    // The document of the whole book that was shown before a change of the
+    // page size alone, with the appearance it was laid out for. The next
+    // build lays out this document for the new page size and does not open
+    // the book again, so the document keeps the layout of the old page size
+    // as its alternate layout.
+    std::unique_ptr<EngineDocument> resized_;
+    QString resizedKey_;
     // Documents that this one replaced, until releaseRetired().
     std::vector<std::unique_ptr<EngineDocument>> retired_;
     // Gives `next`, another document of this book, what the page estimate,
@@ -874,6 +881,9 @@ private:
     QString widowsOrphans_ = "publisher";
     QSize alternateViewport_;
     int alternateColumns_ = 1, alternateColumnSpacing_ = 0, layoutPpi_ = 0;
+    // Set for one change of the page size: it is refused when it cannot
+    // swap to the alternate layout, before anything is laid out.
+    bool swapOnly_ = false;
     QByteArray layoutCss_;
     QMap<int, QImage> cache_;
     // One retired page, owned only by this document. Never retain client images.

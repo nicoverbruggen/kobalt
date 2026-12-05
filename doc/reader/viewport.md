@@ -22,3 +22,4 @@ On devices with automatic rotation, Layout has a lock button to the left of Port
 - The reader retains one alternate layout within a memory budget.
   - A text-setting change, an idle book or a layout above the budget uses normal layout on the next switch. A rotation that changes the engine’s document structure also needs normal layout. Page painting still runs for the selected viewport.
   - Layout reuse does not keep page pictures for both orientations or preload the other orientation.
+  - With Hybrid rendering, the first switch to a new viewport shows the chapter and lays out the whole book in the background. The whole book keeps the layout of the previous viewport, within the same memory budget. After the reader adopts the whole book, returning to the previous viewport reuses that layout and stays in the whole book. A return before the whole book is adopted lays out the chapter, and the whole book is built again.

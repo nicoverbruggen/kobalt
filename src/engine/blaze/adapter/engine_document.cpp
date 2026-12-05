@@ -1452,6 +1452,10 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     // before any setting or stylesheet edit; only geometry can swap layouts.
     const bool layoutInputsChanged = styled || verticalChanged || layoutPpi_ != readingPpi.load()
             || layoutCss_ != userStyleSheet_;
+    if (swapOnly_
+        && (layoutInputsChanged || !resized || size != alternateViewport_
+            || columns != alternateColumns_ || columnSpacing != alternateColumnSpacing_))
+        return false;
     if (layoutInputsChanged) {
         document->clearAlternateLayout();
         alternateViewport_ = {};
@@ -1584,6 +1588,17 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
             alternateColumnSpacing_ = previousSpacing;
         } else {
             alternateViewport_ = {};
+            if (swapOnly_) {
+                // The document changed since the layout was kept. It stays
+                // at the old page size, and the caller shows the chapter.
+                columns_ = previousColumns;
+                columnSpacing_ = previousSpacing;
+                engine_->setColumns(columns_);
+                engine_->setColumnSpacing(columnSpacing_);
+                size_ = previousSize;
+                engine_->Resize(size_.width(), size_.height());
+                return false;
+            }
         }
     }
     if (slices()) {

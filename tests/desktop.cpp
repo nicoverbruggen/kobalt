@@ -4313,7 +4313,11 @@ void checkHeaderFooterSizes(int preset, bool dark)
         QVERIFY(selectSize(header, false));
         QVERIFY(selectSize(footer, false));
     }
+    // The size changes save on the profile writer. Read the file only after
+    // those saves end; before that it can lack the saved value.
+    QTRY_VERIFY(!fixture.window.readerWindow()->pendingStorageSave());
     const auto savedCustom = storage::readJson(fixture.paths.preferences()).value(customKey);
+    QVERIFY(savedCustom.isObject());
     QCoreApplication::processEvents();
     QTRY_VERIFY(view->isEnabled());
     QVERIFY(fixture.press("headerFooterPreset_default"));
@@ -4324,6 +4328,7 @@ void checkHeaderFooterSizes(int preset, bool dark)
     QTRY_COMPARE(header->value(), smallSize);
     QVERIFY(!fixture.visible("replaceCustom"));
     QCOMPARE(fixture.state().value("header_footer_preset").toString(), QString("default"));
+    QTRY_VERIFY(!fixture.window.readerWindow()->pendingStorageSave());
     QCOMPARE(storage::readJson(fixture.paths.preferences()).value(customKey), savedCustom);
     QTRY_VERIFY(view->isEnabled());
     QVERIFY(selectSize(header, true));

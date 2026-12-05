@@ -277,6 +277,77 @@ void twoColumnAnnotationPages()
     renderingMode::setOverride(0);
 }
 
+// A tap on the bookmark corner right after a turn can be answered after
+// idle time laid out the next slice. The page then has another index in a
+// new layout but shows the same text, and the bookmark must still be added.
+void bookmarkAcrossSliceSwitch()
+{
+    QTemporaryDir directory;
+    require(directory.isValid(), "Cannot create slice switch bookmark fixture");
+    QByteArray body;
+    for (int i = 0; i < 400; ++i)
+        body += "<p>Paragraph " + QByteArray::number(i) + ". "
+                + QByteArray("The evening air was clear and cool. ").repeated(1 + i % 7) + "</p>";
+    const auto files = test::publisherPackage("en", "Slice switch",
+                                              { { "one.xhtml", test::publisherHtml(body) } },
+                                              "<itemref idref='one.xhtml'/>");
+    require(test::writeBook(directory.path(), "long.epub", files),
+            "Cannot write slice switch bookmark fixture");
+    const QString path = directory.path() + "/long.epub";
+    const QString identity = QUrl::fromLocalFile(path).toString();
+    renderingMode::setOverride(1);
+    ReaderSession reader(test::readerFonts(), test::readerPlaceholder());
+    auto lease = std::make_shared<SourceLease>();
+    bool ready = false;
+    reader.open({ identity, path, { 600, 800 }, {}, {}, lease, localResourceFactory(path, lease) },
+                [&](OpeningResult result) {
+                    require(result.ready(), "Cannot open slice switch bookmark fixture");
+                    ready = true;
+                });
+    waitUntil([&] { return ready && !reader.busy() && !reader.preparingNeighbours(); });
+    QTemporaryDir annotations;
+    const auto layout = [&] {
+        return bookmarkLayoutKey(reader.pages(), reader.state(), { 600, 800 });
+    };
+    BookmarkSession bookmarks(reader, layout, annotations.path(), identity, reader.sourceHash(),
+                              reader.title());
+    int added = 0;
+    QJsonValue tapped, answered;
+    bookmarks.added = [&] {
+        ++added;
+        answered = reader.state().value("slice_start");
+    };
+    // A mark on the first page of the first slice. After a switch, its old
+    // page index is the index of the new page on screen.
+    waitUntil([&] { return bookmarks.sync(); });
+    require(bookmarks.toggle(0) == BookmarkSession::Toggle::Adding,
+            "Cannot add the first bookmark");
+    waitUntil([&] { return added == 1; });
+    int switched = 0;
+    for (int turn = 0; turn < 40; ++turn) {
+        require(reader.turn(1), "Cannot turn through the slice switch fixture");
+        // Tap at once, while idle time may lay out the next slice.
+        waitUntil([&] { return !reader.busy(); });
+        waitUntil([&] { return bookmarks.sync(); });
+        tapped = reader.state().value("slice_start");
+        require(bookmarks.toggle(reader.page()) == BookmarkSession::Toggle::Adding,
+                "Cannot add a bookmark");
+        waitUntil([&] { return added == turn + 2; },
+                  "A bookmark tap was lost when the next slice was laid out");
+        // Count the taps answered after the next slice was laid out. The
+        // worker lays it out before it answers the tap, at the same turn
+        // each time: the order of its queue decides it, not timing.
+        switched += answered != tapped;
+        waitUntil([&] { return !reader.preparingNeighbours() && bookmarks.sync(); });
+        require(bookmarks.toggle(reader.page()) == BookmarkSession::Toggle::Removed,
+                "Cannot remove the bookmark");
+        waitUntil([&] { return bookmarks.bookmarks().size() == 1; });
+    }
+    require(switched > 0, "The fixture did not lay out a slice during a tap");
+    bookmarks.flush();
+    renderingMode::setOverride(0);
+}
+
 void bookmarkAfterPreparation()
 {
     QTemporaryDir directory;
@@ -406,6 +477,7 @@ int main(int argc, char **argv)
     // Run inside the event loop, so quitting stops the engine worker as the
     // application does.
     qt::later(0, &app, [&] {
+        bookmarkAcrossSliceSwitch();
         bookmarkAfterPreparation();
         if (sqlite)
             twoColumnAnnotationPages();

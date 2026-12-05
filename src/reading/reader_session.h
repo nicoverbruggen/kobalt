@@ -409,6 +409,10 @@ public:
 
     int page() const { return frame.state.value("page").toInt(); }
 
+    // The source position at the top of the page on screen. Unlike page(),
+    // it stays the same when the next slice is laid out.
+    QString pageStart() const { return frame.pageStart; }
+
     int pages() const { return frame.state.value("pages").toInt(); }
 
     // Display pages cover the whole book. Local pages still drive navigation and geometry.
@@ -470,6 +474,7 @@ public:
     QString currentPrintedPosition() const { return frame.printedPosition; }
 
     QString currentPrintedPage() const { return frame.printedPage; }
+
     QString displayPageLabel(int absolute, const QString &style) const;
     QString displayBookPosition(const QString &style) const;
 
@@ -503,6 +508,7 @@ public:
     }
 
     bool hasMainTextBoundary() const { return frame.state.value("main_text_bounded").toBool(); }
+
     QJsonObject mainTextMarks() const { return frame.state.value("main_text_marks").toObject(); }
 
     struct ChapterBoundaryAction
@@ -603,6 +609,7 @@ public:
     const QVector<ChapterLink> &landmarks() const { return frame.landmarks; }
 
     const QVector<ChapterLink> &printedPages() const { return frame.printedPages; }
+
     QVector<ChapterLink> chapters() const { return frame.chapters; }
 
     QVector<ChapterLink> chapterGraph() const { return frame.chapterGraph; }
@@ -614,6 +621,7 @@ public:
     qint64 mainWords() const { return frame.mainWordRange.count(); }
 
     WordRange mainWordRange() const { return frame.mainWordRange; }
+
     qint64 totalWords() const { return frame.totalWords; }
 
 private:
@@ -633,11 +641,13 @@ private:
     // work that was announced after that is in the queue behind this step,
     // or will be, and goes first.
     enum class HybridTurnPreparation { Allowed, Paused, Deferred };
+
     struct BackgroundWork
     {
         std::atomic_bool count{ false };
         std::atomic<HybridTurnPreparation> hybridTurn{ HybridTurnPreparation::Allowed };
     };
+
     static void refinePageEstimate(std::shared_ptr<Engine> engine,
                                    const std::function<bool()> &current,
                                    QPointer<ReaderSession> guard, quint64 job,

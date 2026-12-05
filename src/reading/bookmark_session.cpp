@@ -502,29 +502,43 @@ BookmarkSession::Toggle BookmarkSession::toggle(int current)
     const auto state = session.state();
     const bool fast = state.contains("book_fraction");
     const auto slice = state.value("slice_start");
+    const auto shown = session.pageStart();
     QPointer<BookmarkSession> guard(this);
     // The reply appends to the current list, so an edit of the list meanwhile
     // does not matter. A layout change or page turn does.
     session.pageSummary(
-            current, [guard, current, key, revision, fast, slice](const PageSummary &summary) {
+            current,
+            [guard, current, key, revision, fast, slice, shown](const PageSummary &summary) {
                 if (!guard)
                     return;
                 guard->adding.remove(current);
-                if (guard->pages_.contains(current))
-                    return;
                 // An estimate update changes displayed page numbers, not this slice's text.
                 const bool layoutChanged = fast ? guard->session.layoutRevision() != revision
                                 || guard->session.state().value("slice_start") != slice
                                                 : guard->layout() != key;
-                if (summary.start.isEmpty() || layoutChanged || guard->session.page() != current) {
+                // Idle time can lay out the next slice meanwhile. The page
+                // then has another index but shows the same text.
+                const bool pageChanged = guard->session.page() != current;
+                const bool switched =
+                        layoutChanged && guard->session.pageStart() == shown && !shown.isEmpty();
+                // After a switch, pages_ still holds the pages of the old
+                // slice. The check for a mark at this start below covers it.
+                if (!switched && guard->pages_.contains(current))
+                    return;
+                if (summary.start.isEmpty() || ((layoutChanged || pageChanged) && !switched)) {
                     diagnostic("bookmark-toggle-refused",
                                { { "start_empty", summary.start.isEmpty() },
                                  { "layout_changed", layoutChanged },
-                                 { "page_changed", guard->session.page() != current } },
+                                 { "page_changed", pageChanged } },
                                false);
                     return;
                 }
                 auto list = guard->store->bookmarks();
+                // Until the new layout is resolved, a mark at this start is
+                // not in pages_.
+                for (const auto &mark : list)
+                    if (mark.position == summary.start)
+                        return;
                 list.append({ summary.start, summary.chapter, summary.excerpt,
                               QDateTime::currentDateTimeUtc() });
                 // Known pages always pair with the list. When a merge or new lookup
@@ -532,13 +546,13 @@ BookmarkSession::Toggle BookmarkSession::toggle(int current)
                 const bool known = guard->resolved();
                 auto pages = guard->pages_;
                 if (known)
-                    pages.append(current);
+                    pages.append(guard->session.page());
                 else
                     pages.clear();
                 const auto state = guard->session.state();
                 const int bookPage = summary.bookPage >= 0 ? summary.bookPage
                         : state.contains("book_fraction")  ? state.value("rough_page").toInt(0) - 1
-                                                           : current;
+                                                           : guard->session.page();
                 guard->printedPages_.insert(summary.start, summary.printedPage);
                 guard->bookPages_.insert(summary.start, bookPage);
                 if (!guard->save(list, pages, "added"))

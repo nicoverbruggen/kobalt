@@ -2272,10 +2272,19 @@ const EngineDocument::ChapterIndex &EngineDocument::chapterIndex(ChapterIndex &i
                                                                  bool toc) const
 {
     const auto layout = layoutSignature();
-    // `source` shares its data with the cached copy until it changes.
-    if (index.layout == layout && index.toc == toc
-        && index.source.constData() == source.constData())
-        return index;
+    // `source` shares its data with the cached copy until it changes. Word
+    // counting replaces the list of the document on screen with an equal one
+    // after a unit was opened ahead with the old list: equal entries keep
+    // the index as well.
+    if (index.layout == layout && index.toc == toc) {
+        if (index.source.constData() == source.constData())
+            return index;
+        if (index.source == source) {
+            // Share the new list, so that the next call compares one pointer.
+            index.source = source;
+            return index;
+        }
+    }
     index = {};
     index.layout = layout;
     index.toc = toc;

@@ -1317,6 +1317,20 @@ QPair<int, int> EngineDocument::neighbouringUnit(int item, int direction) const
     return direction > 0 ? unitFrom(item) : unitUntil(item);
 }
 
+// The turn into a unit opened ahead shows its place in the contents and in
+// the chapter graph. Idle time builds both indexes, with the lists of the
+// document on screen, so that the turn finds them.
+void EngineDocument::prepareChapterIndexes(const EngineDocument &shown,
+                                           const std::function<bool()> &current)
+{
+    setChapters(shown.contents_, shown.graph_);
+    externalChapters_ = shown.externalChapters_;
+    chapters();
+    if (current && !current())
+        return;
+    chapterGraph();
+}
+
 void EngineDocument::prepareNextItem(const std::function<bool()> &current)
 {
     if (slicePages_ <= 0 || windowFirst_ < 0)
@@ -1350,9 +1364,7 @@ void EngineDocument::prepareNextItem(const std::function<bool()> &current)
         // the glyphs it needs, and the pages of the contents entries.
         prepared->go(0);
         prepared->image(prepared->page());
-        prepared->setChapters(contents_, graph_);
-        prepared->externalChapters_ = externalChapters_;
-        prepared->chapters();
+        prepared->prepareChapterIndexes(*this, current);
     } catch (const KoblazeRenderCancelled &) {
         koblazeSetSpineWindow(-1, -1);
         ahead_.reset();
@@ -1393,6 +1405,7 @@ void EngineDocument::preparePreviousItem(const std::function<bool()> &current)
         previous->go(qMax(0, previous->pages() - 1));
         previous->image(previous->page());
         previous->sliceInterrupt_ = nullptr;
+        previous->prepareChapterIndexes(*this, current);
     } catch (const KoblazeRenderCancelled &) {
         koblazeSetSpineWindow(-1, -1);
         ahead_.reset();

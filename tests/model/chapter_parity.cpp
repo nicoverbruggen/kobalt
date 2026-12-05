@@ -1990,6 +1990,51 @@ Book loadBook(const QString &name)
     return { name, readFile(name), {} };
 }
 
+// The turn into another chapter file shows its place in the contents and in
+// the chapter graph. Idle time builds both indexes for the unit it opens
+// ahead, so the turn does not build them.
+void crossingKeepsChapterIndexes()
+{
+    const auto book = loadBook("trevelyan");
+    for (const int direction : { 1, -1 }) {
+        EngineDocument reader(test::readerFonts());
+        QString error;
+        setChapterModeOverride(1);
+        require(book.open(reader, settings, &error), qPrintable(error));
+        setChapterModeOverride(-1);
+        const auto contents = reader.chapters();
+        require(contents.size() > 4, "The fixture needs several contents entries");
+        require(reader.goTo(contents[contents.size() / 2].position),
+                "Cannot jump to the middle of the book");
+        // The chapter graph exists once the words are counted.
+        while (reader.refinePageEstimate()) { }
+        reader.wordCounts();
+        require(!reader.chapterGraph().isEmpty(), "The fixture has no chapter graph");
+        int crossings = 0;
+        for (int turn = 0; turn < 400 && crossings < 2; ++turn) {
+            // The session prepares neighbours first and counts words after.
+            reader.prepareAhead();
+            while (reader.refinePageEstimate()) { }
+            reader.wordCounts();
+            const auto *shown = ReaderSourceIndexProbe::currentView(reader);
+            const auto *ahead = ReaderSourceIndexProbe::preparedView(reader);
+            const auto indexes = ReaderSourceIndexProbe::preparedChapterIndexes(reader);
+            require(reader.turnInWindow(direction), "Cannot turn the page");
+            if (ReaderSourceIndexProbe::currentView(reader) == shown)
+                continue;
+            require(ReaderSourceIndexProbe::currentView(reader) == ahead,
+                    "The crossing did not use the unit opened ahead");
+            require(indexes.built,
+                    "Idle time did not build the chapter indexes of the unit opened ahead");
+            require(reader.chapters().constData() == indexes.contents
+                            && reader.chapterGraph().constData() == indexes.graph,
+                    "A crossing built a chapter index inside the turn");
+            ++crossings;
+        }
+        require(crossings == 2, "The fixture did not cross two chapter files");
+    }
+}
+
 // Dark mode and outline thickness change pixels only. The whole book that
 // Hybrid rendering built takes the change and is not built again.
 void pixelChangeKeepsPreparedBook()
@@ -2242,6 +2287,8 @@ int main(int argc, char **argv)
     const QString only = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
     if (only.isEmpty() || only == QLatin1String("main text pages after margins"))
         mainTextPagesAfterMarginChange();
+    if (only.isEmpty() || only == QLatin1String("crossing indexes"))
+        crossingKeepsChapterIndexes();
     if (only.isEmpty() || only == QLatin1String("pixel change keeps whole book"))
         pixelChangeKeepsPreparedBook();
     if (only.isEmpty() || only == QLatin1String("heading margins"))

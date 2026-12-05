@@ -31,6 +31,26 @@ struct ReaderSourceIndexProbe
 
     static void discardLookup(EngineDocument &model) { model.lookupUnit_ = {}; }
 
+    // The contents and graph links of the unit opened ahead. `built` says
+    // that both of its chapter indexes are made for its layout.
+    struct ChapterIndexes
+    {
+        bool built = false;
+        const void *contents = nullptr, *graph = nullptr;
+    };
+
+    static ChapterIndexes preparedChapterIndexes(const EngineDocument &model)
+    {
+        if (!model.ahead_)
+            return {};
+        const auto &ahead = *model.ahead_;
+        const auto layout = ahead.layoutSignature();
+        if (ahead.contentsIndex_.layout != layout || ahead.graphIndex_.layout != layout)
+            return {};
+        return { true, ahead.contentsIndex_.links.constData(),
+                 ahead.graphIndex_.links.constData() };
+    }
+
     static bool lookupIncludes(const EngineDocument &model, int item)
     {
         const auto &lookup = model.lookupUnit_.document;

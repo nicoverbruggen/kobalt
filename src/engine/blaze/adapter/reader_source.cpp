@@ -2288,6 +2288,9 @@ PagePreview EngineDocument::previewTurn(int direction,
         return {};
     auto preview = std::make_unique<EngineDocument>(fonts_);
     preview->slicePages_ = slicePages_;
+    preview->visitedUnits_ = visitedUnits_;
+    preview->visitedSource_ = visitedSource_;
+    preview->visitedBudget_ = visitedBudget_;
     preview->userStyleSheet_ = userStyleSheet_;
     preview->cacheDirectory_ = cacheDirectory_;
     preview->cacheFingerprint_ = cacheFingerprint_;

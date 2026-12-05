@@ -124,6 +124,36 @@ void verticalOrnamentTurns()
     }
 }
 
+// In two columns a spine item starts a new column, not a new spread, so the
+// group of spine items read so far decides how columns pair. The preview of
+// the screen before the first screen of a spine item must pair them as the
+// backward turn does.
+void twoColumnBackPreview(const Book &book, int spineItem)
+{
+    auto options = settings;
+    options["two_columns_landscape"] = true;
+    const QSize landscape(1072, 758);
+    EngineDocument model(test::readerFonts());
+    QString error;
+    setChapterModeOverride(1);
+    model.setChapterSlices(2);
+    const bool opened = book.open(model, options, &error, landscape);
+    setChapterModeOverride(-1);
+    require(opened, qPrintable(error));
+    while (model.spineItemOf(model.position()) < spineItem) {
+        require(model.turnInWindow(1), "Cannot read to the spine item");
+        model.prepareAhead();
+    }
+    const auto preview = model.previewTurn(-1, {});
+    require(model.spineItemOf(preview.position) < spineItem,
+            "The preview must show a screen of an earlier spine item");
+    require(model.turnInWindow(-1), "Cannot turn back");
+    std::printf("two-column preview %s: %s, turn back: %s\n", qPrintable(book.name),
+                qPrintable(preview.position), qPrintable(model.pageStart(model.page())));
+    require(preview.position == model.pageStart(model.page()),
+            "The preview of the screen before shows another spread than the turn back");
+}
+
 // Two-column screens pair the columns of their own document. A chapter pairs
 // them from its start and the whole book from the start of the book, so an
 // odd number of columns before the chapter puts the pairs one column apart.
@@ -2202,6 +2232,8 @@ int main(int argc, char **argv)
         twoColumnSwapPairs(false);
         twoColumnSwapPairs(true);
     }
+    if (only.isEmpty() || only == QLatin1String("column preview"))
+        twoColumnBackPreview(loadBook("trevelyan"), 6);
     if (only.isEmpty() || only == QLatin1String("column labels"))
         twoColumnLabels();
     if (only.isEmpty() || only == QLatin1String("unopened search"))

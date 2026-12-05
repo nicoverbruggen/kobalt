@@ -1106,7 +1106,7 @@ LinkDetails EngineDocument::inspectLink(const QString &source, bool preview,
         result.error.clear();
     }
     const bool inferred = match == NoteMatch::Unmarked
-            && inferredNote(node, target, targetDocument->engine_->getToc());
+            && inferredNote(node, target, targetDocument->engine_->getDocument()->getToc());
     if (match != NoteMatch::Explicit && !inferred) {
         return result;
     }

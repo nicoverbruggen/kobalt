@@ -5,6 +5,7 @@
 #include "book_fixtures.h"
 #include "check.h"
 #include "reader_inputs.h"
+#include "reader_source_index_probe.h"
 #include "support/qt_compat.h"
 #include <QCryptographicHash>
 #include <QGuiApplication>
@@ -43,6 +44,15 @@ int main(int argc, char **argv)
                     "Cannot adopt the whole songbook for page and cache checks");
         }
         const auto links = model.chapters();
+        {
+            // The contents index places every entry itself. The engine's own
+            // pass over the same entries would place each of them again.
+            auto *view = static_cast<LVDocView *>(
+                    const_cast<void *>(ReaderSourceIndexProbe::currentView(model)));
+            require(!view->getDocument()->getToc()->hasValidPageNumbers(
+                            view->getVisiblePageNumberCount()),
+                    "The engine placed the contents entries a second time");
+        }
         require(links.size() == expected,
                 qPrintable(QString("TOC count %1: got %2, expected %3")
                                    .arg(count)

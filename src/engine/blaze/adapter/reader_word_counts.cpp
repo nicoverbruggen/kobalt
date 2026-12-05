@@ -465,6 +465,8 @@ DocumentWordCounts EngineDocument::wordCounts(std::function<bool()> current)
     }
     if (!bytes.isEmpty() && bytes.size() <= maximumCacheBytes) {
         properties->setString(property, lString8(bytes.constData()));
+        // The count goes into the parsed-book cache with the next save.
+        document->setCacheFileStale(true);
     }
     return publish(std::move(result));
 }

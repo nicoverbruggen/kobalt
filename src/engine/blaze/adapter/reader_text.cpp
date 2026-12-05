@@ -1009,7 +1009,7 @@ AnnotationPageEdges EngineDocument::annotationPageEdges()
             if (section(before.getNode()) != section(after.getNode()))
                 return false;
             // A table-of-contents chapter can begin inside one spine document.
-            std::vector<LVTocItem *> pending{ engine_->getToc() };
+            std::vector<LVTocItem *> pending{ engine_->getDocument()->getToc() };
             while (!pending.empty()) {
                 auto *item = pending.back();
                 pending.pop_back();

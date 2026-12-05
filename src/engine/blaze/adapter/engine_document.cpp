@@ -2469,7 +2469,9 @@ QVector<ChapterLink> EngineDocument::tocChapters(ChapterPositions *positions) co
             visit(child, depth + 1);
         }
     };
-    visit(engine_->getToc(), 0);
+    // The entries get their pages above. LVDocView::getToc() would first compute
+    // the page of every entry itself, which nothing here reads.
+    visit(engine_->getDocument()->getToc(), 0);
     return result;
 }
 

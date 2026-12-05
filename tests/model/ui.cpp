@@ -1045,7 +1045,7 @@ int main(int argc, char **argv)
         for (bool dark : { false, true }) {
             host.setProperty("reader_dark", dark);
             host.setProperty("kobalt_palette", QStringLiteral("sepia"));
-            const auto &theme = themeColors(dark, "sepia");
+            const ThemeColors theme = themeColors(dark, "sepia");
             for (bool softer : { false, true, false }) {
                 host.setProperty(softerDividersProperty, softer);
                 const auto line = dividerColor(&rule);

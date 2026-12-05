@@ -871,7 +871,7 @@ private:
     QMap<int, QImage> cache_;
     // One retired page, owned only by this document. Never retain client images.
     QImage spareImage_;
-    quint64 imageRevision_ = 0;
+    quint64 imageRevision_ = 0, imageReleases_ = 0;
     bool refreshImages();
     // Changed rectangle between two cached page images, by sorted cache keys.
     QMap<QPair<qint64, qint64>, QRect> damage_;

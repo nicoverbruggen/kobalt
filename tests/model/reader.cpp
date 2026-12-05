@@ -4017,6 +4017,32 @@ int main(int argc, char **argv)
             }
         require(colored && failedLoads == 1 && goodLoads == 1 && deferred.resourceError().isEmpty(),
                 "Good image did not render after a failed image, or the failed image retried while painting");
+        // Dark mode decides once for each loaded image whether to invert
+        // it. A placeholder and a failed image get no verdict, and a later
+        // image load keeps the verdicts that exist.
+        kobalt::EngineDocument dark(kobalt::test::readerFonts());
+        const auto darkResources = resources->fresh();
+        require(dark.openResources(darkResources, sizes, QSize(600, 800),
+                                   QJsonObject{ { "dark_mode", true } }, &error),
+                qPrintable(error));
+        dark.image(0);
+        require(kobalt::ReaderSourceIndexProbe::imageVerdicts(dark) == 0,
+                "A placeholder got a dark-mode verdict");
+        dark.loadNextImage();
+        dark.loadNextImage();
+        dark.image(0);
+        require(kobalt::ReaderSourceIndexProbe::imageVerdicts(dark) == 1,
+                "A loaded image got no dark-mode verdict, or a failed image got one");
+        // An image that is not in the book ends its load like any other.
+        darkResources->imageReady("OPS/absent.png");
+        dark.loadNextImage();
+        dark.image(0);
+        require(kobalt::ReaderSourceIndexProbe::imageVerdicts(dark) == 1,
+                "An image load dropped the dark-mode verdicts of loaded images");
+        darkResources->releaseBytes();
+        dark.image(0);
+        require(kobalt::ReaderSourceIndexProbe::imageVerdicts(dark) == 0,
+                "A released image kept its dark-mode verdict as a placeholder");
     }
     auto invalid = saved;
     invalid["position"] = QStringLiteral("/missing");

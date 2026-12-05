@@ -51,6 +51,13 @@ public:
 
     quint64 imageRevision() const { return imageRevision_; }
 
+    // Counts the times imageReady() said no. A caller that drew an image
+    // compares it before and after to learn whether it drew a placeholder.
+    quint64 unreadyImageRequests() const { return unreadyImageRequests_; }
+
+    // Counts releaseBytes(). After it, a loaded image is a placeholder again.
+    quint64 imageReleases() const { return imageReleases_; }
+
     bool contains(const QString &name) const;
 
     const QStringList &names() const { return names_; }
@@ -86,7 +93,7 @@ private:
     QMap<QString, QSize> imageSizes_;
     QSet<QString> readyImages_;
     QStringList pendingImages_;
-    quint64 imageRevision_ = 0;
+    quint64 imageRevision_ = 0, unreadyImageRequests_ = 0, imageReleases_ = 0;
     std::function<bool()> cancelled_;
     std::map<QString, Entry> entries_;
     std::map<QString, QByteArray> fingerprints_;

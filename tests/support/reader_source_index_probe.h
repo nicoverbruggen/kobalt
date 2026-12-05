@@ -31,6 +31,9 @@ struct ReaderSourceIndexProbe
 
     static void discardLookup(EngineDocument &model) { model.lookupUnit_ = {}; }
 
+    // The images with a kept dark-mode verdict.
+    static int imageVerdicts(const EngineDocument &model) { return model.imageInversion_.size(); }
+
     // The contents and graph links of the unit opened ahead. `built` says
     // that both of its chapter indexes are made for its layout.
     struct ChapterIndexes

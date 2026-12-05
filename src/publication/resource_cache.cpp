@@ -86,13 +86,16 @@ QSize ResourceCache::deferredImageSize(const QString &name)
 
 bool ResourceCache::imageReady(const QString &name)
 {
-    if (cancelled_ && cancelled_())
+    if (cancelled_ && cancelled_()) {
+        ++unreadyImageRequests_;
         return false;
+    }
     if (readyImages_.contains(name) || failedImages_.contains(name)
         || entries_.find(name) != entries_.end())
         return true;
     if (!pendingImages_.contains(name))
         pendingImages_.append(name);
+    ++unreadyImageRequests_;
     return false;
 }
 
@@ -140,6 +143,7 @@ void ResourceCache::releaseBytes()
     failedImages_.clear();
     imageError_.clear();
     ++imageRevision_;
+    ++imageReleases_;
 }
 
 void ResourceCache::evict()

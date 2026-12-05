@@ -159,9 +159,13 @@ public:
 
     bool eligible(LVImageSourceRef source)
     {
-        return source->Decode(this) && !failed && lines == height && neutral && total
-                && white * 2 >= total && border && whiteBorder * 10 >= border * 8;
+        decoded = source->Decode(this) && !failed && lines == height;
+        return decoded && neutral && total && white * 2 >= total && border
+                && whiteBorder * 10 >= border * 8;
     }
+
+    // Whether the verdict comes from all the rows of the image.
+    bool decoded = false;
 
 private:
     bool GetTargetSize(int &w, int &h) const override
@@ -236,6 +240,9 @@ public:
 
     void OnTableDrawn() override { hasTable = true; }
 
+    // The source of deferred images, to tell a placeholder from the picture.
+    void setResources(const ResourceCache *source) { resources = source; }
+
     bool hasTable = false;
     int visibleImages = 0;
     bool hasImages = false, hasText = false, hasUnsupportedFormatting = false;
@@ -304,12 +311,17 @@ public:
             if (node && found != inversion->constEnd()) {
                 invertIllustration = found.value();
             } else {
+                const quint64 unready = resources ? resources->unreadyImageRequests() : 0;
                 IllustrationProbe probe(image->IsScalable() ? width : image->GetWidth(),
                                         image->IsScalable() ? height : image->GetHeight());
                 invertIllustration = probe.eligible(image);
                 if (inversion->size() >= 1024)
                     inversion->clear();
-                if (node)
+                // The verdict of a loaded image holds for as long as its
+                // node does. A placeholder or a failed image says nothing
+                // about the picture, so its verdict is made again.
+                if (node && probe.decoded
+                    && (!resources || resources->unreadyImageRequests() == unready))
                     inversion->insert(key, invertIllustration);
             }
         }
@@ -333,6 +345,7 @@ private:
     bool dark;
     bool normalizeTextColors;
     QMap<std::tuple<quintptr, int, int>, bool> *inversion;
+    const ResourceCache *resources = nullptr;
 };
 
 QVector<QRect> colorTileRegions(const QVector<uchar> &tiles, int columns, int rows,
@@ -1892,6 +1905,7 @@ void EngineDocument::releaseImages()
     if (source_ && source_->resources) {
         source_->resources->releaseBytes();
         imageRevision_ = source_->resources->imageRevision();
+        imageReleases_ = source_->resources->imageReleases();
         imageInversion_.clear();
     }
 }
@@ -1904,7 +1918,12 @@ bool EngineDocument::refreshImages()
     // Appearance previews share resources but keep their own rendered pages.
     // A load in either document must invalidate placeholders in the other one.
     imageRevision_ = source_->resources->imageRevision();
-    imageInversion_.clear();
+    // The dark-mode verdicts stay after a load: only loaded images have one.
+    // Released images are placeholders again, which have none.
+    if (imageReleases_ != source_->resources->imageReleases()) {
+        imageReleases_ = source_->resources->imageReleases();
+        imageInversion_.clear();
+    }
     cache_.clear();
     spareImage_ = {};
     damage_.clear();
@@ -2000,6 +2019,8 @@ QImage EngineDocument::image(int pageNumber)
     if (result.isNull())
         return {};
     PageDrawBuffer buffer(result, darkMode_, true, normalizeTextColors_, &imageInversion_);
+    const auto *resources = source_ ? source_->resources.get() : nullptr;
+    buffer.setResources(resources);
     if (columns_ == 1) {
         engine_->drawColumn(buffer, pageNumber, 0);
     } else {
@@ -2018,6 +2039,7 @@ QImage EngineDocument::image(int pageNumber)
             PageDrawBuffer part(clipped.isNull() ? result : clipped, darkMode_, true,
                                 normalizeTextColors_, &imageInversion_, clipped.isNull() ? x : 0,
                                 width);
+            part.setResources(resources);
             engine_->drawColumn(part, pageNumber, i);
             buffer.hasTable |= part.hasTable;
             buffer.visibleImages += part.visibleImages;

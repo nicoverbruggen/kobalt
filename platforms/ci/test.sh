@@ -473,3 +473,74 @@ else
     echo 'SKIP: archive ownership regression needs GNU tar (runs in Linux CI)'
 fi
 echo 'PASS: runtime tag version and package ownership regression'
+
+# Validation lanes: with enough cores they overlap and share the cores; with
+# few they take turns; a failing lane fails the run.
+lanes="$scratch/lanes"
+mkdir -p "$lanes/platforms/ci" "$lanes/platforms/kobo"
+cp platforms/ci/validate.sh "$lanes/platforms/ci/"
+cp platforms/load-lock.cmake "$lanes/platforms/"
+export KOBALT_LOAD_DIRECTORY="$scratch/load"
+unset JOBS KOBALT_DOCKER_CPUS
+# No container engine: the CPU share follows the core count only.
+export CONTAINER_ENGINE=false
+lane_fixture='name=$1; printf "%s %s %s %s\n" "$name" "$(date +%s)" "${JOBS:-}" "${KOBALT_DOCKER_CPUS:-}" >> "$LANE_LOG"; sleep 3; printf "%s end %s\n" "$name" "$(date +%s)" >> "$LANE_LOG"; [[ "${FAIL_LANE:-}" != "$name" ]]'
+printf '#!/bin/bash\n%s\n' "$lane_fixture" > "$lanes/lane.sh"
+printf '#!/bin/bash\nbash "%s" linux\n' "$lanes/lane.sh" > "$lanes/platforms/ci/native-tests.sh"
+printf '#!/bin/bash\nbash "%s" kobo-$1\n' "$lanes/lane.sh" > "$lanes/platforms/kobo/build.sh"
+for cpus in 16 4; do
+    export LANE_LOG="$scratch/lanes-$cpus.log"
+    : > "$LANE_LOG"
+    KOBALT_VALIDATE_CPUS=$cpus bash "$lanes/platforms/ci/validate.sh" linux kobo > "$scratch/validate.log" 2>&1 || { cat "$scratch/validate.log"; exit 1; }
+    # linux starts before kobo-qt5 ends only when the lanes run at the same time.
+    linux_start=$(awk '$1 == "linux" && $2 != "end" { print $2 }' "$LANE_LOG")
+    qt5_end=$(awk '$1 == "kobo-qt5" && $2 == "end" { print $3 }' "$LANE_LOG")
+    kobo_start=$(awk '$1 == "kobo-qt5" && $2 != "end" { print $2 }' "$LANE_LOG")
+    linux_end=$(awk '$1 == "linux" && $2 == "end" { print $3 }' "$LANE_LOG")
+    if [[ $cpus == 16 ]]; then
+        [[ $linux_start -lt $qt5_end && $kobo_start -lt $linux_end ]] || { echo 'Lanes did not overlap on 16 cores' >&2; cat "$LANE_LOG"; exit 1; }
+        grep -q '^linux [0-9]* 4 $' "$LANE_LOG" && grep -q '^kobo-qt5 [0-9]* 4 4$' "$LANE_LOG" \
+            || { echo 'Lanes did not get a quarter of the cores' >&2; cat "$LANE_LOG"; exit 1; }
+    else
+        [[ $linux_end -le $kobo_start ]] || { echo 'Lanes overlapped on 4 cores' >&2; cat "$LANE_LOG"; exit 1; }
+    fi
+done
+: > "$LANE_LOG"
+if FAIL_LANE=kobo-qt6 KOBALT_VALIDATE_CPUS=16 bash "$lanes/platforms/ci/validate.sh" linux kobo > "$scratch/validate.log" 2>&1; then
+    echo 'A failing lane passed the validation' >&2; exit 1
+fi
+if bash "$lanes/platforms/ci/validate.sh" android > /dev/null 2>&1; then echo 'Accepted an unknown lane' >&2; exit 1; fi
+# Stopping the run stops every lane.
+: > "$LANE_LOG"
+KOBALT_VALIDATE_CPUS=16 bash "$lanes/platforms/ci/validate.sh" linux kobo > "$scratch/validate.log" 2>&1 &
+run=$!
+for _ in $(seq 50); do [[ $(grep -c . "$LANE_LOG") -ge 2 ]] && break; sleep 0.2; done
+[[ $(grep -c . "$LANE_LOG") -ge 2 ]] || { echo 'The lanes did not start' >&2; exit 1; }
+kill -TERM "$run"
+wait "$run" && { echo 'A stopped run passed' >&2; exit 1; }
+sleep 1
+if pgrep -f "$lanes/lane.sh" > /dev/null; then echo 'A lane kept running after the run stopped' >&2; exit 1; fi
+grep -q ' end ' "$LANE_LOG" && { echo 'A lane finished after the run stopped' >&2; exit 1; }
+# An evaluation that starts during the run waits for it. A Kobo build in the
+# run must not register again: it would wait for the evaluation, which waits
+# for the run.
+printf '#!/bin/bash\nexec 3< <(cmake "-DROOT=$PWD" "-DOWNER=$$" "-DLOAD_LOCK_HELD=${KOBALT_LOAD_LOCK_HELD:-}" "-DKOBALT_LOAD_DIRECTORY=$KOBALT_LOAD_DIRECTORY" -P platforms/load-lock.cmake)\nread -r registered <&3\nbash "%s" kobo-$1\n' "$lanes/lane.sh" > "$lanes/platforms/kobo/build.sh"
+cat > "$scratch/evaluation.cmake" <<'CMAKE'
+set(KOBALT_LOAD_DIRECTORY "$ENV{KOBALT_LOAD_DIRECTORY}")
+include("$ENV{KOBALT_LANES}/platforms/load-lock.cmake")
+kobalt_lock_evaluation("$ENV{KOBALT_LANES}")
+kobalt_wait_for_builds("$ENV{KOBALT_LANES}")
+CMAKE
+: > "$LANE_LOG"
+KOBALT_VALIDATE_CPUS=4 bash "$lanes/platforms/ci/validate.sh" kobo > "$scratch/validate.log" 2>&1 &
+run=$!
+sleep 1
+KOBALT_LANES=$lanes cmake -P "$scratch/evaluation.cmake" > /dev/null 2>&1 &
+evaluation=$!
+for _ in $(seq 30); do kill -0 "$run" 2> /dev/null || kill -0 "$evaluation" 2> /dev/null || break; sleep 1; done
+if kill -0 "$run" 2> /dev/null || kill -0 "$evaluation" 2> /dev/null; then
+    kill "$run" "$evaluation" 2> /dev/null
+    echo 'The validation run and an evaluation waited for each other' >&2; exit 1
+fi
+wait "$run" || { cat "$scratch/validate.log"; exit 1; }
+echo 'PASS: validation lanes'

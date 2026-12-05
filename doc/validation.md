@@ -15,6 +15,7 @@ This file holds the everyday commands, the guards, the test groups, the book fix
 | Integration checks | `cmake --build --preset mac-tests` | `ctest --preset mac-integration` |
 | Screenshot gallery | `cmake --build --preset mac-screenshots` | `build/screenshots/mac/index.html`, relative to the repository root |
 | Interactive app | `cmake --build --preset mac` | Open `build/desktop-mac/Kobalt.app` manually |
+| All native, Linux and Kobo checks | none | `bash platforms/ci/validate.sh` from the repository root; see [Parallel validation](#parallel-validation) |
 
 - Use the light lane for routine UI changes.
   - It checks startup, opening and paging, saved reading position, error handling, storage diagnostics and gallery integrity.
@@ -102,6 +103,18 @@ See [PocketBook validation](validation/pocketbook.md) for per-model firmware res
 To independently recheck the ABI fixture, download the [pinned KOReader declaration](https://raw.githubusercontent.com/koreader/koreader-base/43c2e1c4c29f8b6caa95d1a0996cc2b55fc682ed/ffi/mxcfb_kindle_h.lua) into `build/kindle-abi/mxcfb.lua`, then run `cmake -DBUILD="$PWD/build/kindle-abi" -DHEADER="$PWD/build/kindle-abi/mxcfb.lua" -P platforms/kindle/compare-abi.cmake` from the root. The script verifies its checksum, compiles its C declarations with a host compiler, and checks the constants and offsets against the fixture. It also reports the legacy, Rex, Zelda and MTK structure sizes. This check does not download dependencies or run firmware.
 
 Verify touch, panel refresh, sleep and wake, and return to the stock interface on physical hardware. USB transfer and standby power also require physical checks.
+
+## Parallel validation
+
+`bash platforms/ci/validate.sh` runs the functional checks in lanes: `mac` records the native suite (on a Mac only), `linux` runs the native suite in the pinned Linux image (`platforms/ci/native-tests.sh`), and `kobo` runs the Kobo SDK checks for Qt 5 and Qt 6. Name lanes to run only those, for example `bash platforms/ci/validate.sh linux kobo`. Each lane writes its log to `build/validate/<lane>.log`, and the run fails when a lane fails.
+
+- With 10 or more cores, the lanes run at the same time. Each container lane gets about a quarter of the cores, at least two and no more than the container engine has. The `kobo` lane passes its share as `JOBS` and `KOBALT_DOCKER_CPUS`. The `linux` lane passes it as `JOBS` only, which limits its compile and test jobs but not its container. The `mac` lane keeps the settings of its presets.
+- With fewer cores, the lanes run one after another with their usual settings.
+- `KOBALT_VALIDATE_PARALLEL=0` or `1` forces the choice. `KOBALT_VALIDATE_CPUS` sets the core count. An explicit `JOBS` or `KOBALT_DOCKER_CPUS` applies to the container lanes.
+- The run registers with the evaluation lock for its whole length ([Machine load](release-evaluation.md#machine-load)). Performance comparisons need an idle machine, so an evaluation waits for the run, and the run waits for an evaluation. The Kobo builds of the run do not register again.
+- Stopping the run, for example with Ctrl-C, stops every lane and removes their Kobo build containers.
+- In a worktree without a desktop build, the `mac` lane configures one first. It finds Qt through `CMAKE_PREFIX_PATH`.
+- It does not build packages or run device checks.
 
 ## Area checks
 

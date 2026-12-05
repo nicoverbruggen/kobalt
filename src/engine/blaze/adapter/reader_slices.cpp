@@ -265,6 +265,18 @@ void EngineDocument::forgetObservedPages()
 
 void EngineDocument::observeLayout()
 {
+    // Laying out a whole book fills the word and glyph caches of every font
+    // face it uses. Reading needs the words of a few pages, which a page draw
+    // shapes again in about a millisecond. A preview has no window either,
+    // but it lays out one section. The faces keep their fast shaping
+    // verdicts, so the pages draw with the shaping that laid them out.
+#if __has_include(<koblaze.h>)
+    if (windowFirst_ < 0 && source_ && !source_->parent && engine_ && fontMan) {
+        koblazeKeepShapingVerdicts(true);
+        fontMan->clearGlyphCache();
+        koblazeKeepShapingVerdicts(false);
+    }
+#endif
     // A document that is still opening has no spine item count yet. Its
     // pages are observed when the opening ends.
     if (windowFirst_ < 0 || spineItemCount_ <= 0 || !source_ || !engine_ || pages() <= 0)

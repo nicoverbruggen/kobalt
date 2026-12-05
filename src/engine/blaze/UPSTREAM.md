@@ -272,7 +272,7 @@ On a Mac, preparing the search index for *Moby-Dick* took 68 ms before the chang
 
 **Summary:** each font face remembers shaped words and pair kerning, so common words are not shaped again.
 
-Each face keeps a cache of shaped words and kerning by language, with up to 50,000 words for each language. Plain Latin runs are measured from that cache. A sample of them is still shaped with HarfBuzz, and the widths and flags are compared, to catch differences. The face clears its caches when font settings change.
+Each face keeps a cache of shaped words and kerning by language, with up to 50,000 words for each language. Plain Latin runs are measured from that cache. A sample of them is still shaped with HarfBuzz, and the widths and flags are compared, to catch differences. The face clears its caches when font settings change. Kobalt also clears them when the layout of a whole book ends, to free memory (7 MB for a novel on a Mac). For that clear it sets `koblazeKeepShapingVerdicts`, and a face then keeps its failed flags and run counts: no layout follows, so the pages must draw with the shaping that measured them.
 
 A run looks up the space record once and reuses its offset for the other spaces. The offset remains valid when the word table grows.
 

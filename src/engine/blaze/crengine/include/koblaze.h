@@ -45,6 +45,13 @@ private:
 void koblazeSetPairKerning(bool enabled);
 bool koblazePairKerning();
 
+/// While set, a face that clears its caches keeps what it found out about its
+/// fast shaping paths: which ones failed their check against HarfBuzz, and how
+/// many runs it has checked. For a host that clears caches to free memory and
+/// does not lay out again.
+void koblazeKeepShapingVerdicts(bool keep);
+bool koblazeKeepsShapingVerdicts();
+
 /// Measure plain left-to-right Latin text word by word. HarfBuzz shapes
 /// each different word once; the face keeps its widths, and the kerning
 /// between a word and the space next to it, in memory. Text is measured

@@ -64,6 +64,8 @@ A book uses only the memory that its records need, so the factor costs nothing i
 
 Measured on a Kobo Clara BW (438 MiB) with a complete Shakespeare of 257,000 elements, laid out as a whole book: a page turn took about 600 ms with CREngine's limits and about 40 ms at factor 4. The whole-book layout took about 340 s and 90 to 130 s. Nickel's process used 34 MB more memory after reading, and 135 MB stayed available. Factor 2 was not measured on a device. A generated book of 600,000 elements at factor 8 left less than 10 MB available on that Kobo.
 
+Laying out a whole book also fills the word and glyph caches of each font face. Blaze clears them when the layout of a whole book ends, because reading needs only the words of the pages near the reader. On the Mac that frees 7 MB for a novel and 19 MB for the Shakespeare, and the first page drawn afterwards takes about a millisecond. The caches belong to the font faces, not to a document, so the whole-book build in Hybrid also empties what the chapters filled. A chapter layout or a preview does not clear them. Each face keeps its fast shaping verdicts across the clear, so pages draw with the shaping that laid them out.
+
 A book over the limit is slow in the same way. The fix for such a book is to stop the lookups and the page draw from visiting every spine item, not a larger factor.
 
 ## Cache compatibility

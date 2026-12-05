@@ -76,6 +76,8 @@ inline void LVFreeTypeFace::koblazeClearKerning() {
     _koblaze_kern.clear();
     _koblaze_kern_systems.clear();
     _koblaze_features_nokern.clear();
+    if ( koblazeKeepsShapingVerdicts() )
+        return;
     _koblaze_kern_failed = false;
     _koblaze_kern_runs = 0;
 }
@@ -275,6 +277,8 @@ inline void LVFreeTypeFace::koblazeShapeRun( bool usable )
 
 inline void LVFreeTypeFace::koblazeClearWords() {
     _word_cache.clear();
+    if ( koblazeKeepsShapingVerdicts() )
+        return;
     _koblaze_words_failed = false;
     _koblaze_word_runs = 0;
     _koblaze_build_failed = false;

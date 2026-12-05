@@ -21,6 +21,18 @@ bool koblazePairKerning()
     return koblaze_pair_kerning == 1;
 }
 
+static bool koblaze_keep_shaping_verdicts = false;
+
+void koblazeKeepShapingVerdicts(bool keep)
+{
+    koblaze_keep_shaping_verdicts = keep;
+}
+
+bool koblazeKeepsShapingVerdicts()
+{
+    return koblaze_keep_shaping_verdicts;
+}
+
 static int koblaze_word_widths = -1;
 
 void koblazeSetWordWidths(bool enabled)

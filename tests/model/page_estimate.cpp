@@ -2894,7 +2894,9 @@ void abandonedOpenedDocument(const QByteArray &bytes)
 // Dark mode, the outline weight and the text colors move no text to another
 // page, so they are not in the key of the page estimate. They change every
 // pixel: a document of the whole book made before such a change must not be
-// shown after it.
+// shown with the old pixels. Dark mode and the outline weight are applied to
+// that document, which stays ready. The text colors restyle the book, so
+// the document is built again.
 void fullDocumentPixels()
 {
     for (const auto &change :
@@ -2910,11 +2912,13 @@ void fullDocumentPixels()
                 "The whole book must build beside the chapter");
         require(model.applyAppearance(appearance::Patch(change), {}),
                 "The chapter must take the change");
-        require(!model.fullDocumentReady() && !model.fullDocumentStarted(),
-                "A document for other pixels is neither ready nor started");
-        require(model.prepareFullDocument({}) == Engine::FullDocument::Ready
-                        && model.fullDocumentReady(),
-                "The whole book must build again for the change");
+        if (change.contains("normalize_text_colors")) {
+            require(!model.fullDocumentReady() && !model.fullDocumentStarted(),
+                    "A document for other text colors is neither ready nor started");
+            require(model.prepareFullDocument({}) == Engine::FullDocument::Ready,
+                    "The whole book must build again for the change");
+        }
+        require(model.fullDocumentReady(), "The whole book must be ready with the changed pixels");
         require(model.setChapterMode(false, appearance::Patch(change), {}, {}, {})
                         && model.bookFraction() < 0,
                 "The prepared document must be shown");

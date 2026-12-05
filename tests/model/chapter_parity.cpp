@@ -1990,6 +1990,33 @@ Book loadBook(const QString &name)
     return { name, readFile(name), {} };
 }
 
+// Dark mode and outline thickness change pixels only. The whole book that
+// Hybrid rendering built takes the change and is not built again.
+void pixelChangeKeepsPreparedBook()
+{
+    const auto book = loadBook("trevelyan");
+    EngineDocument reader(test::readerFonts()), whole(test::readerFonts());
+    QString error;
+    setChapterModeOverride(0);
+    require(book.open(whole, settings, &error), qPrintable(error));
+    setChapterModeOverride(1);
+    require(book.open(reader, settings, &error), qPrintable(error));
+    setChapterModeOverride(-1);
+
+    require(reader.goTo(whole.pageStart(whole.pages() / 2)),
+            "Cannot jump to the middle of the book");
+    require(reader.prepareFullDocument({}) == Engine::FullDocument::Ready,
+            "Cannot prepare the whole book");
+    const appearance::Patch pixels(QJsonObject{ { "dark_mode", true }, { "weight_steps", 2 } });
+    require(reader.applyAppearance(pixels) && whole.applyAppearance(pixels),
+            "Cannot apply dark mode and an outline thickness");
+    require(reader.fullDocumentReady(), "A pixel-only change dropped the built whole book");
+    require(reader.setChapterMode(false, {}, {}), "Cannot adopt the kept whole book");
+    require(whole.goTo(reader.position())
+                    && reader.image(reader.page()) == whole.image(whole.page()),
+            "The kept whole book did not take dark mode and the outline thickness");
+}
+
 // The exact Book Page field keeps its main-text offset when Hybrid adopts the whole book.
 void mainTextPagesAfterMarginChange()
 {
@@ -2215,6 +2242,8 @@ int main(int argc, char **argv)
     const QString only = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
     if (only.isEmpty() || only == QLatin1String("main text pages after margins"))
         mainTextPagesAfterMarginChange();
+    if (only.isEmpty() || only == QLatin1String("pixel change keeps whole book"))
+        pixelChangeKeepsPreparedBook();
     if (only.isEmpty() || only == QLatin1String("heading margins"))
         headingMarginsAtSliceStarts();
     if (only.isEmpty() || only == QLatin1String("reverse groups"))

@@ -1374,6 +1374,11 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     if (!verticalChanged && !styled && !resized && weight == weight_ && dark == darkMode_
         && !regroup && hideNonlinear == hideNonlinearFragments_)
         return true;
+    // Dark mode and outline thickness change pixels only. A whole book that
+    // Hybrid rendering built for this appearance keeps its layout. It takes
+    // the same change below and stays ready, so it is not built again.
+    const bool repaintFull = full_ && !verticalChanged && hideNonlinear == hideNonlinearFragments_
+            && fullDocumentReady();
     if (styled || resized || verticalChanged || regroup) {
         searchText_.reset();
         sourceIndex_.reset();
@@ -1498,6 +1503,10 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
             observeLayout();
             return goTo(anchor);
         }
+        if (repaintFull
+            && full_->applyAppearance(kobalt::appearance::Patch(kobalt::qt::object(
+                    { { "dark_mode", darkMode_ }, { "weight_steps", weight_ } }))))
+            fullKey_ = fullDocumentKey(settingsState());
         return true;
     }
     // The pages that the old settings gave are not the pages of the new ones.

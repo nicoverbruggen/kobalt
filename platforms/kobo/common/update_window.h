@@ -1,5 +1,6 @@
 #pragma once
 #include "../update/progress.h"
+#include "native_font_scale.h"
 #include "support/strings.h"
 #include "ui/style/fonts.h"
 #include "ui/dialogs/modals.h"
@@ -45,6 +46,11 @@ public:
     UpdateWindow() : QDialog(nullptr, Qt::Dialog | Qt::FramelessWindowHint)
     {
         setObjectName("kobaltUpdateWindow");
+        // Firmware 4 sends this window touches only. Kobalt's touch input
+        // turns them into clicks only in its own windows.
+        setProperty("kobalt_touch_window", true);
+        // Kobalt scales this text for Large Print itself.
+        ignoreNativeFontScale(this);
         setWindowModality(Qt::ApplicationModal);
         setAttribute(Qt::WA_DeleteOnClose);
         setStyleSheet("QDialog#kobaltUpdateWindow { border: 3px solid black; }"

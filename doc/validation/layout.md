@@ -32,6 +32,8 @@ The Hybrid checks also cover interrupted chapter-place reads, publisher-font reu
 
 The restored `reader`, `publisher-markup`, `local-reader` and `document-word-count` checks keep the original assertions. Their focused EPUBs are generated offline in C++ with the original text, span IDs, markup and resource paths. `engine.document-cache` is a separate check, so `engine.reader` stays within the child deadline under parallel execution. `engine.reader` also links the portable Kobo position codec, but it does not load Nickel or inspect firmware symbols. Its variable-font cases need the pinned Amstelvar fixture and fail rather than skip without it.
 
+`engine.large-book-storage` checks the storage factor for devices above and below 400 MiB of memory and the reading of `MemTotal`. It then lays out a generated book of 120,000 elements as a whole book and checks that page turns leave the saved parsed-book cache current, which holds only while the engine keeps the book's element and layout records in memory ([Memory for large books](../engines/blaze.md#memory-for-large-books)).
+
 `engine.css-class-index` compares indexed and scanned styles, including imports, equal specificity and pseudo-elements. It also checks that leaving nested stylesheet scopes restores the outer rules in order. It also compares page starts and rendered pixels for equivalent selectors.
 
 `engine.fallback-styles` checks that small caps synthesized for a chapter-scoped embedded font use that same face. It compares the drawn capitals, confirms that missing characters use regular fallback, and checks that a font with native OpenType small caps uses its own substitutions. Rendering policy 11 rebuilds pagination with the corrected glyph metrics. It retains parsed books and saved reading data.

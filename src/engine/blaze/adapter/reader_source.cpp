@@ -666,6 +666,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     if (!initializeFonts())
         return fail(OpeningFailureKind::HostUnavailable,
                     strings::key("error.the_reading_font_is_unavailable"));
+    setUnpackedStorageLimit();
     if (source_ && source_ != source) {
         dropSideDocuments();
         fullFailed_.clear();

@@ -901,4 +901,12 @@ private:
     void applyStyleSheet();
     void configure(QSize size, const QJsonObject &saved);
 };
+
+// The factor for CREngine's limits on unpacked document records, from the
+// memory of the device. A negative amount means that it is not known.
+float unpackedStorageFactor(qint64 totalKib);
+// MemTotal from the text of /proc/meminfo, or -1.
+qint64 totalMemoryKib(const QByteArray &meminfo);
+// Sets the limits for the next document that is created.
+void setUnpackedStorageLimit();
 } // namespace kobalt

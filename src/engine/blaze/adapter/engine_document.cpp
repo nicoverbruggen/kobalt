@@ -424,6 +424,50 @@ private:
 // The publication checks embedded fonts against the limit that CREngine enforces.
 static_assert(maxEmbeddedFontBytes == LVFontManager::MaxEmbeddedFontBytes);
 
+// CREngine keeps the element and layout records of a document unpacked in
+// memory up to a limit per kind, 4.5 MiB at factor 1. That holds about 75,000
+// elements. Past it, each lookup from the document root and each page drawn
+// reads the dropped records back from the parsed-book cache and inflates
+// them. On a Kobo Clara BW a page turn in a whole book of 257,000 elements
+// then took 600 ms, against 40 ms with all records in memory at factor 4, and
+// laying out that book took 340 s against 90 to 130 s.
+//
+// A book uses only what its records need, so a larger factor costs memory
+// only in a book that was slow before: 34 MB for that book. The Clara BW
+// reports 438 MiB. A device with less gets factor 2. Where the memory is not
+// known, as on a Mac, the factor is 4.
+float unpackedStorageFactor(qint64 totalKib)
+{
+    return totalKib < 0 || totalKib > 400 * 1024 ? 4 : 2;
+}
+
+qint64 totalMemoryKib(const QByteArray &meminfo)
+{
+    for (const auto &line : meminfo.split('\n')) {
+        if (!line.startsWith("MemTotal:"))
+            continue;
+        bool ok = false;
+        const qint64 value = line.mid(9).simplified().split(' ').value(0).toLongLong(&ok);
+        return ok ? value : -1;
+    }
+    return -1;
+}
+
+void setUnpackedStorageLimit()
+{
+    static const float factor = [] {
+        qint64 total = -1;
+#ifdef __linux__
+        QFile memory(QStringLiteral("/proc/meminfo"));
+        if (memory.open(QIODevice::ReadOnly))
+            total = totalMemoryKib(memory.readAll());
+#endif
+        return unpackedStorageFactor(total);
+    }();
+    // The limit is read when a document is created.
+    setStorageMaxUncompressedSizeFactor(factor);
+}
+
 std::unique_ptr<Engine> createEngine(EngineFontInputs fonts)
 {
     return std::make_unique<EngineDocument>(std::move(fonts));

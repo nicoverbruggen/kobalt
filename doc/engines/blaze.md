@@ -49,6 +49,23 @@ The EPUB importer resolves manifest fallback chains before building chapter frag
 
 Blaze uses libwebp for still images and for the first composited frame of an animation. Layout reads the WebP header. A still-image decoder can produce a smaller raster when the drawing destination accepts one. FreeType uses Brotli for WOFF2. The embedded font cache retains reconstructed single-face fonts so other sizes and chapter windows can share them. Font collections use FreeType’s collection handling.
 
+## Memory for large books
+
+CREngine keeps the element and layout records of a document in memory up to a limit for each kind of record. When a book needs more, CREngine drops records and reads them back from the parsed-book cache when it needs them. A lookup from the document root and a page draw both visit every spine item of a whole book. In a book over the limit, each one then reads and inflates most of the dropped records again.
+
+CREngine's own limits hold about 75,000 elements. Blaze multiplies them with `setStorageMaxUncompressedSizeFactor` each time it creates a document. `setUnpackedStorageLimit()` in [`engine_document.cpp`](../../src/engine/blaze/adapter/engine_document.cpp) picks the factor once, from `MemTotal` in `/proc/meminfo`.
+
+| Memory of the device | Factor | Elements that fit, about | Most memory for records |
+| --- | --- | --- | --- |
+| More than 400 MiB, or not known | 4 | 275,000 | 55 MiB |
+| 400 MiB or less | 2 | 150,000 | 28 MiB |
+
+A book uses only the memory that its records need, so the factor costs nothing in a book that was under the old limits. The factor is a limit on memory, not a format: it changes no cache and no page.
+
+Measured on a Kobo Clara BW (438 MiB) with a complete Shakespeare of 257,000 elements, laid out as a whole book: a page turn took about 600 ms with CREngine's limits and about 40 ms at factor 4. The whole-book layout took about 340 s and 90 to 130 s. Nickel's process used 34 MB more memory after reading, and 135 MB stayed available. Factor 2 was not measured on a device. A generated book of 600,000 elements at factor 8 left less than 10 MB available on that Kobo.
+
+A book over the limit is slow in the same way. The fix for such a book is to stop the lookups and the page draw from visiting every spine item, not a larger factor.
+
 ## Cache compatibility
 
 Parsed-book format 16 added DTBook chapters, manifest fallbacks and illustrated labels. Format 17 rebuilds earlier caches so printed pages have publication paths and EPUB landmarks are available. Format 18 comes with the upstream fix for raw `style` and `script` elements, which changes the parsed DOM of some books. Format 19 adds `object-fit` to stored styles.

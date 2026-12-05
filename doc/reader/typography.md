@@ -106,6 +106,7 @@ New books start with the text style of the last book read.
 
 - The reading picker also shows a saved international typeface under Supplemental Fonts (International) while it is selected for the book or set as the default.
 
+- On Kindle, see [Use and exit](../kindle-install.md#use-and-exit) for the folders Kobalt scans for custom fonts.
 - On PocketBook, copy fonts into `system/fonts/` or `applications/kobalt/profile/fonts/` on the USB drive. Both folders appear under Sideloaded Fonts.
 - Turn on Show sideloaded fonts first in System > Nitpicks to move Sideloaded Fonts ahead of Recommended Fonts in every picker.
 

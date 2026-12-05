@@ -42,6 +42,8 @@ The package includes its own Qt libraries. It does not replace stock firmware li
 
 Use **Rescan books** in the Library’s three-dot menu after adding EPUBs over USB. The Kindle scans its `documents` folder by default. Open a book from the Library. The Library arrow in the reader closes the book. The Library's three-dot menu contains **Exit Kobalt**. Wait for Kindle Home before copying files or launching another reader. Returning to the stock interface may take a few minutes.
 
+Kobalt uses `.ttf` and `.otf` files from `fonts/` at the top level of the Kindle USB storage. It also checks `kobalt/data/fonts/`. Relaunch Kobalt and open a book to see the fonts under **Sideloaded Fonts** in the Text panel’s font picker.
+
 When you lock the Kindle from Kobalt’s Library, the selected sleep design uses the most recently opened book that has not been marked unread. A private book stays anonymous. Designs that need a reading page use the cached cover when available. A cover-only design with no eligible cover uses the plain Kobalt sleep screen.
 
 For a first test, check taps, page turns, a full refresh after closing a menu, brightness, warmth, battery, sleep and wake. Open and close a book several times, then exit to Kindle Home. Report the model, firmware, source revision from `Kobalt-build.json`, exact action and result. Remove private information before sharing logs from `kobalt/logs`.

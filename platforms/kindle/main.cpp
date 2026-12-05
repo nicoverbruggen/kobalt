@@ -29,6 +29,7 @@
 #include <csignal>
 #include <fcntl.h>
 #include <unistd.h>
+#include <utility>
 
 namespace {
 QByteArray pageImageHash(const QImage &image)
@@ -208,8 +209,10 @@ int main(int argc, char **argv)
             return 2;
         }
     }
-    kindle::Window window(paths, engineFontInputs(assets, {}, profile + "/fonts"),
-                          placeholderFontFamily(assets, copies), parser.value("library"));
+    auto fonts = engineFontInputs(assets, {}, profile + "/fonts");
+    fonts.sources.sideloadDirectories.append(QStringLiteral("/mnt/us/fonts"));
+    kindle::Window window(paths, std::move(fonts), placeholderFontFamily(assets, copies),
+                          parser.value("library"));
     TerminationHandler termination;
     if (!termination.install(window)) {
         qCritical() << "Cannot install graceful termination handler";

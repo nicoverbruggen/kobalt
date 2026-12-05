@@ -108,6 +108,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
 
 - Tap a footnote reference or within its circular target to open its panel.
   - Only references narrower than their height get circular targets; wide footnote links keep their text-sized targets. Each circle is centered on its reference and has the same height as the link highlight rectangle. This gives narrow references extra space on either side.
+  - A page turn computes the hit regions of its visible links. The reader recognizes explicit note references from their markup. When you select an unmarked internal link, it checks the destination, identifies inferred notes and builds the popup for the selected note. In Footnotes only mode, a tap on an ordinary passage keeps its page-tap action. If the destination is unavailable, the reader keeps your place and shows a message.
   - Exact link text takes priority; overlapping footnote targets choose the nearest reference rectangle. Other links keep their text-sized targets for passage navigation or website confirmation.
   - Direct taps take priority over page tap zones and the bookmark corner, including when page-turn taps are disabled. Taps outside these targets keep the configured page, menu and bookmark actions.
   - Direct taps are inactive while reading controls are open or annotation mode is enabled. Long presses keep word selection, dictionary lookup and Follow link.
@@ -115,7 +116,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
 
 - Kobalt keeps the book’s link styling.
 - When reading controls are open and Highlight links is not hidden, pages containing links show a compact Highlight links button with the link count above the scrubber or bottom tabs. Tap the button to reveal the links: each link gets a gray background and an outline.
-- Narrow footnote and endnote references use circles instead of rectangles. Wide note links keep rectangular highlights. Overlapping circles are clipped where the neighboring link takes priority, using the same nearest-rectangle rule as taps.
+- Narrow references marked as notes use circles. Unmarked links use rectangular highlights. Wide note links keep rectangular highlights. Overlapping circles are clipped where the neighboring link takes priority, using the same nearest-rectangle rule as taps.
 - Pressing a revealed link slightly changes its gray highlight until release. Highlight links accepts taps only: holding does not select text, and swipes and annotation shortcuts are inactive. Releasing a stationary press follows the link; dragging cancels it.
 - Tap a link to follow it; the reading controls stay closed.
 - Reveal mode hides the normal toolbars so they cannot cover links. A label replaces the header strip, or the footer strip when the header is too small, in that strip’s face and size: “Tap a highlighted link to follow it” on the left and “Tap elsewhere to exit” on the right.

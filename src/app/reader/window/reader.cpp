@@ -2145,7 +2145,7 @@ void Reader::updateLinkReturn()
     syncNavigation();
 }
 
-bool Reader::openLink(QPoint point, bool direct)
+bool Reader::openLink(QPoint point, bool direct, quint32 sourceTime)
 {
     if (session->busy() || closing || lifecycleHidden || services.suspended() || syncDialog
         || kosyncDialog || finishDialog)
@@ -2154,13 +2154,16 @@ bool Reader::openLink(QPoint point, bool direct)
         || point.y() >= page->height() - page->topHeight() - page->bottomHeight())
         return false;
     const auto links = session->pageLinks();
-    const auto hit = linkAtPoint(links, point,
-                                 direct ? preferences.value("tappable_links").toString("footnotes")
-                                        : QString("all"),
-                                 int(metrics::links::revealPadding), direct ? 0 : ui::px(6));
+    const auto mode =
+            direct ? preferences.value("tappable_links").toString("footnotes") : QString("all");
+    const auto hit = linkAtPoint(links, point, mode, int(metrics::links::revealPadding),
+                                 direct ? 0 : ui::px(6), direct);
     if (hit.index >= 0) {
         const auto &link = links[hit.index];
         const auto bounds = hit.bounds;
+        const bool verifyNote = direct && link.kind == LinkKind::Unresolved
+                && (mode == "footnotes" || !bounds.contains(point));
+        const QPoint pagePoint = point + QPoint(0, page->topHeight());
         dismissLookup();
         linkPending = true;
         // A link chosen in reveal mode opens like a held link, over the page
@@ -2175,12 +2178,18 @@ bool Reader::openLink(QPoint point, bool direct)
         kobalt::ui::PanelTiming timing("footnote");
         session->linkDetails(
                 link.source,
-                [guard, bounds, timing](const kobalt::LinkDetails &details) mutable {
+                [guard, bounds, timing, verifyNote, pagePoint,
+                 sourceTime](const kobalt::LinkDetails &details) mutable {
                     if (!guard || guard->lifecycleHidden || guard->services.suspended())
                         return;
                     timing.stage("details");
                     auto *reader = guard.data();
                     reader->linkPending = false;
+                    if (verifyNote && details.kind != kobalt::LinkKind::Footnote) {
+                        reader->dismissLookup();
+                        reader->tapPage(pagePoint, sourceTime, false);
+                        return;
+                    }
                     if (details.kind == kobalt::LinkKind::None) {
                         reader->dismissLookup();
                         reader->updateLinkReturn();

@@ -15509,13 +15509,16 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTest::addColumn<bool>("dark");
         QTest::addColumn<QString>("mode");
         QTest::addColumn<bool>("footnote");
+        QTest::addColumn<bool>("unmarked");
         for (bool dark : { false, true })
             for (const auto *mode : { "off", "footnotes", "all" })
                 for (bool footnote : { false, true })
                     QTest::newRow(qPrintable(QString("%1-%2-%3")
                                                      .arg(dark ? "dark" : "light", mode,
                                                           footnote ? "note" : "website")))
-                            << dark << QString(mode) << footnote;
+                            << dark << QString(mode) << footnote << false;
+        QTest::newRow("unmarked-note") << false << QString("footnotes") << true << true;
+        QTest::newRow("unmarked-passage") << false << QString("footnotes") << false << true;
     }
 
     void bookmarkCornerLinks()
@@ -15523,6 +15526,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QFETCH(bool, dark);
         QFETCH(QString, mode);
         QFETCH(bool, footnote);
+        QFETCH(bool, unmarked);
         Fixture fixture(dark);
         QVERIFY(fixture.prepared);
         auto preferences = storage::readJson(fixture.paths.preferences());
@@ -15542,6 +15546,12 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                            ? "<a epub:type='noteref' href='Notes/foot%20notes.xhtml#short'>Corner link</a>"
                            : "<a href='https://example.org/book'>Corner link</a>")
                 + "</p></body></html>";
+        if (unmarked) {
+            files["OEBPS/first.xhtml"].replace(" epub:type='noteref'", "");
+            if (!footnote)
+                files["OEBPS/first.xhtml"].replace("https://example.org/book",
+                                                   "second.xhtml#destination");
+        }
         QVERIFY(writeBook(fixture.directory.path(), "corner.epub", files));
         const auto path = fixture.directory.path() + "/corner.epub";
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);

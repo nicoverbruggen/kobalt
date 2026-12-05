@@ -540,7 +540,7 @@ private:
     static QEvent::Type lightCommandEventType();
     void dispatchLightGesture();
     void connectPageInput();
-    void tapPage(QPoint point, quint32 sourceTime);
+    void tapPage(QPoint point, quint32 sourceTime, bool checkLinks = true);
     // The phases of refresh(), in this order.
     bool publishPendingDarkMode();
     void syncFrameState();
@@ -921,7 +921,7 @@ private:
     void dismissLinkConfirmation();
     void dismissLinks();
     void updateLinkReturn();
-    bool openLink(QPoint point, bool direct = false);
+    bool openLink(QPoint point, bool direct = false, quint32 sourceTime = 0);
     void goToPassage(const QString &target, bool pinnedShortcut = false);
     kobalt::DictionaryPanel *dictionaryPanel = nullptr;
     std::unique_ptr<kobalt::DictionaryService> dictionary;

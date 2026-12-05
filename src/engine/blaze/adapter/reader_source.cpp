@@ -1923,15 +1923,6 @@ void EngineDocument::prepareFullDocumentTurn(const std::function<bool()> &curren
             damage.from = shown.cacheKey();
             damage.to = next.cacheKey();
         }
-        // The links of that page lay out the blocks that they point to.
-        // The turn then finds them laid out.
-        if (!stopped() && whole.go(target)) {
-            if (!stopped())
-                whole.pageLinks();
-            // Restore the reading position even when close interrupts preparation.
-            if (!whole.goTo(place))
-                return;
-        }
     }
     if (stopped())
         return;

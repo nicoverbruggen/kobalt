@@ -503,12 +503,15 @@ kobalt::LinkDetails inspectNote(const NoteCase &test, bool dark)
     const auto links = model.pageLinks();
     require(links.size() == 1, qPrintable(QString(test.name) + ": expected one reference"));
     const auto details = model.linkDetails(links.first().source);
-    require(links.first().kind == details.kind,
+    require(links.first().kind == kobalt::LinkKind::Unresolved
+                    || links.first().kind == details.kind,
             "Frame link classification differs from popup routing");
     require(!links.first().tappable("off") && !links.first().tappable("invalid"),
             "Disabled links became tappable");
     require(links.first().tappable("all"), "All-links mode omitted a visible link");
-    require(links.first().tappable("footnotes") == (test.kind == kobalt::LinkKind::Footnote),
+    require(links.first().tappable("footnotes")
+                    == (links.first().kind == kobalt::LinkKind::Unresolved
+                        || test.kind == kobalt::LinkKind::Footnote),
             "Footnote-only mode disagrees with the existing semantic detection");
     require(model.position() == origin, "Note matching changed the reading position");
     require(details.kind == test.kind,
@@ -538,7 +541,7 @@ void linksOutsideCurrentLayout()
     files["OEBPS/first.xhtml"] =
             "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>"
             "<a href='#caf%C3%A9'>Later</a> <a href='second.xhtml#caf%C3%A9'>1</a> "
-            "<a href='#hidden'>Hidden</a> <a href='second.xhtml#missing'>Missing</a></p>"
+            "<a href='#hidden'>Hidden</a> <a role='doc-noteref' href='second.xhtml#missing'>Missing</a></p>"
             + QByteArray("<p>A paragraph of the chapter for the reader to turn through.</p>")
                       .repeated(100)
             + "<p id='café'>The last passage.</p><div style='display:none'><p id='hidden'>Hidden passage.</p></div></body></html>";
@@ -569,8 +572,20 @@ void linksOutsideCurrentLayout()
                 "A missing printed page unexpectedly resolved");
         require(doc->findAttrValueIndex(U"_doc_fragment_0_ absent_printed_page") == lUInt32(-1),
                 "A missing printed-page jump added an attribute value to the document");
+        // The Later link points to a different paragraph in the same chapter.
+        // On a whole-book turn its hit region must not format that paragraph.
+        auto *later = doc->getNodeById(doc->findAttrValueIndex(U"_doc_fragment_0_ café"));
+        if (slicePages < 0) {
+            require(later && later->getRendMethod() == erm_final, "Missing linked paragraph");
+            doc->getRendBlockCache().remove(later);
+        }
         QString nextSource;
         const auto links = model.pageLinks();
+        if (slicePages < 0) {
+            LFormattedTextRef block;
+            require(!doc->getRendBlockCache().get(later, block),
+                    "Finding visible links formatted the offscreen destination");
+        }
         require(links.size() == 4, "The link fixture lost a reference");
         for (const auto &link : links) {
             const auto details = model.linkDetails(link.source);
@@ -581,17 +596,20 @@ void linksOutsideCurrentLayout()
                         "Contents destination was inferred as a footnote");
                 require(details.chapter == "Passages", "Remote passage lost its chapter title");
             }
-            if (details.label == "Missing")
+            if (details.label == "Missing") {
+                require(link.tappable("footnotes") && !details.error.isEmpty(),
+                        "A marked reference must report a missing target when selected");
                 require(ReaderFootnoteProbe::view(model).getDocument()->findAttrValueIndex(
                                 U"_doc_fragment_1_ missing")
                                 == lUInt32(-1),
                         "Inspecting a missing passage added its ID to the document");
+            }
             if (details.label == "Hidden" || details.label == "Missing") {
                 require(details.kind == LinkKind::Unavailable && details.target.isEmpty(),
                         "A missing or hidden passage became navigable");
             } else {
-                require(link.kind == LinkKind::Passage && details.kind == LinkKind::Passage
-                                && model.goTo(details.target),
+                require((link.kind == LinkKind::Unresolved || link.kind == LinkKind::Passage)
+                                && details.kind == LinkKind::Passage && model.goTo(details.target),
                         qPrintable("Cannot follow the link to " + details.label));
                 if (slicePages < 0) {
                     destinations[details.label] = details.target;
@@ -661,84 +679,56 @@ void nearbyNoteTargets()
     const auto target = [&](const QString &id) {
         return known.value("_doc_fragment_1_ " + id, Target::Unknown);
     };
-    auto links = model.pageLinks();
-    require(links.size() == 1 && links.first().kind == LinkKind::Passage
-                    && target("first") == Target::Passage && target("duplicate") == Target::Unknown,
-            "An early link parsed past its own ID");
+    for (int page = 0; page <= 4; ++page) {
+        model.go(page);
+        for (const auto &link : model.pageLinks())
+            require(link.kind == LinkKind::Unresolved && !link.rectangles.isEmpty(),
+                    "Page capture resolved an unmarked remote link or dropped its hit region");
+    }
+    require(known.isEmpty(), "Page capture read the remote targets");
     require(model.go(1), "Could not reach the shared notes");
+    const auto source = model.pageLinks().first().source;
     int checks = 0;
     model.setLayoutInterrupt([&] { return ++checks == 2; });
-    model.pageLinks();
+    model.linkDetails(source, false);
     model.setLayoutInterrupt({});
-    require(checks >= 2 && target("duplicate") == Target::Unknown
-                    && target("trigger") == Target::Unknown,
-            "An interrupted scan published partial note classifications");
-    links = model.pageLinks();
-    require(links.size() == 1 && links.first().kind == LinkKind::Footnote
+    require(checks >= 2 && known.isEmpty(), "An interrupted lookup cached an incomplete result");
+    require(model.linkDetails(source, false).kind == LinkKind::Footnote
                     && target("duplicate") == Target::Passage
                     && target("sibling") == Target::Footnote
                     && target(QString::fromLatin1(longId)) == Target::Unknown,
-            "Shared notes lost the first ID, ancestor semantics, or the limit on nearby ID length");
-    require(model.linkDetails(links.first().source).kind == LinkKind::Footnote,
-            "A cached note disagreed with its preview");
-    require(model.go(2), "Could not reach the last note");
-    links = model.pageLinks();
-    require(links.size() == 2 && links.first().kind == LinkKind::Passage
-                    && !known.contains("_doc_fragment_2_ partial")
-                    && !known.contains("_doc_fragment_2_ missing")
-                    && target("last") == Target::Passage && known.size() <= 514,
-            "A dense chapter displaced requested links or exceeded the nearby ID limit");
+            "An explicit lookup lost nearby ID semantics");
+    require(model.linkDetails(source).kind == LinkKind::Footnote,
+            "The selected remote note lost its preview");
     require(model.go(3), "Could not reach the links to a shared chapter");
+    const auto links = model.pageLinks();
+    const QVector<LinkKind> kinds{ LinkKind::Passage, LinkKind::Footnote,    LinkKind::Passage,
+                                   LinkKind::Passage, LinkKind::Unavailable, LinkKind::Footnote };
+    require(links.size() == kinds.size(), "Missing deferred links");
     auto &container = ReaderFootnoteProbe::container(model);
     const auto available = container;
     container = LVContainerRef();
-    links = model.pageLinks();
+    model.linkDetails(links[1].source, false);
     container = available;
-    require(links.size() == 6 && links[1].kind == LinkKind::Passage
-                    && !known.contains("_doc_fragment_3_ middle")
-                    && !known.contains("_doc_fragment_3_ absent"),
-            "An unavailable chapter published guesses for the whole group");
-    checks = 0;
-    model.setLayoutInterrupt([&] { return ++checks >= 2; });
-    links = model.pageLinks();
-    model.setLayoutInterrupt({});
-    require(links.size() == 6 && links.first().kind == LinkKind::Passage
-                    && known.value("_doc_fragment_3_ early", Target::Unknown) == Target::Passage
-                    && !known.contains("_doc_fragment_3_ middle")
-                    && !known.contains("_doc_fragment_3_ absent"),
-            "An interruption lost the early target or published unread IDs");
-    checks = 0;
-    model.setLayoutInterrupt([&] {
-        ++checks;
-        return false;
-    });
-    links = model.pageLinks();
-    model.setLayoutInterrupt({});
-    const QVector<LinkKind> kinds{ LinkKind::Passage, LinkKind::Footnote,    LinkKind::Passage,
-                                   LinkKind::Passage, LinkKind::Unavailable, LinkKind::Footnote };
-    require(links.size() == kinds.size()
-                    && checks == (test::publisherHtml(grouped).size() + 16383) / 16384,
-            "Visible links to one chapter read an XML chunk more than once");
-    for (int i = 0; i < links.size(); ++i) {
-        require(links[i].kind == kinds[i] && !links[i].rectangles.isEmpty()
-                        && model.linkDetails(links[i].source, false).kind == kinds[i],
-                "Grouped links changed order, geometry, duplicate IDs, or note classification");
-    }
+    require(!known.contains("_doc_fragment_3_ middle"), "An unavailable chapter cached a guess");
+    for (int i = 0; i < links.size(); ++i)
+        require(model.linkDetails(links[i].source, false).kind == kinds[i],
+                "Deferred links lost order, duplicate IDs, or target semantics");
     auto &full = ReaderFootnoteProbe::linkTargets(model);
     full.clear();
     for (int i = 0; i < ReaderSource::maxLinkTargets - 1; ++i)
         full.insert(QString::number(i), Target::Passage);
-    links = model.pageLinks();
-    require(links.size() == kinds.size() && full.size() <= ReaderSource::maxLinkTargets,
-            "A group of requested IDs exceeded the target cache limit");
     for (int i = 0; i < links.size(); ++i)
-        require(links[i].kind == kinds[i], "Cache rollover lost a target in the current group");
+        require(model.linkDetails(links[i].source, false).kind == kinds[i]
+                        && full.size() <= ReaderSource::maxLinkTargets,
+                "A target-cache rollover changed the selected link");
     require(model.go(4), "Could not reach the broken chapter links");
-    links = model.pageLinks();
-    require(links.size() == 2 && links.first().kind == LinkKind::Passage
-                    && known.value("_doc_fragment_2_ partial", Target::Unknown) == Target::Passage
-                    && !known.contains("_doc_fragment_2_ other"),
-            "Malformed source lost an earlier ID or cached an unresolved link as missing");
+    const auto broken = model.pageLinks();
+    require(broken.size() == 2
+                    && model.linkDetails(broken.first().source, false).kind == LinkKind::Passage,
+            "Malformed source lost an earlier ID");
+    model.linkDetails(broken.last().source, false);
+    require(!known.contains("_doc_fragment_2_ other"), "Malformed source cached an unresolved ID");
 }
 
 void remoteNoteSemantics()
@@ -795,7 +785,7 @@ void remoteNoteSemantics()
                 const auto details = model.linkDetails(link.source);
                 const bool endnote = details.label == "1";
                 const bool note = details.label == "remote" || endnote;
-                require(link.tappable("footnotes") == note,
+                require(link.tappable("footnotes") == (note || link.kind == LinkKind::Unresolved),
                         qPrintable("Unexpected Footnotes only tap eligibility for "
                                    + details.label));
                 require((details.kind == LinkKind::Footnote) == note,

@@ -5,7 +5,7 @@
 #include <limits>
 
 namespace kobalt {
-enum class LinkKind { None, Passage, Footnote, Website, Unavailable };
+enum class LinkKind { None, Passage, Footnote, Website, Unavailable, Unresolved };
 
 struct PageLink
 {
@@ -15,7 +15,9 @@ struct PageLink
 
     bool tappable(const QString &mode) const
     {
-        return mode == "all" || (mode == "footnotes" && kind == LinkKind::Footnote);
+        return mode == "all"
+                || (mode == "footnotes"
+                    && (kind == LinkKind::Footnote || kind == LinkKind::Unresolved));
     }
 };
 
@@ -40,7 +42,8 @@ inline QRectF footnoteTarget(const QRect &rect, int highlightPadding)
 // Exact text wins over expanded targets, including text of a disabled link.
 // Overlapping footnote circles select the nearest reference rectangle.
 inline LinkHit linkAtPoint(const QVector<PageLink> &links, QPoint point, const QString &mode,
-                           int highlightPadding, int ordinaryPadding = 0)
+                           int highlightPadding, int ordinaryPadding = 0,
+                           bool resolveNarrowLinks = false)
 {
     for (int i = 0; i < links.size(); ++i)
         for (const auto &rect : links[i].rectangles)
@@ -53,7 +56,9 @@ inline LinkHit linkAtPoint(const QVector<PageLink> &links, QPoint point, const Q
         if (!link.tappable(mode))
             continue;
         for (const auto &rect : link.rectangles) {
-            if (link.kind != LinkKind::Footnote || !narrowFootnote(rect)) {
+            const bool possibleNote = link.kind == LinkKind::Footnote
+                    || (resolveNarrowLinks && link.kind == LinkKind::Unresolved);
+            if (!possibleNote || !narrowFootnote(rect)) {
                 if (ordinaryPadding > 0
                     && rect.adjusted(-ordinaryPadding, -ordinaryPadding, ordinaryPadding,
                                      ordinaryPadding)

@@ -2542,10 +2542,11 @@ void Reader::connectPageInput()
     page->tapped = [this](QPoint point) { tapPage(point, page->gestureTimestamp()); };
 }
 
-void Reader::tapPage(QPoint point, quint32 sourceTime)
+void Reader::tapPage(QPoint point, quint32 sourceTime, bool checkLinks)
 {
     if (services.einkRefreshPreview && services.einkRefreshPreview()
-        && page->deferSweepInput([this, point, sourceTime] { tapPage(point, sourceTime); }))
+        && page->deferSweepInput(
+                [this, point, sourceTime, checkLinks] { tapPage(point, sourceTime, checkLinks); }))
         return;
     const QPoint bodyPoint = point - QPoint(0, page->topHeight());
     if (!topControls->isVisible() && !annotationDraft->range().start.isEmpty()
@@ -2595,7 +2596,8 @@ void Reader::tapPage(QPoint point, quint32 sourceTime)
     }
     // Enabled links win when their text overlaps the bookmark shortcut.
     if (!annotationMode && point.y() >= page->topHeight()
-        && point.y() < page->height() - page->bottomHeight() && openLink(bodyPoint, true))
+        && point.y() < page->height() - page->bottomHeight() && checkLinks
+        && openLink(bodyPoint, true, sourceTime))
         return;
     if (features::enabled(preferences, features::Bookmarks) && bookmarks->available()
         && page->bookmarkCorner().contains(point)) {

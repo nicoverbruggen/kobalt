@@ -403,9 +403,7 @@ private:
     ChapterSelection chapterSelectionAt(const QVector<ChapterLink> &links, const QString &position,
                                         int page) const;
     ChapterProgress chapterProgressAt(const QString &position, int page) const;
-    struct OffPageLink;
-    LinkDetails inspectLink(const QString &source, bool preview,
-                            const std::function<bool()> &current, OffPageLink *offPage);
+    QString linkDestination(ldomNode *target);
     void markKoboLinkDecorations();
     enum class PageNoteLayout { Chapters, WholeBook, Interrupted };
     PageNoteLayout pageNoteLayout();

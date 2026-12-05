@@ -1130,7 +1130,7 @@ bool EngineDocument::enterNextSlice(const std::function<bool()> &current)
     // waits, the layout of the next slice stops and this slice comes back.
     const int first = sliceFirst_, end = sliceEnd_, visible = visiblePages_,
               forced = sliceForcedEnd_, extra = sliceExtra_;
-    const bool cut = sliceCut_;
+    const bool cut = sliceCut_, lookAheadHidden = sliceLookAheadHidden_;
     const auto history = sliceHistory_;
     const qint64 loadMs = windowLoadMs_;
     if (current && engine_->koblazeSaveLayout()) {
@@ -1164,6 +1164,7 @@ bool EngineDocument::enterNextSlice(const std::function<bool()> &current)
         if (engine_->koblazeRestoreLayout()) {
             engine_->groupColumns(hideNonlinearFragments_, chapterStartsSpread_);
             visiblePages_ = visible;
+            sliceLookAheadHidden_ = lookAheadHidden;
             cache_ = images;
             damage_ = damage;
             sourceIndex_ = sourceIndex;

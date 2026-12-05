@@ -2298,9 +2298,7 @@ const EngineDocument::ChapterIndex &EngineDocument::chapterIndex(ChapterIndex &i
     QHash<ldomNode *, ldomXPointerEx> headings;
     index.sorted = true;
     for (int i = 0; i < index.links.size(); ++i) {
-        if (index.links[i].page < 0 || index.links[i].page >= pages())
-            continue;
-        if (pointers[i].isNull())
+        if (pointers[i].isNull() || !hasChapterPlace(index.links[i], pointers[i]))
             continue;
         const auto heading = chapterOpeningHeading(index.links[i], pointers[i]);
         if (!heading.isNull())
@@ -2446,7 +2444,8 @@ QVector<ChapterLink> EngineDocument::tocChapters(ChapterPositions *positions) co
         for (int i = 0; i < item->getChildCount() && result.size() < maximumChapterEntries; ++i) {
             auto *child = item->getChild(i);
             auto pointer = child->getXPointer();
-            const int start = pointer.isNull() || pointer.toPoint().y < 0
+            const int start =
+                    pointer.isNull() || !inWindow(pointer.getNode()) || pointer.toPoint().y < 0
                     ? -1
                     : engine_->getBookmarkPage(pointer);
             auto image = qstring(child->getLabelImage());
@@ -2492,8 +2491,9 @@ QVector<ChapterLink> EngineDocument::chapterPages(QVector<ChapterLink> links,
         return {};
     for (auto &link : links) {
         auto pointer = engine_->getDocument()->createXPointer(cre(link.position));
-        link.page = pointer.isNull() || pointer.toPoint().y < 0 ? -1
-                                                                : engine_->getBookmarkPage(pointer);
+        link.page = pointer.isNull() || !inWindow(pointer.getNode()) || pointer.toPoint().y < 0
+                ? -1
+                : engine_->getBookmarkPage(pointer);
         positions->append(ldomXPointerEx(pointer));
     }
     return links;
@@ -2557,7 +2557,8 @@ ChapterSelection EngineDocument::chapterSelectionAt(const QVector<ChapterLink> &
 {
     auto result = chapterAround(links, position);
     if (result.current >= 0) {
-        const int first = links[result.current].page;
+        // An entry before the window has no page. The chapter starts with the window.
+        const int first = qMax(0, links[result.current].page);
         const int last =
                 result.next < 0 ? pages() - 1 : qMax(first, chapterEndPage(links, result.next) - 1);
         result.page = qBound(1, page - first + 1, last - first + 1);
@@ -2576,6 +2577,15 @@ QString EngineDocument::chapterTitle(const QString &position) const
         return title.isEmpty() ? strings::get("reader.untitled_chapter") : title;
     }
     return selected.next >= 0 ? strings::get("reader.front_matter") : QString();
+}
+
+bool EngineDocument::hasChapterPlace(const ChapterLink &link, const ldomXPointerEx &pointer) const
+{
+    // An entry outside the window has no page, but its position still
+    // orders it before or after the window.
+    if (link.page < 0)
+        return !inWindow(pointer.getNode());
+    return link.page < pages();
 }
 
 ChapterSelection EngineDocument::chapterAround(const QVector<ChapterLink> &links,
@@ -2617,11 +2627,9 @@ ChapterSelection EngineDocument::chapterAround(const QVector<ChapterLink> &links
     }
     ldomXPointerEx start, end;
     for (int i = 0; i < links.size(); ++i) {
-        if (links[i].page < 0 || links[i].page >= pages())
-            continue;
         const auto pointer = index ? index->progressPositions().at(i)
                                    : ldomXPointerEx(doc->createXPointer(cre(links[i].position)));
-        if (pointer.isNull())
+        if (pointer.isNull() || !hasChapterPlace(links[i], pointer))
             continue;
         // Page numbers cannot distinguish two chapter starts on the same page.
         // Equal source positions keep the last entry in the supplied list.

@@ -533,6 +533,13 @@ private:
     // True when something before `block` shows on the page: the last line
     // of the text before it, or a block without text.
     bool earlierContentOnPage(ldomNode *block, int page) const;
+    // True when the spine item of `node` is in the window. The fragment of a
+    // spine item outside the window has no layout, but it still has a
+    // rectangle at the end of the layout, which gives the last page.
+    bool inWindow(ldomNode *node) const;
+    // True when a contents entry can be ordered against a position: it has a
+    // page, or it is outside the window.
+    bool hasChapterPlace(const ChapterLink &link, const ldomXPointerEx &pointer) const;
 
     // True when the one spine item of the window is laid out in slices.
     bool slices() const

@@ -2,6 +2,7 @@
 #include "column_view.h"
 #include "support/qt_compat.h"
 #include "engine_document.h"
+#include "reader_locations.h"
 #include "reader_source.h"
 #include "engine/engine_activity.h"
 #include <lvdocview.h>
@@ -276,6 +277,22 @@ EngineDocument::sourceIndex(const QStringList &anchors, const std::function<bool
     return index;
 }
 
+bool EngineDocument::inWindow(ldomNode *node) const
+{
+    if (windowFirst_ < 0)
+        return true;
+    while (node && !node->isNodeName("DocFragment"))
+        node = node->getParentNode();
+    if (!node)
+        return false;
+    const auto href = enginelocation::spineHref(node);
+    const auto names = spineLocationNames();
+    for (int item = windowFirst_; item <= windowLast_ && item < names.size(); ++item)
+        if (names[item] == href)
+            return true;
+    return false;
+}
+
 QVector<int> EngineDocument::pagesOf(const QStringList &positions, bool rangeEndpoints,
                                      QVector<int> *sourceOrder, std::function<bool()> current) const
 {
@@ -311,12 +328,35 @@ QVector<int> EngineDocument::pagesOf(const QStringList &positions, bool rangeEnd
             auto pointer = entry.pointer;
             if (exclusive && !pointer.isNull())
                 pointer.prevVisibleChar(false);
-            bool inSlice = true;
+            // In a slice, textBefore() counts the start of the next spine item
+            // as 0, inside a slice that starts at 0, so check the window first.
+            bool inSlice = pointer.isNull() || inWindow(pointer.getNode());
             // An image-only spine item fits in one slice. Its bookmark has
             // page coordinates but no character offset inside a text range.
-            if (slices() && !pointer.isNull() && spineItemText() > 0) {
+            if (inSlice && slices() && !pointer.isNull() && spineItemText() > 0) {
+                // The pages after the end of the slice show the start of
+                // the next slice until that slice has its layout. Text on
+                // them is on those pages.
+                const bool lookAhead = visiblePages_ > 0 && !sliceLookAheadHidden_;
+                const int end = lookAhead
+                        ? qMin(spineItemText(),
+                               sliceForcedEnd_ > 0 ? sliceForcedEnd_ : sliceFirst_ + sliceReach())
+                        : sliceEnd_;
                 const int before = textBefore(qstring(pointer.toString()));
-                inSlice = before >= sliceFirst_ && before < sliceEnd_;
+                // The layout holds each block that starts before its end as
+                // a whole, so the text of the last block runs past the end.
+                int blockStart = before;
+                if (lookAhead) {
+                    auto *block = pointer.getNode();
+                    while (block && (block->isText() || block->getRendMethod() != erm_final))
+                        block = block->getParentNode();
+                    if (block && !block->isNodeName("DocFragment")) {
+                        const int start = textBefore(qstring(ldomXPointer(block, 0).toString()));
+                        if (start >= 0)
+                            blockStart = start;
+                    }
+                }
+                inSlice = before >= sliceFirst_ && blockStart < end;
             }
             const int y = inSlice && !pointer.isNull() ? pointer.toPoint().y : -1;
             entry.page[exclusive] = y < 0

@@ -124,6 +124,81 @@ int main(int argc, char **argv)
                 "Reformatting the paragraph for display must keep its text beside the float");
     }
     {
+        // A short spine item is one slice that starts at its first
+        // character. The position of the next spine item, as its contents
+        // entry gives it, also has no text before it, but it is not in that
+        // slice.
+        const auto files = test::engineBook(false, 2, 2);
+        EngineDocument model(test::readerFonts());
+        open(model, files);
+        const auto chapters = model.chapters();
+        require(chapters.size() == 2, "The fixture needs two chapters");
+        const auto first = model.pageStart(0), next = chapters[1].position;
+        model.setChapterSlices(6);
+        QString error;
+        require(model.showSpineItems(1, 1, &error), qPrintable(error));
+        require(model.goTo(next), "Cannot go to the second spine item");
+        require(!model.previewTurn(-1, {}, {}, { next }).bookmarked,
+                "The preview of the page before marked the start of the next spine item");
+        require(model.turnInWindow(-1) && model.spineItemOf(model.position()) == 0,
+                "Cannot turn back to the first spine item");
+        require(model.pagesOf({ first, next }) == QVector<int>({ 0, -1 }),
+                "The start of the next spine item has a page in the slice before it");
+    }
+    {
+        // A slice ends before the last pages of its layout. Until the next
+        // slice is laid out, those pages show its start, and the text on
+        // them is on those pages.
+        QByteArray body;
+        for (int part = 0; part < 80; ++part)
+            body += "<p>" + prose(part, 2 + part % 5) + "</p>";
+        EngineDocument model(test::readerFonts());
+        open(model, styledBook({}, body));
+        model.setChapterSlices(1);
+        QString error;
+        require(model.showSpineItems(0, 0, &error) && model.go(0), qPrintable(error));
+        for (int turn = 0; turn < 40 && model.spineItemOf(model.position()) == 0; ++turn) {
+            require(model.pagesOf({ model.pageStart(model.page()) })
+                            == QVector<int>({ model.page() }),
+                    "A shown page of a slice has no page for its own start");
+            // The last block of the layout runs past the end of the slice.
+            for (const auto &hit : model.searchPage("the", model.page()).hits)
+                require(model.pagesOf({ hit.start }) == QVector<int>({ model.page() }),
+                        "Text on a shown page of a slice has no page");
+            if (!model.turnInWindow(1))
+                break;
+        }
+    }
+    {
+        // Small spine items share a window. The spine item after the window
+        // has no page in it either.
+        const auto files = test::engineBook(false, 3, 2);
+        EngineDocument model(test::readerFonts());
+        open(model, files);
+        const auto chapters = model.chapters();
+        require(chapters.size() == 3, "The fixture needs three chapters");
+        model.setChapterSlices(6);
+        QString error;
+        require(model.showSpineItems(0, 1, &error), qPrintable(error));
+        const auto pages =
+                model.pagesOf({ chapters[0].position, chapters[1].position, chapters[2].position });
+        require(pages.value(0) == 0 && pages.value(1) > 0 && pages.value(2) == -1,
+                "The start of the spine item after the window has a page in it");
+        const auto shown = model.chapters();
+        require(shown.size() == 3 && shown[0].page == pages[0] && shown[1].page == pages[1]
+                        && shown[2].page == -1,
+                "The contents entry after the window has a page in it");
+        // A window that starts inside a chapter counts its pages from the
+        // window start, not from the entry before the window.
+        model.setChapters({ { "One", chapters[0].position, -1, 0 },
+                            { "Three", chapters[2].position, -1, 0 } },
+                          {});
+        require(model.showSpineItems(1, 1, &error) && model.go(0), qPrintable(error));
+        const auto selection = model.chapterSelection(model.chapters());
+        require(selection.current == 0 && selection.page == 1 && selection.pages == model.pages(),
+                "A chapter that starts before the window counts a page too many");
+    }
+    {
         QByteArray body = "<div class='column'>";
         for (int i = 0; i < 100; ++i)
             body += "<p>" + prose(i, 2) + "</p>";

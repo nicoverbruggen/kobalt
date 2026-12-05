@@ -3,7 +3,6 @@
 #include "platforms/kobo/common/native_event_history.h"
 #include "platforms/kobo/common/native_tile_cover.h"
 #include "platforms/kobo/common/book_menu.h"
-#include "platforms/kobo/common/standalone_entry.h"
 #include "refresh.h"
 #include "platforms/kobo/common/native_lifecycle.h"
 #include "platforms/kobo/common/standby_diagnostics.h"
@@ -249,12 +248,6 @@ static nh_hook readerHooks[] = {
       .out = nh_symoutptr(settingsConstructor),
       .desc = "Replace About in More > Settings with Manage Kobalt",
       .optional = false },
-    { .sym = "_ZN11MainNavViewC1EP7QWidget",
-      .sym_new = "kobalt_main_nav_view",
-      .lib = "libnickel.so.1.0.0",
-      .out = nh_symoutptr(kobalt::standalone::nativeMainNavView),
-      .desc = "Add the Kobalt tab in Standalone Mode",
-      .optional = true },
     { 0 },
 };
 #ifdef KOBALT_READER_HARDWARE

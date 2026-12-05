@@ -8,7 +8,6 @@
 #include "platforms/kobo/common/native_tile_cover.h"
 #include "touch_rotation.h"
 #include "platforms/kobo/common/book_menu.h"
-#include "platforms/kobo/common/standalone_entry.h"
 #include "refresh.h"
 #include "platforms/kobo/display/page_animation.h"
 #include "platforms/kobo/common/native_lifecycle.h"
@@ -288,12 +287,6 @@ static nh_hook readerHooks[] = {
       .out = nh_symoutptr(nativeShowReader),
       .desc = "Open supported publications without creating the native reading view",
       .optional = false },
-    { .sym = "_ZN11MainNavViewC1EP7QWidget",
-      .sym_new = "kobalt_main_nav_view",
-      .lib = "libnickel.so.1.0.0",
-      .out = nh_symoutptr(kobalt::standalone::nativeMainNavView),
-      .desc = "Add the Kobalt tab in Standalone Mode",
-      .optional = true },
     { 0 },
 };
 #ifdef KOBALT_READER_HARDWARE

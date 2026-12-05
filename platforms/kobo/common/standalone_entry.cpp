@@ -36,8 +36,6 @@ ReaderBrand readerBrand();
 }
 
 namespace standalone {
-void (*nativeMainNavView)(QWidget *, QWidget *) = nullptr;
-
 SystemFonts systemFonts(const QString &nativeFamily)
 {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -373,10 +371,11 @@ class TabController final : public QObject
 {
     Q_OBJECT
 public:
-    TabController() { qApp->installEventFilter(this); }
+    TabController() : QObject(qApp) { qApp->installEventFilter(this); }
 
-    QPointer<QWidget> navigation_, tab_;
-    QList<QPointer<QWidget>> others_;
+    void inspect(QWidget *view);
+
+    bool registered() const { return tab_ && !tab_->isHidden(); }
 
 public slots:
 
@@ -432,10 +431,12 @@ public slots:
     }
 
 protected:
-    // Nickel marks the tab of its own current view after a wake. Mark the
-    // Kobalt tab again after Nickel, while the panel shows.
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        if (event->type() == QEvent::Show && object->isWidgetType())
+            inspect(static_cast<QWidget *>(object));
+        // Nickel marks its current tab after wake. Restore the Kobalt mark
+        // while the panel shows.
         if (page && event->type() == QEvent::Hide && object->isWidgetType()
             && object->inherits("AbstractPowerView"))
             markTabLater();
@@ -443,6 +444,10 @@ protected:
     }
 
 private:
+    void addNavigationTab(QWidget *view);
+
+    QPointer<QWidget> navigation_, tab_;
+    QList<QPointer<QWidget>> others_;
     std::unique_ptr<nickel::NickelPage> page;
 
     // Nickel clears its tab marks when it shows the page.
@@ -484,22 +489,34 @@ QBoxLayout *layoutHolding(QWidget *root, QWidget *child)
     return nullptr;
 }
 
-void addNavigationTab(QWidget *view)
+void TabController::inspect(QWidget *view)
+{
+    if (!view->inherits("MainNavView") || (navigation_ == view && tab_))
+        return;
+    // NickelMenu changes stock tabs by layout index in the constructor.
+    // Wait until it and Nickel have both finished setting up the bar.
+    qt::later(0, this, [this, guard = QPointer<QWidget>(view)] {
+        if (guard && guard->isVisible() && (navigation_ != guard || !tab_)
+            && nickel::NickelPage::available())
+            addNavigationTab(guard);
+    });
+}
+
+void TabController::addNavigationTab(QWidget *view)
 {
     const auto &api = navApi();
-    if (!api.valid()) {
-        diagnostic("standalone-tab-unavailable");
-        return;
-    }
-    QList<QWidget *> buttons;
-    for (auto *child : view->findChildren<QWidget *>())
-        if (std::strcmp(child->metaObject()->className(), "MainNavButton") == 0)
-            buttons.append(child);
     auto *more = view->findChild<QWidget *>("moreButton");
     auto *layout = more ? layoutHolding(view, more) : nullptr;
     if (!layout) {
-        diagnostic("standalone-tab-no-layout", { { "buttons", buttons.size() } });
+        diagnostic("standalone-tab-no-layout");
         return;
+    }
+    QList<QWidget *> buttons;
+    for (int i = 0; i < layout->count(); ++i) {
+        auto *button = layout->itemAt(i)->widget();
+        // NickelMenu's button opens a popup over the current page.
+        if (button && button->inherits("MainNavButton") && button->objectName() != "nmButton")
+            buttons.append(button);
     }
     void *memory = ::operator new(NavApi::buttonAllocation);
     std::memset(memory, 0, NavApi::buttonAllocation);
@@ -508,22 +525,23 @@ void addNavigationTab(QWidget *view)
     tab->setObjectName("kobaltButton");
     api.setText(tab, strings::get("standalone.tab"));
     drawMark(tab, false);
+    if (!connect(tab, SIGNAL(tapped()), this, SLOT(showFromTab()))) {
+        delete tab;
+        diagnostic("standalone-tab-unavailable");
+        return;
+    }
+
+    navigation_ = view;
+    tab_ = tab;
+    others_.clear();
+    for (auto *button : buttons) {
+        others_.append(button);
+        connect(button, SIGNAL(tapped()), this, SLOT(otherTabTapped()), Qt::UniqueConnection);
+    }
     const int index = layout->indexOf(more);
     layout->insertWidget(index, tab, layout->stretch(index));
     tab->show();
-
-    auto &controller = tabController();
-    if (!controller)
-        controller = new TabController();
-    controller->navigation_ = view;
-    controller->tab_ = tab;
-    controller->others_.clear();
-    for (auto *button : buttons) {
-        controller->others_.append(button);
-        QObject::connect(button, SIGNAL(tapped()), controller, SLOT(otherTabTapped()));
-    }
-    QObject::connect(tab, SIGNAL(tapped()), controller, SLOT(showFromTab()));
-    diagnostic("standalone-tab-added", { { "buttons", buttons.size() + 1 } });
+    diagnostic("standalone-tab-added", { { "buttons", layout->count() } });
 }
 } // namespace
 
@@ -533,22 +551,18 @@ const QString configPath = QStringLiteral(KOBALT_CONFIG_DIR "/config.json");
 
 bool supported()
 {
-    // The Library is reached only through the tab, so the mode also needs
-    // the navigation hook and Nickel's tab button.
-    return nickel::NickelPage::supported() && nativeMainNavView && navApi().valid();
+    return nickel::NickelPage::supported() && navApi().valid();
+}
+
+bool requested()
+{
+    return !tabController().isNull();
 }
 
 bool enabled()
 {
-    // A saved choice on firmware that cannot show Kobalt's pages starts in
-    // normal mode, so Kobalt still opens Nickel's books.
-    static const bool value = saved() && supported();
-    return value;
-}
-
-void addTab(QWidget *navigation)
-{
-    addNavigationTab(navigation);
+    const auto &controller = tabController();
+    return controller && controller->registered();
 }
 
 void setInterfaceFonts(std::function<bool()> load)
@@ -556,9 +570,18 @@ void setInterfaceFonts(std::function<bool()> load)
     interfaceFonts() = std::move(load);
 }
 
-void setOpenAction(std::function<void()> action)
+void watchNavigation(bool requested, std::function<void()> openLibrary)
 {
-    openAction() = std::move(action);
+    if (!requested || !supported())
+        return;
+    openAction() = std::move(openLibrary);
+    auto &controller = tabController();
+    if (controller)
+        return;
+    controller = new TabController();
+    for (auto *view : QApplication::allWidgets())
+        if (view->isVisible())
+            controller->inspect(view);
 }
 
 bool saved()
@@ -644,14 +667,5 @@ void saveInBackground(bool on, std::function<void(bool)> done)
 }
 } // namespace standalone
 } // namespace kobalt
-
-extern "C" __attribute__((visibility("default"))) void kobalt_main_nav_view(QWidget *self,
-                                                                            QWidget *parent)
-{
-    kobalt::standalone::nativeMainNavView(self, parent);
-    // The tab's panel and the Library are pages of Nickel's view stack.
-    if (kobalt::standalone::enabled() && kobalt::nickel::NickelPage::available())
-        kobalt::standalone::addTab(self);
-}
 
 #include "standalone_entry.moc"

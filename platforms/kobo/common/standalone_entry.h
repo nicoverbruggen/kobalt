@@ -17,12 +17,12 @@ struct SystemFonts
 
 SystemFonts systemFonts(const QString &nativeFamily);
 
-// Whether this firmware can run Standalone Mode: it has the functions that
-// show Kobalt's pages in Nickel's view stack.
+// Whether the firmware has the functions for Nickel's tab and view stack.
 bool supported();
-// Whether this start runs in Standalone Mode. Nickel then opens every book
-// itself, and Kobalt is entered from its own navigation tab. The choice is
-// read once, because it applies from the start that reads it.
+// Whether this start requested Standalone Mode on supported firmware.
+bool requested();
+// Whether the Kobalt tab is registered. Until then, Nickel's books can
+// still open in Kobalt.
 bool enabled();
 // The saved choice for the next start, in config.json.
 bool saved();
@@ -34,13 +34,7 @@ bool save(bool on);
 void saveInBackground(bool on, std::function<void(bool)> done);
 // Loads Kobalt's interface fonts for the panel's logo; false while they cannot load.
 void setInterfaceFonts(std::function<bool()> load);
-// What Open Library on the Kobalt tab's panel does, once Kobalt is ready.
-void setOpenAction(std::function<void()> action);
-
-// Nickel's MainNavView constructor. The hook adds the Kobalt tab after it.
-extern void (*nativeMainNavView)(QWidget *, QWidget *);
-// Adds the Kobalt tab before More in Nickel's navigation bar. A tap on it
-// shows the Standalone Mode panel; a tap on another tab hides it.
-void addTab(QWidget *navigation);
+// Watches for completed navigation bars when Standalone Mode is requested.
+void watchNavigation(bool requested, std::function<void()> openLibrary);
 } // namespace standalone
 } // namespace kobalt

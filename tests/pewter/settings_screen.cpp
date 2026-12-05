@@ -1,6 +1,5 @@
 #include "platforms/kobo/common/kobalt_settings.h"
 #include "platforms/kobo/common/nickel_controller.h"
-#include "platforms/kobo/common/standalone_entry.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QDialog>
@@ -186,13 +185,9 @@ void MainNavButton::setText(const QString &) { }
 
 void MainNavButton::setActive(bool) { }
 
-void mainNavView(QWidget *, QWidget *) { }
-
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
-    // The tab hook that a firmware with Standalone Mode resolves.
-    kobalt::standalone::nativeMainNavView = mainNavView;
     // Nickel's main window, and its Settings dialog with a title and the list.
     QWidget root;
     root.resize(1072, 1448);

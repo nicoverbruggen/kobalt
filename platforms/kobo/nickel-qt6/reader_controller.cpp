@@ -514,10 +514,11 @@ public:
         }
 #endif
         controller = candidate;
-        kobalt::standalone::setOpenAction([coordinator = QPointer<ReaderCoordinator>(candidate)] {
-            if (coordinator)
-                coordinator->openLibrary();
-        });
+        kobalt::standalone::watchNavigation(kobalt::standalone::saved(),
+                                            [coordinator = QPointer<ReaderCoordinator>(candidate)] {
+                                                if (coordinator)
+                                                    coordinator->openLibrary();
+                                            });
         kobalt::standalone::setInterfaceFonts(
                 [coordinator = QPointer<ReaderCoordinator>(candidate)] {
                     return coordinator && coordinator->loadInterfaceFonts();
@@ -640,7 +641,7 @@ int initialize()
     nativeInitializationFinished = [startup] {
         kobalt::qt::later(0, startup, [startup] { startup->attempt(false); });
     };
-    // In Standalone Mode book menus stay as Nickel made them.
+    // Keep Kobalt in book menus until the Standalone Mode tab is registered.
     kobalt::configureBookMenu(
             [] {
                 return !kobalt::standalone::enabled() && readerAvailable() && bool(beginOpening);

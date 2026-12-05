@@ -66,12 +66,12 @@ The library is the starting screen on Android and in the desktop app.
 
 - Standalone Mode makes Kobalt a separate reader on Kobo and Tolino, with its own library, as KOReader is. It is off by default; see [Settings](settings.md) for turning it on. Manage Kobalt in Nickel's More > Settings also turns it on and off.
 
-- Nickel keeps its own books in this mode.
+- Once the Kobalt tab is available, Nickel keeps its own books.
   - My Books opens every book in the built-in reader, and book menus have no Read with Kobalt.
   - Kobalt writes no progress, reading sessions or read status to Nickel's database, and Nickel's progress is not copied to Kobalt.
   - Kobalt does not prepare Nickel's last book in the background at startup, because Nickel's books never open in Kobalt.
 
-- Nickel's navigation bar gets a Kobalt tab before More, with Kobalt's mark drawn on the canvas and in the ink colors of Nickel's icons.
+- Nickel's navigation bar gets a Kobalt tab before More, with Kobalt's mark drawn on the canvas and in the ink colors of Nickel's icons. Kobalt adds the tab after NickelMenu applies its tab settings, including when More is hidden. If Kobalt cannot add its tab, books can still open in Kobalt from Nickel.
   - The tab shows a panel as one of Nickel's own pages, as Home and My Books are, between Nickel's status bar and navigation bar. Kobalt pushes it through its own controller, as Nickel pushes its pages, so a USB connect removes it with Nickel's other pages. In Nickel's own fonts and sizes, it shows Kobalt's logo as on its About page, with the wordmark as far below the mark as on the loading screen, says that Kobalt is in Standalone Mode and offers Open Library.
   - Another tab shows that tab's page again. Nickel's own views, such as its settings, the USB screen and the sleep and power-off view, cover the panel as they cover Home.
 

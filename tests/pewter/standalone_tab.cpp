@@ -4,6 +4,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPointer>
+#include <QPushButton>
 #include <QStackedWidget>
 #include <QStringList>
 #include <QVBoxLayout>
@@ -12,8 +13,6 @@
 
 // Fake Nickel navigation classes under the names and signatures that
 // standalone_entry.cpp resolves. The executable exports them (ENABLE_EXPORTS).
-// Only the Qt6 test runs moc, so only it has the tapped() signal and class
-// names: Qt 5.2's moc cannot read the C++17 nested namespaces in Kobalt's headers.
 namespace {
 QStringList calls;
 } // namespace
@@ -29,19 +28,22 @@ public:
 };
 #endif
 
+class MainNavView : public QWidget
+{
+    Q_OBJECT
+public:
+    using QWidget::QWidget;
+};
+
 class MainNavButton : public QWidget
 {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     Q_OBJECT
-#endif
 public:
     explicit MainNavButton(QWidget *parent);
     void setText(const QString &text);
     void setActive(bool active);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 signals:
     void tapped();
-#endif
 };
 
 // Nickel's button has an icon label named pixmap and a text label named label.
@@ -202,8 +204,7 @@ int main(int argc, char **argv)
     pages->setCurrentWidget(home);
     column->addWidget(pages, 1);
     MainWindowController::sharedInstance()->pages = pages;
-    auto *navigation = new QWidget(content);
-    navigation->setObjectName("MainNavView");
+    auto *navigation = new MainNavView(content);
     auto *row = new QHBoxLayout(navigation);
     auto *books = button(navigation, row, "booksButton");
     button(navigation, row, "activityButton");
@@ -218,24 +219,44 @@ int main(int argc, char **argv)
     statusBar->raise();
 #endif
 
-    kobalt::standalone::addTab(navigation);
-    auto *tab = navigation->findChild<QWidget *>("kobaltButton");
-    check(tab, "the Kobalt tab is added");
+    int libraryOpens = 0;
+    const auto openLibrary = [&libraryOpens] { ++libraryOpens; };
+    kobalt::standalone::watchNavigation(false, openLibrary);
+    QCoreApplication::processEvents();
+    check(!navigation->findChild<QWidget *>("kobaltButton") && !kobalt::standalone::enabled()
+                  && !kobalt::standalone::requested(),
+          "turning Standalone Mode off leaves the bar and opening mode alone");
+
+    kobalt::standalone::watchNavigation(true, openLibrary);
+    check(kobalt::standalone::requested() && !kobalt::standalone::enabled(),
+          "a pending tab skips startup preload but keeps Nickel book opening");
+    QCoreApplication::processEvents();
+    auto *tab = navigation->findChild<MainNavButton *>("kobaltButton");
+    check(tab, "the Kobalt tab is added to an existing bar without NickelMenu");
+    if (!tab)
+        return EXIT_FAILURE;
+    check(kobalt::standalone::enabled(), "a registered tab activates Standalone Mode");
     check(row->indexOf(tab) == row->indexOf(more) - 1, "the Kobalt tab comes before More");
     check(row->stretch(row->indexOf(tab)) == row->stretch(row->indexOf(more)),
           "the Kobalt tab has the width of the other tabs");
     check(calls.contains(QStringLiteral("setText(Kobalt)")), "Nickel's setText names the tab");
-    auto *icon = tab ? tab->findChild<QLabel *>("pixmap") : nullptr;
+    auto *icon = tab->findChild<QLabel *>("pixmap");
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     check(icon && !icon->pixmap().isNull(), "the tab draws Kobalt's mark");
-    auto *nickelTab = static_cast<MainNavButton *>(tab);
-    emit nickelTab->tapped();
+#else
+    check(icon && icon->pixmap() && !icon->pixmap()->isNull(), "the tab draws Kobalt's mark");
+#endif
+    emit tab->tapped();
     QPointer<QWidget> panel = window.findChild<QWidget *>("kobaltStandalonePanel");
     check(calls.contains(
                   QStringLiteral("push(kobaltStandalonePanelPage, section 7, status bar 011)")),
           "a tap on the tab pushes the panel with Nickel's bars as Home has them, and no Nickel tab");
     check(panel && pages->currentWidget() == panel->parentWidget() && panel->isVisible(),
           "the panel is Nickel's current view");
+    if (auto *open = panel ? panel->findChild<QPushButton *>("kobaltStandaloneOpen") : nullptr)
+        open->click();
+    check(libraryOpens == 1, "the panel opens the Library");
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     // Let the panel lay out again after it moved its content off the status bar.
     QCoreApplication::processEvents();
     const auto placed = [&window, &panel](const char *name) {
@@ -248,6 +269,7 @@ int main(int argc, char **argv)
     check(markTop >= 108, "the panel's content starts below Nickel's status bar");
     check(qAbs((markTop - 108) - (panelBottom - openBottom)) <= 2,
           "the panel's content is centred in the part of the page below the status bar");
+#endif
     check(calls.contains(QStringLiteral("kobaltButton.setActive(1)"))
                   && calls.contains(QStringLiteral("booksButton.setActive(0)")),
           "the tab is the active tab");
@@ -271,12 +293,87 @@ int main(int argc, char **argv)
           "a tap on another tab removes the panel and shows Nickel's page again");
     check(calls.contains(QStringLiteral("kobaltButton.setActive(0)")),
           "the Kobalt tab is no longer active");
-#else
-    Q_UNUSED(icon);
-    Q_UNUSED(books);
-    Q_UNUSED(home);
-    Q_UNUSED(otherPage);
-#endif
+
+    // Nickel rebuilds the bar on USB remount. A layout without a usable stock
+    // anchor must leave opening through Nickel available.
+    delete navigation;
+    navigation = new MainNavView(content);
+    row = new QHBoxLayout(navigation);
+    column->addWidget(navigation);
+    navigation->show();
+    QCoreApplication::processEvents();
+    check(!navigation->findChild<QWidget *>("kobaltButton") && !kobalt::standalone::enabled()
+                  && kobalt::standalone::requested(),
+          "failed registration keeps the startup request and allows Nickel book opening");
+
+    // Model NickelMenu's indexed customization, with its own tab optional.
+    // Finish customization before the queued registration runs.
+    for (bool menuEnabled : { false, true }) {
+        delete navigation;
+        navigation = new MainNavView(content);
+        row = new QHBoxLayout(navigation);
+        auto *homeTab = button(navigation, row, "homeButton");
+        books = button(navigation, row, "booksButton");
+        auto *stats = button(navigation, row, "activityButton");
+        more = button(navigation, row, "moreButton");
+        stats->hide();
+        column->addWidget(navigation);
+        navigation->show();
+        check(row->count() == 4 && !navigation->findChild<QWidget *>("kobaltButton"),
+              "constructor-time customization sees the stock tab positions");
+
+        row->itemAt(0)->widget()->hide();
+        static_cast<MainNavButton *>(row->itemAt(1)->widget())->setText("Books");
+        auto *activity = static_cast<MainNavButton *>(row->itemAt(2)->widget());
+        activity->setText("Stats");
+        activity->show();
+        row->itemAt(3)->widget()->hide();
+        auto *menu = menuEnabled ? button(navigation, row, "nmButton") : nullptr;
+        if (menu)
+            menu->setText("Shortcuts");
+        QCoreApplication::processEvents();
+
+        tab = navigation->findChild<MainNavButton *>("kobaltButton");
+        check(tab && tab->isVisible() && kobalt::standalone::enabled(),
+              "the Kobalt tab registers in a rebuilt, customized bar with More hidden");
+        if (!tab)
+            return EXIT_FAILURE;
+        check(row->indexOf(homeTab) == 0 && row->indexOf(books) == 1 && row->indexOf(stats) == 2
+                      && row->indexOf(tab) == 3 && row->indexOf(more) == 4
+                      && (!menu || row->indexOf(menu) == 5),
+              "registration preserves the order of the existing tabs");
+        const auto label = [](QWidget *widget) {
+            return widget->findChild<QLabel *>("label")->text();
+        };
+        check(homeTab->isHidden() && more->isHidden() && books->isVisible() && stats->isVisible()
+                      && label(books) == "Books" && label(stats) == "Stats"
+                      && label(tab) == "Kobalt"
+                      && (!menu || (menu->isVisible() && label(menu) == "Shortcuts")),
+              "registration preserves renamed, enabled, hidden and custom tabs");
+
+        navigation->hide();
+        check(kobalt::standalone::enabled(), "a hidden footer does not deactivate Standalone Mode");
+        navigation->show();
+        QCoreApplication::processEvents();
+        check(navigation->findChildren<MainNavButton *>("kobaltButton").size() == 1,
+              "showing the bar again does not add a duplicate tab");
+        if (menu) {
+            emit tab->tapped();
+            panel = window.findChild<QWidget *>("kobaltStandalonePanel");
+            if (auto *open =
+                        panel ? panel->findChild<QPushButton *>("kobaltStandaloneOpen") : nullptr)
+                open->click();
+            check(libraryOpens == 2, "the customized bar still opens the Library");
+            emit menu->tapped();
+            QCoreApplication::processEvents();
+            check(panel && panel->isVisible(), "the NickelMenu shortcut leaves the panel open");
+            emit stats->tapped();
+            QCoreApplication::processEvents();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            check(!panel, "the re-enabled Stats tab still leaves the Kobalt panel");
+        }
+    }
+
     if (failures) {
         std::fprintf(stderr, "%d standalone tab checks failed\n", failures);
         return EXIT_FAILURE;
@@ -285,6 +382,4 @@ int main(int argc, char **argv)
     return EXIT_SUCCESS;
 }
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-#  include "standalone_tab.moc"
-#endif
+#include "standalone_tab.moc"

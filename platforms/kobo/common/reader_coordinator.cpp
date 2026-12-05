@@ -1641,8 +1641,8 @@ void ReaderCoordinator::rememberLastBook()
 
 void ReaderCoordinator::preloadLastBook()
 {
-    // In Standalone Mode, Nickel's books never open in Kobalt.
-    if (standalone::enabled() || updating || !bindings_.enabled() || busy || run.reader
+    // Skip speculative work while the requested Standalone tab is still being set up.
+    if (standalone::requested() || updating || !bindings_.enabled() || busy || run.reader
         || run.session || preload.session || lifecycle->blocked() || lifecycle->draining
         || NativeLifecycle::suspended() || !environment_.assetsAvailable())
         return;

@@ -2547,15 +2547,17 @@ void SettingsPanel::showBeautifier(const QJsonObject &current,
     presets->buttons().last()->setProperty("segment_last", true);
     rows->addWidget(presetRow);
     QVector<ui::DescribedOption *> options;
-    const QStringList names{ "settingsNormalizationMargins",     "settingsNormalizationChapters",
-                             "settingsBeautifierInitials",       "settingsBeautifierSpacing",
-                             "settingsBeautifierIndent",         "settingsNormalizationTextColors",
-                             "settingsNormalizationLightWeights" };
+    const QStringList names{
+        "settingsNormalizationMargins",      "settingsNormalizationChapters",
+        "settingsBeautifierInitials",        "settingsBeautifierSpacing",
+        "settingsBeautifierIndent",          "settingsNormalizationTextColors",
+        "settingsNormalizationLightWeights", "settingsNormalizationBlankPages"
+    };
     const QStringList labels{
-        "settings.normalization_margins",      "settings.normalization_chapters",
-        "settings.beautifier_initials",        "settings.beautifier_spacing",
-        "settings.beautifier_indent",          "settings.normalization_text_colors",
-        "settings.normalization_light_weights"
+        "settings.normalization_margins",       "settings.normalization_chapters",
+        "settings.beautifier_initials",         "settings.beautifier_spacing",
+        "settings.beautifier_indent",           "settings.normalization_text_colors",
+        "settings.normalization_light_weights", "settings.normalization_blank_pages"
     };
     for (int i = 0; i < int(appearance::normalizationKeys.size()); ++i) {
         const auto prefix = labels[i];

@@ -420,6 +420,18 @@ Blaze keeps the original family list across inheritance. Generic family mappings
 
 **Upstream:** Kobalt reader policy. The previous synthetic thinning was reproduced in Blaze.
 
+### Optionally leave out pages of only margin or padding
+
+**Summary:** when a keep-together group is taller than a page, a margin or bottom padding that does not fit at the bottom of a page can fill the next page alone.
+
+The splitter places the lines of such a group one by one. A line that does not fit flushes the page and starts the next one. A margin between blocks that avoid a break, or the bottom padding of a box, is such a line. When the line after it does not fit below it either, the page holds only that space and shows blank. Its start position is also the start of the page beside it, so a saved position on it opens that page. CSS keeps such a page, and so does Blaze by default. When the host asks with `ldomDocument::setKoblazeDropBlankPages()`, which Kobalt offers as a book normalization rule, Blaze does not add a page whose lines are all margin or padding lines (`RN_LINE_WHITESPACE`), unless one of them shows something (`RN_LINE_VISIBLE_SPACE`): a float or an initial letter runs through it, or the box's background or one of its borders paints its padding. A line without height does not count as content. The next page starts where that space ends, and the page before it can become the last page of its chapter; it keeps the spacing of a full page. This does not depend on the pages before it, so a part of the book laid out alone has the same pages as the whole book. A document of only such space keeps its first page. With the rule on, a blank page made on purpose from padding alone, inside a book, no longer shows. Pages with content stay the same. The switch is part of the render hash, so a cached layout made with the other choice is not reused. Rendering policy version 30 repaginates cached layouts.
+
+Found by reading: `addLinesToPage` and `flushCurrentPage` are the same in the recorded revision, which has no flag for margin and padding lines. Reproduced in Blaze on a short page, with a kicker paragraph with a large bottom margin before a heading that avoids a break before it, and with a box with a large bottom padding ([page layout test](../../../tests/model/page_layout.cpp)).
+
+**Code:** `ldomDocument::setKoblazeDropBlankPages` in [lvtinydom.h](crengine/include/lvtinydom.h), `PageSplitState2::flushCurrentPage` in [lvpagesplitter.cpp](crengine/src/lvpagesplitter.cpp), and `koblazeVisiblePadding` and the `Blaze:` comments for `RN_LINE_VISIBLE_SPACE` in [lvrend.cpp](crengine/src/lvrend.cpp).
+
+**Upstream:** not upstream. The recorded revision keeps such pages and has no switch.
+
 ## Bug fixes
 
 ### Strict hit testing rejects text down a vertical column

@@ -20,13 +20,15 @@ const QJsonObject settings{ { "font_pixels", 28 },
                             { "bottom_margin_pixels", 24 } };
 
 void open(EngineDocument &model, const test::BookFiles &files, QSize viewport = { 600, 800 },
-          int columns = 1)
+          int columns = 1, const QJsonObject &extra = {})
 {
     const auto sizes = kobalt::test::resourceSizes(files);
     auto source = kobalt::test::memoryResources(files);
     QString error;
     auto options = settings;
     options["columns"] = columns;
+    for (auto it = extra.begin(); it != extra.end(); ++it)
+        options[it.key()] = it.value();
     require(model.openResources(source, sizes, viewport, options, &error), qPrintable(error));
 }
 
@@ -474,6 +476,45 @@ int main(int argc, char **argv)
         requireWholeBookPages(styledBook("h2{page-break-after:avoid}", body), 1,
                               "A rule after a heading changed the first page of a slice",
                               { 600, 495 });
+    }
+    // A spine item that opens with padding taller than the space left
+    // before its heading gets a page of only that padding. Laid out alone,
+    // it has the pages it has in the whole book: with that page, as CSS
+    // keeps it, and without it under the book normalization rule.
+    int padded = 0;
+    for (const bool skip : { false, true }) {
+        const auto files = test::publisherPackage(
+                "en", "Blank start",
+                { { "one.xhtml", test::publisherHtml("<p>First chapter text.</p>") },
+                  { "two.xhtml",
+                    test::publisherHtml("<div style='padding-top:270px'></div>"
+                                        "<h1 style='page-break-before:avoid'>Title</h1>"
+                                        "<p>After the title.</p>") } },
+                "<itemref idref='one.xhtml'/><itemref idref='two.xhtml'/>");
+        const QJsonObject rule{ { "normalize_blank_pages", skip } };
+        EngineDocument whole(test::readerFonts()), chapter(test::readerFonts());
+        open(whole, files, { 600, 300 }, 1, rule);
+        open(chapter, files, { 600, 300 }, 1, rule);
+        chapter.setChapterSlices(25);
+        QString error;
+        require(chapter.showSpineItems(1, 1, &error) && chapter.go(0), qPrintable(error));
+        QStringList expected;
+        for (int page = 0; page < whole.pages(); ++page) {
+            require(whole.go(page), "Cannot go to a page of the whole book");
+            if (whole.spineItemOf(whole.position()) == 1)
+                expected.append(pageRecord(whole));
+        }
+        QStringList actual;
+        for (int page = 0; page < chapter.pages(); ++page) {
+            require(chapter.go(page), "Cannot go to a page of the chapter");
+            actual.append(pageRecord(chapter));
+        }
+        require(actual == expected,
+                "Padding at the start of a spine item laid out alone changed its pages");
+        if (!skip)
+            padded = actual.size();
+        require(!skip || actual.size() < padded,
+                "The normalization rule kept the pages of only padding");
     }
     // The last text of a table is in its last cell, but the first cell of
     // the row wraps lower. A slice must not start at the paragraph after the

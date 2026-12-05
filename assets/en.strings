@@ -2103,6 +2103,8 @@
 "settings.normalization_text_colors_description" = "Use black text, or white in dark mode. Remove publisher background colors.";
 "settings.normalization_light_weights" = "Normalize light font weights";
 "settings.normalization_light_weights_description" = "Use regular weight for light text in any font.";
+"settings.normalization_blank_pages" = "Skip pages of empty space";
+"settings.normalization_blank_pages_description" = "Leave out pages that would show only blank space from the book's layout.";
 
 "settings.percentage_format" = "Progress percentages";
 "settings.percentage_format_description" = "Choose how book and chapter progress appears in the header and footer.";

@@ -2815,6 +2815,8 @@ private:
     bool _koblazeKeepNext = false;
     bool _koblazeSliceKeepAfter = true;
     bool _koblazeDropEmptyPages = false;
+    // Blaze: see setKoblazeDropBlankPages().
+    bool _koblazeDropBlankPages = false;
     // Blaze: see setKoblazeSliceStartMargin().
     bool _koblazeKeepSliceStartMargin = true;
     bool _koblazeSliceHadStartMargin = false;
@@ -2980,6 +2982,10 @@ public:
     /// Blaze: leave out pages without height in the layouts that follow.
     /// See the comment in ldomDocument::render().
     void setKoblazeDropEmptyPages( bool drop ) { _koblazeDropEmptyPages = drop; }
+    /// Blaze: leave out pages that would show only margins or padding in the
+    /// layouts that follow. CSS keeps them, so the default keeps them too.
+    /// See PageSplitState2::flushCurrentPage().
+    void setKoblazeDropBlankPages( bool drop ) { _koblazeDropBlankPages = drop; }
     /// Blaze: whether a slice that does not start at the start of its spine
     /// item puts the margin between its first block and the block before it
     /// at the top of its first page. After a block that avoids a page break

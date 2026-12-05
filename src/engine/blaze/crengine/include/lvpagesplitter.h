@@ -65,6 +65,12 @@
 // Blaze: retain the direction of widow/orphan protection when a larger group cannot fit.
 #define RN_LINE_ORPHAN_PROTECTION 0x40000
 #define RN_LINE_WIDOW_PROTECTION 0x80000
+// Blaze: a margin or padding line that shows something: a float or an
+// initial letter runs through it, or the box's background or a border
+// paints its padding.
+// A page with only margin and padding lines is left out unless one of them
+// has this flag.
+#define RN_LINE_VISIBLE_SPACE 0x100000
 #define RN_PAGE_PARAGRAPH_PROTECTION_GAP 0x80
 #define RN_PAGE_KEEP_VERTICAL_SPACING 0x40
 
@@ -423,6 +429,7 @@ class LVRendPageContext
     // Blaze: see koblazeSliceStartMargin().
     bool koblaze_slice_lines = false;
     bool koblaze_keep_start_margin = true;
+    bool koblaze_drop_blank_pages = false;
     bool koblaze_had_start_margin = false;
     int totalFinalBlocks;
     int renderedFinalBlocks;
@@ -592,6 +599,8 @@ public:
     void koblazeSkipLinesUntil( ldomNode ** started ) { koblaze_started = started; }
     /// Blaze: see ldomDocument::setKoblazeSliceStartMargin().
     void koblazeKeepSliceStartMargin( bool keep ) { koblaze_keep_start_margin = keep; }
+    /// Blaze: see ldomDocument::setKoblazeDropBlankPages().
+    void koblazeDropBlankPages( bool drop ) { koblaze_drop_blank_pages = drop; }
     bool koblazeHadSliceStartMargin() const { return koblaze_had_start_margin; }
     /// Blaze: asked for a margin line before it is added. True when the
     /// line is added. A margin that comes after the slice's first block

@@ -25496,13 +25496,15 @@ private slots:
         QVERIFY(fixture.widget("settingsNormalizationChapters")->property("checked").toBool());
         QVERIFY(!fixture.widget("settingsNormalizationTextColors")->property("checked").toBool());
         QVERIFY(!fixture.widget("settingsNormalizationLightWeights")->property("checked").toBool());
+        QVERIFY(!fixture.widget("settingsNormalizationBlankPages")->property("checked").toBool());
         QVERIFY(capture(fixture, name + "-beautifier-off"));
         QVERIFY(fixture.press("settingsNormalizationFull"));
         QVERIFY(capture(fixture, name + "-beautifier-full"));
-        for (const auto *rule : { "settingsNormalizationMargins", "settingsNormalizationChapters",
-                                  "settingsBeautifierInitials", "settingsBeautifierSpacing",
-                                  "settingsBeautifierIndent", "settingsNormalizationTextColors",
-                                  "settingsNormalizationLightWeights" })
+        for (const auto *rule :
+             { "settingsNormalizationMargins", "settingsNormalizationChapters",
+               "settingsBeautifierInitials", "settingsBeautifierSpacing",
+               "settingsBeautifierIndent", "settingsNormalizationTextColors",
+               "settingsNormalizationLightWeights", "settingsNormalizationBlankPages" })
             QVERIFY(fixture.widget(rule)->property("checked").toBool());
         QVERIFY(fixture.press("settingsNormalizationCustom"));
         QVERIFY(fixture.widget("settingsBeautifierIndent")->property("checked").toBool());

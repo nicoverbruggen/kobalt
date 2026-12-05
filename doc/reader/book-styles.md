@@ -24,6 +24,8 @@ Settings > Styling includes Book normalization (experimental).
 
 - Normalize light font weights brings weights below regular up to regular in any reading font, including Publisher Fonts. It also raises a selected variable weight below regular for rendering, up to the highest weight the font supports. Turning off the rule restores the saved weight. Recommended leaves it off and Full enables it. Existing settings keep the rule off until you enable it or choose Full again.
 
+- Skip pages of empty space leaves out a page that would show only a margin or padding. Such a page can appear when a large margin or bottom padding does not fit at the bottom of a page and the next line does not fit after it, mostly at large text sizes or on short pages. CSS keeps the page, so the rule is off by default. Padding that a background or border paints keeps its page, and pages with text or images stay the same. Chapter mode and the whole book give the same pages either way. Recommended leaves the rule off; Full enables it. Existing settings keep the rule off until you enable it or choose Full again.
+
 ## Custom book styles
 
 - `userstyle.css` adds your own CSS to every book. Use it for changes that the Text and Layout panels do not offer, such as paragraph indentation or heading alignment. It changes book content only, not the reader interface.

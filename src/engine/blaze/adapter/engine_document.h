@@ -858,6 +858,7 @@ private:
     bool normalizePageMargins_ = true, reduceChapterSpacing_ = true;
     bool normalizeTextColors_ = false;
     bool normalizeLightWeights_ = false;
+    bool normalizeBlankPages_ = false;
     QString verticalSpacing_ = "off", verticalSpacingScope_ = "all";
     int wordSpacing_ = 100;
     int justificationTracking_ = 0;

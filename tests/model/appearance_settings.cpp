@@ -572,7 +572,7 @@ int main()
             "Dictionary UI preferences invalidated the book layout");
     // Appearance settings decide the layout. The list must stay complete, because a
     // missing key would let a retained layout survive a changed setting.
-    require(appearance::keys.size() == 41, "The appearance keys changed without this check");
+    require(appearance::keys.size() == 42, "The appearance keys changed without this check");
     require(appearance::bookDefaults({}).value("paragraph_indent").toInt() == -1,
             "Paragraph indentation no longer defaults to Publisher");
     for (int percent : { -1, 0, 100, 300 }) {
@@ -599,7 +599,8 @@ int main()
     const auto indentEveryParagraph =
             appearance::bookDefaults({ { "paragraph_indent_skip_opening", false } });
     require(openingDefault.value("paragraph_indent_skip_opening") == QJsonValue(true)
-                    && indentEveryParagraph.value("paragraph_indent_skip_opening") == QJsonValue(false)
+                    && indentEveryParagraph.value("paragraph_indent_skip_opening")
+                            == QJsonValue(false)
                     && !appearance::same(openingDefault, indentEveryParagraph),
             "The opening indent choice did not change the default layout identity");
     require(appearance::bookDefaults({}).value("paragraph_spacing").toInt() == -1,
@@ -740,6 +741,13 @@ int main()
                     && preservedLightWeights.value("normalize_text_colors").toBool()
                     && appearance::normalizationPreset(preservedLightWeights) == "custom",
             "An old Full selection enabled the new light weight rule");
+    auto fullBeforeBlankPages = full;
+    fullBeforeBlankPages.remove("normalize_blank_pages");
+    const auto preservedBlankPages = appearance::cleanPreferences(fullBeforeBlankPages);
+    require(!preservedBlankPages.value("normalize_blank_pages").toBool()
+                    && preservedBlankPages.value("normalize_light_weights").toBool()
+                    && appearance::normalizationPreset(preservedBlankPages) == "custom",
+            "An old Full selection enabled the new blank page rule");
     for (bool enabled : { false, true }) {
         const auto migrated = appearance::cleanPreferences({ { "avoid_wasteful_styling", enabled },
                                                              { "beautifier_spacing", true },

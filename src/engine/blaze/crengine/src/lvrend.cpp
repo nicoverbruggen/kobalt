@@ -5500,6 +5500,22 @@ int measureBorder(ldomNode *enode,int border) {
             return 0;
 }
 
+// Blaze: RN_LINE_VISIBLE_SPACE when a padding line of `enode` is painted:
+// the box has a background or a border on any side. A side border paints
+// the padding lines too. A background or border of an ancestor is not
+// checked.
+static int koblazeVisiblePadding( ldomNode * enode )
+{
+    css_style_ref_t style = enode->getStyle();
+    const bool background = ( style->background_color.type == css_val_color
+                              && !IS_COLOR_FULLY_TRANSPARENT(style->background_color.value) )
+                            || !style->background_image.empty();
+    bool border = false;
+    for ( int side = 0; side < 4 && !border; side++ )
+        border = measureBorder(enode, side) > 0;
+    return background || border ? RN_LINE_VISIBLE_SPACE : 0;
+}
+
 // Only used by renderBlockElementLegacy()
 //calculate total margin+padding before node,if >0 don't do compulsory page split
 int pagebreakhelper(ldomNode *enode,int width)
@@ -6842,6 +6858,9 @@ public:
         flags |= line_dir_flag;
         // Blaze: page spacing treats padding and margin lines as whitespace.
         if (is_padding) flags |= RN_LINE_WHITESPACE;
+        // Blaze: see RN_LINE_VISIBLE_SPACE.
+        if (is_padding && !isVertical() && (hasFloatRunningAtY(c_y, height) || hasCarriedInitialLetterAtY(c_y)))
+            flags |= RN_LINE_VISIBLE_SPACE;
         context.AddLine( flowPos(), flowPos() + height, flags );
         advanceFlowPos( height );
         last_split_after_flag = RN_GET_SPLIT_AFTER(flags);
@@ -7246,6 +7265,7 @@ public:
                 if ( !isVertical() && (hasFloatRunningAtY(c_y, margin) || hasCarriedInitialLetterAtY(c_y)) ) {
                     // Don't discard margin, or we would discard some part of a float
                     flags &= ~RN_SPLIT_DISCARD_AT_START;
+                    flags |= RN_LINE_VISIBLE_SPACE; // Blaze: see RN_LINE_VISIBLE_SPACE
                 }
                 if ( !isVertical() && (hasFloatRunningAtY(c_y) || hasCarriedInitialLetterAtY(c_y)) ) {
                     // Avoid a split
@@ -9677,7 +9697,7 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
 
                 if (padding_top>0) {
                     // This may push accumulated vertical margin
-                    flow->addContentLine(padding_top, RN_SPLIT_AFTER_AVOID, 0, true);
+                    flow->addContentLine(padding_top, RN_SPLIT_AFTER_AVOID | koblazeVisiblePadding(enode), 0, true);
                 }
 
                 // Enter footnote body only after padding, to get rid of it
@@ -9915,7 +9935,7 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
                 if (padding_bottom>0) {
                     // We may push any inner vertical margin: gather how much we moved
                     int c_y = flow->getCurrentAbsoluteY();
-                    flow->addContentLine(padding_bottom, RN_SPLIT_BEFORE_AVOID, 0, true);
+                    flow->addContentLine(padding_bottom, RN_SPLIT_BEFORE_AVOID | koblazeVisiblePadding(enode), 0, true);
                     int padding_bottom_with_inner_pushed_vm = flow->getCurrentAbsoluteY() - c_y;
                     if (h <= 0) {
                         // Empty block: any pushed vertical margin can be put outside this block
@@ -10323,7 +10343,7 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
 
                 if (padding_top>0) {
                     // This may add accumulated margin
-                    flow->addContentLine(padding_top, RN_SPLIT_AFTER_AVOID, 0, true);
+                    flow->addContentLine(padding_top, RN_SPLIT_AFTER_AVOID | koblazeVisiblePadding(enode), 0, true);
                 }
 
                 // Enter footnote body after padding, to get rid of it
@@ -10525,7 +10545,7 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
                 }
 
                 if (padding_bottom>0) {
-                    flow->addContentLine(padding_bottom, RN_SPLIT_BEFORE_AVOID, 0, true);
+                    flow->addContentLine(padding_bottom, RN_SPLIT_BEFORE_AVOID | koblazeVisiblePadding(enode), 0, true);
                 }
 
                 // We need to forward our overflow for it to be carried

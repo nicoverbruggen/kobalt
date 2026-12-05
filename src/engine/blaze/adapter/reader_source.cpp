@@ -860,6 +860,11 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     // page before the chapter. Leave such pages out.
     engine_->getDocument()->setKoblazeDropEmptyPages(true);
 #endif
+#ifdef KOBLAZE_DROP_BLANK_PAGES
+    // CSS keeps a page that shows only a margin or padding. The book
+    // normalization rule leaves it out.
+    engine_->getDocument()->setKoblazeDropBlankPages(normalizeBlankPages_);
+#endif
     applyStyleSheet();
     if (shapingOverride_ < 0) {
         // This optional parsed-cache property avoids walking text on a cache hit.

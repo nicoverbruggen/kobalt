@@ -822,6 +822,15 @@ public:
 #endif // USE_LEGACY_PAGESPLITTER
 
 #ifndef USE_LEGACY_PAGESPLITTER
+
+// Blaze: a line that shows something on its page: a line with height that
+// is not a margin or padding line, or one with RN_LINE_VISIBLE_SPACE.
+static inline bool koblazeShowsContent( const LVRendLineInfo * line )
+{
+    if ( line->getEnd() <= line->getStart() )
+        return false;
+    return !(line->flags & RN_LINE_WHITESPACE) || (line->flags & RN_LINE_VISIBLE_SPACE);
+}
 struct PageSplitState2 {
 public:
     LVRendPageList * page_list;
@@ -835,6 +844,11 @@ public:
     int cur_page_bottom;
     int cur_page_footnotes_h;
     int cur_page_nb_lines;
+    int cur_page_nb_content_lines; // Blaze: see flushCurrentPage()
+    int first_skipped_top; // Blaze: the first page left out, see splitToPages()
+    int first_skipped_bottom;
+    bool left_out_page; // Blaze: the last flushCurrentPage() left out a page
+    bool drop_blank_pages; // Blaze: see ldomDocument::setKoblazeDropBlankPages()
     int cur_page_nb_lines_rtl;
     int cur_page_nb_footnotes_lines;
     int cur_page_nb_footnotes_lines_rtl;
@@ -868,6 +882,9 @@ public:
         footnote_margin = FOOTNOTE_MARGIN_REM * doc_font_size;
         nb_lines = lines.length();
         prev_page_flow = 0;
+        first_skipped_top = first_skipped_bottom = -1;
+        left_out_page = false;
+        drop_blank_pages = false;
         // With FB2 books with a cover, a first page has already been added
         // by ldomDocument::render(), and the first content line's y is not 0
         resetCurPageData(nb_lines ? lines[0]->getStart() : 0);
@@ -878,6 +895,7 @@ public:
         cur_page_bottom = page_top;
         cur_page_footnotes_h = 0;
         cur_page_nb_lines = 0;
+        cur_page_nb_content_lines = 0;
         cur_page_nb_lines_rtl = 0;
         cur_page_nb_footnotes_lines = 0;
         cur_page_nb_footnotes_lines_rtl = 0;
@@ -891,8 +909,10 @@ public:
         return css_wm_is_vertical(wm) ? stride_vertical : stride_horizontal;
     }
 
-    inline void accountLine(bool is_rtl=false) {
+    inline void accountLine(bool is_rtl=false, bool content=true) {
         cur_page_nb_lines++;
+        if ( content )
+            cur_page_nb_content_lines++;
         if ( is_rtl)
             cur_page_nb_lines_rtl++;
     }
@@ -922,7 +942,24 @@ public:
     }
 
     void flushCurrentPage(bool push_delayed=true) {
-        if ( cur_page_nb_lines > 0 || cur_page_nb_footnotes_lines > 0 ) {
+        left_out_page = false;
+        // Blaze: a page with only margin and padding lines would show blank.
+        // It happens when a margin or a bottom padding does not fit at the
+        // bottom of a page and the next line does not fit after it on a new
+        // page. CSS keeps such a page; when the host asks, leave it out: the
+        // next page starts where it ends. It does not depend on the pages
+        // before it, so that a spine item or a slice laid out alone has the
+        // pages it has in the whole book.
+        if ( drop_blank_pages && cur_page_nb_lines > 0 && cur_page_nb_content_lines == 0
+                && cur_page_nb_footnotes_lines == 0 ) {
+            if ( first_skipped_top < 0 ) {
+                first_skipped_top = cur_page_top;
+                first_skipped_bottom = cur_page_bottom;
+            }
+            left_out_page = true;
+            resetCurPageData(cur_page_bottom);
+        }
+        else if ( cur_page_nb_lines > 0 || cur_page_nb_footnotes_lines > 0 ) {
             #ifdef DEBUG_PAGESPLIT
                 printf("PS: ========= ADDING PAGE %d: %d > %d h=%d",
                     page_list->length(), cur_page_top, cur_page_bottom, cur_page_bottom - cur_page_top);
@@ -1092,8 +1129,9 @@ public:
                     bool protection_gap = cur_page_nb_lines > 0 &&
                         (line->flags & RN_LINE_JUSTIFIABLE_TEXT) &&
                         line->getEnd() <= getCurPageMaxBottom();
+                    int previous_count = page_list->length();
                     flushCurrentPage(false);
-                    if ( protection_gap )
+                    if ( protection_gap && page_list->length() > previous_count )
                         page_list->last()->flags |= RN_PAGE_PARAGRAPH_PROTECTION_GAP;
                     push_delayed_footnotes = true;
                 }
@@ -1115,7 +1153,7 @@ public:
                 if ( cur_page_bottom < line_bottom ) {
                     cur_page_bottom = line_bottom;
                 }
-                accountLine( line->flags & RN_LINE_IS_RTL);
+                accountLine( line->flags & RN_LINE_IS_RTL, koblazeShowsContent(line) );
             }
             else {
                 // This line does not fit on the current page.
@@ -1153,7 +1191,7 @@ public:
                     else {
                         cur_page_writing_mode = line->writing_mode;
                         cur_page_bottom = line_bottom;
-                        accountLine( line->flags & RN_LINE_IS_RTL);
+                        accountLine( line->flags & RN_LINE_IS_RTL, koblazeShowsContent(line) );
                     }
                 }
                 else {
@@ -1168,7 +1206,7 @@ public:
                     bool discarded = false;
                     while ( line_bottom > getCurPageMaxBottom() ) {
                         cur_page_bottom = getCurPageMaxBottom();
-                        accountLine( line->flags & RN_LINE_IS_RTL);
+                        accountLine( line->flags & RN_LINE_IS_RTL, koblazeShowsContent(line) );
                         // Don't push any delayed footnote, so get the most
                         // of space for these lines
                         flushCurrentPage(false);
@@ -1186,7 +1224,7 @@ public:
                     }
                     if ( !discarded ) {
                         cur_page_bottom = line_bottom;
-                        accountLine( line->flags & RN_LINE_IS_RTL);
+                        accountLine( line->flags & RN_LINE_IS_RTL, koblazeShowsContent(line) );
                     }
                 }
             }
@@ -1414,12 +1452,23 @@ public:
                 // Blaze: a page that ends at a forced break or at the end of the flow is short on
                 // purpose. RN_PAGE_KEEP_VERTICAL_SPACING tells page spacing not to spread its lines.
                 // RN_PAGE_ENDS_AT_FORCED_BREAK, also a Blaze flag, lets the host find chapter starts.
+                // When the flush left out a blank page, the page before it ended where the page
+                // was full, and keeps its spacing.
                 if (page_list->length()) {
-                    page_list->last()->flags |= RN_PAGE_KEEP_VERTICAL_SPACING;
+                    if (!left_out_page)
+                        page_list->last()->flags |= RN_PAGE_KEEP_VERTICAL_SPACING;
                     if (force_new_page)
                         page_list->last()->flags |= RN_PAGE_ENDS_AT_FORCED_BREAK;
                 }
             }
+        }
+        // Blaze: a document of only margin and padding keeps its first page.
+        if ( page_list->length() == 0 && first_skipped_top >= 0 ) {
+            LVRendPageInfo * page = new LVRendPageInfo(first_skipped_top,
+                    first_skipped_bottom - first_skipped_top, 0);
+            page->flow = prev_page_flow;
+            page->flags |= RN_PAGE_KEEP_VERTICAL_SPACING;
+            page_list->add(page);
         }
     }
 };
@@ -1447,6 +1496,7 @@ void LVRendPageContext::split()
                       has_mixed_writing_modes,
                       vert_split_page_h > 0 ? vert_split_page_h : split_page_h,
                       page_h);
+    s.drop_blank_pages = koblaze_drop_blank_pages;
     s.splitToPages();
     // Blaze: Record spacing gaps after page breaks are final, while the source lines still exist.
     collectJustificationLines();

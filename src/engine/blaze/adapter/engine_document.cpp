@@ -813,6 +813,7 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     const auto normalization = appearance::normalizationSettings(saved);
     normalizeTextColors_ = normalization.value("normalize_text_colors").toBool();
     normalizeLightWeights_ = normalization.value("normalize_light_weights").toBool();
+    normalizeBlankPages_ = normalization.value("normalize_blank_pages").toBool();
     normalizePageMargins_ = normalization.value("normalize_page_margins").toBool();
     reduceChapterSpacing_ = normalization.value("reduce_chapter_spacing").toBool();
     verticalSpacing_ = appearance::verticalSpacingMode(saved.value("vertical_justification"));
@@ -1275,6 +1276,8 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
             settings.value("normalize_text_colors").toBool(normalizeTextColors_);
     const bool normalizeLightWeights =
             settings.value("normalize_light_weights").toBool(normalizeLightWeights_);
+    const bool normalizeBlankPages =
+            settings.value("normalize_blank_pages").toBool(normalizeBlankPages_);
     const bool normalizePageMargins =
             settings.value("normalize_page_margins").toBool(normalizePageMargins_);
     const bool reduceChapterSpacing =
@@ -1347,9 +1350,10 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     const bool thicknessChanged = weight != weight_;
     const bool styled = normalizeTextColors != normalizeTextColors_
             || normalizeLightWeights != normalizeLightWeights_
-            || inpageFootnotes != inpageFootnotes_ || beautifierInitials != beautifierInitials_
-            || beautifierSpacing != beautifierSpacing_ || beautifierIndent != beautifierIndent_
-            || fallbackFaces != fallbackFaces_ || normalizePageMargins != normalizePageMargins_
+            || normalizeBlankPages != normalizeBlankPages_ || inpageFootnotes != inpageFootnotes_
+            || beautifierInitials != beautifierInitials_ || beautifierSpacing != beautifierSpacing_
+            || beautifierIndent != beautifierIndent_ || fallbackFaces != fallbackFaces_
+            || normalizePageMargins != normalizePageMargins_
             || reduceChapterSpacing != reduceChapterSpacing_ || wordSpacing != wordSpacing_
             || tracking != justificationTracking_ || hanging != hangingPunctuation_
             || widowsOrphans != widowsOrphans_ || bionicChanged || axisChanged || opticalChanged
@@ -1422,6 +1426,10 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     bionic_ = bionic;
     darkMode_ = dark;
     normalizeLightWeights_ = normalizeLightWeights;
+    normalizeBlankPages_ = normalizeBlankPages;
+#ifdef KOBLAZE_DROP_BLANK_PAGES
+    document->setKoblazeDropBlankPages(normalizeBlankPages_);
+#endif
     activateFontParameters();
     hideNonlinearFragments_ = hideNonlinear;
     normalizeTextColors_ = normalizeTextColors;
@@ -2830,6 +2838,7 @@ QJsonObject EngineDocument::settingsState() const
               { "normalize_page_margins", normalizePageMargins_ },
               { "normalize_text_colors", normalizeTextColors_ },
               { "normalize_light_weights", normalizeLightWeights_ },
+              { "normalize_blank_pages", normalizeBlankPages_ },
               { "reduce_chapter_spacing", reduceChapterSpacing_ },
               { "vertical_justification", verticalSpacing_ },
               { "vertical_spacing_scope", verticalSpacingScope_ },

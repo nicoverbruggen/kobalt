@@ -144,6 +144,10 @@ void koblazeForgetDocumentFontData();
 /// ldomDocument::setKoblazeDropEmptyPages() leaves out pages without height.
 #define KOBLAZE_DROP_EMPTY_PAGES 1
 
+/// ldomDocument::setKoblazeDropBlankPages() leaves out pages that would show
+/// only margins or padding.
+#define KOBLAZE_DROP_BLANK_PAGES 1
+
 /// ldomDocument::koblazeSaveLayout() and koblazeRestoreLayout() keep the
 /// layout of a document aside while another layout is tried, for example
 /// the next slice, and bring it back when that layout is stopped.

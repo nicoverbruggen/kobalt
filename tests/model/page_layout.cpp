@@ -408,6 +408,75 @@ void pageExcerptsKeepTheirLastLine()
     require(expected == 121, "Page excerpts left out the last line of a page");
 }
 
+// A margin or padding that does not fit at the bottom of a page makes a page
+// of its own. Here a keep-together group is taller than a page, so its lines
+// are placed one by one: the margin after the first paragraph, and the bottom
+// padding of a box, each fill a new page alone. CSS keeps such a page, and so
+// does the default. The book normalization rule leaves it out.
+void noBlankPagesFromWhitespace()
+{
+    const QJsonObject skip{ { "normalize_blank_pages", true } };
+    {
+        kobalt::EngineDocument doc(kobalt::test::readerFonts());
+        open(doc, "<p class='kicker'>Kicker</p><h1>Title</h1><p>Text after the title.</p>",
+             ".kicker{margin-bottom:270px}h1{page-break-before:avoid;font-size:2em}", {},
+             QSize(600, 300));
+        const auto blankPages = [&doc] {
+            int blank = 0;
+            for (int page = 0; page < doc.pages(); ++page)
+                blank += ink(doc.image(page)).isEmpty();
+            return blank;
+        };
+        const int pages = doc.pages();
+        require(blankPages() > 0,
+                "Without the normalization rule, a page of only a margin went missing");
+        // Turning the rule on and off lays the open book out again.
+        require(doc.applyAppearance(kobalt::appearance::Patch(skip)) && doc.pages() < pages
+                        && blankPages() == 0,
+                "Turning on the normalization rule kept the page of only a margin");
+        require(doc.applyAppearance(kobalt::appearance::Patch(
+                        QJsonObject{ { "normalize_blank_pages", false } }))
+                        && doc.pages() == pages && blankPages() > 0,
+                "Turning off the normalization rule did not bring back the page");
+    }
+    const auto check = [&skip](const QByteArray &body, const QByteArray &css, const char *what) {
+        kobalt::EngineDocument doc(kobalt::test::readerFonts());
+        open(doc, body, css, skip, QSize(600, 300));
+        require(doc.pages() >= 2, "The whitespace fixture did not span pages");
+        for (int page = 0; page < doc.pages(); ++page) {
+            const bool blank = ink(doc.image(page)).isEmpty();
+            const int found = doc.pagesOf({ doc.pageStart(page) }).value(0, -2);
+            if (blank || found != page)
+                std::printf("%s: page %d of %d blank %d, its start resolves to page %d\n", what,
+                            page + 1, doc.pages(), blank, found + 1);
+            require(!blank && found == page, what);
+        }
+    };
+    check("<p class='kicker'>Kicker</p><h1>Title</h1><p>Text after the title.</p>",
+          ".kicker{margin-bottom:270px}h1{page-break-before:avoid;font-size:2em}",
+          "A margin before a heading made a blank page");
+    check("<div class='box'><p>First line.</p><p class='last'>Last line.</p></div><p>After.</p>",
+          ".box{padding-bottom:270px}.last{page-break-after:avoid}",
+          "Bottom padding made a blank page");
+
+    // Padding that a border or a background paints is not blank: its page stays.
+    const auto pages = [&skip](const QByteArray &css) {
+        kobalt::EngineDocument doc(kobalt::test::readerFonts());
+        open(doc,
+             "<div class='box'><p>First line.</p><p class='last'>Last line.</p></div><p>After.</p>",
+             ".last{page-break-after:avoid}" + css, skip, QSize(600, 300));
+        return doc.pages();
+    };
+    const int blank = pages(".box{padding-bottom:270px}");
+    require(pages(".box{padding-bottom:270px;background:#ccc}") > blank,
+            "Padding painted by a background lost its page");
+    require(pages(".box{padding-bottom:270px;border-left:2px solid}") > blank,
+            "Padding painted by a side border lost its page");
+    kobalt::EngineDocument space(kobalt::test::readerFonts());
+    open(space, "<div style='padding-bottom:3em'></div>", {}, {}, QSize(600, 300));
+    require(space.pages() == 1, "A document of only padding lost its page");
+}
+
 // Line spacing can make a line taller than the page, for example 300% at
 // the largest text size on a phone in landscape. The line must still fit
 // on one page with its text whole, not be cut across two pages.
@@ -491,6 +560,7 @@ void noLineOfOnlyASpace()
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    noBlankPagesFromWhitespace();
     tallLinesFitOnAPage();
     noLineOfOnlyASpace();
     pageExcerptsKeepTheirLastLine();

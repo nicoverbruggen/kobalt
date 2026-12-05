@@ -5920,6 +5920,7 @@ bool ldomDocument::partialRender( ldomNode * node ) {
     _renderedBlockCache.reduceSize(1); // Reduce size to save some checking and trashing time
     LVRendPageList newpages;
     LVRendPageContext context( &newpages, _page_height, _def_font->getSize() );
+    context.koblazeDropBlankPages( _koblazeDropBlankPages );
     renderBlockElement( context, node, 0, base_y, _page_width, _partial_rerendering_usable_left_overflow, _partial_rerendering_usable_right_overflow);
     _renderedBlockCache.restoreSize(); // Restore original cache size
     context.Finalize(); // build the new pages
@@ -6158,6 +6159,7 @@ bool ldomDocument::render( LVRendPageList * pages, LVDocViewCallback * callback,
         int numFinalBlocks = calcFinalBlocks();
         CRLog::info("Final block count: %d", numFinalBlocks);
         context.setCallback(callback, numFinalBlocks);
+        context.koblazeDropBlankPages( _koblazeDropBlankPages );
         //updateStyles();
         CRLog::trace("rendering...");
         _koblazeSpineItemChars = 0;
@@ -20396,6 +20398,8 @@ void ldomDocument::updateRenderContext()
     lUInt32 stylesheetHash = (((_ua_stylesheet.getHash() * 31) + calcHash(_def_style))*31 + calcHash(_def_font))*31 + getFontFamilyFontsHash();
     // Blaze: prefix weights change advances and pagination even though CSS is unchanged.
     stylesheetHash = stylesheetHash * 31 + getProps()->getIntDef("kobalt.bionic.mode", 0);
+    // Blaze: leaving out blank pages changes pagination, not CSS.
+    stylesheetHash = stylesheetHash * 31 + ( _koblazeDropBlankPages ? 1 : 0 );
     // Blaze: paragraphs keep the side allowances they were laid out with.
     stylesheetHash = (stylesheetHash * 31 + _render_usable_left_overflow) * 31 + _render_usable_right_overflow;
     //calcStyleHash( getRootNode(), styleHash );
@@ -20430,6 +20434,8 @@ bool ldomDocument::checkRenderContext()
     lUInt32 stylesheetHash = (((_ua_stylesheet.getHash() * 31) + calcHash(_def_style))*31 + calcHash(_def_font))*31 + getFontFamilyFontsHash();
     // Blaze: prefix weights change advances and pagination even though CSS is unchanged.
     stylesheetHash = stylesheetHash * 31 + getProps()->getIntDef("kobalt.bionic.mode", 0);
+    // Blaze: leaving out blank pages changes pagination, not CSS.
+    stylesheetHash = stylesheetHash * 31 + ( _koblazeDropBlankPages ? 1 : 0 );
     // Blaze: paragraphs keep the side allowances they were laid out with.
     stylesheetHash = (stylesheetHash * 31 + _render_usable_left_overflow) * 31 + _render_usable_right_overflow;
     //calcStyleHash( getRootNode(), styleHash );

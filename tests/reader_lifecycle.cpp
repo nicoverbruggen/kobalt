@@ -10476,10 +10476,16 @@ private slots:
         ReaderFixture host(paths, testFonts, testPlaceholder);
         CloseHost cleanup{ host };
         QSignalSpy opened(&host, &ReaderFixture::opened);
+        // Look when the window is made. A small book can settle in the same
+        // event batch, so a look after the wait can already see a panel.
+        bool builtWithWindow = true;
+        connect(&host, &ReaderFixture::opened, &host, [&] {
+            builtWithWindow = host.window()->findChild<QWidget *>("textSize")
+                    || host.window()->findChild<QWidget *>("settingsPanel");
+        });
         host.open(textBook, nativeSize);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
-        QVERIFY(!host.window()->findChild<QWidget *>("textSize"));
-        QVERIFY(!host.window()->findChild<QWidget *>("settingsPanel"));
+        QVERIFY(!builtWithWindow);
         QTRY_VERIFY_WITH_TIMEOUT(host.window()->findChild<QWidget *>("textSize"), 15000);
         // One panel per quiet moment: Settings comes later.
         QVERIFY(!host.window()->findChild<QWidget *>("settingsPanel"));

@@ -33,7 +33,9 @@ set(layout_policy "849b421de582bf6b89f84263eab8e27dabd97cc0a8cfc807504f170a6ac35
 # Version 28: keep full-size metrics for uncased letters in synthetic small caps.
 # Version 29: repaginate chapter slices whose start or end differed from the whole book: after an empty
 # block or a tall heading, at the end of a table row, or in a block kept with the next.
-set(rendering_version 29)
+# Version 30: a line taller than the page loses leading to fit, and a space after an emergency
+# line break stays on the line before.
+set(rendering_version 30)
 file(GLOB cache_patterns CONFIGURE_DEPENDS
     "${KOBALT_ROOT}/assets/hyph/*.pattern" "${KOBALT_ROOT}/assets/hyph/*.khg")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${cache_patterns})

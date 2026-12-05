@@ -5281,6 +5281,49 @@ void addLineHorizontal( LVFormatter* fmt, int start, int end, int x, src_text_fr
         // Blaze: extracted vertical frmline dimensions fixup to lvtextfm_vert.cpp.
         applyVerticalFrmlineDimensions(fmt, frmline);
 
+        // Blaze: line spacing can make a line of text taller than a page,
+        // for example 300% at a large text size on a short page. The page
+        // splitter then cuts it across two pages. Take the excess out of
+        // the space above and below the text, so that the line fits on a
+        // page while its text keeps its size. Lines with images or inline
+        // boxes keep their height.
+        if ( !css_wm_is_vertical(fmt->m_writing_mode) && fmt->m_pbuffer->page_height > 0
+                && frmline->height > fmt->m_pbuffer->page_height ) {
+            int ink_top = frmline->height;
+            int ink_bottom = 0;
+            bool text_only = true;
+            for ( int i=0; i<frmline->word_count && text_only; i++ ) {
+                const formatted_word_t * word = &frmline->words[i];
+                if ( word->flags & (LTEXT_WORD_IS_IMAGE | LTEXT_WORD_IS_INLINE_BOX) ) {
+                    text_only = false;
+                    break;
+                }
+                if ( word->flags & LTEXT_WORD_IS_PAD )
+                    continue;
+                LVFont * font = (LVFont *)fmt->m_pbuffer->srctext[word->src_text_index].t.font;
+                if ( !font ) {
+                    text_only = false;
+                    break;
+                }
+                int top = frmline->baseline + word->y - font->getBaseline();
+                if ( top < ink_top )
+                    ink_top = top;
+                if ( top + font->getHeight() > ink_bottom )
+                    ink_bottom = top + font->getHeight();
+            }
+            if ( text_only && ink_top < ink_bottom ) {
+                int excess = frmline->height - fmt->m_pbuffer->page_height;
+                int above = ink_top > 0 ? ink_top : 0;
+                int below = frmline->height - ink_bottom > 0 ? frmline->height - ink_bottom : 0;
+                int cut_above = (excess + 1) / 2 < above ? (excess + 1) / 2 : above;
+                int cut_below = excess - cut_above < below ? excess - cut_above : below;
+                if ( cut_above + cut_below < excess )
+                    cut_above = excess - cut_below < above ? excess - cut_below : above;
+                frmline->baseline -= cut_above;
+                frmline->height -= cut_above + cut_below;
+            }
+        }
+
         // Get ready for next line
         fmt->m_line_advance += frmline->height;
         fmt->m_pbuffer->height = fmt->m_line_advance;
@@ -5974,6 +6017,18 @@ void processParagraphHorizontal( LVFormatter* fmt, int start, int end, bool isLa
                             ++boundary;
                     }
                     wrapPos = boundary - 1;
+                    // Blaze: a space that may end a line goes with the line
+                    // before it, as at a normal wrap. Left for the next line,
+                    // it can make a line of its own when not even the letter
+                    // after it fits: a line that shows nothing. Spaces that
+                    // are kept as written (pre, pre-wrap) or that should not
+                    // break (nowrap) stay where they are.
+                    while ( wrapPos + 1 < fmt->m_length
+                            && (fmt->m_flags[wrapPos + 1] & LCHAR_IS_SPACE)
+                            && (fmt->m_flags[wrapPos + 1] & LCHAR_ALLOW_WRAP_AFTER)
+                            && !(fmt->m_flags[wrapPos + 1] & LCHAR_DEPRECATED_WRAP_AFTER)
+                            && !(fmt->m_srcs[wrapPos + 1]->flags & LTEXT_FLAG_PREFORMATTED) )
+                        wrapPos++;
                 }
                 #if (USE_LIBUNIBREAK!=1)
                 if ( wrapPos <= upSkipPos ) {

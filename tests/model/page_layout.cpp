@@ -1,4 +1,5 @@
 #include "engine/blaze/adapter/engine_document.h"
+#include "reading/appearance_settings.h"
 
 #include "check.h"
 #include "epub_fixture.h"
@@ -407,11 +408,91 @@ void pageExcerptsKeepTheirLastLine()
     require(expected == 121, "Page excerpts left out the last line of a page");
 }
 
+// Line spacing can make a line taller than the page, for example 300% at
+// the largest text size on a phone in landscape. The line must still fit
+// on one page with its text whole, not be cut across two pages.
+void tallLinesFitOnAPage()
+{
+    kobalt::EngineDocument doc(kobalt::test::readerFonts());
+    open(doc, "<p>One two three four five six seven eight nine ten.</p>", "p{font-size:1.5em}",
+         QJsonObject{ { "line_spacing", 300 },
+                      { "line_spacing_version", 1 },
+                      { "top_margin_pixels", 10 },
+                      { "bottom_margin_pixels", 10 } },
+         QSize(300, 120));
+    require(doc.pages() >= 2, "The tall-line fixture did not span pages");
+    for (int page = 0; page < doc.pages(); ++page) {
+        const auto image = doc.image(page);
+        const auto bounds = ink(image);
+        const int found = doc.pagesOf({ doc.pageStart(page) }).value(0, -2);
+        // A cut line touches the edge of the text area, inside the margins.
+        const bool cut =
+                bounds.isEmpty() || bounds.top() <= 10 || bounds.bottom() >= image.height() - 11;
+        if (cut || found != page)
+            std::printf("tall line: page %d of %d ink %d..%d of %d, start resolves to page %d\n",
+                        page + 1, doc.pages(), bounds.top(), bounds.bottom(), image.height(),
+                        found + 1);
+        require(!cut && found == page, "A line taller than the page was cut across pages");
+    }
+
+    // The marker of a list item is formatted on its own. It must stay on
+    // the baseline of the item's first line.
+    kobalt::EngineDocument list(kobalt::test::readerFonts());
+    open(list, "<ol><li>One two three four five</li></ol>",
+         "ol{margin:0 0 0 80px;padding:0}li{font-size:1.5em}",
+         QJsonObject{ { "line_spacing", 300 },
+                      { "line_spacing_version", 1 },
+                      { "top_margin_pixels", 10 },
+                      { "bottom_margin_pixels", 10 } },
+         QSize(300, 120));
+    const auto image = list.image(0);
+    const auto all = ink(image);
+    require(!all.isEmpty(), "The list item has no ink");
+    // The marker is the first group of columns with ink, before a gap.
+    int markerEnd = all.left();
+    for (int gap = 0; markerEnd <= all.right() && gap < 8; ++markerEnd) {
+        bool column = false;
+        for (int y = 0; y < image.height() && !column; ++y)
+            column = image.pixelColor(markerEnd, y).red() < 80;
+        gap = column ? 0 : gap + 1;
+    }
+    const auto marker = ink(image.copy(0, 0, markerEnd - 8, image.height()));
+    const auto text = ink(image.copy(markerEnd, 0, image.width() - markerEnd, image.height()));
+    std::printf("list marker ink %d..%d, text ink %d..%d\n", marker.top(), marker.bottom(),
+                text.top(), text.bottom());
+    require(!marker.isEmpty() && !text.isEmpty() && qAbs(marker.bottom() - text.bottom()) <= 2,
+            "A list marker left the baseline of a tall first line");
+}
+
+// In a box narrower than one letter, every letter gets a line of its own.
+// The space between two words must not get one too: a line of only a space
+// shows blank and has no position of its own.
+void noLineOfOnlyASpace()
+{
+    kobalt::EngineDocument doc(kobalt::test::readerFonts());
+    open(doc, "<div class='narrow'><h1>Type Tester</h1></div>",
+         ".narrow{font-size:3.75em;padding:0 1.5em}"
+         "h1{font-size:2.7em;font-weight:bold;line-height:1.02;margin:0}",
+         {}, QSize(504, 752));
+    require(doc.pages() >= 4, "The narrow fixture did not put letters on pages of their own");
+    for (int page = 0; page < doc.pages(); ++page) {
+        const bool blank = ink(doc.image(page)).isEmpty();
+        const auto start = doc.pageStart(page);
+        const int found = doc.pagesOf({ start }).value(0, -2);
+        if (blank || found != page)
+            std::printf("narrow box: page %d of %d blank %d, start '%s' resolves to page %d\n",
+                        page + 1, doc.pages(), blank, qPrintable(start), found + 1);
+        require(!blank && found == page, "A space at a forced line break got a page of its own");
+    }
+}
+
 } // namespace
 
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    tallLinesFitOnAPage();
+    noLineOfOnlyASpace();
     pageExcerptsKeepTheirLastLine();
     inlineBoxAcrossPages();
     inlineVerseBreaks();

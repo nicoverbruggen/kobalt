@@ -10962,7 +10962,13 @@ void DrawDocument( LVDrawBuf & drawbuf, ldomNode * enode, int x0, int y0, int dx
                         else
                             shift_x += list_marker_width;
                     }
-                    txform->Format( (lUInt16)list_marker_width, (lUInt16)page_height, direction, marker_writing_mode );
+                    // Blaze: format a horizontal marker with the page height of the text,
+                    // as its list item: a line taller than that page loses some of its
+                    // leading, and the marker must lose the same to stay on its baseline.
+                    const int marker_page_height = css_wm_is_vertical(marker_writing_mode)
+                            ? page_height : enode->getDocument()->getPageHeight();
+                    txform->Format( (lUInt16)list_marker_width, (lUInt16)marker_page_height,
+                                    direction, marker_writing_mode );
                     if ( is_rtl ) {
                         // Draw it starting after 'width'
                         txform->Draw( &drawbuf, doc_x+x0 + width + shift_x, doc_y+y0 + padding_top );
@@ -11161,7 +11167,13 @@ void DrawDocument( LVDrawBuf & drawbuf, ldomNode * enode, int x0, int y0, int dx
                     // Better to draw it, even if it slightly overflows, or we might lose some
                     // list item number for no real reason
                     // Draw it ouside our box, as per-CSS-specs, possibly shifted by shift_x:
-                    txform->Format( (lUInt16)list_marker_width, (lUInt16)page_height, direction, marker_writing_mode );
+                    // Blaze: format a horizontal marker with the page height of the text,
+                    // as its list item: a line taller than that page loses some of its
+                    // leading, and the marker must lose the same to stay on its baseline.
+                    const int marker_page_height = css_wm_is_vertical(marker_writing_mode)
+                            ? page_height : enode->getDocument()->getPageHeight();
+                    txform->Format( (lUInt16)list_marker_width, (lUInt16)marker_page_height,
+                                    direction, marker_writing_mode );
                     if ( is_rtl ) {
                         // Draw it starting after 'width'
                         txform->Draw( &drawbuf, doc_x+x0 + width + shift_x, doc_y+y0 + padding_top, NULL, NULL );

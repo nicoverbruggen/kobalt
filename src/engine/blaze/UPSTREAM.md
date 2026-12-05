@@ -550,6 +550,30 @@ Reproduced in Blaze with a [synthetic EPUB](../../../tests/model/advanced_text.c
 
 **Upstream:** the same fallback is present at `a459d926` by source inspection.
 
+### A line of text taller than the page is cut across two pages
+
+**Summary:** line spacing can make a line of text taller than the page, and the page splitter then cuts it in two.
+
+At 300% line spacing and a large text size on a short page, the height of a line, with its leading, is more than the page height. The page splitter slices such a line: the top of its text ends one page and the bottom starts the next. Blaze takes the excess out of the leading above and below the text when a line is finished, half from each side and never more than the leading, so the line fits on one page and its text keeps its size. Lines with images or inline boxes keep their height. An outside list marker is formatted with the page height of the text too, not the screen height, so that it loses the same leading and stays on the baseline of its item. Pages whose lines fit stay the same. Rendering policy version 30 repaginates cached layouts.
+
+Found by reading: the recorded revision computes the line height the same way and slices lines taller than a page in `addLinesToPage`. Reproduced in Blaze with 300% line spacing on a page shorter than one line ([page layout test](../../../tests/model/page_layout.cpp)).
+
+**Code:** `addLineHorizontal` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp), and the list marker in `DrawDocument` in [lvrend.cpp](crengine/src/lvrend.cpp).
+
+**Upstream:** present in the recorded revision.
+
+### A space can get a line of its own after an emergency line break
+
+**Summary:** when a line is narrower than one letter, the space between two words can get a line, and a page, of its own.
+
+When no break opportunity fits on a line and not even its first letter fits, the formatter breaks after that letter. A space right after it starts the next line. If the letter after the space does not fit beside it either, the space is the whole line: the line shows nothing, and at a large text size it fills a page that has no position of its own. Blaze puts a collapsible space that allows a break after it on the line before, as a break at that space would, so it is not drawn at the start of a line. Spaces kept as written (`pre`, `pre-wrap`) and spaces in `nowrap` text stay where they are. Lines that break at a normal break opportunity are not affected. Rendering policy version 30 repaginates cached layouts.
+
+Found by reading: the emergency break in `processParagraphHorizontal` is the same in the recorded revision. Reproduced in Blaze with a bold heading at a large text size in a box with side padding, so that a line is narrower than one letter ([page layout test](../../../tests/model/page_layout.cpp)).
+
+**Code:** `processParagraphHorizontal` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
+
+**Upstream:** present in the recorded revision.
+
 ### Page breaks inside a multi-page inline box
 
 **Summary:** when a table or poem uses `display: inline-block` and spans pages, its first lines on the next page can also appear at the bottom of the previous page.

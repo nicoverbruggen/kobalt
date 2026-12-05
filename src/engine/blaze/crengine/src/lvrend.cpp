@@ -7268,7 +7268,11 @@ public:
                     // hasn't been reset.
                 }
                 flags |= line_dir_flag;
-                context.AddLine( flowPos(), flowPos() + margin, flags | RN_LINE_WHITESPACE );
+                // Blaze: see ldomDocument::setKoblazeSliceStartMargin(). An
+                // empty line or a margin that may be discarded at a page
+                // break needs no choice.
+                if ( margin == 0 || (flags & RN_SPLIT_DISCARD_AT_START) || context.koblazeSliceStartMargin() )
+                    context.AddLine( flowPos(), flowPos() + margin, flags | RN_LINE_WHITESPACE );
                 // (c_x is advanced together with c_y in the moveDown(margin) below)
                 // Note: we don't use AddSpace, a margin does not have to be arbitrarily
                 // splitted, RN_SPLIT_DISCARD_AT_START ensures it does not continue

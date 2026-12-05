@@ -694,6 +694,8 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     windowFirst_ = firstSpineItem < 0 ? -1 : firstSpineItem;
     windowLast_ = firstSpineItem < 0 ? -1 : lastSpineItem;
     sliceFirst_ = sliceEnd_ = visiblePages_ = sliceForcedEnd_ = sliceExtra_ = 0;
+    sliceTop_ = sliceEndTop_ = -1;
+    sliceKeepsMargin_ = true;
     sliceHistory_.clear();
     const bool keyed =
             !cacheDirectory_.isEmpty() && !cacheFingerprint_.isEmpty() && firstSpineItem < 0;
@@ -2216,8 +2218,8 @@ bool EngineDocument::turnInWindow(int delta)
             bool moved = false;
             if (direction > 0) {
                 if (slices() && sliceEnd_ < spineItemText()) {
-                    sliceHistory_.append({ sliceFirst_, sliceForcedEnd_, sliceExtra_ });
-                    moved = layoutSlice(sliceEnd_);
+                    sliceHistory_.append({ sliceFirst_, sliceForcedEnd_, sliceExtra_, sliceTop_ });
+                    moved = layoutSlice(sliceEnd_, 0, 0, sliceEndTop_);
                 } else
                     moved = showNextUnit();
             } else if (slices() && sliceFirst_ > 0) {
@@ -2226,7 +2228,7 @@ bool EngineDocument::turnInWindow(int delta)
                 const auto slice = sliceHistory_.isEmpty()
                         ? SliceStart{ qMax(0, sliceFirst_ - sliceSize()), sliceFirst_, 0 }
                         : sliceHistory_.takeLast();
-                moved = layoutSlice(slice.first, slice.forcedEnd, slice.extra);
+                moved = layoutSlice(slice.first, slice.forcedEnd, slice.extra, slice.top);
             } else
                 moved = showPreviousUnit();
             if (!moved) {

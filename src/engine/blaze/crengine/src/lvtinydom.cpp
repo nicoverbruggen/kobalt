@@ -6163,8 +6163,13 @@ bool ldomDocument::render( LVRendPageList * pages, LVDocViewCallback * callback,
         _koblazeSpineItemChars = 0;
         _koblazeSliceHasFloats = false;
         _koblazeFirstBlock = NULL;
-        if ( _koblazeSliceFirst > 0 && _koblazeSliceLast > 0 )
+        _koblazeKeepEnd = -1;
+        _koblazeKeepNext = false;
+        _koblazeSliceHadStartMargin = false;
+        if ( _koblazeSliceFirst > 0 && _koblazeSliceLast > 0 ) {
             context.koblazeSkipLinesUntil( &_koblazeFirstBlock );
+            context.koblazeKeepSliceStartMargin( _koblazeKeepSliceStartMargin );
+        }
         try {
             renderBlockElement( context, getRootNode(), 0, y0, width, usable_left_overflow, usable_right_overflow );
             _rendered = true;
@@ -6175,6 +6180,7 @@ bool ldomDocument::render( LVRendPageList * pages, LVDocViewCallback * callback,
             gc();
             CRLog::trace("finalizing... fonts.length=%d", _fonts.length());
             context.Finalize();
+            _koblazeSliceHadStartMargin = context.koblazeHadSliceStartMargin();
             // Blaze: two forced page breaks with nothing between them give a
             // page without height: an empty page before a chapter. The first
             // page of a document never is one, so a host that loads a book in

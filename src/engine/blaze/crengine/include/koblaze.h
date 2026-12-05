@@ -157,4 +157,10 @@ void koblazeForgetDocumentFontData();
 /// of its last layout, for example for another layout slice.
 #define KOBLAZE_RELAYOUT 1
 
+/// ldomDocument::setKoblazeSliceStartMargin() and
+/// koblazeSliceHadStartMargin(): the margin between a slice's first block and
+/// the block before it, which a page break does not discard after a block
+/// that avoids a break after it.
+#define KOBLAZE_SLICE_START_MARGIN 1
+
 #endif

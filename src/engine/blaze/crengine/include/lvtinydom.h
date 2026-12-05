@@ -2809,7 +2809,15 @@ private:
     // Blaze: the first block that a slice lays out, when the slice does
     // not start at the start of the spine item.
     ldomNode * _koblazeFirstBlock = NULL;
+    // Blaze: where the last block laid out in a slice ends, and whether it
+    // avoids a page break after it. See koblazeEnterBlock().
+    int _koblazeKeepEnd = -1;
+    bool _koblazeKeepNext = false;
+    bool _koblazeSliceKeepAfter = true;
     bool _koblazeDropEmptyPages = false;
+    // Blaze: see setKoblazeSliceStartMargin().
+    bool _koblazeKeepSliceStartMargin = true;
+    bool _koblazeSliceHadStartMargin = false;
     // Blaze: the characters of text below a node, by data index, and for
     // a parent the characters before each of its children. The text of a
     // loaded document does not change, so each node is counted once.
@@ -2960,14 +2968,30 @@ public:
     /// less than `last`. The other blocks get no layout and are not drawn.
     /// The slice starts on a new page. A `last` of zero or less lays out
     /// everything, which is the default. After a change, call
-    /// forceReinitStyles() and render again.
-    void setKoblazeLayoutSlice( int first, int last ) {
+    /// forceReinitStyles() and render again. With `keepAfter`, a block
+    /// after `last` is laid out too when it is kept with the block before
+    /// it; see koblazeEnterBlock(). An exact end, such as the start of the
+    /// next slice, passes false.
+    void setKoblazeLayoutSlice( int first, int last, bool keepAfter = true ) {
         _koblazeSliceFirst = first > 0 ? first : 0;
         _koblazeSliceLast = last;
+        _koblazeSliceKeepAfter = keepAfter;
     }
     /// Blaze: leave out pages without height in the layouts that follow.
     /// See the comment in ldomDocument::render().
     void setKoblazeDropEmptyPages( bool drop ) { _koblazeDropEmptyPages = drop; }
+    /// Blaze: whether a slice that does not start at the start of its spine
+    /// item puts the margin between its first block and the block before it
+    /// at the top of its first page. After a block that avoids a page break
+    /// after it, that margin is not discarded at a page break. The whole
+    /// spine item keeps it on the page of the block before when it fits
+    /// there, and moves it to the next page otherwise. Only the layout that
+    /// made the cut knows which, so the host says. Applies to the layouts
+    /// that follow; the default keeps the margin.
+    void setKoblazeSliceStartMargin( bool keep ) { _koblazeKeepSliceStartMargin = keep; }
+    /// Blaze: true when the last layout of a slice had such a margin at the
+    /// top of its first page, kept or left out.
+    bool koblazeSliceHadStartMargin() const { return _koblazeSliceHadStartMargin; }
     /// Blaze: the characters of the spine item that was laid out last, as
     /// the slices count them. Valid after a layout.
     int getKoblazeSpineItemChars() const { return _koblazeSpineItemChars; }

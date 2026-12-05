@@ -463,6 +463,45 @@ int main(int argc, char **argv)
                            body, { { "letter.ttf", font.readAll() } }),
                 3, "A book font of ::first-letter changed the pages of chapter mode");
     }
+    // A heading keeps with the next block, here a rule without text. When a
+    // slice starts at the paragraph after the rule, the rule is laid out with
+    // the heading before the slice, as in the whole spine item. Without it,
+    // the first page of the slice started lower and repeated a line.
+    {
+        QByteArray body;
+        for (int part = 0; part < 40; ++part)
+            body += "<p>" + prose(part, 2 + part % 4) + "</p><h2>Heading</h2><hr/>";
+        requireWholeBookPages(styledBook("h2{page-break-after:avoid}", body), 1,
+                              "A rule after a heading changed the first page of a slice",
+                              { 600, 495 });
+    }
+    // The last text of a table is in its last cell, but the first cell of
+    // the row wraps lower. A slice must not start at the paragraph after the
+    // table on a page that shows the end of that cell.
+    {
+        QByteArray body;
+        for (int part = 0; part < 40; ++part)
+            body += "<p>" + prose(part, 2 + part % 4) + "</p><table><tr><td>" + prose(part + 1, 1)
+                    + "</td><td>Cell</td></tr></table>";
+        requireWholeBookPages(styledBook({}, body), 1,
+                              "A slice started on a page with the end of a table row",
+                              { 600, 200 });
+    }
+    // A heading avoids a page break after it. At these sizes the layout of
+    // a slice ends a few characters into a heading of three lines. The
+    // whole spine item moves its last two lines to the next page with the
+    // paragraph after it. Without that paragraph, the slice moved the whole
+    // heading, and the page before it lost the heading's first line.
+    {
+        QByteArray body;
+        for (int part = 0; part < 40; ++part)
+            body += "<p>" + prose(part, 2 + part % 4)
+                    + "</p><h2>A practical catalogue of the troublemakers in the ledger</h2>";
+        for (const QSize viewport : { QSize(600, 300), QSize(600, 310), QSize(500, 340) })
+            requireWholeBookPages(styledBook({}, body), 1,
+                                  "A slice that ends in a heading changed the page before it",
+                                  viewport);
+    }
     // A block without text before the first block of a slice, here a rule
     // drawn by ::before, belongs to the slice before. A slice must not
     // start on a page that shows it.

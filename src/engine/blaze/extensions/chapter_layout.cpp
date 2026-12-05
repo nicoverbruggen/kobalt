@@ -199,6 +199,10 @@ bool ldomDocument::koblazeTableEndsSliceAfter( ldomNode * node, int end )
             && end + koblazeTextLength(next) == _koblazeSliceFirst;
 }
 
+// lvrend.cpp: the page-break-after of a block, through the containers it
+// ends.
+css_page_break_t getPageBreakAfter( ldomNode * el );
+
 bool ldomDocument::koblazeEnterBlock( ldomNode * node, bool spineItem, bool container )
 {
     if ( _koblazeSliceLast <= 0 || spineItem )
@@ -222,7 +226,19 @@ bool ldomDocument::koblazeEnterBlock( ldomNode * node, bool spineItem, bool cont
     const int start = koblazeTextBefore(body, node);
     if ( node->getNodeId() == el_floatBox && node->isFloatingBox() )
         _koblazeSliceHasFloats = true;
+    // A block that avoids a page break after it keeps its last lines with
+    // the first lines of the block after it. When the slice ends in such a
+    // block, the block after it is laid out too. Without it, the page
+    // splitter keeps the lines of the block together, which can move all
+    // of them to the next page, and the pages before the end differ from
+    // the whole spine item's.
+    const bool keptWithLast = _koblazeSliceKeepAfter && start >= _koblazeSliceLast
+            && start == _koblazeKeepEnd
+            && ( _koblazeKeepNext || ( !node->getStyle().isNull()
+                                       && node->getStyle()->page_break_before == css_pb_avoid ) );
     if ( container ) {
+        if ( keptWithLast )
+            return true;
         // A container with text in the slice is entered, and its blocks are
         // placed by their source offsets. Containers outside the slice are left out as
         // a whole, with its margins and page breaks.
@@ -234,14 +250,24 @@ bool ldomDocument::koblazeEnterBlock( ldomNode * node, bool spineItem, bool cont
         // before the slice. See below.
         if ( length > 0 && _koblazeSliceFirst > 0 && start + length == _koblazeSliceFirst )
             return true;
+        // An empty container, such as a rule, that starts where the slice
+        // starts is the block before the slice too.
+        if ( length == 0 && _koblazeSliceFirst > 0 && start == _koblazeSliceFirst
+                && !_koblazeFirstBlock )
+            return true;
         if ( length > 0 && _koblazeSliceFirst > 0 && start + length < _koblazeSliceFirst
                 && koblazeTableEndsSliceAfter(node, start + length) )
             return true;
     }
     if ( container )
         return false;
-    const bool inside = length > 0 ? start >= _koblazeSliceFirst && start < _koblazeSliceLast
-                                   : koblazeEmptyBlockInSlice(start);
+    const bool inside = keptWithLast
+            || ( length > 0 ? start >= _koblazeSliceFirst && start < _koblazeSliceLast
+                            : koblazeEmptyBlockInSlice(start) );
+    if ( inside ) {
+        _koblazeKeepEnd = start + length;
+        _koblazeKeepNext = getPageBreakAfter(node) == css_pb_avoid;
+    }
     if ( inside && !_koblazeFirstBlock && _koblazeSliceFirst > 0 )
         _koblazeFirstBlock = node;
     // The space above the first block of the slice depends on the block

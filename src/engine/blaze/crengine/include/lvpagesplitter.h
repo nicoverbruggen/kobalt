@@ -420,6 +420,10 @@ class LVRendPageContext
 
     LVDocViewCallback * callback;
     ldomNode ** koblaze_started = NULL;
+    // Blaze: see koblazeSliceStartMargin().
+    bool koblaze_slice_lines = false;
+    bool koblaze_keep_start_margin = true;
+    bool koblaze_had_start_margin = false;
     int totalFinalBlocks;
     int renderedFinalBlocks;
     int lastPercent;
@@ -586,6 +590,19 @@ public:
     /// item does. What the containers of that block put above it is not a
     /// part of that page.
     void koblazeSkipLinesUntil( ldomNode ** started ) { koblaze_started = started; }
+    /// Blaze: see ldomDocument::setKoblazeSliceStartMargin().
+    void koblazeKeepSliceStartMargin( bool keep ) { koblaze_keep_start_margin = keep; }
+    bool koblazeHadSliceStartMargin() const { return koblaze_had_start_margin; }
+    /// Blaze: asked for a margin line before it is added. True when the
+    /// line is added. A margin that comes after the slice's first block
+    /// has started and before any of its lines is the margin between that
+    /// block and the block before it.
+    bool koblazeSliceStartMargin() {
+        if ( !koblaze_started || !*koblaze_started || koblaze_slice_lines )
+            return true;
+        koblaze_had_start_margin = true;
+        return koblaze_keep_start_margin;
+    }
     void setCallback(LVDocViewCallback * cb, int _totalFinalBlocks) {
         callback = cb; totalFinalBlocks=_totalFinalBlocks;
         progressTimeout.restart(RENDER_PROGRESS_INTERVAL_MILLIS);

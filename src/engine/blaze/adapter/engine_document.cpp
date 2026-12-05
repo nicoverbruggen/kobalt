@@ -1509,6 +1509,8 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
         // Slice starts belong to the old pagination. Rebuild them from the
         // chapter start before locating the reading position in the new layout.
         sliceFirst_ = sliceForcedEnd_ = sliceExtra_ = 0;
+        sliceTop_ = sliceEndTop_ = -1;
+        sliceKeepsMargin_ = true;
         sliceHistory_.clear();
         relayout();
     }

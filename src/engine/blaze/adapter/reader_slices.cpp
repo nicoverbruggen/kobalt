@@ -875,8 +875,14 @@ void EngineDocument::applySlice()
         engine_->getDocument()->setKoblazeLayoutSlice(0, 0);
         return;
     }
+    // A forced end is where the next slice starts: nothing after it is laid
+    // out.
     engine_->getDocument()->setKoblazeLayoutSlice(
-            sliceFirst_, sliceForcedEnd_ > 0 ? sliceForcedEnd_ : sliceFirst_ + sliceReach());
+            sliceFirst_, sliceForcedEnd_ > 0 ? sliceForcedEnd_ : sliceFirst_ + sliceReach(),
+            sliceForcedEnd_ <= 0);
+#  ifdef KOBLAZE_SLICE_START_MARGIN
+    engine_->getDocument()->setKoblazeSliceStartMargin(sliceKeepsMargin_);
+#  endif
 #endif
 }
 
@@ -898,6 +904,19 @@ int EngineDocument::sliceReach() const
     // twice as much more for each search that found none.
     const int size = sliceSize();
     return size + (size / 3) * (1 << qMin(sliceExtra_, 12));
+}
+
+int EngineDocument::pageTextTop(int page) const
+{
+    if (!engine_ || page < 0 || page >= pages())
+        return -1;
+    const auto pointer = engine_->getDocument()->createXPointer(
+            Utf8ToUnicode(pageStart(page).toUtf8().constData()));
+    const auto *list = engine_->getPageList();
+    const int column = engine_->firstColumn(page);
+    if (pointer.isNull() || !list || column < 0 || column >= list->length())
+        return -1;
+    return pointer.toPoint().y - (*list)[column]->start;
 }
 
 bool EngineDocument::pageStartsBlock(int page, int *before) const
@@ -1008,12 +1027,18 @@ bool EngineDocument::earlierContentOnPage(ldomNode *block, int page) const
             return true;
         // A table can consume the following block's margin on the preceding
         // page. Starting a new layout here would add that margin a second time.
-        if (first.top <= top) {
-            for (auto *node = previous.getNode(); node && !node->isNodeName("DocFragment");
-                 node = node->getParentNode()) {
-                if (node->getRendMethod() == erm_table)
-                    return true;
-            }
+        for (auto *node = previous.getNode(); node && !node->isNodeName("DocFragment");
+             node = node->getParentNode()) {
+            if (node->getRendMethod() != erm_table)
+                continue;
+            if (first.top <= top)
+                return true;
+            // The last text of a table is in its last cell, but another cell
+            // of the last row can end lower.
+            lvRect table;
+            node->getAbsRect(table);
+            if (table.bottom > top)
+                return true;
         }
         if (lastCharacterExtendsBelow(previous, top))
             return true;
@@ -1045,6 +1070,7 @@ void EngineDocument::cutSlice()
 {
     visiblePages_ = 0;
     sliceEnd_ = 0;
+    sliceEndTop_ = -1;
     sliceCut_ = true;
     if (!engine_ || !slices())
         return;
@@ -1060,6 +1086,8 @@ void EngineDocument::cutSlice()
     for (int page = laidOut - 1; page >= qMax(1, laidOut / 2); --page) {
         int before = 0;
         if (pageStartsBlock(page, &before) && before > sliceFirst_) {
+            // Before the look-ahead pages are hidden: pages() then ends here.
+            sliceEndTop_ = pageTextTop(page);
 #ifdef KOBLAZE_TEXT_LENGTHS
             // Text beyond the cut can change the height of the page beside a
             // tall float. Show that page after the next slice has laid it out.
@@ -1090,7 +1118,7 @@ bool EngineDocument::extendSlice()
     return true;
 }
 
-bool EngineDocument::layoutSlice(int first, int forcedEnd, int extra)
+bool EngineDocument::layoutSlice(int first, int forcedEnd, int extra, int top)
 {
     EngineSlowdownScope slowdown(true, sliceInterrupt_);
     if (!engine_ || !slices())
@@ -1099,18 +1127,40 @@ bool EngineDocument::layoutSlice(int first, int forcedEnd, int extra)
     timer.start();
     sliceFirst_ = qMax(0, first);
     sliceForcedEnd_ = forcedEnd > sliceFirst_ ? forcedEnd : 0;
-    sliceExtra_ = extra;
-    searchText_.reset();
-    sourceIndex_.reset();
-    cache_.clear();
-    damage_.clear();
+    sliceTop_ = sliceFirst_ > 0 ? top : -1;
+    sliceKeepsMargin_ = true;
     OpeningCallback callback(engine_, {}, sliceInterrupt_);
-    relayout();
-    engine_->requestRender();
-    if (!renderLayout())
+    const auto layout = [&] {
+        sliceExtra_ = extra;
+        searchText_.reset();
+        sourceIndex_.reset();
+        cache_.clear();
+        damage_.clear();
+        relayout();
+        engine_->requestRender();
+        return renderLayout() && extendSlice();
+    };
+    if (!layout())
         return false;
-    if (!extendSlice())
-        return false;
+#ifdef KOBLAZE_SLICE_START_MARGIN
+    // After a block that avoids a page break after it, such as a heading
+    // taller than a page at a large text size, the margin above the first
+    // block is not discarded at the page break. The whole spine item keeps
+    // it on the page before when it fits there, and moves it to this page
+    // otherwise. The layout that cut the slice has this page as the whole
+    // spine item has it: show the slice's first page the same way.
+    if (sliceTop_ >= 0 && engine_->getDocument()->koblazeSliceHadStartMargin()
+        && pageTextTop(0) != sliceTop_) {
+        sliceKeepsMargin_ = false;
+        if (!layout())
+            return false;
+        if (pageTextTop(0) != sliceTop_) {
+            sliceKeepsMargin_ = true;
+            if (!layout())
+                return false;
+        }
+    }
+#endif
     observeLayout();
     engineSlowdownPause();
     windowLoadMs_ = timer.elapsed();
@@ -1129,8 +1179,9 @@ bool EngineDocument::enterNextSlice(const std::function<bool()> &current)
     // The reader still has pages of this slice to turn to. When other work
     // waits, the layout of the next slice stops and this slice comes back.
     const int first = sliceFirst_, end = sliceEnd_, visible = visiblePages_,
-              forced = sliceForcedEnd_, extra = sliceExtra_;
-    const bool cut = sliceCut_, lookAheadHidden = sliceLookAheadHidden_;
+              forced = sliceForcedEnd_, extra = sliceExtra_, top = sliceTop_, endTop = sliceEndTop_;
+    const bool cut = sliceCut_, lookAheadHidden = sliceLookAheadHidden_,
+               keepsMargin = sliceKeepsMargin_;
     const auto history = sliceHistory_;
     const qint64 loadMs = windowLoadMs_;
     if (current && engine_->koblazeSaveLayout()) {
@@ -1140,14 +1191,14 @@ bool EngineDocument::enterNextSlice(const std::function<bool()> &current)
         const auto damage = damage_;
         const auto sourceIndex = sourceIndex_;
         const auto searchText = searchText_;
-        sliceHistory_.append({ sliceFirst_, sliceForcedEnd_, sliceExtra_ });
+        sliceHistory_.append({ sliceFirst_, sliceForcedEnd_, sliceExtra_, sliceTop_ });
         bool done = false;
         {
             const StopCheck check(current);
             sliceInterrupt_ = [&current] {
                 return stopRequested(const_cast<void *>(static_cast<const void *>(&current)));
             };
-            done = layoutSlice(sliceEnd_);
+            done = layoutSlice(sliceEnd_, 0, 0, sliceEndTop_);
             sliceInterrupt_ = nullptr;
         }
         if (done) {
@@ -1158,6 +1209,9 @@ bool EngineDocument::enterNextSlice(const std::function<bool()> &current)
         sliceEnd_ = end;
         sliceForcedEnd_ = forced;
         sliceExtra_ = extra;
+        sliceTop_ = top;
+        sliceEndTop_ = endTop;
+        sliceKeepsMargin_ = keepsMargin;
         sliceCut_ = cut;
         sliceHistory_ = history;
         windowLoadMs_ = loadMs;
@@ -1174,7 +1228,7 @@ bool EngineDocument::enterNextSlice(const std::function<bool()> &current)
         }
         // The layout could not come back: lay out the slice again. This
         // does not stop.
-        if (!layoutSlice(first, forced, extra))
+        if (!layoutSlice(first, forced, extra, top))
             return false;
         go(qBound(0, shown, qMax(0, pages() - 1)));
         return false;
@@ -1182,8 +1236,8 @@ bool EngineDocument::enterNextSlice(const std::function<bool()> &current)
 #else
     Q_UNUSED(current);
 #endif
-    sliceHistory_.append({ sliceFirst_, sliceForcedEnd_, sliceExtra_ });
-    if (!layoutSlice(sliceEnd_))
+    sliceHistory_.append({ sliceFirst_, sliceForcedEnd_, sliceExtra_, sliceTop_ });
+    if (!layoutSlice(sliceEnd_, 0, 0, sliceEndTop_))
         return false;
     return go(qBound(0, ahead, qMax(0, pages() - 1)));
 }
@@ -1225,7 +1279,7 @@ bool EngineDocument::showSliceOf(const QString &position)
     // a block that started earlier is in the slice before.
     if (!laidOut() && !sliceHistory_.isEmpty()) {
         const auto previous = sliceHistory_.takeLast();
-        if (!layoutSlice(previous.first, previous.forcedEnd, previous.extra))
+        if (!layoutSlice(previous.first, previous.forcedEnd, previous.extra, previous.top))
             return false;
     }
     return true;
@@ -1240,17 +1294,17 @@ bool EngineDocument::showSliceAt(int before)
     // On the extra pages after the end of the slice, the position belongs
     // to the next slice, so that its page is a whole page.
     auto starts = sliceHistory_;
-    starts.append({ sliceFirst_, sliceForcedEnd_, sliceExtra_ });
+    starts.append({ sliceFirst_, sliceForcedEnd_, sliceExtra_, sliceTop_ });
     while (!starts.isEmpty() && starts.last().first > before)
         starts.removeLast();
     const auto start = starts.isEmpty() ? SliceStart{} : starts.takeLast();
     sliceHistory_ = starts;
     if ((start.first != sliceFirst_ || start.forcedEnd != sliceForcedEnd_)
-        && !layoutSlice(start.first, start.forcedEnd, start.extra))
+        && !layoutSlice(start.first, start.forcedEnd, start.extra, start.top))
         return false;
     while (before >= sliceEnd_ && sliceEnd_ < spineItemText()) {
-        sliceHistory_.append({ sliceFirst_, sliceForcedEnd_, sliceExtra_ });
-        if (!layoutSlice(sliceEnd_))
+        sliceHistory_.append({ sliceFirst_, sliceForcedEnd_, sliceExtra_, sliceTop_ });
+        if (!layoutSlice(sliceEnd_, 0, 0, sliceEndTop_))
             return false;
     }
     return true;
@@ -1453,7 +1507,7 @@ QVector<int> EngineDocument::wholeBookPages(const QStringList &positions,
 }
 
 QVector<int> EngineDocument::countedSpineBoundaryPages(const QString &first,
-                                                        const QString &after) const
+                                                       const QString &after) const
 {
     // Two spine items can share a spread, so per-item counts do not identify
     // the exact page of both sides of a boundary in two-column reading.

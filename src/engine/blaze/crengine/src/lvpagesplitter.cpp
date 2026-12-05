@@ -201,6 +201,8 @@ void LVRendPageContext::AddLine( int starty, int endy, int flags )
         return;
     if ( curr_note!=NULL )
         flags |= RN_SPLIT_FOOT_NOTE;
+    else
+        koblaze_slice_lines = true;
     LVRendLineInfo * line = new LVRendLineInfo(starty, endy, flags, current_flow);
     line->writing_mode = (lUInt8)current_writing_mode;
     lines.add( line );

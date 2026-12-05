@@ -2033,6 +2033,106 @@ void mainTextPagesAfterMarginChange()
             "Adoption changed the exact main-text page boundaries");
 }
 
+// At the largest text sizes a heading can be taller than a page, so a page,
+// and a slice, can start on the paragraph after it. The margin between them
+// is not discarded at a page break, because a heading avoids a break after
+// it. The whole book keeps the margin on the heading's last page when it
+// fits there, and moves it to the top of the next page otherwise. The first
+// page of the slice must show the same. The synthetic book has the first
+// case; the first chapter of the Type Tester has the second, at its p[9].
+void headingMarginsAtSliceStarts()
+{
+    auto large = settings;
+    large["font_pixels"] = 200;
+    const auto signature = [](EngineDocument &reader) {
+        const QImage image = reader.image(reader.page()).convertToFormat(QImage::Format_RGB32);
+        QCryptographicHash hash(QCryptographicHash::Md5);
+        for (int row = 0; row < image.height(); ++row)
+            hash.addData(QByteArray::fromRawData(
+                    reinterpret_cast<const char *>(image.constScanLine(row)), image.width() * 4));
+        return reader.pageStart(reader.page()) + ' ' + QString::fromLatin1(hash.result().toHex());
+    };
+    // The pages of spine item `item`, from its first page forward, then
+    // from its last page backward.
+    const auto pages = [&](const Book &book, bool chapter, int item) {
+        EngineDocument reader(test::readerFonts());
+        QString error;
+        setChapterModeOverride(chapter ? 1 : 0);
+        if (chapter)
+            reader.setChapterSlices(2);
+        require(book.open(reader, large, &error), qPrintable(error));
+        setChapterModeOverride(-1);
+        QString start;
+        for (const auto &link : reader.chapters())
+            if (reader.spineItemOf(link.position) == item && start.isEmpty())
+                start = link.position;
+        require(!start.isEmpty() && reader.goTo(start), "Cannot open the heading chapter");
+        QStringList forward{ signature(reader) };
+        for (;;) {
+            reader.prepareAhead();
+            if (!reader.turnInWindow(1) || reader.spineItemOf(reader.position()) != item)
+                break;
+            forward.append(signature(reader));
+        }
+        if (reader.spineItemOf(reader.position()) != item)
+            require(reader.turnInWindow(-1), "Cannot return to the heading chapter");
+        QStringList backward{ signature(reader) };
+        while (reader.turnInWindow(-1) && reader.spineItemOf(reader.position()) == item)
+            backward.prepend(signature(reader));
+        return qMakePair(forward, backward);
+    };
+    const auto compare = [&](const Book &book, int item, const char *what) {
+        const auto whole = pages(book, false, item), chapter = pages(book, true, item);
+        for (const auto *side : { &chapter.first, &chapter.second }) {
+            int same = 0;
+            while (same < qMin(whole.first.size(), side->size())
+                   && whole.first[same] == (*side)[same])
+                ++same;
+            if (same < whole.first.size() || side->size() != whole.first.size())
+                std::printf("%s, %s: page %d of %d differs\n", what,
+                            side == &chapter.first ? "forward" : "backward", same + 1,
+                            int(whole.first.size()));
+            require(*side == whole.first, what);
+        }
+    };
+
+    QByteArray body;
+    const QByteArray sentence = "She wrote out the troublemakers carefully, one by one, in a neat "
+                                "hand that ran along the ruled lines of the old ledger without "
+                                "hurry. ";
+    for (int section = 1; section <= 6; ++section)
+        body += "<p>" + sentence.repeated(3) + "</p><h2>Practical Catalogue "
+                + QByteArray::number(section) + "</h2><p>" + sentence.repeated(2) + "</p>";
+    Book synthetic;
+    synthetic.name = "tall headings";
+    synthetic.files = test::publisherPackage("en", "Tall headings",
+                                             { { "text.xhtml", test::publisherHtml(body) } },
+                                             "<itemref idref='text.xhtml'/>");
+    compare(synthetic, 0,
+            "A slice after a tall heading kept the margin the whole book has on "
+            "the heading's page");
+
+    // A float in the slice hides the look-ahead pages, which must not hide
+    // the offset of the page that starts the next slice.
+    Book floating;
+    floating.name = "tall headings with floats";
+    floating.files = test::publisherPackage(
+            "en", "Tall headings with floats",
+            { { "text.xhtml",
+                test::publisherHtml("<div style='float:left;width:30%'>Side note.</div>"
+                                    + body) } },
+            "<itemref idref='text.xhtml'/>");
+    compare(floating, 0, "A slice after a tall heading in a book with floats kept the margin");
+
+    Book typeTester;
+    typeTester.name = "trevelyan";
+    typeTester.bytes =
+            readFile(QStringLiteral(KOBALT_TEST_FIXTURES) + "/trevelyans-type-tester.kepub.epub");
+    compare(typeTester, 3,
+            "A slice after a tall heading lost the margin the whole book moves "
+            "to its page");
+}
+
 void reversePreparedGroups()
 {
     const auto book =
@@ -2085,6 +2185,8 @@ int main(int argc, char **argv)
     const QString only = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
     if (only.isEmpty() || only == QLatin1String("main text pages after margins"))
         mainTextPagesAfterMarginChange();
+    if (only.isEmpty() || only == QLatin1String("heading margins"))
+        headingMarginsAtSliceStarts();
     if (only.isEmpty() || only == QLatin1String("reverse groups"))
         reversePreparedGroups();
     if (only.isEmpty() || only == QLatin1String("non-linear")) {

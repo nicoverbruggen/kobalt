@@ -499,6 +499,13 @@ private:
     // How many times more extra text the layout takes, after a search that
     // found no clean end, and whether the last search found one.
     int sliceExtra_ = 0;
+    // Where the first line of the slice's first page starts below the top
+    // of that page in the layout that cut the slice before it, or -1. The
+    // same for the page that starts the next slice. Whether the slice
+    // keeps the margin above its first block at the top of its first page:
+    // see layoutSlice().
+    int sliceTop_ = -1, sliceEndTop_ = -1;
+    bool sliceKeepsMargin_ = true;
     bool sliceCut_ = true;
     bool sliceLookAheadHidden_ = false;
     // The characters that are laid out from the start of the slice.
@@ -510,7 +517,7 @@ private:
     // not repeat the shorter layouts that failed to find a break.
     struct SliceStart
     {
-        int first = 0, forcedEnd = 0, extra = 0;
+        int first = 0, forcedEnd = 0, extra = 0, top = -1;
     };
 
     QVector<SliceStart> sliceHistory_;
@@ -529,6 +536,8 @@ private:
     void cutSlice();
     // True when the page starts with the first text of a block.
     bool pageStartsBlock(int page, int *before) const;
+    // How far below the top of the page its first text starts, or -1.
+    int pageTextTop(int page) const;
     static bool lastCharacterExtendsBelow(ldomXPointerEx text, int top);
     // True when something before `block` shows on the page: the last line
     // of the text before it, or a block without text.
@@ -712,8 +721,9 @@ private:
     void findWholeBookStarts(const std::function<bool()> &current) const;
     // Continues from a saved page estimate when the book opens.
     void restorePageEstimate(const QJsonValue &saved);
-    // Lays out the slice that starts at `first` characters.
-    bool layoutSlice(int first, int forcedEnd = 0, int extra = 0);
+    // Lays out the slice that starts at `first` characters. `top` is
+    // where its first page starts its text in the layout that cut it, or -1.
+    bool layoutSlice(int first, int forcedEnd = 0, int extra = 0, int top = -1);
     // Lays out the slice that holds `position` when it is another one.
     bool showSliceOf(const QString &position);
     // Lays out the slice that holds the character `before` of the spine item,

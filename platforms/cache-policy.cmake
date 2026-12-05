@@ -35,7 +35,8 @@ set(layout_policy "849b421de582bf6b89f84263eab8e27dabd97cc0a8cfc807504f170a6ac35
 # block or a tall heading, at the end of a table row, or in a block kept with the next.
 # Version 30: a line taller than the page loses leading to fit, a space after an emergency line
 # break stays on the line before, and pages of only a margin or padding can be left out.
-set(rendering_version 30)
+# Version 31: chapter slices can end at a paragraph whose source starts with white space.
+set(rendering_version 31)
 file(GLOB cache_patterns CONFIGURE_DEPENDS
     "${KOBALT_ROOT}/assets/hyph/*.pattern" "${KOBALT_ROOT}/assets/hyph/*.khg")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${cache_patterns})

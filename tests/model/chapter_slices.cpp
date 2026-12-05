@@ -217,6 +217,48 @@ int main(int argc, char **argv)
                 "A plain flex column laid out the entire chapter in its first slice");
         requireWholeBookPages(files, 2, "Slicing a plain flex column changed its pages");
     }
+    {
+        // Gutenberg books start most paragraphs with a line break. The
+        // layout leaves it out at the start of the line, so the page names
+        // the first word after it. Such a page still starts the block, and
+        // a slice must end there.
+        const QList<QPair<QByteArray, QByteArray>> leads{
+            { "<p>", "\n" },
+            { "<p>", "\n \t \n" },
+            { "<p>", "<span style='display:none'>7</span>\n" },
+            { "<p>", "\n<a id='a%1'></a>\n" },
+            { "<p dir='rtl'>", "\n" },
+            { "<li>", "\n" },
+        };
+        for (const auto &[tag, lead] : leads) {
+            QByteArray body = tag == "<li>" ? "<ol>" : "";
+            const QByteArray close = tag == "<li>" ? "</li>\n" : "</p>\n";
+            for (int i = 0; i < 100; ++i)
+                body += tag + QByteArray(lead).replace("%1", QByteArray::number(i)) + prose(i, 3)
+                        + close;
+            if (tag == "<li>")
+                body += "</ol>";
+            const auto files = styledBook("p, li { margin:0 }", body);
+            EngineDocument model(test::readerFonts());
+            open(model, files);
+            const int wholePages = model.pages();
+            model.setChapterSlices(2);
+            QString error;
+            require(model.showSpineItems(0, 0, &error), qPrintable(error));
+            require(model.continuesAfter() && model.pages() < wholePages / 2,
+                    "A paragraph with a leading space never ended a slice");
+            requireWholeBookPages(files, 2, "A slice after a leading space changed the pages");
+        }
+        // Where white space is kept, a leading line break is a line of its
+        // own. A page after that line does not start the block.
+        for (const QByteArray style : { "white-space:pre-wrap", "white-space:pre-line" }) {
+            QByteArray body;
+            for (int i = 0; i < 100; ++i)
+                body += "<p>\n" + prose(i, 3) + "</p>\n";
+            requireWholeBookPages(styledBook("p { margin:0; " + style + " }", body), 2,
+                                  "A slice cut after a kept line break");
+        }
+    }
     const int slicePages = 6;
     EngineDocument model(test::readerFonts());
     open(model, test::engineBook(false, 3, 500));

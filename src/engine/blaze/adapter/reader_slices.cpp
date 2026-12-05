@@ -13,6 +13,7 @@
 #include <QRegularExpression>
 #include <climits>
 #include <cmath>
+#include <fb2def.h>
 #include <lvdocview.h>
 #include <lvrend.h>
 #if __has_include(<koblaze.h>)
@@ -75,6 +76,75 @@ void keepNearestRead(QMap<int, int> &read, int item)
         else
             read.remove(last);
     }
+}
+
+// A character that the layout leaves out at the start of a line. The parser
+// has already turned a run of collapsible white space into one space.
+bool collapsesAtLineStart(ldomNode *text, lChar32 c)
+{
+    switch (text->getParentNode()->getStyle()->white_space) {
+    case css_ws_normal:
+    case css_ws_nowrap:
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
+    case css_ws_pre_line:
+        // A line break stays and starts a line of its own.
+        return c == ' ' || c == '\t';
+    default:
+        // pre, pre-wrap and break-spaces keep every space.
+        return false;
+    }
+}
+
+enum class Lead { Blank, Shown, Reached };
+
+// What `node` shows before `target` at `offset`, in document order. The
+// page start of a block names its first shown character, which can be after
+// a leading space, an empty inline element or hidden text.
+Lead leadBefore(ldomNode *node, ldomNode *target, int offset)
+{
+    if (node->isText()) {
+        const auto text = node->getText();
+        const int end = node == target ? qBound(0, offset, int(text.length())) : text.length();
+        for (int i = 0; i < end; ++i) {
+            if (!collapsesAtLineStart(node, text[i]))
+                return Lead::Shown;
+        }
+        return node == target ? Lead::Reached : Lead::Blank;
+    }
+    // A place after the first child of an element is after what that child shows.
+    if (node == target)
+        return offset == 0 ? Lead::Reached : Lead::Shown;
+    bool holdsTarget = false;
+    for (auto *parent = target->getParentNode(); parent && !holdsTarget;
+         parent = parent->getParentNode())
+        holdsTarget = parent == node;
+    if (!holdsTarget && node->getRendMethod() == erm_invisible)
+        return Lead::Blank;
+    // An image, a line break, generated content or a box takes room on the
+    // first line, or is a line of its own.
+    const lUInt16 id = node->getNodeId();
+    if (node->getRendMethod() != erm_inline || node->isImage() || id == el_img || id == el_image
+        || id == el_br || id == el_pseudoElem || id == el_inlineBox || id == el_floatBox)
+        return Lead::Shown;
+    for (int i = 0; i < int(node->getChildCount()); ++i) {
+        const auto lead = leadBefore(node->getChildNode(i), target, offset);
+        if (lead != Lead::Blank)
+            return lead;
+    }
+    return Lead::Blank;
+}
+
+// Whether `block` shows nothing before `pointer`, so that a page that starts
+// at the pointer starts the block.
+bool startsAtFirstShown(ldomNode *block, const ldomXPointer &pointer)
+{
+    auto *target = pointer.getNode();
+    for (int i = 0; i < int(block->getChildCount()); ++i) {
+        const auto lead = leadBefore(block->getChildNode(i), target, pointer.getOffset());
+        if (lead != Lead::Blank)
+            return lead == Lead::Reached;
+    }
+    return false;
 }
 
 } // namespace
@@ -978,9 +1048,16 @@ bool EngineDocument::pageStartsBlock(int page, int *before) const
                 return false;
         }
     }
+    // The page start names the first shown character of the block. A
+    // leading space, as in `<p>\nText`, comes before it and is not shown.
+    // The slice starts with the block and its space, so that the block is
+    // laid out whole.
     const int start =
             textBefore(QString::fromUtf8(UnicodeToUtf8(ldomXPointer(block, 0).toString()).c_str()));
-    if (start < 0 || textBefore(position) != start)
+    if (start < 0)
+        return false;
+    const int shown = textBefore(position);
+    if (shown < start || (shown > start && !startsAtFirstShown(block, pointer)))
         return false;
     if (earlierContentOnPage(block, page))
         return false;

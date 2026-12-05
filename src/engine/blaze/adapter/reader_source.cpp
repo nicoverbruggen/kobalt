@@ -212,11 +212,19 @@ public:
                         ->Decode(callback);
             return image->Decode(callback);
         }
-        // A neutral rectangle keeps the final image's dimensions. One row is
-        // enough here; the scaler may still allocate its own bitmap.
-        std::vector<lUInt32> row(size.width(), 0x00eeeeee);
-        callback->OnStartDecode(this);
-        for (int y = 0; y < size.height(); ++y)
+        // A neutral rectangle stands in for the image. A flat colour is the
+        // same at every size, so a painter that takes reduced rows gets them
+        // at the size it draws. Rows of the source size would make its
+        // scaler hold a bitmap as large as the decoded image.
+        int width = 0, height = 0;
+        if (!callback->GetRasterTargetSize(width, height) || width <= 0 || height <= 0
+            || width > size.width() || height > size.height()) {
+            width = size.width();
+            height = size.height();
+        }
+        std::vector<lUInt32> row(width, 0x00eeeeee);
+        callback->OnStartRasterDecode(this, width, height);
+        for (int y = 0; y < height; ++y)
             callback->OnLineDecoded(this, y, row.data());
         callback->OnEndDecode(this, false);
         return true;

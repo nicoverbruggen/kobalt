@@ -47,6 +47,7 @@ Most Kobo models use one processor core, including the Clara BW. KOReader’s de
 - The contents index computes the page of each entry once. It reads the entries from the document and does not use the engine's own pass over them, which would place each entry again.
 - A slice ends at a paragraph that starts a page. That includes a paragraph whose source starts with white space that the layout does not show, as in `<p>` followed by a line break. Without such a cut, the whole spine item is laid out several times.
 - Dark mode and outline thickness change pixels only. A whole book that is built but not shown yet takes the same change and is not built again.
+- The gray placeholder of an image that is not loaded yet is made at the size it is drawn, not at the size of the source image.
 - The pass that turns engine pixels into screen pixels has one loop for each combination of dark mode and byte order, so no pixel pays for the choice.
 - The whole-book build finds the start of each spine item while it builds, in one walk over the fragments. A page turn does not wait for that later.
 - The Nickel position code parses a chapter source once and keeps its text once, with a range for each ID. The reader asks for the place of every page, mostly in the same chapter.

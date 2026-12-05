@@ -2,6 +2,7 @@
 #include "platforms/pocketbook/positions.h"
 #include "reader_inputs.h"
 #include "engine_fixtures.h"
+#include "reader_source_index_probe.h"
 #include "support/qt_compat.h"
 #include "assets/bundled_fonts.h"
 #include "assets/assets.h"
@@ -731,6 +732,43 @@ static QByteArray leadingPages(kobalt::EngineDocument &model)
         result += hash(model.image(page));
     return result;
 }
+
+// A painter that takes rows at the size it draws: 16 by 24 pixels.
+class PlaceholderRows final : public LVImageDecoderCallback
+{
+public:
+    int width = 0, height = 0, lines = 0;
+    bool gray = true;
+
+    void OnStartDecode(LVImageSource *source) override
+    {
+        width = source->GetWidth();
+        height = source->GetHeight();
+    }
+
+    bool GetRasterTargetSize(int &targetWidth, int &targetHeight) const override
+    {
+        targetWidth = 16;
+        targetHeight = 24;
+        return true;
+    }
+
+    void OnStartRasterDecode(LVImageSource *, int rasterWidth, int rasterHeight) override
+    {
+        width = rasterWidth;
+        height = rasterHeight;
+    }
+
+    bool OnLineDecoded(LVImageSource *, int, lUInt32 *data) override
+    {
+        ++lines;
+        for (int x = 0; x < width; ++x)
+            gray = gray && (data[x] & 0x00ffffff) == 0x00eeeeee;
+        return true;
+    }
+
+    void OnEndDecode(LVImageSource *, bool) override { }
+};
 
 class JpegRows final : public LVImageDecoderCallback
 {
@@ -3942,6 +3980,28 @@ int main(int argc, char **argv)
         kobalt::EngineDocument deferred(kobalt::test::readerFonts());
         require(deferred.openResources(resources, sizes, QSize(600, 800), {}, &error),
                 qPrintable(error));
+        {
+            // The gray rectangle of an image that is not loaded yet comes
+            // at the size the painter draws, not at the size of the source.
+            auto *view = static_cast<LVDocView *>(
+                    const_cast<void *>(kobalt::ReaderSourceIndexProbe::currentView(deferred)));
+            std::function<ldomNode *(ldomNode *)> firstImage = [&](ldomNode *node) -> ldomNode * {
+                if (node->isImage())
+                    return node;
+                for (int i = 0; i < int(node->getChildCount()); ++i)
+                    if (auto *found = firstImage(node->getChildNode(i)))
+                        return found;
+                return nullptr;
+            };
+            auto *node = firstImage(view->getDocument()->getRootNode());
+            require(node, "The deferred image fixture has no image");
+            PlaceholderRows rows;
+            auto source = node->getObjectImageSource();
+            require(!source.isNull() && source->Decode(&rows),
+                    "Cannot draw the placeholder of a deferred image");
+            require(rows.width == 16 && rows.height == 24 && rows.lines == 24 && rows.gray,
+                    "A deferred image placeholder came at the size of its source");
+        }
         deferred.image(0);
         require(deferred.loadNextImage() && deferred.resourceError().isEmpty()
                         && deferred.resourceStats()["image_error"].toString()

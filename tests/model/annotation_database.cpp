@@ -280,12 +280,25 @@ void atomicMigration()
 
 void malformedProfile()
 {
+    // Each case damages a copy of one new profile. A new profile for each
+    // case would only add synced writes.
+    QTemporaryDir blank;
+    require(storage::profileTransaction(blank.path(), [](QSqlDatabase &) { return true; }),
+            "Cannot initialize malformed-schema fixture");
+    storage::closeProfile();
+    require(!QFile::exists(AnnotationDatabase::path(blank.path()) + "-wal"),
+            "Closing the malformed-schema fixture left its write-ahead log");
+    const auto copyProfile = [&](const QString &root) {
+        const auto path = AnnotationDatabase::path(root);
+        require(QDir().mkpath(QFileInfo(path).absolutePath())
+                        && QFile::copy(AnnotationDatabase::path(blank.path()), path),
+                "Cannot copy malformed-schema fixture");
+    };
     for (const auto *table : { "books", "lists", "entries", "imports", "library_books",
                                "library_folders", "book_state", "profile_state" }) {
         for (const bool keepColumns : { false, true }) {
             QTemporaryDir root;
-            require(storage::profileTransaction(root.path(), [](QSqlDatabase &) { return true; }),
-                    "Cannot initialize malformed-schema fixture");
+            copyProfile(root.path());
             const auto name = QString::fromLatin1(table);
             sql(root.path(), "CREATE TABLE damaged AS SELECT * FROM " + name);
             sql(root.path(), "DROP TABLE " + name);
@@ -311,8 +324,7 @@ void malformedProfile()
          { "identity TEXT NOT NULL,book TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,title TEXT NOT NULL",
            "book INTEGER PRIMARY KEY,identity TEXT NOT NULL,fingerprint TEXT NOT NULL,title TEXT NOT NULL" }) {
         QTemporaryDir root;
-        require(storage::profileTransaction(root.path(), [](QSqlDatabase &) { return true; }),
-                "Cannot initialize reordered-schema fixture");
+        copyProfile(root.path());
         sql(root.path(), "DROP TABLE books");
         sql(root.path(), "CREATE TABLE books(" + QString::fromLatin1(definition) + ')');
         const auto path = AnnotationDatabase::path(root.path());
@@ -322,8 +334,7 @@ void malformedProfile()
                 "Reordered or mistyped columns were accepted");
     }
     QTemporaryDir root;
-    require(storage::profileTransaction(root.path(), [](QSqlDatabase &) { return true; }),
-            "Cannot initialize orphaned-list fixture");
+    copyProfile(root.path());
     sql(root.path(), "INSERT INTO lists VALUES('missing-book',0,0,0,'',0,0)");
     const auto path = AnnotationDatabase::path(root.path());
     const auto before = bytes(path);
@@ -630,6 +641,9 @@ void concurrentSnapshots()
     std::atomic<int> commits{ 0 };
     QString writerError;
     std::thread writer([&] {
+        // A snapshot does not depend on the sync, and a synced commit per
+        // save makes the loop wait on the disk.
+        storage::RoutineWrites routine;
         HighlightStore saver(root.path(), identity, fingerprint, "Book");
         if (!saver.load(&writerError))
             return;
@@ -802,6 +816,16 @@ void compactHighlights()
 
 void compactBounds()
 {
+    // Each case damages a copy of one seeded profile. Seeding a profile for
+    // each case would only add synced writes.
+    QTemporaryDir seeded;
+    legacyCurrent(seeded.path());
+    qunsetenv("KOBALT_ANNOTATIONS_SQLITE");
+    {
+        HighlightStore store(seeded.path(), identity, fingerprint, "Book");
+        require(store.load(), "Cannot seed compact bounds");
+    }
+    storage::closeProfile();
     for (const auto &mutation :
          QStringList{ "UPDATE entries SET start='' WHERE kind=1",
                       "UPDATE entries SET ordinal=-1 WHERE kind=1",
@@ -811,10 +835,13 @@ void compactBounds()
                       "UPDATE entries SET note=zeroblob(262145) WHERE kind=1",
                       "UPDATE lists SET row_count=2001 WHERE kind=1" }) {
         QTemporaryDir root;
-        legacyCurrent(root.path());
-        qunsetenv("KOBALT_ANNOTATIONS_SQLITE");
+        const auto path = AnnotationDatabase::path(root.path());
+        require(QDir().mkpath(QFileInfo(path).absolutePath())
+                        && QFile::copy(AnnotationDatabase::path(seeded.path()), path),
+                "Cannot copy compact bounds fixture");
         HighlightStore store(root.path(), identity, fingerprint, "Book");
-        require(store.load(), "Cannot seed compact bounds");
+        require(store.load() && store.highlights().size() == 1,
+                "Cannot open compact bounds fixture");
         sql(root.path(), mutation);
         require(!store.loadCompact() && !store.save(),
                 "Compact metadata or physical bounds were bypassed");

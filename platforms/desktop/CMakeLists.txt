@@ -857,6 +857,11 @@ if(BUILD_TESTING)
             if(lane STREQUAL "fast")
                 set(test_timeout 30)
             endif()
+            # The annotation database check makes hundreds of synced profile
+            # writes, so a busy disk can stretch it past the fast lane's limit.
+            if(check STREQUAL "annotation_database")
+                set(test_timeout 120)
+            endif()
             kobalt_add_regression(${group}.${name} "${executable}" "${arguments}" ${test_timeout} "${group};${lane}")
         endforeach()
     endfunction()

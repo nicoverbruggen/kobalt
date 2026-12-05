@@ -298,7 +298,7 @@ Each test name starts with its group, for example `session.reader-session`. The 
 
 The lane labels select a run size. `fast` and `integration` are disjoint, and `ctest --preset mac` runs both. `light` is the routine UI lane. `sanitize` marks the cases that the sanitizer presets run.
 
-- Model checks use synthetic inputs and have no timed network-stall tests. Resource checks use local controlled servers, with no external service, and do not exercise firmware image plugins.
+- Model checks use synthetic inputs and have no timed network-stall tests. They run in `fast`. `model.annotation-database` makes hundreds of synced profile writes, so it has the 120-second limit of the integration lane. Resource checks use local controlled servers, with no external service, and do not exercise firmware image plugins.
 - The portable checks link the core objects through one archive. Desktop UI objects stay separate, so UI edits do not relink them. Component checks link the existing UI objects and use Fusion, like the app.
 - CTest sets `QT_QPA_PLATFORM=minimal:enable_fonts:freetype`, `QT_STYLE_OVERRIDE=Fusion` and a private `TMPDIR` for every test. The test executables do not choose the platform themselves, so a test binary started outside CTest opens visible windows. To run one directly, for example under a debugger, set the same environment. No test probes device hardware.
 - Test geometry documents share the window's font inputs, because CREngine uses one font manager per process. Their creation, queries and destruction run on the reader's engine worker, so they never touch CREngine's process-wide state at the same time as the reader.

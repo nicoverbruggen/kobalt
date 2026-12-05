@@ -159,9 +159,7 @@ cmake -DPRESET=mac -P platforms/validation-record.cmake
   - The launcher's full-suite action and the release profile of [Release evaluation](release-evaluation.md) run the full suite through this command, so their passes count.
 - The full `screenshots` target records itself when a complete capture finishes.
   - Captures filtered with `KOBALT_GALLERY_SCENE` or `KOBALT_GALLERY_CASE` are not recorded.
-- `platforms/kobo/build.sh` records each package with its target, logging choice and explicit `KOBALT_RELEASE_VERSION`.
-  - A publication build, which sets `KOBALT_RELEASE_VERSION`, also records its commit, because the package shows it.
-  - A validation build does not, so a new commit of the same sources does not need a new package.
+- `platforms/kobo/build.sh` records each package with its target, logging choice, source identity, resolved version, OTA URL hash and ZIP checksum. The launcher holds the target's output lock through recording. The guard checks the current ZIP before it reuses a record.
   - `--check` builds are not recorded.
 
 - A record contains the run, its options, a tree hash and the time.

@@ -38,6 +38,10 @@ if(NOT BASE)
     set(base_ref develop)
 endif()
 read_command(commit git rev-parse --verify --end-of-options "${BASE}^{commit}")
+read_command(manifest git show "${commit}:assets/manifest.json")
+include("${CMAKE_CURRENT_LIST_DIR}/../release-version.cmake")
+kobalt_comparison_version(build_version "${root}" "${commit}" "${manifest}")
+kobalt_build_number("${root}" number "${commit}")
 read_command(common git rev-parse --path-format=absolute --git-common-dir)
 get_filename_component(checkout "${common}/.." REALPATH)
 set(cache "${checkout}/build/shared-build-cache/v1/review")
@@ -126,7 +130,7 @@ cmake_host_system_information(RESULT host QUERY OS_RELEASE OS_VERSION OS_PLATFOR
 
 # The archived commit supplies all tracked build inputs, including dependency
 # recipes. Keep toolchain and search environment changes out of warm entries.
-set(identity "${commit}\n${cache}\n${preset}\n${host}\n${qt_dir}\n${qt_version}\n${qt_files_hash}\n${QT}\n${toolchain_hash}\n${sdk}\n${sdk_version}\n${CMAKE_COMMAND}\n${CMAKE_VERSION}\n${ninja}\n${ninja_hash}")
+set(identity "${commit}\n${build_version}\n${cache}\n${preset}\n${host}\n${qt_dir}\n${qt_version}\n${qt_files_hash}\n${QT}\n${toolchain_hash}\n${sdk}\n${sdk_version}\n${CMAKE_COMMAND}\n${CMAKE_VERSION}\n${ninja}\n${ninja_hash}")
 foreach(language C CXX)
     if(language STREQUAL "C")
         set(command "$ENV{CC}")
@@ -162,7 +166,7 @@ foreach(tool IN ITEMS ar ranlib ld pkg-config patch make zip git tar)
 endforeach()
 foreach(name CC CXX CFLAGS CXXFLAGS CPPFLAGS LDFLAGS SDKROOT DEVELOPER_DIR
         MACOSX_DEPLOYMENT_TARGET CMAKE_PREFIX_PATH CMAKE_TOOLCHAIN_FILE CMAKE_GENERATOR_TOOLSET
-        CMAKE_GENERATOR_PLATFORM PKG_CONFIG_PATH PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR KOBALT_RELEASE_VERSION KOBALT_SDK_ID CPATH
+        CMAKE_GENERATOR_PLATFORM PKG_CONFIG_PATH PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR KOBALT_SDK_ID CPATH
         C_INCLUDE_PATH CPLUS_INCLUDE_PATH LIBRARY_PATH)
     string(APPEND identity "\n${name}=$ENV{${name}}")
 endforeach()
@@ -213,9 +217,12 @@ else()
         file(REMOVE_RECURSE "${export}")
         message(FATAL_ERROR "Could not export ${commit}")
     endif()
-    file(READ "${export}/assets/manifest.json" assets)
-    string(JSON version GET "${assets}" version)
-    file(WRITE "${export}/source-info.json" "{\"commit\":\"${commit}\",\"version\":\"${version}\"}\n")
+    file(WRITE "${export}/source-info.json" "{\"commit\":\"${commit}\",\"version\":\"${build_version}\",\"buildNumber\":${number}}\n")
+    if(EXISTS "${export}/platforms/build-config.cmake")
+        include("${root}/platforms/build-config.cmake")
+        kobalt_build_config("${root}" "" OFF)
+        set(ENV{KOBALT_CONTAINER_BUILD_ORIGIN} "${KOBALT_BUILD_ORIGIN}")
+    endif()
     set(desktop "${export}/platforms/desktop")
     set(binary "${export}/build/desktop-${preset}")
     execute_process(COMMAND "${CMAKE_COMMAND}" --preset "${preset}" "-DQt6_DIR=${qt_dir}"

@@ -4,6 +4,8 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 archive=${1:-$root/build/release/Kobalt-sources.tar.gz}
 [[ $# -le 1 && -f $archive ]] || { echo 'Expected a Kobalt source archive' >&2; exit 2; }
+source "$root/platforms/build-container.sh"
+load_build_config "$root"
 mkdir -p "$root/build"
 scratch=$(mktemp -d "$root/build/source-archive-check.XXXXXX")
 trap 'cmake -DPATHS="$scratch" -P "$root/platforms/cleanup.cmake"' EXIT
@@ -14,6 +16,7 @@ engine=${CONTAINER_ENGINE:-docker}
 image=$(sh "$root/platforms/sdk-image.sh" qt6)
 "$engine" image inspect "$image" > /dev/null
 "$engine" run --rm --pull=never --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+    -e KOBALT_CONTAINER_BUILD_ORIGIN \
     --volume "${applications[0]}:/work" --workdir /work/platforms/kobo "$image" bash -euc '
         [[ ! -e /work/.git && -f /work/source-info.json ]]
         [[ -f /work/src/engine/blaze/crengine/include/lvdocview.h ]]
@@ -21,7 +24,7 @@ image=$(sh "$root/platforms/sdk-image.sh" qt6)
         info=$(cmake -P /work/platforms/source-info.cmake)
         read -r commit modified version <<< "$info"
         number=$(cmake -DPRINT_BUILD_NUMBER=ON -P /work/platforms/source-info.cmake)
-        cmake --preset qt6 -DKOBALT_BUILD_NUMBER="$number" -DKOBALT_COMMIT="$commit" -DKOBALT_COMMIT_MODIFIED="$modified"
+        cmake --preset qt6 -DKOBALT_BUILD_TESTS=ON -DKOBALT_BUILD_NUMBER="$number" -DKOBALT_COMMIT="$commit" -DKOBALT_COMMIT_MODIFIED="$modified"
         grep -F "$commit" /work/build/kobo-qt6/build_info.h
         grep -F "$version" /work/build/kobo-qt6/assets/runtime/manifest.json > /dev/null
         mv /work/upstream/harfbuzz.archive /work/upstream/harfbuzz.saved

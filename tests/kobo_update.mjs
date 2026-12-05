@@ -96,6 +96,12 @@ try {
     await assert.rejects(check(6, tag, ['--nightly']), /Invalid update release details/);
     delete nightly.buildNumber;
     assert.equal(releaseChecks, checksBeforePin);
+    nightly.tag = 'v1.0-nightly.1522';
+    nightly.buildNumber = 1522;
+    assert.equal(await check(6, 'v1.0-beta.11', ['--nightly'], 1366), nightly.tag + ' Kobalt-qt6.zip');
+    assert.equal(await check(6, 'v1.0-beta.11', ['--nightly'], 1522), 'current');
+    assert.equal(await check(6, 'v1.0-beta.11', ['--nightly']), 'current');
+    delete nightly.buildNumber;
     nightly.tag = 'v1.1-nightly.10';
     assert.equal(await check(6, 'v1.1-nightly.9', ['--nightly']), nightly.tag + ' Kobalt-qt6.zip');
     assert.equal(await check(6, 'v1.1-beta.1', ['--nightly']), 'current');

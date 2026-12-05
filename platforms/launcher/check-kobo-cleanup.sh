@@ -34,6 +34,8 @@ case $1 in
 esac
 ENGINE
 chmod +x "$scratch/engine"
+# Exercise the SDK lifecycle without requiring a developer's settings file.
+export GITHUB_ACTIONS=true GITHUB_REPOSITORY=fixture/kobalt
 # A zero CPU quota would run the container without the build's CPU limit.
 for quota in 0 0.00; do
     actual=0

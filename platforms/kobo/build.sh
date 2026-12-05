@@ -10,12 +10,8 @@ diagnostics=${KOBALT_VERBOSE_DIAGNOSTICS:-ON}
 [[ "$target" != *-diagnostic ]] || diagnostics=ON
 [[ "$diagnostics" == ON || "$diagnostics" == OFF ]] || { echo 'KOBALT_VERBOSE_DIAGNOSTICS must be ON or OFF' >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd)
+launcher=$root
 source "$root/platforms/build-container.sh"
-# Register the build, so a performance evaluation waits for it; see platforms/load-lock.cmake.
-if [[ -z "${KOBALT_LOAD_LOCK_HELD:-}" ]]; then
-    exec 3< <("${CMAKE_COMMAND:-cmake}" "-DROOT=$root" "-DOWNER=$$" -P "$root/platforms/load-lock.cmake")
-    read -r registered <&3 && [[ "$registered" == registered ]] || { echo 'Cannot register the build' >&2; exit 1; }
-fi
 if [[ "$mode" == --check && -n "${KOBALT_CHECK_SOURCE_ROOT:-}" ]]; then
     [[ -f "$KOBALT_CHECK_SOURCE_ROOT/platforms/kobo/CMakeLists.txt" ]] || { echo 'Invalid check source root' >&2; exit 2; }
     root=$(cd "$KOBALT_CHECK_SOURCE_ROOT" && pwd)
@@ -27,16 +23,26 @@ if [[ -n "$cpus" && ( ! "$cpus" =~ ^[0-9]+(\.[0-9]+)?$ || ! "$cpus" =~ [1-9] ) ]
     echo "KOBALT_DOCKER_CPUS must be a positive number of CPUs" >&2
     exit 2
 fi
+if [[ "$mode" == --check ]]; then
+    build_tests=ON
+    load_build_config "$root" KOBALT_UPDATE_API_URL
+else
+    build_tests=OFF
+    load_build_config "$root" KOBALT_UPDATE_API_URL ON
+fi
 image=$(sh "$root/platforms/sdk-image.sh" "${target%%-*}")
 engine=${CONTAINER_ENGINE:-docker}
 sdk_id=$("$engine" image inspect "$image" --format '{{.Id}}')
+# Keep this target's shared output locked through package validation recording.
+exec 3< <("${CMAKE_COMMAND:-cmake}" "-DROOT=$launcher" "-DOWNER=$$" \
+    "-DOUTPUT_DIRECTORY=$root/build/kobo-$target" "-DLOAD_LOCK_HELD=${KOBALT_LOAD_LOCK_HELD:-}" \
+    -P "$launcher/platforms/load-lock.cmake")
+read -r registered <&3 && [[ "$registered" == registered ]] || { echo 'Cannot lock the build output' >&2; exit 1; }
 # A package that completes is recorded for the validation guard.
 record() {
     [[ "$mode" == --check ]] || "${CMAKE_COMMAND:-cmake}" "-DMODE=$1" "-DRUN=kobo:$target" "-DDIAGNOSTICS=$diagnostics" \
-        "-DVERSION=$requested_version" -P "$root/platforms/validation-record.cmake" || true
+        "-DKOBALT_PACKAGE_RUN_DIR=$container_run_dir" -P "$root/platforms/validation-record.cmake" || true
 }
-requested_version=${KOBALT_RELEASE_VERSION:-}
-record begin
 info=$("${CMAKE_COMMAND:-cmake}" -P "$root/platforms/source-info.cmake")
 # The shared dependency cache is created on the host, so the host user owns it.
 # Containers mount it at one fixed path, the path stored in its CMake files.
@@ -44,10 +50,11 @@ cache=$("${CMAKE_COMMAND:-cmake}" -P "$root/dependencies/cache.cmake")
 mkdir -p "$cache"
 KOBALT_BUILD_NUMBER=$(cmake -DPRINT_BUILD_NUMBER=ON -P "$root/platforms/source-info.cmake")
 export KOBALT_BUILD_NUMBER
-read -r commit modified KOBALT_RELEASE_VERSION <<< "$info"
-export KOBALT_RELEASE_VERSION
+read -r commit modified KOBALT_RESOLVED_VERSION <<< "$info"
+export KOBALT_RESOLVED_VERSION
 mkdir -p "$root/build"
 own_build_container "$root/build/kobo-run.XXXXXX"
+record begin
 # Leave CPUs for the rest of the machine: half of the host's, at least two and
 # at most what the engine has.
 if [[ -z "$cpus" ]]; then
@@ -56,14 +63,13 @@ if [[ -z "$cpus" ]]; then
     engine_cpus=$("$engine" info --format '{{.NCPU}}' 2> /dev/null || true)
     [[ ! "$engine_cpus" =~ ^[1-9][0-9]*$ || "$engine_cpus" -ge "$cpus" ]] || cpus=$engine_cpus
 fi
-"$engine" run --cpus "$cpus" --cidfile "$container_run_dir/container.cid" --pull=never --user "$(id -u):$(id -g)" -e KOBALT_BUILD_NUMBER -e HOME=/tmp -e KOBALT_RELEASE_VERSION -e KOBALT_UPDATE_TEST_SERVER -e KOBALT_UPDATE_API_URL \
+"$engine" run --cpus "$cpus" --cidfile "$container_run_dir/container.cid" --pull=never --user "$(id -u):$(id -g)" -e KOBALT_BUILD_NUMBER -e HOME=/tmp -e KOBALT_RESOLVED_VERSION -e KOBALT_UPDATE_TEST_SERVER -e KOBALT_UPDATE_API_URL \
+    -e KOBALT_CONTAINER_BUILD_ORIGIN -e KOBALT_BUILD_TESTS="$build_tests" \
     --volume "$root:/work" \
     --volume "$cache:/dependency-cache" \
     --workdir /work/platforms/kobo "$image" bash -euc '
         started=$SECONDS
-        tests=()
-        [[ "$7" != --check ]] || tests=(-DKOBALT_BUILD_TESTS=ON)
-        cmake --preset "$1" ${tests[@]+"${tests[@]}"} \
+        cmake --preset "$1" -DKOBALT_BUILD_TESTS="$KOBALT_BUILD_TESTS" \
             -DKOBALT_SDK_ID="$5" -DKOBALT_DEPENDENCY_JOBS="$2" -DKOBALT_BUILD_NUMBER="$KOBALT_BUILD_NUMBER" -DKOBALT_COMMIT="$3" -DKOBALT_COMMIT_MODIFIED="$4" \
             -DKOBALT_VERBOSE_DIAGNOSTICS="$6" -DKOBALT_DEPENDENCY_CACHE=/dependency-cache \
             -DKOBALT_UPDATE_TEST_SERVER="${KOBALT_UPDATE_TEST_SERVER:-OFF}"

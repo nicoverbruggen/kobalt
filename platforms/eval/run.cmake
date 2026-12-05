@@ -168,9 +168,6 @@ else()
         file(MAKE_DIRECTORY "${source}")
         execute_process(COMMAND git archive --format=tar "${sha}" COMMAND tar -x -C "${source}"
             WORKING_DIRECTORY "${root}" COMMAND_ERROR_IS_FATAL ANY)
-        file(READ "${source}/assets/manifest.json" manifest)
-        string(JSON version GET "${manifest}" version)
-        file(WRITE "${source}/source-info.json" "{\"commit\":\"${sha}\",\"version\":\"${version}\"}\n")
         if(PATCH)
             execute_process(COMMAND patch -p1 --forward --dry-run -i "${PATCH}" WORKING_DIRECTORY "${source}"
                 COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
@@ -237,14 +234,28 @@ if(presets MATCHES "\"${desktop_platform}-perf\"")
     set(has_perf ON)
 endif()
 # An exported revision uses its own dependency cache; see the export above.
-set(cache_environment)
 if(NOT source STREQUAL root)
-    set(cache_environment "KOBALT_DEPENDENCY_CACHE=${source}/build/dependency-cache")
+    include("${root}/platforms/release-version.cmake")
+    git(manifest show "${sha}:assets/manifest.json")
+    kobalt_comparison_version(version "${root}" "${sha}" "${manifest}")
+    kobalt_build_number("${root}" number "${sha}")
+    file(CONFIGURE OUTPUT "${source}/source-info.json"
+        CONTENT "{\"commit\":\"${sha}\",\"version\":\"${version}\",\"buildNumber\":${number}}\n" @ONLY)
+    set(ENV{KOBALT_DEPENDENCY_CACHE} "${source}/build/dependency-cache")
+    if(EXISTS "${source}/platforms/build-config.cmake")
+        include("${root}/platforms/build-config.cmake")
+        if("device" IN_LIST PARTS)
+            kobalt_build_config("${root}" KOBALT_UPDATE_API_URL ON)
+            set(ENV{KOBALT_UPDATE_API_URL} "${KOBALT_BUILD_OTA_URL}")
+        else()
+            kobalt_build_config("${root}" "" OFF)
+        endif()
+        set(ENV{KOBALT_CONTAINER_BUILD_ORIGIN} "${KOBALT_BUILD_ORIGIN}")
+    endif()
 endif()
 function(configure preset directory)
     if(NOT EXISTS "${source}/build/${directory}/CMakeCache.txt")
-        execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${cache_environment}
-            "${CMAKE_COMMAND}" --preset ${preset} "-DCMAKE_PREFIX_PATH=${QT_PREFIX}"
+        execute_process(COMMAND "${CMAKE_COMMAND}" --preset ${preset} "-DCMAKE_PREFIX_PATH=${QT_PREFIX}"
             WORKING_DIRECTORY "${desktop}" COMMAND_ERROR_IS_FATAL ANY)
     endif()
 endfunction()
@@ -301,8 +312,7 @@ if("device" IN_LIST PARTS)
     foreach(target IN LISTS DEVICE_TARGETS)
         # The export copied the checkout's verified archives, which keeps the
         # evaluation build offline.
-        execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${cache_environment}
-            bash platforms/kobo/build.sh ${target}-eval WORKING_DIRECTORY "${source}"
+        execute_process(COMMAND bash platforms/kobo/build.sh ${target}-eval WORKING_DIRECTORY "${source}"
             COMMAND_ERROR_IS_FATAL ANY)
     endforeach()
 endif()

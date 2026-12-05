@@ -5,6 +5,18 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 get_filename_component(KOBALT_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+option(KOBALT_BUILD_TESTS "Build the Kobo adapter tests" OFF)
+set(kobo_ota_required OFF)
+if(PROJECT_IS_TOP_LEVEL)
+    include(../build-config.cmake)
+    kobalt_build_config("${KOBALT_ROOT}" KOBALT_UPDATE_API_URL OFF)
+    if(KOBALT_BUILD_ORIGIN STREQUAL "official")
+        set(kobo_ota_required ON)
+        if(NOT KOBALT_BUILD_TESTS AND KOBALT_BUILD_OTA_URL STREQUAL "")
+            message(FATAL_ERROR "Set KOBALT_UPDATE_API_URL to the official HTTPS OTA URL before packaging this build.")
+        endif()
+    endif()
+endif()
 foreach(retired KOBALT_DEPENDENCIES KOBALT_ASSETS)
     unset(${retired} CACHE)
 endforeach()
@@ -191,6 +203,7 @@ add_custom_command(OUTPUT "${package_file}"
     COMMAND "${CMAKE_COMMAND}" "-DLIBRARY=$<TARGET_FILE:kobalt-bootstrap>" "-DSTRIP=${CMAKE_STRIP}" "-DPAYLOAD=$<TARGET_FILE:kobalt>"
         "-DBUILD_NUMBER=${KOBALT_BUILD_NUMBER}" "-DASSETS=${KOBALT_ASSETS}" "-DQT_MAJOR=${KOBALT_QT_MAJOR}" "-DOUTPUT=${package_file}"
         "-DEVAL=${KOBALT_EVAL_PACKAGE}" "-DROOT=${KOBALT_ROOT}"
+        "-DOTA_REQUIRED=${kobo_ota_required}" "-DOTA_CONFIGURED=${kobo_update_configured}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/package.cmake"
     DEPENDS kobalt-bootstrap ${kobo_targets} ${asset_inputs} "${CMAKE_CURRENT_SOURCE_DIR}/package.cmake"
         "${KOBALT_ROOT}/platforms/eval/scenarios.json" VERBATIM)
@@ -202,7 +215,6 @@ add_custom_target(check-package
 
 # The Kobo adapter tests build with this SDK and run under qemu-arm against its
 # Qt libraries. `bash platforms/kobo/build.sh qt5 --check` builds and runs them.
-option(KOBALT_BUILD_TESTS "Build the Kobo adapter tests" OFF)
 if(KOBALT_BUILD_TESTS)
     enable_testing()
     find_program(KOBALT_QEMU qemu-arm REQUIRED)

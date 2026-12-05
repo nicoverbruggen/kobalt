@@ -967,5 +967,5 @@
     }
   ],
   "schema": 1,
-  "version": "v1.0-beta.12"
+  "targetVersion": "1.0"
 }

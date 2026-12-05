@@ -40,6 +40,8 @@ test('baseline worktrees share the build and record their own captures', async t
     for (const dir of ['platforms/desktop', 'platforms/review', 'tests/fixtures', 'assets'])
         await mkdir(path.join(root, dir), { recursive: true });
     await copyFile(script, path.join(root, 'platforms/review/baseline.cmake'));
+    for (const helper of ['release-version.cmake', 'source-info.cmake'])
+        await copyFile(path.resolve(path.dirname(script), '..', helper), path.join(root, 'platforms', helper));
     await writeFile(path.join(root, 'assets/manifest.json'), '{"version":"v1.0"}');
     await writeFile(path.join(root, 'platforms/desktop/CMakePresets.json'), JSON.stringify(presets));
     await writeFile(path.join(root, 'platforms/desktop/CMakeLists.txt'), [
@@ -50,7 +52,7 @@ test('baseline worktrees share the build and record their own captures', async t
         'endif()',
         'file(READ "../../source-info.json" info)',
         'string(JSON version GET "${info}" version)',
-        'if(NOT version STREQUAL "v1.0")',
+        'if(NOT version STREQUAL "$ENV{BASELINE_FIXTURE_VERSION}")',
         '    message(FATAL_ERROR "Missing export version")',
         'endif()',
         'add_custom_target(kobalt-desktop-tests',
@@ -106,7 +108,7 @@ test('baseline worktrees share the build and record their own captures', async t
 
     const runBaseline = (cwd, selection = '-DCASES=fixture', extraEnv, qtPrefix = qt) =>
         run('cmake', [selection, '-DQT=' + qtPrefix, '-P', 'platforms/review/baseline.cmake'], {
-            cwd, env: { ...gitEnv, BASELINE_TEST_LOG: log, KOBALT_SDK_ID: 'fixture-sdk', ...extraEnv }
+            cwd, env: { ...gitEnv, BASELINE_TEST_LOG: log, BASELINE_FIXTURE_VERSION: 'v1.0', KOBALT_SDK_ID: 'fixture-sdk', ...extraEnv }
         });
 
     const concurrent = await Promise.all([runBaseline(root), runBaseline(sibling)]);
@@ -162,4 +164,12 @@ test('baseline worktrees share the build and record their own captures', async t
     assert.match((await runBaseline(sibling, undefined, {}, '')).stdout, /Reusing screenshot baseline/);
     await writeFile(path.join(qtDir, 'Qt6Config.cmake'), '# Reinstalled Qt with the same version');
     assert.match((await runBaseline(root)).stdout, /Building screenshot baseline/);
+
+    await writeFile(path.join(root, 'assets/manifest.json'), '{"targetVersion":"1.0"}');
+    git('-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qam', 'nightly');
+    assert.match((await runBaseline(root, undefined, { BASELINE_FIXTURE_VERSION: 'v1.0-nightly.2' })).stdout,
+        /Building screenshot baseline/);
+    git('tag', 'v1.0-beta.2');
+    assert.match((await runBaseline(root, undefined, { BASELINE_FIXTURE_VERSION: 'v1.0-beta.2' })).stdout,
+        /Building screenshot baseline/);
 });

@@ -8,6 +8,7 @@ mkdir -p "$DOCKER_CONFIG"
 jobs=${JOBS:-2}
 source "$root/platforms/build-container.sh"
 [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo 'JOBS must be positive' >&2; exit 2; }
+load_build_config "$root"
 engine=${CONTAINER_ENGINE:-docker}
 sdk_id=$("$engine" image inspect "$image" --format '{{.Id}}') || {
     echo "PocketBook SDK image is unavailable locally: $image. Build it in kobuild or pull it first." >&2; exit 1;
@@ -15,14 +16,14 @@ sdk_id=$("$engine" image inspect "$image" --format '{{.Id}}') || {
 info=$("${CMAKE_COMMAND:-cmake}" -P "$root/platforms/source-info.cmake")
 KOBALT_BUILD_NUMBER=$(cmake -DPRINT_BUILD_NUMBER=ON -P "$root/platforms/source-info.cmake")
 export KOBALT_BUILD_NUMBER
-read -r commit modified KOBALT_RELEASE_VERSION <<< "$info"
-export KOBALT_RELEASE_VERSION
+read -r commit modified KOBALT_RESOLVED_VERSION <<< "$info"
+export KOBALT_RESOLVED_VERSION
 cache=$("${CMAKE_COMMAND:-cmake}" -P "$root/dependencies/cache.cmake")
 mkdir -p "$cache" "$root/build"
 own_build_container "$root/build/pocketbook-run.XXXXXX"
 "$engine" run --cidfile "$container_run_dir/container.cid" --pull=never --platform linux/amd64 --init \
-    --label kobalt.purpose=pocketbook-app --user "$(id -u):$(id -g)" -e KOBALT_BUILD_NUMBER -e KOBALT_RELEASE_VERSION -e HOME=/tmp \
-    -e JOBS="$jobs" -e CMAKE_BUILD_PARALLEL_LEVEL="$jobs" \
+    --label kobalt.purpose=pocketbook-app --user "$(id -u):$(id -g)" -e KOBALT_BUILD_NUMBER -e KOBALT_RESOLVED_VERSION -e HOME=/tmp \
+    -e JOBS="$jobs" -e CMAKE_BUILD_PARALLEL_LEVEL="$jobs" -e KOBALT_CONTAINER_BUILD_ORIGIN \
     -e KOBALT_SOURCE_COMMIT="$commit" -e KOBALT_SOURCE_MODIFIED="$modified" -e KOBALT_SDK_ID="$sdk_id" \
     -v "$root:/work" -v "$cache:/dependency-cache" \
     --workdir /work/platforms/pocketbook "$image" bash -euc '

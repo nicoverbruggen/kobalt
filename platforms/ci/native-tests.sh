@@ -29,6 +29,10 @@ case "$sanitize" in
 esac
 root=$(cd "$(dirname "$0")/../.." && pwd -P)
 cd "$root"
+source "$root/platforms/build-container.sh"
+if [[ "$mode" != test ]]; then
+    load_build_config "$root"
+fi
 # Tags require every variant, including manual runs on a tag. Branch CI
 # keeps representative variants; local runs may select either mode.
 case "${GITHUB_REF:-}" in
@@ -58,6 +62,8 @@ if [[ -f $root/.git ]]; then
     mounts+=(--volume "$common:$common:ro" -e GIT_OPTIONAL_LOCKS=0)
 fi
 "$engine" run --rm --pull=never --user "$(id -u):$(id -g)" -e HOME=/tmp -e KOBALT_TEST_ALL_VARIANTS="$variants" \
+    -e KOBALT_CONTAINER_BUILD_ORIGIN="${KOBALT_CONTAINER_BUILD_ORIGIN:-}" \
+    -e GITHUB_REF="${GITHUB_REF:-}" \
     -e KOBALT_BENCHMARK_LINKERS="${KOBALT_BENCHMARK_LINKERS:-0}" \
     -e "CCACHE_DIR=$work/build/ccache" -e CCACHE_MAXSIZE=500M -e CCACHE_COMPILERCHECK=content \
     --volume "$root:$work" "${mounts[@]}" \

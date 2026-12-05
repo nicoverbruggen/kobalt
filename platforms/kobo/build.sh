@@ -63,7 +63,7 @@ if [[ -z "$cpus" ]]; then
     engine_cpus=$("$engine" info --format '{{.NCPU}}' 2> /dev/null || true)
     [[ ! "$engine_cpus" =~ ^[1-9][0-9]*$ || "$engine_cpus" -ge "$cpus" ]] || cpus=$engine_cpus
 fi
-"$engine" run --cpus "$cpus" --cidfile "$container_run_dir/container.cid" --pull=never --user "$(id -u):$(id -g)" -e KOBALT_BUILD_NUMBER -e HOME=/tmp -e KOBALT_RESOLVED_VERSION -e KOBALT_UPDATE_TEST_SERVER -e KOBALT_UPDATE_API_URL \
+"$engine" run --init --cpus "$cpus" --cidfile "$container_run_dir/container.cid" --pull=never --user "$(id -u):$(id -g)" -e KOBALT_BUILD_NUMBER -e HOME=/tmp -e KOBALT_RESOLVED_VERSION -e KOBALT_UPDATE_TEST_SERVER -e KOBALT_UPDATE_API_URL \
     -e KOBALT_CONTAINER_BUILD_ORIGIN -e KOBALT_BUILD_TESTS="$build_tests" \
     --volume "$root:/work" \
     --volume "$cache:/dependency-cache" \

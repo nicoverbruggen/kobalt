@@ -61,7 +61,7 @@ if [[ -f $root/.git ]]; then
     common=$(git rev-parse --path-format=absolute --git-common-dir)
     mounts+=(--volume "$common:$common:ro" -e GIT_OPTIONAL_LOCKS=0)
 fi
-"$engine" run --rm --pull=never --user "$(id -u):$(id -g)" -e HOME=/tmp -e KOBALT_TEST_ALL_VARIANTS="$variants" \
+"$engine" run --init --rm --pull=never --user "$(id -u):$(id -g)" -e HOME=/tmp -e KOBALT_TEST_ALL_VARIANTS="$variants" \
     -e KOBALT_CONTAINER_BUILD_ORIGIN="${KOBALT_CONTAINER_BUILD_ORIGIN:-}" \
     -e GITHUB_REF="${GITHUB_REF:-}" \
     -e KOBALT_BENCHMARK_LINKERS="${KOBALT_BENCHMARK_LINKERS:-0}" \

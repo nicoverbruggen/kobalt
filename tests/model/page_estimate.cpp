@@ -10,6 +10,7 @@
 #include "engine/blaze/adapter/reader_source.h"
 #include "publication/page_estimate.h"
 #include "reading/opening_job.h"
+#include "reading/reading_density.h"
 #include "render/page_content.h"
 #include "support/qt_compat.h"
 #include "support/diagnostics.h"
@@ -1053,9 +1054,27 @@ void openResources(EngineDocument &model, const test::BookFiles &files, const QJ
     require(model.openResources(source, sizes, viewport, settings, &error), qPrintable(error));
 }
 
-void openFiles(EngineDocument &model, const test::BookFiles &files)
+// keepVerticalMargins: the fixture's paragraphs all have one length, so its
+// page and slice boundaries depend on the page height. At some heights no page
+// starts a paragraph, so a slice cannot end and grows to the whole spine item.
+// Tests that expect every turn to show the next page number, or a later slice,
+// keep the vertical margins at 24 (or the side margin if smaller). In keeping mode a
+// spine item with fewer estimated than real pages repeats its last number.
+QJsonObject pageSettings(bool keepVerticalMargins)
 {
-    openResources(model, files, { { "font_pixels", 28 }, { "line_spacing_version", 1 } });
+    QJsonObject settings{ { "font_pixels", 28 }, { "line_spacing_version", 1 } };
+    if (keepVerticalMargins) {
+        const int vertical = qMin(defaultMarginPixels(), readingPixels(24));
+        settings["top_margin_pixels"] = vertical;
+        settings["bottom_margin_pixels"] = vertical;
+    }
+    return settings;
+}
+
+void openFiles(EngineDocument &model, const test::BookFiles &files,
+               bool keepVerticalMargins = false)
+{
+    openResources(model, files, pageSettings(keepVerticalMargins));
     model.setChapterSlices(6);
     QString error;
     require(model.showSpineItems(0, 0, &error), qPrintable(error));
@@ -2186,7 +2205,7 @@ void forwardPages()
 {
     for (const bool measure : { true, false }) {
         EngineDocument model(test::readerFonts());
-        openFiles(model, pagesBook());
+        openFiles(model, pagesBook(), true);
         if (measure) {
             while (model.refinePageEstimate()) { }
         }
@@ -2945,7 +2964,7 @@ void reopenCounted()
 {
     const auto files = pagesBook();
     EngineDocument first(test::readerFonts());
-    openFiles(first, files);
+    openFiles(first, files, true);
     QString error;
     require(first.showSpineItems(3, 3, &error) && first.go(0), qPrintable(error));
     // Into a later slice of the long chapter.
@@ -3004,7 +3023,7 @@ void reopenCounted()
 void stoppedNextSliceKeepsImages()
 {
     EngineDocument model(test::readerFonts());
-    openFiles(model, pagesBook());
+    openFiles(model, pagesBook(), true);
     QString error;
     require(model.showSpineItems(3, 3, &error) && model.go(0), qPrintable(error));
     int turns = 0;
@@ -3189,7 +3208,7 @@ void reopenWholeBook()
     });
     const auto files = pagesBook();
     EngineDocument chapter(test::readerFonts());
-    openFiles(chapter, files);
+    openFiles(chapter, files, true);
     QString error;
     require(chapter.showSpineItems(3, 3, &error) && chapter.go(0), qPrintable(error));
     for (int turn = 0; turn < 10; ++turn)
@@ -3198,7 +3217,7 @@ void reopenWholeBook()
     const auto middle = chapter.pageStart(chapter.page());
 
     EngineDocument whole(test::readerFonts());
-    openResources(whole, files, { { "font_pixels", 28 }, { "line_spacing_version", 1 } });
+    openResources(whole, files, pageSettings(true));
     QStringList starts;
     for (int page = 0; page < whole.pages(); ++page)
         starts.append(whole.pageStart(page));

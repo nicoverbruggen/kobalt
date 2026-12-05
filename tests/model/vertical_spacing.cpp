@@ -171,10 +171,14 @@ void decorativePages()
             for (int columns : { 1, 2 }) {
                 EngineDocument model(test::readerFonts());
                 const QSize viewport = columns == 1 ? QSize(800, 1143) : QSize(1143, 807);
+                // Centering needs a page that is at least 90% full. The
+                // caption page fills 90.6% with these margins, and 88.6% with
+                // margins of 12, so fix them rather than use the default.
                 const QJsonObject settings{
                     { "font_pixels", 32 },         { "line_spacing", 150 },
                     { "line_spacing_version", 1 }, { "widows_orphans", "avoid" },
-                    { "columns", columns },        { "dark_mode", dark }
+                    { "columns", columns },        { "dark_mode", dark },
+                    { "top_margin_pixels", 24 },   { "bottom_margin_pixels", 24 }
                 };
                 QString error;
                 const auto cache = directory.path() + "/cache-" + kind + QString::number(columns)

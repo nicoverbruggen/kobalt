@@ -827,9 +827,8 @@ void searchUnopenedChapter()
                            "<p>Pub<![CDATA[lication]]>Needle</p>"
                            "<p>rose<span style='display:none'>omitted</span>bud</p>")
                     .toUtf8());
-    book.files["OEBPS/c2.xhtml"] =
-            test::publisherHtml("<p>Andr&eacute;nav</p>"
-                                + QByteArray("<p>Intervening page text.</p>").repeated(800));
+    book.files["OEBPS/c2.xhtml"] = test::publisherHtml(
+            "<p>Andr&eacute;nav</p>" + QByteArray("<p>Intervening page text.</p>").repeated(800));
     QString error;
     EngineDocument whole(test::readerFonts()), chapters(test::readerFonts());
     require(book.open(whole, settings, &error) && book.open(chapters, settings, &error),
@@ -911,13 +910,15 @@ Action pagesOfOtherSlice()
                 if (fast)
                     model.setChapterSlices(2);
                 const auto chapters = model.chapters();
-                if (chapters.size() <= 4 || !model.goTo(chapters[4].position))
+                if (chapters.size() <= 5 || !model.goTo(chapters[4].position))
                     return "error: no chapter for slice lookup";
                 const QString first = model.pageStart(model.page());
                 const QString chapter = model.chapterTitle(first);
-                for (int i = 0; i < 8; ++i)
-                    if (!model.turnInWindow(1))
-                        return "error: no later slice";
+                // A slice grows until a page starts a block, so a fixed number
+                // of turns can stay in the first slice. The last page of the
+                // chapter is in a later one.
+                if (!model.goTo(chapters[5].position) || !model.turnInWindow(-1))
+                    return "error: no later slice";
                 const QString later = model.pageStart(model.page());
                 if (model.chapterTitle(later) != chapter)
                     return "error: later position left the chapter";

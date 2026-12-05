@@ -19,7 +19,8 @@ In chapter mode only the slice on the screen has a layout. The rough page number
    - Every layout counts once, also the one at the open and the layout of a spine item without text, such as a cover image.
 6. Hold. The map changes when a spine item before the page gets its real pages later, for example after a jump.
    - The page number takes such a change at the next jump or the next start of a spine item, not while the user turns forward inside a spine item.
-   - A forward turn always adds one page, also past a spine item without pages. At the start of a spine item the number can move up to the map. It moves down only at a jump.
+   - A forward turn adds one page, also past a spine item without pages. At the start of a spine item the number can move up to the map. It moves down only at a jump.
+   - Chapter mode keeps the first complete estimate until every spine item has its real pages. Observations do not change the numbers until then. The page number stays inside the estimated pages of its spine item, and the total does not move. A spine item with more real pages than its estimate repeats its last number. When the whole book is counted, the numbers start again from the real pages.
    - A turn that passes text without a layout, such as slices without a page, counts as a start too.
    - The total takes changes at once, but is never smaller than the page number.
 
@@ -79,7 +80,7 @@ Measured with `kobalt-page-estimate-tests <folder>` on the 22 Standard Ebooks, a
 
 `kobalt-page-estimate-tests --chapter <book.epub>` reads one book page by page in chapter mode and compares what the reader shows with a whole-book layout, on a six-inch page. It reads forward from the start with the measuring done at the open (`measured`) or never (`unmeasured`), and opens the book at 5, 20 and 50 percent. It prints one CSV row for each checkpoint. The comment above `chapterSurvey()` in `tests/model/page_estimate.cpp` lists the fields. Run it once per book with `QT_QPA_PLATFORM=offscreen` and collect the rows.
 
-On 203 books of a private library (2026-11-12):
+On 203 books of a private library (2026-11-12, before chapter mode kept the first estimate; a spine item with more real pages than its kept estimate now repeats its last number):
 
 - Read forward, the page number never kept or lost its value on a forward turn, in both modes.
 - At the last page, the page, the total and the real total were the same, and the total was not estimated, in every book.

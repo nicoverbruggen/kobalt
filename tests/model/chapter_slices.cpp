@@ -11,7 +11,13 @@
 using namespace kobalt;
 
 namespace {
-const QJsonObject settings{ { "font_pixels", 28 }, { "line_spacing_version", 1 } };
+// The paragraphs of test::engineBook() all have the same length, so the page
+// height decides how often a page starts a paragraph and a slice can end.
+// Fixed margins keep the slice sizes below independent of the default.
+const QJsonObject settings{ { "font_pixels", 28 },
+                            { "line_spacing_version", 1 },
+                            { "top_margin_pixels", 24 },
+                            { "bottom_margin_pixels", 24 } };
 
 void open(EngineDocument &model, const test::BookFiles &files, QSize viewport = { 600, 800 },
           int columns = 1)

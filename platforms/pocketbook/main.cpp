@@ -15,6 +15,8 @@
 #include "app/library/library_view.h"
 #include "assets/assets.h"
 #include "assets/bundled_fonts.h"
+#include "engine/engine_activity.h"
+#include "engine/engine_worker.h"
 #include "library/library_store.h"
 #include "library/scanner.h"
 #include "reading/reading_density.h"
@@ -91,6 +93,7 @@ ProfileClaim claimProfile(QLocalServer &owner, const QString &book)
 
 class Window final : public QStackedWidget
 {
+    Q_OBJECT
 public:
     Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder, QString books,
            bool launchedForBook)
@@ -124,6 +127,8 @@ public:
             pbtrace::mark("interaction-idle");
             updateSleepMode();
         });
+        if (auto *input = qApp->property("kobalt.inkviewInput").value<QObject *>())
+            connect(input, SIGNAL(beforeFirmwarePoll()), this, SLOT(updateWorkHold()));
         // Earlier packages installed firmware logo overrides. Relinquish them
         // once on upgrade, even if the user opens only the application tile.
         artworkWrites.tryPost([backup = paths.directory + "/native-artwork/"] {
@@ -312,6 +317,7 @@ public:
 
     ~Window() override
     {
+        workActive = false;
         interactionTimer.stop();
         endMenuTrial();
         if (auto *handle = windowHandle())
@@ -577,6 +583,21 @@ private:
         }
     }
 
+    Q_SLOT void updateWorkHold()
+    {
+        // InkView can suspend inside its next poll. Include recently queued work
+        // so the worker can hand one search or pagination batch to the next.
+        const bool busy = store.scanning() || !engineActivity().quiescent()
+                || engineWorkQuietMilliseconds() < interactionTimer.interval();
+        if (std::exchange(workActive, busy) == busy)
+            return;
+        const auto state = qApp->applicationState();
+        if (!busy && !closing && state != Qt::ApplicationHidden
+            && state != Qt::ApplicationSuspended)
+            interactionTimer.start();
+        updateSleepMode();
+    }
+
     void updateSleepMode()
     {
         // A chapter frame can stay queued in Qt after input has settled.
@@ -584,8 +605,8 @@ private:
         const bool pendingFrame = windowHandle()
                 && windowHandle()->property(kobalt::pocketbook::handoff::requested).isValid();
         const bool holdMenu = menuTrialActive && menuTrial % 2 == 0;
-        const bool keepAwake =
-                (openingBook || pendingFrame || holdMenu || interactionTimer.isActive())
+        const bool keepAwake = (openingBook || workActive || pendingFrame || holdMenu
+                                || interactionTimer.isActive())
                 && state != Qt::ApplicationHidden && state != Qt::ApplicationSuspended;
         if (keepAwake && !restoreSleep && GetSleepmode() == 1) {
             iv_sleepmode(0);
@@ -679,7 +700,7 @@ private:
     QString opened;
     bool closing = false, failed = false;
     QElapsedTimer openTimer;
-    bool openingBook = false, restoreSleep = false;
+    bool openingBook = false, workActive = false, restoreSleep = false;
 };
 } // namespace kobalt::pocketbook
 
@@ -898,3 +919,5 @@ int main(int argc, char **argv)
     window.showFullScreen();
     return app.exec();
 }
+
+#include "main.moc"

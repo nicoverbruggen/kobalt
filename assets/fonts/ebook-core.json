@@ -5,19 +5,23 @@
   "files": [
     {
       "file": "Libron-Bold.ttf",
-      "sha256": "da9348facda55d5c584b37fd24659dda3aa2ca0c6fc0c2a9316faa8babace29e"
+      "sha256": "fd1957eccbe5b50f602f519ed93d04a87a3cd99ecf3e7b0457a4b9af918207d5",
+      "source": "libron-fonts"
     },
     {
       "file": "Libron-BoldItalic.ttf",
-      "sha256": "d64fd727f7e003e8d787385ebbd76c2986ac6d60c82715b73f59a871188d2ad2"
+      "sha256": "aacd1b2374821024648e5c64407854f3ce31e7262c6256052337518e32c685d5",
+      "source": "libron-fonts"
     },
     {
       "file": "Libron-Italic.ttf",
-      "sha256": "b017b66c5764aaa8abbcae83f0f27b6e7b72e6a416592cc70cbdc64fabd5f0e2"
+      "sha256": "3ab2504b303a7b1ef27d1b5e259a5475c931375e937af998029698ffeb85fd30",
+      "source": "libron-fonts"
     },
     {
       "file": "Libron-Regular.ttf",
-      "sha256": "f7924d25b01d3ef2aac6fc961048272d0ee4ce81bc18be0f6310594e5ef3a6a8"
+      "sha256": "c703edbea33560ed2fe0f8bd494b5d15864791cede7063498b1258e7bfc96d28",
+      "source": "libron-fonts"
     },
     {
       "file": "NV_Ancizar_Serif-Bold.ttf",

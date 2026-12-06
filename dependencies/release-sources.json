@@ -4,8 +4,12 @@
     "sha256": "36fd50813fdaa717487b01c4e59c26d1948170f574903d469a5c841ac96cdc06"
   },
   "libron": {
-    "url": "https://codeload.github.com/nicoverbruggen/libron/tar.gz/refs/tags/v0.32",
-    "sha256": "6f8f4f95271a7d4bf1ea8d6141c72a1ce9c53e84c9568cf4b73cbd3862e60afd"
+    "url": "https://codeload.github.com/nicoverbruggen/libron/tar.gz/refs/tags/v0.33",
+    "sha256": "d05bda18af4793496c12c1ec8d31bed19b89412ce5bb1e05fbb2ee13f54b5473"
+  },
+  "libron-fonts": {
+    "url": "https://github.com/nicoverbruggen/libron/releases/download/v0.33/Libron.zip",
+    "sha256": "ba1d39c9446804acf4ddca95fb6b0a1580b92bad65f3a06552429ed53f458ac4"
   },
   "qtbase-android": {
     "url": "https://codeload.github.com/qt/qtbase/tar.gz/138f955f0b5e50e4a6c2ee1e78a2279db52ae9e3",

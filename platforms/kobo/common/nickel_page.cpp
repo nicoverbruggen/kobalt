@@ -148,7 +148,10 @@ bool NickelPage::push(QWidget *content, Events events, Bars bars)
     page->setObjectName(content->objectName() + QStringLiteral("Page"));
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
-    content->setWindowFlags(Qt::Widget);
+    // Each new parent makes Qt work out the style sheets of every widget in
+    // the content again, about 400 ms for the reader on a Clara BW. Move it in
+    // one step: setWindowFlags and then addWidget would do that work twice.
+    content->setParent(page, Qt::Widget);
     content->setWindowModality(Qt::NonModal);
     layout->addWidget(content);
     content->show();

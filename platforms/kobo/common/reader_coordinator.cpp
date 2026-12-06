@@ -1573,12 +1573,9 @@ void ReaderCoordinator::showReader()
                                      { "window_ms", created },
                                      { "wait_ms", waiting.nsecsElapsed() / 1e6 } }));
         {
-            // The first show polishes every widget of the window with its
-            // style sheet, then lays it out. Measured apart from the show.
-            DiagnosticOperation polishing("reader-polish");
-            reader->ensurePolished();
-        }
-        {
+            // No separate polish first: moving the window into Nickel's page
+            // works out every widget's style sheets again, so the show
+            // polishes it in its final place.
             DiagnosticOperation showing("reader-show");
             guard->presentReader(reader);
         }

@@ -145,7 +145,14 @@ void Button::paintEvent(QPaintEvent *)
             painter.setPen(colors.color(!isEnabled()       ? QPalette::Mid
                                                 : inverted ? QPalette::Window
                                                            : QPalette::WindowText));
-            if (segment)
+            if (property("keyboard.character").isValid() || property("keyboard.accent").isValid()) {
+                const auto glyph = renderPrivateText(text(), font());
+                // Use the same font line for every key, including fallback symbols.
+                const auto line = measurePrivateTextLayout(QStringLiteral("H"), font());
+                const int baseline = (height() - line.lineHeight) / 2 + line.lineAscent;
+                painter.drawImage(QPoint((width() - glyph.advance) / 2, baseline) + glyph.origin,
+                                  tintedPrivateText(glyph.image, painter.pen().color()));
+            } else if (segment)
                 drawSegmentPrivateText(painter, rect(), elidePrivateText(text(), font(), width()));
             else
                 drawOpticalText(painter, rect(), text(), true);

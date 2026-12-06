@@ -118,6 +118,9 @@ int main(int argc, char **argv)
         HighlightSession session(model, layout, annotations.path(),
                                  "file:///highlight-session.epub", model.sourceHash(), "Book");
         require(session.writable(), "New highlight session is not writable");
+        // The jump and reflow checks below use endpoints from a paginated book.
+        model.requestPagination();
+        waitUntil([&] { return !model.paginationPending(); });
         bool searched = false;
         SearchHit first, last;
         model.search("the", [&](SearchBatch batch) {

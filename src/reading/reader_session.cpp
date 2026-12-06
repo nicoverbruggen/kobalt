@@ -2540,7 +2540,7 @@ void ReaderSession::startPendingSearch()
     }
     searchCancelled = std::make_shared<std::atomic_bool>(false);
     SearchCursor cursor;
-    cursor.prepareWholeBook = renderingMode::countsInBackground();
+    cursor.useWholeBook = frame.state.value("whole_book_ready").toBool();
     searchNext(searchQuery, cursor, 0, revision, searchCancelled, searchFinished, true);
 }
 
@@ -2628,14 +2628,11 @@ void ReaderSession::searchNext(QString query, SearchCursor cursor, int count, qu
     const auto scope = searchScope;
     const bool details = searchWithDetails;
     const auto origin = searchOrigin;
-    const auto latest = newest;
-    const bool needsBookPages = cursor.prepareWholeBook && frame.state.contains("book_fraction")
-            && !frame.state.value("whole_book_ready").toBool();
     QPointer<ReaderSession> guard(this);
     kobalt::qt::invoke(
             engineWorker(),
             [engine, guard, query, cursor, count, job, cancelled, finished, reset, lease, scope,
-             origin, details, latest, needsBookPages] {
+             origin, details] {
                 if (cancelled->load() || !lease || lease->revoked())
                     return;
                 EngineJob activity;
@@ -2644,13 +2641,6 @@ void ReaderSession::searchNext(QString query, SearchCursor cursor, int count, qu
                 auto result = engine->searchText(
                         query, cursor, count ? (details ? 32 : 512) : 1, scope, origin, details,
                         [cancelled, lease] { return !cancelled->load() && !lease->revoked(); });
-                // Dismissing the search discards hits, but the prepared pagination
-                // still belongs to this book and layout until its revision changes.
-                const auto currentFrame = [lease, latest, job] {
-                    return !lease->revoked() && latest->load() == job;
-                };
-                if (needsBookPages && currentFrame() && engine->fullDocumentReady())
-                    publishPageEstimate(*engine, currentFrame, guard, job, lease);
                 result.reset = reset;
                 kobalt::qt::invoke(
                         qApp,

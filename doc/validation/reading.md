@@ -46,6 +46,6 @@ The chapter-parity reverse-group check records the source anchor and pixels of f
 
 `session.bookmark-session` reopens saved bookmarks and a highlight from SQLite. It checks their source anchors, local marks and book-page labels as the whole-book layout becomes ready. It also adds a bookmark on the last chapter spread and merges two bookmarks there whose anchors lie on different whole-book spreads.
 
-Search scopes use the next page in the displayed layout, including the page beyond an exposed slice. Hybrid prepares the whole book on the first submitted query. Selecting a result keeps the displayed layout. A later page turn can adopt the prepared book. Fast scans the chapter windows in batches. A batch keeps its original spine range and returns each distinct source range once, including matches in ligatures and reordered combining marks.
+Search scopes use the next page in the displayed layout, including the page beyond an exposed slice. Hybrid searches chapter windows when whole-book pagination is pending and uses the prepared book for a new query once it is ready. Selecting a result keeps the displayed layout. A later page turn can adopt the prepared book. Fast scans the chapter windows in batches. A batch keeps its original spine range and returns each distinct source range once, including matches in ligatures and reordered combining marks.
 
 The page estimate check enlarges the text after Hybrid finishes a background layout. It checks the displayed count before and after the new layout finishes against an independent opening at the larger text size.

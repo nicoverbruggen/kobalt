@@ -353,7 +353,7 @@ void twoColumnLabels()
             expect(highlights.bookPages.value(ranges.size() - 1, -1), bookPage(5),
                    "multi-spread exclusive end");
             SearchBatch batch;
-            batch.cursor.prepareWholeBook = mode == QLatin1String("Hybrid ready");
+            batch.cursor.useWholeBook = mode == QLatin1String("Hybrid ready");
             QVector<SearchHit> hits;
             for (int attempt = 0; attempt < 100 && !batch.done; ++attempt) {
                 batch = reader.searchText("Second", batch.cursor, 3, SearchScope::Book, {}, false);

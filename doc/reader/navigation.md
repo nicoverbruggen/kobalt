@@ -127,7 +127,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
 ## Search
 
 - Search uses Kobalt's keyboard on Kobo and Mac and the system keyboard on Android.
-- Search starts with Whole book.
+- Search starts with Whole book. In Hybrid mode you can search while the page count is pending. Search uses the chapter text until a whole-book layout is available for a new query.
   - The scope button beside Search shows the icon of the selected scope and opens the Search in radio list. Each radio row shows the same icon on the right. It also offers Current chapter, Up to this page and After this page.
   - A section header below the search box shows the selected scope. The current page and chapter are fixed at the original search position, including when returning from a result. Up to this page includes the displayed page and clips excerpts at its end. After this page starts on the following page.
 - Search delivers all matches in background batches and resolves excerpts and page numbers on the worker only for the visible results page. Chapter captions use the existing chapter list. Only the current results page retains resolved details; browsing another page resolves its details on demand.

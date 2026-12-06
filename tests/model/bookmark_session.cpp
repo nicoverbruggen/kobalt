@@ -229,16 +229,23 @@ void twoColumnAnnotationPages()
                                .arg(marks.bookPage(0))
                                .arg(ranges.locations().bookPages.value(0))
                                .arg(estimatedTotal)));
-    // Dismiss the completed search without moving the reader. Its whole-book
-    // layout must update the contents and saved labels on this chapter frame.
+    // Search can find the passage before Hybrid has a whole-book page map.
     bool done = false;
+    int hits = 0;
     hybrid.search(
-            "Second 6", [&](SearchBatch batch) { done = batch.done; }, SearchScope::Book,
+            "Second 6",
+            [&](SearchBatch batch) {
+                hits += batch.hits.size();
+                done = batch.done;
+            },
+            SearchScope::Book,
             hybrid.state().value("position").toString(), false);
-    waitUntil([&] { return done; }, "Cannot prepare search in the two-column book");
+    waitUntil([&] { return done; }, "Cannot finish search in the two-column book");
+    require(hits > 0 && hybrid.paginationPending(), "Search must find hits before pagination");
     hybrid.cancelSearch();
-    require(hybrid.state().value("whole_book_ready").toBool(),
-            "Dismissing search kept the estimated pages after preparing the whole book");
+    hybrid.requestPagination();
+    waitUntil([&] { return hybrid.state().value("whole_book_ready").toBool(); },
+              "Background pagination did not publish the whole-book pages");
     require(hybrid.chapters().size() == 2 && hybrid.chapters().last().page == 1,
             "Dismissing search kept the estimated first spread in Contents");
     require(hybrid.bookPages() == estimatedTotal && hybridLayout() != estimatedKey,

@@ -2457,18 +2457,13 @@ SearchBatch EngineDocument::searchText(const QString &query, SearchCursor cursor
         result.done = !current || current();
         return result;
     }
-    if (cursor.prepareWholeBook && windowFirst_ >= 0) {
-        const auto ready = prepareFullDocument(current);
-        if (ready == FullDocument::Stopped)
-            return result;
-        if (ready == FullDocument::Ready) {
-            if (full_->setSearchBounds(bounds))
-                return full_->searchLoaded(query, cursor, maximum, scope, details, current);
-            result.done = true;
-            return result;
-        }
-        cursor.prepareWholeBook = false;
+    if (cursor.useWholeBook && fullDocumentReady()) {
+        if (full_->setSearchBounds(bounds))
+            return full_->searchLoaded(query, cursor, maximum, scope, details, current);
+        result.done = true;
+        return result;
     }
+    cursor.useWholeBook = false;
     if (windowFirst_ < 0 || slicePages_ <= 0) {
         if (setSearchBounds(bounds))
             return searchLoaded(query, cursor, maximum, scope, details, current);

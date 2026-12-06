@@ -98,7 +98,8 @@ struct SearchCursor
     int slice = 0;
     // Normalization can map adjacent matches to the same source range.
     QString previousStart, previousEnd;
-    bool prepareWholeBook = false;
+    // Keep block offsets in the same document throughout this search.
+    bool useWholeBook = false;
 };
 
 struct SearchBatch

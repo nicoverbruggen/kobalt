@@ -1,10 +1,11 @@
 #include "support/qt_compat.h"
 #include "support/strings.h"
 #include "resource_cache.h"
-#include <QCryptographicHash>
 #include <QElapsedTimer>
+#include <QtEndian>
 #include <algorithm>
 #include <cstring>
+#include <zlib.h>
 
 namespace kobalt {
 ResourceCache::ResourceCache(QStringList names, Loader loader,
@@ -41,6 +42,7 @@ std::shared_ptr<ResourceCache> ResourceCache::fresh() const
 {
     auto result = std::make_shared<ResourceCache>(
             names_, Access{ loader_, cancelled_, transferStatistics_, imageProbe_ });
+    result->checkedLoader_ = checkedLoader_;
     result->fingerprints_ = fingerprints_;
     return result;
 }
@@ -59,6 +61,7 @@ bool ResourceCache::rebind(const ResourceCache &fresh)
     releaseBytes();
     imageSizes_.clear();
     loader_ = fresh.loader_;
+    checkedLoader_ = fresh.checkedLoader_;
     cancelled_ = fresh.cancelled_;
     transferStatistics_ = fresh.transferStatistics_;
     imageProbe_ = fresh.imageProbe_;
@@ -192,56 +195,65 @@ ResourceCache::Entry *ResourceCache::ensure(const QString &name, qint64 limit)
     if (!contains(name))
         return nullptr;
     Entry pending;
-    QCryptographicHash fingerprint(QCryptographicHash::Sha256);
+    // The fingerprint tells a changed member from the one read before: its
+    // CRC-32 and its size. It is no defence against a crafted file. A loader
+    // that already checked the bytes against a CRC-32 supplies that value,
+    // which is the same number. For every other loader the cache computes it.
+    MemberCrc member;
+    uLong computed = crc32(0L, Z_NULL, 0);
     QString failure;
     Failure cause = Failure::None;
     ++loads_;
     QElapsedTimer transfer;
     transfer.start();
-    const bool loaded = loader_(
-            name,
-            [&](const char *data, qint64 count) {
-                if (!failure.isEmpty())
-                    return false;
-                if (count < 0 || count > limit - pending.size) {
-                    failure = limit == budgetBytes
-                            ? strings::get("error.a_book_resource_exceeds_the_32_mib_limit")
-                            : strings::get("error.resource_exceeds_inspection_limit");
-                    cause = Failure::Limit;
-                    return false;
-                }
-                if (cancelled_ && cancelled_()) {
-                    failure = strings::get("error.reading_session_closed");
-                    cause = Failure::Cancelled;
-                    return false;
-                }
-                fingerprint.addData(QByteArray::fromRawData(data, count));
-                transferred_ += count;
-                while (count) {
-                    const auto offset = pending.size % blockBytes;
-                    if (!offset) {
-                        while (allocated_ + blockBytes > budgetBytes && !recent_.empty())
-                            evict();
-                        // Reads stop at size; unused bytes need no initialization.
-                        pending.blocks.emplace_back(new char[size_t(blockBytes)]);
-                        pending.capacity += blockBytes;
-                        allocated_ += blockBytes;
-                        peak_ = qMax(peak_, allocated_);
-                    }
-                    const auto length = qMin(count, blockBytes - offset);
-                    std::memcpy(pending.blocks.back().get() + offset, data, size_t(length));
-                    data += length;
-                    count -= length;
-                    pending.size += length;
-                }
-                return true;
-            },
-            &error_);
+    const Sink sink = [&](const char *data, qint64 count) {
+        if (!failure.isEmpty())
+            return false;
+        if (count < 0 || count > limit - pending.size) {
+            failure = limit == budgetBytes
+                    ? strings::get("error.a_book_resource_exceeds_the_32_mib_limit")
+                    : strings::get("error.resource_exceeds_inspection_limit");
+            cause = Failure::Limit;
+            return false;
+        }
+        if (cancelled_ && cancelled_()) {
+            failure = strings::get("error.reading_session_closed");
+            cause = Failure::Cancelled;
+            return false;
+        }
+        // The limit above keeps count far below the range of uInt.
+        if (!member.known)
+            computed = crc32(computed, reinterpret_cast<const Bytef *>(data), uInt(count));
+        transferred_ += count;
+        while (count) {
+            const auto offset = pending.size % blockBytes;
+            if (!offset) {
+                while (allocated_ + blockBytes > budgetBytes && !recent_.empty())
+                    evict();
+                // Reads stop at size; unused bytes need no initialization.
+                pending.blocks.emplace_back(new char[size_t(blockBytes)]);
+                pending.capacity += blockBytes;
+                allocated_ += blockBytes;
+                peak_ = qMax(peak_, allocated_);
+            }
+            const auto length = qMin(count, blockBytes - offset);
+            std::memcpy(pending.blocks.back().get() + offset, data, size_t(length));
+            data += length;
+            count -= length;
+            pending.size += length;
+        }
+        return true;
+    };
+    const bool loaded = checkedLoader_ ? checkedLoader_(name, sink, &error_, &member)
+                                       : loader_(name, sink, &error_);
     if (cancelled_ && cancelled_()) {
         failure = strings::get("error.reading_session_closed");
         cause = Failure::Cancelled;
     }
-    const auto digest = fingerprint.result();
+    QByteArray digest(12, Qt::Uninitialized);
+    auto *digestBytes = reinterpret_cast<uchar *>(digest.data());
+    qToLittleEndian<quint32>(member.known ? member.crc : quint32(computed), digestBytes);
+    qToLittleEndian<quint64>(quint64(pending.size), digestBytes + 4);
     const auto previous = fingerprints_.find(name);
     if (loaded && failure.isEmpty() && previous != fingerprints_.end()
         && previous->second != digest) {

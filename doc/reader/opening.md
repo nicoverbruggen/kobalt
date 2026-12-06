@@ -22,6 +22,7 @@ On Kobo, the first reading page after opening a book gets a full-screen refresh 
   - Each resource stream closes before its read finishes, and closing or exporting a book drains the worker before releasing the publication.
 
 - Resource reads reuse one archive directory index per publication instead of scanning the ZIP directory for each chapter or image. The index retains at most 4 MiB of directory bytes and 4,096 entry offsets. It holds no resource bytes or open files. Changed file metadata invalidates it. Each resource still checks its local header and CRC.
+- A resource that is read again must be the resource that was read before. The reader compares its CRC-32 and size with the first read, and stops the session when they differ. For a resource read from the archive, the CRC-32 is the one in the archive directory, which that read already checks. Other sources compute it from the bytes.
 
 - The source cache loads resources in 64 KiB blocks.
   - After a successful load, it compacts the last partial block to the size of its content when the temporary copy fits within the existing 32 MiB budget. Compaction does not evict other resources.

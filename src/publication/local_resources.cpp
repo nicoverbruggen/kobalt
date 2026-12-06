@@ -35,12 +35,12 @@ public:
     }
 
     bool read(const QString &name, const ResourceCache::Sink &sink, QString *error,
-              QSize *dimensions = nullptr)
+              QSize *dimensions = nullptr, ResourceCache::MemberCrc *member = nullptr)
     {
         QElapsedTimer timer;
         timer.start();
         ++requests;
-        const bool ok = transfer(name, sink, error, dimensions);
+        const bool ok = transfer(name, sink, error, dimensions, member);
         readNs += timer.nsecsElapsed();
         if (!ok) {
             ++failures;
@@ -50,7 +50,7 @@ public:
 
 private:
     bool transfer(const QString &name, const ResourceCache::Sink &sink, QString *error,
-                  QSize *dimensions)
+                  QSize *dimensions, ResourceCache::MemberCrc *member)
     {
         auto fail = [&](const char *reason) {
             if (error && error->isEmpty()) {
@@ -106,8 +106,19 @@ private:
             }
             return true;
         };
+        // The stream checks the member's bytes against the CRC-32 of the
+        // archive directory. The cache takes that value when it receives
+        // those bytes, and not a placeholder in their place.
+        const auto vouch = [&] {
+            if (member) {
+                member->known = true;
+                member->crc = stream.crc();
+            }
+        };
         QByteArray prefix;
         bool inspected = !image;
+        if (inspected)
+            vouch();
         while (stream.valid() && !stream.finished()) {
             if (cancelled()) {
                 return fail("error.reading_session_closed");
@@ -136,6 +147,7 @@ private:
                     return !cancelled() && sink(placeholder.constData(), placeholder.size());
                 }
                 inspected = true;
+                vouch();
                 if (!deliver(prefix)) {
                     return false;
                 }
@@ -150,8 +162,10 @@ private:
         if (!stream.valid() || !stream.finished()) {
             return fail("error.could_not_load_a_book_resource");
         }
-        if (!inspected && !prefix.isEmpty() && !deliver(prefix)) {
-            return false;
+        if (!inspected && !prefix.isEmpty()) {
+            vouch();
+            if (!deliver(prefix))
+                return false;
         }
         if (validateXml && (xml.hasError() || xml.tokenType() != QXmlStreamReader::EndDocument)) {
             if (contentRejected) {
@@ -175,8 +189,9 @@ ResourceFactory localResourceFactory(QString path, std::shared_ptr<SourceLease> 
         access->sizes = sizes;
         access->lease = lease;
         access->contentRejected = std::move(contentRejected);
-        auto load = [access](const QString &name, const ResourceCache::Sink &sink, QString *error) {
-            return access->read(name, sink, error);
+        auto load = [access](const QString &name, const ResourceCache::Sink &sink, QString *error,
+                             ResourceCache::MemberCrc *member) {
+            return access->read(name, sink, error, nullptr, member);
         };
         auto probe = [access](const QString &name) {
             if (!imageFileName(name) || name.endsWith(".svg", Qt::CaseInsensitive)
@@ -189,11 +204,14 @@ ResourceFactory localResourceFactory(QString path, std::shared_ptr<SourceLease> 
             access->read(name, [](const char *, qint64) { return true; }, &error, &dimensions);
             return dimensions;
         };
-        return std::make_shared<ResourceCache>(
+        auto cache = std::make_shared<ResourceCache>(
                 sizes.keys(),
-                ResourceCache::Access{ std::move(load), [access] { return access->cancelled(); },
+                ResourceCache::Access{ {},
+                                       [access] { return access->cancelled(); },
                                        [access] { return access->statistics(); },
                                        std::move(probe) });
+        cache->setCheckedLoader(std::move(load));
+        return cache;
     };
 }
 

@@ -178,6 +178,31 @@ int main(int argc, char **argv)
                 "New lease kept old bytes");
     }
     for (bool compressed : { false, true }) {
+        // The fingerprint of a member read from the archive is the CRC-32
+        // of the archive directory. A loader without an archive gets the
+        // same fingerprint from the bytes, so the two can be compared.
+        write(compressed);
+        auto archive =
+                localResourceFactory(path, std::make_shared<SourceLease>())(sizes(), {}, rejected);
+        require(archive->readBounded("data.bin", ResourceCache::budgetBytes) == files["data.bin"],
+                "Cannot read the member for its fingerprint");
+        const auto bytesOnly = [&](QByteArray bytes) {
+            ResourceCache cache(
+                    sizes().keys(),
+                    [bytes](const QString &, const ResourceCache::Sink &sink, QString *) {
+                        return sink(bytes.constData(), bytes.size());
+                    },
+                    std::make_shared<std::atomic_bool>(false));
+            require(cache.readBounded("data.bin", ResourceCache::budgetBytes) == bytes,
+                    "Cannot read the bytes for their fingerprint");
+            return archive->fresh()->rebind(cache);
+        };
+        auto other = files["data.bin"];
+        other[0] = other[0] == 'x' ? 'y' : 'x';
+        require(bytesOnly(files["data.bin"]) && !bytesOnly(other),
+                "The archive CRC-32 and the CRC-32 of the same bytes are not one fingerprint");
+    }
+    for (bool compressed : { false, true }) {
         write(compressed, true);
         auto cache =
                 localResourceFactory(path, std::make_shared<SourceLease>())(sizes(), {}, rejected);

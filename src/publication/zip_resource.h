@@ -44,6 +44,9 @@ public:
               qint64 limit = 32 * 1024 * 1024);
     QByteArray next();
     qint64 size() const;
+    // The CRC-32 of the member in the archive directory. A stream that
+    // finishes valid delivered bytes with this CRC-32.
+    quint32 crc() const;
     bool valid() const;
     bool finished() const;
 

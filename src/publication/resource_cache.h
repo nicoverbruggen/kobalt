@@ -22,6 +22,21 @@ public:
     static constexpr qint64 budgetBytes = 32 * 1024 * 1024;
     using Sink = std::function<bool(const char *, qint64)>;
     using Loader = std::function<bool(const QString &, const Sink &, QString *)>;
+
+    // What a loader knows about the bytes it delivers. A loader that checks
+    // them against a CRC-32 of its own, as the ZIP reader does with the
+    // archive directory, sets `known` before its first call of the sink and
+    // `crc` before it returns. The cache then does not compute the CRC-32
+    // again. A loader that delivers other bytes than the member's, such as an
+    // image placeholder, leaves `known` false.
+    struct MemberCrc
+    {
+        bool known = false;
+        quint32 crc = 0;
+    };
+
+    using CheckedLoader =
+            std::function<bool(const QString &, const Sink &, QString *, MemberCrc *)>;
     using ImageProbe = std::function<QSize(const QString &)>;
     using Statistics = std::function<QJsonObject()>;
 
@@ -34,6 +49,11 @@ public:
     };
 
     ResourceCache(QStringList names, Access access);
+
+    // Replaces the loader of the access by one that can vouch for its bytes.
+    // Before the first read.
+    void setCheckedLoader(CheckedLoader loader) { checkedLoader_ = std::move(loader); }
+
     // Worker-only, after the previous opening has drained. Existing streams
     // retain this cache object; all access callbacks must change together.
     bool rebind(const ResourceCache &fresh);
@@ -88,6 +108,7 @@ private:
     QStringList names_;
     bool searchNamesByBisection_;
     Loader loader_;
+    CheckedLoader checkedLoader_;
     Statistics transferStatistics_;
     ImageProbe imageProbe_;
     QMap<QString, QSize> imageSizes_;

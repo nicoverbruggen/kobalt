@@ -311,6 +311,11 @@ qint64 ZipResource::size() const
     return data_ ? data_->size : -1;
 }
 
+quint32 ZipResource::crc() const
+{
+    return data_ ? data_->expectedCrc : 0;
+}
+
 bool ZipResource::valid() const
 {
     return data_ && data_->valid;

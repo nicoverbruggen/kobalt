@@ -567,8 +567,10 @@ private:
     void finishOpening()
     {
         if (openTimer.isValid()) {
-            diagnostic("pocketbook-open", { { "elapsed_ms", openTimer.nsecsElapsed() / 1e6 },
-                                             { "reader_shown", currentWidget() == canvas } }, false);
+            diagnostic("pocketbook-open",
+                       { { "elapsed_ms", openTimer.nsecsElapsed() / 1e6 },
+                         { "canvas_shown", currentWidget() == canvas } },
+                       false);
             openTimer.invalidate();
         }
         openingBook = false;

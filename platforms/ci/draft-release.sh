@@ -23,9 +23,9 @@ for asset in build/release/Kobalt-* build/release/build-*.json build/release/SHA
         Kobalt-android-arm64.apk) label='Kobalt for Android';;
         Kobalt-qt5.zip) label='Kobalt for Kobo OS 4';;
         Kobalt-qt6.zip) label='Kobalt for Kobo OS 6';;
-        Kobalt-kindle-universal.zip) label='Kobalt for Kindle (experimental)';;
+        Kobalt-kindle-universal.zip) label='Kobalt for Kindle';;
         Kobalt-kindle-universal.zip.sha256) label='Kindle package checksum';;
-        Kobalt-pocketbook-arm32.zip) label='Kobalt for PocketBook (experimental)';;
+        Kobalt-pocketbook-arm32.zip) label='Kobalt for PocketBook';;
         build-kindle.json) label='Kindle build metadata';;
         build-pocketbook.json) label='PocketBook build metadata';;
         Kobalt-sources.tar.gz) label='Source code and dependencies';;

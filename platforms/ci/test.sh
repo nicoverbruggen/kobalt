@@ -426,9 +426,9 @@ upload
 $version
 build/release/Kobalt-android-arm64.apk#Kobalt for Android
 build/release/Kobalt-android-arm64.apk.signing.txt#Android signing report
-build/release/Kobalt-kindle-universal.zip#Kobalt for Kindle (experimental)
+build/release/Kobalt-kindle-universal.zip#Kobalt for Kindle
 build/release/Kobalt-kindle-universal.zip.sha256#Kindle package checksum
-build/release/Kobalt-pocketbook-arm32.zip#Kobalt for PocketBook (experimental)
+build/release/Kobalt-pocketbook-arm32.zip#Kobalt for PocketBook
 build/release/Kobalt-qt5.zip#Kobalt for Kobo OS 4
 build/release/Kobalt-qt6.zip#Kobalt for Kobo OS 6
 build/release/Kobalt-sources.tar.gz#Source code and dependencies

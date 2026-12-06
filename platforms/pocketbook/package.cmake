@@ -52,7 +52,7 @@ string(JSON assets SET "${assets}" buildNumber "${built_KOBALT_BUILD_NUMBER}")
 file(WRITE "${app}/assets/manifest.json" "${assets}\n")
 
 # Archive only installed program files. Profiles and books belong to the device.
-execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${BUILD}/Kobalt-PocketBook-experimental.zip"
+execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${BUILD}/Kobalt-pocketbook-arm32.zip"
     --format=zip applications/kobalt.app applications/kobalt/bin applications/kobalt/lib
     applications/kobalt/plugins applications/kobalt/assets system/bin/kobalt.app
     applications/icons/kobalt-pbec-106x110.bmp applications/icons/kobalt-pbec-106x110_f.bmp

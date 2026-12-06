@@ -99,6 +99,6 @@ if [[ "$mode" == package ]]; then
         *-diagnostic) variant=diagnostic ;;
         *) [[ "$diagnostics" == ON ]] || variant=release ;;
     esac
-    cmake -P "$root/platforms/export-package.cmake" "$root" "$root/build/kobo-$target/Kobalt-$qt$suffix.zip" \
+    cmake -P "$root/platforms/export-package.cmake" "$root" "$root/build/kobo-$target/Kobalt-nickel-$qt$suffix.zip" \
         "kobo-$qt" "$KOBALT_BUILD_NUMBER" "$variant" "$commit" "$modified"
 fi

@@ -1,5 +1,5 @@
 # Copies an evaluation package onto a Kobo connected over USB.
-#   cmake -DPACKAGE=build/kobo-qt5-eval/Kobalt-qt5-eval.zip -DDEVICE=/Volumes/KOBOeReader
+#   cmake -DPACKAGE=build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip -DDEVICE=/Volumes/KOBOeReader
 #       -P platforms/kobo/install-eval.cmake
 # Optional: -DSCENARIO_FILTER=kosync. runs only matching scenarios
 # (check. selects the device checks, on a scratch profile), and

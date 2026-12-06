@@ -3,7 +3,7 @@
 set -euo pipefail
 version=${KOBALT_RELEASE_VERSION:?}
 [[ ${GITHUB_REF:-} == "refs/tags/$version" ]] || { echo 'Draft releases require the matching tag push' >&2; exit 2; }
-for name in Kobalt-qt5.zip Kobalt-qt6.zip Kobalt-android-arm64.apk Kobalt-sources.tar.gz; do
+for name in Kobalt-nickel-qt5.zip Kobalt-nickel-qt6.zip Kobalt-android-arm64.apk Kobalt-sources.tar.gz; do
     [[ -s build/release/$name ]] || { echo "Missing release artifact: $name" >&2; exit 1; }
 done
 (cd build/release && shasum -a 256 Kobalt-* build-*.json > SHA256SUMS)
@@ -21,8 +21,8 @@ assets=()
 for asset in build/release/Kobalt-* build/release/build-*.json build/release/SHA256SUMS; do
     case "${asset##*/}" in
         Kobalt-android-arm64.apk) label='Kobalt for Android';;
-        Kobalt-qt5.zip) label='Kobalt for Kobo OS 4';;
-        Kobalt-qt6.zip) label='Kobalt for Kobo OS 6';;
+        Kobalt-nickel-qt5.zip) label='Kobalt for Kobo OS 4';;
+        Kobalt-nickel-qt6.zip) label='Kobalt for Kobo OS 6';;
         Kobalt-sources.tar.gz) label='Source code and dependencies';;
         Kobalt-android-arm64.apk.signing.txt) label='Android signing report';;
         build-android.json) label='Android build metadata';;

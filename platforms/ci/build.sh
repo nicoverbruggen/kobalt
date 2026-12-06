@@ -30,8 +30,8 @@ else
     KOBALT_VERBOSE_DIAGNOSTICS=$verbose bash platforms/kobo/build.sh "$1"
     suffix=
     [[ $verbose != ON ]] || suffix=-diagnostic
-    package="build/kobo-$1/Kobalt-$1$suffix.zip"
-    cp "$package" "build/release/Kobalt-$1.zip"
+    package="build/kobo-$1/Kobalt-nickel-$1$suffix.zip"
+    cp "$package" "build/release/Kobalt-nickel-$1.zip"
 fi
 jq -n --arg version "$version" --arg target "$1" --arg commit "$(git rev-parse HEAD)" \
     --arg sdk "$image" --arg sha "$(shasum -a 256 "$package" | awk '{print $1}')" \

@@ -27,13 +27,13 @@ public:
 private:
     bool networkFailure = false;
     bool get(QUrl url, QIODevice &sink, qint64 limit, QString &error,
-             const Progress &progress = {});
+             const Progress &progress = {}, int *httpStatus = nullptr);
     QUrl assetUrl(const QString &tag, const QString &filename) const;
     const std::function<bool()> available;
     Package verified;
     QNetworkAccessManager network;
     const int qtMajor;
     QUrl releases, assets;
-    QUrl channelApi, selectedAsset;
+    QUrl channelApi, selectedAsset, legacyAsset;
 };
 } // namespace kobalt::update

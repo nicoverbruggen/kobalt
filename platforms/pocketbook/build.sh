@@ -38,9 +38,9 @@ if [[ -z "${CI:-}" && -e "$root/.git" ]]; then export_mode=export; fi
         cmake --build --preset pocketbook --parallel "$JOBS"
         cmake --install /work/build/pocketbook
         cmake -DBUILD=/work/build/pocketbook -DSDK=/opt/pocketbook -P package.cmake
-        if [[ $1 == export ]]; then cp /work/build/pocketbook/Kobalt-PocketBook-experimental.zip "$KOBALT_EXPORT_SNAPSHOT"; fi
+        if [[ $1 == export ]]; then cp /work/build/pocketbook/Kobalt-pocketbook-arm32.zip "$KOBALT_EXPORT_SNAPSHOT"; fi
     ' kobalt-pocketbook "$export_mode"
 if [[ "$export_mode" == export ]]; then
     cmake -P "$root/platforms/export-package.cmake" "$root" "$container_run_dir/package" pocketbook-arm32 \
-        "$KOBALT_BUILD_NUMBER" default "$commit" "$modified"
+        "$KOBALT_BUILD_NUMBER" release "$commit" "$modified"
 fi

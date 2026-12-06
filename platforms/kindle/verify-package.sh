@@ -39,7 +39,7 @@ fi
 
 export DOCKER_CONFIG=${DOCKER_CONFIG:-"$root/build/kindle-sdk/docker-config"}
 mkdir -p "$DOCKER_CONFIG"
-archive_name=Kobalt-Kindle-experimental.zip
+archive_name=Kobalt-kindle-universal.zip
 if [[ $# == 0 ]]; then
     output=$root/build/kindle
     snapshot=$(mktemp -d "$output/verify-package.XXXXXX")
@@ -79,8 +79,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir -p "$profile/package"
 (cd "$profile/package" && cmake -E tar xf "$archive") || fail 'cannot extract experimental ZIP'
-[[ -s "$profile/package/INSTALL.md" && -s "$profile/package/Kobalt-build.json" ]] \
-    || fail 'experimental instructions or provenance missing'
+[[ -s "$profile/package/Kobalt-build.json" ]] \
+    || fail 'package provenance missing'
 bundle=$profile/package/kobalt
 app=$bundle/runtime/$runtime_abi
 sysroot=/fixture/firmware-runtime

@@ -47,7 +47,7 @@ set -eu
 mkdir -p "build/kobo-$1"
 suffix=
 [[ $KOBALT_VERBOSE_DIAGNOSTICS != ON ]] || suffix=-diagnostic
-printf '%s' "$KOBALT_VERBOSE_DIAGNOSTICS" > "build/kobo-$1/Kobalt-$1$suffix.zip"
+printf '%s' "$KOBALT_VERBOSE_DIAGNOSTICS" > "build/kobo-$1/Kobalt-nickel-$1$suffix.zip"
 printf '%s' "$JOBS" > "build/kobo-$1/jobs"
 printf '%s' "$KOBALT_DOCKER_CPUS" > "build/kobo-$1/cpus"
 SH
@@ -57,7 +57,7 @@ for target in qt5 qt6; do
         else ref=refs/heads/develop; expected=ON; fi
         KOBALT_DOCKER_CPUS=2 JOBS=3 GITHUB_REF=$ref KOBALT_RELEASE_VERSION=v1.0-beta.6 PATH="$scratch/ci-bin:$PATH" \
             bash "$scratch/ci/platforms/ci/build.sh" "$target"
-        [[ $(cat "$scratch/ci/build/release/Kobalt-$target.zip") == "$expected" ]]
+        [[ $(cat "$scratch/ci/build/release/Kobalt-nickel-$target.zip") == "$expected" ]]
         [[ $(cat "$scratch/ci/build/kobo-$target/jobs") == 3 ]]
         [[ $(cat "$scratch/ci/build/kobo-$target/cpus") == 2 ]]
     done
@@ -187,13 +187,13 @@ elif [[ -n ${KOBALT_TEST_ENGINE_LOG:-} ]]; then
 fi
 SH
 chmod +x "$scratch/container-engine"
-CONTAINER_ENGINE="$scratch/container-engine" KOBALT_ANDROID_IMAGE=fixture-sdk KOBALT_ANDROID_RELEASE=0 \
+CI=1 CONTAINER_ENGINE="$scratch/container-engine" KOBALT_ANDROID_IMAGE=fixture-sdk KOBALT_ANDROID_RELEASE=0 \
     bash platforms/android/build.sh
 # A Git-free source export must not inherit its enclosing checkout's identity.
 exported="$scratch/export/application"
 mkdir -p "$exported/platforms/android" "$exported/platforms/kobo" "$exported/assets" "$exported/dependencies"
 cp dependencies/cache.cmake "$exported/dependencies/"
-cp platforms/{source-info.cmake,release-version.cmake,sdk-image.sh,build-config.cmake,build-container.sh,load-lock.cmake,validation-record.cmake} "$exported/platforms/"
+cp platforms/{source-info.cmake,release-version.cmake,sdk-image.sh,build-config.cmake,build-container.sh,export-package.cmake,load-lock.cmake,validation-record.cmake} "$exported/platforms/"
 cp platforms/android/build.sh "$exported/platforms/android/"
 cp platforms/kobo/build.sh "$exported/platforms/kobo/"
 printf '{"targetVersion":"1.0"}\n' > "$exported/assets/manifest.json"
@@ -393,7 +393,7 @@ else
 fi
 SH
 chmod +x "$scratch/bin/gh"
-for name in Kobalt-qt5.zip Kobalt-qt6.zip Kobalt-android-arm64.apk Kobalt-sources.tar.gz \
+for name in Kobalt-nickel-qt5.zip Kobalt-nickel-qt6.zip Kobalt-android-arm64.apk Kobalt-sources.tar.gz \
     Kobalt-android-arm64.apk.signing.txt build-android.json build-qt5.json build-qt6.json; do
     printf 'fixture\n' > "$scratch/draft/build/release/$name"
 done
@@ -410,8 +410,8 @@ upload
 $version
 build/release/Kobalt-android-arm64.apk#Kobalt for Android
 build/release/Kobalt-android-arm64.apk.signing.txt#Android signing report
-build/release/Kobalt-qt5.zip#Kobalt for Kobo OS 4
-build/release/Kobalt-qt6.zip#Kobalt for Kobo OS 6
+build/release/Kobalt-nickel-qt5.zip#Kobalt for Kobo OS 4
+build/release/Kobalt-nickel-qt6.zip#Kobalt for Kobo OS 6
 build/release/Kobalt-sources.tar.gz#Source code and dependencies
 build/release/build-android.json#Android build metadata
 build/release/build-qt5.json#Kobo OS 4 build metadata

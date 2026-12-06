@@ -390,7 +390,7 @@ if("device" IN_LIST PARTS)
         endif()
         # The evaluation package carries its scenarios, books and diagnostics switch.
         execute_process(COMMAND "${DEVICE_RUNNER}" run
-            --package "${source}/build/kobo-${target}-eval/Kobalt-${target}-eval.zip" --target ${target}
+            --package "${source}/build/kobo-${target}-eval/Kobalt-nickel-${target}-eval.zip" --target ${target}
             --output "${partial}/device-${target}" ${runner_options} RESULT_VARIABLE result)
         if(NOT result STREQUAL "0")
             list(APPEND device_failures ${target})

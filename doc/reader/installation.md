@@ -4,8 +4,8 @@ Choose the ZIP for your Kobo’s firmware version.
 
 | Firmware | Download |
 | --- | --- |
-| 4.38.21908 or later 4.x | `Kobalt-qt5.zip` |
-| 5.18 or later 5.x, or 6.x | `Kobalt-qt6.zip` |
+| 4.38.21908 or later 4.x | `Kobalt-nickel-qt5.zip` |
+| 5.18 or later 5.x, or 6.x | `Kobalt-nickel-qt6.zip` |
 
 1. Connect your Kobo to your computer and extract the ZIP. Enable hidden files so you can see `.adds` and `.kobo`.
 2. Copy `.adds` to the root of the Kobo drive. Merge it with the existing folder.

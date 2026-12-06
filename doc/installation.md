@@ -15,8 +15,8 @@ There are two installation packages: one for the firmware 4.x line, and one for 
 
 | Package | Firmware
 |---|---|
-| `Kobalt-nickel-qt5.zip` | 4.38.21908 and later 4.x (tested up to 4.46)
-| `Kobalt-nickel-qt6.zip` | 5.18 and later 5.x, and 6.x (tested up to 6.0.2)
+| `Kobalt-qt5.zip` | 4.38.21908 and later 4.x (tested up to 4.46)
+| `Kobalt-qt6.zip` | 5.18 and later 5.x, and 6.x (tested up to 6.0.2)
 
 _(*) Due to how software updates work on Kobo OS 6, you may need a future version of [NickelModManager](https://github.com/nicoverbruggen/NickelModManager) to avoid needing to reinstall mods._
 

@@ -47,7 +47,7 @@ QUrl Download::assetUrl(const QString &tag, const QString &filename) const
 }
 
 bool Download::get(QUrl url, QIODevice &sink, qint64 limit, QString &error,
-                   const Progress &progress, int *httpStatus)
+                   const Progress &progress)
 {
     networkFailure = false;
     // Keep redirect policy identical on Qt 5.2 and Qt 6. Never downgrade TLS.
@@ -118,8 +118,6 @@ bool Download::get(QUrl url, QIODevice &sink, qint64 limit, QString &error,
             drain();
         const auto redirect = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (httpStatus)
-            *httpStatus = status;
         if (error.isEmpty() && reply->error() != QNetworkReply::NoError) {
             networkFailure = true;
             error = reply->errorString();
@@ -146,14 +144,12 @@ bool Download::check(const QString &installed, Package &release, QString &error,
     release = {};
     verified = {};
     selectedAsset = QUrl();
-    legacyAsset = QUrl();
     error.clear();
     if (channelApi.isEmpty() || (qtMajor != 5 && qtMajor != 6)) {
         error = QStringLiteral("Kobo update verification is not configured");
         return false;
     }
-    const auto name = QStringLiteral("Kobalt-nickel-qt%1.zip").arg(qtMajor);
-    const auto legacyName = QStringLiteral("Kobalt-qt%1.zip").arg(qtMajor);
+    const auto name = QStringLiteral("Kobalt-qt%1.zip").arg(qtMajor);
     const QString channelName = channel == UpdateChannel::Stable ? QStringLiteral("stable")
             : channel == UpdateChannel::Nightly                  ? QStringLiteral("nightly")
                                                                  : QStringLiteral("beta");
@@ -191,9 +187,6 @@ bool Download::check(const QString &installed, Package &release, QString &error,
                 return false;
             }
             selectedAsset = endpoint.resolved(QUrl(path));
-        } else {
-            // A pinned GitHub response does not include the release asset name.
-            legacyAsset = assetUrl(tag, legacyName);
         }
         if (newerPackage(tag, number, installed, installedBuild))
             verified = release = { tag, name, digest, qint64(size), number };
@@ -227,8 +220,7 @@ bool Download::check(const QString &installed, Package &release, QString &error,
                 continue;
             for (const auto &file : entry.value("assets").toArray()) {
                 const auto asset = file.toObject();
-                const auto filename = asset.value("name").toString();
-                if (filename != name && filename != legacyName)
+                if (asset.value("name").toString() != name)
                     continue;
                 const auto size = asset.value("size").toDouble(-1);
                 if (size <= 0 || size > 512 * 1024 * 1024 || size != qint64(size))
@@ -250,7 +242,7 @@ bool Download::check(const QString &installed, Package &release, QString &error,
                     continue;
                 candidateBuild = number;
                 candidate = tag;
-                release = { tag, filename, hash, qint64(size), number };
+                release = { tag, name, hash, qint64(size), number };
             }
         }
         if (feed.array().size() < 30)
@@ -280,15 +272,9 @@ bool Download::fetch(QIODevice &destination, QString &error, const Progress &pro
     }
     if (progress)
         progress(Phase::Download, 0, verified.size);
-    int status = 0;
     if (!get(selectedAsset.isEmpty() ? assetUrl(verified.tag, verified.filename) : selectedAsset,
-             destination, verified.size, error, progress, &status)) {
-        if (status != 404 || legacyAsset.isEmpty() || destination.size() != 0)
-            return false;
-        error.clear();
-        if (!get(legacyAsset, destination, verified.size, error, progress))
-            return false;
-    }
+             destination, verified.size, error, progress))
+        return false;
     if (progress)
         progress(Phase::Verify, 0, 0);
     QCryptographicHash hash(QCryptographicHash::Sha256);

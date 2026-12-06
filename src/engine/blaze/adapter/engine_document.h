@@ -885,6 +885,9 @@ private:
     bool swapOnly_ = false;
     QByteArray layoutCss_;
     QMap<int, QImage> cache_;
+    // The pages whose last draw showed a placeholder for an image that was
+    // not loaded yet.
+    QSet<int> placeholderPages_;
     // One retired page, owned only by this document. Never retain client images.
     QImage spareImage_;
     quint64 imageRevision_ = 0, imageReleases_ = 0;

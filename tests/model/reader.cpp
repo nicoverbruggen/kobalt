@@ -4048,6 +4048,55 @@ int main(int argc, char **argv)
         dark.image(0);
         require(kobalt::ReaderSourceIndexProbe::imageVerdicts(dark) == 0,
                 "A released image kept its dark-mode verdict as a placeholder");
+
+        // An image load changes the pages that showed its placeholder. A
+        // text page and a page whose image was loaded before keep their
+        // pixels and are not drawn again.
+        auto plates = data;
+        plates["OPS/book.opf"].replace("id='bad' href='bad.png'", "id='bad' href='first.png'");
+        plates["OPS/chapter.xhtml"] =
+                "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>Text only.</p>"
+                "<p style='page-break-before:always'><img src='first.png'/></p>"
+                "<p style='page-break-before:always'><img src='good.png'/></p></body></html>";
+        plates.remove("OPS/bad.png");
+        plates["OPS/first.png"] = png;
+        QMap<QString, qint64> plateSizes;
+        for (auto it = plates.begin(); it != plates.end(); ++it)
+            plateSizes[it.key()] = it.value().size();
+        auto plateResources = std::make_shared<kobalt::ResourceCache>(
+                plates.keys(),
+                kobalt::ResourceCache::Access{
+                        [plates](const QString &name, const kobalt::ResourceCache::Sink &sink,
+                                 QString *) {
+                            const auto content = plates.value(name);
+                            return sink(content.constData(), content.size());
+                        },
+                        {},
+                        {},
+                        [](const QString &name) {
+                            return name.endsWith(".png") ? QSize(64, 64) : QSize();
+                        } });
+        kobalt::EngineDocument plateBook(kobalt::test::readerFonts());
+        require(plateBook.openResources(plateResources, plateSizes, QSize(600, 800), {}, &error),
+                qPrintable(error));
+        require(plateBook.pages() == 3 && plateBook.go(1), "The plate fixture needs three pages");
+        const auto keys = [&] {
+            QVector<qint64> result;
+            for (int page : { 1, 0, 2 })
+                result.append(plateBook.image(page).cacheKey());
+            return result;
+        };
+        const auto placeholders = keys();
+        require(plateBook.loadNextImage(), "The first plate did not load");
+        const auto firstLoaded = keys();
+        require(firstLoaded[1] == placeholders[1], "An image load drew a text page again");
+        require(firstLoaded[0] != placeholders[0] && firstLoaded[2] != placeholders[2],
+                "An image load kept a page that showed a placeholder");
+        require(plateBook.loadNextImage(), "The second plate did not load");
+        const auto bothLoaded = keys();
+        require(bothLoaded[0] == firstLoaded[0] && bothLoaded[1] == firstLoaded[1],
+                "An image load drew a page again whose image was already loaded");
+        require(bothLoaded[2] != firstLoaded[2], "The second plate kept its placeholder");
     }
     auto invalid = saved;
     invalid["position"] = QStringLiteral("/missing");

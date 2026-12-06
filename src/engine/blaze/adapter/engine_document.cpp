@@ -1993,10 +1993,25 @@ bool EngineDocument::refreshImages()
     if (imageReleases_ != source_->resources->imageReleases()) {
         imageReleases_ = source_->resources->imageReleases();
         imageInversion_.clear();
+        // Every loaded image is a placeholder again.
+        cache_.clear();
+        damage_.clear();
     }
-    cache_.clear();
+    // A load changes the pages that drew a placeholder. The other pages
+    // keep their pixels: text pages, and pages whose images were loaded.
+    for (auto it = cache_.begin(); it != cache_.end();) {
+        if (!placeholderPages_.contains(it.key())) {
+            ++it;
+            continue;
+        }
+        const auto key = it.value().cacheKey();
+        for (auto damage = damage_.begin(); damage != damage_.end();)
+            damage = damage.key().first == key || damage.key().second == key ? damage_.erase(damage)
+                                                                             : std::next(damage);
+        it = cache_.erase(it);
+    }
+    placeholderPages_.clear();
     spareImage_ = {};
-    damage_.clear();
     engine_->clearImageCache();
     return true;
 }
@@ -2091,6 +2106,7 @@ QImage EngineDocument::image(int pageNumber)
     PageDrawBuffer buffer(result, darkMode_, true, normalizeTextColors_, &imageInversion_);
     const auto *resources = source_ ? source_->resources.get() : nullptr;
     buffer.setResources(resources);
+    const quint64 unready = resources ? resources->unreadyImageRequests() : 0;
     if (columns_ == 1) {
         engine_->drawColumn(buffer, pageNumber, 0);
     } else {
@@ -2161,6 +2177,11 @@ QImage EngineDocument::image(int pageNumber)
     if (pageNumber == current || pageNumber == turnTarget(current, -1)
         || pageNumber == turnTarget(current, 1))
         cache_.insert(pageNumber, result);
+    // A page that drew a placeholder is drawn again when an image loads.
+    if (resources && resources->unreadyImageRequests() != unready)
+        placeholderPages_.insert(pageNumber);
+    else
+        placeholderPages_.remove(pageNumber);
     trim();
     return result;
 }

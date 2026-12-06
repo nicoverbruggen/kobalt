@@ -1,5 +1,6 @@
 #include "../frame_handoff.h"
 #include "../tap_trace.h"
+#include "color_refresh.h"
 #include "input.h"
 #include "strip_sweep.h"
 #include <cstring>
@@ -93,6 +94,8 @@ public:
         connect(&sweepTimer, &QTimer::timeout, this, &Screen::submitStrip);
         connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
                 [this](Qt::ApplicationState state) {
+                    if (color && state == Qt::ApplicationActive)
+                        firstFrame = true; // The firmware may have displayed color in another task.
                     if (state != Qt::ApplicationActive && sweepTimer.isActive()) {
                         sweepTimer.stop();
                         sweep = {};
@@ -138,15 +141,8 @@ protected:
             // clear and copy, including when a partial repaint exposes only one row.
             damage = mRepaintRegion.intersected(mGeometry);
             mRepaintRegion = {};
-            if (!damage.isEmpty()) {
-                store->lock();
-                copyToPanel(store->image(), damage);
-                store->unlock();
-            }
         } else {
             damage = QFbScreen::doRedraw().intersected(mGeometry);
-            if (!damage.isEmpty())
-                copyToPanel(mScreenImage, damage);
         }
         if (damage.isEmpty()) {
             pbtrace::mark("no-damage");
@@ -177,6 +173,16 @@ protected:
             direction = 0;
         }
         const QRect rect = toPanel.mapRect(logical);
+        const QRect refreshArea = full ? panel.rect() : rect;
+        const bool hq = pocketbook::paintForRefresh(panel, refreshArea, firstFrame, [&] {
+            if (store) {
+                store->lock();
+                copyToPanel(store->image(), damage);
+                store->unlock();
+            } else {
+                copyToPanel(mScreenImage, damage);
+            }
+        });
         if (pbtrace::tracing()) {
             if (canvas->addr != panel.constBits())
                 pbtrace::mark("panel-image-detached");
@@ -197,21 +203,20 @@ protected:
             }
             pbtrace::mark(store ? "direct-frame" : "composed-frame", changed, rect);
         }
-        pbtrace::mark(full ? "full-submit" : "partial-submit", damage.rectCount(),
-                      full ? panel.rect() : rect);
+        pbtrace::mark(full ? "full-submit" : "partial-submit", damage.rectCount(), refreshArea);
         if (full) {
-            if (color)
+            if (hq)
                 FullUpdateHQ();
             else
                 FullUpdate();
             firstFrame = false;
-        } else if (direction && logical.width() >= 128 && logical.height() >= 128
+        } else if (!hq && direction && logical.width() >= 128 && logical.height() >= 128
                    && QGuiApplication::applicationState() == Qt::ApplicationActive) {
             sweep = { logical, direction };
             sweepTimer.start();
             submitStrip();
         } else {
-            if (color)
+            if (hq)
                 PartialUpdateHQ(rect.x(), rect.y(), rect.width(), rect.height());
             else
                 PartialUpdate(rect.x(), rect.y(), rect.width(), rect.height());
@@ -238,7 +243,7 @@ private:
     {
         const QRect rect = toPanel.mapRect(sweep.next());
         if (color)
-            PartialUpdateHQ(rect.x(), rect.y(), rect.width(), rect.height());
+            PartialUpdate(rect.x(), rect.y(), rect.width(), rect.height());
         else
             DynamicUpdate(rect.x(), rect.y(), rect.width(), rect.height());
         pbtrace::mark("strip-submitted", sweep.direction * sweep.submitted, rect);

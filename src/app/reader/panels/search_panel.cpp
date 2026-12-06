@@ -471,7 +471,8 @@ void SearchPanel::append(const SearchBatch &batch, int totalPages)
                                                               : "search_panel.search_complete")
                                             : "search_panel.searching");
     Q_UNUSED(totalPages);
-    if (batch.reset || firstResults || batch.done) {
+    const bool firstPageFilled = shownCount < pageSize && hits.size() >= pageSize;
+    if (batch.reset || firstResults || firstPageFilled || batch.done) {
         flush();
     } else if (!updates.isActive()) {
         updates.start();

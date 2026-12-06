@@ -260,6 +260,12 @@ struct ReaderHostServices
     CheckForUpdate checkForUpdate;
     std::function<bool()> updateWifiConnected;
 
+    // Optional: the widget that the host shows the reader in. The reader is
+    // then built as its child, and never changes its parent. A reader that
+    // moves into another parent after it is built has every widget's style
+    // sheets worked out again. Without it, the reader is a window of its own.
+    QWidget *parent = nullptr;
+
     bool complete() const
     {
         return bool(automaticBookOpening) == bool(setAutomaticBookOpening)

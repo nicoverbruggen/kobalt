@@ -173,6 +173,52 @@ bool NickelPage::push(QWidget *content, Events events, Bars bars)
     return true;
 }
 
+QWidget *NickelPage::open(Events events, Bars bars)
+{
+    if (controller || !available()) {
+        diagnostic("nickel-page-push-refused",
+                   { { "content", false },
+                     { "pushed", bool(controller) },
+                     { "available", available() } },
+                   DiagnosticSeverity::Warning);
+        return nullptr;
+    }
+    page = new QWidget;
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    content_.clear();
+    placed = std::make_shared<QPointer<QWidget>>();
+    QPointer<QWidget> shownPage = page;
+    auto held = placed;
+    auto leaving = std::move(events.leaving);
+    events.leaving = [shownPage, held, leaving] {
+        release(*held, shownPage);
+        if (leaving)
+            leaving();
+    };
+    controller = new PageController(page, std::move(events), bars);
+    stack().push(stack().instance(), controller.data(), false);
+    diagnostic("nickel-page-opened",
+               { { "title", page->property("showTitle").toBool() },
+                 { "indicators", page->property("showIndicators").toBool() },
+                 { "line", page->property("showStatusBottomLine").toBool() } });
+    return page;
+}
+
+bool NickelPage::place(QWidget *content)
+{
+    if (!page || !placed || !content || content->parentWidget() != page || content_)
+        return false;
+    page->setObjectName(content->objectName() + QStringLiteral("Page"));
+    content_ = content;
+    *placed = content;
+    // Hidden by request, so that the content does not show with its page
+    // when Nickel shows the page after the content was built.
+    content->hide();
+    page->layout()->addWidget(content);
+    return true;
+}
+
 void NickelPage::pop()
 {
     if (!controller || controller->removing)

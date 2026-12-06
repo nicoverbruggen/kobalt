@@ -287,6 +287,10 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
             sleepingOpening->setOpeningSaveState(OpeningSaveState::Sleeping);
         const bool browser = run.reader && BrowserHandoff::activeFor(run.reader);
         const bool homeOwnsSleep = busy || !run.reader || browser;
+        // The page of a reader that is not shown yet is empty. It goes
+        // before the capture of Nickel's screen below.
+        if (busy && readerPage)
+            releaseReaderPage();
         // A preparing reader can outlive asynchronous disposal. Prepare its
         // private backdrop before disposal changes the run or its busy state.
         // Once closed, identity is only retained for reuse: consult Nickel then.
@@ -909,6 +913,11 @@ void ReaderCoordinator::disposeForTransition(std::function<void()> finished, boo
     if (run.sourceLease)
         run.sourceLease->cancel();
     kobalt::engineActivity().pause(false);
+    // The page of a reader that was never shown is empty, and the save below
+    // can outlast the opening view. The page goes first, so that Nickel
+    // shows its own view at once, as it did before the reader had a page.
+    if (busy && readerPage)
+        releaseReaderPage();
     hideLoading();
     finishDisposal(finalStatus, nativeAllowed);
 }
@@ -1257,6 +1266,11 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences)
             });
 }
 
+namespace {
+QWidget *openPageFor(std::unique_ptr<nickel::NickelPage> &slot,
+                     std::shared_ptr<QPointer<QWidget>> content);
+} // namespace
+
 kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
 {
     run.nativeProgress->changeAvailable = [this] { checkProgressSoon(); };
@@ -1271,6 +1285,12 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
             run.baseline, run.diskBaseline, QString(), kobalt::ReadingHistory::UtcClock(),
             nickel::bootTimeClock());
     auto services = readerHostServices();
+    // Where Nickel can show the reader as a page, the page goes to Nickel
+    // first and the reader is built inside it. A reader that moved into the
+    // page afterwards had its style sheets worked out again at each move.
+    auto pageContent = std::make_shared<QPointer<QWidget>>();
+    const QPointer<QWidget> host = openPageFor(readerPage, pageContent);
+    services.parent = host;
 #ifdef KOBALT_PACKAGE_READER
     services.firstPagePainted = firstPageAcceptance([this] { return bool(run.reader); });
     if (update::hasUpdateApi()) {
@@ -1349,6 +1369,16 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
     auto *reader = run.interface->createWindow(std::move(book), run.orientation.get(),
                                                std::move(services));
     ignoreNativeFontScale(reader);
+    if (host) {
+        *pageContent = reader;
+        if (!readerPage || !readerPage->place(reader)) {
+            // The page did not take the reader. It becomes a window again
+            // and is shown as one, or pushed with a page of its own.
+            kobalt::diagnostic("reader-page-place-failed", {}, kobalt::DiagnosticSeverity::Warning);
+            reader->setParent(nullptr, Qt::Window | Qt::FramelessWindowHint);
+            releaseReaderPage();
+        }
+    }
     return reader;
 }
 
@@ -1573,9 +1603,10 @@ void ReaderCoordinator::showReader()
                                      { "window_ms", created },
                                      { "wait_ms", waiting.nsecsElapsed() / 1e6 } }));
         {
-            // No separate polish first: moving the window into Nickel's page
-            // works out every widget's style sheets again, so the show
-            // polishes it in its final place.
+            // No separate polish first: the show polishes the reader in
+            // its final place. A reader that was built inside its page does
+            // not move. A reader that moves into a page here has every
+            // widget's style sheets worked out again by the move.
             DiagnosticOperation showing("reader-show");
             guard->presentReader(reader);
         }
@@ -2052,8 +2083,43 @@ bool showAsPage(std::unique_ptr<nickel::NickelPage> &slot, QWidget *content)
 }
 } // namespace
 
+namespace {
+// Pushes an empty page for a reader that is then built inside it. `content`
+// receives the reader once it exists. Returns null where Nickel cannot show
+// a page, or while another page of the reader is still pushed.
+QWidget *openPageFor(std::unique_ptr<nickel::NickelPage> &slot,
+                     std::shared_ptr<QPointer<QWidget>> content)
+{
+    if (slot || !nickel::NickelPage::available())
+        return nullptr;
+    // As in showAsPage: the first appearance is the push itself.
+    auto appeared = std::make_shared<bool>(false);
+    const auto appearing = [content, appeared] {
+        const QPointer<QWidget> shown = *content;
+        if (!std::exchange(*appeared, true) || !shown)
+            return;
+        platform::requestScreenCleanup(shown);
+        kobalt::qt::later(0, shown, [shown] {
+            if (shown && shown->isVisible())
+                shown->update();
+        });
+    };
+    auto page = std::make_unique<nickel::NickelPage>();
+    QWidget *host = page->open({ appearing, {}, {} });
+    if (!host)
+        return nullptr;
+    slot = std::move(page);
+    return host;
+}
+} // namespace
+
 void ReaderCoordinator::presentReader(QWidget *reader)
 {
+    // A reader that was built inside its page is shown in place.
+    if (readerPage && readerPage->content() == reader) {
+        reader->show();
+        return;
+    }
     if (!showAsPage(readerPage, reader))
         reader->showFullScreen();
 }

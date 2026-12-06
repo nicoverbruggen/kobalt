@@ -2,6 +2,7 @@
 #include <QPointer>
 #include <QWidget>
 #include <functional>
+#include <memory>
 
 // Classic nested namespaces: Qt 5.2's moc reads this header.
 namespace kobalt {
@@ -57,6 +58,15 @@ public:
     // Shows `content` in a new page. Returns false, and leaves `content` as it
     // was, when Nickel's functions are missing or a page is already pushed.
     bool push(QWidget *content, Events events, Bars bars = Bars::Hidden);
+    // Pushes an empty page and returns it, for content that is then built as
+    // its child and given to `place`. Such content never changes its parent,
+    // so Qt works out its style sheets once, at its first show. Returns null
+    // when Nickel's functions are missing or a page is already pushed.
+    QWidget *open(Events events, Bars bars = Bars::Hidden);
+    // Puts content that was created as a child of the opened page into it.
+    // The content stays hidden until its owner shows it. Returns false for
+    // content that is not a child of the page.
+    bool place(QWidget *content);
     // Takes the content out and removes the page from Nickel's stack. Nickel
     // calls `disappearing` and `leaving`, deletes the page, and shows its
     // view underneath again.
@@ -69,6 +79,8 @@ public:
 
 private:
     QPointer<QWidget> page, content_;
+    // The content of an opened page, for Nickel's removal of that page.
+    std::shared_ptr<QPointer<QWidget>> placed;
     QPointer<PageController> controller;
 };
 } // namespace nickel

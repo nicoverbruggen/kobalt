@@ -275,6 +275,82 @@ void ownerGoneFirst()
     check(MainWindowController::sharedInstance()->controllers.isEmpty(), "no controller is left");
 }
 
+// Content that is built inside an opened page never changes its parent.
+void openAndPlace()
+{
+    calls.clear();
+    Recorder recorder;
+    NickelPage page;
+    QPointer<QWidget> host = page.open(recorder.events_for());
+    check(host, "an empty page is opened");
+    check(calls.contains("navSection(0)") && calls.contains("bars(000)"),
+          "an opened page hides Nickel's bars");
+    check(page.shown(), "the opened page is shown");
+    check(!page.content(), "an opened page has no content yet");
+    check(!page.open({}), "a second page is refused while one is opened");
+    std::unique_ptr<QWidget> stranger(newPage());
+    check(!page.place(stranger.get()) && !stranger->parentWidget(),
+          "content from outside the page is refused and stays as it was");
+
+    struct Parents : QObject
+    {
+        int changes = 0;
+
+        bool eventFilter(QObject *, QEvent *event) override
+        {
+            changes += event->type() == QEvent::ParentChange;
+            return false;
+        }
+    } parents;
+
+    QPointer<QWidget> view = new QWidget(host);
+    view->setObjectName("kobaltPage");
+    view->installEventFilter(&parents);
+    check(page.place(view), "content built in the page is placed");
+    check(page.content() == view, "the placed content is in the page");
+    check(view->isHidden(), "placed content stays hidden until its owner shows it");
+    check(!page.place(view), "content is placed once");
+    view->show();
+    check(parents.changes == 0, "placed content never changed its parent");
+
+    auto *nickel = MainWindowController::sharedInstance();
+    nickel->coverTop();
+    nickel->uncoverTop();
+    page.pop();
+    deliverDeletes();
+    check(!host, "Nickel deletes the opened page");
+    check(view && !view->parentWidget() && view->isHidden(),
+          "placed content leaves the page, hidden, and stays Kobalt's");
+    check(recorder.events
+                  == QStringList(
+                          { "appearing", "disappearing", "appearing", "disappearing", "leaving" }),
+          "an opened page reports Nickel's steps in order");
+    delete view.data();
+
+    // Nickel clears its stack before the content exists, and after.
+    {
+        NickelPage early;
+        QPointer<QWidget> cleared = early.open({});
+        nickel->clear();
+        deliverDeletes();
+        check(!cleared && !early.shown(), "a cleared empty page is gone");
+        std::unique_ptr<QWidget> late(newPage());
+        check(!early.place(late.get()), "nothing is placed in a cleared page");
+    }
+    {
+        NickelPage placedPage;
+        QPointer<QWidget> cleared = placedPage.open({});
+        QPointer<QWidget> content = new QWidget(cleared);
+        placedPage.place(content);
+        nickel->clear();
+        deliverDeletes();
+        check(!cleared && content && !content->parentWidget(),
+              "placed content survives a clear of its page");
+        delete content.data();
+    }
+    check(nickel->controllers.isEmpty(), "no controller is left after the opened pages");
+}
+
 // A page with Nickel's bars, such as the Kobalt tab's panel, keeps the status
 // bar as the view it covers has it, keeps the nav footer, and marks none of
 // Nickel's tabs (sections 1 to 6).
@@ -308,6 +384,7 @@ int main(int argc, char **argv)
     clearedByNickel();
     ownerGoneWhileLeaving();
     ownerGoneFirst();
+    openAndPlace();
     pageWithBars();
     if (failures)
         return 1;

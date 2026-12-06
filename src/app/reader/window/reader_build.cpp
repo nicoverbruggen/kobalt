@@ -222,7 +222,9 @@ ChapterHeader::ChapterHeader(QWidget *parent) : QPushButton(parent)
 
 Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
                kobalt::ReaderOrientation *orientation, kobalt::ReaderHostServices hostServices)
-    : ReaderWindow(nullptr, Qt::Window | Qt::FramelessWindowHint),
+    : ReaderWindow(hostServices.parent,
+                   hostServices.parent ? Qt::WindowFlags(Qt::Widget)
+                                       : Qt::WindowFlags(Qt::Window | Qt::FramelessWindowHint)),
       services(std::move(hostServices)),
       book(std::move(openedBook)),
       session(book->session()),

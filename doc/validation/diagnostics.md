@@ -66,7 +66,7 @@ Native position export and save events include a safe `error_code`; native saves
 - Opening spans separate setup, waiting and first paint.
   - Opening diagnostics split synchronous presentation setup (`reader-presentation-setup`) from its total asynchronous wait (`reader-presentation-wait`).
   - A nested span, `reader-annotation-presentation`, covers annotation preparation.
-  - After the wait, `reader-show` covers the first show with its style-sheet polish, layout and window creation, and `reader-first-paints` the deferred paints before the opening view goes. `reader-presentation-wait` ends after the annotations are prepared.
+  - After the wait, `reader-show` covers the first show with its style-sheet polish and layout, and `reader-first-paints` the deferred paints before the opening view goes. Where Nickel shows the reader as a page, the page is pushed empty before the reader window is built (`nickel-page-opened`), and the reader is built as its child: a reader that moved into the page after it was built had every widget's style sheets worked out again at each move. That push is part of `window_ms`. `reader-presentation-wait` ends after the annotations are prepared.
   - `page-estimate-words` and `page-estimate-chapters` separate word counting and chapter-page publication from the estimate steps.
   - These spans use the existing detailed `operation-start` and `operation-end` records. Their durations can overlap; do not add nested durations together.
 

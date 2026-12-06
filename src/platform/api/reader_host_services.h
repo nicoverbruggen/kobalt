@@ -123,6 +123,8 @@ struct ReaderHostServices
     // or previews a device that does.
     bool readerStandbySupported = false;
     bool systemRotation = false;
+    // The host rotates the book inside a fixed portrait surface.
+    bool rotatesReaderCanvas = false;
     bool showNativeReaderOptions = true;
     bool downloadableDictionaries = true;
     // Optional host-resolved high-resolution cover. The reader decodes it on

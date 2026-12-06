@@ -1,5 +1,7 @@
 # Viewport and rotation
 
+On Kindle, open Layout in a book to choose portrait, landscape or either upside-down orientation. Kobalt remembers the choice across books. On an Oasis, changing grip still turns the Library. The book keeps the orientation selected in Layout.
+
 On devices with automatic rotation, Layout has a lock button to the left of Portrait, Landscape and Both.
 
 - Portrait and Landscape follow both directions of the chosen orientation.

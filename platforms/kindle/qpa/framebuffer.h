@@ -91,7 +91,7 @@ QImage initialFrame(const QSize &size, bool color = false);
 bool copyPixels(unsigned char *destination, const Layout &layout, const QImage &pixels,
                 const QRect &area, bool *colorDamage = nullptr);
 Update makeUpdate(const QRect &area, bool full, uint32_t marker, int direction, bool swipeAvailable,
-                  bool colorDamage = false);
+                  bool colorDamage = false, int angle = 0);
 RexUpdate makeRexUpdate(const QRect &area, bool full, uint32_t marker);
 ZeldaUpdate makeZeldaUpdate(const QRect &area, bool full, uint32_t marker);
 bool supportsSwipe(const QByteArray &header, const QByteArray &loadedName,

@@ -17,6 +17,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QScreen>
 #include <QSet>
 #include <QElapsedTimer>
 
@@ -56,6 +57,17 @@ private:
     standalone::WidgetCanvas &canvas;
     QPoint local;
 };
+
+bool waitFor(const std::function<bool()> &ready)
+{
+    QElapsedTimer wait;
+    wait.start();
+    while (!ready() && wait.elapsed() < 5000) {
+        QApplication::processEvents();
+        QThread::msleep(1);
+    }
+    return ready();
+}
 
 bool checkKeyboard(QLineEdit &query)
 {
@@ -124,7 +136,9 @@ bool checkLibraryInput(Window &window)
         return false;
     auto *view = start->library();
     auto *pages = view->findChild<QWidget *>("libraryPages");
-    if (!pages || pages->size().isEmpty())
+    if (start->libraryCanvas()->transform().isRotating()
+        || window.windowHandle()->property("kobalt.manualReaderRotation").toBool() || !pages
+        || pages->size().isEmpty())
         return false;
     int opened = 0;
     QScopedValueRollback<std::function<void(const QString &)>> restore(view->openBook);
@@ -245,6 +259,64 @@ bool requestLibraryExit(Window &window)
     return true;
 }
 
+// Exercise the Layout buttons through the same pointer mapping as the device.
+bool checkReaderRotation(Window &window, ReadingPage &page)
+{
+    auto *reader = window.readerWindow();
+    auto *canvas = static_cast<standalone::WidgetCanvas *>(
+            window.findChild<QGraphicsView *>("kindleReaderCanvas"));
+    if (!canvas || canvas->content != reader) {
+        qCritical() << "Missing Kindle reader canvas";
+        return false;
+    }
+    auto tap = [&](QWidget *target, QPoint point) {
+        Pointer pointer(window, *canvas, *target, point);
+        pointer.send(QEvent::MouseButtonPress, 1000);
+        pointer.send(QEvent::MouseButtonRelease, 1050);
+    };
+    const QSize portrait = reader->size();
+    const auto upright = canvas->transform();
+    tap(&page, page.rect().center());
+    auto *layout = reader->findChild<QPushButton *>("navigationLayout");
+    if (!layout || !layout->isVisible()) {
+        qCritical() << "Reader tap did not open Layout navigation" << layout << page.size();
+        return false;
+    }
+    tap(layout, layout->rect().center());
+    for (auto orientation : { Qt::InvertedLandscapeOrientation, Qt::InvertedPortraitOrientation,
+                              Qt::PortraitOrientation, Qt::LandscapeOrientation }) {
+        auto *choice =
+                reader->findChild<QPushButton *>(QString("orientation%1").arg(int(orientation)));
+        if (!choice || !choice->isVisible()) {
+            qCritical() << "Layout did not show orientation" << orientation << choice;
+            return false;
+        }
+        tap(choice, choice->rect().center());
+        const int angle = window.screen()->angleBetween(Qt::PortraitOrientation, orientation);
+        const QSize expected = angle % 180 ? portrait.transposed() : portrait;
+        if (!choice->isChecked() || !waitFor([&] { return reader->readyForPresentation(); })
+            || reader->size() != expected
+            || canvas->transform() != QTransform(upright).rotate(angle)) {
+            qCritical() << "Kindle Layout failed to apply" << orientation << reader->size()
+                        << canvas->transform();
+            return false;
+        }
+    }
+    // Dismiss Layout on exposed paper to save the last choice.
+    for (int y = 16; y < page.height(); y += 16) {
+        const QPoint paper(page.width() / 2, y);
+        if (reader->childAt(page.mapTo(reader, paper)) != &page)
+            continue;
+        tap(&page, paper);
+        if (waitFor([&] { return !layout->isVisible(); }))
+            return true;
+        qCritical() << "Tap on exposed paper did not dismiss Layout" << paper;
+        return false;
+    }
+    qCritical() << "Layout left no exposed paper";
+    return false;
+}
+
 bool checkReaderInput(Window &window, ReadingPage &page)
 {
     auto *canvas = static_cast<standalone::WidgetCanvas *>(
@@ -252,6 +324,11 @@ bool checkReaderInput(Window &window, ReadingPage &page)
     if (!canvas || canvas->content != page.window())
         return false;
     const auto sleep = window.readerWindow()->powerScreenSnapshot();
+    if (sleep.orientation != Qt::LandscapeOrientation
+        || sleep.image.width() <= sleep.image.height()) {
+        qCritical() << "Reopened book lost its landscape sleep orientation";
+        return false;
+    }
     bool comparedProgress = false;
     for (int slot = 0; slot < headerfooter::slotCount; ++slot) {
         if (page.chrome.slotFields[slot] != headerfooter::Field::BookPercent)
@@ -378,15 +455,9 @@ bool checkReaderInput(Window &window, ReadingPage &page)
     pointer.send(QEvent::MouseButtonDblClick, 2000);
     pointer.send(QEvent::MouseButtonRelease, 2050);
     window.simulatePowerEvent("outOfScreenSaver");
-    QElapsedTimer wake;
-    wake.start();
-    while (!window.readerWindow()->readyForPresentation() && wake.elapsed() < 3000) {
-        QApplication::processEvents();
-        QThread::msleep(1);
-    }
-    if (!window.readerWindow()->isVisible() || !window.readerWindow()->readyForPresentation()
-        || window.readerWindow()->size() != QSize(1236, 1648) || sleepView->isVisible() || tapped
-        || held || swiped) {
+    if (!waitFor([&] { return window.readerWindow()->readyForPresentation(); })
+        || !window.readerWindow()->isVisible() || window.readerWindow()->size() != QSize(1648, 1236)
+        || sleepView->isVisible() || tapped || held || swiped) {
         qCritical() << "Reader wake did not restore its viewport or canceled input";
         return false;
     }

@@ -19,6 +19,7 @@ struct RefreshFrame
     quint64 epoch = 0;
     bool full = false;
     int animationDirection = 0;
+    int animationAngle = 0;
 };
 
 struct RefreshResult

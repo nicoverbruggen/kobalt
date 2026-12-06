@@ -161,6 +161,16 @@ int main(int argc, char **argv)
                   && number("update_bytes") == sizeof(Update)
                   && number("completion_bytes") == sizeof(Completion),
           "Driver requests differ from KOReader's ABI");
+    const char *swipes[] = { "swipe_left", "swipe_up", "swipe_right", "swipe_down" };
+    for (int turn = 0; turn < 4; ++turn) {
+        for (int direction : { -1, 1 }) {
+            const auto update = makeUpdate(page, false, 44, direction, true, false, turn * 90);
+            check(update.flags
+                          && update.swipeDirection
+                                  == number(swipes[(turn + (direction < 0 ? 2 : 0)) % 4]),
+                  "Rotated page turn uses the wrong panel direction");
+        }
+    }
     const auto offsets = abi.value("offsets").toObject();
 #define CHECK_OFFSET(field) \
     check(offsets.value(#field).toInt(-1) == offsetof(Update, field), "ABI offset: " #field)

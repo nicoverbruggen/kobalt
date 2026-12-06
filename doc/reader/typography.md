@@ -273,7 +273,7 @@ New books start with the text style of the last book read.
   - Font samples use their explicit preview weight. Search excerpts in the book’s font keep their weight.
 
 - Text controls save the font, size, weight, optical size, line spacing, alignment and hyphenation per book.
-  - Layout controls save margins, header and footer choices, and Kobo orientation globally. These choices apply to existing and new books and persist across launches. An existing global choice takes precedence over an old book-specific choice.
+  - Layout controls save margins, header and footer choices, and the reading orientation on Kobo and Kindle globally. These choices apply to existing and new books and persist across launches. An existing global choice takes precedence over an old book-specific choice.
   - Before migration, the last text-style snapshot supplies the current margins. If no global header/footer or orientation choice exists, the first opened book supplies its old choice. Margins are stored in 300 ppi units and converted to the current screen density.
   - The advanced text options in Settings remain global. Android continues to follow system rotation.
 

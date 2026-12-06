@@ -130,22 +130,30 @@ public:
         if (!queue->enqueue({ pixels, physicalDamage, serial, queue->epoch(), full,
                               generation || window->property("kobalt.exitRequested").toBool()
                                       ? 0
-                                      : direction })) {
+                                      : direction,
+                              (window->property("kobalt.pageTurnAngle").toInt() + (flip ? 180 : 0))
+                                      % 360 })) {
             submitted.remove(serial);
             return false;
         }
         return true;
     }
 
-    bool flipped() const { return oppositeGrip != stockOppositeGrip; }
+    // The Library follows the Oasis grip. The open book owns its orientation
+    // relative to upright, including when the stock UI started upside down.
+    bool flipped() const { return (oppositeGrip && !manualReaderRotation) != stockOppositeGrip; }
 
     bool isOppositeGrip() const { return oppositeGrip; }
 
-    void setGrip(bool nextGrip)
+    void setGrip(bool nextGrip, const std::function<void()> &cancelTouch)
     {
         if (nextGrip == oppositeGrip)
             return;
+        if (!manualReaderRotation)
+            cancelTouch();
         oppositeGrip = nextGrip;
+        if (manualReaderRotation)
+            return;
         auto *window = QGuiApplication::focusWindow();
         if (!window || window->property("kobalt.displaySleeping").toBool())
             return;
@@ -160,6 +168,10 @@ protected:
     {
         if (event->type() == QEvent::DynamicPropertyChange && qobject_cast<QWindow *>(object)) {
             const auto name = static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName();
+            if (name == "kobalt.manualReaderRotation") {
+                manualReaderRotation = object->property("kobalt.manualReaderRotation").toBool();
+                queue->invalidate();
+            }
             if (name == "kobalt.cancelAnimation")
                 queue->cancelAnimation();
             if (name == "kobalt.displaySleeping" || name == "kobalt.sleepRequested"
@@ -179,6 +191,7 @@ private:
 
     bool stockOppositeGrip = false;
     bool oppositeGrip = false;
+    bool manualReaderRotation = false;
     kindle::display::Display display;
     std::unique_ptr<kindle::RefreshQueue> queue;
     QHash<quint64, Token> submitted;
@@ -312,11 +325,8 @@ public:
                                 pageEvent(event);
                             if (gripSensor && event.type == EV_ABS && event.code == ABS_PRESSURE) {
                                 bool nextGrip;
-                                if (kindle::oasisPortraitGrip(event.value, nextGrip)
-                                    && nextGrip != screen_->isOppositeGrip()) {
-                                    cancelTouch_();
-                                    screen_->setGrip(nextGrip);
-                                }
+                                if (kindle::oasisPortraitGrip(event.value, nextGrip))
+                                    screen_->setGrip(nextGrip, cancelTouch_);
                             }
                         }
                     });

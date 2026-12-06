@@ -138,7 +138,7 @@ bool copyPixels(unsigned char *destination, const Layout &layout, const QImage &
 }
 
 Update makeUpdate(const QRect &area, bool full, uint32_t marker, int direction, bool swipeAvailable,
-                  bool colorDamage)
+                  bool colorDamage, int angle)
 {
     Update update{};
     update.region = { uint32_t(area.y()), uint32_t(area.x()), uint32_t(area.width()),
@@ -157,7 +157,10 @@ Update makeUpdate(const QRect &area, bool full, uint32_t marker, int direction, 
     if (!full && swipeAvailable && (direction == -1 || direction == 1) && area.width() >= 12
         && area.height() >= 12) {
         update.flags = 0x10000;
-        update.swipeDirection = direction > 0 ? 2 : 3; // Logical left/right; kernel rotates.
+        // Panel coordinates, clockwise from a forward (leftward) page turn.
+        constexpr unsigned swipe[] = { 2, 1, 3, 0 }; // Left, up, right, down.
+        const unsigned turns = static_cast<unsigned>(angle / 90);
+        update.swipeDirection = swipe[(turns + (direction < 0 ? 2 : 0)) % 4];
         update.swipeSteps = 12;
     }
     return update;
@@ -389,7 +392,7 @@ RefreshResult Display::present(const RefreshFrame &frame)
         return submitUpdate(update, call, clock);
     }
     auto update = makeUpdate(area, frame.full, marker, frame.animationDirection, swipeAvailable_,
-                             pendingColorRefresh);
+                             pendingColorRefresh, frame.animationAngle);
     const auto result = submitUpdate(update, call, clock);
     if (result.ok)
         pendingColorRefresh = false;

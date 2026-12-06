@@ -23,6 +23,7 @@ foreach(pair "send_update;MXCFB_SEND_UPDATE_MTK" "wait_complete;MXCFB_WAIT_FOR_U
         "completion_bytes;sizeof(struct mxcfb_update_marker_data)"
         "gcc16;MTK_WAVEFORM_MODE_GCC16" "glrc16;MTK_WAVEFORM_MODE_GLRC16"
         "gc16;MTK_WAVEFORM_MODE_GC16" "auto;WAVEFORM_MODE_AUTO" "ambient;TEMP_USE_AMBIENT"
+        "swipe_up;MTK_SWIPE_UP" "swipe_down;MTK_SWIPE_DOWN"
         "swipe_flag;MTK_EPDC_FLAG_ENABLE_SWIPE" "swipe_left;MTK_SWIPE_LEFT" "swipe_right;MTK_SWIPE_RIGHT")
     list(GET pair 0 key)
     list(GET pair 1 expression)

@@ -20,6 +20,7 @@
 #include <QWindow>
 #include <QPushButton>
 #include <QStackedWidget>
+#include <QScreen>
 #include <QVBoxLayout>
 #include <utility>
 
@@ -53,7 +54,16 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
                   };
                   return services;
               },
-              [](Qt::ScreenOrientation) {}),
+              [this](Qt::ScreenOrientation orientation) {
+                  if (!stack)
+                      return;
+                  const int angle = screen()->angleBetween(Qt::PortraitOrientation, orientation);
+                  if (readerAngle == angle)
+                      return;
+                  readerAngle = angle;
+                  sizeCanvas();
+                  platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
+              }),
       store(paths.directory, std::make_shared<library::LocalSource>()),
       libraryRoot(QFileInfo(root).absoluteFilePath())
 {
@@ -101,6 +111,10 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     canvas->setObjectName("kindleReaderCanvas");
     stack->addWidget(start);
     stack->addWidget(canvas);
+    connect(stack, &QStackedWidget::currentChanged, this, [this] {
+        if (auto *surface = windowHandle())
+            surface->setProperty("kobalt.manualReaderRotation", stack->currentWidget() == canvas);
+    });
     platform::setReaderRefreshWindow(this);
     canvas->viewportResized = [this] { sizeCanvas(); };
     canvas->framePainted = [this](const QRegion &) {
@@ -119,6 +133,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
                 || QApplication::activeModalWidget() || retirementView->isVisible())
                 direction = 0;
             windowHandle()->setProperty("kobalt.pageTurnDirection", direction);
+            if (direction)
+                windowHandle()->setProperty("kobalt.pageTurnAngle", readerAngle);
         }
     };
     connect(start, &standalone::StartScreen::bookRequested, this,
@@ -310,18 +326,19 @@ bool Window::libraryContains(const QString &path) const
 
 void Window::sizeCanvas()
 {
-    if (preview) {
-        const QSize pixels(1236, 1648);
-        const qreal scale =
-                qMin(qreal(width()) / pixels.width(), qreal(height()) / pixels.height());
-        if (auto *reader = controller.window())
-            reader->resize(pixels);
-        canvas->setTransform(QTransform::fromScale(scale, scale));
-        canvas->setSceneRect(QRectF(QPointF(), pixels));
-        start->setLibraryScale(pixels, scale, true, 1);
-    } else {
-        canvas->fitContent();
-    }
+    const QSize panel = readerPixels();
+    if (panel.isEmpty())
+        return;
+    const qreal scale = preview
+            ? qMin(qreal(width()) / panel.width(), qreal(height()) / panel.height())
+            : 1.0 / canvas->devicePixelRatioF();
+    if (preview)
+        start->setLibraryScale(panel, scale, true, 1);
+    const QSize pixels = readerAngle % 180 ? panel.transposed() : panel;
+    if (canvas->content)
+        canvas->content->resize(pixels);
+    canvas->setSceneRect(QRectF(QPointF(), pixels));
+    canvas->setTransform(QTransform::fromScale(scale, scale).rotate(readerAngle));
 }
 
 void Window::setPreview(bool enabled)

@@ -8,6 +8,7 @@
 #include <QGuiApplication>
 #include <QApplication>
 #include <QWindow>
+#include <QScreen>
 #include <QTime>
 #include <QWidget>
 
@@ -26,17 +27,21 @@ public:
 
     bool supportsSleepScreen() const override { return true; }
 
-    bool presentSleepScreen(QImage frame, Qt::ScreenOrientation, bool = false) override
+    bool presentSleepScreen(QImage frame, Qt::ScreenOrientation orientation, bool = false) override
     {
-        if (frame.isNull())
-            return false;
-        device->setSleepFrame(std::move(frame));
-        return true;
+        sleepRotation = QGuiApplication::primaryScreen()->angleBetween(Qt::PortraitOrientation,
+                                                                       orientation);
+        return updateSleepScreen(std::move(frame), {});
     }
 
     bool updateSleepScreen(QImage frame, const QRect &) override
     {
-        return presentSleepScreen(std::move(frame), Qt::PrimaryOrientation);
+        if (frame.isNull())
+            return false;
+        if (sleepRotation)
+            frame = frame.transformed(QTransform().rotate(sleepRotation));
+        device->setSleepFrame(std::move(frame));
+        return true;
     }
 
     void clearSleepScreen() override { device->setSleepFrame({}); }
@@ -45,6 +50,7 @@ public:
 
 private:
     std::shared_ptr<Device> device;
+    int sleepRotation = 0;
 };
 } // namespace
 
@@ -105,7 +111,7 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device)
     result.uiFont = [] { return ui::interfaceFont(); };
     result.suspended = [device] { return device->state().sleeping; };
     result.lightAvailable = [device] { return device->state().hasLight(); };
-    result.systemRotation = true;
+    result.rotatesReaderCanvas = true;
     result.readerStandbySupported = true;
     result.screenRefreshSupported = [] { return true; };
     result.downloadableDictionaries = true;

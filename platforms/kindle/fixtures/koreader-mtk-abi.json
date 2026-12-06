@@ -32,6 +32,8 @@
   "auto": 257,
   "ambient": 4096,
   "swipe_flag": 65536,
+  "swipe_down": 0,
+  "swipe_up": 1,
   "swipe_left": 2,
   "swipe_right": 3,
   "zelda": {

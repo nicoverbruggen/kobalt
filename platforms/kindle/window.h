@@ -51,10 +51,11 @@ protected:
 
 private:
     std::shared_ptr<Device> device;
+    // The controller can return orientation to the host during destruction.
+    QPointer<QStackedWidget> stack;
     standalone::ReaderController controller;
     library::Store store;
     QString openedKey, libraryRoot, pendingOpen, pendingPosition;
-    QStackedWidget *stack;
     standalone::StartScreen *start;
     standalone::WidgetCanvas *canvas;
     QLabel *sleepView, *retirementView;
@@ -63,6 +64,7 @@ private:
     bool deviceFailure = false;
     bool exitFramePending = false, exitFrameReady = false;
     bool preview = false;
+    int readerAngle = 0;
     QSize readerPixels() const;
     void sizeCanvas();
     void recordProgress();

@@ -139,7 +139,7 @@ void ReaderController::open(const QString &path, QSize pixels, QString sourceKey
 void ReaderController::begin(BookOpen book)
 {
     const auto &path = book.path;
-    const auto pixels = book.pixels;
+    auto pixels = book.pixels;
     restartAtStart = book.restartAtStart;
     currentSourceKey = std::move(book.sourceKey);
     openingPosition = std::move(book.position);
@@ -211,8 +211,13 @@ void ReaderController::begin(BookOpen book)
     saved["avoid_wasteful_styling"] = settings.value("avoid_wasteful_styling").toBool(true);
     orientation.configure(settings);
     // The first layout leaves out the cutout bands, as the reader window does.
+    const auto host = services();
+    if (host.rotatesReaderCanvas
+        && (orientation.manual() == Qt::LandscapeOrientation
+            || orientation.manual() == Qt::InvertedLandscapeOrientation))
+        pixels.transpose();
     QSize body = pixels;
-    if (const auto safeArea = services().safeArea) {
+    if (const auto &safeArea = host.safeArea) {
         const auto safe = safeArea(pixels);
         body.rheight() -= safe.top + safe.bottom;
     }

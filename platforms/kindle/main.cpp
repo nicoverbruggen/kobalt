@@ -255,7 +255,7 @@ int main(int argc, char **argv)
             QByteArray initialImage, turnedImage;
             bool failed = false;
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
-            bool retirementChecked = false;
+            bool rotationChecked = false, retirementChecked = false;
 #endif
         };
 
@@ -286,7 +286,12 @@ int main(int argc, char **argv)
             // and image-resource loading. Do not compare an intermediate frame.
             if (!reader->readyForPresentation())
                 return;
-            if (preview && reader->size() != QSize(1236, 1648)) {
+            QSize expectedPixels(1236, 1648);
+#ifdef KOBALT_KINDLE_NATIVE_TESTING
+            if (state->rotationChecked)
+                expectedPixels.transpose();
+#endif
+            if (preview && reader->size() != expectedPixels) {
                 fail(QStringLiteral("Scaled preview changed the PW5 reader layout dimensions"));
                 return;
             }
@@ -295,6 +300,18 @@ int main(int argc, char **argv)
                 fail(QStringLiteral("Reader page is unavailable"));
                 return;
             }
+#ifdef KOBALT_KINDLE_NATIVE_TESTING
+            if (!state->rotationChecked) {
+                poll->stop();
+                if (!kindle::checkReaderRotation(window, *page)) {
+                    fail(QStringLiteral("Reader Layout rotation failed"));
+                    return;
+                }
+                state->rotationChecked = true;
+                poll->start();
+                return;
+            }
+#endif
             const auto imageHash = pageImageHash(page->image);
             if (imageHash.isEmpty())
                 return;

@@ -144,6 +144,7 @@ public:
     void prepareUsb(std::function<void()> finished, bool save = false) override;
     void showShutdownNotice(bool restarting) override;
     void prepareShutdown(std::function<void()> finished, bool allowFailedSave = false) override;
+    Qt::ScreenOrientation readingOrientation() const;
     bool privateSleepScreen() const;
     sleep::Snapshot powerScreenSnapshot() override;
     void sleepReader(bool externalScreenVisible) override;

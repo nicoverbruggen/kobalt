@@ -718,6 +718,13 @@ void Reader::loadTodayReading()
     });
 }
 
+Qt::ScreenOrientation Reader::readingOrientation() const
+{
+    return services.rotatesReaderCanvas
+            ? orientation->manual()
+            : kobalt::shownOrientation(QGuiApplication::primaryScreen());
+}
+
 sleep::Snapshot Reader::privateSleepSnapshot(bool poweredOff)
 {
     auto snapshot = sleep::privateSnapshot(page->size(), preferences, sleepPreviewSample(),
@@ -725,9 +732,8 @@ sleep::Snapshot Reader::privateSleepSnapshot(bool poweredOff)
                                            sleepStatusPick(poweredOff));
     // Nickel can change orientation after handoff. A later power screen keeps
     // the direction captured when the reader went to sleep.
-    snapshot.orientation = lifecycleHidden && !sleepImage.isNull()
-            ? sleepOrientation
-            : kobalt::shownOrientation(QGuiApplication::primaryScreen());
+    snapshot.orientation =
+            lifecycleHidden && !sleepImage.isNull() ? sleepOrientation : readingOrientation();
     if (!sleep::followsReading(preferences))
         portraitSleepSnapshot(snapshot);
     snapshot.place = sleep::place(preferences, book->sleepPositions(),
@@ -768,7 +774,7 @@ sleep::Snapshot Reader::captureSleepScreen(bool poweredOff)
         return {};
     // A book marked as finished is done, wherever its last page sits.
     const int percent = book->finishedHere() ? 100 : session->statsPercent(statsUseWholeVolume());
-    snapshot.orientation = kobalt::shownOrientation(QGuiApplication::primaryScreen());
+    snapshot.orientation = readingOrientation();
     snapshot.percent = percent;
     // Progress percentages with one decimal show the same decimal when asleep.
     if (headerfooter::decimalPercentages(preferences))

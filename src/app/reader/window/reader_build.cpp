@@ -826,9 +826,10 @@ void MenuSessionLabel::paintEvent(QPaintEvent *event)
     QPainter painter(this);
     const QRect bounds = contentsRect();
     const int side = metrics::panel::bluetoothIconSize;
+    // Align the hourglass ink with the clock digits beside it.
+    const qreal top = bounds.top() + (bounds.height() - side) / 2. + ui::px(1);
     ui::paintOpeningIcon(
-            painter, ControlIcon::Hourglass,
-            QRectF(bounds.left(), bounds.top() + (bounds.height() - side) / 2., side, side),
+            painter, ControlIcon::Hourglass, QRectF(bounds.left(), top, side, side),
             palette().color(QPalette::WindowText));
 }
 

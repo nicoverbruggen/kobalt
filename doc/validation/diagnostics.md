@@ -78,7 +78,7 @@ Native position export and save events include a safe `error_code`; native saves
   - Ignored gestures do not extend the window. This filter does not cancel a genuine later retry or diagnose an initial stall.
 
 - Render events follow a page through the worker and GUI.
-  - `render-end` gives `move_ms` for the appearance, turn or jump and `capture_ms` for the frame, with the steps of the capture in `capture` (`image_ms`, `markup_ms`, `links_ms`, `state_ms`, `position_ms`, `chapters_ms`).
+  - `render-end` gives `move_ms` for the appearance, turn or jump and `capture_ms` for the frame, with the steps of the capture in `capture` (`image_ms`, `markup_ms`, `links_ms`, `state_ms`, `position_ms`, `chapters_ms`, and `page_start_ms` for the start of the page and its printed page label).
   - `image_cached` is true when idle work drew the page before the render, and `damage_prepared` when idle work found its changed rectangle.
   - The idle work that prepares the Hybrid switch to the whole book is `Whole-book turn` in `engine-work-start` and `engine-work-end`.
   - `render-queued`, `render-start`, `render-end`, `frame-ready`, `page-paint-start` and `page-turn-painted` trace a render through the worker and GUI. `page-turn-painted` also says with `whole_book` whether the page came from Hybrid's whole-book layout.

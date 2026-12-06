@@ -774,6 +774,7 @@ ReaderFrame capture(Engine &engine, const PositionCodec &positions, bool neighbo
         result.printedPosition = position == result.pageStart ? result.printedPage
                                                               : engine.printedPageLabel(position);
     }
+    took("page_start_ms");
     capturePageCoordinates(result.state, engine);
     if (result.formattingWarning)
         diagnostic("page-formatting-warning",

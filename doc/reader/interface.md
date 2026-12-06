@@ -101,7 +101,7 @@ The reader's return control combines the arrow and optically centered title in o
 
 - The loading screen centres its visible group on the screen: from the top of the drawn cover, or of the logo when there is no cover, to the baseline of the status caption.
   - The cover keeps its own shape. The label, progress bar and caption keep fixed distances from the cover's bottom edge, so a cover that is not 2:3 moves them.
-  - When a cover replaces the logo, the text moves to centre the new group. The back arrow keeps its place. Page formatting takes up most of the opening bar. The bar reaches 100% when the first page is ready to show.
+  - When a cover replaces the logo, the text moves to centre the new group. The back arrow keeps its place. The opening bar moves in three steps, as [Opening](opening.md) describes. It reaches 100% when the reader window is built, just before the first page shows.
   - A cached book can skip work and advance more quickly.
 
 - On Kobo, the first loading screen reuses the selected book tile's cover when an unambiguous image is available. Missing or generated tile covers leave the normal loading icon in place. Cover files load on a worker thread. A sharper cover replaces the thumbnail when available, and the image keeps its aspect ratio.

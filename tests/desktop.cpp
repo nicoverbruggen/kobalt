@@ -21857,7 +21857,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTest::newRow("cover-disabled") << false;
     }
 
-    // The opening bar reserves its last part for the window and presentation.
+    // The opening bar moves in three steps: text, layout and window.
     void openingProgressStages()
     {
         QFETCH(bool, showOpeningCover);
@@ -21880,10 +21880,19 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                 QTest::qFail("Opening controller did not drain", __FILE__, __LINE__);
         });
         QVector<int> progress;
+        // The window step gets an event-loop pass before presentation, so a
+        // host that sends paints from its event loop can show it.
+        bool windowStepPassed = false, passedBeforeOpened = false;
         connect(&controller, &standalone::ReaderController::openingProgress, &controller,
-                [&](int percent) { progress.append(percent); });
+                [&](int percent) {
+                    progress.append(percent);
+                    if (percent == openingBarWindow)
+                        QTimer::singleShot(0, &controller, [&] { windowStepPassed = true; });
+                });
         QSignalSpy covers(&controller, &standalone::ReaderController::openingCover);
         QSignalSpy opened(&controller, &standalone::ReaderController::opened);
+        connect(&controller, &standalone::ReaderController::opened, &controller,
+                [&] { passedBeforeOpened = windowStepPassed; });
         controller.open(book, QSize(600, 800));
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
         if (showOpeningCover) {
@@ -21893,9 +21902,20 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QCOMPARE(covers.size(), 0);
         }
         QVERIFY(progress.contains(openingBarEngine) && progress.contains(openingBarWindow));
-        QCOMPARE(openingProgressPercent(OpeningStage::Pages, 0), 19);
-        QCOMPARE(openingProgressPercent(OpeningStage::Pages, 50), 54);
-        QCOMPARE(openingProgressPercent(OpeningStage::Ready, 100), openingBarEngine);
+        QVERIFY(passedBeforeOpened);
+        // A quick engine moves the bar only when the text is parsed and when
+        // the layout is done.
+        QCOMPARE(openingProgressPercent(OpeningStage::Text, 50, 0), 0);
+        QCOMPARE(openingProgressPercent(OpeningStage::Pages, 50, 0), openingBarText);
+        QCOMPARE(openingProgressPercent(OpeningStage::Ready, 0, 0), openingBarEngine);
+        // A slow engine fills each step in coarse parts, never the next step.
+        const auto slow = openingSlowEngineMilliseconds;
+        QCOMPARE(openingProgressPercent(OpeningStage::Content, 0, slow), 0);
+        QCOMPARE(openingProgressPercent(OpeningStage::Text, 50, slow), 16);
+        QCOMPARE(openingProgressPercent(OpeningStage::Pages, 50, slow), 50);
+        QCOMPARE(openingProgressPercent(OpeningStage::Pages, 100, slow), 58);
+        QCOMPARE(openingProgressPercent(OpeningStage::Ready, 100, slow), openingBarEngine);
+        QVERIFY(openingBarText < openingBarEngine && openingBarEngine < openingBarWindow);
         QCOMPARE(progress.last(), 100);
         QCOMPARE(progress.count(100), 1);
         QVERIFY(std::is_sorted(progress.cbegin(), progress.cend()));

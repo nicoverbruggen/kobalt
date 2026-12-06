@@ -4467,6 +4467,47 @@ private slots:
         QCOMPARE(paints.count, 0);
     }
 
+    // An opening step paints at once, without an event-loop pass, so the full
+    // bar is on screen before showing the reader keeps the main thread busy.
+    void openingProgressStepsPaintAtOnce()
+    {
+        QWidget owner;
+        owner.resize(600, 800);
+        auto opening = createEmbeddedOpening(&owner, test::makeHostPresentation);
+        opening->window()->setGeometry(owner.rect());
+        owner.show();
+        opening->window()->show();
+        QCoreApplication::processEvents();
+        auto *bar = opening->window()->findChild<QProgressBar *>("openingProgress");
+        QVERIFY(bar);
+        PaintRegions paints;
+        bar->installEventFilter(&paints);
+        opening->showProgress(33);
+        QCOMPARE(bar->value(), 33);
+        QCOMPARE(paints.count, 1);
+        // The step does not paint again later: each paint is an e-ink refresh.
+        QCoreApplication::processEvents();
+        QCOMPARE(paints.count, 1);
+        opening->showProgress(33);
+        QCOMPARE(paints.count, 1);
+        opening->showProgress(100);
+        QCOMPARE(bar->value(), 100);
+        QCOMPARE(paints.count, 2);
+        QCoreApplication::processEvents();
+        QCOMPARE(paints.count, 2);
+
+        QWidget hiddenOwner;
+        hiddenOwner.resize(600, 800);
+        auto hidden = createEmbeddedOpening(&hiddenOwner, test::makeHostPresentation);
+        auto *hiddenBar = hidden->window()->findChild<QProgressBar *>("openingProgress");
+        QVERIFY(hiddenBar);
+        PaintRegions hiddenPaints;
+        hiddenBar->installEventFilter(&hiddenPaints);
+        hidden->showProgress(67);
+        QCOMPARE(hiddenBar->value(), 67);
+        QCOMPARE(hiddenPaints.count, 0);
+    }
+
     // Checks cover placement, immediate branding, cached covers and covers retained or delivered during handoff.
     void openingCoverLayout()
     {

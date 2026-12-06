@@ -38,6 +38,7 @@ On Kobo, the first reading page after opening a book gets a full-screen refresh 
 - On Kobo, Kobalt first paints its logo and wordmark as one centered group. It draws the symbol and letter outlines directly, without image storage, fonts or child controls. Font setup, the session marker write and live loading controls follow that first paint. The live controls replace the logo splash in the same window.
 
 - While a book opens, Kobalt shows its logo until the cover is ready, then shows the cover above the loading caption, progress bar and status line.
+  - The progress bar moves in three steps, because each change costs an e-ink refresh: the text is read, the pages are laid out, and the reader is built. A book that takes longer than two seconds also fills the current step in a few parts. The full bar shows before the page replaces it.
   - Select Do not show book cover while opening in Settings > System to keep the Kobalt logo instead, also when reopening or handing a book to the built-in reader. Progress and status messages stay visible in either mode.
   - The fixed cover area and controls form one centered group. Covers keep their proportions and stay centered in that area. A sharper cover can replace a thumbnail without moving the controls. Identical displayed cover pixels do not repaint.
   - While opening a book, Kobalt tries the full-screen cover from Nickel’s cache first. If no cover can be read, Kobalt keeps its logo. The status line starts with “Preparing your book”.

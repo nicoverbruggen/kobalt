@@ -317,6 +317,21 @@ public:
             bar->setUpdatesEnabled(true);
     }
 
+    // Sets the bar and paints it at once. Each opening step is its own
+    // refresh. The last step must reach the screen before showing the reader
+    // keeps the main thread busy, and an event-loop pass would let the
+    // reader's background work start first.
+    void showProgress(int percent)
+    {
+        auto *bar = progress;
+        if (!bar)
+            return;
+        const int before = bar->value();
+        setProgress(percent);
+        if (bar->value() != before && bar->isVisible())
+            bar->repaint();
+    }
+
     void showFallback(OpeningFallback state, const QString &brand)
     {
         if (!progress)
@@ -691,6 +706,12 @@ public:
     {
         if (dialog)
             dialog->setProgress(percent);
+    }
+
+    void showProgress(int percent) override
+    {
+        if (dialog)
+            dialog->showProgress(percent);
     }
 
     void afterFirstPaint(std::function<void()> callback) override

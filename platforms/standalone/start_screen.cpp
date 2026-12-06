@@ -465,7 +465,9 @@ void StartScreen::setReopening()
 
 void StartScreen::setProgress(int percent)
 {
+    // Opening progress arrives in steps. Each one paints at once, so the
+    // full bar is on screen before the reader replaces it.
     if (opening && currentWidget() == openingSurface)
-        opening->setProgress(percent);
+        opening->showProgress(percent);
 }
 } // namespace kobalt::standalone

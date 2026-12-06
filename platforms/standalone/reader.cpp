@@ -374,27 +374,36 @@ void ReaderController::begin(BookOpen book)
                 const double created = creating.nsecsElapsed() / 1e6;
                 QElapsedTimer waiting;
                 waiting.start();
-                window->preparePresentation([guard, pendingWindow, lease, engine, created,
-                                             waiting](bool ready) {
+                // On Kobo, Nickel sends the painted window step to the screen
+                // from its event loop, and preparing the presentation can wait
+                // for Nickel. Give the loop one pass first.
+                qt::later(0, guard, [guard, pendingWindow, lease, engine, created, waiting] {
                     if (!guard || !pendingWindow || guard->phase != Phase::Opening
                         || guard->window_ != pendingWindow || guard->lease != lease) {
                         return;
                     }
-                    if (!ready || !lease || lease->revoked()) {
-                        guard->retire();
-                        return;
-                    }
-                    guard->phase = Phase::Reading;
-                    if (!guard->openingPosition.isEmpty())
-                        pendingWindow->showPosition(std::exchange(guard->openingPosition, {}));
-                    pendingWindow->setOpeningTiming(
-                            guard->openingStarted,
-                            qt::object({ { "engine_ms", engine },
-                                         { "window_ms", created },
-                                         { "wait_ms", waiting.nsecsElapsed() / 1e6 } }));
-                    emit guard->openingProgress(100);
-                    if (guard && guard->phase == Phase::Reading && pendingWindow)
-                        emit guard->opened();
+                    pendingWindow->preparePresentation([guard, pendingWindow, lease, engine,
+                                                        created, waiting](bool ready) {
+                        if (!guard || !pendingWindow || guard->phase != Phase::Opening
+                            || guard->window_ != pendingWindow || guard->lease != lease) {
+                            return;
+                        }
+                        if (!ready || !lease || lease->revoked()) {
+                            guard->retire();
+                            return;
+                        }
+                        guard->phase = Phase::Reading;
+                        if (!guard->openingPosition.isEmpty())
+                            pendingWindow->showPosition(std::exchange(guard->openingPosition, {}));
+                        pendingWindow->setOpeningTiming(
+                                guard->openingStarted,
+                                qt::object({ { "engine_ms", engine },
+                                             { "window_ms", created },
+                                             { "wait_ms", waiting.nsecsElapsed() / 1e6 } }));
+                        // The window step already filled the bar.
+                        if (guard && guard->phase == Phase::Reading && pendingWindow)
+                            emit guard->opened();
+                    });
                 });
             },
             [guard, lastStage = OpeningStage::Content, lastPercent = -1,
@@ -411,7 +420,9 @@ void ReaderController::begin(BookOpen book)
                 lastStage = stage;
                 lastPercent = percent;
                 painted.start();
-                emit guard->openingProgress(openingProgressPercent(stage, percent));
+                const qint64 elapsed =
+                        guard->openingStarted.isValid() ? guard->openingStarted.elapsed() : 0;
+                emit guard->openingProgress(openingProgressPercent(stage, percent, elapsed));
             },
             std::move(openingCover),
             [guard] {

@@ -23,15 +23,46 @@ struct PagePreview
 enum class OpeningStage { Content, Text, Styles, Pages, Ready };
 using OpeningProgress = std::function<void(OpeningStage, int)>;
 
-inline constexpr int openingBarEngine = 94;
-inline constexpr int openingBarWindow = 98;
-
-inline int openingProgressPercent(OpeningStage stage, int percent)
+// The engine's progress through its stages, from 0 to 100. Whole-book
+// pagination takes most of the engine's time.
+inline int engineProgressPercent(OpeningStage stage, int percent)
 {
-    // Whole-book pagination takes most of the engine's opening time.
-    constexpr int starts[] = { 0, 3, 14, 19, 90, openingBarEngine };
+    constexpr int starts[] = { 0, 3, 15, 20, 96, 100 };
     const int index = int(stage);
     return starts[index] + (starts[index + 1] - starts[index]) * qBound(0, percent, 100) / 100;
+}
+
+// Each change of the opening bar costs an e-ink refresh, so the bar moves in
+// three steps: the text is parsed, the layout is done, and the reader window
+// is built. The engine reports the first two from its worker while the main
+// thread is free to paint them. Nickel sends a painted step to the screen
+// from its event loop, and the window build and the presentation that follow
+// the engine hold that loop.
+inline constexpr int openingBarText = 33;
+inline constexpr int openingBarEngine = 67;
+inline constexpr int openingBarWindow = 100;
+
+// A large book can take far longer than one step. When the opening has run
+// this long, the current step also fills in a few coarse parts.
+inline constexpr qint64 openingSlowEngineMilliseconds = 2000;
+inline constexpr int openingSlowEngineParts = 4;
+
+inline int openingProgressPercent(OpeningStage stage, int percent, qint64 elapsedMilliseconds)
+{
+    if (stage == OpeningStage::Ready)
+        return openingBarEngine;
+    const bool parsed = stage >= OpeningStage::Styles;
+    const int from = parsed ? openingBarText : 0;
+    const int to = parsed ? openingBarEngine : openingBarText;
+    if (elapsedMilliseconds < openingSlowEngineMilliseconds)
+        return from;
+    // The engine's progress within this step, in coarse parts that never reach the next step.
+    const int start = parsed ? engineProgressPercent(OpeningStage::Styles, 0) : 0;
+    const int end = engineProgressPercent(parsed ? OpeningStage::Ready : OpeningStage::Styles, 0);
+    const int part = (engineProgressPercent(stage, percent) - start) * openingSlowEngineParts
+            / (end - start);
+    return from
+            + qBound(0, part, openingSlowEngineParts - 1) * (to - from) / openingSlowEngineParts;
 }
 
 struct ChapterProgress

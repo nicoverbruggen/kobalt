@@ -2047,8 +2047,8 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
                     const StopCheck check(wanted);
                     const OpeningProgress progress = [bookProgress](OpeningStage stage,
                                                                     int percent) {
-                        bookProgress->setBuildProgress(openingProgressPercent(stage, percent) * 99
-                                                       / openingBarEngine);
+                        bookProgress->setBuildProgress(engineProgressPercent(stage, percent) * 99
+                                                       / 100);
                     };
                     if (resize) {
                         // The layout asks this check, as the layout of an

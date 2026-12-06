@@ -661,8 +661,8 @@ void ReaderCoordinator::prepareOpeningControls()
                 run.loading->prepareControls(preferences);
             }
             run.loading->loadCover(coverPath);
-            run.loading->setProgress(
-                    kobalt::openingProgressPercent(run.openingStage, run.openingPercent));
+            run.loading->setProgress(kobalt::openingProgressPercent(
+                    run.openingStage, run.openingPercent, run.openingTimer.elapsed()));
         });
         ui::setInterfaceWeight(ui::heavierTextSteps);
     } else {
@@ -841,7 +841,7 @@ void ReaderCoordinator::updateOpening(kobalt::OpeningStage stage, int percent)
     run.openingStage = stage;
     run.openingPercent = percent;
     run.progressPainted = now;
-    run.loading->setProgress(kobalt::openingProgressPercent(stage, percent));
+    run.loading->showProgress(kobalt::openingProgressPercent(stage, percent, now));
 }
 
 void ReaderCoordinator::status(const QString &value, const QString &reason)
@@ -1514,7 +1514,7 @@ void ReaderCoordinator::showReader()
     lifecycle->beforeStandby = readerStandbyCheck(run.reader);
     const double created = creating.nsecsElapsed() / 1e6;
     if (run.loading)
-        run.loading->setProgress(kobalt::openingBarWindow);
+        run.loading->showProgress(kobalt::openingBarWindow);
     // While the reader is visible and awake, its clock tick runs this check, so
     // the device wakes once a minute. The timer then only covers a reader that
     // is hidden or asleep, and the tick keeps pushing it back.
@@ -1631,20 +1631,28 @@ void ReaderCoordinator::showReader()
         guard->startScenarios();
 #endif
     };
-#ifdef KOBALT_PACKAGE_READER
-    reader->preparePresentation([guard, reader, epoch, present](bool ready) {
+    // Nickel sends the painted window step to the screen from its event
+    // loop, and preparing the presentation starts with a wait for Nickel.
+    // Give the loop one pass first. Presenting the reader later does not
+    // wait: a pass there let queued work hold the main thread for a second.
+    kobalt::qt::later(0, this, [guard, reader, epoch, present] {
         if (!guard || !reader || guard->generation != epoch || guard->run.reader != reader)
             return;
-        if (!ready && !guard->environment_.presentationTrial.isEmpty()
-            && !guard->lifecycle->blocked() && guard->sameBook()) {
-            guard->recoverFailedTrial();
-            return;
-        }
-        present(ready);
-    });
+#ifdef KOBALT_PACKAGE_READER
+        reader->preparePresentation([guard, reader, epoch, present](bool ready) {
+            if (!guard || !reader || guard->generation != epoch || guard->run.reader != reader)
+                return;
+            if (!ready && !guard->environment_.presentationTrial.isEmpty()
+                && !guard->lifecycle->blocked() && guard->sameBook()) {
+                guard->recoverFailedTrial();
+                return;
+            }
+            present(ready);
+        });
 #else
-    reader->preparePresentation(std::move(present));
+        reader->preparePresentation(present);
 #endif
+    });
 }
 
 QString ReaderCoordinator::lastBookPath() const

@@ -419,13 +419,13 @@ bool chapterTarget(LVTocItem *root, ldomNode *target)
     return false;
 }
 
-bool inferredNote(ldomNode *source, ldomNode *target, LVTocItem *toc)
+// Whether an unmarked link looks like a reference to a note: a number or a
+// mark, or raised or lowered text, inside a longer paragraph. Most internal
+// links are words or chapter titles, and this needs the link alone, not its
+// target.
+bool noteLikeReference(ldomNode *source)
 {
-    const ldomXPointerEx reference(source, 0), destination(target, 0);
-    if (target->isNodeName("DocFragment") || target->isNodeName("body")
-        || target->isNodeName("html") || reference.compare(destination) > 0) {
-        return false;
-    }
+    const ldomXPointerEx reference(source, 0);
     lString32 label, paragraph;
     int visited = 0;
     if (!plainText(source, label, inferredNoteTextLimit, visited)) {
@@ -450,10 +450,19 @@ bool inferredNote(ldomNode *source, ldomNode *target, LVTocItem *toc)
             return false;
         }
     }
-    // Most internal links are words or chapter titles. Check the reference
-    // first so those links need no TOC or target-subtree scan.
-    if ((!(hasText && noteMarker(label)) && !shiftedReference(source, block))
-        || chapterTarget(toc, target)) {
+    return (hasText && noteMarker(label)) || shiftedReference(source, block);
+}
+
+bool inferredNote(ldomNode *source, ldomNode *target, LVTocItem *toc)
+{
+    const ldomXPointerEx reference(source, 0), destination(target, 0);
+    if (target->isNodeName("DocFragment") || target->isNodeName("body")
+        || target->isNodeName("html") || reference.compare(destination) > 0) {
+        return false;
+    }
+    // Check the reference first, so that a word or a chapter title needs no
+    // TOC or target-subtree scan.
+    if (!noteLikeReference(source) || chapterTarget(toc, target)) {
         return false;
     }
     int ancestors = 0;
@@ -468,7 +477,7 @@ bool inferredNote(ldomNode *source, ldomNode *target, LVTocItem *toc)
     }
     ldomXPointerEx current(target, 0), end(target, 0);
     end.lastInnerNode();
-    visited = 0;
+    int visited = 0;
     do {
         engineActivity().checkpoint();
         if (++visited > noteNodeLimit || heading(current.getNode())) {
@@ -968,7 +977,7 @@ QString EngineDocument::linkDestination(ldomNode *target)
 }
 
 LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
-                                        const std::function<bool()> &current)
+                                        const std::function<bool()> &current, bool noteOnly)
 {
     LinkDetails result;
     if (!engine_ || (current && !current()))
@@ -1013,7 +1022,13 @@ LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
             return result;
         // A lookup without a preview needs no side-window layout. A missing target
         // stays unavailable; a note without markup remains a guess.
-        if (!preview) {
+        // A tap that only asks for a note needs no layout either when the
+        // link does not look like a note reference: only the markup of its
+        // target can then make it a note, and the source file shows that.
+        // A link that looks like a reference needs its target laid out.
+        const bool markupDecides =
+                noteOnly && match != NoteMatch::Explicit && !noteLikeReference(node);
+        if (!preview || markupDecides) {
             const auto target = text(id);
             Target kind = Target::Unknown;
             if (source_) {
@@ -1024,11 +1039,15 @@ LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
                                           interrupt_);
                 }
             }
-            result.kind = remoteKind(match, kind);
-            if (result.kind == LinkKind::Unavailable)
+            // An unread target file decides nothing: the tap takes the full lookup.
+            const bool decided = !preview || (kind != Target::Unknown && kind != Target::Footnote);
+            if (decided) {
+                result.kind = remoteKind(match, kind);
+                if (result.kind == LinkKind::Unavailable)
+                    return result;
+                result.error.clear();
                 return result;
-            result.error.clear();
-            return result;
+            }
         }
         if (slicePages_ > 0) {
             targetDocument = openLookupUnit(item, current);

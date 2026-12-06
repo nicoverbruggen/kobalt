@@ -2176,7 +2176,17 @@ bool Reader::openLink(QPoint point, bool direct, quint32 sourceTime)
         page->mark(link.rectangles);
         QPointer<Reader> guard(this);
         kobalt::ui::PanelTiming timing("footnote");
-        session->linkDetails(
+        // A lookup that cannot start, or whose page is gone before it ends,
+        // must not leave the reader waiting for a link.
+        const auto abandon = [guard, token = linkEpoch, epoch] {
+            if (!guard || token->load() != epoch)
+                return;
+            guard->linkPending = false;
+            guard->dismissLookup();
+            guard->updateOrientationBlock();
+            guard->updateLinkReturn();
+        };
+        const bool started = session->linkDetails(
                 link.source,
                 [guard, bounds, timing, verifyNote, pagePoint,
                  sourceTime](const kobalt::LinkDetails &details) mutable {
@@ -2237,7 +2247,11 @@ bool Reader::openLink(QPoint point, bool direct, quint32 sourceTime)
                     reader->updateOrientationBlock();
                     reader->updateLinkReturn();
                 },
-                [token = linkEpoch, epoch] { return token->load() == epoch; });
+                [token = linkEpoch, epoch] { return token->load() == epoch; }, verifyNote, abandon);
+        if (!started) {
+            abandon();
+            return false;
+        }
         return true;
     }
     return false;

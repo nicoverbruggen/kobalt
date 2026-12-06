@@ -13,6 +13,7 @@
 #include <cstdio>
 #include "check.h"
 #include "epub_fixture.h"
+#include "reader_source_index_probe.h"
 
 namespace kobalt {
 struct ReaderFootnoteProbe
@@ -21,6 +22,7 @@ struct ReaderFootnoteProbe
     {
         return document.ahead_ ? document.ahead_->engine_.get() : nullptr;
     }
+
     static ColumnView &view(EngineDocument &document) { return *document.engine_; }
 
     static auto &container(EngineDocument &document) { return document.source_->container; }
@@ -731,6 +733,65 @@ void nearbyNoteTargets()
     require(!known.contains("_doc_fragment_2_ other"), "Malformed source cached an unresolved ID");
 }
 
+// A tap on an unmarked link asks only whether it opens a note. A word that
+// links into a chapter that is not loaded is answered from the link and from
+// the markup of its target. Only a link that looks like a note reference
+// needs its target laid out.
+void noteOnlyLookup()
+{
+    using namespace kobalt;
+    const auto files = test::publisherPackage(
+            "en", "Tapped links",
+            { { "text.xhtml",
+                test::publisherHtml(
+                        "<p>The story goes on in <a href='notes.xhtml#plain'>the second part</a>"
+                        " of this book.</p>"
+                        "<p>A remark has <a href='notes.xhtml#marked'>its own note</a> at the "
+                        "end.</p>"
+                        "<p>A claim that needs a source.<sup><a href='notes.xhtml#numbered'>1</a>"
+                        "</sup> More text follows it.</p>") },
+              { "notes.xhtml",
+                test::publisherHtml(
+                        "<h1>Second part</h1><p id='plain'>The second part begins here.</p>"
+                        "<aside epub:type='footnote' id='marked'><p>A marked note.</p></aside>"
+                        "<p id='numbered'>1. The source of the claim.</p>") } },
+            "<itemref idref='text.xhtml'/><itemref idref='notes.xhtml'/>");
+    QTemporaryDir directory;
+    require(directory.isValid() && test::writeBook(directory.path(), "taps.epub", files),
+            "Cannot write the tapped link fixture");
+    QFile file(directory.filePath("taps.epub"));
+    require(file.open(QIODevice::ReadOnly), "Cannot read the tapped link fixture");
+    EngineDocument model(test::readerFonts());
+    QString error;
+    require(model.open(file.readAll(), { 900, 900 }, { { "koblaze_first_spine_item", -1 } },
+                       &error),
+            qPrintable(error));
+    model.setChapterSlices(25);
+    require(model.showSpineItems(0, 0, &error) && model.go(0), qPrintable(error));
+    const auto links = model.pageLinks();
+    require(links.size() == 3, "The fixture needs three links into the next chapter");
+    for (const auto &link : links)
+        require(link.kind == LinkKind::Unresolved, "The fixture needs unmarked links");
+    const auto loaded = [&] { return ReaderSourceIndexProbe::lookupIncludes(model, 1); };
+
+    const auto word = model.linkDetails(links[0].source, true, {}, true);
+    require(word.kind == LinkKind::Passage && !loaded(),
+            "A tap on a word link loaded its target chapter to rule out a note");
+    const auto marked = model.linkDetails(links[1].source, true, {}, true);
+    require(marked.kind == LinkKind::Footnote && !marked.html.isEmpty() && loaded(),
+            "A tap on a link to a marked note did not open the note");
+    ReaderSourceIndexProbe::discardLookup(model);
+    const auto numbered = model.linkDetails(links[2].source, true, {}, true);
+    require(loaded(), "A link that looks like a note reference was answered without its target");
+    // The answer is the one of the full lookup.
+    for (int i = 0; i < links.size(); ++i) {
+        const auto tapped = i == 0 ? word : i == 1 ? marked : numbered;
+        require((tapped.kind == LinkKind::Footnote)
+                        == (model.linkDetails(links[i].source).kind == LinkKind::Footnote),
+                "The note-only lookup disagrees with the full lookup");
+    }
+}
+
 void remoteNoteSemantics()
 {
     using namespace kobalt;
@@ -1039,7 +1100,9 @@ int main(int argc, char **argv)
     const auto website = inspectNote(
             { "encoded website",
               "<p><a href='https://example.org/books/part%2Fone?title=ink%26paper'>Website</a></p>",
-              {}, kobalt::LinkKind::Website }, false);
+              {},
+              kobalt::LinkKind::Website },
+            false);
     require(website.target == "https://example.org/books/part%2Fone?title=ink%26paper",
             "Website link changed encoded path or query separators");
     linkDecoration();
@@ -1050,6 +1113,7 @@ int main(int argc, char **argv)
     interruptPageNoteCheck();
     noteMatching();
     remoteNoteSemantics();
+    noteOnlyLookup();
     nearbyNoteTargets();
     linksOutsideCurrentLayout();
     const auto origin = model.position();

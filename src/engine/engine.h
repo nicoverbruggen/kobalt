@@ -205,8 +205,13 @@ public:
                                       bool endTokenPolicy = false, bool startTokenPolicy = false,
                                       std::function<bool()> current = {}) = 0;
     virtual QVector<PageLink> pageLinks() = 0;
+    // With `noteOnly`, the caller only asks whether the link opens a note.
+    // A link that is not a note then comes back as a passage without a
+    // target, and a chapter that is not loaded stays that way when the link
+    // and the markup of its target already give the answer.
     virtual LinkDetails linkDetails(const QString &source, bool preview = true,
-                                    const std::function<bool()> &current = {}) = 0;
+                                    const std::function<bool()> &current = {},
+                                    bool noteOnly = false) = 0;
     virtual SearchBatch searchPage(const QString &query, int page) = 0;
     // Worker-only, incremental preparation. The cache belongs to this layout.
     virtual bool prepareSearch() = 0;

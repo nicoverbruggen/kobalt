@@ -317,8 +317,13 @@ public:
     void wordAt(QPoint point, std::function<void(WordSelection)> finished);
     void imageAt(QPoint point, std::function<void(QImage)> finished, const QString &resource = {});
     // The engine worker polls current while opening a remote target.
-    void linkDetails(const QString &source, std::function<void(LinkDetails)> finished,
-                     std::function<bool()> current = {});
+    // Returns false when the lookup cannot start. A lookup that started
+    // ends in exactly one call while the session lives: `finished` with the
+    // details, or `dropped` when the page or the request is no longer
+    // current. `noteOnly` is Engine::linkDetails' option of that name.
+    bool linkDetails(const QString &source, std::function<void(LinkDetails)> finished,
+                     std::function<bool()> current = {}, bool noteOnly = false,
+                     std::function<void()> dropped = {});
 
     const QVector<PageLink> &pageLinks() const { return frame.links; }
 

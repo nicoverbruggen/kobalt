@@ -602,6 +602,44 @@ static void mixedSpreadHandoff(const QDir &fixtures)
     renderingMode::setOverride(-1);
 }
 
+// A link lookup that started ends in one call: the details, or a notice
+// that the page changed before they arrived. The reader waits for one of
+// the two after a tap on a link.
+static void linkLookupEnds(const QString &path)
+{
+    QEventLoop loop;
+    ReaderSession session(test::readerFonts(), test::readerPlaceholder());
+    auto lease = std::make_shared<SourceLease>();
+    session.open({ path, path, QSize(758, 900), {}, {}, lease, localResourceFactory(path, lease) },
+                 [&](OpeningResult result) {
+                     require(result.ready(), qPrintable(openingMessage(result)));
+                     loop.quit();
+                 });
+    loop.exec();
+    int finished = 0, dropped = 0;
+    const auto lookup = [&] {
+        return session.linkDetails(
+                "/no/such/link",
+                [&](LinkDetails) {
+                    ++finished;
+                    loop.quit();
+                },
+                {}, false, [&] { ++dropped; });
+    };
+    require(lookup(), "A link lookup did not start on an idle page");
+    loop.exec();
+    require(finished == 1 && dropped == 0, "A link lookup on an unchanged page lost its answer");
+    session.updated = [&] {
+        if (!session.busy())
+            loop.quit();
+    };
+    require(lookup() && session.turn(1), "Cannot turn the page during a link lookup");
+    require(!lookup(), "A link lookup started while the page was turning");
+    loop.exec();
+    require(finished == 1 && dropped == 1,
+            "A link lookup that a page turn overtook ended without a notice");
+}
+
 static void chapterNavigation(const QString &path)
 {
     const auto previous = qgetenv("KOBALT_CHAPTER_PAGES");
@@ -1255,6 +1293,7 @@ int run(int argc, char **argv)
         mixedSpreadHandoff(QFileInfo(path).dir());
         chapterNavigation(path);
         retainedReuseAfterStoppedRead(path);
+        linkLookupEnds(path);
         positionImportTransitions(path, publisherPath);
         hybridFontEdits(path, server.serverPort());
         ReaderSession::drain([&] { opened.quit(); });

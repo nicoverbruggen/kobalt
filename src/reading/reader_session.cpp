@@ -2451,11 +2451,12 @@ void ReaderSession::imageAt(QPoint point, std::function<void(QImage)> finished,
                   std::move(finished));
 }
 
-void ReaderSession::linkDetails(const QString &source, std::function<void(LinkDetails)> finished,
-                                std::function<bool()> current)
+bool ReaderSession::linkDetails(const QString &source, std::function<void(LinkDetails)> finished,
+                                std::function<bool()> current, bool noteOnly,
+                                std::function<void()> dropped)
 {
     if (running || !lease_ || lease_->revoked())
-        return;
+        return false;
     auto engine = engine_;
     QPointer<ReaderSession> guard(this);
     const auto job = revision;
@@ -2464,21 +2465,27 @@ void ReaderSession::linkDetails(const QString &source, std::function<void(LinkDe
     };
     kobalt::qt::invoke(
             engineWorker(),
-            [engine, guard, job, source, finished, stillCurrent] {
+            [engine, guard, job, source, finished, stillCurrent, noteOnly, dropped] {
                 EngineJob activity;
-                if (!stillCurrent())
-                    return;
-                const auto result = engine->linkDetails(source, true, stillCurrent);
+                LinkDetails result;
+                const bool looked = stillCurrent();
+                if (looked)
+                    result = engine->linkDetails(source, true, stillCurrent, noteOnly);
                 kobalt::qt::invoke(
                         qApp,
-                        [guard, job, result, finished, stillCurrent] {
-                            if (guard && guard->currentSourceFrame(job) && !guard->running
+                        [guard, job, result, finished, stillCurrent, looked, dropped] {
+                            if (!guard)
+                                return;
+                            if (looked && guard->currentSourceFrame(job) && !guard->running
                                 && stillCurrent())
                                 finished(result);
+                            else if (dropped)
+                                dropped();
                         },
                         Qt::QueuedConnection);
             },
             Qt::QueuedConnection);
+    return true;
 }
 
 ReaderSession::~ReaderSession()

@@ -388,6 +388,24 @@ public:
 protected:
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        if (!layoutRepairPending && (event->type() == QEvent::Show || event->type() == QEvent::Resize)) {
+            auto *widget = qobject_cast<QWidget *>(object);
+            auto *reader = controller.window();
+            if (widget && reader && (widget == reader || reader->isAncestorOf(widget))) {
+                layoutRepairPending = true;
+                QTimer::singleShot(0, this, [this] {
+                    layoutRepairPending = false;
+                    if (auto *reader = controller.window()) {
+                        // Proxy layout can leave result rows with inherited updates disabled.
+                        for (auto *child : reader->findChildren<QWidget *>())
+                            if (!child->updatesEnabled()
+                                && !child->testAttribute(Qt::WA_ForceUpdatesDisabled)
+                                && child->parentWidget() && child->parentWidget()->updatesEnabled())
+                                child->setUpdatesEnabled(true);
+                    }
+                });
+            }
+        }
         if (menuComparison && object == trialMenu && !closing) {
             if (event->type() == QEvent::Show && !menuTrialActive) {
                 ++menuTrial;
@@ -636,6 +654,7 @@ private:
     QPointer<QWidget> trialMenu;
     int menuTrial = 0;
     bool menuTrialActive = false;
+    bool layoutRepairPending = false;
     QTimer interactionTimer;
     storage::RecordWriter artworkWrites;
     ui::ChoiceModal *modeNotice = nullptr;

@@ -237,8 +237,8 @@ void checkReentrantFallback()
         const lUInt32 shapingHints = hints;
         bool exceptionPropagated = false;
         try {
-            font->DrawTextString(&buffer, 0, 0, text, 3, U'?', nullptr, false, nullptr, shapingHints,
-                                 0, -1, 0, -1, -1, &collector);
+            font->DrawTextString(&buffer, 0, 0, text, 3, U'?', nullptr, false, nullptr,
+                                 shapingHints, 0, -1, 0, -1, -1, &collector);
         } catch (const CollectorError &) {
             exceptionPropagated = true;
         }
@@ -354,6 +354,25 @@ void compare(EngineDocument &automatic, EngineDocument &reference)
     }
 }
 
+// Long runs outside the word cache nearly always hold a pair that the
+// kerning memory cannot use, such as a line break in preformatted text.
+// The face then shapes them once, as a whole. The pages stay the same.
+void checkLongRuns()
+{
+    const QByteArray line("The reader crossed the quiet room and opened the book.\n");
+    const QByteArray cyrillic(u8"Съешь же ещё этих мягких французских булок, да выпей чаю. ");
+    for (const auto &body : { "<pre>" + line.repeated(1200) + "</pre>",
+                              ("<p>" + cyrillic.repeated(5) + "</p>").repeated(240) }) {
+        EngineDocument fast(kobalt::test::readerFonts()), normal(kobalt::test::readerFonts());
+        qputenv("KOBALT_FAST_SHAPING", "1");
+        open(fast, body, "Libron");
+        qputenv("KOBALT_FAST_SHAPING", "0");
+        open(normal, body, "Libron");
+        qunsetenv("KOBALT_FAST_SHAPING");
+        compare(fast, normal);
+    }
+}
+
 void checkExtendedLatin()
 {
     // Warm the word cache past its initial shaping checks before introducing ḷ.
@@ -388,6 +407,7 @@ int main(int argc, char **argv)
     checkReentrantFallback();
     checkWordCache();
     checkExtendedLatin();
+    checkLongRuns();
     for (const auto &face : { QStringLiteral("Libron"), kobalt::test::alternateReadingFace(),
                               kobalt::test::headingReadingFace() }) {
         for (int characters : { 8000, 249999, 250000 }) {

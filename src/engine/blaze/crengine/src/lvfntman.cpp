@@ -1811,6 +1811,10 @@ protected:
     // The face stops using the memory when a check against HarfBuzz fails.
     bool _koblaze_kern_failed = false;
     unsigned int _koblaze_kern_runs = 0;
+    // Blaze: for each class of run length, the runs that tried pair kerning
+    // from memory and the ones that could not use it.
+    unsigned short _koblaze_kern_tried[4] = { 0, 0, 0, 0 };
+    unsigned short _koblaze_kern_unusable[4] = { 0, 0, 0, 0 };
     blaze::WordCache _word_cache;
     enum { KW_BIT_GLYPH = 1, KW_BIT_ADVANCE = 2 };
     enum { KW_MAX_LEN = 48, KW_EXTENDED = 0x250, KW_PUNCT = KW_EXTENDED + 0x100,

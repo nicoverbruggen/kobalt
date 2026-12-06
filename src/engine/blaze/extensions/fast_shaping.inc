@@ -80,6 +80,8 @@ inline void LVFreeTypeFace::koblazeClearKerning() {
         return;
     _koblaze_kern_failed = false;
     _koblaze_kern_runs = 0;
+    for ( int c = 0; c < 4; c++ )
+        _koblaze_kern_tried[c] = _koblaze_kern_unusable[c] = 0;
 }
 
 // Shapes the codepoints of _koblaze_text from `from` for `count` into
@@ -223,6 +225,11 @@ inline bool LVFreeTypeFace::koblazeKernRun( hb_script_t script, hb_language_t la
 // it shapes without the kern feature and adds the kerning; it checks the
 // result against HarfBuzz for the first runs of a face and for one run
 // in fifty after that, and stops for the face when they differ.
+// A run with one pair that memory cannot kern is shaped a second time, as
+// a whole. A long run nearly always has such a pair. So the face counts,
+// for each class of run length, how many runs could not use the memory.
+// When that is three in four, it shapes the runs of that class once, as a
+// whole, and tries one in thirty-two of them to notice a change.
 inline void LVFreeTypeFace::koblazeShapeRun( bool usable )
 {
     if ( !usable || _koblaze_kern_failed || !koblazePairKerning() ) {
@@ -231,6 +238,20 @@ inline void LVFreeTypeFace::koblazeShapeRun( bool usable )
     }
     unsigned int len = 0;
     hb_glyph_info_t * added = hb_buffer_get_glyph_infos(_hb_buffer, &len);
+    const int length_class = len < 16 ? 0 : len < 64 ? 1 : len < 256 ? 2 : 3;
+    unsigned short & tried = _koblaze_kern_tried[length_class];
+    unsigned short & unusable = _koblaze_kern_unusable[length_class];
+    if ( tried >= 1024 ) {
+        // Recent runs count more than old ones.
+        tried /= 2;
+        unusable /= 2;
+    }
+    tried++;
+    if ( tried > 16 && unusable * 4 >= (tried - 1) * 3 && tried % 32 != 0 ) {
+        unusable++;
+        hb_shape(_hb_font, _hb_buffer, _hb_features.ptr(), (unsigned int)_hb_features.length());
+        return;
+    }
     const hb_script_t script = hb_buffer_get_script(_hb_buffer);
     const hb_language_t language = hb_buffer_get_language(_hb_buffer);
     const int flags = (int)hb_buffer_get_flags(_hb_buffer);
@@ -248,6 +269,8 @@ inline void LVFreeTypeFace::koblazeShapeRun( bool usable )
     }
     hb_shape(_hb_font, _hb_buffer, _koblaze_features_nokern.ptr(), (unsigned int)_koblaze_features_nokern.length());
     const bool kerned = len >= 2 ? koblazeKernRun(script, language) : true;
+    if ( !kerned )
+        unusable++;
     const bool check = kerned && ( _koblaze_kern_runs < 200 || _koblaze_kern_runs % 50 == 0 );
     _koblaze_kern_runs++;
     if ( kerned && !check )

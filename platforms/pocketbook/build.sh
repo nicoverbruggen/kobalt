@@ -2,7 +2,7 @@
 set -euo pipefail
 if [[ $# -ne 0 ]]; then echo "Usage: bash platforms/pocketbook/build.sh" >&2; exit 2; fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
-image=${KOBALT_POCKETBOOK_SDK_IMAGE:-localhost/kobuild:pocketbook}
+image=${KOBALT_POCKETBOOK_SDK_IMAGE:-$(sh "$root/platforms/sdk-image.sh" pocketbook)}
 export DOCKER_CONFIG=${DOCKER_CONFIG:-"$root/build/pocketbook-sdk/docker-config"}
 mkdir -p "$DOCKER_CONFIG"
 jobs=${JOBS:-2}
@@ -11,7 +11,7 @@ source "$root/platforms/build-container.sh"
 load_build_config "$root"
 engine=${CONTAINER_ENGINE:-docker}
 sdk_id=$("$engine" image inspect "$image" --format '{{.Id}}') || {
-    echo "PocketBook SDK image is unavailable locally: $image. Build it in kobuild or pull it first." >&2; exit 1;
+    echo "PocketBook SDK image is unavailable locally: $image. Pull it first with: $engine pull --platform linux/amd64 $image" >&2; exit 1;
 }
 info=$("${CMAKE_COMMAND:-cmake}" -P "$root/platforms/source-info.cmake")
 KOBALT_BUILD_NUMBER=$(cmake -DPRINT_BUILD_NUMBER=ON -P "$root/platforms/source-info.cmake")

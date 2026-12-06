@@ -232,7 +232,7 @@ ctest --preset kindle-native
 
 ## PocketBook
 
-Build the experimental 32-bit ARM package locally with `bash platforms/pocketbook/build.sh`. The script uses the prepared `localhost/kobuild:pocketbook` SDK image. Set `KOBALT_POCKETBOOK_SDK_IMAGE` to select another local image. The build checks the ARM ABI, loader, shared libraries and GLIBC requirements and writes `build/pocketbook/Kobalt-PocketBook-experimental.zip`. The ZIP records the configured first-parent commit count as `buildNumber` in `applications/kobalt/assets/manifest.json`.
+Build the experimental 32-bit ARM package locally with `bash platforms/pocketbook/build.sh`. Before the first build, pull the pinned kobuild SDK with `docker pull --platform linux/amd64 "$(sh platforms/sdk-image.sh pocketbook)"`. For Podman, use `podman pull` with the same arguments and set `CONTAINER_ENGINE=podman` for the build. To use your own kobuild image, set `KOBALT_POCKETBOOK_SDK_IMAGE=localhost/kobuild:pocketbook`. The build checks the ARM ABI, loader, shared libraries and GLIBC requirements and writes `build/pocketbook/Kobalt-PocketBook-experimental.zip`. The ZIP records the configured first-parent commit count as `buildNumber` in `applications/kobalt/assets/manifest.json`.
 
 See [device support](device-support.md#pocketbook) and [PocketBook validation](validation/pocketbook.md) for compatibility and test coverage.
 

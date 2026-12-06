@@ -1190,8 +1190,8 @@ int main()
                     && defaults.value("font_pixels").toInt() == defaultFontPixels()
                     && defaults.value("line_spacing").toInt() == defaultLineSpacing
                     && defaults.value("margin_pixels").toInt() == defaultMarginPixels()
-                    && defaults.value("top_margin_pixels").toInt() == 24
-                    && defaults.value("bottom_margin_pixels").toInt() == 24
+                    && defaults.value("top_margin_pixels").toInt() == defaultVerticalMarginDesign
+                    && defaults.value("bottom_margin_pixels").toInt() == defaultVerticalMarginDesign
                     && defaults.value("text_alignment").toString() == "left"
                     && defaults.value("weight_steps").toInt() == 0
                     && defaults.value("font_weight").toInt() == 450

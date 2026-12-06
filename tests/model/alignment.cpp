@@ -166,8 +166,11 @@ int main(int argc, char **argv)
             QByteArray(picture).replace("margin-top:40px!important", "margin-top:0"), 0, 212);
     require(bounds(bare212, 0).y() == 0 && bounds(parent212, 0).y() == (80 * 212 + 48) / 96 + 1,
             "The leading image boundary added or lost a pixel at 212 ppi");
-    const auto inset = marginImage(picture, 48);
-    require(bounds(inset, 0).x() == 48 && bounds(inset, 0).y() == bounds(edge, 0).y() + 24,
+    const int side = kobalt::defaultSideMarginDesign;
+    const auto inset = marginImage(picture, side);
+    require(bounds(inset, 0).x() == side
+                    && bounds(inset, 0).y()
+                            == bounds(edge, 0).y() + kobalt::defaultVerticalMarginDesign,
             "Publisher spacing did not add to the app's page inset");
     require(model.applyAppearance(kobalt::appearance::Patch(kobalt::qt::object(
                     { { "top_margin_pixels", 96 }, { "bottom_margin_pixels", 60 } }))),

@@ -2571,12 +2571,17 @@ void handoffWalk(const QByteArray &text, int slicePages = 0, QSize viewport = { 
             if (++unresolved <= 5)
                 std::printf("unresolved place on chapter page %d: %s\n", pages, qPrintable(place));
         }
-        if (slicePages > 0)
-            require(!place.isEmpty() && whole.page() == pages - 1,
+        if (slicePages > 0 && whole.page() != pages - 1) {
+            // An empty page has no text anchor of its own. Its bookmark can
+            // resolve to the adjacent page, but a page with ink must round-trip.
+            const auto image = model.image(model.page());
+            require(!image.isNull(), "The chapter page must render");
+            auto paper = image;
+            paper.fill(Qt::white);
+            require(!place.isEmpty() && qAbs(whole.page() - (pages - 1)) == 1 && image == paper,
                     "A mixed-layout reading position must resolve to its displayed page");
-        // A blank page can share its source anchor with the following page.
-        // Resolve the anchor above to test adoption, but compare pixels at
-        // the same sequential page index so that such pages are not skipped.
+        }
+        // Compare by page index so an empty page is still checked.
         if (pages <= whole.pages() && whole.go(pages - 1)) {
             if (whole.pageStart(whole.page()) != model.pageStart(model.page()) && ++otherStart <= 5)
                 std::printf("other page start at chapter page %d: %s / %s\n", pages,

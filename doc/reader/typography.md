@@ -3,7 +3,7 @@
 New books start with the text style of the last book read.
 
 - Settings > Defaults > Text for new books can choose the book defaults or a text preset instead. Margins apply globally regardless of that choice.
-- Without an inherited style, new books use the default reading font, initially Libron, at 11 pt, 150% line spacing, left alignment, 48 side margin units, 24 top/bottom margin units and hyphenation off.
+- Without an inherited style, new books use the default reading font, initially Libron, at 11 pt, 150% line spacing, left alignment, 48 side margin units, 21 top/bottom margin units and hyphenation off.
 - Left alignment and justification preserve publisher-centered text, headings and illustrations. Auto keeps all publisher alignment and is the last option in the alignment control.
 - Text size ranges from 6 to 48 pt.
   - Dragging snaps to evenly spaced marks at 6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 40 and 48 pt.

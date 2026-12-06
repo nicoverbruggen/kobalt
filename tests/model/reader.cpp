@@ -2102,7 +2102,8 @@ int main(int argc, char **argv)
     require(text && pagination, "Missing parsing or pagination progress");
     const auto progressCount = progress.size();
     require(defaults.fontFace() == "Libron" && defaults.fontSize() == 46
-                    && defaults.spacing() == 150 && defaults.margin() == 48
+                    && defaults.spacing() == 150
+                    && defaults.margin() == kobalt::defaultMarginPixels()
                     && defaults.alignment() == "left"
                     && defaults.state().value("hyphenation").toString() == "off",
             "New books do not use the bundled typography defaults");
@@ -2110,15 +2111,19 @@ int main(int argc, char **argv)
         kobalt::readingPpi.store(212);
         kobalt::EngineDocument lowerDensity(kobalt::test::readerFonts());
         require(lowerDensity.open(bytes, QSize(758, 940), {}, &error), qPrintable(error));
-        require(lowerDensity.state().value("top_margin_pixels").toInt() == kobalt::readingPixels(24)
+        const int verticalMargin = kobalt::readingPixels(kobalt::defaultVerticalMarginDesign);
+        require(lowerDensity.state().value("top_margin_pixels").toInt() == verticalMargin
                         && lowerDensity.state().value("bottom_margin_pixels").toInt()
-                                == kobalt::readingPixels(24),
+                                == verticalMargin,
                 "Fresh vertical margins changed when restoring untouched defaults at 212 ppi");
+        const int smallerMargin = verticalMargin / 2;
         require(lowerDensity.open(bytes, QSize(758, 940),
-                                  kobalt::qt::object({ { "margin_pixels", 12 } }), &error),
+                                  kobalt::qt::object({ { "margin_pixels", smallerMargin } }),
+                                  &error),
                 qPrintable(error));
-        require(lowerDensity.state().value("top_margin_pixels").toInt() == 12
-                        && lowerDensity.state().value("bottom_margin_pixels").toInt() == 12,
+        require(lowerDensity.state().value("top_margin_pixels").toInt() == smallerMargin
+                        && lowerDensity.state().value("bottom_margin_pixels").toInt()
+                                == smallerMargin,
                 "Older saved side margins did not cap default vertical margins");
         kobalt::readingPpi.store(300);
     }

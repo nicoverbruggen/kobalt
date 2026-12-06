@@ -53,9 +53,13 @@ inline int maximumFontPixels()
     return qRound(48 * readingPpi.load() / 72.0);
 }
 
+// Page margin defaults in design pixels at 300 ppi.
+inline constexpr int defaultSideMarginDesign = 48;
+inline constexpr int defaultVerticalMarginDesign = 21;
+
 inline int defaultMarginPixels()
 {
-    return readingPixels(48);
+    return readingPixels(defaultSideMarginDesign);
 }
 
 inline int maximumMarginPixels()
@@ -65,7 +69,7 @@ inline int maximumMarginPixels()
 
 inline int defaultVerticalMarginPixels(int sideMargin)
 {
-    return qMin(sideMargin, readingPixels(24));
+    return qMin(sideMargin, readingPixels(defaultVerticalMarginDesign));
 }
 
 // The text size control counts half points, so a size reads the same on every

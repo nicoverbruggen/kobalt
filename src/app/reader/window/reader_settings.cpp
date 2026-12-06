@@ -606,8 +606,7 @@ void Reader::openSettings()
     settingsWidowsOrphans = session->state().value("widows_orphans").toString("publisher");
     animationOption.set(services.softwarePageAnimations
                                 ? pageTurn::selected(preferences) == pageTurn::Style::Sweep
-                                : preferences.value("page_animations")
-                                          .toBool(services.pageAnimationsDefaultOn));
+                                : preferences.value("page_animations").toBool(false));
     bionicOption.set(session->state().value("bold_reading").toString("off") == "bold");
     edgeLightOption.set(preferences.value("edge_light_gestures").toBool(true));
     lightGestureFeedbackOption.set(preferences.value("show_light_gesture_feedback").toBool(true));

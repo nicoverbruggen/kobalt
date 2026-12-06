@@ -210,7 +210,6 @@ struct ReaderHostServices
 
     // The reader paints page turns on hosts with software animation.
     bool softwarePageAnimations = false;
-    bool pageAnimationsDefaultOn = false;
     std::function<bool()> einkRefreshPreview;
     // Optional: the platform's text size setting, where 1 is standard. On
     // Android and desktop, the reader applies it when a book opens and the

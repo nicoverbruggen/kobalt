@@ -7802,20 +7802,30 @@ private slots:
         checkPageAnimationCompatibility(preset, dark);
     }
 
-    // Checks persisted animation preferences and theme changes through Settings and Light.
-    void pageAnimationDarkMode_data() { bookmarks_data(); }
+    // Checks missing and saved animation preferences through page turns, Settings and Light.
+    void pageAnimationDarkMode_data()
+    {
+        QTest::addColumn<bool>("dark");
+        QTest::addColumn<QJsonValue>("preference");
+        for (bool dark : { false, true }) {
+            const char *theme = dark ? "dark" : "light";
+            QTest::addRow("%s-default", theme) << dark << QJsonValue(QJsonValue::Undefined);
+            QTest::addRow("%s-saved-off", theme) << dark << QJsonValue(false);
+            QTest::addRow("%s-saved-on", theme) << dark << QJsonValue(true);
+        }
+    }
 
     void pageAnimationDarkMode()
     {
         QFETCH(bool, dark);
+        QFETCH(QJsonValue, preference);
+        const bool initiallyEnabled = preference.toBool(false);
         for (auto support : { PageAnimationSupport::Uncertain, PageAnimationSupport::Supported,
                               PageAnimationSupport::Unavailable }) {
             auto light = std::make_shared<GestureLightState>();
             Fixture fixture(dark, false, false, true, false, false,
                             [support, light](ReaderHostServices &services) {
                                 services.softwarePageAnimations = false;
-                                services.pageAnimationsDefaultOn =
-                                        support == PageAnimationSupport::Uncertain;
                                 services.animationSupport = [support] { return support; };
                                 services.lightAvailable = [] { return true; };
                                 services.light = [light](QWidget *) {
@@ -7824,10 +7834,7 @@ private slots:
                             });
             QVERIFY(fixture.prepared);
             auto saved = storage::readJson(fixture.paths.preferences());
-            if (support == PageAnimationSupport::Uncertain)
-                saved.remove("page_animations");
-            else
-                saved["page_animations"] = true;
+            saved.insert("page_animations", preference);
             saved["screen_refresh"] = "manual";
             QVERIFY(storage::writeJson(fixture.paths.preferences(), saved));
             QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
@@ -7872,14 +7879,16 @@ private slots:
                 const bool expected = configured && support != PageAnimationSupport::Unavailable
                         && !(theme && support == PageAnimationSupport::Uncertain);
                 QCOMPARE(watch.animated, expected);
-                QCOMPARE(storage::readJson(fixture.paths.preferences())
-                                 .value("page_animations")
-                                 .toBool(support == PageAnimationSupport::Uncertain),
-                         configured);
+                const auto stored =
+                        storage::readJson(fixture.paths.preferences()).value("page_animations");
+                if (preference.isUndefined() && stored.isUndefined())
+                    QVERIFY(!configured);
+                else
+                    QCOMPARE(stored, QJsonValue(configured));
             };
-            turn(true, dark);
+            turn(initiallyEnabled, dark);
             toggleTheme(fixture);
-            turn(true, !dark);
+            turn(initiallyEnabled, !dark);
             // The Light shortcut uses a separate save/apply path.
             QVERIFY(fixture.press("readingPage"));
             QVERIFY(fixture.press("navigationLight"));
@@ -7888,9 +7897,9 @@ private slots:
             QTRY_COMPARE(fixture.state().value("dark_mode").toBool(), dark);
             QTRY_VERIFY(!fixture.state().value("busy").toBool());
             QVERIFY(fixture.press("readingPage"));
-            turn(true, dark);
+            turn(initiallyEnabled, dark);
             if (support != PageAnimationSupport::Unavailable) {
-                for (bool configured : { false, true }) {
+                for (bool configured : { !initiallyEnabled, initiallyEnabled }) {
                     QVERIFY(fixture.press("readingPage"));
                     QVERIFY(fixture.press("readingMenuSettings"));
                     QVERIFY(revealSettingsOption(fixture, "settingsPageAnimations"));

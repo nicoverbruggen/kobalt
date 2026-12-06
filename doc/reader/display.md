@@ -70,7 +70,7 @@ The shared reader decides when to request a screen cleanup and supplies refresh 
 
 ## PocketBook page animations
 
-Settings > Display enables page turn animations by default on monochrome and color PocketBooks. An explicit off setting is preserved. Like the Libra 2, PocketBook shows the light-mode compatibility warning. Eligible text pages sweep in the direction of the turn. Dark mode and screen cleanups use the normal refresh.
+Page turn animations are off by default on monochrome and color PocketBooks. Kobalt uses the choice saved in Settings > Display. Like the Libra 2, PocketBook shows the light-mode compatibility warning. Eligible text pages sweep in the direction of the turn. Dark mode and screen cleanups use the normal refresh.
 
 ## Kindle page animations
 

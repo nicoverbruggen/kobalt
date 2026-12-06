@@ -1935,7 +1935,7 @@ void Reader::connectSettingsPage(SettingsPage section)
                 settingsFontFaces[key] = QString();
             showSettingsFonts();
             darkOption.set(false);
-            animationOption.set(services.pageAnimationsDefaultOn);
+            animationOption.set(false);
             bionicOption.set(false);
             settingsVerticalSpacing = "off";
             settingsVerticalSpacingScope = "all";

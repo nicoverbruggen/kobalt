@@ -152,3 +152,5 @@ file(WRITE "${archive}.sha256" "${digest}  ${archive_name}\n")
 execute_process(COMMAND "${CMAKE_COMMAND}" "-DPATHS=${stage}" -P "${root}/platforms/cleanup.cmake"
     COMMAND_ERROR_IS_FATAL ANY)
 message(STATUS "Experimental Kindle package: ${archive}")
+include("${root}/platforms/export-package.cmake")
+kobalt_export_package("${root}" "${archive}" kindle-universal "${build_number}" default "${commit}" "${modified}")

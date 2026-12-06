@@ -35,7 +35,9 @@ if [[ "$release" == 1 ]]; then
     extra+=(--volume "$KOBALT_ANDROID_KEYSTORE:/signing/release.keystore:ro")
 fi
 own_build_container "$root/build/android-run.XXXXXX"
-"$engine" run --cidfile "$container_run_dir/container.cid" --user "$(id -u):$(id -g)" \
+export_mode=
+if [[ -z "${CI:-}" && -e "$root/.git" ]]; then export_mode=export; fi
+"$engine" run --cidfile "$container_run_dir/container.cid" -e "KOBALT_EXPORT_SNAPSHOT=/work/build/${container_run_dir##*/}/package" --user "$(id -u):$(id -g)" \
     "${extra[@]}" -e KOBALT_RESOLVED_VERSION -e KOBALT_ANDROID_RELEASE="$release" \
     -e KOBALT_ANDROID_KEYSTORE=/signing/release.keystore -e KOBALT_ANDROID_KEY_ALIAS \
     -e KOBALT_ANDROID_KEYSTORE_PASSWORD -e KOBALT_ANDROID_KEY_PASSWORD -e KOBALT_ANDROID_CERT_SHA256 \
@@ -62,7 +64,18 @@ own_build_container "$root/build/android-run.XXXXXX"
         if [[ $KOBALT_ANDROID_RELEASE == 1 ]]; then
             apk="/work/build/android-$KOBALT_ANDROID_HOST_ARCH/android-build/build/outputs/apk/release/android-build-release-unsigned.apk"
             [[ -f $apk ]] || { echo "Missing unsigned release APK: $apk" >&2; exit 1; }
-            bash /work/platforms/android/sign-apk.sh "$apk" "/work/build/android-$KOBALT_ANDROID_HOST_ARCH/Kobalt-android-arm64.apk"
+            signed="/work/build/android-$KOBALT_ANDROID_HOST_ARCH/Kobalt-android-arm64.apk"
+            bash /work/platforms/android/sign-apk.sh "$apk" "$signed"
+            apk=$signed
+        else
+            apk="/work/build/android-$KOBALT_ANDROID_HOST_ARCH/android-build/build/outputs/apk/debug/android-build-debug.apk"
         fi
+        if [[ $5 == export ]]; then cp "$apk" "$KOBALT_EXPORT_SNAPSHOT"; fi
         echo "Build and APK: $((SECONDS - started)) seconds"
-    ' kobalt-android "$jobs" "$commit" "$modified" "$sdk_id"
+    ' kobalt-android "$jobs" "$commit" "$modified" "$sdk_id" "$export_mode"
+if [[ "$export_mode" == export ]]; then
+    variant=debug
+    [[ "$release" == 0 ]] || variant=release
+    cmake -P "$root/platforms/export-package.cmake" "$root" "$container_run_dir/package" android-arm64 \
+        "$KOBALT_BUILD_NUMBER" "$variant" "$commit" "$modified"
+fi

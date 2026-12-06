@@ -21,7 +21,9 @@ export KOBALT_RESOLVED_VERSION
 cache=$("${CMAKE_COMMAND:-cmake}" -P "$root/dependencies/cache.cmake")
 mkdir -p "$cache" "$root/build"
 own_build_container "$root/build/pocketbook-run.XXXXXX"
-"$engine" run --cidfile "$container_run_dir/container.cid" --pull=never --platform linux/amd64 --init \
+export_mode=
+if [[ -z "${CI:-}" && -e "$root/.git" ]]; then export_mode=export; fi
+"$engine" run --cidfile "$container_run_dir/container.cid" -e "KOBALT_EXPORT_SNAPSHOT=/work/build/${container_run_dir##*/}/package" --pull=never --platform linux/amd64 --init \
     --label kobalt.purpose=pocketbook-app --user "$(id -u):$(id -g)" -e KOBALT_BUILD_NUMBER -e KOBALT_RESOLVED_VERSION -e HOME=/tmp \
     -e JOBS="$jobs" -e CMAKE_BUILD_PARALLEL_LEVEL="$jobs" -e KOBALT_CONTAINER_BUILD_ORIGIN \
     -e KOBALT_SOURCE_COMMIT="$commit" -e KOBALT_SOURCE_MODIFIED="$modified" -e KOBALT_SDK_ID="$sdk_id" \
@@ -36,4 +38,9 @@ own_build_container "$root/build/pocketbook-run.XXXXXX"
         cmake --build --preset pocketbook --parallel "$JOBS"
         cmake --install /work/build/pocketbook
         cmake -DBUILD=/work/build/pocketbook -DSDK=/opt/pocketbook -P package.cmake
-    '
+        if [[ $1 == export ]]; then cp /work/build/pocketbook/Kobalt-PocketBook-experimental.zip "$KOBALT_EXPORT_SNAPSHOT"; fi
+    ' kobalt-pocketbook "$export_mode"
+if [[ "$export_mode" == export ]]; then
+    cmake -P "$root/platforms/export-package.cmake" "$root" "$container_run_dir/package" pocketbook-arm32 \
+        "$KOBALT_BUILD_NUMBER" default "$commit" "$modified"
+fi

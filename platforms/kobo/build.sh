@@ -88,3 +88,17 @@ fi
         fi
     ' kobalt-build "$target" "$jobs" "$commit" "$modified" "$sdk_id" "$diagnostics" "$mode"
 record record
+if [[ "$mode" == package ]]; then
+    qt=${target%%-*}
+    suffix=
+    [[ "$diagnostics" == OFF ]] || suffix=-diagnostic
+    [[ "$target" != *-eval ]] || suffix=-eval
+    variant=default
+    case "$target" in
+        *-eval) variant=eval ;;
+        *-diagnostic) variant=diagnostic ;;
+        *) [[ "$diagnostics" == ON ]] || variant=release ;;
+    esac
+    cmake -P "$root/platforms/export-package.cmake" "$root" "$root/build/kobo-$target/Kobalt-$qt$suffix.zip" \
+        "kobo-$qt" "$KOBALT_BUILD_NUMBER" "$variant" "$commit" "$modified"
+fi

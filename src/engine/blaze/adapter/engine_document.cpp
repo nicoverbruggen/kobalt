@@ -1149,9 +1149,13 @@ bool EngineDocument::go(int page)
     // goToPage updates its bookmark before marking the position initialized.
     // Resolve the lazy initial/restored position first, or it can reset this jump.
     engine_->getCurPage();
-    const bool moved = engine_->goToPage(page);
+    // goToPage would look up the bookmark of the page, and this would look
+    // it up again. In a large book each lookup walks the book from its root.
+    const bool moved = engine_->goToPage(page, false, false);
+    auto bookmark = engine_->getBookmark();
+    engine_->setBookmark(bookmark);
     if (moved)
-        anchor_ = qstring(engine_->getBookmark().toString());
+        anchor_ = qstring(bookmark.toString());
     trim();
     return moved;
 }

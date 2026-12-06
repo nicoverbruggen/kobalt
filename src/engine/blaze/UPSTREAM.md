@@ -284,6 +284,18 @@ The cache must fill before it saves time, so it only pays off in large books. On
 
 **Upstream:** not upstream.
 
+### Dropping a saved chunk does not make the cache file stale
+
+**Summary:** when a document over its memory limit drops chunks that are already in the cache file, the file is no longer marked stale, so the staged save does not start again.
+
+`ldomDataStorageManager::compact` called `setCacheFileStale(true)` whenever the unpacked data passed its limit, before it looked at any chunk. `setCacheFileStale` also sets `_mapSavingStage` back to 0. In a document that is larger than the limit, every walk over the document drops chunks, so every page turn restarted the save. The save then wrote nothing, because `swapToCache` writes only chunks that are not saved and `CacheFile::write` skips blocks whose hash and size match, but it serialized and hashed everything again: 82 steps and about 5 ms on a Mac for a book of 160,000 elements, after each turn. Blaze marks the file stale only when the chunk that is about to be dropped has not been saved.
+
+Found by counting the steps of `updateMap` after page turns, and the writes on the cache file stream (none). After the change the save takes one step.
+
+**Code:** `ldomDataStorageManager::compact` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
+
+**Upstream:** present upstream.
+
 ### An EPUB archive is opened once
 
 **Summary:** a host that already has the book's archive open can pass it in, so the ZIP directory is read once.

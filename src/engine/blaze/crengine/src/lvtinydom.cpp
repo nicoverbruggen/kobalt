@@ -3727,7 +3727,6 @@ void ldomDataStorageManager::compact( lUInt32 reservedSpace, const ldomTextStora
             printf("             consider setting or increasing 'cre_storage_size_factor'\n");
             _maxSizeReachedWarned = true; // warn only once
         }
-        _owner->setCacheFileStale(true); // we may write: consider cache file stale
         // do compacting
         lUInt32 sumsize = reservedSpace;
         for ( ldomTextStorageChunk * p = _recentChunk; p; p = p->_nextRecent ) {
@@ -3740,6 +3739,12 @@ void ldomDataStorageManager::compact( lUInt32 reservedSpace, const ldomTextStora
 				if ( !_cache )
 					_owner->createCacheFile();
 				if ( _cache ) {
+					// Blaze: only a chunk that is written makes the cache file stale. A
+					// saved chunk is in the file already, and dropping it from memory
+					// changes nothing there. Upstream marks the file stale on every
+					// compaction, which restarts the staged save.
+					if ( p->_buf && !p->_saved )
+						_owner->setCacheFileStale(true);
 					if ( !p->swapToCache(true) ) {
 						// Blaze: keep the chunk in memory when the cache file cannot take it.
 						// Upstream calls crFatalError(111).

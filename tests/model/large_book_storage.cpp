@@ -20,11 +20,11 @@ struct ReaderLocationProbe
 } // namespace kobalt
 
 namespace {
-// 120,000 elements in short paragraphs. CREngine's own limits hold the layout
-// records of about 75,000 elements in memory.
-test::BookFiles largeBook()
+// 1,000 elements for each chapter, in short paragraphs. CREngine's own limits
+// hold the layout records of about 75,000 elements in memory.
+test::BookFiles largeBook(int chapters)
 {
-    const int chapters = 120, paragraphs = 1000;
+    const int paragraphs = 1000;
     auto files = test::engineBook(false, chapters, 0);
     QByteArray body;
     for (int index = 0; index < paragraphs; ++index)
@@ -62,27 +62,35 @@ int main(int argc, char **argv)
 
     QTemporaryDir directory;
     require(directory.isValid(), "No temporary directory");
-    const auto files = largeBook();
-    EngineDocument model(test::readerFonts());
-    model.setDocumentCache(directory.filePath("cache"), "large-book-storage", "test",
-                           512LL * 1024 * 1024);
-    QString error;
-    require(model.openResources(test::memoryResources(files), test::resourceSizes(files),
-                                { 600, 800 }, {}, &error),
-            qPrintable(error));
-    require(model.pages() > 1000, "The fixture must lay out as a long book");
-    for (int step = 0; !model.saveDocumentCacheStep(20); ++step)
-        require(step < 100000, "The parsed-book cache was not saved");
-    auto *document = ReaderLocationProbe::document(model);
-    require(!document->isCacheFileStale(), "The saved parsed-book cache must be current");
+    // 120,000 elements fit on every device. 400,000 are over the limit of the
+    // largest factor: the engine drops records there, but records that the
+    // cache already has, so the cache must stay current as well.
+    for (int chapters : { 120, 400 }) {
+        const auto files = largeBook(chapters);
+        EngineDocument model(test::readerFonts());
+        model.setDocumentCache(directory.filePath(QString::number(chapters)), "large-book-storage",
+                               "test", 512LL * 1024 * 1024);
+        QString error;
+        require(model.openResources(test::memoryResources(files), test::resourceSizes(files),
+                                    { 600, 800 }, {}, &error),
+                qPrintable(error));
+        require(model.pages() > 1000, "The fixture must lay out as a long book");
+        for (int step = 0; !model.saveDocumentCacheStep(20); ++step)
+            require(step < 100000, "The parsed-book cache was not saved");
+        auto *document = ReaderLocationProbe::document(model);
+        require(!document->isCacheFileStale(), "The saved parsed-book cache must be current");
 
-    for (int percent : { 2, 50, 95 }) {
-        const int page = model.pages() * percent / 100;
-        require(model.go(page), "The book did not move to the page");
-        require(!model.image(page).isNull(), "The page was not drawn");
-        model.pageLinks();
-        require(!document->isCacheFileStale(),
-                "A page turn must not drop element or layout records of the book from memory");
+        for (int percent : { 2, 50, 95 }) {
+            const int page = model.pages() * percent / 100;
+            require(model.go(page), "The book did not move to the page");
+            // One lookup in the move must give what a lookup of the page start gives.
+            require(model.pageStart(page) == model.position(),
+                    "A move must leave the position at the page top");
+            require(!model.image(page).isNull(), "The page was not drawn");
+            model.pageLinks();
+            require(!document->isCacheFileStale(),
+                    "A page turn must not make the saved parsed-book cache stale");
+        }
     }
     return 0;
 }

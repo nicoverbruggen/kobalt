@@ -7,6 +7,7 @@
 #include "reading/search_results.h"
 #include "engine/types.h"
 #include "platform/api/keyboard_controller.h"
+#include <QElapsedTimer>
 #include <QLineEdit>
 #include <QTimer>
 #include "ui/dialogs/modals.h"
@@ -72,6 +73,7 @@ private:
     bool scanning = false;
     bool searched = false, complete = false;
     QTimer updates;
+    QElapsedTimer firstMatchTimer;
     QString pendingStatus;
     int rowHeight = 0, measuredWidth = 0;
     QVector<QString> renderedStarts;

@@ -19,6 +19,7 @@
 #include "reading/appearance_settings.h"
 #include "storage/reader_storage.h"
 #include "storage/saved_words.h"
+#include "support/diagnostics.h"
 #include "support/main_thread.h"
 #include "reading/reading_density.h"
 #include "support/percentage_text.h"
@@ -232,6 +233,7 @@ protected:
         const auto paper = palette().color(QPalette::Window),
                    ink = palette().color(QPalette::WindowText);
         painter.fillRect(event->rect(), paper);
+        DiagnosticOperation timing("library-page-paint");
         placed = placements();
         if (placed.isEmpty() && !emptyText.isEmpty()) {
             painter.setFont(ui::interfaceFont(chrome::labelText));
@@ -389,6 +391,7 @@ private:
             return image->isNull() ? nullptr : image;
         // Missing or damaged files are cached as null images, so they are
         // not read again for every paint.
+        DiagnosticOperation timing("library-cover-read-decode");
         QImageReader reader(coverPath(book.cover));
         const auto size = reader.size();
         auto *image = new QImage(size.isValid() && size.width() <= 1024 && size.height() <= 1024
@@ -1238,6 +1241,7 @@ void LibraryView::setSearching(bool value)
 
 void LibraryView::rebuild(bool keepPage)
 {
+    DiagnosticOperation timing("library-list-layout");
     const auto &settings = index.settings;
     const bool noLibrary = index.visibleCount() == 0 && !scanning
             && (fixedBookFolder.isEmpty() ? index.folders.isEmpty() : !searching);

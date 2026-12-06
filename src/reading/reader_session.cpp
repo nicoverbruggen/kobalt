@@ -2563,6 +2563,7 @@ void ReaderSession::searchDetails(QVector<SearchHit> hits, SearchScope scope, co
                 EngineJob activity;
                 if (lease->revoked() || latest->load() != job)
                     return;
+                DiagnosticOperation timing("search-resolve-excerpts");
                 auto result = engine->searchDetails(hits, scope, origin);
                 if (printed)
                     for (auto &hit : result)

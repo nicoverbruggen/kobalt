@@ -1,3 +1,4 @@
+#include "support/diagnostics.h"
 #include "support/percentage_text.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/icons.h"
@@ -441,6 +442,10 @@ void SearchPanel::run()
     hits.clear();
     shownCount = 0;
     resultPage = 0;
+    if (diagnosticsActive())
+        firstMatchTimer.start();
+    else
+        firstMatchTimer.invalidate();
     scanning = true;
     searched = true;
     complete = false;
@@ -463,6 +468,11 @@ void SearchPanel::append(const SearchBatch &batch, int totalPages)
         resultPage = 0;
     }
     const bool firstResults = hits.isEmpty() && !batch.hits.isEmpty();
+    if (firstMatchTimer.isValid() && (firstResults || batch.done)) {
+        diagnostic("search-first-batch", { { "elapsed_ms", firstMatchTimer.nsecsElapsed() / 1e6 },
+                                           { "has_matches", firstResults } }, false);
+        firstMatchTimer.invalidate();
+    }
     scanning = !batch.done;
     hits.append(batch.hits);
     searched = true;
@@ -645,9 +655,15 @@ void SearchPanel::redraw()
         if (countVisible && detailsRequested && needsDetails) {
             const auto epoch = detailsEpoch;
             QPointer<SearchPanel> guard(this);
-            detailsRequested(requestedHits, [guard, epoch](QVector<SearchHit> resolved) {
+            QElapsedTimer elapsed;
+            if (diagnosticsActive())
+                elapsed.start();
+            detailsRequested(requestedHits, [guard, epoch, elapsed](QVector<SearchHit> resolved) {
                 if (!guard || guard->detailsEpoch != epoch)
                     return;
+                if (elapsed.isValid())
+                    diagnostic("search-visible-details", { { "elapsed_ms", elapsed.nsecsElapsed() / 1e6 },
+                                                          { "rows", int(resolved.size()) } }, false);
                 guard->visibleHits = std::move(resolved);
                 guard->invalidateRows();
                 guard->redraw();
@@ -691,8 +707,11 @@ void SearchPanel::redraw()
         renderedSizes[row] = labels[row]->size();
         metadata[row]->setText(
                 ui::elideInterfaceText(caption(hit), metadata[row]->font(), textWidth));
-        labels[row]->setText(
-                ui::fitSearchExcerpt(hit.before, hit.text, hit.after, font, labels[row]->size()));
+        {
+            DiagnosticOperation timing("search-excerpt-fit");
+            labels[row]->setText(ui::fitSearchExcerpt(hit.before, hit.text, hit.after, font,
+                                                      labels[row]->size()));
+        }
         buttons[row]->setAccessibleName(
                 !hit.printedPage.isEmpty() || hit.page >= 0 || hit.chapter.isEmpty()
                         ? strings::get(useScreens && hit.printedPage.isEmpty()

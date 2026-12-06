@@ -341,6 +341,8 @@ public:
         if (closing || openingBook || !controller.idle())
             return;
         openingBook = true;
+        if (diagnosticsActive())
+            openTimer.start();
         updateSleepMode();
         const QString absolute = QFileInfo(path).absoluteFilePath();
         const char *profileName = GetCurrentProfile();
@@ -357,7 +359,10 @@ public:
         // Queue the read behind the previous book's close, even when the user
         // immediately reopens it from Kobalt's Library.
         ++pendingHomeWrites;
-        homeWrites.post([snapshot = homeProgress] { return snapshot->capture(); },
+        homeWrites.post([snapshot = homeProgress] {
+                            DiagnosticOperation timing("pocketbook-progress-read");
+                            return snapshot->capture();
+                        },
                         [this, snapshot = homeProgress, absolute, position](bool) {
                             qt::invoke(
                                     this,
@@ -555,6 +560,11 @@ private:
 
     void finishOpening()
     {
+        if (openTimer.isValid()) {
+            diagnostic("pocketbook-open", { { "elapsed_ms", openTimer.nsecsElapsed() / 1e6 },
+                                             { "reader_shown", currentWidget() == canvas } }, false);
+            openTimer.invalidate();
+        }
         openingBook = false;
         updateSleepMode();
     }
@@ -668,6 +678,7 @@ private:
     standalone::WidgetCanvas *canvas = nullptr;
     QString opened;
     bool closing = false, failed = false;
+    QElapsedTimer openTimer;
     bool openingBook = false, restoreSleep = false;
 };
 } // namespace kobalt::pocketbook

@@ -244,7 +244,9 @@ void PagerBar::updateHint()
             { blankArea.topLeft(),
               QSize(qMax(0, blankArea.width()), qMax(0, blankArea.height())) });
     continuationHint->show();
-    continuationHint->raise();
+    // Keep the hint on the pager's layer when a keyboard or dialog covers the list.
+    if (parentWidget())
+        continuationHint->stackUnder(this);
 }
 
 void PagerBar::resizeEvent(QResizeEvent *)

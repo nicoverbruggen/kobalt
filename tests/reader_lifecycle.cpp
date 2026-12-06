@@ -4262,7 +4262,7 @@ private slots:
                                         .convertToFormat(QImage::Format_RGB32);
             QCOMPARE(actual, expected);
         }
-        // Progress arrivals and incidental redraws must not churn the pagination counter.
+        // Show the first full page immediately, then throttle further progress updates.
         host.session()->cancelSearch();
         SearchBatch progress;
         progress.reset = true;
@@ -4271,20 +4271,25 @@ private slots:
         auto *counter = panel->findChild<QLabel *>("searchPage");
         QVERIFY(counter);
         const auto firstCounter = counter->text();
-        const auto firstStatus = scopeStatus->text();
-        QElapsedTimer progressTime;
-        progressTime.start();
         progress.reset = false;
         progress.hits.clear();
         for (int i = 0; i < 40; ++i)
             progress.hits.append({ QString::number(i), "end", "Before", "match", "after", i });
         panel->append(progress, 100);
-        panel->resize(panel->width() - 1, panel->height());
-        QCOMPARE(counter->text(), firstCounter);
-        QCOMPARE(scopeStatus->text(), firstStatus);
-        QTRY_VERIFY_WITH_TIMEOUT(scopeStatus->text() != firstStatus, 3000);
-        QVERIFY(progressTime.elapsed() >= 2000);
         QVERIFY(counter->text() != firstCounter);
+        const auto fullCounter = counter->text();
+        const auto fullStatus = scopeStatus->text();
+        QElapsedTimer progressTime;
+        progressTime.start();
+        for (auto &hit : progress.hits)
+            hit.start += QStringLiteral("-next");
+        panel->append(progress, 100);
+        panel->resize(panel->width() - 1, panel->height());
+        QCOMPARE(counter->text(), fullCounter);
+        QCOMPARE(scopeStatus->text(), fullStatus);
+        QTRY_VERIFY_WITH_TIMEOUT(scopeStatus->text() != fullStatus, 3000);
+        QVERIFY(progressTime.elapsed() >= 2000);
+        QVERIFY(counter->text() != fullCounter);
         progress.hits.clear();
         progress.done = true;
         panel->append(progress, 100);

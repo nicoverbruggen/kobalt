@@ -106,9 +106,13 @@ void bindResources(OpeningJob &job, OpeningState &state)
                                               strings::key("error.cannot_read_the_publication"));
     const auto userStyleSheet = readUserStyleSheet(job.userStyleSheetPath);
     // A deferred image failure or changed user CSS requires a fresh
-    // layout, even when the publication and appearance are unchanged.
+    // layout, even when the publication and appearance are unchanged. A
+    // read that stopped because the last session closed, such as a chapter
+    // that background work opened ahead, does not: rebinding drops the
+    // documents that read through the closed access and clears the error.
     state.retainedHit = state.resources && !job.retainedHash.isEmpty()
-            && job.retainedHash == state.digest && engine->resourceError().isEmpty()
+            && job.retainedHash == state.digest
+            && (engine->resourceError().isEmpty() || engine->resourcesCancelled())
             && engine->userStyleSheet() == userStyleSheet;
     engine->setUserStyleSheet(userStyleSheet);
     // Cold opening normalizes missing, old or invalid appearance fields.

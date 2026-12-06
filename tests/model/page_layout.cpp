@@ -50,7 +50,7 @@ void open(kobalt::EngineDocument &model, const QByteArray &body, const QByteArra
     };
     const auto sizes = kobalt::test::resourceSizes(data);
     auto resources = kobalt::test::memoryResources(data);
-    saved["font_pixels"] = 32;
+    saved["font_pixels"] = saved.value("font_pixels").toInt(32);
     saved["margin_pixels"] = 0;
     saved["top_margin_pixels"] = saved.value("top_margin_pixels").toInt();
     saved["bottom_margin_pixels"] = saved.value("bottom_margin_pixels").toInt();
@@ -408,6 +408,72 @@ void pageExcerptsKeepTheirLastLine()
     require(expected == 121, "Page excerpts left out the last line of a page");
 }
 
+// Normalize body text size draws the body text at the reading size, whatever
+// size the publisher gives it, and keeps other text in proportion: a book
+// whose body is 80% of the root, and a book with fixed px sizes, look the same
+// as a book whose body text is at 100%.
+void bodyTextKeepsTheReadingSize()
+{
+    QByteArray body = "<h1>Chapter One</h1>";
+    for (int i = 0; i < 16; ++i)
+        body += "<p>The quick brown fox jumps over the lazy dog while the reader turns the page "
+                "and the body text stays at the size the reader chose in the Text panel.</p>";
+    const QJsonObject on{ { "normalize_body_font_size", true } };
+    const QJsonObject off{ { "normalize_body_font_size", false } };
+    kobalt::EngineDocument reference(kobalt::test::readerFonts());
+    open(reference, body, {}, on);
+    const auto expected = reference.image(0);
+    require(!ink(expected).isEmpty(), "The body text reference drew nothing");
+    {
+        kobalt::EngineDocument doc(kobalt::test::readerFonts());
+        open(doc, body, "body{font-size:0.8em}", off);
+        require(doc.image(0) != expected, "A body at 80% already had the reading size");
+        // Turning the rule on lays the open book out again at the reading size.
+        require(doc.applyAppearance(kobalt::appearance::Patch(on)) && doc.image(0) == expected,
+                "Turning on the rule did not give the body text the reading size");
+        require(doc.applyAppearance(kobalt::appearance::Patch(off)) && doc.image(0) != expected,
+                "Turning off the rule kept the body text at the reading size");
+    }
+    {
+        kobalt::EngineDocument doc(kobalt::test::readerFonts());
+        open(doc, body, "p{font-size:12px}h1{font-size:24px}", on);
+        require(doc.image(0) == expected,
+                "Fixed px sizes did not follow the reading size in proportion");
+    }
+    // Nested em sizes, such as 0.9em on the body and again on paragraphs,
+    // must not round to a pixel at each level: at every reading size, the
+    // body text matches a book whose body text is at 100%.
+    const QByteArray paragraphs = body.mid(body.indexOf("<p>"));
+    for (int pixels = 20; pixels <= 60; pixels += 3) {
+        auto sized = on;
+        sized["font_pixels"] = pixels;
+        kobalt::EngineDocument plain(kobalt::test::readerFonts());
+        open(plain, paragraphs, {}, sized);
+        kobalt::EngineDocument nested(kobalt::test::readerFonts());
+        open(nested, paragraphs, "body{font-size:0.9em}p{font-size:0.9em}", sized);
+        if (nested.image(0) != plain.image(0))
+            std::printf("nested em sizes at %d px differ from the plain book\n", pixels);
+        require(nested.image(0) == plain.image(0),
+                "Nested em sizes did not give the body text the reading size");
+        // rem follows a font size on the html element, not the default font.
+        kobalt::EngineDocument rem(kobalt::test::readerFonts());
+        open(rem, paragraphs, "html{font-size:62.5%}p{font-size:1.4rem}", sized);
+        if (rem.image(0) != plain.image(0))
+            std::printf("rem sizes at %d px differ from the plain book\n", pixels);
+        require(rem.image(0) == plain.image(0),
+                "rem sizes under a sized html element did not give the reading size");
+    }
+    // Too little paragraph text gives no body size, so nothing scales, fixed
+    // sizes included.
+    for (const QByteArray css : { "body{font-size:0.8em}", "p{font-size:12px}" }) {
+        kobalt::EngineDocument doc(kobalt::test::readerFonts());
+        open(doc, "<p>Short.</p>", css, on);
+        kobalt::EngineDocument plain(kobalt::test::readerFonts());
+        open(plain, "<p>Short.</p>", css);
+        require(doc.image(0) == plain.image(0), "A page with almost no text changed its size");
+    }
+}
+
 // A margin or padding that does not fit at the bottom of a page makes a page
 // of its own. Here a keep-together group is taller than a page, so its lines
 // are placed one by one: the margin after the first paragraph, and the bottom
@@ -560,6 +626,7 @@ void noLineOfOnlyASpace()
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    bodyTextKeepsTheReadingSize();
     noBlankPagesFromWhitespace();
     tallLinesFitOnAPage();
     noLineOfOnlyASpace();

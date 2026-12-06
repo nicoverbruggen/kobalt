@@ -9,6 +9,7 @@
 #include "kobo_styles.h"
 #include "reader_render_callback.h"
 #include "reader_alignment.h"
+#include "reader_font_scale.h"
 #include "reader_beautifier.h"
 #include "reader_page_layout.h"
 #include "document_cache.h"
@@ -596,14 +597,24 @@ bool EngineDocument::rebindResources(const std::shared_ptr<ResourceCache> &resou
     // Previews retain ReaderSource as their parent. Do not change their access
     // underneath them, even if the main reader itself has already closed.
     if (!source_ || source_.use_count() != 1 || !source_->resources || source_->sizes != sizes
-        || !resources)
+        || !resources || !source_->resources->rebind(*resources))
         return false;
-    return source_->resources->rebind(*resources);
+    // A whole-book build that stopped when the last session closed may
+    // have counted as failed. With new access, try it again, as a cold
+    // opening would.
+    fullFailed_.clear();
+    return true;
 }
 
 QString EngineDocument::resourceError() const
 {
     return source_ && source_->resources ? source_->resources->error() : QString();
+}
+
+bool EngineDocument::resourcesCancelled() const
+{
+    return opened_ && engine_ && source_ && source_->resources
+            && source_->resources->failure() == ResourceCache::Failure::Cancelled;
 }
 
 QJsonObject EngineDocument::resourceStats() const
@@ -614,6 +625,57 @@ QJsonObject EngineDocument::resourceStats() const
     result["fast_shaping"] = fastShaping();
     result["shaping_text_characters"] = shapingText_;
     return result;
+}
+
+int EngineDocument::rootFontPixels() const
+{
+    return normalizeBodyFontSize_ ? kobalt::rootFontPixels(pixels_, bodyFontSize_) : pixels_;
+}
+
+void EngineDocument::applyBodyFont()
+{
+    // The parsed-book property makes this cheap after the first measurement.
+    if (normalizeBodyFontSize_ && bodyFontSize_ <= 0)
+        measureBodyFont();
+    // Without a body size the book keeps its own sizes, fixed sizes included.
+    engine_->getDocument()->setKoblazeRelativeFontSizes(normalizeBodyFontSize_
+                                                        && bodyFontSize_ > 0);
+    engine_->setFontSize(rootFontPixels());
+}
+
+void EngineDocument::measureBodyFont()
+{
+    bodyFontSize_ = 0;
+    if (!normalizeBodyFontSize_)
+        return;
+    // The first document of the open book that finds a body size decides it
+    // for the chapters, the whole book and previews, so that they all lay out
+    // the body text at the same size. A short chapter that finds none leaves
+    // the choice to a later document.
+    auto *book = source_.get();
+    while (book && book->parent)
+        book = book->parent.get();
+    if (book && book->bodyFontSize > 0) {
+        bodyFontSize_ = book->bodyFontSize;
+        return;
+    }
+    auto *document = engine_->getDocument();
+    int measured = document->getProps()->getIntDef(bodyFontProperty, -1);
+    if (measured < 0) {
+        // Measure styles with relative font sizes. Nested em sizes then keep
+        // fractions of a pixel, the same as when the book is laid out.
+        document->setKoblazeRelativeFontSizes(true);
+        auto *stylesheet = document->getStyleSheet();
+        stylesheet->push();
+        document->getRootNode()->initNodeStyleRecursive(nullptr);
+        stylesheet->pop();
+        measured = bodyFontSize(document);
+        document->getProps()->setInt(bodyFontProperty, measured);
+        document->setCacheFileStale(true);
+    }
+    if (book && measured > 0)
+        book->bodyFontSize = measured;
+    bodyFontSize_ = qMax(0, measured);
 }
 
 bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size,
@@ -642,6 +704,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         return fail(OpeningFailureKind::Io,
                     strings::key("error.the_reading_engine_could_not_open_this_epub"));
 #endif
+    opened_ = false;
     openingTimes_ = {};
     shapingText_ = 0;
     const auto shaping = qgetenv("KOBALT_FAST_SHAPING");
@@ -857,6 +920,9 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
             markBeautifierContent(document);
         markChapterLeadingImages(engine_.get());
         markKoboLinkDecorations();
+        // Last, because its style pass would change the styles that the
+        // markers above read.
+        measureBodyFont();
         // Loading computed styles before the body markers existed, including in previews.
         engine_->getDocument()->forceReinitStyles();
     }
@@ -874,6 +940,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     // normalization rule leaves it out.
     engine_->getDocument()->setKoblazeDropBlankPages(normalizeBlankPages_);
 #endif
+    applyBodyFont();
     applyStyleSheet();
     if (shapingOverride_ < 0) {
         // This optional parsed-cache property avoids walking text on a cache hit.
@@ -966,6 +1033,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         return fail(OpeningFailureKind::InvalidContent,
                     strings::key("error.saved_reading_position_no_longer_exists"));
     }
+    opened_ = true;
     return true;
 }
 

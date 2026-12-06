@@ -112,6 +112,7 @@ public:
     qint64 totalWords() const override { return totalWords_; }
 
     QString resourceError() const override;
+    bool resourcesCancelled() const override;
     QJsonObject resourceStats() const override;
     bool openPreview(Engine &source, QSize size, QString *error,
                      const appearance::Patch &fontEdit = {}) override;
@@ -585,6 +586,9 @@ private:
     // Keeps `old`, which this document replaced, for releaseRetired().
     void retire(std::unique_ptr<EngineDocument> old);
     QString fullKey_, fullFailed_;
+    // Whether the last openSource() of this document finished. A failed or
+    // interrupted opening can leave a document without its markers.
+    bool opened_ = false;
     // The page for which the parsed-book cache had no usable document.
     QString fullUncached_;
     QSize fullSize_;
@@ -860,6 +864,9 @@ private:
     bool normalizeTextColors_ = false;
     bool normalizeLightWeights_ = false;
     bool normalizeBlankPages_ = false;
+    bool normalizeBodyFontSize_ = false;
+    // See ReaderSource::bodyFontSize.
+    int bodyFontSize_ = 0;
     QString verticalSpacing_ = "off", verticalSpacingScope_ = "all";
     int wordSpacing_ = 100;
     int justificationTracking_ = 0;
@@ -899,6 +906,13 @@ private:
     void trim();
     void applyPublisherFontFallbacks();
     void applyStyleSheet();
+    // The engine's root font size. Normalize body text size sets it so that
+    // the book's body text has the reader's font size.
+    int rootFontPixels() const;
+    // Finds the body text size while Normalize body text size is on, and sets
+    // the engine's root font and relative font sizes from it.
+    void applyBodyFont();
+    void measureBodyFont();
     void configure(QSize size, const QJsonObject &saved);
 };
 

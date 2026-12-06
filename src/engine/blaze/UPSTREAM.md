@@ -432,6 +432,26 @@ Found by reading: `addLinesToPage` and `flushCurrentPage` are the same in the re
 
 **Upstream:** not upstream. The recorded revision keeps such pages and has no switch.
 
+### Optionally make every font size an exact fraction of the default font
+
+**Summary:** a host switch makes every font size a fraction of the default font, kept to 1/256, so that changing the default font scales the whole document exactly. Fixed sizes such as px and pt follow it too.
+
+CSS keeps fixed font sizes fixed, and so does Blaze by default. A book that sets its body text in px or pt then ignores the reader's font size. The root style also gives the default font in whole screen pixels, so each nested em or percent size is rounded down to a pixel: with a 46 px default font, 0.9em inside 0.9em gives 41 px and then 36 px, not 37.26 px. The ratio between the body text and the default font then changes with the default font.
+
+When the host asks with `ldomDocument::setKoblazeRelativeFontSizes()`:
+
+- The root style takes the default font as 1 `urem` instead of screen pixels. Em and percent sizes take the parent's unit, so they stay in `urem` with 1/256 as their precision. A font is still drawn at a whole pixel size, rounded down once.
+- `setNodeStyle()` turns px, pt and other fixed font sizes into `urem`, where 16 px is 1 urem and a CSS inch is 6 urem. It turns rem into `urem` through the computed size of the root element (`html` or `DocFragment`), so `html { font-size: 62.5% }` with a rem body keeps working.
+- Other lengths, such as margins in px, stay fixed. The switch is part of the render hash only when it is on, so a cached layout made with the other choice is not reused, and existing layouts stay valid without it.
+
+Kobalt uses the switch for its Normalize body text size rule. It measures the size of the book's body text in 256ths of the default font, and picks the default font that draws the body text at the reader's size.
+
+We did not compare this entry with the recorded upstream revision.
+
+**Code:** `ldomDocument::setKoblazeRelativeFontSizes` and the root style in `ldomDocument::setRenderProps` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp), and the font-size `Blaze:` comments in `setNodeStyle` in [lvrend.cpp](crengine/src/lvrend.cpp).
+
+**Upstream:** not compared.
+
 ## Bug fixes
 
 ### Strict hit testing rejects text down a vertical column

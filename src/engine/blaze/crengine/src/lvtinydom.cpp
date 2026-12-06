@@ -5585,6 +5585,24 @@ private:
     int _nestingLevel;
 };
 
+void ldomDocument::setKoblazeRelativeFontSizes( bool relative )
+{
+    if ( relative == _koblazeRelativeFontSizes )
+        return;
+    _koblazeRelativeFontSizes = relative;
+    // The root style comes from setRenderProps(), which runs at the next
+    // render. Update it now, so that styles computed before then use it too.
+    if ( _def_style.isNull() || _def_font.isNull() )
+        return;
+    css_style_rec_t * copy = new css_style_rec_t( *_def_style.get() );
+    copy->refCount = 0;
+    copy->hash = 0;
+    css_style_ref_t s( copy );
+    s->font_size = relative ? css_length_t(css_val_urem, 256)
+                            : css_length_t(css_val_screen_px, _def_font->getSize());
+    _def_style = s;
+}
+
 /// renders (formats) document in memory
 bool ldomDocument::setRenderProps( int width, int dy, bool /*showCover*/, int /*y0*/, font_ref_t def_font, int def_interline_space, CRPropRef props )
 {
@@ -5617,6 +5635,9 @@ bool ldomDocument::setRenderProps( int width, int dy, bool /*showCover*/, int /*
     s->list_style_position = css_lsp_outside;
     s->font_family = def_font->getFontFamily();
     s->font_size = css_length_t(css_val_screen_px, def_font->getSize()); // we use screen_px, as we got the real font size from FontManager
+    // Blaze: see setKoblazeRelativeFontSizes(). 1 urem is the default font.
+    if ( _koblazeRelativeFontSizes )
+        s->font_size = css_length_t(css_val_urem, 256);
     if (!(_docFlags & (DOC_FLAG_REGULAR_FALLBACK_WEIGHT | DOC_FLAG_REGULAR_LIGHT_WEIGHTS)))
         s->font_name = def_font->getTypeFace();
     s->font_weight = 400;
@@ -20400,6 +20421,10 @@ void ldomDocument::updateRenderContext()
     stylesheetHash = stylesheetHash * 31 + getProps()->getIntDef("kobalt.bionic.mode", 0);
     // Blaze: leaving out blank pages changes pagination, not CSS.
     stylesheetHash = stylesheetHash * 31 + ( _koblazeDropBlankPages ? 1 : 0 );
+    // Blaze: relative font sizes change the node styles. Leave the hash as it
+    // was without them, so that existing cached layouts stay valid.
+    if ( _koblazeRelativeFontSizes )
+        stylesheetHash = stylesheetHash * 31 + 1;
     // Blaze: paragraphs keep the side allowances they were laid out with.
     stylesheetHash = (stylesheetHash * 31 + _render_usable_left_overflow) * 31 + _render_usable_right_overflow;
     //calcStyleHash( getRootNode(), styleHash );
@@ -20436,6 +20461,10 @@ bool ldomDocument::checkRenderContext()
     stylesheetHash = stylesheetHash * 31 + getProps()->getIntDef("kobalt.bionic.mode", 0);
     // Blaze: leaving out blank pages changes pagination, not CSS.
     stylesheetHash = stylesheetHash * 31 + ( _koblazeDropBlankPages ? 1 : 0 );
+    // Blaze: relative font sizes change the node styles. Leave the hash as it
+    // was without them, so that existing cached layouts stay valid.
+    if ( _koblazeRelativeFontSizes )
+        stylesheetHash = stylesheetHash * 31 + 1;
     // Blaze: paragraphs keep the side allowances they were laid out with.
     stylesheetHash = (stylesheetHash * 31 + _render_usable_left_overflow) * 31 + _render_usable_right_overflow;
     //calcStyleHash( getRootNode(), styleHash );

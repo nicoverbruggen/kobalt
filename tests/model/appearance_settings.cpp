@@ -572,7 +572,7 @@ int main()
             "Dictionary UI preferences invalidated the book layout");
     // Appearance settings decide the layout. The list must stay complete, because a
     // missing key would let a retained layout survive a changed setting.
-    require(appearance::keys.size() == 42, "The appearance keys changed without this check");
+    require(appearance::keys.size() == 43, "The appearance keys changed without this check");
     require(appearance::bookDefaults({}).value("paragraph_indent").toInt() == -1,
             "Paragraph indentation no longer defaults to Publisher");
     for (int percent : { -1, 0, 100, 300 }) {
@@ -748,6 +748,25 @@ int main()
                     && preservedBlankPages.value("normalize_light_weights").toBool()
                     && appearance::normalizationPreset(preservedBlankPages) == "custom",
             "An old Full selection enabled the new blank page rule");
+    // Body text size is on by default, so a selection saved before the rule
+    // existed gains it and keeps its preset.
+    for (const auto &preset : { recommended, full }) {
+        auto before = preset;
+        before.remove("normalize_body_font_size");
+        before.remove(appearance::normalizationPresetKey);
+        const auto upgraded = appearance::cleanPreferences(before);
+        require(upgraded.value("normalize_body_font_size").toBool()
+                        && appearance::normalizationPreset(upgraded)
+                                == preset.value(appearance::normalizationPresetKey).toString(),
+                "An old preset did not gain the body text size rule");
+    }
+    auto bodyFontSizeOff = recommended;
+    bodyFontSizeOff["normalize_body_font_size"] = false;
+    bodyFontSizeOff.remove(appearance::normalizationPresetKey);
+    const auto keptOff = appearance::cleanPreferences(bodyFontSizeOff);
+    require(!keptOff.value("normalize_body_font_size").toBool()
+                    && appearance::normalizationPreset(keptOff) == "custom",
+            "A turned-off body text size rule did not stay off");
     for (bool enabled : { false, true }) {
         const auto migrated = appearance::cleanPreferences({ { "avoid_wasteful_styling", enabled },
                                                              { "beautifier_spacing", true },

@@ -5,7 +5,7 @@
 Settings > Styling includes Book normalization (experimental).
 
 - Its modal alert offers Recommended, Full and Custom presets with checkboxes for each rule.
-  - Recommended preserves the existing defaults: use Kobalt page margins and reduce chapter-start spacing, with opening-letter normalization, paragraph-gap removal and first-line indentation off. Full enables every rule. Changing a checkbox selects Custom. Unchecking every rule in Custom turns normalization off.
+  - Recommended is the default: normalize body text size, use Kobalt page margins and reduce chapter-start spacing, with opening-letter normalization, paragraph-gap removal and first-line indentation off. Full enables every rule. Changing a checkbox selects Custom. Unchecking every rule in Custom turns normalization off.
   - The rules apply to all books. Cancel discards modal edits; Done keeps them in Settings. Closing Settings saves and applies the choices.
 
 - When selected, the paragraph rules give recognized ordinary paragraphs a 1.2 em first-line indent and remove their bottom gaps.
@@ -23,6 +23,11 @@ Settings > Styling includes Book normalization (experimental).
 - Normalize text colors replaces publisher text colors with pure black in light mode and pure white in dark mode. Publisher background colors become transparent so text stays readable on the theme background. Glyph edges keep antialiasing. Images keep their existing rendering and dark-mode behavior. Recommended leaves this rule off; Full enables it. The original book stays unchanged.
 
 - Normalize light font weights brings weights below regular up to regular in any reading font, including Publisher Fonts. It also raises a selected variable weight below regular for rendering, up to the highest weight the font supports. Turning off the rule restores the saved weight. Recommended leaves it off and Full enables it. Existing settings keep the rule off until you enable it or choose Full again.
+
+- Normalize body text size shows the book's main text at the size chosen in Text, whatever size the publisher gave it. Kobalt finds the size that most ordinary paragraph text uses, leaving out notes, and scales the whole book so that this size matches the reading size. Headings, notes and other text keep their size relative to the body text: a heading twice the size of the body text stays twice the reading size. Fixed sizes in px or pt follow the reading size in proportion too. Nested relative sizes, such as 0.9em inside 0.9em, keep their exact proportion instead of being rounded to a pixel at each level.
+  - A book needs at least 1000 letters of paragraph text, with one size for at least half of it. Otherwise, and when the body text would scale by less than half or more than double, the book keeps its own sizes.
+  - One size counts for the whole open book. The first chapter that Kobalt opens with enough text decides it, and the whole book and previews use the same size.
+  - The rule is first in the list and on in Recommended and Full. Settings saved before the rule existed turn it on; a rule turned off stays off.
 
 - Skip pages of empty space leaves out a page that would show only a margin or padding. Such a page can appear when a large margin or bottom padding does not fit at the bottom of a page and the next line does not fit after it, mostly at large text sizes or on short pages. CSS keeps the page, so the rule is off by default. Padding that a background or border paints keeps its page, and pages with text or images stay the same. Chapter mode and the whole book give the same pages either way. Recommended leaves the rule off; Full enables it. Existing settings keep the rule off until you enable it or choose Full again.
 

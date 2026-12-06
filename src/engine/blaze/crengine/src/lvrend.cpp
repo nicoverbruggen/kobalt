@@ -12099,8 +12099,14 @@ void setNodeStyle( ldomNode * enode, css_style_ref_t parent_style, LVFontRef par
         pstyle->font_size = parent_style->font_size;
         break;
     case css_val_screen_px:
-    case css_val_px:
         // absolute size, nothing to do
+        break;
+    case css_val_px:
+        // Blaze: see ldomDocument::setKoblazeRelativeFontSizes(). 16 px is 1 urem.
+        if ( doc->koblazeRelativeFontSizes() ) {
+            pstyle->font_size.type = css_val_urem;
+            pstyle->font_size.value = pstyle->font_size.value / 16;
+        }
         break;
     case css_val_em: // value = em*256 ; 256 = 1em = x1
         pstyle->font_size.type = parent_style->font_size.type;
@@ -12137,6 +12143,21 @@ void setNodeStyle( ldomNode * enode, css_style_ref_t parent_style, LVFontRef par
         pstyle->font_size.type = css_val_screen_px;
         break;
     case css_val_rem:
+        // Blaze: see ldomDocument::setKoblazeRelativeFontSizes(). rem is the
+        // font of the root element (html or DocFragment), whose computed size
+        // is already in urem. The root element's own rem is the default font.
+        if ( doc->koblazeRelativeFontSizes() ) {
+            ldomNode * root = getRootUnitNode(enode);
+            int root_urem = 256;
+            if ( root && root != enode && !root->getStyle().isNull() ) {
+                if ( root->getStyle()->font_size.type != css_val_urem )
+                    break;
+                root_urem = root->getStyle()->font_size.value;
+            }
+            pstyle->font_size.type = css_val_urem;
+            pstyle->font_size.value = root_urem * pstyle->font_size.value / 256;
+        }
+        break;
     case css_val_urem:
     case css_val_rex:
     case css_val_rch:
@@ -12152,7 +12173,28 @@ void setNodeStyle( ldomNode * enode, css_style_ref_t parent_style, LVFontRef par
     case css_val_pt:
     case css_val_pc:
     case css_val_q:
-        // absolute size, nothing to do
+        // Blaze: see ldomDocument::setKoblazeRelativeFontSizes(). These units
+        // are fixed fractions of a CSS inch, which is 96 px or 6 urem.
+        if ( doc->koblazeRelativeFontSizes() ) {
+            int per_inch = 1;
+            switch ( pstyle->font_size.type ) {
+            case css_val_in: per_inch = 1; break;
+            case css_val_pc: per_inch = 6; break;
+            case css_val_pt: per_inch = 72; break;
+            default: per_inch = 0; break;
+            }
+            int value = pstyle->font_size.value;
+            if ( per_inch > 0 )
+                value = value * 6 / per_inch;
+            else if ( pstyle->font_size.type == css_val_cm )
+                value = (int)( value * 6 / 2.54 );
+            else if ( pstyle->font_size.type == css_val_mm )
+                value = (int)( value * 6 / 25.4 );
+            else // css_val_q: 40q = 1cm
+                value = (int)( value * 6 / 101.6 );
+            pstyle->font_size.type = css_val_urem;
+            pstyle->font_size.value = value;
+        }
         break;
     case css_val_screen_px_hanging:
         // Blaze: this computed unit is used only for text-indent.

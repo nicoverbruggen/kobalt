@@ -3,6 +3,7 @@
 #include "support/qt_compat.h"
 #include "support/strings.h"
 #include "engine_document.h"
+#include "reader_links.h"
 #include "reader_source.h"
 #include "engine/engine_activity.h"
 #include <lvdocview.h>
@@ -220,8 +221,8 @@ bool token(ldomNode *node, const char *name, const char *value, bool anyNamespac
 }
 
 // A link on a page asks this of each ancestor of its target: each
-// attribute is read once.
-bool noteElement(ldomNode *node)
+// attribute is read once. Note bodies also match the extra classes.
+bool noteElement(ldomNode *node, std::initializer_list<const char *> extraClasses = {})
 {
     const auto type = attributeOf(node, "type", true);
     for (const auto *value : { "footnote", "endnote", "note", "rearnote" })
@@ -232,7 +233,20 @@ bool noteElement(ldomNode *node)
         if (hasToken(role, value))
             return true;
     const auto classes = attributeOf(node, "class");
-    return hasToken(classes, "footnote") || hasToken(classes, "endnote");
+    if (classes.empty())
+        return false;
+    // Split once: the body size measurement asks this of every element.
+    static const QRegularExpression space(QStringLiteral("\\s+"));
+    const auto words = text(classes).split(space, kobalt::qt::skipEmptyParts);
+    const auto has = [&words](const char *value) {
+        return words.contains(QString::fromLatin1(value), Qt::CaseInsensitive);
+    };
+    if (has("footnote") || has("endnote"))
+        return true;
+    for (const auto *value : extraClasses)
+        if (has(value))
+            return true;
+    return false;
 }
 
 enum class NoteMatch { Unmarked, Explicit, Passage };
@@ -680,6 +694,12 @@ bool pageNoteMarker(const QXmlStreamAttribute &attribute)
     return xmlNoteMarker(attribute, false);
 }
 } // namespace
+
+bool noteContent(ldomNode *node)
+{
+    return !attributeOf(node, "data-kobalt-page-note").empty()
+            || noteElement(node, { "_idFootnote", "_idFootnotes" });
+}
 
 EngineDocument::PageNoteLayout EngineDocument::pageNoteLayout()
 {

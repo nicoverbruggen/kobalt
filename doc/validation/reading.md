@@ -20,7 +20,7 @@ The finish prompt on exit uses whole-book progress even when later slices remain
 
 A revoked source also discards queued illustration frames and neighbour-cache updates.
 
-`lifecycle.preloadedBookOpensWithFreshHost` prepares a book on the engine worker, retains it and checks that its original source lease has ended. It opens the retained book through a fresh publication, checks for a reuse hit with unchanged settings and a new layout after dark mode changes. Both openings register the window’s device observers.
+`lifecycle.preloadedBookOpensWithFreshHost` prepares a book on the engine worker, retains it and checks that its original source lease has ended. It opens the retained book through a fresh publication, checks for a reuse hit with unchanged settings and a new layout after dark mode changes. Both openings register the window’s device observers. `session.reader-session` holds a background chapter read until the first session closes, and checks that the stopped read does not prevent reuse.
 
 A session discards an unfinished frame when the host revokes the source or the reader cancels it. Font and viewport changes must keep the last displayed image and finish their progress indication.
 

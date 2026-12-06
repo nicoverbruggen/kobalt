@@ -711,6 +711,82 @@ static void chapterNavigation(const QString &path)
         qputenv("KOBALT_CHAPTER_PAGES", previous);
 }
 
+// Background work, such as the chapter that Hybrid opens ahead, can still be
+// reading when the last session closes. That read stops. The stopped read
+// must not keep the retained book from opening again.
+static void retainedReuseAfterStoppedRead(const QString &path)
+{
+    const auto previous = qgetenv("KOBALT_CHAPTER_PAGES");
+    qputenv("KOBALT_CHAPTER_PAGES", "1");
+    renderingMode::setOverride(1);
+    QEventLoop loop;
+    auto lease = std::make_shared<SourceLease>();
+    std::atomic_bool armed{ false };
+    QSemaphore reading, resume;
+    const auto local = localResourceFactory(path, lease);
+    const ResourceFactory held = [&, local](const QMap<QString, qint64> &sizes,
+                                            const QString &systemFont,
+                                            std::shared_ptr<std::atomic_bool> rejected) {
+        auto inner = local(sizes, systemFont, std::move(rejected));
+        if (!inner)
+            return inner;
+        auto load = [inner, &armed, &reading, &resume](const QString &name,
+                                                       const ResourceCache::Sink &sink, QString *) {
+            if (name.endsWith(".xhtml") && armed.exchange(false)) {
+                reading.release();
+                resume.acquire();
+            }
+            const auto bytes = inner->readBounded(name, ResourceCache::budgetBytes);
+            return !bytes.isNull() && sink(bytes.constData(), bytes.size());
+        };
+        return std::make_shared<ResourceCache>(
+                sizes.keys(),
+                ResourceCache::Access{
+                        std::move(load), [lease] { return lease->revoked(); }, {}, {} });
+    };
+    auto first = std::make_unique<ReaderSession>(test::readerFonts(), test::readerPlaceholder());
+    first->open({ path, path, QSize(758, 900), {}, {}, lease, held }, [&](OpeningResult result) {
+        require(result.ready(), qPrintable(openingMessage(result)));
+        // Hold the first chapter read after the opening.
+        armed = true;
+        loop.quit();
+    });
+    loop.exec();
+    require(reading.tryAcquire(1, 30000), "Background work read no chapter after the opening");
+    auto state = first->state();
+    state["fingerprint"] = QString::fromLatin1(first->sourceHash());
+    auto kept = first->retained();
+    require(bool(kept), "Cannot retain the opened book");
+    // Closing revokes the access. Revoke it here while the read waits, so the
+    // read stops whatever the timing.
+    lease->revoke();
+    resume.release();
+    first.reset();
+    bool drained = false;
+    ReaderSession::drain([&] {
+        drained = true;
+        loop.quit();
+    });
+    if (!drained)
+        loop.exec();
+    auto again = std::make_shared<SourceLease>();
+    bool reused = false;
+    kept->open(
+            { path, path, QSize(758, 900), state, {}, again, localResourceFactory(path, again) },
+            [&](OpeningResult result) {
+                require(result.ready(), qPrintable(openingMessage(result)));
+                loop.quit();
+            },
+            {}, {}, [&] { reused = true; });
+    loop.exec();
+    require(reused, "A read stopped by a closed session kept the retained book from opening again");
+    renderingMode::setOverride(-1);
+    if (previous.isNull())
+        qunsetenv("KOBALT_CHAPTER_PAGES");
+    else
+        qputenv("KOBALT_CHAPTER_PAGES", previous);
+}
+
 static void positionImportTransitions(const QString &path, const QString &replacement)
 {
     ReaderSession reader(test::readerFonts(), test::readerPlaceholder());
@@ -1178,6 +1254,7 @@ int run(int argc, char **argv)
         }
         mixedSpreadHandoff(QFileInfo(path).dir());
         chapterNavigation(path);
+        retainedReuseAfterStoppedRead(path);
         positionImportTransitions(path, publisherPath);
         hybridFontEdits(path, server.serverPort());
         ReaderSession::drain([&] { opened.quit(); });

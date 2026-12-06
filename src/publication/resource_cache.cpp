@@ -167,13 +167,14 @@ bool ResourceCache::resumeAfterInspection()
 
 ResourceCache::Entry *ResourceCache::ensure(const QString &name, qint64 limit)
 {
+    // Keep the first failure: a cancel after a real failure must not hide it.
+    if (!error_.isEmpty())
+        return nullptr;
     if (cancelled_ && cancelled_()) {
         error_ = strings::get("error.reading_session_closed");
         failure_ = Failure::Cancelled;
         return nullptr;
     }
-    if (!error_.isEmpty())
-        return nullptr;
     if (failedImages_.contains(name))
         return nullptr;
     limit = qBound(qint64(0), limit, budgetBytes);

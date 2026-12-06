@@ -124,6 +124,10 @@ public:
     }
 
     virtual QString resourceError() const = 0;
+    // Whether resourceError() only says that a read stopped because its
+    // reading session closed, after the document itself finished opening.
+    // New access for the same book clears it.
+    virtual bool resourcesCancelled() const = 0;
     virtual QJsonObject resourceStats() const = 0;
     virtual bool openPreview(Engine &source, QSize size, QString *error,
                              const appearance::Patch &fontEdit = {}) = 0;

@@ -871,6 +871,7 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     normalizeTextColors_ = normalization.value("normalize_text_colors").toBool();
     normalizeLightWeights_ = normalization.value("normalize_light_weights").toBool();
     normalizeBlankPages_ = normalization.value("normalize_blank_pages").toBool();
+    normalizeBodyFontSize_ = normalization.value("normalize_body_font_size").toBool();
     normalizePageMargins_ = normalization.value("normalize_page_margins").toBool();
     reduceChapterSpacing_ = normalization.value("reduce_chapter_spacing").toBool();
     verticalSpacing_ = appearance::verticalSpacingMode(saved.value("vertical_justification"));
@@ -963,8 +964,10 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     engine_->setColumns(columns_);
     engine_->setColumnSpacing(columnSpacing_);
     // CREngine defaults to a 72-pixel cap. Use the same physical limits as the controls.
-    engine_->setMinFontSize(minimumFontPixels());
-    engine_->setMaxFontSize(maximumFontPixels());
+    // Normalize body text size moves the root between half and twice the
+    // reading size; the reading size itself keeps the control's limits.
+    engine_->setMinFontSize(minimumFontPixels() / 2);
+    engine_->setMaxFontSize(maximumFontPixels() * 2);
     // Keep normal word spacing when fitting a line. CREngine otherwise allows
     // spaces to shrink to half width, including in left-aligned paragraphs.
     auto properties = LVCreatePropsContainer();
@@ -1024,7 +1027,7 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
                                 verticalSpacingScope_ == "protection");
     engine_->setDefaultFontFace(
             lString8((face_.isEmpty() ? QString(defaultFontFace) : face_).toUtf8().constData()));
-    engine_->setFontSize(pixels_);
+    engine_->setFontSize(rootFontPixels());
     // CSS sets the line height; the engine must not multiply it again.
     engine_->setDefaultInterlineSpace(100);
     engine_->setPageMargins(lvRect(margin_, topMargin_, margin_, bottomMargin_));
@@ -1335,6 +1338,8 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
             settings.value("normalize_light_weights").toBool(normalizeLightWeights_);
     const bool normalizeBlankPages =
             settings.value("normalize_blank_pages").toBool(normalizeBlankPages_);
+    const bool normalizeBodyFontSize =
+            settings.value("normalize_body_font_size").toBool(normalizeBodyFontSize_);
     const bool normalizePageMargins =
             settings.value("normalize_page_margins").toBool(normalizePageMargins_);
     const bool reduceChapterSpacing =
@@ -1407,10 +1412,11 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     const bool thicknessChanged = weight != weight_;
     const bool styled = normalizeTextColors != normalizeTextColors_
             || normalizeLightWeights != normalizeLightWeights_
-            || normalizeBlankPages != normalizeBlankPages_ || inpageFootnotes != inpageFootnotes_
-            || beautifierInitials != beautifierInitials_ || beautifierSpacing != beautifierSpacing_
-            || beautifierIndent != beautifierIndent_ || fallbackFaces != fallbackFaces_
-            || normalizePageMargins != normalizePageMargins_
+            || normalizeBlankPages != normalizeBlankPages_
+            || normalizeBodyFontSize != normalizeBodyFontSize_
+            || inpageFootnotes != inpageFootnotes_ || beautifierInitials != beautifierInitials_
+            || beautifierSpacing != beautifierSpacing_ || beautifierIndent != beautifierIndent_
+            || fallbackFaces != fallbackFaces_ || normalizePageMargins != normalizePageMargins_
             || reduceChapterSpacing != reduceChapterSpacing_ || wordSpacing != wordSpacing_
             || tracking != justificationTracking_ || hanging != hangingPunctuation_
             || widowsOrphans != widowsOrphans_ || bionicChanged || axisChanged || opticalChanged
@@ -1492,6 +1498,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
 #ifdef KOBLAZE_DROP_BLANK_PAGES
     document->setKoblazeDropBlankPages(normalizeBlankPages_);
 #endif
+    normalizeBodyFontSize_ = normalizeBodyFontSize;
     activateFontParameters();
     hideNonlinearFragments_ = hideNonlinear;
     normalizeTextColors_ = normalizeTextColors;
@@ -1524,7 +1531,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
         engine_->requestRender();
         applyPublisherFontFallbacks();
         engine_->setPageMargins(lvRect(margin, topMargin, margin, bottomMargin));
-        engine_->setFontSize(pixels);
+        applyBodyFont();
         engine_->setDefaultInterlineSpace(100);
         applyStyleSheet();
     }
@@ -2925,6 +2932,7 @@ QJsonObject EngineDocument::settingsState() const
               { "normalize_text_colors", normalizeTextColors_ },
               { "normalize_light_weights", normalizeLightWeights_ },
               { "normalize_blank_pages", normalizeBlankPages_ },
+              { "normalize_body_font_size", normalizeBodyFontSize_ },
               { "reduce_chapter_spacing", reduceChapterSpacing_ },
               { "vertical_justification", verticalSpacing_ },
               { "vertical_spacing_scope", verticalSpacingScope_ },

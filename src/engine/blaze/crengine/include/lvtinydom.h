@@ -2817,6 +2817,8 @@ private:
     bool _koblazeDropEmptyPages = false;
     // Blaze: see setKoblazeDropBlankPages().
     bool _koblazeDropBlankPages = false;
+    // Blaze: see setKoblazeRelativeFontSizes().
+    bool _koblazeRelativeFontSizes = false;
     // Blaze: see setKoblazeSliceStartMargin().
     bool _koblazeKeepSliceStartMargin = true;
     bool _koblazeSliceHadStartMargin = false;
@@ -2986,6 +2988,17 @@ public:
     /// layouts that follow. CSS keeps them, so the default keeps them too.
     /// See PageSplitState2::flushCurrentPage().
     void setKoblazeDropBlankPages( bool drop ) { _koblazeDropBlankPages = drop; }
+    /// Blaze: make every font size a fraction of the default font, so that a
+    /// host can scale the whole document exactly by changing that font. Fixed
+    /// sizes, such as px and pt, count as relative to a 16 px default font. The
+    /// root style takes the default font as 1 urem instead of whole screen
+    /// pixels, so nested em and percent sizes keep 1/256 of the default font
+    /// as their precision instead of being rounded to a pixel at each level.
+    /// CSS keeps fixed sizes fixed, so the default keeps the usual behavior.
+    /// Takes effect when the node styles are next computed; the flag is part
+    /// of the render context, so a change also lays the document out again.
+    void setKoblazeRelativeFontSizes( bool relative );
+    bool koblazeRelativeFontSizes() const { return _koblazeRelativeFontSizes; }
     /// Blaze: whether a slice that does not start at the start of its spine
     /// item puts the margin between its first block and the block before it
     /// at the top of its first page. After a block that avoids a page break

@@ -78,7 +78,8 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 | `normalize_text_colors` | Boolean | `false` | Sets publisher text to black in light mode and white in dark mode, and clears publisher backgrounds. Part of appearance and preview identity. |
 | `normalize_light_weights` | Boolean | `false` | Uses regular weight for light text in all reading fonts. Part of appearance and layout identity. |
 | `normalize_blank_pages` | Boolean | `false` | Leaves out pages that would show only a margin or padding. Part of appearance and layout identity. |
-| `book_normalization_preset` | `recommended`, `full`, `custom` | matching preset | Recommended turns on only the two spacing rules. Full turns on every rule. A missing value selects the preset that matches the saved rules, or Custom. An explicit Custom stays Custom. |
+| `normalize_body_font_size` | Boolean | `true` | Scales the book so that its body text has the reading size. Part of appearance and layout identity. |
+| `book_normalization_preset` | `recommended`, `full`, `custom` | matching preset | Recommended turns on body text size and the two spacing rules. Full turns on every rule. A missing value selects the preset that matches the saved rules, or Custom. An explicit Custom stays Custom. |
 | `text_presets` | array, at most 8 | 4 bundled examples | See [Text presets](#text-presets). |
 | `new_book_text` | `book`, `last` or a preset `id` | follows `inherit_text_layout` | Kobalt keeps writing `inherit_text_layout` for older builds. |
 | `text_presets_open` | Boolean | `false` | Whether the Text panel shows the preset cards. |

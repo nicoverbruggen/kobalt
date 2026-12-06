@@ -10876,6 +10876,10 @@ void DrawDocument( LVDrawBuf & drawbuf, ldomNode * enode, int x0, int y0, int dx
             {
                 // recursive draw all sub-blocks for blocks
                 int cnt = enode->getChildCount();
+                // Blaze: among the spine items, visit only the ones on the drawn rows.
+                int first = 0;
+                int last = cnt;
+                enode->getDocument()->koblazeChildrenInRows( enode, cnt, -doc_y, dy - doc_y, first, last );
 
                 bool in_two_steps_drawing = true;
                 if ( draw_content && draw_background )
@@ -10883,7 +10887,7 @@ void DrawDocument( LVDrawBuf & drawbuf, ldomNode * enode, int x0, int y0, int dx
 
                 if ( in_two_steps_drawing && draw_background ) { // draw_content==false
                     // Recursively draw background only
-                    for (int i=0; i<cnt; i++) {
+                    for (int i=first; i<last; i++) {
                         ldomNode * child = enode->getChildNode( i );
                         // No need to draw early the background of floatboxes:
                         // it will be drawn with the content after non-floating
@@ -11005,7 +11009,7 @@ void DrawDocument( LVDrawBuf & drawbuf, ldomNode * enode, int x0, int y0, int dx
                 // and negative margins are involved, their background could be drawn
                 // over non-floating text... but that's not easy to check...)
                 bool has_floats = false;
-                for (int i=0; i<cnt; i++) {
+                for (int i=first; i<last; i++) {
                     ldomNode * child = enode->getChildNode( i );
                     if ( child->isFloatingBox() ) {
                         has_floats = true;

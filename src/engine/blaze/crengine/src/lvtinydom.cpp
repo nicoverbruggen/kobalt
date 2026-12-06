@@ -19131,6 +19131,7 @@ bool ldomDocument::loadCacheFileContent(CacheLoadingCallback * formatCallback, L
     }
     if (progressCallback) progressCallback->OnLoadFileProgress(60);
     CRLog::trace("ldomDocument::loadCacheFileContent() - rect storage");
+    koblazeDropChildRows();
     if ( !_rectStorage.load() ) {
         CRLog::error("Error while loading rect data");
         return false;
@@ -21610,6 +21611,7 @@ void ldomNode::setRenderData( lvdomElementFormatRec & newData)
     if ( !isElement() )
         return;
     getDocument()->_rectStorage.setRendRectData(_handle._dataIndex, &newData);
+    getDocument()->koblazeLayoutChanged(this);
 }
 
 /// sets node rendering structure pointer
@@ -21620,6 +21622,7 @@ void ldomNode::clearRenderData()
         return;
     lvdomElementFormatRec rec;
     getDocument()->_rectStorage.setRendRectData(_handle._dataIndex, &rec);
+    getDocument()->koblazeLayoutChanged(this);
 }
 /// reset node rendering structure pointer for sub-tree
 void ldomNode::clearRenderDataRecursive()
@@ -21629,6 +21632,7 @@ void ldomNode::clearRenderDataRecursive()
         return;
     lvdomElementFormatRec rec;
     getDocument()->_rectStorage.setRendRectData(_handle._dataIndex, &rec);
+    getDocument()->koblazeLayoutChanged(this);
     int cnt = getChildCount();
     for (int i=0; i<cnt; i++) {
         ldomNode * child = getChildNode( i );
@@ -22072,14 +22076,15 @@ ldomNode * ldomNode::elementFromPoint( lvPoint pt, int direction, bool strict_bo
     int count = getChildCount();
     strict_bounds_checking = RENDER_RECT_HAS_FLAG(fmt, CHILDREN_RENDERING_REORDERED);
     if ( direction >= PT_DIR_EXACT ) { // PT_DIR_EXACT or PT_DIR_SCAN_FORWARD*
-        for ( int i=0; i<count; i++ ) {
+        // Blaze: among the spine items, start at the first one that can hold the row.
+        for ( int i=getDocument()->koblazeFirstChildFrom(this, count, pt.y-fmt.getY()); i<count; i++ ) {
             ldomNode * p = getChildNode( i );
             ldomNode * e = p->elementFromPoint( lvPoint(pt.x-fmt.getX(), pt.y-fmt.getY()), direction, strict_bounds_checking );
             if ( e )
                 return e;
         }
     } else {
-        for ( int i=count-1; i>=0; i-- ) {
+        for ( int i=getDocument()->koblazeLastChildUpTo(this, count, pt.y-fmt.getY()); i>=0; i-- ) {
             ldomNode * p = getChildNode( i );
             ldomNode * e = p->elementFromPoint( lvPoint(pt.x-fmt.getX(), pt.y-fmt.getY()), direction, strict_bounds_checking );
             if ( e )
@@ -22129,11 +22134,13 @@ void ldomNode::setRendMethod( lvdom_element_render_method method )
 #endif
             NPELEM->_rendMethod = method;
 #if BUILD_LITE!=1
+            getDocument()->koblazeLayoutChanged(this);
         } else {
             ElementDataStorageItem * me = getDocument()->_elemStorage.getElem( _data._pelem_addr );
             if ( me->rendMethod != method ) {
                 me->rendMethod = (lUInt8)method;
                 modified();
+                getDocument()->koblazeLayoutChanged(this);
             }
         }
 #endif

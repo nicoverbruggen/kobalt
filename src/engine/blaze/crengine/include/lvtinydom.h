@@ -2881,6 +2881,23 @@ private:
     };
     std::unique_ptr<KoblazeSavedLayout> _koblazeSavedLayout;
 
+    // Blaze: the rows of each child of the node that holds the spine items,
+    // so a lookup or a draw starts at the right child. See child_rows.cpp.
+    struct KoblazeChildRows {
+        bool valid = false;
+        bool usable = false; // false: walk every child
+        bool drawable = false; // false: the draw walks every child
+        lUInt32 parent = 0;
+        lUInt32 flags = 0;
+        // ends[i]: the largest bottom, with overflow, of children 0 to i.
+        // starts[i]: the smallest top of children i to the last one.
+        std::vector<int> ends;
+        std::vector<int> starts;
+        int builds = 0;
+    };
+    KoblazeChildRows _koblazeChildRows;
+    const KoblazeChildRows * koblazeChildRowsOf( ldomNode * parent, int count );
+
     bool _toc_from_cache_valid;
     lUInt32 _warnings_seen_bitmap;
     ldomXRangeList _selections;
@@ -3048,6 +3065,26 @@ public:
     /// the settings and computes the styles again when they changed. False
     /// when those layout methods are not known; call forceReinitStyles() then.
     bool koblazeRelayout();
+    /// Blaze: for a lookup of row `y` among the `count` children of `parent`,
+    /// with `y` relative to `parent`. The first child that can hold the row or
+    /// a later one, and the last child that can hold the row or an earlier
+    /// one. The children left out are the ones that elementFromPoint() skips
+    /// on its first test. 0 and count - 1 when the rows are not known.
+    int koblazeFirstChildFrom( ldomNode * parent, int count, int y );
+    int koblazeLastChildUpTo( ldomNode * parent, int count, int y );
+    /// Blaze: for a draw of the rows from `top` to before `bottom`, relative
+    /// to `parent`. Sets the children to draw, from `first` to before `last`.
+    /// Leaves them alone when the rows are not known or a child can draw
+    /// outside its own rows.
+    void koblazeChildrenInRows( ldomNode * parent, int count, int top, int bottom, int & first, int & last );
+    /// Blaze: the layout record or the layout method of `node` changed.
+    void koblazeLayoutChanged( ldomNode * node ) {
+        if ( _koblazeChildRows.valid )
+            koblazeDropChildRows( node );
+    }
+    void koblazeDropChildRows( ldomNode * node = NULL );
+    /// Blaze: how many times the rows of the spine items were collected.
+    int koblazeChildRowsBuilds() const { return _koblazeChildRows.builds; }
 
     void forceReinitStyles() {
         dropStyles();

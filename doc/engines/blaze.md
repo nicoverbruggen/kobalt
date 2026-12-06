@@ -60,6 +60,8 @@ CREngine's own limits hold about 75,000 elements. Blaze multiplies them with `se
 | More than 400 MiB, or not known | 4 | 275,000 | 55 MiB |
 | 400 MiB or less | 2 | 150,000 | 28 MiB |
 
+A book over the limit of its factor still turns pages fast. The document keeps the top and bottom of each spine item, 8 bytes for each, and a lookup or a draw starts at the right one ([`child_rows.cpp`](../../src/engine/blaze/extensions/child_rows.cpp)). On a Mac, a page turn in a generated book of 400,000 elements took 3 ms anywhere in the book, against 7 to 27 ms without these rows. The whole-book layout of such a book is still slow, because the layout itself writes every record.
+
 A book uses only the memory that its records need, so the factor costs nothing in a book that was under the old limits. The factor is a limit on memory, not a format: it changes no cache and no page.
 
 Measured on a Kobo Clara BW (438 MiB) with a complete Shakespeare of 257,000 elements, laid out as a whole book: a page turn took about 600 ms with CREngine's limits and about 40 ms at factor 4. The whole-book layout took about 340 s and 90 to 130 s. Nickel's process used 34 MB more memory after reading, and 135 MB stayed available. Factor 2 was not measured on a device. A generated book of 600,000 elements at factor 8 left less than 10 MB available on that Kobo.

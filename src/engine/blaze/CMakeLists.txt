@@ -54,6 +54,7 @@ set(CRE_SRCS
     crengine/src/txtselector.cpp
     crengine/src/wordfmt.cpp
     extensions/chapter_layout.cpp
+    extensions/child_rows.cpp
     extensions/css_ancestors.cpp
     extensions/css_class_index.cpp
     extensions/document_fonts.cpp

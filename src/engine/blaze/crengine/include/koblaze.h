@@ -52,6 +52,11 @@ bool koblazePairKerning();
 void koblazeKeepShapingVerdicts(bool keep);
 bool koblazeKeepsShapingVerdicts();
 
+/// While set, a lookup by position and a draw visit every spine item, as
+/// CREngine does, and do not use the rows that the document keeps for them.
+/// For a check of the two against each other.
+void koblazeWalkAllSpineItems(bool all);
+
 /// Measure plain left-to-right Latin text word by word. HarfBuzz shapes
 /// each different word once; the face keeps its widths, and the kerning
 /// between a word and the space next to it, in memory. Text is measured

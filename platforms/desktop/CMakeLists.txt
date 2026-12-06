@@ -874,7 +874,7 @@ if(BUILD_TESTING)
     kobalt_regressions(platform pocketbook_associations pocketbook_frontlight pocketbook_home_progress pocketbook_network pocketbook_sleep_art reader_orientation font_sources system_fonts nickel_dictionary_selection
         nickel_reading_pace_cache nickel_save_trace nickel_account nickel_session_calls nickel_session_volume nickel_book_menu nickel_font_scale native_progress native_sync_network native_dialog_overlay native_lifecycle standby_input standby_diagnostics usb_removal page_transition_native page_animation)
     kobalt_regressions(engine epub_compatibility large_toc vertical_spacing source_index location_round_trip engine_contract text_sample page_estimate layout_interrupt spine_window chapter_slices chapter_parity fast_surfaces fast_shaping columns advanced_text paragraph_spacing beautifier alignment indentation page_layout vertical_writing mathml line_breaking
-        css_class_index compiled_hyphenation fallback_styles svg_limits svg_size image_proportions figure_layout whitespace links search word_selection reader publisher_markup local_reader document_word_count document_cache large_book_storage alternate_layout)
+        css_class_index compiled_hyphenation fallback_styles svg_limits svg_size image_proportions figure_layout whitespace links search word_selection reader publisher_markup local_reader document_word_count document_cache large_book_storage spine_item_rows alternate_layout)
     kobalt_regressions(component ui acknowledgments kosync_ui)
     target_sources(kobalt-page-animation-tests PRIVATE "${KOBALT_ROOT}/platforms/kobo/display/page_animation.cpp")
     target_include_directories(kobalt-page-animation-tests PRIVATE "${KOBALT_ROOT}" "${source}")

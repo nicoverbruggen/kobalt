@@ -34,6 +34,8 @@ The restored `reader`, `publisher-markup`, `local-reader` and `document-word-cou
 
 `engine.large-book-storage` checks the storage factor for devices above and below 400 MiB of memory and the reading of `MemTotal`. It then lays out a generated book of 120,000 elements as a whole book and checks that page turns leave the saved parsed-book cache current, which holds only while the engine keeps the book's element and layout records in memory ([Memory for large books](../engines/blaze.md#memory-for-large-books)).
 
+`engine.spine-item-rows` lays out generated books whose chapters overlap, have no box or end in a float below the chapter. For every page it compares lookups at five rows, four columns and every direction, and the page image, with the rows of the spine items and with CREngine's walk over all of them. It repeats this after a resize, and checks that a book of fewer than 16 spine items keeps no rows.
+
 `engine.css-class-index` compares indexed and scanned styles, including imports, equal specificity and pseudo-elements. It also checks that leaving nested stylesheet scopes restores the outer rules in order. It also compares page starts and rendered pixels for equivalent selectors.
 
 `engine.fallback-styles` checks that small caps synthesized for a chapter-scoped embedded font use that same face. It compares the drawn capitals, confirms that missing characters use regular fallback, and checks that a font with native OpenType small caps uses its own substitutions. Rendering policy 11 rebuilds pagination with the corrected glyph metrics. It retains parsed books and saved reading data.

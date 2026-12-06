@@ -286,6 +286,18 @@ The cache must fill before it saves time, so it only pays off in large books. On
 
 **Upstream:** not upstream.
 
+### Lookups and draws start at the right spine item
+
+**Summary:** the document keeps the top and bottom of each child of the node that holds the spine items, so a lookup by position and a page draw start at the right child and do not read the layout record of every spine item.
+
+`ldomNode::elementFromPoint` and `DrawDocument` start at the root and test the layout record of every child of each block they enter. Below the root that is every spine item of the book. These records are spread over the whole record storage. In a book whose records do not all stay in memory, each walk reads most of the dropped chunks back from the cache file, and a page turn does several walks. Blaze keeps two numbers for each of these children: the largest bottom, with bottom overflow, of the children up to it, and the smallest top of the children from it on. A binary search gives the child to start at. The lookup skips only children that its first test rejects, so it finds the same node, also with floats that overflow and with children that overlap. The draw uses the rows only when no child is a float or has overflow, and then visits the children on the drawn rows. Any write to the layout record or the layout method of one of these children drops the rows. They are not kept in legacy block rendering, with partial rerendering, or for fewer than 16 children.
+
+Measured on a Mac in a debug build, on a generated book of 400,000 elements in 400 spine items, which is over the limit at factor 4: a page turn (move, page start, link lookup and draw) took 3.1 ms at any place in the book, against 6.8 ms at 2 %, 12.2 ms at 50 % and 26.6 ms at 95 % with the walk. `koblazeWalkAllSpineItems(true)` gives the walk, and `engine.spine-item-rows` compares every lookup and every page image of the two.
+
+**Code:** [child_rows.cpp](extensions/child_rows.cpp), `ldomNode::elementFromPoint`, `ldomNode::setRenderData` and `ldomNode::setRendMethod` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp), `DrawDocument` in [lvrend.cpp](crengine/src/lvrend.cpp).
+
+**Upstream:** present upstream.
+
 ### Dropping a saved chunk does not make the cache file stale
 
 **Summary:** when a document over its memory limit drops chunks that are already in the cache file, the file is no longer marked stale, so the staged save does not start again.

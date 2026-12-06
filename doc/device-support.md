@@ -33,7 +33,7 @@ The experimental Kindle package requires a jailbreak and targets these models.
 | Family | Models |
 | --- | --- |
 | Basic | Kindle (2019, 2022 and 2024) |
-| Paperwhite | Paperwhite 3 (firmware 5.16.2.1.1), Paperwhite 4, Paperwhite 5 and 6 (including Signature Editions) |
+| Paperwhite | Paperwhite 2 (firmware 5.12.2.2), Paperwhite 3 (firmware 5.16.2.1.1), Paperwhite 4, Paperwhite 5 and 6 (including Signature Editions) |
 | Oasis | Oasis 2 (firmware 5.16.2.1.1), Oasis 3 |
 | Scribe | Scribe (2022 and 2024), Scribe 3 and Scribe Colorsoft (finger touch) |
 | Colorsoft | First-generation Colorsoft, standard and Signature Edition |

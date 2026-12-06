@@ -273,7 +273,7 @@ bool Display::open(const QByteArray &profile, bool inspectOnly)
         return mapping != nullptr;
     if (profile == "rex167" || profile == "rex300")
         driver_ = Driver::Rex;
-    else if (profile == "wario300")
+    else if (profile == "wario212" || profile == "wario300")
         driver_ = Driver::Wario;
     else if (profile == "zelda300")
         driver_ = Driver::Zelda;
@@ -283,7 +283,7 @@ bool Display::open(const QByteArray &profile, bool inspectOnly)
         error_ = QStringLiteral("Unknown Kindle display profile");
         return false;
     }
-    dpi_ = profile == "rex167" ? 167 : 300;
+    dpi_ = profile == "rex167" ? 167 : (profile == "wario212" ? 212 : 300);
     const bool mediaTek = driver_ == Driver::MediaTek;
     const char *controller = scribeV5 ? "hwtcon" : mediaTek ? "hwtcon_v2" : "mxc_epdc_fb";
     fd = ::open("/dev/fb0", (inspectOnly ? O_RDONLY : O_RDWR) | O_CLOEXEC);

@@ -26,6 +26,21 @@ check_profile colorsoft300 5R6 5R7 5R8 5R9 5RA 5RB 65R 65S 65T
 check_profile scribe300 4PG 4PE 4PL 4F8 4FA 454
 check_profile scribecolor300 4VX 4PF 4PH 4F9 4FB 46P
 target=kindle-softfp
+for prefix in B0 90; do
+    for code in D4 5A D5 D6 D7 D8 F2 17 60 F4 F9 62 61 5F; do
+        serial="${prefix}${code}123456789012"
+        [ "$(sh "$directory/check-model.sh" "$serial" "$target")" = wario212 ]
+        if sh "$directory/check-model.sh" "$serial" kindle-armhf >/dev/null 2>&1; then
+            echo 'Hard-float runtime accepted a Paperwhite 2' >&2
+            exit 1
+        fi
+    done
+done
+# This legacy serial embeds a newer Wario code at positions 4 to 6.
+if sh "$directory/check-model.sh" B000G11234567890 "$target" >/dev/null 2>&1; then
+    echo 'Legacy serial matched a modern model code' >&2
+    exit 1
+fi
 check_profile wario300 0G1 0G2 0G4 0G5 0G6 0G7 0KB 0KC 0KD 0KE 0KF 0KG 0LK 0LL
 check_profile zelda300 0LM 0LN 0LP 0LQ 0P1 0P2 0P6 0P7 0P8 0S1 0S2 0S3 0S4 0S7 0SA
 if sh "$directory/check-model.sh" G001LG1234567890 kindle-softfp >/dev/null 2>&1; then

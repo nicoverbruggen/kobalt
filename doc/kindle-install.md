@@ -5,6 +5,7 @@ This is an experimental reader for jailbroken Kindles. Keep a backup of your boo
 ## Experimentally supported Kindles
 
 - Kindle Basic (2019, 2022 and 2024)
+- Kindle Paperwhite 2 (6th generation), firmware 5.12.2.2
 - Kindle Paperwhite 3 (7th generation), firmware 5.16.2.1.1
 - Kindle Paperwhite 4 (10th generation)
 - Kindle Paperwhite 5 (11th generation), including Signature Edition

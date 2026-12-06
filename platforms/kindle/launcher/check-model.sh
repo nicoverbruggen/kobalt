@@ -4,6 +4,18 @@
 # https://github.com/koreader/koreader/blob/25183e27bcb3f14f1bd7e36c23196894da2cdc2c/frontend/device/kindle/device.lua
 serial=${1:-}
 if [ "${#serial}" -eq 16 ]; then
+    # Legacy serials use a two-character model code in positions 3 and 4.
+    case "$serial" in
+        [B9]*)
+            if [ "${2:-kindle-armhf}" = kindle-softfp ]; then
+                case "$serial" in
+                    ??D4*|??5A*|??D5*|??D6*|??D7*|??D8*|??F2*|??17*|??60*|??F4*|??F9*|??62*|??61*|??5F*)
+                        echo wario212; exit 0 ;;
+                esac
+            fi
+            echo 'Unsupported legacy Kindle model or runtime.' >&2
+            exit 1 ;;
+    esac
     case "${2:-kindle-armhf}" in
         kindle-softfp)
             case "$serial" in

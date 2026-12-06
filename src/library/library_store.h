@@ -33,6 +33,7 @@ public:
     // the scan thread, so call it only where no input can arrive.
     void finishScan();
     void addFolder(const Folder &folder);
+    void addFolders(const QVector<Folder> &folders);
     void removeFolder(const QString &key);
     // Adds a local file opened on its own. Returns false for a file that is
     // not an unprotected EPUB.

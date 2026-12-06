@@ -18,6 +18,10 @@ public:
     // false when the folder cannot be read, so its books are kept.
     virtual bool list(const Folder &folder, QVector<Entry> &files,
                       const std::atomic<bool> &cancelled) = 0;
+
+    // A removable folder can disappear between listing and reading metadata.
+    virtual bool available(const QString &) const { return true; }
+
     virtual std::unique_ptr<QIODevice> open(const Entry &entry) = 0;
 };
 
@@ -33,6 +37,8 @@ public:
         QStringList kept;
         // Leaves out a file. Runs on the scan thread, so it may read storage.
         std::function<bool(const QString &path)> excluded;
+        // An empty mount point must not count as an empty collection.
+        QString removableRoot;
     };
 
     LocalSource() = default;
@@ -41,6 +47,7 @@ public:
 
     bool list(const Folder &folder, QVector<Entry> &files,
               const std::atomic<bool> &cancelled) override;
+    bool available(const QString &folder) const override;
     std::unique_ptr<QIODevice> open(const Entry &entry) override;
 
 private:

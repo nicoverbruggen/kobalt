@@ -114,7 +114,9 @@ public:
                           handle->reportContentOrientationChange(value);
                   },
                   orientationSensor(this)),
-          store(paths.directory, std::make_shared<library::LocalSource>())
+          store(paths.directory,
+                std::make_shared<library::LocalSource>(
+                        library::LocalSource::Options{ {}, {}, QStringLiteral(SDCARDDIR) }))
     {
         interactionTimer.setSingleShot(true);
         interactionTimer.setInterval(2000);
@@ -590,16 +592,15 @@ private:
     {
         start->showLibrary();
         setCurrentWidget(start);
-        if (!QFileInfo(bookFolder).isDir())
-            return;
-        for (const auto &folder : store.index().folders) {
-            if (folder.key == bookFolder) {
-                if (store.index().settings.checkAtStart)
-                    store.scan();
-                return;
-            }
+        QVector<library::Folder> missing;
+        for (const auto &root : { bookFolder, QStringLiteral(SDCARDDIR) }) {
+            if (!store.index().hasFolder(root))
+                missing.append({ root, QFileInfo(root).fileName() });
         }
-        store.addFolder({ bookFolder, QFileInfo(bookFolder).fileName() });
+        if (!missing.isEmpty())
+            store.addFolders(missing);
+        else if (store.index().settings.checkAtStart)
+            store.scan();
     }
 
     void saveMode(bool on)

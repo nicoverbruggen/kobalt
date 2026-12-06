@@ -1,4 +1,5 @@
 #include "scanner.h"
+#include <QStorageInfo>
 #include "support/qt_compat.h"
 #include "book_metadata.h"
 #include <QCoreApplication>
@@ -54,11 +55,17 @@ bool LocalSource::skippedFolder(const QString &directory) const
     return QFileInfo(directory).fileName().startsWith('.');
 }
 
+bool LocalSource::available(const QString &folder) const
+{
+    return folder != options.removableRoot || options.removableRoot.isEmpty()
+            || QStorageInfo(folder).rootPath() == folder;
+}
+
 bool LocalSource::list(const Folder &folder, QVector<Entry> &files,
                        const std::atomic<bool> &cancelled)
 {
     const QFileInfo root(folder.key);
-    if (!root.isDir() || !root.isReadable())
+    if (!root.isDir() || !root.isReadable() || !available(folder.key))
         return false;
     // Hidden folders are never entered, apart from the way to a kept folder
     // inside them, so a large cache costs no listing. Symbolic
@@ -92,7 +99,7 @@ bool LocalSource::list(const Folder &folder, QVector<Entry> &files,
                            info.lastModified().toMSecsSinceEpoch() });
         }
     }
-    return !cancelled.load();
+    return !cancelled.load() && available(folder.key);
 }
 
 std::unique_ptr<QIODevice> LocalSource::open(const Entry &entry)
@@ -151,9 +158,11 @@ void Scanner::start(const Index &index, QVector<Folder> folders, QStringList sin
             book.size = entry.size;
             book.modified = entry.modified;
             auto device = reader.open(entry);
-            const auto metadata = device ? readBookMetadata(*device) : BookMetadata{};
+            if (!device)
+                return;
+            const auto metadata = readBookMetadata(*device);
             book.hidden = metadata.result != BookMetadata::Result::Ok;
-            if (entry.folder.isEmpty() && book.hidden)
+            if (book.hidden && (entry.folder.isEmpty() || !reader.available(entry.folder)))
                 return;
             book.title = metadata.title;
             book.author = metadata.author;

@@ -407,6 +407,13 @@ int main(int argc, char **argv)
         require(!local.list({ root.filePath("absent"), "" }, files, cancelled),
                 "A missing folder was listed");
 
+        LocalSource::Options cardOptions;
+        cardOptions.removableRoot = folder;
+        LocalSource card(cardOptions);
+        QVector<Entry> cardFiles;
+        require(!card.list({ folder, "SD" }, cardFiles, cancelled) && cardFiles.isEmpty(),
+                "An unmounted card directory was reported as a successful listing");
+
         // Kobo's Standalone Mode walks Kobalt's books folder with its
         // subfolders, but no other hidden folder, such as Nickel's store
         // books in .kobo/kepub, and leaves out the books that the host
@@ -445,6 +452,10 @@ int main(int argc, char **argv)
         {
         public:
             bool complete = true;
+            bool lostDuringRead = false;
+
+            bool available(const QString &) const override { return !lostDuringRead; }
+
             LocalSource local;
 
             bool list(const Folder &folder, QVector<Entry> &files,
@@ -455,6 +466,13 @@ int main(int argc, char **argv)
 
             std::unique_ptr<QIODevice> open(const Entry &entry) override
             {
+                if (lostDuringRead) {
+                    if (entry.name == "one.epub")
+                        return {};
+                    auto empty = std::make_unique<QBuffer>();
+                    empty->open(QIODevice::ReadOnly);
+                    return empty;
+                }
                 return local.open(entry);
             }
         };
@@ -489,6 +507,18 @@ int main(int argc, char **argv)
         read = 0;
         run();
         require(read == 0 && removed.isEmpty(), "A second scan read unchanged books again");
+        write(folder + "/one.epub", epub("One revised", "First Author", true));
+        write(folder + "/new.epub", epub("New", "Second Author", false));
+        source->lostDuringRead = true;
+        run();
+        require(read == 0 && index.books.value(one.key).title == "One",
+                "A failed card read replaced catalog metadata");
+        source->lostDuringRead = false;
+        run();
+        require(read == 2 && index.visibleCount() == 3
+                        && index.books.value(one.key).title == "One revised",
+                "Reinserting the card did not retry both books");
+        read = 0;
         QFile::remove(folder + "/sub/two.EPUB");
         source->complete = false;
         run();

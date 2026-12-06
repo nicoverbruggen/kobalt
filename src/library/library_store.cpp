@@ -130,9 +130,15 @@ void Store::scan()
 
 void Store::addFolder(const Folder &folder)
 {
-    if (!ready)
+    addFolders({ folder });
+}
+
+void Store::addFolders(const QVector<Folder> &folders)
+{
+    if (!ready || folders.isEmpty())
         return;
-    data.addFolder(folder);
+    for (const auto &folder : folders)
+        data.addFolder(folder);
     touch();
     scan();
 }

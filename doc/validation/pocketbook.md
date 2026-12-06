@@ -2,6 +2,8 @@
 
 Use stock Home in VirtualInkView to check book delivery. Open Kobalt from Applications, enable Standalone Mode, and leave the indexed Library running. Switch to PocketBook Home and tap an EPUB cover. Check that the selected book opens, the previous task exits, and closing the book returns to PocketBook. Repeat with another cover and with Standalone Mode off. A direct executable launch skips the firmware dispatch and the profile handoff.
 
+On a Verse with a microSD card, put one EPUB at the card root and one in a subfolder. Open Standalone Mode and choose More > Rescan books. Open a card book and save progress. With the card removed, rescan and check that its catalog entry remains. Reinsert the same card and check that the book reopens at the saved position.
+
 On the upright Era Lite, check that the upper key advances, the lower key goes back, and Settings shows those defaults. Swap both actions and check them again in a book. In a multipage Kobalt Library the keys should still page the list. Use physical hardware to measure input-to-visible latency, panel settling and ghosting.
 
 On the first Chapters opening after launch, tap Chapters once and leave the device untouched for five seconds. Verify that the list appears before selecting a chapter. Repeat after closing the list. On Era Lite firmware 6.11.2124, a physical trace showed a completed Qt backing-store flush followed by 5.9 seconds until the next press. The monotonic clock advanced only 97 ms during that interval. Qt delivered the queued screen update after the second tap selected a chapter. Compare UTC and monotonic intervals in the same trace when checking for suspend. With interaction tracing enabled, match the nonzero `chapter-frame-hold` ticket to `chapter-frame-submitted` after the InkView update returns. An earlier frame can contain just the pressed Chapters button. Its submission must leave the hold active. Closing the panel or backgrounding the app cancels its pending ticket. On each opening, compare the `rows-*-us` totals for the first row setup pass. A resize can trigger another pass during the same opening. A virtual framebuffer capture can verify submission and list contents. Use hardware for suspend and visible panel behavior.
@@ -19,6 +21,8 @@ On the Era Lite PB710, the named Applications tile uses a `U_kobalt` entry in `s
 An extra Applications tile named `@._kobalt` can appear after copying the launcher from macOS. PocketBook also lists the hidden AppleDouble file `applications/._kobalt.app` as an app. Remove that sidecar if present and keep `applications/kobalt.app`, the real launcher.
 
 ## Virtual firmware checks
+
+On emulated InkPad Color 3 firmware 6.10.2854, Standalone Mode indexed and opened an EPUB in a subfolder of a test filesystem mounted at `/mnt/ext2`. After unmounting it, Rescan books kept the catalog entry. After remounting with an additional EPUB at the root, the Library showed both books. This check covers the mount and scan behavior. Use a Verse with a physical card to check card detection.
 
 The display adapter reads the InkView task framebuffer format and row stride. It supports 8-bit grayscale and packed 24-bit RGB. Color models use InkView’s high-quality full and partial refreshes. Physical color rendering and refresh latency still need hardware tests.
 

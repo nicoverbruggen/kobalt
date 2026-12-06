@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build one public release target. Publication is owned by the workflow.
 set -euo pipefail
-[[ $# == 1 ]] || { echo 'Expected qt5, qt6 or android' >&2; exit 2; }
+[[ $# == 1 ]] || { echo 'Expected qt5, qt6, kindle, pocketbook or android' >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 version=$(bash platforms/ci/version.sh)
@@ -10,8 +10,13 @@ export JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
 [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { echo 'JOBS must be positive' >&2; exit 2; }
 echo "CI compiler jobs: $JOBS"
 image=$(sh platforms/sdk-image.sh "$1")
-docker pull "$image"
+case "$1" in
+    kindle|pocketbook) docker pull --platform linux/amd64 "$image" ;;
+    qt5|qt6|android) docker pull "$image" ;;
+    *) echo "Unknown release target: $1" >&2; exit 2 ;;
+esac
 mkdir -p build/release
+softfp_image=
 if [[ $1 == android ]]; then
     export KOBALT_ANDROID_RELEASE=1
     bash platforms/android/build.sh
@@ -21,6 +26,17 @@ if [[ $1 == android ]]; then
     docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --volume "$root:/work" --workdir /work "$image" \
         bash platforms/android/test-signing.sh "build/android-$arch/android-build/build/outputs/apk/release/android-build-release-unsigned.apk"
     cp "$package" "$package.signing.txt" build/release/
+elif [[ $1 == kindle ]]; then
+    softfp_image=$(sh platforms/sdk-image.sh kindle-softfp)
+    docker pull --platform linux/amd64 "$softfp_image"
+    bash platforms/kindle/build.sh
+    package=build/kindle/Kobalt-kindle-universal.zip
+    (cd build/kindle && shasum -a 256 -c Kobalt-kindle-universal.zip.sha256)
+    cp "$package" "$package.sha256" build/release/
+elif [[ $1 == pocketbook ]]; then
+    bash platforms/pocketbook/build.sh
+    package=build/pocketbook/Kobalt-pocketbook-arm32.zip
+    cp "$package" build/release/
 else
     export KOBALT_DOCKER_CPUS=${KOBALT_DOCKER_CPUS:-$JOBS}
     verbose=$(bash platforms/ci/diagnostics.sh "$version")
@@ -34,5 +50,5 @@ else
     cp "$package" "build/release/Kobalt-$1.zip"
 fi
 jq -n --arg version "$version" --arg target "$1" --arg commit "$(git rev-parse HEAD)" \
-    --arg sdk "$image" --arg sha "$(shasum -a 256 "$package" | awk '{print $1}')" \
-    '{version:$version,target:$target,commit:$commit,sdk:$sdk,sha256:$sha}' > "build/release/build-$1.json"
+    --arg sdk "$image" --arg softfp "$softfp_image" --arg sha "$(shasum -a 256 "$package" | awk '{print $1}')" \
+    '{version:$version,target:$target,commit:$commit,sdk:$sdk,sha256:$sha} + (if $softfp == "" then {} else {softfpSdk:$softfp} end)' > "build/release/build-$1.json"

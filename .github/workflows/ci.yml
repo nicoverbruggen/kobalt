@@ -147,14 +147,14 @@ jobs:
           KOBALT_TEST_SHARDS: ${{ inputs.native_shards || '2' }}
         run: bash platforms/ci/native-tests.sh test
 
-  build-kobo:
+  build-readers:
     needs: [validation, native-tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        target: [qt5, qt6]
+        target: [qt5, qt6, kindle, pocketbook]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -164,8 +164,8 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build/dependency-cache
-          key: deps-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('platforms/sdk-image.sh', 'dependencies/**/*', 'platforms/shared-inputs.cmake', 'platforms/kobo/CMakeLists.txt', 'platforms/kobo/CMakePresets.json', 'platforms/ci/build.sh', 'platforms/kobo/build.sh', 'platforms/kobo/toolchains/*.cmake') }}
-      - name: Run the adapter tests, then build and verify package
+          key: deps-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('platforms/sdk-image.sh', 'dependencies/**/*', 'platforms/shared-inputs.cmake', 'platforms/ci/build.sh', 'platforms/kobo/**/*.cmake', 'platforms/kobo/CMake*', 'platforms/kobo/build.sh', 'platforms/kindle/**/*.cmake', 'platforms/kindle/CMake*', 'platforms/kindle/build*.sh', 'platforms/pocketbook/**/*.cmake', 'platforms/pocketbook/CMake*', 'platforms/pocketbook/build.sh') }}
+      - name: Build and verify reader package
         env:
           TARGET: ${{ matrix.target }}
           KOBALT_UPDATE_API_URL: ${{ vars.KOBALT_UPDATE_API_URL }}
@@ -259,7 +259,7 @@ jobs:
           compression-level: 0
 
   release-draft:
-    needs: [validation, build-kobo, build-android, archive-source]
+    needs: [validation, build-readers, build-android, archive-source]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     permissions:

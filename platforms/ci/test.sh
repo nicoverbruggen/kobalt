@@ -62,6 +62,22 @@ for target in qt5 qt6; do
         [[ $(cat "$scratch/ci/build/kobo-$target/cpus") == 2 ]]
     done
 done
+for target in kindle pocketbook; do
+    mkdir -p "$scratch/ci/platforms/$target"
+    if [[ $target == kindle ]]; then name=Kobalt-kindle-universal.zip
+    else name=Kobalt-pocketbook-arm32.zip; fi
+    cat > "$scratch/ci/platforms/$target/build.sh" <<'SH'
+set -eu
+mkdir -p "build/$target"
+(cd "build/$target" && printf '%s' "$target" > "$name" && shasum -a 256 "$name" > "$name.sha256")
+SH
+    target="$target" name="$name" KOBALT_RELEASE_VERSION=v1.0-beta.6 PATH="$scratch/ci-bin:$PATH" \
+        bash "$scratch/ci/platforms/ci/build.sh" "$target"
+    [[ $(cat "$scratch/ci/build/release/$name") == "$target" ]]
+    jq -e --arg target "$target" '.target == $target and (.sha256 | length == 64)' \
+        "$scratch/ci/build/release/build-$target.json" >/dev/null
+done
+(cd "$scratch/ci/build/release" && shasum -a 256 -c Kobalt-kindle-universal.zip.sha256)
 env -u JOBS -u KOBALT_DOCKER_CPUS GITHUB_REF=refs/heads/develop KOBALT_RELEASE_VERSION=v1.0-beta.6 PATH="$scratch/ci-bin:$PATH" \
     bash "$scratch/ci/platforms/ci/build.sh" qt6
 [[ $(cat "$scratch/ci/build/kobo-qt6/jobs") == "$(getconf _NPROCESSORS_ONLN)" ]]
@@ -393,8 +409,8 @@ else
 fi
 SH
 chmod +x "$scratch/bin/gh"
-for name in Kobalt-qt5.zip Kobalt-qt6.zip Kobalt-android-arm64.apk Kobalt-sources.tar.gz \
-    Kobalt-android-arm64.apk.signing.txt build-android.json build-qt5.json build-qt6.json; do
+for name in Kobalt-qt5.zip Kobalt-qt6.zip Kobalt-android-arm64.apk Kobalt-kindle-universal.zip Kobalt-kindle-universal.zip.sha256 Kobalt-pocketbook-arm32.zip Kobalt-sources.tar.gz \
+    Kobalt-android-arm64.apk.signing.txt build-android.json build-kindle.json build-pocketbook.json build-qt5.json build-qt6.json; do
     printf 'fixture\n' > "$scratch/draft/build/release/$name"
 done
 for version in v1.0-beta.4 v1.2.3; do
@@ -410,10 +426,15 @@ upload
 $version
 build/release/Kobalt-android-arm64.apk#Kobalt for Android
 build/release/Kobalt-android-arm64.apk.signing.txt#Android signing report
+build/release/Kobalt-kindle-universal.zip#Kobalt for Kindle (experimental)
+build/release/Kobalt-kindle-universal.zip.sha256#Kindle package checksum
+build/release/Kobalt-pocketbook-arm32.zip#Kobalt for PocketBook (experimental)
 build/release/Kobalt-qt5.zip#Kobalt for Kobo OS 4
 build/release/Kobalt-qt6.zip#Kobalt for Kobo OS 6
 build/release/Kobalt-sources.tar.gz#Source code and dependencies
 build/release/build-android.json#Android build metadata
+build/release/build-kindle.json#Kindle build metadata
+build/release/build-pocketbook.json#PocketBook build metadata
 build/release/build-qt5.json#Kobo OS 4 build metadata
 build/release/build-qt6.json#Kobo OS 6 build metadata
 build/release/SHA256SUMS#SHA-256 checksums

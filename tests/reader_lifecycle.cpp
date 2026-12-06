@@ -12422,6 +12422,61 @@ private slots:
         QCOMPARE(host.progress->writes, 1);
     }
 
+    // Checks that a close retries a busy Nickel database for 2.5 seconds before it asks the reader.
+    void closeRetriesBusyDatabase_data()
+    {
+        QTest::addColumn<int>("contention");
+        QTest::newRow("brief") << 300;
+        QTest::newRow("persistent") << 0;
+    }
+
+    void closeRetriesBusyDatabase()
+    {
+        QFETCH(int, contention);
+        ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+        CloseHost cleanup{ host };
+        const auto identity =
+                QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
+        host.progress = std::make_shared<test::HostProgress>();
+        host.progress->current = { identity, "OEBPS/c1.xhtml", 100, 1, true };
+        host.positions = nickel::positionCodec();
+        QSignalSpy opened(&host, &ReaderFixture::opened), closed(&host, &ReaderFixture::closed);
+        host.open(textBook, nativeSize);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        Canvas canvas(host.window(), nativeSize);
+        canvas.resize(900, 900);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        QTRY_VERIFY(!host.session()->busy());
+        QVERIFY(host.session()->go(1));
+        QTRY_VERIFY(!host.session()->busy());
+        host.progress->failWrite = true;
+        host.progress->busyBeforeWrite = true;
+        host.progress->writeError = "Nickel database is busy.";
+        if (contention)
+            QTimer::singleShot(contention, host.window(),
+                               [progress = host.progress] { progress->failWrite = false; });
+        QElapsedTimer elapsed;
+        elapsed.start();
+        host.window()->close();
+        if (contention) {
+            QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 5000);
+            QVERIFY(host.progress->writeAttempts > 1);
+            QCOMPARE(host.progress->writes, 1);
+            return;
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(host.window()->findChild<QWidget *>("closeSaveError"), 6000);
+        QVERIFY(elapsed.elapsed() >= 2500);
+        QVERIFY(host.progress->writeAttempts > 1);
+        QCOMPARE(host.progress->writes, 0);
+        QCOMPARE(closed.count(), 0);
+        // A retry from the notice saves once Nickel lets go.
+        host.progress->failWrite = false;
+        host.window()->findChild<QPushButton *>("closeSaveRetry")->click();
+        QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 5000);
+        QCOMPARE(host.progress->writes, 1);
+    }
+
     // Checks that opening marks the book as reading in Nickel once, writes no position and does not retry after a failure.
     void nativeOpeningStatus_data()
     {

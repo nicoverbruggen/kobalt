@@ -1358,7 +1358,7 @@ private:
     bool closeCheckpointSaved = false;
     bool closeSaveRetried = false, closeWithoutSaving = false, releasingForUsb = false;
     quint64 closeRequest = 0;
-    QElapsedTimer closeStage;
+    QElapsedTimer closeStage, closeBusySince;
     QPointer<kobalt::ui::ChoiceModal> closeSaveError;
     std::unique_ptr<storage::RecordWriter> reportWriter;
     storage::RecordWriter preferencesWriter{ storage::RecordWriter::Delivery::All };

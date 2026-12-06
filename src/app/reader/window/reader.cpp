@@ -3588,6 +3588,7 @@ void Reader::finishExit()
     setEnabled(false);
     closeStage.start();
     closeCheckpointSaved = false;
+    closeBusySince.invalidate();
     const auto request = ++closeRequest;
     // Invalidate this close attempt on timeout. A native write that has already
     // started still owns its completion and may have committed the reading time.
@@ -3670,6 +3671,21 @@ void Reader::finishExitNative(quint64 request, const QString &location, const QS
     }();
     closingTimes.add("native", closeStage);
     closeStage.restart();
+    // This result means no progress write began. After a book opens, Nickel's
+    // idle-priority event thread writes the session's start events and can
+    // hold the database for seconds while the device is busy. Retry only that
+    // failure, within the sleep budget, before asking the reader, and keep the
+    // GUI thread free between attempts.
+    if (result.status() == NativeSaveResult::Status::BusyBeforeWrite) {
+        if (!closeBusySince.isValid())
+            closeBusySince.start();
+        if (closeBusySince.elapsed() < 2500) {
+            qt::later(100, this, [this, request, location, error] {
+                finishExitNative(request, location, error);
+            });
+            return;
+        }
+    }
     if (result.status() == NativeSaveResult::Status::Conflict) {
         exportRunning = false;
         ++closeRequest;

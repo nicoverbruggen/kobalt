@@ -1,5 +1,7 @@
 #include "scanner.h"
+#if QT_VERSION >= QT_VERSION_CHECK(5, 4, 0)
 #include <QStorageInfo>
+#endif
 #include "support/qt_compat.h"
 #include "book_metadata.h"
 #include <QCoreApplication>
@@ -57,8 +59,14 @@ bool LocalSource::skippedFolder(const QString &directory) const
 
 bool LocalSource::available(const QString &folder) const
 {
-    return folder != options.removableRoot || options.removableRoot.isEmpty()
-            || QStorageInfo(folder).rootPath() == folder;
+    if (options.removableRoot.isEmpty() || folder != options.removableRoot)
+        return true;
+#if QT_VERSION >= QT_VERSION_CHECK(5, 4, 0)
+    return QStorageInfo(folder).rootPath() == folder;
+#else
+    // Kobo firmware 4 has Qt 5.2 and does not configure a removable root.
+    return false;
+#endif
 }
 
 bool LocalSource::list(const Folder &folder, QVector<Entry> &files,

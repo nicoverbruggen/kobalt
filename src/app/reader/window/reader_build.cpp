@@ -618,10 +618,14 @@ void Reader::buildReadingPage()
     linkReturn->setFixedSize(metrics::links::returnWidth, metrics::links::returnHeight);
     linkReturn->hide();
     connect(linkReturn, &QPushButton::clicked, this, [this] {
-        if (this->session->busy() || linkHistory.isEmpty() || lifecycleHidden || closing
-            || services.suspended()) {
+        if (this->session->busy() || lifecycleHidden || closing || services.suspended())
+            return;
+        if (returnToSearchResults) {
+            openSearch();
             return;
         }
+        if (linkHistory.isEmpty())
+            return;
         dismissLookup();
         dismissControls();
         returningFromLink = true;
@@ -662,7 +666,8 @@ void Reader::buildReadingPage()
         // Returning ends the search trip; the next search starts from here.
         const auto start = std::exchange(searchOriginal, QString());
         closeSearch();
-        this->session->goTo(start);
+        if (this->session->state().value("position").toString() != start)
+            this->session->goTo(start);
     };
     searchPanel->selected = [this](kobalt::SearchHit hit) {
         closeSearch();

@@ -69,6 +69,8 @@ private:
     QVector<ui::WholeLineLabel *> labels;
     QVector<QLabel *> metadata;
     int resultPage = 0, pageSize = 1, resultPageCount = 1;
+    int firstResult = 0;
+    QString restoreStart;
     int shownCount = 0;
     bool scanning = false;
     bool searched = false, complete = false;
@@ -82,7 +84,9 @@ private:
     QString caption(const SearchHit &hit) const;
     void invalidateRows();
     void flush();
-    void run();
+    void visitPage(int page);
+    void rememberFirstResult();
+    void run(bool restorePage = false);
     void redraw();
 };
 } // namespace kobalt

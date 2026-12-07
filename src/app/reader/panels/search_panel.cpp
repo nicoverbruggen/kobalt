@@ -118,10 +118,7 @@ SearchPanel::SearchPanel(QWidget *parent, KeyboardFactory makeKeyboard)
             dismissed();
     });
     pager = new ui::PagerBar(this, "search");
-    pager->onTurn(this, [this](int direction) {
-        resultPage = pager->turnTarget(direction);
-        redraw();
-    });
+    pager->onTurn(this, [this](int direction) { visitPage(pager->turnTarget(direction)); });
     empty = new ui::InterfaceLabel(this);
     empty->setObjectName("searchEmpty");
     empty->setTextFormat(Qt::PlainText);
@@ -222,7 +219,8 @@ void SearchPanel::chooseScope()
             updates.stop();
             clearDetails();
             hits.clear();
-            shownCount = 0;
+            shownCount = firstResult = 0;
+            restoreStart.clear();
             submittedQuery.clear();
             searched = complete = false;
             scanning = false;
@@ -304,9 +302,9 @@ void SearchPanel::choosePage()
     const auto go = [this, number] {
         if (!number->hasAcceptableInput())
             return;
-        resultPage = qBound(0, number->text().toInt() - 1, resultPageCount - 1);
+        const int page = qBound(0, number->text().toInt() - 1, resultPageCount - 1);
         closePopup();
-        redraw();
+        visitPage(page);
     };
     connect(dialog->primaryButton(), &QPushButton::clicked, this, go);
     connect(number, &QLineEdit::returnPressed, this, go);
@@ -352,8 +350,10 @@ void SearchPanel::open(bool returnAvailable, int originalPage, const QString &in
         keyboard->hide();
     }
     // Closing cancels worker jobs. Reopen an incomplete query with a fresh cursor.
-    if (!initialQuery.isEmpty() || (restartOnOpen && query->text().trimmed() == submittedQuery))
+    if (!initialQuery.isEmpty())
         run();
+    else if (restartOnOpen && query->text().trimmed() == submittedQuery)
+        run(true);
     restartOnOpen = false;
 }
 
@@ -424,7 +424,21 @@ QString SearchPanel::caption(const SearchHit &hit) const
                       .arg(label, title);
 }
 
-void SearchPanel::run()
+void SearchPanel::visitPage(int page)
+{
+    restoreStart.clear();
+    firstResult = page * pageSize;
+    redraw();
+}
+
+void SearchPanel::rememberFirstResult()
+{
+    const auto first = hits.page(resultPage * pageSize, 1);
+    if (restoreStart.isEmpty() && !first.isEmpty())
+        restoreStart = first.first().start;
+}
+
+void SearchPanel::run(bool restorePage)
 {
     closePopup();
     const auto text = query->text().trimmed();
@@ -439,9 +453,12 @@ void SearchPanel::run()
     rowHeight = 0;
     submittedQuery = text;
     clearDetails();
+    if (restorePage)
+        rememberFirstResult();
+    else
+        restoreStart.clear();
     hits.clear();
-    shownCount = 0;
-    resultPage = 0;
+    shownCount = firstResult = 0;
     if (diagnosticsActive())
         firstMatchTimer.start();
     else
@@ -463,15 +480,28 @@ void SearchPanel::append(const SearchBatch &batch, int totalPages)
         pendingStatus.clear();
         invalidateRows();
         clearDetails();
+        rememberFirstResult();
         hits.clear();
-        shownCount = 0;
-        resultPage = 0;
+        shownCount = firstResult = 0;
     }
     const bool firstResults = hits.isEmpty() && !batch.hits.isEmpty();
     if (firstMatchTimer.isValid() && (firstResults || batch.done)) {
         diagnostic("search-first-batch", { { "elapsed_ms", firstMatchTimer.nsecsElapsed() / 1e6 },
                                            { "has_matches", firstResults } }, false);
         firstMatchTimer.invalidate();
+    }
+    bool restored = false;
+    if (!restoreStart.isEmpty()) {
+        const auto match =
+                std::find_if(batch.hits.cbegin(), batch.hits.cend(),
+                             [this](const auto &hit) { return hit.start == restoreStart; });
+        if (match != batch.hits.cend()) {
+            firstResult = hits.size() + int(match - batch.hits.cbegin());
+            restoreStart.clear();
+            restored = true;
+        } else if (batch.done) {
+            restoreStart.clear();
+        }
     }
     scanning = !batch.done;
     hits.append(batch.hits);
@@ -482,7 +512,7 @@ void SearchPanel::append(const SearchBatch &batch, int totalPages)
                                             : "search_panel.searching");
     Q_UNUSED(totalPages);
     const bool firstPageFilled = shownCount < pageSize && hits.size() >= pageSize;
-    if (batch.reset || firstResults || firstPageFilled || batch.done) {
+    if (batch.reset || firstResults || firstPageFilled || restored || batch.done) {
         flush();
     } else if (!updates.isActive()) {
         updates.start();
@@ -532,7 +562,7 @@ void SearchPanel::paintEvent(QPaintEvent *event)
 
 void SearchPanel::redraw()
 {
-    const int first = resultPage * pageSize, textWidth = qMax(1, width() - 2 * chrome::inset);
+    const int textWidth = qMax(1, width() - 2 * chrome::inset);
     const auto font = excerptFont();
     if (!rowHeight || measuredWidth != width()) {
         measuredWidth = width();
@@ -565,7 +595,7 @@ void SearchPanel::redraw()
     pageSize = qMax(1, (height() - listTop - chrome::actionHeight) / rowHeight);
     const int count = qMax(1, (shownCount + pageSize - 1) / pageSize);
     resultPageCount = count;
-    resultPage = qBound(0, first / pageSize, count - 1);
+    resultPage = qBound(0, firstResult / pageSize, count - 1);
     const int cellHeight = chrome::actionHeight - chrome::heavyRule;
     back->setGeometry(0, 0, chrome::cellWidth, cellHeight);
     submit->setGeometry(width() - chrome::cellWidth, 0, chrome::cellWidth, cellHeight);
@@ -637,6 +667,8 @@ void SearchPanel::redraw()
         connect(button, &QPushButton::clicked, this, [this, row] {
             if (row < visibleHits.size() && selected) {
                 const auto hit = visibleHits[row];
+                restoreStart.clear();
+                firstResult = resultPage * pageSize;
                 stop();
                 selected(hit);
             }

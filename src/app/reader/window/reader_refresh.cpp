@@ -258,6 +258,7 @@ void Reader::syncFrameState()
     syncBookmarks();
     if (!session->busy() && !pendingSearchHit.start.isEmpty()) {
         const auto hit = std::exchange(pendingSearchHit, {});
+        returnToSearchResults = session->error().isEmpty();
         const auto epoch = searchEpoch;
         const auto imageKey = session->image().cacheKey();
         QPointer<Reader> guard(this);
@@ -279,6 +280,7 @@ void Reader::syncFrameState()
         const auto origin = std::exchange(pendingPassage, {});
         if (session->error().isEmpty()
             && session->state().value("position").toString() != origin.position) {
+            returnToSearchResults = false;
             // One return point covers a chain of pinned reference shortcuts.
             // Ordinary links can still nest above it and return normally.
             if (!origin.pinnedShortcut || linkHistory.isEmpty()

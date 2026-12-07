@@ -1994,6 +1994,8 @@ void Reader::closeSearch()
     pendingSearchHit = {};
     session->cancelSearch();
     const bool searchOpen = searchPanel && searchPanel->isVisible();
+    if (searchOpen)
+        returnToSearchResults = false;
     if (searchPanel) {
         searchPanel->stop();
         searchPanel->hide();
@@ -2055,8 +2057,9 @@ void Reader::openSearch(const QString &query)
     else
         clearAnnotationDraft();
     const bool zenMenu = zenMode() && topControls->isVisible();
+    returnToSearchResults = false;
     dismissControls(false);
-    if (searchOriginal.isEmpty()) {
+    if (!query.isEmpty() || searchOriginal.isEmpty()) {
         searchOriginal = session->state().value("position").toString();
         searchOriginalPrintedPage = session->currentPrintedPosition();
         searchOriginalPage = session->page();
@@ -2066,8 +2069,7 @@ void Reader::openSearch(const QString &query)
     searchPanel->setChapters(session->chapters());
     const auto safe = safeArea();
     searchPanel->setGeometry(rect().adjusted(0, safe.top, 0, -safe.bottom));
-    searchPanel->open(session->state().value("position").toString() != searchOriginal,
-                      searchOriginalPage, query,
+    searchPanel->open(!searchOriginal.isEmpty(), searchOriginalPage, query,
                       publisherPagesEnabled() ? searchOriginalPrintedPage : QString());
     topControls->show();
     updateMenuStatus();
@@ -2138,15 +2140,17 @@ void Reader::updateLinkReturn()
     // Cancelling reveal can restore the controls used by the Return action.
     if (revealingLinks)
         syncLinkDiscovery();
-    const bool available = !linkHistory.isEmpty() && !session->busy() && !lifecycleHidden
-            && !closing && !linksActive() && !lookupPending && !settingsVisible()
-            && !acknowledgmentsVisible() && !bookmarkList->isVisible() && !lightPopup->isVisible()
-            && !syncDialog && !kosyncDialog && !finishDialog
+    const bool available = (returnToSearchResults || !linkHistory.isEmpty()) && !session->busy()
+            && !lifecycleHidden && !closing && !linksActive() && !lookupPending
+            && !settingsVisible() && !acknowledgmentsVisible() && !bookmarkList->isVisible()
+            && !lightPopup->isVisible() && !syncDialog && !kosyncDialog && !finishDialog
             && (bottomControls->isVisible()
                 || (topControls->isVisible() && !menu->isVisible()
                     && (navigation || !chapterGraph->isVisible())))
             && !choices->isVisible() && !searchPanel->isVisible() && !dictionaryPanel->isVisible();
     linkReturnAvailable = available;
+    linkReturn->setText(strings::get(returnToSearchResults ? "search_panel.back_to_results"
+                                                           : "reader.return_to_passage"));
     linkReturn->setVisible(available);
     const int footerHeight = metrics::panel::footerHeight
             + (available ? metrics::links::returnHeight + metrics::panel::footerGap : 0);
@@ -2537,9 +2541,11 @@ void Reader::configureNavigation()
         panel->setEdges(navigation->panelEdge());
     navigation->returnRequested = [this] { linkReturn->click(); };
     navigation->stayRequested = [this] {
-        linkHistory.clear();
+        if (returnToSearchResults)
+            returnToSearchResults = false;
+        else
+            linkHistory.clear();
         updateLinkReturn();
-        syncNavigation();
     };
     navigation->activated = [this](kobalt::NavigationDestination destination) {
         activateNavigation(destination);
@@ -2819,8 +2825,10 @@ void Reader::syncNavigation()
                 && !kosyncDialog && !finishDialog && !imageTarget.isEmpty();
         pageScrubber->setImageAction(imageSuggestion ? strings::get("image.zoom_suggestion")
                                                      : QString());
-        QString returnText, compactReturnText;
-        if (linkReturnAvailable) {
+        QString returnText, returnNote, compactReturnText;
+        if (linkReturnAvailable && returnToSearchResults) {
+            returnText = strings::get("search_panel.back_to_results");
+        } else if (linkReturnAvailable && !linkHistory.isEmpty()) {
             const auto &visit = linkHistory.last();
             const auto printed = publisherPagesEnabled() ? visit.printedPage : QString();
             const auto number = !printed.isEmpty() ? printed
@@ -2837,10 +2845,9 @@ void Reader::syncNavigation()
                                                             : "search_panel.page_number")
                                                 .arg(number);
             }
+            if (!visit.chapter.isEmpty())
+                returnNote = strings::get("reader.jumped_from_chapter").arg(visit.chapter);
         }
-        const auto returnNote = linkHistory.isEmpty() || linkHistory.last().chapter.isEmpty()
-                ? QString()
-                : strings::get("reader.jumped_from_chapter").arg(linkHistory.last().chapter);
         pageScrubber->setReturnAction(returnText, returnNote, compactReturnText);
         const bool showProgress = topControls->isVisible() && active < 0 && !zen
                 && menuStyle == pageNavigation::MenuView::Standard

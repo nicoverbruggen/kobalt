@@ -825,6 +825,7 @@ private:
     bool choosingTypography = false, dismissingFontTouch = false, dismissingFontMouse = false;
     QString navigationFontFace;
     kobalt::SearchPanel *searchPanel = nullptr;
+    bool returnToSearchResults = false;
     quint64 searchEpoch = 0;
     // Where the current search trip started. Empty until a search opens.
     QString searchOriginal;

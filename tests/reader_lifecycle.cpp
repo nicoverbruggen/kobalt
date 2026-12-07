@@ -4506,8 +4506,10 @@ private slots:
         if (interruption == "reopen-partial") {
             QVERIFY(!panel->isVisible());
             QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
-            QTRY_VERIFY(openSearch->isVisible());
-            QVERIFY(click(canvas, openSearch));
+            auto *resume = host.window()->findChild<QPushButton *>("scrubberReturn");
+            QTRY_VERIFY(resume && resume->isVisible());
+            QCOMPARE(resume->text(), strings::get("search_panel.back_to_results"));
+            QVERIFY(click(canvas, resume));
         }
         if (interruption == "closed-query") {
             drained = false;

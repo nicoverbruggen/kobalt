@@ -4,7 +4,8 @@
 #include <QCoreApplication>
 #include <QTemporaryDir>
 
-// Checks that an unavailable account read differs from a confirmed sign-out.
+// Checks that an unavailable account read differs from a confirmed sign-out,
+// and that the account cache keeps only a successful read.
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -31,13 +32,32 @@ int main(int argc, char **argv)
                     && kobalt::nickel_qt5::checkAccount(account, "original")
                             == kobalt::nickel_qt5::AccountCheck::Deferred,
             "A busy account read was reported as a confirmed sign-out");
+    kobalt::nickel_qt5::AccountCache cache;
+    int reads = 0;
+    const auto cached = [&] {
+        return cache.get([&] {
+            ++reads;
+            return kobalt::nickel_qt5::readAccount(reader);
+        });
+    };
+    require(!cached().valid && !cached().valid && reads == 2, "A busy account read was cached");
     require(lock.exec("ROLLBACK"), "Release account transaction");
     account = kobalt::nickel_qt5::readAccount(reader);
     require(account.valid && account.identity == "original"
                     && kobalt::nickel_qt5::checkAccount(account, "original")
                             == kobalt::nickel_qt5::AccountCheck::Current,
             "Account read did not recover");
+    account = cached();
+    require(account.valid && account.identity == "original" && reads == 3,
+            "Account cache did not read after a busy read");
     require(query.exec("UPDATE user SET UserID='replacement'"), "Replace account");
+    account = cached();
+    require(account.valid && account.identity == "original" && reads == 3,
+            "A second cached check read the database again");
+    cache.forget();
+    account = cached();
+    require(account.valid && account.identity == "replacement" && reads == 4,
+            "A forgotten account was not read again");
     account = kobalt::nickel_qt5::readAccount(reader);
     require(account.valid && account.identity == "replacement"
                     && kobalt::nickel_qt5::checkAccount(account, "original")

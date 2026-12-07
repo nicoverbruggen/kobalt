@@ -58,7 +58,11 @@ struct Api
 
     // Firmware 4 exports no accessor for the signed-in user. Read its ID from
     // committed data. A signed-out device has no row and gives an empty ID.
-    nickel_qt5::AccountRead account() const
+    // Opening the connection reads the schema, which takes tens to hundreds of
+    // milliseconds, so account() reads the database only until a read succeeds.
+    nickel_qt5::AccountRead account() const;
+
+    nickel_qt5::AccountRead readAccount() const
     {
         nickel_qt5::AccountRead result;
         {
@@ -78,6 +82,14 @@ const Api &api()
 {
     static const Api value;
     return value;
+}
+
+// Used only on the interface thread, except forget().
+nickel_qt5::AccountCache accountCache;
+
+nickel_qt5::AccountRead Api::account() const
+{
+    return accountCache.get([this] { return readAccount(); });
 }
 
 QPointer<NativeAuthorization> active;
@@ -114,6 +126,8 @@ kobalt_authorization_volume_removed(void *manager, const void *volume)
 extern "C" __attribute__((visibility("default"))) void kobalt_authorization_sign_out(void *mixin)
 {
     // This native method starts SignOutWorker after the user's confirmation.
+    // Read the account again at the next check, even with no book open.
+    accountCache.forget();
     NativeAuthorization::notify(NativeAuthorization::Reason::Account);
     nativeAccountSignOut(mixin);
 }
@@ -211,6 +225,10 @@ void NativeAuthorization::notify(Reason reason, const QString &book)
 
 void NativeAuthorization::consume(Reason reason, const QString &book, quint64 epoch)
 {
+    // Any reported account change, including a simulated one, ends the cached
+    // account, so the next check reads the database again.
+    if (reason == Reason::Account)
+        accountCache.forget();
     if (!generation_ || generation_ != epoch || invalidated_ || book_.isEmpty()
         || (reason != Reason::Account && book != book_))
         return;

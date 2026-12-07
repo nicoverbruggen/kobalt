@@ -368,11 +368,48 @@ void checks(NativeAuthorization &authorization)
     require(nickel.open(), "Reopen Nickel's database");
     authorization.end();
 }
+
+// An exclusive lock makes every account read fail, so a check that succeeds
+// under it did not read the database.
+void accountCache(NativeAuthorization &authorization, QSqlQuery &lock)
+{
+    open(authorization);
+    require(lock.exec("BEGIN EXCLUSIVE"), "Lock Nickel's database");
+    require(authorization.checkNow() && authorization.checkNow(),
+            "A check read the account again after a successful read");
+    authorization.end();
+    require(authorization.begin(book.id), "A new session read the account again");
+
+    NativeAuthorization::testNotify(Reason::Account, book.id, authorization.generation());
+    requireRevoked(authorization, Reason::Account, "A simulated account change did not revoke");
+    require(!authorization.begin(book.id), "A reported account change kept the cached account");
+    require(lock.exec("ROLLBACK"), "Unlock Nickel's database");
+    open(authorization);
+
+    // A stale account event leaves the book open, but the next check still
+    // reads the account and finds the change.
+    NativeAuthorization::testNotify(Reason::Account, book.id, authorization.generation() - 1);
+    requireOpen(authorization, "A stale account event revoked the book");
+    require(lock.exec("UPDATE user SET UserID='replacement'"), "Replace Nickel's account");
+    require(!authorization.checkNow(), "A changed account was allowed");
+    requireRevoked(authorization, Reason::Account, "A changed account did not revoke the book");
+    require(lock.exec("UPDATE user SET UserID='original'"), "Restore Nickel's account");
+
+    // A sign-out with no book open still discards the cached account.
+    open(authorization);
+    authorization.end();
+    kobalt::kobalt_authorization_sign_out(nullptr);
+    require(lock.exec("BEGIN EXCLUSIVE"), "Lock Nickel's database again");
+    require(!authorization.begin(book.id), "A sign-out kept the cached account");
+    require(lock.exec("ROLLBACK"), "Unlock Nickel's database again");
+    open(authorization);
+    authorization.end();
+}
 } // namespace
 
 // Checks NativeAuthorization's firmware 4 adapter against a fake Nickel:
 // checks, native and simulated revocations, stale and closed sessions,
-// denied, unavailable and blocked checks.
+// denied, unavailable and blocked checks, and the cached account.
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -395,6 +432,13 @@ int main(int argc, char **argv)
     require(authorization.available(), "The adapter did not accept the fake Nickel");
     authorization.revoked = [](Reason reason) { revocations.push_back(reason); };
     checks(authorization);
+
+    auto writer = QSqlDatabase::addDatabase("QSQLITE", "nickel-writer");
+    writer.setDatabaseName(nickel.databaseName());
+    require(writer.open(), "Open a second Nickel connection");
+    QSqlQuery lock(writer);
+    require(lock.exec("PRAGMA busy_timeout=0"), "Disable the writer's busy wait");
+    accountCache(authorization, lock);
 }
 
 #include "nickel_authorization.moc"

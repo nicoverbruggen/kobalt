@@ -2005,6 +2005,11 @@ QVector<QRect> SettingsPanel::pageRows() const
 
 bool SettingsPanel::eventFilter(QObject *watched, QEvent *event)
 {
+    // This slider commits on drag release or a step button press.
+    if (event->type() == QEvent::Wheel && watched->objectName() == "settingsWordSpacingSlider") {
+        event->ignore();
+        return true;
+    }
     // The page's layout handles the request after this filter. Compare the
     // rows once it has, and refit only when one moved or changed height.
     if (event->type() == QEvent::LayoutRequest && watched == settingsPages->currentWidget()
@@ -2923,8 +2928,8 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
     sheet = new ui::ModalOverlay(parentWidget());
     const bool tracking = feature == AdvancedText::Tracking;
     const bool paragraph = feature == AdvancedText::ParagraphSpacing;
-    const bool spacing = feature == AdvancedText::WordSpacing || tracking
-            || feature == AdvancedText::HangingPunctuation;
+    const bool wordSpacing = feature == AdvancedText::WordSpacing;
+    const bool spacing = wordSpacing || tracking || feature == AdvancedText::HangingPunctuation;
     const bool vertical = feature == AdvancedText::VerticalSpacing;
     QString key, prefix;
     QStringList values;
@@ -2936,7 +2941,6 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
     case AdvancedText::WordSpacing:
         key = "settings.word_spacing";
         prefix = "settingsWordSpacing";
-        values = { "narrow", "normal", "wide" };
         break;
     case AdvancedText::Tracking:
         key = "settings.justification_tracking";
@@ -3017,7 +3021,7 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
     previewRows->addWidget(preview);
     stylingPreview = preview;
     stylingFeature = feature;
-    stylingChoice = paragraph ? 0 : current;
+    stylingChoice = paragraph || wordSpacing ? 0 : current;
     stylingSampleReady = [timing, preview = QPointer<QWidget>(preview)]() mutable {
         timing.stage("sample");
         timing.finish(preview);
@@ -3032,26 +3036,50 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
         rows->addWidget(area);
         return std::make_pair(area, areaRows);
     };
-    const auto [same, sameRows] = padded({ chrome::inset, ui::px(12), chrome::inset, 0 });
-    same->setObjectName("settingsStylingSameNote");
-    auto *sameText = new ui::InterfaceLabel(strings::get("settings.styling_preview_same"), same);
-    sameText->setAlignment(Qt::AlignCenter);
-    sameText->setWordWrap(true);
-    readerStyle(sameText,
-                styles::font(chrome::descriptionText)
-                        + QString("color:%1;").arg(ui::noteColor(sameText).name()));
-    sameRows->addWidget(sameText);
-    same->hide();
+    if (!wordSpacing) {
+        const auto [same, sameRows] = padded({ chrome::inset, ui::px(12), chrome::inset, 0 });
+        same->setObjectName("settingsStylingSameNote");
+        auto *sameText =
+                new ui::InterfaceLabel(strings::get("settings.styling_preview_same"), same);
+        sameText->setAlignment(Qt::AlignCenter);
+        sameText->setWordWrap(true);
+        readerStyle(sameText,
+                    styles::font(chrome::descriptionText)
+                            + QString("color:%1;").arg(ui::noteColor(sameText).name()));
+        sameRows->addWidget(sameText);
+        same->hide();
+    }
 
     auto *choices = new QWidget(card);
-    auto *choiceRow = new QHBoxLayout(choices);
-    choiceRow->setContentsMargins(chrome::inset, ui::px(24), chrome::inset, 0);
-    choiceRow->setSpacing(0);
-    auto *group = new QButtonGroup(choices);
     QVector<QPushButton *> buttons;
-    for (const auto &value : values)
-        buttons.append(
-                segmentButton(choices, choiceRow, group, prefix + "_" + value, text("_" + value)));
+    if (wordSpacing) {
+        auto *choiceRows = new QVBoxLayout(choices);
+        choiceRows->setContentsMargins(chrome::inset, ui::px(24), chrome::inset, 0);
+        QVector<int> markers;
+        QStringList labels;
+        for (int percent = appearance::minimumWordSpacing;
+             percent <= appearance::maximumWordSpacing; percent += 10) {
+            markers.append(percent);
+            labels.append(strings::percentage(percent));
+        }
+        auto *slider = ui::sliderRow(
+                choices, choiceRows, "settingsWordSpacingSlider", "settingsWordSpacingValue",
+                strings::get("settings.space_width"), "settingsWordSpacingLess",
+                "settingsWordSpacingMore", appearance::minimumWordSpacing,
+                appearance::maximumWordSpacing, 1, chosen, {}, "%", labels);
+        slider->setMarkers(markers);
+        slider->setValue(current);
+        slider->valueLabel()->setText(strings::localizedPercent(current));
+        slider->installEventFilter(this);
+    } else {
+        auto *choiceRow = new QHBoxLayout(choices);
+        choiceRow->setContentsMargins(chrome::inset, ui::px(24), chrome::inset, 0);
+        choiceRow->setSpacing(0);
+        auto *group = new QButtonGroup(choices);
+        for (const auto &value : values)
+            buttons.append(segmentButton(choices, choiceRow, group, prefix + "_" + value,
+                                         text("_" + value)));
+    }
     rows->addWidget(choices);
     const auto [texts, textRows] =
             padded({ chrome::inset, ui::px(paragraph ? 8 : 16), chrome::inset, ui::px(24) });
@@ -3087,9 +3115,7 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
     const auto choiceDescription = [text, values, feature](int index) {
         const auto choice = '_' + values[index];
         auto detail = text(choice + "_description");
-        if (feature == AdvancedText::WordSpacing)
-            detail = detail.arg(strings::percentArgument(80 + index * 20));
-        else if (feature == AdvancedText::VerticalSpacing && values[index] == "center")
+        if (feature == AdvancedText::VerticalSpacing && values[index] == "center")
             detail = detail.arg(strings::percentArgument(90));
         return text(choice) + ". " + detail;
     };
@@ -3098,7 +3124,9 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
             buttons[other]->setChecked(other == index);
         description->setText(choiceDescription(index));
     };
-    if (paragraph) {
+    if (wordSpacing) {
+        description->hide();
+    } else if (paragraph) {
         const auto section = padded({ chrome::inset, ui::px(12), chrome::inset, 0 });
         auto *area = section.first;
         auto *controls = section.second;

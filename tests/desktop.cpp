@@ -9,6 +9,7 @@
 #include "scenario/files.h"
 #include <QStatusBar>
 #include <QSlider>
+#include <QWheelEvent>
 #include <QScrollBar>
 #include <QScrollArea>
 #include <QtGui/private/qeventpoint_p.h>
@@ -3691,7 +3692,22 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
             QTRY_VERIFY_WITH_TIMEOUT(
                     fixture.widget("settingsStylingPreview")->property("sample_ready").toBool(),
                     10000);
-            QVERIFY(scene(suffix));
+            if (QString(row) == "settingsWordSpacing") {
+                auto *slider = fixture.widget("settingsWordSpacingSlider");
+                QVERIFY(slider);
+                const int inset = ui::metrics::control::sliderInset;
+                QVERIFY(fixture.click(
+                        slider,
+                        { inset + (slider->width() - 2 * inset) / 4, slider->height() / 2 }));
+                QTRY_COMPARE(slider->property("value").toInt(), 90);
+                QTRY_VERIFY_WITH_TIMEOUT(
+                        fixture.widget("settingsStylingPreview")->property("sample_ready").toBool(),
+                        10000);
+                QVERIFY(scene(suffix));
+                QVERIFY(fixture.click(slider, slider->rect().center()));
+            } else {
+                QVERIFY(scene(suffix));
+            }
             if (QString(row) == "settingsHangingPunctuation") {
                 QVERIFY(fixture.press("settingsHangingPunctuation_on"));
                 QVERIFY(scene("styling-hanging-punctuation-on"));
@@ -19738,7 +19754,6 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.widget("settingsRestorePresets")->isEnabled());
     }
 
-    // Checks the Styling sheets in Settings: rendered samples, every option, drafts until Settings closes and global persistence.
     // Checks that a Styling sample is rendered once for each orientation: opening it again shows it without the engine.
     void settingsStylingSamples()
     {
@@ -20245,6 +20260,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTest::newRow("publisher-native") << 0 << QString() << QString("right");
     }
 
+    // Checks rendered Styling options, drafts until Settings closes, and global persistence.
     void advancedText()
     {
         QFETCH(int, dpi);
@@ -20370,9 +20386,9 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         auto *wordSpacing =
                 dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsWordSpacing"));
         QVERIFY(wordSpacing);
-        QCOMPARE(wordSpacing->caption(), strings::get("settings.word_spacing_normal").toUpper());
+        QCOMPARE(wordSpacing->caption(), strings::percentage(100));
         QVERIFY(fixture.press("settingsWordSpacing"));
-        QTRY_VERIFY(fixture.visible("settingsWordSpacing_wide"));
+        QTRY_VERIFY(fixture.visible("settingsWordSpacingSlider"));
         // The sheet shows CREngine pages of a bundled sample. They arrive from
         // the engine worker, and every option must look different.
         const auto preview = [&fixture] {
@@ -20404,16 +20420,45 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         };
         QTRY_VERIFY_WITH_TIMEOUT(
                 fixture.widget("settingsStylingPreview")->property("sample_ready").toBool(), 10000);
-        compareOptions("settingsWordSpacingPopup",
-                       { "settingsWordSpacing_narrow", "settingsWordSpacing_normal",
-                         "settingsWordSpacing_wide" });
-        auto *description =
-                qobject_cast<QLabel *>(fixture.widget("settingsAdvancedTextDescription"));
-        QVERIFY(description);
-        QVERIFY(description->text().startsWith(strings::get("settings.word_spacing_wide")));
+        QVERIFY(!fixture.visible("settingsStylingSameNote"));
+        auto *slider = qobject_cast<QSlider *>(fixture.widget("settingsWordSpacingSlider"));
+        auto *value = qobject_cast<QLabel *>(fixture.widget("settingsWordSpacingValue"));
+        QVERIFY(slider && value);
+        QCOMPARE(slider->minimum(), 80);
+        QCOMPARE(slider->maximum(), 120);
+        QCOMPARE(slider->value(), 100);
+        QCOMPARE(value->text(), strings::percentage(100));
+        const auto center = slider->rect().center();
+        QWheelEvent wheel(center, slider->mapToGlobal(center), {}, { 0, 120 }, Qt::NoButton,
+                          Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(slider, &wheel);
+        QCOMPARE(slider->value(), 100);
+        QCOMPARE(value->text(), strings::percentage(100));
+        QCOMPARE(wordSpacing->caption(), strings::percentage(100));
+        const auto normalSpacing = preview();
+        QVERIFY(!normalSpacing.isNull());
+        const int inset = ui::metrics::control::sliderInset;
+        const QPoint target(inset + qRound((slider->width() - 2 * inset) * 7 / 40.0),
+                            slider->height() / 2);
+        QTest::mousePress(slider, Qt::LeftButton, {}, slider->rect().center());
+        QTest::mouseMove(slider, target);
+        QCOMPARE(slider->value(), 87);
+        QCOMPARE(value->text(), strings::percentage(87));
+        QCOMPARE(wordSpacing->caption(), strings::percentage(100));
+        QTest::mouseRelease(slider, Qt::LeftButton, {}, target);
+        QCOMPARE(wordSpacing->caption(), strings::percentage(87));
+        QTRY_VERIFY_WITH_TIMEOUT(
+                fixture.widget("settingsStylingPreview")->property("sample_ready").toBool(), 10000);
+        if (alignment == "left")
+            QVERIFY(preview() != normalSpacing);
+        QVERIFY(fixture.press("settingsWordSpacingMore"));
+        QCOMPARE(slider->value(), 88);
+        QCOMPARE(value->text(), strings::percentage(88));
+        QVERIFY(fixture.press("settingsWordSpacingLess"));
+        QCOMPARE(slider->value(), 87);
         QVERIFY(fixture.press("settingsWordSpacingClose"));
         QTRY_VERIFY(!fixture.visible("settingsWordSpacingPopup"));
-        QCOMPARE(wordSpacing->caption(), strings::get("settings.word_spacing_wide").toUpper());
+        QCOMPARE(wordSpacing->caption(), strings::percentage(87));
         QVERIFY(!storage::readJson(fixture.paths.preferences()).contains("word_spacing"));
         QVERIFY(reveal("settingsJustificationTracking"));
         auto *tracking =
@@ -20524,7 +20569,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         // Exit-guard timing has its own lifecycle check. Here the settings
         // reflow can outlast that guard; close only after layout has settled.
         QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("word_spacing").toInt(),
-                     120);
+                     87);
         QCOMPARE(storage::readJson(fixture.paths.preferences())
                          .value("justification_tracking")
                          .toInt(),
@@ -20534,7 +20579,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                         .toBool());
         QCOMPARE(storage::readJson(fixture.paths.preferences()).value("widows_orphans").toString(),
                  "avoid");
-        QTRY_COMPARE(fixture.state().value("word_spacing").toInt(), 120);
+        QTRY_COMPARE(fixture.state().value("word_spacing").toInt(), 87);
         QTRY_COMPARE(fixture.state().value("justification_tracking").toInt(), 15);
         QTRY_VERIFY(fixture.state().value("hanging_punctuation").toBool());
         QTRY_COMPARE(fixture.state().value("widows_orphans").toString(), "avoid");
@@ -20547,10 +20592,21 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         fixture.window.openBook(book);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
-        QTRY_COMPARE(fixture.state().value("word_spacing").toInt(), 120);
+        QTRY_COMPARE(fixture.state().value("word_spacing").toInt(), 87);
         QTRY_COMPARE(fixture.state().value("justification_tracking").toInt(), 15);
         QTRY_VERIFY(fixture.state().value("hanging_punctuation").toBool());
         QTRY_COMPARE(fixture.state().value("widows_orphans").toString(), "avoid");
+
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsStyling"));
+        QVERIFY(revealSettingsOption(fixture, "settingsWordSpacing"));
+        QVERIFY(fixture.press("settingsWordSpacing"));
+        auto *savedWordSpacing =
+                qobject_cast<QSlider *>(fixture.widget("settingsWordSpacingSlider"));
+        QVERIFY(savedWordSpacing);
+        QCOMPARE(savedWordSpacing->value(), 87);
     }
 
     // Checks that panels and toolbars span a wide Mac window, Styling sheets keep their width, and toolbars follow narrower sizes.

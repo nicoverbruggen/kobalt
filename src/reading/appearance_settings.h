@@ -151,10 +151,12 @@ inline QString verticalSpacingScope(const QJsonValue &value)
     return value.toString() == "protection" ? QStringLiteral("protection") : QStringLiteral("all");
 }
 
+inline constexpr int minimumWordSpacing = 80;
+inline constexpr int maximumWordSpacing = 120;
+
 inline bool validWordSpacing(int percent)
 {
-
-    return percent == 80 || percent == 100 || percent == 120;
+    return percent >= minimumWordSpacing && percent <= maximumWordSpacing;
 }
 
 // -1 keeps publisher spacing; other values are percentages of the text size.

@@ -808,7 +808,7 @@ int main()
         appearance::copy(copied, changed);
         require(copied.value(key) == changed.value(key), "Preview lost a normalization rule");
     }
-    const auto advanced = qt::object({ { "word_spacing", 80 },
+    const auto advanced = qt::object({ { "word_spacing", 93 },
                                        { "justification_tracking", 5 },
                                        { "hanging_punctuation", true },
                                        { "widows_orphans", "avoid" } });
@@ -817,7 +817,7 @@ int main()
                                      { "justification_tracking", 15 },
                                      { "widows_orphans", "allow" } });
     appearance::applyBookDefaults(advancedBook, appearance::bookDefaults(advanced));
-    require(advancedBook.value("word_spacing").toInt() == 80
+    require(advancedBook.value("word_spacing").toInt() == 93
                     && advancedBook.value("justification_tracking").toInt() == 5
                     && advancedBook.value("widows_orphans").toString() == "avoid"
                     && advancedBook.value("hanging_punctuation").toBool(),

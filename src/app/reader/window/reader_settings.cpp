@@ -9,6 +9,7 @@
 #include "reader_p.h"
 #include "ui/style/styles.h"
 #include "support/strings.h"
+#include "support/percentage_text.h"
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
 #include "platform/api/display_refresh.h"
@@ -728,11 +729,7 @@ void Reader::showAdvancedText(int changed)
     const auto preset = appearance::normalizationPreset(settingsBeautifier);
     panel->beautifierButton->setCaption(
             strings::get(("settings.normalization_" + preset).toUtf8().constData()).toUpper());
-    const QString wordSpacing = settingsWordSpacing == 80 ? "narrow"
-            : settingsWordSpacing == 120                  ? "wide"
-                                                          : "normal";
-    panel->wordSpacingButton->setCaption(
-            strings::get(("settings.word_spacing_" + wordSpacing).toUtf8().constData()).toUpper());
+    panel->wordSpacingButton->setCaption(strings::percentage(settingsWordSpacing));
     panel->paragraphSpacingButton->setCaption(
             strings::get("settings.paragraph_adjustments_value")
                     .arg(SettingsPanel::paragraphSpacingLabel(settingsParagraphSpacing),
@@ -769,9 +766,8 @@ int Reader::stylingChoice(int feature) const
     using Feature = SettingsPanel::AdvancedText;
     switch (Feature(feature)) {
     case Feature::ParagraphSpacing:
-        return 0;
     case Feature::WordSpacing:
-        return settingsWordSpacing == 80 ? 0 : settingsWordSpacing == 120 ? 2 : 1;
+        return 0;
     case Feature::Tracking:
         return settingsTracking == 15 ? 2 : settingsTracking == 5 ? 1 : 0;
     case Feature::HangingPunctuation:
@@ -826,7 +822,7 @@ void Reader::renderStylingSamples(int requested)
         const char *key;
         QVector<QJsonValue> values;
     } requests[] = {
-        { Feature::WordSpacing, "word_spacing", { 80, 100, 120 } },
+        { Feature::WordSpacing, "word_spacing", { settingsWordSpacing } },
         { Feature::ParagraphSpacing, "paragraph_spacing", { settingsParagraphSpacing } },
         { Feature::Tracking, "justification_tracking", { 0, 5, 15 } },
         { Feature::HangingPunctuation, "hanging_punctuation", { false, true } },

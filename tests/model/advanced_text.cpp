@@ -178,7 +178,7 @@ int main(int argc, char **argv)
     const auto normalSpaces = spaced.image(0);
     require(spaced.state().value("word_spacing").toInt() == 100, "Word spacing default changed");
     QStringList narrowStarts;
-    for (int percent : { 80, 120 }) {
+    for (int percent : { 80, 90, 93, 120 }) {
         require(spaced.applyAppearance(kobalt::appearance::Patch({ { "word_spacing", percent } })),
                 "Cannot apply word spacing");
         require(spaced.image(0) != normalSpaces, "Word spacing did not change rendered text");
@@ -197,14 +197,16 @@ int main(int argc, char **argv)
                 "Preview lost word spacing");
         EngineDocument reopened(kobalt::test::readerFonts());
         open(reopened, spacingProse, {}, spaced.state(), { 530, 320 });
-        require(reopened.image(0) == spaced.image(0), "Reopening lost word spacing");
+        require(reopened.state().value("word_spacing").toInt() == percent
+                        && reopened.image(0) == spaced.image(0),
+                "Reopening lost word spacing");
     }
     require(spaced.applyAppearance(kobalt::appearance::Patch({ { "word_spacing", 100 } }))
                     && spaced.image(0) == normalSpaces,
             "Normal word spacing did not restore pixels");
-    require(!spaced.applyAppearance(kobalt::appearance::Patch({ { "word_spacing", 0 } }))
+    require(!spaced.applyAppearance(kobalt::appearance::Patch({ { "word_spacing", 79 } }))
                     && !spaced.applyAppearance(
-                            kobalt::appearance::Patch({ { "word_spacing", 101 } })),
+                            kobalt::appearance::Patch({ { "word_spacing", 121 } })),
             "Invalid word spacing was accepted");
     EngineDocument invalidSpacing(kobalt::test::readerFonts());
     open(invalidSpacing, spacingProse, {},

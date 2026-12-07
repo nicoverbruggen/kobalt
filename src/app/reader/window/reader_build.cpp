@@ -1972,13 +1972,13 @@ void Reader::connectSettingsPage(SettingsPage section)
         hideNonlinearOption.bind(settings->hideNonlinearOption);
         inpageFootnotesOption.bind(settings->inpageFootnotesOption);
         connect(settings->wordSpacingButton, &QPushButton::clicked, this, [this, settings] {
-            settings->showAdvancedTextChoices(
-                    SettingsPanel::AdvancedText::WordSpacing,
-                    stylingChoice(int(SettingsPanel::AdvancedText::WordSpacing)),
-                    [this](int index) {
-                        settingsWordSpacing = 80 + index * 20;
-                        showAdvancedText(int(SettingsPanel::AdvancedText::WordSpacing));
-                    });
+            settings->showAdvancedTextChoices(SettingsPanel::AdvancedText::WordSpacing,
+                                              settingsWordSpacing, [this](int percent) {
+                                                  if (settingsWordSpacing == percent)
+                                                      return;
+                                                  settingsWordSpacing = percent;
+                                                  showAdvancedText();
+                                              });
         });
         connect(settings->beautifierButton, &QPushButton::clicked, this, [this, settings] {
             settings->showBeautifier(settingsBeautifier, [this](QJsonObject value) {

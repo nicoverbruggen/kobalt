@@ -1929,12 +1929,7 @@
 "settings.word_spacing" = "Word spacing";
 "settings.word_spacing_summary" = "Adjust spacing between words.";
 "settings.word_spacing_description" = "Change space width relative to the font’s normal spacing. This can change line breaks and page count. Justified lines may still stretch spaces. Applies to all books.";
-"settings.word_spacing_narrow" = "Narrow";
-"settings.word_spacing_normal" = "Normal";
-"settings.word_spacing_wide" = "Wide";
-"settings.word_spacing_narrow_description" = "Use %1 of the normal space width.";
-"settings.word_spacing_normal_description" = "Keep the font’s normal space width (%1).";
-"settings.word_spacing_wide_description" = "Use %1 of the normal space width.";
+"settings.space_width" = "Space width";
 "settings.close" = "Close settings";
 "settings.title" = "Settings";
 "common.more_next_page" = "More on the next page";

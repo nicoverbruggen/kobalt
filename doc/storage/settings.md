@@ -58,7 +58,7 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 | `default_font_face` | font name | `Libron` | The reading font for books without their own choice. |
 | `serif_font_face`, `sans_font_face`, `monospace_font_face` | font name | empty | Fallbacks for the generic CSS families. Empty keeps the bundled default. |
 | `page_margins` | object | none | `margin_pixels`, `top_margin_pixels` and `bottom_margin_pixels` in 300 PPI pixels, `0` to `120`. The same physical margins apply at every density. |
-| `word_spacing` | `80`, `100`, `120` | `100` | Space width as a percentage of the font's normal space. |
+| `word_spacing` | integer `80`–`120` | `100` | Space width as a percentage of the font's normal space. |
 | `justification_tracking` | `0`, `5`, `15` | `0` | Extra letter spacing allowed in justified text: Normal, Subtle or More. |
 | `widows_orphans` | `publisher`, `avoid`, `allow` | `publisher` | Whether single paragraph lines may sit at a page edge. |
 | `bold_reading` | `off`, `bold` | `off` | Bold Mode. The retired `bionic_reading` key is copied here when `bold_reading` is missing. |

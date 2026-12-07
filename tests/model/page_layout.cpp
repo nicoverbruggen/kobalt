@@ -438,6 +438,9 @@ void tallTableBreaks()
     for (int i = 0; i < 13; ++i)
         lines += "<p>Verse " + QByteArray::number(i) + "</p>";
     const auto table = "<table><tr><td>" + lines + "</td></tr></table>";
+    QByteArray linked;
+    for (int i = 0; i < 13; ++i)
+        linked += "<p>Verse <a href='#n'>" + QByteArray::number(i) + "</a></p>";
 
     struct Fixture
     {
@@ -451,7 +454,10 @@ void tallTableBreaks()
         { "wrapped-table", "<div>" + table + "</div>", "div{display:inline-block}" },
         { "two-columns", "<table><tr><td>" + lines + "</td><td>" + lines + "</td></tr></table>",
           "" },
-        { "short-cell", "<table><tr><td>" + lines + "</td><td>Header</td></tr></table>", "" }
+        { "short-cell", "<table><tr><td>" + lines + "</td><td>Header</td></tr></table>", "" },
+        // Without page notes, links must not keep the row from breaking between lines.
+        { "linked-columns",
+          "<table><tr><td>s.1</td><td>" + linked + "</td></tr></table><p id='n'>Note</p>", "" }
     };
     for (const auto &fixture : fixtures) {
         kobalt::EngineDocument whole(kobalt::test::readerFonts());

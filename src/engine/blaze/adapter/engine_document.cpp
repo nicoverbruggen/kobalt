@@ -1206,6 +1206,10 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     // Non-linear content, such as footnote asides and linear="no" spine items,
     // gets its own pages so that page turns can skip it.
     properties->setInt(PROP_NONLINEAR_PAGEBREAK, 1);
+    // CREngine collects footnote links only to place notes on the page. Without
+    // page notes the links would also keep table rows taller than a page from
+    // breaking between lines, and the page break would cut through a line.
+    properties->setBool(PROP_FOOTNOTES, inpageFootnotes_);
     // Loading the dictionaries forces algorithmic hyphenation and ignores lang
     // attributes. Use each language's rules instead. Hyphenation itself stays
     // under the CSS hyphens property.
@@ -1737,6 +1741,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
                            reduceChapterSpacing_ ? DEF_RENDER_BLOCK_RENDERING_FLAGS
                                                  : DEF_RENDER_BLOCK_RENDERING_FLAGS
                                            & ~BLOCK_RENDERING_DISCARD_FORCED_BREAK_MARGINS);
+        properties->setBool(PROP_FOOTNOTES, inpageFootnotes_);
         engine_->propsApply(properties);
         engine_->requestRender();
         applyPublisherFontFallbacks();

@@ -97,6 +97,7 @@ System starts with System Integration, which contains Open books automatically i
     - Choosing a custom font adds another 20 percent to the automatic line height at every size, including its preview. Wider spacing from the source is preserved. Changes apply across books when Settings closes.
     - The selected word in the dictionary header keeps the book font.
 - About: version, such as **v1.0** (beta 11), followed by the Qt major version and platform on a smaller line, the short commit of the sources, with `*` when they had uncommitted changes, acknowledgments and an author credit.
+  - The platform line uses Kindle and PocketBook for their dedicated builds.
 
 ## Settings dialogs and formatting
 

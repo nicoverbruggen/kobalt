@@ -2,12 +2,14 @@
 #include "dictionary.h"
 #include "assets/assets.h"
 #include "assets/bundled_fonts.h"
+#include "app/about/about_page.h"
 #include "ui/style/fonts.h"
 #include "ui/style/scale.h"
 #include "app/reader/views/reading_page.h"
 #include "reading/reading_density.h"
 #include "reading/header_footer.h"
 #include "support/diagnostics.h"
+#include "support/strings.h"
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
 #  include "captures.h"
 #  include "input_checks.h"
@@ -21,6 +23,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QWindow>
 #include <QScreen>
 #include <QSocketNotifier>
@@ -246,6 +249,16 @@ int main(int argc, char **argv)
                                QFileInfo(parser.value("screenshots")).absoluteFilePath());
 #endif
     if (smoke) {
+        const AboutPage about;
+        const auto *platform = about.findChild<QLabel *>("aboutPlatform");
+        const auto expected =
+                strings::get("about.platform").arg(QT_VERSION >> 16).arg(QStringLiteral("Kindle"));
+        if (!platform || platform->text() != expected) {
+            qCritical() << "Kindle About platform label is incorrect:"
+                        << (platform ? platform->text() : QString());
+            return 1;
+        }
+
         // Exercise the real standalone controller and its saved checkpoint.
         // The outer timeout closes through the same draining path as Exit.
         struct SmokeState

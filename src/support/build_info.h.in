@@ -4,3 +4,6 @@ constexpr auto kobaltBuildNumber = "@KOBALT_BUILD_NUMBER@";
 constexpr auto kobaltCommit = "@KOBALT_COMMIT@";
 // Whether the sources had uncommitted changes.
 #cmakedefine01 KOBALT_COMMIT_MODIFIED
+// Standalone e-reader targets also define the Qt OS as Linux.
+#cmakedefine KOBALT_KINDLE
+#cmakedefine KOBALT_POCKETBOOK

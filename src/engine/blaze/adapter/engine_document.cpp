@@ -132,6 +132,19 @@ private:
         return callback->GetTargetSize(width, height);
     }
 
+    // Rows that arrive at the drawn size, from a reduced decode or from kept
+    // decoded pixels, are inverted at that size.
+    bool GetRasterTargetSize(int &width, int &height) const override
+    {
+        return callback->GetRasterTargetSize(width, height);
+    }
+
+    void OnStartRasterDecode(LVImageSource *, int width, int height) override
+    {
+        row.resize(width);
+        callback->OnStartRasterDecode(this, width, height);
+    }
+
     void OnStartDecode(LVImageSource *) override { callback->OnStartDecode(this); }
 
     bool OnLineDecoded(LVImageSource *, int y, lUInt32 *pixels) override
@@ -242,7 +255,7 @@ public:
     void OnTableDrawn() override { hasTable = true; }
 
     // The source of deferred images, to tell a placeholder from the picture.
-    void setResources(const ResourceCache *source) { resources = source; }
+    void setResources(ResourceCache *source) { resources = source; }
 
     bool hasTable = false;
     int visibleImages = 0;
@@ -303,14 +316,29 @@ public:
             }
         }
         bool invertIllustration = false;
+        bool skipKeptPixels = false;
         if (dark && inversion && !equationImage(image)) {
             const auto node = reinterpret_cast<quintptr>(image->GetSourceNode());
             // Vector details can appear at a larger size. Do not reuse a smaller raster verdict.
             const auto key = std::make_tuple(node, image->IsScalable() ? width : 0,
                                              image->IsScalable() ? height : 0);
+            // A raster image keeps its verdict by name too, so a new layout
+            // of the book knows it without decoding the image again.
+            const auto *sourceNode = image->GetSourceNode();
+            const QString name = resources && sourceNode && !image->IsScalable()
+                    ? QString::fromUtf8(
+                              UnicodeToUtf8(
+                                      const_cast<ldomNode *>(sourceNode)->getObjectImageRefName())
+                                      .c_str())
+                    : QString();
             auto found = inversion->constFind(key);
+            const int kept = name.isEmpty() ? -1 : resources->inversionVerdict(name);
             if (node && found != inversion->constEnd()) {
                 invertIllustration = found.value();
+            } else if (kept >= 0) {
+                invertIllustration = kept > 0;
+                if (node)
+                    inversion->insert(key, invertIllustration);
             } else {
                 const quint64 unready = resources ? resources->unreadyImageRequests() : 0;
                 IllustrationProbe probe(image->IsScalable() ? width : image->GetWidth(),
@@ -321,13 +349,32 @@ public:
                 // The verdict of a loaded image holds for as long as its
                 // node does. A placeholder or a failed image says nothing
                 // about the picture, so its verdict is made again.
-                if (node && probe.decoded
-                    && (!resources || resources->unreadyImageRequests() == unready))
+                const bool loaded = !resources || resources->unreadyImageRequests() == unready;
+                if (node && probe.decoded && loaded)
                     inversion->insert(key, invertIllustration);
+                if (!name.isEmpty() && probe.decoded && loaded)
+                    resources->keepInversionVerdict(name, invertIllustration);
+                // Without a verdict, kept pixels would show the picture
+                // uninverted until it loads. Show the placeholder instead.
+                skipKeptPixels = resources && !loaded;
             }
         }
         if (dark && (equationImage(image) || invertIllustration))
             image = LVImageSourceRef(new EquationImage(image));
+
+        struct KeptPixelsPause
+        {
+            ResourceCache *resources;
+
+            ~KeptPixelsPause()
+            {
+                if (resources)
+                    resources->setKeptPixelsPaused(false);
+            }
+        } keptPixelsPause{ skipKeptPixels ? resources : nullptr };
+
+        if (skipKeptPixels)
+            resources->setKeptPixelsPaused(true);
         // Composite images in the final page colors. CREngine's invert-images
         // option instead blends transparency against a white background.
         if (dark)
@@ -346,7 +393,7 @@ private:
     bool dark;
     bool normalizeTextColors;
     QMap<std::tuple<quintptr, int, int>, bool> *inversion;
-    const ResourceCache *resources = nullptr;
+    ResourceCache *resources = nullptr;
 };
 
 QVector<QRect> colorTileRegions(const QVector<uchar> &tiles, int columns, int rows,
@@ -507,6 +554,27 @@ bool wholeBookFitsBudget(qint64 spineBytes, const WholeBookMemoryBudget &budget)
     if (budget.maxSpineBytes < 0)
         return true;
     return budget.maxSpineBytes > 0 && spineBytes <= budget.maxSpineBytes;
+}
+
+bool wholeBookFitsMemory(qint64 spineBytes, ResourceCache *resources, WholeBookMemoryBudget *budget)
+{
+    const auto memory = currentMemorySample();
+    *budget = wholeBookMemoryBudget(memory.totalKib, memory.availableKib);
+    if (wholeBookFitsBudget(spineBytes, *budget))
+        return true;
+    // Decoded images give way to the whole book: their memory counts as
+    // free, and as much of it is freed as the book needs.
+    const qint64 heldKib = resources ? resources->decodedBytes() / 1024 : 0;
+    if (heldKib <= 0 || memory.availableKib < 0)
+        return false;
+    const auto freed = wholeBookMemoryBudget(memory.totalKib, memory.availableKib + heldKib);
+    if (!wholeBookFitsBudget(spineBytes, freed))
+        return false;
+    const qint64 neededKib =
+            (spineBytes * 5 + 1023) / 1024 + budget->minAvailableKib - memory.availableKib;
+    resources->purgeDecoded(qMax(qint64(1), neededKib) * 1024);
+    *budget = freed;
+    return true;
 }
 
 bool wholeBookMemoryExceeded(const WholeBookMemoryBudget &budget, const MemorySample &sample,
@@ -2102,6 +2170,12 @@ void EngineDocument::releaseImages()
         imageReleases_ = source_->resources->imageReleases();
         imageInversion_.clear();
     }
+    // The whole book that is prepared or kept for another page size reads
+    // the book through resources of its own.
+    for (const auto *kept : { full_.get(), resized_.get() })
+        if (kept && kept->source_ && kept->source_->resources
+            && (!source_ || kept->source_->resources != source_->resources))
+            kept->source_->resources->clearDecoded();
 }
 
 bool EngineDocument::refreshImages()
@@ -2228,7 +2302,7 @@ QImage EngineDocument::image(int pageNumber)
     if (result.isNull())
         return {};
     PageDrawBuffer buffer(result, darkMode_, true, normalizeTextColors_, &imageInversion_);
-    const auto *resources = source_ ? source_->resources.get() : nullptr;
+    auto *resources = source_ ? source_->resources.get() : nullptr;
     buffer.setResources(resources);
     const quint64 unready = resources ? resources->unreadyImageRequests() : 0;
     if (columns_ == 1) {

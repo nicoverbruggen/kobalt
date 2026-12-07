@@ -263,6 +263,10 @@ public:
     // The idle book keeps its active layout, not images or an alternate layout.
     virtual void releaseImages() = 0;
 
+    // The images on the pages of these positions, such as bookmarks, are the
+    // last decoded images to be dropped when memory is short.
+    virtual void keepImagesAt(const QStringList &positions) { Q_UNUSED(positions); }
+
     // Destroys the documents that a page turn or a change of appearance
     // replaced. Their teardown can write the parsed-book cache, so it waits
     // for idle time instead of holding up the turn.

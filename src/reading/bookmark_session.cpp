@@ -124,6 +124,16 @@ int BookmarkSession::pageOf(const QString &position) const
     return -1;
 }
 
+// The images of bookmarked pages are the last decoded images to go. The
+// engine finds them again after each layout change and each edit.
+void BookmarkSession::preferBookmarkedImages()
+{
+    QStringList positions;
+    for (const auto &bookmark : store->bookmarks())
+        positions << bookmark.position;
+    session.keepImagesAt(positions);
+}
+
 bool BookmarkSession::sync()
 {
     if (!store || loadFailed_ || session.busy() || session.pages() <= 0)
@@ -135,6 +145,7 @@ bool BookmarkSession::sync()
     // There are no source positions to resolve. Queueing a lookup here leaves
     // the first tap after opening or reflow temporarily unable to add a mark.
     if (store->bookmarks().isEmpty()) {
+        preferBookmarkedImages();
         ++lookupRequest_;
         lookup_.clear();
         layout_ = key;
@@ -151,6 +162,7 @@ bool BookmarkSession::sync()
     QStringList positions;
     for (const auto &bookmark : store->bookmarks())
         positions << bookmark.position;
+    preferBookmarkedImages();
     QPointer<BookmarkSession> guard(this);
     session.bookmarkLocations(
             positions,
@@ -312,6 +324,7 @@ bool BookmarkSession::save(QVector<Bookmark> bookmarks, QVector<int> pages, cons
         for (int i = 0; i < previous.size(); ++i)
             restore.insert(previous[i].position, pages_[i]);
     store->setBookmarks(bookmarks);
+    preferBookmarkedImages();
     ++generation;
     pages_ = std::move(pages);
     // Retain old display labels for a failed-save rollback, with a bound
@@ -391,6 +404,7 @@ void BookmarkSession::finishSave(quint64 id, bool ok, const QString &error, quin
         }
     }
     store->setBookmarks(saved);
+    preferBookmarkedImages();
     ++generation;
     if (pages.size() == saved.size()) {
         pages_ = std::move(pages);

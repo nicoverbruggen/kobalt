@@ -1371,6 +1371,16 @@ void ReaderSession::setPublisherPageNumbers(bool enabled)
         request();
 }
 
+void ReaderSession::keepImagesAt(QStringList positions)
+{
+    const auto lease = lease_;
+    qt::invoke(engineWorker(), [engine = engine_, lease, positions] {
+        EngineJob activity;
+        if (engine && lease && !lease->revoked())
+            engine->keepImagesAt(positions);
+    });
+}
+
 // Return history stores source positions. Their print labels survive a reflow,
 // including one queued by the same settings change that enabled them.
 void ReaderSession::printedPageLabels(QStringList positions,

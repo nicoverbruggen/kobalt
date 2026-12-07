@@ -3,9 +3,11 @@
 #include <QMap>
 #include <QStringList>
 #include <QSize>
+#include <QHash>
 #include <QSet>
 #include <atomic>
 #include <functional>
+#include <limits>
 #include <list>
 #include <map>
 #include <memory>
@@ -67,7 +69,72 @@ public:
     bool loadNextImage();
     bool loadImage(const QString &name);
     // Keep dimensions and integrity checks, but no encoded resource bytes.
+    // Also drops the decoded images.
     void releaseBytes();
+
+    // Pixels of an image as it was last drawn: scaled to the drawn size, in
+    // the engine's 32-bit format, with alpha. A page that leaves the page
+    // cache draws its images again from here instead of decoding them.
+    using DecodedPixels = std::shared_ptr<const std::vector<quint32>>;
+    // No fixed limit: the device's free memory decides (setDecodedMemoryLimit).
+    static constexpr qint64 defaultDecodedBudgetBytes = std::numeric_limits<qint64>::max();
+    // 0 keeps no decoded images. A smaller budget drops images at once.
+    void setDecodedBudget(qint64 bytes);
+
+    bool keepsDecodedImages() const { return decodedBudget_ > 0; }
+
+    // What the device's free memory allows now, below the budget. Negative
+    // means no limit.
+    void setDecodedMemoryLimit(qint64 bytes);
+
+    qint64 decodedBytes() const { return decodedBytes_; }
+
+    // Drops the decoded images and their inversion verdicts, and keeps the
+    // rest, as for a layout that is kept but not shown.
+    void clearDecoded();
+    // Drops decoded images in eviction order until `bytes` are free, or all
+    // of them for a negative value. Returns the bytes freed.
+    qint64 purgeDecoded(qint64 bytes);
+
+    // While one lives, draws use decoded images but keep no new ones, as
+    // while a whole-book build needs the memory.
+    class GrowthPause
+    {
+    public:
+        explicit GrowthPause(const ResourceCache &cache) : pauses(cache.growthPauses_)
+        {
+            ++*pauses;
+        }
+
+        ~GrowthPause() { --*pauses; }
+
+        GrowthPause(const GrowthPause &) = delete;
+        GrowthPause &operator=(const GrowthPause &) = delete;
+
+    private:
+        std::shared_ptr<std::atomic_int> pauses;
+    };
+
+    // While paused, draws neither use nor keep decoded images.
+    void setKeptPixelsPaused(bool paused) { keptPixelsPaused_ = paused; }
+
+    bool keptPixelsPaused() const { return keptPixelsPaused_; }
+
+    // Whether the dark theme inverts an image, as its first draw found: 1
+    // or 0, or -1 when unknown. Kept with the decoded images.
+    int inversionVerdict(const QString &name) const;
+    void keepInversionVerdict(const QString &name, bool invert);
+    // Images on bookmarked pages. They are dropped last.
+    void setPreferredDecodedImages(QSet<QString> names);
+
+    const QSet<QString> &preferredDecodedImages() const { return preferredDecoded_; }
+
+    DecodedPixels decodedImage(const QString &name, QSize size);
+    void keepDecodedImage(const QString &name, QSize size, DecodedPixels pixels);
+    // Keeps the decoded images of another cache of the same publication, as
+    // when a new layout of the book takes over, and shares its build pause.
+    // The pixels are shared until the old layout is retired and clears them.
+    void keepDecodedImages(const ResourceCache &other);
 
     quint64 imageRevision() const { return imageRevision_; }
 
@@ -122,6 +189,29 @@ private:
     QString error_;
     Failure failure_ = Failure::None;
     QSet<QString> failedImages_;
+
+    struct Decoded
+    {
+        QString name;
+        QSize size;
+        DecodedPixels pixels;
+    };
+
+    // Most recently drawn first.
+    std::list<Decoded> decoded_;
+    qint64 decodedBudget_ = defaultDecodedBudgetBytes;
+    qint64 decodedMemoryLimit_ = -1;
+    bool keptPixelsPaused_ = false;
+    // Shared with the caches that take over this one's decoded images, so
+    // a new layout made during a build is paused too.
+    std::shared_ptr<std::atomic_int> growthPauses_ = std::make_shared<std::atomic_int>(0);
+    QHash<QString, bool> inversionVerdicts_;
+    QSet<QString> preferredDecoded_;
+    qint64 decodedLimit() const;
+    std::list<Decoded>::iterator decodedVictim(const QString &incoming);
+    qint64 decodedBytes_ = 0, decodedHits_ = 0, decodedMisses_ = 0;
+    void trimDecoded(qint64 room, const QString &incoming = {});
+    void storeDecoded(const QString &name, QSize size, DecodedPixels pixels, bool growth = true);
     QString imageError_;
     qint64 loadNs_ = 0;
     qint64 allocated_ = 0, peak_ = 0, transferred_ = 0, loads_ = 0, evictions_ = 0;

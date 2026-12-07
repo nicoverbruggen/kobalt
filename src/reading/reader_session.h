@@ -478,6 +478,9 @@ public:
     int firstMainPage() const;
     int lastMainPage() const;
     void setPublisherPageNumbers(bool enabled);
+    // Tells the engine, without waiting, which positions' images to keep
+    // decoded longest, such as the bookmarks.
+    void keepImagesAt(QStringList positions);
     void printedPageLabels(QStringList positions,
                            std::function<void(QHash<QString, QString>)> finished);
     QString navigationPrintedPage(int index, bool chapter);

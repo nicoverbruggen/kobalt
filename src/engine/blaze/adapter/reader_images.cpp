@@ -8,6 +8,77 @@
 #include <QCryptographicHash>
 
 namespace kobalt {
+QSet<QString> EngineDocument::imagesOnPages(const QVector<int> &pages)
+{
+    QSet<QString> names;
+    if (!engine_ || !engine_->getDocument())
+        return names;
+
+    class Images : public ldomNodeCallback
+    {
+    public:
+        explicit Images(QSet<QString> &names) : names(names) { }
+
+        bool onElement(ldomXPointerEx *pointer) override
+        {
+            auto *node = pointer->getNode();
+            if (node && (node->isNodeName("img") || node->isNodeName("image"))) {
+                const auto name = node->getObjectImageRefName();
+                if (!name.empty())
+                    names.insert(QString::fromUtf8(UnicodeToUtf8(name).c_str()));
+            }
+            return true;
+        }
+
+        void onText(ldomXRange *) override { }
+
+    private:
+        QSet<QString> &names;
+    } collect(names);
+
+    auto *doc = engine_->getDocument();
+    const auto *list = engine_->getPageList();
+    QVector<int> columns;
+    for (const int screen : pages) {
+        const int first = engine_->firstColumn(screen);
+        for (int column = 0; first >= 0 && column < engine_->columnCount(screen); ++column)
+            columns.append(first + column);
+    }
+    for (const int column : columns) {
+        if (!list || column < 0 || column >= list->length())
+            continue;
+        const auto &info = *list->get(column);
+        ldomXPointerEx start(
+                doc->createXPointer(lvPoint(0, info.start), PT_DIR_SCAN_FORWARD_LOGICAL_FIRST));
+        ldomXPointerEx end(
+                doc->createXPointer(lvPoint(engine_->columnWidth(), info.start + info.height - 1),
+                                    PT_DIR_SCAN_BACKWARD_LOGICAL_LAST));
+        if (start.isNull() || end.isNull())
+            continue;
+        if (end.isText())
+            end.setOffset(end.getNode()->getText().length());
+        // An image that fills the page is where the range starts.
+        if (!start.isText())
+            collect.onElement(&start);
+        ldomXRange range(start, end);
+        range.forEach(&collect);
+    }
+    return names;
+}
+
+void EngineDocument::keepImagesAt(const QStringList &positions)
+{
+    if (!source_ || !source_->resources)
+        return;
+    const auto pages = positions.isEmpty() ? QVector<int>() : pagesOf(positions);
+    auto names = imagesOnPages(pages);
+    // A bookmark outside the loaded chapters has no page here. Its images
+    // stay preferred from an earlier answer.
+    if (pages.size() != positions.size() || pages.contains(-1))
+        names += source_->resources->preferredDecodedImages();
+    source_->resources->setPreferredDecodedImages(std::move(names));
+}
+
 QImage EngineDocument::imageAt(QPoint point, const QString &resource)
 {
     if (!engine_ || (resource.isEmpty() && !QRect(QPoint(), size_).contains(point)))

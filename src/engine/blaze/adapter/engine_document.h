@@ -327,6 +327,10 @@ public:
     bool loadNextImage() override;
     // The idle book keeps its active layout, not images or an alternate layout.
     void releaseImages() override;
+    void keepImagesAt(const QStringList &positions) override;
+    // The resource names of the images on these screens of this document, as
+    // pagesOf() numbers them: every column of a two-column screen.
+    QSet<QString> imagesOnPages(const QVector<int> &pages);
     void releaseRetired() override;
 
     // Compares the cached images of two pages ahead of a turn between them.
@@ -600,6 +604,9 @@ private:
     void retire(std::unique_ptr<EngineDocument> old);
     QString fullKey_, fullFailed_;
     bool fullMemoryLimited_ = false;
+    // The layout whose build ran out of memory once, and got another try
+    // after its decoded images were dropped.
+    QString memoryRetried_;
     // Set while setChapterMode() applies an edit to the chapters because the
     // whole book does not fit in memory.
     bool wholeBookDeclined_ = false;
@@ -968,6 +975,11 @@ struct WholeBookMemoryBudget
 
 WholeBookMemoryBudget wholeBookMemoryBudget(qint64 totalKib, qint64 availableKib);
 bool wholeBookFitsBudget(qint64 spineBytes, const WholeBookMemoryBudget &budget);
+// wholeBookFitsBudget() with the device's memory now, where the decoded
+// images of `resources` count as free. Purges as many of them as the book
+// needs when it fits only that way.
+bool wholeBookFitsMemory(qint64 spineBytes, ResourceCache *resources,
+                         WholeBookMemoryBudget *budget);
 bool wholeBookMemoryExceeded(const WholeBookMemoryBudget &budget, const MemorySample &sample,
                              qint64 startRssKib);
 qint64 uncompressedMarkupBytes(const QMap<QString, qint64> &sizes);

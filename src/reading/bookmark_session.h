@@ -133,6 +133,7 @@ public:
 private:
     void merge();
     bool save(QVector<Bookmark> bookmarks, QVector<int> pages, const char *reason);
+    void preferBookmarkedImages();
     // `before` is the error count when the save was posted.
     void finishSave(quint64 save, bool ok, const QString &error, quint64 before,
                     const QVector<Bookmark> &bookmarks, const char *reason);

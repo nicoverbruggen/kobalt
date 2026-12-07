@@ -21,6 +21,7 @@
 #include <atomic>
 #include <lvdocview.h>
 #include <lvrend.h>
+#include "../crengine/qimagescale/qimagescale_p.h"
 #include <QElapsedTimer>
 #include <QDir>
 #include <QWaitCondition>
@@ -174,6 +175,104 @@ private:
     }
 };
 
+// Decodes an image into the rows that the smooth draw path would scale it
+// to. The branches match LVImageScaledDrawCallback::OnEndDecode(): the row
+// scaler for a taller source, the rows as they are at the drawn size, and
+// qSmoothScaleImage() otherwise. A later draw that gets these rows at the
+// drawn size takes the path for an image that needs no scaling, so it draws
+// the same pixels.
+class ScaledCapture : public LVImageDecoderCallback
+{
+public:
+    ScaledCapture(int width, int height) : width(width), height(height) { }
+
+    void OnStartDecode(LVImageSource *image) override
+    {
+        sourceWidth = image->GetWidth();
+        sourceHeight = image->GetHeight();
+    }
+
+    void OnStartRasterDecode(LVImageSource *, int w, int h) override
+    {
+        sourceWidth = w;
+        sourceHeight = h;
+        if (h > height && height > 1 && w >= width)
+            rowScaler.reset(new CRe::SmoothRowScaler(w, h, width, height));
+    }
+
+    bool OnLineDecoded(LVImageSource *, int y, lUInt32 *__restrict data) override
+    {
+        if (rowScaler) {
+            rowScaler->addRow(y, data);
+            return true;
+        }
+        if (sourceWidth <= 0 || sourceHeight <= 0 || y < 0 || y >= sourceHeight)
+            return false;
+        if (rows.empty())
+            rows.resize(size_t(sourceWidth) * sourceHeight);
+        memcpy(rows.data() + size_t(y) * sourceWidth, data, size_t(sourceWidth) * 4);
+        return true;
+    }
+
+    void OnEndDecode(LVImageSource *, bool errors) override { failedDecode = errors; }
+
+    bool GetTargetSize(int &w, int &h) const override
+    {
+        w = width;
+        h = height;
+        return true;
+    }
+
+    bool GetRasterTargetSize(int &w, int &h) const override { return GetTargetSize(w, h); }
+
+    bool failed() const { return failedDecode; }
+
+    // The rows at the drawn size, or nothing when the decode failed.
+    ResourceCache::DecodedPixels take()
+    {
+        if (failedDecode)
+            return {};
+        const size_t count = size_t(width) * height;
+        if (rowScaler) {
+            const auto *result = rowScaler->result();
+            return result ? std::make_shared<const std::vector<quint32>>(result, result + count)
+                          : ResourceCache::DecodedPixels();
+        }
+        if (rows.empty())
+            return {};
+        if (sourceWidth == width && sourceHeight == height)
+            return std::make_shared<const std::vector<quint32>>(std::move(rows));
+        std::unique_ptr<lUInt8, decltype(&free)> scaled(
+                CRe::qSmoothScaleImage(reinterpret_cast<const lUInt8 *>(rows.data()), sourceWidth,
+                                       sourceHeight, false, width, height),
+                &free);
+        if (!scaled)
+            return {};
+        const auto *first = reinterpret_cast<const quint32 *>(scaled.get());
+        return std::make_shared<const std::vector<quint32>>(first, first + count);
+    }
+
+private:
+    int width, height;
+    int sourceWidth = 0, sourceHeight = 0;
+    bool failedDecode = true;
+    std::unique_ptr<CRe::SmoothRowScaler> rowScaler;
+    std::vector<quint32> rows;
+};
+
+// Decoded images may take a quarter of the memory that the device can spare
+// above the reserve of a whole-book build, their own bytes counted as spare.
+qint64 decodedMemoryLimit(const ResourceCache &resources)
+{
+    const auto memory = currentMemorySample();
+    const auto reserve = wholeBookMemoryBudget(memory.totalKib, memory.availableKib);
+    // A desktop without /proc/meminfo keeps a fixed amount.
+    if (reserve.minAvailableKib < 0 || memory.availableKib < 0)
+        return 24 * 1024 * 1024;
+    const qint64 spareBytes = (memory.availableKib - reserve.minAvailableKib) * 1024;
+    return qMax(qint64(0), (resources.decodedBytes() + spareBytes) / 4);
+}
+
 class DeferredImage : public LVImageSource
 {
 public:
@@ -201,6 +300,15 @@ public:
         // the pixels, so images on unread pages remain deferred.
         if (!callback)
             return true;
+        // A draw that scales smoothly to a known size can use the pixels of
+        // an earlier draw at that size, also before the bytes load again.
+        int width = 0, height = 0;
+        const bool cacheable = resources->keepsDecodedImages() && !resources->keptPixelsPaused()
+                && callback->GetRasterTargetSize(width, height) && width > 0 && height > 0;
+        if (cacheable) {
+            if (auto pixels = resources->decodedImage(name, QSize(width, height)))
+                return replay(*pixels, width, height, callback);
+        }
         if (resources->imageReady(name)) {
             const auto length = resources->size(name);
             if (length < 0)
@@ -211,13 +319,33 @@ public:
                 || image->GetHeight() != size.height())
                 return LVCreateDummyImageSource(node, size.width(), size.height())
                         ->Decode(callback);
+            if (cacheable) {
+                ResourceCache::DecodedPixels pixels;
+                bool failed = false;
+                {
+                    // The capture's buffers go before the replay makes its own.
+                    ScaledCapture capture(width, height);
+                    const bool decoded = image->Decode(&capture);
+                    pixels = decoded ? capture.take() : ResourceCache::DecodedPixels();
+                    failed = !decoded || capture.failed();
+                }
+                if (pixels) {
+                    resources->setDecodedMemoryLimit(decodedMemoryLimit(*resources));
+                    resources->keepDecodedImage(name, QSize(width, height), pixels);
+                    return replay(*pixels, width, height, callback);
+                }
+                // A draw of an image that failed to decode shows nothing.
+                // Decoding it again would show nothing either.
+                if (failed)
+                    return false;
+            }
             return image->Decode(callback);
         }
         // A neutral rectangle stands in for the image. A flat colour is the
         // same at every size, so a painter that takes reduced rows gets them
         // at the size it draws. Rows of the source size would make its
         // scaler hold a bitmap as large as the decoded image.
-        int width = 0, height = 0;
+        width = height = 0;
         if (!callback->GetRasterTargetSize(width, height) || width <= 0 || height <= 0
             || width > size.width() || height > size.height()) {
             width = size.width();
@@ -232,6 +360,25 @@ public:
     }
 
 private:
+    // Hands the callback rows at the drawn size, as a decoder that scaled
+    // while decoding would.
+    bool replay(const std::vector<quint32> &pixels, int width, int height,
+                LVImageDecoderCallback *callback)
+    {
+        callback->OnStartRasterDecode(this, width, height);
+        std::vector<lUInt32> row(width);
+        for (int y = 0; y < height; ++y) {
+            // The callback may change the row it gets.
+            memcpy(row.data(), pixels.data() + size_t(y) * width, size_t(width) * 4);
+            if (!callback->OnLineDecoded(this, y, row.data())) {
+                callback->OnEndDecode(this, true);
+                return false;
+            }
+        }
+        callback->OnEndDecode(this, false);
+        return true;
+    }
+
     std::shared_ptr<ResourceCache> resources;
     QString name;
     QSize size;
@@ -1116,12 +1263,21 @@ bool EngineDocument::adoptLayout(EngineDocument &next, const std::function<bool(
     auto old = std::make_unique<EngineDocument>(fonts_);
     *old = std::move(*this);
     *this = std::move(next);
+    // The new layout kept the decoded images of the old one. Only now that
+    // it is shown does the old one let go, so a purge frees their memory.
+    if (old->source_ && old->source_->resources && source_
+        && old->source_->resources != source_->resources)
+        old->source_->resources->clearDecoded();
     retire(std::move(old));
     return true;
 }
 
 void EngineDocument::carryTextKnowledge(EngineDocument &next) const
 {
+    // A new layout of the book reads it through new resources. The images
+    // that this layout decoded are drawn the same way there.
+    if (source_ && next.source_ && source_->resources && next.source_->resources)
+        next.source_->resources->keepDecodedImages(*source_->resources);
     if (!source_ || !next.source_ || source_ == next.source_ || spineItemCount_ <= 0
         || next.spineItemCount_ != spineItemCount_)
         return;
@@ -1264,9 +1420,8 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
         qint64 totalSpineBytes = 0;
         for (const qint64 bytes : spineBytes())
             totalSpineBytes += bytes;
-        const auto memory = currentMemorySample();
-        const auto budget = wholeBookMemoryBudget(memory.totalKib, memory.availableKib);
-        if (!wholeBookFitsBudget(totalSpineBytes, budget)) {
+        WholeBookMemoryBudget budget;
+        if (!wholeBookFitsMemory(totalSpineBytes, source_->resources.get(), &budget)) {
             diagnostic("whole-book-failed",
                        { { "step", "switch" },
                          { "reason", QStringLiteral("memory-limit") },
@@ -1357,6 +1512,9 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
         resized_ = std::move(retired_.back());
         retired_.pop_back();
         resized_->cache_.clear();
+        if (resized_->source_ && resized_->source_->resources
+            && resized_->source_->resources != source_->resources)
+            resized_->source_->resources->clearDecoded();
         resized_->spareImage_ = {};
         resized_->damage_.clear();
         resizedKey_ = fullDocumentKey(settingsState());
@@ -1785,6 +1943,7 @@ struct EngineDocument::FullBuild
     int parks = 0;
     QThread *thread = nullptr;
     QString failure;
+    std::unique_ptr<ResourceCache::GrowthPause> growthPause;
 
     // Kobo's Qt 5.2 leaves a default QElapsedTimer uninitialized, and
     // isValid() could then skip the first memory check.
@@ -2085,9 +2244,8 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
             qint64 totalSpineBytes = 0;
             for (const qint64 bytes : spineBytes())
                 totalSpineBytes += bytes;
-            const auto memory = currentMemorySample();
-            const auto budget = wholeBookMemoryBudget(memory.totalKib, memory.availableKib);
-            if (!wholeBookFitsBudget(totalSpineBytes, budget)) {
+            WholeBookMemoryBudget budget;
+            if (!wholeBookFitsMemory(totalSpineBytes, source_->resources.get(), &budget)) {
                 fullFailed_ = key;
                 fullMemoryLimited_ = true;
                 diagnostic("whole-book-failed",
@@ -2118,6 +2276,9 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
             build->startRssKib = memory.rssKib;
             build->sampleEveryCheck = hasCustomMemorySampleProvider();
         }
+        // The pages read meanwhile keep no new decoded images.
+        if (source_->resources)
+            build->growthPause.reset(new ResourceCache::GrowthPause(*source_->resources));
         // A new appearance tries again after a failed build.
         fullFailed_.clear();
         fullMemoryLimited_ = false;
@@ -2254,6 +2415,18 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
     // builds the whole book from the start, unless memory ran short.
     if (!next && resize && failure != QLatin1String("memory-limit"))
         return FullDocument::Stopped;
+    // Decoded images that the reader kept give way: drop them and build once
+    // more at the next idle moment.
+    if (!next && failure == QLatin1String("memory-limit") && memoryRetried_ != key
+        && source_->resources && source_->resources->decodedBytes() > 0) {
+        memoryRetried_ = key;
+        const qint64 freed = source_->resources->purgeDecoded(-1);
+        diagnostic(
+                "whole-book-retry",
+                { { "reason", QStringLiteral("memory-limit") }, { "freed_bytes", double(freed) } },
+                DiagnosticSeverity::Activity);
+        return FullDocument::Stopped;
+    }
     if (!next) {
         fullFailed_ = key;
         fullMemoryLimited_ = failure == QLatin1String("memory-limit");
@@ -2404,6 +2577,7 @@ bool EngineDocument::adoptAhead(int first, int last)
     fullKey_ = std::move(old->fullKey_);
     fullFailed_ = std::move(old->fullFailed_);
     fullMemoryLimited_ = old->fullMemoryLimited_;
+    memoryRetried_ = std::move(old->memoryRetried_);
     fullUncached_ = std::move(old->fullUncached_);
     fullSize_ = old->fullSize_;
     resized_ = std::move(old->resized_);

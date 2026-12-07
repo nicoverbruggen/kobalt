@@ -1070,6 +1070,8 @@
 "settings.nitpicks_description" = "Set up Kobalt exactly the way you like it.";
 "settings.swipe_up_for_menu" = "Swipe up to open the menu";
 "settings.swipe_up_for_menu_hint" = "Start in the middle third of the page. Replaces the menu tap.";
+"settings.disable_warmth_swipes" = "Disable warmth swipes";
+"settings.disable_warmth_swipes_description" = "Swiping along the right edge no longer changes warmth.";
 "settings.section_sleep" = "Sleep and Wake";
 "settings.section_power" = "Power Management";
 "settings.wifi_power_saver" = "Smart Wi-Fi power saving";

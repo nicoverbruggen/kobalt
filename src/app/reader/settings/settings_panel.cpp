@@ -1279,6 +1279,13 @@ void SettingsPanel::buildNitpicks(QWidget *page)
                                           strings::get("settings.swipe_up_for_menu_hint"));
     swipeUpForMenuOption->setLeadingIcon(ui::ControlIcon::Up);
     rows->addWidget(swipeUpForMenuOption);
+    disableWarmthSwipesOption = settingsOption(
+            page, "settingsDisableWarmthSwipes", strings::get("settings.disable_warmth_swipes"),
+            strings::get(inputs.warmthSupported ? "settings.disable_warmth_swipes_description"
+                                                : "settings.unsupported_description"));
+    disableWarmthSwipesOption->setLeadingIcon(ui::ControlIcon::Light);
+    disableWarmthSwipesOption->setEnabled(inputs.warmthSupported);
+    rows->addWidget(disableWarmthSwipesOption);
     if (inputs.strongPageTurnRefreshSupported) {
         refreshStrengthButton =
                 listAction(page, rows, "settingsPageTurnRefreshStrength",

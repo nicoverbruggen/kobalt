@@ -14,6 +14,7 @@ inline constexpr int defaultColumnSpacingPercent = 150;
 namespace appearance {
 inline constexpr auto slightlyLargerTextKey = "slightly_larger_text";
 inline constexpr auto softerDividersKey = "softer_dividers";
+inline constexpr auto disableWarmthSwipesKey = "disable_warmth_swipes";
 inline constexpr std::array<int, 4> dictionaryFontSizes{ 80, 100, 120, 140 };
 
 inline bool validDictionaryFontSize(int percent)

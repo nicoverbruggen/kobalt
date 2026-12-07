@@ -212,12 +212,11 @@ bool LightPanel::open()
     return true;
 }
 
-void LightPanel::setEdgeGesturesEnabled(bool enabled)
+void LightPanel::setEdgeGesturesEnabled(bool brightness, bool warmth)
 {
-    if (edgeGesturesEnabled == enabled) {
-        return;
-    }
-    edgeGesturesEnabled = enabled;
+    edgeGesturesEnabled = brightness;
+    swipeTip->setText(
+            strings::get(warmth ? "light_panel.swipe_hint" : "light_panel.brightness_swipe_hint"));
     layoutPanel();
 }
 
@@ -303,8 +302,6 @@ void LightPanel::refreshValues()
     automaticWarmth->setVisible(light.hasAutomaticWarmth());
     automaticWarmth->setChecked(light.automaticWarmth());
     automaticRows->setVisible(sensor || light.hasAutomaticWarmth());
-    swipeTip->setText(
-            strings::get(warmth ? "light_panel.swipe_hint" : "light_panel.brightness_swipe_hint"));
     if (warmth) {
         if (!warmthSlider->interacting()) {
             const int minimum = light.warmthMinimum(), range = light.warmthMaximum() - minimum;

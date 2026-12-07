@@ -912,9 +912,8 @@ void Reader::buildToolbar()
     light = services.light(lightButton);
     Q_ASSERT(light);
     warmthSupported = services.lightAvailable() && light->initialize() && light->hasWarmth();
-    applyEdgeLight();
     lightPopup = new kobalt::LightPanel(*light, this);
-    lightPopup->setEdgeGesturesEnabled(page->brightnessEdge);
+    applyEdgeLight();
     lightPopup->darkModeChanged = [this](bool enabled) { applyDarkMode(enabled); };
     lightPopup->changed = [lightButton, this] {
         lightButton->setChecked(lightPopup->isVisible());
@@ -2188,6 +2187,7 @@ void Reader::connectSettingsPage(SettingsPage section)
                     [this] { openPageTurnRefreshStrength(); });
         openingCoverOption.bind(settings->openingCoverOption);
         swipeUpForMenuOption.bind(settings->swipeUpForMenuOption);
+        disableWarmthSwipesOption.bind(settings->disableWarmthSwipesOption);
         publisherPageOption.bind(settings->publisherPageOption);
         sideloadedFontsFirstOption.bind(settings->sideloadedFontsFirstOption);
         connect(settings->secondaryNumbersButton, &QPushButton::clicked, this, [this, settings] {

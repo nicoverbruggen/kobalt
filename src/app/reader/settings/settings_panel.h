@@ -227,7 +227,7 @@ public:
     ui::DescribedOption *publisherPageOption = nullptr, *sideloadedFontsFirstOption = nullptr,
                         *hideTabLabelsOption = nullptr, *saveWordsOption = nullptr,
                         *swipeUpForMenuOption = nullptr, *slightlyLargerTextOption = nullptr,
-                        *softerDividersOption = nullptr;
+                        *softerDividersOption = nullptr, *disableWarmthSwipesOption = nullptr;
     ui::CaptionButton *webSearchProviderButton = nullptr;
     ui::CaptionButton *themingButton = nullptr, *iconThemeButton = nullptr,
                       *iconColorButton = nullptr, *paletteButton = nullptr;

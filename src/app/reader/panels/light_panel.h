@@ -17,7 +17,7 @@ public:
     LightPanel(LightControls &light, QWidget *parent);
     ~LightPanel() override;
     bool open();
-    void setEdgeGesturesEnabled(bool enabled);
+    void setEdgeGesturesEnabled(bool brightness, bool warmth);
     void setDarkModeShortcut(bool visible, bool checked, bool enabled);
     std::function<void(bool)> darkModeChanged;
     std::function<void()> changed;

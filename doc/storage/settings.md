@@ -42,6 +42,7 @@ Kobo OTA stores the selected channel in `update_channel`. Values are `stable`, `
 | `zen_stats` | Boolean | `false` | Zen Mode shows its reading stats panel. |
 | `edge_light_gestures` | Boolean | `true` | Swipes along the left edge change brightness and along the right edge change warmth. |
 | `show_light_gesture_feedback` | Boolean | `true` | False hides the brightness and warmth popup and its cleanup refresh. `edge_light_gestures` still turns the gestures on or off. |
+| `disable_warmth_swipes` | Boolean | `false` | True disables right-edge warmth swipes. |
 | `orientation` | `1`, `2`, `4`, `8` | host default | The saved reading orientation. |
 | `auto_rotate` | Boolean | `false` | Follow the orientation sensor. |
 | `locked_orientation` | `0`, `1`, `2`, `4`, `8` | `0` | Zero leaves rotation unlocked. Other values lock that orientation. `orientation` and `auto_rotate` choose the mode that resumes after unlocking. Older builds use their own rotation behavior. |

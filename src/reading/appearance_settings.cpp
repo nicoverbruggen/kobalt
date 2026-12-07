@@ -169,6 +169,7 @@ QJsonObject cleanPreferences(QJsonObject preferences)
                              "page_animations",
                              "edge_light_gestures",
                              "show_light_gesture_feedback",
+                             disableWarmthSwipesKey,
                              "show_opening_cover",
                              sleep::followOrientationKey,
                              "dense_stats_chart",

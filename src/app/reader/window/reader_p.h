@@ -679,9 +679,9 @@ private:
     };
 
     SettingsCheck darkOption, animationOption, edgeLightOption, lightGestureFeedbackOption,
-            automaticOpeningOption, minimalAnnotationOption, publisherPageOption,
-            sideloadedFontsFirstOption, hideTabLabelsOption, zenModeOption, saveWordsOption,
-            slightlyLargerTextOption, softerDividersOption, wifiPowerSaverOption,
+            disableWarmthSwipesOption, automaticOpeningOption, minimalAnnotationOption,
+            publisherPageOption, sideloadedFontsFirstOption, hideTabLabelsOption, zenModeOption,
+            saveWordsOption, slightlyLargerTextOption, softerDividersOption, wifiPowerSaverOption,
             disableStandbyOption, standaloneModeOption, hideNonlinearOption, inpageFootnotesOption,
             bionicOption, hideBookOnSleepOption, openingCoverOption, swipeUpForMenuOption,
             debugModeOption;

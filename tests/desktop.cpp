@@ -408,6 +408,7 @@ void defineEveryWord(ReaderHostServices &services)
 struct GestureLightState
 {
     bool available = true, warmthSupported = true, failChanges = false, active = false;
+    bool warmthScheduleSupported = true;
     bool automatic = true, originalAutomatic = true;
     int brightness = 40, warmth = 30, maximumWarmth = 100, changes = 0;
     int savedBrightness = -1, savedWarmth = -1, initialBrightness = 40;
@@ -429,6 +430,11 @@ public:
     int warmthMaximum() const override { return state->maximumWarmth; }
 
     int warmthStep() const override { return 1; }
+
+    bool hasAutomaticWarmth() const override
+    {
+        return hasWarmth() && state->warmthScheduleSupported;
+    }
 
     bool automaticWarmth() const override { return state->automatic; }
 
@@ -7081,13 +7087,13 @@ private slots:
             if (auto *row = rows->itemAt(index)->widget())
                 rowNames.append(row->objectName());
         const QStringList expectedRows{
-            "settingsNitpicksControlsHeading",    "settingsSwipeUpForMenu",
-            "settingsPageTurnRefreshStrength",    "settingsNitpicksProgressHeading",
-            "settingsTimeRemainingFormat",        "settingsPercentageFormat",
-            "settingsNitpicksPageNumbersHeading", "settingsSecondaryNumbers",
-            "settingsPublisherPageNumbers",       "settingsNitpicksStartupHeading",
-            "settingsHideOpeningCover",           "settingsNitpicksTypographyHeading",
-            "settingsSideloadedFontsFirst"
+            "settingsNitpicksControlsHeading",   "settingsSwipeUpForMenu",
+            "settingsDisableWarmthSwipes",       "settingsPageTurnRefreshStrength",
+            "settingsNitpicksProgressHeading",   "settingsTimeRemainingFormat",
+            "settingsPercentageFormat",          "settingsNitpicksPageNumbersHeading",
+            "settingsSecondaryNumbers",          "settingsPublisherPageNumbers",
+            "settingsNitpicksStartupHeading",    "settingsHideOpeningCover",
+            "settingsNitpicksTypographyHeading", "settingsSideloadedFontsFirst"
         };
         QCOMPARE(rowNames, expectedRows);
         QVERIFY(fixture.press("settingsBack"));
@@ -19332,6 +19338,91 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         }
     }
 
+    // Checks that the saved choice blocks only warmth swipes on hosts with and without a schedule.
+    void settingsDisableWarmthSwipes_data()
+    {
+        QTest::addColumn<bool>("scheduleSupported");
+        QTest::addColumn<bool>("scheduleEnabled");
+        QTest::newRow("schedule-on") << true << true;
+        QTest::newRow("schedule-off") << true << false;
+        QTest::newRow("no-schedule") << false << false;
+    }
+
+    void settingsDisableWarmthSwipes()
+    {
+        QFETCH(bool, scheduleSupported);
+        QFETCH(bool, scheduleEnabled);
+        auto light = std::make_shared<GestureLightState>();
+        light->warmthScheduleSupported = scheduleSupported;
+        light->automatic = scheduleEnabled;
+        Fixture fixture(false, false, false, true, false, false,
+                        [light](ReaderHostServices &services) {
+                            services.lightAvailable = [] { return true; };
+                            services.light = [light](QWidget *) {
+                                return std::make_unique<GestureLight>(light);
+                            };
+                        });
+        QVERIFY(fixture.prepared);
+        for (bool disableSwipes : { true, false }) {
+            QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+            fixture.window.openBook(book);
+            QTRY_COMPARE(opened.count(), 1);
+            QTRY_VERIFY(!fixture.state().value("busy").toBool());
+            QVERIFY(fixture.press("readingPage"));
+            QVERIFY(fixture.press("readingMenuSettings"));
+            QVERIFY(fixture.press("settingsSystem"));
+            QVERIFY(revealNitpick(fixture, "settingsDisableWarmthSwipes"));
+            auto *option = qobject_cast<QCheckBox *>(fixture.widget("settingsDisableWarmthSwipes"));
+            QVERIFY(option && option->isEnabled());
+            QCOMPARE(option->isChecked(), !disableSwipes);
+            QVERIFY(fixture.press("settingsDisableWarmthSwipes"));
+            QVERIFY(fixture.press("settingsClose"));
+            QTRY_VERIFY(!fixture.visible("settingsPanel"));
+            QTRY_COMPARE(
+                    storage::readJson(fixture.paths.preferences()).value("disable_warmth_swipes"),
+                    QJsonValue(disableSwipes));
+            QTRY_VERIFY(!fixture.state().value("busy").toBool());
+            QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
+            auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+            QVERIFY(page->brightnessEdge);
+            QCOMPARE(page->warmthEdge, !disableSwipes);
+            QCOMPARE(light->automatic, scheduleEnabled);
+            const auto swipeUp = [&](int x) {
+                return fixture.drag(page, QPoint(x, page->height() * 3 / 4),
+                                    QPoint(x, page->height() / 8));
+            };
+            QVERIFY(swipeUp(page->width() * 9 / 10));
+            if (disableSwipes) {
+                QCOMPARE(light->warmth, 30);
+                QCOMPARE(light->savedWarmth, -1);
+                QCOMPARE(light->automatic, scheduleEnabled);
+                QVERIFY(swipeUp(page->width() / 10));
+                QTRY_VERIFY(light->savedBrightness > 40);
+            } else {
+                QTRY_VERIFY(light->savedWarmth > 30);
+            }
+            QVERIFY(fixture.press("readingPage"));
+            QVERIFY(fixture.press("navigationLight"));
+            QTRY_VERIFY(fixture.visible("lightPanel"));
+            for (const auto *name : { "warmth", "warmthValue", "warmthLess", "warmthMore" }) {
+                const auto *widget = fixture.widget(name);
+                QVERIFY(widget && widget->isVisible() && widget->isEnabled());
+            }
+            QVERIFY(fixture.visible("brightness"));
+            auto *tip = qobject_cast<QLabel *>(fixture.widget("lightSwipeTip"));
+            QVERIFY(tip);
+            QCOMPARE(tip->text(),
+                     strings::get(disableSwipes ? "light_panel.brightness_swipe_hint"
+                                                : "light_panel.swipe_hint"));
+            auto *schedule = qobject_cast<QCheckBox *>(fixture.widget("automaticWarmth"));
+            QVERIFY(schedule);
+            QCOMPARE(schedule->isVisible(), scheduleSupported);
+            QCOMPARE(schedule->isChecked(), disableSwipes && scheduleEnabled);
+            fixture.window.readerWindow()->close();
+            QTRY_VERIFY(!fixture.window.readerWindow());
+        }
+    }
+
     // Checks that the light feedback setting persists after reopening, leaves edge gestures on, and then shows the notice.
     void lightGestureFeedbackPersistence()
     {
@@ -24982,6 +25073,20 @@ private slots:
                                         .arg(widget->heightForWidth(widget->width()))));
         }
         QVERIFY(capture(fixture, name + "-light-dark-mode"));
+        QVERIFY(fixture.press("navigationLight"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(revealNitpick(fixture, "settingsDisableWarmthSwipes"));
+        QVERIFY(fixture.press("settingsDisableWarmthSwipes"));
+        QVERIFY(capture(fixture, name + "-settings-disable-warmth-swipes"));
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel"));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("navigationLight"));
+        QTRY_VERIFY(fixture.visible("lightPanel"));
+        QVERIFY(fixture.visible("warmth"));
+        QVERIFY(capture(fixture, name + "-light-brightness-swipe-only"));
     }
 
     void lightGestureFeedback_data() { screenshotVariants(); }

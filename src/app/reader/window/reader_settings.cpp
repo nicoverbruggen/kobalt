@@ -583,6 +583,7 @@ void Reader::openSettings()
     darkOption.set(session->state().value("dark_mode").toBool(false));
     openingCoverOption.set(!preferences.value("show_opening_cover").toBool(true));
     swipeUpForMenuOption.set(preferences.value(pageNavigation::swipeUpForMenuKey).toBool());
+    disableWarmthSwipesOption.set(preferences.value(appearance::disableWarmthSwipesKey).toBool());
     panel->featurePreferences = preferences;
     panel->updateFeatureOptions();
     inpageFootnotesOption.set(session->state().value("inpage_footnotes").toBool(false));
@@ -1151,6 +1152,7 @@ void Reader::applySettings()
         next["page_animations"] = animationOption.checked();
     next["edge_light_gestures"] = edgeLightOption.checked();
     next["show_light_gesture_feedback"] = lightGestureFeedbackOption.checked();
+    next[appearance::disableWarmthSwipesKey] = disableWarmthSwipesOption.checked();
     next["show_opening_cover"] = !openingCoverOption.checked();
     next.remove(pageNavigation::barVisibleKey);
     next["minimal_annotation_mode"] = minimalAnnotationOption.checked();
@@ -1784,14 +1786,15 @@ void Reader::resumeAppearanceApply()
         finishPreview();
 }
 
-// Both edges follow one setting. The right edge needs adjustable warmth.
+// The right edge also needs adjustable warmth and can be turned off separately.
 void Reader::applyEdgeLight()
 {
     page->brightnessEdge =
             preferences.value("edge_light_gestures").toBool(true) && services.lightAvailable();
-    page->warmthEdge = page->brightnessEdge && warmthSupported;
+    page->warmthEdge = page->brightnessEdge && warmthSupported
+            && !preferences.value(appearance::disableWarmthSwipesKey).toBool();
     if (lightPopup) {
-        lightPopup->setEdgeGesturesEnabled(page->brightnessEdge);
+        lightPopup->setEdgeGesturesEnabled(page->brightnessEdge, page->warmthEdge);
     }
 }
 

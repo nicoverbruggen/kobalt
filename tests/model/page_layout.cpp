@@ -250,6 +250,134 @@ void nonFloatingInitials()
             "Opening-letter normalization did not remove initial-letter layout");
 }
 
+// At 150% spacing each prose line has at least one blank row below its ink.
+QVector<QRect> openingProseLines(const QImage &page)
+{
+    QVector<QRect> lines;
+    QRect line;
+    for (int y = 0; y < page.height(); ++y) {
+        const auto row = ink(page.copy(0, y, page.width(), 1)).translated(0, y);
+        if (!row.isEmpty()) {
+            line = line.united(row);
+        } else if (!line.isEmpty()) {
+            lines.append(line);
+            if (lines.size() == 4)
+                break;
+            line = {};
+        }
+    }
+    require(lines.size() == 4, "Opening excerpt did not produce four separate lines of prose");
+    return lines;
+}
+
+void reportedOpeningInitials()
+{
+    kobalt::readingPpi.store(300);
+    const QJsonObject settings{ { "font_face", "Libron" },
+                                { "font_pixels", 42 },
+                                { "text_alignment", "left" },
+                                { "hyphenation", "off" },
+                                { "margin_pixels", 48 },
+                                { "top_margin_pixels", 42 },
+                                { "bottom_margin_pixels", 42 },
+                                { "line_spacing_version", 1 },
+                                { "reduce_chapter_spacing", true },
+                                { "normalize_page_margins", true },
+                                { "normalize_body_font_size", true },
+                                { "beautifier_initials", false } };
+    const auto openExcerpt = [&](kobalt::EngineDocument &doc, const QByteArray &body,
+                                 const QByteArray &css, int spacing) {
+        auto appearance = settings;
+        appearance["line_spacing"] = spacing;
+        const auto files = kobalt::test::epub(
+                { { "chapter.xhtml",
+                    "<html xmlns='http://www.w3.org/1999/xhtml' xml:lang='en'>"
+                    "<head><style>"
+                            + css + "</style></head><body>" + body + "</body></html>" } },
+                { "Chapter opener", "en" });
+        QString error;
+        require(doc.openResources(kobalt::test::memoryResources(files),
+                                  kobalt::test::resourceSizes(files), { 1072, 1448 }, appearance,
+                                  &error),
+                qPrintable(error));
+    };
+    kobalt::EngineDocument doc(kobalt::test::readerFonts());
+
+    // The opening paragraph from both NickelTypeFix 10-openers chapters. The ornament
+    // and heading are omitted. Red isolates the initial from the ink of the prose.
+    const QByteArray alice =
+            "</span><span class='koboSpan' id='kobo.1.1'>lice was beginning to get very tired of "
+            "sitting by her sister on the bank, and of having nothing to do: once or twice she "
+            "had peeped into the book her sister was reading, but it had no pictures or "
+            "conversations in it, “and what is the use of a book,” thought Alice “without "
+            "pictures or conversations?”</span></p></div></div>";
+    const QByteArray aliceOpening =
+            "<div id='book-columns'><div id='book-inner'><p class='first'><span class='";
+    const QByteArray aliceCss =
+            "body{font-family:serif;line-height:1.4;margin:0}"
+            "p{margin:0;text-indent:1.1em;orphans:2;widows:2}p.first{text-indent:0}"
+            ".initial{font-size:2.6em;color:red}"
+            ".floating{font-size:2.6em;float:left;margin-right:.08em;color:red}";
+    openExcerpt(doc, aliceOpening + "initial'>A" + alice, aliceCss, 150);
+    const auto inlinePage = doc.image(0);
+    const auto inlineLines = openingProseLines(inlinePage);
+    const auto inlineCap = ink(inlinePage, true);
+    require(inlineCap.height() > inlineLines[0].height()
+                    && inlineCap.bottom() >= inlineLines[0].top()
+                    && inlineCap.bottom() < inlineLines[1].top(),
+            "10-openers inline A lost its size or left the first line");
+    const int firstGap = inlineLines[1].top() - inlineLines[0].top();
+    require(qAbs(firstGap - (inlineLines[2].top() - inlineLines[1].top())) <= 1
+                    && qAbs(firstGap - (inlineLines[3].top() - inlineLines[2].top())) <= 1,
+            "10-openers inline A changed the gap below the first line");
+
+    openExcerpt(doc, aliceOpening + "floating'>A" + alice, aliceCss, 150);
+    const auto floatedPage = doc.image(0);
+    const auto floatedCap = ink(floatedPage, true);
+    require(floatedCap.size() == inlineCap.size(), "10-openers floated A lost part of its glyph");
+    const auto floatedLines = openingProseLines(floatedPage);
+    require(floatedCap.bottom() >= floatedLines[1].top()
+                    && floatedCap.bottom() <= floatedLines[1].bottom(),
+            "10-openers floated A did not align with the second line");
+    require(floatedLines[0].left() > floatedCap.right()
+                    && floatedLines[1].left() > floatedCap.right(),
+            "10-openers prose overlapped the floated A");
+
+    // The first paragraph and author CSS from the #475 reproduction.
+    const QByteArray report =
+            "<p class='p-drop'>Every afternoon the reader opens the book to the same chapter "
+            "and reads a few pages before the light fades. Across the room a quiet clock marks "
+            "the time. The door is open and the air moves through the hall. Across the room a "
+            "quiet clock marks the time. The door is open and the air moves through the hall. </p>";
+    const QByteArray reportCss =
+            ".p-drop {text-indent:0}"
+            ".p-drop:first-letter{float:left; font-size:2.98em; margin:-.21em .1em -.3em 0; "
+            "text-shadow:1.5px 1.5px 4px #808080;color:red;}"
+            ".p-drop:first-line{font-variant:small-caps; text-shadow:.5px .5px 1px #808080;}";
+    openExcerpt(doc, report, reportCss, 100);
+    const auto reportedCap = ink(doc.image(0), true);
+    // At 100% prose ink can touch between lines. Select from immediately after the E
+    // through the next two lines to obtain their bounds regardless of word wrapping.
+    const auto prose =
+            doc.searchPage(
+                       "very afternoon the reader opens the book to the same chapter and reads a few pages",
+                       0)
+                    .hits;
+    require(prose.size() == 1, "#475 opening prose could not be selected");
+    const auto lines = doc.rangeRects(prose.first().start, prose.first().end);
+    require(lines.size() >= 2 && lines[0].top() < lines[1].top(),
+            "#475 opening prose did not span two lines");
+    require(reportedCap.bottom() >= lines[1].top() && reportedCap.bottom() <= lines[1].bottom(),
+            "#475 opening E did not align with the second line");
+    require(lines[0].left() > reportedCap.right() && lines[1].left() > reportedCap.right(),
+            "#475 prose overlapped the floated E");
+    // Move the same float away from the top of the page to get its unclipped size.
+    openExcerpt(doc, "<p>Previous line.</p>" + report, reportCss, 100);
+    const auto unclippedCap = ink(doc.image(0), true);
+    require(!unclippedCap.isEmpty() && reportedCap.size() == unclippedCap.size(),
+            "#475 opening E was clipped");
+}
+
 void inlineBoxAcrossPages()
 {
     kobalt::readingPpi.store(96);
@@ -789,6 +917,7 @@ void noLineOfOnlyASpace()
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    reportedOpeningInitials();
     floatingInitialLineHeight();
     chapterOpeningInitial();
     nonFloatingInitials();

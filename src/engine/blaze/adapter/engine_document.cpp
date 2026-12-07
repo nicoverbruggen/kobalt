@@ -1767,12 +1767,10 @@ void EngineDocument::applyStyleSheet()
                   "pre, code, kbd, samp, tt, pre *, code *, kbd *, samp *, tt * { font-family: monospace !important; }\n"
                   "math, math * { font-family: math !important; }\n";
     }
-    // Like Nickel's line-height override, leave inline spans and media alone.
-    // Relative font sizes remain publisher CSS. A percentage resolves against the
-    // font size of the element that sets it, and children inherit the result, so
-    // each block that holds text, table cells and captions included, sets its own.
+    // Space each text block by its own font size. Blaze preserves the book's
+    // line height inside floats, which lay out their text independently.
     overrides +=
-            QString("body,p,div,section,article,blockquote,li,dt,dd,h1,h2,h3,h4,h5,h6,td,th,caption,figcaption { line-height:%1% !important; }")
+            QString("body,p,div,section,article,blockquote,li,dt,dd,h1,h2,h3,h4,h5,h6,td,th,caption,figcaption { -cr-reader-line-height:%1% !important; }")
                     .arg(spacing_);
     {
         const QString prose =

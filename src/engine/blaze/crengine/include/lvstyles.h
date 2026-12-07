@@ -125,11 +125,12 @@ enum css_style_rec_important_bit {
     imp_bit_flex_grow,
     imp_bit_flex_shrink,
     imp_bit_flex_basis,
-    imp_bit_align_items
+    imp_bit_align_items,
+    imp_bit_book_line_height
 };
 // Blaze: computed from the last bit of the enum. Upstream counts the bits by hand
 // in NB_IMP_BITS and stops the build when the slot count is not 3.
-constexpr int NB_IMP_SLOTS = 1 + imp_bit_align_items / 32;
+constexpr int NB_IMP_SLOTS = 1 + imp_bit_book_line_height / 32;
 
 // Style handling flags
 
@@ -179,6 +180,7 @@ struct css_style_rec_tag {
     css_font_optical_sizing_t  font_optical_sizing;
     css_length_t         text_indent;
     css_length_t         line_height;
+    css_length_t         book_line_height; // cascade without Kobalt's line-spacing rule
     css_length_t         width;
     css_length_t         height;
     css_length_t         min_width;
@@ -267,6 +269,7 @@ struct css_style_rec_tag {
     , font_optical_sizing(css_fos_inherit)
     , text_indent(css_val_inherited, 0)
     , line_height(css_val_inherited, 0)
+    , book_line_height(css_val_inherited, 0)
     , width(css_val_unspecified, css_generic_auto)
     , height(css_val_unspecified, css_generic_auto)
     , min_width(css_val_unspecified, css_generic_auto)

@@ -87,6 +87,169 @@ QVector<QImage> paintedRows(kobalt::EngineDocument &model)
     return rows;
 }
 
+void floatingInitialLineHeight()
+{
+    kobalt::readingPpi.store(96);
+    struct Example
+    {
+        const char *description;
+        const char *opening;
+        const char *selector;
+        const char *style;
+        const char *bookLineHeight;
+        const char *lineHeightSelector = nullptr;
+    };
+    const Example examples[] = {
+        { "First letter with negative margins and first-line styling", "<p class='prose'>E",
+          ".prose:first-letter", "float:left;font-size:2.98em;margin:-.21em .1em -.3em 0;text-shadow:1.5px 1.5px 4px #808080",
+          "normal" },
+        { "Nested floated span inherits the book's unitless line height",
+          "<p class='prose'><em><span class='initial'>E</span></em>", ".initial",
+          "float:left;font-size:3em;margin-right:.1em", "1.25" },
+        { "Right float inherits the book's percentage as a computed length",
+          "<p class='prose' dir='rtl'><span class='initial'>E</span>", ".initial",
+          "float:inline-start;font-size:3em;margin-left:.1em", "125%" },
+        { "Block element floats beside prose",
+          "<div class='prose'><div class='initial'>E</div>", ".initial",
+          "float:left;font-size:3em;margin-right:.1em", "normal" },
+        { "Paragraph inside a floated wrapper keeps the book's line height",
+          "<div class='prose'><div class='initial'><p>E</p></div>", ".initial",
+          "float:left;font-size:3em;margin-right:.1em", "normal", ".initial > p" },
+        { "Explicit line height on a floated letter takes precedence", "<p class='prose'>E",
+          ".prose::first-letter", "float:left;font-size:3em;line-height:.8", "1.25" },
+    };
+
+    for (const auto &example : examples) {
+        const QByteArray opening(example.opening);
+        const QByteArray body = "<h2>Chapter</h2>" + opening
+                + "very reader can turn the same page and see where the opening letter ends. "
+                + QByteArray("The second and third lines wrap around the initial. ").repeated(5)
+                + (opening.startsWith("<p") ? "</p>" : "</div>");
+        const QByteArray authorLineHeight(example.bookLineHeight);
+        const QByteArray css = ".prose{line-height:" + authorLineHeight
+                + "}.prose:first-line{font-variant:small-caps;text-shadow:.5px .5px 1px #808080} " + example.selector + "{"
+                + example.style + ";color:red}";
+        const QByteArray referenceLineHeight = authorLineHeight.endsWith('%')
+                ? QByteArray("40px") : authorLineHeight;
+        for (const int spacing : { 100, 150, 200 }) {
+            const QJsonObject settings{ { "line_spacing", spacing }, { "line_spacing_version", 1 },
+                                        { "reduce_chapter_spacing", false } };
+            auto paint = [&](const QByteArray &rules, const QByteArray &userRules = {}) {
+                kobalt::EngineDocument model(kobalt::test::readerFonts());
+                model.setUserStyleSheet(userRules);
+                open(model, body, rules, settings, { 420, 800 });
+                return model.image(0);
+            };
+            const auto actual = paint(css);
+            const bool explicitLineHeight = QByteArray(example.style).contains("line-height:");
+            const QByteArray selector(example.lineHeightSelector ? example.lineHeightSelector
+                                                                 : example.selector);
+            const auto reference = paint(css, selector + "{line-height:"
+                    + (explicitLineHeight ? QByteArray(".8") : referenceLineHeight) + " !important}");
+            const auto initial = ink(actual, true);
+            require(!initial.isEmpty(), "Test initial did not render");
+            const bool right = QByteArray(example.style).contains("inline-start");
+            require((initial.center().x() > actual.width() / 2) == right,
+                    "The initial floated to the wrong side of the prose");
+            require(actual == reference, example.description);
+            if (explicitLineHeight) {
+                const auto inherited = paint(css + example.selector + "{line-height:inherit}");
+                require(ink(actual, true) != ink(inherited, true),
+                        "An explicit initial line height rendered like the inherited value");
+            }
+        }
+    }
+}
+
+void chapterOpeningInitial()
+{
+    kobalt::readingPpi.store(300);
+    const QByteArray opening = "very afternoon the reader opens the book to the same chapter. "
+            + QByteArray("The second and third lines wrap around the initial. ").repeated(5);
+    const QByteArray floatStyle =
+            "{float:left;font-size:2.98em;margin:-.45em .1em -.3em 0;color:red}";
+    const auto example = [&](const QByteArray &body, const QByteArray &css, bool reduceSpacing) {
+        kobalt::EngineDocument model(kobalt::test::readerFonts());
+        open(model, body, css,
+             { { "line_spacing", 150 }, { "line_spacing_version", 1 }, { "font_pixels", 44 },
+               { "reduce_chapter_spacing", reduceSpacing } },
+             { 1072, 1448 }, true);
+        const auto wholePage = model.image(1);
+        model.setChapterSlices(1);
+        QString error;
+        require(model.showSpineItems(1, 1, &error), qPrintable(error));
+        const auto sliced = model.image(0);
+        require(sliced == wholePage,
+                qPrintable(QString("The chapter slice changed the opening float (reduced=%1, "
+                                   "whole float y=%2, slice float y=%3, whole prose y=%4, "
+                                   "slice prose y=%5): %6")
+                           .arg(reduceSpacing).arg(ink(wholePage, true).top())
+                           .arg(ink(sliced, true).top()).arg(ink(wholePage).top())
+                           .arg(ink(sliced).top()).arg(QString::fromLatin1(css))));
+        return wholePage;
+    };
+    const QByteArray chapterMargin = ".prose{margin-top:2em}";
+    const QByteArray blockOpening = "<section class='prose'>";
+    const QByteArray blockInitial = "<div class='initial'>E</div><p>" + opening + "</p></section>";
+    const QByteArray blockStyle = chapterMargin + ".initial" + floatStyle;
+    const std::pair<QByteArray, QByteArray> openings[] = {
+        { "<p class='prose'>E" + opening + "</p>",
+          chapterMargin + ".prose:first-letter" + floatStyle },
+        { blockOpening + blockInitial, blockStyle },
+        { blockOpening + blockInitial, blockStyle + ".prose p{margin-top:1em}" },
+        { blockOpening + blockInitial,
+          blockStyle + ".initial{margin-top:0}.prose p{clear:left}" },
+        { blockOpening + blockInitial,
+          blockStyle + ".prose p{margin-top:1em;clear:right}" },
+        { blockOpening + "<div class='ornament'>*</div>" + blockInitial,
+          blockStyle + ".ornament{float:right;color:blue}" },
+    };
+    for (const auto &fixture : openings) {
+        const auto &body = fixture.first;
+        const auto &css = fixture.second;
+        const auto fullPage = example(body, css, false);
+        const auto reducedPage = example(body, css, true);
+        const auto full = ink(fullPage, true);
+        const auto reduced = ink(reducedPage, true);
+        require(!full.isEmpty(), "Test float did not render on the chapter's first page");
+        require(reduced.size() == full.size(), "Reducing chapter-start spacing clipped the float");
+        require(reduced.top() < full.top(), "Chapter-start spacing kept the entire publisher margin");
+        require(reduced.top() - ink(reducedPage).top() == full.top() - ink(fullPage).top(),
+                "Reducing chapter-start spacing moved the prose relative to the float");
+    }
+}
+
+void nonFloatingInitials()
+{
+    kobalt::readingPpi.store(96);
+    const QByteArray body = "<h2>Chapter</h2><p class='prose'>Every afternoon the reader opens "
+            "the book to the same chapter. "
+            + QByteArray("The second and third lines wrap around the initial. ").repeated(5)
+            + "</p>";
+    auto paint = [&](const QByteArray &style, bool normalize = false) {
+        kobalt::EngineDocument model(kobalt::test::readerFonts());
+        open(model, body, ".prose::first-letter{color:red;" + style + "}",
+             { { "line_spacing", 150 }, { "line_spacing_version", 1 },
+               { "beautifier_initials", normalize } }, { 420, 800 });
+        const auto image = model.image(0);
+        const auto initial = ink(image, true);
+        const auto bodyTop = ink(image.copy(220, 0, image.width() - 220, image.height())).top();
+        return initial.translated(0, -bodyTop);
+    };
+    const auto plain = paint("");
+    const auto inlineInitial = paint("font-size:2em");
+    const auto sunk = paint("initial-letter:2");
+    const auto raised = paint("initial-letter:3 1");
+    require(!plain.isEmpty() && inlineInitial.height() > plain.height(),
+            "Enlarged non-floating initial did not render at its authored size");
+    require(sunk.height() > inlineInitial.height() && raised.height() > sunk.height(),
+            "CSS initial-letter dropped and raised sizes did not render");
+    require(raised.bottom() < sunk.bottom(),
+            "A raised initial sank below a two-line dropped initial");
+    require(paint("initial-letter:2", true) == plain,
+            "Opening-letter normalization did not remove initial-letter layout");
+}
+
 void inlineBoxAcrossPages()
 {
     kobalt::readingPpi.store(96);
@@ -626,6 +789,9 @@ void noLineOfOnlyASpace()
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    floatingInitialLineHeight();
+    chapterOpeningInitial();
+    nonFloatingInitials();
     bodyTextKeepsTheReadingSize();
     noBlankPagesFromWhitespace();
     tallLinesFitOnAPage();

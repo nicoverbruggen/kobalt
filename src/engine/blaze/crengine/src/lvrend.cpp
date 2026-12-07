@@ -2914,20 +2914,20 @@ lUInt32 styleToTextFmtFlags( bool is_block, const css_style_ref_t & style, lUInt
 // All related values (%, em, ex, unitless) apply their factor to font->getSize().
 // Only "normal" uses font->getHeight(). Absolute units and rem-like units are
 // handled by lengthToPx().
-static int getLineHeightPx(ldomNode * node, css_style_rec_t * style, LVFontRef font)
+static int getLineHeightPx(ldomNode * node, css_length_t height, LVFontRef font)
 {
     ldomDocument * doc = node->getDocument();
-    if ( style->line_height.type == css_val_screen_px ) {
+    if ( height.type == css_val_screen_px ) {
         // (If in screen_px, interline_scale_factor has already been
         // applied in  setNodeStyle() when inherited.)
-        return style->line_height.value;
+        return height.value;
     }
     int line_h;
-    if ( style->line_height.type == css_val_unspecified && style->line_height.value == css_generic_normal ) {
+    if ( height.type == css_val_unspecified && height.value == css_generic_normal ) {
         line_h = font->getHeight();
     }
-    else if ( style->line_height.type == css_val_lh || style->line_height.type == css_val_rlh
-            || style->line_height.type == css_val_urlh ) {
+    else if ( height.type == css_val_lh || height.type == css_val_rlh
+            || height.type == css_val_urlh ) {
         // setNodeStyle() resolves line-height: lh/rlh to screen_px, so seeing them
         // here mostly means we are being asked too early: fall back to the font height.
         line_h = font->getHeight();
@@ -2937,7 +2937,7 @@ static int getLineHeightPx(ldomNode * node, css_style_rec_t * style, LVFontRef f
         // scale 'em', and use the computed value for absolute sized
         // values and 'rem' (related to root element font size).
         int em = font->getSize();
-        line_h = lengthToPx(node, style->line_height, em, em, true);
+        line_h = lengthToPx(node, height, em, em, true);
         if ( line_h < 0 )
             line_h = font->getHeight();
     }
@@ -2946,6 +2946,11 @@ static int getLineHeightPx(ldomNode * node, css_style_rec_t * style, LVFontRef f
     if ( interline_scale_factor != INTERLINE_SCALE_FACTOR_NO_SCALE )
         line_h = (line_h * interline_scale_factor) >> INTERLINE_SCALE_FACTOR_SHIFT;
     return line_h;
+}
+
+static int getLineHeightPx(ldomNode * node, css_style_rec_t * style, LVFontRef font)
+{
+    return getLineHeightPx(node, style->line_height, font);
 }
 
 static int getUserRootLineHeightPx(ldomDocument * doc)
@@ -5271,6 +5276,7 @@ void copystyle( css_style_ref_t source, css_style_ref_t dest )
     dest->font_features.value = source->font_features.value ;
     dest->text_indent = source->text_indent ;
     dest->line_height = source->line_height ;
+    dest->book_line_height = source->book_line_height;
     dest->width = source->width ;
     dest->height = source->height ;
     dest->min_width = source->min_width ;
@@ -6285,6 +6291,7 @@ private:
         bool is_right;
         bool final_pos; // true if y0/y1 are the final absolute position and this
                         // float should not be moved when pushing vertical margins.
+        bool follows_pending_margin = false; // Blaze: position is relative to the still-collapsing chapter margin.
         BlockFloat( int x0, int y0, int x1, int y1, bool r, int l, bool f, ldomNode * n=NULL, lString32Collection * linkids=NULL) :
                 lvRect(x0,y0,x1,y1),
                 node(n),
@@ -6738,9 +6745,19 @@ public:
         dx_right = x_max - right_x;
     }
 
+    int takePendingPageBreak(int flags, int y, int line_dir_flag) {
+        if ( !force_next_content_split_before )
+            return flags;
+        // Blaze: A forced publisher break still wins after a keep-together line.
+        if ( last_split_after_flag == RN_SPLIT_AVOID )
+            context.AddLine(y, y, RN_SPLIT_BOTH_AUTO|line_dir_flag);
+        force_next_content_split_before = false;
+        return setSplitBeforeAlways(flags);
+    }
+
     void addSpaceToContext( int starty, int endy, int line_h,
             bool split_avoid_before, bool split_avoid_inside, bool split_avoid_after,
-            bool skip_float_checks=false ) {
+            bool skip_float_checks=false, bool float_clearance=false ) {
         // Add vertical space by adding multiple lines of height line_h
         // (as an alternative to adding a single huge line), ensuring
         // given split_avoid flags, and avoiding split on the floats met
@@ -6794,6 +6811,8 @@ public:
                 flags |= RN_SPLIT_BEFORE_AVOID | RN_SPLIT_AFTER_AVOID;
             if ( !skip_float_checks && (hasFloatRunningAtY(y0) || hasCarriedInitialLetterAtY(y0)) )
                 flags |= RN_SPLIT_BEFORE_AVOID;
+            if ( is_first && float_clearance )
+                flags = takePendingPageBreak(flags, y0, line_dir_flag);
             flags |= line_dir_flag;
             context.AddLine(y0, y1, flags);
             y0 = y1;
@@ -6841,15 +6860,7 @@ public:
             // but this has to be done if not done by pushVerticalMargin()
             resetFloatsLevelToTopLevel();
         }
-        if ( force_next_content_split_before ) {
-            // Blaze: A forced publisher break still wins inside a keep-together block.
-            // The discarded margin path must cancel the preceding avoid flag,
-            // just as the retained margin path in pushVerticalMargin() does.
-            if ( last_split_after_flag == RN_SPLIT_AVOID )
-                context.AddLine( flowPos(), flowPos(), RN_SPLIT_BOTH_AUTO|line_dir_flag );
-            flags = setSplitBeforeAlways(flags);
-            force_next_content_split_before = false;
-        }
+        flags = takePendingPageBreak(flags, flowPos(), line_dir_flag);
         // Most often for content lines, lvtextfm.cpp's LVFormatter will
         // have already checked for float (via BlockFloatFootprint), so
         // avoid calling hasFloatRunningAtY() when not needed
@@ -7112,7 +7123,13 @@ public:
             margin = page_height;
         return margin;
     }
-    void pushVerticalMargin( int next_split_before_flag=RN_SPLIT_AUTO ) {
+    // Blaze: A negative float margin can put the start of its ink inside the
+    // collapsed margin before the surrounding text. Keep that part at a break.
+    bool reducingPendingForcedMargin() {
+        return is_main_flow && !isVertical() && vm_target_node && hasPendingForcedPageSplit()
+                && BLOCK_RENDERING(rend_flags, DISCARD_FORCED_BREAK_MARGINS);
+    }
+    void pushVerticalMargin( int next_split_before_flag=RN_SPLIT_AUTO, int float_overflow=0 ) {
         if ( vm_disabled )
             return;
         int line_dir_flag = direction == REND_DIRECTION_RTL ? RN_LINE_IS_RTL : 0;
@@ -7166,11 +7183,35 @@ public:
                     // (Note that Prince does not do this: the top margin of an element
                     // with "page-break-before: always" is discarded.)
                     flags = RN_SPLIT_BEFORE_ALWAYS | RN_SPLIT_AFTER_AVOID;
-                    // Blaze: DISCARD_FORCED_BREAK_MARGINS drops the margin at a forced break. The next content line then carries the break (force_next_content_split_before).
+                    // Blaze: Keep only the part of the forced-break margin that
+                    // contains an overflowing float. With no margin, the first
+                    // content line carries the break.
                     if ( BLOCK_RENDERING(rend_flags, DISCARD_FORCED_BREAK_MARGINS) ) {
-                        margin = 0;
-                        force_next_content_split_before = true;
-                        emit_empty = false;
+                        for ( int i=0; i<_floats.length(); i++ ) {
+                            auto * flt = _floats[i];
+                            if ( flt->follows_pending_margin ) {
+                                RenderRectAccessor rect(flt->node);
+                                float_overflow = std::max(float_overflow, rect.getTopOverflow() - (flt->top - c_y));
+                            }
+                        }
+                        margin = std::min(std::max(margin, 0), float_overflow);
+                        for ( int i=0; i<_floats.length(); i++ ) {
+                            auto * flt = _floats[i];
+                            if ( flt->follows_pending_margin ) {
+                                flt->follows_pending_margin = false;
+                                flt->top += margin;
+                                flt->bottom += margin;
+                                RenderRectAccessor rect(flt->node);
+                                rect.setY(rect.getY() + margin);
+                            }
+                        }
+                        if ( margin > 0 ) {
+                            flags |= RN_LINE_VISIBLE_SPACE;
+                        }
+                        else {
+                            force_next_content_split_before = true;
+                            emit_empty = false;
+                        }
                     }
                 }
                 else { // no target node: only bottom margin with some break-after
@@ -7605,20 +7646,26 @@ public:
         else if ( clear == css_c_inline_end ) {
             clear = direction == REND_DIRECTION_RTL ? css_c_left : css_c_right;
         }
-        int cleared_y = c_y;
-        for (int i=0; i<_floats.length(); i++) {
-            BlockFloat * flt = _floats[i];
-            if ( ( clear == css_c_both ) || ( clear == css_c_left && !flt->is_right ) ||
-                                            ( clear == css_c_right && flt->is_right ) ) {
-                if (flt->bottom > cleared_y)
-                    cleared_y = flt->bottom;
+        const auto clearedY = [&] {
+            int y = c_y;
+            for (int i=0; i<_floats.length(); i++) {
+                BlockFloat * flt = _floats[i];
+                if ( clear == css_c_both || (clear == css_c_right && flt->is_right)
+                        || (clear == css_c_left && !flt->is_right) )
+                    y = std::max(y, flt->bottom);
             }
+            return y;
+        };
+        int cleared_y = clearedY();
+        if ( cleared_y > c_y && is_main_flow && !isVertical() && hasPendingForcedPageSplit() ) {
+            pushVerticalMargin();
+            cleared_y = clearedY();
         }
         int dy = cleared_y - c_y;
         // Add the vertical space skipped to the page splitting context.
         // addSpaceToContext() will take care of avoiding page split
         // where some (non-cleared) floats are still running.
-        addSpaceToContext(c_y, cleared_y, 1, false, false, false);
+        addSpaceToContext(c_y, cleared_y, 1, false, false, false, false, true);
         if (dy > 0) {
             moveDown( dy ); // will delete past floats
             // The vertical space moved to clear floats can be
@@ -7752,8 +7799,12 @@ public:
         }
         return fit_top_y;
     }
-    void addFloat( ldomNode * node, css_clear_t clear, bool is_right, int top_margin, lString32Collection * link_ids=NULL ) {
+    void addFloat( ldomNode * node, css_clear_t clear, bool is_right, lString32Collection * link_ids=NULL ) {
         RenderRectAccessor fmt( node );
+        // Blaze: Position opening floats against a common origin. The margin
+        // still needs to collapse with the first in-flow block's top margin.
+        const bool follows_pending_margin = reducingPendingForcedMargin();
+        int top_margin = follows_pending_margin ? 0 : getCurrentVerticalMargin();
         int width = fmt.getWidth();
         int height = fmt.getHeight();
         int margin_width = width;
@@ -7776,6 +7827,7 @@ public:
         int fx = 0;
         fy = getYWithAvailableWidth(fy, width, height, x_min, x_max, fx, is_right);
         BlockFloat * block_float = new BlockFloat( fx, fy, fx + width, fy + height, is_right, level, true, node, link_ids);
+        block_float->follows_pending_margin = follows_pending_margin;
         if ( isVertical() && node->getChildCount() > 0 ) {
             RenderRectAccessor cfmt(node->getChildNode(0));
             if ( is_right )
@@ -9763,10 +9815,6 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
                             child->getDocument()->koblazeChangeRendMethod(child, erm_invisible);
                             continue;
                         }
-                        // Block floats are positioned respecting the current collapsed
-                        // margin, without actually globally pushing it, and without
-                        // collapsing with it.
-                        int flt_vertical_margin = flow->getCurrentVerticalMargin();
                         bool is_right = ( child_style->float_ == css_f_right ) ||
                               ( is_rtl && child_style->float_ == css_f_inline_start ) ||
                               (!is_rtl && child_style->float_ == css_f_inline_end );
@@ -9783,14 +9831,14 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
                         // padding-left/right) for the flow to correctly position inner floats
                         // (but we don't provide padding_top, as if non-zero, we already
                         // flow->addContentLine() it above, so the flow is already aware of it):
-                        // flow->addFloat() will additionally shift its positioning by the
+                        // flow->addFloat() accounts for the collapsed margin and the
                         // child x/y set by this renderBlockElement().
                         // We provide 0,0 as the usable left/right overflows, so no glyph/hanging
                         // punctuation will leak outside the floatBox - but the floatBox contains
                         // the initial float element's margins, which can then be used if it has
                         // no border (if borders, only the padding can be used).
                         renderBlockElement( alt_context, child, padding_left, 0, width - padding_left - padding_right, 0, 0, direction );
-                        flow->addFloat(child, child_clear, is_right, flt_vertical_margin, alt_context.getLinkIds());
+                        flow->addFloat(child, child_clear, is_right, alt_context.getLinkIds());
                             // We pass the footnote links accumulated by alt_context,
                             // so they can be forwarded onto the main context lines.
                     }
@@ -10200,6 +10248,8 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
                 }
                 int final_min_y = float_footprint.getFinalMinY();
                 int final_max_y = float_footprint.getFinalMaxY();
+                if ( final_min_y + padding_top < 0 && flow->reducingPendingForcedMargin() )
+                    flow->pushVerticalMargin(RN_SPLIT_AUTO, -final_min_y - padding_top);
 
                 lUInt32 carried_initial_letter_id = 0;
                 int carried_initial_letter_end_y = 0;
@@ -12200,8 +12250,9 @@ void setNodeStyle( ldomNode * enode, css_style_ref_t parent_style, LVFontRef par
             pstyle->font_size.value = value;
         }
         break;
+    case css_val_reader_line_height:
     case css_val_screen_px_hanging:
-        // Blaze: this computed unit is used only for text-indent.
+        // Blaze: these internal units do not apply to font-size.
         break;
     case css_val_unspecified:
     case css_val_color:
@@ -12211,62 +12262,52 @@ void setNodeStyle( ldomNode * enode, css_style_ref_t parent_style, LVFontRef par
         break;
     }
 
-    // line_height: computed value: "for percentage and length values, the absolute length, otherwise as specified"
-    if (pstyle->line_height.type == css_val_inherited) {
-        // We didn't have yet the parent font when dealing with the parent style
-        // (or we could have computed an absolute size line-height that we could
-        // have just inherited as-is here).
-        // But we have it now, so compute its absolute size, so it can be
-        // inherited as-is by our children.
-        switch( parent_style->line_height.type ) {
-            case css_val_percent:
-            case css_val_em:
-            case css_val_ex:
-            case css_val_ch:
-                {
-                int pem = parent_font->getSize(); // value in screen px
-                int line_h = lengthToPx(enode, parent_style->line_height, pem, pem);
-                // Scale it according to document's _interlineScaleFactor
-                int interline_scale_factor = doc->getInterlineScaleFactor();
-                if (interline_scale_factor != INTERLINE_SCALE_FACTOR_NO_SCALE)
-                    line_h = (line_h * interline_scale_factor) >> INTERLINE_SCALE_FACTOR_SHIFT;
-                pstyle->line_height.value = line_h;
-                pstyle->line_height.type = css_val_screen_px;
+    // Blaze: Keep the book's inherited line height available when reader spacing
+    // controls the prose. Floats format their own lines outside the prose flow.
+    const auto parent_book_height = parent_style->book_line_height.type == css_val_inherited
+            ? parent_style->line_height : parent_style->book_line_height;
+    auto resolve_line_height = [&](css_length_t height, css_length_t parent_height) {
+        switch (height.type) {
+            case css_val_inherited:
+                switch (parent_height.type) {
+                    case css_val_percent:
+                    case css_val_em:
+                    case css_val_ex:
+                    case css_val_ch: {
+                        int px = lengthToPx(enode, parent_height, parent_font_size, parent_font_size);
+                        int scale = doc->getInterlineScaleFactor();
+                        if (scale != INTERLINE_SCALE_FACTOR_NO_SCALE)
+                            px = (px * scale) >> INTERLINE_SCALE_FACTOR_SHIFT;
+                        return css_length_t(px);
+                    }
+                    default:
+                        return parent_height;
                 }
-                break;
-            // For all others, we can inherit as-is:
-            // case css_val_rem:         // related to font size of the root element
-            // case css_val_screen_px:   // absolute sizes
-            // case css_val_px:
-            // case css_val_in:
-            // case css_val_cm:
-            // case css_val_mm:
-            // case css_val_pt:
-            // case css_val_pc:
-            // case css_val_unspecified: // unitless number: factor to element's own font size: no relation to parent font
+            case css_val_lh:
+                // In line-height, lh resolves against the parent's computed line height.
+                return css_length_t(getLineHeightPx(enode, parent_height, parent_font) * height.value / 256);
+            case css_val_rlh: {
+                ldomNode * root = getRootUnitNode(enode);
+                int px = root && !root->getStyle().isNull() && !root->getFont().isNull()
+                        ? getLineHeightPx(root, root->getStyle().get(), root->getFont())
+                        : getUserRootLineHeightPx(doc);
+                return css_length_t(px * height.value / 256);
+            }
+            case css_val_urlh:
+                return css_length_t(getUserRootLineHeightPx(doc) * height.value / 256);
+            case css_val_reader_line_height:
+                return css_length_t(css_val_percent, height.value);
             default:
-                pstyle->line_height = parent_style->line_height; // inherit as-is
-                break;
+                return height;
         }
+    };
+    pstyle->book_line_height = resolve_line_height(pstyle->book_line_height, parent_book_height);
+    if (pstyle->float_ > css_f_none || STYLE_HAS_CR_HINT(parent_style, INSIDE_FLOAT)) {
+        pstyle->cr_hint.value |= CSS_CR_HINT_INSIDE_FLOAT;
+        pstyle->line_height = pstyle->book_line_height;
     }
-    else if (pstyle->line_height.type == css_val_lh) {
-        // In line-height, lh resolves against the parent's computed line-height.
-        pstyle->line_height.value = getLineHeightPx(enode, parent_style.get(), parent_font) * pstyle->line_height.value / 256;
-        pstyle->line_height.type = css_val_screen_px;
-    }
-    else if (pstyle->line_height.type == css_val_rlh) {
-        ldomNode * root = getRootUnitNode(enode);
-        int root_line_h = root && !root->getStyle().isNull() && !root->getFont().isNull()
-                ? getLineHeightPx(root, root->getStyle().get(), root->getFont())
-                : getUserRootLineHeightPx(doc);
-        // Publisher-facing root line-height, from the actual document root element.
-        pstyle->line_height.value = root_line_h * pstyle->line_height.value / 256;
-        pstyle->line_height.type = css_val_screen_px;
-    }
-    else if (pstyle->line_height.type == css_val_urlh) {
-        // Private engine/user root line-height, from the document default font.
-        pstyle->line_height.value = getUserRootLineHeightPx(doc) * pstyle->line_height.value / 256;
-        pstyle->line_height.type = css_val_screen_px;
+    else {
+        pstyle->line_height = resolve_line_height(pstyle->line_height, parent_style->line_height);
     }
 
     // vertical_align: computed value: "for percentage and length values, the absolute length, otherwise the keyword as specified"

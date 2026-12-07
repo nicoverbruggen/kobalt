@@ -281,7 +281,8 @@ enum css_value_type_t {
     css_val_percent,
     css_val_screen_px, // screen px, for already scaled values
     css_val_color,
-    css_val_screen_px_hanging // inherited text-indent, with the hanging flag separate from the pixel value
+    css_val_screen_px_hanging, // inherited text-indent, with the hanging flag separate from the pixel value
+    css_val_reader_line_height // Kobalt percentage, marked until the style cascade is complete
 };
 
 /// css border style values
@@ -516,6 +517,9 @@ enum css_generic_value_t {
 // One can use this hint on IMG to avoid any such resize, trusting the publisher's CSS to do
 // the right things to avoid any overflow.
 #define CSS_CR_HINT_NO_CAP_IMAGE_SIZE       0x00000020 // -cr-hint: no-cap-image-size
+
+// Blaze: internal hint set by layout styles on a float and its descendants.
+#define CSS_CR_HINT_INSIDE_FLOAT            0x00000040
 
 // Blaze: marks a user-agent paragraph text-indent as a reading default rather than
 // authored document geometry. It remains available for unstyled prose, but

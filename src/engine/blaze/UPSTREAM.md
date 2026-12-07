@@ -1295,6 +1295,16 @@ When the build is done, the reader switches to the whole book on a page turn, at
 
 These changes serve Kobalt's reader on slow single-core devices. They add host interfaces that KOReader does not use. They are listed so that a maintainer who reads the diff knows what they are. [How Blaze opens a book in parts](#how-blaze-opens-a-book-in-parts) explains how they work together.
 
+### Reader line spacing and floats
+
+The reader stylesheet sets `-cr-reader-line-height` on text blocks. The declaration competes with `line-height` in the normal cascade. Blaze also computes the book's line height without this one declaration. A float and its descendants lay out their text with the book's value. This covers floated first letters, nested inline floats and floats that contain paragraphs. Parsed-book format 23 records the separate value.
+
+When chapter-start spacing drops a forced-break margin, Blaze keeps the part occupied by an overhanging float. Opening block floats wait for the first in-flow block's top margin to collapse. Their positions use the same remaining margin as the text. If a later block clears a chapter-opening float, the forced page break stays before the float. Rendering policy version 32 repaginates with that space.
+
+**Code:** [lvrend.cpp](crengine/src/lvrend.cpp), [lvstsheet.cpp](crengine/src/lvstsheet.cpp), [lvstyles.cpp](crengine/src/lvstyles.cpp), and [page_layout.cpp](../../../tests/model/page_layout.cpp).
+
+**Upstream:** The recorded revision resolves inherited percentage line height the same way. It uses a document-wide interline multiplier and has neither the Kobalt spacing declaration nor the forced-break margin rule. Compared by reading the pinned source. Reproduced both problems in Kobalt.
+
 ### Chapter layout
 
 **Summary:** Blaze can lay out one slice of a spine item at a time, instead of the whole book.

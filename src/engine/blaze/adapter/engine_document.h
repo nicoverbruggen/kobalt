@@ -980,6 +980,8 @@ bool wholeBookFitsBudget(qint64 spineBytes, const WholeBookMemoryBudget &budget)
 // needs when it fits only that way.
 bool wholeBookFitsMemory(qint64 spineBytes, ResourceCache *resources,
                          WholeBookMemoryBudget *budget);
+// The spine item (its href) that a node of the document belongs to, or empty.
+QString imageSpineItem(ldomNode *node);
 bool wholeBookMemoryExceeded(const WholeBookMemoryBudget &budget, const MemorySample &sample,
                              qint64 startRssKib);
 qint64 uncompressedMarkupBytes(const QMap<QString, qint64> &sizes);

@@ -151,6 +151,30 @@ int main(int argc, char **argv)
                         && statistic(resources, "decoded_images") == 2,
                 "A new layout lost the bookmarked images, or took them from the old one");
 
+        // An image of another spine item goes before the ones of the spine
+        // item that the reader is in, even when those are older.
+        {
+            ResourceCache ranked({ "a.png" }, ResourceCache::Loader{},
+                                 std::make_shared<std::atomic_bool>(false));
+            ranked.setDecodedBudget(3 * 100 * 4);
+            ranked.setCurrentDecodedChapter("one.xhtml");
+            ranked.keepDecodedImage("a", QSize(10, 10), pixels(100, 1), "one.xhtml");
+            ranked.keepDecodedImage("b", QSize(10, 10), pixels(100, 2), "two.xhtml");
+            ranked.keepDecodedImage("c", QSize(10, 10), pixels(100, 3), "one.xhtml");
+            require(statistic(ranked, "decoded_elsewhere") == 1,
+                    "The other spine item was not counted");
+            ranked.keepDecodedImage("d", QSize(10, 10), pixels(100, 4), "one.xhtml");
+            require(!ranked.decodedImage("b", QSize(10, 10))
+                            && ranked.decodedImage("a", QSize(10, 10)),
+                    "An image of the current spine item went before one of another");
+            ranked.setCurrentDecodedChapter("two.xhtml");
+            ranked.keepDecodedImage("e", QSize(10, 10), pixels(100, 5), "two.xhtml");
+            require(ranked.decodedImage("e", QSize(10, 10))
+                            && statistic(ranked, "decoded_images") == 3
+                            && statistic(ranked, "decoded_elsewhere") == 2,
+                    "The ranking did not follow the reader to another spine item");
+        }
+
         // A purge frees images in eviction order, as far as asked.
         resources.setDecodedMemoryLimit(-1);
         resources.setPreferredDecodedImages({ "marked" });
@@ -307,6 +331,46 @@ int main(int argc, char **argv)
     spread.keepImagesAt({ spread.position() });
     require(spreadResources->preferredDecodedImages().contains("OPS/big.jpg"),
             "A bookmark on a two-column screen did not prefer its plate");
+
+    // Each kept image knows its spine item. While the reader is in the
+    // first, the plate of the second counts as elsewhere, and the other way
+    // round.
+    {
+        auto chapters = files;
+        chapters["OPS/book.opf"] =
+                "<package xmlns='http://www.idpf.org/2007/opf' version='2.0'><metadata/><manifest>"
+                "<item id='c1' href='one.xhtml' media-type='application/xhtml+xml'/>"
+                "<item id='c2' href='two.xhtml' media-type='application/xhtml+xml'/>"
+                "<item id='j' href='big.jpg' media-type='image/jpeg'/>"
+                "<item id='p' href='big.png' media-type='image/png'/></manifest>"
+                "<spine><itemref idref='c1'/><itemref idref='c2'/></spine></package>";
+        chapters.remove("OPS/chapter.xhtml");
+        chapters["OPS/one.xhtml"] =
+                "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>One.</p>"
+                "<div style='page-break-before:always'><img src='big.jpg' style='width:100%'/></div>"
+                "</body></html>";
+        chapters["OPS/two.xhtml"] =
+                "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>Two.</p>"
+                "<div style='page-break-before:always'><img src='big.png' style='width:80%'/></div>"
+                "</body></html>";
+        const auto chapterSizes = test::resourceSizes(chapters);
+        auto chapterResources = deferredResources(chapters);
+        EngineDocument book(test::readerFonts());
+        require(book.openResources(chapterResources, chapterSizes, page, {}, &error),
+                qPrintable(error));
+        require(chapterResources->loadImage("OPS/big.jpg")
+                        && chapterResources->loadImage("OPS/big.png"),
+                "The chapter plates did not load");
+        for (int index = 0; index < book.pages(); ++index)
+            book.image(index);
+        require(statistic(*chapterResources, "decoded_images") == 2
+                        && statistic(*chapterResources, "decoded_elsewhere") == 1,
+                "The second chapter's plate was not ranked as elsewhere");
+        require(book.go(book.pages() - 1 - book.page()), "Cannot go to the second chapter");
+        book.image(0);
+        require(statistic(*chapterResources, "decoded_elsewhere") == 1,
+                "The ranking did not move with the reader");
+    }
 
     // Dark mode inverts a neutral illustration on white paper. Its kept
     // pixels are inverted at the drawn size, and a new layout knows the

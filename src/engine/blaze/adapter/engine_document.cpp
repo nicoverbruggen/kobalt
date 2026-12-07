@@ -5,6 +5,7 @@
 #include "support/qt_compat.h"
 #include "support/strings.h"
 #include "engine_document.h"
+#include "reader_locations.h"
 #include <QDir>
 #include "engine/engine_worker.h"
 #include "reader_source.h"
@@ -554,6 +555,13 @@ bool wholeBookFitsBudget(qint64 spineBytes, const WholeBookMemoryBudget &budget)
     if (budget.maxSpineBytes < 0)
         return true;
     return budget.maxSpineBytes > 0 && spineBytes <= budget.maxSpineBytes;
+}
+
+QString imageSpineItem(ldomNode *node)
+{
+    while (node && !node->isNodeName("DocFragment"))
+        node = node->getParentNode();
+    return node ? enginelocation::spineHref(node) : QString();
 }
 
 bool wholeBookFitsMemory(qint64 spineBytes, ResourceCache *resources, WholeBookMemoryBudget *budget)
@@ -2304,6 +2312,18 @@ QImage EngineDocument::image(int pageNumber)
     PageDrawBuffer buffer(result, darkMode_, true, normalizeTextColors_, &imageInversion_);
     auto *resources = source_ ? source_->resources.get() : nullptr;
     buffer.setResources(resources);
+    // The images of the spine item that the reader is in are kept longer.
+    if (resources) {
+        const auto *list = engine_->getPageList();
+        const int column = engine_->firstColumn(page());
+        QString chapter;
+        if (list && column >= 0 && column < list->length())
+            chapter = imageSpineItem(engine_->getDocument()
+                                             ->createXPointer(lvPoint(0, list->get(column)->start),
+                                                              PT_DIR_SCAN_FORWARD_LOGICAL_FIRST)
+                                             .getNode());
+        resources->setCurrentDecodedChapter(chapter);
+    }
     const quint64 unready = resources ? resources->unreadyImageRequests() : 0;
     if (columns_ == 1) {
         engine_->drawColumn(buffer, pageNumber, 0);

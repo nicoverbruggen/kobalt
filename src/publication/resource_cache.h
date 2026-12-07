@@ -130,7 +130,13 @@ public:
     const QSet<QString> &preferredDecodedImages() const { return preferredDecoded_; }
 
     DecodedPixels decodedImage(const QString &name, QSize size);
-    void keepDecodedImage(const QString &name, QSize size, DecodedPixels pixels);
+    void keepDecodedImage(const QString &name, QSize size, DecodedPixels pixels,
+                          const QString &chapter = {});
+
+    // The spine item that the reader is in. Images drawn in other spine
+    // items go before the ones drawn in it.
+    void setCurrentDecodedChapter(const QString &chapter) { currentChapter_ = chapter; }
+
     // Keeps the decoded images of another cache of the same publication, as
     // when a new layout of the book takes over, and shares its build pause.
     // The pixels are shared until the old layout is retired and clears them.
@@ -195,6 +201,8 @@ private:
         QString name;
         QSize size;
         DecodedPixels pixels;
+        // The spine item of the page that drew it, or empty when unknown.
+        QString chapter;
     };
 
     // Most recently drawn first.
@@ -207,11 +215,13 @@ private:
     std::shared_ptr<std::atomic_int> growthPauses_ = std::make_shared<std::atomic_int>(0);
     QHash<QString, bool> inversionVerdicts_;
     QSet<QString> preferredDecoded_;
+    QString currentChapter_;
     qint64 decodedLimit() const;
     std::list<Decoded>::iterator decodedVictim(const QString &incoming);
     qint64 decodedBytes_ = 0, decodedHits_ = 0, decodedMisses_ = 0;
     void trimDecoded(qint64 room, const QString &incoming = {});
-    void storeDecoded(const QString &name, QSize size, DecodedPixels pixels, bool growth = true);
+    void storeDecoded(const QString &name, QSize size, DecodedPixels pixels,
+                      const QString &chapter = {}, bool growth = true);
     QString imageError_;
     qint64 loadNs_ = 0;
     qint64 allocated_ = 0, peak_ = 0, transferred_ = 0, loads_ = 0, evictions_ = 0;

@@ -200,15 +200,17 @@ ResourceCache::DecodedPixels ResourceCache::decodedImage(const QString &name, QS
     return {};
 }
 
-void ResourceCache::keepDecodedImage(const QString &name, QSize size, DecodedPixels pixels)
+void ResourceCache::keepDecodedImage(const QString &name, QSize size, DecodedPixels pixels,
+                                     const QString &chapter)
 {
     // Each image offered here was decoded: a draw that found none kept.
     if (pixels && !pixels->empty())
         ++decodedMisses_;
-    storeDecoded(name, size, std::move(pixels));
+    storeDecoded(name, size, std::move(pixels), chapter);
 }
 
-void ResourceCache::storeDecoded(const QString &name, QSize size, DecodedPixels pixels, bool growth)
+void ResourceCache::storeDecoded(const QString &name, QSize size, DecodedPixels pixels,
+                                 const QString &chapter, bool growth)
 {
     if (growth && growthPauses_->load() > 0)
         return;
@@ -223,7 +225,7 @@ void ResourceCache::storeDecoded(const QString &name, QSize size, DecodedPixels 
         }
     }
     trimDecoded(bytes, name);
-    decoded_.push_front({ name, size, std::move(pixels) });
+    decoded_.push_front({ name, size, std::move(pixels), chapter });
     decodedBytes_ += bytes;
 }
 
@@ -244,7 +246,7 @@ void ResourceCache::keepDecodedImages(const ResourceCache &other)
         });
         // Moving images over is not growth: a build does not stop it.
         if (!known)
-            storeDecoded(it->name, it->size, it->pixels, false);
+            storeDecoded(it->name, it->size, it->pixels, it->chapter, false);
     }
     growthPauses_ = other.growthPauses_;
 }
@@ -274,7 +276,8 @@ qint64 ResourceCache::decodedLimit() const
 
 // The image to drop first: one kept at another size than a newer copy of
 // it, as after a change of margins, also of a bookmarked image; then the
-// least recently drawn; images on bookmarked pages last. `incoming` is an
+// least recently drawn outside the current spine item, then inside it;
+// images on bookmarked pages last. `incoming` is an
 // image about to be kept at a new size.
 std::list<ResourceCache::Decoded>::iterator ResourceCache::decodedVictim(const QString &incoming)
 {
@@ -291,10 +294,15 @@ std::list<ResourceCache::Decoded>::iterator ResourceCache::decodedVictim(const Q
     }
     if (older != decoded_.end())
         return older;
-    for (auto it = decoded_.end(); it != decoded_.begin();) {
-        --it;
-        if (!preferredDecoded_.contains(it->name))
-            return it;
+    // The least recently drawn image of another spine item, then of this one.
+    for (const bool elsewhere : { true, false }) {
+        for (auto it = decoded_.end(); it != decoded_.begin();) {
+            --it;
+            if (preferredDecoded_.contains(it->name))
+                continue;
+            if (!elsewhere || it->chapter.isEmpty() || it->chapter != currentChapter_)
+                return it;
+        }
     }
     return std::prev(decoded_.end());
 }
@@ -521,7 +529,11 @@ QJsonObject ResourceCache::statistics() const
                 decodedLimit() == std::numeric_limits<qint64>::max() ? qint64(-1)
                                                                      : decodedLimit() },
               { "decoded_paused", growthPauses_->load() > 0 },
-              { "decoded_preferred", qint64(preferredDecoded_.size()) } });
+              { "decoded_preferred", qint64(preferredDecoded_.size()) },
+              { "decoded_elsewhere",
+                qint64(std::count_if(decoded_.begin(), decoded_.end(), [this](const Decoded &d) {
+                    return !d.chapter.isEmpty() && d.chapter != currentChapter_;
+                })) } });
     if (transferStatistics_) {
         const auto transfer = transferStatistics_();
         for (auto at = transfer.begin(); at != transfer.end(); ++at)

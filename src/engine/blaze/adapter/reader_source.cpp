@@ -331,7 +331,8 @@ public:
                 }
                 if (pixels) {
                     resources->setDecodedMemoryLimit(decodedMemoryLimit(*resources));
-                    resources->keepDecodedImage(name, QSize(width, height), pixels);
+                    resources->keepDecodedImage(name, QSize(width, height), pixels,
+                                                imageSpineItem(node));
                     return replay(*pixels, width, height, callback);
                 }
                 // A draw of an image that failed to decode shows nothing.

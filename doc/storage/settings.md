@@ -76,6 +76,7 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 | `paragraph_indent_skip_opening` | Boolean | `true` | Skip positive custom indents at recognized chapter, section and scene starts. |
 | `beautifier_initials`, `beautifier_spacing`, `beautifier_indent` | Boolean | `false` | Part of appearance and preview identity. Cached books keep their earlier initial markers until their cache is rebuilt. |
 | `normalize_page_margins`, `reduce_chapter_spacing` | Boolean | `true` | These replaced `avoid_wasteful_styling`. Migration copies its value to each missing rule. |
+| `normalize_wrapper_margins` | Boolean | `false` | Clears the side margins and padding of a `div`, `section`, `article` or `main` block that is the only element in the body. Works only with `normalize_page_margins`. Off in Recommended, on in Full. Part of appearance and layout identity. |
 | `normalize_text_colors` | Boolean | `false` | Sets publisher text to black in light mode and white in dark mode, and clears publisher backgrounds. Part of appearance and preview identity. |
 | `normalize_light_weights` | Boolean | `false` | Uses regular weight for light text in all reading fonts. Part of appearance and layout identity. |
 | `normalize_blank_pages` | Boolean | `false` | Leaves out pages that would show only a margin or padding. Part of appearance and layout identity. |

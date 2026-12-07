@@ -1,12 +1,12 @@
 # Book styles
 
-## Experimental book normalization
+## Book normalization
 
-Settings > Styling includes Book normalization (experimental).
+Settings > Styling includes Book Normalization.
 
-- Its modal alert offers Recommended, Full and Custom presets with checkboxes for each rule.
+- The Book Normalization row opens its own settings page. The Recommended, Full and Custom presets stay visible as you page through the rules. Remove additional wrapper margins is indented under Use Kobalt page margins. The rules are grouped under Page, Text, and Color and weight. Back returns to Styling.
   - Recommended is the default: normalize body text size, use Kobalt page margins and reduce chapter-start spacing, with opening-letter normalization, paragraph-gap removal and first-line indentation off. Full enables every rule. Changing a checkbox selects Custom. Unchecking every rule in Custom turns normalization off.
-  - The rules apply to all books. Cancel discards modal edits; Done keeps them in Settings. Closing Settings saves and applies the choices.
+  - The rules apply to all books. A change on the page takes effect in Settings at once. Closing Settings saves and applies the choices.
 
 - When selected, the paragraph rules give recognized ordinary paragraphs a 1.2 em first-line indent and remove their bottom gaps.
   - Text-initial normalization is independent of these paragraph rules. Recognized text initials and CSS first letters lose their enlarged size and float wherever they appear, including after a subtitle, in short paragraphs and in quotations. Characters and image-based initials stay unchanged.
@@ -19,6 +19,7 @@ Settings > Styling includes Book normalization (experimental).
 - Book normalization includes independent Use Kobalt page margins and Reduce chapter-start spacing rules.
   - The first overrides HTML and body margins and padding so the Layout margins apply. The second removes margins at forced page breaks. Space above illustrations at chapter starts is preserved. If a float extends into a discarded chapter-start margin, Kobalt keeps the part of the margin the float needs. Both rules are on in Recommended and Full.
   - Turn either off in Custom to keep that publisher styling. The current book reflows without losing its reading position. Text and Layout controls still apply. CSS `@page` rules remain unsupported by the renderer.
+- Remove additional wrapper margins adds to Use Kobalt page margins and works only while that rule is on. Some books set their page margins on a `div`, `section`, `article` or `main` block that holds the whole chapter, instead of on the body. When that block is the only element in the body, the rule removes its side margins and padding and allows it to fill the available width. Its top and bottom spacing stays. Kobalt cannot tell such a block from one that is indented on purpose, so the rule is off in Recommended and on in Full. A Full selection saved before the rule existed keeps it off and shows Custom.
 
 - Normalize text colors replaces publisher text colors with pure black in light mode and pure white in dark mode. Publisher background colors become transparent so text stays readable on the theme background. Glyph edges keep antialiasing. Images keep their existing rendering and dark-mode behavior. Recommended leaves this rule off; Full enables it. The original book stays unchanged.
 

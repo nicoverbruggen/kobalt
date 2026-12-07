@@ -695,6 +695,9 @@ void Reader::showSettingsPage(SettingsPage section)
         showScreenRefresh();
         showSettingsFonts(section);
         break;
+    case SettingsPage::Normalization:
+        panel->showNormalization(settingsBeautifier);
+        break;
     case SettingsPage::Theming:
         panel->selectTheme(panel->selectedTheme, themeDraft);
         showSettingsFonts(section);
@@ -727,6 +730,8 @@ void Reader::showAdvancedText(int changed)
     auto *panel = general;
     if (!panel->beautifierButton)
         return;
+    if (panel->pageIsBuilt(SettingsPage::Normalization))
+        panel->showNormalization(settingsBeautifier);
     const auto preset = appearance::normalizationPreset(settingsBeautifier);
     panel->beautifierButton->setCaption(
             strings::get(("settings.normalization_" + preset).toUtf8().constData()).toUpper());

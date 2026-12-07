@@ -38,7 +38,8 @@ set(layout_policy "849b421de582bf6b89f84263eab8e27dabd97cc0a8cfc807504f170a6ac35
 # Version 31: chapter slices can end at a paragraph whose source starts with white space.
 # Version 32: preserve the part of a chapter-start margin occupied by a float.
 # Version 33: break table rows taller than a page between lines when page notes are off.
-set(rendering_version 33)
+# Version 34: add the wrapper margin rule to book normalization.
+set(rendering_version 34)
 file(GLOB cache_patterns CONFIGURE_DEPENDS
     "${KOBALT_ROOT}/assets/hyph/*.pattern" "${KOBALT_ROOT}/assets/hyph/*.khg")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${cache_patterns})

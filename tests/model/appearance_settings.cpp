@@ -572,7 +572,7 @@ int main()
             "Dictionary UI preferences invalidated the book layout");
     // Appearance settings decide the layout. The list must stay complete, because a
     // missing key would let a retained layout survive a changed setting.
-    require(appearance::keys.size() == 43, "The appearance keys changed without this check");
+    require(appearance::keys.size() == 44, "The appearance keys changed without this check");
     require(appearance::bookDefaults({}).value("paragraph_indent").toInt() == -1,
             "Paragraph indentation no longer defaults to Publisher");
     for (int percent : { -1, 0, 100, 300 }) {
@@ -748,6 +748,13 @@ int main()
                     && preservedBlankPages.value("normalize_light_weights").toBool()
                     && appearance::normalizationPreset(preservedBlankPages) == "custom",
             "An old Full selection enabled the new blank page rule");
+    auto fullBeforeWrapperMargins = full;
+    fullBeforeWrapperMargins.remove("normalize_wrapper_margins");
+    const auto preservedWrapperMargins = appearance::cleanPreferences(fullBeforeWrapperMargins);
+    require(!preservedWrapperMargins.value("normalize_wrapper_margins").toBool()
+                    && preservedWrapperMargins.value("normalize_blank_pages").toBool()
+                    && appearance::normalizationPreset(preservedWrapperMargins) == "custom",
+            "An old Full selection enabled the new wrapper margin rule");
     // Body text size is on by default, so a selection saved before the rule
     // existed gains it and keeps its preset.
     for (const auto &preset : { recommended, full }) {

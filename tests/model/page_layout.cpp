@@ -920,6 +920,52 @@ void noLineOfOnlyASpace()
 
 } // namespace
 
+// A book can set its page margins on a block that holds the whole chapter.
+// The wrapper rule clears that block's side margins, and only that block's.
+void wrapperMargins()
+{
+    kobalt::readingPpi.store(96);
+    const QByteArray css = ".w{margin:0 40px;padding:100px 120px}";
+    const QByteArray wrapped = "\n<div class='w'><p>Wrapped text</p></div>\n";
+    const auto left = [&css](const QByteArray &body, const QJsonObject &rules) {
+        kobalt::EngineDocument doc(kobalt::test::readerFonts());
+        open(doc, body, css, rules);
+        return ink(doc.image(0));
+    };
+    const QJsonObject on{ { "normalize_wrapper_margins", true } };
+    require(left(wrapped, {}).left() >= 150, "The wrapper lost its margins by default");
+    const auto cleared = left(wrapped, on);
+    require(cleared.left() < 20, "The wrapper rule kept the side margins");
+    require(cleared.top() >= 90, "The wrapper rule removed the top padding");
+    require(left(wrapped + wrapped, on).left() >= 150,
+            "The wrapper rule cleared a block that is not the only one");
+    require(left(wrapped,
+                 { { "normalize_wrapper_margins", true }, { "normalize_page_margins", false } })
+                            .left()
+                    >= 150,
+            "The wrapper rule worked without Kobalt page margins");
+
+    // Right-aligned text exposes retained right padding or width constraints.
+    const QByteArray rightAligned = "<p style='text-align:right'>Wrapped text</p>";
+    auto publisherAlignment = on;
+    publisherAlignment["text_alignment"] = "publisher";
+    for (const auto *constraint : { "width:180px", "max-width:180px", "min-width:1200px" }) {
+        kobalt::EngineDocument constrained(kobalt::test::readerFonts());
+        open(constrained, "<div class='w'>" + rightAligned + "</div>",
+             css + ".w{" + constraint + "}", publisherAlignment);
+        const auto bounds = ink(constrained.image(0));
+        require(bounds.isValid() && bounds.right() >= 780, constraint);
+    }
+
+    kobalt::EngineDocument toggled(kobalt::test::readerFonts());
+    open(toggled, wrapped, css);
+    require(toggled.applyAppearance(kobalt::appearance::Patch(on)),
+            "Cannot turn on the wrapper rule");
+    require(toggled.state().value("normalize_wrapper_margins").toBool()
+                    && ink(toggled.image(0)).left() < 20,
+            "Turning on the wrapper rule did not lay out the page again");
+}
+
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
@@ -931,6 +977,7 @@ int main(int argc, char **argv)
     noBlankPagesFromWhitespace();
     tallLinesFitOnAPage();
     noLineOfOnlyASpace();
+    wrapperMargins();
     pageExcerptsKeepTheirLastLine();
     inlineBoxAcrossPages();
     inlineVerseBreaks();

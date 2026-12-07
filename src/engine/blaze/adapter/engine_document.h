@@ -885,6 +885,7 @@ private:
     bool hideNonlinearFragments_ = false;
     bool inpageFootnotes_ = false;
     bool normalizePageMargins_ = true, reduceChapterSpacing_ = true;
+    bool normalizeWrapperMargins_ = false;
     bool normalizeTextColors_ = false;
     bool normalizeLightWeights_ = false;
     bool normalizeBlankPages_ = false;

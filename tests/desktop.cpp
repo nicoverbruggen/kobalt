@@ -25994,62 +25994,94 @@ private slots:
         QVERIFY(revealSettingsOption(fixture, "settingsBeautifierSettings"));
         QCOMPARE(fixture.widget("settingsBeautifierSettings")->font(),
                  fixture.widget("settingsWordSpacing")->font());
+        // Book normalization is a settings page. A change applies to the draft
+        // at once, and Back returns to Styling.
+        const auto tap = [&fixture](const char *rule) {
+            return revealSettingsOption(fixture, rule) && fixture.press(rule);
+        };
+        const auto checked = [&fixture](const char *rule) {
+            return fixture.widget(rule)->property("checked").toBool();
+        };
         QVERIFY(fixture.press("settingsBeautifierSettings"));
-        QTRY_VERIFY(fixture.visible("settingsBeautifierPopup"));
-        auto *normalizationModal =
-                static_cast<ui::ModalOverlay *>(fixture.widget("settingsBeautifierPopup"));
-        QVERIFY(normalizationModal->rect().contains(normalizationModal->card()->geometry()));
+        QTRY_VERIFY(fixture.visible("settingsNormalizationOptions"));
+        QVERIFY(fixture.visible("settingsBack"));
+        QVERIFY(!fixture.widget("settingsBeautifierPopup"));
         QVERIFY(!fixture.widget("beautifierEnabled"));
-        QVERIFY(!fixture.widget("settingsBeautifierInitials")->property("checked").toBool());
+        QVERIFY(!checked("settingsBeautifierInitials"));
         QVERIFY(fixture.widget("settingsBeautifierInitials")->isEnabled());
         QVERIFY(!fixture.widget("smartStylingSection"));
         QVERIFY(!fixture.widget("avoidWastefulStyling"));
-        QVERIFY(fixture.widget("settingsNormalizationRecommended")->property("checked").toBool());
-        QVERIFY(fixture.widget("settingsNormalizationMargins")->property("checked").toBool());
-        QVERIFY(fixture.widget("settingsNormalizationChapters")->property("checked").toBool());
-        QVERIFY(!fixture.widget("settingsNormalizationTextColors")->property("checked").toBool());
-        QVERIFY(!fixture.widget("settingsNormalizationLightWeights")->property("checked").toBool());
-        QVERIFY(!fixture.widget("settingsNormalizationBlankPages")->property("checked").toBool());
-        QVERIFY(fixture.widget("settingsNormalizationBodyFontSize")->property("checked").toBool());
+        QVERIFY(checked("settingsNormalizationRecommended"));
+        QVERIFY(checked("settingsNormalizationMargins"));
+        QVERIFY(!checked("settingsNormalizationWrapperMargins"));
+        QVERIFY(checked("settingsNormalizationChapters"));
+        QVERIFY(!checked("settingsNormalizationTextColors"));
+        QVERIFY(!checked("settingsNormalizationLightWeights"));
+        QVERIFY(!checked("settingsNormalizationBlankPages"));
+        QVERIFY(checked("settingsNormalizationBodyFontSize"));
         QVERIFY(capture(fixture, name + "-beautifier-off"));
-        QVERIFY(fixture.press("settingsNormalizationFull"));
-        QVERIFY(capture(fixture, name + "-beautifier-full"));
+        QVERIFY(tap("settingsNormalizationFull"));
+        // Full shows the whole list. The selector stays reachable as its pages turn.
+        capturePages(fixture, name + "-beautifier-full", "settingsOptions", 20, [&fixture] {
+            auto *reader = fixture.window.readerWindow();
+            auto *preset = fixture.widget("settingsNormalizationPresetHeading");
+            auto *rules = fixture.widget("settingsNormalizationPageHeading");
+            auto *clip = fixture.widget("settingsPageClip");
+            if (preset->mapTo(reader, QPoint()).x() != rules->mapTo(reader, QPoint()).x()
+                || preset->width() != rules->width()
+                || preset->parentWidget()->geometry().bottom() + 1 != clip->y())
+                return false;
+            for (const auto *name :
+                 { "settingsNormalizationRecommended", "settingsNormalizationFull",
+                   "settingsNormalizationCustom" }) {
+                auto *button = fixture.widget(name);
+                auto *hit = reader->childAt(button->mapTo(reader, button->rect().center()));
+                if (hit != button && !button->isAncestorOf(hit))
+                    return false;
+            }
+            return true;
+        });
         for (const auto *rule :
              { "settingsNormalizationBodyFontSize", "settingsNormalizationMargins",
-               "settingsNormalizationChapters", "settingsBeautifierInitials",
-               "settingsBeautifierSpacing", "settingsBeautifierIndent",
-               "settingsNormalizationTextColors", "settingsNormalizationLightWeights",
-               "settingsNormalizationBlankPages" })
-            QVERIFY(fixture.widget(rule)->property("checked").toBool());
+               "settingsNormalizationWrapperMargins", "settingsNormalizationChapters",
+               "settingsBeautifierInitials", "settingsBeautifierSpacing",
+               "settingsBeautifierIndent", "settingsNormalizationTextColors",
+               "settingsNormalizationLightWeights", "settingsNormalizationBlankPages" })
+            QVERIFY(checked(rule));
         QVERIFY(fixture.press("settingsNormalizationCustom"));
-        QVERIFY(fixture.widget("settingsBeautifierIndent")->property("checked").toBool());
-        QVERIFY(fixture.press("settingsNormalizationRecommended"));
+        QVERIFY(checked("settingsBeautifierIndent"));
+        QVERIFY(tap("settingsNormalizationRecommended"));
         auto *initials =
                 static_cast<ui::DescribedOption *>(fixture.widget("settingsBeautifierInitials"));
-        QVERIFY(initials->presentation().leadingIndicator);
         QVERIFY(initials->presentation().dividers.testFlag(Qt::BottomEdge));
-        // Tap the description side of the row, well away from its left checkbox.
-        // A short screen pages the card, so turn to the row before measuring it.
+        // Tap the description side of the row, well away from its checkbox.
+        // A short screen pages the list, so turn to the row before measuring it.
         QVERIFY(fixture.reveal(initials));
-        QVERIFY(fixture.click(initials,
-                              QPoint(initials->width() * 3 / 4, initials->height() * 2 / 3)));
+        QVERIFY(fixture.click(initials, QPoint(initials->width() / 4, initials->height() * 2 / 3)));
         QTRY_VERIFY(initials->isChecked());
-        QVERIFY(fixture.widget("settingsNormalizationCustom")->property("checked").toBool());
-        QVERIFY(fixture.press("settingsNormalizationTextColors"));
-        QVERIFY(fixture.press("settingsNormalizationLightWeights"));
+        QVERIFY(checked("settingsNormalizationCustom"));
+        QVERIFY(tap("settingsNormalizationTextColors"));
+        QVERIFY(tap("settingsNormalizationLightWeights"));
+        // The wrapper rule only adds to Use Kobalt page margins.
+        auto *wrapper = fixture.widget("settingsNormalizationWrapperMargins");
+        QVERIFY(wrapper->isEnabled());
+        QVERIFY(tap("settingsNormalizationMargins"));
+        QVERIFY(!wrapper->isEnabled());
+        QVERIFY(tap("settingsNormalizationMargins"));
+        QVERIFY(wrapper->isEnabled());
         QVERIFY(capture(fixture, name + "-beautifier-rules"));
-        QVERIFY(fixture.press("settingsBeautifierCancel"));
-        QTRY_VERIFY(!fixture.widget("settingsBeautifierPopup"));
-        QVERIFY(fixture.press("settingsBeautifierSettings"));
-        QVERIFY(!fixture.widget("settingsBeautifierInitials")->property("checked").toBool());
-        QVERIFY(!fixture.widget("settingsNormalizationTextColors")->property("checked").toBool());
-        QVERIFY(!fixture.widget("settingsNormalizationLightWeights")->property("checked").toBool());
-        QVERIFY(fixture.press("settingsBeautifierInitials"));
-        QVERIFY(fixture.press("settingsNormalizationTextColors"));
-        QVERIFY(fixture.press("settingsNormalizationLightWeights"));
-        QVERIFY(fixture.press("settingsBeautifierDone"));
-        QTRY_VERIFY(!fixture.widget("settingsBeautifierPopup"));
+        QVERIFY(fixture.press("settingsBack"));
+        QTRY_VERIFY(fixture.visible("settingsBeautifierSettings"));
+        QVERIFY(!fixture.visible("settingsNormalizationOptions"));
+        QVERIFY(!fixture.visible("settingsNormalizationCustom"));
         QVERIFY(capture(fixture, name + "-beautifier-settings"));
+        QVERIFY(fixture.press("settingsBeautifierSettings"));
+        QTRY_VERIFY(fixture.visible("settingsNormalizationOptions"));
+        QVERIFY(checked("settingsBeautifierInitials"));
+        QVERIFY(checked("settingsNormalizationTextColors"));
+        QVERIFY(checked("settingsNormalizationLightWeights"));
+        QVERIFY(fixture.press("settingsBack"));
+        QTRY_VERIFY(fixture.visible("settingsBeautifierSettings"));
         QVERIFY(fixture.press("settingsClose"));
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         QTRY_VERIFY(fixture.state().value("beautifier_initials").toBool());
@@ -26057,6 +26089,7 @@ private slots:
         QVERIFY(fixture.state().value("normalize_light_weights").toBool());
         QVERIFY(!fixture.state().value("beautifier_spacing").toBool());
         QVERIFY(fixture.state().value("normalize_page_margins").toBool());
+        QVERIFY(!fixture.state().value("normalize_wrapper_margins").toBool());
         QVERIFY(fixture.state().value("reduce_chapter_spacing").toBool());
         QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
         QVERIFY(fixture.press("readingPage"));
@@ -26064,15 +26097,16 @@ private slots:
         QVERIFY(fixture.press("settingsStyling"));
         QVERIFY(revealSettingsOption(fixture, "settingsBeautifierSettings"));
         QVERIFY(fixture.press("settingsBeautifierSettings"));
-        QVERIFY(fixture.widget("settingsBeautifierInitials")->property("checked").toBool());
-        QVERIFY(fixture.widget("settingsNormalizationTextColors")->property("checked").toBool());
-        QVERIFY(fixture.widget("settingsNormalizationLightWeights")->property("checked").toBool());
-        QVERIFY(!fixture.widget("settingsBeautifierSpacing")->property("checked").toBool());
-        QVERIFY(fixture.press("settingsBeautifierInitials"));
-        QVERIFY(fixture.press("settingsNormalizationTextColors"));
-        QVERIFY(fixture.press("settingsNormalizationLightWeights"));
-        QVERIFY(fixture.press("settingsBeautifierDone"));
-        QTRY_VERIFY(!fixture.widget("settingsBeautifierPopup"));
+        QTRY_VERIFY(fixture.visible("settingsNormalizationOptions"));
+        QVERIFY(checked("settingsBeautifierInitials"));
+        QVERIFY(checked("settingsNormalizationTextColors"));
+        QVERIFY(checked("settingsNormalizationLightWeights"));
+        QVERIFY(!checked("settingsBeautifierSpacing"));
+        QVERIFY(tap("settingsBeautifierInitials"));
+        QVERIFY(tap("settingsNormalizationTextColors"));
+        QVERIFY(tap("settingsNormalizationLightWeights"));
+        QVERIFY(fixture.press("settingsBack"));
+        QTRY_VERIFY(fixture.visible("settingsBeautifierSettings"));
         while (fixture.widget("settingsOptionsPrevious")->isEnabled())
             QVERIFY(fixture.press("settingsOptionsPrevious"));
         QVERIFY(revealSettingsOption(fixture, "settingsParagraphSpacing"));

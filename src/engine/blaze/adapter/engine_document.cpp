@@ -1075,6 +1075,7 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     normalizeBlankPages_ = normalization.value("normalize_blank_pages").toBool();
     normalizeBodyFontSize_ = normalization.value("normalize_body_font_size").toBool();
     normalizePageMargins_ = normalization.value("normalize_page_margins").toBool();
+    normalizeWrapperMargins_ = normalization.value("normalize_wrapper_margins").toBool();
     reduceChapterSpacing_ = normalization.value("reduce_chapter_spacing").toBool();
     verticalSpacing_ = appearance::verticalSpacingMode(saved.value("vertical_justification"));
     verticalSpacingScope_ = appearance::verticalSpacingScope(saved.value("vertical_spacing_scope"));
@@ -1552,6 +1553,8 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
             settings.value("normalize_body_font_size").toBool(normalizeBodyFontSize_);
     const bool normalizePageMargins =
             settings.value("normalize_page_margins").toBool(normalizePageMargins_);
+    const bool normalizeWrapperMargins =
+            settings.value("normalize_wrapper_margins").toBool(normalizeWrapperMargins_);
     const bool reduceChapterSpacing =
             settings.value("reduce_chapter_spacing").toBool(reduceChapterSpacing_);
     const auto verticalSpacing = settings.contains("vertical_justification")
@@ -1627,6 +1630,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
             || inpageFootnotes != inpageFootnotes_ || beautifierInitials != beautifierInitials_
             || beautifierSpacing != beautifierSpacing_ || beautifierIndent != beautifierIndent_
             || fallbackFaces != fallbackFaces_ || normalizePageMargins != normalizePageMargins_
+            || normalizeWrapperMargins != normalizeWrapperMargins_
             || reduceChapterSpacing != reduceChapterSpacing_ || wordSpacing != wordSpacing_
             || tracking != justificationTracking_ || hanging != hangingPunctuation_
             || widowsOrphans != widowsOrphans_ || bionicChanged || axisChanged || opticalChanged
@@ -1718,6 +1722,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     normalizeTextColors_ = normalizeTextColors;
     inpageFootnotes_ = inpageFootnotes;
     normalizePageMargins_ = normalizePageMargins;
+    normalizeWrapperMargins_ = normalizeWrapperMargins;
     reduceChapterSpacing_ = reduceChapterSpacing;
     verticalSpacing_ = verticalSpacing;
     verticalSpacingScope_ = verticalScope;
@@ -1937,6 +1942,17 @@ void EngineDocument::applyStyleSheet()
     QString overrides;
     if (normalizePageMargins_) {
         overrides = "html,body,DocFragment { margin:0 !important; padding:0 !important; }\n";
+        // Some books set their page margins on a block that holds the whole
+        // chapter instead of on the body. That block cannot be told apart from
+        // one indented on purpose, so this stronger rule is a separate choice.
+        // It keeps the block's top and bottom spacing.
+        if (normalizeWrapperMargins_)
+            overrides += "body > div:only-child, body > section:only-child, "
+                         "body > article:only-child, body > main:only-child { "
+                         "margin-left:0 !important; "
+                         "margin-right:0 !important; padding-left:0 !important; "
+                         "padding-right:0 !important; width:auto !important; "
+                         "min-width:0 !important; max-width:none !important; }\n";
     }
     // Normalize ink in PageDrawBuffer so SVG currentColor keeps its publisher
     // value. Clear CSS backgrounds outside SVG so theme ink stays readable.
@@ -3194,6 +3210,7 @@ QJsonObject EngineDocument::settingsState() const
               { "hide_nonlinear_fragments", hideNonlinearFragments_ },
               { "inpage_footnotes", inpageFootnotes_ },
               { "normalize_page_margins", normalizePageMargins_ },
+              { "normalize_wrapper_margins", normalizeWrapperMargins_ },
               { "normalize_text_colors", normalizeTextColors_ },
               { "normalize_light_weights", normalizeLightWeights_ },
               { "normalize_blank_pages", normalizeBlankPages_ },

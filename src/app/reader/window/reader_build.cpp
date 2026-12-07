@@ -1991,12 +1991,6 @@ void Reader::connectSettingsPage(SettingsPage section)
                                                   showAdvancedText();
                                               });
         });
-        connect(settings->beautifierButton, &QPushButton::clicked, this, [this, settings] {
-            settings->showBeautifier(settingsBeautifier, [this](QJsonObject value) {
-                settingsBeautifier = std::move(value);
-                showAdvancedText();
-            });
-        });
         connect(settings->paragraphSpacingButton, &QPushButton::clicked, this, [this, settings] {
             settings->showParagraphAdjustments(settingsParagraphSpacing, settingsParagraphIndent,
                                                settingsSkipOpeningIndent,
@@ -2185,6 +2179,12 @@ void Reader::connectSettingsPage(SettingsPage section)
         settings->standaloneModeChosen = [this](bool enabled) { applyStandaloneMode(enabled); };
         break;
     }
+    case SettingsPage::Normalization:
+        settings->normalizationChosen = [this](QJsonObject value) {
+            settingsBeautifier = std::move(value);
+            showAdvancedText();
+        };
+        break;
     case SettingsPage::Nitpicks: {
         refreshStrengthButton = settings->refreshStrengthButton;
         if (refreshStrengthButton)

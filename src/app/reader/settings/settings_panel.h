@@ -23,6 +23,8 @@
 #include <QPointer>
 #include <QVariant>
 
+class QButtonGroup;
+
 namespace kobalt {
 class AboutPage;
 }
@@ -66,7 +68,9 @@ enum class SettingsPage {
     // Zen mode's own page. It has no tab: the rail is hidden in Zen mode.
     Zen,
     Theming,
-    Nitpicks
+    Nitpicks,
+    // Book normalization, opened from Styling.
+    Normalization
 };
 
 struct SettingsPanelInputs
@@ -168,7 +172,10 @@ public:
     void updateButtonControls(const pageButtons::Buttons &buttons, const QJsonObject &preferences);
     void showButtonControls(const pageButtons::Buttons &buttons, const QJsonObject &current,
                             std::function<void(QJsonObject)> chosen);
-    void showBeautifier(const QJsonObject &current, std::function<void(QJsonObject)> chosen);
+    // Shows these normalization rules on the Normalization page. A change
+    // there calls normalizationChosen with every rule and the preset.
+    void showNormalization(const QJsonObject &current);
+    std::function<void(QJsonObject)> normalizationChosen;
     void showPageSpacingChoices(int mode, int scope, std::function<void(int, int)> chosen);
     void showParagraphAdjustments(int spacing, int indent, bool skipOpening,
                                   std::function<void(int, int, bool)> chosen);
@@ -334,6 +341,11 @@ private:
     void buildSystem(QWidget *systemPage);
     void buildTheming();
     void buildNitpicks(QWidget *page);
+    void buildNormalization(QWidget *page);
+    QWidget *normalizationPresetBox = nullptr;
+    QButtonGroup *normalizationPresets = nullptr;
+    QHash<QString, ui::DescribedOption *> normalizationOptions;
+    QJsonObject normalizationDraft;
     void buildAbout();
     void buildDebug(QWidget *debugPage);
     void buildZen();

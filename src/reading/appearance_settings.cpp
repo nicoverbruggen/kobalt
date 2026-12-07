@@ -22,6 +22,7 @@ QJsonObject normalizationSettings(const QJsonObject &settings)
     result["normalize_text_colors"] = settings.value("normalize_text_colors").toBool(false);
     result["normalize_light_weights"] = settings.value("normalize_light_weights").toBool(false);
     result["normalize_blank_pages"] = settings.value("normalize_blank_pages").toBool(false);
+    result["normalize_wrapper_margins"] = settings.value("normalize_wrapper_margins").toBool(false);
     result["normalize_body_font_size"] = settings.value("normalize_body_font_size").toBool(true);
     return result;
 }

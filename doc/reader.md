@@ -11,7 +11,7 @@ This document describes what Kobalt does on a device today: which builds exist, 
 | [Reading interface](reader/interface.md) | The reading menu, scrubber, status strip, form factors, header and footer, keyboard and shared dialogs |
 | [Page turns and navigation](reader/navigation.md) | Page turns, tap zones, swipes, chapters, links, footnotes and search |
 | [Text and typography](reader/typography.md) | Text style inheritance, fonts, columns, Styling and text rendering |
-| [Book styles](reader/book-styles.md) | Experimental book normalization and `userstyle.css` |
+| [Book styles](reader/book-styles.md) | Book normalization and `userstyle.css` |
 | [Settings](reader/settings.md) | Settings tabs and sections, Light and brightness |
 | [Bookmarks and annotations](reader/annotations.md) | Bookmarks, highlights and the annotation list |
 | [Dictionaries](reader/dictionaries.md) | Lookup and downloaded dictionaries |

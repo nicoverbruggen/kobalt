@@ -597,6 +597,11 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
             showOptionsPage(returnOptionPage);
             return;
         }
+        if (settingsPages->currentIndex() == int(SettingsPage::Normalization)) {
+            settingsPages->setCurrentIndex(int(SettingsPage::Styling));
+            showOptionsPage(returnOptionPage);
+            return;
+        }
         sectionOpen = false;
         if (refitRequested)
             refitRequested();
@@ -710,7 +715,7 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     settingsTabs->removeWidget(settingsTabButtons[int(SettingsPage::Kosync)]);
     settingsTabs->insertWidget(int(SettingsPage::About),
                                settingsTabButtons[int(SettingsPage::Kosync)], 1);
-    for (int index = 0; index <= int(SettingsPage::Nitpicks); ++index)
+    for (int index = 0; index <= int(SettingsPage::Normalization); ++index)
         settingsPages->addWidget(new QWidget(settingsPages));
     themingPage = settingsPages->widget(int(SettingsPage::Theming));
     settingsError = new ui::InterfaceLabel(this);
@@ -793,6 +798,9 @@ void SettingsPanel::ensurePage(SettingsPage page)
         break;
     case SettingsPage::Nitpicks:
         buildNitpicks(content);
+        break;
+    case SettingsPage::Normalization:
+        buildNormalization(content);
         break;
     }
     if (content != placeholder) {
@@ -1071,7 +1079,12 @@ void SettingsPanel::buildStyling(QWidget *stylingPage)
             strings::get("reader.book_beautifier"));
     beautifierButton = listAction(
             stylingPage, stylingRows, "settingsBeautifierSettings",
-            strings::get("reader.book_beautifier"), [] { }, true);
+            strings::get("reader.book_beautifier"),
+            [this] {
+                returnOptionPage = optionPage;
+                settingsPages->setCurrentIndex(int(SettingsPage::Normalization));
+            },
+            true);
     beautifierButton->setDescription(strings::get("settings.beautifier_summary"));
     section(stylingPage, stylingRows, "settingsStylingAdvancedContentHeading",
             strings::get("settings.section_book_content"));
@@ -1866,7 +1879,8 @@ int SettingsPanel::fitContent(QSize availableSize)
     const bool sectionShown = zen ? !zenPageShown : listMode && sectionOpen;
     const bool theming = settingsPages->currentWidget() == themingPage;
     const bool nitpicks = settingsPages->currentIndex() == int(SettingsPage::Nitpicks);
-    const bool subpage = theming || nitpicks;
+    const bool normalization = settingsPages->currentIndex() == int(SettingsPage::Normalization);
+    const bool subpage = theming || nitpicks || normalization;
     const bool showList = !subpage && !zen && listMode && !sectionOpen;
     const bool rail = !subpage && !zen && !listMode;
     tabRail->setVisible(rail || showList);
@@ -1874,8 +1888,9 @@ int SettingsPanel::fitContent(QSize availableSize)
     backButton->setVisible(sectionShown || subpage);
     closeButton->setVisible(!sectionShown || subpage);
     connectionsButton->setVisible(connectionsShown && !sectionShown && !subpage);
-    settingsTitle->setText(theming            ? strings::get("settings.theming")
-                                   : nitpicks ? strings::get("settings.section_nitpicks")
+    settingsTitle->setText(theming                 ? strings::get("settings.theming")
+                                   : nitpicks      ? strings::get("settings.section_nitpicks")
+                                   : normalization ? strings::get("reader.book_beautifier")
                                    : sectionShown
                                    ? settingsTabButtons[settingsPages->currentIndex()]
                                              ->property("reader_tab_label")
@@ -1883,6 +1898,8 @@ int SettingsPanel::fitContent(QSize availableSize)
                                    : strings::get("settings.title"));
     if (!showList)
         ensurePage(SettingsPage(settingsPages->currentIndex()));
+    if (normalizationPresetBox)
+        normalizationPresetBox->setVisible(normalization);
     if (zenMarkBox)
         zenMarkBox->setVisible(zen);
     if (showList) {
@@ -1896,7 +1913,6 @@ int SettingsPanel::fitContent(QSize availableSize)
     const int fullWidth = qMax(1, availableSize.width() - (rail ? tabRail->width() : 0));
     const int leaveHeight =
             fitZenLeave(zenPageShown, availableSize.width() > availableSize.height());
-    const int availableHeight = qMax(1, availableSize.height() - headingHeight - leaveHeight);
     auto *content = settingsPages->currentWidget();
     content->ensurePolished();
     auto *rows = content->layout();
@@ -1911,11 +1927,19 @@ int SettingsPanel::fitContent(QSize availableSize)
     settingsPages->ensurePolished();
     const auto frame = settingsPages->contentsMargins();
     const int contentWidth = qMax(1, fullWidth - frame.left() - frame.right());
+    int presetHeight = 0;
+    if (normalization) {
+        presetHeight = normalizationPresetBox->layout()->totalHeightForWidth(contentWidth);
+        normalizationPresetBox->setGeometry(frame.left(), 0, contentWidth, presetHeight);
+    }
+    optionsClip->move(0, presetHeight);
+    const int availableHeight =
+            qMax(1, availableSize.height() - headingHeight - leaveHeight - presetHeight);
     const int contentHeight = dictionaries ? availableHeight : measure(contentWidth);
     const bool overflow = contentHeight > availableHeight;
     const int panelHeight = availableHeight;
     pageHeight = qMax(1, panelHeight - (overflow ? optionsPager->height() : 0));
-    optionsViewport->setFixedHeight(pageHeight);
+    optionsViewport->setFixedHeight(presetHeight + pageHeight);
     settingsPages->setFixedSize(fullWidth, qMax(contentHeight, pageHeight));
     settingsPages->layout()->activate();
     content->setGeometry(settingsPages->contentsRect());
@@ -1967,7 +1991,7 @@ int SettingsPanel::fitContent(QSize availableSize)
     }
     pagedRows = pageRows();
     showOptionsPage(optionPage);
-    return panelHeight + headingHeight + leaveHeight;
+    return panelHeight + headingHeight + leaveHeight + presetHeight;
 }
 
 int SettingsPanel::fitZenLeave(bool shown, bool leaveInHeading)
@@ -2077,14 +2101,13 @@ void SettingsPanel::showOptionsPage(int page)
         return;
     optionPage = qBound(0, page, int(optionPages.size()) - 1);
     const auto range = optionPages[optionPage];
-    optionsClip->setGeometry(0, 0, settingsPages->width(),
-                             qMin(pageHeight, range.second - range.first));
+    optionsClip->resize(settingsPages->width(), qMin(pageHeight, range.second - range.first));
     settingsPages->move(0, -range.first);
     optionsPager->setPage(optionPage, optionPages.size());
     const int used = optionsClip->height();
     const int gap = pageHeight - used;
     optionsPager->setBlankArea(
-            { optionsViewport->mapTo(optionsPager->parentWidget(), QPoint(chrome::inset, used)),
+            { optionsClip->mapTo(optionsPager->parentWidget(), QPoint(chrome::inset, used)),
               QSize(qMax(1, settingsPages->width() - 2 * chrome::inset), gap) });
 }
 
@@ -2521,100 +2544,152 @@ QString SettingsPanel::paragraphSpacingLabel(int percent)
     return percent < 0 ? strings::get("reader.publisher_spacing") : strings::percentage(percent);
 }
 
-void SettingsPanel::showBeautifier(const QJsonObject &current,
-                                   std::function<void(QJsonObject)> chosen)
+void SettingsPanel::buildNormalization(QWidget *page)
 {
-    if (sheet)
-        return;
-    sheet = new ui::ModalOverlay(parentWidget());
-    sheet->setObjectName("settingsBeautifierPopup");
-    sheet->setDimmed(true);
-    sheet->setGeometry(parentWidget()->rect());
-    sheet->dismissed = [this] { dismissSheet(); };
-    auto *card = sheet->card();
-    auto *rows = card->rows();
-    rows->setContentsMargins(metrics::control::border, metrics::notice::cardMargins.top(),
-                             metrics::control::border, metrics::control::border);
+    page->setObjectName("settingsNormalizationOptions");
+    auto *rows = new QVBoxLayout(page);
+    rows->setContentsMargins(0, 0, 0, 0);
     rows->setSpacing(0);
-    card->heading(strings::get("reader.book_beautifier"),
-                  strings::get("settings.beautifier_description"), {}, {});
-    auto *presetRow = new QWidget(card);
-    auto *presetLayout = new QHBoxLayout(presetRow);
-    presetLayout->setContentsMargins(chrome::inset, 0, chrome::inset,
-                                     metrics::notice::cardMargins.bottom());
-    presetLayout->setSpacing(0);
-    auto *presets = new QButtonGroup(card);
+
+    // The selector and rules share the viewport frame. Only the rules page.
+    auto *presetBox = new ui::Panel(optionsViewport);
+    presetBox->setDividers(Qt::BottomEdge);
+    normalizationPresetBox = presetBox;
+    auto *presetRows = new QVBoxLayout(presetBox);
+    presetRows->setContentsMargins(0, 0, 0, metrics::control::border);
+    presetRows->setSpacing(0);
+    section(normalizationPresetBox, presetRows, "settingsNormalizationPresetHeading",
+            strings::get("settings.normalization_preset"));
+    auto *presetRow = new QWidget(normalizationPresetBox);
+    auto *presetLayout = new QVBoxLayout(presetRow);
+    presetLayout->setContentsMargins(chrome::inset, chrome::inset, chrome::inset, chrome::inset);
+    presetLayout->setSpacing(ui::px(12));
+    auto *segments = new QHBoxLayout;
+    segments->setContentsMargins(0, 0, 0, 0);
+    segments->setSpacing(0);
+    presetLayout->addLayout(segments);
+    normalizationPresets = new QButtonGroup(normalizationPresetBox);
     const QStringList presetNames{ "recommended", "full", "custom" };
     const QStringList presetObjects{ "settingsNormalizationRecommended",
                                      "settingsNormalizationFull", "settingsNormalizationCustom" };
-    auto draft = std::make_shared<QJsonObject>(appearance::normalizationSettings(current));
-    (*draft)[appearance::normalizationPresetKey] = appearance::normalizationPreset(current);
     for (int i = 0; i < presetNames.size(); ++i) {
         auto *button = segmentButton(
-                presetRow, presetLayout, presets, presetObjects[i],
+                presetRow, segments, normalizationPresets, presetObjects[i],
                 strings::get(("settings.normalization_" + presetNames[i]).toUtf8().constData()));
-        button->setChecked(draft->value(appearance::normalizationPresetKey) == presetNames[i]);
-        presets->setId(button, i);
-    }
-    presets->buttons().last()->setProperty("segment_last", true);
-    rows->addWidget(presetRow);
-    QVector<ui::DescribedOption *> options;
-    const QStringList names{
-        "settingsNormalizationBodyFontSize", "settingsNormalizationMargins",
-        "settingsNormalizationChapters",     "settingsBeautifierInitials",
-        "settingsBeautifierSpacing",         "settingsBeautifierIndent",
-        "settingsNormalizationTextColors",   "settingsNormalizationLightWeights",
-        "settingsNormalizationBlankPages"
-    };
-    const QStringList labels{
-        "settings.normalization_body_font_size", "settings.normalization_margins",
-        "settings.normalization_chapters",       "settings.beautifier_initials",
-        "settings.beautifier_spacing",           "settings.beautifier_indent",
-        "settings.normalization_text_colors",    "settings.normalization_light_weights",
-        "settings.normalization_blank_pages"
-    };
-    for (int i = 0; i < int(appearance::normalizationKeys.size()); ++i) {
-        const auto prefix = labels[i];
-        auto *option = checklistOption(card, names[i], strings::get(prefix.toUtf8().constData()),
-                                       strings::get((prefix + "_description").toUtf8().constData()),
-                                       i == 0);
-        option->setChecked(draft->value(appearance::normalizationKeys[i]).toBool());
-        connect(option, &QCheckBox::clicked, card, [draft, presets, i](bool checked) {
-            (*draft)[appearance::normalizationKeys[i]] = checked;
-            (*draft)[appearance::normalizationPresetKey] = QStringLiteral("custom");
-            presets->button(2)->setChecked(true);
-        });
-        rows->addWidget(option);
-        options.append(option);
-    }
-    for (int i = 0; i < presetNames.size(); ++i) {
-        connect(presets->button(i), &QPushButton::clicked, card, [draft, options, presetNames, i] {
+        normalizationPresets->setId(button, i);
+        connect(button, &QPushButton::clicked, this, [this, presetNames, i] {
+            auto next = normalizationDraft;
             if (i < 2)
-                *draft = appearance::normalizationPresetSettings(presetNames[i]);
+                next = appearance::normalizationPresetSettings(presetNames[i]);
             else
-                (*draft)[appearance::normalizationPresetKey] = QStringLiteral("custom");
-            for (int j = 0; j < options.size(); ++j)
-                options[j]->setChecked(draft->value(appearance::normalizationKeys[j]).toBool());
+                next[appearance::normalizationPresetKey] = QStringLiteral("custom");
+            showNormalization(next);
+            if (normalizationChosen)
+                normalizationChosen(normalizationDraft);
         });
     }
-    auto *cancel = ui::makeModalButton(
-            card, { strings::get("common.cancel"), "settingsBeautifierCancel" }, false);
-    auto *done = ui::makeModalButton(
-            card, { strings::get("common.done"), "settingsBeautifierDone" }, true);
-    card->adaptiveActions({ cancel, done });
-    connect(cancel, &QPushButton::clicked, this, [this] { dismissSheet(); });
-    connect(done, &QPushButton::clicked, this, [this, draft, chosen] {
-        const auto value = *draft;
-        dismissSheet();
-        chosen(value);
-    });
-    const int width =
-            qMin<int>(ui::px(1064), parentWidget()->width() - 2 * metrics::notice::sideClearance);
-    for (auto *option : options)
-        option->setFixedHeight(option->heightForWidth(width - 2 * metrics::control::border));
-    card->fitToWidth(width);
-    sheet->centerCard();
-    presentSheet();
+    normalizationPresets->buttons().last()->setProperty("segment_last", true);
+    auto *note = new ui::InterfaceLabel(strings::get("settings.beautifier_description"), presetRow);
+    note->setObjectName("settingsNormalizationNote");
+    note->setWordWrap(true);
+    readerStyle(note,
+                styles::font(chrome::descriptionText)
+                        + QString("color:%1;").arg(ui::noteColor(note).name()));
+    presetLayout->addWidget(note);
+    presetRows->addWidget(presetRow);
+    normalizationPresetBox->hide();
+    if (widgetCreated)
+        widgetCreated(normalizationPresetBox);
+
+    using Branch = ui::DescribedOption::IconBranch;
+
+    struct Rule
+    {
+        const char *key, *name, *label;
+        ui::ControlIcon icon;
+        Branch branch = Branch::None;
+    };
+
+    struct Group
+    {
+        const char *name, *caption;
+        std::vector<Rule> rules;
+    };
+
+    // The wrapper rule only adds to Kobalt page margins, so it hangs from that
+    // rule the way Activity hangs from Stats in the hidden features.
+    const std::vector<Group> groups{
+        { "settingsNormalizationPageHeading",
+          "settings.normalization_section_page",
+          { { "normalize_body_font_size", "settingsNormalizationBodyFontSize",
+              "settings.normalization_body_font_size", ui::ControlIcon::TextT },
+            { "normalize_page_margins", "settingsNormalizationMargins",
+              "settings.normalization_margins", ui::ControlIcon::Layout, Branch::Parent },
+            { "normalize_wrapper_margins", "settingsNormalizationWrapperMargins",
+              "settings.normalization_wrapper_margins", ui::ControlIcon::Ruler, Branch::Child },
+            { "reduce_chapter_spacing", "settingsNormalizationChapters",
+              "settings.normalization_chapters", ui::ControlIcon::SpreadVertical },
+            { "normalize_blank_pages", "settingsNormalizationBlankPages",
+              "settings.normalization_blank_pages", ui::ControlIcon::Hidden } } },
+        { "settingsNormalizationTextHeading",
+          "settings.normalization_section_text",
+          { { "beautifier_initials", "settingsBeautifierInitials", "settings.beautifier_initials",
+              ui::ControlIcon::Typography },
+            { "beautifier_spacing", "settingsBeautifierSpacing", "settings.beautifier_spacing",
+              ui::ControlIcon::Paragraph },
+            { "beautifier_indent", "settingsBeautifierIndent", "settings.beautifier_indent",
+              ui::ControlIcon::AlignLeft } } },
+        { "settingsNormalizationInkHeading",
+          "settings.normalization_section_ink",
+          { { "normalize_text_colors", "settingsNormalizationTextColors",
+              "settings.normalization_text_colors", ui::ControlIcon::Palette },
+            { "normalize_light_weights", "settingsNormalizationLightWeights",
+              "settings.normalization_light_weights", ui::ControlIcon::Bold } } }
+    };
+    for (const auto &group : groups) {
+        section(page, rows, group.name, strings::get(group.caption));
+        for (const auto &rule : group.rules) {
+            const QString label = rule.label;
+            auto *option = settingsOption(page, rule.name, strings::get(rule.label),
+                                          strings::get((label + "_description").toUtf8()));
+            auto presentation = option->presentation();
+            presentation.wrapLabel = true;
+            option->setPresentation(presentation);
+            option->setLeadingIcon(rule.icon, rule.branch);
+            const QString key = rule.key;
+            connect(option, &QCheckBox::clicked, this, [this, key](bool checked) {
+                auto next = normalizationDraft;
+                next[key] = checked;
+                next[appearance::normalizationPresetKey] = QStringLiteral("custom");
+                showNormalization(next);
+                if (normalizationChosen)
+                    normalizationChosen(normalizationDraft);
+            });
+            normalizationOptions.insert(key, option);
+            rows->addWidget(option);
+        }
+    }
+    rows->addStretch(1);
+    showNormalization(normalizationDraft);
+}
+
+void SettingsPanel::showNormalization(const QJsonObject &current)
+{
+    normalizationDraft = appearance::normalizationSettings(current);
+    normalizationDraft[appearance::normalizationPresetKey] =
+            appearance::normalizationPreset(current);
+    if (!normalizationPresets)
+        return;
+    const QStringList presetNames{ "recommended", "full", "custom" };
+    const int preset = presetNames.indexOf(
+            normalizationDraft.value(appearance::normalizationPresetKey).toString());
+    if (auto *button = normalizationPresets->button(preset))
+        button->setChecked(true);
+    for (auto it = normalizationOptions.cbegin(); it != normalizationOptions.cend(); ++it)
+        it.value()->setChecked(normalizationDraft.value(it.key()).toBool());
+    // The stronger margin rule only adds to Use Kobalt page margins.
+    normalizationOptions.value("normalize_wrapper_margins")
+            ->setEnabled(normalizationDraft.value("normalize_page_margins").toBool());
 }
 
 QString SettingsPanel::timeRemainingFormatLabel(const QString &format)

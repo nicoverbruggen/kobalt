@@ -10,6 +10,8 @@ The portable platform checks keep their original assertions with path and fixtur
 
 `platform.nickel-account` checks the Qt 5 account read under a real SQLite lock. An unavailable read defers the check, while a confirmed sign-out or changed account remains a revocation. The initial account read must succeed before monitoring starts. Active checks retry a failed account read at most three times after each native change signal.
 
+`platform.nickel-authorization` runs the firmware 4 `NativeAuthorization` adapter against a fake Nickel. The test program defines the Nickel classes and functions that the adapter finds by name, and keeps Nickel's database in a temporary directory. The test compiles without `KOBALT_READER_HARDWARE`, so it can use the adapter's test hooks, which Kobo packages leave out. It does not check the firmware 5 and 6 adapter, the installed Nickel hooks, or authorization at sleep, wake and USB. Check on physical firmware that Nickel calls the hooks and sends the signals.
+
 An unavailable authorization check at wake closes the hidden reader through local-only disposal. It must not write native progress or reading time without a confirmed account. Active Qt 5 account checks retry failed reads between event-loop turns with no SQLite busy wait.
 
 ## Qt6 display format guard

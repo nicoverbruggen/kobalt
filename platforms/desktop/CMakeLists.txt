@@ -756,6 +756,17 @@ if(BUILD_TESTING)
                 target_compile_definitions(kobalt-${name}-tests PRIVATE KOBALT_READER_HARDWARE
                     KOBALT_CONFIG_DIR="/unused" KOBALT_SYSTEM_FONT_DIRECTORY="/unused")
                 set_target_properties(kobalt-${name}-tests PROPERTIES AUTOMOC ON ENABLE_EXPORTS ON)
+            elseif(check STREQUAL "nickel_authorization")
+                target_sources(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}/platforms/kobo/nickel-qt5/native_authorization.cpp"
+                    "${KOBALT_ROOT}/platforms/kobo/common/native_authorization.h")
+                # The firmware 4 adapter uses Qt 5's meta type API, which Qt 6 deprecates.
+                set_source_files_properties("${KOBALT_ROOT}/platforms/kobo/nickel-qt5/native_authorization.cpp"
+                    PROPERTIES COMPILE_OPTIONS "-Wno-deprecated-declarations")
+                # Compile the adapter's test hooks, which reader hardware builds leave out.
+                target_compile_options(kobalt-${name}-tests PRIVATE -UKOBALT_READER_HARDWARE)
+                target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-regression-runtime Qt6::Sql)
+                target_include_directories(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}" "${source}")
+                set_target_properties(kobalt-${name}-tests PROPERTIES AUTOMOC ON ENABLE_EXPORTS ON)
             elseif(check STREQUAL "nickel_book_menu")
                 target_sources(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}/platforms/kobo/common/book_menu.cpp")
                 target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-regression-runtime Qt6::Widgets Qt6::Sql)
@@ -877,7 +888,7 @@ if(BUILD_TESTING)
         library kosync sync_coordinator annotation_draft chapter_progress style_sample_cache preview_store save_wait saved_words reading_activity)
     kobalt_regressions(model font_axes touch_rotation)
     kobalt_regressions(platform pocketbook_associations pocketbook_color_refresh pocketbook_frontlight pocketbook_home_progress pocketbook_network pocketbook_sleep_art reader_orientation font_sources system_fonts nickel_dictionary_selection
-        nickel_reading_pace_cache nickel_save_trace nickel_account nickel_session_calls nickel_session_volume nickel_book_menu nickel_font_scale native_progress native_sync_network native_dialog_overlay native_lifecycle standby_input standby_diagnostics usb_removal page_transition_native page_animation)
+        nickel_reading_pace_cache nickel_save_trace nickel_account nickel_authorization nickel_session_calls nickel_session_volume nickel_book_menu nickel_font_scale native_progress native_sync_network native_dialog_overlay native_lifecycle standby_input standby_diagnostics usb_removal page_transition_native page_animation)
     kobalt_regressions(engine epub_compatibility large_toc vertical_spacing source_index location_round_trip engine_contract text_sample page_estimate layout_interrupt spine_window chapter_slices chapter_parity fast_surfaces fast_shaping columns advanced_text paragraph_spacing beautifier alignment indentation page_layout vertical_writing mathml line_breaking
         css_class_index compiled_hyphenation fallback_styles svg_limits svg_size image_proportions figure_layout whitespace links search word_selection reader publisher_markup local_reader document_word_count document_cache large_book_storage spine_item_rows alternate_layout)
     kobalt_regressions(component ui acknowledgments kosync_ui)

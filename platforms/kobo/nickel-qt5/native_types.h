@@ -14,5 +14,6 @@ struct Volume
     ~Volume() { symbol<void (*)(void *)>("_ZN6VolumeD1Ev")(this); }
 };
 
-static_assert(sizeof(Volume) == 8);
+static_assert(sizeof(void *) != 4 || sizeof(Volume) == 8,
+              "Nickel's Volume is 8 bytes on firmware 4");
 } // namespace kobalt

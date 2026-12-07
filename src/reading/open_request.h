@@ -41,5 +41,7 @@ struct OpenRequest
     bool migrateKoboDocumentCache = false;
     // Try after restoring local progress. An unresolvable point keeps that progress.
     QString exactHostPassage{};
+    // Keep an existing local checkpoint as a fallback when a newer native location wins.
+    QString localFallbackPosition{};
 };
 } // namespace kobalt

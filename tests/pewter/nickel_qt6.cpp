@@ -34,8 +34,8 @@ void VolumeManager::updateBookmark(Volume &volume, const QString &location, int 
     pewter::storeBookmark(volume, location, date);
 }
 
-// Firmware 5 and 6 convert positions with ContentLocation. The fake keeps
-// Kobalt's position as it is, so a position round-trips unchanged.
+// Firmware 5 and 6 convert positions with ContentLocation. The fake
+// keeps native TENG positions as they are and models Kobo Stack CFIs.
 class ContentLocation
 {
 public:
@@ -64,6 +64,9 @@ ContentLocation::~ContentLocation()
 
 ContentLocation ContentLocation::create(QString location, QString)
 {
+    // Stock 6.0.279225 needs a spine path to construct a CFI location.
+    if (location.startsWith(QStringLiteral("epubcfi(")))
+        return ContentLocation();
     return ContentLocation(new QString(location));
 }
 
@@ -74,7 +77,10 @@ bool ContentLocation::isValid() const
 
 QString ContentLocation::toTENGString() const
 {
-    return value ? *value : QString();
+    if (!value)
+        return {};
+    const int cfi = value->indexOf(QStringLiteral("^^epubcfi("));
+    return cfi < 0 ? *value : value->mid(cfi + 2);
 }
 
 QString ContentLocation::toString() const

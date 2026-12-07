@@ -31,30 +31,6 @@ QByteArray readUserStyleSheet(const QString &path)
     return bytes;
 }
 
-// Nickel's reader opens every saved position, falling back to the chapter or
-// the book start without a message. Log the fallback, with the chapter file
-// inside the book, so a device report can tell which position failed.
-bool openAtPlatform(Engine &engine, const PositionCodec &codec, const QString &location,
-                    QString *failure)
-{
-    QString error;
-    const auto target = engine.goToPlatformNearest(codec, location, &error);
-    if (target == Engine::PositionTarget::Unavailable) {
-        if (failure)
-            *failure = error;
-        return false;
-    }
-    if (target != Engine::PositionTarget::Exact) {
-        diagnostic("native-position-fallback",
-                   { { "target", target == Engine::PositionTarget::Chapter ? "chapter" : "book" },
-                     { "error_code", diagnosticErrorCode(error) },
-                     { "chapter",
-                       location.left(location.indexOf('#') < 0 ? location.size()
-                                                               : location.indexOf('#')) } });
-    }
-    return true;
-}
-
 void publishCover(const OpeningJob &job, OpeningState &state)
 {
     if (state.coverPublished || !job.coverReady || job.cancelled())
@@ -73,11 +49,21 @@ void restartBook(const OpeningJob &job, OpeningState &state)
 
 void locate(const OpeningJob &job, OpeningState &state, const QString &location)
 {
-    QString detail;
-    if (!openAtPlatform(*job.engine, job.positions, location, &detail))
+    QString error;
+    const auto target = job.engine->goToPlatformNearest(job.positions, location, &error);
+    if (target == Engine::PositionTarget::Unavailable) {
         state.outcome = OpeningResult::failed(job.positions ? OpeningFailureKind::InvalidContent
                                                             : OpeningFailureKind::HostUnavailable,
-                                              "opening.platform-position", detail);
+                                              "opening.platform-position", error);
+    } else if (target != Engine::PositionTarget::Exact) {
+        state.outcome.nativePositionFallback = true;
+        diagnostic("native-position-fallback",
+                   { { "target", target == Engine::PositionTarget::Chapter ? "chapter" : "book" },
+                     { "error_code", diagnosticErrorCode(error) },
+                     { "chapter", job.positions.chapterStart(location) } });
+        if (state.savedMatches && !job.localFallbackPosition.isEmpty())
+            job.engine->goTo(job.localFallbackPosition);
+    }
 }
 
 // Recheck readable content through the fresh authorized server

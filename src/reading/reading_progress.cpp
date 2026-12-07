@@ -160,15 +160,37 @@ bool resetNativeUnread(QJsonObject &checkpoint, const ReadingProgress &current)
     // Marking a book as unread resets where the reader is, not how the book
     // is set up. Remove only reading progress; text settings, the text
     // preset, the dictionary and every other choice stay.
-    for (const auto *key :
-         { "position", "imported_native_location", "percent", "stats_main_percent",
-           "stats_volume_percent", "finished_position", "suppress_finish_prompt",
-           "nickel_progress", "sync_pending", "native_writeback", "native_writeback_error",
-           "native_writeback_failure", "page", "pages", "next_page", "chapter_page",
-           "chapter_pages", "chapter_title", "book_fraction", "slice_start", "rough_page",
-           "rough_pages", "rough_item_page", "rough_item_pages", "rough_pages_estimated",
-           "rough_item_pages_estimated", "cached_pages", "continues_before", "continues_after",
-           "whole_book_ready" })
+    for (const auto *key : { "position",
+                             "imported_native_location",
+                             "percent",
+                             "stats_main_percent",
+                             "stats_volume_percent",
+                             "finished_position",
+                             "suppress_finish_prompt",
+                             "nickel_progress",
+                             "native_import_checked",
+                             "sync_pending",
+                             "native_writeback",
+                             "native_writeback_error",
+                             "native_writeback_failure",
+                             "page",
+                             "pages",
+                             "next_page",
+                             "chapter_page",
+                             "chapter_pages",
+                             "chapter_title",
+                             "book_fraction",
+                             "slice_start",
+                             "rough_page",
+                             "rough_pages",
+                             "rough_item_page",
+                             "rough_item_pages",
+                             "rough_pages_estimated",
+                             "rough_item_pages_estimated",
+                             "cached_pages",
+                             "continues_before",
+                             "continues_after",
+                             "whole_book_ready" })
         checkpoint.remove(QLatin1String(key));
     checkpoint["book"] = current.book;
     return true;

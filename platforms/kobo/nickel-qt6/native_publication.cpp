@@ -120,7 +120,9 @@ bool NativePublication::open(const void *volume, const void *bookmark, QString *
         // Read the native volume snapshot, without opening or changing its DB.
         const auto saved = publicationLocation(
                 identity_, native.values(volume).value("ChapterIDBookmarked").toString());
-        if (!unsetNativeLocation(saved)) {
+        if (nativeCfiStart(saved) >= 0) {
+            location_ = saved;
+        } else if (!unsetNativeLocation(saved)) {
             const auto location = native.location(saved, QString());
             if (!native.locationValid(&location))
                 return fail(strings::get("error.native_saved_position_is_unsupported"));

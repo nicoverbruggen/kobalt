@@ -23,7 +23,7 @@ On PocketBook, the native progress field records the stock profile, book path, p
 ## Mark as unread and reopening
 
 - When Nickel marks a book as unread, Kobalt keeps the book identity and the fields listed below.
-- It removes only reading progress: the position and imported native location, page and chapter fields, percentages, `finished_position`, `suppress_finish_prompt`, `nickel_progress`, `sync_pending` and the native write-back fields.
+- It removes only reading progress: the position and imported native location, page and chapter fields, percentages, `finished_position`, `suppress_finish_prompt`, `nickel_progress`, `native_import_checked`, `sync_pending` and the native write-back fields.
 - It keeps everything else: book-specific text preferences and `text_preset`, `dictionary_id`, `image_views`, annotations, `hide_book_on_sleep_screen`, `sleep_positions`, `main_text_marks` (with `fingerprint`) and `page_estimate`. The reopened book keeps its own settings.
 - Reopening a finished book resets only the reading position and the finished status. Book-specific preferences and annotations stay.
 
@@ -39,6 +39,7 @@ All fields keep record format 1, legacy JSON schema 1 and database schema 4. Mis
 | `sleep_positions` | object | global `sleep_positions` | Same format as the global setting. Wins over it for this book. |
 | `main_text_marks` | object | publication defaults | See [Main text marks](#main-text-marks). |
 | `stats_main_percent`, `stats_volume_percent` | numbers | none | Saved progress for both `stats_word_scope` values, so the private sleep screen can follow the scope without opening the book. |
+| `native_import_checked` | Boolean | `false` | True when the reader recorded its native baseline without a failed import. Kobo retries a matching CFI from an older checkpoint when this field is missing and the position was never imported. |
 | `native_writeback_failure` | object | none | The latest native save or mapping failure: result, failure flags, safe error codes and UTC time. No book text or positions. It stays through later successful saves and reopening. |
 | `image_views` | array, at most 64 | Fit | See [Image views](#image-views). |
 | `page_estimate` | object | reference weights | See [Page estimate](#page-estimate). |

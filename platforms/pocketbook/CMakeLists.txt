@@ -10,7 +10,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(KOBALT_POCKETBOOK ON)
 set(reader_platform pocketbook)
 set(reader_target kobalt_pocketbook)
-set(adapters main.cpp services.cpp frontlight.cpp display.cpp associations.cpp orientation.cpp network.cpp home_progress.cpp positions.cpp passage.cpp sleep_art.cpp power_logo.cpp
+set(adapters main.cpp services.cpp frontlight.cpp display.cpp associations.cpp orientation.cpp network.cpp home_progress.cpp positions.cpp sleep_art.cpp power_logo.cpp
     ../standalone/native_image.cpp ../standalone/reader.cpp ../standalone/start_screen.cpp)
 include(../standalone/device-build.cmake)
 set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/../../src/app/reader/window/reader.cpp"

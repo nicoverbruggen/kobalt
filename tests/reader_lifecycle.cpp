@@ -405,6 +405,7 @@ public:
     ReaderOrientation *rotation = nullptr;
     std::shared_ptr<test::HostProgress> progress;
     PositionCodec positions;
+    bool importHostProgress = false;
     ReadingHistory::UtcClock utc;
     ReadingTimer::Clock readingClock;
     std::function<void(ReaderHostServices &)> configureServices;
@@ -441,6 +442,15 @@ public:
                              source->resources(lease) };
         request.appearanceDefaults = appearance::bookDefaults(preferences);
         request.positions = positions;
+        if (importHostProgress) {
+            const auto baseline =
+                    ReadingProgress::fromJson(saved.value("nickel_progress").toObject());
+            if (preferNativeProgress(progress->current, baseline)
+                || nickel::retryLegacyCfi(progress->current, baseline, saved)) {
+                request.localFallbackPosition = request.saved.take("position").toString();
+                request.platformLocation = progress->current.location;
+            }
+        }
         session_->open(
                 std::move(request),
                 [this, identity, statePath, size](OpeningResult outcome) {
@@ -12482,6 +12492,66 @@ private slots:
         QCOMPARE(host.progress->writes, 1);
     }
 
+    // A fallback page must not replace the synced bookmark, even after reopening.
+    void progressOpeningPreservesUnresolvedBookmark_data()
+    {
+        QTest::addColumn<QString>("legacyLocation");
+        QTest::newRow("retry") << QString();
+        QTest::newRow("upgrade-qt6") << QString("epubcfi(/6/9998!/4/2)");
+        QTest::newRow("upgrade-qt5") << QString("OEBPS/c2.xhtml%5E%5Eepubcfi%28/6/9998%21/4/2%29");
+    }
+
+    void progressOpeningPreservesUnresolvedBookmark()
+    {
+        QFETCH(QString, legacyLocation);
+        const auto paths = testPaths();
+        ReaderFixture host(paths, testFonts, testPlaceholder);
+        CloseHost cleanup{ host };
+        const auto identity =
+                QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
+        ReadingProgress synced{ identity, "epubcfi(/6/9998!/4/2)", 100, 1, true };
+        if (!legacyLocation.isEmpty())
+            synced.location.prepend("OEBPS/c2.xhtml^^");
+        host.progress = std::make_shared<test::HostProgress>();
+        host.progress->current = synced;
+        host.positions = nickel::positionCodec();
+        host.importHostProgress = true;
+        QSignalSpy opened(&host, &ReaderFixture::opened), closed(&host, &ReaderFixture::closed);
+        QString localPosition;
+        for (int opening = 1; opening <= 2; ++opening) {
+            host.open(textBook, nativeSize);
+            QTRY_COMPARE_WITH_TIMEOUT(opened.count(), opening, 30000);
+            Canvas canvas(host.window(), nativeSize);
+            canvas.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+            QTRY_VERIFY(!host.session()->busy());
+            if (opening == 1) {
+                const auto initial = host.session()->state().value("position").toString();
+                QVERIFY(host.session()->turn(1));
+                QTRY_VERIFY(!host.session()->busy());
+                localPosition = host.session()->state().value("position").toString();
+                QVERIFY(!localPosition.isEmpty() && localPosition != initial);
+            } else {
+                QCOMPARE(host.session()->state().value("position").toString(), localPosition);
+            }
+            host.window()->close();
+            QTRY_COMPARE_WITH_TIMEOUT(closed.count(), opening, 10000);
+            QCOMPARE(host.progress->writeAttempts, 0);
+            QVERIFY(host.progress->current == synced);
+            auto saved = storage::readBookState(paths, identity, paths.bookState(identity)).object;
+            QVERIFY(!saved.value("position").toString().isEmpty());
+            if (opening == 1 && !legacyLocation.isEmpty()) {
+                // Model the older build saving a fallback page before Nickel was updated.
+                mainthread::AllowBlocking allow("seed a legacy progress checkpoint");
+                auto legacy = synced;
+                legacy.location = legacyLocation;
+                saved["nickel_progress"] = legacy.json();
+                saved.remove("native_import_checked");
+                QVERIFY(storage::writeBookState(paths, identity, saved));
+            }
+        }
+    }
+
     // Checks that opening marks the book as reading in Nickel once, writes no position and does not retry after a failure.
     void nativeOpeningStatus_data()
     {
@@ -13960,8 +14030,18 @@ private slots:
         QTRY_VERIFY(!host.window()->findChild<QWidget *>("syncedPosition"));
     }
 
+    void progressChoiceUnavailablePosition_data()
+    {
+        QTest::addColumn<QString>("location");
+        QTest::addColumn<bool>("tryToGo");
+        QTest::newRow("try-to-go") << QString("OEBPS/missing.xhtml#kobo.1.1:0") << true;
+        QTest::newRow("keep-local") << QString("epubcfi(/6/9998!/4/2)") << false;
+    }
+
     void progressChoiceUnavailablePosition()
     {
+        QFETCH(QString, location);
+        QFETCH(bool, tryToGo);
         ReaderFixture host(testPaths(), testFonts, testPlaceholder);
         CloseHost cleanup{ host };
         const auto identity =
@@ -13981,7 +14061,7 @@ private slots:
         const int before = host.session()->page();
         // A saved position the book cannot place still offers the choice, and
         // going there reports that it is unavailable instead of moving.
-        host.progress->publish({ identity, "OEBPS/missing.xhtml#kobo.1.1:0", 200, 1, true });
+        host.progress->publish({ identity, location, 200, 1, true });
         host.window()->progressTick();
         QWidget *card = nullptr;
         QTRY_VERIFY_WITH_TIMEOUT((card = host.window()->findChild<QWidget *>("syncedPosition"))
@@ -13992,19 +14072,25 @@ private slots:
         QCOMPARE(message->text(), strings::get("sync.unlocated"));
         auto *go = card->findChild<QPushButton *>("goToSyncedPosition");
         QVERIFY(go);
-        QVERIFY(click(canvas, go));
-        QTRY_COMPARE_WITH_TIMEOUT(message->text(), strings::get("sync.position_unavailable"),
-                                  10000);
-        QCOMPARE(host.session()->page(), before);
         auto *keep = card->findChild<QPushButton *>("keepPosition");
         QVERIFY(keep);
-        QTRY_VERIFY(keep->isEnabled());
-        // Only the acknowledgement is left; the failed choice is not shown disabled.
-        QVERIFY(go->isHidden());
-        QCOMPARE(keep->text(), strings::get("common.ok"));
-        QVERIFY(keep->property("reader_primary_action").toBool());
+        if (tryToGo) {
+            QVERIFY(click(canvas, go));
+            QTRY_COMPARE_WITH_TIMEOUT(message->text(), strings::get("sync.position_unavailable"),
+                                      10000);
+            QTRY_VERIFY(keep->isEnabled());
+            QVERIFY(go->isHidden());
+            QCOMPARE(keep->text(), strings::get("common.ok"));
+            QVERIFY(keep->property("reader_primary_action").toBool());
+        }
+        QCOMPARE(host.session()->page(), before);
         QVERIFY(click(canvas, keep));
         QTRY_VERIFY(!host.window()->findChild<QWidget *>("syncedPosition"));
+        QSignalSpy closed(&host, &ReaderFixture::closed);
+        host.window()->close();
+        QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 10000);
+        QCOMPARE(host.progress->writeAttempts, 0);
+        QCOMPARE(host.progress->current.location, location);
     }
 
     void appearanceOpeningDoesNotRepaintToolbar_data()

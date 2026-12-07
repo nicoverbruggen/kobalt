@@ -165,6 +165,21 @@ int main(int argc, char **argv)
     second.modified = first.modified;
     require(!preferNativeProgress(second, first),
             "Ambiguous equal-date position replaced local checkpoint");
+    const ReadingProgress bare{ first.book, "epubcfi(/6/2!/4/2)", first.modified, 1, true };
+    auto qualified = bare;
+    qualified.location.prepend("chapter.xhtml^^");
+    auto encoded = qualified;
+    encoded.location = "chapter.xhtml%5E%5Eepubcfi%28/6/2%21/4/2%29";
+    require(nickel::retryLegacyCfi(qualified, encoded, {})
+                    && nickel::retryLegacyCfi(qualified, bare, {})
+                    && nickel::retryLegacyCfi(qualified, qualified, {})
+                    && nickel::retryLegacyCfi(bare, bare, {}),
+            "A legacy fallback baseline blocked a retry of the synced CFI");
+    require(!nickel::retryLegacyCfi(qualified, bare, { { "native_import_checked", true } })
+                    && !nickel::retryLegacyCfi(qualified, bare,
+                                               { { "imported_native_location", bare.location } })
+                    && !nickel::retryLegacyCfi(qualified, first, {}),
+            "A checked CFI or unrelated bookmark triggered an upgrade retry");
     require(ReadingProgress::fromJson(first.json()) == first,
             "Baseline did not survive local persistence");
     require(!ReadingProgress{}.samePosition({}), "Failed native reads compared equal");

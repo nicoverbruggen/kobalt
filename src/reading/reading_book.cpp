@@ -73,7 +73,8 @@ ReadingBook::ReadingBook(std::unique_ptr<ReaderSession> session, QString statePa
                          std::unique_ptr<ReadingBridge> bridge, ReadingProgress baseline,
                          ReadingProgress diskBaseline, QString sourceKey,
                          ReadingHistory::UtcClock utc, ReadingTimer::Clock readingClock)
-    : session_(std::move(session)),
+    : unresolvedNativeImport(session->nativePositionFallback()),
+      session_(std::move(session)),
       statePath(std::move(statePath)),
       identity_(std::move(identity)),
       paths_(std::move(paths)),
@@ -782,8 +783,9 @@ void ReadingBook::pollProgress()
         baseline = reconciliation.baseline();
 }
 
-void ReadingBook::acknowledge(const ReadingProgress &shown, bool moved)
+void ReadingBook::acknowledge(const ReadingProgress &shown, bool moved, bool importFailed)
 {
+    unresolvedNativeImport = importFailed;
     reconciliation.acknowledge(shown);
     baseline = reconciliation.baseline();
     acceptedFinishedAnchor =
@@ -794,7 +796,7 @@ void ReadingBook::markNativeReading()
 {
     if (std::exchange(openingStatusAttempted, true))
         return;
-    if (!bridge || !canWriteNative() || reconciliation.pending())
+    if (!bridge || unresolvedNativeImport || !canWriteNative() || reconciliation.pending())
         return;
     mainthread::AllowBlocking allow("opening status before reader input");
     const auto result = bridge->markReading();
@@ -813,7 +815,7 @@ void ReadingBook::markNativeReading()
 NativeSaveResult ReadingBook::writeNative(const QString &location, const QString &mappingError,
                                           bool wholeVolume)
 {
-    if (!bridge) {
+    if (!bridge || unresolvedNativeImport) {
         nativeWriteback = NativeSaveResult::localOnly();
         return nativeSaveResult();
     }
@@ -971,7 +973,10 @@ QJsonObject ReadingBook::checkpointState() const
     if (!textPreset_.isEmpty())
         state[textpresets::bookKey] = textPreset_;
     state["schema"] = 1;
-    state["nickel_progress"] = baseline.json();
+    // A fallback does not acknowledge the native location. Retry the import
+    // on the next opening, even if a local checkpoint saved the fallback page.
+    state["nickel_progress"] = (unresolvedNativeImport ? ReadingProgress{} : baseline).json();
+    state["native_import_checked"] = bridge && baseline.valid && !unresolvedNativeImport;
     state["finished_position"] = acceptedFinishedAnchor;
     state["suppress_finish_prompt"] = finishPromptSuppressed;
     state["hide_book_on_sleep_screen"] = hideBookOnSleepScreen_;

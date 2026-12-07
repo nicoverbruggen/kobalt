@@ -1,6 +1,7 @@
 #include "engine/blaze/adapter/chapter_xml.h"
 #include "engine/blaze/adapter/column_view.h"
 #include "engine_positions.h"
+#include "native_location.h"
 #include "engine/blaze/adapter/engine_document.h"
 #include "engine/blaze/adapter/reader_source.h"
 #include "support/strings.h"
@@ -561,6 +562,8 @@ class NickelPositionCodec
 public:
     static QString decode(const Engine &engine, const QString &location, QString *error);
     static QString encode(const Engine &engine, QString *error);
+    static QString chapterAnchor(const Engine &engine, const QString &location);
+    static QString chapterStart(const QString &location);
 
     // The open book of `engine`, for chapterSource(); 0 keeps nothing.
     static quint64 sourceIdentity(const EngineDocument &engine)
@@ -586,6 +589,28 @@ const EngineDocument *crengine(const Engine &engine)
                                                    : nullptr;
 }
 
+QString NickelPositionCodec::chapterStart(const QString &location)
+{
+    const int cfi = nativeCfiStart(location);
+    if (cfi >= 0)
+        return cfi == 0 ? QString() : location.left(cfi - 2);
+    const int hash = location.indexOf('#');
+    return hash < 0 ? location : location.left(hash);
+}
+
+QString NickelPositionCodec::chapterAnchor(const Engine &other, const QString &location)
+{
+    const auto *engine = crengine(other);
+    if (!engine)
+        return {};
+    const int cfi = nativeCfiStart(location);
+    const auto chapter = chapterStart(location);
+    if (cfi >= 0)
+        return engine->epubCfiAnchor(location.mid(cfi), QUrl::fromPercentEncoding(chapter.toUtf8()),
+                                     true);
+    return chapter == location ? QString() : decode(other, chapter, nullptr);
+}
+
 QString NickelPositionCodec::decode(const Engine &other, const QString &location, QString *error)
 {
     auto fail = [error](const QString &message) {
@@ -600,6 +625,13 @@ QString NickelPositionCodec::decode(const Engine &other, const QString &location
     const auto &engine = *crengine(other);
     if (!engine.engine_ || location.isEmpty() || location.size() > 8192)
         return fail(strings::get("error.no_supported_native_reading_position"));
+    const int cfi = nativeCfiStart(location);
+    if (cfi >= 0) {
+        const auto path = QUrl::fromPercentEncoding(chapterStart(location).toUtf8());
+        const auto anchor = engine.epubCfiAnchor(location.mid(cfi), path, false);
+        return anchor.isEmpty() ? fail(strings::get("error.cannot_select_the_native_text_position"))
+                                : anchor;
+    }
     const int hash = location.indexOf('#');
     const auto path =
             QUrl::fromPercentEncoding(location.left(hash < 0 ? location.size() : hash).toUtf8());
@@ -851,9 +883,7 @@ int nativeChapterReads()
 
 PositionCodec positionCodec()
 {
-    return { NickelPositionCodec::decode, NickelPositionCodec::encode, [](const QString &location) {
-                return location.left(location.indexOf('#') < 0 ? location.size()
-                                                               : location.indexOf('#'));
-            } };
+    return { NickelPositionCodec::decode, NickelPositionCodec::encode,
+             NickelPositionCodec::chapterStart, NickelPositionCodec::chapterAnchor };
 }
 } // namespace kobalt::nickel

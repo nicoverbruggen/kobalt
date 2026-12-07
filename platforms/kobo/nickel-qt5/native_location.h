@@ -1,4 +1,5 @@
 #pragma once
+#include "platforms/kobo/common/native_location.h"
 #include <QString>
 #include <QRegularExpression>
 #include <QUrl>
@@ -31,7 +32,8 @@ inline QString chapter(const QString &book, const QString &raw)
     for (const auto &prefix : { book + '!', localBookPath(book) + '!' }) {
         if (prefix.size() < 2 || !raw.startsWith(prefix))
             continue;
-        const int hash = raw.indexOf('#', prefix.size());
+        const int cfi = nativeCfiStart(raw);
+        const int hash = cfi < 0 ? raw.indexOf('#', prefix.size()) : cfi - 2;
         auto path = raw.mid(prefix.size(), hash < 0 ? -1 : hash - prefix.size());
         path.replace('!', '/');
         return path + (hash < 0 ? QString() : raw.mid(hash));
@@ -41,6 +43,13 @@ inline QString chapter(const QString &book, const QString &raw)
 
 inline QString shared(const QString &raw)
 {
+    const int cfi = nativeCfiStart(raw);
+    if (cfi == 0)
+        return raw;
+    if (cfi > 0) {
+        const auto path = QUrl::toPercentEncoding(raw.left(cfi - 2), "/");
+        return QString::fromLatin1(path) + raw.mid(cfi - 2);
+    }
     const int hash = raw.indexOf('#');
     const auto path = QString::fromLatin1(
             QUrl::toPercentEncoding(raw.left(hash < 0 ? raw.size() : hash), "/"));

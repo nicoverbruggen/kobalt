@@ -161,7 +161,7 @@ public:
 
     ReadingProgress candidate() const { return reconciliation.candidate(); }
 
-    void acknowledge(const ReadingProgress &shown, bool moved);
+    void acknowledge(const ReadingProgress &shown, bool moved, bool importFailed = false);
     void markNativeReading();
     NativeSaveResult writeNative(const QString &location, const QString &mappingError,
                                  bool wholeVolume = false);
@@ -208,6 +208,7 @@ public:
 private:
     bool canFinish() const;
     bool finishPromptSuppressed = false;
+    bool unresolvedNativeImport = false;
     bool hideBookOnSleepScreen_ = false;
     QJsonObject sleepPositions_;
     struct ActivitySave;

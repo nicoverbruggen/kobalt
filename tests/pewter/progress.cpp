@@ -80,6 +80,27 @@ ReadingProgress current(const NativeProgress &progress)
     return value;
 }
 
+// Reading the committed row keeps both forms of a Kobo Stack position.
+void readKoboStackPosition(NativeProgress &progress)
+{
+    const auto original = current(progress);
+    QSqlQuery query(pewter::database());
+    require(query.prepare("UPDATE content SET ChapterIDBookmarked = ? WHERE ContentID = ?"),
+            "prepare a change to the committed bookmark");
+    const auto setBookmark = [&](const QString &location) {
+        query.bindValue(0, location);
+        query.bindValue(1, book);
+        require(query.exec(), "set the committed bookmark");
+    };
+    const QString cfi = QStringLiteral("epubcfi(/6/4[item2]!/4/2/1:7)");
+    for (const auto &location : { cfi, QStringLiteral("OEBPS/chapter2.xhtml^^") + cfi }) {
+        setBookmark(location);
+        requireSame(current(progress).location, location,
+                    "the adapter keeps the synced CFI intact");
+    }
+    setBookmark(original.location);
+}
+
 bool write(NativeProgress &progress, const QString &location, double percent, bool finished,
            QString *error, ReadingProgress *verified = nullptr, NativeSaveResult *outcome = nullptr)
 {
@@ -530,6 +551,7 @@ int main(int argc, char **argv)
         progress.changeAvailable = {};
         requireMainThread();
     }
+    readKoboStackPosition(progress);
     markReading(progress);
     recoverStaleCache(progress);
     writePartway(progress);

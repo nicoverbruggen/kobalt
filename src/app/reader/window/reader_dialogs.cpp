@@ -358,10 +358,11 @@ void Reader::buildProgressChoice(const kobalt::ReadingProgress &shown, int direc
     if (shown.location.isEmpty()) {
         keep->setProperty("reader_primary_action", true);
     }
-    connect(keep, &QPushButton::clicked, this, [this, shown] {
+    connect(keep, &QPushButton::clicked, this, [this, shown, located, go] {
         if (progressBlocked())
             return;
-        book->acknowledge(shown, false);
+        const bool importFailed = !shown.location.isEmpty() && (!located || go->isHidden());
+        book->acknowledge(shown, false, importFailed);
         savedNativeAnchor.clear();
         dismissProgressChoice();
         save(false, true);
@@ -377,7 +378,7 @@ void Reader::buildProgressChoice(const kobalt::ReadingProgress &shown, int direc
         session->goToNative(shown.location, [this, shown, message, go, keep](const QString &error) {
             importingProgress = false;
             if (!error.isEmpty()) {
-                // Staying is the only choice left, so it becomes an acknowledgement.
+                // Acknowledge the message without replacing the unresolved bookmark.
                 message->setText(strings::get("sync.position_unavailable"));
                 go->hide();
                 keep->setText(strings::get("common.ok"));

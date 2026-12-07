@@ -71,6 +71,11 @@ EngineDocument::PositionTarget EngineDocument::goToPlatformNearest(const Positio
     const auto chapter = codec.chapterStart(location);
     if (!chapter.isEmpty() && goToPlatform(codec, chapter, nullptr))
         return PositionTarget::Chapter;
+    if (codec.chapterAnchor) {
+        const auto anchor = codec.chapterAnchor(*this, location);
+        if (!anchor.isEmpty() && goTo(anchor))
+            return PositionTarget::Chapter;
+    }
     return goToFraction(0) ? PositionTarget::Book : PositionTarget::Unavailable;
 }
 

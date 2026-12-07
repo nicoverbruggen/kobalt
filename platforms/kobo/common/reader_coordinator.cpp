@@ -26,6 +26,7 @@
 #include "native_authorization.h"
 #include "native_publication.h"
 #include "native_progress.h"
+#include "progress_policy.h"
 #include "native_reading_session.h"
 #include "native_dictionary.h"
 #include "publication/native_resources.h"
@@ -1185,8 +1186,11 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences)
     const auto savedBaseline =
             kobalt::ReadingProgress::fromJson(saved.value("nickel_progress").toObject());
     const bool unread = kobalt::resetNativeUnread(saved, run.diskBaseline);
-    const bool useNative = unread || kobalt::preferNativeProgress(run.diskBaseline, savedBaseline);
+    const bool useNative = unread || kobalt::preferNativeProgress(run.diskBaseline, savedBaseline)
+            || retryLegacyCfi(run.diskBaseline, savedBaseline, saved);
     run.baseline = run.diskBaseline.valid ? run.diskBaseline : savedBaseline;
+    const auto localFallbackPosition =
+            useNative && !unread ? saved.value("position").toString() : QString();
     if (useNative) {
         saved.remove("position");
         saved.remove("finished_position");
@@ -1241,7 +1245,9 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences)
               run.nativePublication->coverPath(),
               environment_.paths.customPins(),
               QStringLiteral(KOBALT_CONFIG_DIR "/dictionaries"),
-              true },
+              true,
+              {},
+              localFallbackPosition },
             [this](const kobalt::OpeningResult &outcome) {
                 run.openingTimings["load_and_layout_ms"] =
                         run.openingTimer.elapsed() - run.layoutStarted;

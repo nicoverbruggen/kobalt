@@ -182,6 +182,8 @@ public:
 
     bool recoveredOpeningPosition() const { return openingResult_.recoveredPosition; }
 
+    bool nativePositionFallback() const { return openingResult_.nativePositionFallback; }
+
     QJsonObject resourceStats() const { return frame.resources; }
 
     void openPreview(const ReaderSession &source, QSize size, std::function<void(QString)> finished,

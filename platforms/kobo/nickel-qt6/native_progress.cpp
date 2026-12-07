@@ -141,7 +141,9 @@ ReadingProgress snapshot(const QVariantMap &values)
     result.modified = date.isValid() ? date.toMSecsSinceEpoch() : 0;
     const auto raw =
             publicationLocation(result.book, values.value("ChapterIDBookmarked").toString());
-    if (!unsetNativeLocation(raw)) {
+    if (nativeCfiStart(raw) >= 0) {
+        result.location = raw;
+    } else if (!unsetNativeLocation(raw)) {
         const auto location = api().location(raw, QString());
         if (!api().validLocation(&location))
             return result;

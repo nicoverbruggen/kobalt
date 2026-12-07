@@ -844,7 +844,7 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     searchText_.reset();
     sourceIndex_.reset();
     nativePositions_.reset();
-    pocketbookPositions_.reset();
+    epubCfi_.reset();
     contentsIndex_ = {};
     graphIndex_ = {};
     engine_.reset();

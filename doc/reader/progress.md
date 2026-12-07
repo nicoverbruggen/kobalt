@@ -15,8 +15,9 @@ Kobo lock screens use the percentage shown in Stats.
   - It writes the position and progress to Nickel before sleep, before USB export, at power-off and when the book closes. A busy database or an unresolved change to Nickel progress keeps the local position without overwriting Nickel. See [When Kobalt writes](../sync-data.md#when-kobalt-writes).
 
 - The first opening imports Nickel's saved position.
-  - On later openings, a newer Nickel position wins over the local one. When importing a Nickel position, Kobalt opens the start of the chapter if the exact passage is missing, or the start of the book if the chapter is missing.
-  - It logs a `native-position-fallback` event with the chapter file. A downloaded book with no position yet opens at the start. Nickel stores `#` for such a book, for example when a store server sends a reading state without a location.
+  - On later openings, a newer Nickel position wins if Kobalt can find the exact passage. This includes Kobo Stack point CFIs that match the EPUB.
+  - If the import fails, Kobalt keeps Nickel's saved bookmark and retries the import on the next opening. It logs a `native-position-fallback` event and resumes the local position if it still resolves. Otherwise, it opens at the start of the bookmarked chapter or the book.
+  - A downloaded book with no position yet opens at the start. Nickel stores `#` for such a book, for example when a store server sends a reading state without a location.
   - If Kobalt tries to restore its own saved position and the passage no longer resolves, opening fails.
 
 - Kobalt recognizes a changed book by the file size and the ZIP directory, which holds the checksum of every file in the book. When the book changes, for example after an update from the store, Kobalt discards its saved position and typography for that book and imports Nickel's position.

@@ -1652,29 +1652,73 @@ static void checkDeferredCjkFont()
     }
 }
 
-static void checkPocketBookPassages()
+// Maps point CFIs to exact passages for PocketBook and Kobo Stack.
+static void checkEpubCfiPassages()
 {
+    kobalt::test::EpubPackage package;
+    package.spine = { "first.xhtml", "chapter.xhtml" };
     const auto files = kobalt::test::epub(
-            { { "chapter.xhtml",
+            { { "first.xhtml", "<html><head/><body><p>First chapter</p></body></html>" },
+              { "chapter.xhtml",
                 "<html xmlns='http://www.w3.org/1999/xhtml'><head/><body><p id='p'>A😀BCD</p>"
-                "<p>Other text</p></body></html>" } });
+                "<p>Other text</p></body></html>" } },
+            package);
     QList<QPair<QByteArray, QByteArray>> entries;
     for (auto it = files.cbegin(); it != files.cend(); ++it)
         entries.append({ it.key().toUtf8(), it.value() });
     kobalt::EngineDocument engine(kobalt::test::readerFonts());
     QString error;
-    require(engine.open(storedEpub(entries), { 650, 860 }, {}, &error), qPrintable(error));
+    const auto book = storedEpub(entries);
+    require(engine.open(book, { 650, 860 }, {}, &error), qPrintable(error));
     const auto codec = kobalt::pocketbook::positionCodec();
     const QString prefix = "pbr:/webkit?##epubcfi(";
     for (int offset : { 4, 1, 3 }) {
-        const auto location = prefix + "/6/2!/4/2[p]/1:" + QString::number(offset) + ')';
+        const auto location = prefix + "/6/4!/4/2[p]/1:" + QString::number(offset) + ')';
         require(engine.goToPlatform(codec, location, &error), qPrintable(location));
         require(engine.platformPosition(codec, &error) == location, "PocketBook CFI round trip");
     }
+    const auto nickel = kobalt::nickel::positionCodec();
+    const QString cfi = "epubcfi(/6/4[chapter-xhtml]!/4/2[p]/1:4)";
+    require(engine.goToPlatform(codec, "pbr:/webkit?##" + cfi, &error), "Fixture CFI");
+    const auto exact = engine.position();
+    for (const auto &location : { cfi, "chapter.xhtml^^" + cfi }) {
+        require(engine.goToFraction(0), "Cannot reset the CFI fixture");
+        require(engine.goToPlatformNearest(nickel, location, &error)
+                                == kobalt::Engine::PositionTarget::Exact
+                        && engine.position() == exact,
+                qPrintable(location + ": " + error));
+    }
+    kobalt::EngineDocument sliced(kobalt::test::readerFonts());
+    require(sliced.open(book, { 650, 860 }, {}, &error), qPrintable(error));
+    sliced.setChapterSlices(2);
+    require(sliced.showSpineItems(0, 0, &error) && sliced.go(0), qPrintable(error));
+    require(sliced.goToPlatform(nickel, "chapter.xhtml^^" + cfi, &error)
+                    && sliced.position() == exact,
+            qPrintable(error));
+    require(engine.goToPlatform(nickel, "epubcfi(/6/4!/4/2[p]/1)", &error),
+            "Kobo Stack text location without an offset did not resolve");
+    const auto textStart = engine.position();
+    require(engine.goToPlatform(codec, prefix + "/6/4!/4/2[p]/1:0)", &error)
+                    && engine.position() == textStart,
+            "An omitted Kobo Stack text offset should select the start of the text");
+    require(engine.goToPlatform(nickel, "chapter.xhtml^^epubcfi(/6/4!/4/4)", &error),
+            "Kobo Stack element location did not resolve");
+    require(engine.position().endsWith("/p[2]"), qPrintable(engine.position()));
+    for (const auto *location :
+         { "first.xhtml^^epubcfi(/6/4!/4/2[p]/1:4)", "chapter.xhtml^^epubcfi(/6/4!/4/2[p]/1:2)" }) {
+        const auto before = engine.position();
+        require(!engine.goToPlatform(nickel, location, &error) && engine.position() == before,
+                "Invalid Kobo Stack CFI changed the current position");
+    }
+    require(engine.goToFraction(0), "Cannot reset the CFI fixture");
+    require(engine.goToPlatformNearest(nickel, "epubcfi(/6/4!/4/98)", &error)
+                            == kobalt::Engine::PositionTarget::Chapter
+                    && engine.position().contains("/DocFragment[2]"),
+            "A bare CFI with a missing passage did not fall back to its chapter");
     const auto saved = engine.position();
     for (const auto *invalid :
-         { "/6/2!/4/2[p]/1:2)", "/6/2!/4/2[q]/1:3)", "/6/2!/4/2/1:100)", "/6/2!/4/4/1:0,1,2)",
-           "/6/4!/4/2/1)", "/4/2!/4/2/1)", "/6/2!/4/99)", "/6/2!/4/99999999999)" }) {
+         { "/6/4!/4/2[p]/1:2)", "/6/4!/4/2[q]/1:3)", "/6/4!/4/2/1:100)", "/6/4!/4/4/1:0,1,2)",
+           "/6/6!/4/2/1)", "/4/2!/4/2/1)", "/6/4!/4/99)", "/6/4!/4/99999999999)" }) {
         require(!engine.goToPlatform(codec, prefix + invalid, &error) && engine.position() == saved,
                 "Unreliable PocketBook passage changed the local position");
     }
@@ -1683,7 +1727,7 @@ static void checkPocketBookPassages()
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
-    checkPocketBookPassages();
+    checkEpubCfiPassages();
     checkDeferredCjkFont();
     checkNativeWhitespace();
     checkNestedNativeIds();

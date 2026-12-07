@@ -828,9 +828,8 @@ void MenuSessionLabel::paintEvent(QPaintEvent *event)
     const int side = metrics::panel::bluetoothIconSize;
     // Align the hourglass ink with the clock digits beside it.
     const qreal top = bounds.top() + (bounds.height() - side) / 2. + ui::px(1);
-    ui::paintOpeningIcon(
-            painter, ControlIcon::Hourglass, QRectF(bounds.left(), top, side, side),
-            palette().color(QPalette::WindowText));
+    ui::paintOpeningIcon(painter, ControlIcon::Hourglass, QRectF(bounds.left(), top, side, side),
+                         palette().color(QPalette::WindowText));
 }
 
 void Reader::buildToolbar()
@@ -971,6 +970,13 @@ void Reader::buildToolbar()
             topControls, top, "formattingWarning", strings::get("reader.formatting_warning"),
             ControlIcon::FileWarning, [this] { showFormattingWarning(); });
     toolbarComposition.formattingWarning->setVisible(session->formattingWarning());
+    toolbarComposition.memoryLimitWarning = iconButton(
+            topControls, top, "memoryLimitWarning", strings::get("reader.memory_limit_warning"),
+            ControlIcon::Warning, [this] { showMemoryLimitWarning(); });
+    toolbarComposition.memoryLimitWarning->setVisible(
+            session->wholeBookMemoryLimited() && (!book || !book->memoryLimitWarningDismissed())
+            && renderingMode::effective(renderingMode::fromPreferences(preferences))
+                    != renderingMode::Mode::Fast);
 
     toolbarComposition.settings =
             iconButton(topControls, top, "readingMenuSettings",
@@ -1002,6 +1008,7 @@ void Reader::buildToolbar()
             && button->objectName() != "readingMenuBookmarks"
             && button->objectName() != "readingMenuAnnotate"
             && button->objectName() != "formattingWarning"
+            && button->objectName() != "memoryLimitWarning"
             && button->objectName() != "readingMenuSearchOpen"
             && button->objectName() != "readingMenuKosyncManual")
             topActions.append(button);

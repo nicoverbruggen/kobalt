@@ -93,6 +93,8 @@ ReadingBook::ReadingBook(std::unique_ptr<ReaderSession> session, QString statePa
     // Privacy belongs to the publication, including after Mark as unread.
     hideBookOnSleepScreen_ = saved.value("book").toString() == identity_
             && saved.value("hide_book_on_sleep_screen").toBool(false);
+    memoryLimitWarningDismissed_ = saved.value("book").toString() == identity_
+            && saved.value("memory_limit_warning_dismissed").toBool(false);
     if (saved.value("book").toString() == identity_)
         sleepPositions_ = saved.value("sleep_positions").toObject();
     // The native opener resets its snapshot before the database record is
@@ -980,6 +982,10 @@ QJsonObject ReadingBook::checkpointState() const
     state["finished_position"] = acceptedFinishedAnchor;
     state["suppress_finish_prompt"] = finishPromptSuppressed;
     state["hide_book_on_sleep_screen"] = hideBookOnSleepScreen_;
+    if (memoryLimitWarningDismissed_)
+        state["memory_limit_warning_dismissed"] = true;
+    else
+        state.remove("memory_limit_warning_dismissed");
     if (sleepPositions_.isEmpty())
         state.remove("sleep_positions");
     else
@@ -1014,6 +1020,8 @@ QJsonObject ReadingBook::persistedCheckpoint(const QJsonObject &state) const
         checkpoint.remove("image_views");
     if (sleepPositions_.isEmpty())
         checkpoint.remove("sleep_positions");
+    if (!memoryLimitWarningDismissed_)
+        checkpoint.remove("memory_limit_warning_dismissed");
     if (session_->temporaryTypography())
         session_->persistentAppearance().restoreIn(checkpoint);
     // These describe the displayed frame, not a saved reading position. Drop
@@ -1033,6 +1041,7 @@ QJsonObject ReadingBook::persistedCheckpoint(const QJsonObject &state) const
                              "book_fraction",
                              "whole_book_ready",
                              "whole_book_failed",
+                             "whole_book_memory_limited",
                              "slice_start",
                              "rough_page",
                              "rough_pages",

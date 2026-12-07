@@ -1158,6 +1158,7 @@ QVector<QWidget *> Reader::popups() const
              customReplaceDialog.data(),
              annotationErrorDialog.data(),
              formattingWarningDialog.data(),
+             memoryLimitWarningDialog.data(),
              settingsWriteErrorDialog.data(),
              wordNotice,
              closeSaveError.data() };
@@ -1249,7 +1250,8 @@ void Reader::prepareFrame()
                             && !bookmarkList->isVisible() && !lightPopup->isVisible()
                             && !busyNotice->isVisible() && !syncDialog && !kosyncDialog
                             && !finishDialog && !annotationErrorDialog && !formattingWarningDialog
-                            && !settingsWriteErrorDialog && !closeSaveError && !services.suspended()
+                            && !memoryLimitWarningDialog && !settingsWriteErrorDialog
+                            && !closeSaveError && !services.suspended()
                             && pageTextOnly(page->image));
         // These panels hold text and line controls. Changes inside them can
         // use a partial refresh; showing the whole panel keeps its policy.
@@ -1981,8 +1983,9 @@ void Reader::updateOrientationBlock()
                                 || appearanceEdit.panelOpen() || bool(syncDialog)
                                 || bool(kosyncDialog) || bool(finishDialog)
                                 || bool(annotationErrorDialog) || bool(formattingWarningDialog)
-                                || bool(settingsWriteErrorDialog) || dictionaryPanel->isVisible()
-                                || searchPanel->isVisible() || linksActive() || lookupPending);
+                                || bool(memoryLimitWarningDialog) || bool(settingsWriteErrorDialog)
+                                || dictionaryPanel->isVisible() || searchPanel->isVisible()
+                                || linksActive() || lookupPending);
 }
 
 void Reader::closeSearch()
@@ -3444,8 +3447,8 @@ void Reader::turnPage(int direction, quint32 sourceTime, bool userInput, ui::Inp
         pageScrubber->cancel();
     kobalt::diagnosticInput();
     if (positionPromptOpen() || closeSaveError || annotationErrorDialog || formattingWarningDialog
-        || settingsWriteErrorDialog || !session->canTurn() || closing || exitPending
-        || lifecycleHidden || services.suspended() || book->deviceTransition()
+        || memoryLimitWarningDialog || settingsWriteErrorDialog || !session->canTurn() || closing
+        || exitPending || lifecycleHidden || services.suspended() || book->deviceTransition()
         || appearanceEdit.panelOpen() || appearanceEdit.applying())
         return;
     if (!pageTurnClock.isValid())

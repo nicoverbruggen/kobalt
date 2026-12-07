@@ -178,7 +178,7 @@ The reader's return control combines the arrow and optically centered title in o
   - It holds Chapters, Search, Annotate and Bookmarks as tabs in the regular tab style. Annotate turns highlight mode on and off, as the toolbar button does. Bookmarks opens the shared Annotations and Bookmarks list, and a second tap closes it.
   - Annotate appears when Annotations is enabled and Highlighting is set to Toggleable annotation mode. Quick annotation mode starts a highlight by holding a word, so it hides the toggle in both menus. Bookmarks shows when Bookmarks or Annotations is enabled.
   - Without the Bookmarks feature, the tab reads Annotations and shows the note icon, as the toolbar button does. With both features hidden, the group holds Chapters and Search.
-  - Zen Mode does not show Navigate, Text, Layout, Light or Stats, and Default menu style has no effect. It also hides the manual KOSync button and the formatting warning button. Sync now stays in Settings > Sync.
+  - Zen Mode does not show Navigate, Text, Layout, Light or Stats, and Default menu style has no effect. It also hides the manual KOSync button and the top-bar warning buttons. Sync now stays in Settings > Sync.
   - Edge swipes for light still work.
 
 - Bottom cells are at most 214 design pixels wide and top cells at most 250, so the stats have room.

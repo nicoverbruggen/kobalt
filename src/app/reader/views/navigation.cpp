@@ -936,6 +936,7 @@ Navigation::Navigation(QWidget *parent, const ToolbarComposition &controls)
       bluetooth(controls.bluetooth),
       wifi(controls.wifi),
       formattingWarning(controls.formattingWarning),
+      memoryLimitWarning(controls.memoryLimitWarning),
       search(controls.search),
       sync(controls.sync)
 {
@@ -1012,6 +1013,15 @@ Navigation::Navigation(QWidget *parent, const ToolbarComposition &controls)
             button->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
         }
     }
+    if (memoryLimitWarning) {
+        memoryLimitWarningStyle = memoryLimitWarning->styleSheet();
+        memoryLimitWarning->setFixedSize(chrome::cellWidth, chrome::actionHeight);
+        ui::readerStyle(memoryLimitWarning, "QPushButton{border:none;padding:0;}");
+        if (auto *button = dynamic_cast<ui::Button *>(memoryLimitWarning)) {
+            memoryLimitWarningPaint = button->paintMode();
+            button->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
+        }
+    }
     bar->activated = [this](NavigationDestination destination) {
         if (activated)
             activated(destination);
@@ -1048,6 +1058,14 @@ Navigation::~Navigation()
         formattingWarning->setStyleSheet(formattingWarningStyle);
         formattingWarning->setFixedSize(ui::metrics::control::toolbarButtonSize,
                                         ui::metrics::control::toolbarButtonSize);
+    }
+    if (memoryLimitWarning) {
+        if (auto *button = dynamic_cast<ui::Button *>(memoryLimitWarning)) {
+            button->setPaintMode(memoryLimitWarningPaint);
+        }
+        memoryLimitWarning->setStyleSheet(memoryLimitWarningStyle);
+        memoryLimitWarning->setFixedSize(ui::metrics::control::toolbarButtonSize,
+                                         ui::metrics::control::toolbarButtonSize);
     }
     if (annotate) {
         annotate->setStyleSheet(annotateStyle);
@@ -1307,9 +1325,8 @@ void Navigation::update(QSize size, const NavigationState &state)
     rules->setGeometry(toolbar->rect());
     rules->show();
     rules->raise();
-    const QVector<QWidget *> actions{
-        settings, bookmarks, annotate, search, sync, formattingWarning
-    };
+    const QVector<QWidget *> actions{ settings, bookmarks,         annotate,          search,
+                                      sync,     formattingWarning, memoryLimitWarning };
     if (zenTop)
         placeZenToolbar(size, actions, state);
     else

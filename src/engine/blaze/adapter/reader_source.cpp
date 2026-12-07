@@ -603,6 +603,7 @@ bool EngineDocument::rebindResources(const std::shared_ptr<ResourceCache> &resou
     // have counted as failed. With new access, try it again, as a cold
     // opening would.
     fullFailed_.clear();
+    fullMemoryLimited_ = false;
     return true;
 }
 
@@ -733,6 +734,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     if (source_ && source_ != source) {
         dropSideDocuments();
         fullFailed_.clear();
+        fullMemoryLimited_ = false;
         fullUncached_.clear();
     }
     configure(size, saved);
@@ -747,10 +749,22 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     // book, so a window does not use it.
     int firstSpineItem = saved.value("koblaze_first_spine_item").toInt(-1);
     int lastSpineItem = saved.value("koblaze_last_spine_item").toInt(firstSpineItem);
+    const qint64 markupBytes = uncompressedMarkupBytes(source->sizes);
+    const auto openMemory = currentMemorySample();
+    const auto openBudget = wholeBookMemoryBudget(openMemory.totalKib, openMemory.availableKib);
+    // A retry of a cold opening that already declined the whole book keeps
+    // that decision, so the fallback is still reported once it opens.
+    bool wholeBookDeclinedOnOpen = saved.value("koblaze_whole_book_declined").toBool();
+    const bool wholeBookAllowed =
+            !wholeBookDeclinedOnOpen && wholeBookFitsBudget(markupBytes, openBudget);
 #if __has_include(<koblaze.h>)
     // Experiment: KOBALT_CHAPTER_MODE=1 opens every book with the text of
     // the spine item of the saved position and its two neighbors only.
-    if (chapterMode() && !saved.contains("koblaze_first_spine_item") && !source->parent) {
+    // A book whose markup exceeds the device's whole-book memory budget also
+    // opens in chapter mode so it stays responsive and avoids OOM.
+    if ((chapterMode() || !wholeBookAllowed) && !saved.contains("koblaze_first_spine_item")
+        && !source->parent) {
+        wholeBookDeclinedOnOpen = !chapterMode() && !wholeBookAllowed;
         const int item = qMax(0, spineItemIndex(saved.value("position").toString()));
         slicePages_ = chapterSlicePages();
         firstSpineItem = slicePages_ > 0 ? item : qMax(0, item - 1);
@@ -829,8 +843,9 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         // from the cache arrives rendered.
         openedFromCache_ = loaded && cache.enabled() && engine_->getDocument()->isRendered();
     }
-    const auto notes = loaded && firstSpineItem >= 0 && inpageFootnotes_ ? pageNoteLayout()
-                                                                         : PageNoteLayout::Chapters;
+    const auto notes = loaded && firstSpineItem >= 0 && inpageFootnotes_ && wholeBookAllowed
+            ? pageNoteLayout()
+            : PageNoteLayout::Chapters;
     if (notes == PageNoteLayout::Interrupted)
         return fail(OpeningFailureKind::Cancelled, strings::key("error.opening_interrupted"));
     if (notes == PageNoteLayout::WholeBook) {
@@ -857,6 +872,8 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         auto first = saved;
         first["koblaze_first_spine_item"] = 0;
         first["koblaze_last_spine_item"] = 0;
+        if (wholeBookDeclinedOnOpen)
+            first["koblaze_whole_book_declined"] = true;
         return openSource(source_, size, first, error, std::move(progress), result,
                           std::move(coverReady), {}, std::move(cacheReady));
     }
@@ -1005,6 +1022,8 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
                 forward ? firstSpineItem : qMax(0, firstSpineItem - step);
         wider["koblaze_last_spine_item"] =
                 forward ? qMin(spineItemCount_ - 1, windowLast_ + step) : windowLast_;
+        if (wholeBookDeclinedOnOpen)
+            wider["koblaze_whole_book_declined"] = true;
         return openSource(source_, size, wider, error, {}, result, {}, {}, {}, widened + step);
     }
     if (!pages()) {
@@ -1034,6 +1053,16 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
                     strings::key("error.saved_reading_position_no_longer_exists"));
     }
     opened_ = true;
+    if (wholeBookDeclinedOnOpen) {
+        fullFailed_ = fullDocumentKey(settingsState());
+        fullMemoryLimited_ = true;
+        diagnostic("whole-book-failed",
+                   { { "step", "open" },
+                     { "reason", QStringLiteral("memory-limit") },
+                     { "spine_bytes", double(markupBytes) },
+                     { "max_spine_bytes", double(openBudget.maxSpineBytes) } },
+                   DiagnosticSeverity::Warning);
+    }
     return true;
 }
 
@@ -1200,6 +1229,7 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
             return true;
         if (!current || current()) {
             fullFailed_ = fullKey_;
+            fullMemoryLimited_ = false;
             diagnostic("whole-book-failed", { { "step", "adopt" } }, DiagnosticSeverity::Warning);
         }
         // A whole book can write its cache file as it goes: not in this turn.
@@ -1230,6 +1260,41 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
     // pass the same checks as an edit that keeps the current layout.
     if (!patch.fields().isEmpty() && !updateAppearance(patch, size, {}, AppearanceAction::Validate))
         return false;
+    if (!fast && !source_->parent) {
+        qint64 totalSpineBytes = 0;
+        for (const qint64 bytes : spineBytes())
+            totalSpineBytes += bytes;
+        const auto memory = currentMemorySample();
+        const auto budget = wholeBookMemoryBudget(memory.totalKib, memory.availableKib);
+        if (!wholeBookFitsBudget(totalSpineBytes, budget)) {
+            diagnostic("whole-book-failed",
+                       { { "step", "switch" },
+                         { "reason", QStringLiteral("memory-limit") },
+                         { "spine_bytes", double(totalSpineBytes) },
+                         { "max_spine_bytes", double(budget.maxSpineBytes) } },
+                       DiagnosticSeverity::Warning);
+            if (windowFirst_ >= 0) {
+                // Apply the edit to the chapters, also a request for notes
+                // on their pages, which would otherwise ask for this switch
+                // again.
+                struct Declined
+                {
+                    bool &flag;
+
+                    ~Declined() { flag = false; }
+                } declined{ wholeBookDeclined_ };
+
+                wholeBookDeclined_ = true;
+                const bool updated = applyAppearance(patch, size, std::move(progress));
+                if (updated) {
+                    fullFailed_ = fullDocumentKey(settingsState());
+                    fullMemoryLimited_ = true;
+                }
+                return updated;
+            }
+            return false;
+        }
+    }
     auto saved = state();
     for (auto it = patch.fields().begin(); it != patch.fields().end(); ++it)
         saved[it.key()] = it.value();
@@ -1703,6 +1768,12 @@ struct EngineDocument::FullBuild
     QWaitCondition changed;
     State state = State::Parked;
     std::atomic_bool abandoned{ false };
+    std::atomic_bool memoryExceeded{ false };
+    WholeBookMemoryBudget memoryBudget;
+    qint64 startRssKib = -1;
+    QElapsedTimer memoryCheckTimer;
+    // A test's memory provider is asked at every check, not every 100 ms.
+    bool sampleEveryCheck = false;
     // "Still current" of the job that lets the build run. False parks it.
     std::function<bool()> current;
     std::unique_ptr<EngineDocument> document;
@@ -1714,6 +1785,10 @@ struct EngineDocument::FullBuild
     int parks = 0;
     QThread *thread = nullptr;
     QString failure;
+
+    // Kobo's Qt 5.2 leaves a default QElapsedTimer uninitialized, and
+    // isValid() could then skip the first memory check.
+    FullBuild() { memoryCheckTimer.invalidate(); }
 
     ~FullBuild()
     {
@@ -1760,11 +1835,24 @@ struct EngineDocument::FullBuild
     // given up.
     bool wanted()
     {
+        if (abandoned.load(std::memory_order_relaxed))
+            return false;
+        // A build over its memory budget stops, but it still parks for other
+        // work where the engine can wait and cannot stop.
+        if (!memoryExceeded.load(std::memory_order_relaxed)
+            && (memoryBudget.minAvailableKib >= 0 || memoryBudget.maxGrowthKib >= 0)) {
+            if (!memoryCheckTimer.isValid() || memoryCheckTimer.elapsed() >= 100
+                || sampleEveryCheck) {
+                memoryCheckTimer.start();
+                if (wholeBookMemoryExceeded(memoryBudget, currentMemorySample(), startRssKib))
+                    memoryExceeded.store(true, std::memory_order_relaxed);
+            }
+        }
         QMutexLocker lock(&mutex);
         if (abandoned)
             return false;
         if (!current || current())
-            return true;
+            return !memoryExceeded.load(std::memory_order_relaxed);
         // What the engine keeps for the document in work, outside that
         // document: the stop check, the quote levels of the languages and
         // the cache of parsed books. A chapter that has the engine meanwhile
@@ -1810,7 +1898,7 @@ struct EngineDocument::FullBuild
         koblazeSetSpineWindow(-1, -1);
         koblazeSetPausePoint(&FullBuild::pausePoint, this);
         StopCheck::resume();
-        return !abandoned;
+        return !abandoned && !memoryExceeded.load(std::memory_order_relaxed);
     }
 
     void finish(std::unique_ptr<EngineDocument> result)
@@ -1990,6 +2078,27 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
     if (building_ && (building_->key != key || building_->size != size_))
         building_.reset();
     if (!building_) {
+        // Every new build, also one for a changed appearance, checks first
+        // that the whole book fits in memory. A kept layout is checked
+        // while it is laid out again.
+        if (!resized_) {
+            qint64 totalSpineBytes = 0;
+            for (const qint64 bytes : spineBytes())
+                totalSpineBytes += bytes;
+            const auto memory = currentMemorySample();
+            const auto budget = wholeBookMemoryBudget(memory.totalKib, memory.availableKib);
+            if (!wholeBookFitsBudget(totalSpineBytes, budget)) {
+                fullFailed_ = key;
+                fullMemoryLimited_ = true;
+                diagnostic("whole-book-failed",
+                           { { "step", "build" },
+                             { "reason", QStringLiteral("memory-limit") },
+                             { "spine_bytes", double(totalSpineBytes) },
+                             { "max_spine_bytes", double(budget.maxSpineBytes) } },
+                           DiagnosticSeverity::Warning);
+                return FullDocument::None;
+            }
+        }
         // The whole book needs the room of the documents that only chapter
         // mode uses.
         lookupUnit_ = {};
@@ -2003,8 +2112,15 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
         saved["koblaze_last_spine_item"] = -1;
         auto build = std::make_shared<FullBuild>();
         build->key = key;
+        {
+            const auto memory = currentMemorySample();
+            build->memoryBudget = wholeBookMemoryBudget(memory.totalKib, memory.availableKib);
+            build->startRssKib = memory.rssKib;
+            build->sampleEveryCheck = hasCustomMemorySampleProvider();
+        }
         // A new appearance tries again after a failed build.
         fullFailed_.clear();
+        fullMemoryLimited_ = false;
         progress->setBuildProgress(0);
         build->size = size_;
         // What the build reads is copied here: this document goes on with
@@ -2082,11 +2198,15 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
                 koblazeSetPausePoint(nullptr, nullptr);
                 document->openInterrupt_ = nullptr;
             }
-            const bool usable = opened && !state->abandoned && document->pages() > 0;
+            // The word counts and chapter starts stop early, without an
+            // error, when the memory check gives the build up.
+            const bool usable =
+                    opened && !state->abandoned && !state->memoryExceeded && document->pages() > 0;
             // Why a build that was not given up has no book, for the log.
             if (!usable && !state->abandoned)
-                state->failure = !opened ? (error.isEmpty() ? QStringLiteral("open") : error)
-                                         : QStringLiteral("no-pages");
+                state->failure = state->memoryExceeded ? QStringLiteral("memory-limit")
+                        : !opened ? (error.isEmpty() ? QStringLiteral("open") : error)
+                                  : QStringLiteral("no-pages");
             if (!usable) {
                 // A build that stopped half-way leaves no half book in the
                 // cache file: writing it would hold up the work that gave
@@ -2131,11 +2251,12 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
     const bool resize = building_->resize;
     building_.reset();
     // The kept whole book could not be laid out again. The next idle moment
-    // builds the whole book from the start.
-    if (!next && resize)
+    // builds the whole book from the start, unless memory ran short.
+    if (!next && resize && failure != QLatin1String("memory-limit"))
         return FullDocument::Stopped;
     if (!next) {
         fullFailed_ = key;
+        fullMemoryLimited_ = failure == QLatin1String("memory-limit");
         // The chapter path read this book, so a whole book that does not
         // open is a fault to look into.
         diagnostic("whole-book-failed", { { "step", "build" }, { "reason", failure } },
@@ -2282,6 +2403,7 @@ bool EngineDocument::adoptAhead(int first, int last)
     full_ = std::move(old->full_);
     fullKey_ = std::move(old->fullKey_);
     fullFailed_ = std::move(old->fullFailed_);
+    fullMemoryLimited_ = old->fullMemoryLimited_;
     fullUncached_ = std::move(old->fullUncached_);
     fullSize_ = old->fullSize_;
     resized_ = std::move(old->resized_);

@@ -245,6 +245,7 @@ void captureChapters(ReaderFrame &result, Engine &engine, const std::function<bo
         result.chapterPageCount = engine.chapterPageCount(current);
         result.state["book_fraction"] = fraction;
         result.state["whole_book_failed"] = engine.fullDocumentFailed();
+        result.state["whole_book_memory_limited"] = engine.fullDocumentMemoryLimited();
         result.state["whole_book_ready"] = wholeBookReady;
         result.state["slice_start"] = engine.pageStart(0);
         result.state["rough_page"] = rough.page;
@@ -439,8 +440,10 @@ bool ReaderSession::publishPageEstimate(Engine &engine, const std::function<bool
     if (!wanted())
         return false;
     estimate.state["page_estimate"] = engine.state().value("page_estimate");
-    if (engine.partOfBook())
+    if (engine.partOfBook()) {
         estimate.state["whole_book_failed"] = engine.fullDocumentFailed();
+        estimate.state["whole_book_memory_limited"] = engine.fullDocumentMemoryLimited();
+    }
     kobalt::qt::invoke(
             qApp,
             [guard, job, lease, estimate] {
@@ -449,6 +452,7 @@ bool ReaderSession::publishPageEstimate(Engine &engine, const std::function<bool
                     return;
                 auto &frame = guard->frame;
                 const bool wasCounting = guard->paginationPending();
+                const bool wasMemoryLimited = guard->wholeBookMemoryLimited();
                 const bool newBookPages = frame.state.value("columns").toInt() == 2
                         && estimate.state.value("whole_book_ready").toBool()
                         && !frame.state.value("whole_book_ready").toBool();
@@ -510,7 +514,8 @@ bool ReaderSession::publishPageEstimate(Engine &engine, const std::function<bool
                 // Saved locations can move to another spread even if both totals are the same.
                 if (changed
                     && (shownCounts == 0 || step || newBookPages || newTicks || newChapterPaging
-                        || mainPagePrecisionChanged || wasCounting != guard->paginationPending())
+                        || mainPagePrecisionChanged || wasCounting != guard->paginationPending()
+                        || wasMemoryLimited != guard->wholeBookMemoryLimited())
                     && guard->updated)
                     guard->updated();
             },
@@ -628,9 +633,15 @@ void ReaderSession::refinePageEstimate(std::shared_ptr<Engine> engine,
         // The build can run for minutes. It parks as soon as anyone queues
         // work for the engine, not only for a page turn, and goes on after
         // that work.
+        const bool hadFailed = engine->fullDocumentFailed();
+        const bool hadMemoryLimited = engine->fullDocumentMemoryLimited();
         const auto full = engine->prepareFullDocument(wanted, !reading);
         if (!current())
             return;
+        if (full == Engine::FullDocument::None
+            && (engine->fullDocumentFailed() != hadFailed
+                || engine->fullDocumentMemoryLimited() != hadMemoryLimited))
+            published = false;
         if (full == Engine::FullDocument::Stopped) {
             // Go on after the work that parked the build. That work is
             // announced a moment before it is queued, so queueing the next

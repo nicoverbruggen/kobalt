@@ -24,7 +24,7 @@ On PocketBook, the native progress field records the stock profile, book path, p
 
 - When Nickel marks a book as unread, Kobalt keeps the book identity and the fields listed below.
 - It removes only reading progress: the position and imported native location, page and chapter fields, percentages, `finished_position`, `suppress_finish_prompt`, `nickel_progress`, `native_import_checked`, `sync_pending` and the native write-back fields.
-- It keeps everything else: book-specific text preferences and `text_preset`, `dictionary_id`, `image_views`, annotations, `hide_book_on_sleep_screen`, `sleep_positions`, `main_text_marks` (with `fingerprint`) and `page_estimate`. The reopened book keeps its own settings.
+- It keeps everything else: book-specific text preferences and `text_preset`, `dictionary_id`, `image_views`, annotations, `hide_book_on_sleep_screen`, `memory_limit_warning_dismissed`, `sleep_positions`, `main_text_marks` (with `fingerprint`) and `page_estimate`. The reopened book keeps its own settings.
 - Reopening a finished book resets only the reading position and the finished status. Book-specific preferences and annotations stay.
 
 ## Optional fields
@@ -34,6 +34,7 @@ All fields keep record format 1, legacy JSON schema 1 and database schema 4. Mis
 | Field | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `hide_book_on_sleep_screen` | Boolean | `false` | True keeps the selected sleep and power-off design and anonymous progress, but leaves out the cover, title, author, chapter name and page text. Reading-page and PNG modes use an opaque background. Kobo's native screen uses a safe Kobalt fallback. Not inherited by other books. Older builds ignore it and do not hide the book. |
+| `memory_limit_warning_dismissed` | Boolean | `false` | True after the reader closes this book's memory limit notice. The top bar then no longer shows its warning button for this book. Saved only when true. Older builds ignore it. |
 | `suppress_finish_prompt` | Boolean | `false` | True suppresses this book's finish prompt only. |
 | `text_preset` | string | none | ID of the text preset last applied to this book. |
 | `sleep_positions` | object | global `sleep_positions` | Same format as the global setting. Wins over it for this book. |

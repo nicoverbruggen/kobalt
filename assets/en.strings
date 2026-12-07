@@ -1719,6 +1719,8 @@
 "reader.lock_current_rotation" = "Lock current rotation";
 "reader.formatting_warning" = "Formatting Warning";
 "reader.formatting_warning_description" = "This page uses unsupported formatting. You can keep reading, but some text or layout may not appear as intended.";
+"reader.memory_limit_warning" = "Memory Limit Warning";
+"reader.memory_limit_warning_description" = "Kobalt cannot load this whole book into memory at once on your device. Your book is fine, but some limitations are in place:\n\n- Chapters load individually to keep reading fast\n- Book page counts are estimates\n\n(This warning will disappear and you will no longer see it for this book in the future.)";
 
 "reader.hide_nonlinear_fragments" = "Hide non-linear fragments";
 "settings.inpage_footnotes" = "Footnotes below the text";

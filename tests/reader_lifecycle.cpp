@@ -2060,7 +2060,7 @@ private slots:
                  { "cached_pages", "page_estimate", "book_fraction", "main_text_first",
                    "main_text_last", "rough_page", "rough_pages", "rough_item_page",
                    "rough_item_pages", "rough_pages_estimated", "rough_item_pages_estimated",
-                   "whole_book_ready", "whole_book_failed" })
+                   "whole_book_ready", "whole_book_failed", "whole_book_memory_limited" })
                 state.remove(QLatin1String(key));
             return state;
         };

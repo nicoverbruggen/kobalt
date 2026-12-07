@@ -63,7 +63,8 @@ QJsonObject persistedBook(QJsonObject state)
                              "chapter_load_ms",
                              "slice_start",
                              "whole_book_ready",
-                             "whole_book_failed" })
+                             "whole_book_failed",
+                             "whole_book_memory_limited" })
         state.remove(key);
     return state;
 }
@@ -1154,7 +1155,8 @@ int main(int argc, char **argv)
             for (const auto *key :
                  { "chapter_title", "chapter_page", "chapter_pages", "page", "pages", "next_page",
                    "text_font_face", "embedded_font_count", "cached_pages", "continues_before",
-                   "continues_after", "book_fraction", "whole_book_failed" })
+                   "continues_after", "book_fraction", "whole_book_failed",
+                   "whole_book_memory_limited" })
                 require(!saved.contains(key),
                         qPrintable(QStringLiteral("Checkpoint persisted the display-only field %1")
                                            .arg(QLatin1String(key))));

@@ -1292,6 +1292,7 @@ private:
     QPointer<kobalt::ui::ModalOverlay> customReplaceDialog;
     QPointer<kobalt::ui::ModalOverlay> annotationErrorDialog, settingsWriteErrorDialog;
     QPointer<kobalt::ui::ModalOverlay> formattingWarningDialog;
+    QPointer<kobalt::ui::ModalOverlay> memoryLimitWarningDialog;
     QVector<kobalt::BookmarkRow> bookmarkRows() const;
     void openBookmarks();
     void askRemoveBookmark(const QString &position);
@@ -1302,6 +1303,7 @@ private:
     void showStartupNotice();
     bool showNotice(const ReaderNotice &notice) override;
     void showFormattingWarning();
+    void showMemoryLimitWarning();
     bool flashAfterMenu = false, flashAfterPagePreview = false;
     // Turning Zen mode on or off replaces the whole menu. The first frame
     // after Settings closes clears the panel.

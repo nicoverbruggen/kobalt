@@ -3377,6 +3377,43 @@ void formattingWarningTour(Fixture &fixture, const QString &name = {})
     QVERIFY(!fixture.visible("formattingWarning"));
 }
 
+void memoryLimitWarningTour(Fixture &fixture, const QString &name = {})
+{
+    const int quiet = renderingMode::buildQuietMilliseconds();
+    renderingMode::setOverride(2);
+    renderingMode::setBuildQuietMilliseconds(0);
+    setMemorySampleProvider([] { return MemorySample{ 512 * 1024, 100 * 1024, 300 * 1024 }; });
+    const auto restore = qScopeGuard([quiet] {
+        setMemorySampleProvider({});
+        renderingMode::setOverride(-1);
+        renderingMode::setBuildQuietMilliseconds(quiet);
+    });
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 10000);
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationChapters"));
+    QTRY_VERIFY_WITH_TIMEOUT(fixture.visible("memoryLimitWarning"), 10000);
+    QTRY_VERIFY(fixture.state().value("whole_book_memory_limited").toBool());
+    if (!name.isEmpty())
+        QVERIFY(capture(fixture, name + "-memory-limit-warning-menu"));
+    QVERIFY(fixture.press("memoryLimitWarning"));
+    QTRY_VERIFY(fixture.visible("memoryLimitWarningDialog"));
+    auto *dialog = fixture.widget("memoryLimitWarningDialog");
+    QVERIFY(dialog);
+    QString combinedText;
+    for (auto *label : dialog->findChildren<QLabel *>())
+        combinedText += label->text() + '\n';
+    QVERIFY(combinedText.contains(strings::get("reader.memory_limit_warning")));
+    QVERIFY(combinedText.contains(strings::get("reader.memory_limit_warning_description")));
+    if (!name.isEmpty())
+        QVERIFY(capture(fixture, name + "-memory-limit-warning"));
+    QVERIFY(fixture.press("memoryLimitWarningConfirm"));
+    QTRY_VERIFY(!fixture.visible("memoryLimitWarningDialog"));
+    QVERIFY(!fixture.visible("memoryLimitWarning"));
+}
+
 void tour(Fixture &fixture, const QString &name, bool screenshots)
 {
     const auto scene = [&](const QString &suffix) {
@@ -9142,6 +9179,50 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         Fixture fixture;
         QVERIFY(fixture.prepared);
         formattingWarningTour(fixture);
+    }
+
+    void memoryLimitWarning()
+    {
+        const int quiet = renderingMode::buildQuietMilliseconds();
+        renderingMode::setOverride(2);
+        renderingMode::setBuildQuietMilliseconds(0);
+        const auto restore = qScopeGuard([quiet] {
+            setMemorySampleProvider({});
+            renderingMode::setOverride(-1);
+            renderingMode::setBuildQuietMilliseconds(quiet);
+        });
+        {
+            setMemorySampleProvider(
+                    [] { return MemorySample{ 512 * 1024, 250 * 1024, 200 * 1024 }; });
+            Fixture fixture;
+            QVERIFY(fixture.prepared);
+            QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+            fixture.window.openBook(book);
+            QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+            QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 10000);
+            QVERIFY(fixture.press("readingPage"));
+            QTRY_VERIFY(fixture.visible("navigationChapters"));
+            QVERIFY(!fixture.visible("memoryLimitWarning"));
+        }
+        {
+            Fixture fixture;
+            QVERIFY(fixture.prepared);
+            memoryLimitWarningTour(fixture);
+            // Dismissing the warning persists for this book across reopenings.
+            setMemorySampleProvider(
+                    [] { return MemorySample{ 512 * 1024, 100 * 1024, 300 * 1024 }; });
+            QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+            fixture.window.readerWindow()->close();
+            QTRY_VERIFY_WITH_TIMEOUT(fixture.window.idle(), 10000);
+            fixture.window.openBook(book);
+            QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+            QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 10000);
+            QVERIFY(fixture.press("readingPage"));
+            QTRY_VERIFY(fixture.visible("navigationChapters"));
+            QTRY_VERIFY_WITH_TIMEOUT(fixture.state().value("whole_book_memory_limited").toBool(),
+                                     10000);
+            QVERIFY(!fixture.visible("memoryLimitWarning"));
+        }
     }
 
     void errors()
@@ -26605,6 +26686,18 @@ private slots:
         QVERIFY(fixture.prepared);
         selectPreview(fixture, preset);
         formattingWarningTour(fixture, screenshotVariant(preset, dark));
+    }
+
+    void memoryLimitWarning_data() { screenshotVariants(); }
+
+    void memoryLimitWarning()
+    {
+        QFETCH(int, preset);
+        QFETCH(bool, dark);
+        Fixture fixture(dark, false, false, true, true);
+        QVERIFY(fixture.prepared);
+        selectPreview(fixture, preset);
+        memoryLimitWarningTour(fixture, screenshotVariant(preset, dark));
     }
 
     void textSample_data() { screenshotVariants(); }

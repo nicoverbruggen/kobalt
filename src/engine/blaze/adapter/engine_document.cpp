@@ -24,6 +24,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QElapsedTimer>
+#include <QMutex>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -451,6 +452,131 @@ qint64 totalMemoryKib(const QByteArray &meminfo)
         return ok ? value : -1;
     }
     return -1;
+}
+
+qint64 availableMemoryKib(const QByteArray &meminfo)
+{
+    qint64 available = -1;
+    qint64 free = -1;
+    for (const auto &line : meminfo.split('\n')) {
+        if (line.startsWith("MemAvailable:")) {
+            bool ok = false;
+            const qint64 value = line.mid(13).simplified().split(' ').value(0).toLongLong(&ok);
+            if (ok && value >= 0)
+                available = value;
+        } else if (line.startsWith("MemFree:")) {
+            bool ok = false;
+            const qint64 value = line.mid(8).simplified().split(' ').value(0).toLongLong(&ok);
+            if (ok && value >= 0)
+                free = value;
+        }
+    }
+    return available >= 0 ? available : free;
+}
+
+qint64 processRssKib(const QByteArray &status)
+{
+    for (const auto &line : status.split('\n')) {
+        if (!line.startsWith("VmRSS:"))
+            continue;
+        bool ok = false;
+        const qint64 value = line.mid(6).simplified().split(' ').value(0).toLongLong(&ok);
+        return ok && value >= 0 ? value : -1;
+    }
+    return -1;
+}
+
+WholeBookMemoryBudget wholeBookMemoryBudget(qint64 totalKib, qint64 availableKib)
+{
+    if (totalKib <= 0)
+        return {};
+    // Keep headroom for the kernel, Nickel and active chapter reading so a
+    // whole-book build does not drive a memory-limited device into reclaim
+    // stalls or an OOM kill.
+    const qint64 minAvailableKib = qBound(qint64(48 * 1024), totalKib / 5, qint64(128 * 1024));
+    const qint64 usableKib = availableKib >= 0 ? qMax(qint64(0), availableKib - minAvailableKib)
+                                               : qMax(qint64(0), totalKib / 2 - minAvailableKib);
+    // CREngine expands uncompressed XHTML by roughly 5x in memory for DOM
+    // nodes, UTF-32 attribute tables, ID maps, layout rects and caches.
+    const qint64 maxSpineBytes = (usableKib * 1024) / 5;
+    return { maxSpineBytes, usableKib, minAvailableKib };
+}
+
+bool wholeBookFitsBudget(qint64 spineBytes, const WholeBookMemoryBudget &budget)
+{
+    if (budget.maxSpineBytes < 0)
+        return true;
+    return budget.maxSpineBytes > 0 && spineBytes <= budget.maxSpineBytes;
+}
+
+bool wholeBookMemoryExceeded(const WholeBookMemoryBudget &budget, const MemorySample &sample,
+                             qint64 startRssKib)
+{
+    if (budget.minAvailableKib >= 0 && sample.availableKib >= 0
+        && sample.availableKib < budget.minAvailableKib)
+        return true;
+    if (budget.maxGrowthKib >= 0 && startRssKib > 0 && sample.rssKib > startRssKib
+        && sample.rssKib - startRssKib > budget.maxGrowthKib)
+        return true;
+    return false;
+}
+
+qint64 uncompressedMarkupBytes(const QMap<QString, qint64> &sizes)
+{
+    qint64 total = 0;
+    for (auto it = sizes.constBegin(); it != sizes.constEnd(); ++it) {
+        if (it.value() <= 0)
+            continue;
+        const auto &name = it.key();
+        if (name.endsWith(QLatin1String(".xhtml"), Qt::CaseInsensitive)
+            || name.endsWith(QLatin1String(".html"), Qt::CaseInsensitive)
+            || name.endsWith(QLatin1String(".htm"), Qt::CaseInsensitive)
+            || name.endsWith(QLatin1String(".xht"), Qt::CaseInsensitive)
+            // Some books name their content documents .xml.
+            || (name.endsWith(QLatin1String(".xml"), Qt::CaseInsensitive)
+                && !name.startsWith(QLatin1String("META-INF/"), Qt::CaseInsensitive)))
+            total += it.value();
+    }
+    return total;
+}
+
+namespace {
+QMutex memoryProviderMutex;
+std::function<MemorySample()> memorySampleProvider;
+} // namespace
+
+bool hasCustomMemorySampleProvider()
+{
+    QMutexLocker lock(&memoryProviderMutex);
+    return bool(memorySampleProvider);
+}
+
+void setMemorySampleProvider(std::function<MemorySample()> provider)
+{
+    QMutexLocker lock(&memoryProviderMutex);
+    memorySampleProvider = std::move(provider);
+}
+
+MemorySample currentMemorySample()
+{
+    {
+        QMutexLocker lock(&memoryProviderMutex);
+        if (memorySampleProvider)
+            return memorySampleProvider();
+    }
+    MemorySample sample;
+#ifdef __linux__
+    QFile meminfo(QStringLiteral("/proc/meminfo"));
+    if (meminfo.open(QIODevice::ReadOnly)) {
+        const auto bytes = meminfo.readAll();
+        sample.totalKib = totalMemoryKib(bytes);
+        sample.availableKib = availableMemoryKib(bytes);
+    }
+    QFile status(QStringLiteral("/proc/self/status"));
+    if (status.open(QIODevice::ReadOnly))
+        sample.rssKib = processRssKib(status.readAll());
+#endif
+    return sample;
 }
 
 void setUnpackedStorageLimit()
@@ -1385,7 +1511,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
         return false;
     if (action == AppearanceAction::Validate)
         return true;
-    if (windowFirst_ >= 0 && !inpageFootnotes_ && inpageFootnotes) {
+    if (windowFirst_ >= 0 && !inpageFootnotes_ && inpageFootnotes && !wholeBookDeclined_) {
         const auto layout = pageNoteLayout();
         if (layout == PageNoteLayout::Interrupted)
             return false;

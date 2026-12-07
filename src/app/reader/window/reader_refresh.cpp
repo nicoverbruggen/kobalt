@@ -8,6 +8,7 @@
 #include "app/reader/settings/settings_panel.h"
 #include "reading/appearance_settings.h"
 #include "reading/page_navigation.h"
+#include "reading/rendering_mode.h"
 #include "support/percentage_text.h"
 #include "support/diagnostics.h"
 #include <QElapsedTimer>
@@ -820,6 +821,11 @@ void Reader::syncReadingControls()
                                              && (bookmarksShown || annotationsShown || wordsShown));
     toolbarComposition.formattingWarning->setVisible(!settingsOpen && !zen
                                                      && session->formattingWarning());
+    toolbarComposition.memoryLimitWarning->setVisible(
+            !settingsOpen && !zen && session->wholeBookMemoryLimited()
+            && (!book || !book->memoryLimitWarningDismissed())
+            && renderingMode::effective(renderingMode::fromPreferences(preferences))
+                    != renderingMode::Mode::Fast);
     toolbarButtons.graph->setEnabled(!session->busy() && !appearanceEdit.applying());
     toolbarButtons.graph->setChecked(chapterGraph->isVisible()
                                      || appearanceEdit.destination()

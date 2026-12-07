@@ -224,16 +224,59 @@ void Reader::showFormattingWarning()
     }
 }
 
+void Reader::showMemoryLimitWarning()
+{
+    if (memoryLimitWarningDialog || closing || lifecycleHidden || services.suspended()) {
+        return;
+    }
+    session->cancelPendingTurn();
+    auto *notice =
+            new kobalt::ui::NoticeModal(this,
+                                        { strings::get("reader.memory_limit_warning_description"),
+                                          strings::get("reader.memory_limit_warning"),
+                                          {} },
+                                        { strings::get("common.ok"), "memoryLimitWarningConfirm" });
+    memoryLimitWarningDialog = notice;
+    notice->setObjectName("memoryLimitWarningDialog");
+    if (auto *description =
+                dynamic_cast<kobalt::ui::InterfaceLabel *>(notice->descriptionLabel())) {
+        description->setAlignment(Qt::AlignLeft);
+        description->setBalancedWrapping(false);
+    }
+    const auto dismiss = [this, notice] {
+        notice->hide();
+        notice->deleteLater();
+        memoryLimitWarningDialog.clear();
+        if (book && !book->memoryLimitWarningDismissed()) {
+            book->dismissMemoryLimitWarning();
+            QJsonObject snapshot;
+            book->checkpoint(&snapshot, true);
+        }
+        updateOrientationBlock();
+        refresh();
+    };
+    notice->dismissed = dismiss;
+    connect(notice->primaryButton(), &QPushButton::clicked, this, dismiss);
+    notice->show();
+    notice->raise();
+    notice->primaryButton()->setFocus();
+    updateOrientationBlock();
+    for (auto *widget : notice->findChildren<QWidget *>()) {
+        textRefresh(widget);
+    }
+}
+
 bool Reader::progressBlocked() const
 {
     // The sync prompt is the choice itself, so positionPromptOpen() does not
     // apply here.
     return exitProgress != ExitProgress::Normal || bool(debugDialog) || bool(finishDialog)
             || bool(kosyncDialog) || bool(annotationErrorDialog) || bool(formattingWarningDialog)
-            || bool(settingsWriteErrorDialog) || book->deviceTransition() || services.suspended()
-            || !isVisible() || session->busy() || sheetOpen() || readingToolOpen()
-            || appearanceEdit.applying() || imageViewer->isVisible() || annotationMode
-            || bookmarkList->isVisible() || topControls->isVisible();
+            || bool(memoryLimitWarningDialog) || bool(settingsWriteErrorDialog)
+            || book->deviceTransition() || services.suspended() || !isVisible() || session->busy()
+            || sheetOpen() || readingToolOpen() || appearanceEdit.applying()
+            || imageViewer->isVisible() || annotationMode || bookmarkList->isVisible()
+            || topControls->isVisible();
 }
 
 void Reader::clearExitSyncWait()

@@ -471,6 +471,11 @@ public:
     // book. It is not tried again until the appearance changes.
     virtual bool fullDocumentFailed() const { return false; }
 
+    // True when the whole-book layout was declined or aborted because the
+    // book exceeds the device's available memory budget and Fast mode
+    // fallback is in use.
+    virtual bool fullDocumentMemoryLimited() const { return false; }
+
     // Turns `delta` pages. Past the first or the last page that the engine
     // has, it loads the spine item there and continues. False at an end of
     // the book.

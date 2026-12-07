@@ -33,6 +33,7 @@ public:
     ~ReadingBook();
 
     bool discardQueuedWrites();
+
     void discardPendingSaves() { discardSaves = true; }
 
     ReaderSession *session() const { return session_.get(); }
@@ -139,6 +140,10 @@ public:
     // Memory only. The caller queues the existing book checkpoint.
     void setHideBookOnSleepScreen(bool hide) { hideBookOnSleepScreen_ = hide; }
 
+    bool memoryLimitWarningDismissed() const { return memoryLimitWarningDismissed_; }
+
+    void dismissMemoryLimitWarning() { memoryLimitWarningDismissed_ = true; }
+
     // This book's own sleep-screen positions, a `sleep_positions` object.
     // They override the global ones, like the privacy choice survive Mark as
     // unread, and are saved with the next checkpoint.
@@ -210,6 +215,7 @@ private:
     bool finishPromptSuppressed = false;
     bool unresolvedNativeImport = false;
     bool hideBookOnSleepScreen_ = false;
+    bool memoryLimitWarningDismissed_ = false;
     QJsonObject sleepPositions_;
     struct ActivitySave;
     void writeActivity(std::shared_ptr<ActivitySave>, int attempt);

@@ -35,6 +35,7 @@ struct ToolbarComposition
     ui::BluetoothIndicator *bluetooth = nullptr;
     ui::WifiIndicator *wifi = nullptr;
     QPushButton *formattingWarning = nullptr;
+    QPushButton *memoryLimitWarning = nullptr;
     QPushButton *search = nullptr, *sync = nullptr;
 };
 // Search, Annotate and Bookmarks are tabs only in Zen mode.
@@ -245,14 +246,17 @@ private:
     ui::BluetoothIndicator *bluetooth;
     ui::WifiIndicator *wifi;
     QPushButton *formattingWarning;
+    QPushButton *memoryLimitWarning;
     QPushButton *search, *sync;
     QString searchStyle, syncStyle;
     ui::ButtonPaintMode syncPaint = ui::ButtonPaintMode::Native;
     ui::ButtonPaintMode searchPaint = ui::ButtonPaintMode::Native;
-    QString sessionStyle, settingsStyle, bookmarksStyle, annotateStyle, formattingWarningStyle;
+    QString sessionStyle, settingsStyle, bookmarksStyle, annotateStyle, formattingWarningStyle,
+            memoryLimitWarningStyle;
     ui::ButtonPaintMode annotatePaint = ui::ButtonPaintMode::Native;
     ui::ButtonPaintMode settingsPaint = ui::ButtonPaintMode::Native,
                         bookmarksPaint = ui::ButtonPaintMode::Native,
-                        formattingWarningPaint = ui::ButtonPaintMode::Native;
+                        formattingWarningPaint = ui::ButtonPaintMode::Native,
+                        memoryLimitWarningPaint = ui::ButtonPaintMode::Native;
 };
 } // namespace kobalt::reader

@@ -326,6 +326,8 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "menu", "Reading menu" },
         { "formatting-warning-menu", "Current-page formatting warning in the reading menu" },
         { "formatting-warning", "Current-page formatting warning" },
+        { "memory-limit-warning-menu", "Memory limit warning in the reading menu" },
+        { "memory-limit-warning", "Memory limit warning" },
         { "menu-return-pressed", "Return button pressed" },
         { "zen-menu", "Reading menu in Zen mode" },
         { "zen-stats", "Reading stats in Zen mode" },

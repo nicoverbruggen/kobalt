@@ -364,6 +364,11 @@ public:
 
     bool formattingWarning() const { return frame.formattingWarning; }
 
+    bool wholeBookMemoryLimited() const
+    {
+        return frame.state.value("whole_book_memory_limited").toBool();
+    }
+
     const storage::CustomPins &customPins() const { return customPins_; }
 
     QString imageWarning() const { return frame.resources.value("image_error").toString(); }

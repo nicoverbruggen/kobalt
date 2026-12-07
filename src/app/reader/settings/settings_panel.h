@@ -235,6 +235,7 @@ public:
                         *hideTabLabelsOption = nullptr, *saveWordsOption = nullptr,
                         *slightlyLargerTextOption = nullptr, *softerDividersOption = nullptr,
                         *disableWarmthSwipesOption = nullptr;
+    ui::DescribedOption *immediatelySaveHighlightOption = nullptr;
     ui::CaptionButton *webSearchProviderButton = nullptr;
     ui::CaptionButton *themingButton = nullptr, *iconThemeButton = nullptr,
                       *iconColorButton = nullptr, *paletteButton = nullptr;

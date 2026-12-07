@@ -1298,6 +1298,12 @@ void SettingsPanel::buildNitpicks(QWidget *page)
     disableWarmthSwipesOption->setLeadingIcon(ui::ControlIcon::Light);
     disableWarmthSwipesOption->setEnabled(inputs.warmthSupported);
     rows->addWidget(disableWarmthSwipesOption);
+    immediatelySaveHighlightOption =
+            settingsOption(page, "settingsImmediatelySaveHighlight",
+                           strings::get("settings.immediately_save_highlight"),
+                           strings::get("settings.immediately_save_highlight_description"));
+    immediatelySaveHighlightOption->setLeadingIcon(ui::ControlIcon::Annotate);
+    rows->addWidget(immediatelySaveHighlightOption);
     if (inputs.strongPageTurnRefreshSupported) {
         refreshStrengthButton =
                 listAction(page, rows, "settingsPageTurnRefreshStrength",

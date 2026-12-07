@@ -7115,13 +7115,14 @@ private slots:
             if (auto *row = rows->itemAt(index)->widget())
                 rowNames.append(row->objectName());
         const QStringList expectedRows{
-            "settingsNitpicksControlsHeading",   "settingsMenuGesture",
-            "settingsDisableWarmthSwipes",       "settingsPageTurnRefreshStrength",
-            "settingsNitpicksProgressHeading",   "settingsTimeRemainingFormat",
-            "settingsPercentageFormat",          "settingsNitpicksPageNumbersHeading",
-            "settingsSecondaryNumbers",          "settingsPublisherPageNumbers",
-            "settingsNitpicksStartupHeading",    "settingsHideOpeningCover",
-            "settingsNitpicksTypographyHeading", "settingsSideloadedFontsFirst"
+            "settingsNitpicksControlsHeading",    "settingsMenuGesture",
+            "settingsDisableWarmthSwipes",        "settingsImmediatelySaveHighlight",
+            "settingsPageTurnRefreshStrength",    "settingsNitpicksProgressHeading",
+            "settingsTimeRemainingFormat",        "settingsPercentageFormat",
+            "settingsNitpicksPageNumbersHeading", "settingsSecondaryNumbers",
+            "settingsPublisherPageNumbers",       "settingsNitpicksStartupHeading",
+            "settingsHideOpeningCover",           "settingsNitpicksTypographyHeading",
+            "settingsSideloadedFontsFirst"
         };
         QCOMPARE(rowNames, expectedRows);
         QVERIFY(fixture.press("settingsBack"));
@@ -12476,6 +12477,102 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QTRY_VERIFY(!fixture.visible("annotationPopover") && !annotate->isChecked());
             QVERIFY(page->annotationHandleRect(false).isEmpty());
         }
+    }
+
+    void annotationImmediatelySaveHighlight_data()
+    {
+        QTest::addColumn<bool>("quick");
+        QTest::newRow("toggle") << false;
+        QTest::newRow("quick") << true;
+    }
+
+    void annotationImmediatelySaveHighlight()
+    {
+        QFETCH(bool, quick);
+        Fixture fixture(false);
+        QVERIFY(fixture.prepared);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        openPrologueBody(fixture);
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        auto *annotate = qobject_cast<QAbstractButton *>(fixture.widget("readingMenuAnnotate"));
+        QVERIFY(annotate);
+        const auto first = fixture.wordPoint(0), later = fixture.wordPoint(7),
+                   last = fixture.wordPoint(10);
+        QVERIFY(first.x() >= 0 && later.x() >= 0 && last.x() >= 0);
+        const auto highlights = [&] { return fixture.stored("highlights.json", "highlights"); };
+
+        QVERIFY(fixture.startAnnotation(page, first));
+        QCOMPARE(highlights().size(), 0);
+        QVERIFY(fixture.press("annotationStyle_dotted"));
+        QVERIFY(fixture.press("annotationColor_blue"));
+        QVERIFY(fixture.press("annotationSave"));
+        QTRY_COMPARE(highlights().size(), 1);
+        const auto manual = highlights().first().toObject();
+        QCOMPARE(manual.value("style"), QJsonValue("dotted"));
+        QCOMPARE(manual.value("color"), QJsonValue("blue"));
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuAnnotate"));
+        QTRY_VERIFY(!annotate->isChecked());
+
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        if (quick) {
+            QVERIFY(fixture.press("settingsControls"));
+            QVERIFY(revealSettingsOption(fixture, "settingsAnnotationInteraction"));
+            QVERIFY(fixture.press("settingsAnnotationInteraction"));
+            QVERIFY(fixture.press("settingsAnnotationInteraction_quick"));
+            QTRY_VERIFY(!fixture.visible("settingsAnnotationInteractionPopup"));
+            if (!fixture.visible("settingsSystem"))
+                QVERIFY(fixture.press("settingsBack"));
+        }
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(revealNitpick(fixture, "settingsImmediatelySaveHighlight"));
+        auto *option =
+                qobject_cast<QCheckBox *>(fixture.widget("settingsImmediatelySaveHighlight"));
+        QVERIFY(option && option->isVisible() && !option->isChecked());
+        QVERIFY(fixture.press("settingsImmediatelySaveHighlight"));
+        QTRY_VERIFY(option->isChecked());
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
+        QTRY_COMPARE(storage::readJson(fixture.paths.preferences())
+                             .value(appearance::immediatelySaveHighlightKey),
+                     QJsonValue(true));
+
+        if (!quick) {
+            QVERIFY(fixture.selectWord(page, later));
+            QTRY_VERIFY(fixture.visible("dictionary"));
+            QVERIFY(!fixture.visible("annotationSave"));
+            QCOMPARE(highlights().size(), 1);
+            QVERIFY(fixture.dismissDictionary());
+            QVERIFY(fixture.press("readingPage"));
+            QVERIFY(fixture.press("readingMenuAnnotate"));
+        }
+
+        QVERIFY(fixture.drag(page, later, last, true));
+        QTRY_COMPARE(highlights().size(), 2);
+        QTRY_VERIFY(page->annotationHandleRect(false).isEmpty() && annotate->isChecked() != quick);
+        QVERIFY(!fixture.visible("annotationPopover"));
+        QVERIFY(!fixture.visible("dictionary"));
+        const auto saved = highlights();
+        const auto automatic = saved.last().toObject();
+        QVERIFY(automatic.value("text").toString().contains(' '));
+        QCOMPARE(automatic.value("color"), manual.value("color"));
+        QCOMPARE(automatic.value("style"), manual.value("style"));
+
+        QVERIFY(fixture.selectWord(page, later));
+        QTRY_VERIFY(fixture.visible("annotationEdit"));
+        QVERIFY(fixture.press("annotationEdit"));
+        QTRY_VERIFY(!page->annotationHandleRect(false).isEmpty());
+        const auto handle = page->annotationHandleRect(false).center();
+        QVERIFY(fixture.drag(page, handle, handle + later - last));
+        QTRY_VERIFY(!fixture.state().value("annotation_dragging").toBool());
+        QTRY_VERIFY(fixture.visible("annotationSave"));
+        QCOMPARE(highlights(), saved);
+        QVERIFY(fixture.press("annotationCancel"));
+        QCOMPARE(highlights(), saved);
     }
 
     void annotationSelection_data()

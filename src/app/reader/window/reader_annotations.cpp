@@ -894,7 +894,7 @@ void Reader::requestAnnotationDrag()
                     || guard->annotationDraft->generation() != epoch || guard->lifecycleHidden
                     || guard->services.suspended())
                     return;
-                auto finish = [guard, epoch, point] {
+                auto finish = [guard, epoch, point](bool allowImmediateSave) {
                     if (!guard || guard->annotationDraft->generation() != epoch
                         || !guard->annotationDrag.active())
                         return;
@@ -915,13 +915,13 @@ void Reader::requestAnnotationDrag()
                             else
                                 guard->lookupSelection();
                         } else if (!guard->annotationDraft->range().start.isEmpty()) {
-                            // A new selection opens the menu once the finger
-                            // lifts, so it never appears while the finger
-                            // moves. After a handle adjustment the menu waits
-                            // for a pause, in case the finger grabs a handle
-                            // again.
+                            const auto key = appearance::immediatelySaveHighlightKey;
                             if (guard->annotationDrag.handle)
                                 guard->annotationReopen.start();
+                            else if (allowImmediateSave
+                                     && guard->annotationDraft->editingId().isEmpty()
+                                     && guard->preferences.value(key).toBool(false))
+                                guard->prepareAnnotation();
                             else
                                 guard->showAnnotationActions();
                         }
@@ -932,14 +932,18 @@ void Reader::requestAnnotationDrag()
                     // start a selection later when it happens to cross a word.
                     if (guard->annotationDrag.boundary == AnnotationDrag::Boundary::None)
                         guard->annotationDrag.boundary = AnnotationDrag::Boundary::Anchored;
-                    finish();
+                    // The pointer can stop before the next word's far edge.
+                    // In that case the existing range is the completed selection.
+                    finish(true);
                     return;
                 }
+                const auto accept = [finish] { finish(true); };
                 const auto reject = [guard, boundary = guard->annotationDrag.boundary, finish] {
                     if (!guard)
                         return;
                     guard->annotationDrag.boundary = boundary;
-                    finish();
+                    // A rejected endpoint can leave an earlier range for manual review.
+                    finish(false);
                 };
                 if (!guard->annotationDrag.movesEnd()) {
                     QVector<QPair<QString, QString>> ranges;
@@ -951,7 +955,7 @@ void Reader::requestAnnotationDrag()
                         }
                     guard->session->intersectingRanges(
                             token.start, token.end, ranges,
-                            [guard, epoch, token, ids, finish, reject](QVector<int> hits) {
+                            [guard, epoch, token, ids, accept, reject](QVector<int> hits) {
                                 if (!guard || guard->annotationDraft->generation() != epoch
                                     || !guard->annotationDrag.active())
                                     return;
@@ -965,14 +969,14 @@ void Reader::requestAnnotationDrag()
                                 }
                                 guard->annotationDrag.boundary = AnnotationDrag::Boundary::End;
                                 guard->resolveAnnotationTokens(token, token, !token.punctuation,
-                                                               !token.punctuation, finish, reject);
+                                                               !token.punctuation, accept, reject);
                             });
                     return;
                 }
                 const auto endpoints =
                         guard->annotationDraft->moved(token, int(guard->annotationDrag.boundary));
                 guard->resolveAnnotationTokens(endpoints.start, endpoints.end,
-                                               endpoints.startPolicy, endpoints.endPolicy, finish,
+                                               endpoints.startPolicy, endpoints.endPolicy, accept,
                                                reject);
             },
             annotationDrag.boundary == AnnotationDrag::Boundary::Start

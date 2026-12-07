@@ -97,7 +97,7 @@
   - A brief central two-finger tap on Kobo, or a right-click on Mac, also enters the mode while reading.
 
 - In highlight mode, hold a word to start selecting, then drag to extend. Hold a saved highlight to change it.
-- Releasing a new selection, of one word or several, opens the selection menu.
+- By default, releasing a new selection, of one word or several, opens the selection menu.
   - The menu appears only after the finger lifts, never while it moves. Adjusting a handle closes the menu. It reopens 1.5 seconds after the finger lifts, unless a handle is pressed again first, after one full cleanup refresh of the screen.
   - Tap inside the outlined selection to open it sooner.
 - Inter-word spaces select the preceding word.
@@ -109,6 +109,7 @@
   - If a saved highlight blocks the extension, Kobalt returns to the previous page, keeps your selection and shows a message.
   - If the highlight starts on an earlier page, tap the end handle for End selection at previous page. This goes back one page and ends the selection at its last word. The handle is a plain dot until the selection reaches a word that allows forward extension.
 - In highlight mode, drag either handle beyond the first or last word to turn to the previous or next page and continue selecting.
+  - If Immediately save highlight is on, hold the new saved highlight and choose Adjust to use its handles.
   - Each cross-page extension ends the drag at the last word of the previous page or the first word of the next page. Holding or moving the same press cannot turn another page or move that boundary.
   - Release and grab a handle again to continue adjusting the selection. An extension cannot cross another saved highlight.
 
@@ -126,6 +127,7 @@
   - The dictionary action is called Look up in every menu. Four actions share one row when their labels fit, and form two rows otherwise. There is no Dismiss button; tap outside the menu or press Escape to close it.
   - Action cells place their icons above full labels at the same text size as the style samples. The selected style is checked.
 - Color displays offer Yellow, Green, Blue, Pink and Gray above the style samples, with a divider below the palette. Changing a choice updates the samples without saving. Mark text saves both choices and dismisses the menu. New highlights use the last saved style and color, initially Shaded and Yellow. Underlines and dotted underlines use the chosen color.
+- Immediately save highlight is off by default. Turn it on in Settings > System > Nitpicks > Controls to save a new highlight when you lift your finger. This uses the last saved color and style and skips the selection menu, including in Quick annotation mode. Leave it off to adjust a new draft with handles or open Add note from the selection menu. To adjust a saved highlight or add a note later, hold the marked text in annotation mode.
 - Grayscale devices omit the color picker, draw shading in gray and use black or white underlines. They preserve stored colors. Outlines mark only the draft being adjusted.
 - A long press on saved text opens that highlight’s actions only in highlight mode. Outside highlight mode, it looks up the selected word. In highlight mode, selection handles stop before another saved highlight, including when dragged beyond it. Adjust changes the saved passage without allowing it to overlap a different highlight.
 - Tapping outside the menu, including on the selected text, dismisses it without turning a page or opening the reading menu. In annotation mode, the draft and its choices remain available. Outside annotation mode, dismissal clears the word selection. A failed save keeps the draft for another attempt. Annotation mode stays active after saving.
@@ -151,8 +153,8 @@
 
 - Settings > Controls > Annotations > Highlighting chooses how highlighting starts.
   - Toggleable annotation mode is the default and works as described above. Quick annotation mode hides the Annotate button and the On and Off indicator, and ignores the two-finger tap, right-click and navigation-bar Annotate shortcuts.
-  - In Quick annotation mode, hold a word to start a highlight. Keep holding and drag to extend it, also across pages, as in highlight mode.
-  - Releasing opens the menu with the color and style choices and Mark text, Add note, Look up and Clear selection. When the selection touches a link, Follow link is added; five actions use rows of three.
+  - In Quick annotation mode, hold a word and drag to extend the selection. Use the same handle controls as in highlight mode to extend it across pages.
+  - By default, releasing opens the menu with the color and style choices and Mark text, Add note, Look up and Clear selection. When the selection touches a link, Follow link is added; five actions use rows of three.
   - The selection keeps its black outline, as in highlight mode. Holding a saved highlight opens its actions. Look up leaves annotation mode, keeps the selection and opens the dictionary, as an ordinary lookup does.
   - The other actions and a tap outside the menu end the selection.
   - Annotation mode lasts only as long as one selection, its menu, the note editor or the delete confirmation, so link taps, edge light gestures and other reading input work as usual between selections.

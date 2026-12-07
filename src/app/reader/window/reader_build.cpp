@@ -2194,6 +2194,7 @@ void Reader::connectSettingsPage(SettingsPage section)
         connect(settings->menuGestureButton, &QPushButton::clicked, this,
                 [this] { openMenuGesture(); });
         disableWarmthSwipesOption.bind(settings->disableWarmthSwipesOption);
+        immediatelySaveHighlightOption.bind(settings->immediatelySaveHighlightOption);
         publisherPageOption.bind(settings->publisherPageOption);
         sideloadedFontsFirstOption.bind(settings->sideloadedFontsFirstOption);
         connect(settings->secondaryNumbersButton, &QPushButton::clicked, this, [this, settings] {

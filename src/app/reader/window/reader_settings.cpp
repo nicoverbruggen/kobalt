@@ -585,6 +585,8 @@ void Reader::openSettings()
     settingsMenuGesture = pageNavigation::menuGesture(preferences);
     showMenuGesture();
     disableWarmthSwipesOption.set(preferences.value(appearance::disableWarmthSwipesKey).toBool());
+    immediatelySaveHighlightOption.set(
+            preferences.value(appearance::immediatelySaveHighlightKey).toBool(false));
     panel->featurePreferences = preferences;
     panel->updateFeatureOptions();
     inpageFootnotesOption.set(session->state().value("inpage_footnotes").toBool(false));
@@ -1114,6 +1116,7 @@ void Reader::applySettings()
     if (settingsMenuGesture != pageNavigation::MenuGesture::Tap
         || preferences.contains(pageNavigation::menuGestureKey))
         next[pageNavigation::menuGestureKey] = pageNavigation::value(settingsMenuGesture);
+    next[appearance::immediatelySaveHighlightKey] = immediatelySaveHighlightOption.checked();
     next["hide_tab_labels"] = hideTabLabelsOption.checked();
     if (ui::platformTextScale() == 1 || restoringDefaults)
         next[appearance::slightlyLargerTextKey] = slightlyLargerTextOption.checked();

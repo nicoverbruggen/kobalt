@@ -180,6 +180,7 @@ QJsonObject cleanPreferences(QJsonObject preferences)
                              "normalize_page_margins",
                              "reduce_chapter_spacing",
                              "minimal_annotation_mode",
+                             immediatelySaveHighlightKey,
                              "show_header",
                              "show_footer",
                              "show_clock",

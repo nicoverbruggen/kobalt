@@ -183,6 +183,8 @@ void markReading(NativeProgress &progress)
                 "opening sets the status fields of Nickel's updateReadingStatus only");
     requireSame(pewter::find("DatabaseAdapter::endTransaction")->arguments.value("commit"), true,
                 "opening commits the status");
+    require(!pewter::find("Repository::refreshCache"),
+            "opening leaves Nickel's Volume cache to updateFields instead of reloading it");
     require(!pewter::row(book).value("ReadStateSynced").toBool(),
             "opening marks the reading state for upload");
     requireSame(pewter::row(book).value("DateLastRead"), openedAt, "opening keeps DateLastRead");

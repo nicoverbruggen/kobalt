@@ -243,7 +243,9 @@ bool NativeProgress::markReading()
         native.end(db, false);
         return false;
     }
-    native.refresh(db);
+    // updateFields also stores the changed Volume in Nickel's cache and calls
+    // onVolumeChanged (firmware 4.46, 5.18 and 6.0). Reloading the whole cache
+    // here would reread every book row on the interface thread.
     return true;
 }
 

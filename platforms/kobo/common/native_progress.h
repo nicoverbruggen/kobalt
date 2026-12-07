@@ -4,6 +4,7 @@
 #include <QPointer>
 #include <QVariantMap>
 #include <functional>
+#include <utility>
 
 namespace kobalt {
 struct ReadingEstimates;
@@ -30,6 +31,23 @@ public:
     static bool available();
     static std::function<bool()> syncQuery();
     ReadingProgress read(QString *error = nullptr) const;
+
+    // Reads Nickel's saved progress when a book opens. A successful read is
+    // the first check, so the reader does not read the same row again at its
+    // first progress check. The pending change is cleared before the query
+    // runs. Nickel's signals reach this object on its own thread, and the
+    // query does not run the event loop, so no signal can run between the two.
+    // A signal that comes later sets the change again. A failed read keeps
+    // the change, so the reader checks again as before.
+    ReadingProgress readOpening(QString *error = nullptr)
+    {
+        const bool pending = std::exchange(changed, false);
+        auto result = read(error);
+        if (!result.valid && pending)
+            changed = true;
+        return result;
+    }
+
     bool poll(bool requested, ReadingProgress &result);
     NativeSaveResult write(const ReadingProgress &expected, const QString &location, double percent,
                            bool finished, const ReadingEstimates *estimates = nullptr,

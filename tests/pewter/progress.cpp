@@ -474,6 +474,30 @@ void recoverStaleCache(NativeProgress &progress)
     pewter::options().refreshClearsCache = true;
 }
 
+// The opening read counts as the first progress check. A failed one leaves
+// the check pending, so the reader reads the row again.
+void readAtOpening()
+{
+    {
+        NativeProgress opening(book);
+        const auto row = opening.readOpening();
+        require(row.valid && row.book == book, "the opening reads the stored progress");
+        require(!opening.takeChange(),
+                "a successful opening read leaves no progress check pending");
+    }
+    {
+        NativeProgress opening(book);
+        QSqlQuery writer(pewter::database());
+        require(writer.exec("BEGIN EXCLUSIVE"), "hold the fake Nickel database");
+        QString error;
+        const auto row = opening.readOpening(&error);
+        require(writer.exec("ROLLBACK"), "release the fake Nickel database");
+        require(!row.valid && !error.isEmpty(), "a locked database fails the opening read");
+        require(opening.takeChange(), "a failed opening read leaves the first check pending");
+    }
+    requireMainThread();
+}
+
 void markRecent(NativeProgress &progress)
 {
     pewter::clearCalls();
@@ -504,6 +528,7 @@ int main(int argc, char **argv)
     require(syncing(), "the adapter observes an active sync");
     pewter::options().syncing = false;
     require(!syncing(), "the adapter observes the end of sync");
+    readAtOpening();
     NativeProgress progress(book);
     {
         QSqlQuery writer(pewter::database());

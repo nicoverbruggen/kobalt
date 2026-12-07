@@ -2076,6 +2076,47 @@ int main(int argc, char **argv)
         book.releaseNative(false);
     }
     {
+        // A successful opening read on Kobo counts as the first check and
+        // leaves no change pending. The first check then reads nothing, and
+        // the next signal still reads.
+        Calls calls;
+        calls.signalled = true;
+        calls.changed = false;
+        auto session = open();
+        const auto hash = session->sourceHash();
+        ReadingBook book(std::move(session), paths.bookState("signalled-id"), paths, "signalled-id",
+                         hash, std::make_unique<Bridge>(calls), calls.current, calls.current);
+        book.pollProgress();
+        require(calls.reads == 0, "The first check read the row the opening had just read");
+        ++calls.current.modified;
+        calls.current.location = "chapter.xhtml#remote";
+        calls.changed = true;
+        book.pollProgress();
+        require(calls.reads == 1 && book.pendingProgress(),
+                "A signal after the opening read was not checked");
+        book.releaseNative(false);
+    }
+    {
+        // Without Nickel's signals, the first check and each minute check
+        // read, whether or not the opening left a change pending.
+        Calls calls;
+        calls.changed = false;
+        auto session = open();
+        const auto hash = session->sourceHash();
+        ReadingBook book(std::move(session), paths.bookState("unsignalled-id"), paths,
+                         "unsignalled-id", hash, std::make_unique<Bridge>(calls), calls.current,
+                         calls.current);
+        book.pollProgress();
+        require(calls.reads == 1, "The minute fallback skipped its first check");
+        book.pollProgress();
+        require(calls.reads == 1, "The minute fallback read again before a minute passed");
+        // Waking invalidates the minute check, as the minute passing does.
+        book.invalidateProgress();
+        book.pollProgress();
+        require(calls.reads == 2, "The minute fallback did not read again");
+        book.releaseNative(false);
+    }
+    {
         Calls calls;
         auto session = open();
         const auto hash = session->sourceHash();

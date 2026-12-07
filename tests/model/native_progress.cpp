@@ -2,6 +2,8 @@
 #include "platforms/kobo/common/tolino_progress.h"
 #include "check.h"
 #include <QCoreApplication>
+#include <functional>
+#include <thread>
 
 // Emit Nickel's signals without calling the PLT hooks. Calls inside Nickel
 // can bypass those hooks, while Qt still delivers the connected signals.
@@ -57,7 +59,70 @@ N3SyncManager *N3SyncManager::sharedInstance()
     return &manager;
 }
 
-// Checks Tolino bookmark verification, and that Nickel sync, account and USB signals notify the reader once a USB transition ends.
+// A fake of the firmware adapter's read, which this test does not link. It
+// returns `openingRow` and runs `duringRead` where the query would run.
+namespace {
+kobalt::ReadingProgress openingRow;
+std::function<void()> duringRead;
+} // namespace
+
+kobalt::ReadingProgress kobalt::NativeProgress::read(QString *) const
+{
+    invalidatePoll();
+    if (duringRead)
+        duringRead();
+    return openingRow;
+}
+
+namespace {
+// Checks that the opening read counts as the first progress check, and that
+// no Nickel change signalled during or after it is lost.
+void openingRead()
+{
+    const kobalt::ReadingProgress row{ "opening-fixture", "chapter.xhtml#one", 1, 1, true };
+    auto *sync = N3SyncManager::sharedInstance();
+    {
+        kobalt::NativeProgress progress(QStringLiteral("opening-fixture"));
+        openingRow = row;
+        require(progress.readOpening().valid, "the opening reads Nickel's row");
+        require(!progress.takeChange(), "a successful opening read leaves no check pending");
+        emit sync->finished();
+        require(progress.takeChange(), "a sync after the opening read asks for a check");
+    }
+    {
+        // Nickel's sync manager can signal from another thread. Qt queues
+        // the signal to this thread, so it is handled after the read returns.
+        kobalt::NativeProgress progress(QStringLiteral("opening-fixture"));
+        int notifications = 0;
+        progress.changeAvailable = [&] { ++notifications; };
+        duringRead = [sync] { std::thread([sync] { emit sync->finished(); }).join(); };
+        require(progress.readOpening().valid, "the opening reads Nickel's row");
+        duringRead = {};
+        QCoreApplication::processEvents();
+        require(notifications == 1 && progress.takeChange(),
+                "a sync signalled during the opening read still asks for a check");
+        // The query does not run the event loop, so this cannot happen on a
+        // device. The case pins the order: the change is cleared before the
+        // read, so a signal handled during the read stays.
+        duringRead = [sync] { emit sync->userProfileUpdated(); };
+        require(progress.readOpening().valid, "the opening reads Nickel's row");
+        duringRead = {};
+        require(progress.takeChange(),
+                "an account update during the opening read still asks for a check");
+    }
+    {
+        kobalt::NativeProgress progress(QStringLiteral("opening-fixture"));
+        openingRow = {};
+        require(!progress.readOpening().valid, "a busy database fails the opening read");
+        require(progress.takeChange(), "a failed opening read leaves the first check pending");
+        require(!progress.readOpening().valid && !progress.takeChange(),
+                "a failed read does not ask for a check that was not pending");
+    }
+    openingRow = {};
+}
+} // namespace
+
+// Checks Tolino bookmark verification, the opening read, and that Nickel sync, account and USB signals notify the reader once a USB transition ends.
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -92,6 +157,7 @@ int main(int argc, char **argv)
     bookmark["progress"] = 1.;
     require(kobalt::tolinoBookmarkMatches(bookmark, "chapter.xhtml#p:7", 35, 35),
             "finished progress uses the complete book");
+    openingRead();
     auto *usb = PlugWorkflowManager::sharedInstance();
     auto *plug = PlugManager::sharedInstance();
     QObject::connect(plug, &PlugManager::unplugged, usb, &PlugWorkflowManager::unplugged);

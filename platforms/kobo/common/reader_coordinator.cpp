@@ -1182,7 +1182,7 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences)
     if (saved.value("book").toString() != run.identity)
         saved = {};
     run.nativeProgress = std::make_unique<kobalt::NativeProgress>(run.identity);
-    run.diskBaseline = run.nativeProgress->read();
+    run.diskBaseline = run.nativeProgress->readOpening();
     const auto savedBaseline =
             kobalt::ReadingProgress::fromJson(saved.value("nickel_progress").toObject());
     const bool unread = kobalt::resetNativeUnread(saved, run.diskBaseline);

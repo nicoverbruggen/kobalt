@@ -2313,7 +2313,9 @@ QImage EngineDocument::image(int pageNumber)
     auto *resources = source_ ? source_->resources.get() : nullptr;
     buffer.setResources(resources);
     // The images of the spine item that the reader is in are kept longer.
-    if (resources) {
+    // That is the spine item of the reader's screen, not of the page being
+    // drawn, which can be the first page of the next one.
+    if (resources && resources->keepsDecodedImages()) {
         const auto *list = engine_->getPageList();
         const int column = engine_->firstColumn(page());
         QString chapter;

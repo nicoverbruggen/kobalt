@@ -368,7 +368,11 @@ int main(int argc, char **argv)
                 "The second chapter's plate was not ranked as elsewhere");
         require(book.go(book.pages() - 1 - book.page()), "Cannot go to the second chapter");
         book.image(0);
-        require(statistic(*chapterResources, "decoded_elsewhere") == 1,
+        // With room for one image, the cache keeps the second chapter's
+        // plate, where the reader now is.
+        chapterResources->setDecodedBudget(statistic(*chapterResources, "decoded_bytes") - 1);
+        require(statistic(*chapterResources, "decoded_images") == 1
+                        && statistic(*chapterResources, "decoded_elsewhere") == 0,
                 "The ranking did not move with the reader");
     }
 

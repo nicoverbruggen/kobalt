@@ -51,12 +51,14 @@ In Chapters, tap the three dots beside Close for publisher navigation.
 
 - Settings > Controls > Long press duration sets how long to hold the reading page to trigger a long press. Choose 500 ms (default), 750 ms, 1000 ms or 1500 ms. Increase it if you accidentally look up words when trying to turn the page.
 - Settings > Controls > Tap zones offers four diagrams: Left / right (the default), Reversed, Top / bottom and One-handed.
-  - Reversed uses the left third to go forward, the right third to go back and the middle third to open the menu, regardless of the book's page progression.
-  - Top / bottom uses the top 40% to go back, the bottom 40% to go forward and the middle 20% to open the menu. One-handed turns forward when you tap outside the marked center menu zone. Swipe to go back or forward.
+  - When Swipe up to open the menu is off, Reversed uses the left third to go forward, the right third to go back and the middle third to open the menu, regardless of the book's page progression.
+  - With the menu tap, Top / bottom uses the top 40% to go back, the bottom 40% to go forward and the middle 20% to open the menu. One-handed turns forward when you tap outside the marked center menu zone. Swipe to go back or forward.
   - Choosing One-handed enables Swipes and taps. Taps only and Hardware page turn buttons only are unavailable until you choose another tap-zone preset. Invalid saved combinations fall back to Swipes and taps.
   - Left / right follows the book's page progression; Reversed, Top / bottom and One-handed keep their logical back and forward actions. The title and bookmark corner keep their existing actions in every preset.
 
-- System > Nitpicks > Swipe up to open the menu is off by default. When on, an upward swipe starting in the middle third of the page width replaces the menu tap on the reading page. The title still opens the menu, and the left and right edge swipes still adjust brightness and warmth where supported.
+- System > Nitpicks > Swipe up to open the menu is off by default. When on, an upward swipe starting in the middle third of the page width opens the menu. The title still opens the menu, and the left and right edge swipes still adjust brightness and warmth where supported.
+  - If page-turn taps are enabled, Left / right and Reversed use the left and right halves. Top / bottom uses the top and bottom halves. The midpoint belongs to the right or bottom half. The book's page progression still applies to Left / right. With One-handed, a tap anywhere in the reading area advances the page.
+  - Links and the bookmark corner keep their own actions. The Tap zones diagrams show the layout for the current menu setting.
 
 - Non-linear content starts on its own page: spine items marked `linear="no"`, footnote asides and footnote sections.
   - Page turns skip it. A link opens it, and page turns then stay in it until it ends. Page numbers and progress still count its pages.

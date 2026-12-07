@@ -124,7 +124,8 @@ private:
 class TapZoneButton : public Button
 {
 public:
-    TapZoneButton(tapZones::Layout layout, bool rightToLeft, QWidget *parent);
+    TapZoneButton(tapZones::Layout layout, tapZones::MenuTap menuTap, bool rightToLeft,
+                  QWidget *parent);
     QSize sizeHint() const override;
 
 protected:
@@ -132,6 +133,7 @@ protected:
 
 private:
     tapZones::Layout layout;
+    tapZones::MenuTap menuTap;
     bool rightToLeft;
 };
 

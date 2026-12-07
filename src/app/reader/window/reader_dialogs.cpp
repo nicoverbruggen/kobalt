@@ -1764,8 +1764,11 @@ void Reader::openTapZones()
     tapZonesPopup->setGeometry(rect());
     tapZonesPopup->dismissed = [this] { closePopup(tapZonesPopup); };
     auto *card = tapZonesPopup->card();
-    card->heading(strings::get("settings.tap_zones"), strings::get("settings.tap_zones_hint"),
-                  "settingsTapZonesTitle", "settingsTapZonesHint");
+    const bool swipeUpForMenu = swipeUpForMenuOption.checked();
+    const auto menuTap = swipeUpForMenu ? tapZones::MenuTap::Disabled : tapZones::MenuTap::Enabled;
+    const auto hint = swipeUpForMenu ? "settings.tap_zones_swipe_hint" : "settings.tap_zones_hint";
+    card->heading(strings::get("settings.tap_zones"), strings::get(hint), "settingsTapZonesTitle",
+                  "settingsTapZonesHint");
     auto *grid = new QGridLayout;
     grid->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
     grid->setSpacing(metrics::control::itemGap);
@@ -1774,8 +1777,8 @@ void Reader::openTapZones()
     const bool rtl = session->state().value("page_progression_rtl").toBool();
     int index = 0;
     for (const auto layout : tapZones::layouts) {
-        auto *button =
-                new ui::TapZoneButton(layout, rtl && layout != tapZones::Layout::Reversed, card);
+        auto *button = new ui::TapZoneButton(layout, menuTap,
+                                             rtl && layout != tapZones::Layout::Reversed, card);
         button->setObjectName("settingsTapZones_" + pageNavigation::tapValue(layout));
         button->setText(tapZoneLabel(layout));
         button->setAccessibleName(button->text());

@@ -2584,9 +2584,10 @@ void Reader::tapPage(QPoint point, quint32 sourceTime, bool checkLinks)
     const bool devicePreview = services.devicePreview && services.devicePreview();
     const qreal y = qreal(point.y()) / qMax(1, page->height());
     const auto layout = pageNavigation::tapLayout(preferences);
-    const auto action = tapZones::action(layout, x, y);
-    const bool menuTap = action == tapZones::Action::Menu;
     if (topControls->isVisible() || choices->isVisible()) {
+        // Some open panels use the layout's menu region as a dismiss target in either mode.
+        const bool menuTap = tapZones::action(layout, x, y, tapZones::MenuTap::Enabled)
+                == tapZones::Action::Menu;
         const bool basicMenu =
                 !seekOpen && !sheetOpen() && !readingToolOpen() && !bookmarkList->isVisible();
         // Page-turn tap zones only matter here for the panels that use them.
@@ -2614,9 +2615,10 @@ void Reader::tapPage(QPoint point, quint32 sourceTime, bool checkLinks)
         showControls();
         return;
     }
-    if (menuTap) {
-        if (!swipeUpForMenu)
-            showControls();
+    const auto menuTap = swipeUpForMenu ? tapZones::MenuTap::Disabled : tapZones::MenuTap::Enabled;
+    const auto action = tapZones::action(layout, x, y, menuTap);
+    if (action == tapZones::Action::Menu) {
+        showControls();
         return;
     }
     if (!pageNavigation::taps(pageNavigation::mode(preferences, services.pageButtons()))) {

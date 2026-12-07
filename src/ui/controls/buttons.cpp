@@ -248,8 +248,9 @@ void BackButton::paintEvent(QPaintEvent *)
             label);
 }
 
-TapZoneButton::TapZoneButton(tapZones::Layout layout, bool rightToLeft, QWidget *parent)
-    : Button(parent), layout(layout), rightToLeft(rightToLeft)
+TapZoneButton::TapZoneButton(tapZones::Layout layout, tapZones::MenuTap menuTap, bool rightToLeft,
+                             QWidget *parent)
+    : Button(parent), layout(layout), menuTap(menuTap), rightToLeft(rightToLeft)
 {
     setCheckable(true);
     setFocusPolicy(Qt::NoFocus);
@@ -274,7 +275,8 @@ void TapZoneButton::paintEvent(QPaintEvent *)
     const int diagramWidth = qMin(px(142), width() - px(24));
     const QRectF diagram((width() - diagramWidth) / 2, px(16), diagramWidth, diagramHeight);
     painter.setPen(QPen(ink, px(2)));
-    for (const auto &region : tapZones::regions(layout)) {
+    const auto regions = tapZones::regions(layout, menuTap);
+    for (const auto &region : regions) {
         const auto &r = region.bounds;
         const QRectF area(diagram.x() + r.x() * diagram.width(),
                           diagram.y() + r.y() * diagram.height(), r.width() * diagram.width(),
@@ -297,12 +299,12 @@ void TapZoneButton::paintEvent(QPaintEvent *)
                              ink);
         }
     };
-    if (layout == tapZones::Layout::OneHanded) {
+    if (layout == tapZones::Layout::OneHanded && menuTap == tapZones::MenuTap::Enabled) {
         glyph(tapZones::Action::Next, .5, .2);
         glyph(tapZones::Action::Next, .5, .8);
         glyph(tapZones::Action::Menu, .5, .5);
     } else {
-        for (const auto &region : tapZones::regions(layout))
+        for (const auto &region : regions)
             glyph(region.action, region.bounds.center().x(), region.bounds.center().y());
     }
     painter.setPen(QPen(isChecked() ? ink : gray, px(6)));

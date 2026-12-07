@@ -6998,6 +6998,7 @@ private slots:
         QTRY_VERIFY(relaunched.idle());
     }
 
+    // Checks the menu gesture, title shortcut, edge gestures and preference changes.
     void swipeUpForMenu()
     {
         auto light = std::make_shared<GestureLightState>();
@@ -7057,6 +7058,19 @@ private slots:
         QVERIFY(revealNitpick(fixture, "settingsSwipeUpForMenu"));
         QVERIFY(fixture.press("settingsSwipeUpForMenu"));
         QTRY_VERIFY(option->isChecked());
+        QVERIFY(fixture.press("settingsBack"));
+        if (!fixture.visible("settingsControls"))
+            QVERIFY(fixture.press("settingsBack"));
+        QVERIFY(fixture.press("settingsControls"));
+        QVERIFY(revealSettingsOption(fixture, "settingsTapZones"));
+        QVERIFY(fixture.press("settingsTapZones"));
+        auto *hint = qobject_cast<QLabel *>(fixture.widget("settingsTapZonesHint"));
+        QVERIFY(hint && hint->isVisible());
+        QCOMPARE(hint->text(), strings::get("settings.tap_zones_swipe_hint"));
+        QCOMPARE(storage::readJson(fixture.paths.preferences()).value("swipe_up_for_menu").toBool(),
+                 false);
+        QVERIFY(fixture.click(fixture.widget("settingsTapZonesPopup"), QPoint(2, 2)));
+        QTRY_VERIFY(!fixture.visible("settingsTapZonesPopup"));
         QVERIFY(fixture.press("settingsClose"));
         QTRY_VERIFY(!fixture.visible("settingsPanel"));
         QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("swipe_up_for_menu"),
@@ -7066,9 +7080,11 @@ private slots:
         QVERIFY(!menuVisible());
 
         const int before = fixture.state().value("page").toInt();
-        QVERIFY(fixture.click(page, center));
+        test::skipPageTurnWindow();
+        QVERIFY(fixture.click(page, QPoint(page->width() * 3 / 5, center.y())));
+        QTRY_COMPARE(fixture.state().value("page").toInt(), before + 1);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
         QVERIFY(!menuVisible());
-        QCOMPARE(fixture.state().value("page").toInt(), before);
         QVERIFY(fixture.drag(page, to, from));
         QVERIFY(!menuVisible());
         QVERIFY(fixture.drag(page, QPoint(page->width() / 4, fromY), to));
@@ -7083,12 +7099,13 @@ private slots:
 
         test::skipPageTurnWindow();
         QVERIFY(fixture.click(page, QPoint(page->width() * 5 / 6, center.y())));
-        QTRY_COMPARE(fixture.state().value("page").toInt(), before + 1);
+        QTRY_COMPARE(fixture.state().value("page").toInt(), before + 2);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         QVERIFY(fixture.drag(page, from, to));
         QTRY_VERIFY(menuVisible());
         QVERIFY(fixture.click(page, center));
         QVERIFY(!menuVisible());
+        QCOMPARE(fixture.state().value("page").toInt(), before + 2);
         QVERIFY(page->topHeight() > 0);
         QVERIFY(fixture.click(page, QPoint(center.x(), page->topHeight() / 2)));
         QTRY_VERIFY(menuVisible());
@@ -7108,6 +7125,85 @@ private slots:
             QVERIFY(fixture.click(page, center));
         QVERIFY(fixture.click(page, center));
         QTRY_VERIFY(menuVisible());
+    }
+
+    void swipeUpForMenuTapZones_data()
+    {
+        QTest::addColumn<QString>("layout");
+        QTest::addColumn<bool>("rtl");
+        QTest::addColumn<QString>("navigation");
+        QTest::addColumn<int>("beforeMidpoint");
+        QTest::addColumn<int>("atMidpoint");
+        const QString taps = "taps_and_swipes";
+        QTest::newRow("left-right") << QString("left_right") << false << taps << -1 << 1;
+        QTest::newRow("left-right-rtl") << QString("left_right") << true << taps << 1 << -1;
+        QTest::newRow("reversed") << QString("reversed") << false << taps << 1 << -1;
+        QTest::newRow("reversed-rtl") << QString("reversed") << true << taps << 1 << -1;
+        QTest::newRow("top-bottom") << QString("top_bottom") << false << taps << -1 << 1;
+        QTest::newRow("top-bottom-rtl") << QString("top_bottom") << true << taps << -1 << 1;
+        QTest::newRow("one-handed") << QString("one_handed") << false << taps << 1 << 1;
+        QTest::newRow("one-handed-rtl") << QString("one_handed") << true << taps << 1 << 1;
+        QTest::newRow("taps-only")
+                << QString("left_right") << false << QString("taps_only") << -1 << 1;
+        QTest::newRow("swipes-only")
+                << QString("one_handed") << false << QString("swipes_only") << 0 << 0;
+        QTest::newRow("buttons-only")
+                << QString("left_right") << false << QString("buttons_only") << 0 << 0;
+    }
+
+    // Checks both sides of the former menu zone and opening the menu in each navigation mode.
+    void swipeUpForMenuTapZones()
+    {
+        QFETCH(QString, layout);
+        QFETCH(bool, rtl);
+        QFETCH(QString, navigation);
+        QFETCH(int, beforeMidpoint);
+        QFETCH(int, atMidpoint);
+        Fixture fixture(false, false, false, true, false, false, [](ReaderHostServices &services) {
+            services.pageButtons = [] { return true; };
+        });
+        QVERIFY(fixture.prepared);
+        selectPreview(fixture, 1);
+        auto preferences = storage::readJson(fixture.paths.preferences());
+        preferences["tap_zones"] = layout;
+        preferences["page_navigation"] = navigation;
+        preferences["swipe_up_for_menu"] = true;
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+        auto files = test::engineBook(false, 3, 60);
+        if (rtl)
+            files["OEBPS/book.opf"].replace("page-progression-direction=\"ltr\"",
+                                            "page-progression-direction=\"rtl\"");
+        QVERIFY(writeBook(fixture.directory.path(), "tap-zones.epub", files));
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(fixture.directory.filePath("tap-zones.epub"));
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QCOMPARE(fixture.state().value("page_progression_rtl").toBool(), rtl);
+        QVERIFY(fixture.turnPage(1));
+        QVERIFY(fixture.turnPage(1));
+
+        auto *page = fixture.widget("readingPage");
+        QVERIFY(page && page->isVisible());
+        QVERIFY(!fixture.visible("readingMenuControlsTop"));
+        // The scaled desktop canvas can round adjacent points to the same pixel.
+        const QPoint midpoint((page->width() + 1) / 2, (page->height() + 1) / 2);
+        const QPoint before = midpoint - (layout == "top_bottom" ? QPoint(0, 1) : QPoint(1, 0));
+        const int initial = fixture.state().value("page").toInt();
+        test::skipPageTurnWindow();
+        QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, before);
+        QTRY_COMPARE(fixture.state().value("page").toInt(), initial + beforeMidpoint);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(!fixture.visible("readingMenuControlsTop"));
+        test::skipPageTurnWindow();
+        QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, midpoint);
+        QTRY_COMPARE(fixture.state().value("page").toInt(), initial + beforeMidpoint + atMidpoint);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(!fixture.visible("readingMenuControlsTop"));
+
+        QVERIFY(fixture.drag(page, QPoint(midpoint.x(), page->height() * 3 / 4),
+                             QPoint(midpoint.x(), page->height() / 8)));
+        QTRY_VERIFY(fixture.visible("readingMenuControlsTop"));
+        QCOMPARE(fixture.state().value("page").toInt(), initial + beforeMidpoint + atMidpoint);
     }
 
     // Checks independent navigation and swipe-direction choices through the production modal.

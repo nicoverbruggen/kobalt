@@ -582,7 +582,8 @@ void Reader::openSettings()
     settingsError->hide();
     darkOption.set(session->state().value("dark_mode").toBool(false));
     openingCoverOption.set(!preferences.value("show_opening_cover").toBool(true));
-    swipeUpForMenuOption.set(preferences.value(pageNavigation::swipeUpForMenuKey).toBool());
+    settingsMenuGesture = pageNavigation::menuGesture(preferences);
+    showMenuGesture();
     disableWarmthSwipesOption.set(preferences.value(appearance::disableWarmthSwipesKey).toBool());
     panel->featurePreferences = preferences;
     panel->updateFeatureOptions();
@@ -692,6 +693,7 @@ void Reader::showSettingsPage(SettingsPage section)
         showSettingsFonts(section);
         break;
     case SettingsPage::Nitpicks:
+        showMenuGesture();
         showScreenRefresh();
         showSettingsFonts(section);
         break;
@@ -1109,7 +1111,9 @@ void Reader::applySettings()
     next.remove("playful_theme");
     next["publisher_page_numbers"] = publisherPageOption.checked();
     next["sideloaded_fonts_first"] = sideloadedFontsFirstOption.checked();
-    next[pageNavigation::swipeUpForMenuKey] = swipeUpForMenuOption.checked();
+    if (settingsMenuGesture != pageNavigation::MenuGesture::Tap
+        || preferences.contains(pageNavigation::menuGestureKey))
+        next[pageNavigation::menuGestureKey] = pageNavigation::value(settingsMenuGesture);
     next["hide_tab_labels"] = hideTabLabelsOption.checked();
     if (ui::platformTextScale() == 1 || restoringDefaults)
         next[appearance::slightlyLargerTextKey] = slightlyLargerTextOption.checked();

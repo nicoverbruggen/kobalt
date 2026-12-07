@@ -683,8 +683,7 @@ private:
             publisherPageOption, sideloadedFontsFirstOption, hideTabLabelsOption, zenModeOption,
             saveWordsOption, slightlyLargerTextOption, softerDividersOption, wifiPowerSaverOption,
             disableStandbyOption, standaloneModeOption, hideNonlinearOption, inpageFootnotesOption,
-            bionicOption, hideBookOnSleepOption, openingCoverOption, swipeUpForMenuOption,
-            debugModeOption;
+            bionicOption, hideBookOnSleepOption, openingCoverOption, debugModeOption;
     QPushButton *autoRotateOption = nullptr, *lockRotationOption = nullptr;
     bool hideNativeStatus() const;
 
@@ -1150,6 +1149,8 @@ private:
     bool quickAnnotations() const;
     bool usesAnnotationToggle() const;
     void settleQuickAnnotations();
+    void showMenuGesture();
+    void openMenuGesture();
     void showMenuView();
     void openMenuView();
     void showChapterGroups();
@@ -1244,6 +1245,8 @@ private:
             annotationInteractionPopup;
     kobalt::ui::CaptionButton *menuViewButton = nullptr, *tappableLinksButton = nullptr,
                               *annotationInteractionButton = nullptr;
+    QPointer<kobalt::ui::ModalOverlay> menuGesturePopup;
+    pageNavigation::MenuGesture settingsMenuGesture = pageNavigation::MenuGesture::Tap;
     bool settingsLandscapeColumns = false, settingsChapterSpread = false;
     int settingsColumnSpacing = defaultColumnSpacingPercent;
     int settingsWordSpacing = 100;

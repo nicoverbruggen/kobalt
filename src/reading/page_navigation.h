@@ -91,7 +91,41 @@ inline int longPressDuration(const QJsonObject &preferences)
 }
 
 inline constexpr auto tapPreferenceKey = "tap_zones";
-inline constexpr auto swipeUpForMenuKey = "swipe_up_for_menu";
+enum class MenuGesture { Tap, SwipeUp, SwipeDown, TapOrSwipe };
+inline constexpr MenuGesture menuGestures[] = { MenuGesture::Tap, MenuGesture::SwipeUp,
+                                                MenuGesture::SwipeDown, MenuGesture::TapOrSwipe };
+inline constexpr auto menuGestureKey = "menu_gesture";
+
+inline QString value(MenuGesture gesture)
+{
+    switch (gesture) {
+    case MenuGesture::Tap:
+        return QStringLiteral("tap");
+    case MenuGesture::SwipeUp:
+        return QStringLiteral("swipe_up");
+    case MenuGesture::SwipeDown:
+        return QStringLiteral("swipe_down");
+    case MenuGesture::TapOrSwipe:
+        return QStringLiteral("tap_or_swipe");
+    }
+    return {};
+}
+
+inline MenuGesture menuGesture(const QJsonObject &preferences)
+{
+    const auto saved = preferences.value(menuGestureKey);
+    for (const auto gesture : menuGestures)
+        if (saved == value(gesture))
+            return gesture;
+    return MenuGesture::Tap;
+}
+
+inline tapZones::MenuTap menuTap(MenuGesture gesture)
+{
+    return gesture == MenuGesture::Tap || gesture == MenuGesture::TapOrSwipe
+            ? tapZones::MenuTap::Enabled
+            : tapZones::MenuTap::Disabled;
+}
 
 inline QString tapValue(tapZones::Layout layout)
 {

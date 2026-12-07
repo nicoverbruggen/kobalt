@@ -185,8 +185,7 @@ QJsonObject cleanPreferences(QJsonObject preferences)
                              "show_clock",
                              "auto_rotate",
                              "turn_off_wifi_on_open",
-                             "reverse_page_swipes",
-                             pageNavigation::swipeUpForMenuKey })
+                             "reverse_page_swipes" })
         if (preferences.contains(key) && !preferences.value(key).isBool())
             preferences.remove(key);
     for (const auto *key : beautifierKeys)
@@ -196,6 +195,16 @@ QJsonObject cleanPreferences(QJsonObject preferences)
         if (preferences.contains(key) && !values.contains(preferences.value(key).toString()))
             preferences.remove(key);
     };
+    const auto legacyMenuSwipe = preferences.take("swipe_up_for_menu");
+    if (legacyMenuSwipe.isBool() && !preferences.contains(pageNavigation::menuGestureKey)) {
+        const auto gesture = legacyMenuSwipe.toBool() ? pageNavigation::MenuGesture::SwipeUp
+                                                      : pageNavigation::MenuGesture::Tap;
+        preferences[pageNavigation::menuGestureKey] = pageNavigation::value(gesture);
+    }
+    QStringList menuGestureValues;
+    for (const auto gesture : pageNavigation::menuGestures)
+        menuGestureValues.append(pageNavigation::value(gesture));
+    choice(pageNavigation::menuGestureKey, menuGestureValues);
     choice("tappable_links", { "off", "footnotes", "all" });
     choice("annotation_interaction", { "toggle", "quick" });
     choice("bold_reading", { "off", "bold" });

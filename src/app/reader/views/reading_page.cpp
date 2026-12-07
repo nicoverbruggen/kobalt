@@ -1789,10 +1789,10 @@ void ReadingPage::finishGesture()
     if (qAbs(delta.x()) >= qMax(100, width() / 10) && qAbs(delta.x()) > qAbs(delta.y()) * 1.5) {
         if (swiped)
             swiped(delta.x() < 0 ? 1 : -1);
-    } else if (-delta.y() >= qMax(48, height() / 12) && -delta.y() > qAbs(delta.x()) * 1.5
+    } else if (qAbs(delta.y()) >= qMax(48, height() / 12) && qAbs(delta.y()) > qAbs(delta.x()) * 1.5
                && tapZones::inMenuSwipeZone(origin.x() / qMax(1, width()))) {
-        if (swipedUpForMenu)
-            swipedUpForMenu();
+        if (swipedForMenu)
+            swipedForMenu(delta.y() < 0);
     } else if (!moved && tapped) {
         tapped(origin.toPoint());
     }

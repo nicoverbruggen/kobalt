@@ -1146,6 +1146,7 @@ QVector<QWidget *> Reader::popups() const
              sleepPopup.data(),
              pageNavigationPopup.data(),
              tapZonesPopup.data(),
+             menuGesturePopup.data(),
              longPressPopup.data(),
              navigationBarPopup.data(),
              chapterGroupsPopup.data(),

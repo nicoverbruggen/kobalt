@@ -2191,7 +2191,8 @@ void Reader::connectSettingsPage(SettingsPage section)
             connect(refreshStrengthButton, &QPushButton::clicked, this,
                     [this] { openPageTurnRefreshStrength(); });
         openingCoverOption.bind(settings->openingCoverOption);
-        swipeUpForMenuOption.bind(settings->swipeUpForMenuOption);
+        connect(settings->menuGestureButton, &QPushButton::clicked, this,
+                [this] { openMenuGesture(); });
         disableWarmthSwipesOption.bind(settings->disableWarmthSwipesOption);
         publisherPageOption.bind(settings->publisherPageOption);
         sideloadedFontsFirstOption.bind(settings->sideloadedFontsFirstOption);
@@ -2546,8 +2547,11 @@ void Reader::connectPageInput()
                 != preferences.value(pageNavigation::reverseSwipesKey).toBool();
         turnPage(reverse ? -direction : direction, page->gestureTimestamp());
     };
-    page->swipedUpForMenu = [this] {
-        if (preferences.value(pageNavigation::swipeUpForMenuKey).toBool() && takesInput()
+    page->swipedForMenu = [this](bool upward) {
+        using pageNavigation::MenuGesture;
+        const auto swipe = upward ? MenuGesture::SwipeUp : MenuGesture::SwipeDown;
+        const auto gesture = pageNavigation::menuGesture(preferences);
+        if ((gesture == swipe || gesture == MenuGesture::TapOrSwipe) && takesInput()
             && !book->deviceTransition() && !topControls->isVisible() && !sheetOpen()
             && !readingToolOpen() && !positionPromptOpen() && !appearanceEdit.applying()
             && !revealingLinks && !bookmarkList->isVisible()) {
@@ -2620,14 +2624,13 @@ void Reader::tapPage(QPoint point, quint32 sourceTime, bool checkLinks)
         toggleBookmark();
         return;
     }
-    const bool swipeUpForMenu = preferences.value(pageNavigation::swipeUpForMenuKey).toBool();
+    const auto menuTap = pageNavigation::menuTap(pageNavigation::menuGesture(preferences));
     // Device previews keep the centered title available alongside the menu swipe.
-    if ((!devicePreview || (swipeUpForMenu && tapZones::inMenuSwipeZone(x)))
+    if ((!devicePreview || (menuTap == tapZones::MenuTap::Disabled && tapZones::inMenuSwipeZone(x)))
         && point.y() < page->topHeight()) {
         showControls();
         return;
     }
-    const auto menuTap = swipeUpForMenu ? tapZones::MenuTap::Disabled : tapZones::MenuTap::Enabled;
     const auto action = tapZones::action(layout, x, y, menuTap);
     if (action == tapZones::Action::Menu) {
         showControls();

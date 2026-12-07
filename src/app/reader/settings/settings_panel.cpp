@@ -1287,11 +1287,10 @@ void SettingsPanel::buildNitpicks(QWidget *page)
     rows->setContentsMargins(0, 0, 0, 0);
     rows->setSpacing(0);
     section(page, rows, "settingsNitpicksControlsHeading", strings::get("settings.controls"));
-    swipeUpForMenuOption = settingsOption(page, "settingsSwipeUpForMenu",
-                                          strings::get("settings.swipe_up_for_menu"),
-                                          strings::get("settings.swipe_up_for_menu_hint"));
-    swipeUpForMenuOption->setLeadingIcon(ui::ControlIcon::Up);
-    rows->addWidget(swipeUpForMenuOption);
+    menuGestureButton = listAction(page, rows, "settingsMenuGesture",
+                                   strings::get("settings.menu_gesture"), [] { });
+    menuGestureButton->setIconVisible(true);
+    ui::buttonIcon(menuGestureButton, ui::ControlIcon::Swipe);
     disableWarmthSwipesOption = settingsOption(
             page, "settingsDisableWarmthSwipes", strings::get("settings.disable_warmth_swipes"),
             strings::get(inputs.warmthSupported ? "settings.disable_warmth_swipes_description"

@@ -233,8 +233,8 @@ public:
     int fitContent(QSize availableSize);
     ui::DescribedOption *publisherPageOption = nullptr, *sideloadedFontsFirstOption = nullptr,
                         *hideTabLabelsOption = nullptr, *saveWordsOption = nullptr,
-                        *swipeUpForMenuOption = nullptr, *slightlyLargerTextOption = nullptr,
-                        *softerDividersOption = nullptr, *disableWarmthSwipesOption = nullptr;
+                        *slightlyLargerTextOption = nullptr, *softerDividersOption = nullptr,
+                        *disableWarmthSwipesOption = nullptr;
     ui::CaptionButton *webSearchProviderButton = nullptr;
     ui::CaptionButton *themingButton = nullptr, *iconThemeButton = nullptr,
                       *iconColorButton = nullptr, *paletteButton = nullptr;
@@ -295,7 +295,8 @@ public:
                       *tappableLinksButton = nullptr, *annotationInteractionButton = nullptr,
                       *chapterGroupsButton = nullptr;
     ui::DescribedOption *bionicOption = nullptr;
-    ui::CaptionButton *refreshButton = nullptr, *refreshStrengthButton = nullptr;
+    ui::CaptionButton *refreshButton = nullptr, *refreshStrengthButton = nullptr,
+                      *menuGestureButton = nullptr;
     ui::CaptionButton *resetDefaults = nullptr, *resetPresets = nullptr, *resetBook = nullptr;
     QPushButton *openAcknowledgments = nullptr, *debugProgress = nullptr;
     DictionariesPage *dictionaries = nullptr;

@@ -496,6 +496,33 @@ int main()
                         && cleaned.value("private_optional").toString() == "keep",
                 "Retired desktop status preference survived cleanup or removed an unrelated setting");
     }
+    using pageNavigation::MenuGesture;
+    for (const bool enabled : { false, true }) {
+        const auto migrated = appearance::cleanPreferences(
+                { { "swipe_up_for_menu", enabled }, { "future_option", 42 } });
+        require(pageNavigation::menuGesture(migrated)
+                                == (enabled ? MenuGesture::SwipeUp : MenuGesture::Tap)
+                        && !migrated.contains("swipe_up_for_menu")
+                        && migrated.value("future_option").toInt() == 42
+                        && appearance::cleanPreferences(migrated) == migrated,
+                "The old menu gesture did not migrate once and preserve other preferences");
+    }
+    for (const auto gesture : pageNavigation::menuGestures) {
+        const auto saved = appearance::cleanPreferences(
+                { { pageNavigation::menuGestureKey, pageNavigation::value(gesture) },
+                  { "swipe_up_for_menu", true } });
+        require(pageNavigation::menuGesture(saved) == gesture
+                        && !saved.contains("swipe_up_for_menu"),
+                "The old menu gesture overrode a saved choice");
+    }
+    for (const auto &invalid : { QJsonValue(), QJsonValue("unknown"), QJsonValue(true) }) {
+        const auto cleaned =
+                appearance::cleanPreferences({ { pageNavigation::menuGestureKey, invalid } });
+        require(!cleaned.contains(pageNavigation::menuGestureKey)
+                        && pageNavigation::menuGesture(cleaned) == MenuGesture::Tap,
+                "A missing or invalid menu gesture did not fall back to Tap");
+    }
+
     require(!appearance::cleanPreferences({}).contains("tappable_links"),
             "Older settings gained an explicit direct-tap choice");
     for (const auto *mode : { "off", "footnotes", "all" })

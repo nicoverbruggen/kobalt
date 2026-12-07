@@ -1761,6 +1761,67 @@ QString navigationExplanation(pageNavigation::Mode mode)
 }
 } // namespace
 
+namespace {
+QString menuGestureLabel(pageNavigation::MenuGesture gesture)
+{
+    switch (gesture) {
+    case pageNavigation::MenuGesture::Tap:
+        return strings::get("settings.menu_gesture_tap");
+    case pageNavigation::MenuGesture::SwipeUp:
+        return strings::get("settings.menu_gesture_swipe_up");
+    case pageNavigation::MenuGesture::SwipeDown:
+        return strings::get("settings.menu_gesture_swipe_down");
+    case pageNavigation::MenuGesture::TapOrSwipe:
+        return strings::get("settings.menu_gesture_tap_or_swipe");
+    }
+    return {};
+}
+
+const char *menuGestureTapZonesHint(pageNavigation::MenuGesture gesture)
+{
+    switch (gesture) {
+    case pageNavigation::MenuGesture::Tap:
+        return "settings.tap_zones_hint";
+    case pageNavigation::MenuGesture::SwipeUp:
+        return "settings.tap_zones_swipe_up_hint";
+    case pageNavigation::MenuGesture::SwipeDown:
+        return "settings.tap_zones_swipe_down_hint";
+    case pageNavigation::MenuGesture::TapOrSwipe:
+        return "settings.tap_zones_tap_or_swipe_hint";
+    }
+    return "settings.tap_zones_hint";
+}
+} // namespace
+
+void Reader::showMenuGesture()
+{
+    if (general->menuGestureButton)
+        general->menuGestureButton->setCaption(menuGestureLabel(settingsMenuGesture).toUpper());
+}
+
+void Reader::openMenuGesture()
+{
+    QVector<ChoiceOption> options;
+    int current = 0;
+    for (const auto gesture : pageNavigation::menuGestures) {
+        if (gesture == settingsMenuGesture)
+            current = options.size();
+        const auto label = gesture == pageNavigation::MenuGesture::Tap
+                ? strings::get("settings.menu_gesture_tap_default")
+                : menuGestureLabel(gesture);
+        options.append({ "menuGesture_" + pageNavigation::value(gesture), label, {} });
+    }
+    openChoicePopup(
+            menuGesturePopup, "settingsMenuGesture", strings::get("settings.menu_gesture"),
+            strings::get("settings.menu_gesture_hint"), options, current,
+            [this](int index) {
+                settingsMenuGesture = pageNavigation::menuGestures[index];
+                showMenuGesture();
+                closePopup(menuGesturePopup);
+            },
+            false);
+}
+
 void Reader::showTapZones()
 {
     if (tapZonesButton)
@@ -1807,11 +1868,10 @@ void Reader::openTapZones()
     tapZonesPopup->setGeometry(rect());
     tapZonesPopup->dismissed = [this] { closePopup(tapZonesPopup); };
     auto *card = tapZonesPopup->card();
-    const bool swipeUpForMenu = swipeUpForMenuOption.checked();
-    const auto menuTap = swipeUpForMenu ? tapZones::MenuTap::Disabled : tapZones::MenuTap::Enabled;
-    const auto hint = swipeUpForMenu ? "settings.tap_zones_swipe_hint" : "settings.tap_zones_hint";
-    card->heading(strings::get("settings.tap_zones"), strings::get(hint), "settingsTapZonesTitle",
-                  "settingsTapZonesHint");
+    const auto menuTap = pageNavigation::menuTap(settingsMenuGesture);
+    card->heading(strings::get("settings.tap_zones"),
+                  strings::get(menuGestureTapZonesHint(settingsMenuGesture)),
+                  "settingsTapZonesTitle", "settingsTapZonesHint");
     auto *grid = new QGridLayout;
     grid->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
     grid->setSpacing(metrics::control::itemGap);

@@ -2186,7 +2186,6 @@ bool Reader::openLink(QPoint point, bool direct, quint32 sourceTime)
         const auto epoch = ++*linkEpoch;
         if (orientation)
             orientation->setBlocked(true);
-        page->mark(link.rectangles);
         QPointer<Reader> guard(this);
         kobalt::ui::PanelTiming timing("footnote");
         // A lookup that cannot start, or whose page is gone before it ends,
@@ -2201,7 +2200,7 @@ bool Reader::openLink(QPoint point, bool direct, quint32 sourceTime)
         };
         const bool started = session->linkDetails(
                 link.source,
-                [guard, bounds, timing, verifyNote, pagePoint,
+                [guard, bounds, timing, verifyNote, pagePoint, rectangles = link.rectangles,
                  sourceTime](const kobalt::LinkDetails &details) mutable {
                     if (!guard || guard->lifecycleHidden || guard->services.suspended())
                         return;
@@ -2218,6 +2217,8 @@ bool Reader::openLink(QPoint point, bool direct, quint32 sourceTime)
                         reader->updateLinkReturn();
                         return;
                     }
+                    if (verifyNote)
+                        reader->page->mark(rectangles);
                     if (details.kind == kobalt::LinkKind::Passage) {
                         reader->goToPassage(details.target);
                     } else if (details.kind == kobalt::LinkKind::Website) {
@@ -2265,6 +2266,9 @@ bool Reader::openLink(QPoint point, bool direct, quint32 sourceTime)
             abandon();
             return false;
         }
+        // Unmarked references that need to be notes get feedback only after confirmation.
+        if (!verifyNote)
+            page->mark(link.rectangles);
         return true;
     }
     return false;

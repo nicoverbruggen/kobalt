@@ -10,7 +10,7 @@ Website targets preserve encoded path and query separators when the reader prepa
 
 `desktop.linkDiscoveryStrip` checks that a linked page and its open toolbar need no overlay. When neither strip fits, the scrubber still exposes the links and an unlinked tap exits. `component.ui` checks that a shown scrubber with no bar, preview or actions lets taps reach the page, including after preview cancellation. After strip sizes change, the revealed bar must use the active header or footer geometry, text size and theme color in both themes.
 
-The native suite launches no external browser. Physical touch accuracy still needs device validation.
+The direct-tap feedback check compares pixels before the worker reply in both Accurate and Hybrid's initial Fast layout. The native suite launches no external browser. Physical touch accuracy still needs device validation.
 
 `component.ui` checks that a short footnote fits on one page on a landscape phone with the Show in book row visible.
 

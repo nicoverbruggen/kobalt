@@ -15592,6 +15592,61 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(linkAtPoint(wide, QPoint(160, 110), "footnotes", 6).index, 0);
     }
 
+    void directLinkFeedback_data()
+    {
+        QTest::addColumn<int>("mode");
+        QTest::newRow("accurate") << 0;
+        QTest::newRow("hybrid-fast") << 2;
+    }
+
+    // Checks the first frame after tapping an ordinary link in Footnotes only mode.
+    void directLinkFeedback()
+    {
+        QFETCH(int, mode);
+        renderingMode::setOverride(mode);
+        const int quiet = renderingMode::buildQuietMilliseconds();
+        renderingMode::setBuildQuietMilliseconds(60000);
+        const auto restore = qScopeGuard([quiet] {
+            renderingMode::setOverride(-1);
+            renderingMode::setBuildQuietMilliseconds(quiet);
+        });
+        Fixture fixture(false);
+        QVERIFY(fixture.prepared);
+        auto files = test::linkBook();
+        files["OEBPS/first.xhtml"].replace("<p>Visit a <a",
+                                           "<p style='text-align:center'>Visit a <a");
+        files["OEBPS/first.xhtml"].replace(" ops:type='noteref'", "");
+        QVERIFY(writeBook(fixture.directory.path(), "direct-feedback.epub", files));
+        const auto path = fixture.directory.path() + "/direct-feedback.epub";
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(path);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        const auto openedState = fixture.state();
+        QCOMPARE(openedState.contains("book_fraction"), mode == 2);
+        QVERIFY(!openedState.value("whole_book_ready").toBool());
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        QVERIFY(page);
+        if (fixture.visible("readingMenuControlsTop"))
+            QVERIFY(fixture.press("readingPage"));
+
+        const auto passage = fixture.linkPoint(path, "later passage");
+        QVERIFY(passage.x() > page->width() / 3 && passage.x() < 2 * page->width() / 3);
+        const auto before = page->snapshot();
+        QVERIFY(fixture.click(page, passage));
+        QCOMPARE(page->snapshot().pixel(passage), before.pixel(passage));
+        QTRY_VERIFY(fixture.visible("readingMenuControlsTop"));
+        QVERIFY(fixture.press("readingPage"));
+
+        const auto note = fixture.linkPoint(path, "short note");
+        QVERIFY(note.x() >= 0);
+        const auto beforeNote = page->snapshot();
+        QVERIFY(fixture.click(page, note));
+        QCOMPARE(page->snapshot().pixel(note), beforeNote.pixel(note));
+        QTRY_VERIFY(fixture.visible("linkPanel"));
+        QVERIFY(page->snapshot().pixel(note) != beforeNote.pixel(note));
+    }
+
     // Checks the direct link-tap choices: footnote and website routing, target sizes, page-tap priority and link reveal.
     void tappableLinks_data()
     {

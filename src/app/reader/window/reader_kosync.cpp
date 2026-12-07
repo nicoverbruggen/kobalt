@@ -185,7 +185,7 @@ void Reader::dismissKosyncEditors()
 void Reader::buildKosyncPage()
 {
     kosyncPage->stateChanged = [this] { showZenSettings(); };
-    kosyncPage->setNativeCloudSync(book->nativeSyncPolicy());
+    kosyncPage->setNativeCloudSync(book->nativeSyncPolicy(), services.brand);
     refreshKosyncAccount();
     kosyncPage->filenameMatchingChanged = [this](bool enabled) {
         if (enabled == kosyncClient->filenameMatching())

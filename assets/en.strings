@@ -181,7 +181,11 @@
 "kosync.invalid_username" = "Enter a valid KOSync username.";
 "kosync.missing_password" = "Enter your KOSync password.";
 "kosync.native_sync" = "This book uses your device’s built-in sync. KOSync is unavailable for this copy.";
-"kosync.kobo_cloud" = "This book uses Kobo Cloud to sync reading progress. KOSync is unavailable for this copy.";
+"kosync.native_sync_title" = "This book is syncing via built-in sync";
+"kosync.kobo_cloud" = "This book is syncing via Kobo Cloud";
+"kosync.native_sync_disabled" = "KOSync is disabled.";
+"kosync.kobo_local_data" = "Your annotations, bookmarks and saved words are only stored on this device, because they are stored in a format that is not compatible with Kobo's database.";
+"kosync.native_local_data" = "Your annotations, bookmarks and saved words are only stored on this device.";
 "kosync.unavailable" = "Sync is unavailable for this book or account.";
 "kosync.position_error" = "This synced position could not be opened. Your position was kept and automatic sync was disabled.";
 "kosync.resume_title" = "Resume synced reading?";
@@ -2020,11 +2024,6 @@
 
 "kosync.last_synced" = "Last synced: %1";
 "kosync.never" = "Never";
-
-"kosync.sideload_copy" = "To use KOSync, download a DRM-free copy of the book and add it to your device separately.";
-"kosync.learn_more" = "Learn More";
-"kosync.learn_more_title" = "Built-in sync and KOSync";
-"kosync.learn_more_description" = "If a book uses built-in sync, your device handles its reading progress. This applies to books without DRM too.\n\nKOSync is a separate service for KOReader and Kobalt. To use it for this title, add a DRM-free copy to your device as a separate sideloaded book and open that copy.\n\nUse the same book file on every device. Only reading progress is synced; books, bookmarks and annotations are not transferred.";
 
 "kosync.device_name" = "Device name";
 "kosync.device_name_title" = "Device Name";

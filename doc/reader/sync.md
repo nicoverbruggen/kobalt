@@ -7,7 +7,7 @@ System > Hidden features > KOSync hides the Sync page and manual button and stop
 ## KOSync accounts
 
 - Open Settings → Sync to sign in with an existing KOSync account.
-  - Sign in, Sync now, Sign out and Learn more use left-aligned, vertically centered labels, with the same inset as the account rows. Enter your server URL. Until a server is set, the field starts with `https://`.
+  - Sign in, Sync now and Sign out use left-aligned, vertically centered labels, with the same inset as the account rows. Enter your server URL. Until a server is set, the field starts with `https://`.
   - Saving only that prefix leaves the server unset. The server can use HTTP or HTTPS. HTTPS is the default. HTTP sends authentication and progress without encryption; use it only on a trusted network.
   - Include a path prefix if the server is hosted under one. Do not include credentials, a query or a fragment in the URL. Kobalt does not register new accounts. Device name defaults to the detected model followed by “(Kobalt)”.
   - During sign-in, Kobalt checks the server and shows the detected sync system in a small info label below the address in the Server URL row. It recognizes the official KOReader endpoint, Calibre-Web Automated, Calibre-Web NextGen, Grimmory and BookOrbit. After successful sign-in, an unidentified server is shown as KOSync compatible. For a saved account, opening Sync settings while connected checks for a missing product label. It keeps the saved URL and credentials.
@@ -27,7 +27,7 @@ System > Hidden features > KOSync hides the Sync page and manual button and stop
 - The password editor starts with masked text. Tap Show to reveal the password and Hide to mask it again. Both actions keep the cursor, selection and keyboard in place. Closing the editor or moving the app to the background masks the password. Reopening the editor always starts masked. The visibility choice is not saved.
 
 - Downloaded Kobo titles, including Kobo Cloud EPUBs, use Kobo's own progress sync.
-  - The Sync tab names the service that syncs the open book and explains how to add a separate DRM-free copy. Learn More explains the two sync systems and what KOSync transfers.
+  - The Sync tab names the service that syncs the open book, says that KOSync is disabled for it, and explains that Kobalt keeps annotations, bookmarks and saved words on this device.
   - Account fields, sync controls and KOSync status are hidden for these books. Sideloaded EPUB and KEPUB files remain eligible for KOSync, including when opened from Kobo's library. Their local Nickel progress continues to be saved. Standalone desktop and Android books use KOSync.
 
 ## Automatic and manual sync

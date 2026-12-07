@@ -76,9 +76,7 @@ void checkKeyboardInputStaysInEditor()
             host.show();
             page.show();
             QApplication::processEvents();
-            for (const char *name :
-                 { "kosyncLogin", "kosyncNow", "kosyncLogout", "kosyncLearnMore" }) {
-                page.setNativeCloudSync({ QString(name) == "kosyncLearnMore", {} });
+            for (const char *name : { "kosyncLogin", "kosyncNow", "kosyncLogout" }) {
                 page.setAccount("https://sync.example", "reader", QString(name) != "kosyncLogin",
                                 true);
                 auto *action = page.findChild<QPushButton *>(name);
@@ -100,7 +98,6 @@ void checkKeyboardInputStaysInEditor()
                 require(action->grab().toImage() == normal,
                         "Cancelled Sync action restores its appearance");
             }
-            page.setNativeCloudSync({});
             page.setAccount({}, {}, false, true);
             for (const auto *field : { "kosyncServer", "kosyncUsername", "kosyncPassword" }) {
                 page.findChild<QPushButton *>(field)->click();
@@ -414,8 +411,7 @@ int main(int argc, char **argv)
                 page.resize(host.size());
                 host.show();
                 page.show();
-                for (const auto *name :
-                     { "kosyncLogin", "kosyncNow", "kosyncLogout", "kosyncLearnMore" }) {
+                for (const auto *name : { "kosyncLogin", "kosyncNow", "kosyncLogout" }) {
                     auto *action = page.findChild<QPushButton *>(name);
                     require(action, "Sync action is missing");
                     action->setEnabled(true);
@@ -836,20 +832,31 @@ int main(int argc, char **argv)
     if (argc > 1)
         require(window.grab().save(QString::fromLocal8Bit(argv[1])),
                 "save account settings capture");
-    page->setNativeCloudSync({ true, {} });
+    page->setNativeCloudSync({ true, QStringLiteral("kosync.native_sync") }, ReaderBrand::Kobo);
     page->setAccount("https://sync.example/prefix", "reader", true, true);
     page->setStatus("Reading progress is up to date.", false);
     panel.fitContent(window.size());
     QApplication::processEvents();
-    auto *disclaimer = page->findChild<QLabel *>("kosyncDescription");
-    // A narrow panel shows an open section without its list, so the tab is
-    // not on screen; it must still exist rather than be hidden.
-    require(!tab->isHidden() && disclaimer && disclaimer->isVisible()
-                    && disclaimer->text() == strings::get("kosync.native_sync")
-                    && page->findChild<QLabel *>("kosyncSideloadGuidance")
-                               ->text()
-                               .contains("DRM-free copy"),
-            "Kobo-managed books retain a Sync tab with a sideloading disclaimer");
+    auto *description = page->findChild<QLabel *>("kosyncDescription");
+    auto *nativeIcon = page->findChild<QWidget *>("kosyncNativeIcon");
+    auto *nativeTitle = page->findChild<QLabel *>("kosyncNativeTitle");
+    auto *nativeStatus = page->findChild<QLabel *>("kosyncNativeStatus");
+    auto *nativeDetail = page->findChild<QLabel *>("kosyncNativeDetail");
+    require(!tab->isHidden() && nativeTitle && nativeTitle->isVisible()
+                    && nativeTitle->text() == "This book is syncing via built-in sync"
+                    && nativeStatus && nativeStatus->isVisible()
+                    && nativeStatus->text() == "KOSync is disabled."
+                    && !nativeStatus->font().italic() && nativeDetail && nativeDetail->isVisible()
+                    && nativeDetail->font().italic()
+                    && nativeDetail->text()
+                            == QStringLiteral(
+                                    "Your annotations, bookmarks and saved words are only stored on "
+                                    "this device, because they are stored in a format that is not "
+                                    "compatible with Kobo's database.")
+                    && !description->isVisible(),
+            "Kobo Store books show the title and full explanation in the Sync tab");
+    require(!page->findChild<QPushButton *>("kosyncLearnMore"),
+            "Kobo Store books show the explanation without a Learn More button");
     for (const auto *control : { server, page->findChild<QPushButton *>("kosyncUsername"), password,
                                  login, static_cast<QPushButton *>(sync), logout, deviceName,
                                  static_cast<QPushButton *>(matching) })
@@ -859,46 +866,52 @@ int main(int argc, char **argv)
     require(!automatic->isVisible() && !lastSync->isVisible()
                     && !page->findChild<QLabel *>("kosyncStatus")->isVisible(),
             "Kobo-managed books hide automatic sync and account status");
-    require(disclaimer->visibleRegion().boundingRect() == disclaimer->rect(),
-            "Kobo sync disclaimer fits on one page");
-    if (argc > 1)
-        require(window.grab().save(QString::fromLocal8Bit(argv[1]) + "-kobo-managed.png"),
-                "save Kobo-managed disclaimer capture");
-    auto *guidance = page->findChild<QLabel *>("kosyncSideloadGuidance");
-    auto *learnMore = page->findChild<QPushButton *>("kosyncLearnMore");
-    require(guidance->isVisible() && learnMore && learnMore->isVisible()
-                    && guidance->geometry().top() >= disclaimer->geometry().bottom(),
-            "sideloading guidance and Learn More sit below the disclaimer");
-    learnMore->click();
-    auto *help = dynamic_cast<ui::NoticeModal *>(window.findChild<QWidget *>("kosyncHelp"));
-    require(help && help->isVisible()
-                    && help->descriptionLabel()->text().contains("Only reading progress"),
-            "Learn More explains Kobo ownership and KOsync scope");
-    require(window.rect().contains(help->card()->geometry()),
-            "sync explanation fits in the screen");
-    if (argc > 1)
-        require(window.grab().save(QString::fromLocal8Bit(argv[1]) + "-learn-more.png"),
-                "save sync explanation capture");
-    help->primaryButton()->click();
-    require(!help->isVisible(), "OK dismisses the sync explanation");
-    learnMore->click();
-    QPointer<QWidget> reopenedHelp = window.findChildren<QWidget *>("kosyncHelp").last();
-    require(reopenedHelp && reopenedHelp->isVisible(), "sync explanation can be reopened");
-    panel.settingsPages->setCurrentIndex(int(reader::SettingsPage::Display));
-    require(!reopenedHelp || !reopenedHelp->isVisible(), "leaving Sync dismisses its explanation");
-    tab->click();
-    page->setNativeCloudSync({ true, QStringLiteral("kosync.kobo_cloud") });
+    const auto visible = [](QLabel *label) {
+        return label->visibleRegion().boundingRect() == label->rect();
+    };
+    require(visible(nativeTitle) && visible(nativeDetail), "Kobo sync notice fits on one page");
+    const auto narrowSize = window.size();
+    panel.showDictionaries(false);
+    panel.connectionsButton->setState({ true, true }, true, {});
+    panel.setConnectionsShown(true);
+    window.resize(1072, 1448);
+    panel.resize(window.size());
     panel.fitContent(window.size());
     QApplication::processEvents();
-    require(disclaimer->isVisible() && disclaimer->text().contains("Kobo Cloud")
-                    && disclaimer->text().contains("KOSync") && !sync->isVisible()
-                    && !automatic->isVisible(),
+    require(tab->isVisible() && tab->isChecked() && visible(nativeTitle) && visible(nativeDetail),
+            "Kobo Store explanation fits next to the selected Sync tab on a six-inch reader");
+    require(nativeIcon && nativeIcon->isVisible()
+                    && nativeIcon->geometry().bottom() < nativeTitle->geometry().top(),
+            "Kobo Store notice displays a sync icon above its title");
+    const int top = nativeIcon->mapTo(page, QPoint()).y();
+    const int left = nativeTitle->mapTo(page, QPoint()).x();
+    const auto bottom = nativeDetail->mapTo(page, nativeDetail->rect().bottomRight());
+    const auto center = QRect(QPoint(left, top), bottom).center();
+    require((center - page->rect().center()).manhattanLength() <= 2,
+            "Kobo Store notice is centered in the Sync pane");
+    if (argc > 1)
+        require(window.grab().save(QString::fromLocal8Bit(argv[1]) + "-kobo-managed.png"),
+                "save Kobo-managed Sync settings on a six-inch reader");
+    window.resize(narrowSize);
+    panel.resize(narrowSize);
+    panel.setConnectionsShown(false);
+    panel.showDictionaries(true);
+    page->setNativeCloudSync({ true, QStringLiteral("kosync.kobo_cloud") }, ReaderBrand::Kobo);
+    panel.fitContent(window.size());
+    QApplication::processEvents();
+    require(visible(nativeTitle) && nativeTitle->text().contains("Kobo Cloud")
+                    && visible(nativeStatus) && visible(nativeDetail)
+                    && nativeDetail->text().contains(strings::get("kosync.kobo_local_data"))
+                    && !sync->isVisible() && !automatic->isVisible(),
             "Kobo Cloud books explain why KOSync is unavailable");
-    require(disclaimer->visibleRegion().boundingRect() == disclaimer->rect(),
-            "Kobo Cloud explanation fits on one page");
-    page->setNativeCloudSync({});
+    page->setNativeCloudSync({ true, QStringLiteral("kosync.native_sync") }, ReaderBrand::Tolino);
+    require(nativeTitle->text() == strings::get("kosync.native_sync_title")
+                    && nativeDetail->text().endsWith(strings::get("kosync.native_local_data")),
+            "Tolino uses the device's sync description and explains which data stays local");
+    page->setNativeCloudSync({}, ReaderBrand::Kobo);
     page->setAccount("https://sync.example/prefix", "reader", true, true);
-    require(server->isVisible() && sync->isVisible() && automatic->isVisible(),
+    require(server->isVisible() && sync->isVisible() && automatic->isVisible()
+                    && description->isVisible() && !nativeTitle->isVisible(),
             "sideloaded books retain normal KOsync controls");
     bool autoChanged = false;
     kosync::Schedule chosenSchedule;
@@ -1040,10 +1053,10 @@ int main(int argc, char **argv)
     page->setAccount("https://sync.example/prefix", "reader", true, false);
     page->setStatus({}, true);
     require(!automatic->isEnabled() && !sync->isEnabled(), "busy sync blocks manual controls");
-    page->setNativeCloudSync({ true, {} });
+    page->setNativeCloudSync({ true, {} }, ReaderBrand::Kobo);
     require(!automatic->isVisible() && !sync->isVisible(),
             "Kobo-managed books hide manual sync controls");
-    page->setNativeCloudSync({});
+    page->setNativeCloudSync({}, ReaderBrand::Kobo);
     page->setAccount({}, {}, false, false);
     panel.fitContent(window.size());
     QApplication::processEvents();

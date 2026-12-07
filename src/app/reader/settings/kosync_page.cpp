@@ -8,10 +8,12 @@
 #include "support/qt_compat.h"
 #include "support/strings.h"
 #include <QHideEvent>
+#include <QHBoxLayout>
 #include <QDynamicPropertyChangeEvent>
 #include <QVariant>
 #include <QLineEdit>
 #include <QLocale>
+#include <QPainter>
 #include <QStyle>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -19,6 +21,26 @@
 
 namespace kobalt::reader {
 namespace metrics = ui::metrics;
+
+namespace {
+class NativeSyncIcon final : public QWidget
+{
+public:
+    explicit NativeSyncIcon(QWidget *parent) : QWidget(parent)
+    {
+        setObjectName("kosyncNativeIcon");
+        setFixedSize(ui::px(64), ui::px(64));
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        ui::paintOpeningIcon(painter, ui::ControlIcon::Sync, rect(),
+                             palette().color(QPalette::WindowText));
+    }
+};
+} // namespace
 
 KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory keyboard,
                        KosyncScheduleEditor &scheduleEditor)
@@ -42,17 +64,47 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
                             .arg(int(metrics::chrome::inset))
                     + ui::styles::font(metrics::chrome::descriptionText) + "}");
     rows->addWidget(description_);
-    sideloadGuidance_ = new ui::InterfaceLabel(strings::get("kosync.sideload_copy"), this);
-    sideloadGuidance_->setObjectName("kosyncSideloadGuidance");
-    sideloadGuidance_->setTextFormat(Qt::PlainText);
-    sideloadGuidance_->setWordWrap(true);
-    ui::readerStyle(sideloadGuidance_,
-                    "QLabel{border-bottom:1px solid palette(light);"
-                            + ui::styles::font(metrics::chrome::descriptionText) + "}");
-    sideloadGuidance_->setMargin(metrics::chrome::inset);
-    rows->addWidget(sideloadGuidance_);
-    learnMore_ = ui::makeButton(this, rows, "kosyncLearnMore", strings::get("kosync.learn_more"),
-                                [this] { showSyncHelp(); });
+
+    nativeSyncNotice_ = new QWidget(this);
+    auto *noticeRows = new QVBoxLayout(nativeSyncNotice_);
+    noticeRows->setContentsMargins(metrics::chrome::inset, metrics::chrome::inset,
+                                   metrics::chrome::inset, metrics::chrome::inset);
+    noticeRows->addStretch(1);
+    auto *noticeLine = new QHBoxLayout;
+    noticeLine->setSpacing(0);
+    noticeRows->addLayout(noticeLine);
+    noticeRows->addStretch(1);
+    auto *noticeText = new QWidget(nativeSyncNotice_);
+    noticeText->setMaximumWidth(ui::px(680));
+    auto *noticeTextRows = new QVBoxLayout(noticeText);
+    noticeTextRows->setContentsMargins(0, 0, 0, 0);
+    noticeTextRows->setSpacing(metrics::chrome::blockTop);
+    noticeLine->addStretch(1);
+    noticeLine->addWidget(noticeText, 100);
+    noticeLine->addStretch(1);
+    noticeTextRows->addWidget(new NativeSyncIcon(noticeText), 0, Qt::AlignHCenter);
+    nativeSyncTitle_ = new ui::InterfaceLabel(noticeText);
+    nativeSyncTitle_->setObjectName("kosyncNativeTitle");
+    nativeSyncStatus_ =
+            new ui::InterfaceLabel(strings::get("kosync.native_sync_disabled"), noticeText);
+    nativeSyncStatus_->setObjectName("kosyncNativeStatus");
+    nativeSyncDetail_ = new ui::InterfaceLabel(noticeText);
+    nativeSyncDetail_->setObjectName("kosyncNativeDetail");
+    for (auto *label : { nativeSyncTitle_, nativeSyncStatus_, nativeSyncDetail_ }) {
+        label->setTextFormat(Qt::PlainText);
+        label->setWordWrap(true);
+        label->setAlignment(Qt::AlignCenter);
+        auto policy = label->sizePolicy();
+        policy.setHorizontalPolicy(QSizePolicy::Ignored);
+        label->setSizePolicy(policy);
+        noticeTextRows->addWidget(label);
+    }
+    ui::readerStyle(nativeSyncTitle_, ui::styles::font(metrics::chrome::labelText, true));
+    ui::readerStyle(nativeSyncStatus_, ui::styles::font(metrics::chrome::descriptionText));
+    ui::readerStyle(nativeSyncDetail_,
+                    ui::styles::font(metrics::chrome::descriptionText) + "font-style:italic;");
+    rows->addWidget(nativeSyncNotice_, 1);
+
     serverButton_ = ui::makeCaptionButton(this, rows, "kosyncServer", strings::get("kosync.server"),
                                           [this] { edit(0); });
     usernameButton_ = ui::makeCaptionButton(this, rows, "kosyncUsername",
@@ -125,7 +177,7 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
         field->setValueCaption(true);
         field->setFixedHeight(metrics::chrome::actionHeight);
     }
-    for (auto *action : { login_, sync_, logout_, learnMore_ }) {
+    for (auto *action : { login_, sync_, logout_ }) {
         static_cast<ui::Button *>(action)->setContentAlignment(Qt::AlignLeft);
         // Match the visible leading edge of the icon to the other settings rows.
         const int inset =
@@ -162,7 +214,7 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
     rows->addWidget(syncInformation_);
     setLastSync({});
     setFilenameMatching(false);
-    rows->addStretch(1);
+    rows->addStretch();
     platform::readerRoot(overlayParent_)->installEventFilter(this);
     connect(qApp, &QGuiApplication::applicationStateChanged, this,
             [this](Qt::ApplicationState state) {
@@ -177,14 +229,20 @@ KosyncPage::~KosyncPage()
     dismissEditor();
 }
 
-void KosyncPage::setNativeCloudSync(const NativeSyncPolicy &policy)
+void KosyncPage::setNativeCloudSync(const NativeSyncPolicy &policy, ReaderBrand brand)
 {
     dismissEditor();
     nativeCloudSync_ = policy.enabled;
-    const auto description = policy.descriptionKey.isEmpty() ? QStringLiteral("kosync.native_sync")
-                                                             : policy.descriptionKey;
-    description_->setText(
-            strings::get(policy.enabled ? description.toUtf8().constData() : "kosync.description"));
+    if (nativeCloudSync_) {
+        const auto key = policy.descriptionKey;
+        const bool builtIn = key.isEmpty() || key == QLatin1String("kosync.native_sync");
+        const bool kobo = brand == ReaderBrand::Kobo || key == QLatin1String("kosync.kobo_cloud");
+        nativeSyncTitle_->setText(builtIn ? strings::get("kosync.native_sync_title")
+                                          : strings::get(key.toUtf8().constData()));
+        const auto localData = kobo ? strings::get("kosync.kobo_local_data")
+                                    : strings::get("kosync.native_local_data");
+        nativeSyncDetail_->setText(localData);
+    }
     setStatus({}, false);
 }
 
@@ -335,8 +393,8 @@ void KosyncPage::syncNow()
 
 void KosyncPage::setStatus(const QString &status, bool busy)
 {
-    sideloadGuidance_->setVisible(nativeCloudSync_);
-    learnMore_->setVisible(nativeCloudSync_);
+    description_->setVisible(!nativeCloudSync_);
+    nativeSyncNotice_->setVisible(nativeCloudSync_);
     status_->setText(status);
     status_->setVisible(!status.isEmpty());
     serverButton_->setVisible(!nativeCloudSync_);
@@ -555,7 +613,6 @@ void KosyncPage::dismissLogoutConfirmation()
 void KosyncPage::dismissEditor()
 {
     dismissLogoutConfirmation();
-    dismissSyncHelp();
     dismissMatchingChoices();
     if (scheduleEditor_)
         scheduleEditor_->dismiss();
@@ -618,34 +675,6 @@ void KosyncPage::dismissMatchingChoices()
     matchingDialog_->hide();
     matchingDialog_->deleteLater();
     matchingDialog_ = nullptr;
-}
-
-void KosyncPage::showSyncHelp()
-{
-    if (syncHelp_)
-        return;
-    auto *dialog = new ui::NoticeModal(overlayParent_,
-                                       { strings::get("kosync.learn_more_description"),
-                                         strings::get("kosync.learn_more_title"),
-                                         {} },
-                                       { strings::get("common.ok"), "kosyncHelpOK" });
-    syncHelp_ = dialog;
-    dialog->setObjectName("kosyncHelp");
-    dialog->setDimmed(true);
-    dialog->setGeometry(overlayParent_->rect());
-    connect(dialog->primaryButton(), &QPushButton::clicked, this, [this] { dismissSyncHelp(); });
-    dialog->dismissed = [this] { dismissSyncHelp(); };
-    dialog->show();
-    dialog->raise();
-}
-
-void KosyncPage::dismissSyncHelp()
-{
-    if (!syncHelp_)
-        return;
-    syncHelp_->hide();
-    syncHelp_->deleteLater();
-    syncHelp_ = nullptr;
 }
 
 void KosyncPage::hideEvent(QHideEvent *event)

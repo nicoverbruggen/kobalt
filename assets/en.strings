@@ -183,7 +183,7 @@
 "kosync.native_sync" = "This book uses your device’s built-in sync. KOSync is unavailable for this copy.";
 "kosync.native_sync_title" = "This book is syncing via built-in sync";
 "kosync.kobo_cloud" = "This book is syncing via Kobo Cloud";
-"kosync.native_sync_disabled" = "KOSync is disabled.";
+"kosync.native_sync_disabled" = "Since sync is provided via the built-in system, your progress is synced automatically. KOSync is disabled for this book.";
 "kosync.kobo_local_data" = "Your annotations, bookmarks and saved words are only stored on this device, because they are stored in a format that is not compatible with Kobo's database.";
 "kosync.native_local_data" = "Your annotations, bookmarks and saved words are only stored on this device.";
 "kosync.unavailable" = "Sync is unavailable for this book or account.";

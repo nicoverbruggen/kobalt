@@ -845,7 +845,10 @@ int main(int argc, char **argv)
     require(!tab->isHidden() && nativeTitle && nativeTitle->isVisible()
                     && nativeTitle->text() == "This book is syncing via built-in sync"
                     && nativeStatus && nativeStatus->isVisible()
-                    && nativeStatus->text() == "KOSync is disabled."
+                    && nativeStatus->text()
+                            == QStringLiteral(
+                                    "Since sync is provided via the built-in system, your progress is "
+                                    "synced automatically. KOSync is disabled for this book.")
                     && !nativeStatus->font().italic() && nativeDetail && nativeDetail->isVisible()
                     && nativeDetail->font().italic()
                     && nativeDetail->text()

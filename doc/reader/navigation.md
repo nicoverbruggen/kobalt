@@ -29,7 +29,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
   - Each panel keeps the same wrapping and boundary behavior as its arrows.
 - Definition, footnote and license text stops at its ends. Confirmation dialogs block paging behind them.
 - While Navigate uses the whole-book layout, page buttons move its preview by one page and the reading position changes only when you confirm the preview. Before Hybrid adopts the whole-book layout, page buttons turn the reading page and refresh the previews while Navigate stays open.
-- Bluetooth remotes and keyboards turn pages with the arrow keys, like Nickel's reader: right and down go forward, left and up go back. Other remote keys, such as page up and down, volume and media keys, do nothing, as in Nickel's reader.
+- On PocketBook and Kobo, a remote or keyboard that sends arrow keys can turn pages. Right and Down go forward. Left and Up go back. On PocketBook, arrow keys move the cursor while editing text. On Kobo, other remote keys, such as Page Up, Page Down, volume and media keys, do nothing.
 
 - Paginated lists and text panels also accept horizontal swipes: swipe left for Next and right for Previous.
   - Swipes use the panel's arrows, including their wrapping and end boundaries. Swiping a list row does not select it. Sliders, editable text, scrolling controls and views with their own swipe behavior keep their gestures. A font hold keeps its default-font action.

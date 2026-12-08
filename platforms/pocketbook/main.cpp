@@ -39,6 +39,8 @@
 #include <QFile>
 #include <QFontDatabase>
 #include <QKeyEvent>
+#include <QLineEdit>
+#include <QTextEdit>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QDeadlineTimer>
@@ -461,6 +463,19 @@ protected:
         if (object == windowHandle()
             && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
             const auto *key = static_cast<QKeyEvent *>(event);
+            const bool forward = key->key() == Qt::Key_Right || key->key() == Qt::Key_Down;
+            const bool backward = key->key() == Qt::Key_Left || key->key() == Qt::Key_Up;
+            if ((forward || backward) && currentWidget() == canvas && controller.reading()
+                && !QApplication::activeModalWidget() && !QApplication::activePopupWidget()) {
+                auto *reader = controller.window();
+                // The graphics view owns application focus. The reader tracks its focused editor.
+                auto *focus = reader->focusWidget();
+                if (!qobject_cast<QLineEdit *>(focus) && !qobject_cast<QTextEdit *>(focus)) {
+                    if (event->type() == QEvent::KeyPress && !key->isAutoRepeat() && !closing)
+                        reader->physicalPageButton(key->key(), forward ? 1 : -1);
+                    return true;
+                }
+            }
             if (key->key() == Qt::Key_PageDown || key->key() == Qt::Key_PageUp) {
                 const int direction = key->key() == Qt::Key_PageDown ? 1 : -1;
                 pbtrace::mark(event->type() == QEvent::KeyPress ? "qt-page-key-down"

@@ -12,6 +12,12 @@ struct ReadingChapter
     qint64 firstWord = -1;
 };
 
+// A contents entry with no destination owns no interval in the source text.
+inline bool unresolvedChapter(const ChapterLink &chapter)
+{
+    return chapter.words == -1 && chapter.position.isEmpty() && chapter.page < 0;
+}
+
 inline ReadingChapter readingChapter(const ReadingActivity &activity)
 {
     const auto &selection = activity.chapter;
@@ -31,6 +37,8 @@ inline ReadingChapter readingChapter(const ReadingActivity &activity)
     // Keep that text in the estimate even when it has no chapter of its own.
     qint64 words = activity.totalWords;
     for (const auto &chapter : activity.chapters) {
+        if (unresolvedChapter(chapter))
+            continue;
         if (chapter.words < 0 || chapter.words > words)
             return {};
         words -= chapter.words;
@@ -147,7 +155,7 @@ inline ReadingEstimates readingEstimates(const ReadingActivity &activity, double
                 ? link.firstWord >= current.firstWord
                         && link.firstWord - current.firstWord >= current.words
                 : i > activity.chapter.current;
-        if (!follows || i == activity.chapter.current)
+        if (!follows || i == activity.chapter.current || unresolvedChapter(link))
             continue;
         const qint64 remaining = seconds(link.words);
         if (remaining < 0 || remaining > std::numeric_limits<int>::max() - book)

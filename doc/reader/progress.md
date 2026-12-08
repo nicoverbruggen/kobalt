@@ -90,7 +90,7 @@ Kobo lock screens use the percentage shown in Stats.
     - Forward and backward turns count when the new page reaches the screen. The time and turns use the same session boundary as the reading menu.
   - Letter and number runs form words across inline markup. One internal apostrophe or hyphen joins a run. Combining marks and format characters do not split it. Han and kana letters count individually; Thai and other scripts have no dictionary segmentation.
   - The total includes visible text before chapter headings and in non-linear spine sections. It excludes hidden elements, SVG text and ruby annotations.
-  - Chapter intervals follow the EPUB's table of contents. Duplicate destinations keep separate entries, with the interval assigned to the last duplicate. A word crossing a chapter anchor belongs to the interval where it began.
+  - Chapter intervals follow the EPUB's table of contents. Duplicate destinations keep separate entries, with the interval assigned to the last duplicate. A word crossing a chapter anchor belongs to the interval where it began. In full layout, time estimates skip contents entries that point to a missing file.
   - Kobalt counts once before showing the first reader page and saves completed counts with the parsed document. Page turns, reflow and a compatible cached opening reuse them. If counting fails, the word total stays hidden and the chart uses chapter lengths in pages.
   - The chart uses the longest chapter as one linear scale for the whole book.
     - Long chapters keep their proportions across graph pages. Very short chapters keep a minimum visible height of 20 pixels at 300 PPI, scaled to the screen density. The minimum shrinks only when the available chart height is smaller.

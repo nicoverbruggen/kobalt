@@ -87,7 +87,7 @@ New books start with the text style of the last book read.
 ## Fonts
 
 - The font picker shows a compact grid above the navigation tabs, with the book still visible above it.
-  - The first choices are Publisher Fonts, Libron and a Set default font help button. Small uppercase captions show the number of usable embedded font families and the default font.
+  - The first choices are Publisher Fonts, Libron and Amaron. The Set default font help button occupies the bottom-right cell of the first Recommended Fonts page on e-readers. Small uppercase captions show the number of usable embedded font families and the default font.
   - When no embedded fonts are available, Publisher Fonts shows its selected serif fallback in its caption. A cell too short for the name and its whole caption drops the first caption lines, so the name keeps a full line.
   - A checkmark marks the selected reading font.
 
@@ -128,7 +128,7 @@ New books start with the text style of the last book read.
 - Long press a font, including Publisher Fonts, to make it the default for new books, then confirm the change.
   - On desktop, right-click or press Shift+F10 for the same dialog.
   - The chosen font stays in its normal grid position, shows Default font below its name and becomes the initial font choice for new books when text inheritance is off or no previous style is available. Existing books keep their selected font.
-  - Publisher Fonts keeps the book’s font declarations and automatic fallbacks. Long press Libron to restore the built-in default override. The Aa help button beside Libron uses the current default override inside a circle and always shows instructions when tapped.
+  - Publisher Fonts keeps the book’s font declarations and automatic fallbacks. Long press Libron to restore the built-in default override. The Aa help button uses the current default override inside a circle and always shows instructions when tapped.
   - It does not change the default or the selected reading font.
 
 - Fonts with an optical-size axis show an Optical size slider below Text size. The slider uses whole-point steps and does not change the text size. Fonts use their declared optical-size default, rounded to a whole point. The manual value is saved with the book and restored after reopening. Fonts without this axis hide the row.

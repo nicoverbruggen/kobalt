@@ -428,16 +428,20 @@ void ChoiceScreen::layoutChoices()
                 sections.append(item.section);
         for (const auto &section : sections) {
             QVector<int> indices;
-            for (int i = 0; i < items.size(); ++i)
-                if (items[i].section == section) {
-                    if (indices.size() == pageSize) {
-                        fontPages.append(indices);
-                        indices.clear();
-                    }
+            int help = -1;
+            for (int i = 0; i < items.size(); ++i) {
+                if (items[i].section != section)
+                    continue;
+                if (items[i].placeholder)
+                    help = i;
+                else
                     indices.append(i);
-                }
-            if (!indices.isEmpty())
-                fontPages.append(indices);
+            }
+            // Reserve the last cell of the first recommended page for default-font help.
+            if (help >= 0)
+                indices.insert(qMin(pageSize - 1, int(indices.size())), help);
+            for (int first = 0; first < indices.size(); first += pageSize)
+                fontPages.append(indices.mid(first, pageSize));
         }
         return;
     }
@@ -560,7 +564,8 @@ void ChoiceScreen::redrawFonts()
             button->hide();
             continue;
         }
-        const int col = row % columns, line = row / columns;
+        const int cellIndex = items[index].placeholder ? pageSize - 1 : row;
+        const int col = cellIndex % columns, line = cellIndex / columns;
         presentFontButton(row, items[index],
                           QRect(col * width() / columns,
                                 header + sectionHeight + line * body / rows,

@@ -16388,6 +16388,14 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QCOMPARE(fixture.state().value("font_face"), QJsonValue(""));
             QVERIFY(!fixture.state().value("preview_busy").toBool());
         }
+        auto *amaron = picker->findChild<QAbstractButton *>("fontChoice2");
+        auto *help = picker->findChild<QAbstractButton *>("fontDefaultSlot");
+        QVERIFY(amaron && help);
+        QCOMPARE(amaron->accessibleName(), QString("Amaron"));
+        QCOMPARE(help->geometry().right(), picker->width() - 1);
+        auto *pageCounter = fixture.widget("fontPagerPage");
+        QVERIFY(pageCounter);
+        QCOMPARE(help->geometry().bottom(), pageCounter->parentWidget()->y() - 1);
         // The help slot is separate from the empty Publisher font value.
         QVERIFY(fixture.press("fontDefaultSlot"));
         QTRY_VERIFY(fixture.visible("fontDefaultDialog"));

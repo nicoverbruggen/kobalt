@@ -2721,7 +2721,7 @@ void Reader::showFontPicker()
     if (!services.phoneLayout) {
         // Registration reads only metadata. The slot's Aa loads its face when drawn.
         registerPickerFonts(defaultFace);
-        items.insert(qMin(personalCount + 2, int(items.size())), slot);
+        items.append(slot);
     }
     choices->defaultRequested = [this](const QString &face, bool instructions) {
         showFontDefaultDialog(face, instructions);

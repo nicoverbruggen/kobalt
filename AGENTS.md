@@ -4,6 +4,15 @@ Read [Building](doc/building.md) before running a build. Numbered packages use t
 
 Flag suboptimal approaches before extending them: duplicated build logic, application-side SDK workarounds, dependence on an old worktree, unnecessary rebuilds and unclear ownership. Explain the issue and propose a simpler approach.
 
+## Solution quality
+
+- Prefer elegant, simple solutions with a small blast radius. Fix the problem in the layer that owns it.
+- Before building a non-trivial change, compare at least two approaches by cost, blast radius and performance. Reusing existing code is not enough reason on its own.
+- Avoid duplicate work: reuse what exists, and do not build the same thing twice in different places.
+- Keep performance in mind, especially on e-ink devices.
+- Stop and rethink when fixes pile up. If a fix causes a new problem, or a second round of fixes lands in another layer or platform, step back, re-check the design, and tell the user before continuing.
+- Do not hide symptoms with host-specific workarounds or timing tricks.
+
 ## Repository and doc map
 
 | Path | Owns |

@@ -234,10 +234,23 @@ bool NativeProgress::markReading()
         return false;
     // Firmware 4.46 and 6.0 updateReadingStatus sets these fields, without DateLastRead.
     // Keep positions, percentages and estimates untouched. No Volume crosses threads.
-    const QVariantMap fields{ { "ReadStatus", 1 },
-                              { "FirstTimeReading", false },
-                              { "ReadStateSynced", false },
-                              { "HideFromHomePage", false } };
+    QVariantMap fields{ { "ReadStatus", 1 },
+                        { "FirstTimeReading", false },
+                        { "ReadStateSynced", false },
+                        { "HideFromHomePage", false } };
+    if (!native.tolino(native.device())) {
+        QSqlQuery query(native.connection(db, true));
+        query.prepare(
+                "SELECT ReadStatus, ChapterIDBookmarked FROM content WHERE ContentID=? AND ContentType=6");
+        query.addBindValue(book);
+        if (!query.exec() || !query.next()) {
+            native.end(db, false);
+            return false;
+        }
+        if (query.value(0).toInt() == 1
+            && (koboCloud || nativeCfiStart(query.value(1).toString()) >= 0))
+            fields.remove("ReadStateSynced");
+    }
     const bool saved = native.update(book, fields, { { "ContentID", book } }, db);
     if (!saved || !native.end(db, true)) {
         native.end(db, false);
@@ -290,9 +303,20 @@ NativeSaveResult NativeProgress::write(const ReadingProgress &expected, const QS
                 strings::get("error.nickel_rejected_the_exact_reading_position"));
     // Without a mapped position, record activity while preserving the native
     // bookmark and sync flag. Do not request a bookmark upload.
-    const bool timeOnly = position.isEmpty();
+    const int cfi = nativeCfiStart(position);
+    const bool stack = !tolino && (koboCloud || nativeCfiStart(expected.location) >= 0);
+    const bool sameStackPosition = stack
+            && (position == expected.location
+                || (cfi > 0 && position.mid(cfi) == expected.location));
     const auto location = native.location(position, QString());
-    if (!timeOnly && (!native.validLocation(&location) || native.teng(&location) != position))
+    // Nickel serializes a Stack bookmark with its chapter, but TENG returns only the CFI.
+    const bool mapped = !position.isEmpty() && native.validLocation(&location)
+            && native.teng(&location) == (cfi > 0 ? position.mid(cfi) : position)
+            && (cfi <= 0 || native.serialized(&location) == position);
+    const bool preserveStack = (stack && (cfi < 0 || (sameStackPosition && !finished)))
+            || (!tolino && cfi >= 0 && !mapped);
+    const bool timeOnly = position.isEmpty() || preserveStack;
+    if (!timeOnly && !mapped)
         return NativeSaveResult::rejected(
                 strings::get("error.nickel_rejected_the_exact_reading_position"));
     const auto db = native.dbName(native.device());
@@ -381,12 +405,15 @@ NativeSaveResult NativeProgress::write(const ReadingProgress &expected, const QS
         if (!timeOnly)
             native.bookmark(&volume, native.serialized(&location),
                             original.value("adobe_location").toInt(), stamp, 0);
-        native.status(&volume, finished ? 2 : 1);
         // Firmware 6's own reader stores 100 on the last page while reading.
-        native.percent(&volume, QVariant(finished ? 100.0 : qBound(0.0, percent, 100.0)));
+        if (!preserveStack) {
+            native.status(&volume, finished ? 2 : 1);
+            native.percent(&volume, QVariant(finished ? 100.0 : qBound(0.0, percent, 100.0)));
+        }
     }
     native.firstTime(&volume, QVariant(false));
-    if (estimates && native.setBookEstimate && native.setChapterEstimate) {
+    if (!(preserveStack && finished) && estimates && native.setBookEstimate
+        && native.setChapterEstimate) {
         if (estimates->bookMilliseconds >= 0)
             native.setBookEstimate(
                     &volume, QVariant(finished ? 0 : int(estimates->bookMilliseconds / 1000)));
@@ -394,7 +421,7 @@ NativeSaveResult NativeProgress::write(const ReadingProgress &expected, const QS
             native.setChapterEstimate(
                     &volume, QVariant(finished ? 0 : int(estimates->chapterMilliseconds / 1000)));
     }
-    if (activity && native.setChapterProgress) {
+    if (!preserveStack && activity && native.setChapterProgress) {
         const double chapter = wordEstimates::chapterProgress(*activity);
         if (chapter >= 0)
             native.setChapterProgress(&volume, QVariant(chapter));

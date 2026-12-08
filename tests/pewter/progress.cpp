@@ -119,6 +119,55 @@ bool write(NativeProgress &progress, const QString &location, double percent, bo
     return result.saved();
 }
 
+void writeStackPosition(NativeProgress &progress)
+{
+    if (firmware4)
+        return;
+    const QString first = "OEBPS/chapter2.xhtml^^epubcfi(/6/4[item2]!/4/2/1:7)";
+    const QString moved = "OEBPS/chapter2.xhtml^^epubcfi(/6/4[item2]!/4/2/1:21)";
+    QSqlQuery query(pewter::database());
+    query.prepare(
+            "UPDATE content SET ChapterIDBookmarked=?, ReadStatus=1, ___PercentRead=25, ReadStateSynced=1 WHERE ContentID=?");
+    query.addBindValue(first);
+    query.addBindValue(book);
+    require(query.exec(), "seed a synced Stack bookmark");
+    {
+        kobalt::mainthread::AllowBlocking allow("pewter: open a synced Stack book");
+        require(progress.markReading(), "open a synced Stack book");
+        require(pewter::row(book).value("ReadStateSynced").toBool(),
+                "opening keeps the Stack sync flag");
+    }
+    QString error;
+    for (const auto &location : { first, QString(), QString("OEBPS/chapter2.xhtml"),
+                                  QString("epubcfi(/6/4!/4/2/1:21)") }) {
+        require(write(progress, location, 23, false, &error), qPrintable(error));
+        const auto row = pewter::row(book);
+        requireSame(row.value("ChapterIDBookmarked"), first, "keep the synced CFI");
+        requireSame(row.value("___PercentRead").toInt(), 25, "keep its synced percentage");
+        require(row.value("ReadStateSynced").toBool()
+                        && !pewter::find("BookmarkSyncManager::sendBookmark"),
+                "an unchanged or unmappable Stack position stays synced");
+    }
+    require(write(progress, {}, 100, true, &error), qPrintable(error));
+    requireSame(current(progress).status, 1, "an unmapped finish keeps the native reading status");
+    requireSame(pewter::row(book).value("___PercentRead").toInt(), 25,
+                "an unmapped finish keeps the percentage");
+    require(write(progress, moved, 32, false, &error), qPrintable(error));
+    requireSame(current(progress).location, moved, "persist the complete new Stack bookmark");
+    require(pewter::find("BookmarkSyncManager::sendBookmark"), "request upload after moving");
+    query.bindValue(0, "#");
+    require(query.exec(), "seed a cloud book without an existing CFI");
+    NativeProgress cloud(book, true);
+    require(write(cloud, {}, 100, true, &error), qPrintable(error));
+    const auto row = pewter::row(book);
+    requireSame(row.value("ChapterIDBookmarked"), "#", "preserve an unmapped cloud bookmark");
+    requireSame(row.value("ReadStatus").toInt(), 1, "preserve its native status");
+    requireSame(row.value("___PercentRead").toInt(), 25, "preserve its native percentage");
+    require(row.value("ReadStateSynced").toBool()
+                    && !pewter::find("BookmarkSyncManager::sendBookmark"),
+            "an unmapped cloud finish stays synced");
+}
+
 int indexOf(const QByteArray &name)
 {
     return pewter::callNames().indexOf(name);
@@ -587,6 +636,7 @@ int main(int argc, char **argv)
     writeTimeOnly(progress);
     refuseUnmappedTolinoPosition(progress);
     refuseFailures(progress);
+    writeStackPosition(progress);
     markRecent(progress);
     std::printf("pewter progress checks passed (Qt %s)\n", qVersion());
     return 0;

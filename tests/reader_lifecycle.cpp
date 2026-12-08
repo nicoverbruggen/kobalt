@@ -12530,6 +12530,46 @@ private slots:
         QCOMPARE(host.progress->writes, 1);
     }
 
+    void progressStackBookmarkOnClose_data()
+    {
+        QTest::addColumn<bool>("turn");
+        QTest::newRow("stay") << false;
+        QTest::newRow("turn") << true;
+    }
+
+    // A close keeps the imported Stack CFI or exports the CFI of the new page.
+    void progressStackBookmarkOnClose()
+    {
+        QFETCH(bool, turn);
+        ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+        CloseHost cleanup{ host };
+        const auto identity =
+                QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
+        const QString location = "OEBPS/c2.xhtml^^epubcfi(/6/4[c2]!/4/4/2[kobo.2.1])";
+        host.progress = std::make_shared<test::HostProgress>();
+        host.progress->current = { identity, location, 100, 1, true };
+        host.positions = nickel::positionCodec();
+        host.importHostProgress = true;
+        QSignalSpy opened(&host, &ReaderFixture::opened), closed(&host, &ReaderFixture::closed);
+        host.open(textBook, nativeSize);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        Canvas canvas(host.window(), nativeSize);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        QTRY_VERIFY(!host.session()->busy());
+        QCOMPARE(host.session()->state().value("imported_native_location").toString(), location);
+        if (turn) {
+            QVERIFY(host.session()->turn(1));
+            QTRY_VERIFY(!host.session()->busy());
+        }
+        host.window()->close();
+        QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 10000);
+        QCOMPARE(host.progress->writes, 1);
+        const auto saved = host.progress->current.location;
+        QVERIFY2(saved.startsWith("OEBPS/c2.xhtml^^epubcfi("), qPrintable(saved));
+        QCOMPARE(saved == location, !turn);
+    }
+
     // A fallback page must not replace the synced bookmark, even after reopening.
     void progressOpeningPreservesUnresolvedBookmark_data()
     {

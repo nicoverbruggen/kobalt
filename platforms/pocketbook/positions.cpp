@@ -1,17 +1,7 @@
 #include "positions.h"
-#include "engine/blaze/adapter/column_view.h"
 #include "engine/blaze/adapter/engine_document.h"
-#include <lvdocview.h>
 
 namespace kobalt::pocketbook {
-namespace {
-QString string(const lString32 &value)
-{
-    return QString::fromUtf8(UnicodeToUtf8(value).c_str());
-}
-
-} // namespace
-
 class PocketBookPositionCodec
 {
 public:
@@ -35,20 +25,8 @@ public:
         if (qstrcmp(other.name(), "crengine") != 0)
             return {};
         const auto &engine = static_cast<const EngineDocument &>(other);
-        if (!engine.engine_)
-            return {};
-        auto pointer = engine.engine_->getDocument()->createXPointer(
-                Utf8ToUnicode(engine.anchor_.toUtf8().constData()));
-        if (pointer.isNull())
-            return {};
-        const auto cfi = string(ldomEPubCFI(pointer).toString());
-        const auto location = QStringLiteral("pbr:/webkit?##") + cfi;
-        // A synthetic element, changed XML text or nonstandard OPF layout
-        // can produce a plausible CFI for a different passage.
-        const auto anchor = decode(other, location, nullptr);
-        if (anchor.isEmpty() || anchor != string(pointer.toString()))
-            return {};
-        return location;
+        const auto cfi = engine.currentEpubCfi();
+        return cfi.isEmpty() ? QString() : QStringLiteral("pbr:/webkit?##") + cfi;
     }
 };
 

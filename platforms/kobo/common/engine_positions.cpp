@@ -561,6 +561,7 @@ class NickelPositionCodec
 {
 public:
     static QString decode(const Engine &engine, const QString &location, QString *error);
+    static QString encodeStack(const Engine &engine, QString *error);
     static QString encode(const Engine &engine, QString *error);
     static QString chapterAnchor(const Engine &engine, const QString &location);
     static QString chapterStart(const QString &location);
@@ -750,6 +751,33 @@ QString NickelPositionCodec::decode(const Engine &other, const QString &location
     return fail(strings::get("error.native_text_position_was_not_found"));
 }
 
+QString NickelPositionCodec::encodeStack(const Engine &other, QString *error)
+{
+    if (error)
+        error->clear();
+    const auto *engine = crengine(other);
+    if (engine) {
+        const auto path = engine->spineItems().value(spineItemIndex(engine->position()));
+        if (!path.isEmpty()) {
+            const auto &imported = engine->nativeLocation_;
+            const int start = nativeCfiStart(imported);
+            if (start >= 0
+                && (start == 0
+                    || QUrl::fromPercentEncoding(chapterStart(imported).toUtf8()) == path)
+                && engine->epubCfiAnchor(imported.mid(start), path, false) == engine->position())
+                return start > 0
+                        ? imported
+                        : QString::fromLatin1(QUrl::toPercentEncoding(path, "/")) + "^^" + imported;
+            const auto cfi = engine->currentEpubCfi(path);
+            if (!cfi.isEmpty())
+                return QString::fromLatin1(QUrl::toPercentEncoding(path, "/")) + "^^" + cfi;
+        }
+    }
+    if (error)
+        *error = strings::get("error.cannot_select_the_native_text_position");
+    return {};
+}
+
 QString NickelPositionCodec::encode(const Engine &other, QString *error)
 {
     auto fail = [error](const QString &message) {
@@ -762,6 +790,10 @@ QString NickelPositionCodec::encode(const Engine &other, QString *error)
     if (!crengine(other))
         return fail(strings::get("error.no_reading_position"));
     const auto &engine = *crengine(other);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    if (nativeCfiStart(engine.nativeLocation_) >= 0)
+        return encodeStack(other, error);
+#endif
     if (!engine.engine_)
         return fail(strings::get("error.no_reading_position"));
     auto *doc = engine.engine_->getDocument();
@@ -881,9 +913,14 @@ int nativeChapterReads()
     return chapterReads.load();
 }
 
-PositionCodec positionCodec()
+PositionCodec positionCodec(bool stack)
 {
-    return { NickelPositionCodec::decode, NickelPositionCodec::encode,
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    // Firmware 4 uses its existing Nickel bookmark format when writing.
+    stack = false;
+#endif
+    return { NickelPositionCodec::decode,
+             stack ? NickelPositionCodec::encodeStack : NickelPositionCodec::encode,
              NickelPositionCodec::chapterStart, NickelPositionCodec::chapterAnchor };
 }
 } // namespace kobalt::nickel

@@ -39,14 +39,14 @@ It checks for a changed committed position after Nickel's signals: the sync mana
 
 ### Reading status at opening
 
-`NativeProgress::markReading`, both packages. Under Nickel's transaction (`DatabaseAdapter::beginTransaction`), `VolumeManager::updateFields` sets `ReadStatus = 1`, `FirstTimeReading = false`, `ReadStateSynced = false` and `HideFromHomePage = false`, as Nickel's `updateReadingStatus` does on firmware 4.46 and 6.0. It does not change the position, the percentage, the estimates or `DateLastRead`. It runs once, before the reader takes input, and does not retry.
+`NativeProgress::markReading`, both packages. Under Nickel's transaction (`DatabaseAdapter::beginTransaction`), `VolumeManager::updateFields` sets `ReadStatus = 1`, `FirstTimeReading = false`, `ReadStateSynced = false` and `HideFromHomePage = false`, as Nickel's `updateReadingStatus` does on firmware 4.46 and 6.0. On firmware 6, reopening a Kobo Stack book already marked as reading preserves its sync flag. It does not change the position, the percentage, the estimates or `DateLastRead`. It runs once, before the reader takes input, and does not retry.
 
 ### Position and progress
 
 `NativeProgress::write`, both packages. The sequence:
 
 1. Stop if a USB, power or progress transition is unresolved (`NativeLifecycle::nativeProgressSaveAllowed`).
-2. Convert the position to Nickel's format. Qt 5 uses `nickel_qt5::stored` (`platforms/kobo/nickel-qt5/native_location.*`). Qt 6 uses `ContentLocation::create` and accepts it only when `ContentLocation::toTENGString` gives back the same position.
+2. Convert the position to Nickel's format. Qt 5 uses `nickel_qt5::stored` (`platforms/kobo/nickel-qt5/native_location.*`). Qt 6 uses `ContentLocation::create` and checks the result with `ContentLocation::toTENGString`. For a Stack position, TENG returns only the CFI. Kobalt also checks that `toString` retains the full chapter path and CFI.
 3. Set the connection's busy timeout to 0 (`NativeDatabaseWait`), so a busy database fails at once instead of blocking. Begin Nickel's transaction. If either fails, keep the local position and report "Nickel database is busy". Sleep and close try again every 100 ms for up to 2.5 seconds before they report it, and the interface thread stays free between attempts.
 4. Compare the stored row with the progress Kobalt read before. If another writer changed it, stop.
 5. Load a fresh `Volume` with `VolumeManager::getById` and set the fields through Nickel's setters:
@@ -131,7 +131,7 @@ These tables compare what Nickel's own reader and Kobalt write and send for the 
 
 | Moment and data | Nickel's reader | Kobalt |
 | --- | --- | --- |
-| Open: book row | `ReadStatus` 1, `FirstTimeReading` false, `ReadStateSynced` false. No `DateLastRead`. | The same. |
+| Open: book row | `ReadStatus` 1, `FirstTimeReading` false, `ReadStateSynced` false. No `DateLastRead`. | The same, except that reopening a Stack book already marked as reading preserves its sync flag. |
 | Open: chapter rows | `WordCount` on every chapter, at the first open, counted on a worker thread from the book file (KEPUB only) | Nothing; see below |
 | Page turn | No database write; `pageTurned` event | The same |
 | Sleep and close: book row | `ChapterIDBookmarked` (`path#kobo.X.Y`), `DateLastRead` (UTC, whole seconds), `___PercentRead`, `RestOfBookEstimate`, `CurrentChapterEstimate`, `TimeSpentReading`, `CurrentChapterProgress` | The same columns, in the same formats |

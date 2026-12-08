@@ -26,8 +26,11 @@ class NativeProgress : public QObject
 {
     Q_OBJECT
 public:
-    explicit NativeProgress(QString book);
+    explicit NativeProgress(QString book, bool koboCloud = false);
     ~NativeProgress() override;
+
+    bool isKoboCloud() const { return koboCloud; }
+
     static bool available();
     static std::function<bool()> syncQuery();
     ReadingProgress read(QString *error = nullptr) const;
@@ -119,6 +122,7 @@ private:
     static bool failNextWrite;
 #endif
     QString book;
+    const bool koboCloud;
     quint64 connectionId;
     quint64 changeCount = 0;
     bool transitioning = false, processing = false, changed = true, signalled = false;

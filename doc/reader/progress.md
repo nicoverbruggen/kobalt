@@ -15,7 +15,7 @@ Kobo lock screens use the percentage shown in Stats.
   - It writes the position and progress to Nickel before sleep, before USB export, at power-off and when the book closes. A busy database or an unresolved change to Nickel progress keeps the local position without overwriting Nickel. See [When Kobalt writes](../sync-data.md#when-kobalt-writes).
 
 - The first opening imports Nickel's saved position.
-  - On later openings, a newer Nickel position wins if Kobalt can find the exact passage. This includes Kobo Stack point CFIs that match the EPUB.
+  - On later openings, a newer Nickel position wins if Kobalt can find the exact passage. This includes Kobo Stack point CFIs that match the EPUB. On firmware 6, closing at the imported passage keeps the synced bookmark and percentage. After movement, Kobalt writes a new chapter path and CFI only if the CFI resolves to the same passage in the EPUB. If it cannot map the passage, the exact new position stays in the Kobalt profile.
   - If the import fails, Kobalt keeps Nickel's saved bookmark and retries the import on the next opening. It logs a `native-position-fallback` event and resumes the local position if it still resolves. Otherwise, it opens at the start of the bookmarked chapter or the book.
   - A downloaded book with no position yet opens at the start. Nickel stores `#` for such a book, for example when a store server sends a reading state without a location.
   - If Kobalt tries to restore its own saved position and the passage no longer resolves, opening fails.
@@ -30,12 +30,12 @@ Kobo lock screens use the percentage shown in Stats.
   - The native bookmark writer keeps the reading status, position, page counts, fractional progress and sync metadata consistent. Page counts describe Kobalt's current layout; the built-in reader recalculates them when it opens the book.
   - Both records must verify before Kobalt reports a successful native save. Tolino's Kobo reading-session statistics remain disabled.
 
-- On firmware 5 and 6, Nickel stores a chapter path, an element ID and a text offset, so a supported position round trip is exact.
+- For ordinary Nickel bookmarks on firmware 5 and 6, Nickel stores a chapter path, an element ID and a text offset, so a supported position round trip is exact.
 - On firmware 4, Nickel stores only a chapter path and an element ID. Kobalt gives Nickel the element that contains the position and keeps the exact offset locally.
 - For a unique text anchor, Kobalt also maps collapsed XML whitespace when the complete normalized source text matches the engine text. Source offsets remain UTF-16 offsets; export chooses the last source boundary when several boundaries collapse to the same engine position.
-- In a KEPUB, if a page starts outside a `kobo` span, the text still cannot be matched or the span ID is duplicated, Kobalt saves the start of the current chapter to Nickel and keeps the exact position locally.
+- For ordinary Nickel bookmarks in a KEPUB, if a page starts outside a `kobo` span, the text still cannot be matched or the span ID is duplicated, Kobalt saves the start of the current chapter to Nickel and keeps the exact position locally.
 - A plain EPUB gets Nickel's element path form instead, as described below, and the chapter start only when that element's text differs. This lets Nickel update the current book, sleep cover and percentage without saving an invalid text offset.
-- Element-only positions, including empty anchors before chapter artwork and image-only spans, save the checked chapter start without moving the exact local position. Duplicate IDs in plain EPUB use a checked element path instead of the ambiguous ID. Ambiguous chapter paths and resource read failures still prevent native position writeback.
+- For ordinary Nickel bookmarks, element-only positions, including empty anchors before chapter artwork and image-only spans, save the checked chapter start without moving the exact local position. Duplicate IDs in plain EPUB use a checked element path instead of the ambiguous ID. Ambiguous chapter paths and resource read failures still prevent native position writeback.
 
 - Kobalt writes Nickel's progress under Nickel's own database lock, through Nickel's own functions, and reads the result back on a separate connection. [Sync data](../sync-data.md) lists every field Kobalt writes, the Nickel functions it uses, and what Nickel then uploads.
   - Along with the position and percentage, it writes the progress through the current chapter as Nickel's reader does: the pages of the chapter before the current page, divided by the chapter's pages.

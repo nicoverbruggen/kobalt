@@ -1688,6 +1688,16 @@ static void checkEpubCfiPassages()
                         && engine.position() == exact,
                 qPrintable(location + ": " + error));
     }
+    const auto stack = kobalt::nickel::positionCodec(true);
+    require(engine.platformPosition(stack, &error) == "chapter.xhtml^^" + cfi,
+            "An unchanged Stack passage must keep its original CFI");
+    require(engine.goToPlatform(codec, prefix + "/6/4!/4/2[p]/1:1)", &error),
+            "Move to another passage");
+    const auto moved = engine.position();
+    const auto exported = engine.platformPosition(stack, &error);
+    require(exported.startsWith("chapter.xhtml^^epubcfi(") && exported != "chapter.xhtml^^" + cfi
+                    && engine.goToPlatform(nickel, exported, &error) && engine.position() == moved,
+            "A moved Stack passage must export a CFI for the new anchor");
     kobalt::EngineDocument sliced(kobalt::test::readerFonts());
     require(sliced.open(book, { 650, 860 }, {}, &error), qPrintable(error));
     sliced.setChapterSlices(2);

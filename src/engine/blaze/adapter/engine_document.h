@@ -34,10 +34,6 @@ struct ldomNode;
 namespace kobalt {
 class ColumnView;
 
-namespace pocketbook {
-class PocketBookPositionCodec;
-} // namespace pocketbook
-
 namespace nickel {
 class NickelPositionCodec;
 struct NativePositionCache;
@@ -125,6 +121,7 @@ public:
     QString platformPosition(const PositionCodec &codec, QString *error) const override;
     bool goToPlatform(const PositionCodec &codec, const QString &location, QString *error) override;
     // Resolve a point CFI against the original EPUB and the loaded engine document.
+    QString currentEpubCfi(const QString &path = {}) const;
     QString epubCfiAnchor(const QString &cfi, const QString &expectedPath, bool chapterOnly) const;
     // With a codec, an unknown anchor opens its chapter and an unknown chapter
     // opens the book. Without one, leave the position unchanged and report
@@ -421,7 +418,6 @@ private:
     PageNoteLayout pageNoteLayout();
     void markPageNotes();
     EngineFontInputs fonts_;
-    friend class pocketbook::PocketBookPositionCodec;
     mutable std::shared_ptr<EpubCfiCache> epubCfi_;
     friend class nickel::NickelPositionCodec;
     // The chapter files that NickelPositionCodec parsed last, released with

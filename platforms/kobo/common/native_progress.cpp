@@ -12,8 +12,8 @@ QPointer<NativeProgress> NativeProgress::active;
 #ifndef KOBALT_READER_HARDWARE
 bool NativeProgress::failNextWrite = false;
 #endif
-NativeProgress::NativeProgress(QString identity)
-    : book(std::move(identity)), connectionId(++nextConnectionId)
+NativeProgress::NativeProgress(QString identity, bool cloud)
+    : book(std::move(identity)), koboCloud(cloud), connectionId(++nextConnectionId)
 {
     active = this;
 #ifndef KOBALT_READER_HARDWARE

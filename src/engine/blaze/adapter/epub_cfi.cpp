@@ -237,6 +237,20 @@ struct EpubCfiCache
     chapterxml::Source source;
 };
 
+// CREngine can generate a plausible CFI for normalized text or a synthetic node.
+// Export it only if the original EPUB resolves it to the same engine position.
+QString EngineDocument::currentEpubCfi(const QString &path) const
+{
+    if (!engine_)
+        return {};
+    auto pointer =
+            engine_->getDocument()->createXPointer(Utf8ToUnicode(anchor_.toUtf8().constData()));
+    if (pointer.isNull())
+        return {};
+    const auto cfi = string(ldomEPubCFI(pointer).toString());
+    return epubCfiAnchor(cfi, path, false) == string(pointer.toString()) ? cfi : QString();
+}
+
 QString EngineDocument::epubCfiAnchor(const QString &cfi, const QString &expectedPath,
                                       bool chapterOnly) const
 {

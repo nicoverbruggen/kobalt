@@ -1181,7 +1181,8 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences)
     auto saved = stored.object;
     if (saved.value("book").toString() != run.identity)
         saved = {};
-    run.nativeProgress = std::make_unique<kobalt::NativeProgress>(run.identity);
+    run.nativeProgress = std::make_unique<kobalt::NativeProgress>(
+            run.identity, isKoboCloudBook(run.opening->volume()));
     run.diskBaseline = run.nativeProgress->readOpening();
     const auto savedBaseline =
             kobalt::ReadingProgress::fromJson(saved.value("nickel_progress").toObject());
@@ -1234,7 +1235,8 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences)
               nativeLocation,
               run.sourceLease,
               run.nativePublication->resources(run.sourceLease),
-              positionCodec(),
+              positionCodec(run.nativeProgress->isKoboCloud()
+                            || nativeCfiStart(run.baseline.location) >= 0),
               environment_.paths.documentCache(),
               temporaryAppearance,
               originalAppearance,

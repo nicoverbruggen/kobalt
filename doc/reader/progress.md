@@ -113,7 +113,7 @@ Kobo lock screens use the percentage shown in Stats.
 ## Reading history
 
 - Android, desktop and Kobo save reading intervals in Kobalt’s profile database.
-  - Kobo also keeps reporting sessions to Nickel. Opening a usable reading page starts an interval. Backgrounding the app, hiding the reader or closing a book ends it. Returning starts another interval. Foreground menus remain part of reading time.
+  - Kobo also keeps reporting sessions to Nickel. Opening a usable reading page starts an interval. Backgrounding the app, hiding the reader or closing a book ends it. Returning starts another interval. Kobalt excludes time in the reading menu and Settings, including standby with a menu open. Returning to the page resumes the same local counter. Nickel keeps its usual session timing on Kobo.
   - Reading without a page turn still counts. Intervals stay in memory and save in the background with the routine activity batch.
   - The batch runs on the first activity five minutes after the last successful save, or one minute after it at 5% battery or less while not charging. Opening Activity saves at once. Pausing and sleep also save the interval.
   - Closing waits for the final interval to be saved. After an interrupted run, history keeps only the last saved duration and excludes time while the app was closed. See [Database and recovery](../storage/database.md#reading-sessions) for the fields and migration rules.

@@ -91,10 +91,12 @@ void ReadingHistory::update(qint64 activeMilliseconds, const QString &position)
         return;
     countDays(activeMilliseconds);
     auto &interval = pending.last();
-    interval.milliseconds =
-            qMax(interval.milliseconds,
-                 activeMilliseconds >= baseline ? activeMilliseconds - baseline : 0);
-    interval.observed = qMax(interval.observed, utc());
+    const auto duration = activeMilliseconds >= baseline ? activeMilliseconds - baseline : 0;
+    // A checkpoint in the reading menu can update the position without adding reading time.
+    if (duration > interval.milliseconds) {
+        interval.milliseconds = duration;
+        interval.observed = qMax(interval.observed, utc());
+    }
     interval.endPosition = bounded(position);
     dirty = true;
     ++generation;

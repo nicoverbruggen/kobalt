@@ -1343,6 +1343,14 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
         if (wordPage)
             wordPage->hide();
     }
+    if ((type == QEvent::ShowToParent || type == QEvent::HideToParent)
+        && (watched == topControls || watched == bottomControls || watched == general)) {
+        // Use the reader as the visibility boundary so hiding the whole window for
+        // sleep does not look like dismissing the menu.
+        book->setReadingMenuOpen(topControls->isVisibleTo(this)
+                                 || (bottomControls && bottomControls->isVisibleTo(this))
+                                 || (general && general->isVisibleTo(this)));
+    }
     // A show event arrives before the first paint of the shown control.
     if (controlsStale && type == QEvent::Show
         && (watched == topControls || watched == bottomControls || watched == menu

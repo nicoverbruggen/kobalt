@@ -112,7 +112,7 @@ Android, desktop and Kobo record foreground reading intervals in `reading_sessio
 ### Timing
 
 - Duration comes from the reading timer. UTC timestamps give the order and never go backward within an interval.
-- A session starts when a usable reading page shows. Reading menus count. Sleep never counts. There is no inactivity timeout.
+- A session starts when a usable reading page shows. Opening the reading menu or Settings pauses local duration within the same session. Returning to the page resumes it. Sleep never counts. There is no inactivity timeout.
 - Sleep or app suspension stops the clock and saves the session without completing it. Repeated sleep or checkpoint notices keep the first sleep boundary.
 - Returning after at least the New session after sleep time (`session_timeout_minutes`; see [Settings](settings.md#controls-navigation-and-dictionaries)) completes the old session at its last observation before sleep and starts a new UUID. Shorter sleeps keep the UUID and timer.
 - A backward clock change does not end a session.

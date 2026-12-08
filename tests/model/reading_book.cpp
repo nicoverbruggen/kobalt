@@ -956,7 +956,20 @@ int main(int argc, char **argv)
         book.observeReading();
         clock += 1000;
         require(book.readingMilliseconds() == 308342, "Resumed book changed clock domains");
+        book.setReadingMenuOpen(true);
+        clock += 300000;
+        book.setReadingMenuOpen(true);
+        require(book.readingMilliseconds() == 308342, "Standby in the menu counted as reading");
+        book.sleepReading({});
+        clock += 600000;
+        book.observeReading();
+        clock += 60000;
+        require(book.readingMilliseconds() == 308342, "Wake to the menu counted as reading");
+        book.setReadingMenuOpen(false);
+        clock += 120000;
         book.stopReading();
+        require(book.readingMilliseconds() == 428342,
+                "Page time after dismissing the menu was lost");
     }
     // The host's policy is authoritative even when an identity looks like a local file.
     for (const bool enabled : { false, true }) {

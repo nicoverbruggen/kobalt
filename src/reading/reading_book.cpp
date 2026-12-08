@@ -268,6 +268,24 @@ void ReadingBook::retryFailedReadingSave(std::function<void(NativeActivityResult
         done(NativeActivityResult::NotRequired);
 }
 
+void ReadingBook::setReadingMenuOpen(bool open)
+{
+    if (readingMenuOpen == open)
+        return;
+    if (activeReading.isValid()) {
+        if (open) {
+            completedReadingMilliseconds += activeReading.elapsed();
+            // Credit the page to the hour it was read, even if the menu stays open overnight.
+            if (history)
+                history->update(completedReadingMilliseconds,
+                                session_->state().value("position").toString());
+        } else {
+            activeReading.start();
+        }
+    }
+    readingMenuOpen = open;
+}
+
 void ReadingBook::observeReading(bool learnPace)
 {
     // Reading continues around these stops, so none of them waits for storage.
@@ -375,8 +393,7 @@ void ReadingBook::sleepReading(const QJsonObject &preferences)
 void ReadingBook::stopReading(bool background, bool nativeAllowed)
 {
     if (activeReading.isValid()) {
-        const auto elapsed = activeReading.elapsed();
-        completedReadingMilliseconds += elapsed;
+        completedReadingMilliseconds = readingMilliseconds();
         activeReading.invalidate();
     }
     // Freeze the duration before history work so both use the same boundary.
@@ -705,7 +722,8 @@ QMap<QDate, qint64> ReadingBook::readingDays()
 
 qint64 ReadingBook::readingMilliseconds() const
 {
-    return completedReadingMilliseconds + (activeReading.isValid() ? activeReading.elapsed() : 0);
+    return completedReadingMilliseconds
+            + (activeReading.isValid() && !readingMenuOpen ? activeReading.elapsed() : 0);
 }
 
 bool ReadingBook::offerFinish() const

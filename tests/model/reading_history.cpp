@@ -582,6 +582,25 @@ void sleepingObservations()
             "Completion retry lost a sleeping interval or attached wake time/position");
 }
 
+void menuAcrossMidnight()
+{
+    QTemporaryDir root;
+    const auto midnight = QDateTime(QDate(2026, 11, 10), QTime(0, 0)).toMSecsSinceEpoch();
+    qint64 utc = midnight - 2000;
+    ReadingHistory history(root.path(), "menu", {}, {}, "Menu", "Author", [&] { return utc; });
+    history.start(0, "page");
+    utc += 1000;
+    history.update(1000, "page");
+    utc += 60000;
+    history.stop(1000, "end");
+    require(history.save()
+                    && sql(root.path(), "SELECT observed FROM reading_sessions").toLongLong()
+                            == midnight - 1000
+                    && sql(root.path(), "SELECT end_position FROM reading_sessions").toString()
+                            == "end",
+            "Closing the menu after midnight changed the last reading time or lost the position");
+}
+
 void calendarDays()
 {
     QTemporaryDir root;
@@ -828,6 +847,7 @@ int main(int argc, char **argv)
     daylightSavingDays();
     intervals();
     sleepingObservations();
+    menuAcrossMidnight();
     coalescedFailureRetainsEveryInterval();
     destructionDrainsLatestSnapshot();
     crashRecoveryDoesNotStealLiveProfileOwnership();

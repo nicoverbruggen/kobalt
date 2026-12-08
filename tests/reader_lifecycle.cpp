@@ -1830,6 +1830,7 @@ private slots:
         ReaderFixture host(testPaths(), testFonts, testPlaceholder);
         CloseHost cleanup{ host };
         host.utc = [&] { return utc; };
+        host.readingClock = [&] { return utc; };
         host.configureServices = [&](ReaderHostServices &services) {
             services.suspended = [&] { return suspended; };
         };
@@ -1865,7 +1866,7 @@ private slots:
         QTRY_COMPARE(value("SELECT COUNT(*) FROM reading_sessions WHERE status='active'").toInt(),
                      1);
         QVERIFY(!host.window()->findChild<QTimer *>("readingHistoryTimer"));
-        QTest::qWait(10);
+        utc += 10000;
         host.book()->saveReadingActivity();
         QTRY_VERIFY(!host.book()->savesPending());
         QTRY_VERIFY(value("SELECT SUM(active_ms) FROM reading_sessions").toLongLong() > 0);
@@ -1873,21 +1874,31 @@ private slots:
         qApp->applicationStateChanged(Qt::ApplicationInactive);
         QCOMPARE(value("SELECT COUNT(*) FROM reading_sessions WHERE status='active'").toInt(), 1);
         const auto paused = value("SELECT SUM(active_ms) FROM reading_sessions").toLongLong();
-        QTest::qWait(40);
+        utc += 40000;
         QCOMPARE(value("SELECT SUM(active_ms) FROM reading_sessions").toLongLong(), paused);
         suspended = false;
         qApp->applicationStateChanged(Qt::ApplicationActive);
         QTRY_COMPARE(value("SELECT COUNT(*) FROM reading_sessions WHERE status='active'").toInt(),
                      1);
-        QTest::qWait(10);
+        utc += 10000;
         host.window()->checkpoint();
         QTRY_VERIFY(value("SELECT SUM(active_ms) FROM reading_sessions").toLongLong() > paused);
         auto *page = host.window()->findChild<QWidget *>("readingPage");
         auto *menu = host.window()->findChild<QWidget *>("readingMenuControlsTop");
         auto *sessionLabel = host.window()->findChild<QLabel *>("menuSession");
         QVERIFY(page && menu && sessionLabel);
+        const auto pageTime = host.book()->readingMilliseconds();
+        const int nativeStops = native ? host.progress->stopAttempts : 0;
+        const int nativeEnds = native ? host.progress->finishAttempts : 0;
         QVERIFY(clickAt(canvas, page->mapTo(canvas.surface(), page->rect().center())));
         QTRY_VERIFY(menu->isVisible());
+        utc += 300000;
+        host.window()->checkpoint();
+        QTRY_COMPARE(value("SELECT SUM(active_ms) FROM reading_sessions").toLongLong(), pageTime);
+        if (native) {
+            QCOMPARE(host.progress->stopAttempts, nativeStops);
+            QCOMPARE(host.progress->finishAttempts, nativeEnds);
+        }
         // Seed an already-visible session label without waiting five minutes.
         sessionLabel->setText("Previous session");
         sessionLabel->show();
@@ -1896,6 +1907,9 @@ private slots:
         utc += 15 * 60000;
         suspended = false;
         qApp->applicationStateChanged(Qt::ApplicationActive);
+        QVERIFY(menu->isVisible());
+        utc += 120000;
+        QCOMPARE(host.book()->readingMilliseconds(), pageTime);
         QVERIFY(sessionLabel->text().isEmpty());
         QVERIFY(!sessionLabel->isVisible());
         // Resumed activity stays in memory until a batch or commit point.
@@ -8040,6 +8054,18 @@ private slots:
         const auto batteryBounds = battery->geometry();
         for (int pass = 0; pass < 2; ++pass) {
             QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("readingMenuSettings")));
+            now += 5 * 60000;
+            QCOMPARE(host.book()->sessionReadingMilliseconds(), qint64(12 * 60000));
+            if (pass == 0) {
+                host.window()->sleepReader();
+                host.window()->sleepViewReady();
+                now += 3 * 60000;
+                host.window()->wakeReader();
+                QTRY_VERIFY(host.book()->readingActive());
+                QVERIFY(host.window()->findChild<QWidget *>("settingsPanel")->isVisible());
+                now += 60000;
+                QCOMPARE(host.book()->sessionReadingMilliseconds(), qint64(12 * 60000));
+            }
             QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("settingsSystem")));
             auto *features = host.window()->findChild<QPushButton *>("settingsDisabledFeatures");
             QVERIFY(features);
@@ -8069,6 +8095,7 @@ private slots:
                     "Session message must follow Stats visibility without changing reading time or status icons");
             QCOMPARE(clock->geometry(), clockBounds);
             QCOMPARE(battery->geometry(), batteryBounds);
+            now += 2 * 60000;
             // Timer updates and a later menu presentation must keep the same visibility.
             QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
             QVERIFY2(

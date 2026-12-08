@@ -59,6 +59,7 @@ public:
 
     // Revocation abandons native work but keeps local data available to save.
     void releaseNative(bool save = true);
+    void setReadingMenuOpen(bool open);
     void observeReading(bool learnPace = true);
 
     // Once a minute while the reader is visible and awake.
@@ -259,6 +260,7 @@ private:
     bool progressRetry = false;
     int progressRetries = 0;
     ReadingTimer activeReading;
+    bool readingMenuOpen = false;
     bool sleepingReading = false;
     ReadingHistory::UtcClock utc;
     qint64 sleepingAt = 0, sleepingTimeout = 0, sessionBaseline = 0;

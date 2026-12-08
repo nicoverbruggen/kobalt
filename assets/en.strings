@@ -23,7 +23,7 @@
 "bookmarks.custom_errors_title" = "Icons Not Loaded";
 "bookmarks.custom_errors_count" = "Files that could not be loaded: %1";
 "bookmarks.custom_errors_more" = "And %1 more.";
-"bookmarks.custom_errors_limit" = "Some files were not checked. Kobalt loads up to 120 icons and checks up to 256 folder entries.";
+"bookmarks.custom_errors_limit" = "Some files weren't checked. Kobalt loads up to 120 icons and scans up to 256 items in the folder.";
 "bookmarks.pin_limit" = "You can pin up to eight bookmarks in this book. Unpin or remove a pinned bookmark to add another.";
 "bookmarks.icon_map" = "Map";
 "bookmarks.icon_star" = "Star";
@@ -136,7 +136,7 @@
 "kosync.wifi_wake_outcome" = "Other devices stay up to date";
 "kosync.sync_now" = "Sync now";
 "kosync.manual_prompt" = "Would you like to sync progress with KOSync?";
-"kosync.manual_prompt_description" = "This button syncs progress when you choose. Automatic sync is disabled, so Kobalt will not sync on open, close, sleep or wake. Later taps sync immediately.";
+"kosync.manual_prompt_description" = "Syncs your reading progress only when you tap this button. Because automatic sync is off, Kobalt won't sync on open, close, sleep or wake. Future taps will sync immediately.";
 "kosync.show_password" = "Show";
 "kosync.hide_password" = "Hide";
 "kosync.show_password_accessible" = "Show password";
@@ -148,7 +148,7 @@
 "kosync.opening" = "Syncing…";
 "kosync.completed" = "Sync complete";
 "kosync.cancel_sync" = "Cancel sync";
-"kosync.opening_description" = "Kobalt is syncing your progress. Please wait...";
+"kosync.opening_description" = "Kobalt is syncing your progress. Please wait…";
 "kosync.skipped" = "Sync skipped. Your position is saved locally.";
 "kosync.saved_locally" = "Could not sync. Your position is saved locally.";
 "kosync.syncing" = "Syncing progress…";
@@ -168,23 +168,23 @@
 "kosync.timeout_error" = "Sync timed out. Check the server and your Wi-Fi connection, then try again. Your reading position hasn't changed.";
 "kosync.interrupted" = "The sync connection was interrupted. Please try again; your reading position hasn't changed.";
 "kosync.forbidden" = "The server denied access. Check your account permissions and make sure this URL points to a KOSync-compatible endpoint.";
-"kosync.redirect_error" = "The sync server redirected the request. Credentials were not forwarded. Check the configured KOSync URL and path prefix.";
+"kosync.redirect_error" = "The sync server redirected the request, so your credentials weren't sent. Check the server URL and path.";
 "kosync.route_error" = "This server doesn't appear to have a KOSync endpoint at that URL. Double-check the address and path.";
 "kosync.rate_limited" = "The sync server is limiting requests. Wait before trying again.";
 "kosync.server_error" = "The sync server reported an error. Try again later or ask the server administrator to check its logs.";
-"kosync.http_error" = "The sync server returned an unexpected HTTP status. Check the URL and whether the endpoint is a compatible KOSync service.";
-"kosync.response_too_large" = "The server response exceeds the sync size limit. Check the URL and whether the endpoint is a compatible KOSync service.";
+"kosync.http_error" = "The sync server returned an unexpected error. Check the server URL and make sure it points to a KOSync service.";
+"kosync.response_too_large" = "The server's response was too large to read. Check the server URL and make sure it points to a KOSync service.";
 "kosync.reader_timeout" = "Sync couldn't finish while the reader was busy. Try again in a moment; your reading position hasn't changed.";
 "kosync.connecting" = "Connecting to Wi-Fi…";
 "kosync.invalid_response" = "The server didn't return a valid KOSync response. Check the server URL and path, then try again.";
 "kosync.invalid_server" = "Enter a plain http:// or https:// server URL without a username, password or extra query parameters.";
 "kosync.invalid_username" = "Enter a valid KOSync username.";
 "kosync.missing_password" = "Enter your KOSync password.";
-"kosync.native_sync" = "This book uses your device’s built-in sync. KOSync is unavailable for this copy.";
+"kosync.native_sync" = "This book uses your device's built-in sync. KOSync is unavailable for this copy.";
 "kosync.native_sync_title" = "This book is syncing via built-in sync";
 "kosync.kobo_cloud" = "This book is syncing via Kobo Cloud";
-"kosync.native_sync_disabled" = "Since sync is provided via the built-in system, your progress is synced automatically. KOSync is disabled for this book.";
-"kosync.kobo_local_data" = "Your annotations, bookmarks and saved words are only stored on this device, because they are stored in a format that is not compatible with Kobo's database.";
+"kosync.native_sync_disabled" = "Your device's built-in sync already handles this book automatically, so KOSync is disabled for it.";
+"kosync.kobo_local_data" = "Your annotations, bookmarks and saved words are stored only on this device because their format isn't compatible with Kobo's database.";
 "kosync.native_local_data" = "Your annotations, bookmarks and saved words are only stored on this device.";
 "kosync.unavailable" = "Sync is unavailable for this book or account.";
 "kosync.position_error" = "Couldn't jump to the synced position, so you're still on your current page and automatic sync has been turned off.";
@@ -192,7 +192,7 @@
 /* Arguments: %1 percentage read; %2 device name. */
 "kosync.resume_description" = "Another device saved a position at %1 (%2). Choose which position to keep.";
 "kosync.use_remote" = "Use synced position";
-"kosync.kept_local" = "Your position was kept. It will be sent on the next sync.";
+"kosync.kept_local" = "Keeping your current reading position. It will be uploaded on the next sync.";
 "kosync.resumed" = "Resumed at the synced position.";
 
 /* app */
@@ -213,19 +213,19 @@
 "pocketbook.integration_intro" = "How would you like to use Kobalt?";
 "pocketbook.integration_default" = "Keep browsing in the PocketBook Library. EPUBs you open there will open in Kobalt.";
 "pocketbook.standalone" = "Use Standalone Mode";
-"pocketbook.integration_standalone" = "Browse and manage books in Kobalt’s own Library.";
-"pocketbook.change_default" = "To change this later, open Kobalt from PocketBook’s Applications menu.";
-"pocketbook.change_standalone" = "To change this later, open More (⋯) > PocketBook integration in Kobalt’s Library.";
+"pocketbook.integration_standalone" = "Browse and manage books in Kobalt's own Library.";
+"pocketbook.change_default" = "To change this later, open Kobalt from PocketBook's Applications menu.";
+"pocketbook.change_standalone" = "To change this later, open More (⋯) > PocketBook integration in Kobalt's Library.";
 "pocketbook.continue" = "Continue";
 "pocketbook.finish" = "Finish";
 "pocketbook.integration_restore_error" = "PocketBook could not change the default EPUB reader. Standalone Mode is off. Choose a mode to try again.";
-"pocketbook.integration_error" = "Couldn’t update the EPUB readers. Check that the device storage is writable and the EPUB entries in extensions.cfg are valid.";
+"pocketbook.integration_error" = "Couldn't update the EPUB readers. Check that the device storage is writable and the EPUB entries in extensions.cfg are valid.";
 "pocketbook.default_reader" = "Use Kobalt as the default EPUB reader";
 "pocketbook.default_reader_description" = "Open EPUB and EPUB3 books from PocketBook in Kobalt.";
 "pocketbook.default_reader_off_title" = "Restore the previous EPUB readers?";
 "pocketbook.default_reader_off_description" = "PocketBook will use the previous default for each extension. You can still select Kobalt in Open with.";
 "pocketbook.default_reader_off" = "Restore defaults";
-"pocketbook.no_book" = "PocketBook opened Kobalt without a readable EPUB. Select the book again in PocketBook’s Library.";
+"pocketbook.no_book" = "PocketBook opened Kobalt without a readable EPUB. Select the book again in PocketBook's Library.";
 "library.close_search" = "Close search";
 "library.add_folder" = "Add folder";
 "library.more" = "More";
@@ -292,26 +292,26 @@
 "about.update_recovered" = "The new reader could not start. Your previous reader and reading data have been restored.";
 "about.build_number" = "Build %1";
 "about.update_title" = "Kobalt Updater";
-"about.update_download_failed" = "Kobalt couldn’t finish downloading the update. Check your Wi-Fi connection and try again.";
+"about.update_download_failed" = "Kobalt couldn't finish downloading the update. Check your Wi-Fi connection and try again.";
 "about.cancel_update" = "Cancel Update";
 "about.retry_download" = "Retry Download";
 "about.update_prepare" = "Preparing update…";
-"about.update_download" = "Downloading update...";
+"about.update_download" = "Downloading update…";
 "about.update_verify" = "Verifying download…";
-"about.update_unpack" = "Unpacking update...";
+"about.update_unpack" = "Unpacking update…";
 "about.update_backup" = "Backing up reader data…";
 "about.update_install" = "Installing update…";
-"about.update_restart_detail" = "Kobalt is restarting your device. This can take a few seconds, please wait...";
+"about.update_restart_detail" = "Kobalt is restarting your device. This can take a few seconds, please wait…";
 "about.update_close" = "Close";
 "about.update_cancelled" = "Update cancelled. Open your book and try again.";
-"about.manage_updates_button" = "Manage updates...";
+"about.manage_updates_button" = "Manage updates…";
 "about.manage_updates" = "Manage updates";
 "about.automatic_updates" = "Automatically check for updates";
 "about.daily" = "Daily";
 "about.automatic_updates_off_detail" = "Only check when you tap “Check for updates now”.";
 "about.automatic_updates_detail" = "Check once a day when you open a book while Wi-Fi is already on. Kobalt never turns on Wi-Fi for this check.";
 "about.available_title" = "An update for Kobalt is available";
-"about.available_notice" = "Kobalt %1 is available. Updating saves your reading progress and restarts your device.";
+"about.available_notice" = "Kobalt %1 is available. Updating will save your reading progress and restart your device.";
 "about.android_update_offer" = "Kobalt build %1 is available. Download the APK and confirm the update in Android.";
 "about.update_not_now" = "Not Now";
 "about.update_now" = "Update Now";
@@ -327,8 +327,8 @@
 "about.checking_update" = "Checking for updates…";
 "about.installing_update" = "Installing update…";
 "about.update_current" = "No update needed, you are using the latest version!";
-"about.update_wifi_failed" = "Couldn’t connect to Wi-Fi. Connect to a network and check again.";
-"about.update_failed" = "Couldn’t check for updates. Please try again.";
+"about.update_wifi_failed" = "Couldn't connect to Wi-Fi. Connect to a network and check again.";
+"about.update_failed" = "Couldn't check for updates. Please try again.";
 "about.install_update" = "Install %1";
 "about.install_restart" = "Install %1 and restart";
 "about.made_with" = "Made with";
@@ -344,7 +344,7 @@
 "chapter_contents.other_labels" = "Other page labels";
 "chapter_contents.more" = "More navigation options";
 "chapter_contents.go_to_printed_page" = "Go to printed page";
-"chapter_contents.no_printed_pages" = "This book doesn’t include printed page numbers.";
+"chapter_contents.no_printed_pages" = "This book doesn't include printed page numbers.";
 "chapter_contents.view_landmarks" = "View book landmarks";
 "chapter_contents.landmarks" = "Landmarks";
 "chapter_contents.landmark_count" = "Landmarks · %1";
@@ -612,7 +612,7 @@
 "header_footer.uppercase_description" = "Show the text in all caps.";
 "header_footer.slot_options" = "Slot Options";
 "header_footer.align_to_margin" = "Align to margin";
-"header_footer.align_to_margin_description" = "Line up this slot with the book’s text margin.";
+"header_footer.align_to_margin_description" = "Line up this slot with the book's text margin.";
 "header_footer.greyscale" = "Greyscale";
 "header_footer.greyscale_description" = "Lower the contrast of text and icons.";
 "header_footer.progress_bar" = "Progress bar";
@@ -641,7 +641,7 @@
 "header_footer.preset.modified_name" = "%1, modified";
 "header_footer.replace_custom_prompt" = "Replace your custom layout?";
 /* Arguments: %1 */
-"header_footer.replace_custom_detail" = "Customizing %1 replaces the layout saved as Custom.";
+"header_footer.replace_custom_detail" = "Customizing %1 will replace your saved Custom layout.";
 "header_footer.replace_custom" = "Replace";
 "header_footer.slot.top_left" = "Top Left";
 "header_footer.slot.top_center" = "Top Center";
@@ -709,7 +709,7 @@
 "light_panel.system_brightness" = "Follow system brightness";
 "light_panel.system_brightness_description" = "Use system brightness setting. Manual adjustments are remembered for reading.";
 "light_panel.automatic_brightness_description" = "Uses the ambient light sensor. Manual adjustments turn this off.";
-"light_panel.automatic_warmth" = "Follow the device’s warmth schedule";
+"light_panel.automatic_warmth" = "Follow the device's warmth schedule";
 "light_panel.automatic_warmth_description" = "Uses the bedtime set in your device settings. Manual warmth adjustments turn this off.";
 "light_panel.brightness" = "Brightness";
 "light_panel.warmth" = "Warmth";
@@ -753,23 +753,23 @@
 "opening.reopening" = "Reopening your book";
 "opening.may_take_a_while" = "This may take a while";
 "closing.failed" = "Couldn't save your progress";
-"closing.failed_detail" = "Your progress couldn’t be saved, so the book is still open. Please try again. If this keeps happening, back up your data.";
+"closing.failed_detail" = "Your progress couldn't be saved, so the book is still open. Please try again. If this keeps happening, back up your data.";
 "closing.timeout" = "Saving is taking longer than usual";
 "closing.timeout_detail" = "The save may still finish. You can keep reading or try closing the book again.";
 "sleep.reading_time_failed" = "Couldn't save reading time";
 "sleep.reading_time_failed_detail" = "The reading time from before sleep could not be saved. You can retry here without leaving this page.";
-"sleep.reading_time_retry_failed" = "Reading time still couldn’t be saved. You can try again or keep reading.";
+"sleep.reading_time_retry_failed" = "Reading time still couldn't be saved. You can try again or keep reading.";
 "sleep.retry_save" = "Retry save";
 "closing.retry" = "Retry save and close";
 "closing.quit" = "Quit without saving";
 "closing.quit_warning" = "Quitting now may lose unsaved progress or annotations.";
 "closing.close_now" = "Close without waiting";
 "closing.close_now_detail" = "Your place in this book is saved.";
-"closing.close_now_detail_kobo" = "Your place in this book is saved. If you close now, Kobo’s reading time and progress might not be updated.";
-"closing.close_now_detail_tolino" = "Your place in this book is saved. If you close now, the built-in reader’s progress might not be updated.";
+"closing.close_now_detail_kobo" = "Your place in this book is saved. If you close now, Kobo's reading time and progress might not be updated.";
+"closing.close_now_detail_tolino" = "Your place in this book is saved. If you close now, the built-in reader's progress might not be updated.";
 "shutdown.shutting_down" = "Shutting down";
 "shutdown.restarting" = "Restarting";
-"shutdown.saving" = "Saving your progress first...";
+"shutdown.saving" = "Saving your progress first…";
 "closing.sync_title" = "Your device is syncing";
 "closing.sync_title_brand" = "Your %1 is syncing";
 "closing.wait_for_sync" = "Wait for sync to complete";
@@ -781,10 +781,10 @@
 /* reader */
 "reader.align_left" = "Align left";
 "reader.alignment" = "Alignment";
-"reader.applying_appearance_changes" = "Applying appearance changes...";
-"reader.applying_theme" = "Applying theme...";
-"reader.enabling_bold_reading" = "Enabling Bold reading...";
-"reader.disabling_bold_reading" = "Disabling Bold reading...";
+"reader.applying_appearance_changes" = "Applying appearance changes…";
+"reader.applying_theme" = "Applying theme…";
+"reader.enabling_bold_reading" = "Enabling Bold reading…";
+"reader.disabling_bold_reading" = "Disabling Bold reading…";
 "reader.auto_alignment" = "Auto alignment";
 "reader.automatic_rotation" = "Automatic rotation";
 "reader.book_marked_finished" = "Book marked finished";
@@ -821,7 +821,7 @@
 "reader.defaults_selected" = "Defaults selected";
 "reader.duplicate_current_update" = "Duplicate current update";
 "settings.light_gesture_feedback" = "Show frontlight gesture pop-up";
-"settings.light_gesture_feedback_description" = "Shows the level when you pause swiping. Turn this off to adjust the light quietly without a pop-up or an extra screen refresh.";
+"settings.light_gesture_feedback_description" = "Shows the level when you pause swiping. Turn this off to adjust the light without a pop-up or an extra screen refresh.";
 "reader.edge_light" = "Swipe along edges to adjust frontlight";
 "reader.edge_brightness" = "Swipe along the left edge to adjust brightness";
 "reader.edge_brightness_and_warmth" = "Adjust light with edge swipes";
@@ -873,7 +873,7 @@
 "settings.paragraph_gap" = "Spacing";
 "settings.paragraph_indent" = "First-line indent";
 "settings.paragraph_indent_skip_opening" = "Skip indent at chapter and section starts";
-"settings.paragraph_indent_skip_opening_description" = "Includes scene breaks. Results depend on the book file’s structure.";
+"settings.paragraph_indent_skip_opening_description" = "Includes scene breaks. Results depend on the book file's structure.";
 "settings.paragraph_adjustments_value" = "Gap %1 · Indent %2";
 "reader.appearance_preview" = "Preview";
 "reader.text_preview_sample" = "This page has no text to preview. This sample shows how your text settings will look.";
@@ -954,7 +954,7 @@
 "search_panel.searching" = "Searching…";
 
 /* settings */
-"settings.animations_uncertain_description" = "Animations are only potentially working in light mode on this device. Turn this off if they do not work correctly.";
+"settings.animations_uncertain_description" = "Animations may only work in light mode on this device. Turn this off if they don't look right.";
 "settings.animations_description" = "Animations are fully supported on this device in light and dark mode.";
 "settings.unsupported_caption" = "Disabled: unsupported on this device.";
 "settings.unsupported_description" = "Disabled because this option is not supported on this device.";
@@ -973,9 +973,9 @@
 "settings.rendering_hybrid" = "Hybrid";
 "settings.rendering_fast" = "Faster";
 "settings.rendering_accurate" = "More accurate";
-"settings.rendering_hybrid_description" = "Open fast, then prepare the whole book in the background.";
+"settings.rendering_hybrid_description" = "Opens fast, then lays out the rest of the book in the background.";
 "settings.rendering_fast_description" = "Only lays out the current chapter, so book page numbers are estimated.";
-"settings.rendering_accurate_description" = "Lay out the whole book first. Large books open slower.";
+"settings.rendering_accurate_description" = "Lays out the whole book before opening. Large books take longer to open.";
 "settings.display" = "Display";
 "settings.controls" = "Controls";
 "settings.defaults" = "Defaults";
@@ -988,7 +988,7 @@
 "settings.mono_font" = "Monospace typeface";
 "settings.system" = "System";
 "settings.automatic_book_opening" = "Open books automatically in Kobalt";
-"settings.automatic_book_opening_description" = "Use Kobalt for supported books. Also in Manage Kobalt.";
+"settings.automatic_book_opening_description" = "Opens supported books in Kobalt by default. You can also change this in Manage Kobalt.";
 "settings.automatic_book_opening_off_title" = "Open books in the built-in reader by default?";
 "settings.automatic_book_opening_off_description" = "Books from your library will open in the built-in reader. To open a book in Kobalt, long-press it and choose Read with Kobalt.";
 "settings.automatic_book_opening_off" = "Use built-in reader";
@@ -1011,7 +1011,7 @@
 "settings.session_timeout_360" = "6 hours";
 "settings.session_timeout_720" = "12 hours";
 "settings.session_timeout_0" = "Never";
-"settings.session_timeout_never_description" = "A session always continues when the device wakes, even after a longer period of inactivity.";
+"settings.session_timeout_never_description" = "Your current reading session always picks up where it left off when the device wakes, even after a long break.";
 "settings.page_navigation" = "Page navigation";
 "settings.section_navigation_bar" = "Navigate Panel";
 "settings.navigation_bar_buttons" = "Button action";
@@ -1075,7 +1075,7 @@
 "settings.section_feature_visibility" = "Feature Visibility";
 "settings.section_system_integration" = "System Integration";
 "settings.publisher_page_numbers" = "Always display publisher provided page numbers";
-"settings.publisher_page_numbers_description" = "Use the print edition’s page labels when available.";
+"settings.publisher_page_numbers_description" = "Use the print edition's page labels when available.";
 "settings.sideloaded_fonts_first" = "Show sideloaded fonts first";
 "settings.sideloaded_fonts_first_description" = "List your own fonts before recommended fonts in every typeface picker.";
 "settings.section_nitpicks" = "Nitpicks";
@@ -1094,7 +1094,7 @@
 "settings.disable_warmth_swipes" = "Disable warmth swipes";
 "settings.disable_warmth_swipes_description" = "Swiping along the right edge no longer changes warmth.";
 "settings.ignore_inactive_reading_time" = "Ignore inactive reading time";
-"settings.ignore_inactive_reading_time_description" = "Pause Kobalt’s reading timer while the reading menu or Settings is open.";
+"settings.ignore_inactive_reading_time_description" = "Pause Kobalt's reading timer while the reading menu or Settings is open.";
 "settings.immediately_save_highlight" = "Immediately save highlight";
 "settings.immediately_save_highlight_description" = "Lift your finger to save with the last saved color and style.";
 "settings.section_sleep" = "Sleep and Wake";
@@ -1115,7 +1115,7 @@
 "settings.reverse_swipe_direction_hint" = "Applies when page swipes are enabled. Does not change taps or buttons.";
 "settings.navigation_menu_hint" = "Open the menu from the middle of the page or tap the title.";
 "settings.sleep_stock" = "Kobo's built-in sleep screen";
-"settings.sleep_stock_description" = "Uses Kobo’s normal sleep screen.";
+"settings.sleep_stock_description" = "Uses Kobo's normal sleep screen.";
 "settings.sleep_cover" = "Kobalt with book cover";
 "settings.sleep_cover_description" = "Shows the book cover and your selected sleep indicator.";
 "settings.sleep_page" = "Kobalt with reading page";
@@ -1220,7 +1220,7 @@
 /* Arguments: %1 sleep screen name in lowercase */
 "sleep.arrange_hint" = "Tap a dashed area to move the %1.";
 "sleep.arrange_book_only" = "Only for this book";
-"sleep.arrange_book_only_description" = "Other books keep their own position.";
+"sleep.arrange_book_only_description" = "Only applies to this book.";
 "sleep.place_top_left" = "Top left";
 "sleep.place_top_right" = "Top right";
 "sleep.place_bottom_left" = "Bottom left";
@@ -1273,7 +1273,7 @@
 "settings.edge_brightness_description" = "Swipe up or down along the left edge for brightness.";
 
 /* finish */
-"finish.dont_ask_again" = "Don’t ask again for this book";
+"finish.dont_ask_again" = "Don't ask again for this book";
 "finish.prompt" = "Have you finished this book?";
 "finish.still_reading" = "Still reading";
 "finish.mark_finished" = "Mark as finished";
@@ -1284,7 +1284,7 @@
 "sync.before" = "Your device just finished syncing. Last time your progress was synced, you were reading before your current position. Do you want to return to that point?";
 "sync.finished" = "The synced reading state marks this book as finished.";
 "sync.position_unavailable" = "The synced position could not be located. Your reading position has not changed.";
-"sync.same" = "The synced location matches your current reading position. Do you want to use that synced reading state?";
+"sync.same" = "The synced position matches where you are right now. Do you want to apply the synced status anyway?";
 "sync.unlocated" = "A newer synced reading position is available, but its location could not be compared with your current position.";
 
 
@@ -1321,7 +1321,7 @@
 "bookmarks.close" = "Close bookmarks";
 "bookmarks.empty" = "No bookmarks yet";
 "bookmarks.empty_hint" = "Tap the top-right corner of a page to bookmark it.";
-"bookmarks.load_failed" = "Saved bookmarks could not be read. Editing is disabled to keep the saved file intact. Check your saved bookmarks and reopen this book.";
+"bookmarks.load_failed" = "Couldn't read your bookmarks file. Editing is turned off to avoid overwriting it; reopen this book to try again.";
 "bookmarks.save_failed" = "Could not save bookmarks. Your bookmarks have not changed. Check the available storage and try again.";
 "bookmarks.previous" = "Previous bookmarks";
 "bookmarks.next" = "Next bookmarks";
@@ -1400,7 +1400,7 @@
 /* The book's word total below the Stats chart. Arguments: %1 */
 "stats.count_words_in" = "Book stats for";
 "stats.count_words_in_title" = "Book Stats For";
-"stats.scope_hint" = "Choose which pages, words and reading time the Book figures cover. This choice applies to all books.";
+"stats.scope_hint" = "Choose which parts of the book are included in book-wide page, word and reading-time totals. Applies to all books.";
 "stats.scope_main" = "Main text";
 "stats.scope_main_hint" = "From the start to the end marked in Chapters or supplied by the book.";
 "stats.scope_volume" = "Whole volume";
@@ -1440,7 +1440,7 @@
 "activity.close" = "Close Activity";
 /* The alert the first time Activity opens. */
 "activity.welcome_title" = "Welcome to Activity";
-"activity.welcome_description" = "Activity only counts time you spend reading books in Kobalt on this device. Your streaks and totals are based on those sessions. Reading history doesn’t sync between devices.";
+"activity.welcome_description" = "Activity only counts time you spend reading books in Kobalt on this device. Your streaks and totals are based on those sessions. Reading history doesn't sync between devices.";
 "activity.loading" = "Loading reading history…";
 "activity.unavailable" = "Reading history is unavailable right now.";
 "activity.change_not_saved" = "Could not save the change to your reading history.";
@@ -1601,7 +1601,7 @@
 "activity.phrase_current_one" = "Your current streak is one day.";
 /* Arguments: %1 */
 "activity.phrase_current" = "Your current streak is %1 days.";
-"activity.phrase_days_none" = "Each day you read counts here.";
+"activity.phrase_days_none" = "You haven't logged a reading day yet.";
 "activity.phrase_days_one" = "You've read on one day.";
 /* Arguments: %1 */
 "activity.phrase_days" = "You've read on %1 days.";
@@ -1632,8 +1632,8 @@
 "benchmark.no_scenarios" = "No scenarios ran. Check the scenario file and its filter.";
 "benchmark.connect" = "Connect your device to a computer and open %1 to see the results.";
 "recovery.settings" = "Unfortunately, Kobalt couldn't read its settings file, so your settings have been reset to defaults.";
-"recovery.sync_account" = "The sync account could not be used. Sign in again to keep syncing.";
-"recovery.database" = "Kobalt's reading positions, bookmarks and annotations could not be used. Kobalt started again with empty saved data.";
+"recovery.sync_account" = "Kobalt couldn't read your sync account details. Sign in again to resume syncing.";
+"recovery.database" = "Kobalt couldn't read its database of reading positions, bookmarks and annotations, so it started fresh with an empty database.";
 "recovery.backups" = "The original files are in %1.";
 
 "reader.international_supplemental_fonts" = "Supplemental Fonts (International)";
@@ -1732,11 +1732,11 @@
 "native_ui.recovered_assets_message" = "Filesystem damage was detected, or a file was not transferred correctly. Please reinstall Kobalt and try again.\n\nInstalled version: %1";
 
 "native_ui.removing_kobalt" = "Removing Kobalt";
-"native_ui.restarting_device" = "Restarting your device...";
+"native_ui.restarting_device" = "Restarting your device…";
 "native_ui.applying_standalone_mode" = "Applying Standalone Mode";
 "standalone.tab" = "Kobalt";
-"standalone.panel_body" = "Kobalt is installed and currently set to Standalone Mode, which means it’s no longer integrated with your Kobo’s books.";
-"standalone.panel_body_tolino" = "Kobalt is installed and currently set to Standalone Mode, which means it’s no longer integrated with your tolino’s books.";
+"standalone.panel_body" = "Kobalt is installed and currently set to Standalone Mode, which means it's no longer integrated with your Kobo's books.";
+"standalone.panel_body_tolino" = "Kobalt is installed and currently set to Standalone Mode, which means it's no longer integrated with your tolino's books.";
 "standalone.open" = "Open Library";
 
 "reader.lock_portrait" = "Lock portrait";
@@ -1747,7 +1747,7 @@
 "reader.formatting_warning" = "Formatting Warning";
 "reader.formatting_warning_description" = "This page uses unsupported formatting. You can keep reading, but some text or layout may not appear as intended.";
 "reader.memory_limit_warning" = "Memory Limit Warning";
-"reader.memory_limit_warning_description" = "Kobalt cannot load this whole book into memory at once on your device. Your book is fine, but some limitations are in place:\n\n- Chapters load individually to keep reading fast\n- Book page counts are estimates\n\n(This warning will disappear and you will no longer see it for this book in the future.)";
+"reader.memory_limit_warning_description" = "Kobalt can't load this whole book into memory at once on your device. Your book is fine, with a couple of limits:\n\n- Chapters load one at a time to keep page turns fast\n- Book page counts are estimated\n\nYou won't see this warning again for this book.";
 
 "reader.hide_nonlinear_fragments" = "Hide non-linear fragments";
 "settings.inpage_footnotes" = "Footnotes below the text";
@@ -1783,7 +1783,7 @@
 "annotations.more" = "More annotation actions";
 "annotations.export_markdown" = "Export as Markdown…";
 "annotations.export_html" = "Export as HTML…";
-"annotations.export_compression" = "Exports are compressed ZIP files. Unarchive the ZIP to open the Markdown or HTML file.";
+"annotations.export_compression" = "Exports are saved as ZIP files. Unzip the archive to open the Markdown or HTML file.";
 /* Arguments: %1 */
 "annotations.export_format_title" = "Export Annotations as %1";
 "annotations.export_action" = "Export ZIP";
@@ -1792,12 +1792,12 @@
 "annotations.export_replace_title" = "Replace annotation export?";
 "annotations.export_replace_action" = "Replace ZIP";
 /* Arguments: %1, %2 */
-"annotations.export_replace_description" = "A %2 ZIP export already exists for “%1”. Replace it with all current annotations? Unarchive the ZIP to open the %2 file.";
+"annotations.export_replace_description" = "A %2 export already exists for \"%1\". Replace it with your current annotations? Unzip the file to open the %2 export.";
 /* Arguments: %1 */
 "annotations.export_destination" = "Save to %1.";
 "annotations.export_complete" = "Annotations exported.";
 /* Arguments: %1, %2 */
-"annotations.export_description" = "Export all annotations from “%1” as a compressed %2 file? Unarchive the ZIP to open the %2 file.";
+"annotations.export_description" = "Export all annotations from \"%1\" as a %2 ZIP archive? Unzip the file to open the %2 export.";
 "annotations.export_failed" = "Could not export annotations. Check available storage and try again.";
 "annotations.export_filter" = "ZIP archives (*.zip)";
 /* Arguments: %1 */
@@ -1806,7 +1806,7 @@
 "annotations.stop" = "Stop highlighting";
 "annotations.empty" = "No annotations yet";
 "annotations.loading" = "Finding pages…";
-"annotations.load_failed" = "Saved annotations could not be read. Editing is disabled. Reopen this book to try again.";
+"annotations.load_failed" = "Couldn't read your annotations file. Editing is turned off for now; reopen this book to try again.";
 "annotations.empty_hint" = "Use Annotate in the reading menu to save a passage.";
 /* Arguments: %1 */
 "annotations.summary" = "%1 annotations";
@@ -1981,7 +1981,7 @@
 "settings.column_spacing_default" = "1.5× (default)";
 "settings.columns_description" = "Column spacing is measured in multiples of the current text size.";
 "settings.landscape_columns" = "Use two columns in landscape";
-"settings.landscape_columns_description" = "Portrait uses one column. Applies to all books.";
+"settings.landscape_columns_description" = "Portrait mode always uses a single column.";
 "settings.landscape_column_layout" = "Multiple columns in landscape mode";
 "settings.single_column" = "Single column";
 "settings.two_in_landscape" = "Two in landscape";
@@ -2040,7 +2040,7 @@
 "settings.vertical_spacing_scope_all_description" = "Also adjusts normal bottom gaps on nearly full text pages.";
 "settings.vertical_spacing_scope_protection" = "Only widow/orphan gaps";
 "settings.vertical_spacing_scope_protection_short" = "Widow/orphan";
-"settings.vertical_spacing_scope_protection_description" = "Adjust only when widow/orphan protection moves lines that would otherwise fit.";
+"settings.vertical_spacing_scope_protection_description" = "Adjusts only when widow/orphan protection moves lines that would otherwise fit.";
 
 "kosync.last_synced" = "Last synced: %1";
 "kosync.never" = "Never";
@@ -2104,7 +2104,7 @@
 "settings.beautifier_summary" = "Choose a preset or customize how publisher styling is adjusted.";
 "settings.beautifier_description" = "Checked options apply to all books without modifying the original EPUB files.";
 "settings.beautifier_initials" = "Normalize opening letters";
-"settings.beautifier_initials_description" = "Turn text drop caps into ordinary letters.";
+"settings.beautifier_initials_description" = "Turns styled drop caps into ordinary letters.";
 "settings.beautifier_spacing" = "Remove paragraph gaps";
 "settings.beautifier_spacing_description" = "Leaves recognized scene breaks and special passages alone.";
 "settings.beautifier_indent" = "Standardize first-line indents";
@@ -2126,10 +2126,10 @@
 "settings.normalization_chapters" = "Reduce chapter-start spacing";
 "settings.normalization_chapters_description" = "Still leave space above chapter-opening illustrations.";
 "settings.normalization_text_colors" = "Normalize text colors";
-"settings.normalization_text_colors_description" = "Use black text, or white in dark mode. Remove publisher background colors.";
+"settings.normalization_text_colors_description" = "Uses black text (or white in dark mode) and removes publisher background colors.";
 "settings.normalization_light_weights" = "Normalize light font weights";
-"settings.normalization_light_weights_description" = "Use regular weight for light text in any font.";
-"settings.normalization_blank_pages" = "Skip pages of empty space";
+"settings.normalization_light_weights_description" = "Uses regular weight instead of thin or light fonts.";
+"settings.normalization_blank_pages" = "Skip blank pages";
 "settings.normalization_blank_pages_description" = "Omits blank pages from the book's layout.";
 "settings.normalization_body_font_size" = "Normalize body text size";
 "settings.normalization_body_font_size_description" = "Displays the main body text at your chosen font size while scaling headings and notes proportionally. Turn this off if a book's text sizes look wrong.";
@@ -2174,7 +2174,7 @@
 "buttons.volume_description" = "Choose what the volume buttons do while reading.";
 "buttons.invert_landscape" = "Invert page buttons in landscape";
 "buttons.invert_landscape_hint" = "Turn this on if the buttons are reversed when you hold your device sideways.";
-"buttons.navigation_hint" = "Menus, lists and page previews keep their usual button directions.";
+"buttons.navigation_hint" = "Button directions in menus, lists and page previews won't change.";
 "buttons.previous" = "Previous page";
 "buttons.next" = "Next page";
 "buttons.none" = "Do nothing";
@@ -2203,7 +2203,7 @@
 "features.bookmarks_description" = "Hides bookmark controls, ribbons and pinned shortcuts. No bookmarks are removed.";
 "features.kosync" = "KOSync";
 "features.kosync_description" = "Turns off KOSync and hides its controls without signing you out.";
-"features.kosync_native_sync" = "%1’s own sync is unaffected.";
+"features.kosync_native_sync" = "%1's own sync is unaffected.";
 "text_presets.title" = "Text presets";
 "text_presets.gallery_title" = "Text Presets";
 "text_presets.example_kobalt" = "Kobalt";
@@ -2267,8 +2267,8 @@
 
 "search_panel.whole_book_description" = "Searches the whole book for your search term.";
 "search_panel.current_chapter_description" = "Searches the current chapter only, including unread pages.";
-"search_panel.up_to_here_description" = "Searches all previous pages, but nothing after the page that's open.";
-"search_panel.after_here_description" = "Searches all upcoming pages, but nothing from prior pages.";
+"search_panel.up_to_here_description" = "Searches from the start of the book up to your current page.";
+"search_panel.after_here_description" = "Searches from your current page to the end of the book.";
 /* My Words */
 "words.tab" = "Words";
 "words.title" = "My Words";

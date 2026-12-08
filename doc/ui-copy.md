@@ -27,7 +27,7 @@ Agents tend to fall into a few recognizable habits when writing UI copy. Catch a
 
 ## Clarity and vocabulary
 
-- Write toggle descriptions in third-person singular (`Shows…`, `Hides…`, `Ignores…`, `Prevents…`) or plain prose that matches the toggle's title. Do not write an exception as a bare imperative under a removal toggle: under `Reduce chapter-start spacing`, write `Still leaves space above chapter-opening illustrations.` rather than `Keep space above chapter-opening illustrations.`
+- Match the toggle description to its label. An imperative label can take an imperative description. Make exceptions explicit. Under `Reduce chapter-start spacing`, write `Still leave space above chapter-opening illustrations.`
 - Use the reader's vocabulary instead of internal, protocol or DOM terms. Avoid `initial font override`, `automatic fallbacks`, `cleanup refresh`, `path prefix`, `x-auth authentication`, `pagination gaps`, `folder entries` or `a block that holds a whole chapter`.
 - Say `text formatting` or `text settings` rather than `text` when referring to font, size or spacing. `Books keep their text.` sounds like it refers to the words in the book.
 - Verify the exact current label and behavior before naming another setting or option in copy. Never leak an internal config value such as `None` when the interface calls it `Standard` or `Minimal`.

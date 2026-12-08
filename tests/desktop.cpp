@@ -3283,7 +3283,7 @@ void textPresetsTour(Fixture &fixture, const Scene &scene, bool screenshots)
                      QString("Evening"));
         QVERIFY(!fixture.visible("textPresetUpdate"));
         const auto saved = textpresets::load(storage::readJson(fixture.paths.preferences()));
-        QCOMPARE(saved.size(), 5);
+        QCOMPARE(saved.size(), textpresets::examples().size() + 1);
         QCOMPARE(saved.first().name, QString("Evening"));
         QCOMPARE(saved.first().halfPoints, 23);
     }
@@ -20384,7 +20384,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTest::addColumn<QString>("face");
         QTest::addColumn<bool>("duringCount");
         for (int mode : { 0, 1, 2 })
-            for (const auto &preset : textpresets::examples())
+            for (const auto &preset :
+                 textpresets::examples().mid(0, reader::TextPresetSection::cardCount))
                 if (preset.id != "kobalt")
                     QTest::newRow(qPrintable(QString::number(mode) + "-" + preset.id))
                             << mode << preset.id << preset.fontFace << false;
@@ -20626,7 +20627,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             return textpresets::load(storage::readJson(fixture.paths.preferences()));
         };
         QTRY_COMPARE(saved().first().name, QString("Evening"));
-        QCOMPARE(saved().size(), 5);
+        QCOMPARE(saved().size(), textpresets::examples().size() + 1);
         QTRY_VERIFY(grid->isEnabled());
         QVERIFY(save());
         QTRY_VERIFY(fixture.visible("textPresetNameInput"));

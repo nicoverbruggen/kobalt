@@ -122,6 +122,8 @@ QVector<Preset> examples()
         example("classic", "text_presets.example_classic", "NV Garamond", 23, 145, "left", "off",
                 // Garamond's thin strokes read better two steps heavier.
                 2),
+        example("editorial", "text_presets.example_editorial", "Amaron", 22, defaultLineSpacing,
+                "left", "off"),
     };
 }
 

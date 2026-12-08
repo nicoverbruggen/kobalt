@@ -13,9 +13,9 @@ using namespace kobalt::textpresets;
 // Checks text presets: examples, cleanup of damaged lists, matching, density, names and the new-book choice.
 int main()
 {
-    // A profile without a list starts with the four examples; Kobalt is the book default.
+    // A profile without a list starts with the shipped examples; Kobalt is the book default.
     const auto shipped = load({});
-    require(shipped.size() == 4 && shipped[0].id == "kobalt" && shipped[1].id == "bookish"
+    require(shipped.size() == 5 && shipped[0].id == "kobalt" && shipped[1].id == "bookish"
                     && shipped[2].id == "modern" && shipped[3].id == "classic",
             "A new profile did not get the example presets");
     for (const auto &preset : shipped)
@@ -30,6 +30,11 @@ int main()
     require(shipped[0].fontFace == defaultFontFace && shipped[0].halfPoints == 22
                     && shipped[0].lineSpacing == defaultLineSpacing,
             "Kobalt no longer matches the book defaults");
+    auto editorialValues = values(shipped[0]);
+    editorialValues["font_face"] = "Amaron";
+    require(shipped[4].id == "editorial" && shipped[4].name == "Editorial"
+                    && values(shipped[4]) == editorialValues,
+            "Editorial must match Kobalt with Amaron");
     // An empty saved list stays empty: deleting every preset is respected.
     QJsonObject empty;
     store(empty, {});
@@ -193,7 +198,7 @@ int main()
     changedClassic.name = "Evening";
     changedClassic.halfPoints = 30;
     const auto restored = restoreExamples({ mine, changedClassic });
-    require(restored.size() == 5 && restored.mid(1) == shipped && restored[0] == mine,
+    require(restored.mid(1) == shipped && restored[0] == mine,
             "Restoring did not keep the user's presets before the examples");
     // Old lists keep their custom order, ahead of the bundled examples.
     auto newer = mine;

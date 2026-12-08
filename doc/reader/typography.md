@@ -53,7 +53,7 @@ New books start with the text style of the last book read.
 ## Text presets
 
 - A text preset saves the Text panel's choices: font, size, thickness, variable weight, optical size, line spacing, alignment and hyphenation.
-  - It does not save margins or Styling. Kobalt ships four examples: Kobalt, Bookish, Modern and Classic. Kobalt matches the book defaults. Bookish uses NV Ancizar Serif at 11.5 pt, with 140% line spacing and two steps of extra thickness.
+  - It does not save margins or Styling. The built-in presets are Kobalt, Bookish, Modern, Classic and Editorial. Kobalt matches the book defaults. Editorial uses those settings with Amaron. Bookish uses NV Ancizar Serif at 11.5 pt, with 140% line spacing and two steps of extra thickness.
   - Modern is the text of Kobalt in NV Jost. Classic uses NV Garamond at 11.5 pt, with 145% line spacing and two steps of extra thickness. People can rename or delete them.
   - Settings > Defaults > Restore default presets asks first, then brings the examples back as they shipped, after the user's presets, when Settings closes.
   - It keeps the user's own presets; when the list would pass the limit, only the examples that fit return. A profile that already has a saved list keeps it. Kobalt keeps up to eight presets. New presets go first.

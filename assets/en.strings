@@ -2209,6 +2209,7 @@
 "text_presets.example_bookish" = "Bookish";
 "text_presets.example_modern" = "Modern";
 "text_presets.example_classic" = "Classic";
+"text_presets.example_editorial" = "Editorial";
 "text_presets.none" = "None";
 "text_presets.all" = "All";
 "text_presets.show" = "Show text presets";

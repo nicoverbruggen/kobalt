@@ -168,7 +168,7 @@
 "kosync.timeout_error" = "Sync timed out. Check the server and your Wi-Fi connection, then try again. Your reading position hasn't changed.";
 "kosync.interrupted" = "The sync connection was interrupted. Please try again; your reading position hasn't changed.";
 "kosync.forbidden" = "The server denied access. Check your account permissions and make sure this URL points to a KOSync-compatible endpoint.";
-"kosync.redirect_error" = "The sync server redirected the request, so your credentials weren't sent. Check the server URL and path.";
+"kosync.redirect_error" = "The server redirected the request. Kobalt didn't forward your credentials. Check the server URL and path.";
 "kosync.route_error" = "This server doesn't appear to have a KOSync endpoint at that URL. Double-check the address and path.";
 "kosync.rate_limited" = "The sync server is limiting requests. Wait before trying again.";
 "kosync.server_error" = "The sync server reported an error. Try again later or ask the server administrator to check its logs.";
@@ -931,7 +931,7 @@
 "reader.warmth" = "Warmth %1";
 /* Arguments: %1 */
 "reader.weight_value" = "+%1";
-"reader.your_reading_position_stays_the_same_the_defaults_apply_when_you_c" = "Resets the theme, interface fonts, display preferences and this book's text formatting to defaults. Other books and your reading position won't change. Changes take effect when you close Settings.";
+"reader.your_reading_position_stays_the_same_the_defaults_apply_when_you_c" = "Resets the theme, interface fonts, display preferences and this book's text formatting to defaults. Other books keep their saved text settings. Your reading position stays the same. Changes take effect when you close Settings.";
 
 /* reader_controller */
 "reader_controller.native_authorization_is_unavailable" = "Native authorization is unavailable";
@@ -1321,7 +1321,7 @@
 "bookmarks.close" = "Close bookmarks";
 "bookmarks.empty" = "No bookmarks yet";
 "bookmarks.empty_hint" = "Tap the top-right corner of a page to bookmark it.";
-"bookmarks.load_failed" = "Couldn't read your bookmarks file. Editing is turned off to avoid overwriting it; reopen this book to try again.";
+"bookmarks.load_failed" = "Couldn't load your bookmarks. Editing is turned off. Reopen this book to try again.";
 "bookmarks.save_failed" = "Could not save bookmarks. Your bookmarks have not changed. Check the available storage and try again.";
 "bookmarks.previous" = "Previous bookmarks";
 "bookmarks.next" = "Next bookmarks";
@@ -1806,7 +1806,7 @@
 "annotations.stop" = "Stop highlighting";
 "annotations.empty" = "No annotations yet";
 "annotations.loading" = "Finding pages…";
-"annotations.load_failed" = "Couldn't read your annotations file. Editing is turned off for now; reopen this book to try again.";
+"annotations.load_failed" = "Couldn't load your annotations. Editing is turned off. Reopen this book to try again.";
 "annotations.empty_hint" = "Use Annotate in the reading menu to save a passage.";
 /* Arguments: %1 */
 "annotations.summary" = "%1 annotations";
@@ -2268,7 +2268,7 @@
 "search_panel.whole_book_description" = "Searches the whole book for your search term.";
 "search_panel.current_chapter_description" = "Searches the current chapter only, including unread pages.";
 "search_panel.up_to_here_description" = "Searches from the start of the book up to your current page.";
-"search_panel.after_here_description" = "Searches from your current page to the end of the book.";
+"search_panel.after_here_description" = "Searches from the next page to the end of the book.";
 /* My Words */
 "words.tab" = "Words";
 "words.title" = "My Words";

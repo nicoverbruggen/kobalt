@@ -1,0 +1,76 @@
+#pragma once
+
+#include "support/strings.h"
+#include "ui/controls/options.h"
+#include "ui/dialogs/choice_sheet.h"
+#include "ui/dialogs/modals.h"
+#include "ui/style/metrics.h"
+#include "ui/style/styles.h"
+
+namespace kobalt::pocketbook {
+class Integration final : public ui::ModalOverlay
+{
+public:
+    Integration(QWidget *parent, const QWidget *library, bool automatic, bool standalone)
+        : ModalOverlay(parent)
+    {
+        setObjectName("pocketbookIntegrationPopup");
+        setProperty("reader_dark", ui::darkTheme(library));
+        setProperty("kobalt_palette", ui::interfacePalette(library));
+        setProperty(ui::softerDividersProperty, ui::softerDividers(library));
+        setPalette(library->palette());
+        setDimmed(true);
+        auto *panel = card();
+        ui::readerStyle(panel, ui::styles::reader() + ui::styles::popup());
+        auto heading = panel->heading(strings::get("pocketbook.integration"),
+                                      strings::get("pocketbook.integration_intro"));
+        hint = heading.description;
+        choices = new ui::RadioList(panel);
+        choices->setUniformRows(false);
+        choices->setMinimumRowHeight(ui::metrics::chrome::listActionHeight);
+        choices->add("pocketbookDefaultReader", strings::get("pocketbook.default_reader"),
+                     strings::get("pocketbook.integration_default"));
+        standaloneChoice =
+                choices->add("pocketbookStandalone", strings::get("pocketbook.standalone"),
+                             strings::get("pocketbook.integration_standalone"));
+        for (auto *option : choices->options()) {
+            auto look = option->presentation();
+            look.wrapLabel = true;
+            option->setPresentation(look);
+            option->setFocusPolicy(Qt::StrongFocus);
+        }
+        const int initialChoice = standalone ? 1 : automatic ? 0 : -1;
+        choices->setCurrent(initialChoice);
+        panel->rows()->addWidget(choices);
+        auto *cancel = ui::makeModalButton(
+                panel, { strings::get("common.cancel"), "pocketbookCancel" }, false);
+        apply = ui::makeModalButton(
+                panel, { strings::get("pocketbook.continue"), "pocketbookApply" }, true);
+        panel->adaptiveActions({ cancel, apply });
+        choices->chosen = [this](int index) {
+            apply->setText(strings::get(index == 0 ? "pocketbook.finish"
+                                                   : "pocketbook.continue"));
+            apply->setEnabled(index >= 0);
+            ui::fitChoiceSheet(this, choices);
+        };
+        connect(cancel, &QPushButton::clicked, this, [this] {
+            if (dismissed)
+                dismissed();
+        });
+        choices->chosen(initialChoice);
+    }
+
+    void showWriteError(const char *key)
+    {
+        hint->setText(strings::get(key));
+        ui::fitChoiceSheet(this, choices);
+    }
+
+    ui::DescribedOption *standaloneChoice;
+    QPushButton *apply;
+
+private:
+    ui::RadioList *choices;
+    QLabel *hint;
+};
+} // namespace kobalt::pocketbook

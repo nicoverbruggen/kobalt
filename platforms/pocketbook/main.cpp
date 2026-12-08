@@ -2,6 +2,8 @@
 #include "tap_trace.h"
 #include <time.h>
 #include "home_progress.h"
+#include "integration.h"
+#include "associations.h"
 #include "network.h"
 #include "positions.h"
 #include "sleep_art.h"
@@ -174,7 +176,7 @@ public:
         auto host = services(paths.directory);
         start = new standalone::StartScreen(host.presentation, store, {}, this, bookFolder,
                                             QGraphicsItem::NoCache);
-        start->setLibraryExitAction([this] { close(); }, [this] { saveMode(false); });
+        start->setLibraryExitAction([this] { close(); }, [this] { showIntegration(true); });
         start->setKeyboardFactory(host.keyboard);
         start->applyLibraryTheme(controller.preferences(), controller.fontSources(),
                                  host.colorSchemes);
@@ -300,7 +302,7 @@ public:
             if (controller.preferences().value("pocketbook_standalone_mode").toBool())
                 showStandalone();
             else
-                showNotice();
+                showIntegration(false);
         }
     }
 
@@ -620,23 +622,23 @@ private:
         }
     }
 
-    void showNotice()
+    void showIntegration(bool standalone)
     {
-        if (!modeNotice) {
-            modeNotice = new ui::ChoiceModal(
-                    this,
-                    { strings::get("pocketbook.open_from_library"), QStringLiteral("Kobalt"), {} },
-                    { strings::get("reader.exit"), "pocketbookExit" },
-                    { strings::get("pocketbook.enable_standalone"), "pocketbookEnableStandalone" });
-            ui::readerStyle(modeNotice->card(), ui::styles::reader() + ui::styles::popup());
-            connect(modeNotice->secondaryButton(), &QPushButton::clicked, this,
-                    [this] { close(); });
-            connect(modeNotice->primaryButton(), &QPushButton::clicked, this,
-                    [this] { saveMode(true); });
-            modeNotice->dismissed = [this] { close(); };
-            addWidget(modeNotice);
-        }
-        setCurrentWidget(modeNotice);
+        if (modeNotice)
+            modeNotice->deleteLater();
+        auto *notice = new Integration(this, start, defaultForEpub(userExtensions), standalone);
+        modeNotice = notice;
+        notice->dismissed = [this, standalone] {
+            if (standalone)
+                setCurrentWidget(start);
+            else
+                close();
+        };
+        connect(notice->apply, &QPushButton::clicked, this, [this, notice, standalone] {
+            saveIntegration(standalone, notice->standaloneChoice->isChecked());
+        });
+        addWidget(notice);
+        setCurrentWidget(notice);
     }
 
     void showStandalone()
@@ -654,26 +656,45 @@ private:
             store.scan();
     }
 
-    void saveMode(bool on)
+    void saveIntegration(bool wasStandalone, bool useStandalone)
     {
         setEnabled(false);
+        auto result = std::make_shared<IntegrationResult>(IntegrationResult::PreferencesError);
         modeWrites.post(
-                [path = preferencesPath, on] {
-                    return storage::updatePreferences(
-                            path, {}, { { QStringLiteral("pocketbook_standalone_mode"), on } });
+                [path = preferencesPath, wasStandalone, useStandalone, result] {
+                    const auto saveMode = [&path](bool on) {
+                        return storage::updatePreferences(
+                                path, {}, { { QStringLiteral("pocketbook_standalone_mode"), on } });
+                    };
+                    *result = selectIntegration(wasStandalone, useStandalone, saveMode,
+                                                userExtensions, associationRecord());
+                    return *result == IntegrationResult::Saved;
                 },
-                [this, on](bool saved) {
+                [this, wasStandalone, useStandalone, result](bool saved) {
                     qt::invoke(
                             this,
-                            [this, on, saved] {
+                            [this, wasStandalone, useStandalone, status = *result, saved] {
                                 setEnabled(true);
-                                if (!saved)
-                                    showError(strings::get(
-                                            "reader.settings_write_error_description"));
-                                else if (on)
+                                if (external)
+                                    return;
+                                if (!saved) {
+                                    if (status == IntegrationResult::RestoreError) {
+                                        showIntegration(false);
+                                        modeNotice->showWriteError(
+                                                "pocketbook.integration_restore_error");
+                                    } else {
+                                        modeNotice->showWriteError(
+                                                status == IntegrationResult::AssociationError
+                                                        ? "pocketbook.integration_error"
+                                                        : "reader.settings_write_error_description");
+                                    }
+                                } else if (!useStandalone) {
+                                    close();
+                                } else if (wasStandalone) {
+                                    setCurrentWidget(start);
+                                } else {
                                     showStandalone();
-                                else
-                                    showNotice();
+                                }
                             },
                             Qt::QueuedConnection);
                 });
@@ -690,7 +711,7 @@ private:
     bool layoutRepairPending = false;
     QTimer interactionTimer;
     storage::RecordWriter artworkWrites;
-    ui::ChoiceModal *modeNotice = nullptr;
+    Integration *modeNotice = nullptr;
     storage::RecordWriter modeWrites;
     storage::RecordWriter homeWrites{ storage::RecordWriter::Delivery::All };
     std::shared_ptr<HomeProgress> homeProgress;

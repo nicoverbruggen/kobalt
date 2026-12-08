@@ -77,6 +77,7 @@
 #include "support/literary_book.h"
 #include "support/epub_fixture.h"
 #include "support/screenshot_gallery.h"
+#include "platforms/pocketbook/integration.h"
 #include "support/screenshot_runner.h"
 #include "support/percentage_text.h"
 #include "engine/blaze/adapter/engine_document.h"
@@ -27259,6 +27260,65 @@ private slots:
         QVERIFY(capture(fixture,
                         screenshotDevice(preset) + '-' + screenshotTheme(dark)
                                 + "-library-license"));
+    }
+
+    void pocketbookIntegration_data() { screenshotVariants(); }
+
+    void pocketbookIntegration()
+    {
+        QFETCH(int, preset);
+        QFETCH(bool, dark);
+        Fixture fixture(dark);
+        QVERIFY(fixture.prepared);
+        selectPreview(fixture, preset);
+        auto *start = fixture.window.findChild<standalone::StartScreen *>();
+        QVERIFY(start);
+        start->showLibrary();
+        auto *view = start->library();
+        QTRY_VERIFY(view->isVisible() && view->size() == librarySize(preset));
+        const auto name = screenshotVariant(preset, dark) + "-pocketbook-";
+        library::Index index;
+        library::LibraryView pocketbookLibrary(index, {}, view, "/mnt/ext1/books");
+        pocketbookLibrary.setDark(dark);
+        pocketbookLibrary.setGeometry(view->rect());
+        pocketbookLibrary.exitApp = [] { };
+        pocketbookLibrary.show();
+        QWidget page(view);
+        page.setGeometry(view->rect());
+        page.setAutoFillBackground(true);
+        QPointer<pocketbook::Integration> notice;
+        pocketbookLibrary.openPocketBookIntegration = [&] {
+            page.show();
+            page.raise();
+            notice = new pocketbook::Integration(&page, &pocketbookLibrary, true, true);
+            notice->show();
+        };
+        pocketbookLibrary.findChild<QPushButton *>("libraryMore")->click();
+        auto *entry = pocketbookLibrary.findChild<QPushButton *>("libraryPocketBookIntegration");
+        QVERIFY(entry && entry->isVisible());
+        QVERIFY(capture(fixture, name + "menu"));
+        entry->click();
+        QTRY_VERIFY(notice && notice->isVisible());
+        QVERIFY(notice->standaloneChoice->isChecked() && notice->apply->isEnabled());
+        QVERIFY(capture(fixture, name + "integration"));
+        delete notice;
+        pocketbook::Integration firstLaunch(&page, &pocketbookLibrary, false, false);
+        firstLaunch.show();
+        auto *defaultReader = firstLaunch.findChild<QCheckBox *>("pocketbookDefaultReader");
+        QVERIFY(defaultReader && !defaultReader->isChecked()
+                && !firstLaunch.standaloneChoice->isChecked());
+        QVERIFY(!firstLaunch.apply->isEnabled());
+        QVERIFY(capture(fixture, name + "setup"));
+        defaultReader->click();
+        QVERIFY(defaultReader->isChecked() && firstLaunch.apply->isEnabled());
+        QCOMPARE(firstLaunch.apply->text(), strings::get("pocketbook.finish"));
+        QVERIFY(capture(fixture, name + "default-reader"));
+        firstLaunch.standaloneChoice->click();
+        QVERIFY(!defaultReader->isChecked() && firstLaunch.standaloneChoice->isChecked());
+        QCOMPARE(firstLaunch.apply->text(), strings::get("pocketbook.continue"));
+        pocketbook::Integration configured(&page, &pocketbookLibrary, true, false);
+        QVERIFY(configured.findChild<QCheckBox *>("pocketbookDefaultReader")->isChecked());
+        QVERIFY(!configured.standaloneChoice->isChecked() && configured.apply->isEnabled());
     }
 
     void library_data() { screenshotVariants(); }

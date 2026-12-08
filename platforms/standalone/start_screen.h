@@ -64,7 +64,7 @@ public:
     // saves them off the GUI thread. An empty check hides the update controls.
     void setUpdates(CheckForUpdate check);
     void setLibraryExitAction(std::function<void()> action,
-                              std::function<void()> disableStandalone = {});
+                              std::function<void()> openIntegration = {});
     // Follows the reader's dark mode and any color scheme supported by the host.
     void applyLibraryTheme(const QJsonObject &preferences, const FontSources &sources,
                            bool colorSchemes = false);
@@ -119,7 +119,7 @@ private:
     const QString fixedBookFolder;
     const QGraphicsItem::CacheMode proxyCache;
     KeyboardFactory keyboard;
-    std::function<void()> libraryExitAction, disableStandaloneMode;
+    std::function<void()> libraryExitAction, openPocketBookIntegration;
     CheckForUpdate updateCheck;
     UpdateChannelPreference updatePreference;
     std::unique_ptr<storage::RecordWriter> preferenceWrites;

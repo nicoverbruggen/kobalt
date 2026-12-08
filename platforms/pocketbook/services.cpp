@@ -69,35 +69,35 @@ QString userDictionaries(const QString &profile)
     return QDir::cleanPath(QDir(profile).absoluteFilePath("../dictionaries"));
 }
 
+static void configureBookOpening(ReaderHostServices &host)
+{
+    const QString record = associationRecord();
+    host.showNativeReaderOptions = true;
+    auto current = std::make_shared<bool>(defaultForEpub(userExtensions));
+    host.automaticBookOpening = [current] { return *current; };
+    host.setAutomaticBookOpening = [current, record](bool enabled, std::function<void(bool)> done) {
+        static storage::RecordWriter writer(storage::RecordWriter::Delivery::All);
+        writer.post(
+                [record, enabled] { return setDefaultForEpub(userExtensions, record, enabled); },
+                [current, enabled, done = std::move(done)](bool saved) {
+                    qt::invoke(
+                            qApp,
+                            [current, enabled, saved, done] {
+                                if (saved)
+                                    *current = enabled;
+                                done(saved);
+                            },
+                            Qt::QueuedConnection);
+                });
+    };
+}
+
 ReaderHostServices services(const QString &profile)
 {
     ReaderHostServices host;
     host.deviceName = QString::fromUtf8(GetDeviceModel());
     host.brand = ReaderBrand::PocketBook;
-    const QString record =
-            QStringLiteral("/mnt/ext1/applications/kobalt/installation/associations.json");
-    const QString extensions = QStringLiteral("/mnt/ext1/system/config/extensions.cfg");
-    host.showNativeReaderOptions = QFileInfo::exists(record);
-    if (host.showNativeReaderOptions) {
-        auto current = std::make_shared<bool>(defaultForEpub(extensions));
-        host.automaticBookOpening = [current] { return *current; };
-        host.setAutomaticBookOpening = [current, extensions,
-                                        record](bool enabled, std::function<void(bool)> done) {
-            static storage::RecordWriter writer(storage::RecordWriter::Delivery::All);
-            writer.post([extensions, record,
-                         enabled] { return setDefaultForEpub(extensions, record, enabled); },
-                        [current, enabled, done = std::move(done)](bool saved) {
-                            qt::invoke(
-                                    qApp,
-                                    [current, enabled, saved, done] {
-                                        if (saved)
-                                            *current = enabled;
-                                        done(saved);
-                                    },
-                                    Qt::QueuedConnection);
-                        });
-        };
-    }
+    configureBookOpening(host);
     host.syncNetwork = network;
     host.kosyncSleepWake = true;
     host.kosyncWifiControl = true;

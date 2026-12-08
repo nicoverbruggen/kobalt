@@ -10,6 +10,7 @@
 #  include "library/library_index.h"
 #endif
 #include "support/qt_compat.h"
+#include "support/diagnostics.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -120,6 +121,75 @@ QVariant rawValue(const QString &directory, const QString &sql)
     return result;
 }
 
+void profileIntegrityChecks(const QString &logs)
+{
+    QTemporaryDir root;
+    require(root.isValid(), "Temporary profile for integrity checks");
+    const storage::Paths paths{ root.path() };
+    int scans = 0;
+    const bool writes = setDiagnosticFileWrites(false);
+    initializeDiagnostics(logs, false);
+    setDiagnosticObserver([&](const QJsonObject &event) {
+        if (event.value("event").toString() == QStringLiteral("profile-integrity-check"))
+            ++scans;
+    });
+    const auto open = [&] {
+        return storage::profileTransaction(paths.directory, [](QSqlDatabase &) { return true; });
+    };
+    require(open() && scans == 1, "First profile open must check integrity");
+    storage::closeProfileAfterBook();
+    require(open() && scans == 1, "Ordinary book switch must reuse the integrity check");
+    storage::closeProfileAfterBook();
+    storage::closeProfile(true);
+    storage::reopenProfile();
+    require(open() && scans == 2, "USB handoff while closed must invalidate the check");
+    storage::closeProfileAfterBook();
+    const QString previous = paths.database() + ".old";
+    require(QFile::rename(paths.database(), previous) && QFile::copy(previous, paths.database()),
+            "Replace the closed profile");
+    require(open() && scans == 3, "A replacement at the same path must be checked");
+
+    require(storage::profileTransaction(paths.directory,
+                                        [](QSqlDatabase &db) {
+                                            QSqlQuery query(db);
+                                            return query.exec("DROP TABLE saved_words")
+                                                    && query.exec("PRAGMA user_version=3");
+                                        }),
+            "Prepare a version 3 profile");
+    storage::closeProfileAfterBook();
+    require(open() && scans == 5, "Migration must scan before and after the schema change");
+    storage::closeProfileAfterBook();
+    require(open() && scans == 5, "A clean close after migration can reuse the new check");
+    require(!storage::profileTransaction(paths.directory, [](QSqlDatabase &) { return false; }),
+            "Fail a profile operation");
+    storage::closeProfileAfterBook();
+    require(open() && scans == 6, "A failed operation must invalidate the saved check");
+    storage::closeProfileAfterBook();
+    storage::closeProfile();
+    require(open() && scans == 7, "Releasing profile ownership must invalidate a book close");
+
+    storage::closeProfile(true);
+    {
+        const auto host = QStringLiteral("usb-host");
+        {
+            auto db = QSqlDatabase::addDatabase("QSQLITE", host);
+            db.setDatabaseName(paths.database());
+            require(db.open(), "Open the exported test database");
+            QSqlQuery query(db);
+            require(query.exec("PRAGMA foreign_keys=OFF")
+                            && query.exec("INSERT INTO lists VALUES('absent',1,1,1,'',0,0)"),
+                    "Introduce a foreign key violation over USB");
+        }
+        QSqlDatabase::removeDatabase(host);
+    }
+    storage::reopenProfile();
+    require(storage::inspectProfileDatabase(paths.directory) == storage::ProfileDatabaseState::Corrupt
+                    && scans == 8, "Detect invalid references after USB export");
+    storage::closeProfile();
+    setDiagnosticObserver({});
+    setDiagnosticFileWrites(writes);
+}
+
 } // namespace
 
 // Checks the SQLite profile: batched commits and rollback, JSON and beta 3 import, schema checks, backups of unusable files and the catalogue.
@@ -148,6 +218,7 @@ int main(int argc, char **argv)
                 "First database use after USB disconnect failed");
         storage::closeProfile();
     }
+    profileIntegrityChecks(root.path());
     {
         QTemporaryDir batchRoot;
         const storage::Paths batch{ batchRoot.path() };

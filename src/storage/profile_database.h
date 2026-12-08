@@ -33,6 +33,8 @@ QString boundedText(QString text, int limit);
 // the device powers off. An unused profile can be blocked before its first
 // database operation without starting the writer thread.
 void closeProfile(bool keepClosed = false);
+// Use only while retaining profile ownership across a book switch.
+void closeProfileAfterBook();
 // Queues the same close and block on the writer, after the writes already
 // waiting there, without waiting for it. `closed` runs on the writer thread.
 // The caller decides how long to wait, for example at power-off.

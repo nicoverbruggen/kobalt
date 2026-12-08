@@ -22,6 +22,7 @@
 #include <chrono>
 #include <cstdio>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
 
@@ -145,6 +146,11 @@ void validateSchema(QSqlDatabase &db, int version)
                       && primary.values() == QString::fromLatin1(table.primary).split(','),
               "invalid-database");
     }
+}
+
+void checkIntegrity(QSqlDatabase &db)
+{
+    diagnostic("profile-integrity-check", {}, false);
     check(scalar(db, "PRAGMA quick_check(1)").toString() == QStringLiteral("ok"),
           "invalid-database");
     QSqlQuery references(db);
@@ -277,6 +283,22 @@ qint64 monotonicMilliseconds()
             .count();
 }
 
+// Keep only metadata while the profile is closed. USB export invalidates the
+// check even when the host preserves the file's timestamps.
+QVector<qint64> fileStamp(const QString &path)
+{
+    struct stat info{};
+    if (::stat(QFile::encodeName(path).constData(), &info) != 0 || !S_ISREG(info.st_mode))
+        return {};
+#if defined(__APPLE__)
+    const auto modified = info.st_mtimespec, changed = info.st_ctimespec;
+#else
+    const auto modified = info.st_mtim, changed = info.st_ctim;
+#endif
+    return { qint64(info.st_dev), qint64(info.st_ino), qint64(info.st_size), modified.tv_sec,
+             modified.tv_nsec,    changed.tv_sec,      changed.tv_nsec };
+}
+
 // The writer thread keeps one connection to one profile database open and
 // lends it to each operation. Nothing else opens the file while it is open.
 //
@@ -304,7 +326,8 @@ public:
         check(!profileBlocked, "storage-unavailable");
         if (db.isOpen() && path == path_)
             return db;
-        close();
+        if (db.isOpen())
+            close();
         open(root, path);
         return db;
     }
@@ -349,6 +372,7 @@ public:
             profileUnsynced = false;
             profileCheckpointFailed = -1;
         } else {
+            forgetIntegrityCheck();
             profileCheckpointFailed = monotonicMilliseconds();
         }
         diagnostic("profile-checkpoint",
@@ -359,8 +383,12 @@ public:
         return done;
     }
 
-    void close()
+    void forgetIntegrityCheck() { checkedPath.clear(); }
+
+    void close(bool bookSwitch = false)
     {
+        if (!bookSwitch)
+            forgetIntegrityCheck();
         if (!db.isOpen()) {
             release();
             return;
@@ -376,6 +404,10 @@ public:
             q.finish();
             journal = journal && folded;
         }
+        if (journal && !checkedPath.isEmpty())
+            closedStamp = fileStamp(path_);
+        else
+            forgetIntegrityCheck();
         db.close();
         release();
         // A close that leaves the log is kept in the durable log: the file then
@@ -406,6 +438,9 @@ private:
     {
         QElapsedTimer timer;
         timer.start();
+        const bool reuseCheck = std::exchange(checkedPath, QString()) == path
+                && !closedStamp.isEmpty()
+                && !QFileInfo::exists(path + "-wal") && !QFileInfo::exists(path + "-journal");
         const auto directory = QFileInfo(path).absolutePath();
         check(!root.isEmpty() && QDir().mkpath(directory), "create-directory");
         QLockFile initialization(directory + "/.kobalt-db-init.lock");
@@ -465,16 +500,20 @@ private:
                 check(lockedVersion >= 2 && lockedVersion <= schemaVersion,
                       "unsupported-database-version");
                 validateSchema(db, lockedVersion);
+                checkIntegrity(db);
                 if (lockedVersion < schemaVersion) {
                     if (lockedVersion < 3)
                         sessionSchema(db);
                     wordSchema(db);
                     run(db, QString("PRAGMA user_version=%1").arg(schemaVersion));
                     validateSchema(db, schemaVersion);
+                    checkIntegrity(db);
                 }
                 check(db.commit(), "database-commit");
             } else {
                 validateSchema(db, version);
+                if (!reuseCheck || fileStamp(path) != closedStamp)
+                    checkIntegrity(db);
             }
             // Validate and, if needed, migrate before changing journal mode.
             // A rejected file keeps its content; only a log left by a crash
@@ -508,7 +547,7 @@ private:
             release();
             throw;
         }
-        path_ = path;
+        checkedPath = path_ = path;
         profileUnsynced = false;
         // Mac and Android leave through Qt, and so does Nickel when it quits;
         // close the file cleanly then. Qt sends aboutToQuit after the event
@@ -528,7 +567,8 @@ private:
     }
 
     QSqlDatabase db;
-    QString name, path_, synchronous;
+    QString name, path_, synchronous, checkedPath;
+    QVector<qint64> closedStamp;
     bool wal = false;
 };
 
@@ -595,6 +635,7 @@ bool guarded(QString *error, const std::function<void()> &operation)
                 error->clear();
             ok = true;
         } catch (const Failure &failure) {
+            Profile::instance().forgetIntegrityCheck();
             if (error)
                 *error = failure.code;
         }
@@ -659,6 +700,12 @@ void closeProfile(bool keepClosed)
             blockIfRequested();
         });
     }
+}
+
+void closeProfileAfterBook()
+{
+    if (drainWriterThread())
+        runOnWriterThread([] { Profile::instance().close(true); });
 }
 
 void closeProfileLater(std::function<void()> closed)

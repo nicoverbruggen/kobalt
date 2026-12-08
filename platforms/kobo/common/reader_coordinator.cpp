@@ -1582,7 +1582,10 @@ void ReaderCoordinator::showReader()
                 // while Nickel shows Home.
                 QElapsedTimer profile;
                 profile.start();
-                kobalt::storage::closeProfile();
+                if (historyProfile)
+                    kobalt::storage::closeProfileAfterBook();
+                else
+                    kobalt::storage::closeProfile();
                 auto timing = closing;
                 timing.add("profile", profile);
                 kobalt::reportBookClose(timing);

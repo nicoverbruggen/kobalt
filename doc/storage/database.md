@@ -43,7 +43,8 @@
 ### Opening
 
 - The connection takes an exclusive lock before its first read and holds it until it closes.
-- Before its first change to the file, opening checks ownership, version, encoding, page size and every table's columns, order, types and primary keys. It also runs SQLite's `quick_check` and `foreign_key_check`.
+- Before its first change to the file, opening checks ownership, version, encoding, page size and every table's columns, order, types and primary keys.
+- The first open in a process runs SQLite's `quick_check` and `foreign_key_check`. Kobo can reuse this result after a clean book close while Kobalt retains profile ownership. A change to the file identity, size or timestamps, or a remaining recovery journal, requires a new scan. Releasing ownership also clears the result. USB export clears the result. A failed profile operation or checkpoint also clears it. Schema migrations run both scans before and after the change.
 - A rejected file keeps its content. Only a log left by a crash is folded into it.
 - Opening refuses a read-only file.
 - The connection requests a 2 MiB page cache and turns off memory mapping. This is not a limit on process memory.

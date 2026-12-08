@@ -59,6 +59,17 @@ struct Settings
     bool checkAtStart = true;
 };
 
+// One Store save. Book changes and removals are keyed by source.
+struct CatalogueChanges
+{
+    QMap<QString, Book> books;
+    QStringList removedBooks;
+    QVector<Folder> folders;
+    Settings settings;
+    bool foldersChanged = false, settingsChanged = false;
+    bool saveDatabase(const QString &directory) const;
+};
+
 class Index
 {
 public:
@@ -75,7 +86,7 @@ public:
     // Adds or relabels a folder. Returns false when it was already present.
     bool addFolder(const Folder &folder);
     // Removes the folder and its books. Returns their cover file names.
-    QStringList removeFolder(const QString &key);
+    QStringList removeFolder(const QString &key, QStringList *removedBooks = nullptr);
     // Removes one book. Returns its cover file name, if any.
     QString removeBook(const QString &key);
     int visibleCount() const;

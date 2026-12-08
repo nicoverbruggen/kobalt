@@ -563,6 +563,8 @@ int main(int argc, char **argv)
         store.save();
         require(QFile::exists(path), "Removing one book deleted another book's cover");
         store.removeBook("two");
+        // Deliver the acknowledgement for the first retirement after the second one.
+        QCoreApplication::sendPostedEvents(&store, QEvent::MetaCall);
         store.save();
         require(!QFile::exists(path), "The final book left its shared cover behind");
     }
@@ -670,10 +672,62 @@ int main(int argc, char **argv)
                         && saved.folders[2].label.isEmpty() && saved.books[entry.key].percent == 35,
                 "Library save lost folder order, labels or book progress");
     }
+    {
+        const auto directory = root.filePath("incremental-library");
+        Index seed;
+        require(seed.loadDatabase(directory), "Could not open incremental Library fixture");
+        for (const auto &key : { "first", "last", "unrelated" })
+            seed.books.insert(key, book(key, key, "", 1));
+        require(seed.saveDatabase(directory), "Could not seed incremental Library fixture");
+        Store store(directory, std::make_shared<LocalSource>());
+        // Change an unrelated row after the library loads. A snapshot save would revert it.
+        require(kobalt::storage::profileTransaction(
+                        directory,
+                        [](QSqlDatabase &db) {
+                            QSqlQuery query(db);
+                            return query.exec(
+                                           "UPDATE library_books SET title='New title' WHERE key='unrelated'")
+                                    && query.exec(
+                                            "CREATE TEMP TRIGGER reject_progress BEFORE INSERT ON library_books "
+                                            "WHEN NEW.key='last' BEGIN SELECT RAISE(ABORT,'progress'); END");
+                        }),
+                "Could not prepare incremental save failure");
+        store.removeBook("first");
+        store.setOpened("last");
+        store.setProgress("last", 42, false);
+        store.save();
+        Index saved;
+        require(saved.loadDatabase(directory) && saved.books.contains("first")
+                        && saved.books.value("last").opened == 0,
+                "A failed incremental save committed part of the batch");
+        require(kobalt::storage::profileTransaction(directory,
+                                                    [](QSqlDatabase &db) {
+                                                        return QSqlQuery(db).exec(
+                                                                "DROP TRIGGER reject_progress");
+                                                    }),
+                "Could not clear incremental save failure");
+        store.save();
+        require(saved.loadDatabase(directory) && !saved.books.contains("first")
+                        && saved.books.value("last").opened > 0
+                        && saved.books.value("last").percent == 42
+                        && saved.books.value("unrelated").title == "New title",
+                "Retry lost an incremental Library edit or rewrote an unrelated book");
+    }
     // A slow profile writer must not hold up input when the Library save timer fires.
     {
         const auto folder = root.filePath("background-save");
+        Index seed;
+        require(seed.loadDatabase(folder), "Could not open queued Library fixture");
+        for (const auto &key : { "first", "last", "removed" }) {
+            auto entry = book(key, key, "", 1);
+            entry.cover = "shared.png";
+            seed.books.insert(key, entry);
+        }
+        require(seed.saveDatabase(folder), "Could not seed queued Library fixture");
         Store store(folder, std::make_shared<LocalSource>());
+        store.removeBook("removed");
+        store.save();
+        QCoreApplication::sendPostedEvents(&store, QEvent::MetaCall);
         QSemaphore started, release;
         kobalt::storage::RecordWriter blocker;
         const bool queued = blocker.tryPost([&] {
@@ -692,12 +746,22 @@ int main(int argc, char **argv)
         Settings settings;
         settings.view = View::List;
         store.setSettings(settings);
+        store.setProgress("first", 38, false);
         nextEvent.exec();
+        require(store.index().books.isDetached(),
+                "A progress save retained the whole catalogue after checking a shared cover");
+        store.removeBook("last");
+        settings.hideFinished = true;
+        store.setSettings(settings);
+        require(QMetaObject::invokeMethod(saveTimer, "timeout", Qt::DirectConnection),
+                "Could not replace the queued save");
         release.release();
         require(blocker.writeNow([] { return true; }), "Could not drain the queued Library save");
         Index saved;
-        require(saved.loadDatabase(folder) && saved.settings.view == View::List,
-                "The timer did not persist the Library settings while the store was open");
+        require(saved.loadDatabase(folder) && saved.settings.view == View::List
+                        && saved.settings.hideFinished && saved.books.value("first").percent == 38
+                        && !saved.books.contains("last"),
+                "Replacing a queued Library save dropped changes");
         settings.view = View::Home;
         store.setSettings(settings);
     }

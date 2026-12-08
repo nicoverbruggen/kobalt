@@ -184,7 +184,7 @@ bool Index::addFolder(const Folder &folder)
     return true;
 }
 
-QStringList Index::removeFolder(const QString &key)
+QStringList Index::removeFolder(const QString &key, QStringList *removedBooks)
 {
     QStringList covers;
     for (int i = folders.size() - 1; i >= 0; --i)
@@ -192,6 +192,8 @@ QStringList Index::removeFolder(const QString &key)
             folders.removeAt(i);
     for (auto it = books.begin(); it != books.end();) {
         if (it->folder == key) {
+            if (removedBooks)
+                removedBooks->append(it.key());
             if (!it->cover.isEmpty())
                 covers.append(it->cover);
             it = books.erase(it);

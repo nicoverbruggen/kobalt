@@ -16,7 +16,7 @@
 | `books`, `lists`, `entries` | Bookmarks and highlights: one row per book, one per list with its revision and size, and one per entry. See [Annotations and words](annotations.md). |
 | `book_state(identity, format, revision, payload)` | One JSON object per book, at most 16 KiB. See [Book state](book-state.md). |
 | `profile_state(name, format, revision, payload)` | App records: `reading-speed`, `last-book` (recent-book metadata), `bookmark-pins:*`, `activity-hidden-books`, `reading-day:*`, `reading-hours:*`. `last-book` can be 256 KiB and `activity-hidden-books` 64 KiB. Other records are at most 16 KiB. |
-| `library_books` | One row per discovered book: source key, folder, metadata, cover file name, timestamps, progress and read status. An unchanged book does not rewrite its row. |
+| `library_books` | One row per discovered book: source key, folder, metadata, cover file name, timestamps, progress and read status. The standalone Library saves changed and removed books by key. Opening a book or saving its progress touches only its row. |
 | `library_folders` | Folder keys, labels and display order. |
 | `reading_sessions` | Reading intervals. See [Reading sessions](#reading-sessions). |
 | `saved_words` | My Words. See [Saved words](annotations.md#saved-words). |

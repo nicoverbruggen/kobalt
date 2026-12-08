@@ -14,7 +14,8 @@ IntegrationResult selectIntegration(bool wasStandalone, bool useStandalone,
                                     const QString &firmwarePath = firmwareExtensions);
 // The installer and the app share a restore record for each EPUB extension.
 // Only the user overrides change. Per-book handlers are separate.
-bool defaultForEpub(const QString &extensionsPath);
+bool defaultForEpub(const QString &extensionsPath,
+                    const QString &firmwarePath = firmwareExtensions);
 bool setDefaultForEpub(const QString &extensionsPath, const QString &recordPath, bool enabled,
                        const QString &firmwarePath = firmwareExtensions);
 } // namespace kobalt::pocketbook

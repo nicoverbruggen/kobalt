@@ -54,7 +54,33 @@ int main()
     const auto firmware = directory.filePath("firmware.cfg");
     const auto manual = directory.filePath("manual.cfg");
     const auto history = directory.filePath("installation/associations.json");
+    const auto era = directory.filePath("era.cfg");
+    const auto eraRecord = directory.filePath("era.json");
+    const QByteArray stock =
+            "fb2:@FB2_file:1:eink-reader.app:ICON_FB2\n"
+            "epub:@EPUB_file:1:eink-reader_with_blink.app,eink-reader_with_epub2.app:ICON_EPUB";
+    put(era, stock);
+    if (!setDefaultForEpub(era, eraRecord, true, firmware) || !defaultForEpub(era)
+        || get(era)
+                != QByteArray(stock).replace(":1:eink-reader_with",
+                                             ":1:kobalt.app,eink-reader_with")
+        || !setDefaultForEpub(era, eraRecord, false, firmware) || defaultForEpub(era)
+        || get(era) != QByteArray(stock).replace(":ICON_EPUB", ",kobalt.app:ICON_EPUB"))
+        qFatal("Register and restore the PB710 EPUB readers without a separate EPUB3 entry");
+    put(firmware, stock);
+    if (!setDefaultForEpub(directory.filePath("fresh-era.cfg"),
+                           directory.filePath("fresh-era.json"), true, firmware))
+        qFatal("A firmware EPUB entry alone is sufficient for a fresh install");
+
     put(firmware, "epub:@EPUB:1:stock.app:ICON\nepub3:@EPUB:1:other.app:ICON\n");
+    put(era, QByteArray(stock).replace(":1:eink-reader_with", ":1:kobalt.app,eink-reader_with"));
+    if (selectIntegration(
+                false, false, [](bool) { return true; }, era, eraRecord, firmware)
+                != IntegrationResult::Saved
+        || !get(era).contains("epub3:@EPUB:1:kobalt.app,other.app:ICON")
+        || !setDefaultForEpub(era, eraRecord, false, firmware)
+        || !get(era).contains("epub3:@EPUB:1:other.app,kobalt.app:ICON"))
+        qFatal("Finish must register and restore an EPUB3 reader inherited from firmware");
     if (!setDefaultForEpub(manual, history, true, firmware) || !defaultForEpub(manual)
         || !setDefaultForEpub(manual, history, false, firmware)
         || get(manual)

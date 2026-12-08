@@ -65,16 +65,16 @@ QString associationRecord()
             : QStringLiteral("/mnt/ext1/applications/kobalt/installation/reader-associations.json");
 }
 
-bool defaultForEpub(const QString &extensionsPath)
+bool defaultForEpub(const QString &extensionsPath, const QString &firmwarePath)
 {
     Handlers handlers;
-    if (!handlers.load(extensionsPath) || handlers.epub < 0 || handlers.epub3 < 0)
+    if (!handlers.load(extensionsPath) || handlers.epub < 0)
         return false;
-    for (int i : { handlers.epub, handlers.epub3 }) {
-        if (handlers.lines[i].split(':')[3].split(',').first() != "kobalt.app")
-            return false;
-    }
-    return true;
+    if (handlers.lines[handlers.epub].split(':')[3].split(',').first() != "kobalt.app")
+        return false;
+    if (handlers.epub3 < 0 && (!handlers.load(firmwarePath) || handlers.epub3 < 0))
+        return true;
+    return handlers.lines[handlers.epub3].split(':')[3].split(',').first() == "kobalt.app";
 }
 
 bool setDefaultForEpub(const QString &extensionsPath, const QString &recordPath, bool enabled,
@@ -85,16 +85,12 @@ bool setDefaultForEpub(const QString &extensionsPath, const QString &recordPath,
     if (QFileInfo::exists(extensionsPath) && !handlers.load(extensionsPath))
         return false;
     Handlers firmware;
-    if (handlers.epub < 0 || handlers.epub3 < 0) {
-        if (!enabled || !firmware.load(firmwarePath))
-            return false;
+    if (enabled && (handlers.epub < 0 || handlers.epub3 < 0) && firmware.load(firmwarePath)) {
         // User overrides can contain just one format. Copy only missing EPUB rows.
         for (auto pair : { qMakePair(&handlers.epub, firmware.epub),
                            qMakePair(&handlers.epub3, firmware.epub3) }) {
-            if (*pair.first >= 0)
+            if (*pair.first >= 0 || pair.second < 0)
                 continue;
-            if (pair.second < 0)
-                return false;
             if (!handlers.lines.isEmpty() && handlers.lines.last().isEmpty())
                 handlers.lines.removeLast();
             *pair.first = handlers.lines.size();
@@ -102,6 +98,9 @@ bool setDefaultForEpub(const QString &extensionsPath, const QString &recordPath,
             handlers.lines.append(QByteArray());
         }
     }
+    // Some devices use the EPUB entry for both EPUB versions.
+    if (handlers.epub < 0)
+        return false;
     const bool registered = QFileInfo::exists(recordPath);
     auto original = QJsonDocument::fromJson(readFile(recordPath)).object();
     if (registered
@@ -112,6 +111,8 @@ bool setDefaultForEpub(const QString &extensionsPath, const QString &recordPath,
         original = { { "schema", 1 }, { "phase", "installed" } };
     auto previous = original.value("previous").toObject();
     for (int i : { handlers.epub, handlers.epub3 }) {
+        if (i < 0)
+            continue;
         auto fields = handlers.lines[i].split(':');
         auto readers = fields[3].split(',');
         const auto ext = QString::fromLatin1(fields[0]);
@@ -132,7 +133,7 @@ bool setDefaultForEpub(const QString &extensionsPath, const QString &recordPath,
             if (readers.isEmpty() || readers.contains(QByteArray()))
                 return false;
         }
-        if (!registered) {
+        if (!registered || (enabled && !current && !previous.contains(ext))) {
             saved = readers.first();
             previous.insert(ext, QString::fromUtf8(saved));
         }
@@ -171,7 +172,7 @@ IntegrationResult selectIntegration(bool wasStandalone, bool useStandalone,
 {
     if (wasStandalone != useStandalone && !saveMode(useStandalone))
         return IntegrationResult::PreferencesError;
-    if (useStandalone || defaultForEpub(extensionsPath)
+    if (useStandalone || defaultForEpub(extensionsPath, firmwarePath)
         || setDefaultForEpub(extensionsPath, recordPath, true, firmwarePath))
         return IntegrationResult::Saved;
     if (wasStandalone && !saveMode(true))

@@ -531,27 +531,6 @@ void Reader::showPageImage(const QImage &nextImage)
     }
 }
 
-// The reflow placeholder repeats the word lengths of the displayed page. Read
-// that text only now, when a viewport change is about to show the placeholder:
-// a page turn never asks for it. The engine thread reads it and this thread
-// does not wait; until the answer arrives the placeholder draws plain lines.
-void Reader::sampleReflowText()
-{
-    page->setReflowText({});
-    auto *preview = appearanceEdit.preview();
-    ReaderSession *source =
-            preview && preview->image().cacheKey() == page->image.cacheKey() ? preview : session;
-    if (source->busy() || source->image().cacheKey() != page->image.cacheKey() || lifecycleHidden
-        || closing)
-        return;
-    const auto key = page->image.cacheKey();
-    const QPointer<Reader> guard(this);
-    source->displayedText(source->page(), [guard, key](QString text) {
-        if (guard && guard->page->image.cacheKey() == key && guard->page->viewportTransition())
-            guard->page->setReflowText(text);
-    });
-}
-
 void Reader::paintTurn()
 {
     // render_ms ends here: the engine's page and the GUI thread's wait for it.

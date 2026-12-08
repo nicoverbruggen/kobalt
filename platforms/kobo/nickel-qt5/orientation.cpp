@@ -1,7 +1,11 @@
 #include "private_functions.h"
 #include "touch_rotation.h"
 #include "platforms/kobo/common/orientation.h"
+#include "platform/api/display_refresh.h"
+#include "platforms/kobo/display/reader_screen.h"
 #include <QGuiApplication>
+#include <QPointer>
+#include <QVariant>
 #include <QEventLoop>
 #include <QScreen>
 #include <qpa/qwindowsysteminterface.h>
@@ -51,6 +55,17 @@ void turnReaderScreen(Qt::ScreenOrientation orientation)
     if (!widened)
         nickelMask = screen->orientationUpdateMask();
     widened = !(nickelMask & orientation);
+    // A paint during the turn can leave libkobo clipping every later flush
+    // to the old portrait width. Let the active reader paint once Qt has
+    // applied the orientation. Sleep and exit paint their own handoff frames.
+    QWidget *reader = platform::readerRefreshWindow();
+    QPointer<QWidget> window = reader ? reader->window() : nullptr;
+    const bool pause = platform::readerOwnsScreen(reader) && window->updatesEnabled()
+            && !reader->property("reader_preparing_handoff").toBool()
+            && !reader->property("reader_sleep_handoff").toBool()
+            && !reader->property("reader_preparing_wake").toBool();
+    if (pause)
+        window->setUpdatesEnabled(false);
     screen->setOrientationUpdateMask(nickelMask | orientation);
     QWindowSystemInterface::handleScreenOrientationChange(screen, orientation);
     // Apply the geometry before starting layout, including when waking a
@@ -58,5 +73,7 @@ void turnReaderScreen(Qt::ScreenOrientation orientation)
     QWindowSystemInterface::flushWindowSystemEvents(QEventLoop::ExcludeUserInputEvents);
     if (!widened)
         screen->setOrientationUpdateMask(nickelMask);
+    if (pause && window)
+        window->setUpdatesEnabled(true);
 }
 } // namespace kobalt

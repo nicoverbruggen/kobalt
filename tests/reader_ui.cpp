@@ -5122,7 +5122,6 @@ private slots:
         QCOMPARE(actual, expected);
 
         page.reflowLayout.margins = QMargins(22, 25, 22, 25);
-        page.setReflowText("A few words to draw while the viewport changes.");
         page.setViewportTransition(true);
         const auto transition = page.snapshot();
         QCOMPARE(transition.pixelColor(0, top), paper);

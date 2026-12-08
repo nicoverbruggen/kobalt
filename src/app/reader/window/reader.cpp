@@ -1805,11 +1805,16 @@ ReadingPage::ReflowLayout Reader::reflowLayout() const
 
 void Reader::resizeEvent(QResizeEvent *)
 {
-    // This resize shows the reflow placeholder below. Ask for the page's text
-    // first, so the engine thread reads it while this thread lays out the reader.
-    if (isVisible() && !page->image.isNull() && !page->viewportTransition()
-        && bodySize() != page->image.size())
-        sampleReflowText();
+    // The host can restore portrait before it removes the landscape reader.
+    // Cover the whole reader, including its header and footer, for that frame.
+    if (closing && (exitPaper || property("reader_preparing_handoff").toBool())) {
+        if (!exitPaper)
+            exitPaper = new ui::Panel(this);
+        exitPaper->setGeometry(rect());
+        exitPaper->show();
+        return;
+    }
+
     // Paper fills the cutout bands; the page and the menu bars stay inside them.
     const auto safe = safeArea();
     layout()->setContentsMargins(0, safe.top, 0, safe.bottom);

@@ -4987,27 +4987,46 @@ private slots:
     {
         const auto paths = testPaths();
         QVERIFY(storage::writeJson(paths.preferences(),
-                                   { { "orientation", int(Qt::InvertedPortraitOrientation) } }));
+                                   { { "orientation", int(Qt::LandscapeOrientation) } }));
         auto shown = Qt::PortraitOrientation;
-        ReaderOrientation rotation(nullptr, [&](Qt::ScreenOrientation value) { shown = value; });
+        QPointer<ReaderWindow> window;
+        ReaderOrientation rotation(nullptr, [&](Qt::ScreenOrientation value) {
+            shown = value;
+            if (window)
+                window->resize(value == Qt::LandscapeOrientation ? nativeSize.transposed()
+                                                                 : nativeSize);
+        });
         QList<Qt::ScreenOrientation> painted;
         ReaderFixture host(paths, testFonts, testPlaceholder);
         host.rotation = &rotation;
         host.configureServices = [&](ReaderHostServices &services) {
             services.presentation = [&](QWidget *) {
                 auto presentation = std::make_unique<test::HostPresentation>();
-                presentation->repaint = [&] { painted.append(shown); };
+                presentation->repaint = [&] {
+                    painted.append(shown);
+                    QCOMPARE(window->size(), nativeSize);
+                    auto *page =
+                            static_cast<ReadingPage *>(window->findChild<QWidget *>("readingPage"));
+                    QVERIFY(page);
+                    QVERIFY(!page->viewportTransition());
+                    const auto frame =
+                            window->grab().toImage().convertToFormat(QImage::Format_RGB32);
+                    QImage paper(frame.size(), frame.format());
+                    paper.fill(window->palette().color(QPalette::Window).rgb());
+                    QCOMPARE(frame, paper);
+                };
                 return presentation;
             };
         };
         CloseHost cleanup{ host };
         QSignalSpy opened(&host, &ReaderFixture::opened);
-        host.open(fixture(), nativeSize);
+        host.open(fixture(), nativeSize.transposed());
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        window = host.window();
         rotation.start(Qt::PortraitOrientation);
         host.window()->show();
         QTRY_VERIFY(host.window()->readyForPresentation());
-        QCOMPARE(shown, Qt::InvertedPortraitOrientation);
+        QCOMPARE(shown, Qt::LandscapeOrientation);
         host.window()->close();
         QTRY_VERIFY_WITH_TIMEOUT(host.idle(), 30000);
         QVERIFY(!painted.isEmpty());

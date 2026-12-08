@@ -552,7 +552,6 @@ private:
     void showChapterText();
     void updateHeaderText(const QString &chapter);
     void showPageImage(const QImage &nextImage);
-    void sampleReflowText();
     QRect appearancePreviewSpace() const;
     bool appearancePreviewFits() const;
     void syncAppearancePreview();
@@ -603,6 +602,7 @@ private:
     // Sleep and power-off share one random status until the reader wakes.
     sleep::Design pickedStatus = sleep::Design::Stock;
     bool statusPickDue = true;
+    ui::Panel *exitPaper = nullptr;
     QPointer<QLabel> privateSleepFrame;
     QVector<QImage> sleepUnderlay;
     // Other openings on this local date, loaded off the GUI thread.

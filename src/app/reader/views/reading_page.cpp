@@ -32,7 +32,6 @@
 #include <QTransform>
 #include <QTouchEvent>
 #include <QMouseEvent>
-#include <QTextBoundaryFinder>
 #include <QHideEvent>
 #include <utility>
 #include <algorithm>
@@ -817,26 +816,6 @@ void ReadingPage::stopPageAnimation()
     animationStep = -1;
 }
 
-void ReadingPage::setReflowText(const QString &text)
-{
-    wordLengths.clear();
-    QTextBoundaryFinder words(QTextBoundaryFinder::Word, text);
-    int start = -1;
-    do {
-        const auto reasons = words.boundaryReasons();
-        if ((reasons & QTextBoundaryFinder::EndOfItem) && start >= 0) {
-            const auto word = text.mid(start, words.position() - start);
-            wordLengths.append(qMax(1, int(word.toUcs4().size())));
-            start = -1;
-        }
-        if (reasons & QTextBoundaryFinder::StartOfItem)
-            start = words.position();
-    } while (words.toNextBoundary() >= 0 && wordLengths.size() < 64);
-    // The sample arrives while the placeholder is shown.
-    if (changingViewport)
-        update();
-}
-
 void ReadingPage::setViewportTransition(bool active)
 {
     if (changingViewport == active)
@@ -1125,7 +1104,7 @@ int ReadingPage::ReflowLayout::lineHeight() const
 }
 
 void ReadingPage::ReflowLayout::paintText(QPainter &painter, const QRect &text,
-                                          const QVector<int> &words, const QColor &ink) const
+                                          const QColor &ink) const
 {
     const int count = qBound(1, columns, 2);
     const int gap = qMax(0, columnSpacing);
@@ -1133,30 +1112,15 @@ void ReadingPage::ReflowLayout::paintText(QPainter &painter, const QRect &text,
     const int pixels = qMax(1, fontPixels);
     const int line = lineHeight();
     const int barHeight = qMax(1, pixels / 2);
-    if (columnWidth > 0) {
-        int word = 0;
-        const int space = qMax(1, qRound(pixels * .33));
-        for (int column = 0; column < count; ++column) {
-            const int left = text.left() + column * (columnWidth + gap);
-            int row = 0;
-            for (int y = text.top(); y + line <= text.bottom() + 1; y += line, ++row) {
-                const int barTop = y + (line - barHeight) / 2;
-                if (words.isEmpty()) {
-                    const int indent = row % 6 == 0 ? qMin(pixels, columnWidth / 4) : 0;
-                    const int length = row % 6 == 5 ? columnWidth * 3 / 4 : columnWidth - indent;
-                    painter.fillRect(QRect(left + indent, barTop, length, barHeight), ink);
-                    continue;
-                }
-                int x = 0;
-                while (x < columnWidth) {
-                    const int length = qBound(1, qRound(words[word] * pixels * .45), columnWidth);
-                    if (x && x + length > columnWidth)
-                        break;
-                    painter.fillRect(QRect(left + x, barTop, length, barHeight), ink);
-                    x += length + space;
-                    word = (word + 1) % words.size();
-                }
-            }
+    if (columnWidth <= 0)
+        return;
+    for (int column = 0; column < count; ++column) {
+        const int left = text.left() + column * (columnWidth + gap);
+        int row = 0;
+        for (int y = text.top(); y + line <= text.bottom() + 1; y += line, ++row) {
+            const int indent = row % 6 == 0 ? qMin(pixels, columnWidth / 4) : 0;
+            const int length = row % 6 == 5 ? columnWidth * 3 / 4 : columnWidth - indent;
+            painter.fillRect(left + indent, y + (line - barHeight) / 2, length, barHeight, ink);
         }
     }
 }
@@ -1168,7 +1132,7 @@ void ReadingPage::paintBody(QPainter &painter) const
         const auto text = body.marginsRemoved(reflowLayout.margins);
         painter.save();
         painter.setClipRect(body);
-        reflowLayout.paintText(painter, text, wordLengths, ui::dividerColor(this));
+        reflowLayout.paintText(painter, text, ui::dividerColor(this));
         painter.restore();
         // Marks and hit targets belong to the old page coordinates.
         return;

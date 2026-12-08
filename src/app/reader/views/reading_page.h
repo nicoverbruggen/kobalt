@@ -52,17 +52,10 @@ public:
         int columns = 1, columnSpacing = 0;
 
         int lineHeight() const;
-        void paintText(QPainter &painter, const QRect &text, const QVector<int> &words,
-                       const QColor &ink) const;
+        void paintText(QPainter &painter, const QRect &text, const QColor &ink) const;
     };
 
     ReflowLayout reflowLayout;
-    // A short sample from the displayed page, read when a viewport transition
-    // starts. Lengths are in Unicode characters; transition widths remain estimates.
-    void setReflowText(const QString &text);
-
-    const QVector<int> &reflowWordLengths() const { return wordLengths; }
-
     // Show estimated text lines while the replacement page is laid out.
     void setViewportTransition(bool active);
 
@@ -222,6 +215,7 @@ public:
     QRegion pendingStrongPageTurnDamage() const { return strongPageTurnDamage; }
 
     void consumeStrongPageTurnDamage(const QRegion &damage) { strongPageTurnDamage -= damage; }
+
     // Set before refreshContent when the engine prepared the changed rectangle
     // from the image with this cache key to `image`. 0 means not prepared.
     QRect preparedDamage;
@@ -292,7 +286,6 @@ private:
     void paintContents(QPainter &painter, bool sleeping = false) const;
     void paintBody(QPainter &painter) const;
     bool changingViewport = false;
-    QVector<int> wordLengths;
     int headerRightWidth() const;
     ui::HoldTimer holdTimer;
     enum class HoldTarget { Current, Stale };

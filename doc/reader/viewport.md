@@ -11,10 +11,8 @@ On devices with automatic rotation, Layout has a lock button to the left of Port
 ## Viewport transitions
 
 - Rotation, desktop preset changes and window resizing immediately replace the page text with grey placeholder blocks at half the current font height.
-  - The blocks use a subdued grey in both themes. When the transition starts, the reader asks the engine thread for the start of the text on the displayed page. A page turn does not read that text.
-  - The transition repeats the sample as word segments, with widths estimated from Unicode character counts and the current text size. Line spacing, margins and destination columns follow the current settings.
-  - The sample normally arrives before the first placeholder paint, because the reader asks for it before it lays out its own controls. Until the sample is ready, and when the engine is busy at that moment, the transition uses continuous placeholder lines.
-  - They do not predict publisher styling or the final line breaks. Text reflows after the viewport has been stable for 100 ms. The replacement page and its marks appear together.
+  - Grey lines follow a fixed pattern scaled to the current font size, line spacing, margins and column layout.
+  - Text reflows after the viewport has been stable for 100 ms. The replacement page and its marks appear together. If restoring the host orientation resizes the closing reader, it shows blank paper until the host takes over.
   - Page gestures and page buttons are ignored until the replacement is ready so they cannot use the old page coordinates.
 
 ## Layout reuse when rotating

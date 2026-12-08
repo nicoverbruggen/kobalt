@@ -2034,20 +2034,6 @@ void ReaderSession::bookmarkLocations(QStringList positions,
             std::move(finished));
 }
 
-void ReaderSession::displayedText(int page, std::function<void(QString)> finished)
-{
-    const auto lease = lease_;
-    const bool ready = layoutReady_;
-    query<QString>(
-            [page, lease, ready](Engine &engine) {
-                return ready && lease && !lease->revoked() ? engine.pageExcerpt(page) : QString();
-            },
-            [lease](ReaderSession &session) {
-                return session.lease_ == lease && lease && !lease->revoked();
-            },
-            std::move(finished), Stale::Skip);
-}
-
 void ReaderSession::pageSummary(int page, std::function<void(QString, QString)> finished)
 {
     pageSummary(page, [finished = std::move(finished)](const PageSummary &summary) {

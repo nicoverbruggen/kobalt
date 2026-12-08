@@ -137,20 +137,6 @@ Package readPackage(const QByteArray &bytes)
     return result;
 }
 
-QString packagePath(const QByteArray &container)
-{
-    QXmlStreamReader xml(container);
-    while (!xml.atEnd()) {
-        xml.readNext();
-        if (xml.tokenType() == QXmlStreamReader::DTD
-            || xml.tokenType() == QXmlStreamReader::EntityReference)
-            return {};
-        if (xml.isStartElement() && xml.name() == QStringLiteral("rootfile"))
-            return xml.attributes().value("full-path").toString();
-    }
-    return {};
-}
-
 QImage decodeCover(const QByteArray &bytes, QSize maxCover)
 {
     QBuffer buffer;
@@ -184,8 +170,8 @@ BookMetadata readBookMetadata(QIODevice &source, QSize maxCover)
 BookMetadata readBookMetadata(QIODevice &source, const Publication &publication, QSize maxCover)
 {
     BookMetadata metadata;
-    const auto package =
-            packagePath(member(source, publication, "META-INF/container.xml", xmlLimit));
+    const auto package = Publication::packagePath(
+            member(source, publication, "META-INF/container.xml", xmlLimit));
     if (package.isEmpty())
         return metadata;
     const auto document = member(source, publication, package, xmlLimit);

@@ -16,6 +16,7 @@ struct OpeningJob
     // The saved book state. mergeSavedState edits it in place.
     QJsonObject saved;
     QString nativeLocation, exactHostPassage, localFallbackPosition;
+    bool needPackagePath = false;
     std::shared_ptr<SourceLease> lease;
     ResourceFactory factory;
     PositionCodec positions;

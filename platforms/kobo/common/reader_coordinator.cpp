@@ -1261,7 +1261,8 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences)
               QStringLiteral(KOBALT_CONFIG_DIR "/dictionaries"),
               true,
               {},
-              localFallbackPosition },
+              localFallbackPosition,
+              QT_VERSION < QT_VERSION_CHECK(6, 0, 0) },
             [this](const kobalt::OpeningResult &outcome) {
                 run.openingTimings["load_and_layout_ms"] =
                         run.openingTimer.elapsed() - run.layoutStarted;
@@ -1274,6 +1275,7 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences)
                     fail(strings::get("reader_controller.native_publication_service_closed"));
                     return;
                 }
+                run.nativeProgress->setPackagePath(outcome.packagePath);
                 run.expectedHash = run.session->sourceHash();
                 run.openingTimings["resource_cache"] = run.session->resourceStats();
                 showReader();

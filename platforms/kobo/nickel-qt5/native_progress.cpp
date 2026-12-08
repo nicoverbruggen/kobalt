@@ -12,6 +12,7 @@
 #include "platforms/kobo/common/native_database_wait.h"
 #include "platforms/kobo/common/native_lifecycle.h"
 #include <QDateTime>
+#include <QDir>
 #include <QMetaType>
 #include <QPointer>
 #ifndef KOBALT_READER_HARDWARE
@@ -97,40 +98,25 @@ const Api &api()
     return value;
 }
 
-// Firmware 4 names a KEPUB chapter row "<book>!<OPF folder>!<path from the
-// OPF>", where a sideloaded book's part is its path without "file://". A
-// position holds the path from the archive root, so find the row of this book
-// whose last two parts join to it. Other books have no such rows.
-QString chapterRow(const QString &database, const QString &book, const QString &file)
+// A sideloaded chapter ID starts with the literal device path. A store
+// chapter ID starts with its volume ID. An OPF at the archive root has
+// an empty folder between the two exclamation marks.
+QString chapterRow(const QSqlDatabase &database, const QString &book, const QString &packagePath,
+                   const QString &file)
 {
-    QString result;
-    const auto name = QStringLiteral("kobalt-chapter-row");
-    {
-        auto db = QSqlDatabase::addDatabase("QSQLITE", name);
-        db.setDatabaseName(database);
-        db.setConnectOptions("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=100");
-        if (db.open()) {
-            QSqlQuery query(db);
-            query.prepare("SELECT ContentID FROM content WHERE BookID = ? AND ContentType = 9");
-            query.addBindValue(book);
-            if (query.exec()) {
-                while (result.isEmpty() && query.next()) {
-                    const auto id = query.value(0).toString();
-                    const int first = id.indexOf(QLatin1Char('!'));
-                    const auto rest = first < 0 ? QString() : id.mid(first + 1);
-                    const int split = rest.indexOf(QLatin1Char('!'));
-                    if (split < 0)
-                        continue;
-                    const auto folder = rest.left(split), path = rest.mid(split + 1);
-                    if ((folder.isEmpty() ? path : folder + QLatin1Char('/') + path) == file)
-                        result = id;
-                }
-            }
-        }
-        db.close();
-    }
-    QSqlDatabase::removeDatabase(name);
-    return result;
+    if (packagePath.isEmpty() || file.isEmpty())
+        return {};
+    const int slash = packagePath.lastIndexOf('/');
+    const auto folder = slash < 0 ? QString() : packagePath.left(slash);
+    const auto relative = folder.isEmpty() ? file : QDir('/' + folder).relativeFilePath('/' + file);
+    const auto local = nickel_qt5::localBookPath(book);
+    const auto id = (local.isEmpty() ? book : local) + '!' + folder + '!' + relative;
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral("SELECT 1 FROM content WHERE ContentID = ? AND BookID = ? "
+                                 "AND ContentType = 9"));
+    query.addBindValue(id);
+    query.addBindValue(book);
+    return query.exec() && query.next() ? id : QString();
 }
 
 // Firmware 4 stores a chapter path and an optional element ID, for example
@@ -279,7 +265,8 @@ NativeSaveResult NativeProgress::write(const ReadingProgress &expected, const QS
         return NativeSaveResult::rejected(
                 strings::get("error.nickel_cannot_store_this_reading_position"));
     const auto db = native.dbName(native.device());
-    NativeDatabaseWait wait(native.connection(db, true), true);
+    const auto connection = native.connection(db, true);
+    NativeDatabaseWait wait(connection, true);
     if (!wait.ready()) {
         return NativeSaveResult::busyBeforeWrite(
                 strings::get("error.nickel_database_is_busy_local_position_was_retained"));
@@ -376,7 +363,7 @@ NativeSaveResult NativeProgress::write(const ReadingProgress &expected, const QS
     if (!timeOnly && !finished && activity && native.chapterPercent) {
         const double chapter = wordEstimates::chapterReadThroughPage(*activity);
         const auto row = chapter < 0 ? QString()
-                                     : chapterRow(native.connection(db, false).databaseName(), book,
+                                     : chapterRow(connection, book, packagePath,
                                                   location.section(QLatin1Char('#'), 0, 0));
         if (!row.isEmpty())
             native.chapterPercent(row, int(std::floor(chapter * 100)), db);

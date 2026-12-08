@@ -14,7 +14,10 @@ class Publication
 {
 public:
     bool zip64() const { return zip64_; }
+
     bool protectedBook() const { return protected_; }
+
+    static QString packagePath(const QByteArray &container);
 
     bool inspect(const QByteArray &source, QString *error, OpeningResult *result = nullptr);
     bool inspect(QIODevice &source, QString *error, OpeningResult *result = nullptr);

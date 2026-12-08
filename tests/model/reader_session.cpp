@@ -689,17 +689,20 @@ static void chapterNavigation(const QString &path)
     ReaderSession cold(test::readerFonts(), test::readerPlaceholder());
     for (auto *reader : { &cold, retained.get() }) {
         auto access = std::make_shared<SourceLease>();
-        reader->open({ path,
-                       path,
-                       QSize(758, 900),
-                       finishedState,
-                       {},
-                       access,
-                       localResourceFactory(path, access) },
-                     [&](OpeningResult result) {
-                         require(result.ready(), qPrintable(openingMessage(result)));
-                         loop.quit();
-                     });
+        OpenRequest request{ path,
+                             path,
+                             QSize(758, 900),
+                             finishedState,
+                             {},
+                             access,
+                             localResourceFactory(path, access) };
+        request.needPackagePath = true;
+        reader->open(std::move(request), [&](OpeningResult result) {
+            require(result.ready(), qPrintable(openingMessage(result)));
+            require(result.packagePath == QStringLiteral("book.opf"),
+                    "Both cold and retained openings supply the requested package path");
+            loop.quit();
+        });
         loop.exec();
         require(reader->savedStateMatched() && reader->state().contains("book_fraction"),
                 "The finished state must match this chapter-mode book");

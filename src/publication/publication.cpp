@@ -328,6 +328,20 @@ bool supportedFontMetadata(QIODevice &source, const QMap<QString, qint64> &sizes
 }
 } // namespace
 
+QString Publication::packagePath(const QByteArray &container)
+{
+    QXmlStreamReader xml(container);
+    while (!xml.atEnd()) {
+        xml.readNext();
+        if (xml.tokenType() == QXmlStreamReader::DTD
+            || xml.tokenType() == QXmlStreamReader::EntityReference)
+            return {};
+        if (xml.isStartElement() && xml.name() == QStringLiteral("rootfile"))
+            return xml.attributes().value("full-path").toString();
+    }
+    return {};
+}
+
 bool Publication::inspect(const QByteArray &source, QString *error, OpeningResult *result)
 {
     if (result)

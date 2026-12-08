@@ -1091,6 +1091,7 @@ void ReaderSession::open(OpenRequest request, std::function<void(OpeningResult)>
     opening.saved = std::move(saved);
     opening.nativeLocation = nativeLocation;
     opening.exactHostPassage = std::move(request.exactHostPassage);
+    opening.needPackagePath = request.needPackagePath;
     opening.localFallbackPosition = std::move(request.localFallbackPosition);
     opening.lease = lease;
     opening.factory = factory;

@@ -43,5 +43,6 @@ struct OpenRequest
     QString exactHostPassage{};
     // Keep an existing local checkpoint as a fallback when a newer native location wins.
     QString localFallbackPosition{};
+    bool needPackagePath = false;
 };
 } // namespace kobalt

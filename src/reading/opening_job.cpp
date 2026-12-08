@@ -355,6 +355,9 @@ OpeningOutput runOpening(OpeningJob &job)
             openCold(job, state);
         if (outcome.ready() && obsoletePosition)
             outcome.recoveredPosition = true;
+        if (outcome.ready() && job.needPackagePath)
+            outcome.packagePath = Publication::packagePath(state.resources->readOptional(
+                    QStringLiteral("META-INF/container.xml"), 2 * 1024 * 1024));
         // From here only the engine keeps the resources, if it opened them.
         state.resources.reset();
     }

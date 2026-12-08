@@ -29,6 +29,8 @@ public:
     explicit NativeProgress(QString book, bool koboCloud = false);
     ~NativeProgress() override;
 
+    void setPackagePath(QString path) { packagePath = std::move(path); }
+
     bool isKoboCloud() const { return koboCloud; }
 
     static bool available();
@@ -121,7 +123,7 @@ private:
 #ifndef KOBALT_READER_HARDWARE
     static bool failNextWrite;
 #endif
-    QString book;
+    QString book, packagePath;
     const bool koboCloud;
     quint64 connectionId;
     quint64 changeCount = 0;

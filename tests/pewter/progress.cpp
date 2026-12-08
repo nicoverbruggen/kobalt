@@ -27,7 +27,7 @@ using kobalt::ReadingProgress;
 
 constexpr bool firmware4 = QT_VERSION < QT_VERSION_CHECK(6, 0, 0);
 const QString book = QStringLiteral("file:///mnt/onboard/pewter.kepub.epub");
-const QString chapterRow = book + QStringLiteral("!OEBPS!chapter2.xhtml");
+const QString chapterRow = book.mid(7) + QStringLiteral("!OEBPS!chapter2.xhtml");
 const QString openedAt = QStringLiteral("2026-01-02T03:04:05Z");
 // Kobalt's position: chapter file, element and character offset. Firmware 4
 // stores the element only; firmware 5 and 6 keep the offset.
@@ -117,6 +117,33 @@ bool write(NativeProgress &progress, const QString &location, double percent, bo
     if (verified && result.saved())
         *verified = result.baseline();
     return result.saved();
+}
+
+void writeStoreChapter()
+{
+    const QString storeBook = QStringLiteral("pewter-store-book");
+    auto volume = pewter::row(book);
+    volume["ContentID"] = storeBook;
+    pewter::addContent(volume);
+    const auto id = storeBook + QStringLiteral("!!OEBPS/chapter2.xhtml");
+    pewter::addContent({ { "ContentID", id }, { "ContentType", 9 }, { "BookID", storeBook } });
+    NativeProgress progress(storeBook, true);
+    progress.setPackagePath(QStringLiteral("package.opf"));
+    QString error;
+    require(write(progress, position, 15, false, &error), qPrintable(error));
+    requireSame(pewter::row(id).value("___PercentRead").toInt(), 55,
+                "a store book with a root OPF uses its volume ID and an empty folder");
+
+    const auto absent = QStringLiteral("OEBPS/absent.xhtml");
+    require(write(progress, absent, 16, false, &error), qPrintable(error));
+    require(!pewter::find("ShortcoverManager::updatePercentRead"),
+            "a missing chapter still saves the book");
+    pewter::addContent({ { "ContentID", storeBook + "!!" + absent },
+                         { "ContentType", 9 },
+                         { "BookID", book } });
+    require(write(progress, absent, 17, false, &error), qPrintable(error));
+    require(!pewter::find("ShortcoverManager::updatePercentRead"),
+            "an exact chapter ID owned by a different book is never updated");
 }
 
 void writeStackPosition(NativeProgress &progress)
@@ -579,6 +606,7 @@ int main(int argc, char **argv)
     require(!syncing(), "the adapter observes the end of sync");
     readAtOpening();
     NativeProgress progress(book);
+    progress.setPackagePath(QStringLiteral("OEBPS/content.opf"));
     {
         QSqlQuery writer(pewter::database());
         require(writer.exec("BEGIN EXCLUSIVE"), "hold the fake Nickel database");
@@ -638,6 +666,8 @@ int main(int argc, char **argv)
     refuseFailures(progress);
     writeStackPosition(progress);
     markRecent(progress);
+    if (firmware4)
+        writeStoreChapter();
     std::printf("pewter progress checks passed (Qt %s)\n", qVersion());
     return 0;
 }

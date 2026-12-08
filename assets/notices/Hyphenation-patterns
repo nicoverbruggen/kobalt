@@ -1,6 +1,6 @@
 Hyphenation patterns
 
-The pattern files in .adds/kobalt/assets/hyph/ come from KOReader's CREngine (https://github.com/koreader/crengine, cr3gui/data/hyph). KOReader converted them from the sources below to CREngine's XML format. Each listed .khg file contains the same patterns as its accompanying .pattern file in compiled form.
+The pattern files in assets/hyph/ come from KOReader's CREngine (https://github.com/koreader/crengine, cr3gui/data/hyph). KOReader converted them from the sources below to CREngine's XML format. Each listed .khg file contains the same patterns as its accompanying .pattern file in compiled form.
 
 English_US.pattern and English_US.khg
 Patterns from hyph-en-us.tex (https://github.com/hyphenation/tex-hyphen). Copyright (C) 1990, 2004, 2005 Gerard D.C. Kuiken.
@@ -78,6 +78,91 @@ MIT, selected from the LPPL / MIT options. License text below.
 Ukrainian.pattern
 From hyph-uk.tex (https://github.com/hyphenation/tex-hyphen). Copyright (C) 1998-2001 Maksym Polyakov.
 MIT, selected from the MIT / LPPL options. License text below.
+
+The following XML files come from KOReader's Kobo release v2026.07.1 (https://github.com/koreader/koreader/releases/tag/v2026.07.1). Kobalt added the Basque license notice to its XML header. The other XML files are unchanged. The .khg files are Kobalt's compiled copies. Please direct questions about these conversions to Kobalt. Source files are identified in the XML headers. The original TeX files and notices are also available at https://github.com/hyphenation/tex-hyphen/tree/32fc5fe92b87ed937722c6dfc4bddd4487b879b2/hyph-utf8/tex/generic/hyph-utf8/patterns/tex.
+
+Armenian.pattern
+Copyright (C) 2010 Sahak Petrosyan. GNU LGPL 3.
+
+Basque.pattern
+Copyright (C) 1997, 2008 Juan M. Aguirregabiria. KOReader converted the TeX patterns to XML.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this file and any associated documentation (the "Data Files") to deal in the Data Files without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, and/or sell copies of the Data Files, and to permit persons to whom the Data Files are furnished to do so, provided that (a) this copyright and permission notice appear with all copies of the Data Files, (b) this copyright and permission notice appear in associated documentation, and (c) there is clear notice in each modified Data File as well as in the documentation associated with the Data File(s) that the data has been modified.
+
+THE DATA FILES ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF THIRD PARTY RIGHTS. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA FILES.
+
+Except as contained in this notice, the name of a copyright holder shall not be used in advertising or otherwise to promote the sale, use or other dealings in these Data Files without prior written authorization of the copyright holder.
+
+Bulgarian.pattern
+Copyright (C) 2000, 2004, 2017 Anton Zinoviev.
+
+This software may be used, modified, copied, distributed, and sold, both in source and binary form provided that the above copyright notice and these terms are retained. The name of the author may not be used to endorse or promote products derived from this software without prior permission.  THIS SOFTWARE IS PROVIDES "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DAMAGES ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE.
+
+Catalan.pattern and Catalan.khg
+Copyright (C) 1991-2003 Gonçal Badenes. Compiled with Francina Turon. LPPL 1 or later.
+
+Croatian.pattern
+Copyright (C) 1994, 1996, 2011, 2015 Igor Marinović. LPPL, selected from the licenses offered in hyph-hr.tex.
+
+Czech.pattern
+Copyright (C) 1995 Pavel Ševeček. GNU GPL 2 or later.
+
+Danish.pattern and Danish.khg
+Frank Jensen, with portability changes by Preben Randhol and the OpenOffice.org conversion by Marco Huggenberger. GNU LGPL. Source notice: https://github.com/LibreOffice/dictionaries/blob/master/da_DK/HYPH_da_DK_README.txt.
+
+Esperanto.pattern
+Copyright (C) 1999, 2013 Sergio B. Pokrovskij. LPPL 1 or later. Source: https://github.com/pok49/vortodivido.
+
+Friulian.pattern, Occitan.pattern and Occitan.khg, Piedmontese.pattern, Romansh.pattern
+Copyright (C) Claudio Beccari, 2012 (Friulian), 2016 (Occitan), 2013 (Piedmontese) and 2011 (Romansh 1.1). MIT license below.
+
+Galician.pattern and Galician.khg
+Copyright (C) 2006-2008, 2010 Javier A. Múgica. LPPL 1.3.
+
+Greek.pattern
+Ancient Greek patterns by Dimitrios Filippou, Copyright (C) 2008-2011. LPPL.
+
+Icelandic.pattern and Icelandic.khg
+Copyright (C) 1988, 2004 Jörgen Pind. LPPL 1.2 or later.
+
+Irish.pattern and Irish.khg
+Copyright (C) 2004-2015 Kevin P. Scannell. MIT license below.
+
+Latin.pattern
+Classical Latin patterns by Claudio Beccari and Keno Wehr. Copyright (C) 2019 Keno Wehr. MIT license below.
+
+Latin_liturgical.pattern
+Copyright (C) 2016-2019 Claudio Beccari and Élie Roux, with the Monastery of Solesmes. MIT license below.
+
+Macedonian.pattern
+Copyright (C) 2006 Vasil Taneski, with Stojan Trajanovski. GNU GPL.
+
+Malayalam.pattern
+Copyright (C) 2008-2010 Santhosh Thottingal. GNU LGPL 3 or later. Source: https://github.com/santhoshtr/hyphenation.
+
+Norwegian.pattern and Norwegian.khg
+Copyright (C) 2004, 2005 Rune Kleveland and Ole Michael Selberg. Copying and distribution of this file, with or without modification, is permitted in any medium without royalty provided the copyright notice and this notice are preserved.
+
+Romanian.pattern
+Copyright (C) 1995-1996 Adrian Rezus. From rohyphen.tex 1.1 in RomanianTeX, listed by CTAN under the LPPL: https://ctan.org/pkg/romaniantex.
+
+Russian_EnGB.pattern and Russian_EnUS.pattern
+These combine Russian patterns with English patterns. See the Russian.pattern, English_GB.pattern and English_US.pattern notices above, including the US English exceptions notice.
+
+Serbian.pattern
+Serbocroatian patterns by Dejan Muhamedagić, adapted by the Serbian LibreOffice Community. GNU LGPL 2.1 or later. Source: https://devbase.net/dict-sr/.
+
+Swedish.pattern and Swedish.khg
+Copyright (C) 1994 Jan Michael Rynning. LPPL 1.2 or later.
+
+Turkish.pattern
+Copyright (C) 1987 Pierre A. MacKay, 2008 and 2011 TUG. LPPL 1 or later.
+
+Welsh.pattern and Welsh.khg
+Copyright (C) 1996 Yannis Haralambous. MIT license below.
+
+Zulu.pattern and Zulu.khg
+Copyright (C) 2005, 2007 Friedel Wolff. GNU LGPL 2.1. Source: https://github.com/LibreOffice/dictionaries/blob/master/zu_ZA/hyph_zu_ZA.dic.
 
 MIT license
 

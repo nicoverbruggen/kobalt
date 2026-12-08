@@ -258,8 +258,8 @@ New books start with the text style of the last book read.
 
 - The book's `dc:language` sets the text language, and `lang` attributes set it for parts of the text.
   - The language selects the hyphenation dictionary and the line-breaking rules. CREngine uses libunibreak for Unicode line breaking and its supported CSS `line-break` and `word-break` rules.
-  - Kobalt has dictionaries for English (US and UK), German, Dutch, French, Spanish, Italian, Portuguese (Portugal and Brazil), Estonian, Finnish, Georgian, Hungarian, Latvian, Lithuanian, Polish, Russian, Slovak, Slovenian and Ukrainian.
-  - Other languages recognized by CREngine use algorithmic hyphenation when their dictionary is not bundled. Books without a language declaration default to US English patterns. An unrecognized language tag also selects US English patterns. The hyphenation setting still decides whether text is hyphenated.
+  - Kobalt bundles every dictionary in the engine’s [hyphenation pattern list](../../src/engine/blaze/data/hyphenation-patterns.txt), including Swedish, classical and liturgical Latin, and the Russian dictionaries with English patterns.
+  - Books without a language declaration default to US English patterns. An unrecognized language tag also selects US English patterns. The hyphenation setting still decides whether text is hyphenated.
 
 - Dark mode automatically inverts grayscale illustrations with mostly white backgrounds and white borders. Colored images remain unchanged. A grayscale photograph with a white background can also qualify. This applies to images inside books, including SVGs. Library covers remain unchanged.
 

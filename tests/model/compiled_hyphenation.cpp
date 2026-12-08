@@ -51,15 +51,25 @@ struct Dictionary
 };
 
 const Dictionary packedDictionaries[] = {
+    { "Catalan", "ca", 2, 2, "internacional" },
+    { "Danish", "da", 2, 2, "sammensætning" },
     { "Dutch", "nl", 2, 2, "internationaal" },
     { "English_GB", "en-GB", 2, 3, "constitutional" },
     { "English_US", "en-US", 2, 3, "constitutional" },
     { "Finnish", "fi", 2, 2, "tietokonejärjestelmä" },
+    { "Galician", "gl", 2, 2, "internacional" },
     { "German", "de", 2, 2, "Donaudampfschifffahrt" },
+    { "Icelandic", "is", 2, 2, "orðabókin" },
+    { "Irish", "ga", 2, 3, "idirnáisiúnta" },
     { "Italian", "it", 2, 2, "internazionale" },
+    { "Norwegian", "no", 2, 2, "sammensetning" },
+    { "Occitan", "oc", 2, 2, "internacional" },
     { "Portuguese", "pt", 2, 3, "internacionalização" },
     { "Portuguese_BR", "pt-BR", 2, 3, "internacionalização" },
     { "Spanish", "es", 2, 2, "internacionalización" },
+    { "Swedish", "sv", 2, 2, "korkmattan" },
+    { "Welsh", "cy", 2, 3, "llyfrgell" },
+    { "Zulu", "zu", 2, 1, "ukufunda" },
 };
 
 struct Methods

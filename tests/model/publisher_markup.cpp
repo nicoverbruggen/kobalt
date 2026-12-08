@@ -552,9 +552,27 @@ int main(int argc, char **argv)
             require(hyphenated(method, lString32(U"программирование")) == "про-грам-ми-ро-ва-ние",
                     "Russian patterns lost their dictionary-specific breaks");
         }
-        require(text(TextLangMan::getTextLangCfg(lString32("bg"))->getHyphMethod()->getId())
-                        == "@algorithm",
-                "An unbundled language lost algorithmic hyphenation");
+        const QMap<QString, QString> xmlDictionaries = {
+            { "hy", "Armenian" },        { "eu", "Basque" },
+            { "bg", "Bulgarian" },       { "hr", "Croatian" },
+            { "cs", "Czech" },           { "eo", "Esperanto" },
+            { "fur", "Friulian" },       { "el", "Greek" },
+            { "la", "Latin" },           { "la-lit", "Latin_liturgical" },
+            { "mk", "Macedonian" },      { "ml", "Malayalam" },
+            { "pms", "Piedmontese" },    { "ro", "Romanian" },
+            { "rm", "Romansh" },         { "ru-GB", "Russian_EnGB" },
+            { "ru-US", "Russian_EnUS" }, { "sr", "Serbian" },
+            { "tr", "Turkish" },
+        };
+        for (auto entry = xmlDictionaries.cbegin(); entry != xmlDictionaries.cend(); ++entry) {
+            const auto tag = Utf8ToUnicode(entry.key().toUtf8().constData());
+            auto *method = TextLangMan::getTextLangCfg(tag)->getHyphMethod();
+            require(text(method->getId()) == entry.value() + ".pattern" && method->getCount() > 0,
+                    qPrintable("Missing patterns for " + entry.key()));
+        }
+        auto *swedish = TextLangMan::getTextLangCfg(lString32("sv-SE"))->getHyphMethod();
+        const auto compound = hyphenated(swedish, lString32(U"korkmattan"));
+        require(compound.startsWith("kork-"), qPrintable("Unexpected Swedish breaks: " + compound));
     }
     {
         const auto directory = QFileInfo(QString::fromLocal8Bit(argv[1])).absoluteDir();

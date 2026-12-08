@@ -821,6 +821,51 @@
       "size": 200336
     },
     {
+      "path": "hyph/Armenian.pattern",
+      "sha256": "ce870b892b8dd88ff75afdd75bcfa290f7bf5b26a17dec4f5e383c4ef6468b05",
+      "size": 41654
+    },
+    {
+      "path": "hyph/Basque.pattern",
+      "sha256": "9e09558b0fb358bd92341d527aa3b44714f4a5a3351f56647d4261d0868145e4",
+      "size": 6909
+    },
+    {
+      "path": "hyph/Bulgarian.pattern",
+      "sha256": "544f1fbf55690d306af7f73a13bb90288481fae0df2b52b92d5bbe9522be063f",
+      "size": 206357
+    },
+    {
+      "path": "hyph/Catalan.khg",
+      "sha256": "95ae9f27609d7a8a4997212322952c1bd060e41c174dc69c5b15fa26a90bfd2a",
+      "size": 72186
+    },
+    {
+      "path": "hyph/Catalan.pattern",
+      "sha256": "1844574b4acea9ffb3e67c64ef43bde367b2caec4ecf2508fa6a0101c7eb3ba4",
+      "size": 26096
+    },
+    {
+      "path": "hyph/Croatian.pattern",
+      "sha256": "dbf838566ee4ba52a98fc7c3850a515b7c9ce2c9c1f0615b615ebe2df03a36f1",
+      "size": 38845
+    },
+    {
+      "path": "hyph/Czech.pattern",
+      "sha256": "79aa7df36fd79b22dd221a7b1ea7be2ed0fd306c14b17f8e7e9a5987341f035e",
+      "size": 91240
+    },
+    {
+      "path": "hyph/Danish.khg",
+      "sha256": "4439967f5221fabe34920c1731cbc80622e24e149f28b4a5fb1641616bfeb3a7",
+      "size": 75132
+    },
+    {
+      "path": "hyph/Danish.pattern",
+      "sha256": "5beed8922da17ce72bc29b70b33840224560049a9c2fcada0ffb7afaa12f2a68",
+      "size": 28123
+    },
+    {
       "path": "hyph/Dutch.khg",
       "sha256": "c816035af301c31731b9d21009d1923d6fbbcdade36cdedf70b74cbf6f2db775",
       "size": 201820
@@ -851,6 +896,11 @@
       "size": 198194
     },
     {
+      "path": "hyph/Esperanto.pattern",
+      "sha256": "34e53c09e0e1630f0ab49f32d0e70db26859871b15f885548b9c41f1aac1087c",
+      "size": 54928
+    },
+    {
       "path": "hyph/Estonian.pattern",
       "sha256": "84637050258445479f8070322d0bb4cdd2b07c35d0171f6efae595e631534084",
       "size": 101036
@@ -871,6 +921,21 @@
       "size": 51185
     },
     {
+      "path": "hyph/Friulian.pattern",
+      "sha256": "dc500110c3dc48a597a45cbb56e0c64eeb9b269e8acb9596b3cada546800d01a",
+      "size": 9983
+    },
+    {
+      "path": "hyph/Galician.khg",
+      "sha256": "496793ad55c929b0a22f8c77ea63bbec1dfbb246a2bfd8af93f0c75d5d2dbd73",
+      "size": 96980
+    },
+    {
+      "path": "hyph/Galician.pattern",
+      "sha256": "1c276d07a8096c0adebc44882d3e5d7ea4c8552ba2e91abff0cf8c628d20a27c",
+      "size": 70176
+    },
+    {
       "path": "hyph/Georgian.pattern",
       "sha256": "927b862259d8f2d3d4c890a1f77f315343e6b91d5db6c3bd201b056096e33d89",
       "size": 70271
@@ -886,9 +951,34 @@
       "size": 970695
     },
     {
+      "path": "hyph/Greek.pattern",
+      "sha256": "0373eab763a2dfe3c295b68d6fa9a6419f492f3307786f44bfe22eafbaf3e9b8",
+      "size": 154983
+    },
+    {
       "path": "hyph/Hungarian.pattern",
       "sha256": "aa5f1ad662d7e7d23c823b2af0c6a95e7a35ab7ddc0209f7fc1ba2937ba872c6",
       "size": 1722495
+    },
+    {
+      "path": "hyph/Icelandic.khg",
+      "sha256": "1cb71c15f5c87737aabbc64dddc6bb68aff114ec993e84df1d005234205a701e",
+      "size": 104610
+    },
+    {
+      "path": "hyph/Icelandic.pattern",
+      "sha256": "9bdf7b6f473a2c9a891e6eb1f1d3dee0551ab810c71fd4efcdc33390c101e23b",
+      "size": 105842
+    },
+    {
+      "path": "hyph/Irish.khg",
+      "sha256": "6fcd8f19d11df9f8b8aeb5b36c849f7dce783d5415da764366bd17f652917ce5",
+      "size": 131710
+    },
+    {
+      "path": "hyph/Irish.pattern",
+      "sha256": "b6661199862b0b022213ea74ed38d693fd028043f870514b606231f735862245",
+      "size": 159496
     },
     {
       "path": "hyph/Italian.khg",
@@ -901,6 +991,16 @@
       "size": 7947
     },
     {
+      "path": "hyph/Latin.pattern",
+      "sha256": "008f4c391c815e80c0e8389ad7f32b138c2eae5e234b5c983617e4864430ec80",
+      "size": 763904
+    },
+    {
+      "path": "hyph/Latin_liturgical.pattern",
+      "sha256": "e0f6cc4596c1dfd4e92d1493f3cc19743f72e4efa633cdd8ea73e23b4dc23a93",
+      "size": 58605
+    },
+    {
       "path": "hyph/Latvian.pattern",
       "sha256": "b92618bcdd54c4dce8e53f702b57b4dbf503c1f8de90e81020d721041fdd6545",
       "size": 327827
@@ -909,6 +1009,41 @@
       "path": "hyph/Lithuanian.pattern",
       "sha256": "fe150c08500c0371a87c915598afb4d60c24b790291f6e27ea85875a9c4951fd",
       "size": 41142
+    },
+    {
+      "path": "hyph/Macedonian.pattern",
+      "sha256": "c50d0d47f0269b153f3636e1af50197976d4a00f853d06163894ac4419f70835",
+      "size": 21002
+    },
+    {
+      "path": "hyph/Malayalam.pattern",
+      "sha256": "da435a80de8fae913716515609bec5198f3bd1bf48df4b0076f845474cf0f9ee",
+      "size": 3221
+    },
+    {
+      "path": "hyph/Norwegian.khg",
+      "sha256": "f47e02463581067855785080d0d938dad41756c42fe0e19d347f94f8bb4e2196",
+      "size": 380032
+    },
+    {
+      "path": "hyph/Norwegian.pattern",
+      "sha256": "b7b6c527fbfbf0d6eea4b71de512e8bbd0863cac7d1140eed1a06d2bbc096ea1",
+      "size": 774816
+    },
+    {
+      "path": "hyph/Occitan.khg",
+      "sha256": "5a65bdefe19f1a0118e12133a32ccbc4f322c25e48d5b4dfadda6c3dde2a70f2",
+      "size": 67206
+    },
+    {
+      "path": "hyph/Occitan.pattern",
+      "sha256": "59572cc19234a57c8ef1c12dcac8539c92bd7206b8d416d4c8526c6eba21a6d3",
+      "size": 6574
+    },
+    {
+      "path": "hyph/Piedmontese.pattern",
+      "sha256": "0a139458393d9ed504fe4ea711a88b353bd23ac6ff29d21a5fb7015bec191936",
+      "size": 8764
     },
     {
       "path": "hyph/Polish.pattern",
@@ -936,9 +1071,34 @@
       "size": 37614
     },
     {
+      "path": "hyph/Romanian.pattern",
+      "sha256": "b5f76d3e9589bf78712e1c16b015095f42a65f73ee482f7cb3c743abe518ad41",
+      "size": 15980
+    },
+    {
+      "path": "hyph/Romansh.pattern",
+      "sha256": "fba08905c9c75ec894241d8064d3b59bec62552e36cb87e71161072917669fd3",
+      "size": 9031
+    },
+    {
       "path": "hyph/Russian.pattern",
       "sha256": "4ca198ade4c1925d13bcaa03c97d83315d58be5bd31b4e4baf4b44b751b06172",
       "size": 137239
+    },
+    {
+      "path": "hyph/Russian_EnGB.pattern",
+      "sha256": "5d35c768a2b34d009dc734941000ba3cfaef21014f183a43943b8364ab1812be",
+      "size": 354276
+    },
+    {
+      "path": "hyph/Russian_EnUS.pattern",
+      "sha256": "93a21f826f858052a70a13176cd9a4dae904abcd4c7e28334fd702d4a4dbbdde",
+      "size": 322891
+    },
+    {
+      "path": "hyph/Serbian.pattern",
+      "sha256": "cba44c5cf9fe45fe59f612386f886632ba0cca57cacd02869142142e87acc44c",
+      "size": 199576
     },
     {
       "path": "hyph/Slovak.pattern",
@@ -961,9 +1121,44 @@
       "size": 138899
     },
     {
+      "path": "hyph/Swedish.khg",
+      "sha256": "26a297801f7f003ebe1dbf66b39d3549c05009c73c253270c4f668df42803879",
+      "size": 112308
+    },
+    {
+      "path": "hyph/Swedish.pattern",
+      "sha256": "06d57dfb2b56577862d44bf0ff7b7b247c1364cc3c13f7f835dfb11c8bc9119b",
+      "size": 118812
+    },
+    {
+      "path": "hyph/Turkish.pattern",
+      "sha256": "3225da0b29c1d1d05eebaa9ad1771e664e6a291910ba32b15466c4cf701203d6",
+      "size": 17036
+    },
+    {
       "path": "hyph/Ukrainian.pattern",
       "sha256": "e938364f4fe61c469a4b84742441349a876d6705e68181695a00c66f184df279",
       "size": 58115
+    },
+    {
+      "path": "hyph/Welsh.khg",
+      "sha256": "970cfdd1f329cb8ab2e7f683d8266484ae3873dd85a11916ee5ca53ed55ae272",
+      "size": 137212
+    },
+    {
+      "path": "hyph/Welsh.pattern",
+      "sha256": "0720d1bca57b8442dec9f64ed5457a79203abe8e4728aa3660268b714be2a17d",
+      "size": 184640
+    },
+    {
+      "path": "hyph/Zulu.khg",
+      "sha256": "44e3c29044419da637fa7301109e2245008d237a7f5d2b22bf88bd4596ba711c",
+      "size": 66656
+    },
+    {
+      "path": "hyph/Zulu.pattern",
+      "sha256": "33376feb892df96aaf350844f4ec7967b5f62c248e8e25b216fc1b334a6cd11e",
+      "size": 3688
     }
   ],
   "schema": 1,

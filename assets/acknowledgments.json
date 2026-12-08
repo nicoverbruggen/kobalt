@@ -82,12 +82,13 @@
   {
     "group": "engine",
     "name": "Hyphenation patterns",
-    "version": "CREngine b05cf00791d2",
+    "version": "CREngine b05cf00791d2 and KOReader v2026.07.1",
     "description": "Bundled language dictionaries from TeX hyphenation projects and LibreOffice, converted by the KOReader contributors. Individual languages and authors are listed in the pattern notices.",
-    "license": "MIT, BSD 3-Clause, GNU LGPL, LPPL and permissive notices",
+    "license": "MIT, BSD 3-Clause, GNU GPL, GNU LGPL, LPPL and permissive notices",
     "url": "https://github.com/hyphenation/tex-hyphen",
     "notices": [
       "Hyphenation-patterns",
+      "CREngine-GPL-2",
       "FriBidi-LGPL-2.1",
       "Qt-LGPL-3",
       "Qt-GPL-3",

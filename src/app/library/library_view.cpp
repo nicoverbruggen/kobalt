@@ -1475,14 +1475,14 @@ void LibraryView::confirmRemove(const QString &key)
     if (!index.books.contains(key))
         return;
     const auto &book = index.books[key];
-    const bool copy = book.folder.isEmpty() && singleBooksAreCopies;
-    auto *modal = new ui::ChoiceModal(this,
-                                      { strings::get(copy ? "library.remove_copy_description"
-                                                          : "library.remove_book_description"),
-                                        strings::get("library.remove_book_title"),
-                                        {} },
-                                      { strings::get("common.cancel"), "libraryRemoveCancel" },
-                                      { strings::get("library.remove"), "libraryRemoveConfirm" });
+    const auto *descriptionKey = book.folder.isEmpty()
+            ? (singleBooksAreCopies ? strings::key("library.remove_copy_description")
+                                    : strings::key("library.remove_single_book_description"))
+            : strings::key("library.remove_book_description");
+    auto *modal = new ui::ChoiceModal(
+            this, { strings::get(descriptionKey), strings::get("library.remove_book_title"), {} },
+            { strings::get("common.cancel"), "libraryRemoveCancel" },
+            { strings::get("library.remove"), "libraryRemoveConfirm" });
     overlay = modal;
     connect(modal->secondaryButton(), &QPushButton::clicked, this, &LibraryView::closeOverlay);
     connect(modal->primaryButton(), &QPushButton::clicked, this, [this, key] {

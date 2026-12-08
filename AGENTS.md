@@ -32,6 +32,7 @@ Read only the doc relevant to your task:
 | Rendering engine and Hybrid rules | [doc/engines.md](doc/engines.md) |
 | Nickel's window, view stack, controllers and backing store | [doc/nickel-views.md](doc/nickel-views.md) |
 | UI review workflow | [doc/screen-review.md](doc/screen-review.md) |
+| UI copy and `assets/en.strings` wording | [doc/ui-copy.md](doc/ui-copy.md) |
 | Benchmarks and release evaluation | [doc/release-evaluation.md](doc/release-evaluation.md), [doc/device-benchmarks.md](doc/device-benchmarks.md) |
 | Writing and maintaining docs | [doc/documentation.md](doc/documentation.md) |
 
@@ -88,6 +89,7 @@ Run desktop CMake/CTest commands from `platforms/desktop/` and root-level CMake 
 - New layout controls must use understandable units and visibly demonstrate the setting in their preview.
 - Share an early screenshot (entry point and opened state) for new or substantially redesigned controls before broad polishing or gallery generation.
 - Before declaring UI complete, compare it directly with the closest existing example: actual font, size, alignment and spacing. Passing tests and generating screenshots do not establish visual consistency. When reviewers are requested, give them these comparisons and require findings or explicit verification for both the surrounding screen and the new control.
+- Before adding or editing any string in `assets/en.strings`, read [UI copy](doc/ui-copy.md). List every new or changed user-facing string in your handoff summary so the user can review the wording.
 - Review visible UI changes through [Screen review](doc/screen-review.md): capture the unmodified base first with `platforms/review/baseline.cmake`, then iterate with `round`, `serve`, `notes`, `reply` and `ask`, and send the user the link. Only the user supplies review notes. Respect questions, accepted behavior and explicitly deferred ideas in the feedback. Keep review data in `build/review/` and stop the server when done.
 
 ## Execution and cleanup

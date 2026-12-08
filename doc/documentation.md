@@ -16,6 +16,7 @@ These rules keep Kobalt's Markdown accurate and easy to scan, and stop docs from
 | `doc/engines.md` and `doc/engines/` | Blaze architecture, Hybrid performance rules, shared locations and the page estimate. Describe the current engine. Plans that the code has replaced stay in Git history, not in `doc/`. |
 | `doc/nickel-views.md` | How Nickel's window, view stack, controllers, bars, dialogs and power views work, and how libkobo chooses a window's backing store format. Firmware facts, not Kobalt's design. |
 | `doc/release-evaluation.md`, `doc/screen-review.md`, `doc/device-benchmarks.md` | The evaluation harness, the screen review tool and real-device benchmarks. |
+| `doc/ui-copy.md` | Voice, tone, phrasing rules and punctuation conventions for `assets/en.strings`. |
 
 All Markdown stays in `doc/`, except the root `README.md`, `AGENTS.md` and `src/engine/blaze/UPSTREAM.md`. `UPSTREAM.md` explains Blaze's changes to CREngine maintainers, who read it without the rest of Kobalt's docs. It stays with the engine source so that it is part of the fork.
 

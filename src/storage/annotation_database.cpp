@@ -490,40 +490,53 @@ Source source(Connection &c, const AnnotationBook &book, int kind)
     if (!book.identity.startsWith("file://"))
         return {};
     Source best;
-    QSet<QString> migrated;
     QSqlQuery q(c.db);
     q.setForwardOnly(true);
     check(q.prepare(
-                  "SELECT CAST(lists.book AS BLOB),lists.updated,CAST(books.identity AS BLOB) FROM lists JOIN books ON books.book=lists.book "
-                  "WHERE lists.kind=? AND lists.book<>? ORDER BY lists.updated DESC,lists.book"),
+                  "SELECT CAST(lists.book AS BLOB),lists.updated FROM books JOIN lists ON lists.book=books.book "
+                  "WHERE books.identity=CAST(? AS TEXT) AND lists.kind=? AND lists.book<>? "
+                  "ORDER BY lists.updated DESC,lists.book LIMIT 1"),
           "invalid-database");
+    q.addBindValue(storage::profileBytes(book.identity));
     q.addBindValue(kind);
     q.addBindValue(book.key);
     check(q.exec(), "invalid-database");
-    while (q.next()) {
-        const auto key = storage::profileText(q.value(0));
-        migrated.insert(key);
-        if (best.key.isEmpty() && storage::profileText(q.value(2)) == book.identity)
-            best = { key, {}, q.value(1).toLongLong(), true };
-    }
+    if (q.next())
+        best = { storage::profileText(q.value(0)), {}, q.value(1).toLongLong(), true };
     check(!q.lastError().isValid(), "invalid-database");
+    q.finish();
+
     const auto folders =
             QDir(book.root).entryList({ "file-*" }, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    if (folders.isEmpty())
+        return best;
+    QSqlQuery migrated(c.db);
+    check(migrated.prepare("SELECT 1 FROM lists WHERE book=? AND kind=?"), "invalid-database");
     for (int i = 0; i < folders.size() && i < 10000; ++i) {
-        if (folders[i] == book.key || migrated.contains(folders[i]))
+        if (folders[i] == book.key)
             continue;
         const QString folder = book.root + '/' + folders[i];
         const QFileInfo file(folder + '/' + listName(kind) + ".json");
         if (!file.exists())
+            continue;
+        const qint64 modified = file.lastModified().toMSecsSinceEpoch();
+        if (!best.key.isEmpty() && modified <= best.updated)
+            continue;
+        // A legacy copy stays retired even if an older writer updates its timestamp.
+        migrated.bindValue(0, folders[i]);
+        migrated.bindValue(1, kind);
+        check(migrated.exec(), "invalid-database");
+        const bool imported = migrated.next();
+        check(!migrated.lastError().isValid(), "invalid-database");
+        migrated.finish();
+        if (imported)
             continue;
         const auto metadata =
                 storage::readJsonFile(folder + "/book.json", BookmarkStore::maxFileBytes);
         if (metadata.status != storage::ReadStatus::Ok
             || metadata.object.value("identity").toString() != book.identity)
             continue;
-        const qint64 modified = file.lastModified().toMSecsSinceEpoch();
-        if (best.key.isEmpty() || modified > best.updated)
-            best = { folders[i], folder, modified, false };
+        best = { folders[i], folder, modified, false };
     }
     return best;
 }

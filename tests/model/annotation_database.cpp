@@ -481,6 +481,19 @@ void adoption()
     require(afterMove.load() && afterMove.highlights().size() == 1,
             "Updated path was not used for later adoption");
     verifyHighlight(afterMove.highlights().first(), latest);
+
+    // The moved edition still has legacy files naming its original path.
+    // Its imported list must stay retired when a new edition opens at that path.
+    sql(root.path(), "UPDATE lists SET updated=0");
+    qputenv("KOBALT_ANNOTATIONS_SQLITE", "0");
+    HighlightStore legacy(root.path(), identity, changed, "Changed");
+    legacy.setHighlights({ highlight() });
+    require(legacy.save(), "Cannot seed moved edition's legacy highlight");
+    qputenv("KOBALT_ANNOTATIONS_SQLITE", "1");
+    HighlightStore atOriginalPath(root.path(), identity, QByteArray(64, 'd'), "New edition");
+    require(atOriginalPath.load() && atOriginalPath.highlights().size() == 1,
+            "New edition lost highlights at the original path");
+    verifyHighlight(atOriginalPath.highlights().first(), latest);
     require(sql(root.path(),
                 "SELECT count(*) FROM books WHERE fingerprint='" + QString::fromLatin1(changed)
                         + "'")

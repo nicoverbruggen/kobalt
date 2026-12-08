@@ -47,6 +47,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QKeyEvent>
+#include <QLineEdit>
+#include <QTextEdit>
 #include <QScreen>
 #include <QWindow>
 #include <QShowEvent>
@@ -1391,7 +1393,11 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
     if ((type == QEvent::KeyPress || type == QEvent::KeyRelease) && isVisible() && !lifecycleHidden
         && !services.suspended() && takesPageKeys()) {
         auto *key = static_cast<QKeyEvent *>(event);
-        const int direction = services.pageButtonDirection(key);
+        // Nickel also sends Left and Right when its on-screen cursor keys are tapped.
+        auto *focus = QApplication::focusWidget();
+        const bool cursorArrow = (key->key() == Qt::Key_Left || key->key() == Qt::Key_Right)
+                && (qobject_cast<QLineEdit *>(focus) || qobject_cast<QTextEdit *>(focus));
+        const int direction = cursorArrow ? 0 : services.pageButtonDirection(key);
         if (direction) {
             // Consume both events before a sheet's input barrier handles them.
             if (type == QEvent::KeyPress) {

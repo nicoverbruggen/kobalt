@@ -88,6 +88,7 @@
 #include <QNetworkAccessManager>
 #include <QLabel>
 #include <QLineEdit>
+#include <QTextEdit>
 #include <QIntValidator>
 #ifndef KOBALT_NO_SENSORS
 #  include <QOrientationSensor>
@@ -8253,6 +8254,41 @@ private slots:
         if (available >= 0) {
             const qreal midpoint = (clock->geometry().right() + 1 + wifi->x()) / 2.;
             QVERIFY(qAbs(QRectF(session->geometry()).center().x() - midpoint) <= .5);
+        }
+    }
+
+    void cursorArrowsReachReaderEditors()
+    {
+        ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+        CloseHost cleanup{ host };
+        host.configureServices = [](ReaderHostServices &services) {
+            services.pageButtonDirection = [](QKeyEvent *key) {
+                if (key->key() == Qt::Key_Left)
+                    return -1;
+                return key->key() == Qt::Key_Right ? 1 : 0;
+            };
+        };
+        QSignalSpy opened(&host, &ReaderFixture::opened);
+        host.open(fixture(), nativeSize);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        host.window()->setWindowFlags(Qt::Window);
+        host.window()->setWindowModality(Qt::ApplicationModal);
+        host.window()->show();
+        QTRY_COMPARE(QApplication::activeModalWidget(), host.window());
+
+        QLineEdit query(host.window());
+        QTextEdit note(host.window());
+        for (QWidget *editor : { static_cast<QWidget *>(&query), static_cast<QWidget *>(&note) }) {
+            editor->show();
+            editor->setFocus();
+            QTRY_COMPARE(QApplication::focusWidget(), editor);
+            QTest::keyClicks(editor, "abc");
+            QTest::keyClick(editor, Qt::Key_Left);
+            QTest::keyClick(editor, Qt::Key_Left);
+            QTest::keyClick(editor, Qt::Key_Right);
+            QTest::keyClicks(editor, "x");
+            QCOMPARE(editor == &query ? query.text() : note.toPlainText(), QString("abxc"));
+            editor->hide();
         }
     }
 

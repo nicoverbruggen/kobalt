@@ -843,19 +843,12 @@ int main(int argc, char **argv)
     auto *nativeStatus = page->findChild<QLabel *>("kosyncNativeStatus");
     auto *nativeDetail = page->findChild<QLabel *>("kosyncNativeDetail");
     require(!tab->isHidden() && nativeTitle && nativeTitle->isVisible()
-                    && nativeTitle->text() == "This book is syncing via built-in sync"
+                    && nativeTitle->text() == strings::get("kosync.native_sync_title")
                     && nativeStatus && nativeStatus->isVisible()
-                    && nativeStatus->text()
-                            == QStringLiteral(
-                                    "Since sync is provided via the built-in system, your progress is "
-                                    "synced automatically. KOSync is disabled for this book.")
+                    && nativeStatus->text() == strings::get("kosync.native_sync_disabled")
                     && !nativeStatus->font().italic() && nativeDetail && nativeDetail->isVisible()
                     && nativeDetail->font().italic()
-                    && nativeDetail->text()
-                            == QStringLiteral(
-                                    "Your annotations, bookmarks and saved words are only stored on "
-                                    "this device, because they are stored in a format that is not "
-                                    "compatible with Kobo's database.")
+                    && nativeDetail->text() == strings::get("kosync.kobo_local_data")
                     && !description->isVisible(),
             "Kobo Store books show the title and full explanation in the Sync tab");
     require(!page->findChild<QPushButton *>("kosyncLearnMore"),

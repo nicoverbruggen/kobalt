@@ -3901,10 +3901,7 @@ private slots:
             QVERIFY(row->accessibleName().contains("Page 1"));
             QVERIFY(row->accessibleName().contains(strings::get("annotations.load_failed")));
             QVERIFY(remove->accessibleName().contains(row->accessibleName()));
-            QCOMPARE(
-                    row->detailLabel()->text(),
-                    QStringLiteral(
-                            "Saved annotations could not be read. Editing is disabled. Reopen this book to try again."));
+            QCOMPARE(row->detailLabel()->text(), strings::get("annotations.load_failed"));
             row->click();
             remove->click();
             QVERIFY(selected.isEmpty() && removed.isEmpty());

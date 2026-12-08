@@ -213,7 +213,9 @@
 "pocketbook.integration_intro" = "How would you like to use Kobalt?";
 "pocketbook.integration_default" = "Keep browsing in the PocketBook Library. EPUBs you open there will open in Kobalt.";
 "pocketbook.standalone" = "Use Standalone Mode";
-"pocketbook.integration_standalone" = "Browse and manage books in Kobalt’s own Library. To change this later, open Library > More (⋯) > PocketBook integration.";
+"pocketbook.integration_standalone" = "Browse and manage books in Kobalt’s own Library.";
+"pocketbook.change_default" = "To change this later, open Kobalt from PocketBook’s Applications menu.";
+"pocketbook.change_standalone" = "To change this later, open More (⋯) > PocketBook integration in Kobalt’s Library.";
 "pocketbook.continue" = "Continue";
 "pocketbook.finish" = "Finish";
 "pocketbook.integration_restore_error" = "PocketBook could not change the default EPUB reader. Standalone Mode is off. Choose a mode to try again.";

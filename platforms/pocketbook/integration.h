@@ -42,14 +42,21 @@ public:
         const int initialChoice = standalone ? 1 : automatic ? 0 : -1;
         choices->setCurrent(initialChoice);
         panel->rows()->addWidget(choices);
+        auto *changeMode = panel->message({}, "pocketbookChangeModeHint");
+        changeMode->setContentsMargins(ui::metrics::chrome::inset, ui::metrics::notice::cardGap,
+                                       ui::metrics::chrome::inset, ui::metrics::notice::cardGap);
+        ui::readerStyle(changeMode, ui::styles::font(ui::metrics::chrome::descriptionText));
         auto *cancel = ui::makeModalButton(
                 panel, { strings::get("common.cancel"), "pocketbookCancel" }, false);
         apply = ui::makeModalButton(
                 panel, { strings::get("pocketbook.continue"), "pocketbookApply" }, true);
         panel->adaptiveActions({ cancel, apply });
-        choices->chosen = [this](int index) {
-            apply->setText(strings::get(index == 0 ? "pocketbook.finish"
-                                                   : "pocketbook.continue"));
+        choices->chosen = [this, changeMode](int index) {
+            changeMode->setVisible(index >= 0);
+            if (index >= 0)
+                changeMode->setText(strings::get(index == 0 ? "pocketbook.change_default"
+                                                            : "pocketbook.change_standalone"));
+            apply->setText(strings::get(index == 0 ? "pocketbook.finish" : "pocketbook.continue"));
             apply->setEnabled(index >= 0);
             ui::fitChoiceSheet(this, choices);
         };

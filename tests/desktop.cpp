@@ -27300,6 +27300,9 @@ private slots:
         entry->click();
         QTRY_VERIFY(notice && notice->isVisible());
         QVERIFY(notice->standaloneChoice->isChecked() && notice->apply->isEnabled());
+        auto *standaloneHint = notice->findChild<QLabel *>("pocketbookChangeModeHint");
+        QVERIFY(standaloneHint && standaloneHint->isVisible());
+        QCOMPARE(standaloneHint->text(), strings::get("pocketbook.change_standalone"));
         QVERIFY(capture(fixture, name + "integration"));
         delete notice;
         pocketbook::Integration firstLaunch(&page, &pocketbookLibrary, false, false);
@@ -27307,14 +27310,19 @@ private slots:
         auto *defaultReader = firstLaunch.findChild<QCheckBox *>("pocketbookDefaultReader");
         QVERIFY(defaultReader && !defaultReader->isChecked()
                 && !firstLaunch.standaloneChoice->isChecked());
+        auto *changeMode = firstLaunch.findChild<QLabel *>("pocketbookChangeModeHint");
+        QVERIFY(changeMode && changeMode->isHidden());
         QVERIFY(!firstLaunch.apply->isEnabled());
         QVERIFY(capture(fixture, name + "setup"));
         defaultReader->click();
         QVERIFY(defaultReader->isChecked() && firstLaunch.apply->isEnabled());
+        QVERIFY(changeMode->isVisible());
+        QCOMPARE(changeMode->text(), strings::get("pocketbook.change_default"));
         QCOMPARE(firstLaunch.apply->text(), strings::get("pocketbook.finish"));
         QVERIFY(capture(fixture, name + "default-reader"));
         firstLaunch.standaloneChoice->click();
         QVERIFY(!defaultReader->isChecked() && firstLaunch.standaloneChoice->isChecked());
+        QCOMPARE(changeMode->text(), strings::get("pocketbook.change_standalone"));
         QCOMPARE(firstLaunch.apply->text(), strings::get("pocketbook.continue"));
         pocketbook::Integration configured(&page, &pocketbookLibrary, true, false);
         QVERIFY(configured.findChild<QCheckBox *>("pocketbookDefaultReader")->isChecked());

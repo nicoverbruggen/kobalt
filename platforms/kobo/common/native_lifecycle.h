@@ -90,7 +90,7 @@ public:
 
     std::function<void(Shutdown)> preparePowerScreen;
     std::function<void()> sleep, sleepViewReady, wake, beforeWake, cancelWake, usbPrompt;
-    std::function<bool()> sleepWorkPending;
+    std::function<const char *()> sleepWorkBlocker;
     // True while a book opens, from the request until the reader is shown.
     // canSuspend then answers false. A dialog that waits for the user is not
     // opening work.
@@ -102,13 +102,13 @@ public:
     // Saves the reader before Nickel shuts down. Nickel continues when the
     // continuation runs or after shutdownSaveMilliseconds, whichever is first.
     std::function<void(Shutdown, std::function<void()>)> prepareShutdown;
-    // False keeps the device awake while pending reader saves are started.
-    std::function<bool()> beforeStandby;
+    // A static reason keeps the device awake until reader work finishes.
+    std::function<const char *()> beforeStandby;
     std::function<void()> afterStandby;
     std::function<bool()> readerInputActive;
     static bool protectStandbyInput();
     static void disconnected();
-    static bool canSuspend();
+    static bool canSuspend(bool nickelAllows = true);
     // For the scenario player: true makes canSuspend answer false, so Nickel's
     // standby leaves the device awake while a run lasts.
     static void holdAwake(bool hold);
@@ -135,6 +135,7 @@ private slots:
     void unplugging();
 
 private:
+    static const char *standbyBlocker();
     std::function<void()> scanDone;
     bool eventFilter(QObject *object, QEvent *event) override;
     void beginSleep(const char *source);

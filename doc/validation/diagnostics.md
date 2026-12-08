@@ -99,6 +99,8 @@ Native position export and save events include a safe `error_code`; native saves
   - `power-observer` reports the available signals and optional native suspend hooks.
   - Native suspend operation spans bracket `suspendDevice` and `suspendDeviceWithAlarm`; entry means a suspend call was attempted, not proof the kernel suspended.
   - Clock differences can corroborate time spent suspended. These events do not report every CPU frequency transition.
+  - Each run of rejected standby checks logs `standby-refused` with the first blocking reason. A change of reason or a permitted check logs `standby-refusal-end` with the reason and attempt count. `nickel` means the firmware refused before Kobalt checked. Kobalt reports its own holds, including recent touch, the Disable standby setting, engine work, network sync and pending saves.
+  - On Clara BW firmware 4.46.23852, enable Nickel's `powermanager` debug category and run `adb -d shell 'logread | grep -i "will veto suspend"'` after a standby attempt. The message names the manager. `WirelessManager` vetoes when the Wi-Fi interface is up or its enabler is active. `BluetoothManager` vetoes when the adapter's `Powered` property is true, even without a connected device. Kobalt's `bluetooth-status` event reports the radio and connection state that Kobalt sees. The first report can show no connection while Kobalt is still loading the list of connected devices.
 
 - A visible reader refuses standby in `canSuspend` while touch input is recent, on Qt5 and Qt6.
   - The touch read hook records the time of each successful read. On Qt6 it records only this time, without guard acquisitions. The check uses only this timestamp, so it always ends 1 s after the last read.

@@ -9,6 +9,7 @@
 #include "storage/sleep_snapshot.h"
 #include "check.h"
 
+extern "C" bool kobalt_can_suspend(void *);
 extern "C" void kobalt_power_off(void *, bool);
 #include "support/diagnostics.h"
 #include <QCoreApplication>
@@ -318,6 +319,32 @@ int main(int argc, char **argv)
     opening = false;
     require(kobalt::NativeLifecycle::canSuspend(), "A finished opening kept the device awake");
 
+    {
+        QList<QJsonObject> events;
+        kobalt::setDiagnosticObserver([&](const QJsonObject &event) {
+            if (event.value("event").toString().startsWith("standby-refus"))
+                events.append(event);
+        });
+        int prepares = 0;
+        lifecycle.beforeStandby = [&] {
+            ++prepares;
+            return "low-battery-save";
+        };
+        kobalt::nativeCanSuspend = [](void *) { return false; };
+        require(!kobalt_can_suspend(nullptr) && !kobalt_can_suspend(nullptr) && prepares == 0,
+                "Nickel's veto ran the reader preparation");
+        kobalt::nativeCanSuspend = [](void *) { return true; };
+        require(!kobalt_can_suspend(nullptr) && prepares == 1, "Reader veto was lost");
+        lifecycle.beforeStandby = {};
+        require(kobalt_can_suspend(nullptr), "Completed preparation kept standby blocked");
+        require(events.size() == 4 && events[0].value("reason").toString() == "nickel"
+                        && events[1].value("attempts").toString() == "2"
+                        && events[2].value("reason").toString() == "low-battery-save"
+                        && events[3].value("attempts").toString() == "1",
+                "Refusal diagnostics lost the reason transition or repeated a run");
+        kobalt::setDiagnosticObserver({});
+    }
+
     // Nickel's wakeup_count read waits while touch holds a kernel wakeup
     // source, so a visible reader refuses standby during recent touch.
     {
@@ -457,7 +484,7 @@ int main(int argc, char **argv)
         bool parked = false, writerBusy = false;
         int wakeups = 0;
         lifecycle.openingSaveParked = [&] { return parked; };
-        lifecycle.sleepWorkPending = [&] { return writerBusy; };
+        lifecycle.sleepWorkBlocker = [&] { return writerBusy ? "reader-save" : nullptr; };
         lifecycle.wake = [&] { ++wakeups; };
         power->asleep = power->visible = true;
         emit power->aboutToSleep();
@@ -491,7 +518,7 @@ int main(int argc, char **argv)
                 "A genuine wake must deliver the paused opening once and restore the standby gate");
         lifecycle.draining = false;
         lifecycle.openingSaveParked = {};
-        lifecycle.sleepWorkPending = {};
+        lifecycle.sleepWorkBlocker = {};
         lifecycle.wake = {};
     }
     // An opening must not prevent Nickel from showing its sleep screen.

@@ -132,7 +132,7 @@ public:
     bool readyForPresentation() const override;
     void preparePresentation(std::function<void(bool)> finished) override;
     void checkpoint() override;
-    bool flushBeforeStandby() override;
+    const char *prepareForStandby() override;
     bool pendingStorageSave() const override;
     // Runs the close and transition steps again when a save reports its end.
     kobalt::SaveWait saveWait{ this };

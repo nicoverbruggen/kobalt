@@ -1,6 +1,7 @@
 #include "platforms/kobo/common/native_ui.h"
 #include "platforms/kobo/common/native_wifi_power.h"
 #include "platform/api/reader_host_services.h"
+#include "support/diagnostics.h"
 #include <QDBusArgument>
 #include <QDBusError>
 #include <QDBusConnection>
@@ -274,6 +275,9 @@ private:
             return;
         reported = true;
         last = status;
+        if (diagnosticsActive())
+            diagnostic("bluetooth-status",
+                       { { "enabled", enabled }, { "connected", status.connected } }, false);
         changed(status);
     }
 

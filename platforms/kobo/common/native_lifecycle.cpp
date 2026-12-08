@@ -350,7 +350,7 @@ extern "C" __attribute__((visibility("default"))) void kobalt_usb_about_to_conne
 
 extern "C" __attribute__((visibility("default"))) bool kobalt_can_suspend(void *manager)
 {
-    return nativeCanSuspend(manager) && NativeLifecycle::canSuspend();
+    return NativeLifecycle::canSuspend(nativeCanSuspend(manager));
 }
 
 extern "C" __attribute__((visibility("default"))) void kobalt_usb_connect(void *manager)
@@ -527,30 +527,6 @@ bool NativeLifecycle::protectStandbyInput()
 
 namespace {
 bool awakeHeld = false;
-// One event starts and one ends each run of touch refusals. Nickel asks
-// every three seconds, so logging every refusal would flood the log.
-bool touchRefusing = false;
-quint64 touchRefusals = 0;
-
-bool refuseForTouch(bool readerVisible)
-{
-    if (readerVisible && !standbyTouchQuiet()) {
-        ++touchRefusals;
-        if (!touchRefusing && diagnosticsActive())
-            diagnostic(
-                    "standby-refused",
-                    { { "reason", "recent-touch" }, { "touch_age_ms", double(standbyTouchAge()) } },
-                    false);
-        touchRefusing = true;
-        return true;
-    }
-    if (touchRefusing && diagnosticsActive())
-        diagnostic("standby-refusal-end", { { "attempts", QString::number(touchRefusals) } },
-                   false);
-    touchRefusing = false;
-    touchRefusals = 0;
-    return false;
-}
 } // namespace
 
 void NativeLifecycle::holdAwake(bool hold)
@@ -558,23 +534,32 @@ void NativeLifecycle::holdAwake(bool hold)
     awakeHeld = hold;
 }
 
-bool NativeLifecycle::canSuspend()
+const char *NativeLifecycle::standbyBlocker()
 {
-    if (awakeHeld || storage::sleepSnapshotWorkPending())
-        return false;
+    if (awakeHeld)
+        return "scenario";
+    if (storage::sleepSnapshotWorkPending())
+        return "sleep-snapshot";
     // Only a visible, unblocked reader refuses for touch, so the sleep
     // screen and stock Nickel screens keep their standby. See
     // standbyTouchQuiet for why Nickel must not start standby during touch.
-    if (refuseForTouch(protectStandbyInput()))
-        return false;
+    if (protectStandbyInput() && !standbyTouchQuiet())
+        return "recent-touch";
     // Active storage work must finish before standby. Only low battery
     // requests a new reading save here; ordinary activity can stay in memory.
     // An opening book also keeps the device awake between its engine jobs.
     if (!active)
-        return true;
-    if (active->savingBeforeSleep || active->sleepViewCheck.isActive() || active->usbPending
-        || active->poweringOff || !engineActivity().quiescent())
-        return false;
+        return nullptr;
+    if (active->savingBeforeSleep)
+        return "sleep-save";
+    if (active->sleepViewCheck.isActive())
+        return "sleep-view";
+    if (active->usbPending)
+        return "usb";
+    if (active->poweringOff)
+        return "shutdown";
+    if (!engineActivity().quiescent())
+        return "engine";
     const bool opening = active->openingWorkPending && active->openingWorkPending();
     if (opening || active->draining) {
         // A failed save can retain its opening reader until unlock. It has
@@ -582,10 +567,42 @@ bool NativeLifecycle::canSuspend()
         if (!opening || !active->draining || !active->asleep || active->storageBlocked()
             || active->removalPending || !active->openingSaveParked || !active->openingSaveParked()
             || !deviceSleeping())
-            return false;
+            return opening ? "book-opening" : "storage-drain";
     }
-    return (!active->sleepWorkPending || !active->sleepWorkPending())
-            && (!active->beforeStandby || active->beforeStandby());
+    if (active->sleepWorkBlocker) {
+        if (const char *reason = active->sleepWorkBlocker())
+            return reason;
+    }
+    return active->beforeStandby ? active->beforeStandby() : nullptr;
+}
+
+bool NativeLifecycle::canSuspend(bool nickelAllows)
+{
+    // Nickel decides first. Preparing Kobalt for standby can queue a save.
+    const char *reason = nickelAllows ? standbyBlocker() : "nickel";
+    static const char *previous = nullptr;
+    static quint64 attempts = 0;
+    if (!diagnosticsActive()) {
+        previous = nullptr;
+        attempts = 0;
+    } else if (reason && previous && qstrcmp(reason, previous) == 0) {
+        ++attempts;
+    } else {
+        if (previous)
+            diagnostic("standby-refusal-end",
+                       { { "reason", QString::fromLatin1(previous) },
+                         { "attempts", QString::number(attempts) } },
+                       false);
+        previous = reason;
+        attempts = reason ? 1 : 0;
+        if (reason) {
+            QJsonObject fields = qt::object({ { "reason", QString::fromLatin1(reason) } });
+            if (qstrcmp(reason, "recent-touch") == 0)
+                fields["touch_age_ms"] = double(standbyTouchAge());
+            diagnostic("standby-refused", fields, false);
+        }
+    }
+    return !reason;
 }
 
 bool NativeLifecycle::interceptShutdown(QObject *manager, Shutdown mode)
@@ -1039,7 +1056,7 @@ void NativeLifecycle::testCommand()
                                                     { "draining", draining },
                                                     { "powering_off", poweringOff },
                                                     { "quiescent", engineActivity().quiescent() },
-                                                    { "suspend_allowed", canSuspend() },
+                                                    { "suspend_allowed", !standbyBlocker() },
                                                     { "sleep_covered", testSleepCovered },
                                                     { "sleep_view_ready", testSleepViewReady },
                                                     { "handoffs", testHandoffs } }))

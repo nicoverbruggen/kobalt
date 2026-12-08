@@ -4139,42 +4139,42 @@ void Reader::runIdleSave(bool beforeStandby)
     book->saveReadingActivity(lowBattery || beforeStandby);
 }
 
-bool Reader::flushBeforeStandby()
+const char *Reader::prepareForStandby()
 {
     // Refuse only reader standby. Sleep, USB export and closing must still
     // drain their saves and let the host suspend or release the reader.
     if (services.readerStandbySupported && preferences.value(disableReaderStandbyKey).toBool(false)
         && isVisible() && !lifecycleHidden && !closing && !exportRunning && !services.suspended())
-        return false;
+        return "reader-standby-disabled";
     // Standby pauses Qt timers, including the check that resumes a waiting exit.
     if (exitProgress == ExitProgress::WaitingForSync && exitPending && !lifecycleHidden)
-        return false;
+        return "exit-sync";
     auto *notice = dynamic_cast<KosyncNotice *>(kosyncDialog.data());
     if (!lifecycleHidden && notice && notice->completing())
-        return false;
+        return "sync-notice";
     // Let background saves finish their storage syncs before standby.
     if ((annotationExporter && annotationExporter->writing()) || book->savesPending()
         || book->readingSavePending() || bookmarks->saving() || highlights->saving()
         || kobalt::storage::profileCheckpointPending())
-        return false;
+        return "reader-save";
     if (lowBattery && localSaveDue && !book->activitySaveCoolingDown() && !closing && !exportRunning
         && !lifecycleHidden) {
         // Never write from inside Nickel's suspend decision. Queue the save and
         // let Nickel ask again; a busy engine already keeps the device awake.
         if (!std::exchange(standbyFlushQueued, true))
             kobalt::qt::later(0, this, [this] { runIdleSave(true); });
-        return false;
+        return "low-battery-save";
     }
     // An accepted annotation can finish its engine queries and queue its write
     // after sleepReader's checkpoint. Sync that late write before sleeping too.
     if ((lowBattery || lifecycleHidden) && kobalt::storage::profileCheckpointDue()) {
         kobalt::storage::requestProfileCheckpoint();
-        return false;
+        return "profile-checkpoint";
     }
     // Every profile and settings write runs on the shared writer thread, so
     // its queue covers writers without a check above, such as saved words.
     // This comes last, so a due checkpoint is queued behind those writes.
-    return !kobalt::storage::writerBusy();
+    return kobalt::storage::writerBusy() ? "profile-writer" : nullptr;
 }
 
 // `snapshot` marks a close, sleep or shutdown. `background` queues the

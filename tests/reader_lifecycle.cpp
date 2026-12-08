@@ -13524,10 +13524,10 @@ private slots:
             // The fault stays. At 5% the parked reader must not turn each
             // standby poll into another write that refuses standby.
             const auto beforeStandby = nickel::readerStandbyCheck(reader);
-            QTRY_VERIFY(beforeStandby());
+            QTRY_VERIFY(!beforeStandby());
             for (int poll = 0; poll < 5; ++poll) {
                 QCoreApplication::processEvents();
-                QVERIFY2(beforeStandby(), qPrintable(QString("standby poll %1").arg(poll)));
+                QVERIFY2(!beforeStandby(), qPrintable(QString("standby poll %1").arg(poll)));
             }
             QCOMPARE(failures.load(), 3);
             QCOMPARE(position(), before);
@@ -13542,7 +13542,7 @@ private slots:
                 QVERIFY(storage::writeBookState(paths, other, { { "book", other } }));
             }
             QVERIFY(storage::profileCheckpointDue());
-            QVERIFY(nickel::readerStandbyCheck(nullptr)());
+            QVERIFY(!nickel::readerStandbyCheck(nullptr)());
             const auto beforeStandby = nickel::readerStandbyCheck(reader);
             {
                 QSemaphore release;
@@ -13555,11 +13555,11 @@ private slots:
                             return true;
                         },
                         {});
-                QVERIFY(!beforeStandby());
+                QVERIFY(beforeStandby());
                 QVERIFY(storage::profileCheckpointPending());
-                QVERIFY(!beforeStandby());
+                QVERIFY(beforeStandby());
             }
-            QTRY_VERIFY(beforeStandby());
+            QTRY_VERIFY(!beforeStandby());
             QVERIFY(!storage::profileHasUnsyncedWrites());
         }
         QVERIFY(!retry());

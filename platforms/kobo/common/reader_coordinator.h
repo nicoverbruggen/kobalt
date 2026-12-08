@@ -31,10 +31,10 @@ enum class ReaderBookRoute;
 
 namespace nickel {
 // Nickel can request standby before a reader exists or after its window closes.
-inline std::function<bool()> readerStandbyCheck(ReaderWindow *reader)
+inline std::function<const char *()> readerStandbyCheck(ReaderWindow *reader)
 {
     return [window = QPointer<ReaderWindow>(reader)] {
-        return !window || window->flushBeforeStandby();
+        return window ? window->prepareForStandby() : nullptr;
     };
 }
 

@@ -266,10 +266,12 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
     lifecycle->openingSaveParked = [this] {
         return sleepingOpening && sleepingOpening->openingSaveParked();
     };
-    lifecycle->sleepWorkPending = [this] {
-        return homeSleep->waitingForFonts()
-                || (run.reader
-                    && (run.reader->pendingNetworkSync() || run.reader->pendingStorageSave()));
+    lifecycle->sleepWorkBlocker = [this]() -> const char * {
+        if (homeSleep->waitingForFonts())
+            return "sleep-fonts";
+        if (run.reader && run.reader->pendingNetworkSync())
+            return "network-sync";
+        return run.reader && run.reader->pendingStorageSave() ? "reader-save" : nullptr;
     };
     // Outside the reader, Kobalt's screen still uses its own type. The fonts
     // load with the first book otherwise. Load them once, only when the home
@@ -2230,7 +2232,7 @@ void ReaderCoordinator::openLibrary()
     // Library's book owns standby.
     lifecycle->beforeStandby = [this] {
         auto *reader = library && library->reading() ? library->reader() : nullptr;
-        return !reader || reader->flushBeforeStandby();
+        return reader ? reader->prepareForStandby() : nullptr;
     };
     kobalt::diagnostic("standalone-library-opened");
     if (!showAsPage(libraryPage, library)) {
@@ -2291,10 +2293,13 @@ void ReaderCoordinator::routeLifecycleToLibrary()
         return (library && library->isVisible() && !library->sleeping())
                 || (original && original());
     };
-    lifecycle->sleepWorkPending = [this, original = std::move(lifecycle->sleepWorkPending)] {
+    lifecycle->sleepWorkBlocker = [this, original = std::move(lifecycle->sleepWorkBlocker)] {
         auto *reader = library && library->reading() ? library->reader() : nullptr;
-        return (reader && (reader->pendingNetworkSync() || reader->pendingStorageSave()))
-                || (original && original());
+        if (reader && reader->pendingNetworkSync())
+            return "network-sync";
+        if (reader && reader->pendingStorageSave())
+            return "reader-save";
+        return original ? original() : nullptr;
     };
     lifecycle->afterStandby = [this, original = std::move(lifecycle->afterStandby)] {
         if (auto *reader = library && library->reading() ? library->reader() : nullptr)

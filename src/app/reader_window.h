@@ -28,9 +28,10 @@ public:
 
     virtual void checkpoint() = 0;
 
-    // Asked before the device enters standby. False means reading-position
-    // saves are pending; the window starts them and the host should ask again.
-    virtual bool flushBeforeStandby() { return true; }
+    // Prepare for standby. A static reason means the host should try again.
+    virtual const char *prepareForStandby() { return nullptr; }
+
+    bool flushBeforeStandby() { return !prepareForStandby(); }
 
     virtual bool pendingStorageSave() const { return false; }
 

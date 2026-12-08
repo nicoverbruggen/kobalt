@@ -1,4 +1,12 @@
 {
+  "amaron": {
+    "url": "https://codeload.github.com/nicoverbruggen/amaron/tar.gz/refs/tags/v0.26",
+    "sha256": "8733b137e257bb343bd9648c695d7f23893e96c6ad6dabba59ae09bc7bdda789"
+  },
+  "amaron-fonts": {
+    "url": "https://github.com/nicoverbruggen/amaron/releases/download/v0.26/Amaron.zip",
+    "sha256": "d49348bef0a01f47e6665766e36c5761392849950595c138adc3b896cf9450fc"
+  },
   "ebook-fonts": {
     "url": "https://codeload.github.com/nicoverbruggen/ebook-fonts/tar.gz/7f9ef4d7ad838f9ffed775c6488a81106e8b339d",
     "sha256": "36fd50813fdaa717487b01c4e59c26d1948170f574903d469a5c841ac96cdc06"

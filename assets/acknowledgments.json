@@ -403,11 +403,12 @@
     "group": "author",
     "name": "eBook Fonts",
     "version": "7f9ef4d7ad83; Libron 0.33",
-    "description": "Reading fonts: Libron 0.33, Sourcerer, NV Ancizar Serif, NV Charis, NV Garamond, NV Jost, NV Bitter, NV Legible Next, NV Literata and NV Palatium. The original authors and licenses are listed below.",
+    "description": "Reading fonts: Libron 0.33, Amaron 0.26, Sourcerer, NV Ancizar Serif, NV Charis, NV Garamond, NV Jost, NV Legible Next, NV Literata and NV Palatium. The original authors and licenses are listed below.",
     "license": "SIL OFL and AGPLv3 with font exception",
     "url": "https://github.com/nicoverbruggen/ebook-fonts",
     "notices": [
       "eBook-Fonts",
+      "Amaron-OFL",
       "Atkinson-Hyperlegible-Next-OFL",
       "Domitian"
     ]

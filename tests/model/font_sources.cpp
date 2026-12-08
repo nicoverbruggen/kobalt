@@ -38,8 +38,10 @@ int main(int argc, char **argv)
     for (int index = 0; index < ordered.size(); ++index)
         expect(ordered[index].family == expectedOrder[index],
                "font pickers share source groups and Libron-first ordering");
-    const QVector<ReadingFont> variants{ { "NV Bitter", {}, FontOrigin::Recommended, {}, {} },
+    const QVector<ReadingFont> variants{ { "NV Bitter", {}, FontOrigin::Interface, {}, {} },
                                          { "KF Bitter", {}, FontOrigin::Sideloaded, {}, {} },
+                                         { "Amaron", {}, FontOrigin::Recommended, {}, {} },
+                                         { "KF Amaron", {}, FontOrigin::Sideloaded, {}, {} },
                                          { "Sourcerer", {}, FontOrigin::Recommended, {}, {} },
                                          { "KF Sourcerer", {}, FontOrigin::Sideloaded, {}, {} },
                                          { "KF Unique", {}, FontOrigin::Sideloaded, {}, {} },
@@ -53,7 +55,8 @@ int main(int argc, char **argv)
         return result;
     };
     const auto filtered = families(orderedReadingFonts(variants));
-    expect(!filtered.contains("KF Bitter") && !filtered.contains("KF Sourcerer"),
+    expect(!filtered.contains("KF Bitter") && !filtered.contains("KF Amaron")
+                   && !filtered.contains("KF Sourcerer"),
            "equivalent NV and unprefixed collection counterparts hide KF rows");
     expect(filtered.contains("KF Unique") && filtered.contains("Other KF Bitter")
                    && filtered.contains("KF Unrelated") && filtered.contains("Unrelated"),
@@ -63,7 +66,7 @@ int main(int argc, char **argv)
     expect(families(orderedReadingFonts(variants, { "KF Bitter", "KF Sourcerer" }))
                    .contains("KF Sourcerer"),
            "reading and default selections can both remain visible");
-    expect(variants.size() == 8 && fontFamilyKey("KF Bitter") != fontFamilyKey("NV Bitter"),
+    expect(variants.size() == 10 && fontFamilyKey("KF Bitter") != fontFamilyKey("NV Bitter"),
            "picker filtering neither mutates the catalog nor aliases saved font identity");
     QTemporaryDir temporary;
     expect(temporary.isValid(), "temporary directory");
@@ -136,11 +139,11 @@ int main(int argc, char **argv)
     const auto kfDirectory = root + "/kf-fonts";
     expect(QDir().mkpath(kfDirectory), "create KF font fixture directory");
     expect(test::renamedFontFixture(
-                   test::readerAssets().file("fonts/ebook-core/NV_Bitter-Regular.ttf"),
+                   test::readerAssets().file("fonts/ebook-supplemental/NV_Bitter-Regular.ttf"),
                    kfDirectory + "/KF_Bitter.ttf", "NV Bitter", "KF Bitter"),
            "create name-only KF catalog fixture");
     expect(test::renamedFontFixture(
-                   test::readerAssets().file("fonts/ebook-core/NV_Bitter-Regular.ttf"),
+                   test::readerAssets().file("fonts/ebook-supplemental/NV_Bitter-Regular.ttf"),
                    kfDirectory + "/KF_Libron.ttf", "NV Bitter", "KF Libron"),
            "create registered legacy family for a live font choice");
     // Optional core fonts can be absent from the installed bundle.
@@ -154,7 +157,8 @@ int main(int argc, char **argv)
         // A font manager restart reuses the last discovery only while the font files are unchanged.
         QTemporaryDir sideloads;
         expect(sideloads.isValid(), "create sideload directory for restarts");
-        const auto bitter = test::readerAssets().file("fonts/ebook-core/NV_Bitter-Regular.ttf");
+        const auto bitter =
+                test::readerAssets().file("fonts/ebook-supplemental/NV_Bitter-Regular.ttf");
         auto restarted = inputs;
         QTemporaryDir deviceFonts;
         expect(deviceFonts.isValid(), "create the device font folder");

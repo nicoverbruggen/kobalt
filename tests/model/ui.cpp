@@ -4018,10 +4018,10 @@ int main(int argc, char **argv)
             QTemporaryDir folder;
             require(folder.isValid(), "Cannot create font refresh fixture");
             const auto path = folder.path() + "/Reading.ttf";
-            const auto regular =
-                    kobalt::test::readerAssets().fontData("ebook-core/NV_Bitter-Regular.ttf");
+            const auto regular = kobalt::test::readerAssets().fontData(
+                    "ebook-supplemental/NV_Bitter-Regular.ttf");
             const auto bold =
-                    kobalt::test::readerAssets().fontData("ebook-core/NV_Bitter-Bold.ttf");
+                    kobalt::test::readerAssets().fontData("ebook-supplemental/NV_Bitter-Bold.ttf");
             require(!regular.isEmpty() && !bold.isEmpty() && regular != bold,
                     "Missing replacement font fixtures");
             const auto replace = [&path](const QByteArray &bytes) {
@@ -4069,9 +4069,10 @@ int main(int argc, char **argv)
             damaged.close();
             require(!registerPrivateInterfaceFont(path, family), "Registered a damaged font");
             require(damaged.remove()
-                            && QFile::copy(kobalt::test::readerAssets().file(
-                                                   "fonts/ebook-core/NV_Bitter-Regular.ttf"),
-                                           path),
+                            && QFile::copy(
+                                    kobalt::test::readerAssets().file(
+                                            "fonts/ebook-supplemental/NV_Bitter-Regular.ttf"),
+                                    path),
                     "Cannot install the repaired font");
             forgetPrivateInterfaceFonts(folder.filePath("other"));
             require(!registerPrivateInterfaceFont(path, family),

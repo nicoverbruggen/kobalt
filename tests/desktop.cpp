@@ -8643,13 +8643,13 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         words.record(word, [&](bool ok) { saved = ok; });
         QTRY_VERIFY(saved);
         const QJsonObject current{ { "default_font_face", "NV Ancizar Serif" },
-                                   { "dictionary_font_face", "NV Bitter" } };
+                                   { "dictionary_font_face", "Amaron" } };
         start.applyLibraryTheme(current, engineFontInputs(*assets, {}, {}).sources);
         // Use the private renderer's selected font bytes, not just the QFont family name.
         for (const auto &entry :
              { qMakePair(QString("Libron"), QString("Libron")),
                qMakePair(QString("NV Ancizar Serif"), QString("NV_Ancizar_Serif")),
-               qMakePair(QString("NV Bitter"), QString("NV_Bitter")) }) {
+               qMakePair(QString("Amaron"), QString("Amaron")) }) {
             for (const auto *style : { "Regular", "Bold", "Italic", "BoldItalic" }) {
                 const QString variant = QString::fromLatin1(style);
                 QFont font(entry.first);
@@ -8697,7 +8697,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         auto *definition =
                 dynamic_cast<ui::PagedText *>(view->findChild<QWidget *>("wordPageDefinition"));
         QVERIFY(definition && definition->isVisible());
-        QCOMPARE(definition->textFont().family(), QString("NV Bitter"));
+        QCOMPARE(definition->textFont().family(), QString("Amaron"));
         auto *remove = view->findChild<QPushButton *>("wordPageRemove");
         auto *back = view->findChild<QPushButton *>("wordPageBack");
         QVERIFY(remove && remove->isVisible() && back && back->hasFocus());
@@ -8723,7 +8723,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(view->findChild<QWidget *>("myWord0"));
         auto *row = static_cast<ui::ListRow *>(view->findChild<QWidget *>("myWord0"));
         QCOMPARE(row->detailLabel()->font().family(), QString("NV Ancizar Serif"));
-        QCOMPARE(row->captionLabel()->font().family(), QString("NV Bitter"));
+        QCOMPARE(row->captionLabel()->font().family(), QString("Amaron"));
         QVERIFY(row->isVisible() && !largeWord->isVisible());
 
         layout->click();
@@ -11812,7 +11812,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         auto *panel = static_cast<DictionaryPanel *>(fixture.widget("dictionary"));
         const QString family = QStringLiteral("NV Bitter");
         QVERIFY(ui::registerPrivateInterfaceFont(
-                assets->file("fonts/ebook-core/NV_Bitter-Regular.ttf"), family));
+                assets->file("fonts/ebook-supplemental/NV_Bitter-Regular.ttf"), family));
         panel->setBookFont(family);
         panel->open("Reading", {}, QRect(10, 10, 10, 10));
         QCOMPARE(QFontInfo(headword->font()).family(), family);
@@ -16134,7 +16134,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
     {
         QTemporaryDir fonts;
         QVERIFY(fonts.isValid());
-        const auto source = assets->file("fonts/ebook-core/NV_Bitter-Regular.ttf");
+        const auto source = assets->file("fonts/ebook-supplemental/NV_Bitter-Regular.ttf");
         const auto small = fonts.filePath("KF_Small.ttf"), large = fonts.filePath("KF_Large.ttf");
         QVERIFY(test::renamedFontFixture(source, small, "NV Bitter", "KF Little"));
         QVERIFY(test::renamedFontFixture(source, large, "NV Bitter", "KF Bigger"));
@@ -16199,8 +16199,9 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fonts.isValid());
         const auto path = fonts.filePath("KF_Bitter.ttf");
         QVERIFY(!ui::registerPrivateInterfaceFont(path, "KF Bitter"));
-        QVERIFY(test::renamedFontFixture(assets->file("fonts/ebook-core/NV_Bitter-Regular.ttf"),
-                                         path, "NV Bitter", "KF Bitter"));
+        QVERIFY(test::renamedFontFixture(
+                assets->file("fonts/ebook-supplemental/NV_Bitter-Regular.ttf"), path, "NV Bitter",
+                "KF Bitter"));
         QVERIFY(!ui::registerPrivateInterfaceFont(path, "KF Bitter"));
         Fixture fixture(false, false, false, true, false, false, {}, fonts.path());
         QVERIFY(fixture.prepared);
@@ -24277,7 +24278,7 @@ private slots:
         QFETCH(bool, dark);
         QTemporaryDir fonts;
         QVERIFY(fonts.isValid());
-        const auto source = assets->file("fonts/ebook-core/NV_Bitter-Regular.ttf");
+        const auto source = assets->file("fonts/ebook-supplemental/NV_Bitter-Regular.ttf");
         const auto large = fonts.filePath("KF_Bigger.ttf");
         QVERIFY(test::renamedFontFixture(source, large, "NV Bitter", "KF Bigger"));
         QFile file(large);
@@ -24559,7 +24560,7 @@ private slots:
         QFETCH(bool, dark);
         QTemporaryDir fonts;
         QVERIFY(fonts.isValid());
-        const auto source = assets->file("fonts/ebook-core/NV_Bitter-Regular.ttf");
+        const auto source = assets->file("fonts/ebook-supplemental/NV_Bitter-Regular.ttf");
         QVERIFY(test::renamedFontFixture(source, fonts.filePath("KF_Bitter.ttf"), "NV Bitter",
                                          "KF Bitter"));
         QVERIFY(test::renamedFontFixture(source, fonts.filePath("KF_Unique.ttf"), "NV Bitter",

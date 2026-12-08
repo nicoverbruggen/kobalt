@@ -110,7 +110,8 @@ New books start with the text style of the last book read.
 - On PocketBook, copy fonts into `system/fonts/` or `applications/kobalt/profile/fonts/` on the USB drive. Both folders appear under Sideloaded Fonts.
 - Turn on Show sideloaded fonts first in System > Nitpicks to move Sideloaded Fonts ahead of Recommended Fonts in every picker.
 
-- The Kobalt Collection lists families alphabetically by display name. It includes Adelph, Alegreya, Aleo, Alizar, Andada, Appleton, Basker, Cartisse, Caslon, Castoro, Clara, Elstob, Erewhon, Halcyon, Membo, Publica, Readerly, Sable, Scarlet, Technical, Yrsa and Zilla Slab.
+- Recommended Fonts includes Amaron.
+- The Kobalt Collection lists families alphabetically by display name. It includes Adelph, Alegreya, Aleo, Alizar, Andada, Appleton, Basker, Bitter, Cartisse, Caslon, Castoro, Clara, Elstob, Erewhon, Halcyon, Membo, Publica, Readerly, Sable, Scarlet, Technical, Yrsa and Zilla Slab.
 - UI Fonts contains IBM Plex Mono, IBM Plex Sans, Kalam and Playpen Sans. Noto Serif appears under Supplemental Fonts (International) in the interface typeface pickers. Script-specific and math fallbacks still render book content automatically.
 
 - System Fonts lists TrueType and OpenType fonts installed with the firmware, including Kobo's compressed `QTD` fonts.
@@ -121,7 +122,7 @@ New books start with the text style of the last book read.
 - Sideloaded fonts can sit directly in `/mnt/onboard/fonts` or in folders up to two levels below it, such as `fonts/Family/static/`. Deeper folders, hidden files and folders, and Kobo's wrapped fonts, such as those in `fonts/kobo/`, are skipped.
 
 - Font pickers hide a KF variant when its matching NV family is available.
-  - They also recognize the unprefixed collection families Libron, Sourcerer, Cartisse and Readerly. A KF-only family remains available. The current choice remains visible, including a KF choice saved by an earlier build.
+  - They also recognize the unprefixed collection families Amaron, Libron, Sourcerer, Cartisse and Readerly. A KF-only family remains available. The current choice remains visible, including a KF choice saved by an earlier build.
   - Opening a picker does not replace saved font choices or change reading data. The reading picker also retains the default font.
 
 - Long press a font, including Publisher Fonts, to make it the default for new books, then confirm the change.

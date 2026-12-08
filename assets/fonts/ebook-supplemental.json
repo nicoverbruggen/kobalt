@@ -143,6 +143,26 @@
       "sha256": "ebc586be11fe69a1330c5466f5982e5c928d9d48e5f2bbc122e40e4acfee092f"
     },
     {
+      "file": "NV_Bitter-Bold.ttf",
+      "collection": "core",
+      "sha256": "e61d0125eaf803af53aae899528d83adbc7961a0c4c7665ca9bb01322b9c435d"
+    },
+    {
+      "file": "NV_Bitter-BoldItalic.ttf",
+      "collection": "core",
+      "sha256": "5930edd24a276d8de2bcb72b9e092402ccef65222b5a9a227aef35e2b430397b"
+    },
+    {
+      "file": "NV_Bitter-Italic.ttf",
+      "collection": "core",
+      "sha256": "cd0d2d56145047443348ccf931fb292e583a9f6ad3a1048b89319c5bc3f33ac6"
+    },
+    {
+      "file": "NV_Bitter-Regular.ttf",
+      "collection": "core",
+      "sha256": "baa77fd4b7216d1f244478f96d4e0fa46753acf8cb52123c8b5f7c5936666283"
+    },
+    {
       "file": "Cartisse-Regular.ttf",
       "collection": "core",
       "sha256": "8eac77e6acca81acea6d7d40ca09994984ac69ee0a06141917a9fd3ed9b99282"

@@ -65,8 +65,9 @@ QVector<ReadingFont> orderedReadingFonts(QVector<ReadingFont> fonts, const QStri
                                    // families also gain KF. Match complete family names, not display
                                    // labels or filenames, and require an available counterpart.
                                    const auto base = font.family.mid(3);
-                                   const bool unprefixed = base == "Libron" || base == "Sourcerer"
-                                           || base == "Cartisse" || base == "Readerly";
+                                   const bool unprefixed = base == "Amaron" || base == "Libron"
+                                           || base == "Sourcerer" || base == "Cartisse"
+                                           || base == "Readerly";
                                    return std::any_of(
                                            available.cbegin(), available.cend(),
                                            [&](const ReadingFont &other) {

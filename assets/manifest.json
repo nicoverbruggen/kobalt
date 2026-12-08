@@ -172,8 +172,28 @@
     },
     {
       "path": "fonts/ebook-core.json",
-      "sha256": "6051263d35e47cc8fbec926760a583480d721a2f5e5ccb504cbc5fa9019877a6",
-      "size": 5973
+      "sha256": "657a86c3f45a1d5bf99bc1ec891acf80c3820c968a81744b25cd828b9400c722",
+      "size": 6089
+    },
+    {
+      "path": "fonts/ebook-core/Amaron-Bold.ttf",
+      "sha256": "f5b877485d7279bd896ed31d974bbdb3e4486fd32c62df2eb403e1798836eaec",
+      "size": 319660
+    },
+    {
+      "path": "fonts/ebook-core/Amaron-BoldItalic.ttf",
+      "sha256": "e3c85b7bb560ad2dd6f577e0a6be9e5576ed08873d3ce8fac07f5db2171b6ac5",
+      "size": 314324
+    },
+    {
+      "path": "fonts/ebook-core/Amaron-Italic.ttf",
+      "sha256": "ed3c0e7c155bf4eacb9f12092b1fd21c0b9c26d2fea00d5e01d90c3f7d1145dc",
+      "size": 314052
+    },
+    {
+      "path": "fonts/ebook-core/Amaron-Regular.ttf",
+      "sha256": "d621c3baba3c5042d0459f2373599a92a2b84ad783a8200471b7f58114749ecf",
+      "size": 319420
     },
     {
       "path": "fonts/ebook-core/Libron-Bold.ttf",
@@ -214,26 +234,6 @@
       "path": "fonts/ebook-core/NV_Ancizar_Serif-Regular.ttf",
       "sha256": "64131a74593045dc36297bc6b4801bae1bed4f87f78a4726de0cef05acbf39e4",
       "size": 119536
-    },
-    {
-      "path": "fonts/ebook-core/NV_Bitter-Bold.ttf",
-      "sha256": "e61d0125eaf803af53aae899528d83adbc7961a0c4c7665ca9bb01322b9c435d",
-      "size": 188800
-    },
-    {
-      "path": "fonts/ebook-core/NV_Bitter-BoldItalic.ttf",
-      "sha256": "5930edd24a276d8de2bcb72b9e092402ccef65222b5a9a227aef35e2b430397b",
-      "size": 187900
-    },
-    {
-      "path": "fonts/ebook-core/NV_Bitter-Italic.ttf",
-      "sha256": "cd0d2d56145047443348ccf931fb292e583a9f6ad3a1048b89319c5bc3f33ac6",
-      "size": 195924
-    },
-    {
-      "path": "fonts/ebook-core/NV_Bitter-Regular.ttf",
-      "sha256": "baa77fd4b7216d1f244478f96d4e0fa46753acf8cb52123c8b5f7c5936666283",
-      "size": 203156
     },
     {
       "path": "fonts/ebook-core/NV_Charis-Bold.ttf",
@@ -377,8 +377,8 @@
     },
     {
       "path": "fonts/ebook-supplemental.json",
-      "sha256": "1b5474596b4b7bd18008aeda4ed54ea30264592c83de26ba1069a2c6c5ab7228",
-      "size": 14577
+      "sha256": "3f429562a977bb7bf3da8a45717090e7d0c3ec29a48f5f2088d73cfc7eccbe60",
+      "size": 15228
     },
     {
       "path": "fonts/ebook-supplemental/Cartisse-Bold.ttf",
@@ -539,6 +539,26 @@
       "path": "fonts/ebook-supplemental/NV_Basker-Regular.ttf",
       "sha256": "3090d99e38f6da8859875860617e6a0075ce2322dc2f59f2ab4a3da91a821ce7",
       "size": 123284
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Bitter-Bold.ttf",
+      "sha256": "e61d0125eaf803af53aae899528d83adbc7961a0c4c7665ca9bb01322b9c435d",
+      "size": 188800
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Bitter-BoldItalic.ttf",
+      "sha256": "5930edd24a276d8de2bcb72b9e092402ccef65222b5a9a227aef35e2b430397b",
+      "size": 187900
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Bitter-Italic.ttf",
+      "sha256": "cd0d2d56145047443348ccf931fb292e583a9f6ad3a1048b89319c5bc3f33ac6",
+      "size": 195924
+    },
+    {
+      "path": "fonts/ebook-supplemental/NV_Bitter-Regular.ttf",
+      "sha256": "baa77fd4b7216d1f244478f96d4e0fa46753acf8cb52123c8b5f7c5936666283",
+      "size": 203156
     },
     {
       "path": "fonts/ebook-supplemental/NV_Caslon-Bold.ttf",

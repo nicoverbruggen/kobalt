@@ -1245,8 +1245,8 @@ static void checkObfuscatedFonts()
 
     // Two books can store different fonts at the same path with the same size.
     {
-        QFile otherFont(
-                kobalt::test::readerAssets().file("fonts/ebook-core/NV_Bitter-Regular.ttf"));
+        QFile otherFont(kobalt::test::readerAssets().file(
+                "fonts/ebook-supplemental/NV_Bitter-Regular.ttf"));
         require(otherFont.open(QIODevice::ReadOnly), "open second publisher font");
         const auto other = otherFont.readAll();
         const auto size = qMax(original.size(), other.size());
@@ -1847,11 +1847,14 @@ int main(int argc, char **argv)
         auto catalog = kobalt::discoverReadingFonts({ bundled, temp.path() + "/absent", { side } });
         kobalt::sortFontSections(catalog, false);
         QStringList supplementalFamilies;
+        bool recommendedAmaron = false;
         int core = 0, variableCore = 0, sideloaded = 0, interface = 0, arabicFallback = 0,
             hebrewFallback = 0;
         for (const auto &font : catalog) {
             if (font.origin == kobalt::FontOrigin::Recommended) {
                 ++core;
+                if (font.family == "Amaron")
+                    recommendedAmaron = true;
                 if (font.weightAxis.available())
                     ++variableCore;
                 else
@@ -1912,13 +1915,14 @@ int main(int argc, char **argv)
         const auto coreFiles =
                 QJsonDocument::fromJson(collection.readAll()).object().value("files").toArray();
         require(!coreFiles.isEmpty() && coreFiles.size() % 4 == 0, "Core collection lost a style");
-        const QStringList expectedSupplemental{ "Adelph",   "Alegreya",  "Aleo",    "Alizar",
-                                                "Andada",   "Appleton",  "Basker",  "Cartisse",
-                                                "Caslon",   "Castoro",   "Clara",   "Elstob",
-                                                "Erewhon",  "Halcyon",   "Membo",   "Publica",
-                                                "Readerly", "Sable",     "Scarlet", "Technical",
-                                                "Yrsa",     "Zilla Slab" };
+        const QStringList expectedSupplemental{ "Adelph",    "Alegreya", "Aleo",      "Alizar",
+                                                "Andada",    "Appleton", "Basker",    "Bitter",
+                                                "Cartisse",  "Caslon",   "Castoro",   "Clara",
+                                                "Elstob",    "Erewhon",  "Halcyon",   "Membo",
+                                                "Publica",   "Readerly", "Sable",     "Scarlet",
+                                                "Technical", "Yrsa",     "Zilla Slab" };
         require(supplementalFamilies == expectedSupplemental, "Wrong Kobalt Collection order");
+        require(recommendedAmaron, "Amaron is missing from Recommended Fonts");
         require(core == coreFiles.size() / 4 + variableCore && sideloaded == 1
                         && interface == 11 + expectedSupplemental.size() && arabicFallback == 1
                         && hebrewFallback == 1,

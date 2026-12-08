@@ -4,6 +4,26 @@
   "collection": "core",
   "files": [
     {
+      "file": "Amaron-Bold.ttf",
+      "sha256": "f5b877485d7279bd896ed31d974bbdb3e4486fd32c62df2eb403e1798836eaec",
+      "source": "amaron-fonts"
+    },
+    {
+      "file": "Amaron-BoldItalic.ttf",
+      "sha256": "e3c85b7bb560ad2dd6f577e0a6be9e5576ed08873d3ce8fac07f5db2171b6ac5",
+      "source": "amaron-fonts"
+    },
+    {
+      "file": "Amaron-Italic.ttf",
+      "sha256": "ed3c0e7c155bf4eacb9f12092b1fd21c0b9c26d2fea00d5e01d90c3f7d1145dc",
+      "source": "amaron-fonts"
+    },
+    {
+      "file": "Amaron-Regular.ttf",
+      "sha256": "d621c3baba3c5042d0459f2373599a92a2b84ad783a8200471b7f58114749ecf",
+      "source": "amaron-fonts"
+    },
+    {
       "file": "Libron-Bold.ttf",
       "sha256": "fd1957eccbe5b50f602f519ed93d04a87a3cd99ecf3e7b0457a4b9af918207d5",
       "source": "libron-fonts"
@@ -42,22 +62,6 @@
       "file": "NV_Ancizar_Serif-Regular.ttf",
       "collection": "extra",
       "sha256": "64131a74593045dc36297bc6b4801bae1bed4f87f78a4726de0cef05acbf39e4"
-    },
-    {
-      "file": "NV_Bitter-Bold.ttf",
-      "sha256": "e61d0125eaf803af53aae899528d83adbc7961a0c4c7665ca9bb01322b9c435d"
-    },
-    {
-      "file": "NV_Bitter-BoldItalic.ttf",
-      "sha256": "5930edd24a276d8de2bcb72b9e092402ccef65222b5a9a227aef35e2b430397b"
-    },
-    {
-      "file": "NV_Bitter-Italic.ttf",
-      "sha256": "cd0d2d56145047443348ccf931fb292e583a9f6ad3a1048b89319c5bc3f33ac6"
-    },
-    {
-      "file": "NV_Bitter-Regular.ttf",
-      "sha256": "baa77fd4b7216d1f244478f96d4e0fa46753acf8cb52123c8b5f7c5936666283"
     },
     {
       "file": "NV_Charis-Bold.ttf",

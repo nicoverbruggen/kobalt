@@ -68,6 +68,7 @@ Nico Verbruggen maintains the eBook Fonts collection and its NV font adaptations
 | [Libron](https://github.com/nicoverbruggen/libron) | Libron and [Readerly](https://github.com/nicoverbruggen/readerly) are adaptations by Nico Verbruggen, based on [Newsreader](https://github.com/productiontype/Newsreader) by the Newsreader Project Authors. |
 | [Sourcerer](https://github.com/nicoverbruggen/sourcerer) | Adaptation by Nico Verbruggen, based on Source Serif 4 by Adobe. |
 | NV Ancizar Serif | [Ancizar Serif](https://github.com/UNAL-OMD/UNAL-Ancizar), by the Ancizar Serif Project Authors. |
+| [Amaron](https://github.com/nicoverbruggen/amaron) | Adaptation of Bitter by Nico Verbruggen. See the [Amaron license](../assets/notices/Amaron-OFL). |
 | NV Bitter | [Bitter](https://github.com/solmatas/BitterPro), by the Bitter Project Authors. |
 | NV Charis | Charis, by [SIL Global](https://www.sil.org/). |
 | NV Garamond | [EB Garamond](https://github.com/octaviopardo/EBGaramond12), by the EB Garamond Project Authors, with RCS citation glyphs by Deborah Khodanovich. |

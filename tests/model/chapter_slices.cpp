@@ -495,7 +495,7 @@ int main(int argc, char **argv)
     // ::first-letter, can name a font of the book. Chapter mode does not
     // read those fonts first, and must still use that one.
     {
-        QFile font(test::readerAssets().file("fonts/ebook-core/NV_Bitter-Regular.ttf"));
+        QFile font(test::readerAssets().file("fonts/ebook-supplemental/NV_Bitter-Regular.ttf"));
         require(font.open(QIODevice::ReadOnly), "Cannot read the embedded font fixture");
         QByteArray body;
         for (int part = 0; part < 6; ++part)

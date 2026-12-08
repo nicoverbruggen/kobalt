@@ -247,6 +247,7 @@ class N3PowerWorkflowManager
 public:
     static N3PowerWorkflowManager *sharedInstance();
     bool sleeping() const;
+    Volume getLatestVolume() const;
     bool sleepViewVisible() const;
     bool pinCodeInputDialogVisible() const;
 };
@@ -255,6 +256,14 @@ N3PowerWorkflowManager *N3PowerWorkflowManager::sharedInstance()
 {
     static N3PowerWorkflowManager manager;
     return &manager;
+}
+
+Volume N3PowerWorkflowManager::getLatestVolume() const
+{
+    record("N3PowerWorkflowManager::getLatestVolume");
+    auto *data = new VolumeData;
+    data->values = pewter::options().powerBook;
+    return Volume(data);
 }
 
 bool N3PowerWorkflowManager::sleeping() const

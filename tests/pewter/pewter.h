@@ -33,6 +33,7 @@ struct Options
     bool commitFails = false; // DatabaseAdapter::endTransaction(commit) rolls back
     bool syncing = false; // SyncManagerBase::isSyncing
     bool syncEligible = true; // BookmarkSyncManagerBase::syncReadingState
+    QVariantMap powerBook; // Latest volume in the power manager's library cache.
     QVariantMap cachedVolume; // getById returns this stale row until refreshCache
     bool refreshClearsCache = true;
 };

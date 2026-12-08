@@ -97,6 +97,7 @@ struct ReaderDevelopment
 
 struct ReaderHostServices
 {
+    std::function<void(const QString &, bool)> sleepPrivacyChanged;
     ReaderDevelopment development;
     // Human-readable model used for the default sync device name.
     QString deviceName;

@@ -281,6 +281,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
     lifecycle->sleep = [this] {
         if (lifecycle->shuttingDown())
             return;
+        homeSleep->pauseBookUpdates(true);
         homeSleep->clearFrame();
         homeAfterClose = false;
         authorization->setBlocked(true);
@@ -332,6 +333,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         }
     };
     lifecycle->wake = [this] {
+        homeSleep->pauseBookUpdates(false);
         homeSleep->clear();
         if (sleepingOpening) {
             sleepingOpening->setOpeningSaveState(OpeningSaveState::Awake);
@@ -372,11 +374,13 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         // finishWake resumes an awake reader once Nickel's views are clear.
     };
     lifecycle->storageReleased = [this] {
+        homeSleep->releaseBooks();
         environment_.invalidateAssets();
         // The files can change while the computer has the storage.
         interfaceFontsLoaded = false;
     };
     lifecycle->storageRestored = [this] {
+        homeSleep->restoreBooks();
 #ifdef KOBALT_READER_HARDWARE
         if (startupReady)
             environment_.recordSuccessfulLaunch(NativeLifecycle::stockStorageGeneration);
@@ -384,6 +388,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         environment_.verifyAssets(this, "usb", {}, NativeLifecycle::stockStorageGeneration);
     };
     lifecycle->preparePowerScreen = [this](NativeLifecycle::Shutdown mode) {
+        homeSleep->pauseBookUpdates(true);
         if (mode == NativeLifecycle::Shutdown::Reboot) {
             homeSleep->clear();
             return;
@@ -526,6 +531,7 @@ bool ReaderCoordinator::idleForBenchmark() const
 
 void ReaderCoordinator::finishStartup()
 {
+    homeSleep->observeBooks();
 #ifdef KOBALT_READER_HARDWARE
     startupReady = true;
     environment_.recordSuccessfulLaunch(NativeLifecycle::stockStorageGeneration);
@@ -618,6 +624,8 @@ void ReaderCoordinator::prepareOpeningControls()
     const bool prepared = run.session && nextIdentity == run.identity && nextPath == run.filePath;
     const bool discardRetained = run.session && !prepared;
     run.identity = nextIdentity;
+    const auto values = symbol<QVariantMap (*)(const void *)>("_ZNK6Volume11getDbValuesEv");
+    homeSleep->setOpeningBook(nextIdentity, values ? values(run.opening->volume()) : QVariantMap());
     run.filePath = nextPath;
     // The logo splash has reached Qt's backing store. No font registration,
     // storage commit or live widget layout can hold up that first feedback.
@@ -957,6 +965,7 @@ void ReaderCoordinator::finishDisposal(const QString &finalStatus, bool nativeAl
             reader->finishStorageSave(released, nativeAllowed);
         return;
     }
+    homeSleep->setOpeningBook({}, {});
     run.session.reset();
     run.nativeProgress.reset();
     run.opening.reset();
@@ -1005,6 +1014,7 @@ void ReaderCoordinator::release(bool endAuthorization)
     if (run.sourceLease)
         run.sourceLease->cancel();
     hideLoading();
+    homeSleep->setOpeningBook({}, {});
     run.session.reset();
     run.nativeProgress.reset();
     run.nativePublication.reset();
@@ -1295,6 +1305,9 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
             run.baseline, run.diskBaseline, QString(), kobalt::ReadingHistory::UtcClock(),
             nickel::bootTimeClock());
     auto services = readerHostServices();
+    services.sleepPrivacyChanged = [this](const QString &identity, bool hidden) {
+        homeSleep->setPrivacy(identity, hidden);
+    };
     // Where Nickel can show the reader as a page, the page goes to Nickel
     // first and the reader is built inside it. A reader that moved into the
     // page afterwards had its style sheets worked out again at each move.
@@ -1534,6 +1547,7 @@ void ReaderCoordinator::showReader()
         kobalt::qt::later(0, this, [this] { poll(); });
     };
     run.reader->finished = [this](std::unique_ptr<kobalt::ReaderSession> retained) {
+        homeSleep->setOpeningBook({}, {});
         auto closing = run.reader ? run.reader->closingTiming() : kobalt::ActionTiming{};
         if (run.reader)
             openingDark = run.reader->property("reader_dark").toBool();
@@ -2169,6 +2183,9 @@ void ReaderCoordinator::openLibrary()
     loadInterfaceFonts();
     auto services = [this] {
         auto services = readerHostServices();
+        services.sleepPrivacyChanged = [this](const QString &identity, bool hidden) {
+            homeSleep->setPrivacy(identity, hidden);
+        };
 #ifdef KOBALT_PACKAGE_READER
         // In Standalone Mode only the Library opens books, so its first page
         // accepts a new package and finishes a profile migration.
@@ -2211,6 +2228,7 @@ void ReaderCoordinator::openLibrary()
     holdNativeWifiOff(library, [this] {
         return !(library && library->reading() && BrowserHandoff::activeFor(library->reader()));
     });
+    connect(library, &LibrarySession::booksChanged, this, [this] { homeSleep->refreshBook(); });
     connect(library, &LibrarySession::exited, this, [this] { closeLibrary(); });
     // Outside a book, the sleep and power-off screen follows the Library's last
     // book, as Home follows Nickel's last-read book.
@@ -2249,6 +2267,7 @@ void ReaderCoordinator::closeLibrary()
     // Nickel shows its view under the page again, such as the Kobalt tab.
     libraryPage.reset();
     library->deleteLater();
+    homeSleep->setLibrarySource({});
 }
 
 void ReaderCoordinator::routeLifecycleToLibrary()

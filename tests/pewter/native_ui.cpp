@@ -466,6 +466,13 @@ int main(int argc, char **argv)
     checkSleepRefresh();
     checkReaderRefresh();
     checkBattery();
+    pewter::options().powerBook = { { "ContentID", "finished" }, { "ReadStatus", 2 } };
+    pewter::clearCalls();
+    require(kobalt::nickel::nativePowerBook() == pewter::options().powerBook,
+            "read the finished volume selected for the native power view");
+    requireNames(pewter::callNames(),
+                 QList<QByteArray>{ "N3PowerWorkflowManager::getLatestVolume" },
+                 "power selection uses the cached volume");
     require(!kobalt::nativeLandscapeBezelOnLeft(), "other panels keep the standard landscape turn");
     pewter::options().claraColour = true;
     require(kobalt::nativeLandscapeBezelOnLeft(), "Clara Colour reverses landscape");

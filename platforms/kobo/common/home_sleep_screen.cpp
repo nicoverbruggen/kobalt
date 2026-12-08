@@ -1,4 +1,5 @@
 #include "home_sleep_screen.h"
+#include "native_symbol.h"
 #include "kobalt_logo.h"
 #include <QPainter>
 #include <utility>
@@ -13,41 +14,14 @@
 #include "support/percentage_text.h"
 #include <QFile>
 #include <QImageReader>
-#include <QSqlQuery>
 #include <QApplication>
 #include <QWidget>
 #include <QEvent>
 #include <QScreen>
-#include <QJsonArray>
-#include <QSqlDatabase>
-#include <dlfcn.h>
-#include <atomic>
 #include <QElapsedTimer>
 
 namespace kobalt::nickel {
 namespace {
-QString databasePath()
-{
-    const auto device = reinterpret_cast<const void *(*)()>(
-            dlsym(RTLD_DEFAULT, "_ZN6Device16getCurrentDeviceEv"));
-    const auto name = reinterpret_cast<const QString &(*)(const void *)>(
-            dlsym(RTLD_DEFAULT, "_ZNK6Device9getDbNameEv"));
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-    const auto connection = reinterpret_cast<QSqlDatabase (*)(QString, bool)>(
-            dlsym(RTLD_DEFAULT, "_ZN15DatabaseAdapter12dbConnectionE7QStringb"));
-#else
-    const auto connection = reinterpret_cast<QSqlDatabase (*)(const QString &, bool)>(
-            dlsym(RTLD_DEFAULT, "_ZN15DatabaseAdapter12dbConnectionERK7QStringb"));
-#endif
-    const auto *current = device ? device() : nullptr;
-    if (!current || !name || !connection)
-        return {};
-    const auto native = connection(name(current), false);
-    if (!native.isValid() || !native.isOpen())
-        return {};
-    return native.databaseName();
-}
-
 // Nickel's cache of full-screen covers, found by the book's image id. Nickel
 // names the two folders after Qt 4's string hash of the id.
 QString nativeCoverPath(const QString &imageId)
@@ -72,37 +46,6 @@ struct NativeBook
     // Nickel's percentage, as My Books shows it; -1 when unknown.
     int percent = -1;
 };
-
-// The title, author and cover id Nickel keeps for a book, read-only.
-NativeBook readNativeBook(const QString &path, const QString &identity)
-{
-    NativeBook book;
-    if (path.isEmpty() || identity.isEmpty())
-        return book;
-    static std::atomic<unsigned> serial{ 0 };
-    const auto connectionName = QStringLiteral("kobalt-home-book-%1").arg(++serial);
-    {
-        auto database = QSqlDatabase::addDatabase("QSQLITE", connectionName);
-        database.setDatabaseName(path);
-        database.setConnectOptions("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=100");
-        if (database.open()) {
-            QSqlQuery query(database);
-            query.prepare(
-                    "SELECT Title, Attribution, ImageId, ___PercentRead, ReadStatus FROM content "
-                    "WHERE ContentID = ? AND ContentType = 6 LIMIT 1");
-            query.addBindValue(identity);
-            if (query.exec() && query.next()) {
-                book.title = query.value(0).toString();
-                book.author = query.value(1).toString();
-                book.imageId = query.value(2).toString();
-                book.percent = nativeSleepPercent(query.value(4), query.value(3));
-            }
-        }
-        database.close();
-    }
-    QSqlDatabase::removeDatabase(connectionName);
-    return book;
-}
 
 // Whether Nickel's own reader is showing a book. Its sleep screen stays Nickel's.
 bool nativeReading()
@@ -144,38 +87,6 @@ QImage readCover(const QString &path, QSize screen)
     return reader.read();
 }
 
-QString readToken(const QString &path, const QString &book = {}, QJsonObject *measurement = nullptr)
-{
-    if (path.isEmpty())
-        return {};
-    QElapsedTimer total, stage;
-    total.start();
-    stage.start();
-    QString token;
-    static std::atomic<unsigned> serial{ 0 };
-    const auto connectionName = QStringLiteral("kobalt-home-sleep-%1").arg(++serial);
-    {
-        auto database = QSqlDatabase::addDatabase("QSQLITE", connectionName);
-        database.setDatabaseName(path);
-        database.setConnectOptions("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=100");
-        const bool opened = database.open();
-        if (measurement)
-            (*measurement)["token_open_ms"] = stage.nsecsElapsed() / 1e6;
-        stage.restart();
-        if (opened)
-            token = lastReadBookToken(database, book);
-        if (measurement)
-            (*measurement)["token_query_ms"] = stage.nsecsElapsed() / 1e6;
-        stage.restart();
-        database.close();
-    }
-    QSqlDatabase::removeDatabase(connectionName);
-    if (measurement) {
-        (*measurement)["token_close_ms"] = stage.nsecsElapsed() / 1e6;
-        (*measurement)["token_ms"] = total.nsecsElapsed() / 1e6;
-    }
-    return token;
-}
 } // namespace
 
 HomeSleepScreen::HomeSleepScreen(storage::Paths paths, QObject *parent)
@@ -187,9 +98,111 @@ HomeSleepScreen::HomeSleepScreen(storage::Paths paths, QObject *parent)
     observeNativeBattery(this, [this] { updateBattery(); });
 }
 
+void HomeSleepScreen::observeBooks()
+{
+    bookChanges.setSingleShot(true);
+    connect(&bookChanges, &QTimer::timeout, this, [this] { refreshBook(); });
+    const auto volumes = symbol<QObject *(*)()>("_ZN13VolumeManager14sharedInstanceEv");
+    if (auto *manager = volumes ? volumes() : nullptr) {
+        connect(manager, SIGNAL(volumeChanged(Volume)), &bookChanges, SLOT(start()));
+        connect(manager, SIGNAL(volumeAddedOrRemoved()), &bookChanges, SLOT(start()));
+    }
+    refreshBook();
+}
+
+void HomeSleepScreen::setLibrarySource(LibrarySleepSource source)
+{
+    library = std::move(source);
+    refreshBook();
+}
+
+void HomeSleepScreen::releaseBooks()
+{
+    released = true;
+    ++generation;
+    states.clear();
+    openingBook.clear();
+    openingVolume.clear();
+    privacyEdits.clear();
+    rememberedIdentity.clear();
+    bookChanges.stop();
+}
+
+void HomeSleepScreen::restoreBooks()
+{
+    released = false;
+    refreshBook();
+}
+
+void HomeSleepScreen::pauseBookUpdates(bool pause)
+{
+    paused = pause;
+    if (paused)
+        bookChanges.stop();
+    else
+        refreshBook();
+}
+
+void HomeSleepScreen::setPrivacy(const QString &identity, bool hidden)
+{
+    privacyEdits.insert(identity, hidden);
+}
+
+void HomeSleepScreen::setOpeningBook(const QString &identity, QVariantMap volume)
+{
+    if (identity.isEmpty() && openingBook.isEmpty())
+        return;
+    openingBook = identity;
+    openingVolume = std::move(volume);
+    refreshBook();
+}
+
+bool HomeSleepScreen::privateBook(const QString &identity) const
+{
+    const auto it = states.constFind(identity);
+    if (it == states.constEnd()
+        || (it->status != storage::ReadStatus::Ok && it->status != storage::ReadStatus::Missing))
+        return true;
+    return privacyEdits.value(identity, it->object.value("hide_book_on_sleep_screen").toBool());
+}
+
+void HomeSleepScreen::refreshBook()
+{
+    if (released || paused)
+        return;
+    const auto libraryBook = library.identity ? library.identity() : QString();
+    // A public browser or Library book can yield to Nickel's stock screen.
+    // The privacy choice for that screen belongs to Nickel's selected volume.
+    const auto selected = nativePowerBook().value("ContentID").toString();
+    QStringList identities;
+    for (const auto &id : { selected, libraryBook, openingBook })
+        if (!id.isEmpty() && !identities.contains(id))
+            identities.append(id);
+    for (const auto &old : states.keys())
+        if (!identities.contains(old))
+            states.remove(old);
+    const auto version = ++generation;
+    if (identities.isEmpty())
+        return;
+    stateReader.tryPost([this, identities, version] {
+        QHash<QString, storage::JsonRead> next;
+        for (const auto &id : identities)
+            next.insert(id, storage::readBookState(paths, id));
+        qt::invoke(
+                this,
+                [this, next, version] {
+                    if (version == generation)
+                        states = next;
+                },
+                Qt::QueuedConnection);
+        return true;
+    });
+}
+
 void HomeSleepScreen::remember(const sleep::Snapshot &next, const QString &identity)
 {
     clear();
+    rememberedIdentity = identity;
     save(next, identity);
 }
 
@@ -205,20 +218,23 @@ void HomeSleepScreen::save(const sleep::Snapshot &next, const QString &identity)
     rememberedToken.clear();
     pendingSave.reset();
     const auto path = paths.sleepScreen();
-    // Resolve Nickel's own connection only on its owning thread.
-    const auto database =
-            next.image.isNull() || next.mode == sleep::Mode::Stock ? QString() : databasePath();
-    if (database.isEmpty()) {
+    const auto token = next.image.isNull() || next.mode == sleep::Mode::Stock
+            ? QString()
+            : powerBookToken(nativePowerBook(), identity);
+    if (token.isEmpty()) {
+        if (next.privateBook)
+            remembered = next;
         storage::queueSleepSnapshotWork(path, [path] { storage::removeSleepSnapshot(path); });
         return;
     }
     remembered = next;
     pendingSave = std::make_shared<Saved>();
+    pendingSave->token = token;
 #ifdef KOBALT_SCENARIO_PLAYER
     pendingSave->prepareMs = prepare.nsecsElapsed() / 1e6;
     measuredSave = pendingSave;
 #endif
-    storage::queueSleepSnapshotWork(path, [path, next, database, identity, result = pendingSave] {
+    storage::queueSleepSnapshotWork(path, [path, next, result = pendingSave] {
 #ifdef KOBALT_SCENARIO_PLAYER
         QElapsedTimer invalidating;
         invalidating.start();
@@ -228,18 +244,12 @@ void HomeSleepScreen::save(const sleep::Snapshot &next, const QString &identity)
 #ifdef KOBALT_SCENARIO_PLAYER
         const double invalidateMs = invalidating.nsecsElapsed() / 1e6;
         auto &measurement = result->measurement;
-        QJsonObject tokenTimes;
-        result->token = readToken(database, identity, &tokenTimes);
-        result->ok = !result->token.isEmpty()
-                && storage::measureSleepPersistence(path, next, result->token, measurement);
-        for (auto it = tokenTimes.begin(); it != tokenTimes.end(); ++it)
-            measurement[it.key()] = it.value();
+        result->ok = storage::measureSleepPersistence(path, next, result->token, measurement);
         measurement["prepare_ms"] = result->prepareMs;
         measurement["invalidate_ms"] = invalidateMs;
         measurement["saved"] = result->ok;
 #else
-        result->token = readToken(database, identity);
-        result->ok = !result->token.isEmpty() && storage::writeSleepSnapshot(path, next, result->token);
+        result->ok = storage::writeSleepSnapshot(path, next, result->token);
 #endif
         if (!result->ok)
             diagnostic("sleep-snapshot-save-failed", {}, kobalt::DiagnosticSeverity::Error);
@@ -293,11 +303,9 @@ bool HomeSleepScreen::preparePrivateScreen(bool powerOff, const QString &opening
     const bool libraryLogo = openingIdentity.isEmpty() && library.open && library.open();
     auto identity = openingIdentity;
     QJsonObject bookState;
-    if (identity.isEmpty() && !libraryLogo) {
-        const auto token = readToken(databasePath());
-        const auto fields = QJsonDocument::fromJson(token.toUtf8()).array();
-        identity = fields.isEmpty() ? QString() : fields.at(0).toString();
-    }
+    const auto volume = libraryLogo ? QVariantMap() : nativePowerBook();
+    if (identity.isEmpty())
+        identity = volume.value("ContentID").toString();
     if (!identity.isEmpty()) {
         const auto state = storage::readBookState(paths, identity, paths.bookState(identity));
         bookState = state.object;
@@ -314,10 +322,9 @@ bool HomeSleepScreen::preparePrivateScreen(bool powerOff, const QString &opening
     // A failed or ambiguous lookup cannot safely opt a private book back into
     // Nickel's cover. Use the neutral screen until its choice can be read.
     clearFrame();
-    const auto *screen = QGuiApplication::primaryScreen();
     const auto preferences = storage::readPreferences(paths.preferences()).object;
     sleep::Snapshot source;
-    const auto token = readToken(databasePath(), identity);
+    const auto token = powerBookToken(volume, identity);
     // Only a verified private snapshot can supply anonymous statistics. Native
     // covers and old reading-page caches must never become a private backdrop.
     if (!token.isEmpty() && token == rememberedToken && remembered.privateBook)
@@ -328,6 +335,14 @@ bool HomeSleepScreen::preparePrivateScreen(bool powerOff, const QString &opening
         if (saved.privateBook)
             source = saved;
     }
+    privateFrame(powerOff, libraryLogo, bookState, preferences, source);
+    return true;
+}
+
+void HomeSleepScreen::privateFrame(bool powerOff, bool libraryLogo, const QJsonObject &bookState,
+                                   const QJsonObject &preferences, sleep::Snapshot source)
+{
+    const auto *screen = QGuiApplication::primaryScreen();
     const auto finished = bookState.value("finished_position").toString();
     const bool completed =
             !finished.isEmpty() && finished == bookState.value("position").toString();
@@ -366,7 +381,6 @@ bool HomeSleepScreen::preparePrivateScreen(bool powerOff, const QString &opening
     }
     poweredOff = powerOff;
     composeHome();
-    return true;
 }
 
 bool HomeSleepScreen::prepareHomeScreen(bool powerOff, const QString &requestedIdentity)
@@ -377,30 +391,47 @@ bool HomeSleepScreen::prepareHomeScreen(bool powerOff, const QString &requestedI
     if (openingIdentity.isEmpty() && library.identity)
         openingIdentity = library.identity();
     const bool fromLibrary = requestedIdentity.isEmpty() && !openingIdentity.isEmpty();
-    if (preparePrivateScreen(powerOff, openingIdentity))
-        return true;
+    const bool libraryLogo = openingIdentity.isEmpty() && library.open && library.open();
+    const auto volume = libraryLogo ? QVariantMap() : nativePowerBook();
+    const auto nativeIdentity = volume.value("ContentID").toString();
+    const auto identity =
+            !libraryLogo && openingIdentity.isEmpty() ? nativeIdentity : openingIdentity;
+    const auto state = states.value(identity);
+    const auto preferences = storage::readPreferencesOnly(paths.preferences());
     clearFrame();
-    if (!presentation->supportsSleepScreen())
-        return false;
-    const auto database = databasePath();
-    auto identity = openingIdentity;
-    if (identity.isEmpty()) {
-        const auto fields = QJsonDocument::fromJson(readToken(database).toUtf8()).array();
-        identity = fields.isEmpty() ? QString() : fields.at(0).toString();
+    if (privateBook(identity)) {
+        sleep::Snapshot source;
+        if (!identity.isEmpty() && rememberedIdentity == identity && remembered.privateBook)
+            source = remembered;
+        else if (!invalidated && state.status == storage::ReadStatus::Ok
+                 && identity == nativeIdentity) {
+            const auto token = powerBookToken(volume, identity);
+            const auto saved =
+                    storage::readSleepSnapshot(paths.sleepScreen(), token, sleep::Mode::Plain);
+            if (saved.privateBook)
+                source = saved;
+        }
+        privateFrame(powerOff, libraryLogo, state.object, preferences.object, source);
+        return true;
     }
-    if (identity.isEmpty() || (!fromLibrary && nativeReading()))
-        return false;
-    // Kobalt keeps state only for the books it opened.
-    const auto state = storage::readBookState(paths, identity, paths.bookState(identity));
-    if (state.status != storage::ReadStatus::Ok
-        || state.object.value("book").toString() != identity)
-        return false;
-    const auto preferences = storage::readPreferences(paths.preferences());
-    if (preferences.status != storage::ReadStatus::Ok)
-        return false;
+    const auto stockScreen = [&] {
+        if (identity == nativeIdentity || !privateBook(nativeIdentity))
+            return false;
+        privateFrame(powerOff, false, {}, preferences.object, {});
+        return true;
+    };
+    if (!presentation->supportsSleepScreen() || (!fromLibrary && nativeReading())
+        || state.status != storage::ReadStatus::Ok || preferences.status != storage::ReadStatus::Ok)
+        return stockScreen();
+    const auto &bookVolume = identity == nativeIdentity ? volume : openingVolume;
+    if (!fromLibrary && requestedIdentity.isEmpty()) {
+        const auto status = bookVolume.value("ReadStatus");
+        if (!status.isNull() && (status.toInt() == 0 || status.toInt() == 2))
+            return stockScreen();
+    }
     auto look = sleep::look(preferences.object, powerOff, statusPick(preferences.object, powerOff));
     if (look.mode == sleep::Mode::Stock)
-        return false;
+        return stockScreen();
     // Outside the reader, Nickel's own screen is the page. Without it, the
     // cover stands in.
     const auto needsPage = [](sleep::Mode mode) {
@@ -431,7 +462,14 @@ bool HomeSleepScreen::prepareHomeScreen(bool powerOff, const QString &requestedI
     const auto *screen = QGuiApplication::primaryScreen();
     QSize size = screen ? screen->size() : QSize(800, 1200);
     size = QSize(qMin(size.width(), size.height()), qMax(size.width(), size.height()));
-    auto book = fromLibrary ? NativeBook{} : readNativeBook(database, identity);
+    NativeBook book;
+    if (!fromLibrary && bookVolume.value("ContentID").toString() == identity) {
+        book.title = bookVolume.value("Title").toString();
+        book.author = bookVolume.value("Attribution").toString();
+        book.imageId = bookVolume.value("ImageId", bookVolume.value("ImageID")).toString();
+        if (identity == nativeIdentity)
+            book.percent = nativeSleepPercent(volume.value("ReadStatus"), volume.value("___PercentRead"));
+    }
     if (fromLibrary && library.book) {
         const auto details = library.book(identity);
         book.title = details.title;
@@ -530,7 +568,7 @@ void HomeSleepScreen::prepare(bool enabled, bool powerOff)
     const auto look =
             sleep::look(preferences.object, powerOff, statusPick(preferences.object, powerOff));
     const auto mode = look.mode;
-    const auto token = readToken(databasePath());
+    const auto token = powerBookToken(nativePowerBook());
     if (!token.isEmpty() && token == rememberedToken && remembered.mode == mode
         && (remembered.coverPath.isEmpty() || storage::currentSleepCover(remembered)))
         snapshot = remembered;

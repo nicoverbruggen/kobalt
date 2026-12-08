@@ -11,7 +11,6 @@
 #include "storage/sleep_snapshot.h"
 #include "reading/session_timeout.h"
 #include "platforms/kobo/common/last_read_book.h"
-#include "tests/pewter/database_formats.h"
 #include "platforms/kobo/common/reader_coordinator.h"
 #include "platforms/kobo/common/sync_exclusion.h"
 #include "platforms/kobo/common/browser_handoff.h"
@@ -5308,94 +5307,22 @@ private slots:
         QVERIFY(storage::readSleepSnapshot(path, "book-stamp", sleep::Mode::Page).image.isNull());
     }
 
-    void homeSleepScreenRequiresUnambiguousLastBook()
+    void homeSleepScreenUsesSelectedBook()
     {
         QCOMPARE(nickel::nativeSleepPercent(0, 100), 0);
         QCOMPARE(nickel::nativeSleepPercent(1, 27), 27);
         QCOMPARE(nickel::nativeSleepPercent(2, 94), 100);
         QCOMPARE(nickel::nativeSleepPercent({}, {}), -1);
-        const auto name = QStringLiteral("sleep-latest-book-test");
-        {
-            auto database = QSqlDatabase::addDatabase("QSQLITE", name);
-            database.setDatabaseName(":memory:");
-            QVERIFY(database.open());
-            QSqlQuery query(database);
-            QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
-            QVERIFY(nickel::lastReadBookToken(database).isEmpty());
-            QVERIFY(pewter::formats::addContent(
-                    database,
-                    { { "ContentID", "first" }, { "DateLastRead", "2026-10-24T09:00:00Z" } }));
-            const auto token = nickel::lastReadBookToken(database, "first");
-            QVERIFY(!token.isEmpty());
-            QCOMPARE(nickel::lastReadBookToken(database), token);
-            QVERIFY(nickel::lastReadBookToken(database, "other").isEmpty());
-            QVERIFY(pewter::formats::addContent(
-                    database,
-                    { { "ContentID", "second" }, { "DateLastRead", "2026-10-24T09:00:01Z" } }));
-            QVERIFY(nickel::lastReadBookToken(database, "first").isEmpty());
-            QVERIFY(nickel::lastReadBookToken(database) != token);
-            QVERIFY(query.exec(
-                    "UPDATE content SET DateLastRead = '2026-10-24T09:00:01Z' WHERE ContentID = 'first'"));
-            QVERIFY(nickel::lastReadBookToken(database).isEmpty());
-        }
-        QSqlDatabase::removeDatabase(name);
-    }
-
-    // Marking a book unread sets ReadStatus 0 and moves DateLastRead forward
-    // (values from firmware 4.46). It is no longer the last-read book.
-    void homeSleepScreenSkipsUnreadBook()
-    {
-        const auto name = QStringLiteral("sleep-unread-book-test");
-        {
-            auto database = QSqlDatabase::addDatabase("QSQLITE", name);
-            database.setDatabaseName(":memory:");
-            QVERIFY(database.open());
-            QSqlQuery query(database);
-            QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
-            QVERIFY(pewter::formats::addContent(database,
-                                                { { "ContentID", "older" },
-                                                  { "DateLastRead", "2026-11-28T20:00:00Z" },
-                                                  { "ReadStatus", 1 } }));
-            QVERIFY(pewter::formats::addContent(database,
-                                                { { "ContentID", "marked" },
-                                                  { "DateLastRead", "2026-11-29T00:57:31.164" },
-                                                  { "ReadStatus", 0 } }));
-            const auto older = nickel::lastReadBookToken(database);
-            QVERIFY(older.contains("older"));
-            QVERIFY(nickel::lastReadBookToken(database, "marked").isEmpty());
-            QVERIFY(query.exec("UPDATE content SET ReadStatus = 1 WHERE ContentID = 'marked'"));
-            QVERIFY(nickel::lastReadBookToken(database).contains("marked"));
-            QVERIFY(query.exec("UPDATE content SET ReadStatus = 0"));
-            QVERIFY(nickel::lastReadBookToken(database).isEmpty());
-        }
-        QSqlDatabase::removeDatabase(name);
-    }
-
-    // Marking a book finished, also through Kobalt's finish prompt, sets
-    // ReadStatus 2 and moves DateLastRead forward (values from firmware 4.46).
-    void homeSleepScreenSkipsFinishedBook()
-    {
-        const auto name = QStringLiteral("sleep-finished-book-test");
-        {
-            auto database = QSqlDatabase::addDatabase("QSQLITE", name);
-            database.setDatabaseName(":memory:");
-            QVERIFY(database.open());
-            QSqlQuery query(database);
-            QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
-            QVERIFY(pewter::formats::addContent(database,
-                                                { { "ContentID", "reading" },
-                                                  { "DateLastRead", "2026-11-29T10:46:15Z" },
-                                                  { "ReadStatus", 1 } }));
-            QVERIFY(pewter::formats::addContent(database,
-                                                { { "ContentID", "finished" },
-                                                  { "DateLastRead", "2026-11-29T10:46:31.418" },
-                                                  { "ReadStatus", 2 } }));
-            QVERIFY(nickel::lastReadBookToken(database).contains("reading"));
-            QVERIFY(nickel::lastReadBookToken(database, "finished").isEmpty());
-            QVERIFY(query.exec("UPDATE content SET ReadStatus = 2"));
-            QVERIFY(nickel::lastReadBookToken(database).isEmpty());
-        }
-        QSqlDatabase::removeDatabase(name);
+        QVariantMap volume{ { "ContentID", "book" }, { "DateLastRead", "2026-10-24T09:00:00Z" } };
+        const auto token = nickel::powerBookToken(volume);
+        QCOMPARE(token, QStringLiteral("[\"book\",\"2026-10-24T09:00:00Z\"]"));
+        QCOMPARE(nickel::powerBookToken(volume, "book"), token);
+        QVERIFY(nickel::powerBookToken(volume, "different").isEmpty());
+        volume["DateLastRead"] = "2026-10-24T09:00:01Z";
+        QVERIFY(nickel::powerBookToken(volume) != token);
+        volume.remove("DateLastRead");
+        QVERIFY(nickel::powerBookToken(volume).isEmpty());
+        QVERIFY(nickel::powerBookToken({}).isEmpty());
     }
 
     void readerUsesSelectedSleepScreen_data()

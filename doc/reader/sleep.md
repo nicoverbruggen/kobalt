@@ -38,11 +38,11 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
 
 - On Kobo and Tolino, Settings > System > Sleep screen while reading opens the Lock screen gallery. It shows four previews per page with the current book and reading progress. Tap a preview to save it and close the gallery.
 - The first page offers **Stock** on Kobo and Tolino, followed by Custom, Reading page and Bookmark. On Kindle, Custom comes first.
-  - The setting also applies outside the reader, such as on Home and in My Books, when Kobalt opened Nickel's last-read book. A book marked as unread or finished, also through Kobalt's finish prompt, is no longer the last-read book. The book read before it takes its place.
+  - The setting also applies outside the reader, such as on Home and in My Books, when Kobalt opened Nickel's last-read book. Nickel chooses the book from its in-memory library. If it chooses an unread or finished book, Kobalt still honors that book’s privacy setting. A public unread or finished book uses Nickel’s screen.
   - Kobalt then draws the screen at sleep or power-off from current data: the book's saved position for its status, Nickel's progress, title, author and full-size cover, and the wallpaper folder.
   - Nickel's progress matches My Books, also after reading the book in Nickel's own reader. While Nickel's own reader shows a book, Nickel keeps its own sleep screen.
 - Reading page and PNG over text dim Nickel's current screen, such as Home, and draw the status over it. PNG over text adds a PNG from the same folders as in the reader. If Kobalt cannot capture that screen, it uses the cover. Without a cover or wallpaper, the status stays on blank paper.
-- Selecting **Stock**, a last-read book that Kobalt never opened, or an unreadable Kobalt book state leaves Nickel's screen. Outside the reader, the text and remaining time that need an open book are left out.
+- Selecting **Stock** for a public book or selecting a book Kobalt never opened leaves Nickel's screen. Until Kobalt can verify the selected book’s privacy setting, it shows the neutral screen. Outside the reader, the text and remaining time that need an open book are left out.
 - Kobalt keeps the reader backdrop in memory for the current sleep. Closing a book or connecting USB does not save a backdrop for later use.
 
 - In Custom, set Status to Random status to choose a new indicator each time the device sleeps.

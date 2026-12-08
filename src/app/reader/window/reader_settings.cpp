@@ -1255,6 +1255,8 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     const bool hideBook = hideBookOnSleepOption.checked();
     if (hideBook != book->hideBookOnSleepScreen()) {
         book->setHideBookOnSleepScreen(hideBook);
+        if (services.sleepPrivacyChanged)
+            services.sleepPrivacyChanged(book->identity(), hideBook);
         QJsonObject snapshot;
         book->checkpoint(&snapshot, true);
     }

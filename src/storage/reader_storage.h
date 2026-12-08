@@ -78,6 +78,8 @@ bool writeReadingActivity(const Paths &, const QString &identity, const QJsonObj
                           const QJsonObject &speed,
                           const std::function<bool(QSqlDatabase &)> &history,
                           const QString &legacy = {});
+// Normalize the current settings without writing a migration or waiting for the writer.
+JsonRead readPreferencesOnly(const QString &path);
 JsonRead readPreferences(const QString &path);
 bool writePreferences(const QString &path, const QJsonObject &);
 // Apply only the fields changed between these two snapshots, including removals.

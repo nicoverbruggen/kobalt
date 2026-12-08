@@ -595,6 +595,11 @@ bool savePreferences(const QString &path, const QJsonObject &object)
 }
 } // namespace
 
+JsonRead readPreferencesOnly(const QString &path)
+{
+    return normalizePreferences(readJsonFile(path));
+}
+
 JsonRead readPreferences(const QString &path)
 {
     const auto raw = readJsonFile(path);

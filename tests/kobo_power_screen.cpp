@@ -1,5 +1,4 @@
 #include "platforms/kobo/common/home_sleep_screen.h"
-#include "tests/pewter/database_formats.h"
 #include "platforms/kobo/display/sleep_refresh.h"
 #include "platforms/kobo/common/native_ui.h"
 #include "platforms/kobo/common/reader_environment.h"
@@ -10,8 +9,6 @@
 #include "assets/assets.h"
 #include "storage/sleep_snapshot.h"
 #include "support/percentage_text.h"
-#include <QSqlDatabase>
-#include <QSqlQuery>
 #include <QDir>
 #include <QFile>
 #include <QApplication>
@@ -36,6 +33,14 @@
 // These substitute the native battery service and window types only. The
 // overlay, composition and power-screen owner are the production Kobo code.
 namespace kobalt {
+namespace nickel {
+QVariantMap selectedPowerBook;
+
+QVariantMap nativePowerBook()
+{
+    return selectedPowerBook;
+}
+} // namespace nickel
 bool nativeReaderSleepScreenAvailable()
 {
     return true;
@@ -59,13 +64,10 @@ void observeNativeBattery(QObject *context, std::function<void()> changed)
 }
 } // namespace kobalt
 
-// Supply the same exported database entry points that the firmware adapters
-// resolve. The production owner still opens its own read-only connection.
 class Device
 {
 public:
     static Device *getCurrentDevice();
-    const QString &getDbName() const;
     bool isSpaKobo() const;
     bool claraColour = false;
 };
@@ -76,26 +78,9 @@ Device *Device::getCurrentDevice()
     return &device;
 }
 
-const QString &Device::getDbName() const
-{
-    static const QString name("power-screen-native");
-    return name;
-}
-
 bool Device::isSpaKobo() const
 {
     return claraColour;
-}
-
-class DatabaseAdapter
-{
-public:
-    static QSqlDatabase dbConnection(const QString &, bool);
-};
-
-QSqlDatabase DatabaseAdapter::dbConnection(const QString &name, bool)
-{
-    return QSqlDatabase::database(name, false);
 }
 
 class MainWindowView : public QWidget
@@ -341,6 +326,9 @@ private slots:
         window.show();
         power.show();
         nickel::HomeSleepScreen owner(paths, nullptr);
+        nickel::selectedPowerBook = { { "ContentID", "private" } };
+        owner.refreshBook();
+        QTRY_VERIFY(owner.bookReady("private"));
         nickel::ReaderEnvironment environment(QStringLiteral(KOBALT_TEST_ASSET_ROOT));
         bool delivered = false, registered = false;
         owner.setFontSource(environment, [&] {
@@ -560,16 +548,9 @@ private slots:
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         const storage::Paths paths{ directory.path() };
-        const auto connection = Device::getCurrentDevice()->getDbName();
         {
-            auto database = QSqlDatabase::addDatabase("QSQLITE", connection);
-            database.setDatabaseName(directory.path() + "/native.sqlite");
-            QVERIFY(database.open());
-            QSqlQuery query(database);
-            QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
-            QVERIFY(pewter::formats::addContent(
-                    database,
-                    { { "ContentID", "private" }, { "DateLastRead", "2026-10-24T09:00:00Z" } }));
+            kobalt::nickel::selectedPowerBook = { { "ContentID", "private" },
+                                                  { "DateLastRead", "2026-10-24T09:00:00Z" } };
             QVERIFY(storage::writeBookState(
                     paths, "private",
                     { { "book", "private" }, { "hide_book_on_sleep_screen", true } }));
@@ -670,9 +651,8 @@ private slots:
             restarted.present();
             QVERIFY(power.findChild<QWidget *>("sleepFrame"));
             restarted.clear();
-            QVERIFY(pewter::formats::addContent(
-                    database,
-                    { { "ContentID", "public" }, { "DateLastRead", "2026-10-24T09:00:01Z" } }));
+            kobalt::nickel::selectedPowerBook = { { "ContentID", "public" },
+                                                  { "DateLastRead", "2026-10-24T09:00:01Z" } };
             QVERIFY(!restarted.preparePrivateScreen());
             restarted.present();
             QVERIFY(!power.findChild<QWidget *>("sleepFrame"));
@@ -681,19 +661,14 @@ private slots:
             restarted.present();
             QVERIFY(power.findChild<QWidget *>("sleepFrame"));
             restarted.clear();
-            QVERIFY(query.exec(
-                    "UPDATE content SET DateLastRead = '2026-10-24T09:00:02Z' WHERE ContentID = 'private'"));
+            nickel::selectedPowerBook = { { "ContentID", "private" },
+                                          { "DateLastRead", "2026-10-24T09:00:02Z" } };
             QVERIFY(restarted.preparePrivateScreen(true));
             restarted.clear();
-            // Tied last-read stamps cannot prove that the visible native book is public.
-            QVERIFY(query.exec("UPDATE content SET DateLastRead = '2026-10-24T09:00:02Z'"));
-            QVERIFY(restarted.preparePrivateScreen());
-            restarted.clear();
-            // An unavailable native database must not restore a cached cover either.
-            database.close();
+            // An unavailable native selection cannot restore a saved cover.
+            nickel::selectedPowerBook.clear();
             QVERIFY(restarted.preparePrivateScreen(true));
         }
-        QSqlDatabase::removeDatabase(connection);
     }
 
     // Outside the reader, the last book Kobalt opened gets Kobalt's screen,
@@ -704,21 +679,6 @@ private slots:
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         const storage::Paths paths{ directory.path() };
-        const auto connection = Device::getCurrentDevice()->getDbName();
-        auto database = QSqlDatabase::addDatabase("QSQLITE", connection);
-        database.setDatabaseName(directory.path() + "/native.sqlite");
-        QVERIFY(database.open());
-        QSqlQuery query(database);
-        QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
-        // Nickel's percentage wins over the one Kobalt saved.
-        QVERIFY(pewter::formats::addContent(database,
-                                            { { "ContentID", "kobalt-book" },
-                                              { "DateLastRead", "2026-11-14T08:00:00Z" },
-                                              { "Title", "Type Tester" },
-                                              { "Attribution", "N. Farbridge" },
-                                              { "ImageId", "no-image" },
-                                              { "___PercentRead", 42 },
-                                              { "ReadStatus", 1 } }));
         QJsonObject positions;
         positions[sleep::value(sleep::Design::Seal)] = sleep::value(sleep::Place::TopLeft);
         QVERIFY(storage::writeBookState(paths, "kobalt-book",
@@ -737,6 +697,13 @@ private slots:
             sleep::setDesign(preferences, design);
             QVERIFY(storage::writePreferences(paths.preferences(), preferences));
         };
+        nickel::selectedPowerBook = { { "ContentID", "kobalt-book" },
+                                      { "Title", "Type Tester" },
+                                      { "Attribution", "N. Farbridge" },
+                                      { "ReadStatus", 1 },
+                                      { "___PercentRead", 42 } };
+        owner.refreshBook();
+        QTRY_VERIFY(owner.bookReady("kobalt-book"));
         // Kobo's own screen stays Nickel's.
         choose(sleep::Design::Stock);
         QVERIFY(!owner.prepareHomeScreen());
@@ -892,9 +859,89 @@ private slots:
             }
         }
         // A last book Kobalt never opened keeps Nickel's screen.
-        QVERIFY(query.exec("UPDATE content SET ContentID = 'nickel-book'"));
+        nickel::selectedPowerBook["ContentID"] = "nickel-book";
+        QVERIFY(owner.prepareHomeScreen());
+        owner.refreshBook();
+        QTRY_VERIFY(owner.bookReady("nickel-book"));
         QVERIFY(!owner.prepareHomeScreen());
-        database.close();
+    }
+
+    void browserBookAndNickelPowerBook()
+    {
+        using namespace kobalt;
+        QTemporaryDir directory;
+        const storage::Paths paths{ directory.path() };
+        QVERIFY(storage::writeBookState(paths, "reader", { { "book", "reader" } }));
+        QVERIFY(storage::writeBookState(
+                paths, "native", { { "book", "native" }, { "hide_book_on_sleep_screen", true } }));
+        nickel::selectedPowerBook = { { "ContentID", "native" } };
+        nickel::HomeSleepScreen owner(paths, nullptr);
+        owner.setOpeningBook("reader", { { "ContentID", "reader" } });
+        QTRY_VERIFY(owner.bookReady("reader") && owner.bookReady("native"));
+        QJsonObject preferences;
+        sleep::setDesign(preferences, sleep::Design::Stock);
+        QVERIFY(storage::writePreferences(paths.preferences(), preferences));
+        QVERIFY(owner.prepareHomeScreen(false, "reader"));
+        owner.setPrivacy("native", false);
+        QVERIFY(!owner.prepareHomeScreen(false, "reader"));
+        // Reading old settings applies their Cover default without migrating
+        // the file during sleep, even when Nickel selects a different book.
+        QVERIFY(storage::writeJson(paths.preferences(), {}));
+        QVERIFY(owner.prepareHomeScreen(false, "reader"));
+        QVERIFY(storage::readJson(paths.preferences()).isEmpty());
+        QVERIFY(storage::writeJson(paths.preferences(), { { "schema", 2 } }));
+        QVERIFY(!owner.prepareHomeScreen(true, "reader"));
+        nickel::selectedPowerBook["ContentID"] = "replacement";
+        owner.refreshBook();
+        QTRY_VERIFY(owner.bookReady("replacement"));
+        QVERIFY(owner.bookReady("reader"));
+        nickel::LibrarySleepSource library;
+        library.identity = [] { return QStringLiteral("reader"); };
+        owner.setLibrarySource(library);
+        owner.setPrivacy("replacement", true);
+        QVERIFY(owner.prepareHomeScreen(true));
+    }
+
+    void homeSleepWhileProfileWriterIsBusy()
+    {
+        using namespace kobalt;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const storage::Paths paths{ directory.path() };
+        QJsonObject preferences;
+        sleep::setDesign(preferences, sleep::Design::Stock);
+        QVERIFY(storage::writePreferences(paths.preferences(), preferences));
+        QVERIFY(storage::writeBookState(paths, "book", { { "book", "book" } }));
+        nickel::selectedPowerBook = { { "ContentID", "book" }, { "ReadStatus", 2 } };
+        nickel::HomeSleepScreen owner(paths, nullptr);
+        owner.refreshBook();
+        QTRY_VERIFY(owner.bookReady("book"));
+        // Nickel can display a finished book. A live privacy edit must win even
+        // while the checkpoint is still waiting for the profile writer.
+        storage::RecordWriter writer;
+        QSemaphore entered, release;
+        std::atomic_bool timedOut{ false };
+        QVERIFY(writer.tryPost([&] {
+            entered.release();
+            timedOut = !release.tryAcquire(1, 5000);
+            return true;
+        }));
+        const auto unblock = qScopeGuard([&] {
+            release.release();
+            writer.flush();
+        });
+        QVERIFY(entered.tryAcquire(1, 5000));
+        QVERIFY(!owner.prepareHomeScreen());
+        owner.setPrivacy("book", true);
+        QVERIFY(owner.prepareHomeScreen());
+        QVERIFY(owner.prepareHomeScreen(true));
+        owner.setPrivacy("book", false);
+        QVERIFY(!owner.prepareHomeScreen(true));
+        nickel::selectedPowerBook["ContentID"] = "replacement";
+        owner.refreshBook();
+        QVERIFY(owner.prepareHomeScreen());
+        QVERIFY(owner.prepareHomeScreen(true));
+        QVERIFY(!timedOut);
     }
 
     void homeRandomStatusKeepsBackground_data()
@@ -915,11 +962,6 @@ private slots:
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         const storage::Paths paths{ directory.path() };
-        const auto connection = Device::getCurrentDevice()->getDbName();
-        auto database = QSqlDatabase::addDatabase("QSQLITE", connection);
-        database.setDatabaseName(directory.path() + "/native.sqlite");
-        QVERIFY(database.open());
-        QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
         QVERIFY(storage::writeBookState(paths, "library-book",
                                         { { "book", "library-book" }, { "percent", 5 } }));
         QJsonObject preferences;
@@ -942,6 +984,7 @@ private slots:
             return book;
         };
         owner.setLibrarySource(source);
+        QTRY_VERIFY(owner.bookReady("library-book"));
         QVERIFY(owner.prepareHomeScreen());
         owner.present();
         auto *frame = power.findChild<QWidget *>("sleepFrame");
@@ -965,8 +1008,6 @@ private slots:
                  reader::sleepDesignImage(expected.image, expected, 67,
                                           reader::SleepStatus::Charging));
         owner.clear();
-        database.close();
-        QSqlDatabase::removeDatabase(connection);
     }
 
     void homeScreenShowsLibraryLogoWithoutBook()
@@ -975,11 +1016,6 @@ private slots:
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         const storage::Paths paths{ directory.path() };
-        const auto connection = Device::getCurrentDevice()->getDbName();
-        auto database = QSqlDatabase::addDatabase("QSQLITE", connection);
-        database.setDatabaseName(directory.path() + "/native.sqlite");
-        QVERIFY(database.open());
-        QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
         // A style that needs a book; the Library's own screen ignores it.
         QJsonObject preferences;
         sleep::setDesign(preferences, sleep::Design::Seal);
@@ -1015,8 +1051,6 @@ private slots:
                      "Kobalt's logo is missing from the middle of the screen");
             owner.clear();
         }
-        database.close();
-        QSqlDatabase::removeDatabase(connection);
     }
 
     void homeRandomStatusKeepsBackground()
@@ -1027,25 +1061,6 @@ private slots:
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         const storage::Paths paths{ directory.path() };
-        const auto connection = Device::getCurrentDevice()->getDbName();
-        const auto forgetConnection =
-                qScopeGuard([&] { QSqlDatabase::removeDatabase(connection); });
-        auto database = QSqlDatabase::addDatabase("QSQLITE", connection);
-        database.setDatabaseName(directory.path() + "/native.sqlite");
-        QVERIFY(database.open());
-        QSqlQuery query(database);
-        QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
-        QVERIFY(pewter::formats::addContent(database,
-                                            { { "ContentID", "book" },
-                                              { "DateLastRead", "2026-11-14" },
-                                              { "Title", "Private title" },
-                                              { "Attribution", "Private author" },
-                                              { "ImageId", "" },
-                                              { "___PercentRead", 42 },
-                                              { "ReadStatus", 1 } }));
-        if (ambiguous)
-            QVERIFY(pewter::formats::addContent(
-                    database, { { "ContentID", "other" }, { "DateLastRead", "2026-11-14" } }));
         QVERIFY(storage::writeBookState(paths, "book",
                                         { { "book", "book" },
                                           { "percent", 42 },
@@ -1058,6 +1073,13 @@ private slots:
         power.setGeometry(window.rect());
         window.show();
         nickel::HomeSleepScreen owner(paths, nullptr);
+        if (!ambiguous) {
+            nickel::selectedPowerBook = { { "ContentID", "book" },
+                                          { "ReadStatus", 1 },
+                                          { "___PercentRead", 42 } };
+            owner.refreshBook();
+            QTRY_VERIFY(owner.bookReady("book"));
+        }
         const auto pixels = [&] {
             auto *frame = power.findChild<QWidget *>("sleepFrame");
             if (!frame)
@@ -1146,32 +1168,21 @@ private slots:
                             [&](const Frames &frames) { return frames[2] == fixedSleep[2]; }));
     }
 
-    void saveReadsCommittedTokenOffTheGuiThread()
+    void snapshotSaveUsesTheSelectedVolume()
     {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         const kobalt::storage::Paths paths{ directory.path() };
-        const auto connection = Device::getCurrentDevice()->getDbName();
         {
-            auto database = QSqlDatabase::addDatabase("QSQLITE", connection);
-            database.setDatabaseName(directory.path() + "/native.sqlite");
-            QVERIFY(database.open());
-            QSqlQuery query(database);
-            QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
-            QVERIFY(pewter::formats::addContent(
-                    database,
-                    { { "ContentID", "book" }, { "DateLastRead", "2026-10-24T09:00:00Z" } }));
+            kobalt::nickel::selectedPowerBook = { { "ContentID", "book" },
+                                                  { "DateLastRead", "2026-10-24T09:00:00Z" } };
             kobalt::sleep::Snapshot snapshot;
             snapshot.image = QImage(100, 200, QImage::Format_RGB32);
             snapshot.image.fill(Qt::gray);
             snapshot.orientation = Qt::PortraitOrientation;
             snapshot.mode = kobalt::sleep::Mode::Page;
             kobalt::nickel::HomeSleepScreen screen(paths, nullptr);
-            // A synchronous separate reader times out while this lock is held.
-            // Returning first lets the GUI commit before the worker's read.
-            QVERIFY(query.exec("BEGIN EXCLUSIVE"));
             screen.remember(snapshot, "book");
-            QVERIFY(query.exec("COMMIT"));
             screen.finishSave();
             QVERIFY(QFile::exists(paths.sleepScreen()));
             QSemaphore entered, release;
@@ -1203,10 +1214,13 @@ private slots:
             screen.forget();
             screen.finishSave();
         }
-        QSqlDatabase::removeDatabase(connection);
     }
 
-    void init() { kobalt::battery = { 67, true, false }; }
+    void init()
+    {
+        kobalt::battery = { 67, true, false };
+        kobalt::nickel::selectedPowerBook.clear();
+    }
 
     void initTestCase()
     {
@@ -1228,16 +1242,9 @@ private slots:
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         const kobalt::storage::Paths paths{ directory.path() };
-        const auto connection = Device::getCurrentDevice()->getDbName();
         {
-            auto database = QSqlDatabase::addDatabase("QSQLITE", connection);
-            database.setDatabaseName(directory.path() + "/native.sqlite");
-            QVERIFY(database.open());
-            QSqlQuery query(database);
-            QVERIFY(pewter::formats::createDatabase(database, pewter::formats::nativeFormat()));
-            QVERIFY(pewter::formats::addContent(
-                    database,
-                    { { "ContentID", "book" }, { "DateLastRead", "2026-10-24T09:00:00Z" } }));
+            kobalt::nickel::selectedPowerBook = { { "ContentID", "book" },
+                                                  { "DateLastRead", "2026-10-24T09:00:00Z" } };
             MainWindowView window;
             window.resize(800, 1200);
             AbstractPowerView power(&window);
@@ -1309,13 +1316,13 @@ private slots:
             screen.clear();
             // A later book invalidates persisted data even without a hook,
             // for example after a database change while Nickel was stopped.
-            QVERIFY(pewter::formats::addContent(
-                    database,
-                    { { "ContentID", "other" }, { "DateLastRead", "2026-10-24T09:00:01Z" } }));
+            kobalt::nickel::selectedPowerBook = { { "ContentID", "other" },
+                                                  { "DateLastRead", "2026-10-24T09:00:01Z" } };
             screen.prepare(true);
             screen.present();
             QVERIFY(!power.findChild<QWidget *>("sleepFrame"));
-            QVERIFY(query.exec("DELETE FROM content WHERE ContentID = 'other'"));
+            kobalt::nickel::selectedPowerBook = { { "ContentID", "book" },
+                                                  { "DateLastRead", "2026-10-24T09:00:00Z" } };
             screen.prepare(false);
             screen.present();
             QVERIFY(!power.findChild<QWidget *>("sleepFrame"));
@@ -1340,14 +1347,14 @@ private slots:
             screen.prepare(true);
             screen.present();
             QVERIFY(power.findChild<QWidget *>("sleepFrame"));
-            QVERIFY(pewter::formats::addContent(
-                    database,
-                    { { "ContentID", "later" }, { "DateLastRead", "2026-10-24T10:00:00Z" } }));
+            kobalt::nickel::selectedPowerBook = { { "ContentID", "later" },
+                                                  { "DateLastRead", "2026-10-24T10:00:00Z" } };
             screen.clear();
             screen.prepare(true);
             screen.present();
             QVERIFY(!power.findChild<QWidget *>("sleepFrame"));
-            QVERIFY(query.exec("DELETE FROM content WHERE ContentID = 'later'"));
+            kobalt::nickel::selectedPowerBook = { { "ContentID", "book" },
+                                                  { "DateLastRead", "2026-10-24T09:00:00Z" } };
             // Random changes the status over the cached backdrop. A cached page
             // cannot supply a Custom layer that asks for a different background.
             using namespace kobalt;
@@ -1385,9 +1392,7 @@ private slots:
                 }
                 QVERIFY(matches);
             }
-            database.close();
         }
-        QSqlDatabase::removeDatabase(connection);
     }
 
     void powerOffUsesPreparedBackdrop_data()

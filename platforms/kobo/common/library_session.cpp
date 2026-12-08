@@ -100,6 +100,12 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     const auto hostServices = services();
     start = new standalone::StartScreen(hostServices.presentation, store, hostServices.textScale,
                                         stack, this->root, QGraphicsItem::NoCache);
+    const auto updateLibrary = store.changed;
+    store.changed = [this, updateLibrary] {
+        if (updateLibrary)
+            updateLibrary();
+        emit booksChanged();
+    };
     start->setLibraryExitAction([this] { finish([this] { emit exited(); }); });
     start->setCoverBeforeFirstPaint(true);
     start->setKeyboardFactory(hostServices.keyboard);

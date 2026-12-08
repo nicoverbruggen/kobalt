@@ -1,6 +1,7 @@
 #pragma once
 #include "native_symbol.h"
 #include <QTime>
+#include <QVariantMap>
 #include <QString>
 #include <QStringList>
 #include <functional>
@@ -12,6 +13,10 @@ class QKeyEvent;
 class QObject;
 
 namespace kobalt {
+namespace nickel {
+// The volume Nickel selects for its power view from its in-memory library.
+QVariantMap nativePowerBook();
+} // namespace nickel
 enum class BrowserMode;
 // Firmware 5.18 owns these widgets and preferences. A firmware 4 adapter can
 // replace this implementation without changing the reader's control layouts.

@@ -1,6 +1,9 @@
 #pragma once
 #include "native_ui.h"
 #include <QVector>
+#include <QTimer>
+#include <QVariantMap>
+#include "storage/record_writer.h"
 #include "storage/reader_storage.h"
 #include "reading/sleep_screen.h"
 #include "platform/api/window_presentation.h"
@@ -51,7 +54,16 @@ public:
     bool prepareHomeScreen(bool powerOff = false, const QString &identity = {});
 
     // While set, the screen outside the reader follows the Library's last book.
-    void setLibrarySource(LibrarySleepSource source) { library = std::move(source); }
+    void setLibrarySource(LibrarySleepSource source);
+    void observeBooks();
+    void refreshBook();
+    void setOpeningBook(const QString &identity, QVariantMap volume);
+    void releaseBooks();
+    void restoreBooks();
+    void pauseBookUpdates(bool pause);
+    void setPrivacy(const QString &identity, bool hidden);
+
+    bool bookReady(const QString &identity) const { return states.contains(identity); }
 
     void setFontSource(ReaderEnvironment &environment, std::function<bool()> install);
 
@@ -72,6 +84,16 @@ public:
 private:
     bool eventFilter(QObject *, QEvent *) override;
     void updateBattery();
+    void privateFrame(bool powerOff, bool libraryLogo, const QJsonObject &bookState,
+                      const QJsonObject &preferences, sleep::Snapshot source);
+    QTimer bookChanges;
+    QString openingBook, rememberedIdentity;
+    QVariantMap openingVolume;
+    QHash<QString, storage::JsonRead> states;
+    bool privateBook(const QString &identity) const;
+    QHash<QString, bool> privacyEdits;
+    quint64 generation = 0;
+    bool released = false, paused = false;
     storage::Paths paths;
     sleep::Snapshot snapshot, shutdownBackdrop, fontBackdrop;
     // What lies under the status, so a battery change repaints only that.
@@ -108,5 +130,6 @@ private:
 #ifdef KOBALT_SCENARIO_PLAYER
     std::shared_ptr<Saved> measuredSave;
 #endif
+    storage::RecordWriter stateReader;
 };
 } // namespace kobalt::nickel

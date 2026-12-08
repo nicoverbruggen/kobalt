@@ -61,6 +61,7 @@ public:
 signals:
     // The session finished and can be deleted.
     void exited();
+    void booksChanged();
 
 protected:
     void showEvent(QShowEvent *event) override;

@@ -16700,6 +16700,107 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(saved.value("edge_light_gestures"), QJsonValue(false));
     }
 
+    // Plain Nitpicks checkboxes share one preference binding for load, lazy bind,
+    // restore defaults and apply. Leaving Nitpicks unvisited must preserve both
+    // defaults for absent keys and stored values, while Restore defaults resets
+    // only ignore_inactive_reading_time.
+    void settingsPlainChecks()
+    {
+        {
+            Fixture fixture;
+            QVERIFY(fixture.prepared);
+            const auto initial = storage::readJson(fixture.paths.preferences());
+            QVERIFY(!initial.contains(appearance::disableWarmthSwipesKey));
+            QVERIFY(!initial.contains(appearance::immediatelySaveHighlightKey));
+            QVERIFY(!initial.contains("ignore_inactive_reading_time"));
+            QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+            fixture.window.openBook(book);
+            QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+            QTRY_VERIFY(!fixture.state().value("busy").toBool());
+            QVERIFY(fixture.press("readingPage"));
+            QVERIFY(fixture.press("readingMenuSettings"));
+            QTRY_VERIFY(fixture.visible("settingsPanel"));
+            for (const char *name :
+                 { "settingsDisableWarmthSwipes", "settingsImmediatelySaveHighlight",
+                   "settingsIgnoreInactiveReadingTime" })
+                QVERIFY2(!fixture.widget(name), name);
+            QVERIFY(fixture.press("settingsClose"));
+            QTRY_VERIFY(!fixture.visible("settingsPanel"));
+            const auto saved = storage::readJson(fixture.paths.preferences());
+            QCOMPARE(saved.value(appearance::disableWarmthSwipesKey), QJsonValue(false));
+            QCOMPARE(saved.value(appearance::immediatelySaveHighlightKey), QJsonValue(false));
+            QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(true));
+        }
+
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        auto prefs = storage::readJson(fixture.paths.preferences());
+        prefs[appearance::disableWarmthSwipesKey] = true;
+        prefs[appearance::immediatelySaveHighlightKey] = true;
+        prefs["ignore_inactive_reading_time"] = false;
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), prefs));
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+
+        // Apply with Nitpicks unvisited preserves all three stored values.
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QTRY_VERIFY(fixture.visible("settingsPanel"));
+        for (const char *name : { "settingsDisableWarmthSwipes", "settingsImmediatelySaveHighlight",
+                                  "settingsIgnoreInactiveReadingTime" })
+            QVERIFY2(!fixture.widget(name), name);
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel"));
+        auto saved = storage::readJson(fixture.paths.preferences());
+        QCOMPARE(saved.value(appearance::disableWarmthSwipesKey), QJsonValue(true));
+        QCOMPARE(saved.value(appearance::immediatelySaveHighlightKey), QJsonValue(true));
+        QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(false));
+
+        // Restore defaults with Nitpicks still unvisited resets only inactive reading time.
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsDefaults"));
+        QVERIFY(revealSettingsOption(fixture, "settingsRestoreDefaults"));
+        QVERIFY(fixture.press("settingsRestoreDefaults"));
+        QTRY_VERIFY(fixture.visible("settingsRestoreConfirmation"));
+        QVERIFY(fixture.press("settingsConfirmDefaults"));
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel"));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        saved = storage::readJson(fixture.paths.preferences());
+        QCOMPARE(saved.value(appearance::disableWarmthSwipesKey), QJsonValue(true));
+        QCOMPARE(saved.value(appearance::immediatelySaveHighlightKey), QJsonValue(true));
+        QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(true));
+
+        // Visiting Nitpicks binds the widgets to those values and keeps capability checks.
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(revealNitpick(fixture, "settingsDisableWarmthSwipes"));
+        auto *warmth = qobject_cast<QCheckBox *>(fixture.widget("settingsDisableWarmthSwipes"));
+        QVERIFY(warmth && !warmth->isEnabled() && warmth->isChecked());
+        QVERIFY(revealNitpick(fixture, "settingsImmediatelySaveHighlight"));
+        auto *immediate =
+                qobject_cast<QCheckBox *>(fixture.widget("settingsImmediatelySaveHighlight"));
+        QVERIFY(immediate && immediate->isChecked());
+        QVERIFY(fixture.press("settingsImmediatelySaveHighlight"));
+        QTRY_VERIFY(!immediate->isChecked());
+        QVERIFY(revealNitpick(fixture, "settingsIgnoreInactiveReadingTime"));
+        auto *inactive =
+                qobject_cast<QCheckBox *>(fixture.widget("settingsIgnoreInactiveReadingTime"));
+        QVERIFY(inactive && inactive->isChecked());
+        QVERIFY(fixture.press("settingsIgnoreInactiveReadingTime"));
+        QTRY_VERIFY(!inactive->isChecked());
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel"));
+        saved = storage::readJson(fixture.paths.preferences());
+        QCOMPARE(saved.value(appearance::disableWarmthSwipesKey), QJsonValue(true));
+        QCOMPARE(saved.value(appearance::immediatelySaveHighlightKey), QJsonValue(false));
+        QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(false));
+    }
+
     void settingsZenPage_data()
     {
         QTest::addColumn<bool>("signedIn");

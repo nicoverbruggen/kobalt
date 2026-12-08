@@ -182,8 +182,9 @@ void Reader::updateReadingMenuTime()
     const bool menuOpen = (topControls && topControls->isVisibleTo(this))
             || (bottomControls && bottomControls->isVisibleTo(this))
             || (general && general->isVisibleTo(this));
-    book->setReadingMenuPaused(menuOpen
-                               && preferences.value(ignoreInactiveReadingTimeKey).toBool(true));
+    book->setReadingMenuPaused(
+            menuOpen
+            && preferenceCheckValue(preferences, PreferenceCheck::IgnoreInactiveReadingTime));
 }
 
 void Reader::observeReading()

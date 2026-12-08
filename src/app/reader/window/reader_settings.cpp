@@ -584,11 +584,8 @@ void Reader::openSettings()
     openingCoverOption.set(!preferences.value("show_opening_cover").toBool(true));
     settingsMenuGesture = pageNavigation::menuGesture(preferences);
     showMenuGesture();
-    disableWarmthSwipesOption.set(preferences.value(appearance::disableWarmthSwipesKey).toBool());
-    ignoreInactiveReadingTimeOption.set(
-            preferences.value(ignoreInactiveReadingTimeKey).toBool(true));
-    immediatelySaveHighlightOption.set(
-            preferences.value(appearance::immediatelySaveHighlightKey).toBool(false));
+    for (auto &binding : preferenceCheckBindings)
+        binding.load(preferences);
     panel->featurePreferences = preferences;
     panel->updateFeatureOptions();
     inpageFootnotesOption.set(session->state().value("inpage_footnotes").toBool(false));
@@ -1118,8 +1115,8 @@ void Reader::applySettings()
     if (settingsMenuGesture != pageNavigation::MenuGesture::Tap
         || preferences.contains(pageNavigation::menuGestureKey))
         next[pageNavigation::menuGestureKey] = pageNavigation::value(settingsMenuGesture);
-    next[ignoreInactiveReadingTimeKey] = ignoreInactiveReadingTimeOption.checked();
-    next[appearance::immediatelySaveHighlightKey] = immediatelySaveHighlightOption.checked();
+    for (const auto &binding : preferenceCheckBindings)
+        binding.apply(next);
     next["hide_tab_labels"] = hideTabLabelsOption.checked();
     if (ui::platformTextScale() == 1 || restoringDefaults)
         next[appearance::slightlyLargerTextKey] = slightlyLargerTextOption.checked();
@@ -1167,7 +1164,6 @@ void Reader::applySettings()
         next["page_animations"] = animationOption.checked();
     next["edge_light_gestures"] = edgeLightOption.checked();
     next["show_light_gesture_feedback"] = lightGestureFeedbackOption.checked();
-    next[appearance::disableWarmthSwipesKey] = disableWarmthSwipesOption.checked();
     next["show_opening_cover"] = !openingCoverOption.checked();
     next.remove(pageNavigation::barVisibleKey);
     next["minimal_annotation_mode"] = minimalAnnotationOption.checked();
@@ -1810,7 +1806,7 @@ void Reader::applyEdgeLight()
     page->brightnessEdge =
             preferences.value("edge_light_gestures").toBool(true) && services.lightAvailable();
     page->warmthEdge = page->brightnessEdge && warmthSupported
-            && !preferences.value(appearance::disableWarmthSwipesKey).toBool();
+            && !preferenceCheckValue(preferences, PreferenceCheck::DisableWarmthSwipes);
     if (lightPopup) {
         lightPopup->setEdgeGesturesEnabled(page->brightnessEdge, page->warmthEdge);
     }

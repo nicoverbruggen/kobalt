@@ -1,0 +1,79 @@
+#pragma once
+#include "reading/appearance_settings.h"
+#include "support/strings.h"
+#include "ui/controls/icons.h"
+#include <QJsonObject>
+#include <array>
+#include <cstddef>
+
+namespace kobalt::reader {
+
+enum class PreferenceCheck : std::size_t {
+    DisableWarmthSwipes,
+    ImmediatelySaveHighlight,
+    IgnoreInactiveReadingTime,
+    Count
+};
+
+enum class PreferenceCheckRestore {
+    Keep,
+    ResetToDefault,
+};
+
+// Plain Settings checkboxes backed directly by a boolean preference key.
+// Capability checks (such as warmth support) and confirmed actions stay
+// explicit at the panel and reader call sites.
+struct PreferenceCheckSpec
+{
+    PreferenceCheck id;
+    const char *key;
+    bool defaultValue;
+    PreferenceCheckRestore restore;
+    const char *objectName;
+    const char *labelKey;
+    const char *descriptionKey;
+    ui::ControlIcon icon;
+};
+
+inline constexpr std::size_t preferenceCheckCount =
+        static_cast<std::size_t>(PreferenceCheck::Count);
+
+inline constexpr std::array<PreferenceCheckSpec, preferenceCheckCount> preferenceCheckSpecs{ {
+        { PreferenceCheck::DisableWarmthSwipes, appearance::disableWarmthSwipesKey, false,
+          PreferenceCheckRestore::Keep, "settingsDisableWarmthSwipes",
+          strings::key("settings.disable_warmth_swipes"),
+          strings::key("settings.disable_warmth_swipes_description"), ui::ControlIcon::Light },
+        { PreferenceCheck::ImmediatelySaveHighlight, appearance::immediatelySaveHighlightKey, false,
+          PreferenceCheckRestore::Keep, "settingsImmediatelySaveHighlight",
+          strings::key("settings.immediately_save_highlight"),
+          strings::key("settings.immediately_save_highlight_description"),
+          ui::ControlIcon::Annotate },
+        { PreferenceCheck::IgnoreInactiveReadingTime, "ignore_inactive_reading_time", true,
+          PreferenceCheckRestore::ResetToDefault, "settingsIgnoreInactiveReadingTime",
+          strings::key("settings.ignore_inactive_reading_time"),
+          strings::key("settings.ignore_inactive_reading_time_description"),
+          ui::ControlIcon::Clock },
+} };
+
+constexpr bool preferenceCheckSpecsOrdered()
+{
+    for (std::size_t index = 0; index < preferenceCheckCount; ++index)
+        if (static_cast<std::size_t>(preferenceCheckSpecs[index].id) != index)
+            return false;
+    return true;
+}
+
+static_assert(preferenceCheckSpecsOrdered(), "PreferenceCheck specs must match enum order");
+
+inline constexpr const PreferenceCheckSpec &preferenceCheckSpec(PreferenceCheck id)
+{
+    return preferenceCheckSpecs[static_cast<std::size_t>(id)];
+}
+
+inline bool preferenceCheckValue(const QJsonObject &preferences, PreferenceCheck id)
+{
+    const auto &spec = preferenceCheckSpec(id);
+    return preferences.value(spec.key).toBool(spec.defaultValue);
+}
+
+} // namespace kobalt::reader

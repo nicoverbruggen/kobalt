@@ -1280,6 +1280,20 @@ void SettingsPanel::buildSystem(QWidget *systemPage)
     systemRows->addStretch(1);
 }
 
+ui::DescribedOption *SettingsPanel::addPreferenceCheck(QWidget *page, QBoxLayout *rows,
+                                                       PreferenceCheck id,
+                                                       const QString &descriptionOverride)
+{
+    const auto &spec = preferenceCheckSpec(id);
+    auto *option = settingsOption(page, spec.objectName, strings::get(spec.labelKey),
+                                  descriptionOverride.isEmpty() ? strings::get(spec.descriptionKey)
+                                                                : descriptionOverride);
+    option->setLeadingIcon(spec.icon);
+    rows->addWidget(option);
+    preferenceChecks[static_cast<std::size_t>(id)] = option;
+    return option;
+}
+
 void SettingsPanel::buildNitpicks(QWidget *page)
 {
     page->setObjectName("settingsNitpicksOptions");
@@ -1291,19 +1305,11 @@ void SettingsPanel::buildNitpicks(QWidget *page)
                                    strings::get("settings.menu_gesture"), [] { });
     menuGestureButton->setIconVisible(true);
     ui::buttonIcon(menuGestureButton, ui::ControlIcon::Swipe);
-    disableWarmthSwipesOption = settingsOption(
-            page, "settingsDisableWarmthSwipes", strings::get("settings.disable_warmth_swipes"),
-            strings::get(inputs.warmthSupported ? "settings.disable_warmth_swipes_description"
-                                                : "settings.unsupported_description"));
-    disableWarmthSwipesOption->setLeadingIcon(ui::ControlIcon::Light);
-    disableWarmthSwipesOption->setEnabled(inputs.warmthSupported);
-    rows->addWidget(disableWarmthSwipesOption);
-    immediatelySaveHighlightOption =
-            settingsOption(page, "settingsImmediatelySaveHighlight",
-                           strings::get("settings.immediately_save_highlight"),
-                           strings::get("settings.immediately_save_highlight_description"));
-    immediatelySaveHighlightOption->setLeadingIcon(ui::ControlIcon::Annotate);
-    rows->addWidget(immediatelySaveHighlightOption);
+    auto *disableWarmthSwipes = addPreferenceCheck(
+            page, rows, PreferenceCheck::DisableWarmthSwipes,
+            inputs.warmthSupported ? QString() : strings::get("settings.unsupported_description"));
+    disableWarmthSwipes->setEnabled(inputs.warmthSupported);
+    addPreferenceCheck(page, rows, PreferenceCheck::ImmediatelySaveHighlight);
     if (inputs.strongPageTurnRefreshSupported) {
         refreshStrengthButton =
                 listAction(page, rows, "settingsPageTurnRefreshStrength",
@@ -1313,12 +1319,7 @@ void SettingsPanel::buildNitpicks(QWidget *page)
     }
     section(page, rows, "settingsNitpicksProgressHeading",
             strings::get("settings.nitpicks_progress"));
-    ignoreInactiveReadingTimeOption =
-            settingsOption(page, "settingsIgnoreInactiveReadingTime",
-                           strings::get("settings.ignore_inactive_reading_time"),
-                           strings::get("settings.ignore_inactive_reading_time_description"));
-    ignoreInactiveReadingTimeOption->setLeadingIcon(ui::ControlIcon::Clock);
-    rows->addWidget(ignoreInactiveReadingTimeOption);
+    addPreferenceCheck(page, rows, PreferenceCheck::IgnoreInactiveReadingTime);
     timeRemainingFormatButton = listAction(page, nullptr, "settingsTimeRemainingFormat",
                                            strings::get("settings.time_remaining_format"), [] { });
     rows->addWidget(timeRemainingFormatButton);

@@ -1,6 +1,7 @@
 #pragma once
 #include <future>
 #include "app/reader/settings/interface_style.h"
+#include "app/reader/settings/preference_checks.h"
 #include "reading/features.h"
 #include "support/strings.h"
 // Private to the reader window: its declaration and the widgets only it uses.
@@ -89,7 +90,6 @@ class SleepGallery;
 class SleepEditor;
 // Global preference for the Wi-Fi power saver. Missing means on.
 inline constexpr const char *wifiPowerSaverKey = "turn_off_wifi_on_open";
-inline constexpr const char *ignoreInactiveReadingTimeKey = "ignore_inactive_reading_time";
 inline constexpr const char *disableReaderStandbyKey = "disable_reader_standby";
 
 // Input and accessibility target only. The cached header image supplies its
@@ -681,13 +681,42 @@ private:
         bool initial = false;
     };
 
+    struct PreferenceCheckBinding
+    {
+        const PreferenceCheckSpec *spec = nullptr;
+        SettingsCheck check;
+
+        void load(const QJsonObject &preferences)
+        {
+            check.set(preferences.value(spec->key).toBool(spec->defaultValue));
+        }
+
+        void apply(QJsonObject &next) const { next[spec->key] = check.checked(); }
+
+        void restoreDefault()
+        {
+            if (spec->restore == PreferenceCheckRestore::ResetToDefault)
+                check.set(spec->defaultValue);
+        }
+    };
+
+    static std::array<PreferenceCheckBinding, preferenceCheckCount> makePreferenceCheckBindings()
+    {
+        std::array<PreferenceCheckBinding, preferenceCheckCount> bindings{};
+        for (std::size_t index = 0; index < preferenceCheckCount; ++index)
+            bindings[index].spec = &preferenceCheckSpecs[index];
+        return bindings;
+    }
+
+    std::array<PreferenceCheckBinding, preferenceCheckCount> preferenceCheckBindings =
+            makePreferenceCheckBindings();
+
     SettingsCheck darkOption, animationOption, edgeLightOption, lightGestureFeedbackOption,
-            disableWarmthSwipesOption, automaticOpeningOption, minimalAnnotationOption,
-            publisherPageOption, sideloadedFontsFirstOption, hideTabLabelsOption, zenModeOption,
-            saveWordsOption, slightlyLargerTextOption, softerDividersOption, wifiPowerSaverOption,
+            automaticOpeningOption, minimalAnnotationOption, publisherPageOption,
+            sideloadedFontsFirstOption, hideTabLabelsOption, zenModeOption, saveWordsOption,
+            slightlyLargerTextOption, softerDividersOption, wifiPowerSaverOption,
             disableStandbyOption, standaloneModeOption, hideNonlinearOption, inpageFootnotesOption,
-            bionicOption, hideBookOnSleepOption, openingCoverOption, debugModeOption,
-            immediatelySaveHighlightOption, ignoreInactiveReadingTimeOption;
+            bionicOption, hideBookOnSleepOption, openingCoverOption, debugModeOption;
     QPushButton *autoRotateOption = nullptr, *lockRotationOption = nullptr;
     bool hideNativeStatus() const;
 

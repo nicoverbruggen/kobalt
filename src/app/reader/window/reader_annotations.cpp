@@ -915,12 +915,13 @@ void Reader::requestAnnotationDrag()
                             else
                                 guard->lookupSelection();
                         } else if (!guard->annotationDraft->range().start.isEmpty()) {
-                            const auto key = appearance::immediatelySaveHighlightKey;
                             if (guard->annotationDrag.handle)
                                 guard->annotationReopen.start();
                             else if (allowImmediateSave
                                      && guard->annotationDraft->editingId().isEmpty()
-                                     && guard->preferences.value(key).toBool(false))
+                                     && preferenceCheckValue(
+                                             guard->preferences,
+                                             PreferenceCheck::ImmediatelySaveHighlight))
                                 guard->prepareAnnotation();
                             else
                                 guard->showAnnotationActions();

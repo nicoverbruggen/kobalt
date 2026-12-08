@@ -1848,6 +1848,10 @@ void Reader::buildSettings(QWidget *parent)
 void Reader::connectSettingsPage(SettingsPage section)
 {
     auto *settings = general;
+    for (std::size_t index = 0; index < preferenceCheckCount; ++index)
+        if (auto *widget = settings->preferenceChecks[index];
+            widget && !preferenceCheckBindings[index].check.widget)
+            preferenceCheckBindings[index].check.bind(widget);
     switch (section) {
     case SettingsPage::Display: {
         darkOption.bind(settings->darkOption);
@@ -1933,7 +1937,8 @@ void Reader::connectSettingsPage(SettingsPage section)
             settingsDictionaryFontFace.clear();
             settingsDictionaryFontSize = 100;
             settingsDictionaryAlignment = QStringLiteral("default");
-            ignoreInactiveReadingTimeOption.set(true);
+            for (auto &binding : preferenceCheckBindings)
+                binding.restoreDefault();
             settingsTimeRemainingFormat = "detailed";
             settingsPercentageFormat = "whole";
             settingsRenderingMode = renderingMode::value(renderingMode::Mode::Hybrid);
@@ -2194,9 +2199,6 @@ void Reader::connectSettingsPage(SettingsPage section)
         openingCoverOption.bind(settings->openingCoverOption);
         connect(settings->menuGestureButton, &QPushButton::clicked, this,
                 [this] { openMenuGesture(); });
-        disableWarmthSwipesOption.bind(settings->disableWarmthSwipesOption);
-        ignoreInactiveReadingTimeOption.bind(settings->ignoreInactiveReadingTimeOption);
-        immediatelySaveHighlightOption.bind(settings->immediatelySaveHighlightOption);
         publisherPageOption.bind(settings->publisherPageOption);
         sideloadedFontsFirstOption.bind(settings->sideloadedFontsFirstOption);
         connect(settings->secondaryNumbersButton, &QPushButton::clicked, this, [this, settings] {

@@ -13,6 +13,7 @@
 #include "ui/dialogs/modals.h"
 #include "dictionaries_page.h"
 #include "interface_style.h"
+#include "preference_checks.h"
 #include "kosync_page.h"
 #include "kosync_schedule_sheet.h"
 #include "assets/font_catalog.h"
@@ -233,10 +234,8 @@ public:
     int fitContent(QSize availableSize);
     ui::DescribedOption *publisherPageOption = nullptr, *sideloadedFontsFirstOption = nullptr,
                         *hideTabLabelsOption = nullptr, *saveWordsOption = nullptr,
-                        *slightlyLargerTextOption = nullptr, *softerDividersOption = nullptr,
-                        *disableWarmthSwipesOption = nullptr;
-    ui::DescribedOption *ignoreInactiveReadingTimeOption = nullptr;
-    ui::DescribedOption *immediatelySaveHighlightOption = nullptr;
+                        *slightlyLargerTextOption = nullptr, *softerDividersOption = nullptr;
+    std::array<ui::DescribedOption *, preferenceCheckCount> preferenceChecks{};
     ui::CaptionButton *webSearchProviderButton = nullptr;
     ui::CaptionButton *themingButton = nullptr, *iconThemeButton = nullptr,
                       *iconColorButton = nullptr, *paletteButton = nullptr;
@@ -344,6 +343,8 @@ private:
     void buildSystem(QWidget *systemPage);
     void buildTheming();
     void buildNitpicks(QWidget *page);
+    ui::DescribedOption *addPreferenceCheck(QWidget *page, QBoxLayout *rows, PreferenceCheck id,
+                                            const QString &descriptionOverride = {});
     void buildNormalization(QWidget *page);
     QWidget *normalizationPresetBox = nullptr;
     QButtonGroup *normalizationPresets = nullptr;

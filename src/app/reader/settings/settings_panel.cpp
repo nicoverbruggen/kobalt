@@ -1313,6 +1313,12 @@ void SettingsPanel::buildNitpicks(QWidget *page)
     }
     section(page, rows, "settingsNitpicksProgressHeading",
             strings::get("settings.nitpicks_progress"));
+    ignoreInactiveReadingTimeOption =
+            settingsOption(page, "settingsIgnoreInactiveReadingTime",
+                           strings::get("settings.ignore_inactive_reading_time"),
+                           strings::get("settings.ignore_inactive_reading_time_description"));
+    ignoreInactiveReadingTimeOption->setLeadingIcon(ui::ControlIcon::Clock);
+    rows->addWidget(ignoreInactiveReadingTimeOption);
     timeRemainingFormatButton = listAction(page, nullptr, "settingsTimeRemainingFormat",
                                            strings::get("settings.time_remaining_format"), [] { });
     rows->addWidget(timeRemainingFormatButton);

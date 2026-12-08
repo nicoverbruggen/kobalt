@@ -956,16 +956,16 @@ int main(int argc, char **argv)
         book.observeReading();
         clock += 1000;
         require(book.readingMilliseconds() == 308342, "Resumed book changed clock domains");
-        book.setReadingMenuOpen(true);
+        book.setReadingMenuPaused(true);
         clock += 300000;
-        book.setReadingMenuOpen(true);
+        book.setReadingMenuPaused(true);
         require(book.readingMilliseconds() == 308342, "Standby in the menu counted as reading");
         book.sleepReading({});
         clock += 600000;
         book.observeReading();
         clock += 60000;
         require(book.readingMilliseconds() == 308342, "Wake to the menu counted as reading");
-        book.setReadingMenuOpen(false);
+        book.setReadingMenuPaused(false);
         clock += 120000;
         book.stopReading();
         require(book.readingMilliseconds() == 428342,
@@ -2160,8 +2160,8 @@ int main(int argc, char **argv)
         calls.transition = true;
         book.observeReading();
         require(book.deviceTransition() && !book.canWriteNative() && calls.observed == 1
-                        && calls.stopped == 1,
-                "Device transition did not stop platform activity");
+                        && calls.stopped == 0 && book.readingActive(),
+                "Device transition interrupted local reading or contacted the platform");
         require(book.writeNative("position", {}).status() == NativeSaveResult::Status::Deferred,
                 "Deferred platform write blocked local checkpoint");
         require(book.nativeSaveResult().failed(),
@@ -2346,6 +2346,8 @@ int main(int argc, char **argv)
                 waitUntil([&] { return done; });
                 return saved;
             };
+            // The reader stops timing before its close checkpoint.
+            book.stopReading();
             // The unchanged-record case needs a stable page estimate on disk.
             book.session()->requestPagination();
             waitUntil([&] {

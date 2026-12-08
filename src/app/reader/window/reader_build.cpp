@@ -1933,6 +1933,7 @@ void Reader::connectSettingsPage(SettingsPage section)
             settingsDictionaryFontFace.clear();
             settingsDictionaryFontSize = 100;
             settingsDictionaryAlignment = QStringLiteral("default");
+            ignoreInactiveReadingTimeOption.set(true);
             settingsTimeRemainingFormat = "detailed";
             settingsPercentageFormat = "whole";
             settingsRenderingMode = renderingMode::value(renderingMode::Mode::Hybrid);
@@ -2194,6 +2195,7 @@ void Reader::connectSettingsPage(SettingsPage section)
         connect(settings->menuGestureButton, &QPushButton::clicked, this,
                 [this] { openMenuGesture(); });
         disableWarmthSwipesOption.bind(settings->disableWarmthSwipesOption);
+        ignoreInactiveReadingTimeOption.bind(settings->ignoreInactiveReadingTimeOption);
         immediatelySaveHighlightOption.bind(settings->immediatelySaveHighlightOption);
         publisherPageOption.bind(settings->publisherPageOption);
         sideloadedFontsFirstOption.bind(settings->sideloadedFontsFirstOption);

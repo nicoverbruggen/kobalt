@@ -129,7 +129,7 @@ The reader's return control combines the arrow and optically centered title in o
 ## Reading status
 
 - In Hybrid, opening the reading menu lets the engine lay out the whole book at the next quiet moment. While pages are being counted, the top status row shows an hourglass next to the clock. The indicator follows the background layout state. When the count finishes, the usual reading time returns if the session is over five minutes.
-- After five minutes of reading, the top menu shows the whole minutes spent on the reading page in the current reading session. Opening the reading menu or Settings pauses the count. Returning to the reading page resumes it. On Kobo, this count includes kernel standby while the reading page remains visible. Putting the reader to sleep or hiding the reading window pauses the count. Closing the book or a USB connection resets it.
+- After five minutes of reading, the top menu shows the whole minutes counted in the current reading session. By default, opening the reading menu or Settings pauses the count. Turn off Ignore inactive reading time in Nitpicks to include that time. Returning to the reading page resumes it. On Kobo, this count includes kernel standby while the reading page remains visible. Putting the reader to sleep or hiding the reading window pauses the count. Closing the book or entering USB storage mode resets it. Unplugging a charging cable keeps the session running.
 
 ## Battery benchmark
 

@@ -7116,16 +7116,20 @@ private slots:
             if (auto *row = rows->itemAt(index)->widget())
                 rowNames.append(row->objectName());
         const QStringList expectedRows{
-            "settingsNitpicksControlsHeading",    "settingsMenuGesture",
-            "settingsDisableWarmthSwipes",        "settingsImmediatelySaveHighlight",
-            "settingsPageTurnRefreshStrength",    "settingsNitpicksProgressHeading",
-            "settingsTimeRemainingFormat",        "settingsPercentageFormat",
-            "settingsNitpicksPageNumbersHeading", "settingsSecondaryNumbers",
-            "settingsPublisherPageNumbers",       "settingsNitpicksStartupHeading",
-            "settingsHideOpeningCover",           "settingsNitpicksTypographyHeading",
-            "settingsSideloadedFontsFirst"
+            "settingsNitpicksControlsHeading",   "settingsMenuGesture",
+            "settingsDisableWarmthSwipes",       "settingsImmediatelySaveHighlight",
+            "settingsPageTurnRefreshStrength",   "settingsNitpicksProgressHeading",
+            "settingsIgnoreInactiveReadingTime", "settingsTimeRemainingFormat",
+            "settingsPercentageFormat",          "settingsNitpicksPageNumbersHeading",
+            "settingsSecondaryNumbers",          "settingsPublisherPageNumbers",
+            "settingsNitpicksStartupHeading",    "settingsHideOpeningCover",
+            "settingsNitpicksTypographyHeading", "settingsSideloadedFontsFirst"
         };
         QCOMPARE(rowNames, expectedRows);
+        auto *ignoreInactive =
+                qobject_cast<QCheckBox *>(fixture.widget("settingsIgnoreInactiveReadingTime"));
+        QVERIFY(ignoreInactive && ignoreInactive->isChecked());
+        ignoreInactive->click();
         QVERIFY(fixture.press("settingsBack"));
         QVERIFY(!fixture.visible("settingsNitpicksOptions"));
         QVERIFY(revealNitpick(fixture, "settingsMenuGesture"));
@@ -7166,6 +7170,9 @@ private slots:
         QTRY_VERIFY(!fixture.visible("settingsPanel"));
         QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("menu_gesture"),
                      QJsonValue(choice));
+        QCOMPARE(storage::readJson(fixture.paths.preferences())
+                         .value("ignore_inactive_reading_time"),
+                 QJsonValue(false));
         if (menuVisible())
             QVERIFY(fixture.click(page, center));
         QVERIFY(!menuVisible());

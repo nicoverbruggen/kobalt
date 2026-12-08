@@ -585,6 +585,8 @@ void Reader::openSettings()
     settingsMenuGesture = pageNavigation::menuGesture(preferences);
     showMenuGesture();
     disableWarmthSwipesOption.set(preferences.value(appearance::disableWarmthSwipesKey).toBool());
+    ignoreInactiveReadingTimeOption.set(
+            preferences.value(ignoreInactiveReadingTimeKey).toBool(true));
     immediatelySaveHighlightOption.set(
             preferences.value(appearance::immediatelySaveHighlightKey).toBool(false));
     panel->featurePreferences = preferences;
@@ -1116,6 +1118,7 @@ void Reader::applySettings()
     if (settingsMenuGesture != pageNavigation::MenuGesture::Tap
         || preferences.contains(pageNavigation::menuGestureKey))
         next[pageNavigation::menuGestureKey] = pageNavigation::value(settingsMenuGesture);
+    next[ignoreInactiveReadingTimeKey] = ignoreInactiveReadingTimeOption.checked();
     next[appearance::immediatelySaveHighlightKey] = immediatelySaveHighlightOption.checked();
     next["hide_tab_labels"] = hideTabLabelsOption.checked();
     if (ui::platformTextScale() == 1 || restoringDefaults)
@@ -1220,6 +1223,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     const bool pageLabelsChanged =
             publisherPagesEnabled() != next.value("publisher_page_numbers").toBool();
     preferences = next;
+    updateReadingMenuTime();
     page->setLongPressDuration(pageNavigation::longPressDuration(preferences));
     session->setPublisherPageNumbers(publisherPagesEnabled());
     if (pageLabelsChanged) {

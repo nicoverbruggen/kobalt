@@ -268,12 +268,12 @@ void ReadingBook::retryFailedReadingSave(std::function<void(NativeActivityResult
         done(NativeActivityResult::NotRequired);
 }
 
-void ReadingBook::setReadingMenuOpen(bool open)
+void ReadingBook::setReadingMenuPaused(bool paused)
 {
-    if (readingMenuOpen == open)
+    if (readingMenuPaused == paused)
         return;
     if (activeReading.isValid()) {
-        if (open) {
+        if (paused) {
             completedReadingMilliseconds += activeReading.elapsed();
             // Credit the page to the hour it was read, even if the menu stays open overnight.
             if (history)
@@ -283,14 +283,15 @@ void ReadingBook::setReadingMenuOpen(bool open)
             activeReading.start();
         }
     }
-    readingMenuOpen = open;
+    readingMenuPaused = paused;
 }
 
 void ReadingBook::observeReading(bool learnPace)
 {
     // Reading continues around these stops, so none of them waits for storage.
-    if (released || (bridge && !bridge->writable())) {
-        stopReading(true);
+    const bool transition = deviceTransition();
+    if (released || (bridge && !transition && !bridge->writable())) {
+        stopReading(true, !transition);
         return;
     }
     if (session_->renderProgress().active) {
@@ -299,7 +300,7 @@ void ReadingBook::observeReading(bool learnPace)
     if (session_->busy())
         return;
     if (session_->image().isNull() || !session_->error().isEmpty()) {
-        stopReading(true);
+        stopReading(true, !transition);
         return;
     }
     if (!activeReading.isValid()) {
@@ -327,7 +328,7 @@ void ReadingBook::observeReading(bool learnPace)
             speed->pause();
         }
     }
-    if (bridge)
+    if (bridge && !transition)
         bridge->observeReading(readingActivity());
 }
 
@@ -723,7 +724,7 @@ QMap<QDate, qint64> ReadingBook::readingDays()
 qint64 ReadingBook::readingMilliseconds() const
 {
     return completedReadingMilliseconds
-            + (activeReading.isValid() && !readingMenuOpen ? activeReading.elapsed() : 0);
+            + (activeReading.isValid() && !readingMenuPaused ? activeReading.elapsed() : 0);
 }
 
 bool ReadingBook::offerFinish() const

@@ -16,6 +16,7 @@ struct HostProgress
     bool hasEstimates = false;
     std::function<void()> notifyEstimates;
     bool changed = false, failWrite = false, writeBlocked = false;
+    bool deviceTransition = false;
     bool busyBeforeWrite = false;
     QString writeError = "The database is busy.";
     int reads = 0, writes = 0, writeAttempts = 0, openingAttempts = 0;
@@ -79,9 +80,12 @@ public:
         return true;
     }
 
-    bool deviceTransition() const override { return false; }
+    bool deviceTransition() const override { return progress->deviceTransition; }
 
-    bool writable() const override { return !progress->writeBlocked; }
+    bool writable() const override
+    {
+        return !progress->writeBlocked && !progress->deviceTransition;
+    }
 
     ProgressReconciler::Normalization positionNormalization() const override
     {

@@ -89,6 +89,7 @@ class SleepGallery;
 class SleepEditor;
 // Global preference for the Wi-Fi power saver. Missing means on.
 inline constexpr const char *wifiPowerSaverKey = "turn_off_wifi_on_open";
+inline constexpr const char *ignoreInactiveReadingTimeKey = "ignore_inactive_reading_time";
 inline constexpr const char *disableReaderStandbyKey = "disable_reader_standby";
 
 // Input and accessibility target only. The cached header image supplies its
@@ -211,6 +212,7 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 private:
+    void updateReadingMenuTime();
     void observeReading();
     void prepareTransition(std::function<void()> finished, bool usb);
     void releaseUsbWrites(std::function<void()> finished);
@@ -577,6 +579,7 @@ private:
     QPointer<kobalt::ui::ModalOverlay> syncDialog, finishDialog;
     bool finishChoiceResolved = false, finishChoiceForExit = false;
     bool importingProgress = false, comparingProgress = false;
+    bool nativeReadingDeferred = false;
     // A progress check found the reader busy. refresh() repeats it once free.
     bool progressCheckDeferred = false;
     enum class ExitProgress { Normal, WaitingForSync, LocalOnly };
@@ -684,7 +687,7 @@ private:
             saveWordsOption, slightlyLargerTextOption, softerDividersOption, wifiPowerSaverOption,
             disableStandbyOption, standaloneModeOption, hideNonlinearOption, inpageFootnotesOption,
             bionicOption, hideBookOnSleepOption, openingCoverOption, debugModeOption,
-            immediatelySaveHighlightOption;
+            immediatelySaveHighlightOption, ignoreInactiveReadingTimeOption;
     QPushButton *autoRotateOption = nullptr, *lockRotationOption = nullptr;
     bool hideNativeStatus() const;
 

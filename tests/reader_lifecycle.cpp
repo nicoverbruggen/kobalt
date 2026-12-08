@@ -1813,7 +1813,69 @@ private slots:
         QCOMPARE(value("SELECT COUNT(*) FROM reading_sessions").toInt(), 1);
     }
 
-    // Checks reading sessions through checkpoints, paused time while inactive, a new session after a long pause, hide and show, and shutdown.
+    void chargingCableReadingTime_data()
+    {
+        QTest::addColumn<bool>("ignoreInactive");
+        QTest::newRow("default") << true;
+        QTest::newRow("include-menu-time") << false;
+    }
+
+    void chargingCableReadingTime()
+    {
+        QFETCH(bool, ignoreInactive);
+        auto paths = testPaths();
+        if (!ignoreInactive)
+            QVERIFY(storage::writeJson(paths.preferences(),
+                                       { { "ignore_inactive_reading_time", false } }));
+        qint64 now = 100000;
+        ReaderFixture host(paths, testFonts, testPlaceholder);
+        CloseHost cleanup{ host };
+        host.readingClock = [&] { return now; };
+        host.utc = [&] { return now; };
+        host.progress = std::make_shared<test::HostProgress>();
+        host.positions = nickel::positionCodec();
+        QSignalSpy opened(&host, &ReaderFixture::opened);
+        host.open(fixture(), nativeSize);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        Canvas canvas(host.window(), nativeSize);
+        canvas.resize(900, 900);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        QTRY_VERIFY(host.window()->readyForPresentation() && host.book()->readingActive());
+        const auto initial = host.book()->readingMilliseconds();
+        host.progress->deviceTransition = true;
+        host.window()->wakeReader();
+        now += 1000;
+        host.progress->deviceTransition = false;
+        host.window()->progressTick();
+        now += 47000;
+        QCOMPARE(host.book()->readingMilliseconds(), initial + 48000);
+        QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+        QTRY_VERIFY(host.window()->findChild<QWidget *>("readingMenuControlsTop")->isVisible());
+        now += 40000;
+        QCOMPARE(host.book()->readingMilliseconds(),
+                 initial + 48000 + (ignoreInactive ? 0 : 40000));
+
+        QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+        QTRY_VERIFY(!host.window()->findChild<QWidget *>("readingMenuControlsTop")->isVisible());
+        const auto sessionBeforeSleep = host.book()->sessionReadingMilliseconds();
+        host.window()->sleepReader(false);
+        const auto beforeSleep = host.book()->readingMilliseconds();
+        // The page wakes just before the 15-minute session timeout.
+        now += 15 * 60000 - 1000;
+        host.progress->deviceTransition = true;
+        host.window()->wakeReader();
+        QCOMPARE(host.book()->readingMilliseconds(), beforeSleep);
+        now += 5000;
+        QCOMPARE(host.book()->readingMilliseconds(), beforeSleep + 5000);
+        host.progress->deviceTransition = false;
+        host.window()->progressTick();
+        QVERIFY(host.book()->readingActive());
+        now += 10000;
+        QCOMPARE(host.book()->readingMilliseconds(), beforeSleep + 15000);
+        QCOMPARE(host.book()->sessionReadingMilliseconds(), sessionBeforeSleep + 15000);
+    }
+
     void standaloneReadingHistory_data()
     {
         QTest::addColumn<bool>("native");

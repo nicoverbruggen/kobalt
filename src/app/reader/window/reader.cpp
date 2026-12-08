@@ -176,17 +176,31 @@ void Reader::checkpoint()
     }
 }
 
+void Reader::updateReadingMenuTime()
+{
+    // Hiding the whole window for sleep does not dismiss its menus.
+    const bool menuOpen = (topControls && topControls->isVisibleTo(this))
+            || (bottomControls && bottomControls->isVisibleTo(this))
+            || (general && general->isVisibleTo(this));
+    book->setReadingMenuPaused(menuOpen
+                               && preferences.value(ignoreInactiveReadingTimeKey).toBool(true));
+}
+
 void Reader::observeReading()
 {
     if (closing || exitPending || lifecycleHidden || !isVisible() || services.suspended()) {
+        nativeReadingDeferred = false;
         if (!closing && !exitPending && services.suspended())
             book->sleepReading(preferences);
         else
             book->stopReading(exitPending || closing);
         return;
     }
+    // A cable transition can block Nickel while the page remains readable.
+    nativeReadingDeferred = book->deviceTransition();
     const bool wasReading = book->readingActive();
-    loadTodayReading();
+    if (!nativeReadingDeferred)
+        loadTodayReading();
     book->observeReading(!topControls->isVisible() && !settingsVisible() && !choices->isVisible()
                          && !(imageViewer && imageViewer->isVisible())
                          && !dictionaryPanel->isVisible() && !searchPanel->isVisible()
@@ -1112,6 +1126,8 @@ void Reader::progressTick()
     }
     if (importingProgress)
         return;
+    if (nativeReadingDeferred)
+        observeReading();
     if (progressBlocked()) {
         if (syncDialog)
             syncDialog->hide();
@@ -1345,11 +1361,7 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
     }
     if ((type == QEvent::ShowToParent || type == QEvent::HideToParent)
         && (watched == topControls || watched == bottomControls || watched == general)) {
-        // Use the reader as the visibility boundary so hiding the whole window for
-        // sleep does not look like dismissing the menu.
-        book->setReadingMenuOpen(topControls->isVisibleTo(this)
-                                 || (bottomControls && bottomControls->isVisibleTo(this))
-                                 || (general && general->isVisibleTo(this)));
+        updateReadingMenuTime();
     }
     // A show event arrives before the first paint of the shown control.
     if (controlsStale && type == QEvent::Show

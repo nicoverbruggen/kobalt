@@ -15,9 +15,12 @@ namespace kobalt::ui {
 class CellButton;
 class ListHeader;
 class PagerBar;
+struct ThemeColors;
 } // namespace kobalt::ui
 
 namespace kobalt::reader {
+QImage presetTileImage(const QImage &sample, QSize size, const ui::ThemeColors &colors);
+
 // What the Text panel and the All presets screen show of one preset.
 struct TextPresetView
 {

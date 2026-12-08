@@ -101,6 +101,8 @@ constexpr int sampleCanvasPpi = 300;
 constexpr int sampleCanvasWidth = 680, sampleCanvasHeight = 480;
 constexpr int sampleMargin = 32;
 
+} // namespace
+
 // A gallery tile: the top of a preset's sample, scaled to the tile's width
 // and drawn in the theme's ink on its paper.
 QImage presetTileImage(const QImage &sample, QSize size, const ui::ThemeColors &colors)
@@ -133,27 +135,32 @@ QImage presetTileImage(const QImage &sample, QSize size, const ui::ThemeColors &
     const auto scaled = grey.scaledToWidth(size.width(), Qt::SmoothTransformation);
     if (scaled.isNull())
         return {};
-    // Stop at a blank row so a short tile never cuts across the last line.
-    const auto hasInk = [&scaled, paper](int y) {
-        for (int x = 0; x < scaled.width(); ++x)
-            if (scaled.pixel(x, y) != paper.rgb())
-                return true;
-        return false;
-    };
-    int visible = qMin(scaled.height(), size.height() - ui::px(12));
-    while (visible > 0 && hasInk(visible - 1))
-        --visible;
     QImage image(size, QImage::Format_ARGB32_Premultiplied);
     if (image.isNull())
         return {};
     image.fill(paper);
+    const int height = qMin(scaled.height(), size.height() - ui::px(12));
+    if (height <= 0)
+        return image;
+
+    // Smooth scaling can leave a partly transparent pixel at the edge of every row.
+    // Draw on paper before looking for the blank row above a cut line.
     QPainter painter(&image);
-    if (visible > 0)
-        painter.drawImage(QPoint(), scaled, QRect(0, 0, size.width(), visible));
+    painter.drawImage(QPoint(), scaled, QRect(0, 0, size.width(), height));
+    const auto hasInk = [&image, paper](int y) {
+        const auto *row = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+        for (int x = 0; x < image.width(); ++x)
+            if (row[x] != paper.rgb())
+                return true;
+        return false;
+    };
+    int visible = height;
+    while (visible > 0 && hasInk(visible - 1))
+        --visible;
+    painter.fillRect(0, visible, image.width(), height - visible, paper);
     painter.end();
     return image;
 }
-} // namespace
 
 ReaderSession *Reader::textPresetSettings()
 {

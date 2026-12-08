@@ -20696,6 +20696,22 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         }
     }
 
+    // At the InkPad Color 3's tile width, keep the complete line and omit the cut line.
+    void settingsTextPresetTileCrop()
+    {
+        const auto &colors = ui::themeColors(false);
+        QImage sample(680, 480, QImage::Format_RGB32);
+        sample.fill(Qt::white);
+        QPainter painter(&sample);
+        painter.fillRect(32, 30, 510, 20, Qt::black);
+        painter.fillRect(32, 180, 510, 80, Qt::black);
+        painter.end();
+
+        const auto tile = reader::presetTileImage(sample, QSize(700, 230), colors);
+        QCOMPARE(tile.pixelColor(100, 40), colors.ink);
+        QCOMPARE(tile.pixelColor(100, 200), colors.paper);
+    }
+
     // Checks that the All presets gallery renders each tile of its page once, although showing
     // it resizes it and refreshes the reader; that opening it again shows the same tiles at once,
     // without the engine; and that a book opened later prepares them from storage, again without

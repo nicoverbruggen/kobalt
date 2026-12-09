@@ -14922,10 +14922,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         openPrologueBody(fixture);
-        for (const bool enabled : { true, false, true, false }) {
-            QVERIFY(fixture.press("readingPage"));
-            QTRY_VERIFY(fixture.visible("readingMenuAnnotate"));
-            QVERIFY(fixture.press("readingMenuAnnotate"));
+        auto *page = fixture.widget("readingPage");
+        const auto checkMode = [&](bool enabled) {
             QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
             QCOMPARE(qobject_cast<QAbstractButton *>(fixture.widget("readingMenuAnnotate"))
                              ->isChecked(),
@@ -14936,8 +14934,33 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QCOMPARE(notice->findChild<QLabel *>("annotationModeState")->text(),
                      strings::get(enabled ? "common.on" : "common.off"));
             QTRY_VERIFY(!fixture.visible("annotationModeNotice"));
+        };
+        for (bool enabled : { true, false }) {
+            QVERIFY(fixture.press("readingPage"));
+            QTRY_VERIFY(fixture.visible("readingMenuAnnotate"));
+            QVERIFY(fixture.press("readingMenuAnnotate"));
+            checkMode(enabled);
         }
-        auto *page = fixture.widget("readingPage");
+
+        // Send the two contacts to the reading page as Kobo does.
+        auto *device = QTest::createTouchDevice();
+        const auto center = page->rect().center();
+        const auto touch = [&](QEvent::Type type, QEventPoint::State state) {
+            QList<QEventPoint> points;
+            for (const auto offset : { -20, 20 }) {
+                const auto local = center + QPoint(offset, 0);
+                QEventPoint point(points.size(), state, local, page->mapToGlobal(local));
+                QMutableEventPoint::setPosition(point, local);
+                points.append(point);
+            }
+            QTouchEvent event(type, device, Qt::NoModifier, points);
+            QApplication::sendEvent(page, &event);
+        };
+        for (bool enabled : { true, false }) {
+            touch(QEvent::TouchBegin, QEventPoint::Pressed);
+            touch(QEvent::TouchEnd, QEventPoint::Released);
+            checkMode(enabled);
+        }
         QVERIFY(fixture.selectWord(page, fixture.wordPoint()));
         QTRY_VERIFY(fixture.visible("dictionary"));
         QVERIFY(!fixture.visible("annotationModeNotice"));

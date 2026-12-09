@@ -94,7 +94,7 @@
   - Tap it again to leave highlight mode. Both changes close the reading menu and briefly show a centered indicator in the same style as brightness and warmth feedback.
   - The indicator shows On or Off with the annotation icon; Off adds a slash through the icon. It disappears after 850 milliseconds and does not intercept page input. There is no persistent instruction panel over the page.
   - In highlight mode, with only the reading toolbar open, long press exposed text to close the menu and start selecting in the same gesture. Keep dragging to extend the selection.
-  - A brief central two-finger tap on Kobo, or a right-click on Mac, also enters the mode while reading.
+  - On Kobo, briefly tap the center of the reading page with two fingers to turn highlight mode on or off. On Mac, right-click the reading page to do the same.
 
 - In highlight mode, hold a word to start selecting, then drag to extend. Hold a saved highlight to change it.
 - By default, releasing a new selection, of one word or several, opens the selection menu.

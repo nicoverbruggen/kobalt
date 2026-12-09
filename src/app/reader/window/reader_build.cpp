@@ -2513,7 +2513,7 @@ void Reader::connectPageInput()
     page->annotationDragFinished = [this](bool cancelled) { finishAnnotationDrag(cancelled); };
     page->annotationEndHandleTapped = [this] { return toggleAnnotationPageActions(); };
     page->annotationRequested = [this] {
-        if (!usesAnnotationToggle() || annotationMode || !isEnabled() || !isVisible()
+        if (!usesAnnotationToggle() || annotationSaving || !isEnabled() || !isVisible()
             || lifecycleHidden || closing || exitPending || exportRunning || services.suspended()
             || book->deviceTransition() || session->busy() || appearanceEdit.panelOpen()
             || appearanceEdit.applying() || settingsVisible() || choices->isVisible()
@@ -2533,7 +2533,7 @@ void Reader::connectPageInput()
                 return;
             }
         }
-        enterAnnotations();
+        toolbarComposition.annotate->click();
     };
     page->swiped = [this](int direction) {
         if (!annotationMode

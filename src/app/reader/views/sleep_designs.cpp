@@ -515,8 +515,7 @@ QVector<QRect> pillAreas(const Frame &frame, const sleep::Snapshot &shot, QSize 
 struct CaptionLayout
 {
     qreal top = 0, titleTop = 0, detailTop = 0, bottom = 0;
-    // The title's lines sit one font size apart, closer than Instrument
-    // Serif's own line height, so a long title reads as one block.
+    QFont titleFont;
     QStringList title;
     qreal pitch = 0, titleHeight = 0;
 };
@@ -525,8 +524,11 @@ CaptionLayout captionLayout(const Frame &frame, const sleep::Snapshot &shot)
 {
     CaptionLayout layout;
     const qreal width = 84 * frame.u;
-    const QFont titleFont = serif(9 * frame.u);
-    layout.pitch = 9 * frame.u;
+    layout.titleFont = ui::brandFontForText(frame.px(9), shot.details.title);
+    const auto &titleFont = layout.titleFont;
+    // Instrument Serif uses tight leading. Allow the fallback its full line height for accents.
+    layout.pitch = titleFont.family() == QStringLiteral("Instrument Serif") ? 9 * frame.u
+                                                                            : lineHeight(titleFont);
     const int lines = 1 + qMax(0, int((28 * frame.v - lineHeight(titleFont)) / layout.pitch));
     layout.title = wrapLines(shot.details.title, titleFont, qRound(width), lines);
     if (!layout.title.isEmpty())
@@ -588,7 +590,7 @@ void paintCaption(QPainter &painter, const Frame &frame, const Content &content)
             : content.word();
     text(painter, state, white, QRectF(frame.x(8), layout.top, 84 * frame.u, lineHeight(state)),
          heading.toUpper());
-    const QFont title = serif(9 * frame.u);
+    const auto &title = layout.titleFont;
     for (int index = 0; index < layout.title.size(); ++index)
         text(painter, title, white,
              QRectF(frame.x(8), layout.titleTop + index * layout.pitch, 84 * frame.u,
@@ -636,8 +638,9 @@ WidgetsLayout widgetsLayout(const Frame &frame, const sleep::Snapshot &shot)
     const qreal textLeft = left + pad + coverWidth + 4 * u;
     const qreal textWidth = left + width - pad - textLeft;
     const QFont label = mono(1.9 * u, 0.2), author = sans(2.6 * u);
+    const auto titleFont = ui::brandFontForText(frame.px(6.4), shot.details.title);
     layout.title =
-            titleBlock(shot.details.title, serif(6.4 * u), textWidth, 24 * frame.v, 6.4 * u * 1.05);
+            titleBlock(shot.details.title, titleFont, textWidth, 24 * frame.v, 6.4 * u * 1.05);
     const qreal textHeight = lineHeight(label) + 0.6 * frame.v + layout.title->height
             + (shot.details.author.isEmpty() ? 0 : 0.8 * frame.v + lineHeight(author));
     const qreal inner = qMax(coverHeight, textHeight);
@@ -1386,7 +1389,7 @@ sleep::Snapshot displaySnapshot(sleep::Snapshot shot)
         shot.coverArea = {};
         shot.coverPath.clear();
     }
-    shot.details.title = metadata(shot.details.title);
+    shot.details.title = metadata(shot.details.title).normalized(QString::NormalizationForm_C);
     shot.details.author = metadata(shot.details.author);
     shot.details.chapter = metadata(shot.details.chapter);
     shot.details.greeting = metadata(shot.details.greeting);

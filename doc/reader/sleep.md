@@ -61,6 +61,7 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
 - Framed shows the cover on paper with the status, progress and remaining time below it, so no text covers the art. Night, Ring, Lines and Letter use typography instead of the cover. Letter uses the chosen reading font, with Libron as its fallback.
 - Kobalt sleep screens follow the reading orientation by default, including both landscape directions and inverted portrait. Turn off Follow reading orientation with the rotation button beside Close in the sleep-screen gallery to keep portrait sleep screens. Inverted portrait reading still keeps its direction; landscape reading uses upright portrait. This can give portrait covers more space.
 - Wake restores the reading orientation. With Follow reading orientation off, page and PNG backdrops captured in landscape fit inside the portrait screen without cropping or changing the reading page. Kobo controls the orientation of its Stock screen.
+- Caption and Widgets use Libron for the whole title when it contains letters that Instrument Serif lacks and Libron covers them. This keeps Vietnamese tone marks in the same typeface as the rest of the title.
 - Long book titles, chapter titles and author names stay within their text areas. Text that does not fit ends with an ellipsis. Letter reserves room for its charging message, wake instruction and signature. Line breaks in metadata become spaces. These display limits do not change the book metadata.
 - Battery changes redraw only each design's status area.
 

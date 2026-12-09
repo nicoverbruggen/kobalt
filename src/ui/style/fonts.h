@@ -59,6 +59,8 @@ int opticalCenterShift(const QFont &first, const QFont &last);
 void keepInterfaceUnhinted(QWidget *window);
 QFont chromeFont(int pixels = -1);
 QFont brandFont(int pixels, bool italic = false);
+// For book titles, use one face that covers all visible letters when possible.
+QFont brandFontForText(int pixels, const QString &text);
 // Uppercase, spaced monospace for notes, counts and section captions.
 QFont captionFont(int pixels = metrics::chrome::captionText);
 

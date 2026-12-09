@@ -6755,6 +6755,34 @@ private slots:
         }
     }
 
+    void sleepTitlesRenderVietnamese()
+    {
+        const auto title = QString::fromUtf8("Đất nước");
+        const auto marked = title + QChar(0x200e); // Left-to-right mark in book metadata.
+        QCOMPARE(ui::brandFontForText(48, title).family(), QStringLiteral("Libron"));
+        QCOMPARE(ui::brandFontForText(48, marked).family(), QStringLiteral("Libron"));
+        QCOMPARE(ui::brandFontForText(48, "Book").family(), ui::brandFont(48).family());
+        QImage backdrop(1072, 1448, QImage::Format_RGB32);
+        backdrop.fill(Qt::black);
+        for (auto design : { sleep::Design::Caption, sleep::Design::Widgets }) {
+            sleep::Snapshot shot;
+            shot.design = design;
+            const auto render = [&](const QString &value) {
+                shot.details.title = value;
+                return reader::sleepDesignImage(backdrop, shot, 67, reader::SleepStatus::Sleeping);
+            };
+            const auto composed = render(title);
+            const auto capture = qEnvironmentVariable("KOBALT_SLEEP_TILE_CAPTURE_ROOT");
+            if (!capture.isEmpty()) {
+                QVERIFY(QDir().mkpath(capture));
+                QVERIFY(composed.save(capture + "/vietnamese-" + sleep::value(design) + ".png"));
+            }
+            QCOMPARE(render(marked), composed);
+            QCOMPARE(render(title.normalized(QString::NormalizationForm_D)), composed);
+            QVERIFY(render(QString::fromUtf8("Đắt nước")) != composed);
+        }
+    }
+
     void sleepLetterPreservesLiteralPlaceholders()
     {
         sleep::Snapshot shot;

@@ -75,11 +75,11 @@ void Reader::loadActivity()
                     return;
                 }
                 const auto time = todayCaption(summary->todayMilliseconds);
-                guard->chapterGraph->setActivity(summary->current.days >= 2
-                                                         ? strings::get("activity.row_streak")
-                                                                   .arg(time)
-                                                                   .arg(summary->current.days)
-                                                         : time);
+                guard->activityCaption = summary->current.days >= 2
+                        ? strings::get("activity.row_streak").arg(time).arg(summary->current.days)
+                        : time;
+                if (guard->chapterGraph.built())
+                    guard->chapterGraph->setActivity(guard->activityCaption);
                 if (!full || !guard->activityOpen())
                     return;
                 guard->activityView->setRecords(std::move(records), std::move(*summary));
@@ -157,7 +157,7 @@ void Reader::finishActivityEdit(bool ok)
     if (!ok)
         showNotice({ strings::get("activity.title"), strings::get("activity.change_not_saved"),
                      QStringLiteral("activityWriteError") });
-    if (activityOpen() || !chapterGraph->isHidden())
+    if (activityOpen() || !chapterGraph.hidden())
         loadActivity();
 }
 

@@ -111,6 +111,14 @@ ReadingBook::ReadingBook(std::unique_ptr<ReaderSession> session, QString statePa
     }
     if (saved.value("book").toString() == identity_)
         finishPromptSuppressed = saved.value("suppress_finish_prompt").toBool(false);
+    // A reload opens the book that was just open, at the same place. A book
+    // marked finished stays finished, and the host library keeps the status
+    // that the close left: the first opening already marked the book as read.
+    if (session_->openedForReload()) {
+        if (saved.value("book").toString() == identity_)
+            acceptedFinishedAnchor = saved.value("finished_position").toString();
+        openingStatusAttempted = true;
+    }
     const auto preferences = appearance::readerPreferences(
             storage::readPreferences(paths_.preferences()).object,
             saved.value("book").toString() == identity_ ? saved : QJsonObject());

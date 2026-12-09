@@ -230,7 +230,9 @@ void Reader::buildKosyncPage()
                 server, username, password,
                 [this](const QString &error) {
                     if (error.isEmpty()) {
-                        kosyncPage->clearPassword();
+                        // A text size change can rebuild Settings meanwhile.
+                        if (kosyncPage)
+                            kosyncPage->clearPassword();
                         ++kosyncChoiceEpoch;
                         kosyncPositionFailed = false;
                         kosyncPromptDeferred = false;
@@ -638,9 +640,9 @@ bool Reader::kosyncChoiceReady() const
             && !kosyncPositionFailed && !kosyncPromptDeferred && !positionPromptOpen() && !closing
             && !lifecycleHidden && isVisible() && !session->busy() && !services.suspended()
             && !book->deviceTransition() && !book->pendingProgress() && !topControls->isVisible()
-            && !settingsVisible() && !annotationMode && !searchPanel->isVisible()
-            && !dictionaryPanel->isVisible() && !(imageViewer && imageViewer->isVisible())
-            && !linksActive() && !lookupPending && !appearanceEdit.panelOpen();
+            && !settingsVisible() && !annotationMode && !searchPanel.shown()
+            && !dictionaryPanel.shown() && !(imageViewer.shown()) && !linksActive()
+            && !lookupPending && !appearanceEdit.panelOpen();
 }
 
 bool Reader::kosyncCanAutoApply() const

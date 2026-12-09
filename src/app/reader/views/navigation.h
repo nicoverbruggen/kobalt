@@ -56,6 +56,8 @@ class ChapterGraph;
 struct NavigationState
 {
     QWidget *footer, *appearance;
+    // Stats is built when it first opens, so it can be null. Chapters is the
+    // open view, or while none is open the widget that the bar stacks under.
     ChapterGraph *stats;
     QWidget *chapters;
     bool chaptersOpen, visible, enabled, lightAvailable;
@@ -207,6 +209,10 @@ public:
     int navigationTop() const;
 
     bool isVisible() const { return bar->isVisible(); }
+
+    // The tab bar. It stacks directly under Contents, which holds the font
+    // picker, so that opening or closing the picker leaves it in place.
+    QWidget *bottomBar() const { return bar; }
 
     int contentBottom(QSize size) const
     {

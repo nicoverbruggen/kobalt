@@ -2,8 +2,10 @@
 #include <QElapsedTimer>
 #include <QJsonObject>
 #include <QString>
+#include <QVector>
 #include <functional>
 
+class QObject;
 class QWidget;
 
 namespace kobalt::ui {
@@ -29,4 +31,10 @@ private:
 // Calls `painted` once `widget` has finished its next paint, including the
 // layout that painting can trigger. Nothing is called if it hides first.
 void afterNextPaint(QWidget *widget, std::function<void()> painted);
+
+// Gives a control's change a frame of its own before slow work: once the
+// current event returns, paints the visible `widgets` now, which flushes them
+// to the screen, then runs `call` in a later turn. Nothing runs once
+// `context` is gone.
+void repaintThen(QObject *context, const QVector<QWidget *> &widgets, std::function<void()> call);
 } // namespace kobalt::ui

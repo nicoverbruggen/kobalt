@@ -231,7 +231,8 @@ void mergeSavedState(OpeningJob &job, OpeningState &state)
     }
     if (!job.pinnedAppearance.isEmpty())
         appearance::copy(saved, job.pinnedAppearance);
-    state.restart = job.restartAtStart || !saved.value("finished_position").toString().isEmpty();
+    state.restart = !job.keepPosition
+            && (job.restartAtStart || !saved.value("finished_position").toString().isEmpty());
     // Keep the saved position until the document loads: it selects
     // the DOM version used by existing bookmarks and annotations.
     if (state.restart)

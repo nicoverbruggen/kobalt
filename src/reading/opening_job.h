@@ -23,7 +23,7 @@ struct OpeningJob
     QString systemFont, documentCachePath, userStyleSheetPath, coverPath;
     QString customPinsPath, dictionariesPath;
     QJsonObject pinnedAppearance, appearanceDefaults;
-    bool restartAtStart = false;
+    bool restartAtStart = false, keepPosition = false;
     bool printed = false;
     bool migrateKoboDocumentCache = false;
     ReaderMarkupRequest markup;

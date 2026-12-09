@@ -82,6 +82,7 @@
 #include "support/percentage_text.h"
 #include "engine/blaze/adapter/engine_document.h"
 #include "ui/controls/page_scrubber.h"
+#include "ui/controls/panels.h"
 #include "ui/controls/rows.h"
 #include "ui/controls/loading.h"
 #include "app/reader/settings/dictionaries_page.h"
@@ -93,6 +94,8 @@
 #include "app/reader/panels/chapter_graph.h"
 #include "app/reader/settings/header_footer_panel.h"
 #include "app/reader/settings/settings_panel.h"
+#include "app/reader/settings/text_size_dialog.h"
+#include "app/reader/settings/mode_row.h"
 #include "app/reader/settings/acknowledgments.h"
 #include "ui/controls/paged_text.h"
 #include <lvtinydom.h>
@@ -600,7 +603,7 @@ struct Fixture
         window.show();
         if (largeTextVariant()) {
             auto *textSize = window.findChild<QComboBox *>("desktopTextSizePicker");
-            textSize->setCurrentIndex(textSize->findData(150));
+            textSize->setCurrentIndex(textSize->findData(125));
         }
     }
 
@@ -2058,6 +2061,26 @@ void activityTour(Fixture &fixture, const Scene &scene, const Pages &pages)
     QTRY_VERIFY(!fixture.visible("chapterGraph"));
 }
 
+// Reports each paint event that it sees.
+class PaintCounter final : public QObject
+{
+public:
+    explicit PaintCounter(std::function<void(QObject *, const QRegion &)> painted)
+        : painted(std::move(painted))
+    {
+    }
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (event->type() == QEvent::Paint)
+            painted(object, static_cast<QPaintEvent *>(event)->region());
+        return false;
+    }
+
+private:
+    std::function<void(QObject *, const QRegion &)> painted;
+};
+
 void openPrologueBody(Fixture &fixture)
 {
     if (!fixture.visible("navigationChapters"))
@@ -2494,6 +2517,72 @@ bool openNitpicks(Fixture &fixture)
     return fixture.visible("settingsNitpicksOptions")
             || (revealSettingsOption(fixture, "settingsNitpicks")
                 && fixture.press("settingsNitpicks"));
+}
+
+// Opens Settings on Theming, with Slightly larger text on screen.
+bool openTextSizeOption(Fixture &fixture)
+{
+    if (!fixture.visible("readingMenuSettings")
+        && (!fixture.press("readingPage")
+            || !QTest::qWaitFor([&] { return fixture.visible("readingMenuSettings"); })))
+        return false;
+    return fixture.press("readingMenuSettings") && fixture.press("settingsSystem")
+            && revealSettingsOption(fixture, "settingsTheming") && fixture.press("settingsTheming")
+            && revealSettingsOption(fixture, "settingsThemingTextSize");
+}
+
+// A dialog that no reader member follows. The overlay rebuild waits while it
+// is open. It lets input through, so that Settings stays usable under it.
+std::unique_ptr<ui::ModalOverlay> blockOverlayRebuild(QWidget *reader)
+{
+    auto block = std::make_unique<ui::ModalOverlay>(reader);
+    block->setObjectName("testRebuildBlock");
+    block->setInputBarrier(false);
+    block->setAttribute(Qt::WA_TransparentForMouseEvents);
+    block->setGeometry(reader->rect());
+    block->show();
+    return block;
+}
+
+int menuClockPixels(Fixture &fixture)
+{
+    auto *clock = fixture.widget("menuClock");
+    if (!clock)
+        return 0;
+    clock->ensurePolished();
+    return clock->font().pixelSize();
+}
+
+// Whether 115% interface text is saved, the size these checks choose.
+bool slightlyLargerTextSaved(Fixture &fixture)
+{
+    return storage::readJson(fixture.paths.preferences()).value("interface_text_size").toInt()
+            == 115;
+}
+
+// Opens Text size from `row`, moves its slider to `percent` and applies it.
+bool chooseTextSize(Fixture &fixture, int percent, const char *row = "settingsThemingTextSize")
+{
+    if (!fixture.press(row)
+        || !QTest::qWaitFor([&] { return fixture.visible("uiTextSizeDialog"); }))
+        return false;
+    auto *slider = qobject_cast<QSlider *>(fixture.widget("uiTextSizeSlider"));
+    if (!slider)
+        return false;
+    while (slider->value() < percent)
+        if (!fixture.press("uiTextSizeLarger"))
+            return false;
+    while (slider->value() > percent)
+        if (!fixture.press("uiTextSizeSmaller"))
+            return false;
+    return fixture.press("uiTextSizeApply");
+}
+
+// The value that a Text size row shows.
+QString textSizeCaption(Fixture &fixture, const char *row = "settingsThemingTextSize")
+{
+    auto *button = dynamic_cast<ui::CaptionButton *>(fixture.widget(row));
+    return button ? button->caption() : QString();
 }
 
 bool revealNitpick(Fixture &fixture, const char *name)
@@ -3666,6 +3755,11 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
             QVERIFY(fixture.press(qPrintable(QString("settings") + tab)));
             capturePages(fixture, name + "-settings-" + QString(tab).toLower(), "settingsOptions");
             if (QString(tab) == "Display") {
+                // A mode that is on: its icon fills in and takes the tick.
+                rewindPager(fixture, "settingsOptionsPrevious");
+                QVERIFY(fixture.press("settingsBionicReading"));
+                QVERIFY(capture(fixture, name + "-settings-display-modes"));
+                QVERIFY(fixture.press("settingsBionicReading"));
                 QVERIFY(revealSettingsOption(fixture, "settingsColumnsSettings"));
                 QVERIFY(fixture.press("settingsColumnsSettings"));
                 QTRY_VERIFY(fixture.visible("settingsColumnsPopup"));
@@ -5630,6 +5724,8 @@ void checkImageViewer(int preset, bool dark, bool screenshots)
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        // The panels this test drives directly are built on first use.
+        fixture.window.readerWindow()->preparePanelsNow();
         image = fixture.widget("imageCanvas");
         QVERIFY(page && image);
         QVERIFY(openImage());
@@ -6351,6 +6447,8 @@ void checkReadingCards(int preset, bool dark, bool vertical, bool customFont = f
     fixture.window.openBook(path);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    // The panels this test drives directly are built on first use.
+    fixture.window.readerWindow()->preparePanelsNow();
     auto *reader = fixture.window.readerWindow();
     auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
     auto *dictionary = fixture.widget("dictionary");
@@ -8943,8 +9041,9 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_COMPARE(counter->text(), pages(7));
     }
 
-    // At 150% text, a scan caption too wide to sit beside the progress
-    // squares hides them and shows in full. Standard text keeps both.
+    // At every interface text size, up to 125%, the scan caption fits
+    // beside the progress squares at the six-inch width. Where it does not
+    // fit, it hides them and shows in full.
     void libraryScanningCaption()
     {
         Fixture fixture(false, false, true, true);
@@ -8953,7 +9052,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         auto *textSize = fixture.window.findChild<QComboBox *>("desktopTextSizePicker");
         QVERIFY(start && textSize);
         fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(1);
-        for (const int percent : { 150, 100 }) {
+        for (const int percent : { 125, 100 }) {
             textSize->setCurrentIndex(textSize->findData(percent));
             start->showLibrary();
             auto *view = start->library();
@@ -8966,14 +9065,23 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             auto *sort = view->findChild<QPushButton *>("librarySort");
             QVERIFY(progress && sort);
             QTRY_VERIFY(progress->isRunning());
-            QCOMPARE(progress->isVisible(), percent == 100);
+            QVERIFY(progress->isVisible());
+            QVERIFY(sort->isVisible());
             if (percent == 100) {
                 view->setScanning(false, 17);
                 continue;
             }
-            // The caption's ink starts at the inset and spans its full width.
+            // A view just wide enough for the caption leaves no room for
+            // the squares.
             const auto caption = strings::get("library.scanning").arg(17).toUpper();
             const int full = ui::interfaceTextWidth(caption, ui::captionFont());
+            const int inset = ui::metrics::chrome::inset;
+            const int wide = view->width();
+            view->resize(view->width() - sort->width() + full + 2 * inset + ui::px(12),
+                         view->height());
+            QVERIFY(sort->width() < wide);
+            QVERIFY(!progress->isVisible());
+            // The caption's ink starts at the inset and spans its full width.
             const auto image = sort->grab().toImage().convertToFormat(QImage::Format_RGB32);
             int first = -1, last = -1;
             for (int x = 0; x < image.width(); ++x)
@@ -8984,11 +9092,11 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                         last = x;
                         break;
                     }
-            QVERIFY2(first >= int(ui::metrics::chrome::inset) - ui::px(4)
-                             && first <= int(ui::metrics::chrome::inset) + ui::px(8),
+            QVERIFY2(first >= inset - ui::px(4) && first <= inset + ui::px(8),
                      "the caption must start at the inset, without progress squares");
             QVERIFY2(last - first + 1 >= full - ui::px(8), "the scan caption was elided");
             view->setScanning(false, 17);
+            view->resize(wide, view->height());
         }
     }
 
@@ -10639,6 +10747,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         QCoreApplication::processEvents();
+        // The panels this test drives directly are built on first use.
+        fixture.window.readerWindow()->preparePanelsNow();
         auto *reader = fixture.window.readerWindow();
         const auto position = fixture.state().value("position");
         const QString definition =
@@ -11076,6 +11186,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(fixture.visible("dictionary"));
         if (fixture.visible("dictionaryResize"))
             QVERIFY(fixture.press("dictionaryResize"));
+        // The panels this test drives directly are built on first use.
+        fixture.window.readerWindow()->preparePanelsNow();
         auto *headword = qobject_cast<QLabel *>(fixture.widget("dictionaryWord"));
         auto *query = qobject_cast<QLineEdit *>(fixture.widget("searchQuery"));
         auto *lookup = qobject_cast<QLineEdit *>(fixture.widget("dictionaryQuery"));
@@ -11653,6 +11765,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         fixture.window.openBook(fixture.directory.path() + "/lookup.epub");
         QTRY_COMPARE(opened.count(), 1);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        // The panels this test drives directly are built on first use.
+        fixture.window.readerWindow()->preparePanelsNow();
         auto *panel = dynamic_cast<DictionaryPanel *>(fixture.widget("dictionary"));
         auto *lookup = qobject_cast<QLineEdit *>(fixture.widget("dictionaryQuery"));
         auto *query = qobject_cast<QLineEdit *>(fixture.widget("searchQuery"));
@@ -11878,6 +11992,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                 {});
         if (write == "setting") {
             QVERIFY(fixture.press("settingsDarkMode"));
+            // The cell shows its tick first; the mode and its write follow.
+            QTRY_VERIFY(ui::darkTheme(fixture.widget("settingsDarkMode")));
         } else {
             QVERIFY(fixture.selectWord(page, point));
             QTRY_VERIFY(fixture.visible("dictionary"));
@@ -14272,7 +14388,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QFETCH(bool, dark);
         Fixture fixture(dark);
         QVERIFY(fixture.prepared);
-        QCOMPARE(ui::textScale(), largeTextVariant() ? 1.5 : 1.0);
+        QCOMPARE(ui::textScale(), largeTextVariant() ? 1.25 : 1.0);
         auto layout = presetLayout(Preset::Default);
         layout.slotFields = { Field::BookTitle, Field::PageTurnTime,    Field::BookPage,
                               Field::Chapter,   Field::ChapterLoadTime, Field::ChapterPage };
@@ -17368,6 +17484,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             bodyFace = fixture.state().value("text_font_face").toString();
         if (bodyFace.isEmpty())
             bodyFace = QString::fromLatin1(defaultFontFace);
+        // The panels this test drives directly are built on first use.
+        fixture.window.readerWindow()->preparePanelsNow();
         auto *definition = dynamic_cast<ui::PagedText *>(fixture.widget("dictionaryDefinition"));
         QVERIFY(definition);
         QVERIFY(fixture.selectWord(page, fixture.wordPoint()));
@@ -17458,6 +17576,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         fixture.window.openBook(book);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        fixture.window.readerWindow()->preparePanelsNow();
         definition = dynamic_cast<ui::PagedText *>(fixture.widget("dictionaryDefinition"));
         QVERIFY(definition);
         QCOMPARE(definition->textFont().family(), QString("Libron"));
@@ -18354,7 +18473,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                 host.resize(1264, 1640);
                 host.show();
                 for (const bool large : { false, true }) {
-                    ui::setLargeText(large ? 1.5 : 1);
+                    ui::setLargeText(large ? 1.25 : 1);
                     host.setProperty("kobalt_icon_color", int(ui::IconColor::NickelBlue));
                     ActivityView view(&host, color);
                     view.setGeometry(0, 0, 1072, 1408);
@@ -18482,8 +18601,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTest::addColumn<double>("textScale");
         QTest::newRow("phone") << 480 << 1.0;
         QTest::newRow("six-inch") << 1072 << 1.0;
-        QTest::newRow("six-inch-large") << 1072 << 1.5;
-        QTest::newRow("seven-inch-large") << 1264 << 1.5;
+        QTest::newRow("six-inch-large") << 1072 << 1.25;
+        QTest::newRow("seven-inch-large") << 1264 << 1.25;
     }
 
     void activityAuthorCaption()
@@ -18536,7 +18655,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
     {
         const auto previousScale = ui::textScale();
         const auto restoreScale = qScopeGuard([previousScale] { ui::setTextScale(previousScale); });
-        ui::setTextScale(1.5);
+        ui::setTextScale(1.25);
         const QDate today(2026, 11, 22);
         const QString key = QStringLiteral("activity-chart-labels");
         constexpr qint64 sessionTime = 30 * 60000;
@@ -19168,9 +19287,11 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(fixture.visible("settingsZenMode"));
         auto *zen = qobject_cast<QCheckBox *>(fixture.widget("settingsZenMode"));
         QVERIFY(zen && !zen->isChecked());
+        // The other modes share its row; every other option is below it.
+        auto *modes = fixture.widget("settingsModes");
         for (auto *option : fixture.widget("settingsDisplayOptions")->findChildren<QCheckBox *>())
-            if (option != zen && option->isVisible())
-                QVERIFY2(option->y() > zen->y(), qPrintable(option->objectName()));
+            if (option->parentWidget() != modes && option->isVisible())
+                QVERIFY2(option->y() > modes->y(), qPrintable(option->objectName()));
         auto *mark = qobject_cast<QLabel *>(fixture.widget("settingsDisplayZenMark"));
         QVERIFY(mark && mark->isVisible());
         QCOMPARE(mark->text(), strings::get("settings.zen_mode").toUpper());
@@ -21939,8 +22060,46 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         }
     }
 
-    // A text size change while reading builds a new reader window at the same
-    // place. The old page covers the screen until the new window is ready.
+    // Sleep before a reload's close finishes abandons the reload. The old
+    // window stays, and a later ordinary close returns to the Library.
+    void abandonedReload()
+    {
+        if (largeTextVariant())
+            QSKIP("This check starts at 100% interface text.");
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QPointer<ReaderWindow> reader = fixture.window.readerWindow();
+        auto *textSize = fixture.window.findChild<QComboBox *>("desktopTextSizePicker");
+        auto *frame = fixture.window.findChild<QLabel *>("desktopReloadFrame");
+        QVERIFY(reader && textSize && frame);
+        textSize->setCurrentIndex(textSize->findData(125));
+        QVERIFY(frame->isVisible());
+        QVERIFY(reader->reloadRequested());
+        reader->sleepReader();
+        QVERIFY(!reader->reloadRequested());
+        QVERIFY(!frame->isVisible());
+        reader->prepareWake();
+        reader->wakeReader();
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QCOMPARE(fixture.window.readerWindow(), reader.data());
+        QVERIFY(reader->updatesEnabled());
+        QCOMPARE(opened.count(), 1);
+        reader->close();
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.window.idle(), 10000);
+        QVERIFY(!reader);
+        QCOMPARE(opened.count(), 1);
+        auto *start = fixture.window.findChild<standalone::StartScreen *>();
+        QTRY_VERIFY(start && start->libraryShown());
+    }
+
+    // A host text size change while reading builds a new reader window at the
+    // same place. The old page covers the screen until the new window is
+    // ready. Slightly larger text keeps the window and builds its controls
+    // again.
     void liveTextSize()
     {
         if (largeTextVariant())
@@ -21983,51 +22142,1026 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                     && fixture.press("settingsSystem")
                     && revealSettingsOption(fixture, "settingsTheming")
                     && fixture.press("settingsTheming")
-                    && revealSettingsOption(fixture, "settingsSlightlyLargerText");
+                    && revealSettingsOption(fixture, "settingsThemingTextSize");
         };
         QVERIFY(openNitpicks());
         const auto divider = ui::dividerColor(fixture.window.readerWindow());
+        const auto clockText = [&] {
+            auto *clock = fixture.widget("menuClock");
+            clock->ensurePolished();
+            return clock->font().pixelSize();
+        };
+        const int standardClock = clockText();
+        QVERIFY(standardClock > 0);
+        // Softer dividers is a Settings draft. The text size change saves it too.
         QVERIFY(revealSettingsOption(fixture, "settingsSofterDividers"));
         QVERIFY(fixture.press("settingsSofterDividers"));
-        QVERIFY(revealSettingsOption(fixture, "settingsSlightlyLargerText"));
-        QVERIFY(fixture.press("settingsSlightlyLargerText"));
+        QVERIFY(revealSettingsOption(fixture, "settingsThemingTextSize"));
+        old = fixture.window.readerWindow();
+        QPointer<QWidget> oldSettings = fixture.widget("settingsPanel");
+        QVERIFY(chooseTextSize(fixture, 115));
+        // The option applies at once, in the same window. Its controls are
+        // built again at the new size in one step: Settings is back on Theming
+        // with the option on screen as soon as the size changes.
+        QTRY_COMPARE(ui::textScale(), 1.15);
+        QVERIFY(fixture.visible("settingsPanel"));
+        QVERIFY(fixture.visible("settingsThemingTextSize"));
+        QVERIFY(!oldSettings);
+        QCOMPARE(fixture.window.readerWindow(), old.data());
+        QCOMPARE(opened.count(), 3);
+        QVERIFY(!frame->isVisible());
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(slightlyLargerTextSaved(fixture));
+        QCOMPARE(textSizeCaption(fixture), strings::localizedPercent(115));
+        QCOMPARE(clockText(), qRound(standardClock * 1.15));
+        QCOMPARE(fixture.state().value("position"), position);
+        QCOMPARE(fixture.state().value("header_text_pixels").toInt(), qRound(stripText * 1.15));
         QVERIFY(fixture.press("settingsClose"));
         QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
-        QTRY_VERIFY(storage::readJson(fixture.paths.preferences())
-                            .value("slightly_larger_text")
-                            .toBool());
-        QTRY_VERIFY(ui::dividerColor(fixture.window.readerWindow()) != divider);
+        QVERIFY(ui::dividerColor(fixture.window.readerWindow()) != divider);
         const auto softer = ui::dividerColor(fixture.window.readerWindow());
         QCOMPARE(fixture.window.readerWindow()->palette().color(QPalette::Light), softer);
-        QCOMPARE(ui::textScale(), 1.0);
-        fixture.window.readerWindow()->close();
-        QTRY_VERIFY(fixture.window.idle());
-        QCOMPARE(ui::textScale(), 1.15);
-        fixture.window.openBook(book);
-        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 4, 10000);
-        QTRY_VERIFY(!fixture.state().value("busy").toBool());
-        QCOMPARE(ui::textScale(), 1.15);
-        QCOMPARE(ui::iconPx(100), standardIcon);
+        // Icons in cells grow with any interface text size, less than the text.
+        QCOMPARE(ui::iconPx(100), qRound(standardIcon * 1.06));
         QCOMPARE(ui::dividerColor(fixture.window.readerWindow()), softer);
         QCOMPARE(fixture.state().value("font_pixels"), fontSize);
         QCOMPARE(fixture.state().value("header_text_pixels").toInt(), qRound(stripText * 1.15));
         QCOMPARE(fixture.state().value("position"), position);
-        textSize->setCurrentIndex(textSize->findData(150));
-        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 5, 10000);
+        QCOMPARE(opened.count(), 3);
+        // A larger platform size is only the default: the chosen size stays.
+        textSize->setCurrentIndex(textSize->findData(125));
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 4, 10000);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
-        QCOMPARE(ui::textScale(), 1.5);
-        QCOMPARE(fixture.state().value("header_text_pixels").toInt(), stripText);
+        QCOMPARE(ui::textScale(), 1.15);
+        QCOMPARE(fixture.state().value("header_text_pixels").toInt(), qRound(stripText * 1.15));
         QVERIFY(openNitpicks());
-        auto *slightly = qobject_cast<QCheckBox *>(fixture.widget("settingsSlightlyLargerText"));
-        QVERIFY(slightly && !slightly->isEnabled() && !slightly->isChecked());
+        // The chosen size stays, and the row shows it.
+        QCOMPARE(textSizeCaption(fixture), strings::localizedPercent(115));
         QVERIFY(fixture.press("settingsClose"));
         QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
-        QVERIFY(storage::readJson(fixture.paths.preferences())
-                        .value("slightly_larger_text")
-                        .toBool());
+        QVERIFY(slightlyLargerTextSaved(fixture));
         textSize->setCurrentIndex(textSize->findData(100));
-        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 6, 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 5, 10000);
         QCOMPARE(ui::textScale(), 1.15);
+    }
+
+    void liveTextSizeRepeated_data()
+    {
+        QTest::addColumn<bool>("dark");
+        QTest::newRow("light") << false;
+        QTest::newRow("dark") << true;
+    }
+
+    // Slightly larger text twice in a row, then the reader's panels. Each
+    // change builds the controls again in the reader's colors, and the new
+    // ones work.
+    void liveTextSizeRepeated()
+    {
+        QFETCH(bool, dark);
+        if (largeTextVariant())
+            QSKIP("This check starts at 100% interface text.");
+        auto light = std::make_shared<GestureLightState>();
+        Fixture fixture(dark, false, false, true, false, false,
+                        [light](ReaderHostServices &services) {
+                            services.lightAvailable = [] { return true; };
+                            services.light = [light](QWidget *) {
+                                return std::make_unique<GestureLight>(light);
+                            };
+                        });
+        QVERIFY(fixture.prepared);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QPointer<ReaderWindow> reader = fixture.window.readerWindow();
+        const auto position = fixture.state().value("position");
+        QVERIFY(fixture.press("readingPage") && fixture.press("readingMenuSettings")
+                && fixture.press("settingsSystem")
+                && revealSettingsOption(fixture, "settingsTheming")
+                && fixture.press("settingsTheming")
+                && revealSettingsOption(fixture, "settingsThemingTextSize"));
+        for (const qreal scale : { 1.15, 1.0 }) {
+            QVERIFY(revealSettingsOption(fixture, "settingsThemingTextSize"));
+            QVERIFY(chooseTextSize(fixture, qRound(scale * 100)));
+            QTRY_COMPARE(ui::textScale(), scale);
+            QVERIFY(fixture.visible("settingsPanel"));
+            QVERIFY(fixture.visible("settingsThemingTextSize"));
+            QCOMPARE(textSizeCaption(fixture), strings::localizedPercent(qRound(scale * 100)));
+            QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        }
+        QCOMPARE(fixture.window.readerWindow(), reader.data());
+        QCOMPARE(opened.count(), 1);
+        QCOMPARE(fixture.state().value("position"), position);
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+        const auto openMenu = [&] {
+            if (!fixture.visible("readingMenuSettings") && !fixture.press("readingPage"))
+                return false;
+            return QTest::qWaitFor([&] { return fixture.visible("readingMenuSettings"); });
+        };
+        QVERIFY(openMenu());
+        const auto paper = fixture.window.readerWindow()->palette().color(QPalette::Window);
+        QCOMPARE(paper.lightness() < 128, dark);
+        QCOMPARE(fixture.widget("readingMenuControlsTop")->palette().color(QPalette::Window),
+                 paper);
+        QCOMPARE(fixture.widget("readingMenuControlsBottom")->palette().color(QPalette::Window),
+                 paper);
+        // Text.
+        QVERIFY(openMenu());
+        QVERIFY(fixture.press("navigationText"));
+        QTRY_VERIFY(fixture.visible("appearancePreview")
+                    && !fixture.state().value("appearance_preview_pending").toBool());
+        QVERIFY(fixture.press("navigationText"));
+        QTRY_VERIFY(!fixture.visible("appearancePreview"));
+        // Navigate.
+        QVERIFY(openMenu());
+        QVERIFY(fixture.press("navigationSeek"));
+        auto *scrubber = dynamic_cast<ui::PageScrubber *>(fixture.widget("pageScrubber"));
+        QVERIFY(scrubber);
+        QTRY_VERIFY(scrubber->previewReady());
+        QVERIFY(fixture.press("navigationSeek"));
+        // Chapters.
+        QVERIFY(fixture.press("navigationChapters"));
+        QTRY_VERIFY(fixture.visible("contents"));
+        QVERIFY(fixture.press("navigationChapters"));
+        QTRY_VERIFY(!fixture.visible("contents"));
+        // Bookmarks.
+        QVERIFY(openMenu());
+        QVERIFY(fixture.press("readingMenuBookmarks"));
+        QTRY_VERIFY(fixture.visible("bookmarkListClose"));
+        QVERIFY(fixture.press("bookmarkListClose"));
+        QTRY_VERIFY(!fixture.visible("bookmarkListClose"));
+        // Search.
+        QVERIFY(openMenu());
+        QVERIFY(fixture.press("readingMenuSearchOpen"));
+        QTRY_VERIFY(fixture.visible("searchQuery"));
+        auto *query = fixture.window.readerWindow()->findChild<QLineEdit *>("searchQuery");
+        QVERIFY(query);
+        query->setText("Trevelyan");
+        QVERIFY(fixture.press("searchSubmit"));
+        QVERIFY(fixture.pressSearchResult());
+        QTRY_VERIFY(!fixture.visible("search") && !fixture.state().value("busy").toBool());
+        // Light.
+        QVERIFY(openMenu());
+        QVERIFY(fixture.press("navigationLight"));
+        QTRY_VERIFY(fixture.visible("lightPanel"));
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(!fixture.visible("lightPanel"));
+        // A lookup or a selection on the page.
+        QTRY_VERIFY(!fixture.visible("readingMenuSettings"));
+        const auto word = fixture.wordPoint();
+        QVERIFY(word.x() >= 0);
+        QVERIFY(fixture.selectWord(fixture.widget("readingPage"), word));
+        QTRY_VERIFY(fixture.visible("dictionary") || fixture.visible("annotationPopover"));
+        if (fixture.visible("dictionary"))
+            QVERIFY(fixture.dismissDictionary());
+        else
+            QVERIFY(fixture.press("annotationCancel"));
+        QCOMPARE(fixture.window.readerWindow(), reader.data());
+        QCOMPARE(ui::textScale(), 1.0);
+    }
+
+    // Slightly larger text while the reader is not free. The option saves at
+    // once, and the controls are built again at the next refresh after
+    // Settings has closed. Settings does not open again.
+    void liveTextSizeDeferred()
+    {
+        if (largeTextVariant())
+            QSKIP("This check starts at 100% interface text.");
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QPointer<ReaderWindow> reader = fixture.window.readerWindow();
+        QVERIFY(openTextSizeOption(fixture));
+        const int standardClock = menuClockPixels(fixture);
+        QVERIFY(standardClock > 0);
+        QPointer<QWidget> oldSettings = fixture.widget("settingsPanel");
+        QPointer<QWidget> oldClock = fixture.widget("menuClock");
+        auto block = blockOverlayRebuild(reader);
+        QVERIFY(chooseTextSize(fixture, 115));
+        QTRY_VERIFY(slightlyLargerTextSaved(fixture));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QCOMPARE(ui::textScale(), 1.0);
+        QVERIFY(oldSettings && oldClock);
+        block.reset();
+        QCOMPARE(ui::textScale(), 1.0);
+        if (fixture.visible("settingsPanel"))
+            QVERIFY(fixture.press("settingsClose"));
+        // Closing Settings runs the waiting rebuild, without a page turn.
+        QTRY_COMPARE(ui::textScale(), 1.15);
+        QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+        QVERIFY(!oldSettings && !oldClock);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(!fixture.visible("settingsPanel"));
+        QCOMPARE(menuClockPixels(fixture), qRound(standardClock * 1.15));
+        QCOMPARE(fixture.window.readerWindow(), reader.data());
+        QCOMPARE(opened.count(), 1);
+    }
+
+    // Slightly larger text on and off again while the rebuild waits. Nothing
+    // is built again.
+    void liveTextSizeDropped()
+    {
+        if (largeTextVariant())
+            QSKIP("This check starts at 100% interface text.");
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QPointer<ReaderWindow> reader = fixture.window.readerWindow();
+        QVERIFY(openTextSizeOption(fixture));
+        QPointer<QWidget> oldClock = fixture.widget("menuClock");
+        auto block = blockOverlayRebuild(reader);
+        QVERIFY(chooseTextSize(fixture, 115));
+        QTRY_VERIFY(slightlyLargerTextSaved(fixture));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QCOMPARE(ui::textScale(), 1.0);
+        // The apply can close Settings. Open it again while still blocked.
+        if (!fixture.visible("settingsThemingTextSize"))
+            QVERIFY(openTextSizeOption(fixture));
+        QCOMPARE(textSizeCaption(fixture), strings::localizedPercent(115));
+        QVERIFY(chooseTextSize(fixture, 100));
+        QTRY_VERIFY(!slightlyLargerTextSaved(fixture));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        block.reset();
+        if (fixture.visible("settingsPanel"))
+            QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+        reader->pageButton(1);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QCOMPARE(ui::textScale(), 1.0);
+        QVERIFY(oldClock);
+        QCOMPARE(fixture.window.readerWindow(), reader.data());
+    }
+
+    // Restore defaults turns Slightly larger text off. The controls are built
+    // again at the standard size once Settings closes, and Settings stays
+    // closed.
+    void liveTextSizeRestoreDefaults()
+    {
+        if (largeTextVariant())
+            QSKIP("This check starts at 100% interface text.");
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QPointer<ReaderWindow> reader = fixture.window.readerWindow();
+        QVERIFY(openTextSizeOption(fixture));
+        const int standardClock = menuClockPixels(fixture);
+        QVERIFY(chooseTextSize(fixture, 115));
+        QTRY_COMPARE(ui::textScale(), 1.15);
+        QTRY_VERIFY(fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+        QVERIFY(fixture.press("settingsDefaults"));
+        QVERIFY(revealSettingsOption(fixture, "settingsRestoreDefaults"));
+        QVERIFY(fixture.press("settingsRestoreDefaults"));
+        QTRY_VERIFY(fixture.visible("settingsRestoreConfirmation"));
+        QVERIFY(fixture.press("settingsConfirmDefaults"));
+        QPointer<QWidget> oldSettings = fixture.widget("settingsPanel");
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_COMPARE(ui::textScale(), 1.0);
+        QVERIFY(!oldSettings);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(!fixture.visible("settingsPanel"));
+        QVERIFY(!slightlyLargerTextSaved(fixture));
+        QCOMPARE(menuClockPixels(fixture), standardClock);
+        QCOMPARE(fixture.window.readerWindow(), reader.data());
+        QCOMPARE(opened.count(), 1);
+    }
+
+    // A new interface text size paints one frame. Nothing paints after the
+    // rebuild's frame, and after Restore defaults nothing paints between the
+    // close of Settings and the rebuild.
+    void liveTextSizeOneFrame()
+    {
+        if (largeTextVariant())
+            QSKIP("This check starts at 100% interface text.");
+        QTemporaryDir logs;
+        QVERIFY(logs.isValid());
+        kobalt::initializeDiagnostics(logs.path());
+        QMutex mutex;
+        int rebuilds = 0, rebuilt = 0, panelOpens = 0;
+        kobalt::setDiagnosticObserver([&](const QJsonObject &event) {
+            QMutexLocker lock(&mutex);
+            const auto name = event.value("event").toString();
+            const bool rebuild = event.value("operation").toString() == "reader-overlay-rebuild";
+            if (rebuild && name == "operation-start")
+                ++rebuilds;
+            else if (rebuild && name == "operation-end")
+                ++rebuilt;
+            else if (name == "panel-open")
+                ++panelOpens;
+        });
+        const auto count = [&](int &value) {
+            QMutexLocker lock(&mutex);
+            return value;
+        };
+        {
+            Fixture fixture;
+            QVERIFY(fixture.prepared);
+            QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+            fixture.window.openBook(book);
+            QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+            QTRY_VERIFY(!fixture.state().value("busy").toBool());
+            QVERIFY(openTextSizeOption(fixture));
+            QTRY_VERIFY(!fixture.state().value("busy").toBool());
+            // After the rebuild nothing is on its way that would draw again:
+            // no update a widget put off while updates were off, no polish
+            // or layout that the next frame did not include. On a Kobo each
+            // of them paints a second frame. The desktop host draws the
+            // reader for its own reasons too, so paints do not count frames.
+            QStringList late;
+
+            struct FrameWatch final : QObject
+            {
+                std::function<void(QObject *, QEvent *)> seen;
+
+                bool eventFilter(QObject *object, QEvent *event) override
+                {
+                    seen(object, event);
+                    return false;
+                }
+            } paints;
+
+            paints.seen = [&](QObject *object, QEvent *event) {
+                auto *reader = fixture.window.readerWindow();
+                auto *widget = qobject_cast<QWidget *>(object);
+                const auto type = event->type();
+                if (reader && widget && count(rebuilt) >= 1
+                    && (type == QEvent::UpdateLater || type == QEvent::LayoutRequest
+                        || type == QEvent::PolishRequest)
+                    && (widget == reader || reader->isAncestorOf(widget)))
+                    late.append(QString("%1:%2").arg(widget->objectName()).arg(int(type)));
+            };
+            qApp->installEventFilter(&paints);
+            // Settings reports its opening once the work queued after the
+            // rebuild's frame has run.
+            const int opens = count(panelOpens);
+            QVERIFY(chooseTextSize(fixture, 115));
+            QTRY_COMPARE(count(rebuilt), 1);
+            QTRY_VERIFY(count(panelOpens) > opens);
+            QCoreApplication::processEvents();
+            QCoreApplication::processEvents();
+            QVERIFY2(late.isEmpty(), qPrintable(late.mid(0, 12).join(',')));
+            QCOMPARE(ui::textScale(), 1.15);
+            QTRY_VERIFY(!fixture.state().value("busy").toBool());
+            // Restore defaults turns the option off. Its rebuild waits for the
+            // close, and the page that the close uncovers does not paint first.
+            QVERIFY(fixture.press("settingsDefaults"));
+            QVERIFY(revealSettingsOption(fixture, "settingsRestoreDefaults"));
+            QVERIFY(fixture.press("settingsRestoreDefaults"));
+            QTRY_VERIFY(fixture.visible("settingsRestoreConfirmation"));
+            QVERIFY(fixture.press("settingsConfirmDefaults"));
+            QTRY_VERIFY(!fixture.state().value("busy").toBool());
+            QCoreApplication::processEvents();
+            // Settings keeps covering the page until the rebuild. The rebuild
+            // hides it in the same call, so the page under it never paints
+            // first. The desktop host draws the whole reader through its
+            // graphics view after any change, so other paints here do not
+            // show a frame of the reader.
+            QStringList beforeRebuild;
+
+            struct CloseWatch final : QObject
+            {
+                std::function<void(QObject *, QEvent *)> seen;
+
+                bool eventFilter(QObject *object, QEvent *event) override
+                {
+                    seen(object, event);
+                    return false;
+                }
+            } early;
+
+            early.seen = [&](QObject *object, QEvent *event) {
+                auto *widget = qobject_cast<QWidget *>(object);
+                if (!widget || count(rebuilds) >= 2)
+                    return;
+                if (event->type() == QEvent::Paint
+                    && widget->objectName() == QLatin1String("readingPage"))
+                    beforeRebuild.append("readingPage painted");
+            };
+            qApp->installEventFilter(&early);
+            QVERIFY(fixture.press("settingsClose"));
+            QVERIFY(count(rebuilds) == 2 || fixture.visible("settingsPanel"));
+            QTRY_COMPARE(count(rebuilt), 2);
+            qApp->removeEventFilter(&early);
+            qApp->removeEventFilter(&paints);
+            QVERIFY2(beforeRebuild.isEmpty(), qPrintable(beforeRebuild.join(',')));
+            QCOMPARE(ui::textScale(), 1.0);
+            QVERIFY(!fixture.visible("settingsPanel"));
+        }
+        kobalt::setDiagnosticObserver({});
+        kobalt::pauseDiagnostics(true);
+    }
+
+    // Sleep can start after Settings closed for a new text size and before
+    // the rebuild that hides it. Settings is gone after wake, the reader
+    // paints and the rebuild runs.
+    void liveTextSizeSleepBeforeRebuild()
+    {
+        if (largeTextVariant())
+            QSKIP("This check starts at 100% interface text.");
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QPointer<ReaderWindow> reader = fixture.window.readerWindow();
+        QVERIFY(openTextSizeOption(fixture));
+        QVERIFY(chooseTextSize(fixture, 115));
+        QTRY_COMPARE(ui::textScale(), 1.15);
+        QTRY_VERIFY(fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+        QVERIFY(fixture.press("settingsDefaults"));
+        QVERIFY(revealSettingsOption(fixture, "settingsRestoreDefaults"));
+        QVERIFY(fixture.press("settingsRestoreDefaults"));
+        QTRY_VERIFY(fixture.visible("settingsRestoreConfirmation"));
+        QVERIFY(fixture.press("settingsConfirmDefaults"));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        // The close applies at once and leaves Settings on screen for the
+        // queued rebuild, which has not run when the sleep starts.
+        auto *close = qobject_cast<QAbstractButton *>(fixture.widget("settingsClose"));
+        QVERIFY(close);
+        close->click();
+        QVERIFY(fixture.visible("settingsPanel"));
+        QVERIFY(!fixture.state().value("busy").toBool());
+        reader->sleepReader();
+        // The queued rebuild runs while the reader sleeps, and waits.
+        QCoreApplication::processEvents();
+        QCoreApplication::processEvents();
+        QCOMPARE(ui::textScale(), 1.15);
+        reader->prepareWake();
+        reader->wakeReader();
+        QTRY_COMPARE(ui::textScale(), 1.0);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(!fixture.visible("settingsPanel"));
+        QVERIFY(reader->updatesEnabled());
+        QCOMPARE(fixture.window.readerWindow(), reader.data());
+    }
+
+    // The standalone reader is built as a plain window, so its widgets are styled only once.
+    void readerWindowFlags()
+    {
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        int polishes = 0, parentChanges = 0;
+
+        struct ReaderWatch final : QObject
+        {
+            std::function<void(QObject *, QEvent *)> seen;
+
+            bool eventFilter(QObject *object, QEvent *event) override
+            {
+                seen(object, event);
+                return false;
+            }
+        } watch;
+
+        watch.seen = [&](QObject *object, QEvent *event) {
+            if (object->objectName() != QLatin1String("readerWindow"))
+                return;
+            if (event->type() == QEvent::Polish)
+                ++polishes;
+            else if (event->type() == QEvent::ParentChange)
+                ++parentChanges;
+        };
+        qApp->installEventFilter(&watch);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        qApp->removeEventFilter(&watch);
+        auto *reader = fixture.window.readerWindow();
+        QVERIFY(reader && reader->isWindow());
+        QCOMPARE(reader->windowFlags() & Qt::WindowType_Mask, Qt::WindowFlags(Qt::Window));
+        QVERIFY(!(reader->windowFlags() & Qt::FramelessWindowHint));
+        QCOMPARE(parentChanges, 0);
+        QCOMPARE(polishes, 1);
+    }
+
+    // Cancel and a tap outside the Text size dialog keep the size and the controls.
+    void liveTextSizeCancelled()
+    {
+        if (largeTextVariant())
+            QSKIP("This check starts at 100% interface text.");
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(openTextSizeOption(fixture));
+        QPointer<QWidget> settings = fixture.widget("settingsPanel");
+        const auto saved = storage::readJson(fixture.paths.preferences());
+        for (const bool backdrop : { false, true }) {
+            QVERIFY(fixture.press("settingsThemingTextSize"));
+            QTRY_VERIFY(fixture.visible("uiTextSizeDialog"));
+            QVERIFY(fixture.press("uiTextSizeLarger"));
+            QVERIFY(fixture.press("uiTextSizeLarger"));
+            if (backdrop) {
+                auto *dialog = dynamic_cast<ui::ModalOverlay *>(fixture.widget("uiTextSizeDialog"));
+                QVERIFY(dialog);
+                const auto card = dialog->card()->geometry();
+                QVERIFY(fixture.click(dialog, QPoint(card.center().x(), card.top() / 2)));
+            } else {
+                QVERIFY(fixture.press("uiTextSizeCancel"));
+            }
+            QTRY_VERIFY(!fixture.visible("uiTextSizeDialog"));
+            QTRY_VERIFY(!fixture.state().value("busy").toBool());
+            QCoreApplication::processEvents();
+            QVERIFY(settings && fixture.visible("settingsPanel"));
+            QCOMPARE(ui::textScale(), 1.0);
+            QCOMPARE(textSizeCaption(fixture), strings::localizedPercent(100));
+            QCOMPARE(storage::readJson(fixture.paths.preferences()), saved);
+        }
+    }
+
+    // The Text size rows on the Display tab and in Theming open the same dialog with the same value.
+    void liveTextSizeRows()
+    {
+        if (largeTextVariant())
+            QSKIP("This check starts at 100% interface text.");
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(openTextSizeOption(fixture));
+        QVERIFY(chooseTextSize(fixture, 110));
+        QTRY_COMPARE(ui::textScale(), 1.1);
+        QTRY_VERIFY(fixture.visible("settingsThemingTextSize")
+                    && !fixture.state().value("busy").toBool());
+        QCOMPARE(textSizeCaption(fixture), strings::localizedPercent(110));
+        QVERIFY(fixture.press("settingsDisplay"));
+        QVERIFY(revealSettingsOption(fixture, "settingsTextSize"));
+        QCOMPARE(textSizeCaption(fixture, "settingsTextSize"), strings::localizedPercent(110));
+        for (const char *row : { "settingsTextSize", "settingsThemingTextSize" }) {
+            if (QByteArray(row) == "settingsThemingTextSize")
+                QVERIFY(fixture.press("settingsSystem")
+                        && revealSettingsOption(fixture, "settingsTheming")
+                        && fixture.press("settingsTheming")
+                        && revealSettingsOption(fixture, "settingsThemingTextSize"));
+            QVERIFY(fixture.press(row));
+            QTRY_VERIFY(fixture.visible("uiTextSizeDialog"));
+            QCOMPARE(qobject_cast<QSlider *>(fixture.widget("uiTextSizeSlider"))->value(), 110);
+            QCOMPARE(fixture.window.readerWindow()
+                             ->findChildren<QWidget *>("uiTextSizeDialog")
+                             .size(),
+                     1);
+            QVERIFY(fixture.press("uiTextSizeCancel"));
+            QTRY_VERIFY(!fixture.visible("uiTextSizeDialog"));
+        }
+        // Applied from the Display tab, Settings reopens there with the row.
+        QVERIFY(fixture.press("settingsDisplay"));
+        QVERIFY(chooseTextSize(fixture, 120, "settingsTextSize"));
+        QTRY_COMPARE(ui::textScale(), 1.2);
+        QTRY_VERIFY(fixture.visible("settingsTextSize") && !fixture.state().value("busy").toBool());
+        QCOMPARE(textSizeCaption(fixture, "settingsTextSize"), strings::localizedPercent(120));
+        QCOMPARE(
+                storage::readJson(fixture.paths.preferences()).value("interface_text_size").toInt(),
+                120);
+    }
+
+    // Header and footer text at 125% fits its strip, from a larger system size or a chosen size.
+    void liveTextSizeStripsFit_data()
+    {
+        QTest::addColumn<bool>("chosen");
+        QTest::addColumn<bool>("largest");
+        QTest::newRow("system") << false << false;
+        QTest::newRow("chosen") << true << false;
+        // The largest strip text, with the progress rule and its ticks.
+        QTest::newRow("largest") << true << true;
+    }
+
+    void liveTextSizeStripsFit()
+    {
+        if (largeTextVariant())
+            QSKIP("This check starts at 100% interface text.");
+        QFETCH(bool, chosen);
+        QFETCH(bool, largest);
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        if (largest) {
+            using namespace headerfooter;
+            auto layout = presetLayout(Preset::Default);
+            layout.progressBar = layout.progressTicks = true;
+            layout.headerSize = layout.footerSize = maximumSize;
+            auto preferences = storage::readJson(fixture.paths.preferences());
+            preferences[customKey] = toJson(layout);
+            preferences[presetKey] = presetValue(Preset::Custom);
+            preferences[textKey] = textSettings(layout);
+            QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+        }
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        const int stripText = fixture.state().value("header_text_pixels").toInt();
+        const int topHeight =
+                static_cast<ReadingPage *>(fixture.widget("readingPage"))->topHeight();
+        if (chosen) {
+            QVERIFY(openTextSizeOption(fixture));
+            QVERIFY(chooseTextSize(fixture, 125));
+            QTRY_COMPARE(ui::textScale(), 1.25);
+            QTRY_VERIFY(fixture.visible("settingsPanel")
+                        && !fixture.state().value("busy").toBool());
+            QVERIFY(fixture.press("settingsClose"));
+            QTRY_VERIFY(!fixture.visible("settingsPanel")
+                        && !fixture.state().value("busy").toBool());
+        } else {
+            auto *textSize = fixture.window.findChild<QComboBox *>("desktopTextSizePicker");
+            textSize->setCurrentIndex(textSize->findData(125));
+            QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);
+            QTRY_VERIFY(!fixture.state().value("busy").toBool());
+            QCOMPARE(ui::textScale(), 1.25);
+        }
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        QVERIFY(page);
+        QCOMPARE(page->headerTextPixels(), qRound(stripText * 1.25));
+        // The strips keep their height; only their text grows.
+        QCOMPARE(page->topHeight(), topHeight);
+        if (largest) {
+            QVERIFY(page->chrome.progressBar);
+            QTRY_VERIFY(!page->shownTicks().isEmpty());
+        }
+        QVERIFY(page->headerTextRect().height() > 0 && page->footerTextRect().height() > 0);
+        QVERIFY2(ui::interfaceLineHeight(ui::headerFooterFont(page->headerTextPixels()))
+                         <= page->headerTextRect().height(),
+                 "125% header text is taller than its strip");
+        QVERIFY2(ui::interfaceLineHeight(ui::headerFooterFont(page->footerTextPixels()))
+                         <= page->footerTextRect().height(),
+                 "125% footer text is taller than its strip");
+    }
+
+    void liveTextSizeLegacyOption_data()
+    {
+        QTest::addColumn<int>("platform");
+        QTest::newRow("standard") << 100;
+        QTest::newRow("larger") << 125;
+    }
+
+    // Opening a book replaces the old Slightly larger text option once.
+    void liveTextSizeLegacyOption()
+    {
+        if (largeTextVariant())
+            QSKIP("This check chooses the platform's text size.");
+        QFETCH(int, platform);
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        auto preferences = storage::readJson(fixture.paths.preferences());
+        preferences["slightly_larger_text"] = true;
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+        auto *textSize = fixture.window.findChild<QComboBox *>("desktopTextSizePicker");
+        textSize->setCurrentIndex(textSize->findData(platform));
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        // At the standard size the option gave 115%. A larger platform size
+        // took precedence, so it still applies.
+        QCOMPARE(ui::textScale(), platform == 100 ? 1.15 : 1.25);
+        QTRY_VERIFY(!fixture.window.readerWindow()->pendingStorageSave());
+        const auto saved = storage::readJson(fixture.paths.preferences());
+        QVERIFY(!saved.contains("slightly_larger_text"));
+        QCOMPARE(saved.contains("interface_text_size"), platform == 100);
+        QCOMPARE(slightlyLargerTextSaved(fixture), platform == 100);
+    }
+
+    // The panels over the page are built after the first page is on the
+    // screen, one per turn of the event loop. Each goes where it went when
+    // the window built it.
+    void lazyPanels()
+    {
+        QTemporaryDir logs;
+        QVERIFY(logs.isValid());
+        kobalt::initializeDiagnostics(logs.path());
+        QMutex mutex;
+        QJsonObject shown;
+        QStringList builds;
+        double firstBuild = -1;
+        kobalt::setDiagnosticObserver([&](const QJsonObject &event) {
+            QMutexLocker lock(&mutex);
+            if (event.value("event").toString() == QLatin1String("reader-shown"))
+                shown = event;
+            const auto operation = event.value("operation").toString();
+            if (firstBuild < 0
+                && event.value("event").toString() == QLatin1String("operation-start")
+                && operation == QLatin1String("reader-panels-prepare"))
+                firstBuild = event.value("monotonic_ms").toDouble();
+            if (event.value("event").toString() == QLatin1String("operation-end")
+                && (operation.startsWith("reader-panel-") || operation == "reader-panels-prepare"))
+                builds.append(QString("%1 %2 ms")
+                                      .arg(operation)
+                                      .arg(event.value("elapsed_ms").toDouble(), 0, 'f', 2));
+        });
+        const auto shownEvent = [&] {
+            QMutexLocker lock(&mutex);
+            return shown;
+        };
+        const auto buildStart = [&] {
+            QMutexLocker lock(&mutex);
+            return firstBuild;
+        };
+        {
+            Fixture fixture;
+            QVERIFY(fixture.prepared);
+            // The build paints nothing: on e-ink every paint can cost a refresh.
+            // The paints of the opening come before it. The reading page is
+            // kept apart: its strips can change meanwhile.
+            QRegion painted, pagePainted;
+            QStringList painters;
+            PaintCounter paints([&](QObject *object, const QRegion &region) {
+                auto *reader = fixture.window.readerWindow();
+                auto *widget = qobject_cast<QWidget *>(object);
+                if (!reader || !widget || buildStart() < 0
+                    || (widget != reader && !reader->isAncestorOf(widget)))
+                    return;
+                if (widget->objectName() == QLatin1String("readingPage"))
+                    pagePainted += region;
+                else
+                    painted += region.translated(
+                            widget == reader ? QPoint() : widget->mapTo(reader, QPoint()));
+                painters.append(widget->objectName());
+            });
+            qApp->installEventFilter(&paints);
+            fixture.window.openBook(book);
+            QTRY_VERIFY_WITH_TIMEOUT(!shownEvent().isEmpty(), 30000);
+            QVERIFY(shownEvent().value("panels_built").isDouble());
+            QCOMPARE(shownEvent().value("panels_built").toInt(), 0);
+            // The footer and header may still change with the page count or
+            // the time, and paint for that. The panels do not change them.
+            auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+            QVERIFY(page);
+            const auto header = page->headerImage().cacheKey();
+            const auto footer = page->footerImage().cacheKey();
+            for (const char *name :
+                 { "dictionary", "annotationPopover", "choices", "bookmarkList", "search",
+                   "chapterGraph", "linkPanel", "imageViewer", "textSize", "settingsPanel" })
+                QTRY_VERIFY2_WITH_TIMEOUT(fixture.widget(name), name, 30000);
+            // The reader waits for two quiet seconds after the first page.
+            QVERIFY(buildStart() - shownEvent().value("monotonic_ms").toDouble() >= 1990);
+            QCoreApplication::processEvents();
+            qApp->removeEventFilter(&paints);
+            if (page->headerImage().cacheKey() != header)
+                pagePainted -= QRect(0, 0, page->width(), page->topHeight());
+            if (page->footerImage().cacheKey() != footer)
+                pagePainted -= QRect(0, page->height() - page->bottomHeight(), page->width(),
+                                     page->bottomHeight());
+            painted += pagePainted.translated(page->mapTo(fixture.window.readerWindow(), QPoint()));
+            {
+                QMutexLocker lock(&mutex);
+                qInfo() << "panel builds" << builds;
+            }
+            QVERIFY2(painted.isEmpty(),
+                     qPrintable(QString("%5 painted %1,%2 %3x%4")
+                                        .arg(painted.boundingRect().x())
+                                        .arg(painted.boundingRect().y())
+                                        .arg(painted.boundingRect().width())
+                                        .arg(painted.boundingRect().height())
+                                        .arg(painters.join(','))));
+            auto *reader = fixture.window.readerWindow();
+            const auto children = reader->children();
+            const auto order = [&](const char *name) {
+                return children.indexOf(
+                        reader->findChild<QWidget *>(name, Qt::FindDirectChildrenOnly));
+            };
+            for (const char *name : { "dictionary", "linkPanel", "search", "imageViewer" })
+                QVERIFY2(order(name) >= 0 && order(name) < order("readingMenuControlsTop"), name);
+            QVERIFY(order("chapterGraph") < order("bottomNavigation"));
+            // The tab bar stays directly under Contents, where Navigation keeps it.
+            QCOMPARE(order("bottomNavigation") + 1, order("choices"));
+            QVERIFY(order("choices") < order("pinnedBookmarks"));
+            QVERIFY(order("pinnedBookmarks") < order("bookmarkList"));
+            QVERIFY(order("bookmarkList") < order("busyNotice") || order("busyNotice") < 0);
+            for (const char *name : { "dictionary", "choices", "bookmarkList", "chapterGraph" })
+                QVERIFY2(!fixture.visible(name), name);
+            // The prebuilt Contents opens as usual.
+            QVERIFY(fixture.press("readingPage"));
+            QTRY_VERIFY(fixture.visible("navigationChapters"));
+            QVERIFY(fixture.press("navigationChapters"));
+            QTRY_VERIFY(fixture.visible("chapter1"));
+        }
+        kobalt::setDiagnosticObserver({});
+        kobalt::pauseDiagnostics(true);
+    }
+
+    // A panel that opens before the reader has built it is built as it opens.
+    void lazyPanelsOpenEarly_data()
+    {
+        QTest::addColumn<QString>("panel");
+        for (const char *panel : { "chapters", "bookmarks", "search", "stats", "dictionary" })
+            QTest::newRow(panel) << QString::fromLatin1(panel);
+    }
+
+    void lazyPanelsOpenEarly()
+    {
+        QFETCH(QString, panel);
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        // Input holds the idle build back.
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("navigationChapters"));
+        if (panel == "chapters") {
+            QVERIFY(!fixture.widget("choices"));
+            QVERIFY(fixture.press("navigationChapters"));
+            QTRY_VERIFY(fixture.visible("choices") && fixture.visible("chapter1"));
+            QVERIFY(fixture.press("chapter1"));
+            QTRY_VERIFY(!fixture.visible("choices"));
+        } else if (panel == "bookmarks") {
+            QVERIFY(!fixture.widget("bookmarkList"));
+            QVERIFY(fixture.press("readingMenuBookmarks"));
+            QTRY_VERIFY(fixture.visible("bookmarkList"));
+            QVERIFY(fixture.press("bookmarkListClose"));
+            QTRY_VERIFY(!fixture.visible("bookmarkList"));
+            // The bar goes back to where Contents will be built: directly
+            // under the pins, not above them and the notices.
+            QVERIFY(!fixture.widget("choices"));
+            auto *reader = fixture.window.readerWindow();
+            const auto children = reader->children();
+            const auto order = [&](const char *name) {
+                return children.indexOf(
+                        reader->findChild<QWidget *>(name, Qt::FindDirectChildrenOnly));
+            };
+            QVERIFY(order("bottomNavigation") >= 0);
+            QCOMPARE(order("bottomNavigation") + 1, order("pinnedBookmarks"));
+        } else if (panel == "search") {
+            QVERIFY(!fixture.widget("search"));
+            QVERIFY(fixture.press("readingMenuSearchOpen"));
+            QTRY_VERIFY(fixture.visible("search") && fixture.visible("searchQuery"));
+            qobject_cast<QLineEdit *>(fixture.widget("searchQuery"))->setText("Trevelyan");
+            QVERIFY(fixture.press("searchSubmit"));
+            QVERIFY(fixture.pressSearchResult());
+            QTRY_VERIFY(!fixture.visible("search"));
+        } else if (panel == "stats") {
+            QVERIFY(!fixture.widget("chapterGraph"));
+            QVERIFY(fixture.press("navigationStats"));
+            QTRY_VERIFY(fixture.visible("chapterGraph"));
+            // Placed above the bottom bar, as Stats built with the window is.
+            auto *graph = fixture.widget("chapterGraph");
+            QVERIFY(graph->height() > 0
+                    && graph->geometry().bottom() < fixture.widget("bottomNavigation")->y());
+        } else {
+            openPrologueBody(fixture);
+            auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+            const auto point = fixture.wordPoint();
+            QVERIFY(!fixture.widget("dictionary"));
+            QVERIFY(fixture.selectWord(page, point));
+            QTRY_VERIFY(fixture.visible("dictionary"));
+            QVERIFY(!qobject_cast<QLabel *>(fixture.widget("dictionaryWord"))->text().isEmpty());
+            QVERIFY(fixture.dismissDictionary());
+        }
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    }
+
+    // A new interface text size builds the panels again, later, at the new
+    // size. They open as before.
+    void lazyPanelsAfterTextSize()
+    {
+        if (largeTextVariant())
+            QSKIP("This check starts at 100% interface text.");
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        fixture.window.readerWindow()->preparePanelsNow();
+        QPointer<QWidget> oldChoices = fixture.widget("choices"),
+                          oldBookmarks = fixture.widget("bookmarkList"),
+                          oldDictionary = fixture.widget("dictionary");
+        QVERIFY(oldChoices && oldBookmarks && oldDictionary);
+        QVERIFY(openTextSizeOption(fixture));
+        QVERIFY(chooseTextSize(fixture, 115));
+        QTRY_COMPARE(ui::textScale(), 1.15);
+        QVERIFY(!oldChoices && !oldBookmarks && !oldDictionary);
+        QTRY_VERIFY(fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+        // Built again once the reader is idle.
+        for (const char *name : { "dictionary", "choices", "bookmarkList", "search" })
+            QTRY_VERIFY2_WITH_TIMEOUT(fixture.widget(name), name, 30000);
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("navigationChapters"));
+        QVERIFY(fixture.press("navigationChapters"));
+        QTRY_VERIFY(fixture.visible("chapter1"));
+        QVERIFY(fixture.press("chapter1"));
+        QTRY_VERIFY(!fixture.visible("choices") && !fixture.state().value("busy").toBool());
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("readingMenuBookmarks"));
+        QVERIFY(fixture.press("readingMenuBookmarks"));
+        QTRY_VERIFY(fixture.visible("bookmarkList"));
+        QVERIFY(fixture.press("bookmarkListClose"));
+        QTRY_VERIFY(!fixture.visible("bookmarkList"));
+    }
+
+    // The rebuilt controls show the state that only the old ones held: the
+    // radios, annotation mode, pinned bookmarks and the Navigate bookmark
+    // marks. Back to results goes, as the search results went with the old
+    // search panel.
+    void liveTextSizeReplayedState()
+    {
+        if (largeTextVariant())
+            QSKIP("This check starts at 100% interface text.");
+        std::function<bool(bool)> setBluetooth;
+        Fixture fixture(false, false, false, true, false, false, [&](ReaderHostServices &services) {
+            services.development.simulateRadios(SimulatedRadios::Kobo4);
+            setBluetooth = services.setBluetooth;
+        });
+        QVERIFY(fixture.prepared);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QPointer<ReaderWindow> reader = fixture.window.readerWindow();
+        const auto wifi = [&] {
+            return dynamic_cast<ui::WifiIndicator *>(fixture.widget("menuWifi"));
+        };
+        const auto bluetooth = [&] {
+            return dynamic_cast<ui::BluetoothIndicator *>(fixture.widget("menuBluetooth"));
+        };
+        QVERIFY(setBluetooth && setBluetooth(true));
+        QTRY_VERIFY(wifi() && wifi()->active() && bluetooth() && bluetooth()->active());
+        const auto openMenu = [&] {
+            if (!fixture.visible("readingMenuSettings") && !fixture.press("readingPage"))
+                return false;
+            return QTest::qWaitFor([&] { return fixture.visible("readingMenuSettings"); });
+        };
+        // A pinned bookmark on this page.
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
+        QTRY_COMPARE(fixture.stored("bookmarks.json", "bookmarks").size(), 1);
+        QVERIFY(openMenu());
+        QVERIFY(fixture.press("readingMenuBookmarks"));
+        QVERIFY(fixture.bookmarkAction("bookmarkPin"));
+        QTRY_VERIFY(fixture.visible("pinEditor"));
+        auto *pinName = qobject_cast<QLineEdit *>(fixture.widget("pinName"));
+        QVERIFY(pinName);
+        pinName->setText("Map");
+        QVERIFY(fixture.press("pinSave"));
+        QTRY_VERIFY(!fixture.visible("pinEditor"));
+        QVERIFY(fixture.press("bookmarkListClose"));
+        QTRY_VERIFY(fixture.visible("pinnedBookmark0"));
+        const auto bookmarkPages = fixture.state().value("bookmark_pages").toArray();
+        QCOMPARE(bookmarkPages.size(), 1);
+        // A search jump offers Back to results.
+        QVERIFY(openMenu());
+        QVERIFY(fixture.press("readingMenuSearchOpen"));
+        QTRY_VERIFY(fixture.visible("searchQuery"));
+        auto *query = reader->findChild<QLineEdit *>("searchQuery");
+        QVERIFY(query);
+        query->setText("Trevelyan");
+        QVERIFY(fixture.press("searchSubmit"));
+        QVERIFY(fixture.pressSearchResult());
+        QTRY_VERIFY(!fixture.visible("search") && !fixture.state().value("busy").toBool());
+        QVERIFY(openMenu());
+        QTRY_VERIFY(fixture.visible("scrubberReturn"));
+        QCOMPARE(fixture.widget("scrubberReturn")->property("text").toString(),
+                 strings::get("search_panel.back_to_results"));
+        // Annotation mode, then Settings.
+        QVERIFY(fixture.press("readingMenuAnnotate"));
+        QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
+        QVERIFY(openMenu());
+        QVERIFY(qobject_cast<QAbstractButton *>(fixture.widget("readingMenuAnnotate"))
+                        ->isChecked());
+        QVERIFY(openTextSizeOption(fixture));
+        QPointer<QWidget> oldWifi = wifi(), oldBluetooth = bluetooth(),
+                          oldPin = fixture.widget("pinnedBookmark0"),
+                          oldAnnotate = fixture.widget("readingMenuAnnotate"),
+                          oldScrubber = fixture.widget("pageScrubber");
+        QVERIFY(chooseTextSize(fixture, 115));
+        QTRY_COMPARE(ui::textScale(), 1.15);
+        QVERIFY(!oldWifi && !oldBluetooth && !oldPin && !oldAnnotate && !oldScrubber);
+        QTRY_VERIFY(fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+        QVERIFY(wifi() && wifi()->active());
+        QVERIFY(bluetooth() && bluetooth()->active());
+        auto *scrubber = dynamic_cast<ui::PageScrubber *>(fixture.widget("pageScrubber"));
+        QVERIFY(scrubber);
+        QCOMPARE(scrubber->markedPages(), QVector<int>{ bookmarkPages.first().toInt() });
+        QVERIFY(openMenu());
+        auto *annotate = qobject_cast<QAbstractButton *>(fixture.widget("readingMenuAnnotate"));
+        QVERIFY(annotate && annotate->isEnabled() && annotate->isChecked());
+        // The pins show outside annotation mode.
+        QVERIFY(fixture.press("readingMenuAnnotate"));
+        QTRY_VERIFY(!annotate->isChecked());
+        QVERIFY(openMenu());
+        QTRY_VERIFY(fixture.visible("pinnedBookmark0"));
+        QVERIFY(!fixture.visible("scrubberReturn"));
+        QVERIFY(!fixture.visible("navigationLinkReturn"));
+        QVERIFY(!fixture.visible("linkReturn"));
+        QCOMPARE(fixture.window.readerWindow(), reader.data());
+        QCOMPARE(opened.count(), 1);
     }
 
     // The status bar sizes the device. Automatic fits it to the window; a
@@ -23082,7 +24216,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.prepared);
         fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(1);
         auto *textSize = fixture.window.findChild<QComboBox *>("desktopTextSizePicker");
-        textSize->setCurrentIndex(textSize->findData(150));
+        textSize->setCurrentIndex(textSize->findData(125));
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
         fixture.window.openBook(book);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
@@ -23092,8 +24226,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(fixture.press("readingPage"));
         QTRY_VERIFY(fixture.visible("bottomNavigation"));
         // The desktop picker sets the same scales as Kobo and Android.
-        QCOMPARE(ui::textScale(), 1.5);
-        QCOMPARE(ui::metrics::chrome::tabIcon, qRound(ui::px(48) * 1.2));
+        QCOMPARE(ui::textScale(), 1.25);
+        QCOMPARE(ui::metrics::chrome::tabIcon, qRound(ui::px(48) * 1.1));
         const auto output = qEnvironmentVariable("KOBALT_TEST_CAPTURE_DIR");
         const auto save = [&](const QString &name) {
             QCoreApplication::processEvents();
@@ -23106,18 +24240,18 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(fixture.window.grab().save(output + "/large-window.png"));
         }
         QVERIFY(save("menu"));
-        // The tabs keep their size, so their larger labels give way to icons.
+        // The tabs keep their size, and at 125% their labels still fit.
         for (const char *name : { "navigationChapters", "navigationSeek", "navigationText",
                                   "navigationLayout", "navigationLight", "navigationStats" })
-            QVERIFY2(fixture.widget(name)->property("labels_hidden").toBool(), name);
+            QVERIFY2(!fixture.widget(name)->property("labels_hidden").toBool(), name);
         QVERIFY(fixture.widget("readingMenuReturn")->width() > int(ui::metrics::chrome::cellWidth));
         // The status line grows with its text.
         auto *clock = qobject_cast<QLabel *>(fixture.widget("menuClock"));
         QVERIFY(clock);
-        QCOMPARE(clock->height(), qRound(ui::px(40) * 1.5));
+        QCOMPARE(clock->height(), qRound(ui::px(40) * 1.25));
         QVERIFY(ui::interfaceTextWidth(clock->text(), clock->font())
                 <= clock->contentsRect().width());
-        QCOMPARE(clock->font().pixelSize(), qRound(ui::px(30) * 1.5));
+        QCOMPARE(clock->font().pixelSize(), qRound(ui::px(30) * 1.25));
         QVERIFY(fixture.press("navigationText"));
         QTRY_VERIFY(fixture.visible("appearanceFont"));
         QVERIFY(fixture.visible("textSize"));
@@ -23138,15 +24272,20 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(fixture.widget("settingsTitle")->contentsMargins().left(),
                  int(ui::metrics::chrome::inset));
         // A larger option title moves its description down instead of covering it.
-        auto *option = dynamic_cast<ui::DescribedOption *>(fixture.widget("settingsDarkMode"));
+        auto *option =
+                dynamic_cast<ui::DescribedOption *>(fixture.widget("settingsPageAnimations"));
         QVERIFY(option);
         QFont label = option->font();
         label.setPixelSize(option->presentation().labelPixels);
         QVERIFY(option->height()
                 >= ui::interfaceLineHeight(label) + int(ui::metrics::settings::descriptionBottom));
         QVERIFY(save("settings"));
-        QVERIFY(fixture.press("settingsOptionsNext"));
-        QVERIFY(save("settings-2"));
+        // At this size the Display tab can fit on one page.
+        if (fixture.visible("settingsOptionsNext")
+            && fixture.widget("settingsOptionsNext")->isEnabled()) {
+            QVERIFY(fixture.press("settingsOptionsNext"));
+            QVERIFY(save("settings-2"));
+        }
     }
 
     // A caption that does not fit beside the toolbar actions leaves Exit with
@@ -23160,7 +24299,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.prepared);
         fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(1);
         auto *textSize = fixture.window.findChild<QComboBox *>("desktopTextSizePicker");
-        textSize->setCurrentIndex(textSize->findData(150));
+        textSize->setCurrentIndex(textSize->findData(125));
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
         fixture.window.openBook(book);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
@@ -23203,8 +24342,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.press("readingMenuReturn"));
         QTRY_VERIFY(!fixture.window.readerWindow());
         QTRY_VERIFY(start->libraryShown());
-        QCOMPARE(ui::textScale(), 1.5);
-        QCOMPARE(queryPixels(), qRound(ui::px(36) * 1.5));
+        QCOMPARE(ui::textScale(), 1.25);
+        QCOMPARE(queryPixels(), qRound(ui::px(36) * 1.25));
         // A failed opening shows its error in the Library at the same size.
         const auto broken = fixture.directory.path() + "/broken.epub";
         QFile file(broken);
@@ -23215,8 +24354,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                          [&failedScale] { failedScale = ui::textScale(); });
         fixture.window.openBook(broken);
         QTRY_VERIFY(failedScale > 0);
-        QCOMPARE(failedScale, 1.5);
-        QCOMPARE(queryPixels(), qRound(ui::px(36) * 1.5));
+        QCOMPARE(failedScale, 1.25);
+        QCOMPARE(queryPixels(), qRound(ui::px(36) * 1.25));
         // Without an open book, the picker restyles the Library at once.
         textSize->setCurrentIndex(textSize->findData(100));
         QCOMPARE(ui::textScale(), 1.0);
@@ -23609,6 +24748,395 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY2(failures.isEmpty(), "Views differ from freshly built ones");
     }
 
+    // At six-inch and standard text, the whole Display tab fits on one page.
+    void settingsDisplayOnePage()
+    {
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        selectPreview(fixture, 1);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QCOMPARE(ui::textScale(), 1.0);
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QTRY_VERIFY(fixture.visible("settingsModes"));
+        QVERIFY(!fixture.visible("settingsOptionsNext")
+                || !fixture.widget("settingsOptionsNext")->isEnabled());
+        auto *clip = fixture.widget("settingsPageClip");
+        auto *animations = fixture.widget("settingsPageAnimations");
+        QVERIFY(clip && animations && animations->isVisible());
+        // The content is no taller than the page, so it needs no pager.
+        QCOMPARE(fixture.widget("settingsPages")->height(), clip->height());
+        QVERIFY(clip->rect().contains(
+                QRect(animations->mapTo(clip, QPoint()), animations->size())));
+    }
+
+    void settingsModesRow_data()
+    {
+        QTest::addColumn<int>("preset");
+        QTest::addColumn<int>("textSize");
+        QTest::newRow("six-inch") << 1 << 100;
+        QTest::newRow("phone") << 3 << 100;
+        QTest::newRow("large") << 1 << 125;
+    }
+
+    // The three modes share a row of even cells. A tap anywhere in a cell
+    // toggles its mode, which fills its icon and shows the tick badge.
+    void settingsModesRow()
+    {
+        QFETCH(int, preset);
+        QFETCH(int, textSize);
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        selectPreview(fixture, preset);
+        auto *picker = fixture.window.findChild<QComboBox *>("desktopTextSizePicker");
+        picker->setCurrentIndex(picker->findData(textSize));
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QCOMPARE(qRound(ui::textScale() * 100), textSize);
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QTRY_VERIFY(fixture.visible("settingsDisplay") || fixture.visible("settingsModes"));
+        if (!fixture.visible("settingsModes"))
+            QVERIFY(fixture.press("settingsDisplay"));
+        QTRY_VERIFY(fixture.visible("settingsModes"));
+
+        const struct
+        {
+            const char *name;
+            ui::ControlIcon icon, filled;
+        } modes[] = { { "settingsZenMode", ui::ControlIcon::Lotus, ui::ControlIcon::LotusFill },
+                      { "settingsDarkMode", ui::ControlIcon::Moon, ui::ControlIcon::MoonFill },
+                      { "settingsBionicReading", ui::ControlIcon::BoldSquare,
+                        ui::ControlIcon::BoldSquareFill } };
+
+        auto *row = fixture.widget("settingsModes");
+        QStringList wrapped;
+        for (const auto &mode : modes) {
+            auto *cell = dynamic_cast<reader::ModeCell *>(fixture.widget(mode.name));
+            QVERIFY2(cell, mode.name);
+            QCOMPARE(cell->parentWidget(), row);
+            QCOMPARE(cell->height(), row->height() - int(ui::metrics::control::border));
+            // The subtitle fits on one line, or the row keeps every cell even.
+            QFont subtitle = cell->font();
+            subtitle.setPixelSize(ui::metrics::chrome::descriptionText);
+            if (ui::interfaceTextWidth(cell->accessibleDescription(), subtitle)
+                > cell->width() - 2 * int(ui::metrics::settings::descriptionPadding))
+                wrapped << mode.name;
+            QVERIFY(!cell->isChecked());
+            QCOMPARE(cell->shownIcon(), mode.icon);
+            QVERIFY(!cell->badgeShown());
+            // A tap away from the icon and the name toggles the mode too.
+            QVERIFY(fixture.click(cell, QPoint(ui::px(8), cell->height() - ui::px(8))));
+            QTRY_VERIFY(cell->isChecked());
+            QCOMPARE(cell->shownIcon(), mode.filled);
+            QVERIFY(cell->badgeShown());
+            QTRY_VERIFY(!fixture.state().value("busy").toBool());
+            QVERIFY(fixture.click(cell));
+            QTRY_VERIFY(!cell->isChecked());
+            QCOMPARE(cell->shownIcon(), mode.icon);
+            QVERIFY(!cell->badgeShown());
+            QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        }
+        if (!wrapped.isEmpty())
+            qInfo("Subtitles on two lines: %s", qPrintable(wrapped.join(", ")));
+        // Bold Mode's name keeps its plain text for screen readers.
+        QCOMPARE(static_cast<QCheckBox *>(fixture.widget("settingsBionicReading"))->text(),
+                 strings::get("reader.bold_reading"));
+        QCOMPARE(static_cast<QLabel *>(fixture.widget("settingsDisplayDarkMark"))->text(),
+                 strings::get("settings.dark_mode").toUpper());
+    }
+
+    // A mode's cell shows its new state in a frame of its own, before the
+    // mode applies. Bold Mode then changes only the book behind Settings, so
+    // nothing else on the screen paints.
+    void settingsModesFeedback()
+    {
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        selectPreview(fixture, 1);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QTRY_VERIFY(fixture.visible("settingsModes"));
+        auto *reader = fixture.window.readerWindow();
+        auto *bold = qobject_cast<QCheckBox *>(fixture.widget("settingsBionicReading"));
+        auto *dark = qobject_cast<QCheckBox *>(fixture.widget("settingsDarkMode"));
+        QVERIFY(bold && dark);
+        QRegion painted;
+        QStringList painters;
+        // Whether the Dark Mode cell first painted its tick in the light theme.
+        int darkTickPaints = 0;
+        bool darkTickBeforeTheme = false;
+        PaintCounter paints([&](QObject *object, const QRegion &region) {
+            auto *widget = qobject_cast<QWidget *>(object);
+            if (!widget || (widget != reader && !reader->isAncestorOf(widget)))
+                return;
+            painted += region.translated(widget == reader ? QPoint()
+                                                          : widget->mapTo(reader, QPoint()));
+            painters.append(widget->objectName());
+            if (widget == dark && dark->isChecked() && darkTickPaints++ == 0)
+                darkTickBeforeTheme = !ui::darkTheme(dark);
+        });
+        qApp->installEventFilter(&paints);
+        // As in settingsTextSizeDialog: the desktop canvas repaints the whole
+        // proxied window once after its first press, a little later.
+        const auto settled = [&] {
+            for (int i = 0; i < 40; ++i) {
+                painted = QRegion();
+                QTest::qWait(50);
+                if (painted.isEmpty())
+                    return true;
+            }
+            return false;
+        };
+        QVERIFY(settled());
+        painters.clear();
+        QVERIFY(fixture.click(bold));
+        QTRY_COMPARE(
+                storage::readJson(fixture.paths.preferences()).value("bold_reading").toString(),
+                QString("bold"));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        const QRegion pending = painted;
+        QVERIFY(settled());
+        painted += pending;
+        // The canvas repaints a few pixels around each change.
+        const int margin = qMax(4, int(ui::px(4)));
+        const QRect cell = QRect(bold->mapTo(reader, QPoint()), bold->size())
+                                   .adjusted(-margin, -margin, margin, margin);
+        QVERIFY(!painted.isEmpty());
+        QVERIFY2((painted - cell).isEmpty(), qPrintable(painters.join(", ")));
+        // Dark Mode paints its tick before the screen inverts.
+        QVERIFY(fixture.click(dark));
+        QTRY_VERIFY(ui::darkTheme(dark));
+        QVERIFY(darkTickPaints > 0);
+        QVERIFY(darkTickBeforeTheme);
+        qApp->removeEventFilter(&paints);
+    }
+
+    // Zen Mode switches between two layouts of Settings. Both stay built, so
+    // a switch shows the other one instead of building it again.
+    void settingsZenLayoutsKept()
+    {
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        const auto openSettings = [&fixture] {
+            if (!fixture.visible("readingMenuSettings"))
+                QVERIFY(fixture.press("readingPage"));
+            QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+            QVERIFY(fixture.press("readingMenuSettings"));
+            QTRY_VERIFY(fixture.visible("settingsPanel"));
+        };
+        const auto closeSettings = [&fixture] {
+            QVERIFY(fixture.press("settingsClose"));
+            QTRY_VERIFY(!fixture.visible("settingsPanel"));
+            QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        };
+        // The idle build makes both layouts before either is needed.
+        QTRY_VERIFY_WITH_TIMEOUT(
+                fixture.widget("settingsModes") && fixture.widget("settingsZenSettings"), 20000);
+        QPointer<QWidget> modes = fixture.widget("settingsModes");
+        QPointer<QWidget> zenPage = fixture.widget("settingsZenSettings");
+        openSettings();
+        QTRY_VERIFY(fixture.visible("settingsModes"));
+        QCOMPARE(fixture.widget("settingsModes"), modes.data());
+        QVERIFY(fixture.press("settingsZenMode"));
+        closeSettings();
+        QTRY_VERIFY(storage::readJson(fixture.paths.preferences()).value("zen_mode").toBool());
+        openSettings();
+        QTRY_VERIFY(fixture.visible("settingsZenSettings"));
+        QCOMPARE(fixture.widget("settingsZenSettings"), zenPage.data());
+        auto *leave = qobject_cast<QPushButton *>(fixture.widget("settingsZenLeave"));
+        QVERIFY(leave);
+        leave->setProperty("reader_hold_step_ms", 10);
+        QTest::mousePress(leave, Qt::LeftButton);
+        QTRY_VERIFY(fixture.visible("settingsModes"));
+        QTest::mouseRelease(leave, Qt::LeftButton);
+        QVERIFY(modes && zenPage);
+        QCOMPARE(fixture.widget("settingsModes"), modes.data());
+        QCOMPARE(fixture.widget("settingsZenSettings"), zenPage.data());
+        closeSettings();
+    }
+
+    void settingsTextSizeDialog_data()
+    {
+        QTest::addColumn<bool>("dark");
+        QTest::addColumn<int>("preset");
+        QTest::newRow("light") << false << 1;
+        QTest::newRow("dark") << true << 1;
+        QTest::newRow("phone") << false << 3;
+    }
+
+    // Checks the Text size modal's steps, greyed ends, Apply, cancelling and fixed preview height.
+    void settingsTextSizeDialog()
+    {
+        QFETCH(bool, dark);
+        QFETCH(int, preset);
+        Fixture fixture(dark);
+        QVERIFY(fixture.prepared);
+        selectPreview(fixture, preset);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QTRY_COMPARE(fixture.window.readerWindow()->size(), screenshotSize(preset));
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QTRY_VERIFY(fixture.visible("settingsPanel"));
+        auto *dialog = new reader::TextSizeDialog(fixture.widget("settingsPanel")->parentWidget());
+        QList<int> applied;
+        int cancelled = 0;
+        dialog->applied = [&](int percent) { applied.append(percent); };
+        dialog->cancelled = [&] { ++cancelled; };
+        dialog->open(100, 100, reader::TextSizeDialog::DefaultNote::None);
+        QTRY_VERIFY(fixture.visible("uiTextSizeDialog"));
+        auto *slider = static_cast<QSlider *>(fixture.widget("uiTextSizeSlider"));
+        auto *value = static_cast<QLabel *>(fixture.widget("uiTextSizeValue"));
+        auto *smaller = fixture.widget("uiTextSizeSmaller");
+        auto *larger = fixture.widget("uiTextSizeLarger");
+        auto *apply = fixture.widget("uiTextSizeApply");
+        auto *preview = fixture.widget("uiTextSizePreview");
+        QVERIFY(slider && value && smaller && larger && apply && preview);
+        QVERIFY(!fixture.visible("uiTextSizeNote"));
+        QCOMPARE(slider->value(), 100);
+        QCOMPARE(value->text(), strings::localizedPercent(100));
+        QVERIFY(!smaller->isEnabled());
+        QVERIFY(larger->isEnabled());
+        QVERIFY(!apply->isEnabled());
+        const int cardHeight = dialog->card()->height(), previewHeight = preview->height();
+        const auto smallest = preview->grab().toImage();
+        {
+            // One step repaints only what it changed: the readout, the
+            // slider, the preview and the buttons it enabled or pressed.
+            // On the desktop the first press repaints the whole proxied
+            // window once, soon after, so a step and its way back come first
+            // and the paints settle.
+            QVERIFY(fixture.press("uiTextSizeLarger"));
+            QVERIFY(fixture.press("uiTextSizeSmaller"));
+            auto *reader = fixture.window.readerWindow();
+            QRegion painted;
+            QStringList painters;
+            PaintCounter paints([&](QObject *object, const QRegion &region) {
+                auto *widget = qobject_cast<QWidget *>(object);
+                if (!widget || (widget != reader && !reader->isAncestorOf(widget)))
+                    return;
+                painted += region.translated(widget == reader ? QPoint()
+                                                              : widget->mapTo(reader, QPoint()));
+                painters.append(widget->objectName());
+            });
+            qApp->installEventFilter(&paints);
+            const auto settled = [&] {
+                for (int i = 0; i < 40; ++i) {
+                    painted = QRegion();
+                    QTest::qWait(50);
+                    if (painted.isEmpty())
+                        return true;
+                }
+                return false;
+            };
+            QVERIFY(settled());
+            painters.clear();
+            QVERIFY(fixture.press("uiTextSizeLarger"));
+            QCOMPARE(slider->value(), 105);
+            QTRY_VERIFY(!painted.isEmpty());
+            QCoreApplication::processEvents();
+            qApp->removeEventFilter(&paints);
+            // The canvas repaints a few pixels around each change.
+            const int margin = qMax(4, int(ui::px(4)));
+            QRegion changed;
+            for (auto *widget : { static_cast<QWidget *>(value), static_cast<QWidget *>(slider),
+                                  preview, smaller, larger, apply })
+                changed += QRect(widget->mapTo(reader, QPoint()), widget->size())
+                                   .adjusted(-margin, -margin, margin, margin);
+            QVERIFY2((painted - changed).isEmpty(), qPrintable(painters.join(", ")));
+            QVERIFY(fixture.press("uiTextSizeSmaller"));
+            QCOMPARE(slider->value(), 100);
+        }
+        for (int percent = 105; percent <= 125; percent += 5) {
+            QVERIFY(fixture.press("uiTextSizeLarger"));
+            QCOMPARE(slider->value(), percent);
+            QCOMPARE(value->text(), strings::localizedPercent(percent));
+            QVERIFY(smaller->isEnabled());
+            QVERIFY(apply->isEnabled());
+            QCOMPARE(dialog->card()->height(), cardHeight);
+            QCOMPARE(preview->height(), previewHeight);
+        }
+        QVERIFY(!larger->isEnabled());
+        QVERIFY(!fixture.press("uiTextSizeLarger"));
+        QCOMPARE(slider->value(), 125);
+        QVERIFY(preview->grab().toImage() != smallest);
+        // Back at the size passed in, Apply has nothing to apply.
+        for (int percent = 120; percent >= 100; percent -= 5) {
+            QVERIFY(fixture.press("uiTextSizeSmaller"));
+            QCOMPARE(slider->value(), percent);
+        }
+        QVERIFY(!smaller->isEnabled());
+        QVERIFY(!apply->isEnabled());
+        QCOMPARE(preview->grab().toImage(), smallest);
+
+        for (int i = 0; i < 4; ++i)
+            QVERIFY(fixture.press("uiTextSizeLarger"));
+        QVERIFY(fixture.press("uiTextSizeApply"));
+        QTRY_VERIFY(!fixture.visible("uiTextSizeDialog"));
+        QCOMPARE(applied, QList<int>{ 120 });
+        QCOMPARE(cancelled, 0);
+
+        // A tap on the backdrop cancels a changed size.
+        dialog->open(120, 100, reader::TextSizeDialog::DefaultNote::None);
+        QTRY_VERIFY(fixture.visible("uiTextSizeDialog"));
+        QCOMPARE(slider->value(), 120);
+        QVERIFY(!apply->isEnabled());
+        QVERIFY(fixture.press("uiTextSizeSmaller"));
+        QVERIFY(apply->isEnabled());
+        const auto card = dialog->card()->geometry();
+        QVERIFY(card.top() > ui::px(40));
+        QVERIFY(fixture.click(dialog, QPoint(card.center().x(), card.top() / 2)));
+        QTRY_VERIFY(!fixture.visible("uiTextSizeDialog"));
+        QCOMPARE(cancelled, 1);
+        QCOMPARE(applied, QList<int>{ 120 });
+
+        // With Large Print, the note shows and the card grows by its line only.
+        dialog->open(125, 125, reader::TextSizeDialog::DefaultNote::LargePrint);
+        QTRY_VERIFY(fixture.visible("uiTextSizeNote"));
+        auto *note = static_cast<QLabel *>(fixture.widget("uiTextSizeNote"));
+        QCOMPARE(
+                note->text(),
+                strings::get("settings.text_size_large_print").arg(strings::localizedPercent(125)));
+        QCOMPARE(slider->value(), 125);
+        QVERIFY(!larger->isEnabled());
+        QVERIFY(!apply->isEnabled());
+        QVERIFY(dialog->card()->height() > cardHeight);
+        QCOMPARE(preview->height(), previewHeight);
+        QVERIFY(fixture.press("uiTextSizeCancel"));
+        QTRY_VERIFY(!fixture.visible("uiTextSizeDialog"));
+        QCOMPARE(cancelled, 2);
+        QCOMPARE(applied, QList<int>{ 120 });
+        // A larger system text size has its own line.
+        dialog->open(125, 125, reader::TextSizeDialog::DefaultNote::SystemTextSize);
+        QTRY_VERIFY(fixture.visible("uiTextSizeNote"));
+        QCOMPARE(note->text(),
+                 strings::get("settings.text_size_system").arg(strings::localizedPercent(125)));
+        QVERIFY(fixture.press("uiTextSizeCancel"));
+        QTRY_VERIFY(!fixture.visible("uiTextSizeDialog"));
+        QCOMPARE(cancelled, 3);
+        delete dialog;
+    }
+
     void settingsSectionCaptions_data()
     {
         QTest::addColumn<bool>("dark");
@@ -23726,8 +25254,8 @@ void checkPageAnimationCompatibility(int preset, bool dark)
         QTRY_VERIFY(fixture.visible("settingsPageAnimations"));
         auto *option =
                 dynamic_cast<ui::DescribedOption *>(fixture.widget("settingsPageAnimations"));
-        auto *darkOption = dynamic_cast<ui::DescribedOption *>(fixture.widget("settingsDarkMode"));
-        QVERIFY(option && darkOption);
+        auto *modeCell = fixture.widget("settingsDarkMode");
+        QVERIFY(option && modeCell);
         QTRY_VERIFY(fixture.reveal(option));
         QCOMPARE(option->isEnabled(), pageAnimationsAvailable(support));
         QCOMPARE(option->accessibleDescription(),
@@ -23740,12 +25268,12 @@ void checkPageAnimationCompatibility(int preset, bool dark)
         QVERIFY(accessible);
         QCOMPARE(accessible->text(QAccessible::Name),
                  strings::get("reader.enable_page_animations"));
-        QCOMPARE(option->font(), darkOption->font());
-        QCOMPARE(option->presentation().labelPixels, darkOption->presentation().labelPixels);
+        // The same type and inset as the other Settings rows.
+        QCOMPARE(option->font(), modeCell->font());
+        QCOMPARE(option->presentation().labelPixels, int(ui::metrics::chrome::labelText));
         QCOMPARE(option->presentation().descriptionPixels,
-                 darkOption->presentation().descriptionPixels);
-        QCOMPARE(option->presentation().horizontalInset,
-                 darkOption->presentation().horizontalInset);
+                 int(ui::metrics::chrome::descriptionText));
+        QCOMPARE(option->presentation().horizontalInset, int(ui::metrics::chrome::inset));
         QVERIFY(option->height() >= option->heightForWidth(option->width()));
         QVERIFY(!option->isChecked());
         const auto state = support == PageAnimationSupport::Supported ? "supported"
@@ -25660,8 +27188,13 @@ private slots:
         QVERIFY(capture(fixture, name + "-dictionary-font-sizes"));
         QTest::keyClick(fixture.widget("settingsDictionaryFontSizePopup"), Qt::Key_Escape);
         QTRY_VERIFY(!fixture.visible("settingsDictionaryFontSizePopup"));
-        QVERIFY(revealSettingsOption(fixture, "settingsSlightlyLargerText"));
-        QVERIFY(capture(fixture, name + "-slightly-larger-text"));
+        QVERIFY(revealSettingsOption(fixture, "settingsThemingTextSize"));
+        QVERIFY(capture(fixture, name + "-text-size-row"));
+        QVERIFY(fixture.press("settingsThemingTextSize"));
+        QTRY_VERIFY(fixture.visible("uiTextSizeDialog"));
+        QVERIFY(capture(fixture, name + "-text-size-dialog"));
+        QVERIFY(fixture.press("uiTextSizeCancel"));
+        QTRY_VERIFY(!fixture.visible("uiTextSizeDialog"));
         QVERIFY(revealSettingsOption(fixture, "settingsSofterDividers"));
         QVERIFY(fixture.press("settingsSofterDividers"));
         QVERIFY(fixture.press("settingsClose"));
@@ -26068,6 +27601,8 @@ private slots:
         QTRY_COMPARE(opened.count(), 1);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         openPrologueBody(fixture);
+        // The scene drives the panel directly, before any lookup would build it.
+        fixture.window.readerWindow()->preparePanelsNow();
         auto *panel = dynamic_cast<DictionaryPanel *>(fixture.widget("dictionary"));
         auto *definition = dynamic_cast<ui::PagedText *>(fixture.widget("dictionaryDefinition"));
         auto *headword = qobject_cast<QLabel *>(fixture.widget("dictionaryWord"));

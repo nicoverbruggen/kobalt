@@ -1339,7 +1339,7 @@ void Navigation::update(QSize size, const NavigationState &state)
             && state.visible
             && (state.active < 0 || state.active == int(NavigationDestination::Seek))
             && !state.chaptersOpen && !settingsOpen && !state.appearance->isVisible()
-            && !state.stats->isVisible() && !state.light->isVisible();
+            && !(state.stats && state.stats->isVisible()) && !state.light->isVisible();
     const bool statsOpen = state.active == int(NavigationDestination::Stats);
     bar->setReturnLabel(!scrubber || statsOpen ? state.returnLabel : QString(), state.returnNote,
                         statsOpen && size.width() > size.height());
@@ -1408,7 +1408,7 @@ void Navigation::update(QSize size, const NavigationState &state)
     bar->setLabelsHidden(state.hideTabLabels);
     if (state.appearance->isVisible())
         state.appearance->setGeometry(panelBounds(size, state.appearance->height()));
-    if (state.stats->isVisible()) {
+    if (state.stats && state.stats->isVisible()) {
         state.stats->setAvailableHeight(bar->y() - toolbarHeight());
         state.stats->setGeometry(0, bar->y() - state.stats->height(), size.width(),
                                  state.stats->height());
@@ -1425,14 +1425,15 @@ void Navigation::update(QSize size, const NavigationState &state)
     if (settingsOpen)
         top = state.settings->geometry().bottom() + 1;
     for (auto *panel : { state.appearance, static_cast<QWidget *>(state.stats), state.light })
-        if (panel->isVisible())
+        if (panel && panel->isVisible())
             bottom = qMin(bottom, panel->y());
     const bool attachedScrubber = scrubberShown && state.scrubberVisible;
     bar->setPanelOpen(bottom < bar->y() || attachedScrubber);
     // Zen mode's groups draw their own rules. Under Chapters and Bookmarks the
     // paper below the view draws the heavy rule above the attached tabs. Each
-    // rule gets its final state once: showing and hiding it again repaints it.
-    if (!state.chaptersOpen && !state.zen) {
+    // rule gets its final state once: showing and hiding it again repaints it,
+    // also under Settings, which covers both rules.
+    if (!state.chaptersOpen && !state.zen && !settingsOpen) {
         upperEdge->setGeometry(0, top - ui::px(2), size.width(), ui::px(2));
         upperEdge->show();
         lowerEdge->setGeometry(0, bottom, size.width(),
@@ -1446,7 +1447,8 @@ void Navigation::update(QSize size, const NavigationState &state)
     // Keep the bar below the font picker even while the picker is hidden.
     // Opening or closing it then leaves the header rule's order unchanged.
     if (!state.chaptersOpen) {
-        bar->stackUnder(state.chapters);
+        if (state.chapters)
+            bar->stackUnder(state.chapters);
     } else {
         bar->raise();
     }
@@ -1456,10 +1458,6 @@ void Navigation::update(QSize size, const NavigationState &state)
     upperEdge->stackUnder(lowerEdge);
     if (state.chaptersOpen) {
         state.chapters->stackUnder(upperEdge);
-    }
-    if (settingsOpen) {
-        upperEdge->hide();
-        lowerEdge->hide();
     }
     if (zenView) {
         const int end = bar->y() + zenOutset();

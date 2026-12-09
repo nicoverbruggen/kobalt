@@ -10,7 +10,7 @@ The landscape phone list check opens each of the four cells on consecutive pages
 
 The standalone Library checks its My Words menu and fonts with a host preference snapshot that differs from the saved profile, including after a text-size change rebuilds the view. The theming gallery returns from a book to the Library and checks the saved preset’s typeface, palette and toolbar icons. The standalone Library also applies these settings at startup.
 
-The About checks open the screen from an empty Library without requesting a book. They cover shared version fields, project-row painting through the standalone canvas, project paging, nested Back navigation, both themes, portrait and landscape sizes, and interface text at 100% and 150%. The gallery includes the Library entry and all About pages.
+The About checks open the screen from an empty Library without requesting a book. They cover shared version fields, project-row painting through the standalone canvas, project paging, nested Back navigation, both themes, portrait and landscape sizes, and interface text at 100% and 125%. The gallery includes the Library entry and all About pages.
 
 Android Open With and the Library use the same native delivery callback. A Library provider copy carries its request ID so a cancelled or older copy cannot reuse a passage. The portable Library model test checks request matching, cancellation and supersession. Android picker delivery and rendering still need device validation. These checks do not validate Nickel database actions or reopening on a physical Kobo or Android device.
 

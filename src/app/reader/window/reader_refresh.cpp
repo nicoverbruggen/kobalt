@@ -10,6 +10,7 @@
 #include "reading/page_navigation.h"
 #include "reading/rendering_mode.h"
 #include "support/percentage_text.h"
+#include "support/qt_compat.h"
 #include "support/diagnostics.h"
 #include <QElapsedTimer>
 #include <QtMath>
@@ -57,8 +58,19 @@ void Reader::refreshRenderNotice()
 
 void Reader::refresh()
 {
-    if (lifecycleHidden)
+    if (lifecycleHidden || rebuildingOverlay)
         return;
+    // A text size change that waited for the reader tries again, outside
+    // this refresh.
+    if (textSizeRebuildPending && !std::exchange(textSizeRebuildQueued, true)) {
+        qt::later(0, this, [this] {
+            textSizeRebuildQueued = false;
+            // Settings hides in the same call as the rebuild, with no turn of
+            // the event loop between them; see finishAppearanceApply().
+            finishDeferredSettingsHide();
+            rebuildForTextSize(false);
+        });
+    }
     recoverSleepSave();
     // Apply a waiting KOSync result once the visible reader has settled.
     if (syncCoordinator && isVisible() && !services.suspended())
@@ -189,8 +201,7 @@ void Reader::refresh()
     // rendering when the menu closes: flash the new page, not the old one,
     // so the jump is one flash and not a flash and then the page.
     if ((flashAfterMenu || flashAfterPagePreview) && !session->busy() && isVisible() && !sheetOpen()
-        && (flashAfterPagePreview || !topControls->isVisible())
-        && !(searchPanel && searchPanel->isVisible())) {
+        && (flashAfterPagePreview || !topControls->isVisible()) && !(searchPanel.shown())) {
         const bool preview = std::exchange(flashAfterPagePreview, false);
         flashAfterMenu = false;
         requestFlash(preview ? "page-preview" : "menu");
@@ -247,7 +258,7 @@ void Reader::syncFrameState()
         session->requestPagination();
         updateMenuSession();
     }
-    if (choices->isVisible() && !choosingTypography) {
+    if (choices.shown() && !choosingTypography) {
         QVector<int> pages;
         for (const auto &chapter : session->chapters())
             pages.append(chapter.page);
@@ -297,6 +308,16 @@ void Reader::syncFrameState()
     applyTheme(session->state().value("dark_mode").toBool(false));
 }
 
+void Reader::finishDeferredSettingsHide()
+{
+    if (!std::exchange(settingsHideForTextSize, false))
+        return;
+    if (general)
+        general->hide();
+    topControls->hide();
+    bottomControls->hide();
+}
+
 void Reader::finishAppearanceApply()
 {
     if (appearanceEdit.applying() && !session->busy()) {
@@ -309,15 +330,23 @@ void Reader::finishAppearanceApply()
             // Keep Settings covering the page until the destination preview
             // is ready. Showing the reading bars here adds a full refresh.
             if (!switchingAppearance) {
-                choices->hide();
+                choices.hideIfBuilt();
                 menu->hide();
-                if (general)
-                    general->hide();
-                if (returnToReading) {
-                    topControls->hide();
-                    bottomControls->hide();
-                } else
-                    showControls();
+                if (returnToReading && general && textSizeRebuildPending && textSizeChanged()) {
+                    // A new text size builds the controls again next. Settings
+                    // keeps covering the page until then, or the page and the
+                    // old bars paint once just before the rebuild. The queued
+                    // rebuild hides it; see refresh().
+                    settingsHideForTextSize = true;
+                } else {
+                    if (general)
+                        general->hide();
+                    if (returnToReading) {
+                        topControls->hide();
+                        bottomControls->hide();
+                    } else
+                        showControls();
+                }
             }
             if (!appearanceEdit.panelDestination())
                 appearanceEdit.clearDestination();
@@ -327,7 +356,7 @@ void Reader::finishAppearanceApply()
 
 bool Reader::syncFontPicker()
 {
-    const bool pickingFont = choosingTypography && choices->isVisible() && choices->isFontPicker();
+    const bool pickingFont = choosingTypography && choices.shown() && choices->isFontPicker();
     if (choosingTypography && appearanceEdit.panelOpen() && panels->currentIndex() == 0)
         menu->setVisible(!pickingFont && !settingsVisible());
     return pickingFont;
@@ -623,7 +652,9 @@ void Reader::syncAppearanceControls(bool pickingFont)
         normalWeight ? settings->state().value("weight_steps").toInt(settings->thickness()) : 0,
         bionic
     };
-    choices->setFontAppearance(sampleAppearance);
+    choicesFontAppearance = sampleAppearance;
+    if (choices.built())
+        choices->setFontAppearance(sampleAppearance);
     fontButton->setAppearance(sampleAppearance);
     for (auto *control : weightControls)
         control->setEnabled(normalWeight);
@@ -678,14 +709,14 @@ void Reader::syncAppearanceControls(bool pickingFont)
 bool Reader::controlsHidden() const
 {
     return !topControls->isVisible() && !bottomControls->isVisible() && !menu->isVisible()
-            && !sheetOpen() && !chapterGraph->isVisible();
+            && !sheetOpen() && !chapterGraph.shown();
 }
 
 void Reader::syncStaleControls()
 {
     if (!std::exchange(controlsStale, false))
         return;
-    syncAppearanceControls(choosingTypography && choices->isVisible() && choices->isFontPicker());
+    syncAppearanceControls(choosingTypography && choices.shown() && choices->isFontPicker());
     syncReadingControls();
 }
 
@@ -808,10 +839,9 @@ void Reader::syncReadingControls()
             && renderingMode::effective(renderingMode::fromPreferences(preferences))
                     != renderingMode::Mode::Fast);
     toolbarButtons.graph->setEnabled(!session->busy() && !appearanceEdit.applying());
-    toolbarButtons.graph->setChecked(chapterGraph->isVisible()
-                                     || appearanceEdit.destination()
-                                             == AppearanceDestination::Stats);
-    if (chapterGraph->isVisible())
+    toolbarButtons.graph->setChecked(
+            chapterGraph.shown() || appearanceEdit.destination() == AppearanceDestination::Stats);
+    if (chapterGraph.shown())
         updateGraph();
     updateOrientationBlock();
     const bool locked = orientation->locked();
@@ -987,7 +1017,7 @@ void Reader::updateMenuStatus(bool refreshDevice)
     // its reading stats follow the minutes read.
     if (refreshDevice && navigation && topControls->isVisible() && zenMode())
         syncNavigation();
-    if (chapterGraph && chapterGraph->isVisible())
+    if (chapterGraph.shown())
         updateReadingStats();
 }
 

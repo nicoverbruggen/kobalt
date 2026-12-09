@@ -12,7 +12,35 @@ inline constexpr int defaultVariableFontWeight = 450;
 inline constexpr int defaultColumnSpacingPercent = 150;
 
 namespace appearance {
-inline constexpr auto slightlyLargerTextKey = "slightly_larger_text";
+// The interface text size the reader chose, in percent: 100 to 125 in steps
+// of 5. Missing means the platform's size. Replaces the retired
+// "slightly_larger_text" Boolean, which was 115%.
+inline constexpr auto interfaceTextSizeKey = "interface_text_size";
+inline constexpr int minimumInterfaceTextSize = 100, maximumInterfaceTextSize = 125,
+                     interfaceTextSizeStep = 5;
+
+inline bool validInterfaceTextSize(int percent)
+{
+    return percent >= minimumInterfaceTextSize && percent <= maximumInterfaceTextSize
+            && percent % interfaceTextSizeStep == 0;
+}
+
+// Slightly larger text was 115%, but only at the platform's standard text
+// size: a larger platform size took precedence. Replaces the retired key with
+// the size it gave, or with no choice, so the platform's size applies.
+// Returns whether `preferences` changed.
+bool migrateSlightlyLargerText(QJsonObject &preferences, qreal platformScale);
+
+// The chosen size, or 0 when the reader has not chosen one.
+inline int interfaceTextSize(const QJsonObject &preferences)
+{
+    const auto value = preferences.value(interfaceTextSizeKey);
+    return value.isDouble() && value.toDouble() == value.toInt()
+                    && validInterfaceTextSize(value.toInt())
+            ? value.toInt()
+            : 0;
+}
+
 inline constexpr auto softerDividersKey = "softer_dividers";
 inline constexpr auto disableWarmthSwipesKey = "disable_warmth_swipes";
 inline constexpr auto immediatelySaveHighlightKey = "immediately_save_highlight";

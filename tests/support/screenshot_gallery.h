@@ -61,7 +61,7 @@ inline const QStringList &screenshotDevices()
 }
 
 // Every viewport has light and dark captures. The e-reader viewports also have
-// light captures with 150% interface text, "large". Phone mode supports 100%
+// light captures with 125% interface text, "large". Phone mode supports 100%
 // interface text only.
 inline QStringList screenshotThemes(const QString &device)
 {
@@ -223,7 +223,8 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "dictionary-long-definition", "Long dictionary definition" },
         { "dictionary-no-definition", "No definition found" },
         { "dictionary-ui", "Dictionary and footnote appearance settings" },
-        { "slightly-larger-text", "Slightly larger text setting" },
+        { "text-size-row", "Text size row in Theming" },
+        { "text-size-dialog", "Text size dialog" },
         { "softer-dividers", "Softer dividers in Theming" },
         { "dictionary-unavailable", "Dictionary unavailable" },
         { "dictionary-search-options", "Dictionary search options" },
@@ -371,6 +372,7 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "settings-restore-presets", "Restore default presets" },
         { "settings-restore-book", "Restore book defaults" },
         { "settings-display", "Display settings" },
+        { "settings-display-modes", "Display settings with Bold Mode on" },
         { "settings-columns", "Column settings" },
         { "settings-animations-supported", "Page animations on MTK" },
         { "settings-refresh-strength", "Page turn refresh strength" },
@@ -612,7 +614,7 @@ inline QSet<QString> galleryScreens(const QJsonArray &catalog)
 // Lists what the captures lack for the expected screens, or nothing when they
 // are complete. Each expected screen needs every viewport and theme, with
 // pages numbered from 1 without a gap. Light and dark have the same pages at
-// each viewport; 150% text may add pages. A capture of another screen, or of
+// each viewport; 125% text may add pages. A capture of another screen, or of
 // a viewport or theme that the gallery does not declare, is also a problem.
 // A paged screen that loses its last page in every theme at once still passes
 // here; the paging helpers fail an inventory that does not complete its cycle.

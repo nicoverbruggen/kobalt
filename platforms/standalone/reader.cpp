@@ -223,7 +223,9 @@ void ReaderController::begin(BookOpen book)
     }
     const auto viewport = readerInterface().readingViewport(body, settings);
     // A kept session still has this book loaded; another book needs a new one.
-    if (kept && keptPath == path)
+    // Only a reload keeps one, and a reload keeps the reader's place.
+    const bool reload = kept && keptPath == path;
+    if (reload)
         opening = std::move(kept);
     else
         opening = std::make_unique<ReaderSession>(fonts, placeholder);
@@ -277,6 +279,7 @@ void ReaderController::begin(BookOpen book)
         request.syncFilename = QStringLiteral("");
 #endif
     request.restartAtStart = restartAtStart;
+    request.keepPosition = reload;
     request.userStyleSheetPath = paths.directory + "/userstyle.css";
 #ifdef Q_OS_ANDROID
     request.customPinsPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
@@ -328,6 +331,9 @@ void ReaderController::begin(BookOpen book)
                 services.startupNotice = std::exchange(guard->recoveryNotice, ReaderNotice{});
                 if (services.backButtonLabel.isEmpty())
                     services.backButtonLabel = strings::get("library.exit_to_library");
+                // A plain window, as a widget without a parent ends up. Built
+                // with these flags, it is not styled a second time.
+                services.windowFlags = Qt::Window;
                 // Read the setting again: it can change while the Library is shown.
                 readerInterface().setLargeText(services.textScale ? services.textScale() : 1);
                 const double engine = guard->openingStarted.nsecsElapsed() / 1e6;
@@ -336,7 +342,10 @@ void ReaderController::begin(BookOpen book)
                 auto *window = createReaderWindow(std::move(book), &guard->orientation,
                                                   std::move(services));
                 window->setAttribute(Qt::WA_DeleteOnClose, false);
-                window->setWindowFlags(Qt::Widget);
+                window->reloadInterrupted = [guard] {
+                    if (guard)
+                        emit guard->reloadInterrupted();
+                };
                 window->setWindowModality(Qt::NonModal);
                 window->resize(pixels);
                 guard->window_ = window;
@@ -350,7 +359,9 @@ void ReaderController::begin(BookOpen book)
                     // the reader and queued resource cleanup begins.
                     if (guard)
                         guard->notifyRetirement();
-                    if (guard && std::exchange(guard->reloading, false)) {
+                    // The window knows whether this close is still a reload:
+                    // sleep or a cancelled close step abandons it.
+                    if (guard && guard->window_ && guard->window_->reloadRequested()) {
                         // Reopen the same book on the session that still has it loaded.
                         guard->kept = std::move(retained);
                         guard->keptPath = guard->current;
@@ -435,10 +446,14 @@ bool ReaderController::reload(QSize pixels)
 {
     if (phase != Phase::Reading || !window_ || !window_->canReload())
         return false;
-    reloading = true;
+    // The host captures the frame before the close changes it.
+    emit reloadStarted();
     pending = { current, currentSourceKey, {}, pixels, false };
-    window_->close();
-    return true;
+    if (window_->closeForReload())
+        return true;
+    // The window has reported the interruption already.
+    pending = {};
+    return false;
 }
 
 void ReaderController::close()
@@ -454,7 +469,6 @@ void ReaderController::closeForShutdown()
 void ReaderController::requestClose(bool allowFailedSave)
 {
     pending = {};
-    reloading = false;
     kept.reset();
     keptPath.clear();
     if (idle())

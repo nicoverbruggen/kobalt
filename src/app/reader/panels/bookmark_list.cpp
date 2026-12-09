@@ -685,9 +685,9 @@ void BookmarkList::setExcerptFont(const QString &family)
     redraw();
 }
 
-QFont BookmarkList::excerptFont() const
+QFont BookmarkList::excerptFontFor(const QString &family)
 {
-    QFont font = excerptFamily.isEmpty() ? ui::interfaceFont() : QFont(excerptFamily);
+    QFont font = family.isEmpty() ? ui::interfaceFont() : QFont(family);
     font.setHintingPreference(QFont::PreferNoHinting);
     font.setWeight(QFont::Normal);
     font.setItalic(false);

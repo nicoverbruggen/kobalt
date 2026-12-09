@@ -46,6 +46,7 @@
 #include "app/reader/panels/search_panel.h"
 #include "app/reader/settings/appearance_panel.h"
 #include "app/reader/settings/text_presets_panel.h"
+#include "app/reader/settings/text_size_dialog.h"
 #include "reading/text_presets.h"
 #include "reading/style_sample_cache.h"
 #include "storage/preview_store.h"
@@ -113,6 +114,59 @@ private:
     bool countingPages = false;
 };
 
+// A panel over the page that stays hidden until the reader asks for it. It is
+// built on first use, or by Reader::preparePanels() once the book has
+// settled, so the reader's first show neither builds nor polishes it.
+//
+// `->` and get() build the panel first. The other calls never build it and
+// treat a panel that is not built yet as hidden. A question about the panel,
+// such as one in a frame's refresh hints, must use them: building there would
+// put the panel back on the opening path.
+template <class T>
+class OverlayPiece
+{
+public:
+    // `build` makes the panel, calls adopt() with it first, then wires it.
+    explicit OverlayPiece(std::function<void()> build) : build(std::move(build)) { }
+
+    OverlayPiece(const OverlayPiece &) = delete;
+    OverlayPiece &operator=(const OverlayPiece &) = delete;
+
+    T *get()
+    {
+        if (!widget)
+            build();
+        Q_ASSERT(widget);
+        return widget;
+    }
+
+    T *operator->() { return get(); }
+
+    // Null until the panel is built.
+    T *built() const { return widget; }
+
+    bool shown() const { return widget && widget->isVisible(); }
+
+    bool hidden() const { return !widget || widget->isHidden(); }
+
+    void hideIfBuilt()
+    {
+        if (widget)
+            widget->hide();
+    }
+
+    bool is(const QObject *object) const { return widget && widget == object; }
+
+    void adopt(T *made) { widget = made; }
+
+    // The overlay teardown deletes the widget.
+    void reset() { widget = nullptr; }
+
+private:
+    std::function<void()> build;
+    T *widget = nullptr;
+};
+
 class Reader : public kobalt::ReaderWindow
 {
 public:
@@ -142,6 +196,10 @@ public:
     void setOpeningSaveState(OpeningSaveState state) override;
     bool openingSaveParked() const override;
     bool canReload() const override;
+    bool closeForReload() override;
+
+    bool reloadRequested() const override { return closingForReload; }
+
     void prepareUsb(std::function<void()> finished, bool save = false) override;
     void showShutdownNotice(bool restarting) override;
     void prepareShutdown(std::function<void()> finished, bool allowFailedSave = false) override;
@@ -191,6 +249,7 @@ public:
     }
 
     void setOpeningTiming(const QElapsedTimer &started, const QJsonObject &stages) override;
+    void preparePanelsNow() override;
 
     kobalt::ActionTiming closingTiming() const override { return closingTimes; }
 
@@ -218,15 +277,84 @@ private:
     void releaseUsbWrites(std::function<void()> finished);
     void publishClosedBook();
     void releaseForUsb(std::function<void()> finished);
-    // Construction, in this order. Each step builds one group of widgets and
-    // connects its signals.
     void saveNativeProgress();
     QString savedNativeAnchor;
     int savedNativePage = -1, savedNativePages = -1, savedNativePercent = -1;
+    // Construction, in this order. The book layer lasts as long as the window:
+    // the page and its header, the session callbacks, timers and the light.
+    // The overlay is every control above the page. Its widgets read the
+    // interface text size as they are built, so a new size builds the overlay
+    // again; see rebuildOverlay(). Each build step makes one group of widgets
+    // and connects their signals.
     void buildReadingPage();
-    ImageViewer *imageViewer = nullptr;
+    void buildNoticeTimers();
+    // Builds the overlay widgets that the first frame and the reading menu
+    // need, in the order that decides their stacking. `built` records the
+    // time of each step.
+    void buildOverlay(const std::function<void(const char *)> &built = {});
+    // The panels that are hidden while the book opens; see OverlayPiece.
+    // Each build function makes one, adopts it and wires it. It also gives
+    // the panel the state that the reader keeps for it, so a panel built late
+    // matches one built with the window.
+    QWidget *buildDictionaryPanel();
+    QWidget *buildLinkPanel();
+    QWidget *buildSearchPanel();
+    QWidget *buildImageViewer();
+    QWidget *buildChapterGraph();
+    QWidget *buildChoices();
+    // Bookmarks, with the saved words views that cover it.
+    QWidget *buildBookmarkList();
+    QWidget *buildAnnotationPopover();
+    // Builds a panel as the window's own widgets were built: polished,
+    // themed, at its place in the stacking order and placed.
+    void buildPiece(const char *operation, const std::function<QWidget *()> &build);
+    // Puts a panel built late where buildOverlay() would have put it.
+    void stackPiece(QWidget *piece);
+    // Gives the built panels, or only `only`, their geometry, as
+    // placeOverlays() does.
+    void placePieces(const QWidget *only = nullptr);
+    void buildLinkReturn();
+    void buildPinnedBookmarks();
+    void buildWords();
+    void saveLookedUpWord(bool save);
+    // Builds the next panel that is not built yet. False when all are.
+    bool prepareNextPiece();
+    // How many of the panels above are built.
+    int builtPieces() const;
+    OverlayPiece<kobalt::DictionaryPanel> dictionaryPanel{ [this] {
+        buildPiece("reader-panel-dictionary", [this] { return buildDictionaryPanel(); });
+    } };
+    OverlayPiece<kobalt::LinkPanel> linkPanel{ [this] {
+        buildPiece("reader-panel-link", [this] { return buildLinkPanel(); });
+    } };
+    OverlayPiece<kobalt::SearchPanel> searchPanel{ [this] {
+        buildPiece("reader-panel-search", [this] { return buildSearchPanel(); });
+    } };
+    OverlayPiece<ImageViewer> imageViewer{ [this] {
+        buildPiece("reader-panel-image", [this] { return buildImageViewer(); });
+    } };
+    OverlayPiece<kobalt::ChapterGraph> chapterGraph{ [this] {
+        buildPiece("reader-panel-stats", [this] { return buildChapterGraph(); });
+    } };
+    OverlayPiece<kobalt::ChoiceScreen> choices{ [this] {
+        buildPiece("reader-panel-choices", [this] { return buildChoices(); });
+    } };
+    OverlayPiece<kobalt::BookmarkList> bookmarkList{ [this] {
+        buildPiece("reader-panel-bookmarks", [this] { return buildBookmarkList(); });
+    } };
+    OverlayPiece<kobalt::ui::ModalOverlay> annotationPopover{ [this] {
+        buildPiece("reader-panel-annotation", [this] { return buildAnnotationPopover(); });
+    } };
+    // State that the panels show, kept here for a panel built later.
+    QString activityCaption;
+    bool largeWords = true;
+    ui::SampleAppearance choicesFontAppearance;
+    // Hides and deletes every overlay widget and clears every pointer to one.
+    // Callbacks on the book layer reach the overlay only through members.
+    void tearDownOverlay();
+    // The overlay's place in the window, also after a resize.
+    void placeOverlays();
     quint64 imageRequest = 0;
-    void buildAnnotations();
     // `notice` shows the On or Off indicator. Quick annotation mode passes false.
     void enterAnnotations(bool notice = true);
     void leaveAnnotations(bool notice = true);
@@ -409,7 +537,6 @@ private:
     qint64 annotationImageKey = 0;
     bool annotationPresentationCapture = false;
     std::function<void(bool)> annotationPresentationReady;
-    kobalt::ui::ModalOverlay *annotationPopover = nullptr;
     void startClockTimer();
     void startDeviceObservers();
     // The radio switches, made on first use so the observers and Settings
@@ -420,7 +547,6 @@ private:
     void buildToolbar();
     void buildBottomControls();
     kobalt::reader::AppearanceLayout buildMenu();
-    void buildOverlays();
     void buildAppearance(const kobalt::reader::AppearanceLayout &layout);
     // The Text and Layout controls, the text presets bar and the Header and
     // footer rows are built when a Text or Layout page first opens, or by
@@ -462,9 +588,11 @@ private:
     // opening does not wait for them and the build meets neither the
     // whole-book layout nor a tap. Opening a panel first builds it then.
     void preparePanels();
-    // Since the last press or key. Invalid before the first one.
+    // Since the last press or key, or since the first page painted.
     QElapsedTimer inputQuiet;
     bool panelsWaiting = false;
+    // preparePanels has built every panel. The overlay rebuild clears it.
+    bool panelsPrepared = false;
     // preparePanels built one panel in this call; the next waits its turn.
     bool builtPanelNow = false;
 
@@ -677,6 +805,13 @@ private:
             set(initial);
         }
 
+        // Keeps the shown value when the checkbox goes away.
+        void unbind()
+        {
+            initial = checked();
+            widget = nullptr;
+        }
+
         QCheckBox *widget = nullptr;
         bool initial = false;
     };
@@ -714,11 +849,23 @@ private:
     SettingsCheck darkOption, animationOption, edgeLightOption, lightGestureFeedbackOption,
             automaticOpeningOption, minimalAnnotationOption, publisherPageOption,
             sideloadedFontsFirstOption, hideTabLabelsOption, zenModeOption, saveWordsOption,
-            slightlyLargerTextOption, softerDividersOption, wifiPowerSaverOption,
-            disableStandbyOption, standaloneModeOption, hideNonlinearOption, inpageFootnotesOption,
-            bionicOption, hideBookOnSleepOption, openingCoverOption, debugModeOption;
+            softerDividersOption, wifiPowerSaverOption, disableStandbyOption, standaloneModeOption,
+            hideNonlinearOption, inpageFootnotesOption, bionicOption, hideBookOnSleepOption,
+            openingCoverOption, debugModeOption;
     QPushButton *autoRotateOption = nullptr, *lockRotationOption = nullptr;
     bool hideNativeStatus() const;
+    // The interface text size in Settings, in percent, or 0 for the
+    // platform's size. It is saved with the other settings.
+    int settingsInterfaceTextSize = 0;
+    // The size that applies without a choice: 125% with a larger system
+    // text size, otherwise 100%.
+    int platformTextSizePercent() const;
+    // Opens the Text size dialog from the Display tab or from Theming.
+    // Settings reopens on the same tab after the new size applies.
+    void openTextSizeDialog(bool theming);
+    void showTextSizeRows();
+    QPointer<kobalt::reader::TextSizeDialog> textSizeDialog;
+    bool textSizeFromTheming = false;
 
     // Zen mode keeps only Chapters, Search, Annotate and Bookmarks in the reading menu.
     bool zenMode() const { return preferences.value("zen_mode").toBool(false); }
@@ -752,8 +899,6 @@ private:
     bool gestureWarmth = false, warmthAutomatic = false, warmthSupported = false;
     int pendingDarkMode = -1;
     bool applyingText = false, closing = false;
-    kobalt::ChoiceScreen *choices = nullptr;
-    kobalt::ChapterGraph *chapterGraph = nullptr;
     bool seekOpen = false;
 
     bool navigateAvailable() const { return features::enabled(preferences, features::Navigate); }
@@ -856,7 +1001,6 @@ private:
     bool resizePending = false;
     bool choosingTypography = false, dismissingFontTouch = false, dismissingFontMouse = false;
     QString navigationFontFace;
-    kobalt::SearchPanel *searchPanel = nullptr;
     bool returnToSearchResults = false;
     quint64 searchEpoch = 0;
     // Where the current search trip started. Empty until a search opens.
@@ -868,7 +1012,6 @@ private:
     bool rotationControlsBlocked() const;
     void closeSearch();
     void openSearch(const QString &query = {});
-    kobalt::LinkPanel *linkPanel = nullptr;
     QPointer<kobalt::ui::ModalOverlay> linkDialog;
     QPointer<kobalt::ui::ModalOverlay> fontDefaultDialog, settingsSheet;
     QJsonObject settingsFontFaces;
@@ -957,7 +1100,6 @@ private:
     void updateLinkReturn();
     bool openLink(QPoint point, bool direct = false, quint32 sourceTime = 0);
     void goToPassage(const QString &target, bool pinnedShortcut = false);
-    kobalt::DictionaryPanel *dictionaryPanel = nullptr;
     std::unique_ptr<kobalt::DictionaryService> dictionary;
     std::unique_ptr<SyncNetwork> dictionaryNetwork;
 
@@ -1013,7 +1155,6 @@ private:
     // The latest lookup as the sheet's save cell would save it.
     kobalt::SavedWord lookupSnapshot;
     quint64 savedLookupEpoch = 0;
-    void buildWords();
     // The annotation key that saved words share with bookmarks and highlights.
     QString wordsBook() const;
     QString wordsSource() const;
@@ -1317,7 +1458,6 @@ private:
     std::unique_ptr<kobalt::HighlightSession> highlights;
     QString layoutKey() const;
     void syncBookmarks();
-    kobalt::BookmarkList *bookmarkList = nullptr;
     QPointer<kobalt::ui::ModalOverlay> removeDialog;
     QPointer<kobalt::ui::ModalOverlay> marksActions;
     void openMarksActions();
@@ -1338,6 +1478,41 @@ private:
     void showHighlightError();
     void showAnnotationError(const QString &message, const QString &title, const QString &name);
     void showStartupNotice();
+    // Slightly larger text builds the overlay again at the new size, after
+    // its checkbox click has returned. Settings applies first and opens again
+    // on Theming. When the reader is not free, the rebuild waits until it is
+    // and Settings has closed; refresh() looks for that moment.
+    void applyTextSize();
+    void rebuildForTextSize(bool reopenSettings);
+    bool textSizeChanged() const;
+    bool overlayRebuildBlocked() const;
+    void rebuildOverlay(bool reopenSettings);
+    // Delivers the widget events that are still on their way, so that the
+    // next frame shows the final layout and no second frame follows.
+    void settleWidgets();
+    bool textSizeRebuildPending = false, textSizeRebuildQueued = false;
+    // Closing Settings for a new text size leaves it on screen until the
+    // queued rebuild, which hides it first; see finishAppearanceApply().
+    bool settingsHideForTextSize = false;
+    // Hides Settings and the bars as the close asked, when it waited.
+    void finishDeferredSettingsHide();
+    // The overlay is being replaced. The event filter and the frame hints
+    // leave its pointers alone until it is built again.
+    bool rebuildingOverlay = false;
+    // The last radio states the host reported. The menu shows them again
+    // after a rebuild.
+    WifiStatus lastWifi;
+    BluetoothStatus lastBluetooth;
+    bool wifiReported = false, bluetoothReported = false;
+    // Set by closeForReload() until the close finishes or is abandoned.
+    bool closingForReload = false;
+    // A step of a reload's close needs the screen: paint again.
+    void showReloadStep();
+    // The close goes on after a step: keep its frame again.
+    void resumeReloadFreeze();
+    // Paints queued updates at once, in one frame.
+    void paintPendingNow();
+    void abandonReload();
     bool showNotice(const ReaderNotice &notice) override;
     void showFormattingWarning();
     void showMemoryLimitWarning();

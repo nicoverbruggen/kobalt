@@ -50,6 +50,17 @@ QString normalizationPreset(const QJsonObject &settings)
     return QStringLiteral("custom");
 }
 
+bool migrateSlightlyLargerText(QJsonObject &preferences, qreal platformScale)
+{
+    if (!preferences.contains(QLatin1String("slightly_larger_text")))
+        return false;
+    const bool applied =
+            preferences.take(QLatin1String("slightly_larger_text")).toBool() && platformScale <= 1;
+    if (applied && !preferences.contains(interfaceTextSizeKey))
+        preferences[interfaceTextSizeKey] = 115;
+    return true;
+}
+
 QJsonObject readerPreferences(const QJsonObject &global, const QJsonObject &book)
 {
     auto result = globalPreferences(global);
@@ -157,7 +168,6 @@ QJsonObject cleanPreferences(QJsonObject preferences)
     for (const auto *key : { "dark_mode",
                              features::debugModeKey,
                              "hide_tab_labels",
-                             slightlyLargerTextKey,
                              softerDividersKey,
                              "publisher_page_numbers",
                              "sideloaded_fonts_first",
@@ -277,6 +287,8 @@ QJsonObject cleanPreferences(QJsonObject preferences)
             preferences.remove(key);
     };
     number("column_spacing_percent", 100, 300);
+    if (preferences.contains(interfaceTextSizeKey) && !interfaceTextSize(preferences))
+        preferences.remove(interfaceTextSizeKey);
     if (preferences.contains("paragraph_spacing"))
         preferences["paragraph_spacing"] = paragraphSpacing(preferences.value("paragraph_spacing"));
     if (preferences.contains("paragraph_indent"))

@@ -12,7 +12,7 @@ namespace detail {
 inline int ppi = designPpi;
 inline qreal textScale = 1;
 inline qreal platformTextScale = 1;
-inline bool slightlyLargerText = false;
+inline int interfaceTextSize = 0;
 inline qreal iconScale = 1;
 } // namespace detail
 
@@ -78,12 +78,15 @@ private:
     int value;
 };
 
-// The text scale a platform's text size setting gives. Text grows up to
-// 150%: controls keep their size, and larger text no longer fits their fixed
-// cells and caption columns.
+// Interface text grows up to 125%: controls keep their size, and larger text
+// no longer fits their fixed cells and caption columns.
+inline constexpr int maximumInterfaceTextSize = 125;
+
+// The text scale a platform's text size setting gives. Any size above the
+// standard one gives the largest interface text.
 inline qreal largeTextScale(qreal requested)
 {
-    return qBound<qreal>(1, requested, 1.5);
+    return requested > 1 ? maximumInterfaceTextSize / 100.0 : 1;
 }
 
 inline qreal platformTextScale()
@@ -91,27 +94,37 @@ inline qreal platformTextScale()
     return detail::platformTextScale;
 }
 
-inline void setSlightlyLargerText(bool enabled)
+namespace detail {
+// Icons in cells grow less than the text, to 110% at the largest size.
+inline void applyTextScale(qreal text)
 {
-    const auto platform = platformTextScale();
-    detail::slightlyLargerText = enabled && platform == 1;
-    setTextScale(detail::slightlyLargerText ? 1.15 : platform);
-}
-
-inline bool slightlyLargerText()
-{
-    return detail::slightlyLargerText;
-}
-
-// Applies a platform's text size setting. Icons in cells grow less than the
-// text, to 120% at the largest step.
-inline void setLargeText(qreal requested)
-{
-    const qreal text = largeTextScale(requested);
-    detail::platformTextScale = text;
-    detail::slightlyLargerText = false;
     setTextScale(text);
     setIconScale(1 + (text - 1) * 0.4);
+}
+} // namespace detail
+
+// The interface text size the reader chose, in percent, or 0 for the
+// platform's size. A size outside 100 to 125% counts as 0.
+inline void setInterfaceTextSize(int percent)
+{
+    detail::interfaceTextSize = percent >= 100 && percent <= maximumInterfaceTextSize ? percent : 0;
+    detail::applyTextScale(detail::interfaceTextSize ? detail::interfaceTextSize / 100.0
+                                                     : platformTextScale());
+}
+
+inline int interfaceTextSize()
+{
+    return detail::interfaceTextSize;
+}
+
+// Applies a platform's text size setting, as the default for a reader who
+// has not chosen a size. Call setInterfaceTextSize() after it for a chosen
+// size.
+inline void setLargeText(qreal requested)
+{
+    detail::platformTextScale = largeTextScale(requested);
+    detail::interfaceTextSize = 0;
+    detail::applyTextScale(detail::platformTextScale);
 }
 
 // A text size in device pixels.

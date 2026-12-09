@@ -7,6 +7,9 @@
 #include "ui/controls/icons.h"
 #include "ui/style/theme.h"
 #include "reader_p.h"
+#include "support/percentage_text.h"
+#include <QMoveEvent>
+#include <QResizeEvent>
 #include "ui/style/styles.h"
 #include "support/strings.h"
 #include "support/percentage_text.h"
@@ -22,6 +25,8 @@
 #include "ui/panel_timing.h"
 #include "storage/reader_storage.h"
 #include "app/reader/settings/settings_panel.h"
+#include "app/reader/settings/sleep_editor.h"
+#include "app/reader/settings/sleep_gallery.h"
 #include "app/reader/settings/style_illustrations.h"
 #include "assets/bundled_fonts.h"
 #include <QCoreApplication>
@@ -257,8 +262,8 @@ void Reader::syncStatusTimer()
                 return;
             }
             // Panels over the page draw their own status; the strips wait.
-            if (topControls->isVisible() || settingsVisible() || dictionaryPanel->isVisible()
-                || searchPanel->isVisible() || linksActive())
+            if (topControls->isVisible() || settingsVisible() || dictionaryPanel.shown()
+                || searchPanel.shown() || linksActive())
                 return;
             const auto before = page->slotContents;
             showChapterText();
@@ -485,7 +490,7 @@ void Reader::refreshHostPresentation()
             if (hideTabLabelsOption.widget)
                 hideTabLabelsOption.widget->setVisible(!phone);
             loadChrome();
-            if (choices->isVisible() && choosingTypography)
+            if (choices.shown() && choosingTypography)
                 showFontPicker();
         }
     }
@@ -511,6 +516,8 @@ void Reader::openSettings()
     if (session->temporaryTypography())
         return;
     kobalt::ui::PanelTiming timing("settings");
+    // Opening again keeps Settings that a close left on screen.
+    settingsHideForTextSize = false;
     ensureSettings();
     auto *panel = general;
     timing.stage("build");
@@ -520,8 +527,8 @@ void Reader::openSettings()
     dismissLookup();
     closeSearch();
     lightPopup->hide();
-    chapterGraph->hide();
-    bookmarkList->hide();
+    chapterGraph.hideIfBuilt();
+    bookmarkList.hideIfBuilt();
     if (acknowledgments)
         acknowledgments->hide();
     appearanceEdit.clearContinuation();
@@ -551,8 +558,7 @@ void Reader::openSettings()
     publisherPageOption.set(preferences.value("publisher_page_numbers").toBool());
     sideloadedFontsFirstOption.set(preferences.value("sideloaded_fonts_first").toBool());
     hideTabLabelsOption.set(preferences.value("hide_tab_labels").toBool(false));
-    slightlyLargerTextOption.set(ui::platformTextScale() == 1
-                                 && preferences.value(appearance::slightlyLargerTextKey).toBool());
+    settingsInterfaceTextSize = appearance::interfaceTextSize(preferences);
     softerDividersOption.set(preferences.value(appearance::softerDividersKey).toBool());
     saveWordsOption.set(preferences.value("save_looked_up_words").toBool(true));
     zenModeOption.set(preferences.value("zen_mode").toBool(false));
@@ -577,7 +583,7 @@ void Reader::openSettings()
     if (showingTopControls)
         topControls->raise();
     bottomControls->hide();
-    choices->hide();
+    choices.hideIfBuilt();
     settingsError->clear();
     settingsError->hide();
     darkOption.set(session->state().value("dark_mode").toBool(false));
@@ -653,6 +659,7 @@ void Reader::showSettingsPage(SettingsPage section)
     auto *panel = general;
     switch (section) {
     case SettingsPage::Display:
+        showTextSizeRows();
         panel->columnsButton->setCaption(strings::get(settingsLandscapeColumns
                                                               ? "settings.two_in_landscape"
                                                               : "settings.single_column")
@@ -704,6 +711,7 @@ void Reader::showSettingsPage(SettingsPage section)
     case SettingsPage::Theming:
         panel->selectTheme(panel->selectedTheme, themeDraft);
         showSettingsFonts(section);
+        showTextSizeRows();
         break;
     case SettingsPage::Kosync:
         kosyncPage->setAccount(kosyncClient->server(), kosyncClient->username(),
@@ -1031,7 +1039,8 @@ void Reader::saveMarksSort(const QString &order)
         if (saved)
             return;
         const auto restored = preferences.value("marks_sort").toString("position");
-        bookmarkList->setSortOrder(restored);
+        if (bookmarkList.built())
+            bookmarkList->setSortOrder(restored);
         if (wordList)
             wordList->setSortOrder(restored);
     });
@@ -1118,8 +1127,12 @@ void Reader::applySettings()
     for (const auto &binding : preferenceCheckBindings)
         binding.apply(next);
     next["hide_tab_labels"] = hideTabLabelsOption.checked();
-    if (ui::platformTextScale() == 1 || restoringDefaults)
-        next[appearance::slightlyLargerTextKey] = slightlyLargerTextOption.checked();
+    // A chosen size is kept, also when it equals the platform's size, so it
+    // stays when the platform's size changes. Restore defaults clears it.
+    if (settingsInterfaceTextSize)
+        next[appearance::interfaceTextSizeKey] = settingsInterfaceTextSize;
+    else
+        next.remove(appearance::interfaceTextSizeKey);
     next[appearance::softerDividersKey] = softerDividersOption.checked();
     next[features::debugModeKey] = debugModeOption.checked();
     next["save_looked_up_words"] = saveWordsOption.checked();
@@ -1193,9 +1206,12 @@ void Reader::applySettings()
 
 void Reader::syncLocationUnits()
 {
+    // Panels that are built later take the setting then.
     const bool screens = publisherPagesEnabled();
-    bookmarkList->useScreens = screens;
-    searchPanel->useScreens = screens;
+    if (bookmarkList.built())
+        bookmarkList->useScreens = screens;
+    if (searchPanel.built())
+        searchPanel->useScreens = screens;
     pageScrubber->useScreens = screens;
     if (wordList)
         wordList->useScreens = screens;
@@ -1265,13 +1281,16 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     if (!features::enabled(preferences, features::Words)) {
         ++savedLookupEpoch;
         lookupSnapshot = {};
-        dictionaryPanel->setSaved(false, false);
+        if (dictionaryPanel.built())
+            dictionaryPanel->setSaved(false, false);
         if (wordNotice)
             wordNotice->hide();
     }
     if (!features::enabled(preferences, features::Annotations) && annotationMode)
         leaveAnnotations();
-    bookmarkList->setSortOrder(preferences.value("marks_sort").toString("position"));
+    // Panels that are not built yet read these settings when they are.
+    if (bookmarkList.built())
+        bookmarkList->setSortOrder(preferences.value("marks_sort").toString("position"));
     showMenuView();
     showNavigationBarButtons();
     // Most edits apply as they are selected. Restore defaults and a face
@@ -1284,17 +1303,20 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
         || property("kobalt_icon_style").toInt() != int(themeDraft.icons)
         || property("kobalt_palette").toString() != activePalette())
         applyInterfaceFonts();
-    dictionaryPanel->setDefinitionFont(settingsDictionaryFontFace, settingsDictionaryFontSize);
-    dictionaryPanel->setDefinitionAlignment(
-            appearance::dictionaryTextAlignment(settingsDictionaryAlignment));
-    dictionaryPanel->setWebSearchProvider(settingsWebSearchProvider);
+    if (dictionaryPanel.built()) {
+        dictionaryPanel->setDefinitionFont(settingsDictionaryFontFace, settingsDictionaryFontSize);
+        dictionaryPanel->setDefinitionAlignment(
+                appearance::dictionaryTextAlignment(settingsDictionaryAlignment));
+        dictionaryPanel->setWebSearchProvider(settingsWebSearchProvider);
+    }
     navigation->setStatusVisible(!hideNativeStatus());
     const auto chrome = kobalt::headerfooter::select(preferences, services.phoneLayout);
     chromePreset = chrome.preset;
     page->chrome = chrome.layout;
     syncChromeControls();
     applyEdgeLight();
-    chapterGraph->setDense(preferences.value("dense_stats_chart").toBool(false));
+    if (chapterGraph.built())
+        chapterGraph->setDense(preferences.value("dense_stats_chart").toBool(false));
     const auto requested = appearanceEdit.edited() && appearanceEdit.ready()
             ? appearanceEdit.preview()->requestedAppearance()
             : session->displayedAppearance().settings;
@@ -1355,6 +1377,10 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
                                       : kobalt::reader::AppearanceEditSession::Retention::Release);
     header->setGeometry(0, 0, width(), page->topHeight());
     header->setVisible(page->topHeight() > 0);
+    // The option or Restore defaults can change the text size. refresh()
+    // rebuilds the overlay once the reader is free.
+    if (textSizeChanged())
+        textSizeRebuildPending = true;
     refresh();
 }
 
@@ -1438,6 +1464,9 @@ void Reader::applyAutomaticOpening(bool enabled)
         guard->automaticOpeningOption.set(guard->services.automaticBookOpening());
         if (guard->automaticOpeningOption.widget)
             guard->automaticOpeningOption.widget->setEnabled(true);
+        // A text size change can rebuild Settings meanwhile.
+        if (!guard->settingsError)
+            return;
         if (!saved) {
             guard->settingsError->setText(
                     strings::get("native_ui.could_not_save_reader_preference"));
@@ -1459,14 +1488,19 @@ void Reader::applyStandaloneMode(bool enabled)
             return;
         if (!saved) {
             guard->standaloneModeOption.set(guard->services.standaloneMode());
-            guard->settingsError->setText(
-                    strings::get("native_ui.could_not_save_reader_preference"));
-            guard->settingsError->show();
+            // A text size change can rebuild Settings meanwhile.
+            if (guard->settingsError) {
+                guard->settingsError->setText(
+                        strings::get("native_ui.could_not_save_reader_preference"));
+                guard->settingsError->show();
+            }
             return;
         }
         guard->standaloneModeOption.set(enabled);
-        guard->settingsError->setText(strings::get("native_ui.restarting_device"));
-        guard->settingsError->show();
+        if (guard->settingsError) {
+            guard->settingsError->setText(strings::get("native_ui.restarting_device"));
+            guard->settingsError->show();
+        }
     });
 }
 
@@ -1609,7 +1643,7 @@ void Reader::selectPanel(int index)
 {
     session->cancelPendingTurn();
     lightPopup->hide();
-    chapterGraph->hide();
+    chapterGraph.hideIfBuilt();
     if (settingsVisible()) {
         appearanceEdit.request(index == 0 ? AppearanceDestination::Text
                                           : AppearanceDestination::Layout);
@@ -1647,7 +1681,7 @@ void Reader::openPanel(int index)
     appearanceEdit.cancelNavigation();
     if (general)
         general->hide();
-    choices->hide();
+    choices.hideIfBuilt();
     bottomControls->hide();
     topControls->show();
     // Finish layout while hidden so showing the panel does not invalidate
@@ -1736,7 +1770,7 @@ void Reader::finishPreview()
         appearanceEdit.resetPreview();
         appearanceEdit.setPanelOpen(false);
         appearanceEdit.cancelDeferredApply();
-        choices->hide();
+        choices.hideIfBuilt();
         menu->hide();
         if (appearanceEdit.destination() == AppearanceDestination::Reading) {
             topControls->hide();
@@ -1848,6 +1882,290 @@ void Reader::markThemeCustom()
     general->selectTheme(QStringLiteral("custom"), themeDraft);
 }
 
+void Reader::applyTextSize()
+{
+    // Settings applies and saves its drafts with the option, as when it
+    // closes. The save marks the rebuild pending. The apply closes Settings,
+    // so the rebuild opens it again.
+    const bool reopenSettings = settingsVisible();
+    if (reopenSettings)
+        applySettings();
+    rebuildForTextSize(reopenSettings);
+}
+
+bool Reader::textSizeChanged() const
+{
+    // A chosen size equal to the size in effect, such as 100% at the
+    // standard platform size, changes nothing on screen.
+    const int chosen = appearance::interfaceTextSize(preferences);
+    return qRound(ui::textScale() * 100)
+            != (chosen ? chosen : qRound(ui::platformTextScale() * 100));
+}
+
+void Reader::rebuildForTextSize(bool reopenSettings)
+{
+    if (!textSizeRebuildPending)
+        return;
+    // A later save went back to the current size.
+    if (!textSizeChanged()) {
+        textSizeRebuildPending = false;
+        return;
+    }
+    // A later attempt waits until Settings has closed again.
+    if (overlayRebuildBlocked() || (!reopenSettings && settingsVisible()))
+        return;
+    textSizeRebuildPending = false;
+    rebuildOverlay(reopenSettings);
+}
+
+bool Reader::overlayRebuildBlocked() const
+{
+    if (!canReload() || closingForReload || !isVisible() || lifecycleHidden || services.suspended()
+        || exportRunning || book->deviceTransition() || session->busy()
+        || session->temporaryTypography() || resizePending || resizeTimer.isActive()
+        || appearanceEdit.applying() || appearanceEdit.queued() || appearanceEdit.finishPending()
+        || appearanceEdit.panelOpen() || stylingSamplesPending > 0)
+        return true;
+    // Navigate, a scrub of the page bar or a light swipe. The rebuild would
+    // cancel the scrub, and a new light panel would reset the brightness.
+    if (seekOpen || pageScrubber->selecting() || lightGestureActive)
+        return true;
+    // A selection, a lookup or a link that is still on its way.
+    if (annotationDrag.phase != AnnotationDrag::Phase::Idle || annotationDrag.requestPending
+        || annotationSaving || lookupPending || linkPending || revealingLinks)
+        return true;
+    // Prompts about the book keep their state in their widgets.
+    if (syncDialog || finishDialog || kosyncDialog || closeSaveError || shutdownNotice
+        || noteEditor)
+        return true;
+    // Any open dialog, sheet or panel but Settings itself. The passive
+    // notices hide on their own timers, without a refresh, so they never hold
+    // the rebuild back.
+    for (const auto *widget : popups())
+        if (widget && widget != busyNotice && widget != brightnessNotice
+            && widget != annotationModeNotice && widget->isVisible())
+            return true;
+    for (const QWidget *widget : std::initializer_list<const QWidget *>{
+                 sleepGallery, sleepEditor, greetingEditor, textPresetGallery, textPresetEditor,
+                 textPresetActions, activityWelcome, acknowledgments, dictionaryPanel.built(),
+                 linkPanel.built(), searchPanel.built(), bookmarkList.built(), chapterGraph.built(),
+                 lightPopup, choices.built() })
+        if (widget && widget->isVisible())
+            return true;
+    if (activityOpen())
+        return true;
+    // Also a dialog that no member follows.
+    for (const auto *child : findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
+        if (child != busyNotice && child->isVisible()
+            && dynamic_cast<const ui::ModalOverlay *>(child))
+            return true;
+    return false;
+}
+
+void Reader::rebuildOverlay(bool reopenSettings)
+{
+    DiagnosticOperation timing("reader-overlay-rebuild");
+    const bool controlsShown = reopenSettings || topControls->isVisible();
+    // Nothing paints until the new overlay is in place. The whole swap runs
+    // in this call, without the event loop.
+    // Nothing turns updates off while a rebuild can start; see
+    // overlayRebuildBlocked().
+    Q_ASSERT(updatesEnabled());
+    const bool updates = updatesEnabled();
+    setUpdatesEnabled(false);
+    rebuildingOverlay = true;
+    tearDownOverlay();
+    ui::setInterfaceTextSize(appearance::interfaceTextSize(preferences));
+    // The window's font and sheet hold text sizes, which the new widgets inherit.
+    setFont(ui::interfaceFont());
+    readerStyle(this, ui::styles::reader());
+    page->setFont(ui::headerFooterFont());
+    // The new sheet gives the window and the page its own colors back.
+    QSet<QWidget *> before;
+    if (themeReady) {
+        ui::applyReaderPalette(this, themePalette);
+        textRefresh(this);
+    }
+    for (auto *widget : findChildren<QWidget *>()) {
+        before.insert(widget);
+        if (themeReady)
+            themeWidget(widget, themePalette);
+    }
+    // As ensureAppearance() does: dark controls take their colors as they are
+    // built, light ones need the full palette pass.
+    const auto dark = property("reader_dark");
+    const bool builtInDarkTheme = themeReady && dark.toBool();
+    if (!builtInDarkTheme)
+        setProperty("reader_dark", QVariant());
+    buildOverlay();
+    if (!builtInDarkTheme)
+        setProperty("reader_dark", dark);
+    QVector<QWidget *> added;
+    for (auto *widget : findChildren<QWidget *>())
+        if (!before.contains(widget)) {
+            widget->ensurePolished();
+            added.append(widget);
+        }
+    for (auto *widget : added) {
+        if (themeReady)
+            themeWidget(widget, themePalette, builtInDarkTheme);
+        else
+            textRefresh(widget);
+    }
+    rebuildingOverlay = false;
+    controlsStale = true;
+    placeOverlays();
+    // State that only the old widgets held.
+    updateMenuStatus(true);
+    if (wifiReported)
+        menuWifi->setStatus(lastWifi.enabled, lastWifi.connected, lastWifi.strength);
+    if (bluetoothReported)
+        menuBluetooth->setStatus(lastBluetooth.enabled, lastBluetooth.connected);
+    // The panels over the page take the reader's state for them when they
+    // are built again; see OverlayPiece.
+    panelsPrepared = false;
+    syncBookmarks();
+    syncAnnotationControls();
+    updateLinkReturn();
+    refreshRenderNotice();
+    updateOrientationBlock();
+    if (controlsShown)
+        showControls();
+    if (reopenSettings) {
+        openSettings();
+        if (settingsVisible()) {
+            if (textSizeFromTheming)
+                general->openTheming();
+            else
+                general->openDisplay();
+            fitSettings();
+            // Settings paints in the next frame. Lay out now, or it paints once
+            // at its old geometry and again when the layout runs.
+            settleWidgets();
+            // The layout can change the height of wrapped rows. Cut the
+            // option pages again from the final rows, or Settings refits and
+            // paints a second time after this frame.
+            fitSettings();
+            general->showOptionsPageWith(textSizeFromTheming ? general->themingTextSizeButton
+                                                             : general->textSizeButton);
+        }
+    }
+    page->refreshStrips();
+    requestFlash("text-size");
+    refresh();
+    // The steps above ask for layouts too. Run them before the window paints
+    // again, so that its next frame is complete and no second frame follows.
+    settleWidgets();
+    setUpdatesEnabled(updates);
+    preparePanels();
+}
+
+void Reader::settleWidgets()
+{
+    // New widgets and widgets placed while hidden still have events on their
+    // way. Each widget posts a polish request when it is made, and a button
+    // asks for a layout when it handles it. Showing or painting sends the
+    // move and resize events of a widget placed while hidden. Delivered after
+    // the next frame, they lay out and paint a second one. Deliver them now.
+    // A parent's layout can ask its children to lay out again, so a second
+    // pass takes those.
+    for (int pass = 0; pass < 2; ++pass) {
+        for (auto *widget : findChildren<QWidget *>()) {
+            if (widget->isWindow())
+                continue;
+            QCoreApplication::sendPostedEvents(widget, QEvent::PolishRequest);
+            if (widget->testAttribute(Qt::WA_PendingMoveEvent)) {
+                widget->setAttribute(Qt::WA_PendingMoveEvent, false);
+                QMoveEvent move(widget->pos(), widget->pos());
+                QCoreApplication::sendEvent(widget, &move);
+            }
+            if (widget->testAttribute(Qt::WA_PendingResizeEvent)) {
+                widget->setAttribute(Qt::WA_PendingResizeEvent, false);
+                QResizeEvent resize(widget->size(), QSize());
+                QCoreApplication::sendEvent(widget, &resize);
+            }
+        }
+        QCoreApplication::sendPostedEvents(this, QEvent::LayoutRequest);
+        for (auto *widget : findChildren<QWidget *>())
+            QCoreApplication::sendPostedEvents(widget, QEvent::LayoutRequest);
+    }
+    // A widget shown while the window's updates are off posts itself a later
+    // update. With updates still off it drops it here; the frame that
+    // follows covers the whole window, so it would only paint again.
+    if (!updatesEnabled())
+        for (auto *widget : findChildren<QWidget *>())
+            QCoreApplication::sendPostedEvents(widget, QEvent::UpdateLater);
+}
+
+bool Reader::closeForReload()
+{
+    if (!canReload())
+        return false;
+    closingForReload = true;
+    // Keep the last frame until the host covers it. Closing Settings and
+    // disabling the controls would otherwise paint.
+    setUpdatesEnabled(false);
+    close();
+    if (!exitPending && !closing) {
+        abandonReload();
+        return false;
+    }
+    return true;
+}
+
+void Reader::showReloadStep()
+{
+    if (!closingForReload)
+        return;
+    if (!updatesEnabled()) {
+        // The screen still shows the frame from before the close. Everything
+        // behind the step changed since, so the whole screen draws again.
+        requestFlash("reload-step");
+        setUpdatesEnabled(true);
+        // Callers show their step first. Draw it in one frame now, before a
+        // flush from elsewhere can send the old pixels to the screen.
+        paintPendingNow();
+    }
+    if (reloadInterrupted)
+        reloadInterrupted();
+}
+
+void Reader::resumeReloadFreeze()
+{
+    if (!closingForReload || !updatesEnabled() || lifecycleHidden)
+        return;
+    // A step was answered and the close goes on. Keep that frame until the
+    // host covers it.
+    repaint();
+    setUpdatesEnabled(false);
+}
+
+void Reader::paintPendingNow()
+{
+    // Draw what is queued in one frame, now, and leave nothing queued that
+    // would publish the same pixels again. A repaint() would draw the whole
+    // window and still leave the queued request to flush a second time.
+    // Where Qt queues the frame with the platform window instead, nothing
+    // paints here and the frame follows from the event loop as usual.
+    for (auto *widget : findChildren<QWidget *>())
+        QCoreApplication::sendPostedEvents(widget, QEvent::UpdateLater);
+    QCoreApplication::sendPostedEvents(this, QEvent::UpdateLater);
+    QCoreApplication::sendPostedEvents(window(), QEvent::UpdateRequest);
+}
+
+void Reader::abandonReload()
+{
+    if (!closingForReload)
+        return;
+    // Sleep or a cancelled step ends the reload. Paint as usual again, without
+    // a frame of its own: sleep or the step's own close draws next.
+    if (!updatesEnabled())
+        setUpdatesEnabled(true);
+    if (reloadInterrupted)
+        reloadInterrupted();
+    closingForReload = false;
+}
+
 void Reader::applyThemeFonts()
 {
     setProperty("kobalt_icon_color",
@@ -1930,6 +2248,52 @@ void Reader::applyInterfaceFonts()
     fitSettings();
     if (notice)
         busyNotice->setDelayedProgress(false, 0, 0);
+}
+
+int Reader::platformTextSizePercent() const
+{
+    return qRound(ui::platformTextScale() * 100);
+}
+
+void Reader::showTextSizeRows()
+{
+    const int size =
+            settingsInterfaceTextSize ? settingsInterfaceTextSize : platformTextSizePercent();
+    const auto caption = strings::localizedPercent(size).toUpper();
+    for (auto *row : { general->textSizeButton, general->themingTextSizeButton })
+        if (row)
+            row->setCaption(caption);
+}
+
+void Reader::openTextSizeDialog(bool theming)
+{
+    if (!general || (textSizeDialog && textSizeDialog->isVisible()))
+        return;
+    // A closed dialog can still wait for its deletion.
+    delete textSizeDialog.data();
+    textSizeFromTheming = theming;
+    auto *dialog = new TextSizeDialog(this);
+    textSizeDialog = dialog;
+    // The dialog hides before it calls back. It goes after the call.
+    dialog->cancelled = [dialog] { dialog->deleteLater(); };
+    dialog->applied = [this, dialog](int percent) {
+        dialog->deleteLater();
+        settingsInterfaceTextSize = percent;
+        showTextSizeRows();
+        // The new size builds Settings again, with the row that was tapped.
+        // That waits for the Apply click to return.
+        qt::later(0, this, [this] { applyTextSize(); });
+    };
+    prepareNewWidgets(dialog);
+    const int platform = platformTextSizePercent();
+    // Kobo's larger size is Large Print. Elsewhere only desktop and Android
+    // report a larger size, which is their system text size.
+    auto note = TextSizeDialog::DefaultNote::None;
+    if (platform > 100)
+        note = services.brand == ReaderBrand::Kobo ? TextSizeDialog::DefaultNote::LargePrint
+                                                   : TextSizeDialog::DefaultNote::SystemTextSize;
+    dialog->open(settingsInterfaceTextSize ? settingsInterfaceTextSize : platform, platform, note);
+    raisePopups();
 }
 
 void Reader::showSettingsFonts()

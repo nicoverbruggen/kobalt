@@ -112,12 +112,13 @@ QByteArray Reader::marksExportArchive(AnnotationExportFormat format)
 {
     QVector<Highlight> rows;
     return highlights->exportDetails(&rows)
-            ? annotationExportArchive(session->title(), session->author(), rows, format,
-                                      QDateTime::currentDateTimeUtc(),
-                                      format == AnnotationExportFormat::Html
-                                              ? exportFont(session->fontInputs())
-                                              : QByteArray(),
-                                      bookmarkList->sortOrder())
+            ? annotationExportArchive(
+                      session->title(), session->author(), rows, format,
+                      QDateTime::currentDateTimeUtc(),
+                      format == AnnotationExportFormat::Html ? exportFont(session->fontInputs())
+                                                             : QByteArray(),
+                      bookmarkList.built() ? bookmarkList->sortOrder()
+                                           : preferences.value("marks_sort").toString("position"))
             : QByteArray();
 }
 
@@ -185,17 +186,20 @@ void Reader::syncPopoverExclusions()
 {
     // Handles keep their full drag area outside the card. Over the card only
     // the smaller tap targets pass presses through, so the card stays usable.
+    // A menu that is not built yet takes them when it is.
+    if (!annotationPopover.built())
+        return;
     const QPoint offset = page->mapTo(this, QPoint()) - annotationPopover->pos();
     auto *card = annotationPopover->card();
-    const QRegion cardArea(QRect(card->mapTo(annotationPopover, QPoint()), card->size()));
+    const QRegion cardArea(QRect(card->mapTo(annotationPopover.built(), QPoint()), card->size()));
     annotationPopover->setInputExclusions(
             page->annotationHandleHitRegion().translated(offset).subtracted(cardArea)
             | page->annotationHandleTapRegion().translated(offset));
 }
 
-void Reader::buildAnnotations()
+QWidget *Reader::buildAnnotationPopover()
 {
-    annotationPopover = new ui::ModalOverlay(this);
+    annotationPopover.adopt(new ui::ModalOverlay(this));
     annotationPopover->setObjectName("annotationPopover");
     annotationPopover->dismissed = [this] {
         // Quick annotation mode keeps no draft without its menu.
@@ -204,14 +208,14 @@ void Reader::buildAnnotations()
             return;
         }
         annotationDraft->invalidate();
-        annotationPopover->hide();
+        annotationPopover.hideIfBuilt();
         paintAnnotationDraft();
     };
     auto *rows = annotationPopover->card()->rows();
     rows->setContentsMargins(metrics::control::border, metrics::control::border,
                              metrics::control::border, metrics::control::border);
     rows->setSpacing(0);
-    annotationPopover->hide();
+    return annotationPopover.built();
 }
 
 void Reader::enterAnnotations(bool notice)
@@ -258,7 +262,7 @@ void Reader::leaveAnnotations(bool notice)
         annotationFrame.clear();
     }
     toolbarComposition.annotate->setChecked(false);
-    annotationPopover->hide();
+    annotationPopover.hideIfBuilt();
     page->annotate({}, savedHighlightRects);
     if (changed && notice)
         dismissControls();
@@ -284,7 +288,7 @@ void Reader::settleQuickAnnotations()
     // starts its own.
     qt::later(0, this, [this] {
         if (!quickAnnotations() || !annotationMode || annotationSaving || annotationDrag.active()
-            || annotationPopover->isVisible() || noteEditor || removeDialog
+            || annotationPopover.shown() || noteEditor || removeDialog
             || !annotationDraft->range().start.isEmpty() || !annotationDraft->editingId().isEmpty())
             return;
         leaveAnnotations(false);
@@ -311,6 +315,8 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
                                   std::function<void(QString)> styleChanged, const QString &note)
 {
     annotationReopen.stop();
+    // Built before the draft paints, which sets the menu's input exclusions.
+    annotationPopover.get();
     paintAnnotationDraft();
     annotationPopover->hide();
     annotationMenu = menu;
@@ -522,7 +528,7 @@ void Reader::clearAnnotationDraft()
     annotationShowActionsPending = annotationPageActionFailed = false;
     annotationActionAnchor = {};
     page->annotate({}, savedHighlightRects);
-    annotationPopover->hide();
+    annotationPopover.hideIfBuilt();
     syncMarkupRequest();
     annotationFrame.clear();
     syncAnnotations();
@@ -597,18 +603,18 @@ bool Reader::toggleAnnotationPageActions()
     if ((arrow == Qt::NoArrow && !canEndOnPreviousPage) || anchor.isEmpty()
         || annotationDrag.active())
         return false;
-    if (annotationMenu == AnnotationMenu::PageActions && annotationPopover->isVisible()) {
-        annotationPopover->hide();
+    if (annotationMenu == AnnotationMenu::PageActions && annotationPopover.shown()) {
+        annotationPopover.hideIfBuilt();
         return true;
     }
     // Keep the card above horizontal text. A vertical rectangle can span the whole column.
     const auto &geometry = annotationDraft->geometry();
     if (!geometry.vertical && !geometry.rectangles.isEmpty())
         anchor.setTop(qMin(anchor.top(), geometry.rectangles.last().top() + page->topHeight()));
-    QVector<AnnotationAction> actions{
-        { "annotationAdjustSelection", ui::ControlIcon::ExtendSelection,
-          strings::get("annotations.adjust_selection"), [this] { annotationPopover->hide(); } }
-    };
+    QVector<AnnotationAction> actions{ { "annotationAdjustSelection",
+                                         ui::ControlIcon::ExtendSelection,
+                                         strings::get("annotations.adjust_selection"),
+                                         [this] { annotationPopover.hideIfBuilt(); } } };
     const bool rtl = session->state().value("page_progression_rtl").toBool();
     if (arrow != Qt::NoArrow)
         actions.append({ "annotationExtendNextPage",
@@ -631,7 +637,7 @@ void Reader::moveAnnotationEndToAdjacentPage(int direction)
                                          : canEndAnnotationOnPreviousPage();
     if (!available || annotationDrag.active())
         return;
-    annotationPopover->hide();
+    annotationPopover.hideIfBuilt();
     annotationDraft->invalidate();
     annotationDrag.begin(AnnotationDrag::Boundary::End, {});
     annotationDrag.released = true;
@@ -660,7 +666,7 @@ bool Reader::beginAnnotationDrag(QPoint point, int boundary)
     if (boundary < 0)
         clearAnnotationDraft();
     annotationDraft->invalidate();
-    annotationPopover->hide();
+    annotationPopover.hideIfBuilt();
     annotationDrag.begin(AnnotationDrag::Boundary(boundary), point);
     if (annotationDrag.handle)
         loadAnnotationDragEdges();
@@ -782,7 +788,7 @@ void Reader::moveAnnotationDrag(QPoint point)
 void Reader::reopenAnnotationActions()
 {
     if (!annotationMode || annotationSaving || annotationDrag.active()
-        || annotationDraft->range().start.isEmpty() || annotationPopover->isVisible() || noteEditor
+        || annotationDraft->range().start.isEmpty() || annotationPopover.shown() || noteEditor
         || removeDialog || lifecycleHidden || closing || services.suspended() || session->busy()
         || topControls->isVisible())
         return;
@@ -1023,7 +1029,7 @@ void Reader::resolveAnnotationTokens(AnnotationToken start, AnnotationToken end,
 
 void Reader::prepareAnnotation(bool leave, std::function<void()> after)
 {
-    annotationPopover->hide();
+    annotationPopover.hideIfBuilt();
     annotationSaving = true;
     QPointer<Reader> guard(this);
     annotationDraft->prepareSave([guard, leave, after](AnnotationDraft::Prepared result, quint64) {
@@ -1068,7 +1074,7 @@ void Reader::showAnnotationActions()
     if (!annotationMode) {
         QVector<AnnotationAction> actions{ { "selectionLookup", ui::ControlIcon::Dictionary,
                                              strings::get("annotations.look_up"), [this] {
-                                                 annotationPopover->hide();
+                                                 annotationPopover.hideIfBuilt();
                                                  lookupSelection();
                                              } } };
         const auto target = selectionLinkPoint();
@@ -1129,7 +1135,7 @@ void Reader::showAnnotationActions()
         // entered it in toggleable mode.
         actions.append({ "selectionLookup", ui::ControlIcon::Dictionary,
                          strings::get("annotations.look_up"), [this] {
-                             annotationPopover->hide();
+                             annotationPopover.hideIfBuilt();
                              annotationMode = false;
                              annotationColor = annotationSelectedColor;
                              annotationStyle = annotationSelectedStyle;
@@ -1166,6 +1172,8 @@ void Reader::showAnnotationActions()
 
 void Reader::syncAnnotationAppearance()
 {
+    if (!annotationPopover.built())
+        return;
     if (auto *picker = dynamic_cast<ui::HighlightStylePicker *>(
                 annotationPopover->findChild<QWidget *>("annotationStyles"))) {
         picker->setSelectedStyle(annotationStyle);
@@ -1181,7 +1189,7 @@ void Reader::saveAnnotation(bool leave, std::function<void()> after)
     if (annotationDraft->range().start.isEmpty() || annotationDraft->range().end.isEmpty()) {
         return;
     }
-    annotationPopover->hide();
+    annotationPopover.hideIfBuilt();
     annotationSaving = true;
     annotationDraft->invalidate();
     const auto transaction = annotationDraft->saveRevision();
@@ -1257,24 +1265,23 @@ void Reader::updateAnnotationRects(bool showActions)
 bool Reader::annotationMenuSelectionEnabled() const
 {
     return annotationMode && topControls->isVisible() && (navigation || bottomControls->isVisible())
-            && !settingsVisible() && !appearanceEdit.panelOpen() && !choices->isVisible()
-            && !chapterGraph->isVisible() && !bookmarkList->isVisible() && !searchPanel->isVisible()
-            && !dictionaryPanel->isVisible() && !lightPopup->isVisible();
+            && !settingsVisible() && !appearanceEdit.panelOpen() && !choices.shown()
+            && !chapterGraph.shown() && !bookmarkList.shown() && !searchPanel.shown()
+            && !dictionaryPanel.shown() && !lightPopup->isVisible();
 }
 
 void Reader::syncAnnotationControls()
 {
-    if (!annotationPopover)
+    // Not before the overlay is built.
+    if (!topControls)
         return;
     toolbarComposition.annotate->setChecked(annotationMode);
     const bool menuOpen = topControls->isVisible();
     const bool readingOnly = !menuOpen && !settingsVisible() && !appearanceEdit.panelOpen()
-            && !choices->isVisible() && !chapterGraph->isVisible() && !bookmarkList->isVisible()
-            && !searchPanel->isVisible() && !dictionaryPanel->isVisible()
-            && !lightPopup->isVisible();
+            && !choices.shown() && !chapterGraph.shown() && !bookmarkList.shown()
+            && !searchPanel.shown() && !dictionaryPanel.shown() && !lightPopup->isVisible();
     const bool selectionEnabled = annotationMenuSelectionEnabled();
-    page->setAnnotationInputEnabled(readingOnly || dictionaryPanel->isVisible()
-                                    || selectionEnabled);
+    page->setAnnotationInputEnabled(readingOnly || dictionaryPanel.shown() || selectionEnabled);
     page->setAnnotationHandles(annotationDraft->geometry(), annotationPageEndArrow());
     syncPopoverExclusions();
 }
@@ -1416,23 +1423,23 @@ QString Reader::annotationViewportKey() const
 void Reader::syncAnnotations()
 {
     syncAnnotationControls();
-    if (!annotationPopover || session->busy()) {
+    if (!topControls || session->busy()) {
         return;
     }
     // A hidden loading panel cancels its request. Wake can reveal it again
     // without opening a tab or changing the displayed page.
-    if (bookmarkList->isVisible() && bookmarkList->annotationsShown() && !highlights->sync())
+    if (bookmarkList.shown() && bookmarkList->annotationsShown() && !highlights->sync())
         bookmarkList->showAnnotations({}, true);
 
     if (annotationMode) {
-        if (annotationPopover->isVisible()) {
+        if (annotationPopover.shown()) {
             annotationPopover->raise();
         }
     }
     const QString frame = annotationViewportKey();
     if (annotationDraft->setViewport(frame)) {
         annotationActionAnchor = {};
-        annotationPopover->hide();
+        annotationPopover.hideIfBuilt();
     }
     if (annotationDrag.turn && annotationDrag.active() && !annotationDrag.loadingEdges) {
         annotationDrag.loadingEdges = true;
@@ -1600,14 +1607,14 @@ void Reader::editAnnotation(const QString &id, bool navigate)
             annotationActionsFor({}, topControls->geometry());
             return;
         }
-        bookmarkList->hide();
+        bookmarkList.hideIfBuilt();
         enterAnnotations();
         annotationDraft->edit(item);
         annotationColorChosen = annotationStyleChosen = false;
         annotationColor = item.color;
         annotationStyle = highlightDisplayStyle(item.style);
         annotationShowActionsPending = false;
-        annotationPopover->hide();
+        annotationPopover.hideIfBuilt();
         if (navigate) {
             session->goTo(item.start);
         }
@@ -1676,14 +1683,14 @@ void Reader::showSavedAnnotationAt(const QString &id, QRect anchor, bool navigat
                 [this, id, anchor, navigate] { showSavedAppearance(id, anchor, navigate, true); } },
               { "annotationEdit", ui::ControlIcon::EditHighlight, strings::get("annotations.edit"),
                 [this, id, navigate, anchor] {
-                    annotationPopover->hide();
+                    annotationPopover.hideIfBuilt();
                     annotationActionAnchor = anchor;
                     editAnnotation(id, navigate);
                 } },
               { "annotationRemove", ui::ControlIcon::RemoveHighlight,
                 strings::get("annotations.remove"),
                 [this, id] {
-                    annotationPopover->hide();
+                    annotationPopover.hideIfBuilt();
                     removeAnnotation(id);
                 } } },
             anchor, AnnotationMenu::Selection, {}, {}, {}, {}, detail.note);
@@ -1706,7 +1713,7 @@ void Reader::showSavedAppearance(const QString &id, QRect anchor, bool navigate,
                                                annotationStyle)) {
                   annotationSelectedColor = annotationColor;
                   annotationSelectedStyle = annotationStyle;
-                  annotationPopover->hide();
+                  annotationPopover.hideIfBuilt();
                   annotationFrame.clear();
                   syncAnnotations();
                   settleQuickAnnotations();
@@ -1734,7 +1741,7 @@ void Reader::showSavedAppearance(const QString &id, QRect anchor, bool navigate,
                          [this, id] { openNoteEditor(id); } });
         actions.append({ "annotationEdit", ui::ControlIcon::EditHighlight,
                          strings::get("annotations.edit"), [this, id, navigate, anchor] {
-                             annotationPopover->hide();
+                             annotationPopover.hideIfBuilt();
                              annotationActionAnchor = anchor;
                              const auto color = annotationColor, style = annotationStyle;
                              editAnnotation(id, navigate);
@@ -1744,7 +1751,7 @@ void Reader::showSavedAppearance(const QString &id, QRect anchor, bool navigate,
                          } });
         actions.append({ "annotationRemove", ui::ControlIcon::RemoveHighlight,
                          strings::get("annotations.remove"), [this, id] {
-                             annotationPopover->hide();
+                             annotationPopover.hideIfBuilt();
                              removeAnnotation(id);
                          } });
     }
@@ -1771,12 +1778,11 @@ void Reader::openNoteEditor(const QString &id)
         annotationActionsFor({}, topControls->geometry());
         return;
     }
-    annotationPopover->hide();
-    bookmarkList->setExcerptFont(bookFace());
+    annotationPopover.hideIfBuilt();
     const NotePassage passage{ detail.text, detail.chapter, highlightDisplayStyle(detail.style),
                                hasColorDisplay() ? highlightDisplayColor(detail.color)
                                                  : QStringLiteral("gray"),
-                               bookmarkList->excerptFont() };
+                               kobalt::BookmarkList::excerptFontFor(bookFace()) };
     noteEditor = new NoteEditor(this, services.keyboard,
                                 strings::get(detail.note.isEmpty() ? "annotations.add_note_title"
                                                                    : "annotations.edit_note_title"),

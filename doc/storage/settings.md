@@ -31,7 +31,7 @@ Kobo OTA stores the selected channel in `update_channel`. Values are `stable`, `
 | `header_footer_added_weight` | `0`, `2`, `4`, `6`, `8` | `2` | Extra weight for header and footer text. |
 | `sideloaded_fonts_first` | Boolean | `false` | List sideloaded families first in all typeface pickers. |
 | `hide_tab_labels` | Boolean | `false` | The tab bar shows icons only. |
-| `slightly_larger_text` | Boolean | `false` | Increases interface text by 15% at the standard system text size. Applies when the reader opens. |
+| `interface_text_size` | `100` to `125` in steps of `5` | platform | Interface text size in percent. Missing uses the platform's size: 125 with Kobo Large Print or a larger system text size, otherwise 100. Applies at once: the reader builds its controls again at the new size. Older builds ignore it and use their own default. |
 | `softer_dividers` | Boolean | `false` | Reduces the contrast of row separators in menus and panels. |
 | `screen_refresh` | `smart`, `1`, `chapter`, `6`, `10`, `20`, `manual` | `smart` | When a page turn flashes the screen. Smart flashes at a chapter start after at least 10 turns. Numbers flash every that many turns. Manually skips scheduled cleanup on page turns. Closing the menu with a tap on the page requests cleanup. |
 | `page_turn_refresh_strength` | `standard`, `strong` | `standard` | On supported MediaTek Kobo displays, Strong uses a whole-screen update in full mode with the normal reading waveform. On supported BOOX devices, it requests GC for the changed reading area. It keeps the selected whole-screen cleanup frequency. |
@@ -196,6 +196,7 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 | `show_link_indicator` | Ignored. A saved value stays in the file. |
 | `playful_theme`, `ui_colorful_icons` | Prototype keys. Read to choose `ui_theme` and `ui_icon_style` when those are missing. |
 | `bionic_reading` | Copied to `bold_reading` when that is missing, then removed. |
+| `slightly_larger_text` | Converted when a reader opens, where the platform's size is known. True becomes `interface_text_size` 115 when that is missing and the platform uses the standard size. Under a larger platform size it chooses no size. Then removed. |
 | `show_header`, `show_footer`, `show_clock`, `show_progress_bar`, `header_text_size`, `footer_text_size` | Converted to a `header_footer` preset, or a Custom layout, when `header_footer` is missing. An explicit Small size with the default layout is saved in `header_footer_text`. Then removed. |
 | `last_header_footer` | Copied to `header_footer` when that is missing, then removed. |
 | `pin_stats`, `show_navigation_thumbnails` | Read to choose `default_menu_view` when that is missing, then removed. |

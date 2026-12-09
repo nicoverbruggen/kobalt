@@ -16,6 +16,7 @@
 #include "preference_checks.h"
 #include "kosync_page.h"
 #include "kosync_schedule_sheet.h"
+#include "mode_row.h"
 #include "assets/font_catalog.h"
 #include "reading/style_sample.h"
 #include <QHash>
@@ -114,6 +115,10 @@ public:
     std::function<void(SettingsPage, QWidget *)> pageBuilt;
     std::function<void(SettingsPage)> tabOpened;
     bool pageIsBuilt(SettingsPage page) const;
+    // Builds a section's page and calls pageBuilt, once. The reader builds
+    // Display and Zen ahead, so leaving or entering Zen Mode only changes
+    // the page on show.
+    void ensurePage(SettingsPage page);
     void dismissRestore();
     void dismissStandbyConfirmation();
     void dismissAutomaticOpeningConfirmation();
@@ -234,13 +239,23 @@ public:
     int fitContent(QSize availableSize);
     ui::DescribedOption *publisherPageOption = nullptr, *sideloadedFontsFirstOption = nullptr,
                         *hideTabLabelsOption = nullptr, *saveWordsOption = nullptr,
-                        *slightlyLargerTextOption = nullptr, *softerDividersOption = nullptr;
+                        *softerDividersOption = nullptr;
+    // Text size, on the Display tab and in Theming. Both open the same dialog.
+    ui::CaptionButton *textSizeButton = nullptr, *themingTextSizeButton = nullptr;
     std::array<ui::DescribedOption *, preferenceCheckCount> preferenceChecks{};
     ui::CaptionButton *webSearchProviderButton = nullptr;
     ui::CaptionButton *themingButton = nullptr, *iconThemeButton = nullptr,
                       *iconColorButton = nullptr, *paletteButton = nullptr;
     QString selectedTheme;
     void selectTheme(const QString &theme, const InterfaceStyle &style);
+    // Selects System > Theming, as its tab and row do. Back returns to the
+    // first page of System.
+    void openTheming();
+    // Selects the Display tab, as its tab does.
+    void openDisplay();
+    // Shows the page of the current section that holds `row`. Call after
+    // fitContent(), which cuts the pages.
+    void showOptionsPageWith(QWidget *row);
     enum class ThemeChoice { Icons, IconColor, Palette };
     void showThemeChoices(ThemeChoice kind, const InterfaceStyle &style,
                           std::function<void(const QString &)> chosen);
@@ -253,14 +268,14 @@ public:
     QJsonObject featurePreferences;
     void showDisabledFeatures();
     void updateFeatureOptions();
-    ui::DescribedOption *darkOption = nullptr, *animationOption = nullptr,
-                        *openingCoverOption = nullptr;
+    // The Display tab's Modes row: Zen Mode, Dark Mode and Bold Mode.
+    ModeCell *zenModeOption = nullptr, *darkOption = nullptr, *bionicOption = nullptr;
+    ui::DescribedOption *animationOption = nullptr, *openingCoverOption = nullptr;
     // Defaults: what new books start with. The reader opens the preset grid.
     ui::CaptionButton *textForNewBooksButton = nullptr;
     ui::DescribedOption *edgeLightOption = nullptr, *lightGestureFeedbackOption = nullptr;
     ui::DescribedOption *hideNonlinearOption = nullptr;
     ui::DescribedOption *inpageFootnotesOption = nullptr;
-    ui::DescribedOption *zenModeOption = nullptr;
     // Zen mode shows one short page instead of the tabs: Dark mode, Light
     // when no edge swipe changes it, Sync when it is set up, About, and a bar
     // that leaves Zen mode only after a held press. Leaving turns Zen mode
@@ -295,7 +310,6 @@ public:
                       *longPressButton = nullptr, *navigationBarButton = nullptr,
                       *tappableLinksButton = nullptr, *annotationInteractionButton = nullptr,
                       *chapterGroupsButton = nullptr;
-    ui::DescribedOption *bionicOption = nullptr;
     ui::CaptionButton *refreshButton = nullptr, *refreshStrengthButton = nullptr,
                       *menuGestureButton = nullptr;
     ui::CaptionButton *resetDefaults = nullptr, *resetPresets = nullptr, *resetBook = nullptr;
@@ -335,7 +349,6 @@ private:
     QWidget *tabRail = nullptr, *optionsColumn = nullptr;
     QWidget *themingPage = nullptr;
     const SettingsPanelInputs inputs;
-    void ensurePage(SettingsPage page);
     void buildDisplay(QWidget *displayPage);
     void buildControls(QWidget *controlsPage);
     void buildDefaults(QWidget *defaultsPage);

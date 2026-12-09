@@ -75,6 +75,12 @@ signals:
     void opened();
     void openingProgress(int percent);
     void reopeningBook();
+    // A reload is about to close the window. The host can keep its last
+    // frame on screen until the new window has opened.
+    void reloadStarted();
+    // The reload's close needs the screen again, or was abandoned. Remove
+    // anything that covers the reader.
+    void reloadInterrupted();
     void openingCover(QImage cover);
     void failed(QString error);
     // Emitted before shutdown can remove the reader from its canvas.
@@ -109,7 +115,6 @@ private:
     // The engine session a reload keeps for the reopening of the same book.
     std::unique_ptr<ReaderSession> kept;
     QString keptPath;
-    bool reloading = false;
     QPointer<ReaderWindow> window_;
     std::shared_ptr<SourceLease> lease;
     void begin(BookOpen request);

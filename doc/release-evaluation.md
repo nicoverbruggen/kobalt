@@ -106,7 +106,12 @@ The opt-in `panel.percentage-format`, `panel.stats`, `panel.appearance.text.prep
 `reader-shown` times a book opening from the open request until the first reader page has painted. `total_ms` is the sum of four stages:
 
 - `engine_ms`: until the reading engine has laid out the book. On Kobo, `prepare_ms` gives the part before the engine started.
-- `window_ms`: creating and sizing the reader window. `build_ms` is the window's own construction, with one `build_<part>_ms` per part, such as `build_menu_ms`. Settings and the Text and Layout controls are built when they first open, or once the book has settled, so their cost is in that panel's opening time or a `reader-panels-prepare` operation, not in `build_ms`.
+- `window_ms`: creating and sizing the reader window.
+  - `build_ms` is the window's own construction, with one `build_<part>_ms` per part, such as `build_menu_ms`.
+  - Settings, the Text and Layout controls and the hidden panels over the page are built when they first open, or by the idle build. Their cost is in that panel's opening time or a `reader-panels-prepare` operation, not in `build_ms`.
+  - The hidden panels are the dictionary, the footnote panel, Search, the image viewer, Stats, Contents and its choice lists, Bookmarks with the saved words views, and the selection menu.
+  - The idle build starts two seconds after the first page has painted, once the book has settled and nobody has touched the screen. It builds one panel per turn of the event loop, and a press pauses it for another two seconds. A `reader-panel-<name>` operation times each panel.
+  - `panels_built` counts the hidden panels that existed when the first page painted, and is 0. `widgets` counts the reader's widgets at that moment.
 - `wait_ms`: waiting until the window may be shown, for example for a pending sync.
 - `show_ms`: from handing the window over until its page has painted. `theme_ms` is the first theme pass inside it.
 

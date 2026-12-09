@@ -180,6 +180,9 @@ public:
     // Whether the saved state passed to open belongs to this version of the book.
     bool savedStateMatched() const { return savedMatched; }
 
+    // The last opening was a reload of the open book (OpenRequest::keepPosition).
+    bool openedForReload() const { return reloadOpening; }
+
     bool recoveredOpeningPosition() const { return openingResult_.recoveredPosition; }
 
     bool nativePositionFallback() const { return openingResult_.nativePositionFallback; }
@@ -687,6 +690,7 @@ private:
     bool importPosition(const QString &location, bool native,
                         std::function<void(QString)> finished);
     bool savedMatched = false;
+    bool reloadOpening = false;
     std::shared_ptr<SourceLease> lease_;
     bool ownsLease_ = false;
     QString identity_;

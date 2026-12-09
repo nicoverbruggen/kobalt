@@ -20,6 +20,10 @@ class ReaderWindow : public QWidget
 public:
     using QWidget::QWidget;
     std::function<void(std::unique_ptr<ReaderSession>)> finished;
+    // A close from closeForReload() needs the screen again, for one of its
+    // choices or because it was abandoned. A host that covers the reader
+    // during a reload removes the cover.
+    std::function<void()> reloadInterrupted;
     virtual bool readyForPresentation() const = 0;
 
     // Prepare optional page-bound content before the host replaces its opening view.
@@ -60,6 +64,17 @@ public:
     // Whether a close now would hand the book back at once, so a host can
     // build a new window for it. False while a save or an exit is under way.
     virtual bool canReload() const { return false; }
+
+    // Closes as when leaving the book, so that the host can build a new window
+    // for it. The last frame stays on screen until the close needs the reader:
+    // it can still stop for a synced position, a finish choice or a failed
+    // save. Sleep, or Cancel in one of those, abandons the close and the
+    // reload with it. Returns whether the close is under way.
+    virtual bool closeForReload() { return false; }
+
+    // Whether the close under way came from closeForReload(). The host asks
+    // when the close finishes, then builds a new window for the book.
+    virtual bool reloadRequested() const { return false; }
 
     // With save, try the final save for at most usbSaveMilliseconds. Then
     // abandon queued saves and release after active storage users have finished.
@@ -123,6 +138,10 @@ public:
     // For the scenario player: what the state report would hold now, built in
     // memory, so a check can read it without waiting for a file.
     virtual QJsonObject inspect() { return {}; }
+
+    // Builds now the panels that the reader otherwise builds when it is idle
+    // or when they first open. For tests that drive such a panel directly.
+    virtual void preparePanelsNow() { }
 
     // When the opening began and the host's stages before and around the
     // window's construction. The window adds its own build, theme and show

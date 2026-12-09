@@ -127,7 +127,8 @@ private:
     std::function<void(int, bool)> chooseResourceFolder;
     // The text scale the library was built with.
     qreal builtTextScale = 1;
-    bool slightlyLargerText = false;
+    // The Settings that choose the interface text size.
+    QJsonObject textSizePreferences;
     bool libraryRepairPending = false;
     bool dark = false, hostScaled = false, singleBooksAreCopies = false;
     bool coverBeforeFirstPaint = false;

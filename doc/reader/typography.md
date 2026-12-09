@@ -36,7 +36,7 @@ New books start with the text style of the last book read.
   - Rotation and resizing show no modal, because the placeholder text already shows that the page is being laid out again. The bar advances through style recalculation, then uses most of its range for pagination.
   - Progress updates are limited to one per 200 ms, with phase boundaries and completion reported immediately. The modal closes when the latest request finishes, fails or is cancelled. Ordinary page turns do not show it.
 
-- Bold Reading is an optional checkbox in Settings > Display > Modes.
+- Bold Reading is Bold Mode, a cell in Settings > Display > Modes.
   - It emphasizes the first half of each word's letters with the selected family's bold face, with the engine's usual fallback when a bold face is missing. Combining marks stay with their letters. Soft hyphens do not start a new prefix.
   - A word split across inline elements receives emphasis only in its first text fragment. Existing bold text, code, mathematics, ruby, vertical text and scripts that need contextual joining or word segmentation stay unchanged.
   - Prefix emphasis applies to Latin, Greek, Cyrillic and Hebrew, including extended Latin and Cyrillic letters and fullwidth Latin text. The setting is off by default and applies to every book. Changing the checkbox saves and applies it immediately while Settings stays open.

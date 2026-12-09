@@ -18,7 +18,7 @@ These checks cover Settings drafts, apply and persistence, appearance previews, 
 - Rendering checks remove the test runner's Accurate pin to exercise the default and transitions at the same reading position.
   - Without a saved choice, the book opens as Fast. Choosing Accurate saves the preference when Settings closes. The check reopens at the same position and checks it again after switching back to Fast.
   - Model checks cover invalid values and precedence among the override, `KOBALT_CHAPTER_MODE` and the preference. Profile checks cover the `rendering_mode` round trip and files without the key.
-  - Set `KOBALT_RENDERING_CAPTURES` to an absolute directory to save the six-inch System page and its Rendering choices at 100% and 150% interface text. The gallery also includes those choices.
+  - Set `KOBALT_RENDERING_CAPTURES` to an absolute directory to save the six-inch System page and its Rendering choices at 100% and 125% interface text. The gallery also includes those choices.
 - Debug mode controls the Debug tab, the Faster choice and the performance fields in the header and footer picker. Turning it off returns Faster to Hybrid. Closing Settings saves `debug_mode`.
   - Evict book cache asks before acting and closes the book on confirmation. The desktop app has no parsed-book cache, so `engine.large-toc` checks eviction itself.
   - The Debug settings gallery uses a temporary diagnostic log. Its size includes a rotated log and updates when the reader clears the log. The gallery captures System and Debug pages, the standby warning and the eviction confirmation.
@@ -29,7 +29,7 @@ These checks cover Settings drafts, apply and persistence, appearance previews, 
   - `component.ui` renders both themes at 212 and 300 PPI. Border checks include fractional scales and pixel offsets. An option row measured before polish uses its style sheet font. Measuring with Nickel's application font on Kobo can leave a row too short and clip its dialog.
   - Theme comparisons include views built before and after the change. The Stats comparison waits for the visible Activity summary. Light captions and notes use plain ink, dark ones use secondary ink, and disabled light rows retain plain ink under dimming.
   - The desktop preview has a sleep screen. The disabled sleep-screen action check uses a presentation without one in both themes.
-  - Prototype theme preferences select Playful, Custom or Classic as described in `doc/storage.md`. A saved `ui_theme` takes precedence. The `playfulTheme` gallery checks preset and palette reuse at normal and 150% interface text, and captures Notebook settings. The palette gallery shows Sage and Sepia in the Library and Zen menu.
+  - Prototype theme preferences select Playful, Custom or Classic as described in `doc/storage.md`. A saved `ui_theme` takes precedence. The `playfulTheme` gallery checks preset and palette reuse at normal and 125% interface text, and captures Notebook settings. The palette gallery shows Sage and Sepia in the Library and Zen menu.
   - Preset switches preserve custom icons and palettes. Classic restores IBM Plex Sans while Settings is open.
   - Shared button feedback checks cover arrow placement, passthrough input and automatic dismissal. Page turns leave hidden menu controls alone. Opening the menu brings them up to date.
 - Centered choice and confirmation dialogs share the `PopupCard` heading and divider rules.

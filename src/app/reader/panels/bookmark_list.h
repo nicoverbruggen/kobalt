@@ -63,7 +63,11 @@ public:
     std::function<void(const QString &)> sortRequested;
     void setExcerptFont(const QString &family);
     // The reading font that excerpts use, at the excerpt size.
-    QFont excerptFont() const;
+    QFont excerptFont() const { return excerptFontFor(excerptFamily); }
+
+    // The same font for `family`, also for views that show an excerpt
+    // while the list is not built.
+    static QFont excerptFontFor(const QString &family);
 
     bool bookmarksShown() const { return !annotations && !words; }
 

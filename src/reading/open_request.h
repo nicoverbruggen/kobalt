@@ -44,5 +44,8 @@ struct OpenRequest
     // Keep an existing local checkpoint as a fallback when a newer native location wins.
     QString localFallbackPosition{};
     bool needPackagePath = false;
+    // A new window for the open book, such as after a text size change.
+    // A finished book keeps its place instead of starting again.
+    bool keepPosition = false;
 };
 } // namespace kobalt

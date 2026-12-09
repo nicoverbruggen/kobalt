@@ -136,6 +136,11 @@ inline constexpr Px checkboxSize{ 40 }, checkboxTop{ 4 }, labelLeft{ 0 }, toggle
 inline constexpr Px descriptionTop{ 48 }, descriptionBottom{ 16 };
 // Keep supporting text clear of the row edges when it sets the row's height.
 inline constexpr Px descriptionPadding{ 12 };
+// The Display tab's Modes row: each mode's icon, the gap below it, the gap
+// above the subtitle and the round tick on the icon of a mode that is on.
+inline constexpr IconPx modeIcon{ 64 };
+inline constexpr Px modeIconGap{ 18 }, modeSubtitleGap{ 6 };
+inline constexpr IconPx modeBadge{ 32 };
 } // namespace settings
 
 namespace about {
@@ -294,7 +299,9 @@ inline int textPixels(int size, bool footer)
 {
     const int design =
             size + (footer ? defaultFooterText.design() - defaultHeaderText.design() : 0);
-    return slightlyLargerText() ? textPx(design) : px(design);
+    // The strip text follows the interface text size in effect. The strip
+    // keeps its height, so the page keeps its layout.
+    return textPx(design);
 }
 
 inline int stripDesignHeight(int size)

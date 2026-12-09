@@ -95,7 +95,7 @@ void tick(int milliseconds = 10)
 
 struct Calls
 {
-    int reads = 0, writes = 0, observed = 0, stopped = 0, destroyed = 0;
+    int reads = 0, writes = 0, observed = 0, stopped = 0, destroyed = 0, markedReading = 0;
     bool writable = true, transition = false, changed = true, failWrite = false, signalled = false;
     bool finished = false;
     NativeSaveResult failure = NativeSaveResult::unverified("synthetic write failure");
@@ -162,7 +162,11 @@ public:
         return NativeSaveResult::verified(calls.current, location.isEmpty());
     }
 
-    NativeActivityResult markReading() override { return calls.openingResult; }
+    NativeActivityResult markReading() override
+    {
+        ++calls.markedReading;
+        return calls.openingResult;
+    }
 
     void finishReading(std::function<void(NativeActivityResult)> done) override
     {
@@ -246,7 +250,7 @@ int main(int argc, char **argv)
                           const QString &identity = QStringLiteral("test-book"),
                           PositionCodec positions = {}, bool restart = false,
                           std::unique_ptr<ReaderSession> session = {}, bool *reused = nullptr,
-                          const QString &exactHostPassage = {}) {
+                          const QString &exactHostPassage = {}, bool reload = false) {
         if (!session)
             session =
                     std::make_unique<ReaderSession>(test::readerFonts(), test::readerPlaceholder());
@@ -262,6 +266,7 @@ int main(int argc, char **argv)
         request.positions = positions;
         request.exactHostPassage = exactHostPassage;
         request.restartAtStart = restart;
+        request.keepPosition = reload;
         if (restart)
             request.platformLocation = "invalid-finished-native-location";
         session->open(
@@ -873,6 +878,28 @@ int main(int argc, char **argv)
             require(bool(retained), "Cannot retain finished document");
             retained = open(QSize(758, 900), finished, identity, {}, false, std::move(retained));
             require(retained->page() == 0, "Retained finished book did not restart");
+            {
+                // A reload keeps the place and the finished mark of a finished
+                // book, and leaves the host library's status as it was.
+                Calls reloadCalls;
+                auto reloaded =
+                        open(QSize(758, 900), finished, identity, {}, false, {}, nullptr, {}, true);
+                require(reloaded->openedForReload() && reloaded->page() == reloaded->pages() - 1,
+                        "A reload restarted a finished book");
+                ReadingBook reloadedBook(std::move(reloaded), finishPaths.bookState(identity),
+                                         finishPaths, identity, hash,
+                                         std::make_unique<Bridge>(reloadCalls), {}, {});
+                require(reloadedBook.finishedHere() && !reloadedBook.offerFinish(),
+                        "A reload lost the finished mark");
+                reloadedBook.markNativeReading();
+                require(reloadCalls.markedReading == 0,
+                        "A reload marked a finished book as being read");
+                require(!reloadedBook.checkpointState()
+                                 .value("finished_position")
+                                 .toString()
+                                 .isEmpty(),
+                        "A reload dropped the saved finished mark");
+            }
             ReadingBook restarted(std::move(reopened), finishPaths.bookState(identity), finishPaths,
                                   identity, hash, nullptr, {}, {});
             require(restarted.checkpoint(&snapshot), "Cannot save restarted checkpoint");

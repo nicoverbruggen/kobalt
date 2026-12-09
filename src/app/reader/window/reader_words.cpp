@@ -10,10 +10,7 @@ void Reader::buildWords()
 {
     if (!savedWords)
         return;
-    wordNotice = new ui::ButtonFeedback(this);
-    wordNotice->setObjectName("wordNotice");
-    savedWords->relocate(wordsBook(), wordsSource(), session->title(), session->author());
-    wordList = new kobalt::WordList(bookmarkList, kobalt::WordList::Scope::Book);
+    wordList = new kobalt::WordList(bookmarkList.built(), kobalt::WordList::Scope::Book);
     wordList->setSortOrder(preferences.value("marks_sort").toString("position"));
     wordList->selected = [this](const kobalt::SavedWord &word) { openWord(word); };
     wordList->removeRequested = [this](const kobalt::SavedWord &word) {
@@ -26,7 +23,7 @@ void Reader::buildWords()
     };
     bookmarkList->allWordsRequested = [this] { showAllWords(); };
     // Both cover the Bookmarks list and share its place between the reader's bars.
-    allWords = new kobalt::WordList(bookmarkList, kobalt::WordList::Scope::Library);
+    allWords = new kobalt::WordList(bookmarkList.built(), kobalt::WordList::Scope::Library);
     bookmarkList->addCoveringPanel(allWords);
     allWords->back = [this] { allWords->hide(); };
     allWords->selected = [this](const kobalt::SavedWord &word) { openWord(word); };
@@ -34,6 +31,7 @@ void Reader::buildWords()
         savedWords->remove(word.book, word.word);
     };
     const auto changeWordsLayout = [this](bool enabled) {
+        largeWords = enabled;
         wordList->setLargeWords(enabled);
         allWords->setLargeWords(enabled);
         bookmarkList->setLargeWords(enabled);
@@ -42,7 +40,9 @@ void Reader::buildWords()
         changeWordsLayout(!wordList->largeWordsShown());
     };
     allWords->layoutRequested = changeWordsLayout;
-    wordPage = new kobalt::WordPage(bookmarkList);
+    if (!largeWords)
+        changeWordsLayout(false);
+    wordPage = new kobalt::WordPage(bookmarkList.built());
     bookmarkList->addCoveringPanel(wordPage);
     wordPage->back = [this] { wordPage->hide(); };
     wordPage->removeRequested = [this](const kobalt::SavedWord &word) {
@@ -53,31 +53,32 @@ void Reader::buildWords()
         wordPage->hide();
         if (allWords)
             allWords->hide();
-        bookmarkList->hide();
+        bookmarkList.hideIfBuilt();
         goToPassage(word.position);
     };
-    savedWords->changed = [this] { reloadWords(); };
-    dictionaryPanel->saveToggled = [this](bool save) {
-        if (lookupSnapshot.book.isEmpty() || !features::enabled(preferences, features::Words))
+}
+
+void Reader::saveLookedUpWord(bool save)
+{
+    if (lookupSnapshot.book.isEmpty() || !features::enabled(preferences, features::Words))
+        return;
+    const auto epoch = ++savedLookupEpoch;
+    QPointer<Reader> guard(this);
+    const auto finished = [guard, epoch, save](bool ok) {
+        if (!guard || guard->savedLookupEpoch != epoch || guard->dictionaryPanel.hidden()
+            || !features::enabled(guard->preferences, features::Words))
             return;
-        const auto epoch = ++savedLookupEpoch;
-        QPointer<Reader> guard(this);
-        const auto finished = [guard, epoch, save](bool ok) {
-            if (!guard || guard->savedLookupEpoch != epoch || guard->dictionaryPanel->isHidden()
-                || !features::enabled(guard->preferences, features::Words))
-                return;
-            if (!ok)
-                guard->dictionaryPanel->setSaved(!save, true);
-            guard->showWordNotice(strings::get(!ok            ? "words.update_failed"
-                                                       : save ? "words.added"
-                                                              : "words.removed"));
-        };
-        if (save)
-            savedWords->record(lookupSnapshot, finished);
-        else
-            savedWords->remove(lookupSnapshot.book, lookupSnapshot.word, finished);
-        dictionaryPanel->setSaved(save, true);
+        if (!ok)
+            guard->dictionaryPanel->setSaved(!save, true);
+        guard->showWordNotice(strings::get(!ok            ? "words.update_failed"
+                                                   : save ? "words.added"
+                                                          : "words.removed"));
     };
+    if (save)
+        savedWords->record(lookupSnapshot, finished);
+    else
+        savedWords->remove(lookupSnapshot.book, lookupSnapshot.word, finished);
+    dictionaryPanel->setSaved(save, true);
 }
 
 void Reader::showWordNotice(const QString &text)
@@ -144,7 +145,7 @@ void Reader::updateLookupSavedState(bool record)
         dictionaryPanel->setSaved(false, true);
         QPointer<Reader> guard(this);
         savedWords->contains(wordsBook(), query, [guard, epoch](bool saved) {
-            if (guard && guard->savedLookupEpoch == epoch && !guard->dictionaryPanel->isHidden())
+            if (guard && guard->savedLookupEpoch == epoch && !guard->dictionaryPanel.hidden())
                 guard->dictionaryPanel->setSaved(saved, true);
         });
         return;
@@ -157,7 +158,7 @@ void Reader::showWords()
 {
     if (!savedWords)
         return;
-    annotationPopover->hide();
+    annotationPopover.hideIfBuilt();
     wordList->setExcerptFont(bookFace());
     wordList->setGlossFont(settingsDictionaryFontFace.isEmpty() ? bookFace()
                                                                 : settingsDictionaryFontFace);
@@ -186,9 +187,9 @@ void Reader::reloadWords()
     if (!savedWords)
         return;
     QPointer<Reader> guard(this);
-    if (bookmarkList->isVisible() && bookmarkList->wordsShown())
+    if (bookmarkList.shown() && bookmarkList->wordsShown())
         savedWords->load(wordsBook(), [guard](bool ok, QVector<kobalt::SavedWord> words) {
-            if (!guard || !ok)
+            if (!guard || !ok || !guard->wordList)
                 return;
             QStringList positions;
             for (const auto &word : words)
@@ -210,9 +211,9 @@ void Reader::reloadWords()
                         guard->wordList->setPages(std::move(pages), std::move(labels));
                     });
         });
-    if (allWords->isVisible())
+    if (allWords && allWords->isVisible())
         savedWords->load({}, [guard](bool ok, QVector<kobalt::SavedWord> words) {
-            if (guard && ok)
+            if (guard && ok && guard->allWords)
                 guard->allWords->setWords(std::move(words));
         });
 }

@@ -657,8 +657,11 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     settingsPages->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     settingsPages->layout()->setSizeConstraint(QLayout::SetNoConstraint);
     settingsPages->setObjectName("settingsPages");
+    // The rule beside the rail. Without the rail, a property removes it: a
+    // new style sheet would restyle every page.
     readerStyle(settingsPages,
-                QString("QStackedWidget{border:0;border-left:%1px solid palette(window-text);}")
+                QString("QStackedWidget{border:0;border-left:%1px solid palette(window-text);}"
+                        "QStackedWidget[kobalt_railless=\"true\"]{border-left:0;}")
                         .arg(int(metrics::control::border)));
     auto *tabGroup = new QButtonGroup(this);
     const char *tabNames[] = { "settingsDisplay", "settingsControls",     "settingsDefaults",
@@ -828,7 +831,6 @@ void SettingsPanel::buildDisplay(QWidget *displayPage)
     auto *generalOptions = new QVBoxLayout(displayPage);
     generalOptions->setContentsMargins(0, 0, 0, 0);
     generalOptions->setSpacing(0);
-    darkOption = darkModeOption(displayPage, "settingsDarkMode");
     const bool animationsSupported = pageAnimationsAvailable(inputs.animationSupport);
     const auto animationDescription =
             strings::get(inputs.animationSupport == PageAnimationSupport::Uncertain
@@ -840,22 +842,41 @@ void SettingsPanel::buildDisplay(QWidget *displayPage)
                            strings::get("reader.enable_page_animations"), animationDescription);
     animationOption->setLeadingIcon(ui::ControlIcon::Note);
     animationOption->setEnabled(animationsSupported);
-    bionicOption = settingsOption(displayPage, "settingsBionicReading",
-                                  strings::get("reader.bold_reading"),
-                                  strings::get("reader.bionic_description"));
-    bionicOption->setLeadingIcon(ui::ControlIcon::TextB);
     section(displayPage, generalOptions, "settingsDisplayModesHeading",
             strings::get("settings.section_modes"));
-    zenModeOption =
-            settingsOption(displayPage, "settingsZenMode", strings::get("settings.zen_mode"),
-                           strings::get("settings.zen_mode_description"));
-    zenModeOption->setLeadingIcon(ui::ControlIcon::Lotus);
-    auto *displayMark = ui::makeZenMark(zenModeOption, "settingsDisplayZenMark");
+    auto *modes = new ModeRow(displayPage);
+    modes->setObjectName("settingsModes");
+    zenModeOption = new ModeCell(strings::get("settings.zen_mode"),
+                                 strings::get("settings.zen_mode_subtitle"), ui::ControlIcon::Lotus,
+                                 ui::ControlIcon::LotusFill, modes);
+    zenModeOption->setObjectName("settingsZenMode");
+    auto *displayMark =
+            ui::makeZenMark(zenModeOption, "settingsDisplayZenMark", ui::MarkStyle::Outlined);
     displayMark->setText(zenModeOption->text().toUpper());
     zenModeOption->setTitleLabel(displayMark);
-    generalOptions->addWidget(zenModeOption);
-    generalOptions->addWidget(darkOption);
-    generalOptions->addWidget(bionicOption);
+    darkOption = new ModeCell(strings::get("settings.dark_mode"),
+                              strings::get("settings.dark_mode_subtitle"), ui::ControlIcon::Moon,
+                              ui::ControlIcon::MoonFill, modes);
+    darkOption->setObjectName("settingsDarkMode");
+    // Dark Mode's badge has Zen Mode's old reversed style.
+    auto *darkMark = ui::makeZenMark(darkOption, "settingsDisplayDarkMark");
+    darkMark->setText(darkOption->text().toUpper());
+    darkOption->setTitleLabel(darkMark);
+    bionicOption = new ModeCell(
+            strings::get("reader.bold_reading"), strings::get("settings.bold_mode_subtitle"),
+            ui::ControlIcon::BoldSquare, ui::ControlIcon::BoldSquareFill, modes);
+    bionicOption->setObjectName("settingsBionicReading");
+    // The name shows what the mode does, as the badges do for the others.
+    bionicOption->setBoldReadingTitle(true);
+    for (auto *cell : { zenModeOption, darkOption, bionicOption })
+        modes->add(cell);
+    generalOptions->addWidget(modes);
+    section(displayPage, generalOptions, "settingsDisplayInterfaceHeading",
+            strings::get("settings.section_user_interface"));
+    textSizeButton = listAction(displayPage, generalOptions, "settingsTextSize",
+                                strings::get("settings.text_size_title"), [] { });
+    textSizeButton->setIconVisible(true);
+    ui::buttonIcon(textSizeButton, ui::ControlIcon::Typography);
     section(displayPage, generalOptions, "settingsDisplayLayoutHeading",
             strings::get("reader.page_layout"));
     columnsButton = listAction(displayPage, generalOptions, "settingsColumnsSettings",
@@ -1398,21 +1419,13 @@ void SettingsPanel::buildTheming()
             action("settingsDictionaryAlignment", "settings.dictionary_alignment");
     section(themingPage, themeRows, "settingsThemingNitpicksHeading",
             strings::get("settings.section_nitpicks"));
-    slightlyLargerTextOption =
-            settingsOption(themingPage, "settingsSlightlyLargerText",
-                           strings::get("settings.slightly_larger_text"),
-                           strings::get(ui::platformTextScale() > 1
-                                                ? "settings.slightly_larger_text_unavailable"
-                                                : "settings.slightly_larger_text_description"));
-    auto textSizeStyle = slightlyLargerTextOption->presentation();
-    textSizeStyle.minimumRowHeight = chrome::themingRowHeight;
-    slightlyLargerTextOption->setPresentation(textSizeStyle);
-    slightlyLargerTextOption->setLeadingIcon(ui::ControlIcon::Typography);
-    themeRows->addWidget(slightlyLargerTextOption);
+    themingTextSizeButton = action("settingsThemingTextSize", "settings.text_size_title");
     softerDividersOption = settingsOption(themingPage, "settingsSofterDividers",
                                           strings::get("settings.softer_dividers"),
                                           strings::get("settings.softer_dividers_description"));
-    softerDividersOption->setPresentation(textSizeStyle);
+    auto nitpickStyle = softerDividersOption->presentation();
+    nitpickStyle.minimumRowHeight = chrome::themingRowHeight;
+    softerDividersOption->setPresentation(nitpickStyle);
     softerDividersOption->setLeadingIcon(ui::ControlIcon::Rows);
     themeRows->addWidget(softerDividersOption);
     hideTabLabelsOption = settingsOption(themingPage, "settingsHideTabLabels",
@@ -1858,12 +1871,11 @@ void SettingsPanel::styleTabs(bool list)
     // Without the rail beside it, as in a list or Zen mode, the page has no
     // left rule.
     const bool railless = list || zen;
-    readerStyle(
-            settingsPages,
-            railless
-                    ? QString("QStackedWidget{border:0;}")
-                    : QString("QStackedWidget{border:0;border-left:%1px solid palette(window-text);}")
-                              .arg(int(metrics::control::border)));
+    if (settingsPages->property("kobalt_railless").toBool() != railless) {
+        settingsPages->setProperty("kobalt_railless", railless);
+        settingsPages->style()->unpolish(settingsPages);
+        settingsPages->style()->polish(settingsPages);
+    }
     static_cast<ui::Panel *>(optionsViewport)
             ->setEdges(railless ? ui::Edges() : ui::Edges(Qt::LeftEdge));
 }
@@ -2105,6 +2117,36 @@ void SettingsPanel::setZenSync(bool ready, bool enabled, const QString &last,
     zenAutomaticButton->setEnabled(enabled);
     if (changed && zen && isVisible() && refitRequested)
         refitRequested();
+}
+
+void SettingsPanel::openTheming()
+{
+    sectionOpen = listMode;
+    returnOptionPage = 0;
+    ensurePage(SettingsPage::System);
+    settingsPages->setCurrentIndex(int(SettingsPage::System));
+    settingsPages->setCurrentIndex(int(SettingsPage::Theming));
+}
+
+void SettingsPanel::openDisplay()
+{
+    sectionOpen = listMode;
+    returnOptionPage = 0;
+    ensurePage(SettingsPage::Display);
+    settingsPages->setCurrentIndex(int(SettingsPage::Display));
+}
+
+void SettingsPanel::showOptionsPageWith(QWidget *row)
+{
+    auto *content = settingsPages->currentWidget();
+    if (!row || !content || !content->isAncestorOf(row))
+        return;
+    const int top = row->mapTo(settingsPages, QPoint()).y();
+    for (int page = 0; page < optionPages.size(); ++page)
+        if (top < optionPages[page].second) {
+            showOptionsPage(page);
+            return;
+        }
 }
 
 void SettingsPanel::showOptionsPage(int page)
@@ -2434,9 +2476,8 @@ void SettingsPanel::showDictionaryFontSizes(int current, const QString &family, 
     if (choices->options().isEmpty()) {
         choices->setMinimumRowHeight(metrics::list::oneLine);
         for (int percent : appearance::dictionaryFontSizes) {
-            auto *option = choices->add(
-                    QString("settingsDictionaryFontSize%1").arg(percent),
-                    ui::textScale() >= 1.5 ? QString() : dictionaryFontSizeLabel(percent, compact));
+            auto *option = choices->add(QString("settingsDictionaryFontSize%1").arg(percent),
+                                        dictionaryFontSizeLabel(percent, compact));
             option->setAccessibleName(dictionaryFontSizeLabel(percent));
             const auto font = ReadingCard::bodyFont(family, percent);
             const int lineHeight = ReadingCard::bodyLineHeight(percent, customFont);

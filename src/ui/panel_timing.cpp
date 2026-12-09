@@ -53,6 +53,25 @@ void afterNextPaint(QWidget *widget, std::function<void()> painted)
     new PaintWatch(widget, std::move(painted));
 }
 
+void repaintThen(QObject *context, const QVector<QWidget *> &widgets, std::function<void()> call)
+{
+    QVector<QPointer<QWidget>> shown;
+    for (auto *widget : widgets)
+        shown.append(widget);
+    // Let the click handler return before painting. Queue the call separately
+    // so any work Qt posted while painting can run before the call, which can
+    // keep the GUI thread busy.
+    qt::invoke(
+            context,
+            [context, shown, call = std::move(call)]() mutable {
+                for (const auto &widget : shown)
+                    if (widget && widget->isVisible())
+                        widget->repaint();
+                qt::invoke(context, std::move(call), Qt::QueuedConnection);
+            },
+            Qt::QueuedConnection);
+}
+
 PanelTiming::PanelTiming(const QString &panel) : active(diagnosticsActive())
 {
     if (!active)

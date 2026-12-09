@@ -274,9 +274,8 @@ bool Reader::progressBlocked() const
             || bool(kosyncDialog) || bool(annotationErrorDialog) || bool(formattingWarningDialog)
             || bool(memoryLimitWarningDialog) || bool(settingsWriteErrorDialog)
             || book->deviceTransition() || services.suspended() || !isVisible() || session->busy()
-            || sheetOpen() || readingToolOpen() || appearanceEdit.applying()
-            || imageViewer->isVisible() || annotationMode || bookmarkList->isVisible()
-            || topControls->isVisible();
+            || sheetOpen() || readingToolOpen() || appearanceEdit.applying() || imageViewer.shown()
+            || annotationMode || bookmarkList.shown() || topControls->isVisible();
 }
 
 void Reader::clearExitSyncWait()
@@ -326,6 +325,7 @@ void Reader::showExitSyncWait()
     choice->show();
     choice->raise();
     choice->primaryButton()->setFocus();
+    showReloadStep();
 }
 
 void Reader::dismissProgressChoice()
@@ -348,6 +348,7 @@ void Reader::showProgressChoice()
     if (syncDialog) {
         syncDialog->show();
         syncDialog->raise();
+        showReloadStep();
         return;
     }
     if (comparingProgress)
@@ -446,6 +447,8 @@ void Reader::buildProgressChoice(const kobalt::ReadingProgress &shown, int direc
     syncDialog->show();
     syncDialog->raise();
     syncDialog->setFocus();
+    // The comparison can end without a choice. Paint only once there is one.
+    showReloadStep();
 }
 
 void Reader::showProgressDebug()
@@ -572,6 +575,7 @@ void Reader::showFinishChoice()
     finishDialog->raise();
     finishDialog->setFocus();
     updateOrientationBlock();
+    showReloadStep();
 }
 
 void Reader::guardCloseTap()
@@ -653,7 +657,7 @@ void Reader::askRemoveBookmark(const QString &position)
         if (remove) {
             bookmarks->remove(position);
             page->bookmarked = bookmarks->marked(session->page());
-            if (bookmarkList->isVisible() && bookmarkList->bookmarksShown())
+            if (bookmarkList.shown() && bookmarkList->bookmarksShown())
                 bookmarkList->showBookmarks(bookmarkRows());
         }
         refresh();
@@ -676,7 +680,7 @@ void Reader::openBookmarks()
     if (!bookmarksEnabled && !annotationsEnabled && !wordsEnabled)
         return;
     bookmarkList->setFeatures(bookmarksEnabled, annotationsEnabled, wordsEnabled);
-    annotationPopover->hide();
+    annotationPopover.hideIfBuilt();
     if (!bookmarks->available())
         return;
     if (!bookmarks->writable()) {
@@ -693,8 +697,8 @@ void Reader::openBookmarks()
         return;
     }
     lightPopup->hide();
-    chapterGraph->hide();
-    choices->hide();
+    chapterGraph.hideIfBuilt();
+    choices.hideIfBuilt();
     menu->hide();
     bottomControls->hide();
     const int top = navigation ? navigation->statusHeight() : 0;
@@ -748,6 +752,7 @@ void Reader::showSettingsWriteError()
     updateOrientationBlock();
     for (auto *widget : notice->findChildren<QWidget *>())
         textRefresh(widget);
+    showReloadStep();
 }
 
 void Reader::showBookmarkError()
@@ -839,6 +844,7 @@ void Reader::showAnnotationError(const QString &message, const QString &title, c
     for (auto *widget : notice->findChildren<QWidget *>())
         textRefresh(widget);
     textRefresh(notice);
+    showReloadStep();
 }
 
 QVector<kobalt::BookmarkRow> Reader::bookmarkRows() const
@@ -890,10 +896,10 @@ void Reader::syncPinnedBookmarks()
     const bool visible = features::enabled(preferences, features::Bookmarks) && !pins.isEmpty()
             && topControls->isVisible() && !session->busy() && !lifecycleHidden && !closing
             && !services.suspended() && !annotationMode && !seekOpen && !appearanceEdit.panelOpen()
-            && !activityOpen() && !settingsVisible() && !menu->isVisible() && !choices->isVisible()
-            && !lightPopup->isVisible() && !bookmarkList->isVisible() && !acknowledgmentsVisible()
-            && !searchPanel->isVisible() && !dictionaryPanel->isVisible() && !linksActive()
-            && !lookupPending && !syncDialog && !kosyncDialog && !finishDialog
+            && !activityOpen() && !settingsVisible() && !menu->isVisible() && !choices.shown()
+            && !lightPopup->isVisible() && !bookmarkList.shown() && !acknowledgmentsVisible()
+            && !searchPanel.shown() && !dictionaryPanel.shown() && !linksActive() && !lookupPending
+            && !syncDialog && !kosyncDialog && !finishDialog
             && !(fieldChooser && fieldChooser->isVisible())
             && !(headerFooterView && headerFooterView->isVisible());
     if (!visible) {
@@ -915,7 +921,7 @@ void Reader::syncPinnedBookmarks()
     }
     const int cell = qMax<int>(metrics::chrome::actionHeight, minimumSide + 2 * padding);
     const int gap = ui::px(16);
-    const bool stats = chapterGraph->isVisible();
+    const bool stats = chapterGraph.shown();
     // Prefer the exposed paper above Stats, keeping its text at full width.
     // Short landscape screens instead leave room beside it for one column.
     const bool besideStats = stats && chapterGraph->y() - top < cell + 2 * padding;

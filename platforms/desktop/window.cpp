@@ -650,7 +650,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     textSizePicker->setToolTip(
             tr("Enlarge interface text, as the system text size does on Kobo and Android. "
                "Applies to the Library and an open book at once."));
-    for (const int percent : { 100, 125, 150 })
+    for (const int percent : { 100, 125 })
         textSizePicker->addItem(tr("%1%").arg(percent), percent);
     textSizePicker->setCurrentIndex(textSizePicker->findData(textSize));
     auto *contents = new QWidget(toolbar);
@@ -747,14 +747,20 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             start->applyTextSize();
             return;
         }
-        const auto frame = stack->grab();
-        if (!controller.reload(pixels()))
-            return;
-        reloadFrame->setPixmap(frame);
+        controller.reload(pixels());
+    });
+    // The old page covers the reader while it closes for the reload.
+    connect(&controller, &standalone::ReaderController::reloadStarted, this, [this] {
+        reloadFrame->setPixmap(stack->grab());
         reloadFrame->setGeometry(stack->geometry());
         reloadFrame->show();
         reloadFrame->raise();
         setPreviewControlsEnabled(false);
+    });
+    connect(&controller, &standalone::ReaderController::reloadInterrupted, this, [this] {
+        reloadFrame->hide();
+        reloadFrame->clear();
+        setPreviewControlsEnabled(true);
     });
     applyLibraryTheme();
     connect(start, &standalone::StartScreen::bookRequested, this,

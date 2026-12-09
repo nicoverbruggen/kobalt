@@ -266,6 +266,9 @@ struct ReaderHostServices
     // moves into another parent after it is built has every widget's style
     // sheets worked out again. Without it, the reader is a window of its own.
     QWidget *parent = nullptr;
+    // The window flags of a reader without a parent. They are set as it is
+    // built: changing them later works out every widget's style sheets again.
+    Qt::WindowFlags windowFlags = Qt::Window | Qt::FramelessWindowHint;
 
     bool complete() const
     {

@@ -1022,7 +1022,8 @@ void ReaderSession::open(OpenRequest request, std::function<void(OpeningResult)>
     const auto lease = lease_;
     const auto path = std::move(request.path), identity = std::move(request.identity);
     const auto size = request.size;
-    const bool restartAtStart = request.restartAtStart;
+    const bool restartAtStart = request.restartAtStart, keepPosition = request.keepPosition;
+    reloadOpening = keepPosition;
     auto saved = std::move(request.saved);
     temporaryAppearance = request.temporaryAppearance;
     auto original = request.originalAppearance;
@@ -1106,6 +1107,7 @@ void ReaderSession::open(OpenRequest request, std::function<void(OpeningResult)>
     opening.pinnedAppearance = pinnedAppearance;
     opening.appearanceDefaults = appearanceDefaults;
     opening.restartAtStart = restartAtStart;
+    opening.keepPosition = keepPosition;
     opening.markup = markup;
     opening.markupGeneration = markupGeneration;
     opening.printed = usePublisherPageNumbers;

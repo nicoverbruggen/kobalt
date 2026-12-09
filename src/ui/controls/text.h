@@ -13,7 +13,10 @@ struct Content;
 }
 
 namespace kobalt::ui {
-QLabel *makeZenMark(QWidget *parent, const char *name);
+// Zen Mode's badge: bold mono caps, ink on paper reversed. The outlined form
+// keeps the paper and draws a border inside the same box instead.
+enum class MarkStyle { Filled, Outlined };
+QLabel *makeZenMark(QWidget *parent, const char *name, MarkStyle style = MarkStyle::Filled);
 
 // Elides only the title in a combined chapter field.
 QString headerFooterText(const headerfooter::Content &content, const QFont &font, int width);

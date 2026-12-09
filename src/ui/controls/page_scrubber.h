@@ -37,6 +37,7 @@ public:
                             int bookPages, const QVector<int> &chapterPages,
                             const QString &printed = {});
     void setBookmarkedPages(const QVector<int> &pages);
+    const QVector<int> &markedPages() const { return bookmarkedPages; }
     void setCurrentPageBookmarked(bool marked);
     void setPreview(int page, QImage image, bool bookmarked = false);
     void cancel();

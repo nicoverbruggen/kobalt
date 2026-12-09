@@ -109,7 +109,10 @@ void StartScreen::buildLibrary()
 void StartScreen::applyTextSize()
 {
     ui::setLargeText(textScale ? textScale() : 1);
-    ui::setSlightlyLargerText(slightlyLargerText);
+    // The reader saves the migration when it opens.
+    auto sizePreferences = textSizePreferences;
+    appearance::migrateSlightlyLargerText(sizePreferences, ui::platformTextScale());
+    ui::setInterfaceTextSize(appearance::interfaceTextSize(sizePreferences));
     if (!view || ui::textScale() == builtTextScale)
         return;
     // The old view can be running one of its own callbacks, such as a menu
@@ -260,7 +263,7 @@ bool StartScreen::libraryShown() const
 void StartScreen::applyLibraryTheme(const QJsonObject &preferences, const FontSources &sources,
                                     bool colorSchemes)
 {
-    slightlyLargerText = preferences.value(appearance::slightlyLargerTextKey).toBool();
+    textSizePreferences = preferences;
     setProperty(ui::softerDividersProperty,
                 preferences.value(appearance::softerDividersKey).toBool());
     applyTextSize();

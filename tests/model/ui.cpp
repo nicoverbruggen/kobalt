@@ -4828,7 +4828,7 @@ int main(int argc, char **argv)
         for (const auto &size : { QSize(1072, 1448), QSize(720, 1600), QSize(1600, 720) }) {
             reader.resize(size);
             const bool phone = size != QSize(1072, 1448);
-            for (qreal scale : { 1.0, 1.25, 1.5 }) {
+            for (qreal scale : { 1.0, 1.25 }) {
                 kobalt::ui::setLargeText(scale);
                 settings.showDictionaryFontSizes(100, {}, false, [](int) { });
                 app.processEvents();
@@ -4839,7 +4839,7 @@ int main(int argc, char **argv)
                             QString("settingsDictionaryFontSize%1").arg(percent));
                     const auto name =
                             kobalt::reader::SettingsPanel::dictionaryFontSizeLabel(percent);
-                    const auto shown = scale == 1.5 ? QString() : phone ? shortNames[index] : name;
+                    const auto shown = phone ? shortNames[index] : name;
                     require(choice && choice->text() == shown,
                             "Dictionary size label does not match the screen and interface text size");
                     require(choice->accessibleName() == name,

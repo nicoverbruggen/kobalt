@@ -6,6 +6,7 @@
 #include "ui/controls/panels.h"
 #include "ui/controls/text.h"
 #include "ui/dialogs/modals.h"
+#include "ui/panel_timing.h"
 #include "ui/style/metrics.h"
 #include "ui/style/styles.h"
 #include "ui/style/theme.h"
@@ -292,19 +293,8 @@ void Connections::switchBluetooth(bool on)
 
 void Connections::afterBusyShown(std::function<void()> call)
 {
-    // Let the click handler return before painting the busy rows. Queue the
-    // switch separately so any work Qt posted while painting can run before
-    // the host waits on the GUI thread.
-    qt::invoke(
-            this,
-            [this, call = std::move(call)] {
-                for (auto *row : { wifiRow.data(), bluetoothRow.data() }) {
-                    if (row && row->isVisible())
-                        row->repaint();
-                }
-                qt::invoke(this, std::move(call), Qt::QueuedConnection);
-            },
-            Qt::QueuedConnection);
+    // The busy rows reach the screen before the host waits on the GUI thread.
+    ui::repaintThen(this, { wifiRow.data(), bluetoothRow.data() }, std::move(call));
 }
 
 void Connections::start(Radio &radio, bool target)

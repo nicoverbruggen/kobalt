@@ -626,6 +626,13 @@ protected:
     }
 };
 
+// A panel that the reader builds on first use counts as hidden until then.
+bool panelVisible(QWidget *window, const char *name)
+{
+    const auto *panel = window->findChild<QWidget *>(name);
+    return panel && panel->isVisible();
+}
+
 bool clickAt(Canvas &canvas, QPoint point)
 {
     QCoreApplication::processEvents();
@@ -2029,6 +2036,8 @@ private slots:
         QTRY_VERIFY(!host.session()->busy());
         QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
         auto *tab = host.window()->findChild<QPushButton *>(tabName);
+        // The panels this test checks directly are built on first use.
+        host.window()->preparePanelsNow();
         auto *panel = host.window()->findChild<QWidget *>(panelName);
         QVERIFY(tab);
         QVERIFY(panel);
@@ -2113,6 +2122,8 @@ private slots:
         auto *toolbar = host.window()->findChild<QWidget *>("readingMenuControlsTop");
         QVERIFY(page);
         QVERIFY(toolbar);
+        // The panels this test checks directly are built on first use.
+        host.window()->preparePanelsNow();
         if (start == "navigationStats") {
             auto *position = host.window()->findChild<QLabel *>("graphChapterPosition");
             QVERIFY(position);
@@ -2156,6 +2167,8 @@ private slots:
         auto *startPanel = host.window()->findChild<QWidget *>(panels[startIndex]);
         QVERIFY(startPanel);
         QTRY_VERIFY(startPanel->isVisible());
+        // The panels this test checks directly are built on first use.
+        host.window()->preparePanelsNow();
         for (int index = 0; index < tabs.size(); ++index) {
             if (tabs[index] == "navigationLight")
                 continue;
@@ -2285,6 +2298,8 @@ private slots:
         QTRY_VERIFY(!host.session()->busy());
         auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
         auto *toolbar = host.window()->findChild<QWidget *>("readingMenuControlsTop");
+        // The panels this test checks directly are built on first use.
+        host.window()->preparePanelsNow();
         auto *stats = host.window()->findChild<QWidget *>("chapterGraph");
         auto *seek = dynamic_cast<ui::PageScrubber *>(
                 host.window()->findChild<QWidget *>("pageScrubber"));
@@ -2452,9 +2467,9 @@ private slots:
         QVERIFY(destination);
         QTRY_VERIFY(destination->isEnabled());
         QVERIFY(click(canvas, destination));
-        auto *target = host.window()->findChild<QWidget *>(panel);
-        QVERIFY(target);
-        QTRY_VERIFY_WITH_TIMEOUT(target->isVisible() && !host.session()->busy(), 10000);
+        // The panel opens, and is built, once the changes apply.
+        QTRY_VERIFY_WITH_TIMEOUT(
+                panelVisible(host.window(), qPrintable(panel)) && !host.session()->busy(), 10000);
         QCOMPARE(host.session()->state()["font_pixels"], draft["font_pixels"]);
         QCOMPARE(host.session()->state()["margin_pixels"], draft["margin_pixels"]);
         QCOMPARE(host.session()->state()["top_margin_pixels"], draft["top_margin_pixels"]);
@@ -2618,6 +2633,8 @@ private slots:
             const auto expected = inspect()["preview_settings"].toObject();
             QVERIFY(!expected.isEmpty());
             QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("navigationStats")));
+            // The panels this test checks directly are built on first use.
+            host.window()->preparePanelsNow();
             auto *graph = host.window()->findChild<QWidget *>("chapterGraph");
             QVERIFY(graph);
             QTRY_VERIFY_WITH_TIMEOUT(graph->isVisible() && !host.session()->busy()
@@ -2730,12 +2747,14 @@ private slots:
         QVERIFY(!host.session()->busy());
         if (target == "fonts" || target == "text-after-fonts") {
             QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("appearanceFont")));
-            QTRY_VERIFY(host.window()->findChild<QWidget *>("choices")->isVisible());
+            QTRY_VERIFY(panelVisible(host.window(), "choices"));
             if (target == "text-after-fonts")
                 QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("fontClose")));
         }
         QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("readingMenuSettings")));
         QTRY_VERIFY(host.window()->findChild<QWidget *>("settingsPanel")->isVisible());
+        // The panels this test checks directly are built on first use.
+        host.window()->preparePanelsNow();
         for (const auto *name : { "readingMenuPanel", "choices", "lightPanel", "chapterGraph",
                                   "bookmarkList", "search", "readingMenuControlsBottom" }) {
             auto *panel = host.window()->findChild<QWidget *>(name);
@@ -2892,7 +2911,7 @@ private slots:
         QVERIFY(inspectReader(host)["preview_ready"].toBool());
         QCOMPARE(inspectReader(host)["preview_settings"].toObject(), draft);
         QCOMPARE(host.session()->state()["margin_pixels"], original["margin_pixels"]);
-        QVERIFY(!host.window()->findChild<QWidget *>("search")->isVisible());
+        QVERIFY(!panelVisible(host.window(), "search"));
         QVERIFY(click(canvas,
                       host.window()->findChild<QPushButton *>("settingsWriteErrorConfirm")));
         QTRY_VERIFY(!host.window()->findChild<QWidget *>("settingsWriteError"));
@@ -2916,9 +2935,8 @@ private slots:
             QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
         } else {
             QVERIFY(click(canvas, search));
-            QTRY_VERIFY_WITH_TIMEOUT(host.window()->findChild<QWidget *>("search")->isVisible()
-                                             && !host.session()->busy(),
-                                     10000);
+            QTRY_VERIFY_WITH_TIMEOUT(
+                    panelVisible(host.window(), "search") && !host.session()->busy(), 10000);
         }
         QCOMPARE(host.session()->state()["margin_pixels"], draft["margin_pixels"]);
     }
@@ -2957,8 +2975,7 @@ private slots:
         QVERIFY(search);
         QTRY_VERIFY(search->isVisible());
         QVERIFY(click(canvas, search));
-        QTRY_VERIFY_WITH_TIMEOUT(host.window()->findChild<QWidget *>("search")->isVisible()
-                                         && !host.session()->busy(),
+        QTRY_VERIFY_WITH_TIMEOUT(panelVisible(host.window(), "search") && !host.session()->busy(),
                                  10000);
         QCOMPARE(host.session()->state()["font_pixels"], draft["font_pixels"]);
     }
@@ -3004,7 +3021,7 @@ private slots:
             auto *search = host.window()->findChild<QPushButton *>("readingMenuSearchOpen");
             QVERIFY(search);
             QVERIFY(click(canvas, search));
-            QTRY_VERIFY(host.window()->findChild<QWidget *>("search")->isVisible());
+            QTRY_VERIFY(panelVisible(host.window(), "search"));
             QCOMPARE(host.session()->state()["font_pixels"], original["font_pixels"]);
             QVERIFY(!inspectReader(host)["preview_busy"].toBool());
         }
@@ -3065,7 +3082,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!host.session()->busy() && !host.session()->error().isEmpty(),
                                  10000);
         QVERIFY(host.window()->isEnabled());
-        QVERIFY(!host.window()->findChild<QWidget *>("search")->isVisible());
+        QVERIFY(!panelVisible(host.window(), "search"));
         host.window()->close();
         QTRY_VERIFY_WITH_TIMEOUT(host.idle(), 10000);
     }
@@ -3698,7 +3715,8 @@ private slots:
         QVERIFY(!host.session()->busy());
         QCOMPARE(imageLookups, 0);
         QCOMPARE(host.session()->page(), destination);
-        QVERIFY(!host.window()->findChild<QWidget *>("dictionary")->isVisible());
+        auto *dictionary = host.window()->findChild<QWidget *>("dictionary");
+        QVERIFY(!dictionary || !dictionary->isVisible());
         // A fresh short tap still turns the page, with no duplicate-filter masking.
         send(QEvent::MouseButtonPress, 2000);
         send(QEvent::MouseButtonRelease, 2085);
@@ -3791,6 +3809,8 @@ private slots:
             event.setTimestamp(timestamp);
             QApplication::sendEvent(page, &event);
         };
+        // The panels this test checks directly are built on first use.
+        host.window()->preparePanelsNow();
         auto *dictionary = host.window()->findChild<QWidget *>("dictionary");
         QVERIFY(dictionary);
         bool started = false;
@@ -6924,6 +6944,8 @@ private slots:
         host.window()->show();
         QTRY_VERIFY(host.window()->readyForPresentation());
         auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
+        // The panels this test checks directly are built on first use.
+        host.window()->preparePanelsNow();
         auto *viewer =
                 static_cast<ImageViewer *>(host.window()->findChild<QWidget *>("imageViewer"));
         QVERIFY(page && viewer);
@@ -10135,6 +10157,8 @@ private slots:
         QVERIFY(!field.charging);
         QCOMPARE(page->headerImage(), unplugged);
         if (!zen) {
+            // The panels this test checks directly are built on first use.
+            host.window()->preparePanelsNow();
             auto *viewer =
                     dynamic_cast<ImageViewer *>(host.window()->findChild<QWidget *>("imageViewer"));
             QVERIFY(viewer);
@@ -10454,6 +10478,8 @@ private slots:
         };
         // Opening syncs the controls once, hidden.
         QCoreApplication::processEvents();
+        // The panels this test checks directly are built on first use.
+        host.window()->preparePanelsNow();
         auto *marks =
                 dynamic_cast<BookmarkList *>(host.window()->findChild<QWidget *>("bookmarkList"));
         QVERIFY(marks && !marks->isVisible());
@@ -10583,9 +10609,9 @@ private slots:
     }
 
     // Checks that neither the Text and Layout controls nor Settings are built
-    // with the window, and that the reader builds them by itself, one after
-    // the other, once the book's background work has settled and nobody has
-    // touched the screen, so that their first opening is quick.
+    // with the window, and that the reader builds them by itself, one per turn
+    // of the event loop, once the book's background work has settled and
+    // nobody has touched the screen, so that their first opening is quick.
     void panelsAfterBackgroundWork()
     {
         auto paths = testPaths();
@@ -10602,9 +10628,10 @@ private slots:
         host.open(textBook, nativeSize);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
         QVERIFY(!builtWithWindow);
+        // The build waits for the first page on the screen.
+        host.window()->show();
+        QVERIFY(QTest::qWaitForWindowExposed(host.window()));
         QTRY_VERIFY_WITH_TIMEOUT(host.window()->findChild<QWidget *>("textSize"), 15000);
-        // One panel per quiet moment: Settings comes later.
-        QVERIFY(!host.window()->findChild<QWidget *>("settingsPanel"));
         QTRY_VERIFY_WITH_TIMEOUT(host.window()->findChild<QWidget *>("settingsPanel"), 15000);
         auto *settings = host.window()->findChild<QWidget *>("settingsPanel");
         QVERIFY(settings->isHidden());
@@ -13975,6 +14002,8 @@ private slots:
         host.window()->progressTick();
         QPushButton *close = nullptr;
         if (image) {
+            // The panels this test checks directly are built on first use.
+            host.window()->preparePanelsNow();
             auto *viewer =
                     static_cast<ImageViewer *>(host.window()->findChild<QWidget *>("imageViewer"));
             QVERIFY(viewer);
@@ -14036,6 +14065,8 @@ private slots:
         host.window()->progressTick();
         auto *page = host.window()->findChild<QWidget *>("readingPage");
         auto *top = host.window()->findChild<QWidget *>("readingMenuControlsTop");
+        // The panels this test checks directly are built on first use.
+        host.window()->preparePanelsNow();
         auto *list = host.window()->findChild<QWidget *>("bookmarkList");
         QVERIFY(page && top && list);
         QVERIFY(clickAt(canvas, page->mapTo(canvas.surface(), page->rect().center())));
@@ -14327,6 +14358,8 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&canvas));
         QTRY_VERIFY(!host.session()->busy());
         auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
+        // The panels this test checks directly are built on first use.
+        host.window()->preparePanelsNow();
         auto *list = host.window()->findChild<QWidget *>("bookmarkList");
         auto *empty = host.window()->findChild<QLabel *>("bookmarkListEmpty");
         QVERIFY(page && list && empty);
@@ -14753,9 +14786,9 @@ private slots:
                 QVERIFY(!host.window()->findChild<QWidget *>("annotationPalette"));
                 QVERIFY(!host.window()->findChild<QWidget *>("annotationSave"));
                 host.window()->findChild<QAbstractButton *>(name)->click();
-                QVERIFY(host.window()->findChild<QWidget *>("annotationPopover")->isVisible());
+                QVERIFY(panelVisible(host.window(), "annotationPopover"));
                 host.window()->findChild<QPushButton *>("annotationApply")->click();
-                QTRY_VERIFY(!host.window()->findChild<QWidget *>("annotationPopover")->isVisible());
+                QTRY_VERIFY(!panelVisible(host.window(), "annotationPopover"));
                 // The save follows on the highlight session's writer thread.
                 QTRY_VERIFY(store.load() && store.highlights().first().style == QString(style));
                 QCOMPARE(store.highlights().first().color, QString("blue"));
@@ -14898,7 +14931,7 @@ private slots:
             for (const auto &highlight : reopened.highlights())
                 actual.append(highlightJson(highlight));
             QCOMPARE(actual, persisted);
-            QVERIFY(!host.window()->findChild<QWidget *>("annotationPopover")->isVisible());
+            QVERIFY(!panelVisible(host.window(), "annotationPopover"));
         }
     }
 

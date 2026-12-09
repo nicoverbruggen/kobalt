@@ -450,11 +450,6 @@ void ChapterGraph::refreshCells()
             : QString();
 }
 
-QString ChapterGraph::activitySummary() const
-{
-    return activityCell->accessibleDescription();
-}
-
 void ChapterGraph::setActivity(const QString &summary)
 {
     activityRow->setSummary(summary);

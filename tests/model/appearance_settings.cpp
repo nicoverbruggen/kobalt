@@ -9,6 +9,7 @@
 #include "reading/header_footer.h"
 #include "reading/rendering_mode.h"
 #include "support/qt_compat.h"
+#include "ui/style/scale.h"
 #include "check.h"
 #include <QJsonArray>
 #include <cstdio>
@@ -1347,6 +1348,77 @@ int main()
         require(start.restart && start.initial.isEmpty()
                         && !job.saved.contains("imported_native_location"),
                 "A host restart must ignore the host position");
+        // A reload keeps the reader's place in a finished book.
+        job.saved = saved;
+        job.saved["finished_position"] = "the-end";
+        job.keepPosition = true;
+        start = merge(job, true);
+        require(!start.restart && job.saved.value("position").toString() == "chapter-two",
+                "A reload must not restart a finished book");
+        job.restartAtStart = false;
+        job.keepPosition = false;
+    }
+    {
+        // Slightly larger text was 115%, but only at the standard platform
+        // size. Off, a missing key and a larger platform size leave the size
+        // to the platform. An explicit size wins over the old option.
+        const auto key = appearance::interfaceTextSizeKey;
+        const auto legacy = [](bool value) {
+            return appearance::cleanPreferences(qt::object({ { "slightly_larger_text", value } }));
+        };
+        require(legacy(true).value("slightly_larger_text").toBool(),
+                "Loading settings dropped Slightly larger text before the platform size was known");
+        auto on = legacy(true);
+        require(appearance::migrateSlightlyLargerText(on, 1) && on.value(key).toInt() == 115
+                        && !on.contains("slightly_larger_text")
+                        && appearance::interfaceTextSize(on) == 115,
+                "Slightly larger text did not become 115% interface text");
+        require(!appearance::migrateSlightlyLargerText(on, 1),
+                "Migrated settings were migrated again");
+        auto largePrint = legacy(true);
+        require(appearance::migrateSlightlyLargerText(largePrint, 1.25) && !largePrint.contains(key)
+                        && !largePrint.contains("slightly_larger_text"),
+                "Slightly larger text under a larger platform size chose a size");
+        auto off = legacy(false);
+        require(appearance::migrateSlightlyLargerText(off, 1) && !off.contains(key)
+                        && !off.contains("slightly_larger_text")
+                        && appearance::interfaceTextSize(off) == 0
+                        && appearance::interfaceTextSize(appearance::cleanPreferences({})) == 0,
+                "Slightly larger text off or missing chose an interface text size");
+        auto chosen = appearance::cleanPreferences(
+                qt::object({ { "slightly_larger_text", true }, { key, 120 } }));
+        require(appearance::migrateSlightlyLargerText(chosen, 1) && chosen.value(key).toInt() == 120
+                        && !chosen.contains("slightly_larger_text"),
+                "Slightly larger text replaced a chosen interface text size");
+        for (const auto &value : { QJsonValue(95), QJsonValue(130), QJsonValue(112),
+                                   QJsonValue(110.5), QJsonValue("110"), QJsonValue(true) })
+            require(!appearance::cleanPreferences(qt::object({ { key, value } })).contains(key),
+                    "An invalid interface text size was kept");
+        for (int size = 100; size <= 125; size += 5)
+            require(appearance::interfaceTextSize(qt::object({ { key, size } })) == size,
+                    "A valid interface text size was not read");
+
+        // The platform's size is the default; a chosen size overrides it.
+        ui::setLargeText(1);
+        ui::setInterfaceTextSize(0);
+        require(ui::textScale() == 1 && ui::interfaceTextSize() == 0,
+                "The standard platform size did not give 100% interface text");
+        ui::setLargeText(1.3);
+        require(ui::textScale() == 1.25, "Large Print did not give 125% interface text");
+        ui::setLargeText(1.5);
+        require(ui::platformTextScale() == 1.25 && ui::textScale() == 1.25
+                        && ui::iconPx(100) == ui::px(110),
+                "A platform request above 125% was not capped at 125%");
+        ui::setInterfaceTextSize(110);
+        require(ui::textScale() == 1.1 && ui::interfaceTextSize() == 110,
+                "A chosen interface text size did not override the platform's");
+        ui::setInterfaceTextSize(0);
+        require(ui::textScale() == 1.25, "Clearing the chosen size kept it");
+        ui::setInterfaceTextSize(150);
+        require(ui::textScale() == 1.25 && ui::interfaceTextSize() == 0,
+                "An interface text size above 125% was applied");
+        ui::setLargeText(1);
+        ui::setInterfaceTextSize(0);
     }
     std::puts("PASS: appearance keys, copy, comparison and typography defaults");
     return 0;

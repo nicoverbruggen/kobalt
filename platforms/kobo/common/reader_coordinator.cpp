@@ -654,11 +654,13 @@ void ReaderCoordinator::prepareOpeningControls()
         return;
     }
     step("authorized");
-    const auto preferences = storage::readPreferences(environment_.paths.preferences()).object;
+    auto preferences = storage::readPreferences(environment_.paths.preferences()).object;
     openingDark = preferences.value("dark_mode").toBool(false);
     run.interface->setDensity(currentScreenDensity());
     run.interface->setLargeText(nativeFontScale());
-    ui::setSlightlyLargerText(preferences.value(appearance::slightlyLargerTextKey).toBool());
+    // The reader saves the migration when it opens.
+    appearance::migrateSlightlyLargerText(preferences, ui::platformTextScale());
+    ui::setInterfaceTextSize(appearance::interfaceTextSize(preferences));
     step("screen");
     if (prepared) {
         const auto epoch = generation;

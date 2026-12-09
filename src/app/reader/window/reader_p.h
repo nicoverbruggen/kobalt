@@ -916,6 +916,8 @@ private:
     // The drawn preview, with its text crop, for the frame with this image key.
     ReaderSession::AppearanceImage previewPage;
     qint64 previewPageKey = 0, previewPageRequested = 0;
+    // Counts preview page requests, so a reply to an older one is ignored.
+    quint64 previewPageRequest = 0;
     ReaderSession::PreviewPage previewPageKind = ReaderSession::PreviewPage::Layout;
     kobalt::ui::PageScrubber *pageScrubber = nullptr;
     QPushButton *resetDefaults = nullptr, *chapterButton;

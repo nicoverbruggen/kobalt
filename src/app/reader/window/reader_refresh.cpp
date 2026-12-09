@@ -497,16 +497,33 @@ void Reader::syncAppearancePreview()
     } else {
         if (settled && previewPageRequested != settings->image().cacheKey()) {
             const qint64 key = settings->image().cacheKey();
+            const auto request = ++previewPageRequest;
             previewPageRequested = key;
             const QPointer<Reader> guard(this);
-            settings->appearancePage(kind, content.cropTop, inset,
-                                     [guard, key](ReaderSession::AppearanceImage image) {
-                                         if (!guard || guard->previewPageRequested != key)
-                                             return;
-                                         guard->previewPageKey = key;
-                                         guard->previewPage = std::move(image);
-                                         guard->syncAppearancePreview();
-                                     });
+            const auto current = [guard, key, request] {
+                return guard && guard->previewPageRequested == key
+                        && guard->previewPageRequest == request;
+            };
+            // A session that cannot draw now refuses the request, and the
+            // next sync asks again. A request that a newer preview or job
+            // dropped is asked again at once, or at the next sync if the
+            // session is busy then.
+            if (!settings->appearancePage(
+                        kind, content.cropTop, inset,
+                        [guard, key, current](ReaderSession::AppearanceImage image) {
+                            if (!current())
+                                return;
+                            guard->previewPageKey = key;
+                            guard->previewPage = std::move(image);
+                            guard->syncAppearancePreview();
+                        },
+                        [guard, current] {
+                            if (!current())
+                                return;
+                            guard->previewPageRequested = 0;
+                            guard->syncAppearancePreview();
+                        }))
+                previewPageRequested = 0;
         }
         if (appearancePreview->isVisible() && appearancePreview->showsText() == textOpen)
             return;

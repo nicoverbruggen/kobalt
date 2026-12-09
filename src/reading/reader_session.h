@@ -296,8 +296,12 @@ public:
     };
 
     // Text may crop below an illustration or render a sample when no text fits.
-    void appearancePage(PreviewPage kind, int cropTop, int inset,
-                        std::function<void(AppearanceImage)> finished);
+    // Returns false when the page cannot be drawn now. A request that started
+    // ends in exactly one call while the session lives: `finished` with the
+    // page, or `dropped` when a newer preview, job or source replaced it.
+    bool appearancePage(PreviewPage kind, int cropTop, int inset,
+                        std::function<void(AppearanceImage)> finished,
+                        std::function<void()> dropped = {});
     // One worker job resolves all eligible passages. Stale replies contain no indices.
     void intersectingRanges(const QString &start, const QString &end,
                             QVector<QPair<QString, QString>> ranges,

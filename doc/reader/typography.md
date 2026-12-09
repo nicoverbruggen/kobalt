@@ -28,6 +28,7 @@ New books start with the text style of the last book read.
   - A Preview section heading, in the style of the headings in Settings, sits above it, and the text has the rest of the space.
   - It starts at the first word of the page that you were reading and ends at the last whole line that fits. If an illustration comes first, Text can start with the passage below it and explains where the preview starts.
   - The reading position stays the same. If a blank or illustrated page has no text for the preview, Text shows a labelled Lorem ipsum sample with the current reading settings.
+  - When newer work, such as another preview or a new layout, interrupts the preview before it is drawn, it is drawn again for the current page. This also applies to the Layout preview.
   - On a short text page, such as a title page or the end of a chapter, it continues with the text that follows, so it stays full.
 
 - Appearance and viewport changes keep the current page visible for the first second.

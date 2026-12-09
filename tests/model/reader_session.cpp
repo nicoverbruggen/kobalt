@@ -640,6 +640,63 @@ static void linkLookupEnds(const QString &path)
             "A link lookup that a page turn overtook ended without a notice");
 }
 
+// An appearance page request that a newer preview or a page turn replaces
+// reports that it was dropped, so the reader can ask again.
+static void appearancePageEnds(const QString &path)
+{
+    QEventLoop loop;
+    ReaderSession session(test::readerFonts(), test::readerPlaceholder());
+    auto lease = std::make_shared<SourceLease>();
+    session.open({ path, path, QSize(758, 900), {}, {}, lease, localResourceFactory(path, lease) },
+                 [&](OpeningResult result) {
+                     require(result.ready(), qPrintable(openingMessage(result)));
+                     loop.quit();
+                 });
+    loop.exec();
+    int finished = 0, dropped = 0;
+    const auto request = [&] {
+        return session.appearancePage(
+                ReaderSession::PreviewPage::Text, 0, 0,
+                [&](ReaderSession::AppearanceImage image) {
+                    require(!image.image.isNull(), "An appearance page was empty");
+                    ++finished;
+                },
+                [&] { ++dropped; });
+    };
+    // Delivers what the worker and the main thread queued before this call.
+    const auto settle = [&] {
+        QSemaphore done;
+        qt::invoke(engineWorker(), [&done] { done.release(); }, Qt::QueuedConnection);
+        while (!done.tryAcquire())
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        QCoreApplication::processEvents();
+    };
+    require(request(), "An appearance page did not start on an idle page");
+    settle();
+    require(finished == 1 && dropped == 0,
+            "An appearance page on an unchanged page lost its answer");
+    require(request(), "A second appearance page did not start");
+    session.cancelPagePreview();
+    settle();
+    require(finished == 1 && dropped == 1,
+            "An appearance page that a newer preview replaced ended without a notice");
+    session.updated = [&] {
+        if (!session.busy())
+            loop.quit();
+    };
+    require(request() && session.turn(1), "Cannot turn the page during an appearance page");
+    loop.exec();
+    settle();
+    require(finished == 1 && dropped == 2,
+            "An appearance page that a page turn overtook ended without a notice");
+    require(session.turn(1) && session.busy(), "Cannot turn the page a second time");
+    require(!request(), "An appearance page started while the page was turning");
+    loop.exec();
+    session.updated = {};
+    settle();
+    require(finished == 1 && dropped == 2, "A refused appearance page reported a drop");
+}
+
 static void chapterNavigation(const QString &path)
 {
     const auto previous = qgetenv("KOBALT_CHAPTER_PAGES");
@@ -1297,6 +1354,7 @@ int run(int argc, char **argv)
         chapterNavigation(path);
         retainedReuseAfterStoppedRead(path);
         linkLookupEnds(path);
+        appearancePageEnds(path);
         positionImportTransitions(path, publisherPath);
         hybridFontEdits(path, server.serverPort());
         ReaderSession::drain([&] { opened.quit(); });
@@ -2727,6 +2785,6 @@ int main(int argc, char **argv)
 {
     const int result = run(argc, argv);
     std::puts(
-            "PASS: position comparison status, session typography, retained fresh access, preview lifetime, denied reopen, stale completion and application shutdown");
+            "PASS: position comparison status, session typography, retained fresh access, preview lifetime, dropped appearance pages, denied reopen, stale completion and application shutdown");
     return result;
 }

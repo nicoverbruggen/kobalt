@@ -2263,12 +2263,13 @@ ReaderSession::AppearanceImage textPreview(const QImage &image, int cropTop, int
 }
 } // namespace
 
-void ReaderSession::appearancePage(PreviewPage kind, int cropTop, int inset,
-                                   std::function<void(AppearanceImage)> finished)
+bool ReaderSession::appearancePage(PreviewPage kind, int cropTop, int inset,
+                                   std::function<void(AppearanceImage)> finished,
+                                   std::function<void()> dropped)
 {
     cancelPagePreview();
     if (running || retiring || !lease_ || lease_->revoked())
-        return;
+        return false;
     const auto request = newestPreview->load();
     const auto token = newestPreview;
     const auto latest = newest;
@@ -2276,12 +2277,22 @@ void ReaderSession::appearancePage(PreviewPage kind, int cropTop, int inset,
     const auto lease = lease_;
     const auto engine = engine_;
     QPointer<ReaderSession> guard(this);
+    const auto current = [token, request, latest, job, lease] {
+        return token->load() == request && latest->load() == job && !lease->revoked();
+    };
+    // Reports a replaced request on the main thread.
+    const auto drop = [guard, dropped] {
+        if (guard && dropped)
+            dropped();
+    };
     kobalt::qt::invoke(
             engineWorker(),
             [engine, guard, kind, fonts = fonts_, source = image(), settings = state(), cropTop,
-             inset, finished, request, token, latest, job, lease] {
-                if (token->load() != request || latest->load() != job || lease->revoked())
+             inset, finished, current, drop] {
+                if (!current()) {
+                    kobalt::qt::invoke(qApp, drop, Qt::QueuedConnection);
                     return;
+                }
                 EngineJob activity;
                 DiagnosticOperation operation("appearance-preview-page");
                 const auto render = [&]() -> AppearanceImage {
@@ -2300,14 +2311,16 @@ void ReaderSession::appearancePage(PreviewPage kind, int cropTop, int inset,
                 const auto result = render();
                 kobalt::qt::invoke(
                         qApp,
-                        [guard, result, finished, token, latest, job, request, lease] {
-                            if (guard && token->load() == request && latest->load() == job
-                                && !lease->revoked())
+                        [guard, result, finished, current, drop] {
+                            if (guard && current())
                                 finished(result);
+                            else
+                                drop();
                         },
                         Qt::QueuedConnection);
             },
             Qt::QueuedConnection);
+    return true;
 }
 
 void ReaderSession::nativePosition(std::function<void(QString, QString)> finished)

@@ -484,7 +484,7 @@ void HighlightSession::save(const QString &start, const QString &end, const QStr
                              range.end,
                              range.text,
                              {},
-                             QDateTime::currentDateTimeUtc() };
+                             guard->utcNow ? guard->utcNow() : QDateTime::currentDateTimeUtc() };
                 h.color = color.isEmpty() ? (index < 0 ? QStringLiteral("gray") : list[index].color)
                                           : color;
                 h.style = style.isEmpty()

@@ -291,6 +291,10 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     highlights = std::make_unique<kobalt::HighlightSession>(
             *session, markLayout, book->paths().annotations(), book->identity(),
             book->fingerprint(), session->title(), book->paths().database());
+    // New bookmarks and annotations show the time the reader shows.
+    const auto utcNow = [this] { return localDateTime().toUTC(); };
+    bookmarks->utcNow = utcNow;
+    highlights->utcNow = utcNow;
     highlights->changed = [this] {
         syncMarkupRequest();
         annotationFrame.clear();

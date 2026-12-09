@@ -129,6 +129,8 @@ public:
     std::function<void()> added;
     // Loading or saving failed. The list and its saved bytes are preserved.
     std::function<void()> failed;
+    // Optional UTC time that dates a new bookmark. Empty uses the system clock.
+    std::function<QDateTime()> utcNow;
 
 private:
     void merge();

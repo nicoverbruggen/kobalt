@@ -595,6 +595,14 @@ struct Fixture
                       services.activityMilliseconds = [] {
                           return QDateTime(activityToday, QTime(9, 41)).toMSecsSinceEpoch();
                       };
+                      // Captures date new bookmarks and annotations at the
+                      // fixture's 09:00. Each read adds a millisecond, so
+                      // marks made one after another keep their order until
+                      // they are saved with whole seconds.
+                      if (!captureDirectory.isEmpty())
+                          services.localDateTime = [reads = std::make_shared<qint64>(0)] {
+                              return QDateTime(activityToday, QTime(9, 0)).addMSecs((*reads)++);
+                          };
                       if (configure)
                           configure(services);
                   })
@@ -3334,12 +3342,15 @@ void textPresetsTour(Fixture &fixture, const Scene &scene, bool screenshots)
     QCOMPARE(fixture.widget("textPresetToggle")->accessibleDescription(), QString("Kobalt*"));
     QCOMPARE(fixture.window.readerWindow()->findChild<QPushButton *>("textPresetUpdate")->text(),
              QString("Update selected preset"));
+    // The preview page follows the larger text after the model is idle.
+    QTRY_VERIFY_WITH_TIMEOUT(previewSettled(fixture), 30000);
     QVERIFY(scene("text-presets-changed"));
     QVERIFY(fixture.press("textPresetSaveAs"));
     QTRY_VERIFY(fixture.visible("textPresetNameInput"));
     auto *input = fixture.window.readerWindow()->findChild<QLineEdit *>("textPresetNameInput");
     QVERIFY(input);
     QCOMPARE(input->text(), QString("Libron 11.5"));
+    QTRY_VERIFY_WITH_TIMEOUT(previewSettled(fixture), 30000);
     QVERIFY(scene("text-presets-save"));
     if (screenshots) {
         QVERIFY(fixture.press("textPresetNameCancel"));
@@ -3743,6 +3754,20 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
     QVERIFY(fixture.pressSearchResult());
     QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 30000);
     QTRY_VERIFY(!fixture.visible("search"));
+    if (screenshots) {
+        // Captures the same three screens as primaryViews, which the full
+        // gallery skips. Opening the result again leaves the reader as it was.
+        QVERIFY(scene("search-match"));
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("scrubberReturn"));
+        QVERIFY(scene("search-return-menu"));
+        QVERIFY(fixture.press("scrubberReturn"));
+        QTRY_VERIFY(fixture.visible("searchOriginal") && fixture.searchResultsReady());
+        QVERIFY(scene("search-restored"));
+        QVERIFY(fixture.pressSearchResult());
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 30000);
+        QTRY_VERIFY(!fixture.visible("search"));
+    }
     if (!fixture.visible("readingMenuSettings"))
         QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("readingMenuSettings"));
@@ -25865,9 +25890,15 @@ private slots:
         QVERIFY(fixture.press("settingsDebug"));
         QTRY_VERIFY(fixture.visible("settingsDebugEvictCache"));
         // The storage facts arrive from the logging worker.
-        QTRY_VERIFY(!static_cast<ui::CaptionButton *>(fixture.widget("settingsDebugStorage"))
-                             ->caption()
-                             .isEmpty());
+        auto *storage = static_cast<ui::CaptionButton *>(fixture.widget("settingsDebugStorage"));
+        QTRY_VERIFY(!storage->caption().isEmpty());
+        // Show a fixed 32 GB instead of the development disk's free space, as
+        // the dictionary captures do. The cache size is the profile's own.
+        const auto facts = QRegularExpression("^[0-9.]+ [GM]B FREE, CACHES ([0-9.]+ [GM]B)$")
+                                   .match(storage->caption());
+        QVERIFY2(facts.hasMatch(), qPrintable(storage->caption()));
+        storage->setCaption(
+                strings::get("debug.storage_value").arg("32 GB", facts.captured(1)).toUpper());
         auto *log = static_cast<ui::CaptionButton *>(fixture.widget("settingsDebugClearLog"));
         QCOMPARE(log->caption(), QString("1.0 MB"));
         capturePages(fixture, name + "-settings-debug", "settingsOptions");
@@ -26956,13 +26987,6 @@ private slots:
             for (auto it = originalStyles.begin(); it != originalStyles.end(); ++it)
                 ui::readerStyle(it.key(), it.value());
         }
-        // The search caret blinks, so these captures could show it or not. A
-        // zero flash time keeps it drawn; restore the setting for later scenes.
-        auto *hints = QGuiApplication::styleHints();
-        const int flashTime = hints->cursorFlashTime();
-        hints->setCursorFlashTime(0);
-        const auto restoreFlash =
-                qScopeGuard([hints, flashTime] { hints->setCursorFlashTime(flashTime); });
         auto *letter = view->findChild<QPushButton *>("widgetKey2_0");
         QVERIFY(letter);
         QTest::mousePress(letter, Qt::LeftButton);
@@ -29405,6 +29429,8 @@ int main(int argc, char **argv)
         const auto selectors = arguments.mid(3);
         captureDirectory = arguments.at(2);
         captureOnly = qEnvironmentVariable("KOBALT_GALLERY_CAPTURE").split(',', Qt::SkipEmptyParts);
+        // A blinking cursor could be drawn or not. A zero flash time keeps it drawn.
+        QGuiApplication::styleHints()->setCursorFlashTime(0);
         if (!QDir::isAbsolutePath(captureDirectory) || !QDir().mkpath(captureDirectory)
             || QFileInfo::exists(captureDirectory + "/part.json"))
             return 2;

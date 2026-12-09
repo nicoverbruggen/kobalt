@@ -554,7 +554,7 @@ BookmarkSession::Toggle BookmarkSession::toggle(int current)
                     if (mark.position == summary.start)
                         return;
                 list.append({ summary.start, summary.chapter, summary.excerpt,
-                              QDateTime::currentDateTimeUtc() });
+                              guard->utcNow ? guard->utcNow() : QDateTime::currentDateTimeUtc() });
                 // Known pages always pair with the list. When a merge or new lookup
                 // has made them unknown meanwhile, the next lookup finds this page too.
                 const bool known = guard->resolved();

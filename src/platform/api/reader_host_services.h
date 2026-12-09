@@ -162,8 +162,9 @@ struct ReaderHostServices
     // filter window without waiting. Hosts leave it empty: the reader then
     // uses its own monotonic timer.
     std::function<qint64()> inputMilliseconds;
-    // Optional local wall clock for the minute tick and displayed time. Tests
-    // replace it to advance through minute, date and time zone changes.
+    // Optional local wall clock for the minute tick, displayed time and the
+    // dates of new bookmarks and annotations. Tests replace it to advance
+    // through minute, date and time zone changes, and screenshots fix it.
     std::function<QDateTime()> localDateTime;
     // Optional UTC milliseconds that decide today's date in Activity; tests
     // replace it so captures keep their dates.

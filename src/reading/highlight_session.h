@@ -82,6 +82,8 @@ public:
     // `failed` reports a refused edit or a failed save. `saveFailed` reports
     // only a failed save, after the list has returned to the saved one.
     std::function<void()> changed, failed, saved, saveFailed;
+    // Optional UTC time that dates a saved passage. Empty uses the system clock.
+    std::function<QDateTime()> utcNow;
 
 private:
     bool persist(QVector<Highlight> highlights);

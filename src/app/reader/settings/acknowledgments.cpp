@@ -9,6 +9,7 @@
 #include "ui/style/fonts.h"
 #include "ui/style/styles.h"
 #include "acknowledgments.h"
+#include "settings_panel.h"
 #include "ui/style/metrics.h"
 #include "ui/panel_timing.h"
 #include <QFile>
@@ -77,7 +78,9 @@ Acknowledgments::Acknowledgments(QWidget *parent) : QFrame(parent)
     back->setObjectName("acknowledgmentsBack");
     back->setRule(Qt::RightEdge);
     back->setAccessibleName(strings::get("common.back"));
-    title = new ui::InterfaceLabel(this);
+    // The Settings title keeps every name on the baseline of "Settings", so
+    // names with and without descenders or symbols sit at the same height.
+    title = new reader::SettingsTitle(QString(), this);
     title->setObjectName("acknowledgmentsTitle");
     title->setTextFormat(Qt::PlainText);
     ui::readerStyle(title, styles::brand(chrome::titleText) + "background:transparent;");
@@ -209,15 +212,23 @@ void Acknowledgments::redraw(bool paging)
                        qMax(1, width() - chrome::cellWidth - 2 * chrome::inset),
                        chrome::actionHeight - chrome::heavyRule);
     section->setGeometry(chrome::inset, 0, textWidth / 2, captionHeight);
-    detail->setGeometry(width() / 2, 0, qMax(1, width() / 2 - chrome::inset), captionHeight);
     pager->setGeometry(0, height() - chrome::actionHeight, width(), chrome::actionHeight);
     const auto item = reading ? entries.at(entry).toObject() : QJsonObject();
-    title->setText(reading ? item.value("name").toString()
-                           : strings::get("acknowledgments.acknowledgments"));
+    title->setText(ui::elideInterfaceText(reading ? item.value("name").toString()
+                                                  : strings::get("acknowledgments.acknowledgments"),
+                                          title->font(), title->width()));
     section->setText(reading ? strings::get("acknowledgments.acknowledgments")
                              : strings::get("settings.about"));
-    detail->setText(reading ? item.value("license").toString()
-                            : strings::get("acknowledgments.projects").arg(entries.size()));
+    // A long license list ends with an ellipsis after the section caption.
+    // The body below repeats it in full.
+    const int sectionWidth = ui::interfaceTextWidth(section->text(), section->font());
+    const int detailLeft = chrome::inset + sectionWidth + metrics::acknowledgments::captionGap;
+    detail->setGeometry(detailLeft, 0, qMax(1, width() - chrome::inset - detailLeft),
+                        captionHeight);
+    detail->setText(ui::elideInterfaceText(
+            reading ? item.value("license").toString()
+                    : strings::get("acknowledgments.projects").arg(entries.size()),
+            detail->font(), detail->width()));
     int count = 1;
     if (reading) {
         int y = chrome::headerHeight() + chrome::blockTop;

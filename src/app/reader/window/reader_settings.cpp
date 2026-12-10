@@ -1438,8 +1438,11 @@ void Reader::applyBoldReading(bool enabled)
             return;
         }
         preferences = applied;
-        settingsError->clear();
-        settingsError->hide();
+        // The mode can apply after a text size rebuild that left Settings unbuilt.
+        if (settingsError) {
+            settingsError->clear();
+            settingsError->hide();
+        }
         session->editAppearance(appearance::Patch(qt::object({ { "bold_reading", mode } })));
         // Keep a pending typography draft in the same mode, including a preview
         // that has not finished opening yet.

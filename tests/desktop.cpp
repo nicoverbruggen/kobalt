@@ -3755,9 +3755,10 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
             QVERIFY(fixture.press(qPrintable(QString("settings") + tab)));
             capturePages(fixture, name + "-settings-" + QString(tab).toLower(), "settingsOptions");
             if (QString(tab) == "Display") {
-                // A mode that is on: its icon fills in and takes the tick.
+                // A mode that is on: its check box takes the tick.
                 rewindPager(fixture, "settingsOptionsPrevious");
                 QVERIFY(fixture.press("settingsBionicReading"));
+                QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 30000);
                 QVERIFY(capture(fixture, name + "-settings-display-modes"));
                 QVERIFY(fixture.press("settingsBionicReading"));
                 QVERIFY(revealSettingsOption(fixture, "settingsColumnsSettings"));
@@ -19292,13 +19293,16 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         for (auto *option : fixture.widget("settingsDisplayOptions")->findChildren<QCheckBox *>())
             if (option->parentWidget() != modes && option->isVisible())
                 QVERIFY2(option->y() > modes->y(), qPrintable(option->objectName()));
-        auto *mark = qobject_cast<QLabel *>(fixture.widget("settingsDisplayZenMark"));
-        QVERIFY(mark && mark->isVisible());
-        QCOMPARE(mark->text(), strings::get("settings.zen_mode").toUpper());
         QCOMPARE(zen->text(), strings::get("settings.zen_mode"));
-        const auto displayMarkSize = mark->size();
-        const auto displayMarkFont = mark->font();
-        QVERIFY(fixture.click(zen, mark->mapTo(zen, mark->rect().center())));
+        // The reading menu's mark is the Zen badge with a shorter word.
+        std::unique_ptr<QLabel> reference(
+                ui::makeZenMark(fixture.window.readerWindow(), "testZenMarkReference"));
+        reference->setText(strings::get("settings.zen_mode").toUpper());
+        reference->ensurePolished();
+        const auto displayMarkSize = reference->sizeHint();
+        const auto displayMarkFont = reference->font();
+        reference.reset();
+        QVERIFY(fixture.click(zen));
         QVERIFY(zen->isChecked());
         // Switching modes replaces the whole menu, so the first frame after
         // Settings closes clears the panel.
@@ -24784,7 +24788,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
     }
 
     // The three modes share a row of even cells. A tap anywhere in a cell
-    // toggles its mode, which fills its icon and shows the tick badge.
+    // toggles its mode, which ticks or clears its check box.
     void settingsModesRow()
     {
         QFETCH(int, preset);
@@ -24807,41 +24811,43 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(fixture.press("settingsDisplay"));
         QTRY_VERIFY(fixture.visible("settingsModes"));
 
-        const struct
-        {
-            const char *name;
-            ui::ControlIcon icon, filled;
-        } modes[] = { { "settingsZenMode", ui::ControlIcon::Lotus, ui::ControlIcon::LotusFill },
-                      { "settingsDarkMode", ui::ControlIcon::Moon, ui::ControlIcon::MoonFill },
-                      { "settingsBionicReading", ui::ControlIcon::BoldSquare,
-                        ui::ControlIcon::BoldSquareFill } };
+        const char *const modes[] = { "settingsZenMode", "settingsDarkMode",
+                                      "settingsBionicReading" };
 
         auto *row = fixture.widget("settingsModes");
+        // Whether the check box is filled: a point inside its corner, clear
+        // of the tick, is not paper.
+        const auto boxFilled = [](reader::ModeCell *cell) {
+            const auto box = cell->checkBoxBounds();
+            const QPoint point(box.left() + ui::px(6), box.top() + ui::px(6));
+            const auto image = cell->grab().toImage();
+            return image.pixelColor(point) != cell->palette().color(QPalette::Window);
+        };
         QStringList wrapped;
+        int index = 0;
         for (const auto &mode : modes) {
-            auto *cell = dynamic_cast<reader::ModeCell *>(fixture.widget(mode.name));
-            QVERIFY2(cell, mode.name);
+            auto *cell = dynamic_cast<reader::ModeCell *>(fixture.widget(mode));
+            QVERIFY2(cell, mode);
             QCOMPARE(cell->parentWidget(), row);
             QCOMPARE(cell->height(), row->height() - int(ui::metrics::control::border));
             // The subtitle fits on one line, or the row keeps every cell even.
             QFont subtitle = cell->font();
             subtitle.setPixelSize(ui::metrics::chrome::descriptionText);
+            const int inset = index++ == 0 ? int(ui::metrics::chrome::inset)
+                                           : int(ui::metrics::settings::modeCellSide);
             if (ui::interfaceTextWidth(cell->accessibleDescription(), subtitle)
-                > cell->width() - 2 * int(ui::metrics::settings::descriptionPadding))
-                wrapped << mode.name;
+                > cell->width() - inset - int(ui::metrics::settings::modeCellEnd))
+                wrapped << mode;
             QVERIFY(!cell->isChecked());
-            QCOMPARE(cell->shownIcon(), mode.icon);
-            QVERIFY(!cell->badgeShown());
+            QTRY_VERIFY(!boxFilled(cell));
             // A tap away from the icon and the name toggles the mode too.
             QVERIFY(fixture.click(cell, QPoint(ui::px(8), cell->height() - ui::px(8))));
             QTRY_VERIFY(cell->isChecked());
-            QCOMPARE(cell->shownIcon(), mode.filled);
-            QVERIFY(cell->badgeShown());
+            QTRY_VERIFY(boxFilled(cell));
             QTRY_VERIFY(!fixture.state().value("busy").toBool());
             QVERIFY(fixture.click(cell));
             QTRY_VERIFY(!cell->isChecked());
-            QCOMPARE(cell->shownIcon(), mode.icon);
-            QVERIFY(!cell->badgeShown());
+            QTRY_VERIFY(!boxFilled(cell));
             QTRY_VERIFY(!fixture.state().value("busy").toBool());
         }
         if (!wrapped.isEmpty())
@@ -24849,8 +24855,6 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         // Bold Mode's name keeps its plain text for screen readers.
         QCOMPARE(static_cast<QCheckBox *>(fixture.widget("settingsBionicReading"))->text(),
                  strings::get("reader.bold_reading"));
-        QCOMPARE(static_cast<QLabel *>(fixture.widget("settingsDisplayDarkMark"))->text(),
-                 strings::get("settings.dark_mode").toUpper());
     }
 
     // A mode's cell shows its new state in a frame of its own, before the
@@ -24875,9 +24879,10 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(bold && dark);
         QRegion painted;
         QStringList painters;
-        // Whether the Dark Mode cell first painted its tick in the light theme.
+        // What the reader was doing when the Dark Mode cell first painted
+        // its tick: Dark Mode must not have started.
         int darkTickPaints = 0;
-        bool darkTickBeforeTheme = false;
+        QJsonObject atDarkTick;
         PaintCounter paints([&](QObject *object, const QRegion &region) {
             auto *widget = qobject_cast<QWidget *>(object);
             if (!widget || (widget != reader && !reader->isAncestorOf(widget)))
@@ -24886,7 +24891,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                                                           : widget->mapTo(reader, QPoint()));
             painters.append(widget->objectName());
             if (widget == dark && dark->isChecked() && darkTickPaints++ == 0)
-                darkTickBeforeTheme = !ui::darkTheme(dark);
+                atDarkTick = reader->inspect();
         });
         qApp->installEventFilter(&paints);
         // As in settingsTextSizeDialog: the desktop canvas repaints the whole
@@ -24920,7 +24925,9 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.click(dark));
         QTRY_VERIFY(ui::darkTheme(dark));
         QVERIFY(darkTickPaints > 0);
-        QVERIFY(darkTickBeforeTheme);
+        QVERIFY(atDarkTick.contains("dark_mode_preference"));
+        QVERIFY(!atDarkTick.value("busy").toBool());
+        QVERIFY(!atDarkTick.value("dark_mode_preference").toBool());
         qApp->removeEventFilter(&paints);
     }
 
@@ -24969,6 +24976,9 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(modes && zenPage);
         QCOMPARE(fixture.widget("settingsModes"), modes.data());
         QCOMPARE(fixture.widget("settingsZenSettings"), zenPage.data());
+        auto *reader = fixture.window.readerWindow();
+        QCOMPARE(reader->findChildren<QWidget *>("settingsModes").size(), 1);
+        QCOMPARE(reader->findChildren<QWidget *>("settingsZenSettings").size(), 1);
         closeSettings();
     }
 

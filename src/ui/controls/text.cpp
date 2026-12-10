@@ -28,29 +28,15 @@
 #include <limits>
 
 namespace kobalt::ui {
-QLabel *makeZenMark(QWidget *parent, const char *name, MarkStyle style)
+QLabel *makeZenMark(QWidget *parent, const char *name)
 {
     auto *mark = new QLabel(strings::get("navigation.zen"), parent);
     mark->setObjectName(name);
     mark->setAlignment(Qt::AlignCenter);
-    const int vertical = px(2), horizontal = px(12);
-    if (style == MarkStyle::Outlined) {
-        // The border comes out of the padding, so the box keeps its size.
-        const int border = metrics::control::border;
-        readerStyle(mark,
-                    QString("QLabel{%1font-weight:bold;background:palette(window);"
-                            "color:palette(window-text);border:%2px solid palette(window-text);"
-                            "padding:%3px %4px;}")
-                            .arg(styles::caption(), QString::number(border),
-                                 QString::number(qMax(0, vertical - border)),
-                                 QString::number(horizontal - border)));
-    } else {
-        readerStyle(mark,
-                    QString("QLabel{%1font-weight:bold;background:palette(window-text);"
-                            "color:palette(window);padding:%2px %3px;}")
-                            .arg(styles::caption(), QString::number(vertical),
-                                 QString::number(horizontal)));
-    }
+    readerStyle(mark,
+                QString("QLabel{%1font-weight:bold;background:palette(window-text);"
+                        "color:palette(window);padding:%2px %3px;}")
+                        .arg(styles::caption(), QString::number(px(2)), QString::number(px(12))));
     auto font = captionFont();
     font.setBold(true);
     mark->setFont(font);

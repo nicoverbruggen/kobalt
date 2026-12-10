@@ -39,9 +39,9 @@ New books start with the text style of the last book read.
 - Bold Reading is Bold Mode, a cell in Settings > Display > Modes.
   - It emphasizes the first half of each word's letters with the selected family's bold face, with the engine's usual fallback when a bold face is missing. Combining marks stay with their letters. Soft hyphens do not start a new prefix.
   - A word split across inline elements receives emphasis only in its first text fragment. Existing bold text, code, mathematics, ruby, vertical text and scripts that need contextual joining or word segmentation stay unchanged.
-  - Prefix emphasis applies to Latin, Greek, Cyrillic and Hebrew, including extended Latin and Cyrillic letters and fullwidth Latin text. The setting is off by default and applies to every book. Changing the checkbox saves and applies it immediately while Settings stays open.
-  - A failed save restores the checkbox and keeps the previous reading mode. Upgrades keep the saved Bionic Reading setting unless a Bold Reading setting already exists.
-  - Thickness and Variable weight are disabled while Bold Reading is enabled; their stored values return when it is off. Toggling the checkbox keeps the reading position and repaginates the book. Search, selections and links use the original text positions.
+  - Prefix emphasis applies to Latin, Greek, Cyrillic and Hebrew, including extended Latin and Cyrillic letters and fullwidth Latin text. The setting is off by default and applies to every book. A tap on the cell shows its new state at once, then saves and applies it while Settings stays open.
+  - A failed save turns the cell back to its previous state and keeps the previous reading mode. Upgrades keep the saved Bionic Reading setting unless a Bold Reading setting already exists.
+  - Thickness and Variable weight are disabled while Bold Reading is enabled; their stored values return when it is off. Turning it on or off keeps the reading position and repaginates the book. Search, selections and links use the original text positions.
 
 - Exit waits for a pending appearance preview and its application before saving the reading position.
   - If the preview cannot open, or the engine rejects the change, Exit can still close the book with the last usable appearance. A settings-file write failure keeps the draft open for a retry.

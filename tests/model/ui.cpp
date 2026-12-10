@@ -355,6 +355,68 @@ void checkHalfSpacedFits()
     }
 }
 
+// The shared Settings check box draws as the row's inline code did before it
+// moved to paintCheckBox, and its tick stays inside a smaller box.
+void checkCheckBox()
+{
+    using namespace kobalt::ui;
+    const QColor ink(Qt::black), paper(Qt::red);
+    const auto canvas = [] {
+        QImage image(96, 96, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+        return image;
+    };
+    for (const bool checked : { false, true }) {
+        const QRect box(24, 24, px(48), px(48));
+        auto shared = canvas(), previous = canvas();
+        {
+            QPainter painter(&shared);
+            painter.setRenderHint(QPainter::Antialiasing);
+            paintCheckBox(painter, box, checked, ink, paper);
+        }
+        {
+            // The inline drawing in DescribedOption::paintEvent at 792bbcb8.
+            QPainter painter(&previous);
+            painter.setRenderHint(QPainter::Antialiasing);
+            const QRectF track = QRectF(box).adjusted(1, 1, -1, -1);
+            painter.setPen(QPen(ink, px(2)));
+            painter.setBrush(checked ? ink : paper);
+            painter.drawRect(track);
+            if (checked) {
+                painter.setPen(QPen(paper, px(4), Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+                QPolygonF check;
+                check << QPointF(box.left() + px(11), box.top() + px(24))
+                      << QPointF(box.left() + px(21), box.top() + px(34))
+                      << QPointF(box.left() + px(37), box.top() + px(14));
+                painter.drawPolyline(check);
+            }
+        }
+        require(shared == previous,
+                checked ? "The shared check box changed the checked Settings box"
+                        : "The shared check box changed the empty Settings box");
+    }
+    // The Modes cells draw a 36 pixel box. Nothing, the tick included, draws
+    // outside it.
+    const QRect box(30, 30, 36, 36);
+    auto image = canvas();
+    {
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing);
+        paintCheckBox(painter, box, true, ink, paper);
+    }
+    bool redInside = false;
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x) {
+            const auto pixel = image.pixel(x, y);
+            if (box.contains(x, y))
+                redInside = redInside || (qRed(pixel) > 200 && qGreen(pixel) < 60);
+            else
+                require(pixel == qRgb(255, 255, 255),
+                        "The 36 pixel check box drew outside its box");
+        }
+    require(redInside, "The 36 pixel check box drew no tick");
+}
+
 void checkWrappedLineTint()
 {
     using namespace kobalt::ui;
@@ -727,6 +789,7 @@ int main(int argc, char **argv)
     checkSearchExcerptFit(true);
     checkWrappedLineTint();
     checkHalfSpacedFits();
+    checkCheckBox();
     checkPrivateTextDrawing();
     {
         int loads = 0;

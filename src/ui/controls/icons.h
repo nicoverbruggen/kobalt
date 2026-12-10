@@ -168,11 +168,8 @@ enum class ControlIcon {
     Hourglass,
     Ruler,
     BluetoothOff,
-    // The Modes row in Settings: each mode's icon, and its filled form for on.
-    LotusFill,
-    MoonFill,
+    // Bold Mode in the Display tab's Modes row.
     BoldSquare,
-    BoldSquareFill,
     // The Mac preview toolbar.
     Camera,
     Power,

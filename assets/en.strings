@@ -961,7 +961,7 @@
 "settings.unsupported_description" = "Disabled because this option is not supported on this device.";
 "settings.dark_mode" = "Dark Mode";
 "settings.night_mode_description" = "Also known as Night Mode. Displays light text on a dark background, and inverts some colors.";
-"settings.dark_mode_subtitle" = "An inverted page.";
+"settings.dark_mode_subtitle" = "White text on black.";
 "settings.section_opening" = "Opening Books";
 "settings.section_developer" = "Developer";
 "settings.section_experimental" = "Experimental";
@@ -1728,7 +1728,7 @@
 
 "reader.bold_reading" = "Bold Mode";
 "reader.bionic_weight_locked" = "Bold reading";
-"settings.bold_mode_subtitle" = "Bionic reading.";
+"settings.bold_mode_subtitle" = "Bolds first letters.";
 
 /* Arguments: %1 installed version */
 "native_ui.recovered_assets_message" = "Filesystem damage was detected, or a file was not transferred correctly. Please reinstall Kobalt and try again.\n\nInstalled version: %1";

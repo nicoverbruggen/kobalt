@@ -846,28 +846,18 @@ void SettingsPanel::buildDisplay(QWidget *displayPage)
             strings::get("settings.section_modes"));
     auto *modes = new ModeRow(displayPage);
     modes->setObjectName("settingsModes");
-    zenModeOption = new ModeCell(strings::get("settings.zen_mode"),
-                                 strings::get("settings.zen_mode_subtitle"), ui::ControlIcon::Lotus,
-                                 ui::ControlIcon::LotusFill, modes);
+    zenModeOption =
+            new ModeCell(strings::get("settings.zen_mode"),
+                         strings::get("settings.zen_mode_subtitle"), ui::ControlIcon::Lotus, modes);
     zenModeOption->setObjectName("settingsZenMode");
-    auto *displayMark =
-            ui::makeZenMark(zenModeOption, "settingsDisplayZenMark", ui::MarkStyle::Outlined);
-    displayMark->setText(zenModeOption->text().toUpper());
-    zenModeOption->setTitleLabel(displayMark);
-    darkOption = new ModeCell(strings::get("settings.dark_mode"),
-                              strings::get("settings.dark_mode_subtitle"), ui::ControlIcon::Moon,
-                              ui::ControlIcon::MoonFill, modes);
+    darkOption =
+            new ModeCell(strings::get("settings.dark_mode"),
+                         strings::get("settings.dark_mode_subtitle"), ui::ControlIcon::Moon, modes);
     darkOption->setObjectName("settingsDarkMode");
-    // Dark Mode's badge has Zen Mode's old reversed style.
-    auto *darkMark = ui::makeZenMark(darkOption, "settingsDisplayDarkMark");
-    darkMark->setText(darkOption->text().toUpper());
-    darkOption->setTitleLabel(darkMark);
-    bionicOption = new ModeCell(
-            strings::get("reader.bold_reading"), strings::get("settings.bold_mode_subtitle"),
-            ui::ControlIcon::BoldSquare, ui::ControlIcon::BoldSquareFill, modes);
+    bionicOption = new ModeCell(strings::get("reader.bold_reading"),
+                                strings::get("settings.bold_mode_subtitle"),
+                                ui::ControlIcon::BoldSquare, modes);
     bionicOption->setObjectName("settingsBionicReading");
-    // The name shows what the mode does, as the badges do for the others.
-    bionicOption->setBoldReadingTitle(true);
     for (auto *cell : { zenModeOption, darkOption, bionicOption })
         modes->add(cell);
     generalOptions->addWidget(modes);

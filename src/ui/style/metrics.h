@@ -136,11 +136,11 @@ inline constexpr Px checkboxSize{ 40 }, checkboxTop{ 4 }, labelLeft{ 0 }, toggle
 inline constexpr Px descriptionTop{ 48 }, descriptionBottom{ 16 };
 // Keep supporting text clear of the row edges when it sets the row's height.
 inline constexpr Px descriptionPadding{ 12 };
-// The Display tab's Modes row: each mode's icon, the gap below it, the gap
-// above the subtitle and the round tick on the icon of a mode that is on.
-inline constexpr IconPx modeIcon{ 64 };
-inline constexpr Px modeIconGap{ 18 }, modeSubtitleGap{ 6 };
-inline constexpr IconPx modeBadge{ 32 };
+// The Display tab's Modes row: a cell's padding above and below its content
+// and beside a neighbouring cell, its end padding after the check box, and
+// the check box, a little smaller than a Settings row's.
+inline constexpr Px modeCellTop{ 22 }, modeCellSide{ 24 }, modeCellEnd{ 16 };
+inline constexpr Px modeCheck{ 36 };
 } // namespace settings
 
 namespace about {

@@ -1,12 +1,10 @@
 #include "mode_row.h"
-#include "engine/bold_reading.h"
 #include "ui/controls/icons.h"
+#include "ui/controls/options.h"
 #include "ui/controls/text.h"
 #include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
 #include "ui/style/theme.h"
-#include <QEvent>
-#include <QLabel>
 #include <QPainter>
 #include <QResizeEvent>
 
@@ -14,31 +12,23 @@ namespace kobalt::reader {
 namespace metrics = ui::metrics;
 
 ModeCell::ModeCell(const QString &name, const QString &subtitle, ui::ControlIcon icon,
-                   ui::ControlIcon filledIcon, QWidget *parent)
-    : QCheckBox(name, parent), subtitle(subtitle), icon(int(icon)), filledIcon(int(filledIcon))
+                   QWidget *parent)
+    : QCheckBox(name, parent),
+      subtitle(subtitle),
+      icon(int(icon)),
+      leadingInset(metrics::settings::modeCellSide)
 {
     setAccessibleDescription(subtitle);
 }
 
-void ModeCell::setTitleLabel(QLabel *label)
+void ModeCell::setLeadingInset(int inset)
 {
-    titleLabel = label;
-    label->setAttribute(Qt::WA_TransparentForMouseEvents);
-    placeTitleLabel();
-    label->show();
+    if (leadingInset == inset)
+        return;
+    leadingInset = inset;
+    balancedWidth = -1;
     updateGeometry();
     update();
-}
-
-void ModeCell::setBoldReadingTitle(bool enabled)
-{
-    titleBold = enabled ? boldReadingRanges(text()) : QVector<QPair<int, int>>();
-    update();
-}
-
-ui::ControlIcon ModeCell::shownIcon() const
-{
-    return ui::ControlIcon(isChecked() ? filledIcon : icon);
 }
 
 QFont ModeCell::nameFont() const
@@ -59,61 +49,27 @@ QFont ModeCell::subtitleFont() const
 
 int ModeCell::textWidth(int width) const
 {
-    return qMax(1, width - 2 * int(metrics::settings::descriptionPadding));
+    return qMax(1, width - leadingInset - int(metrics::settings::modeCellEnd));
 }
 
-int ModeCell::nameHeight() const
+int ModeCell::headHeight() const
 {
-    return qMax(ui::interfaceLineHeight(nameFont()),
-                titleLabel ? titleLabel->sizeHint().height() : 0);
+    return qMax(int(metrics::chrome::cellIcon), int(metrics::settings::modeCheck));
+}
+
+QRect ModeCell::checkBoxBounds() const
+{
+    const int size = metrics::settings::modeCheck;
+    return { width() - int(metrics::settings::modeCellEnd) - size,
+             metrics::settings::modeCellTop + (headHeight() - size) / 2, size, size };
 }
 
 int ModeCell::heightForWidth(int width) const
 {
     // Before polishing, font() is the host's font, which wraps differently.
     ensurePolished();
-    return metrics::settings::rowGap + metrics::settings::modeIcon + metrics::settings::modeIconGap
-            + nameHeight() + metrics::settings::modeSubtitleGap
-            + ui::wrappedInterfaceTextHeight(subtitle, subtitleFont(), textWidth(width))
-            + metrics::settings::rowGap;
-}
-
-void ModeCell::placeTitleLabel()
-{
-    if (!titleLabel)
-        return;
-    // Placed here, never while painting: a move during a paint asks for a
-    // second paint, which is a second screen update on e-ink.
-    const int top = metrics::settings::rowGap + metrics::settings::modeIcon
-            + metrics::settings::modeIconGap;
-    const auto size = titleLabel->sizeHint();
-    const QRect bounds((width() - size.width()) / 2, top + (nameHeight() - size.height()) / 2,
-                       size.width(), size.height());
-    if (titleLabel->geometry() != bounds)
-        titleLabel->setGeometry(bounds);
-}
-
-void ModeCell::resizeEvent(QResizeEvent *event)
-{
-    QCheckBox::resizeEvent(event);
-    placeTitleLabel();
-}
-
-bool ModeCell::event(QEvent *event)
-{
-    const bool handled = QCheckBox::event(event);
-    // A font or theme change can resize the badge without resizing the cell.
-    switch (event->type()) {
-    case QEvent::LayoutRequest:
-    case QEvent::FontChange:
-    case QEvent::StyleChange:
-    case QEvent::Polish:
-        placeTitleLabel();
-        break;
-    default:
-        break;
-    }
-    return handled;
+    return 2 * metrics::settings::modeCellTop + headHeight() + ui::interfaceLineHeight(nameFont())
+            + ui::wrappedInterfaceTextHeight(subtitle, subtitleFont(), textWidth(width));
 }
 
 bool ModeCell::hitButton(const QPoint &position) const
@@ -132,51 +88,30 @@ void ModeCell::paintEvent(QPaintEvent *)
     if (!isEnabled())
         painter.setOpacity(.45);
     painter.setRenderHint(QPainter::Antialiasing);
-    const int size = metrics::settings::modeIcon;
-    const QRect iconBounds((width() - size) / 2, metrics::settings::rowGap, size, size);
-    ui::controlIcon(shownIcon(), ink).paint(&painter, iconBounds);
-    if (isChecked()) {
-        // A tick in a disc on the icon's top-right corner. A paper ring keeps
-        // it apart from the icon.
-        const qreal radius = metrics::settings::modeBadge / 2.0;
-        const QPointF center(iconBounds.right() + 1 - radius / 2, iconBounds.top() + radius / 2);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(paper);
-        painter.drawEllipse(center, radius + metrics::control::border,
-                            radius + metrics::control::border);
-        painter.setBrush(ink);
-        painter.drawEllipse(center, radius, radius);
-        painter.setPen(QPen(paper, ui::px(3), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter.setBrush(Qt::NoBrush);
-        // The Settings check box's tick, scaled to the disc.
-        const qreal unit = radius * 2 / 48;
-        QPolygonF tick;
-        tick << center + QPointF(-13 * unit, 0) << center + QPointF(-4 * unit, 9 * unit)
-             << center + QPointF(13 * unit, -9 * unit);
-        painter.drawPolyline(tick);
-    }
-    const int nameTop = iconBounds.bottom() + 1 + metrics::settings::modeIconGap;
-    const QRect nameLine(metrics::settings::descriptionPadding, nameTop, textWidth(width()),
-                         nameHeight());
+    const int top = metrics::settings::modeCellTop, head = headHeight();
+    const int size = metrics::chrome::cellIcon;
+    ui::controlIcon(ui::ControlIcon(icon), ink)
+            .paint(&painter, QRect(leadingInset, top + (head - size) / 2, size, size));
+    ui::paintCheckBox(painter, checkBoxBounds(), isChecked(), ink, paper);
+    const int width = textWidth(this->width());
+    const auto name = nameFont();
+    const QRect nameLine(leadingInset, top + head, width, ui::interfaceLineHeight(name));
     painter.setPen(ink);
-    if (!titleLabel) {
-        painter.setFont(nameFont());
-        ui::drawInterfaceText(painter, nameLine, text(), Qt::AlignHCenter | Qt::AlignVCenter, -1,
-                              titleBold);
-    }
+    painter.setFont(name);
+    ui::drawInterfaceText(painter, nameLine, ui::elideInterfaceText(text(), name, width),
+                          Qt::AlignLeft | Qt::AlignVCenter);
     const auto font = subtitleFont();
     painter.setFont(font);
     painter.setPen(colors.secondaryInk);
-    const int width = textWidth(this->width());
     if (width != balancedWidth || font != balancedFont) {
         balancedSubtitle = ui::balancedInterfaceText(subtitle, font, width);
         balancedFont = font;
         balancedWidth = width;
     }
-    const int subtitleTop = nameLine.bottom() + 1 + metrics::settings::modeSubtitleGap;
+    const int subtitleTop = nameLine.bottom() + 1;
     ui::drawWrappedInterfaceText(painter,
-                                 QRect(nameLine.left(), subtitleTop, width, height() - subtitleTop),
-                                 balancedSubtitle, Qt::AlignHCenter | Qt::AlignTop);
+                                 QRect(leadingInset, subtitleTop, width, height() - subtitleTop),
+                                 balancedSubtitle, Qt::AlignLeft | Qt::AlignTop);
 }
 
 ModeRow::ModeRow(QWidget *parent) : QWidget(parent)
@@ -191,6 +126,9 @@ ModeRow::ModeRow(QWidget *parent) : QWidget(parent)
 void ModeRow::add(ModeCell *cell)
 {
     cell->setParent(this);
+    // The first cell starts at the Settings inset, as the rows below do.
+    cell->setLeadingInset(cells.isEmpty() ? int(metrics::chrome::inset)
+                                          : int(metrics::settings::modeCellSide));
     cells.append(cell);
     placeCells();
     updateGeometry();
@@ -209,9 +147,12 @@ int ModeRow::heightForWidth(int width) const
 
 QSize ModeRow::sizeHint() const
 {
-    // The layout asks heightForWidth for the height at its width. A hint
-    // from an earlier, narrower width would hold the page too tall.
-    return { 0, heightForWidth(width()) };
+    // The layout asks heightForWidth for the height at its width. Until the
+    // row has that width, the page's width stands in for it: a new widget is
+    // 100 pixels wide, which would wrap every subtitle and hint far too tall.
+    const int width = testAttribute(Qt::WA_Resized) || !parentWidget() ? this->width()
+                                                                       : parentWidget()->width();
+    return { 0, heightForWidth(width) };
 }
 
 QSize ModeRow::minimumSizeHint() const

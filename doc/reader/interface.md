@@ -158,7 +158,7 @@ The reader's return control combines the arrow and optically centered title in o
 
 ## Zen Mode
 
-- Settings > Display > Zen Mode gives the reading menu a smaller layout. A lotus icon identifies its cell in the Modes row. Its title reads ZEN MODE in an outlined form of the reading menu’s ZEN mark. It is a global setting and is off by default. Restore appearance defaults turns it off. The rest of Settings stays the same.
+- Settings > Display > Zen Mode gives the reading menu a smaller layout. A lotus icon identifies its cell in the Modes row. It is a global setting and is off by default. Restore appearance defaults turns it off. The rest of Settings stays the same.
 
 - The menu shows two centered groups instead of the full-width bars. Each group has rounded outer corners and a heavier rule than the regular bars.
 

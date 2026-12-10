@@ -4292,6 +4292,8 @@ void Reader::describe(QJsonObject &state)
     }
     state["resource_cache"] = session->resourceStats();
     state["busy"] = resizeTimer.isActive() || session->busy();
+    // The saved choice, which changes as Dark Mode starts to apply.
+    state["dark_mode_preference"] = preferences.value("dark_mode").toBool(false);
     state["page_text_only"] = pageTextOnly(session->image());
     state["page_quality_mono"] = !kobalt::pageRefreshRegions(session->image(), false).isEmpty();
     state["page_quality_colour"] = !kobalt::pageRefreshRegions(session->image(), true).isEmpty();

@@ -12,7 +12,6 @@
 #include <QPainterPathStroker>
 #include <QTransform>
 #include <QVariant>
-#include <QVector>
 #include "reader_icon_vectors.h"
 
 namespace kobalt::ui {
@@ -290,36 +289,9 @@ struct Geometry
     }
 };
 
-// Phosphor's regular weight draws a 16 unit line on its 256 unit canvas.
-constexpr qreal phosphorLine = 16;
-
-// Each closed line of a path on its own.
-QVector<QPainterPath> subpaths(const QPainterPath &path)
-{
-    QVector<QPainterPath> parts;
-    for (int i = 0; i < path.elementCount(); ++i) {
-        const auto element = path.elementAt(i);
-        if (element.isMoveTo()) {
-            parts.append(QPainterPath());
-            parts.last().moveTo(element.x, element.y);
-        } else if (parts.isEmpty()) {
-            continue;
-        } else if (element.isLineTo()) {
-            parts.last().lineTo(element.x, element.y);
-        } else if (element.isCurveTo()) {
-            const auto second = path.elementAt(i + 1), end = path.elementAt(i + 2);
-            parts.last().cubicTo(element.x, element.y, second.x, second.y, end.x, end.y);
-            i += 2;
-        }
-    }
-    for (auto &part : parts)
-        part.closeSubpath();
-    return parts;
-}
-
-// The bold B of the Bold reading icon in a rounded square, with Phosphor's
-// line. The filled form cuts the same B out of a solid square.
-QPainterPath boldSquare(bool filled);
+// The bold B of the Bold reading icon in a rounded square, drawn with
+// Phosphor's 16 unit line on its 256 unit canvas.
+QPainterPath boldSquare();
 
 Geometry geometry(ControlIcon icon, bool sideButtons)
 {
@@ -329,31 +301,13 @@ Geometry geometry(ControlIcon icon, bool sideButtons)
         path.moveTo(x1, y1);
         path.lineTo(x2, y2);
     };
-    if (icon == ControlIcon::LotusFill) {
-        result.canvas = 256;
-        result.filled = true;
-        phosphorGeometry(QStringLiteral("flower-lotus-fill"), path);
-    } else if (icon == ControlIcon::MoonFill) {
-        // The moon's outer line, without the line inside it.
-        result.canvas = 256;
-        result.filled = true;
-        QPainterPath outline;
-        phosphorGeometry(QStringLiteral("moon"), outline);
-        qreal largest = 0;
-        for (const auto &part : subpaths(outline)) {
-            const auto bounds = part.boundingRect();
-            if (bounds.width() * bounds.height() > largest) {
-                largest = bounds.width() * bounds.height();
-                path = part;
-            }
-        }
-    } else if (icon == ControlIcon::BoldSquare || icon == ControlIcon::BoldSquareFill) {
+    if (icon == ControlIcon::BoldSquare) {
         // Every paint makes its icon again, and the path operations would
-        // take milliseconds on a Kobo each time. Each form is made once.
-        static const QPainterPath outline = boldSquare(false), solid = boldSquare(true);
+        // take milliseconds on a Kobo each time. The shape is made once.
+        static const QPainterPath shape = boldSquare();
         result.canvas = 256;
         result.filled = true;
-        path = icon == ControlIcon::BoldSquareFill ? solid : outline;
+        path = shape;
     } else if (icon >= ControlIcon::SearchChapter && icon <= ControlIcon::SearchAfter) {
         result.canvas = 256;
         result.filled = true;
@@ -1015,32 +969,48 @@ Geometry geometry(ControlIcon icon, bool sideButtons)
     return result;
 }
 
-QPainterPath boldSquare(bool filled)
+QPainterPath boldSquare()
 {
+    constexpr qreal line = 16, radius = 40;
     const QRectF square(32, 32, 192, 192);
-    constexpr qreal radius = 40;
-    QPainterPath box;
-    box.addRoundedRect(square, radius, radius);
+    QPainterPath frame;
+    frame.addRoundedRect(square, radius, radius);
+    QPainterPath inside;
+    inside.addRoundedRect(square.adjusted(line, line, -line, -line), radius - line, radius - line);
+    // The Bold reading icon's B, without the o to its right: the subpaths
+    // that end before the o starts.
+    const auto bold = geometry(ControlIcon::Bold, false).path;
     QPainterPath letter;
     letter.setFillRule(Qt::WindingFill);
-    // The B's outline and counters; the o lies to its right.
-    const auto bold = geometry(ControlIcon::Bold, false).path;
-    for (const auto &part : subpaths(bold))
-        if (part.boundingRect().right() < 135)
+    QPainterPath part;
+    const auto keep = [&] {
+        if (!part.isEmpty() && part.boundingRect().right() < 135) {
+            part.closeSubpath();
             letter.addPath(part);
+        }
+        part = QPainterPath();
+    };
+    for (int i = 0; i < bold.elementCount(); ++i) {
+        const auto element = bold.elementAt(i);
+        if (element.isMoveTo()) {
+            keep();
+            part.moveTo(element.x, element.y);
+        } else if (element.isLineTo()) {
+            part.lineTo(element.x, element.y);
+        } else if (element.isCurveTo()) {
+            const auto second = bold.elementAt(i + 1), end = bold.elementAt(i + 2);
+            part.cubicTo(element.x, element.y, second.x, second.y, end.x, end.y);
+            i += 2;
+        }
+    }
+    keep();
     const auto bounds = letter.boundingRect();
     const qreal scale = 108 / bounds.height();
     QTransform fit;
     fit.translate(square.center().x(), square.center().y());
     fit.scale(scale, scale);
     fit.translate(-bounds.center().x(), -bounds.center().y());
-    letter = fit.map(letter);
-    if (filled)
-        return box.subtracted(letter);
-    QPainterPath inner;
-    inner.addRoundedRect(square.adjusted(phosphorLine, phosphorLine, -phosphorLine, -phosphorLine),
-                         radius - phosphorLine, radius - phosphorLine);
-    return box.subtracted(inner).united(letter);
+    return frame.subtracted(inside).united(fit.map(letter));
 }
 
 void paintGeometry(QPainter &painter, const Geometry &shape, ControlIcon glyph, const QRectF &rect,
@@ -1245,7 +1215,7 @@ QIcon controlIcon(ControlIcon icon, QColor color, bool sideButtons)
             && icon != ControlIcon::LockOpen && icon != ControlIcon::Camera
             && icon != ControlIcon::Power && icon != ControlIcon::ExpandPanel
             && icon != ControlIcon::CollapsePanel && icon != ControlIcon::WikipediaSearch
-            && (icon < ControlIcon::LotusFill || icon > ControlIcon::BoldSquareFill)
+            && icon != ControlIcon::BoldSquare
             && (icon < ControlIcon::Lotus || icon > ControlIcon::Gauge)
             && (icon < ControlIcon::SearchChapter || icon > ControlIcon::SearchAfter)
             && (icon < ControlIcon::ClockCountdown || icon > ControlIcon::TextTSlash)

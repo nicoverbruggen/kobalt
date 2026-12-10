@@ -10,6 +10,8 @@
 #include <QImage>
 #include <functional>
 
+class QStyleOptionButton;
+
 namespace kobalt::ui {
 inline bool isHoverEvent(const QEvent *event)
 {
@@ -76,7 +78,18 @@ public:
 
     bool isIconAboveLabel() const { return iconAboveLabel; }
 
+    // Under a Kobalt root, the size of the label and icon in the button's
+    // look: its box sizes, padding and borders. Elsewhere, the host style's.
+    QSize sizeHint() const override;
+
 protected:
+    // Under a Kobalt root, the box and label of the button's look; elsewhere,
+    // the host style's push button. Clear the option's text and icon to draw
+    // only the box.
+    void drawPushButton(QPainter &painter, const QStyleOptionButton &option) const;
+    // The rectangle inside the padding and borders.
+    QRect labelRect(const QStyleOptionButton &option) const;
+    QSize sizeForContents(const QSize &contents, const QStyleOptionButton &option) const;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     void initStyleOption(QStyleOptionButton *option) const override;
 #else

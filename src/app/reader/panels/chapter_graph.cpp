@@ -11,7 +11,7 @@
 #include "reading/reading_progress.h"
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include <QPainter>
 #include <QResizeEvent>
 #include <algorithm>
@@ -239,7 +239,7 @@ ChapterGraph::ChapterGraph(QWidget *parent, bool phoneLayout)
     message->setObjectName("graphMessage");
     message->setTextFormat(Qt::PlainText);
     message->setAlignment(Qt::AlignCenter);
-    ui::readerStyle(message, ui::styles::font(chrome::labelText) + "background:transparent;");
+    ui::setTreeLook(message, ui::looks::font(chrome::labelText).transparent());
     chapterCaption = new ui::InterfaceLabel(this);
     chapterCaption->setObjectName("graphChapterNumber");
     ui::captionLabel(chapterCaption);
@@ -258,7 +258,7 @@ ChapterGraph::ChapterGraph(QWidget *parent, bool phoneLayout)
     chapterTitle = new ui::PrivateTextLabel(this);
     chapterTitle->setObjectName("graphChapterTitle");
     chapterTitle->setTextFormat(Qt::PlainText);
-    ui::readerStyle(chapterTitle, ui::styles::font(chrome::labelText) + "background:transparent;");
+    ui::setTreeLook(chapterTitle, ui::looks::font(chrome::labelText).transparent());
     bars = new ChapterBars(this);
     mode = new ui::CellButton(ui::ControlIcon::ZoomOut, this);
     mode->setObjectName("graphMode");
@@ -300,9 +300,7 @@ ChapterGraph::ChapterGraph(QWidget *parent, bool phoneLayout)
     bookWords->setObjectName("graphBookWords");
     for (auto *label : { chapterWords, bookWords }) {
         label->setTextFormat(Qt::PlainText);
-        ui::readerStyle(label,
-                        ui::styles::font(chapters::unitText)
-                                + "background:transparent;color:palette(placeholder-text);");
+        ui::setTreeLook(label, ui::looks::font(chapters::unitText).transparent().captionInk());
     }
     chapterWords->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     bookWords->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -634,8 +632,8 @@ int ChapterGraph::chartHeight() const
             qMin(width(), parentWidget() ? parentWidget()->height() : availableHeight);
     const int growth = qBound(0, (shortEdge - int(chapters::growthShortEdge)) / 2,
                               int(chapters::maximumGrowth));
-    const int extra =
-            qMin(int(growth * chapterSpread / 3), qMax(0, room - base - int(chapters::exposedPaper)));
+    const int extra = qMin(int(growth * chapterSpread / 3),
+                           qMax(0, room - base - int(chapters::exposedPaper)));
     // Leave the text and cells intact when only a very short chart fits.
     const int least = base - chapters::barsHeight + 2;
     return qBound(least, room, base + extra);

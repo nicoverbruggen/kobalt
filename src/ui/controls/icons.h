@@ -198,6 +198,12 @@ void paintOpeningIcon(QPainter &painter, ControlIcon icon, const QRectF &bounds,
 // Use 90% of Bluetooth's visible height, centered on its intersection.
 void paintWifiStatusIcon(QPainter &painter, ControlIcon icon, const QRectF &bounds, QColor color);
 QIcon controlIcon(ControlIcon icon, QColor color = Qt::black, bool sideButtons = false);
+// Paints a one-color icon solid in another color, such as a disabled control's
+// label ink. Icons built with their ink, such as controlIcon(), cannot change it.
+void paintTintedIcon(QPainter &painter, const QIcon &icon, const QRect &rect, const QColor &color,
+                     QIcon::State state = QIcon::Off);
+// The same icon in one color, for Qt's own painting in every mode.
+QIcon tintedIcon(const QIcon &icon, const QSize &size, const QColor &color);
 // How far to move an icon's square box so its ink, not the box, is centred.
 int iconInkOffset(ControlIcon icon, int size);
 QStringList bookmarkIconNames();

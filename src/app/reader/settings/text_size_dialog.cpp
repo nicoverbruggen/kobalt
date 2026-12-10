@@ -8,7 +8,7 @@
 #include "ui/controls/text.h"
 #include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 #include <QPainter>
 #include <QPushButton>
@@ -195,7 +195,7 @@ TextSizeDialog::TextSizeDialog(QWidget *parent)
     readout = new ui::InterfaceLabel(controls);
     readout->setObjectName("uiTextSizeValue");
     readout->setAlignment(Qt::AlignCenter);
-    ui::readerStyle(readout, ui::styles::font(chrome::labelText));
+    ui::setTreeLook(readout, ui::looks::font(chrome::labelText));
     readout->setFixedHeight(ui::interfaceLineHeight(ui::interfaceFont(chrome::labelText)));
     rows->addWidget(readout);
     rows->addSpacing(ui::px(20));
@@ -231,7 +231,7 @@ TextSizeDialog::TextSizeDialog(QWidget *parent)
     largePrint->setBalancedWrapping(true);
     largePrint->setAlignment(Qt::AlignCenter);
     largePrint->setSecondaryInk(true);
-    ui::readerStyle(largePrint, ui::styles::font(chrome::descriptionText));
+    ui::setTreeLook(largePrint, ui::looks::font(chrome::descriptionText));
     noteRows->addWidget(largePrint);
     noteRow->hide();
     rows->addWidget(noteRow);

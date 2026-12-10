@@ -1,5 +1,6 @@
 #pragma once
 #include "buttons.h"
+#include "ui/style/look.h"
 #include "ui/style/private_text.h"
 #include <QButtonGroup>
 #include <QFrame>
@@ -144,7 +145,7 @@ private:
                      *trailing = nullptr, *note = nullptr;
     QPushButton *action = nullptr;
     QString titleText, detailText, captionText, leadingText, noteText;
-    QString labelStyles[6];
+    Look labelLooks[6];
     Accessory accessory = None{};
     ControlIcon leadingIcon{};
     bool hasLeadingIcon = false, topDivider = false;

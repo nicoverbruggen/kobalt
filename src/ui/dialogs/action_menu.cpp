@@ -2,7 +2,7 @@
 #include "ui/controls/buttons.h"
 #include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
@@ -24,9 +24,7 @@ public:
         setAccessibleDescription(item.description);
         setFocusPolicy(Qt::StrongFocus);
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        readerStyle(this,
-                    QString("QPushButton{min-height:%1px;max-height:%1px;padding:0;border:none;}")
-                            .arg(int(metrics::chrome::menuActionHeight)));
+        setLook(this, Look().fixedHeight(metrics::chrome::menuActionHeight).padded(0).unedged());
         setFixedHeight(metrics::chrome::menuActionHeight);
     }
 
@@ -37,7 +35,7 @@ protected:
         const auto colors = parentWidget() ? parentWidget()->palette() : palette();
         const auto paper = colors.color(QPalette::Window), ink = colors.color(QPalette::WindowText);
         const bool pressed = isEnabled() && isDown();
-        const auto foreground = isEnabled() ? ink : colors.color(QPalette::Mid);
+        const auto foreground = isEnabled() ? ink : themeColors(this).disabledLabel;
         painter.fillRect(rect(), pressed ? themeColors(this).pressedPaper : paper);
         if (divider)
             painter.fillRect(0, 0, width(),
@@ -260,7 +258,7 @@ ActionMenu::ActionMenu(QWidget *parent, const ActionMenuHeader &header,
             row->setChevron(item.chevron);
             if (divider)
                 row->setRule(Qt::TopEdge);
-            readerStyle(row, styles::font(metrics::chrome::labelText));
+            setTreeLook(row, looks::font(metrics::chrome::labelText));
             row->setEnabled(false);
             rows.append(row);
             rowsLayout->addWidget(row);

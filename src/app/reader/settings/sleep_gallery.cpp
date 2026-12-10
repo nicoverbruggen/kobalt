@@ -13,7 +13,7 @@
 #include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
 #include "ui/style/scale.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 
 #include <QHBoxLayout>
@@ -173,9 +173,13 @@ private:
     {
         const auto area = previewArea(slot);
         const bool selected = entry.design == gallery->current_;
+        // A disabled entry fades only its preview. Its radio and name take the
+        // solid disabled label color, as disabled rows do.
         if (!entry.enabled)
             painter.setOpacity(.45);
         painter.drawImage(area.topLeft(), gallery->preview(entry, area.size()));
+        painter.setOpacity(1);
+        const auto ink = entry.enabled ? colors.ink : colors.disabledLabel;
         painter.setRenderHint(QPainter::Antialiasing, false);
         const int gap = ui::px(8);
         if (selected) {
@@ -206,22 +210,21 @@ private:
         int x = cellArea.left() + (cellArea.width() - dot - spacing - nameWidth) / 2;
         painter.setRenderHint(QPainter::Antialiasing);
         const QRectF track(x + 1, top + (lineHeight - dot) / 2.0 + 1, dot - 2, dot - 2);
-        painter.setPen(QPen(colors.ink, ui::px(2)));
+        painter.setPen(QPen(ink, ui::px(2)));
         painter.setBrush(colors.paper);
         painter.drawEllipse(track);
         if (selected) {
             painter.setPen(Qt::NoPen);
-            painter.setBrush(colors.ink);
+            painter.setBrush(ink);
             const qreal inset = track.width() / 4;
             painter.drawEllipse(track.adjusted(inset, inset, -inset, -inset));
         }
         x += dot + spacing;
-        painter.setPen(colors.ink);
+        painter.setPen(ink);
         painter.setFont(name);
         ui::drawSegmentPrivateText(painter, QRect(x, top, nameWidth + 2, lineHeight),
                                    ui::elideInterfaceText(label, name, nameWidth + 2),
                                    Qt::AlignLeft);
-        painter.setOpacity(1);
     }
 
     SleepGallery *gallery;
@@ -258,7 +261,7 @@ SleepGallery::SleepGallery(QWidget *parent, QVector<Entry> entries, sleep::Desig
     title_ = new SettingsTitle(strings::get("sleep.gallery_title"), heading);
     title_->setObjectName("sleepGalleryTitle");
     title_->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
-    ui::readerStyle(title_, ui::styles::brand(chrome::titleText) + "background:transparent;");
+    ui::setTreeLook(title_, ui::looks::brand(chrome::titleText).transparent());
     headingRows->addWidget(title_, 1);
     followOrientation_ = new ui::CheckCellButton(ui::ControlIcon::DeviceRotate, heading);
     followOrientation_->setChecked(followReading);

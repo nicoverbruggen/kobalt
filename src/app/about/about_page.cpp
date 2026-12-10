@@ -11,7 +11,7 @@
 #include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "support/strings.h"
 #include "build_info.h"
 #include <QGridLayout>
@@ -23,8 +23,6 @@
 namespace kobalt {
 namespace metrics = ui::metrics;
 namespace chrome = ui::metrics::chrome;
-namespace styles = ui::styles;
-using ui::readerStyle;
 
 namespace {
 class AuthorCredit final : public QWidget
@@ -131,14 +129,14 @@ AboutPage::AboutPage(QWidget *parent, std::function<void()> manageUpdates) : QWi
     auto *wordmark = new ui::InterfaceLabel(strings::get("app.wordmark"), this);
     wordmark->setObjectName("aboutWordmark");
     wordmark->setAlignment(Qt::AlignCenter);
-    readerStyle(wordmark, styles::brand(metrics::about::wordmarkText));
+    ui::setTreeLook(wordmark, ui::looks::brand(metrics::about::wordmarkText));
     aboutRows->addWidget(wordmark);
     // A short rule above and below sets the build apart from the name and the actions.
     const auto buildRule = [&](const char *name) {
         auto *rule = new QFrame(this);
         rule->setObjectName(name);
         rule->setFixedSize(metrics::about::ruleWidth, metrics::control::border);
-        readerStyle(rule, "border:none;background:palette(light);");
+        ui::setTreeLook(rule, ui::Look().unedged().filled(ui::Tone::Divider));
         aboutRows->addWidget(rule, 0, Qt::AlignHCenter);
         return rule;
     };
@@ -157,7 +155,7 @@ AboutPage::AboutPage(QWidget *parent, std::function<void()> manageUpdates) : QWi
             strings::get("about.platform").arg(QT_VERSION >> 16).arg(buildPlatform()), this);
     platform->setObjectName("aboutPlatform");
     platform->setAlignment(Qt::AlignCenter);
-    readerStyle(platform, styles::font(metrics::chrome::captionText));
+    ui::setTreeLook(platform, ui::looks::font(metrics::chrome::captionText));
     build->addWidget(platform);
     const QString revision =
             QString::fromLatin1(kobaltCommit) + (KOBALT_COMMIT_MODIFIED ? "*" : "");
@@ -173,9 +171,9 @@ AboutPage::AboutPage(QWidget *parent, std::function<void()> manageUpdates) : QWi
         number->setObjectName("aboutBuildNumber");
         number->setAlignment(Qt::AlignCenter);
         number->setFont(ui::chromeFont(metrics::about::buildNumberText));
-        readerStyle(number,
-                    QStringLiteral("font-family:'@ui-caption-family@';")
-                            + styles::font(metrics::about::buildNumberText));
+        ui::setTreeLook(
+                number,
+                ui::looks::font(metrics::about::buildNumberText).typeface(ui::Face::Chrome));
         build->addWidget(number);
     }
     buildRule("aboutBuildBottom");
@@ -190,8 +188,7 @@ AboutPage::AboutPage(QWidget *parent, std::function<void()> manageUpdates) : QWi
     if (manageUpdates) {
         auto *manage = new ui::Button(strings::get("about.manage_updates_button"), this);
         manage->setObjectName("manageUpdates");
-        readerStyle(manage,
-                    styles::outlined() + "QPushButton{" + styles::font(chrome::labelText) + "}");
+        ui::setLook(manage, ui::looks::outlined().size(chrome::labelText));
         aboutRows->addWidget(manage, 0, Qt::AlignHCenter);
         connect(manage, &QPushButton::clicked, this, std::move(manageUpdates));
     }
@@ -200,15 +197,12 @@ AboutPage::AboutPage(QWidget *parent, std::function<void()> manageUpdates) : QWi
     aboutRows->addSpacing(ui::px(12));
     auto *credit = new AuthorCredit(this);
     credit->setObjectName("aboutAuthorCredit");
-    readerStyle(credit, styles::font(metrics::about::commitText));
+    ui::setTreeLook(credit, ui::looks::font(metrics::about::commitText));
     aboutRows->addWidget(credit, 0, Qt::AlignHCenter);
-    ui::readerStyle(version, styles::font(chrome::labelText));
+    ui::setTreeLook(version, ui::looks::font(chrome::labelText));
     commit->setFont(ui::chromeFont(metrics::about::commitText));
-    ui::readerStyle(commit,
-                    QStringLiteral("font-family:'@ui-caption-family@';")
-                            + styles::font(metrics::about::commitText));
-    ui::readerStyle(acknowledgmentsButton,
-                    styles::outlined() + "QPushButton{" + styles::font(chrome::labelText) + "}");
+    ui::setTreeLook(commit, ui::looks::font(metrics::about::commitText).typeface(ui::Face::Chrome));
+    ui::setLook(acknowledgmentsButton, ui::looks::outlined().size(chrome::labelText));
 }
 
 UpdateChannel updateChannelFromPreferences(const QJsonObject &preferences)

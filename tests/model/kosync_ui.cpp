@@ -5,7 +5,7 @@
 #include "support/strings.h"
 #include "reader_inputs.h"
 #include "ui/style/fonts.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 #include "ui/style/private_text.h"
 #include <QLabel>
@@ -69,7 +69,7 @@ void checkKeyboardInputStaysInEditor()
             host.resize(ui::px(800), ui::px(1136));
             host.setFont(ui::interfaceFont());
             ui::applyReaderPalette(&host, ui::readerPalette(host.palette(), dark));
-            ui::readerStyle(&host, ui::styles::reader());
+            ui::styleRoot(&host);
             reader::KosyncScheduleEditor schedule;
             reader::KosyncPage page(&host, &host, ui::makeWidgetKeyboard, schedule);
             page.resize(host.size());
@@ -205,7 +205,7 @@ void checkPhoneSettings()
             QWidget host;
             host.setProperty("reader_dark", dark);
             host.setPalette(ui::readerPalette(host.palette(), dark));
-            ui::readerStyle(&host, ui::styles::reader());
+            ui::styleRoot(&host);
             host.resize(ui::px(720), ui::px(1600));
             reader::SettingsPanel panel(&host, {});
             panel.refitRequested = [&] { panel.fitContent(host.size()); };
@@ -398,7 +398,7 @@ int main(int argc, char **argv)
                 host.setProperty("reader_dark", dark);
                 host.setFont(ui::interfaceFont());
                 ui::applyReaderPalette(&host, ui::readerPalette(host.palette(), dark));
-                ui::readerStyle(&host, ui::styles::reader());
+                ui::styleRoot(&host);
                 int destroyed = 0;
                 reader::KosyncScheduleEditor schedule;
                 reader::KosyncPage page(
@@ -495,8 +495,9 @@ int main(int argc, char **argv)
     window.setFont(ui::interfaceFont());
     window.resize(800, 1136);
     // Nickel applies its own button constraints before Kobalt opens.
-    ui::readerStyle(&window,
-                    ui::styles::reader() + "QPushButton{min-height:60px;max-height:60px;}");
+    ui::ChildLooks nickelButtons;
+    nickelButtons.buttons.fixedHeight(60);
+    ui::styleRoot(&window, nickelButtons);
     int destroyed = 0;
     Keyboard *keyboard = nullptr;
     reader::SettingsPanelInputs inputs;
@@ -589,7 +590,7 @@ int main(int argc, char **argv)
                     && editor->x() == ui::metrics::notice::cardMargins.left()
                     && editor->geometry().right()
                             == inputRow->width() - 1 - ui::metrics::notice::cardMargins.right()
-                    && editor->styleSheet().contains("solid"),
+                    && ui::ownLook(editor).borders.left() == int(ui::metrics::control::border),
             "input sits in a bordered box inset within the alert content band");
     if (argc > 1) {
         reference.show();

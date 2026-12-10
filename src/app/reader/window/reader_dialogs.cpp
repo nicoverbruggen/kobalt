@@ -16,7 +16,7 @@
 #include "app/reader/settings/settings_panel.h"
 #include "support/qt_compat.h"
 #include "support/percentage_text.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "platform/api/display_refresh.h"
 #include "ui/style/metrics.h"
 #include "ui/style/fonts.h"
@@ -31,11 +31,9 @@
 
 namespace kobalt::reader {
 namespace strings = kobalt::strings;
-namespace styles = kobalt::ui::styles;
 namespace metrics = kobalt::ui::metrics;
 using kobalt::platform::textRefresh;
 using kobalt::ui::makeButton;
-using kobalt::ui::readerStyle;
 
 void Reader::confirmCustomReplace(const std::function<void()> &proceed,
                                   const std::function<void()> &cancel)
@@ -60,9 +58,8 @@ void Reader::confirmCustomReplace(const std::function<void()> &proceed,
     customReplaceDialog->setObjectName("replaceCustom");
     auto *text = choice->descriptionLabel();
     text->setObjectName("replaceCustomDetail");
-    readerStyle(text,
-                styles::font(metrics::chrome::descriptionText)
-                        + "color:palette(placeholder-text);");
+    kobalt::ui::setTreeLook(text,
+                            kobalt::ui::looks::font(metrics::chrome::descriptionText).captionInk());
     auto finish = [this, proceed, cancel](bool replace) {
         if (!customReplaceDialog)
             return;
@@ -427,7 +424,7 @@ void Reader::buildProgressChoice(const kobalt::ReadingProgress &shown, int direc
                 go->hide();
                 keep->setText(strings::get("common.ok"));
                 keep->setProperty("reader_primary_action", true);
-                readerStyle(keep, styles::primary());
+                ui::setLook(keep, ui::looks::primary());
                 if (syncDialog) {
                     syncDialog->card()->fitToWidth(syncDialog->card()->width());
                     syncDialog->centerCard();
@@ -1518,11 +1515,12 @@ void Reader::editSleepGreeting()
     editor->setPlaceholderText(strings::get("sleep.goodnight"));
     editor->setAccessibleName(strings::get("sleep.greeting_title"));
     editor->setInputMethodHints(Qt::ImhNoPredictiveText);
-    ui::readerStyle(
-            editor,
-            QString("QLineEdit{border:%1px solid palette(mid);border-radius:0;padding:0;background:palette(window);color:palette(window-text);")
-                            .arg(int(metrics::control::border))
-                    + ui::styles::font(metrics::chrome::labelText) + "}");
+    ui::setLook(editor,
+                ui::looks::font(metrics::chrome::labelText)
+                        .edged(metrics::control::border, ui::Tone::Disabled)
+                        .padded(0)
+                        .filled(ui::Tone::Paper)
+                        .inked(ui::Tone::Ink));
     editor->setTextMargins(metrics::notice::cardMargins.left(), 0,
                            metrics::notice::cardMargins.right(), 0);
     editor->setMinimumHeight(metrics::chrome::actionHeight);

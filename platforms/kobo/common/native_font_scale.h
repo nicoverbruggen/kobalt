@@ -22,7 +22,9 @@ public:
     NativeFontScaleScope &operator=(const NativeFontScaleScope &) = delete;
 };
 
-// Holds while `window` is visible or not yet shown, until it is destroyed.
+// Holds from now until `window` hides, and again while it is visible, until
+// it is destroyed. Kobalt's other roots hold only while they are visible or
+// while Qt polishes them; see native_font_scale.cpp.
 void ignoreNativeFontScale(QWidget *window);
 // Gives a Nickel dialog shown over Kobalt Nickel's scale until it hides, so
 // it looks as it does in Nickel. Call when Qt is about to polish the dialog,

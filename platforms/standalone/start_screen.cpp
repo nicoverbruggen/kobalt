@@ -52,7 +52,6 @@ void StartScreen::buildLibrary()
     if (!canvas) {
         canvas = new WidgetCanvas(this, proxyCache);
         canvas->setObjectName("androidLibraryCanvas");
-        canvas->setStyleSheet("QGraphicsView{border:0;}");
         canvas->viewportResized = [this] { fitLibrary(); };
         addWidget(canvas);
     }
@@ -219,10 +218,7 @@ void StartScreen::setLibrarySystemBarBorders(bool visible)
     const int width = visible
             ? qMax(1, qRound(int(ui::metrics::control::border) / qt::pixelRatio(canvas)))
             : 0;
-    ui::readerStyle(
-            canvas,
-            QString("QGraphicsView{border:0;border-top:%1px solid palette(mid);border-bottom:%1px solid palette(mid);}")
-                    .arg(width));
+    canvas->setEdgeRules(width);
     ui::applyReaderPalette(canvas, view->palette());
 }
 

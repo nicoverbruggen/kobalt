@@ -21,6 +21,7 @@
 #include "assets/assets.h"
 #include "assets/bundled_fonts.h"
 #include "ui/style/fonts.h"
+#include "ui/style/look.h"
 #include "ui/style/private_text.h"
 #include "ui/style/scale.h"
 #include "ui/style/theme.h"
@@ -77,6 +78,8 @@
 #include "support/literary_book.h"
 #include "support/epub_fixture.h"
 #include "support/screenshot_gallery.h"
+#include "support/hostile_host.h"
+#include "platforms/kobo/common/native_font_scale.h"
 #include "platforms/pocketbook/integration.h"
 #include "support/screenshot_runner.h"
 #include "support/percentage_text.h"
@@ -9130,15 +9133,25 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(!progress->isVisible());
             // The caption's ink starts at the inset and spans its full width.
             const auto image = sort->grab().toImage().convertToFormat(QImage::Format_RGB32);
-            int first = -1, last = -1;
+            // The sort button is disabled while scanning, so the caption
+            // paints in the theme's disabled label color. Ink is any pixel
+            // nearer to that color than to the paper.
+            const auto &colors = ui::themeColors(sort);
+            const int label = qGray(colors.disabledLabel.rgb());
+            const int edge = (label + qGray(colors.paper.rgb())) / 2;
+            int first = -1, last = -1, darkest = 255;
             for (int x = 0; x < image.width(); ++x)
-                for (int y = 0; y < image.height(); ++y)
-                    if (qGray(image.pixel(x, y)) < 128) {
+                for (int y = 0; y < image.height(); ++y) {
+                    const int gray = qGray(image.pixel(x, y));
+                    darkest = std::min(darkest, gray);
+                    if (gray < edge) {
                         if (first < 0)
                             first = x;
                         last = x;
-                        break;
                     }
+                }
+            QVERIFY2(std::abs(darkest - label) <= 8,
+                     "the scanning caption must use the disabled label color");
             QVERIFY2(first >= inset - ui::px(4) && first <= inset + ui::px(8),
                      "the caption must start at the inset, without progress squares");
             QVERIFY2(last - first + 1 >= full - ui::px(8), "the scan caption was elided");
@@ -16165,7 +16178,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                 QVERIFY(neighbor);
                 QCOMPARE(linkRow->height(), neighbor->height());
                 QCOMPARE(linkRow->font(), neighbor->font());
-                QCOMPARE(linkRow->styleSheet(), neighbor->styleSheet());
+                QVERIFY(ui::ownLook(linkRow) == ui::ownLook(neighbor));
             }
             QVERIFY(fixture.press("settingsTappableLinks"));
             QTRY_VERIFY(fixture.visible("settingsTappableLinks_off"));
@@ -25378,7 +25391,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                 auto *sleep = fixture.widget("settingsSleepScreen");
                 QVERIFY(sleep);
                 QVERIFY(!sleep->isEnabled());
-                QCOMPARE(ui::labelInk(sleep), dark ? colors.disabledInk : colors.ink);
+                QCOMPARE(ui::labelInk(sleep), colors.disabledLabel);
             }
             rewindPager(fixture, "settingsOptionsPrevious");
             for (int page = 0; page < 20; ++page) {
@@ -27136,18 +27149,18 @@ private slots:
             QCOMPARE(native.dotsPerMeterX(), qRound(300 / 0.0254));
             QCOMPARE(native.dotsPerMeterY(), qRound(300 / 0.0254));
             const auto family = ui::chromeFont().family();
-            QMap<QPushButton *, QString> originalStyles;
+            QMap<QPushButton *, ui::Look> originalLooks;
+            const auto keyLook = [](const QString &face) {
+                return ui::Look()
+                        .typeface(ui::Face::Named, face)
+                        .size(ui::px(48))
+                        .rounded(ui::px(12));
+            };
             for (auto *key : keyboard->findChildren<QPushButton *>()) {
                 if (!key->isVisible() || !key->property("keyboard.character").isValid())
                     continue;
-                originalStyles[key] = key->property("reader_style").toString();
-                ui::readerStyle(
-                        key,
-                        QStringLiteral(
-                                "QPushButton{font-family:\"%1\";font-size:%2px;border-radius:%3px;}")
-                                .arg(family)
-                                .arg(ui::px(48))
-                                .arg(ui::px(12)));
+                originalLooks[key] = ui::ownLook(key);
+                ui::setLook(key, keyLook(family));
                 QCOMPARE(key->font().family(), family);
             }
             QVERIFY(capture(fixture, name + "-mono-300ppi", view));
@@ -27156,18 +27169,13 @@ private slots:
             QVERIFY(libron >= 0);
             const auto removeLibron =
                     qScopeGuard([libron] { QFontDatabase::removeApplicationFont(libron); });
-            for (auto it = originalStyles.begin(); it != originalStyles.end(); ++it) {
-                ui::readerStyle(
-                        it.key(),
-                        QStringLiteral(
-                                "QPushButton{font-family:\"Libron\";font-size:%1px;border-radius:%2px;}")
-                                .arg(ui::px(48))
-                                .arg(ui::px(12)));
+            for (auto it = originalLooks.begin(); it != originalLooks.end(); ++it) {
+                ui::setLook(it.key(), keyLook(QStringLiteral("Libron")));
                 QCOMPARE(QFontInfo(it.key()->font()).family(), QString("Libron"));
             }
             QVERIFY(capture(fixture, name + "-libron-300ppi", view));
-            for (auto it = originalStyles.begin(); it != originalStyles.end(); ++it)
-                ui::readerStyle(it.key(), it.value());
+            for (auto it = originalLooks.begin(); it != originalLooks.end(); ++it)
+                ui::setLook(it.key(), it.value());
         }
         auto *letter = view->findChild<QPushButton *>("widgetKey2_0");
         QVERIFY(letter);
@@ -29529,6 +29537,19 @@ int main(int argc, char **argv)
     const bool screenTests = arguments.size() >= 2 && arguments.at(1) == "--screen-tests";
     const bool lightGallery = arguments.size() == 4 && arguments.at(3) == "--light";
     const bool screenshots = arguments.size() >= 2 && arguments.at(1) == "--screenshots";
+    // KOBALT_GALLERY_HOSTILE=1 captures the gallery under a host that behaves
+    // like Nickel; see hostile_host.h. Kobo's Large Print hold is linked in for
+    // that host. Other runs remove it from Kobalt roots, as the desktop app has
+    // none.
+    const auto hostileSetting = qEnvironmentVariable("KOBALT_GALLERY_HOSTILE");
+    const bool hostile = !hostileSetting.isEmpty();
+    if (hostile && (hostileSetting != "1" || !(worker || screenshots) || lightGallery)) {
+        qCritical()
+                << "KOBALT_GALLERY_HOSTILE=1 applies to the full, case and scene galleries only";
+        return 2;
+    }
+    if (!hostile)
+        ui::setStyleRootHook(nullptr);
     QString output;
     QElapsedTimer galleryTimer;
     galleryTimer.start();
@@ -29582,6 +29603,8 @@ int main(int argc, char **argv)
         }
         if (caseGallery)
             output += "-cases";
+        if (hostile)
+            output += "-hostile";
         if (QFileInfo::exists(output)) {
             QFile previous(output + "/manifest.json");
             if (!previous.open(QIODevice::ReadOnly)
@@ -29613,6 +29636,8 @@ int main(int argc, char **argv)
         captureOnly = qEnvironmentVariable("KOBALT_GALLERY_CAPTURE").split(',', Qt::SkipEmptyParts);
         // A blinking cursor could be drawn or not. A zero flash time keeps it drawn.
         QGuiApplication::styleHints()->setCursorFlashTime(0);
+        if (hostile)
+            test::installHostileHost(app);
         if (!QDir::isAbsolutePath(captureDirectory) || !QDir().mkpath(captureDirectory)
             || QFileInfo::exists(captureDirectory + "/part.json"))
             return 2;
@@ -29716,6 +29741,19 @@ int main(int argc, char **argv)
         qWarning() << "Cannot remove superseded screenshots:" << previous;
     qInfo().noquote() << "Saved" << captures.size() << "screenshots and manifest.json to" << output
                       << "in" << galleryTimer.elapsed() / 1000.0 << "seconds";
+    if (hostile) {
+        // A hostile capture must equal the normal capture of the same tree.
+        output.chop(QStringLiteral("-hostile").size());
+        const auto problems = test::hostileDifferences(output, output + "-hostile", captures);
+        for (const auto &problem : problems)
+            qCritical().noquote() << problem;
+        if (!problems.isEmpty()) {
+            qCritical().noquote() << problems.size() << "hostile captures differ from" << output
+                                  << "- see" << output + "-hostile/differences";
+            return 1;
+        }
+        qInfo().noquote() << "Every hostile capture matches" << output;
+    }
     return 0;
 }
 

@@ -6,7 +6,7 @@
 #include <QSet>
 #include "reader_p.h"
 
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/dialogs/action_menu.h"
 #include "platform/api/display_refresh.h"
 #include "support/qt_font.h"
@@ -365,7 +365,7 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
         text->setWordWrap(true);
         text->setMaximumLines(3);
         text->setFont(ui::interfaceFont(ui::px(23)));
-        ui::readerStyle(text, ui::styles::font(ui::px(23)));
+        ui::setTreeLook(text, ui::looks::font(ui::px(23)));
         text->setText(note);
         text->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         noteText = text;
@@ -449,11 +449,8 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
                 edges |= Qt::RightEdge;
             button->setRule(edges);
             ui::buttonIcon(button, action.icon);
-            ui::readerStyle(
-                    button,
-                    QString("QPushButton{%1border:none;padding:0;min-height:%2px;max-height:%2px;}")
-                            .arg(ui::styles::font(ui::px(23)))
-                            .arg(ui::px(104)));
+            ui::setLook(button,
+                        ui::looks::font(ui::px(23)).unedged().padded(0).fixedHeight(ui::px(104)));
             connect(button, &QPushButton::clicked, this, action.run);
             const int index = buttons->count();
             buttons->addWidget(button, index / columns, index % columns);
@@ -464,10 +461,7 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
             button->setIconVisible(true);
             button->setChevron(false);
             ui::buttonIcon(button, action.icon);
-            ui::readerStyle(
-                    button,
-                    QString("QPushButton{min-height:%1px;max-height:%1px;padding:0;border:none;}")
-                            .arg(rowHeight));
+            ui::setLook(button, ui::Look().fixedHeight(rowHeight).padded(0).unedged());
             button->ensurePolished();
             const int rowWidth = metrics::chrome::inset + metrics::chrome::cellIcon + ui::px(20)
                     + ui::interfaceTextWidth(action.label, button->font())
@@ -1889,9 +1883,7 @@ void Reader::removeAnnotation(const QString &id)
     choice->setObjectName("removeAnnotation");
     auto *text = choice->descriptionLabel();
     text->setObjectName("removeAnnotationDetail");
-    ui::readerStyle(text,
-                    ui::styles::font(metrics::chrome::descriptionText)
-                            + "color:palette(placeholder-text);");
+    ui::setTreeLook(text, ui::looks::font(metrics::chrome::descriptionText).captionInk());
     const auto finish = [this, id, choice](bool remove) {
         choice->hide();
         choice->deleteLater();

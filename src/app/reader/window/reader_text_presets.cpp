@@ -10,12 +10,11 @@
 #include "support/percentage_text.h"
 #include "support/diagnostics.h"
 #include "ui/controls/text.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/dialogs/action_menu.h"
 #include "ui/style/font_preview.h"
 #include "ui/style/metrics.h"
 #include "ui/style/scale.h"
-#include "ui/style/styles.h"
 
 #include <QLabel>
 #include <QLineEdit>
@@ -302,24 +301,24 @@ void Reader::saveTextPresets(QJsonObject next, const QVector<Preset> &presets,
                              std::function<void()> saved)
 {
     textpresets::store(next, presets);
-    writePreferences(next, [this, presets, saved = std::move(saved)](const QJsonObject &applied,
-                                                                     bool ok) {
-        if (!ok) {
-            appearanceEdit.setError(strings::get("text_presets.could_not_save"));
-            refresh();
-            return;
-        }
-        preferences = applied;
-        if (saved)
-            saved();
-        drawTextPresetTiles(presets);
-        syncTextPresets();
-        if (general && general->isVisible()) {
-            showTextPresetSettings();
-            fitSettings();
-        }
-        refresh();
-    });
+    writePreferences(
+            next, [this, presets, saved = std::move(saved)](const QJsonObject &applied, bool ok) {
+                if (!ok) {
+                    appearanceEdit.setError(strings::get("text_presets.could_not_save"));
+                    refresh();
+                    return;
+                }
+                preferences = applied;
+                if (saved)
+                    saved();
+                drawTextPresetTiles(presets);
+                syncTextPresets();
+                if (general && general->isVisible()) {
+                    showTextPresetSettings();
+                    fitSettings();
+                }
+                refresh();
+            });
 }
 
 void Reader::updateTextPreset(const QString &id)
@@ -398,13 +397,14 @@ void Reader::editTextPresetName(const QString &id)
     editor->selectAll();
     editor->setAccessibleName(strings::get("text_presets.name"));
     editor->setInputMethodHints(Qt::ImhNoPredictiveText);
-    ui::readerStyle(
-            editor,
-            // The suggested name starts selected; show the selection in ink,
-            // not the system's accent colour.
-            QString("QLineEdit{border:%1px solid palette(mid);border-radius:0;padding:0;background:palette(window);color:palette(window-text);selection-background-color:palette(window-text);selection-color:palette(window);")
-                            .arg(int(metrics::control::border))
-                    + ui::styles::font(metrics::chrome::labelText) + "}");
+    // The suggested name starts selected; the reader palette shows the
+    // selection in ink, not the system's accent colour.
+    ui::setLook(editor,
+                ui::looks::font(metrics::chrome::labelText)
+                        .edged(metrics::control::border, ui::Tone::Disabled)
+                        .padded(0)
+                        .filled(ui::Tone::Paper)
+                        .inked(ui::Tone::Ink));
     editor->setTextMargins(metrics::notice::cardMargins.left(), 0,
                            metrics::notice::cardMargins.right(), 0);
     editor->setMinimumHeight(metrics::chrome::actionHeight);
@@ -421,7 +421,7 @@ void Reader::editTextPresetName(const QString &id)
     note->setTextFormat(Qt::PlainText);
     note->setWordWrap(true);
     note->setAlignment(Qt::AlignCenter);
-    ui::readerStyle(note, ui::styles::font(int(metrics::chrome::descriptionText)));
+    ui::setTreeLook(note, ui::looks::font(int(metrics::chrome::descriptionText)));
     note->hide();
     inputLayout->addSpacing(metrics::notice::headingGap);
     inputLayout->addWidget(note);

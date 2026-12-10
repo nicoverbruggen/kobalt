@@ -7,7 +7,7 @@
 #include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 #include <QDynamicPropertyChangeEvent>
 #include <QFontMetrics>
@@ -22,6 +22,15 @@ namespace chrome = ui::metrics::chrome;
 namespace notice = ui::metrics::notice;
 
 namespace {
+// A text box whose border and padding sit around its viewport. A scroll
+// area places its viewport by its viewport margins, not its contents margins.
+class NoteText final : public QTextEdit
+{
+public:
+    using QTextEdit::QTextEdit;
+    using QTextEdit::setViewportMargins;
+};
+
 // The text box shows four lines, or two when the keyboard leaves less room.
 constexpr int roomyLines = 4, tightLines = 2;
 // A longer passage ends with an ellipsis on its last shown line.
@@ -66,7 +75,7 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
         auto *chapter = new ui::InterfaceLabel(passage.chapter, passageRow);
         chapter->setObjectName("noteChapter");
         chapter->setFont(ui::interfaceFont(chrome::captionText));
-        ui::readerStyle(chapter, ui::styles::font(chrome::captionText));
+        ui::setTreeLook(chapter, ui::looks::font(chrome::captionText));
         passageLayout->addWidget(chapter);
     }
     auto *quoteLabel = new ui::PrivateTextLabel(passageRow);
@@ -74,16 +83,16 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
     quoteLabel->setObjectName("noteQuote");
     quoteLabel->setTextFormat(Qt::PlainText);
     quoteLabel->setFont(passage.font);
-    // The card's style sheet sets the interface font; name the reading font
-    // here, as list rows do for their excerpts.
-    auto family = passage.font.family();
-    family.replace('\\', "\\\\");
-    family.replace('"', "\\\"");
-    ui::readerStyle(quoteLabel,
-                    QString("font-family:\"%1\";font-size:%2px;font-weight:400;"
-                            "font-style:normal;background:transparent;border:none;")
-                            .arg(family)
-                            .arg(passage.font.pixelSize()));
+    // The card's looks set the interface font; name the reading font here,
+    // as list rows do for their excerpts.
+    ui::setTreeLook(quoteLabel,
+                    ui::Look()
+                            .typeface(ui::Face::Named, passage.font.family())
+                            .size(passage.font.pixelSize())
+                            .strong(false)
+                            .slanted(false)
+                            .transparent()
+                            .unedged());
     quoteLabel->setWordWrap(true);
     quoteLabel->setMaximumLines(passageLines);
     quoteLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
@@ -98,7 +107,8 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
     textLayout->setContentsMargins(notice::cardMargins.left(), notice::cardGap,
                                    notice::cardMargins.right(), notice::cardGap);
     textLayout->setSpacing(ui::px(8));
-    editor = new QTextEdit(textRow);
+    auto *noteText = new NoteText(textRow);
+    editor = noteText;
     editor->setObjectName("noteText");
     editor->setAcceptRichText(false);
     editor->setTabChangesFocus(true);
@@ -107,12 +117,14 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
     editor->setAccessibleName(strings::get("annotations.note_placeholder"));
     editor->setPlaceholderText(strings::get("annotations.note_placeholder"));
     editor->setFont(ui::interfaceFont(chrome::labelText));
-    ui::readerStyle(editor,
-                    QString("QTextEdit{border:%1px solid palette(mid);border-radius:0;padding:%2px;"
-                            "background:palette(window);color:palette(window-text);")
-                                    .arg(int(ui::metrics::control::border))
-                                    .arg(boxPadding())
-                            + ui::styles::font(chrome::labelText) + "}");
+    ui::setLook(editor,
+                ui::looks::font(chrome::labelText)
+                        .edged(ui::metrics::control::border, ui::Tone::Disabled)
+                        .padded(boxPadding())
+                        .filled(ui::Tone::Paper)
+                        .inked(ui::Tone::Ink));
+    const int inset = boxPadding() + int(ui::metrics::control::border);
+    noteText->setViewportMargins(inset, inset, inset, inset);
     editor->document()->setDocumentMargin(0);
     editor->setPlainText(note);
     editor->moveCursor(QTextCursor::End);
@@ -123,7 +135,7 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
     errorLabel->setObjectName("noteError");
     errorLabel->setWordWrap(true);
     errorLabel->setFont(ui::interfaceFont(chrome::captionText));
-    ui::readerStyle(errorLabel, ui::styles::font(chrome::captionText));
+    ui::setTreeLook(errorLabel, ui::looks::font(chrome::captionText));
     errorLabel->hide();
     textLayout->addWidget(errorLabel);
     card->rows()->insertWidget(2, textRow);

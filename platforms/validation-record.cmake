@@ -146,9 +146,10 @@ function(kobalt_test_options value out)
     endif()
 endfunction()
 
-# A filtered gallery capture is not the full gallery.
+# A filtered or hostile-host gallery capture is not the full gallery.
 function(kobalt_gallery_filtered out)
-    if(NOT "$ENV{KOBALT_GALLERY_SCENE}" STREQUAL "" OR NOT "$ENV{KOBALT_GALLERY_CASE}" STREQUAL "")
+    if(NOT "$ENV{KOBALT_GALLERY_SCENE}" STREQUAL "" OR NOT "$ENV{KOBALT_GALLERY_CASE}" STREQUAL ""
+        OR NOT "$ENV{KOBALT_GALLERY_HOSTILE}" STREQUAL "")
         set(${out} TRUE PARENT_SCOPE)
     else()
         set(${out} FALSE PARENT_SCOPE)
@@ -433,8 +434,10 @@ macro(kobalt_hook_cmake tokens)
         endif()
         kobalt_hook_variable(scene KOBALT_GALLERY_SCENE)
         kobalt_hook_variable(case KOBALT_GALLERY_CASE)
+        kobalt_hook_variable(hostile KOBALT_GALLERY_HOSTILE)
         kobalt_desktop_root(root "${directory}")
-        if(NOT gallery EQUAL -1 AND scene STREQUAL "" AND case STREQUAL "" AND NOT root STREQUAL "")
+        if(NOT gallery EQUAL -1 AND scene STREQUAL "" AND case STREQUAL "" AND hostile STREQUAL ""
+            AND NOT root STREQUAL "")
             kobalt_guard("${root}" "gallery:${platform}" "-" "build/screenshots/${platform}/manifest.json")
         endif()
     endif()

@@ -7,7 +7,7 @@
 #include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 #include "support/percentage_text.h"
 #include "ui/input/input.h"
@@ -154,7 +154,7 @@ PageScrubber::PageScrubber(QWidget *parent)
     preceding->setAccessibleName(strings::get("common.previous_page"));
     following->setAccessibleName(strings::get("common.next_page"));
     for (auto *thumbnail : { preceding, following }) {
-        readerStyle(thumbnail, "QPushButton{border:none;padding:0;min-height:0;}");
+        setLook(thumbnail, Look().unedged().padded(0).minimumHeight(0));
         thumbnail->installEventFilter(this);
         thumbnail->hide();
     }
@@ -185,13 +185,12 @@ PageScrubber::PageScrubber(QWidget *parent)
         result->setPaintMode(ButtonPaintMode::ToolbarCell);
         buttonIcon(result, icon);
         result->setIconSize(QSize(metrics::control::iconSize, metrics::control::iconSize));
-        readerStyle(result, "QPushButton{border:none;padding:0;min-height:0;}");
+        setLook(result, Look().unedged().padded(0).minimumHeight(0));
         return result;
     };
     auto *back = button("navigationPrevious", ControlIcon::Previous,
                         strings::get("common.previous_page"));
-    auto *forward =
-            button("navigationNext", ControlIcon::Next, strings::get("common.next_page"));
+    auto *forward = button("navigationNext", ControlIcon::Next, strings::get("common.next_page"));
     previous = back;
     next = forward;
     zoomOut = button("scrubberZoomOut", ControlIcon::Minus, strings::get("reader.zoom_out"));
@@ -255,9 +254,7 @@ PageScrubber::PageScrubber(QWidget *parent)
     chapterLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
     chapterLabel->setAlignment(Qt::AlignCenter);
     captionLabel(chapterLabel, scrubber::text);
-    readerStyle(chapterLabel,
-                "QLabel{" + styles::caption(scrubber::text)
-                        + "background:transparent;color:palette(window-text);}");
+    setLook(chapterLabel, looks::caption(scrubber::text).inked(Tone::Ink));
     chapterLabel->hide();
     overviewRule = new Panel(this, Qt::LeftEdge);
     overviewRule->setSoftEdges(true);
@@ -306,13 +303,13 @@ PageScrubber::PageScrubber(QWidget *parent)
     stay->setAccessibleName(strings::get("reader.stay_here"));
     stay->setContentsMargins(0, int(scrubber::actionTop) + int(metrics::control::border), 0,
                              metrics::control::border);
-    readerStyle(stay, "QPushButton{border:none;padding:0;min-height:0;}");
+    setLook(stay, Look().unedged().padded(0).minimumHeight(0));
     stay->hide();
     dismissImage = new NavigationButton<DismissButton>(actions);
     dismissImage->setObjectName("scrubberImageDismiss");
     dismissImage->setAccessibleName(strings::get("image.dismiss_suggestion"));
     dismissImage->setContentsMargins(stay->contentsMargins());
-    readerStyle(dismissImage, "QPushButton{border:none;padding:0;min-height:0;}");
+    setLook(dismissImage, Look().unedged().padded(0).minimumHeight(0));
     dismissImage->hide();
     actions->hide();
     connect(linksAction, &QPushButton::clicked, this, [this] {

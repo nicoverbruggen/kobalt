@@ -183,6 +183,18 @@ public:
 
     QPointer<QWidget> content;
     std::function<void()> cancelGesture;
+
+    // Rules of this width in the Mid color along the top and bottom, between
+    // the canvas and the system bars. The view's contents sit between them.
+    void setEdgeRules(int width)
+    {
+        if (edgeRules == width)
+            return;
+        edgeRules = width;
+        setViewportMargins(0, width, 0, width);
+        update();
+    }
+
     std::function<void()> viewportResized;
     std::function<void(QRegion)> framePreparing;
     std::function<void(QRegion)> framePainted;
@@ -199,6 +211,12 @@ protected:
     {
         const auto type = event->type();
         const bool handled = QGraphicsView::event(event);
+        if (type == QEvent::Paint && edgeRules > 0) {
+            QPainter painter(this);
+            const auto ink = palette().color(QPalette::Mid);
+            painter.fillRect(0, 0, width(), edgeRules, ink);
+            painter.fillRect(0, height() - edgeRules, width(), edgeRules, ink);
+        }
 #if QT_VERSION >= QT_VERSION_CHECK(5, 4, 0)
         bool scaleChanged = type == QEvent::ScreenChangeInternal;
 #else
@@ -304,6 +322,7 @@ protected:
 
 private:
     const QGraphicsItem::CacheMode proxyCache;
+    int edgeRules = 0;
     QPointer<RegionProxy> proxy;
     QPointer<QWidget> target;
     bool nativeTouch = false;

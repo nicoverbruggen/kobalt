@@ -28,7 +28,7 @@
 #include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
 #include "ui/style/scale.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 #include "app/reader/views/opening.h"
 #include "app/reader/views/reading_page.h"
@@ -930,6 +930,7 @@ private slots:
         QLineEdit editor(&host), foreign(&host);
         editor.setGeometry(20, 20, 400, 80);
         foreign.setGeometry(20, 110, 400, 80);
+        ui::styleRoot(&host);
         auto keyboard = ui::makeWidgetKeyboard(&host, &editor);
         host.show();
         QVERIFY(keyboard->show());
@@ -1094,6 +1095,7 @@ private slots:
         host.resize(ui::px(1072), ui::px(1448));
         ui::applyReaderPalette(&host, ui::readerPalette(host.palette(), dark));
         QLineEdit editor(&host);
+        ui::styleRoot(&host);
         auto keyboard = ui::makeWidgetKeyboard(&host, &editor);
         host.show();
         QVERIFY(keyboard->show());
@@ -1194,6 +1196,7 @@ private slots:
         QWidget host;
         host.resize(1072, 1448);
         QLineEdit editor(&host);
+        ui::styleRoot(&host);
         auto keyboard = ui::makeWidgetKeyboard(&host, &editor);
         host.show();
         QVERIFY(keyboard->show());
@@ -1229,6 +1232,7 @@ private slots:
         host.resize(ui::px(1072), ui::px(1448));
         ui::applyReaderPalette(&host, ui::readerPalette(host.palette(), dark));
         QLineEdit editor(&host);
+        ui::styleRoot(&host);
         auto keyboard = ui::makeWidgetKeyboard(&host, &editor);
         host.show();
         QVERIFY(keyboard->show());
@@ -1349,6 +1353,7 @@ private slots:
     {
         QWidget host;
         auto *editor = new QLineEdit(&host);
+        ui::styleRoot(&host);
         auto keyboard = ui::makeWidgetKeyboard(&host, editor);
         host.show();
         QVERIFY(keyboard->show());
@@ -1374,6 +1379,7 @@ private slots:
         QVERIFY(host.property("reader_keyboard_editor_bounds").toRect().isEmpty());
         keyboard.reset();
         QLineEdit submitEditor(&host);
+        ui::styleRoot(&host);
         keyboard = ui::makeWidgetKeyboard(&host, &submitEditor);
         QVERIFY(keyboard->show());
         auto *done = host.findChild<QPushButton *>("widgetKeyboardDone");
@@ -1408,6 +1414,8 @@ private slots:
                 return false;
             }
         } closer;
+
+        ui::styleRoot(&host);
 
         keyboard = ui::makeWidgetKeyboard(&host, &submitEditor);
         closer.close = [&] { keyboard.reset(); };
@@ -1640,7 +1648,7 @@ private slots:
         ui::setDensity(ppi);
         QWidget host;
         host.setProperty("reader_dark", dark);
-        ui::readerStyle(&host, ui::styles::reader());
+        ui::styleRoot(&host);
         host.resize(ui::px(1072), ui::px(1448));
         ui::AnnotationModeNotice notice(&host);
         notice.centerIn(host.size());
@@ -2088,7 +2096,9 @@ private slots:
                 QVERIFY(view.grab().save(captureDirectory
                                          + (dark ? "/about-dark.png" : "/about-light.png")));
             }
-            AboutPage reference;
+            QWidget referenceHost;
+            ui::styleRoot(&referenceHost);
+            AboutPage reference(&referenceHost);
             reference.ensurePolished();
             for (const auto *name : { "aboutVersion", "aboutPlatform", "aboutCommit" }) {
                 auto *shown = about->findChild<QLabel *>(name);
@@ -2828,7 +2838,7 @@ private slots:
     {
         ui::setDensity(300);
         QWidget host;
-        ui::readerStyle(&host, ui::styles::reader());
+        ui::styleRoot(&host);
         host.resize(ui::px(1072), ui::px(1448));
         host.show();
         QVERIFY(QTest::qWaitForWindowExposed(&host));
@@ -2877,7 +2887,7 @@ private slots:
         ui::setDensity(ppi);
         const auto restore = qScopeGuard([] { ui::setDensity(300); });
         QWidget host;
-        ui::readerStyle(&host, ui::styles::reader());
+        ui::styleRoot(&host);
         host.resize(ui::px(1072), ui::px(1448));
         host.show();
         QVERIFY(QTest::qWaitForWindowExposed(&host));
@@ -2908,7 +2918,7 @@ private slots:
         colors.setColor(QPalette::Window, dark ? Qt::black : Qt::white);
         colors.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);
         host.setPalette(colors);
-        ui::readerStyle(&host, ui::styles::reader());
+        ui::styleRoot(&host);
         host.resize(ui::px(1072), ui::px(1448));
         host.show();
         QVERIFY(QTest::qWaitForWindowExposed(&host));
@@ -3056,7 +3066,7 @@ private slots:
         QVERIFY(artwork->pixmap().isNull());
         auto *body = card->message("Choose a font for the labels shown in the header and footer. "
                                    "The preview uses the selected font at the current text size.");
-        ui::readerStyle(body, ui::styles::font(ui::px(28)));
+        ui::setTreeLook(body, ui::looks::font(ui::px(28)));
         card->rows()->removeWidget(body);
         card->rows()->insertWidget(card->rows()->count() - 1, body);
         notice.show();
@@ -3130,7 +3140,7 @@ private slots:
         colors.setColor(QPalette::Window, paper);
         colors.setColor(QPalette::WindowText, ink);
         host.setPalette(colors);
-        ui::readerStyle(&host, ui::styles::reader());
+        ui::styleRoot(&host);
         host.resize(ui::px(1072), ui::px(1448));
         host.show();
         ui::ModalOverlay reference(&host);
@@ -3442,7 +3452,7 @@ private slots:
         colors.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);
         colors.setColor(QPalette::ButtonText, dark ? Qt::white : Qt::black);
         owner.setPalette(colors);
-        ui::readerStyle(&owner, ui::styles::reader());
+        ui::styleRoot(&owner);
         owner.resize(ui::px(1072), ui::px(1448));
         BookmarkList list(&owner);
         list.setExcerptFont(QStringLiteral("Libron"));
@@ -3777,7 +3787,7 @@ private slots:
         ui::setDensity(ppi);
         QWidget owner;
         owner.setProperty("reader_dark", dark);
-        ui::readerStyle(&owner, ui::styles::reader());
+        ui::styleRoot(&owner);
         owner.resize(ui::px(1072), ui::px(1448));
         BookmarkList list(&owner);
         list.setGeometry(owner.rect());
@@ -4278,7 +4288,7 @@ private slots:
         colors.setColor(QPalette::Window, dark ? Qt::black : Qt::white);
         colors.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);
         owner.setPalette(colors);
-        ui::readerStyle(&owner, ui::styles::reader());
+        ui::styleRoot(&owner);
         owner.resize(ui::px(1072), ui::px(1448));
         owner.show();
         ui::ModalOverlay loading(&owner);

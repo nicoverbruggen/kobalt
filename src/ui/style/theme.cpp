@@ -1,13 +1,10 @@
 #include "theme.h"
 #include "metrics.h"
 #include "fonts.h"
-#include <QHash>
+#include "look.h"
 #include <QPainter>
 #include <QVariant>
 #include <algorithm>
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-#  include <private/qwidget_p.h>
-#endif
 
 namespace kobalt::ui {
 const ThemeColors &themeColors(bool dark, const QString &palette)
@@ -18,6 +15,8 @@ const ThemeColors &themeColors(bool dark, const QString &palette)
         colors.ink = QColor(Qt::black);
         colors.secondaryInk = QColor(0x333333);
         colors.disabledInk = QColor(0x999999);
+        // Exact levels of the 16-level e-ink grays, so they are not dithered.
+        colors.disabledLabel = QColor(0x888888);
         colors.divider = QColor(0xb8b8b8);
         colors.outline = QColor(0x666666);
         colors.pressedPaper = QColor(0xdddddd);
@@ -38,6 +37,7 @@ const ThemeColors &themeColors(bool dark, const QString &palette)
         colors.ink = QColor(Qt::white);
         colors.secondaryInk = QColor(0xcccccc);
         colors.disabledInk = QColor(0x999999);
+        colors.disabledLabel = QColor(0x555555);
         colors.divider = QColor(0x666666);
         colors.outline = QColor(0xbbbbbb);
         colors.pressedPaper = QColor(0x333333);
@@ -52,13 +52,16 @@ const ThemeColors &themeColors(bool dark, const QString &palette)
         colors.sleepDim = QColor(0, 0, 0, 40);
         return colors;
     }();
+    // The disabled label color lies between the secondary ink and the paper,
+    // with the contrast against the paper of the neutral theme's.
     const auto tinted = [](ThemeColors colors, QColor paper, QColor ink, QColor secondary,
-                           QColor divider, QColor disabled, QColor pressed) {
+                           QColor divider, QColor disabled, QColor disabledLabel, QColor pressed) {
         colors.paper = paper;
         colors.ink = ink;
         colors.secondaryInk = colors.outline = secondary;
         colors.divider = divider;
         colors.disabledInk = disabled;
+        colors.disabledLabel = disabledLabel;
         colors.pressedPaper = pressed;
         colors.lightHintPaper = colors.pressedPaper;
         colors.overviewPaper = colors.lightHintPaper;
@@ -68,18 +71,18 @@ const ThemeColors &themeColors(bool dark, const QString &palette)
         colors.modalFade.setAlpha(90);
         return colors;
     };
-    static const auto blueDay =
-            tinted(light, "#f8fbff", "#183758", "#3d6082", "#9bbad6", "#6986a1", "#d9e9f8");
-    static const auto blueNight =
-            tinted(night, "#101d2c", "#e6f2ff", "#b8d5ef", "#496e92", "#819db7", "#294661");
-    static const auto sageDay =
-            tinted(light, "#f8faf6", "#253d30", "#46604e", "#acbcae", "#697e6d", "#e0e9de");
-    static const auto sageNight =
-            tinted(night, "#171f19", "#edf3ea", "#bfd0be", "#536b59", "#91a693", "#304235");
-    static const auto sepiaDay =
-            tinted(light, "#fcf9f1", "#403428", "#685443", "#c9bba6", "#827362", "#eee5d5");
-    static const auto sepiaNight =
-            tinted(night, "#231e19", "#f5ede0", "#d5c4ac", "#71624e", "#a99a86", "#44392d");
+    static const auto blueDay = tinted(light, "#f8fbff", "#183758", "#3d6082", "#9bbad6", "#6986a1",
+                                       "#6e88a2", "#d9e9f8");
+    static const auto blueNight = tinted(night, "#101d2c", "#e6f2ff", "#b8d5ef", "#496e92",
+                                         "#819db7", "#516578", "#294661");
+    static const auto sageDay = tinted(light, "#f8faf6", "#253d30", "#46604e", "#acbcae", "#697e6d",
+                                       "#76897b", "#e0e9de");
+    static const auto sageNight = tinted(night, "#171f19", "#edf3ea", "#bfd0be", "#536b59",
+                                         "#91a693", "#5b665b", "#304235");
+    static const auto sepiaDay = tinted(light, "#fcf9f1", "#403428", "#685443", "#c9bba6",
+                                        "#827362", "#918273", "#eee5d5");
+    static const auto sepiaNight = tinted(night, "#231e19", "#f5ede0", "#d5c4ac", "#71624e",
+                                          "#a99a86", "#6d6356", "#44392d");
     if (palette == "blue")
         return dark ? blueNight : blueDay;
     if (palette == "sage")
@@ -117,32 +120,6 @@ QRectF pixelAlignedRect(const QPainter &painter, const QRectF &rect)
     return transform.inverted().mapRect(aligned);
 }
 
-// Qt 6 keeps the new sheet of a widget whose subtree is not polished yet and
-// styles the widget when it is first polished. Qt 5.2 polishes the widget and
-// its whole subtree at once whenever an ancestor already has a sheet, and
-// again when the widgets are shown, so each sheet of a new panel costs a full
-// pass. Store the sheet the way Qt 6 does instead.
-// Qt 5.2 caches each parsed sheet until the next repolish, and its polish
-// does not drop that copy as Qt 6 does. A widget that already has a sheet may
-// have a parsed copy, so a changed sheet still takes the repolish.
-void applyStyleSheet(QWidget *widget, const QString &style)
-{
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-    const auto polished = [](QWidget *candidate) {
-        return static_cast<QWidgetPrivate *>(QObjectPrivate::get(candidate))->polished != nullptr;
-    };
-    auto *d = static_cast<QWidgetPrivate *>(QObjectPrivate::get(widget));
-    if (d->extra && d->extra->style && d->extra->style->inherits("QStyleSheetStyle")
-        && d->extra->styleSheet.isEmpty() && !polished(widget)) {
-        const auto children = widget->findChildren<QWidget *>();
-        if (std::none_of(children.begin(), children.end(), polished)) {
-            d->extra->styleSheet = style;
-            return;
-        }
-    }
-#endif
-    widget->setStyleSheet(style);
-}
 } // namespace
 
 void paintEdges(QPainter &painter, const QRect &rect, Edges edges, const QColor &ink, int width)
@@ -227,13 +204,12 @@ QColor noteColor(const QWidget *widget)
 
 QColor labelInk(const QWidget *widget, QPalette::ColorRole role)
 {
-    // In light a disabled label keeps plain ink under its opacity, because a
-    // lighter grey is dithered on e-ink. Style sheets give disabled buttons
-    // the disabled ink, and whether that reaches the palette depends on when
-    // Qt polishes the widget, so light does not read it. Dark uses the palette.
-    if (widget->isEnabled() || darkTheme(widget))
-        return widget->palette().color(role);
-    return themeColors(widget).ink;
+    // A disabled label takes the theme's color, not the palette's, because
+    // whether a look's disabled ink reaches the palette depends on when Qt
+    // polishes the widget. Both colors are exact e-ink grays, so it is solid.
+    if (!widget->isEnabled())
+        return themeColors(widget).disabledLabel;
+    return widget->palette().color(role);
 }
 
 void paintHeaderRules(QPainter &painter, const QWidget *view)
@@ -242,67 +218,6 @@ void paintHeaderRules(QPainter &painter, const QWidget *view)
                      metrics::control::border, view->palette().color(QPalette::Mid));
     painter.fillRect(0, metrics::chrome::headerHeight() - metrics::chrome::heavyRule, view->width(),
                      metrics::chrome::heavyRule, view->palette().color(QPalette::WindowText));
-}
-
-void readerStyle(QWidget *widget, const QString &source)
-{
-    widget->setProperty("reader_style", source);
-    const bool dark = darkTheme(widget);
-    // The sheet depends only on the source, the theme and the fonts that the
-    // source names. On Kobo, building it costs about as much as setting it, and
-    // a book opening builds the same few sources hundreds of times.
-    static const char *const placeholders[] = { "@ui-font-family@", "@ui-caption-family@",
-                                                "@header-footer-font@" };
-    QString families[3];
-    for (int index = 0; index < 3; ++index)
-        if (source.contains(QLatin1String(placeholders[index])))
-            families[index] = (index == 0           ? interfaceFont()
-                                       : index == 1 ? chromeFont()
-                                                    : headerFooterFont())
-                                      .family();
-    const auto palette = interfacePalette(widget);
-    const bool softer = softerDividers(widget);
-    const auto key = palette + QString(dark ? "1\n" : "0\n") + families[0] + '\n' + families[1]
-            + '\n' + families[2] + (softer ? "\n1\n" : "\n0\n") + source;
-    static QHash<QString, QString> sheets;
-    auto sheet = sheets.constFind(key);
-    if (sheet == sheets.constEnd()) {
-        // Sources that name a book font can keep adding entries.
-        if (sheets.size() >= 512)
-            sheets.clear();
-        const auto &colors = themeColors(dark, palette);
-        auto style = QString("QPushButton{border-radius:%1px;} ")
-                             .arg(int(metrics::control::buttonRadius));
-        style += source.contains('{') ? source : QString("*{%1}").arg(source);
-        const auto escapedFamily = [](QString name) {
-            name.replace('\\', "\\\\");
-            name.replace('\"', "\\\"");
-            name.replace('\'', "\\'");
-            return name;
-        };
-        style.replace(placeholders[0], escapedFamily(families[0]));
-        style.replace(placeholders[1], escapedFamily(families[1]));
-        style.replace(placeholders[2], "\"" + escapedFamily(families[2]) + "\"");
-        style += " QPushButton:disabled,QPushButton:checked:disabled,QPushButton:pressed:disabled{"
-                 "color:palette(mid);background:palette(window);border-color:palette(midlight);}";
-        style.replace("palette(window-text)", colors.ink.name());
-        style.replace("palette(window)", colors.paper.name());
-        style.replace("palette(midlight)", colors.pressedPaper.name());
-        style.replace("palette(mid)", colors.disabledInk.name());
-        style.replace("palette(light)", themeDivider(colors, softer).name());
-        // Captions and notes name palette(placeholder-text). In light they use
-        // plain ink, because grey text is dithered on e-ink. Dark uses the
-        // secondary ink. Plain ink is also what the light palette gives, so
-        // labels that paint from their palette look the same whether Qt
-        // applies this sheet before or after the palette.
-        style.replace("palette(placeholder-text)",
-                      (dark ? colors.secondaryInk : colors.ink).name());
-        style.replace("palette(dark)", colors.outline.name());
-        style.replace("@swipe-caption-ink@", colors.swipeCaptionInk.name());
-        sheet = sheets.insert(key, style);
-    }
-    if (widget->styleSheet() != *sheet)
-        applyStyleSheet(widget, *sheet);
 }
 
 QPalette readerPalette(QPalette colors, bool dark, const QString &palette, bool softenDividers)
@@ -324,17 +239,11 @@ QPalette readerPalette(QPalette colors, bool dark, const QString &palette, bool 
     return colors;
 }
 
-void applyReaderPalette(QWidget *widget, const QPalette &colors, bool builtInTheme)
+void applyReaderPalette(QWidget *widget, const QPalette &colors)
 {
-    const auto source = widget->property("reader_style");
-    // A new widget inherits the active theme. Its polished style sheet already
-    // owns its caption and disabled text colors. Setting the plain palette now
-    // would replace those colors without changing the sheet to apply them again.
-    if (!builtInTheme || !source.isValid()) {
-        widget->setPalette(colors);
-        if (source.isValid())
-            readerStyle(widget, source.toString());
-    }
+    widget->setPalette(colors);
+    // The reset sheet under Nickel rewrites the gray roles of every widget it
+    // gives a solid background; see look.cpp. Restore the theme's.
     auto styled = widget->palette();
     for (const auto role : {
                  QPalette::Mid,
@@ -348,5 +257,7 @@ void applyReaderPalette(QWidget *widget, const QPalette &colors, bool builtInThe
         for (const auto group : { QPalette::Active, QPalette::Inactive, QPalette::Disabled })
             styled.setColor(group, role, colors.color(group, role));
     widget->setPalette(styled);
+    // The look's own colors go over the theme's.
+    restyle(widget);
 }
 } // namespace kobalt::ui

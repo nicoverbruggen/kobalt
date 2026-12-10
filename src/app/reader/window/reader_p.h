@@ -579,7 +579,7 @@ private:
     QPointer<kobalt::ui::ModalOverlay> evictionDialog;
     // What applyTheme gives each widget: the reader palette, its text and
     // button icons. Also for widgets built after the theme.
-    void themeWidget(QWidget *widget, const QPalette &colors, bool builtInTheme = false);
+    void themeWidget(QWidget *widget, const QPalette &colors);
     // The palette applyTheme gave the widgets. The window's own palette is
     // already themed, so it is not a base for another one.
     QPalette themePalette;

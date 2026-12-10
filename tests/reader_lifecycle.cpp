@@ -27,6 +27,7 @@
 #include <QtGui/private/qeventpoint_p.h>
 #include "ui/dialogs/modals.h"
 #include "ui/style/fonts.h"
+#include "ui/style/look.h"
 #include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
 #include "ui/style/scale.h"
@@ -15193,8 +15194,8 @@ private:
                 username->click();
                 auto *input = host.window()->findChild<QLineEdit *>("kosyncInput");
                 QVERIFY(input);
-                const auto usernameStyle = input->styleSheet();
-                QVERIFY(usernameStyle.contains("solid"));
+                const auto usernameLook = ui::ownLook(input);
+                QCOMPARE(usernameLook.borders.left(), int(ui::metrics::control::border));
                 QTRY_VERIFY(input->isVisible());
                 const int usernameLeft = input->mapTo(host.window(), QPoint()).x();
                 input->setText("another-reader");
@@ -15204,7 +15205,7 @@ private:
                 input = host.window()->findChild<QLineEdit *>("kosyncInput");
                 QVERIFY(input);
                 // Both credentials use the same bordered input at the same inset.
-                QCOMPARE(input->styleSheet(), usernameStyle);
+                QVERIFY(ui::ownLook(input) == usernameLook);
                 QTRY_VERIFY(input->isVisible());
                 QCOMPARE(input->mapTo(host.window(), QPoint()).x(), usernameLeft);
                 input->setText("fixture-password");

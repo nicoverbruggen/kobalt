@@ -36,7 +36,7 @@
 #include <QFile>
 #include "storage/reader_storage.h"
 #include "ui/style/metrics.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/controls/paged_text.h"
 #include "app/reader/panels/bookmark_list.h"
 #include "app/reader/panels/dictionary_panel.h"
@@ -1044,12 +1044,13 @@ int main(int argc, char **argv)
     {
         using namespace kobalt::ui;
         QWidget host;
+        styleRoot(&host);
         Button button("Theme", &host);
         LightSwipeNotice notice(&host);
         auto *caption = notice.findChild<QLabel *>("lightSwipeCaption");
         require(caption, "Swipe notice has no caption");
         // Replay the same widgets in both directions. Platform gray roles must
-        // not leak into either QSS or custom painting after a theme change.
+        // not leak into either looks or custom painting after a theme change.
         for (bool dark : { false, true, false, true }) {
             host.setProperty("reader_dark", dark);
             const auto theme = themeColors(dark);
@@ -1060,7 +1061,7 @@ int main(int argc, char **argv)
                     base.setColor(group, role, Qt::magenta);
             const auto colors = readerPalette(base, dark);
             applyReaderPalette(&host, colors);
-            readerStyle(&button, "color:palette(window-text);background:palette(window);");
+            setLook(&button, Look().inked(Tone::Ink).filled(Tone::Paper));
             applyReaderPalette(&button, colors);
             for (const auto &entry : { qMakePair(QPalette::Window, theme.paper),
                                        qMakePair(QPalette::WindowText, theme.ink),
@@ -1071,26 +1072,32 @@ int main(int argc, char **argv)
                                        qMakePair(QPalette::Light, theme.divider),
                                        qMakePair(QPalette::Dark, theme.outline) })
                 for (const auto group :
-                     { QPalette::Active, QPalette::Inactive, QPalette::Disabled })
-                    require(button.palette().color(group, entry.first) == entry.second,
+                     { QPalette::Active, QPalette::Inactive, QPalette::Disabled }) {
+                    // A disabled button's text takes the disabled label ink.
+                    const bool disabledText =
+                            group == QPalette::Disabled && entry.first == QPalette::WindowText;
+                    require(button.palette().color(group, entry.first)
+                                    == (disabledText ? theme.disabledLabel : entry.second),
                             "Styled widget retained a platform color instead of the fixed theme");
+                }
 #if QT_VERSION >= QT_VERSION_CHECK(5, 12, 0)
             require(button.palette().color(QPalette::PlaceholderText) == theme.secondaryInk,
                     "Placeholder text retained the platform color");
 #endif
+            QLabel sample(&host);
             for (const auto &entry :
-                 { qMakePair("window-text", theme.ink), qMakePair("window", theme.paper),
-                   qMakePair("mid", theme.disabledInk), qMakePair("midlight", theme.pressedPaper),
-                   qMakePair("light", theme.divider), qMakePair("dark", theme.outline),
+                 { qMakePair(Tone::Ink, theme.ink), qMakePair(Tone::Paper, theme.paper),
+                   qMakePair(Tone::Disabled, theme.disabledInk),
+                   qMakePair(Tone::DisabledLabel, theme.disabledLabel),
+                   qMakePair(Tone::Pressed, theme.pressedPaper),
+                   qMakePair(Tone::Divider, theme.divider), qMakePair(Tone::Outline, theme.outline),
+                   qMakePair(Tone::Note, theme.secondaryInk),
                    // Captions and notes use plain ink in light.
-                   qMakePair("placeholder-text", dark ? theme.secondaryInk : theme.ink) }) {
-                QLabel sample(&host);
-                readerStyle(&sample, QString("color:palette(%1);").arg(entry.first));
-                require(sample.styleSheet().contains("color:" + entry.second.name() + ';'),
-                        "Stylesheet and theme colors disagree");
-            }
+                   qMakePair(Tone::Caption, dark ? theme.secondaryInk : theme.ink) })
+                require(toneColor(&sample, entry.first) == entry.second,
+                        "Look tones and theme colors disagree");
             applyReaderPalette(caption, colors);
-            require(caption->styleSheet().contains("color:" + theme.swipeCaptionInk.name() + ';'),
+            require(caption->palette().color(QPalette::WindowText) == theme.swipeCaptionInk,
                     "Theme replay left the swipe caption in its previous theme");
             require(theme.swipeCaptionInk == QColor(dark ? "#aaaaaa" : "#666666")
                             && theme.lightHintPaper == QColor(dark ? "#222222" : "#e6e6e6")
@@ -1121,20 +1128,19 @@ int main(int argc, char **argv)
                                 && colors.color(QPalette::WindowText) == theme.ink
                                 && colors.color(QPalette::Dark) == theme.outline,
                         "A softer divider changed a color outside the separator role");
-                readerStyle(&rule, "border:1px solid palette(light);");
-                require(rule.styleSheet().contains(line.name()),
-                        "Cached stylesheet did not follow the divider preference");
+                require(toneColor(&rule, Tone::Divider) == line,
+                        "The divider tone did not follow the preference");
             }
         }
-        // Reader sheets are cached, so the same source must follow a new
-        // interface font as well as a new theme.
+        host.setProperty("kobalt_palette", QVariant());
+        // A look names the interface face, so a restyle follows a new one.
         QLabel sample(&host);
+        setLook(&sample, Look().typeface(Face::Interface));
         for (const auto &family : { QString(), QStringLiteral("Kobalt Test Face"), QString() }) {
             setInterfaceFontFamily(family);
-            readerStyle(&sample, "font-family:\"@ui-font-family@\";");
-            require(sample.styleSheet().contains("font-family:\"" + interfaceFont().family()
-                                                 + "\";"),
-                    "A cached reader sheet kept the previous interface font");
+            restyle(&sample);
+            require(sample.font().family() == interfaceFont().family(),
+                    "A restyled look kept the previous interface font");
         }
     }
     {
@@ -1183,6 +1189,7 @@ int main(int argc, char **argv)
     {
         QWidget host;
         host.resize(600, 800);
+        kobalt::ui::styleRoot(&host);
         kobalt::ui::PagerBar pager(&host, "test");
         for (int count : { 0, 1 }) {
             pager.setPage(0, count, {}, true);
@@ -1230,6 +1237,8 @@ int main(int argc, char **argv)
             for (bool dark : { false, true }) {
                 setDensity(ppi);
                 QWidget first, second;
+                styleRoot(&first);
+                styleRoot(&second);
                 const auto setTheme = [](QWidget &host, bool dark) {
                     host.setProperty("reader_dark", dark);
                     auto colors = host.palette();
@@ -1250,7 +1259,7 @@ int main(int argc, char **argv)
                         profile.resize(px(600), px(90));
                         profile.setText("Kobalt");
                         profile.setForward(true);
-                        readerStyle(&profile, styles::font(metrics::text::secondary));
+                        setTreeLook(&profile, looks::font(metrics::text::secondary));
                         applyReaderPalette(&profile, controls.palette());
                         profile.show();
                         app.processEvents();
@@ -1283,7 +1292,7 @@ int main(int argc, char **argv)
                                 applyReaderPalette(small, readerPalette(controls.palette(), dark));
                                 const auto image = small->grab().toImage();
                                 const auto color = !enabled
-                                        ? QColor("#999999")
+                                        ? themeColors(dark).disabledLabel
                                         : controls.palette().color(checked || pressed
                                                                            ? QPalette::Window
                                                                            : QPalette::WindowText);
@@ -1324,9 +1333,7 @@ int main(int argc, char **argv)
                                      row.leadingLabel(), row.trailingLabel() })
                     label->installEventFilter(&observer);
                 const auto labelInk = [&](QLabel *label, QColor color) {
-                    require(label->property("reader_style")
-                                    .toString()
-                                    .endsWith("color:" + color.name() + ';'),
+                    require(label->palette().color(QPalette::WindowText) == color,
                             "List label styles lag behind presentation state");
                 };
                 labelInk(row.titleLabel(), first.palette().color(QPalette::WindowText));
@@ -1360,7 +1367,7 @@ int main(int argc, char **argv)
                                 == first.palette().color(QPalette::Window),
                         "Applying the theme erased the selected row label color");
                 row.setEnabled(false);
-                labelInk(row.titleLabel(), QColor("#999999"));
+                labelInk(row.titleLabel(), themeColors(&row).disabledLabel);
                 row.setEnabled(true);
                 row.setChecked(false);
                 // In light, secondary lines use plain ink, as the title does.
@@ -1422,10 +1429,10 @@ int main(int argc, char **argv)
                 row.show();
                 app.processEvents();
                 observer.changes = 0;
-                const QString style = row.titleLabel()->styleSheet();
+                const auto look = ownLook(row.titleLabel());
                 row.grab();
                 row.grab();
-                require(observer.changes == 0 && row.titleLabel()->styleSheet() == style,
+                require(observer.changes == 0 && ownLook(row.titleLabel()) == look,
                         "List painting mutates label styles");
                 require(clicks == 0, "Row presentation updates emit user intent");
                 auto *removed = new ListRow(&first);
@@ -1457,7 +1464,7 @@ int main(int argc, char **argv)
         palette.setColor(QPalette::Window, dark ? Qt::black : Qt::white);
         palette.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);
         host.setPalette(palette);
-        kobalt::ui::readerStyle(&host, kobalt::ui::styles::reader());
+        kobalt::ui::styleRoot(&host);
         host.show();
         kobalt::ui::ModalOverlay loading(&host);
         loading.card()->message("Applying appearance changes", "updatingText");
@@ -1738,13 +1745,13 @@ int main(int argc, char **argv)
         using namespace kobalt::ui;
         QWidget host;
         host.setFont(interfaceFont());
-        readerStyle(&host, styles::reader());
+        styleRoot(&host);
         BackButton back("Exit Kobalt", &host);
         back.setObjectName("readingMenuReturn");
         back.setContentsMargins(0, 0, metrics::panel::exitLabelExtraRight, 0);
         // A late font change must not retain the width measured at construction.
         for (int pixels : { 40, 52 }) {
-            readerStyle(&back, "QPushButton#readingMenuReturn{" + styles::brand(pixels) + "}");
+            setLook(&back, looks::brand(pixels));
             back.ensurePolished();
             back.resize(back.sizeHint().width(), 112);
             host.resize(600, 200);
@@ -1775,7 +1782,11 @@ int main(int argc, char **argv)
     {
         using namespace kobalt::ui;
         BatteryIndicator battery(nullptr);
-        readerStyle(&battery, "background:white;color:black;");
+        auto batteryColors = battery.palette();
+        batteryColors.setColor(QPalette::Window, Qt::white);
+        batteryColors.setColor(QPalette::WindowText, Qt::black);
+        battery.setPalette(batteryColors);
+        battery.setAutoFillBackground(true);
         battery.show();
         int previous = -1;
         for (int percent : { 0, 10, 25, 50, 75, 90, 100 }) {
@@ -2236,7 +2247,7 @@ int main(int argc, char **argv)
         palette.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);
         host.setPalette(palette);
         host.show();
-        kobalt::ui::readerStyle(&host, kobalt::ui::styles::reader());
+        kobalt::ui::styleRoot(&host);
         kobalt::ChapterContents choices(&host);
         choices.resize(host.size());
         QVector<kobalt::Choice> chapters;
@@ -2363,7 +2374,7 @@ int main(int argc, char **argv)
         QWidget host;
         host.resize(1072, 1448);
         host.setProperty("reader_dark", dark);
-        kobalt::ui::readerStyle(&host, kobalt::ui::styles::reader());
+        kobalt::ui::styleRoot(&host);
         host.show();
         kobalt::ChapterContents contents(&host);
         contents.resize(host.size());
@@ -2507,7 +2518,7 @@ int main(int argc, char **argv)
         host.resize(1072, 1448);
         // Match the font inherited from the production Reader window.
         host.setFont(kobalt::ui::interfaceFont());
-        kobalt::ui::readerStyle(&host, kobalt::ui::styles::reader());
+        kobalt::ui::styleRoot(&host);
         kobalt::ChapterGraph graph(&host);
         graph.resize(1072, chapterMetrics::graphHeight);
         host.show();
@@ -3280,7 +3291,7 @@ int main(int argc, char **argv)
         host.setFont(interfaceFont());
         // As the reader window does, so style sheet fonts stay unhinted on Qt 5.2.
         keepInterfaceUnhinted(&host);
-        readerStyle(&host, styles::reader());
+        styleRoot(&host);
         auto *plain = new InterfaceLabel("Swipe along edges to adjust frontlight", &host);
         plain->setGeometry(10, 10, 880, 60);
         auto *rich = new InterfaceLabel("<b>Chapter</b> 12 of 40", &host);
@@ -3288,14 +3299,14 @@ int main(int argc, char **argv)
         rich->setGeometry(10, 80, 880, 60);
         auto *caption = new InterfaceLabel("12 pages left", &host);
         caption->setFont(captionFont());
-        readerStyle(caption, styles::caption());
+        setTreeLook(caption, looks::caption());
         caption->setGeometry(10, 150, 880, 60);
         auto *brand = new InterfaceLabel("Kobalt", &host);
-        readerStyle(brand, styles::brand(48));
+        setTreeLook(brand, looks::brand(48));
         brand->setGeometry(10, 220, 880, 90);
-        // A label's own style sheet keeps the font of its rules.
+        // A label's own look keeps the font of its rules.
         auto *styled = new InterfaceLabel("12 pages left", &host);
-        readerStyle(styled, styles::caption());
+        setTreeLook(styled, looks::caption());
         styled->setGeometry(10, 150, 880, 60);
         auto *explicitFont = new InterfaceLabel("12 pages left", &host);
         explicitFont->setFont(chromeFont(22));
@@ -3468,7 +3479,7 @@ int main(int argc, char **argv)
             QWidget host;
             host.setProperty("reader_dark", dark);
             host.resize(size);
-            readerStyle(&host, styles::reader());
+            styleRoot(&host);
             auto *rows = new QVBoxLayout(&host);
             rows->setContentsMargins(metrics::panel::contentMargins);
             rows->setSpacing(metrics::control::rowGap);
@@ -3478,18 +3489,16 @@ int main(int argc, char **argv)
             rows->addLayout(actions);
             auto *keep = new Button("Keep settings", &host);
             auto *restore = new Button("Restore defaults", &host);
-            readerStyle(keep, styles::outlined());
-            readerStyle(restore, styles::primary());
+            setLook(keep, looks::outlined());
+            setLook(restore, looks::primary());
             actions->addWidget(keep);
             actions->addWidget(restore);
             rows->addStretch(1);
             host.show();
             app.processEvents();
             for (int pass = 0; pass < 2; ++pass) {
-                readerStyle(&host, styles::reader());
-                for (auto *widget : host.findChildren<QWidget *>())
-                    if (widget->property("reader_style").isValid())
-                        readerStyle(widget, widget->property("reader_style").toString());
+                styleRoot(&host);
+                restyleTree(&host);
                 level->hide();
                 app.processEvents();
                 level->show();
@@ -3531,7 +3540,7 @@ int main(int argc, char **argv)
         setLargeText(scale);
         QWidget host;
         host.resize(1072, 1448);
-        readerStyle(&host, styles::reader());
+        styleRoot(&host);
         auto *rows = new QVBoxLayout(&host);
         rows->setContentsMargins(metrics::panel::contentMargins);
         sliderRow(&host, rows, "size", "size-value", "Text size", "less", "more", 12, 96, 1, {});
@@ -3561,7 +3570,9 @@ int main(int argc, char **argv)
     }
     {
         using namespace kobalt::ui;
-        BackButton back("Back", nullptr);
+        QWidget backHost;
+        styleRoot(&backHost);
+        BackButton back("Back", &backHost);
         back.setFont(kobalt::ui::interfaceFont());
         back.resize(192, 68);
         // Native styles may supply ButtonText independently of reader text.
@@ -3571,7 +3582,7 @@ int main(int argc, char **argv)
         colors.setColor(QPalette::WindowText, Qt::black);
         colors.setColor(QPalette::ButtonText, Qt::white);
         back.setPalette(colors);
-        readerStyle(&back, "QPushButton{background:white;border:none;padding:0;}");
+        setLook(&back, Look().filled(Tone::Paper).unedged().padded(0));
         back.show();
         app.processEvents();
         const auto image = back.grab().toImage();
@@ -3609,7 +3620,7 @@ int main(int argc, char **argv)
     }
 
     QWidget optionsHost;
-    kobalt::ui::readerStyle(&optionsHost, kobalt::ui::styles::reader());
+    kobalt::ui::styleRoot(&optionsHost);
     kobalt::ui::DescribedOption option(
             "Enable page animations",
             "Sweep between text pages. Images and colour keep their usual refresh.", &optionsHost);
@@ -3898,7 +3909,16 @@ int main(int argc, char **argv)
 
     kobalt::ui::WholeLineLabel excerpt;
     excerpt.setFont(kobalt::ui::interfaceFont());
-    kobalt::ui::readerStyle(&excerpt, "color:black;background:white;font-size:30px;");
+    {
+        auto font = excerpt.font();
+        font.setPixelSize(30);
+        excerpt.setFont(font);
+        auto colors = excerpt.palette();
+        colors.setColor(QPalette::Window, Qt::white);
+        colors.setColor(QPalette::WindowText, Qt::black);
+        excerpt.setPalette(colors);
+        excerpt.setAutoFillBackground(true);
+    }
     excerpt.resize(400, 106);
     excerpt.setText("<b>MMMM</b><br>MMMM<br>MMMM<br>MMMM");
     excerpt.show();
@@ -3923,7 +3943,7 @@ int main(int argc, char **argv)
     for (int ppi : { 167, 212, 300 }) {
         kobalt::ui::setDensity(ppi);
         QWidget host;
-        kobalt::ui::readerStyle(&host, kobalt::ui::styles::reader());
+        kobalt::ui::styleRoot(&host);
         kobalt::ui::PopupCard card(&host);
         auto *title = card.title("Use this font for new books?", "popupTitle");
         auto *message = card.message("Your current book keeps its own appearance settings.",
@@ -3966,7 +3986,7 @@ int main(int argc, char **argv)
         colors.setColor(QPalette::Window, dark ? Qt::black : Qt::white);
         colors.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);
         host.setPalette(colors);
-        kobalt::ui::readerStyle(&host, kobalt::ui::styles::reader());
+        kobalt::ui::styleRoot(&host);
         QLabel passage("Reading page", &host);
         passage.setGeometry(20, 20, 400, 80);
         kobalt::ui::Button outside("Underlying control", &host);
@@ -4411,14 +4431,14 @@ int main(int argc, char **argv)
     definition.hide();
     for (const bool dark : { false, true }) {
         for (const auto alignment : { Qt::AlignLeft, Qt::AlignHCenter }) {
-            kobalt::ui::Button button("Get");
+            QWidget host;
+            host.setProperty("reader_dark", dark);
+            kobalt::ui::styleRoot(&host);
+            kobalt::ui::Button button("Get", &host);
             button.resize(220, 66);
-            button.setProperty("reader_dark", dark);
             button.setPalette(kobalt::ui::readerPalette(button.palette(), dark));
             button.setContentAlignment(alignment);
-            kobalt::ui::readerStyle(&button,
-                                    kobalt::ui::styles::outlined()
-                                            + "QPushButton{font-size:34px;padding:0;}");
+            kobalt::ui::setLook(&button, kobalt::ui::looks::outlined().size(34).padded(0));
             QPixmap glyph(28, 28);
             glyph.fill(Qt::magenta);
             button.setIcon(QIcon(glyph));
@@ -5774,7 +5794,16 @@ int main(int argc, char **argv)
     sample.optical = true;
     sample.setGeometry(0, 0, 400, 68);
     sample.show();
-    kobalt::ui::readerStyle(&sample, "background:white;color:black;font-size:32px;");
+    {
+        auto font = sample.font();
+        font.setPixelSize(32);
+        sample.setFont(font);
+        auto colors = sample.palette();
+        colors.setColor(QPalette::Window, Qt::white);
+        colors.setColor(QPalette::WindowText, Qt::black);
+        sample.setPalette(colors);
+        sample.setAutoFillBackground(true);
+    }
     {
         sample.ensurePolished();
         const int wordWidth = sample.fontMetrics().boundingRect("Ancizar").width();
@@ -5901,7 +5930,7 @@ int main(int argc, char **argv)
                 colors.setColor(QPalette::Mid, QColor("#999999"));
                 colors.setColor(QPalette::Midlight, dark ? QColor("#333333") : QColor("#dddddd"));
                 host.setPalette(colors);
-                readerStyle(&host, styles::reader());
+                styleRoot(&host);
                 host.show();
                 PaintCountingButton button(&host);
                 button.setGeometry(px(10), px(10), px(132), px(80));
@@ -6028,9 +6057,21 @@ int main(int argc, char **argv)
         setDensity(savedDensity);
     }
     panel.setProperty("reader_dark", true);
-    kobalt::ui::readerStyle(&action, "color:palette(window-text);background:palette(window);");
-    require(action.styleSheet().contains("color:#ffffff;background:#000000"),
-            "Dark component colors are wrong");
+    {
+        QWidget darkHost(&panel);
+        kobalt::ui::styleRoot(&darkHost);
+        kobalt::ui::Button darkAction(&darkHost);
+        kobalt::ui::setLook(
+                &darkAction,
+                kobalt::ui::Look().inked(kobalt::ui::Tone::Ink).filled(kobalt::ui::Tone::Paper));
+        kobalt::ui::restyle(&darkAction);
+        // A button's fill is what its look paints, not a palette role.
+        darkAction.resize(40, 40);
+        const auto painted = darkAction.grab().toImage();
+        require(darkAction.palette().color(QPalette::WindowText) == QColor(Qt::white)
+                        && painted.pixelColor(painted.rect().center()) == QColor(Qt::black),
+                "Dark component colors are wrong");
+    }
     {
         QWidget nativeWindow;
         nativeWindow.setProperty("reader_dark", false);
@@ -6038,8 +6079,12 @@ int main(int argc, char **argv)
         reader.setProperty("reader_dark", true);
         kobalt::ui::Button nested("Read", &reader);
         nested.resize(180, 80);
-        kobalt::ui::readerStyle(&nested, "color:palette(window-text);background:palette(window);");
-        require(nested.styleSheet().contains("color:#ffffff;background:#000000"),
+        kobalt::ui::styleRoot(&reader);
+        kobalt::ui::setLook(
+                &nested,
+                kobalt::ui::Look().inked(kobalt::ui::Tone::Ink).filled(kobalt::ui::Tone::Paper));
+        kobalt::ui::restyle(&nested);
+        require(nested.palette().color(QPalette::WindowText) == QColor(Qt::white),
                 "Embedded reader uses the native window's light theme");
         require(kobalt::ui::noteColor(&nested) == kobalt::ui::themeColors(true).secondaryInk,
                 "Embedded reader caption uses light-theme ink");
@@ -6684,7 +6729,7 @@ int main(int argc, char **argv)
         colors.setColor(QPalette::Window, paper);
         colors.setColor(QPalette::WindowText, ink);
         host.setPalette(colors);
-        readerStyle(&host, styles::reader());
+        styleRoot(&host);
         host.show();
         {
             // An action menu: header parts are optional, and a choice closes the menu first.
@@ -6750,9 +6795,6 @@ int main(int argc, char **argv)
         require(choice.primaryButton()->property("reader_primary_action").toBool()
                         && !choice.secondaryButton()->property("reader_primary_action").toBool(),
                 "Modal action appearances were reversed");
-        require(!styles::primary().contains("#bb3333") && !styles::outlined().contains("#bb3333")
-                        && !styles::textAction().contains("#bb3333"),
-                "Dialog styles contain a destructive colour");
         for (auto *button : { choice.primaryButton(), choice.secondaryButton() }) {
             const auto fill = paper;
             const auto hasLabel = [](const QImage &image, const QColor &background) {
@@ -6822,10 +6864,10 @@ int main(int argc, char **argv)
             resizing.fitToWidth(760);
             require(body->height() < narrowHeight,
                     "Modal description kept its narrow wrapping after widening");
-            readerStyle(body, styles::font(48));
+            setTreeLook(body, looks::font(48));
             resizing.fitToWidth(760);
             const int largeHeight = body->height();
-            readerStyle(body, styles::font(24));
+            setTreeLook(body, looks::font(24));
             resizing.fitToWidth(760);
             require(body->height() < largeHeight,
                     "Modal description kept its previous font height");

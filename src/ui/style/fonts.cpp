@@ -1,4 +1,5 @@
 #include "fonts.h"
+#include "look.h"
 #include "private_text.h"
 #include "assets/assets.h"
 #include "assets/bundled_fonts.h"
@@ -507,20 +508,31 @@ QFont renewedFont(const QFont &font)
     return renewed;
 }
 
-void refreshInterfaceText(QWidget *root, bool restyled)
+void refreshInterfaceText(QWidget *root)
 {
     // Qt keeps the faces that a font object has loaded. After a font database
     // change it drops them only for fonts in its cache, and only once, so
-    // widgets need new font objects. Setting the root's style sheet again
-    // repolishes the root and every widget under it once. That parses new rule
-    // fonts, resolves each widget's font anew and gives back the sheet colors
-    // of widgets whose palette was set since their last polish. Setting each
-    // widget's sheet again would repolish a widget once for every styled
-    // ancestor, and took two thirds of a theme change.
-    if (!restyled && !root->styleSheet().isEmpty())
+    // widgets need new font objects.
+    // A Kobalt root has at most the reset sheet under Nickel; see look.cpp.
+    // Its widgets take their looks again, and those with a font of their own
+    // take a new font object. The root's look sets a new reset sheet when the
+    // faces or colors in it changed, which repolishes the tree once; setting
+    // the same sheet again would repolish every widget a second time.
+    const bool looks = styled(root);
+    // Another root's sheet is set again. That repolishes the root and every
+    // widget under it once, which parses new rule fonts, resolves each
+    // widget's font anew and gives back the sheet colors of widgets whose
+    // palette was set since their last polish.
+    if (!looks && !root->styleSheet().isEmpty())
         root->setStyleSheet(root->styleSheet());
     auto widgets = root->findChildren<QWidget *>();
     widgets.prepend(root);
+    if (looks)
+        for (auto *widget : widgets) {
+            restyle(widget);
+            if (widget->testAttribute(Qt::WA_SetFont))
+                widget->setFont(renewedFont(widget->font()));
+        }
     QEvent change(QEvent::FontChange);
     for (auto *widget : widgets) {
         // Labels lay out rich text again, and paged text renews its document font.
@@ -528,33 +540,6 @@ void refreshInterfaceText(QWidget *root, bool restyled)
         widget->update();
     }
 }
-
-namespace {
-class UnhintedFonts final : public QObject
-{
-public:
-    explicit UnhintedFonts(QWidget *window) : QObject(window), window(window) { }
-
-    bool eventFilter(QObject *object, QEvent *event) override
-    {
-        if (event->type() != QEvent::FontChange && event->type() != QEvent::Polish)
-            return false;
-        auto *widget = qobject_cast<QWidget *>(object);
-        // The window, or a page of a host that holds it.
-        if (!widget || widget->font().hintingPreference() == QFont::PreferNoHinting
-            || (widget != window && !window->isAncestorOf(widget)))
-            return false;
-        // Setting the font again sends another font change, which now matches.
-        auto font = widget->font();
-        font.setHintingPreference(QFont::PreferNoHinting);
-        widget->setFont(font);
-        return false;
-    }
-
-private:
-    QWidget *window;
-};
-} // namespace
 
 int opticalCenterShift(const QFont &first, const QFont &last)
 {
@@ -565,7 +550,8 @@ int opticalCenterShift(const QFont &first, const QFont &last)
 
 void keepInterfaceUnhinted(QWidget *window)
 {
-    QCoreApplication::instance()->installEventFilter(new UnhintedFonts(window));
+    // The look filter keeps the fonts under this window unhinted.
+    keepUnhinted(window);
 }
 
 void setInterfaceFontFamily(const QString &family)

@@ -9,7 +9,7 @@
 #include "support/strings.h"
 #include "reading/appearance_settings.h"
 #include "reading/reading_density.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 
 #include <QApplication>
 #include <QEvent>
@@ -19,11 +19,9 @@
 
 namespace kobalt::reader {
 namespace metrics = ui::metrics;
-namespace styles = ui::styles;
 using ui::buttonIcon;
 using ui::ControlIcon;
 using ui::FontButton;
-using ui::readerStyle;
 
 namespace {
 class ChoiceLabels : public QObject
@@ -103,14 +101,12 @@ StripSizeControl::StripSizeControl(QWidget *parent, const QString &name, const Q
     heading->setContentsMargins(0, 0, 0, 0);
     heading->setSpacing(ui::px(6));
     auto *titleLabel = new ui::InterfaceLabel(title, caption);
-    readerStyle(titleLabel, styles::font(metrics::text::secondary));
+    ui::setTreeLook(titleLabel, ui::looks::font(metrics::text::secondary));
     heading->addWidget(titleLabel, 1);
     labels->addLayout(heading);
     valueLabel = new ui::InterfaceLabel(caption);
     valueLabel->setObjectName(name + "Value");
-    readerStyle(valueLabel,
-                styles::font(metrics::control::captionValueText)
-                        + "color:palette(placeholder-text);");
+    ui::setTreeLook(valueLabel, ui::looks::font(metrics::control::captionValueText).captionInk());
     labels->addWidget(valueLabel);
     captionRows->addLayout(labels);
     captionRows->setAlignment(labels, Qt::AlignVCenter);
@@ -177,7 +173,6 @@ void StripSizeControl::setSize(int pixels, bool shown)
 AppearanceSheet::AppearanceSheet(QWidget *parent) : ui::Panel(parent, Qt::BottomEdge)
 {
     setObjectName("readingMenuPanel");
-    setFrameStyle(QFrame::Box);
     auto *rows = new QVBoxLayout(this);
     rows->setContentsMargins(metrics::panel::margins);
     rows->setSpacing(metrics::panel::gap);
@@ -343,9 +338,9 @@ AppearancePanel::AppearancePanel(const AppearanceLayout &layout,
     fontButton->setObjectName("appearanceFont");
     // The font picker is a screen of its own, like Header and footer.
     fontButton->setForward(true);
-    readerStyle(fontButton,
-                QString("min-height:%1px;max-height:%1px;")
-                        .arg(metrics::choices::fontButtonHeight - 2 * metrics::control::padding));
+    ui::setTreeLook(fontButton,
+                    ui::Look().fixedHeight(metrics::choices::fontButtonHeight
+                                           - 2 * metrics::control::padding));
     typeRows->addWidget(fontButton);
     typeRows->addSpacing(metrics::control::fontPickerGap);
     // Text size counts half points and margins count 300 ppi pixels, so both
@@ -445,9 +440,9 @@ AppearancePanel::AppearancePanel(const AppearanceLayout &layout,
             button->setProperty("full_label", button->text());
             button->setProperty("compact_label", QString());
             button->setProperty("rotation_mode", true);
-            readerStyle(button, styles::segment()
-                            + "QPushButton[rotation_mode=\"true\"]:checked:disabled{"
-                              "background:palette(midlight);}");
+            auto look = ui::looks::segment(button->property("segment_first").toBool());
+            look.checkedDisabled.fill = ui::Tone::Pressed;
+            ui::setLook(button, look);
             static_cast<ui::Button *>(button)->setIconLabelGap(ui::px(20));
         };
         const QSize labelIconSize(metrics::control::chapterIconSize,
@@ -460,7 +455,7 @@ AppearancePanel::AppearancePanel(const AppearanceLayout &layout,
             lock->setCheckable(true);
             lock->setFocusPolicy(Qt::NoFocus);
             lock->setProperty("segment_first", true);
-            readerStyle(lock, styles::segment());
+            ui::setLook(lock, ui::looks::segment(true));
             const auto label = strings::get("reader.lock_current_rotation");
             lock->setAccessibleName(label);
             lock->setToolTip(label);
@@ -519,10 +514,9 @@ AppearancePanel::AppearancePanel(const AppearanceLayout &layout,
     headerFooterRow->setFocusPolicy(Qt::NoFocus);
     headerFooterRow->setForward(true, ControlIcon::EditHighlight);
     // As tall as the segmented rows above it, with their label size.
-    readerStyle(headerFooterRow,
-                QString("min-height:%1px;max-height:%1px;")
-                                .arg(rowHeight - 2 * metrics::control::padding)
-                        + styles::font(metrics::text::secondary));
+    ui::setTreeLook(headerFooterRow,
+                    ui::looks::font(metrics::text::secondary)
+                            .fixedHeight(rowHeight - 2 * metrics::control::padding));
     chromeRow->addWidget(headerFooterRow, 1);
 
     // The rest lives in the Header and footer sheet, which supplies these
@@ -551,9 +545,8 @@ AppearancePanel::AppearancePanel(const AppearanceLayout &layout,
     slotHint->setObjectName("headerFooterHint");
     slotHint->setWordWrap(true);
     slotHint->setSecondaryInk(true);
-    readerStyle(slotHint,
-                styles::font(metrics::control::captionValueText)
-                        + "font-style:italic;color:palette(placeholder-text);");
+    ui::setTreeLook(slotHint,
+                    ui::looks::font(metrics::control::captionValueText).slanted().captionInk());
     customRows->addWidget(slotHint);
     customRows->addSpacing(metrics::spacing::section);
     // Off, or the edge the bar runs along.
@@ -585,7 +578,7 @@ AppearancePanel::AppearancePanel(const AppearanceLayout &layout,
     ticks->setCheckable(true);
     ticks->setFocusPolicy(Qt::NoFocus);
     ticks->setProperty("segment_first", true);
-    readerStyle(ticks, styles::segment());
+    ui::setLook(ticks, ui::looks::segment(true));
     const auto ticksLabel = strings::get("header_footer.progress_ticks");
     ticks->setAccessibleName(ticksLabel);
     ticks->setToolTip(ticksLabel);

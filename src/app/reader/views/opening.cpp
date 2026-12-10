@@ -8,7 +8,7 @@
 #include "support/strings.h"
 #include "opening.h"
 #include "ui/style/fonts.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include <QResizeEvent>
 #include <QShowEvent>
 #include <QHideEvent>
@@ -32,6 +32,29 @@
 #include "reading/reading_density.h"
 
 namespace kobalt {
+namespace {
+// A pressed-paper track and an ink bar. The width truncates, as the bar that
+// a style sheet drew did.
+class OpeningProgress final : public QProgressBar
+{
+public:
+    using QProgressBar::QProgressBar;
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.fillRect(rect(), ui::toneColor(this, ui::Tone::Pressed));
+        const qint64 range = qint64(maximum()) - minimum();
+        if (range <= 0)
+            return;
+        const int fill = int(width() * (double(qint64(value()) - minimum()) / range));
+        if (fill > 0)
+            painter.fillRect(QRect(0, 0, fill, height()), ui::toneColor(this, ui::Tone::Ink));
+    }
+};
+} // namespace
+
 namespace {
 struct CoverRead
 {
@@ -186,8 +209,7 @@ public:
         colors.setColor(QPalette::Midlight, ui::themeColors(this).openingTrack);
         setPalette(colors);
         setFont(ui::interfaceFont());
-        // The card stylesheet otherwise uses the application font on Qt 6.
-        ui::readerStyle(this, ui::styles::reader());
+        ui::styleRoot(this);
         cover = new OpeningCover(this);
         brand = new ui::InterfaceLabel(strings::get("app.wordmark"), this);
         brand->setObjectName("openingBrand");
@@ -196,14 +218,11 @@ public:
         label->setObjectName("openingLabel");
         label->setAlignment(Qt::AlignCenter);
         redirect = new OpeningRedirect(this);
-        progress = new QProgressBar(this);
+        progress = new OpeningProgress(this);
         progress->setObjectName("openingProgress");
         progress->setRange(0, 100);
         progress->setValue(0);
         progress->setTextVisible(false);
-        ui::readerStyle(
-                progress,
-                "QProgressBar{border:0;padding:0;margin:0;min-height:0;background:palette(midlight);} QProgressBar::chunk{background:palette(window-text);}");
         // Font capitalization does not reach this dialog's labels, so set the
         // caption's capitals in the text itself.
         hint = new ui::InterfaceLabel(QLocale().toUpper(strings::get("opening.may_take_a_while")),
@@ -392,7 +411,7 @@ public:
     void refreshFonts()
     {
         setFont(ui::interfaceFont());
-        ui::readerStyle(this, ui::styles::reader());
+        ui::restyleTree(this);
         layoutWidgets();
         ui::refreshInterfaceText(this);
     }
@@ -482,12 +501,14 @@ protected:
         const auto textStyle = [this](QLabel *widget, qreal pixels, bool italic, int minimum = 1) {
             const auto font = ui::brandFont(qMax(minimum, qRound(pixels * scale())), italic);
             widget->setFont(font);
-            ui::readerStyle(
-                    widget,
-                    QString("background:palette(window);color:palette(window-text);font-family:'%1';font-size:%2px;font-weight:400;font-style:%3;")
-                            .arg(font.family())
-                            .arg(font.pixelSize())
-                            .arg(italic ? "italic" : "normal"));
+            ui::setLook(widget,
+                        ui::Look()
+                                .typeface(ui::Face::Named, font.family())
+                                .size(font.pixelSize())
+                                .strong(false)
+                                .slanted(italic)
+                                .filled(ui::Tone::Paper)
+                                .inked(ui::Tone::Ink));
         };
         textStyle(brand, opening::brandText, false);
         const bool phone = isPhoneScreen(size(), ui::density());
@@ -541,9 +562,9 @@ protected:
         namespace navigation = ui::metrics::navigation;
         cancel->setGeometry(navigation::backLeft, navigation::headingTop, navigation::height,
                             navigation::height);
-        ui::readerStyle(
-                cancel,
-                "QPushButton{min-height:0;border:none;padding:0;background:palette(window);color:palette(window-text);} QPushButton:pressed{background:palette(midlight);}");
+        auto cancelLook = ui::Look().bare().filled(ui::Tone::Paper).inked(ui::Tone::Ink);
+        cancelLook.pressed.fill = ui::Tone::Pressed;
+        ui::setLook(cancel, cancelLook);
     }
 
 private:

@@ -2,7 +2,7 @@
 #include "rows.h"
 #include "support/qt_font.h"
 #include "ui/style/metrics.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
 #include "support/strings.h"
@@ -70,7 +70,13 @@ protected:
 
 ListRow::ListRow(QWidget *parent) : Button(parent)
 {
-    readerStyle(this, "QPushButton{border:none;padding:0;min-height:0;background:transparent;}");
+    // The row's sheet also reached the push buttons inside it, such as its
+    // action cell.
+    const auto look = Look().unedged().padded(0).minimumHeight(0).transparent();
+    setLook(this, look);
+    ChildLooks children;
+    children.buttons = look;
+    setChildLooks(this, children);
     title = new RowTitle(this);
     detail = new PrivateTextLabel(this);
     caption = new PrivateTextLabel(this);
@@ -82,23 +88,18 @@ ListRow::ListRow(QWidget *parent) : Button(parent)
         label->setAttribute(Qt::WA_TransparentForMouseEvents);
         label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     }
-    readerStyle(title,
-                styles::font(metrics::chrome::labelText) + "background:transparent;border:none;");
-    readerStyle(detail,
-                styles::font(metrics::chrome::descriptionText)
-                        + "background:transparent;border:none;");
+    setTreeLook(title, looks::font(metrics::chrome::labelText).transparent().unedged());
+    setTreeLook(detail, looks::font(metrics::chrome::descriptionText).transparent().unedged());
     ui::captionLabel(caption);
     ui::captionLabel(leading);
     ui::captionLabel(trailing);
-    readerStyle(note,
-                styles::font(metrics::chrome::descriptionText)
-                        + "background:transparent;border:none;");
+    setTreeLook(note, looks::font(metrics::chrome::descriptionText).transparent().unedged());
     note->setWordWrap(true);
     note->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     note->hide();
     int index = 0;
     for (auto *label : { title, detail, caption, leading, trailing, note }) {
-        labelStyles[index++] = label->property("reader_style").toString();
+        labelLooks[index++] = ownLook(label);
         label->installEventFilter(this);
     }
     trailing->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -233,10 +234,10 @@ void ListRow::setAccessory(Accessory value)
 
 void ListRow::setTitlePixels(int pixels)
 {
-    const QString style = styles::font(pixels) + "background:transparent;border:none;";
-    if (labelStyles[0] == style)
+    const auto look = looks::font(pixels).transparent().unedged();
+    if (labelLooks[0] == look)
         return;
-    labelStyles[0] = style;
+    labelLooks[0] = look;
     syncLabelStyles();
 }
 
@@ -251,18 +252,16 @@ void ListRow::setTitleGap(int pixels)
 
 void ListRow::setLabelFont(PrivateTextLabel *label, int index, const QFont &font)
 {
-    auto family = font.family();
-    family.replace('\\', "\\\\");
-    family.replace('"', "\\\"");
-    const auto style =
-            QString("font-family:\"%1\";font-size:%2px;font-weight:400;font-style:normal;background:transparent;border:none;")
-                    .arg(family)
-                    .arg(font.pixelSize());
-    if (labelStyles[index] == style) {
+    const auto look = Look().typeface(Face::Named, font.family())
+                              .size(font.pixelSize())
+                              .strong(false)
+                              .slanted(false)
+                              .transparent()
+                              .unedged();
+    if (labelLooks[index] == look)
         return;
-    }
     label->setFont(font);
-    labelStyles[index] = style;
+    labelLooks[index] = look;
     syncLabelStyles();
 }
 
@@ -425,18 +424,22 @@ void ListRow::syncLabelStyles()
     const bool current = isChecked();
     const QColor ink = colors.color(current ? QPalette::Window : QPalette::WindowText);
     // In light, secondary text uses plain ink, because a lighter grey is
-    // dithered on e-ink, as readerStyle() does for captions. Dark uses the
-    // secondary ink.
+    // dithered on e-ink, as caption looks do. Dark uses the secondary ink.
     const QColor secondary = darkTheme(this) ? noteColor(this) : ink;
     int index = 0;
     bool changed = false;
     for (auto *label : { title, detail, caption, leading, trailing, note }) {
-        const QColor color = !isEnabled()   ? themeColors(this).disabledInk
+        const QColor color = !isEnabled()   ? themeColors(this).disabledLabel
                 : current || label == title ? ink
                                             : secondary;
-        const QString style = labelStyles[index++] + "color:" + color.name() + ';';
-        if (label->property("reader_style").toString() != style) {
-            readerStyle(label, style);
+        const auto tone = !isEnabled() ? Tone::DisabledLabel
+                : current              ? Tone::Paper
+                : label == title       ? Tone::Ink
+                                       : Tone::Caption;
+        auto look = labelLooks[index++];
+        look.inked(tone);
+        if (ownLook(label) != look) {
+            setLook(label, look);
             changed = true;
         }
         // Theme propagation can reset the palette without changing the
@@ -531,21 +534,23 @@ void ListRow::paintEvent(QPaintEvent *)
     QPainter painter(this);
     const auto colors = parentWidget() ? parentWidget()->palette() : palette();
     const bool current = isChecked();
-    const QColor ink = colors.color(current ? QPalette::Window : QPalette::WindowText);
+    // A disabled row paints its icon and accessories in the disabled label ink.
+    const QColor ink = !isEnabled()
+            ? themeColors(this).disabledLabel
+            : colors.color(current ? QPalette::Window : QPalette::WindowText);
     QColor paper = colors.color(current ? QPalette::WindowText : QPalette::Window);
     if (!current && isEnabled() && isDown())
         paper = themeColors(this).pressedPaper;
     painter.fillRect(rect(), paper);
     if (hasLeadingIcon) {
         const int side = metrics::control::iconSize;
-        painter.save();
-        if (!isEnabled())
-            painter.setOpacity(.4);
-        icon().paint(&painter,
-                     QRect(contentsMargins().left() + metrics::list::inset, (height() - side) / 2,
-                           side, side),
-                     Qt::AlignCenter, QIcon::Normal, current ? QIcon::On : QIcon::Off);
-        painter.restore();
+        const QRect area(contentsMargins().left() + metrics::list::inset, (height() - side) / 2,
+                         side, side);
+        if (isEnabled())
+            icon().paint(&painter, area, Qt::AlignCenter, QIcon::Normal,
+                         current ? QIcon::On : QIcon::Off);
+        else
+            paintTintedIcon(painter, icon(), area, ink, current ? QIcon::On : QIcon::Off);
     }
     const int end = width() - contentsMargins().right()
             - (action ? int(metrics::chrome::cellWidth) : 0) - metrics::list::inset;
@@ -568,7 +573,7 @@ void ListRow::paintEvent(QPaintEvent *)
     if (note && note->isVisible()) {
         const int side = int(metrics::control::iconSize) / 2;
         const QColor noteInk = isEnabled() ? (current || !darkTheme(this) ? ink : noteColor(this))
-                                           : themeColors(this).disabledInk;
+                                           : themeColors(this).disabledLabel;
         const auto lineHeight = QFontMetrics(note->font()).height();
         controlIcon(ControlIcon::Note, noteInk)
                 .paint(&painter,
@@ -800,15 +805,13 @@ QHBoxLayout *labeledRow(QWidget *parent, QVBoxLayout *rows, const QString &label
     auto *caption = new ui::InterfaceLabel(label, row->caption());
     caption->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     caption->setWordWrap(true);
-    readerStyle(caption, styles::font(metrics::text::secondary));
+    setTreeLook(caption, looks::font(metrics::text::secondary));
     labels->addWidget(caption);
     if (!detail.isEmpty()) {
         auto *value = new InterfaceLabel(detail, row->caption());
         value->setObjectName(detailName);
         value->setWordWrap(true);
-        readerStyle(value,
-                    styles::font(metrics::control::captionValueText)
-                            + "color:palette(placeholder-text);");
+        setTreeLook(value, looks::font(metrics::control::captionValueText).captionInk());
         labels->addWidget(value);
     }
     return row->controls();
@@ -854,7 +857,7 @@ QPushButton *SegmentedRow::add(const QString &name, const QString &text)
     button->setFocusPolicy(Qt::NoFocus);
     button->setProperty("segment_first", group->buttons().isEmpty());
     // QSS heights exclude padding. Every segment has the same 72px hit area.
-    readerStyle(button, styles::segment());
+    setLook(button, looks::segment(button->property("segment_first").toBool()));
     group->addButton(button);
     layout->addWidget(button, 1);
     return button;

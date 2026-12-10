@@ -6,7 +6,7 @@
 #include "ui/style/rich_text.h"
 #include "ui/controls/rows.h"
 #include "ui/controls/text.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 
 #include <QPainter>
@@ -845,7 +845,7 @@ inline void checkPrivateInterfaceText(const kobalt::AssetBundle &assets)
             "Private font preview lost bold prefixes");
     QWidget readerHost;
     readerHost.resize(1200, 200);
-    readerStyle(&readerHost, styles::reader());
+    styleRoot(&readerHost);
     ListRow row(&readerHost);
     row.setTitlePixels(32);
     row.resize(1200, 100);

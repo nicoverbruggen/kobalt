@@ -1,6 +1,7 @@
 #include "panel_timing.h"
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
+#include <QCoreApplication>
 #include <QEvent>
 #include <QPointer>
 #include <QWidget>
@@ -11,20 +12,27 @@ const char *const watchName = "kobaltPanelTiming";
 
 // A queued call runs after the widget's paint returns, so the time includes
 // the layout that painting can trigger. A hidden widget never reports.
+// With `subtree`, a paint of any descendant counts too: Qt skips the paint of
+// a widget that opaque children cover completely, such as a panel whose
+// children fill their own backgrounds. A paint for render() or grab() counts
+// too, because it sends the same Paint event.
 class PaintWatch final : public QObject
 {
 public:
-    PaintWatch(QWidget *widget, std::function<void()> painted)
-        : QObject(widget), painted(std::move(painted))
+    PaintWatch(QWidget *widget, std::function<void()> painted, bool subtree = false)
+        : QObject(widget), widget(widget), painted(std::move(painted))
     {
         setObjectName(QString::fromLatin1(watchName));
-        widget->installEventFilter(this);
+        if (subtree)
+            QCoreApplication::instance()->installEventFilter(this);
+        else
+            widget->installEventFilter(this);
     }
 
 protected:
-    bool eventFilter(QObject *, QEvent *event) override
+    bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (event->type() == QEvent::Paint && !seen) {
+        if (event->type() == QEvent::Paint && !seen && covers(object)) {
             seen = true;
             QPointer<PaintWatch> guard(this);
             qt::invoke(
@@ -36,15 +44,26 @@ protected:
                         }
                     },
                     Qt::QueuedConnection);
-        } else if (event->type() == QEvent::Hide && !seen) {
+        } else if (event->type() == QEvent::Hide && !seen && object == widget) {
+            // Hiding an ancestor sends the widget a Hide too. The app-wide
+            // filter goes at once, not with the deferred delete.
+            QCoreApplication::instance()->removeEventFilter(this);
+            widget->removeEventFilter(this);
             deleteLater();
         }
         return false;
     }
 
 private:
+    QWidget *widget;
     std::function<void()> painted;
     bool seen = false;
+
+    bool covers(QObject *object) const
+    {
+        return object == widget
+                || (object->isWidgetType() && widget->isAncestorOf(static_cast<QWidget *>(object)));
+    }
 };
 } // namespace
 
@@ -105,10 +124,13 @@ void PanelTiming::finish(QWidget *widget)
     for (auto *old : widget->findChildren<QObject *>(QString::fromLatin1(watchName),
                                                      Qt::FindDirectChildrenOnly))
         delete old;
-    new PaintWatch(widget, [total = total, step = step, fields = fields]() mutable {
-        fields["paint_ms"] = step.nsecsElapsed() / 1e6;
-        fields["total_ms"] = total.nsecsElapsed() / 1e6;
-        diagnostic("panel-open", fields, false);
-    });
+    new PaintWatch(
+            widget,
+            [total = total, step = step, fields = fields]() mutable {
+                fields["paint_ms"] = step.nsecsElapsed() / 1e6;
+                fields["total_ms"] = total.nsecsElapsed() / 1e6;
+                diagnostic("panel-open", fields, false);
+            },
+            true);
 }
 } // namespace kobalt::ui

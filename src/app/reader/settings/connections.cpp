@@ -8,7 +8,7 @@
 #include "ui/dialogs/modals.h"
 #include "ui/panel_timing.h"
 #include "ui/style/metrics.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 #include <QHBoxLayout>
 #include <QPainter>
@@ -204,7 +204,7 @@ void Connections::open(QWidget *window)
     auto *title = new ui::InterfaceLabel(strings::get("connections.title"), header);
     title->setObjectName("connectionsTitle");
     title->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
-    ui::readerStyle(title, ui::styles::font(chrome::labelText, true));
+    ui::setTreeLook(title, ui::looks::font(chrome::labelText, true));
     headerRow->addWidget(title, 1);
     auto *close = new ui::CellButton(ui::ControlIcon::Close, header);
     close->setObjectName("connectionsClose");

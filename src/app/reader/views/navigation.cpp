@@ -9,7 +9,7 @@
 #include "ui/controls/text.h"
 #include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "support/strings.h"
 #include <QPaintEvent>
 #include <QPainter>
@@ -113,7 +113,7 @@ public:
     {
         setAttribute(Qt::WA_TransparentForMouseEvents);
         setAttribute(Qt::WA_NoSystemBackground);
-        setStyleSheet("background:transparent;");
+        ui::setLook(this, ui::Look().transparent());
     }
 
 protected:
@@ -166,7 +166,7 @@ public:
     {
         setAttribute(Qt::WA_TransparentForMouseEvents);
         setAttribute(Qt::WA_NoSystemBackground);
-        setStyleSheet("background:transparent;");
+        ui::setLook(this, ui::Look().transparent());
     }
 
 protected:
@@ -212,7 +212,7 @@ public:
     {
         setAttribute(Qt::WA_TransparentForMouseEvents);
         setAttribute(Qt::WA_NoSystemBackground);
-        setStyleSheet("background:transparent;");
+        ui::setLook(this, ui::Look().transparent());
     }
 
     void setAttached(bool value)
@@ -466,9 +466,9 @@ protected:
         if (!active && !property("reader_group_end").toBool()) {
             ui::paintEdges(painter, rect(), Qt::RightEdge, palette().color(QPalette::Mid));
         }
-        if (!isEnabled())
-            painter.setOpacity(.45);
         const auto color = active ? paper : ink;
+        // A disabled tab is one solid color, without the icon's accent.
+        const auto iconColor = isEnabled() ? ui::tabIconColor(this) : ui::IconColor::Monochrome;
         // Lift the icon and label together for optical centering.
         const auto label = ui::chromeFont(chrome::bottomTabText);
         const int capital = tabCapital(chrome::bottomTabText);
@@ -479,15 +479,14 @@ protected:
         const auto style = ui::widgetIconStyle(this);
         if (glyph == ui::ControlIcon::Typography) {
             auto face = sample;
-            painter.setPen(ui::paintIconBackground(painter, style, glyph, icon, color,
-                                                   ui::tabIconColor(this)));
+            painter.setPen(ui::paintIconBackground(painter, style, glyph, icon, color, iconColor));
             if (style != ui::IconStyle::Plain)
                 face.setPixelSize(qMax(1, face.pixelSize() * 3 / 4));
             painter.setFont(face);
             ui::drawOpticalText(painter, QRect(0, icon.top(), width(), icon.height()),
                                 QStringLiteral("Aa"), true, {});
         } else {
-            ui::paintStyledIcon(painter, style, glyph, icon, color, ui::tabIconColor(this));
+            ui::paintStyledIcon(painter, style, glyph, icon, color, iconColor);
         }
         if (labelsHidden)
             return;
@@ -961,25 +960,25 @@ Navigation::Navigation(QWidget *parent, const ToolbarComposition &controls)
     });
     zenStatsPanel = new ZenStatsPanel(toolbar);
     zenStatsPanel->hide();
-    sessionStyle = session->styleSheet();
-    settingsStyle = settings->styleSheet();
-    bookmarksStyle = bookmarks->styleSheet();
-    ui::readerStyle(session, ui::styles::font(chrome::countText) + "font-style:italic;");
-    ui::readerStyle(settings, "QPushButton{border:none;padding:0;}");
+    sessionLook = ui::ownLook(session);
+    settingsLook = ui::ownLook(settings);
+    bookmarksLook = ui::ownLook(bookmarks);
+    ui::setTreeLook(session, ui::looks::font(chrome::countText).slanted());
+    ui::setLook(settings, ui::Look().unedged().padded(0));
     settings->setFixedSize(chrome::cellWidth, chrome::actionHeight);
     if (auto *button = dynamic_cast<ui::Button *>(settings)) {
         settingsPaint = button->paintMode();
         button->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
     }
-    ui::readerStyle(bookmarks, "QPushButton{border:none;padding:0;}");
+    ui::setLook(bookmarks, ui::Look().unedged().padded(0));
     bookmarks->setFixedSize(chrome::cellWidth, chrome::actionHeight);
     if (auto *button = dynamic_cast<ui::Button *>(bookmarks)) {
         bookmarksPaint = button->paintMode();
         button->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
     }
     if (search) {
-        searchStyle = search->styleSheet();
-        ui::readerStyle(search, "QPushButton{border:none;padding:0;}");
+        searchLook = ui::ownLook(search);
+        ui::setLook(search, ui::Look().unedged().padded(0));
         search->setFixedSize(chrome::cellWidth, chrome::actionHeight);
         if (auto *button = dynamic_cast<ui::Button *>(search)) {
             searchPaint = button->paintMode();
@@ -987,8 +986,8 @@ Navigation::Navigation(QWidget *parent, const ToolbarComposition &controls)
         }
     }
     if (sync) {
-        syncStyle = sync->styleSheet();
-        ui::readerStyle(sync, "QPushButton{border:none;padding:0;}");
+        syncLook = ui::ownLook(sync);
+        ui::setLook(sync, ui::Look().unedged().padded(0));
         sync->setFixedSize(chrome::cellWidth, chrome::actionHeight);
         if (auto *button = dynamic_cast<ui::Button *>(sync)) {
             syncPaint = button->paintMode();
@@ -996,8 +995,8 @@ Navigation::Navigation(QWidget *parent, const ToolbarComposition &controls)
         }
     }
     if (annotate) {
-        annotateStyle = annotate->styleSheet();
-        ui::readerStyle(annotate, "QPushButton{border:none;padding:0;}");
+        annotateLook = ui::ownLook(annotate);
+        ui::setLook(annotate, ui::Look().unedged().padded(0));
         annotate->setFixedSize(chrome::cellWidth, chrome::actionHeight);
         if (auto *button = dynamic_cast<ui::Button *>(annotate)) {
             annotatePaint = button->paintMode();
@@ -1005,18 +1004,18 @@ Navigation::Navigation(QWidget *parent, const ToolbarComposition &controls)
         }
     }
     if (formattingWarning) {
-        formattingWarningStyle = formattingWarning->styleSheet();
+        formattingWarningLook = ui::ownLook(formattingWarning);
         formattingWarning->setFixedSize(chrome::cellWidth, chrome::actionHeight);
-        ui::readerStyle(formattingWarning, "QPushButton{border:none;padding:0;}");
+        ui::setLook(formattingWarning, ui::Look().unedged().padded(0));
         if (auto *button = dynamic_cast<ui::Button *>(formattingWarning)) {
             formattingWarningPaint = button->paintMode();
             button->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
         }
     }
     if (memoryLimitWarning) {
-        memoryLimitWarningStyle = memoryLimitWarning->styleSheet();
+        memoryLimitWarningLook = ui::ownLook(memoryLimitWarning);
         memoryLimitWarning->setFixedSize(chrome::cellWidth, chrome::actionHeight);
-        ui::readerStyle(memoryLimitWarning, "QPushButton{border:none;padding:0;}");
+        ui::setLook(memoryLimitWarning, ui::Look().unedged().padded(0));
         if (auto *button = dynamic_cast<ui::Button *>(memoryLimitWarning)) {
             memoryLimitWarningPaint = button->paintMode();
             button->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
@@ -1055,7 +1054,7 @@ Navigation::~Navigation()
         if (auto *button = dynamic_cast<ui::Button *>(formattingWarning)) {
             button->setPaintMode(formattingWarningPaint);
         }
-        formattingWarning->setStyleSheet(formattingWarningStyle);
+        ui::setLook(formattingWarning, formattingWarningLook);
         formattingWarning->setFixedSize(ui::metrics::control::toolbarButtonSize,
                                         ui::metrics::control::toolbarButtonSize);
     }
@@ -1063,12 +1062,12 @@ Navigation::~Navigation()
         if (auto *button = dynamic_cast<ui::Button *>(memoryLimitWarning)) {
             button->setPaintMode(memoryLimitWarningPaint);
         }
-        memoryLimitWarning->setStyleSheet(memoryLimitWarningStyle);
+        ui::setLook(memoryLimitWarning, memoryLimitWarningLook);
         memoryLimitWarning->setFixedSize(ui::metrics::control::toolbarButtonSize,
                                          ui::metrics::control::toolbarButtonSize);
     }
     if (annotate) {
-        annotate->setStyleSheet(annotateStyle);
+        ui::setLook(annotate, annotateLook);
         annotate->setFixedSize(ui::metrics::control::toolbarButtonSize,
                                ui::metrics::control::toolbarButtonSize);
         if (auto *button = dynamic_cast<ui::Button *>(annotate)) {
@@ -1076,23 +1075,23 @@ Navigation::~Navigation()
         }
     }
     if (search) {
-        search->setStyleSheet(searchStyle);
+        ui::setLook(search, searchLook);
         search->setFixedSize(ui::metrics::control::toolbarButtonSize,
                              ui::metrics::control::toolbarButtonSize);
         if (auto *button = dynamic_cast<ui::Button *>(search)) {
             button->setPaintMode(searchPaint);
         }
     }
-    session->setStyleSheet(sessionStyle);
+    ui::setLook(session, sessionLook);
     if (sync) {
-        sync->setStyleSheet(syncStyle);
+        ui::setLook(sync, syncLook);
         sync->setFixedSize(ui::metrics::control::toolbarButtonSize,
                            ui::metrics::control::toolbarButtonSize);
         if (auto *button = dynamic_cast<ui::Button *>(sync))
             button->setPaintMode(syncPaint);
     }
-    settings->setStyleSheet(settingsStyle);
-    bookmarks->setStyleSheet(bookmarksStyle);
+    ui::setLook(settings, settingsLook);
+    ui::setLook(bookmarks, bookmarksLook);
     settings->setFixedSize(ui::metrics::control::toolbarButtonSize,
                            ui::metrics::control::toolbarButtonSize);
     bookmarks->setFixedSize(ui::metrics::control::toolbarButtonSize,

@@ -7,7 +7,7 @@
 #include "ui/controls/text.h"
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 #include "support/strings.h"
 #include <QEvent>
@@ -65,7 +65,7 @@ protected:
         const auto &colors = ui::themeColors(this);
         const bool enabled = isEnabled();
         const bool selected = isChecked() || (enabled && isDown());
-        const auto ink = enabled ? colors.ink : colors.disabledInk;
+        const auto ink = enabled ? colors.ink : colors.disabledLabel;
         painter.fillRect(rect(), colors.paper);
         const QRect frame(0, 0, width(), pictureHeight(width()));
         const int edge = selected ? int(metrics::headerFooter::selectedBorder)
@@ -82,7 +82,7 @@ protected:
         for (int index = 0; index < glyphs.size(); ++index) {
             if (index) {
                 ui::controlIcon(ui::ControlIcon::Next,
-                                enabled ? colors.secondaryInk : colors.disabledInk)
+                                enabled ? colors.secondaryInk : colors.disabledLabel)
                         .paint(&painter,
                                QRect(x + gap, iconTop + (icon - arrow) / 2, arrow, arrow));
                 x += arrow + 2 * gap;
@@ -112,7 +112,7 @@ protected:
         painter.setPen(selected ? colors.paper : ink);
         ui::drawInterfaceText(painter, block.adjusted(padding, 0, -padding, 0), labelText,
                               Qt::AlignCenter);
-        painter.setPen(enabled ? colors.secondaryInk : colors.disabledInk);
+        painter.setPen(enabled ? colors.secondaryInk : colors.disabledLabel);
         painter.setFont(ui::interfaceFont(metrics::control::captionValueText));
         painter.drawText(QRect(0, block.bottom() + 1 + px(6), width(), outcomeHeight(width())),
                          Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, outcomeText);
@@ -172,7 +172,7 @@ protected:
     {
         QPainter painter(this);
         const auto &colors = ui::themeColors(this);
-        const auto ink = isEnabled() ? colors.ink : colors.disabledInk;
+        const auto ink = isEnabled() ? colors.ink : colors.disabledLabel;
         painter.fillRect(rect(), colors.paper);
         painter.setRenderHint(QPainter::Antialiasing);
         const QRectF box = QRectF(rect()).adjusted(1, 1, -1, -1);
@@ -211,7 +211,8 @@ protected:
     {
         QPainter painter(this);
         const auto &colors = ui::themeColors(this);
-        ui::paintOpeningIcon(painter, glyph, rect(), isEnabled() ? colors.ink : colors.disabledInk);
+        ui::paintOpeningIcon(painter, glyph, rect(),
+                             isEnabled() ? colors.ink : colors.disabledLabel);
     }
 
 private:
@@ -269,10 +270,9 @@ QLabel *sheetLabel(QWidget *parent, const QString &text, const char *name, int s
     label->setObjectName(name);
     label->setTextFormat(Qt::PlainText);
     label->setWordWrap(true);
-    ui::readerStyle(label,
-                    QString("QLabel{color:%1;%2} QLabel:disabled{color:palette(mid);}")
-                            .arg(secondary ? "palette(placeholder-text)" : "palette(window-text)",
-                                 ui::styles::font(size)));
+    auto look = ui::looks::font(size).inked(secondary ? ui::Tone::Caption : ui::Tone::Ink);
+    look.disabled.ink = ui::Tone::DisabledLabel;
+    ui::setLook(label, look);
     return label;
 }
 
@@ -332,7 +332,7 @@ KosyncScheduleSheet::KosyncScheduleSheet(QWidget *parent, bool automatic,
     auto *title = new ui::InterfaceLabel(strings::get("kosync.automatic"), header);
     title->setObjectName("kosyncAutomaticTitle");
     title->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
-    ui::readerStyle(title, ui::styles::font(chrome::labelText, true));
+    ui::setTreeLook(title, ui::looks::font(chrome::labelText, true));
     headerRow->addWidget(title, 1);
     auto *close = new ui::CellButton(ui::ControlIcon::Close, header);
     close->setObjectName("kosyncAutomaticClose");
@@ -446,10 +446,9 @@ KosyncScheduleSheet::KosyncScheduleSheet(QWidget *parent, bool automatic,
     interval_->setFocusPolicy(Qt::NoFocus);
     const int dropdownHeight = metrics::control::segmentHeight
             + 2 * int(metrics::control::segmentVerticalPadding) + 2 * int(metrics::control::border);
-    ui::readerStyle(interval_,
-                    QString("min-height:%1px;max-height:%1px;")
-                                    .arg(dropdownHeight - 2 * metrics::control::padding)
-                            + ui::styles::font(metrics::text::secondary));
+    ui::setTreeLook(interval_,
+                    ui::looks::font(metrics::text::secondary)
+                            .fixedHeight(dropdownHeight - 2 * metrics::control::padding));
     int intervalWidth = 0;
     for (const int minutes : kosync::scheduleMinutes())
         intervalWidth = qMax(intervalWidth,

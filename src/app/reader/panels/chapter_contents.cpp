@@ -16,7 +16,7 @@
 #include "support/strings.h"
 #include "choice_screen.h"
 #include "ui/dialogs/action_menu.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
 #include <QLineEdit>
@@ -256,7 +256,7 @@ ChapterContents::ChapterContents(QWidget *parent, QWidget *overlayHost)
     title = new ContentsTitle(strings::get("chapter_contents.chapters"), this);
     title->setObjectName("contentsTitle");
     title->setTextFormat(Qt::PlainText);
-    ui::readerStyle(title, ui::styles::brand(chrome::titleText) + "background:transparent;");
+    ui::setTreeLook(title, ui::looks::brand(chrome::titleText).transparent());
     moreButton = new ui::CellButton(ui::ControlIcon::More, this);
     moreButton->setObjectName("contentsMore");
     moreButton->setRule(Qt::LeftEdge);
@@ -267,7 +267,7 @@ ChapterContents::ChapterContents(QWidget *parent, QWidget *overlayHost)
     position->setObjectName("contentsPosition");
     position->setTextFormat(Qt::PlainText);
     position->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    ui::readerStyle(position, ui::styles::font(chrome::countText) + "background:transparent;");
+    ui::setTreeLook(position, ui::looks::font(chrome::countText).transparent());
     listHeader = new ui::ListHeader(this);
     summary = listHeader->leftLabel();
     summary->setObjectName("contentsSummary");
@@ -277,7 +277,7 @@ ChapterContents::ChapterContents(QWidget *parent, QWidget *overlayHost)
     empty->setObjectName("contentsEmpty");
     empty->setTextFormat(Qt::PlainText);
     empty->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    ui::readerStyle(empty, ui::styles::font(chrome::labelText) + "background:transparent;");
+    ui::setTreeLook(empty, ui::looks::font(chrome::labelText).transparent());
     pager = new ui::PagerBar(this, "contents");
     pager->previous->setAccessibleName(strings::get("chapter_contents.previous_chapters"));
     pager->next->setAccessibleName(strings::get("chapter_contents.next_chapters"));

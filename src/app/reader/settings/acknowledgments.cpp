@@ -7,7 +7,7 @@
 #include "support/qt_font.h"
 #include "support/strings.h"
 #include "ui/style/fonts.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "acknowledgments.h"
 #include "settings_panel.h"
 #include "ui/style/metrics.h"
@@ -19,7 +19,6 @@
 #include <QResizeEvent>
 
 namespace kobalt {
-namespace styles = kobalt::ui::styles;
 namespace metrics = ui::metrics;
 namespace chrome = ui::metrics::chrome;
 
@@ -83,7 +82,7 @@ Acknowledgments::Acknowledgments(QWidget *parent) : QFrame(parent)
     title = new reader::SettingsTitle(QString(), this);
     title->setObjectName("acknowledgmentsTitle");
     title->setTextFormat(Qt::PlainText);
-    ui::readerStyle(title, styles::brand(chrome::titleText) + "background:transparent;");
+    ui::setTreeLook(title, ui::looks::brand(chrome::titleText).transparent());
     section = new ui::InterfaceLabel(this);
     section->setObjectName("acknowledgmentsSection");
     ui::captionLabel(section);
@@ -106,10 +105,8 @@ Acknowledgments::Acknowledgments(QWidget *parent) : QFrame(parent)
         label->setWordWrap(true);
         label->setTextFormat(Qt::PlainText);
     }
-    ui::readerStyle(intro,
-                    styles::font(chrome::descriptionText)
-                            + "background:transparent;color:palette(placeholder-text);");
-    ui::readerStyle(description, styles::font(chrome::labelText) + "background:transparent;");
+    ui::setTreeLook(intro, ui::looks::font(chrome::descriptionText).transparent().captionInk());
+    ui::setTreeLook(description, ui::looks::font(chrome::labelText).transparent());
     version = new ui::InterfaceLabel(this);
     version->setObjectName("licenseVersion");
     ui::captionLabel(version);
@@ -119,7 +116,7 @@ Acknowledgments::Acknowledgments(QWidget *parent) : QFrame(parent)
     url = new ui::InterfaceLabel(this);
     url->setObjectName("licenseUrl");
     url->setTextFormat(Qt::PlainText);
-    ui::readerStyle(url, styles::caption(chrome::numberText));
+    ui::setTreeLook(url, ui::looks::caption(chrome::numberText));
     text = new LicenseText(this);
     pager = new ui::PagerBar(this, "acknowledgments");
     connect(back, &QPushButton::clicked, this, &Acknowledgments::goBack);

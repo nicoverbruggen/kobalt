@@ -8,7 +8,7 @@
 #include "choice_screen.h"
 #include "reading/reading_density.h"
 #include "ui/style/fonts.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/metrics.h"
 #include <QFontInfo>
 #include <QContextMenuEvent>
@@ -23,9 +23,12 @@
 
 namespace kobalt {
 namespace metrics = ui::metrics;
-namespace styles = ui::styles;
+using ui::Face;
 using ui::fontSample;
-using ui::readerStyle;
+using ui::Look;
+using ui::setLook;
+using ui::setTreeLook;
+using ui::Tone;
 
 namespace {
 class FontCell final : public ui::Button
@@ -243,7 +246,7 @@ ChoiceScreen::ChoiceScreen(QWidget *parent) : kobalt::ui::Panel(parent)
     fontHeader->setEdgeWidth(metrics::chrome::heavyRule);
     fontTitle = new ui::InterfaceLabel(strings::get("reader.choose_typeface"), fontHeader);
     fontTitle->setObjectName("fontTitle");
-    readerStyle(fontTitle, styles::font(metrics::text::body, true) + "background:transparent;");
+    ui::setTreeLook(fontTitle, ui::looks::font(metrics::text::body, true).transparent());
     auto *close = new ui::CellButton(ui::ControlIcon::Close, fontHeader);
     close->setObjectName("fontClose");
     close->setAccessibleName(strings::get("reader.close_fonts"));
@@ -267,7 +270,7 @@ ChoiceScreen::ChoiceScreen(QWidget *parent) : kobalt::ui::Panel(parent)
     fontSection = new ui::InterfaceLabel(fontSectionBar);
     fontSection->setObjectName("fontSection");
     fontSection->setFont(ui::captionFont(ui::px(18)));
-    readerStyle(fontSection, styles::caption() + "background:transparent;");
+    ui::setTreeLook(fontSection, ui::looks::caption().transparent());
     fontHeader->hide();
     fontPager->hide();
     fontSectionBar->hide();
@@ -612,11 +615,14 @@ void ChoiceScreen::presentFontButton(int row, const Choice &item, const QRect &b
     button->setCheckable(true);
     button->setChecked(selectedItem);
     button->setGeometry(bounds);
-    readerStyle(
-            button,
-            QString("QPushButton{min-height:0;padding:0;border:0;border-right:%2px solid palette(light);border-bottom:%2px solid palette(light);background:%1;}")
-                    .arg(selectedItem ? "palette(window-text)" : "palette(window)")
-                    .arg(int(metrics::control::border)));
+    const int border = metrics::control::border;
+    auto cellLook = Look().minimumHeight(0)
+                            .padded(0)
+                            .edged(QMargins(0, 0, border, border), Tone::Divider)
+                            .filled(selectedItem ? Tone::Ink : Tone::Paper);
+    // A pressed cell keeps its fill, as the cell sheet had no pressed rule.
+    cellLook.pressed.fill = cellLook.fill;
+    setLook(button, cellLook);
     const QFont labelFont = ui::chromeFont(metrics::text::body);
     const auto family = item.value.isEmpty() ? QStringLiteral("Libron") : item.value;
     label->setFont(labelFont);
@@ -630,25 +636,24 @@ void ChoiceScreen::presentFontButton(int row, const Choice &item, const QRect &b
     label->setText(item.label);
     label->setAlignment(Qt::AlignCenter);
     label->setObjectName(item.name + "Title");
-    auto styleFamily = labelFont.family();
-    styleFamily.replace('"', "\\\"");
-    readerStyle(
-            label,
-            QString("background:transparent;color:%1;border:none;font-family:\"%2\";font-size:%3px;font-weight:400;")
-                    .arg(selectedItem ? "palette(window)" : "palette(window-text)")
-                    .arg(styleFamily)
-                    .arg(labelFont.pixelSize()));
+    setTreeLook(label,
+                Look().transparent()
+                        .inked(selectedItem ? Tone::Paper : Tone::Ink)
+                        .unedged()
+                        .typeface(Face::Named, labelFont.family())
+                        .size(labelFont.pixelSize())
+                        .strong(false));
     auto *detail = fontCell->detail;
     detail->setObjectName(item.name + "Detail");
     detail->setText(item.detail.toUpper());
     const auto caption = ui::captionFont(ui::px(18));
     detail->setFont(caption);
-    readerStyle(
-            detail,
-            QString("background:transparent;color:%1;border:none;font-family:\"%2\";font-size:%3px;")
-                    .arg(selectedItem ? "palette(window)" : ui::noteColor(this).name())
-                    .arg(caption.family())
-                    .arg(caption.pixelSize()));
+    setTreeLook(detail,
+                Look().transparent()
+                        .inked(selectedItem ? Tone::Paper : Tone::Note)
+                        .unedged()
+                        .typeface(Face::Named, caption.family())
+                        .size(caption.pixelSize()));
     const int inset = ui::px(12), detailWidth = qMax(1, button->width() - 2 * inset);
     // A short cell, as in two rows of six, keeps a line for the name. The
     // caption drops its first lines, which give the least detail. Only a

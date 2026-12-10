@@ -3,7 +3,7 @@
 #include "icons.h"
 #include "ui/style/metrics.h"
 #include "ui/style/theme.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/fonts.h"
 #include "support/percentage_text.h"
 #include <QPainter>
@@ -25,9 +25,7 @@ SettingSlider::SettingSlider(QWidget *parent, int minimum, int maximum, int step
     setSingleStep(step);
     setMinimumHeight(metrics::control::sliderHeight);
     // Nickel fixes QSlider at 80 pixels, which clips inside our scaled rows.
-    readerStyle(this,
-                QString("QSlider{min-height:%1px;max-height:%1px;}")
-                        .arg(int(metrics::control::sliderHeight)));
+    setLook(this, Look().fixedHeight(metrics::control::sliderHeight));
     setFocusPolicy(Qt::NoFocus);
     setAttribute(Qt::WA_AcceptTouchEvents);
 }
@@ -53,7 +51,7 @@ void SettingSlider::setMarkerLabels(const QStringList &labels)
     markerLabels = labels;
     const int height = metrics::control::sliderHeight
             + (labels.isEmpty() ? 0 : int(metrics::control::sliderLabelHeight));
-    readerStyle(this, QString("QSlider{min-height:%1px;max-height:%1px;}").arg(height));
+    setLook(this, Look().fixedHeight(height));
     updateGeometry();
     update();
 }
@@ -512,7 +510,7 @@ SettingSlider *sliderRow(QWidget *parent, QVBoxLayout *rows, const char *name,
     auto *title = new ui::InterfaceLabel(label.section(':', 0, 0), caption);
     title->setObjectName(QString::fromLatin1(name) + "Caption");
     title->setWordWrap(true);
-    readerStyle(title, styles::font(metrics::text::secondary));
+    setTreeLook(title, looks::font(metrics::text::secondary));
     heading->addWidget(title, 1);
     auto *current = new QHBoxLayout;
     current->setContentsMargins(0, 0, 0, 0);
@@ -522,10 +520,9 @@ SettingSlider *sliderRow(QWidget *parent, QVBoxLayout *rows, const char *name,
     prefixLabel->setObjectName(QString::fromLatin1(name) + "CurrentPrefix");
     auto *value = new ui::InterfaceLabel(caption);
     value->setObjectName(labelName);
-    const auto secondary =
-            styles::font(metrics::control::captionValueText) + "color:palette(placeholder-text);";
-    readerStyle(prefixLabel, secondary);
-    readerStyle(value, secondary);
+    const auto secondary = looks::font(metrics::control::captionValueText).captionInk();
+    setTreeLook(prefixLabel, secondary);
+    setTreeLook(value, secondary);
     prefixLabel->setSecondaryInk(true);
     value->setSecondaryInk(true);
     // "Currently:" and its value are two labels. Align both to the top of the

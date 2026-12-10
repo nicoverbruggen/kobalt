@@ -309,8 +309,10 @@ if(BUILD_TESTING)
         message(FATAL_ERROR "Variable-font fixture does not match its pinned source")
     endif()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${test_variable_font}")
+    # The hostile-host gallery holds Kobo's Large Print scale out as Kobo does.
     add_executable(kobalt-desktop-tests "${KOBALT_ROOT}/tests/desktop.cpp" "${source}/scenario/player.cpp"
-        "${source}/scenario/resources.cpp" "${source}/scenario/files.cpp")
+        "${source}/scenario/resources.cpp" "${source}/scenario/files.cpp"
+        "${KOBALT_ROOT}/platforms/kobo/common/native_font_scale.cpp")
     qt_add_resources(kobalt-desktop-tests "screenshot-gallery" PREFIX "/"
         BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES "${CMAKE_CURRENT_SOURCE_DIR}/screenshot-gallery.html")
     target_link_libraries(kobalt-desktop-tests PRIVATE kobalt-desktop kobalt-core Qt6::Test Qt6::GuiPrivate)
@@ -730,13 +732,13 @@ if(BUILD_TESTING)
                     "${KOBALT_ROOT}/platforms/kobo/common/native_wifi_power.cpp"
                     "${KOBALT_ROOT}/platforms/kobo/common/native_wifi_power.h")
                 target_include_directories(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}" "${source}")
-                target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-regression-runtime Qt6::Widgets Qt6::Network)
+                target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-regression-runtime kobalt-desktop kobalt-core Qt6::Widgets Qt6::Network)
                 set_target_properties(kobalt-${name}-tests PROPERTIES AUTOMOC ON ENABLE_EXPORTS ON)
             elseif(check STREQUAL "native_dialog_overlay")
                 target_sources(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}/platforms/kobo/common/window_presentation.cpp"
                     "${KOBALT_ROOT}/platforms/kobo/common/native_font_scale.cpp")
                 target_include_directories(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}" "${source}")
-                target_link_libraries(kobalt-${name}-tests PRIVATE Qt6::Widgets Qt6::Test)
+                target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-desktop kobalt-core Qt6::Widgets Qt6::Test)
                 set_target_properties(kobalt-${name}-tests PROPERTIES AUTOMOC ON)
             elseif(check STREQUAL "native_progress")
                 target_sources(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}/platforms/kobo/common/native_progress.cpp"
@@ -773,8 +775,9 @@ if(BUILD_TESTING)
                 target_include_directories(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}")
                 set_target_properties(kobalt-${name}-tests PROPERTIES ENABLE_EXPORTS ON)
             elseif(check STREQUAL "nickel_font_scale")
+                # The scale holds Kobalt's style roots, which the looks set up.
                 target_sources(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}/platforms/kobo/common/native_font_scale.cpp")
-                target_link_libraries(kobalt-${name}-tests PRIVATE Qt6::Widgets)
+                target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-desktop kobalt-core Qt6::Widgets)
                 target_include_directories(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}" "${source}")
             elseif(check STREQUAL "touch_rotation")
                 target_sources(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}/platforms/kobo/common/standby_input.cpp")

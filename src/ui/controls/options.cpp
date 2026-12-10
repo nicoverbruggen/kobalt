@@ -1,7 +1,6 @@
 #include "options.h"
 #include "icons.h"
 #include "ui/style/metrics.h"
-#include "ui/style/styles.h"
 #include "ui/style/fonts.h"
 #include "support/qt_font.h"
 #include "support/strings.h"
@@ -299,7 +298,8 @@ QFont DescribedOption::labelFont() const
 void DescribedOption::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
-    const auto ink = palette().color(QPalette::WindowText);
+    // A disabled option paints all of its contents in the disabled label ink.
+    const auto ink = labelInk(this);
     const auto paper = palette().color(QPalette::Window);
     const QRect labelLine = this->labelLine();
     const int textWidth = labelLine.width(), textLeft = labelLine.left();
@@ -323,8 +323,6 @@ void DescribedOption::paintEvent(QPaintEvent *)
         }
         paintEdges(painter, rect(), edges, dividerColor(this));
     }
-    if (!isEnabled())
-        painter.setOpacity(.45);
     painter.setRenderHint(QPainter::Antialiasing);
     const QRectF track = QRectF(box).adjusted(1, 1, -1, -1);
     if (appearance.indicator == Indicator::Radio) {
@@ -384,7 +382,6 @@ void DescribedOption::paintEvent(QPaintEvent *)
         if (iconBranch != IconBranch::None) {
             const int x = bounds.center().x(), y = bounds.center().y();
             painter.save();
-            painter.setOpacity(1);
             painter.setPen(QPen(dividerColor(this), metrics::control::border));
             if (iconBranch == IconBranch::Parent)
                 painter.drawLine(x, bounds.bottom() + px(6), x, height());
@@ -461,8 +458,7 @@ void DescribedOption::paintEvent(QPaintEvent *)
             paintBattery(painter,
                          QRectF(valueLine.right() + 1 - icon,
                                 valueLine.y() + (valueLine.height() - body) / 2.0, width, body),
-                         valueStyle.percent, valueStyle.charging,
-                         palette().color(QPalette::WindowText), palette().color(QPalette::Window));
+                         valueStyle.percent, valueStyle.charging, ink, paper);
         }
         painter.restore();
     }
@@ -483,7 +479,7 @@ void DescribedOption::paintEvent(QPaintEvent *)
     labelFont.setPixelSize(appearance.descriptionPixels);
     labelFont.setItalic(false);
     painter.setFont(labelFont);
-    painter.setPen(themeColors(this).secondaryInk);
+    painter.setPen(isEnabled() ? themeColors(this).secondaryInk : ink);
     drawWrappedInterfaceText(
             painter,
             QRect(textLeft, descriptionTop(textWidth) + valueHeight() + textOffset, textWidth,

@@ -3,7 +3,7 @@
 #include "kosync_page.h"
 #include "kosync_schedule_sheet.h"
 #include "ui/controls/text.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 #include "support/qt_compat.h"
 #include "support/strings.h"
@@ -57,12 +57,11 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
     description_->setObjectName("kosyncDescription");
     description_->setTextFormat(Qt::PlainText);
     description_->setWordWrap(true);
-    ui::readerStyle(
-            description_,
-            QString("QLabel{background:palette(midlight);border-bottom:1px solid palette(light);padding:%1px %2px;")
-                            .arg(int(metrics::spacing::row))
-                            .arg(int(metrics::chrome::inset))
-                    + ui::styles::font(metrics::chrome::descriptionText) + "}");
+    ui::setLook(description_,
+                ui::looks::font(metrics::chrome::descriptionText)
+                        .filled(ui::Tone::Pressed)
+                        .edged(QMargins(0, 0, 0, 1), ui::Tone::Divider)
+                        .padded(metrics::spacing::row, metrics::chrome::inset));
     rows->addWidget(description_);
 
     nativeSyncNotice_ = new QWidget(this);
@@ -99,10 +98,9 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
         label->setSizePolicy(policy);
         noticeTextRows->addWidget(label);
     }
-    ui::readerStyle(nativeSyncTitle_, ui::styles::font(metrics::chrome::labelText, true));
-    ui::readerStyle(nativeSyncStatus_, ui::styles::font(metrics::chrome::descriptionText));
-    ui::readerStyle(nativeSyncDetail_,
-                    ui::styles::font(metrics::chrome::descriptionText) + "font-style:italic;");
+    ui::setTreeLook(nativeSyncTitle_, ui::looks::font(metrics::chrome::labelText, true));
+    ui::setTreeLook(nativeSyncStatus_, ui::looks::font(metrics::chrome::descriptionText));
+    ui::setTreeLook(nativeSyncDetail_, ui::looks::font(metrics::chrome::descriptionText).slanted());
     rows->addWidget(nativeSyncNotice_, 1);
 
     serverButton_ = ui::makeCaptionButton(this, rows, "kosyncServer", strings::get("kosync.server"),
@@ -156,21 +154,19 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
         action->setIconSize({ metrics::chrome::cellIcon, metrics::chrome::cellIcon });
         static_cast<ui::Button *>(action)->setIconLabelGap(ui::px(12) + iconInsetAdjustment);
     }
-    const auto rowStyle =
-            QString("QPushButton{font-size:%1px;border:0;border-radius:0;text-align:left;padding:0 %2px;"
-                    "background:palette(window);color:palette(window-text);} QPushButton:pressed{background:palette(midlight);}")
-                    .arg(int(metrics::chrome::labelText))
-                    .arg(int(metrics::chrome::inset));
+    auto rowLook = ui::looks::font(metrics::chrome::labelText)
+                           .unedged()
+                           .leftAligned()
+                           .padded(0, metrics::chrome::inset)
+                           .filled(ui::Tone::Paper)
+                           .inked(ui::Tone::Ink);
+    rowLook.pressed.fill = ui::Tone::Pressed;
     for (auto *field : { serverButton_, usernameButton_, passwordButton_, deviceNameButton_,
                          matchingButton_, automaticButton_ }) {
         // Override Nickel's button limits and let the server row fit its description.
         const int height = metrics::chrome::actionHeight;
         const int maximumHeight = field == serverButton_ ? QWIDGETSIZE_MAX : height;
-        ui::readerStyle(field,
-                        rowStyle
-                                + QString("QPushButton{min-height:%1px;max-height:%2px;}")
-                                          .arg(height)
-                                          .arg(maximumHeight));
+        ui::setLook(field, ui::Look(rowLook).minimumHeight(height).maximumHeight(maximumHeight));
         field->setRule(Qt::BottomEdge);
         field->setIconVisible(false);
         field->setChevron(true);
@@ -182,12 +178,11 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
         // Match the visible leading edge of the icon to the other settings rows.
         const int inset =
                 metrics::chrome::inset - (action->icon().isNull() ? 0 : iconInsetAdjustment);
-        ui::readerStyle(
-                action,
-                rowStyle
-                        + QString("QPushButton{min-height:%1px;max-height:%1px;border-bottom:1px solid palette(light);padding-left:%2px;}")
-                                  .arg(int(metrics::chrome::actionHeight) - 1)
-                                  .arg(inset));
+        auto look = ui::Look(rowLook)
+                            .fixedHeight(int(metrics::chrome::actionHeight) - 1)
+                            .edged(QMargins(0, 0, 0, 1), ui::Tone::Divider);
+        look.padding.setLeft(inset);
+        ui::setLook(action, look);
         action->setFixedHeight(metrics::chrome::actionHeight);
     }
     syncInformation_ = new QWidget(this);
@@ -199,17 +194,13 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
     status_->setObjectName("kosyncStatus");
     status_->setTextFormat(Qt::PlainText);
     status_->setWordWrap(true);
-    ui::readerStyle(status_,
-                    "color:palette(placeholder-text);"
-                            + ui::styles::font(metrics::chrome::descriptionText));
+    ui::setTreeLook(status_, ui::looks::font(metrics::chrome::descriptionText).captionInk());
     informationRows->addWidget(status_);
     lastSync_ = new ui::InterfaceLabel(syncInformation_);
     lastSync_->setObjectName("kosyncLastSync");
     lastSync_->setTextFormat(Qt::PlainText);
     lastSync_->setWordWrap(true);
-    ui::readerStyle(lastSync_,
-                    "color:palette(placeholder-text);"
-                            + ui::styles::font(metrics::chrome::descriptionText));
+    ui::setTreeLook(lastSync_, ui::looks::font(metrics::chrome::descriptionText).captionInk());
     informationRows->addWidget(lastSync_);
     rows->addWidget(syncInformation_);
     setLastSync({});
@@ -474,11 +465,12 @@ void KosyncPage::edit(int field)
                                 | (field == 2 ? Qt::ImhSensitiveData : Qt::ImhNone));
     if (field == 2)
         editor->setEchoMode(QLineEdit::Password);
-    ui::readerStyle(
-            editor,
-            QString("QLineEdit{border:%1px solid palette(mid);border-radius:0;padding:0;background:palette(window);color:palette(window-text);")
-                            .arg(int(metrics::control::border))
-                    + ui::styles::font(metrics::chrome::labelText) + "}");
+    ui::setLook(editor,
+                ui::looks::font(metrics::chrome::labelText)
+                        .edged(metrics::control::border, ui::Tone::Disabled)
+                        .padded(0)
+                        .filled(ui::Tone::Paper)
+                        .inked(ui::Tone::Ink));
     editor->setTextMargins(metrics::notice::cardMargins.left(), 0,
                            metrics::notice::cardMargins.right(), 0);
     if (field == 3)
@@ -498,9 +490,7 @@ void KosyncPage::edit(int field)
         auto *reveal = ui::makeButton(row, layout, "kosyncPasswordReveal",
                                       strings::get("kosync.show_password"), [] { });
         reveal->setCheckable(true);
-        ui::readerStyle(reveal,
-                        ui::styles::outlined() + "QPushButton{"
-                                + ui::styles::font(metrics::chrome::labelText) + "}");
+        ui::setLook(reveal, ui::looks::outlined().size(metrics::chrome::labelText));
         reveal->ensurePolished();
         const int showWidth = reveal->sizeHint().width();
         reveal->setText(strings::get("kosync.hide_password"));

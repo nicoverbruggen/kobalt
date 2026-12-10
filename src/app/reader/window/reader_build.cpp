@@ -17,7 +17,7 @@
 #include "dictionaries/web_search.h"
 #include "support/qt_compat.h"
 #include "support/strings.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
 #include "platform/api/display_refresh.h"
@@ -44,7 +44,6 @@
 namespace kobalt::reader {
 namespace strings = kobalt::strings;
 using namespace kobalt::storage;
-namespace styles = kobalt::ui::styles;
 namespace metrics = kobalt::ui::metrics;
 using kobalt::Choice;
 using kobalt::ChoiceScreen;
@@ -52,7 +51,6 @@ using kobalt::platform::textRefresh;
 using kobalt::ui::buttonIcon;
 using kobalt::ui::ControlIcon;
 using kobalt::ui::makeButton;
-using kobalt::ui::readerStyle;
 using kobalt::ui::SettingSlider;
 
 namespace {
@@ -117,9 +115,9 @@ protected:
         painter.setFont(font());
         const bool pressed = button && button->isEnabled() && button->isDown();
         const auto colors = button ? button->palette() : palette();
-        painter.setPen(colors.color(!isEnabled()      ? QPalette::Mid
-                                            : pressed ? QPalette::Window
-                                                      : QPalette::WindowText));
+        painter.setPen(!isEnabled()
+                               ? ui::labelInk(this)
+                               : colors.color(pressed ? QPalette::Window : QPalette::WindowText));
         const auto bounds = contentsRect().adjusted(margin(), margin(), -margin(), -margin());
         // Font line boxes include padding above and below the visible letters.
         ui::drawOpticalText(painter, bounds.translated(0, metrics::chrome::returnTitleOffset),
@@ -171,8 +169,6 @@ protected:
                 arrowOnly ? rect() : QRect(0, 0, metrics::chrome::cellWidth, height());
         if (property("reader_return_divider").toBool())
             ui::paintEdges(painter, rect(), Qt::RightEdge, palette().color(QPalette::Mid));
-        if (!isEnabled())
-            painter.setOpacity(.45);
         const auto *title = findChild<QLabel *>("readingMenuReturnTitle");
         qreal letterOffset = 0;
         if (title && !arrowOnly && !title->text().isEmpty()) {
@@ -215,7 +211,7 @@ kobalt::ui::Button *iconButton(QWidget *parent, QBoxLayout *layout, const char *
 ChapterHeader::ChapterHeader(QWidget *parent) : QPushButton(parent)
 {
     setObjectName("readingMenu");
-    readerStyle(this, "min-height:0;padding:0;");
+    kobalt::ui::setTreeLook(this, kobalt::ui::Look().minimumHeight(0).padded(0));
     setUpdatesEnabled(false);
     // The page handles taps on the strip, including the bookmark corner.
     // On firmware 4 a touch on this button never became a click.
@@ -370,7 +366,7 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     // Set only our window; native Nickel controls keep their own font.
     setFont(kobalt::ui::interfaceFont());
     kobalt::ui::keepInterfaceUnhinted(this);
-    readerStyle(this, styles::reader());
+    ui::styleRoot(this);
     QElapsedTimer part;
     part.start();
     const auto built = [this, &part](const char *name) {
@@ -795,7 +791,7 @@ void Reader::buildReadingPage()
     page->rightClickAnnotations = services.rightClickAnnotations;
     layout->addWidget(page, 1);
     page->setFont(kobalt::ui::headerFooterFont());
-    readerStyle(page, "font-family:@header-footer-font@;");
+    ui::setTreeLook(page, ui::Look().typeface(ui::Face::HeaderFooter));
     page->held = [this](QPoint point) {
         if (beginAnnotationDrag(point, -1))
             finishAnnotationDrag(false);
@@ -918,7 +914,7 @@ void Reader::buildLinkReturn()
 {
     linkReturn = new kobalt::ui::BackButton(strings::get("reader.return_to_passage"), this);
     linkReturn->setObjectName("linkReturn");
-    readerStyle(linkReturn, styles::outlined() + "QPushButton{min-height:0;padding:0;}");
+    ui::setLook(linkReturn, ui::looks::outlined().minimumHeight(0).padded(0));
     linkReturn->setFixedSize(metrics::links::returnWidth, metrics::links::returnHeight);
     linkReturn->hide();
     connect(linkReturn, &QPushButton::clicked, this, [this] {
@@ -1130,7 +1126,6 @@ void Reader::buildToolbar()
 {
     topControls = new kobalt::ui::Panel(this, Qt::BottomEdge);
     topControls->setObjectName("readingMenuControlsTop");
-    topControls->setFrameStyle(QFrame::Box);
     auto *toolbar = new QVBoxLayout(topControls);
     toolbarComposition.panel = topControls;
     toolbarComposition.rows = toolbar;
@@ -1145,19 +1140,19 @@ void Reader::buildToolbar()
     menuClock->setObjectName("menuClock");
     menuClock->setFixedHeight(metrics::panel::statusHeight);
     menuClock->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    readerStyle(menuClock, styles::font(metrics::panel::statusText));
+    kobalt::ui::setTreeLook(menuClock, kobalt::ui::looks::font(metrics::panel::statusText));
     status->addWidget(menuClock, 0, 0);
     menuSession = new MenuSessionLabel(topControls);
     menuSession->setObjectName("menuSession");
     menuSession->setFixedHeight(metrics::panel::statusHeight);
     menuSession->setAlignment(Qt::AlignCenter);
-    readerStyle(menuSession, styles::brand(metrics::panel::sessionText));
+    kobalt::ui::setTreeLook(menuSession, kobalt::ui::looks::brand(metrics::panel::sessionText));
     status->addWidget(menuSession, 0, 1);
     status->setColumnStretch(0, 1);
     status->setColumnStretch(2, 1);
     menuBattery = new kobalt::ui::BatteryIndicator(topControls);
     menuBattery->setObjectName("menuBattery");
-    readerStyle(menuBattery, styles::font(metrics::panel::batteryText));
+    kobalt::ui::setTreeLook(menuBattery, kobalt::ui::looks::font(metrics::panel::batteryText));
     status->addWidget(menuBattery, 0, 2, Qt::AlignRight);
     menuBluetooth = new kobalt::ui::BluetoothIndicator(topControls);
     menuBluetooth->setObjectName("menuBluetooth");
@@ -1175,7 +1170,7 @@ void Reader::buildToolbar()
     back->setObjectName("readingMenuReturn");
     back->setAccessibleName(returnLabel);
     back->setFocusPolicy(Qt::NoFocus);
-    readerStyle(back, "QPushButton{border:none;padding:0;min-width:0;min-height:0;}");
+    ui::setLook(back, ui::Look().bare().minimumWidth(0).strong());
     auto *returnRow = new QHBoxLayout(back);
     returnRow->setContentsMargins(0, 0, 0, 0);
     returnRow->setSpacing(0);
@@ -1185,7 +1180,8 @@ void Reader::buildToolbar()
     returnTitle->setAttribute(Qt::WA_TransparentForMouseEvents);
     returnTitle->setAlignment(Qt::AlignCenter);
     returnTitle->setContentsMargins(0, 0, metrics::chrome::inset, 0);
-    readerStyle(returnTitle, styles::brand(metrics::chrome::titleText) + "background:transparent;");
+    kobalt::ui::setTreeLook(returnTitle,
+                            kobalt::ui::looks::brand(metrics::chrome::titleText).transparent());
     returnTitle->ensurePolished();
     returnRow->addSpacing(back->labelStart(returnTitle->font()));
     returnRow->addWidget(returnTitle, 1);
@@ -1223,7 +1219,6 @@ void Reader::buildToolbar()
     typeButton->setFixedWidth(metrics::control::typographyButtonWidth);
     typeButton->setAccessibleName(strings::get("reader.typography"));
     typeButton->setToolTip(strings::get("reader.typography"));
-    readerStyle(typeButton, styles::font(metrics::text::typography));
     typeButton->setCheckable(true);
     toolbarButtons.typography = typeButton;
     toolbarButtons.layout =
@@ -1306,10 +1301,8 @@ void Reader::buildToolbar()
             action->setPaintMode(kobalt::ui::ButtonPaintMode::ToolbarSquare);
         button->setFixedSize(metrics::control::toolbarButtonSize,
                              metrics::control::toolbarButtonSize);
-        readerStyle(button,
-                    "QPushButton{border:none;padding:0;min-height:0;}"
-                            + (button == typeButton ? styles::font(metrics::text::typography)
-                                                    : QString()));
+        // Toolbar squares paint their icons; their label size never shows.
+        ui::setLook(button, ui::Look().bare());
     }
 }
 
@@ -1317,7 +1310,6 @@ void Reader::buildBottomControls()
 {
     bottomControls = new kobalt::ui::Panel(this, Qt::TopEdge);
     bottomControls->setObjectName("readingMenuControlsBottom");
-    bottomControls->setFrameStyle(QFrame::Box);
     auto *bottom = new QVBoxLayout(bottomControls);
     bottom->setContentsMargins(metrics::panel::footerMargins);
     bottom->setSpacing(metrics::panel::footerGap);
@@ -1426,7 +1418,7 @@ void Reader::buildBottomControls()
     connect(chapters, &QPushButton::clicked, this, [this] { showChapters(); });
     chapterButton = chapters;
     chapterButton->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    readerStyle(chapters, "text-align:left;");
+    ui::setLook(chapters, ui::Look().leftAligned().strong());
     buttonIcon(chapters, ControlIcon::Chapters);
     chapters->setIconSize(
             QSize(metrics::control::chapterIconSize, metrics::control::chapterIconSize));
@@ -1489,7 +1481,7 @@ void Reader::buildPinnedBookmarks()
 {
     pinnedBookmarks = new BookmarkTray(this);
     pinnedBookmarks->setObjectName("pinnedBookmarks");
-    ui::readerStyle(pinnedBookmarks, "QFrame#pinnedBookmarks{background:transparent;}");
+    ui::setLook(pinnedBookmarks, ui::Look().transparent());
     pinnedBookmarks->hide();
     for (int i = 0; i < BookmarkStore::maxPins; ++i) {
         auto *button = new ui::CellButton(ui::ControlIcon::Star, pinnedBookmarks,
@@ -2055,7 +2047,7 @@ void Reader::buildPiece(const char *operation, const std::function<QWidget *()> 
         }
     for (auto *widget : widgets) {
         if (themeReady)
-            themeWidget(widget, themePalette, builtInDarkTheme);
+            themeWidget(widget, themePalette);
         else
             textRefresh(widget);
     }
@@ -2124,7 +2116,7 @@ void Reader::ensureAppearance()
         }
     for (auto *widget : added) {
         if (themeReady)
-            themeWidget(widget, themePalette, builtInDarkTheme);
+            themeWidget(widget, themePalette);
         else
             textRefresh(widget);
     }
@@ -2144,7 +2136,7 @@ void Reader::prepareNewWidgets(QWidget *root)
     const auto prepare = [this](QWidget *widget) {
         widget->ensurePolished();
         if (themeReady)
-            themeWidget(widget, themePalette, true);
+            themeWidget(widget, themePalette);
         else
             textRefresh(widget);
     };

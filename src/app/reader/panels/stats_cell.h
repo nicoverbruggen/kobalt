@@ -3,7 +3,7 @@
 #include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 #include <QWidget>
 
@@ -28,9 +28,7 @@ public:
         figure = new ui::InterfaceLabel(this);
         figure->setObjectName(prefix + "Figure");
         figure->setTextFormat(Qt::PlainText);
-        ui::readerStyle(figure,
-                        ui::styles::brand(ui::metrics::chapters::figureText)
-                                + "background:transparent;");
+        ui::setTreeLook(figure, ui::looks::brand(ui::metrics::chapters::figureText).transparent());
         unit = new ui::InterfaceLabel(this);
         unit->setObjectName(prefix + "Unit");
         detail = new ui::InterfaceLabel(this);
@@ -43,9 +41,9 @@ public:
             // wrapped painting turns it into a line; the single-line painting
             // drew it as a missing glyph.
             label->setWordWrap(true);
-            ui::readerStyle(label,
-                            ui::styles::font(ui::metrics::chapters::unitText)
-                                    + "background:transparent;color:palette(placeholder-text);");
+            ui::setTreeLook(
+                    label,
+                    ui::looks::font(ui::metrics::chapters::unitText).transparent().captionInk());
         }
     }
 

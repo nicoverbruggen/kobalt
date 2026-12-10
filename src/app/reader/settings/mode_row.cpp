@@ -81,12 +81,11 @@ void ModeCell::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
     const auto colors = ui::themeColors(this);
-    const auto ink = palette().color(QPalette::WindowText);
+    // A disabled cell paints all of its contents in the disabled label ink.
+    const auto ink = ui::labelInk(this);
     const auto paper = palette().color(QPalette::Window);
     // The pressed gray of the Settings rows.
     painter.fillRect(rect(), isEnabled() && isDown() ? colors.pressedPaper : paper);
-    if (!isEnabled())
-        painter.setOpacity(.45);
     painter.setRenderHint(QPainter::Antialiasing);
     const int top = metrics::settings::modeCellTop, head = headHeight();
     const int size = metrics::chrome::cellIcon;
@@ -102,7 +101,7 @@ void ModeCell::paintEvent(QPaintEvent *)
                           Qt::AlignLeft | Qt::AlignVCenter);
     const auto font = subtitleFont();
     painter.setFont(font);
-    painter.setPen(colors.secondaryInk);
+    painter.setPen(isEnabled() ? colors.secondaryInk : ink);
     if (width != balancedWidth || font != balancedFont) {
         balancedSubtitle = ui::balancedInterfaceText(subtitle, font, width);
         balancedFont = font;

@@ -2,6 +2,7 @@
 #  include "platforms/pocketbook/tap_trace.h"
 #endif
 #include "ui/dialogs/action_menu.h"
+#include "ui/style/look.h"
 #include "reading/header_footer.h"
 #include "app/reader/settings/sleep_editor.h"
 #include "app/reader/settings/sleep_gallery.h"
@@ -22,7 +23,6 @@
 #include "app/reader/views/opening.h"
 #include "app/reader/views/kosync_notice.h"
 #include "app/reader/settings/settings_panel.h"
-#include "ui/style/styles.h"
 #include "platform/api/display_refresh.h"
 #include "platform/api/reader_refresh.h"
 #include "reading/appearance_settings.h"
@@ -2801,14 +2801,9 @@ void Reader::syncLinkDiscovery()
     const int border = metrics::control::border;
     linkDiscovery->layout()->setContentsMargins(metrics::reading::headerSide, top ? 0 : border,
                                                 metrics::reading::headerSide, top ? border : 0);
-    const QString style = QString("QLabel{font-family:'%1';%2color:%3;}")
-                                  .arg(ui::headerFooterFont().family())
-                                  .arg(ui::styles::font(text))
-                                  .arg(palette().color(QPalette::WindowText).name());
-    if (linkDiscoveryHint->property("reader_style").toString() != style) {
-        ui::readerStyle(linkDiscoveryHint, style);
-        ui::readerStyle(linkDiscoveryExit, style);
-    }
+    const auto look = ui::Look().typeface(ui::Face::HeaderFooter).size(text).inked(ui::Tone::Ink);
+    ui::setLook(linkDiscoveryHint, look);
+    ui::setLook(linkDiscoveryExit, look);
     if (first)
         prepareNewWidgets(linkDiscovery);
     linkDiscovery->setGeometry(0, top ? 0 : height() - strip, width(), strip);

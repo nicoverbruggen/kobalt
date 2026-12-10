@@ -1,5 +1,6 @@
 #include "platforms/kobo/common/native_font_scale.h"
 #include "check.h"
+#include "ui/style/look.h"
 #include <QApplication>
 #include <QProxyStyle>
 #include <QSet>
@@ -23,6 +24,20 @@ bool scaled()
 {
     return qApp->property("fontScale").isValid();
 }
+
+class ScaleAtPolish final : public QProxyStyle
+{
+public:
+    void polish(QWidget *widget) override
+    {
+        polished = true;
+        scaledAtPolish = scaled();
+        QProxyStyle::polish(widget);
+    }
+
+    using QProxyStyle::polish;
+    bool polished = false, scaledAtPolish = false;
+};
 } // namespace
 
 int main(int argc, char **argv)
@@ -76,6 +91,40 @@ int main(int argc, char **argv)
     delete opening;
     require(app.property("fontScale").toFloat() == 1.25f,
             "the restored value must be Nickel's value");
+
+    // A Kobalt root that never shows holds only while Qt can polish it. Qt
+    // polishes a new window from a request that it posts when the window is
+    // created.
+    {
+        ScaleAtPolish style;
+        auto *unshown = new QWidget;
+        unshown->setStyle(&style);
+        kobalt::ui::styleRoot(unshown);
+        require(!scaled(), "a root being built must keep the scale out");
+        QCoreApplication::processEvents();
+        require(style.polished && !style.scaledAtPolish,
+                "a hidden root must be polished without Nickel's scale");
+        require(scaled(), "a root built but never shown must leave Nickel its scale");
+        delete unshown;
+        require(scaled(), "destroying a root without a hold must keep Nickel's scale");
+    }
+
+    // A window that a coordinator names holds across later turns until it
+    // shows, also when its root's own hold came first.
+    for (const bool root : { false, true }) {
+        auto *coordinated = new QWidget;
+        if (root)
+            kobalt::ui::styleRoot(coordinated);
+        ignoreNativeFontScale(coordinated);
+        QCoreApplication::processEvents();
+        require(!scaled(), "a coordinator's window must keep the scale out until it shows");
+        coordinated->show();
+        require(!scaled(), "a coordinator's window must keep the scale out while it shows");
+        coordinated->hide();
+        require(scaled(), "a coordinator's window must leave the scale once it hides");
+        delete coordinated;
+        require(scaled(), "destroying a hidden window must keep Nickel's scale");
+    }
 
     // Nickel widgets restyled without the scale must be styled again with it.
     Polishes style;

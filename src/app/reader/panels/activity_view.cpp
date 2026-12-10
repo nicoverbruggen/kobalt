@@ -11,7 +11,7 @@
 #include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 #include <QUrl>
 #include <QDateTime>
@@ -916,9 +916,8 @@ public:
         setObjectName("activityCalendar");
         months = new ui::PagerBar(this, "activityMonths");
         months->setTopDivider(false);
-        ui::readerStyle(months->counter,
-                        ui::styles::font(ui::metrics::text::small, true)
-                                + "background:transparent;");
+        ui::setTreeLook(months->counter,
+                        ui::looks::font(ui::metrics::text::small, true).transparent());
         months->onTurn(this, [this](int direction) { step(direction); });
         streak =
                 new StatsCell(this, "activityCurrentStreak", strings::get("activity.streak"), true);
@@ -1295,7 +1294,7 @@ public:
         empty->setObjectName(name + "Empty");
         empty->setAlignment(Qt::AlignCenter);
         empty->setWordWrap(true);
-        ui::readerStyle(empty, ui::styles::font(chrome::labelText) + "background:transparent;");
+        ui::setTreeLook(empty, ui::looks::font(chrome::labelText).transparent());
         if (!hiddenRow)
             return;
         hiddenLink =
@@ -2078,9 +2077,7 @@ public:
             phrase->setObjectName(QString("activity%1MilestonesPhrase").arg(names[kind]));
             phrase->setWordWrap(true);
             phrase->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-            ui::readerStyle(phrase,
-                            ui::styles::font(chapters::unitText)
-                                    + "background:transparent;color:palette(placeholder-text);");
+            ui::setTreeLook(phrase, ui::looks::font(chapters::unitText).transparent().captionInk());
             phrases.append(phrase);
         }
         pager = new ui::PagerBar(this, "activityMilestones");
@@ -2923,7 +2920,7 @@ ActivityView::ActivityView(QWidget *parent, bool colorDisplay) : ui::Panel(paren
     title = new reader::SettingsTitle(strings::get("activity.title"), header);
     title->setObjectName("activityTitle");
     title->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
-    ui::readerStyle(title, ui::styles::brand(chrome::titleText) + "background:transparent;");
+    ui::setTreeLook(title, ui::looks::brand(chrome::titleText).transparent());
     // A book's page can hide the book from the lists or delete its activity.
     hideCell = new ui::CellButton(ui::ControlIcon::Hidden, header);
     hideCell->setObjectName("activityHideBook");
@@ -2956,7 +2953,7 @@ ActivityView::ActivityView(QWidget *parent, bool colorDisplay) : ui::Panel(paren
     message->setObjectName("activityMessage");
     message->setAlignment(Qt::AlignCenter);
     message->setWordWrap(true);
-    ui::readerStyle(message, ui::styles::font(chrome::labelText) + "background:transparent;");
+    ui::setTreeLook(message, ui::looks::font(chrome::labelText).transparent());
     overview = new ActivityOverview(this);
     calendar = new ActivityCalendar(this, colorDisplay);
     books = new ActivityBooks(this, "activityBooks", "activityBook", true);

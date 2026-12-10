@@ -12,7 +12,7 @@
 #include "reading/reading_progress.h"
 #include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include <QGuiApplication>
 #include <QInputMethod>
 #include <QPainter>
@@ -70,9 +70,8 @@ SearchPanel::SearchPanel(QWidget *parent, KeyboardFactory makeKeyboard)
     query = new ui::QueryEdit(this);
     query->setObjectName("searchQuery");
     query->setMaxLength(256);
-    ui::readerStyle(query,
-                    "QLineEdit{border:none;padding:0;background:palette(window);"
-                            + ui::styles::font(chrome::queryText) + "}");
+    ui::setLook(query,
+                ui::looks::font(chrome::queryText).unedged().padded(0).filled(ui::Tone::Paper));
     query->setTextMargins(chrome::inset - metrics::control::border, 0,
                           metrics::search::clearWidth + metrics::search::clearRight, 0);
     query->setPlaceholderText(strings::get("search_panel.find_a_word_or_phrase"));
@@ -85,9 +84,9 @@ SearchPanel::SearchPanel(QWidget *parent, KeyboardFactory makeKeyboard)
     clear->setAccessibleName(strings::get("search_panel.clear_search"));
     ui::buttonIcon(clear, ui::ControlIcon::Close);
     clear->setIconSize(QSize(metrics::search::clearIcon, metrics::search::clearIcon));
-    ui::readerStyle(
-            clear,
-            "QPushButton{border:none;padding:0;min-height:0;background:palette(window);} QPushButton:pressed{background:palette(midlight);}");
+    auto clearLook = ui::Look().bare().filled(ui::Tone::Paper);
+    clearLook.pressed.fill = ui::Tone::Pressed;
+    ui::setLook(clear, clearLook);
     clear->hide();
     connect(query, &QLineEdit::textChanged, this,
             [this](const QString &text) { clear->setVisible(!text.isEmpty()); });
@@ -123,26 +122,23 @@ SearchPanel::SearchPanel(QWidget *parent, KeyboardFactory makeKeyboard)
     empty->setObjectName("searchEmpty");
     empty->setTextFormat(Qt::PlainText);
     empty->setWordWrap(true);
-    ui::readerStyle(empty, ui::styles::font(chrome::labelText) + "background:transparent;");
+    ui::setTreeLook(empty, ui::looks::font(chrome::labelText).transparent());
     hint = new ui::InterfaceLabel(this);
     hint->setObjectName("searchHint");
     hint->setTextFormat(Qt::PlainText);
     hint->setWordWrap(true);
-    ui::readerStyle(hint,
-                    ui::styles::font(chrome::descriptionText)
-                            + "background:transparent;color:palette(placeholder-text);");
+    ui::setTreeLook(hint, ui::looks::font(chrome::descriptionText).transparent().captionInk());
     original->setRule(Qt::BottomEdge);
-    ui::readerStyle(original, ui::styles::font(chrome::labelText));
+    ui::setTreeLook(original, ui::looks::font(chrome::labelText));
     scopeButton = new ui::CellButton(scopeIcon(searchScope), this, chrome::backIcon);
     scopeButton->setObjectName("searchScope");
     scopeButton->setAccessibleName(strings::get("search_panel.scope"));
     scopeButton->setRule(Qt::LeftEdge);
     connect(scopeButton, &QPushButton::clicked, this, [this] { chooseScope(); });
     pageJump = ui::makeButton(pager, nullptr, "searchPageJump", {}, [this] { choosePage(); });
-    ui::readerStyle(pageJump,
-                    "QPushButton{border:none;padding:0;background:palette(window);"
-                            + ui::styles::font(chrome::countText)
-                            + "}QPushButton:pressed{background:palette(midlight);}");
+    auto jumpLook = ui::looks::font(chrome::countText).unedged().padded(0).filled(ui::Tone::Paper);
+    jumpLook.pressed.fill = ui::Tone::Pressed;
+    ui::setLook(pageJump, jumpLook);
     pager->counter->setAttribute(Qt::WA_TransparentForMouseEvents);
     pager->counter->raise();
     updates.setSingleShot(true);
@@ -486,8 +482,10 @@ void SearchPanel::append(const SearchBatch &batch, int totalPages)
     }
     const bool firstResults = hits.isEmpty() && !batch.hits.isEmpty();
     if (firstMatchTimer.isValid() && (firstResults || batch.done)) {
-        diagnostic("search-first-batch", { { "elapsed_ms", firstMatchTimer.nsecsElapsed() / 1e6 },
-                                           { "has_matches", firstResults } }, false);
+        diagnostic("search-first-batch",
+                   { { "elapsed_ms", firstMatchTimer.nsecsElapsed() / 1e6 },
+                     { "has_matches", firstResults } },
+                   false);
         firstMatchTimer.invalidate();
     }
     bool restored = false;
@@ -636,13 +634,12 @@ void SearchPanel::redraw()
                       hintHeight);
     empty->setVisible(waiting);
     hint->setVisible(waiting);
-    auto family = font.family();
-    family.replace('\\', "\\\\");
-    family.replace('"', "\\\"");
-    const auto excerptStyle =
-            QString("background:transparent;border:none;font-family:\"%1\";font-size:%2px;font-weight:400;")
-                    .arg(family)
-                    .arg(int(metrics::search::excerptText));
+    const auto excerptLook = ui::Look()
+                                     .transparent()
+                                     .unedged()
+                                     .typeface(ui::Face::Named, font.family())
+                                     .size(metrics::search::excerptText)
+                                     .strong(false);
     while (buttons.size() < pageSize) {
         const int row = buttons.size();
         renderedStarts.append(QString());
@@ -659,11 +656,14 @@ void SearchPanel::redraw()
         label->setAlignment(Qt::AlignLeft | Qt::AlignTop);
         label->setAttribute(Qt::WA_TransparentForMouseEvents);
         label->setTextFormat(Qt::RichText);
-        ui::readerStyle(
-                button,
-                QString("QPushButton{border:none;border-radius:0;border-bottom:%1px solid palette(light);background:palette(window);min-height:0;padding:0;}"
-                        " QPushButton:pressed{background:palette(midlight);}")
-                        .arg(int(metrics::control::border)));
+        auto rowLook =
+                ui::Look()
+                        .minimumHeight(0)
+                        .padded(0)
+                        .edged(QMargins(0, 0, 0, metrics::control::border), ui::Tone::Divider)
+                        .filled(ui::Tone::Paper);
+        rowLook.pressed.fill = ui::Tone::Pressed;
+        ui::setLook(button, rowLook);
         connect(button, &QPushButton::clicked, this, [this, row] {
             if (row < visibleHits.size() && selected) {
                 const auto hit = visibleHits[row];
@@ -694,8 +694,10 @@ void SearchPanel::redraw()
                 if (!guard || guard->detailsEpoch != epoch)
                     return;
                 if (elapsed.isValid())
-                    diagnostic("search-visible-details", { { "elapsed_ms", elapsed.nsecsElapsed() / 1e6 },
-                                                          { "rows", int(resolved.size()) } }, false);
+                    diagnostic("search-visible-details",
+                               { { "elapsed_ms", elapsed.nsecsElapsed() / 1e6 },
+                                 { "rows", int(resolved.size()) } },
+                               false);
                 guard->visibleHits = std::move(resolved);
                 guard->invalidateRows();
                 guard->redraw();
@@ -731,8 +733,8 @@ void SearchPanel::redraw()
         labels[row]->setGeometry(chrome::inset, metrics::search::excerptTop, textWidth,
                                  rowHeight - metrics::search::excerptTop
                                          - metrics::search::rowBottom);
-        if (labels[row]->property("reader_style").toString() != excerptStyle)
-            ui::readerStyle(labels[row], excerptStyle);
+        if (ui::ownLook(labels[row]).family != excerptLook.family)
+            ui::setTreeLook(labels[row], excerptLook);
         if (renderedStarts[row] == hit.start && renderedSizes[row] == labels[row]->size())
             continue;
         renderedStarts[row] = hit.start;

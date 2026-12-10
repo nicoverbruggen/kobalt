@@ -1,6 +1,7 @@
 #include "keyboard.h"
 #include "buttons.h"
 #include "ui/style/fonts.h"
+#include "ui/style/look.h"
 #include "ui/style/metrics.h"
 #include "ui/style/theme.h"
 #include "ui/style/scale.h"
@@ -65,12 +66,7 @@ QStringList alphabetRows()
 
 void characterFont(QPushButton *key)
 {
-    readerStyle(
-            key,
-            QStringLiteral(
-                    "QPushButton{font-family:\"@ui-font-family@\";font-size:%1px;border-radius:%2px;}")
-                    .arg(px(48))
-                    .arg(px(12)));
+    setLook(key, Look().typeface(Face::Interface).size(px(48)).rounded(px(12)));
 }
 
 QString accents(const QString &letter)
@@ -145,19 +141,16 @@ public:
         panel->setAutoFillBackground(true);
         // Gaps and cancelled key releases must not reach a modal backdrop.
         panel->setAttribute(Qt::WA_NoMousePropagation);
-        readerStyle(
-                panel,
-                QStringLiteral(
-                        "QWidget#widgetKeyboard{background:palette(window);border-top:2px solid palette(window-text);}"
-                        "QWidget#widgetKeyboard QPushButton{border:%1px solid palette(mid);border-radius:%2px;background:palette(window);"
-                        "color:palette(window-text);padding:%3px;}"
-                        "QWidget#widgetKeyboard QPushButton:pressed,QWidget#widgetKeyboard QPushButton:checked{"
-                        "background:palette(window-text);color:palette(window);}"
-                        "QWidget#widgetKeyboard QPushButton#widgetKeyboardDone{background:palette(window-text);color:palette(window);border-color:palette(window-text);}"
-                        "QWidget#widgetKeyboard QPushButton#widgetKeyboardDone:pressed{background:palette(window);color:palette(window-text);}")
-                        .arg(int(px(2)))
-                        .arg(int(px(12)))
-                        .arg(int(px(8))));
+        setLook(panel, Look().filled(Tone::Paper).edged(QMargins(0, 2, 0, 0), Tone::Ink));
+        ChildLooks keyLooks;
+        keyLooks.buttons.edged(px(2), Tone::Disabled)
+                .rounded(px(12))
+                .filled(Tone::Paper)
+                .inked(Tone::Ink)
+                .padded(px(8));
+        keyLooks.buttons.pressed =
+                keyLooks.buttons.checked = { Tone::Ink, Tone::Paper, Tone::Inherit };
+        setChildLooks(panel, keyLooks);
         auto *layout = new QVBoxLayout(panel);
         for (int row = 0; row < letterRows.size(); ++row) {
             rowWidgets[row] = new QWidget(panel);
@@ -234,6 +227,10 @@ public:
         // Keyboard keys invert their background and icon while pressed.
         erase->setProperty("reader_invert_pressed", true);
         done->setObjectName("widgetKeyboardDone");
+        auto doneLook = Look().filled(Tone::Ink).inked(Tone::Paper);
+        doneLook.border = Tone::Ink;
+        doneLook.pressed = { Tone::Paper, Tone::Ink, Tone::Inherit };
+        setLook(done, doneLook);
         done->setProperty("reader_primary_action", true);
         for (auto *key :
              std::array<QPushButton *, 5>{ shift, symbols, space, erase, done.data() }) {
@@ -453,9 +450,7 @@ private:
             return;
         popup = new QWidget(panel);
         popup->setObjectName("widgetKeyboardAccents");
-        readerStyle(
-                popup,
-                "QWidget#widgetKeyboardAccents{background:palette(window);border:2px solid palette(window-text);}");
+        setLook(popup, Look().filled(Tone::Paper).edged(2, Tone::Ink));
         auto *grid = new QGridLayout(popup);
         grid->setContentsMargins(4, 4, 4, 4);
         grid->setSpacing(4);

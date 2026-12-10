@@ -11,7 +11,7 @@
 #include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
 #include "ui/style/scale.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 
 #include <QEvent>
@@ -158,7 +158,7 @@ TextPresetToggle::TextPresetToggle(QWidget *parent) : ui::Button(parent)
     setObjectName("textPresetToggle");
     setFocusPolicy(Qt::NoFocus);
     // The shared button style sets a minimum height taller than the band.
-    ui::readerStyle(this, "QPushButton{border:none;padding:0;min-height:0;}");
+    ui::setLook(this, ui::Look().unedged().padded(0).minimumHeight(0));
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
 }
 
@@ -728,7 +728,7 @@ TextPresetGallery::TextPresetGallery(QWidget *parent) : ui::Panel(parent)
     title = new SettingsTitle(strings::get("text_presets.gallery_title"), heading);
     title->setObjectName("textPresetGalleryTitle");
     title->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
-    ui::readerStyle(title, ui::styles::brand(chrome::titleText) + "background:transparent;");
+    ui::setTreeLook(title, ui::looks::brand(chrome::titleText).transparent());
     headingRows->addWidget(title, 1);
     auto *close = new ui::CellButton(ui::ControlIcon::Close, heading);
     close->setObjectName("textPresetGalleryClose");

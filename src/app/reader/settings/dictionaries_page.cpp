@@ -7,7 +7,7 @@
 #include "ui/style/theme.h"
 #include "dictionaries_page.h"
 #include "ui/style/fonts.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "support/percentage_text.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -51,7 +51,7 @@ public:
     {
         name = new ui::InterfaceLabel(this);
         name->setWordWrap(true);
-        ui::readerStyle(name, ui::styles::font(chrome::labelText) + "background:transparent;");
+        ui::setTreeLook(name, ui::looks::font(chrome::labelText).transparent());
         metadata = new ui::InterfaceLabel(this);
         ui::captionLabel(metadata);
     }
@@ -516,14 +516,14 @@ void DictionariesPage::redraw()
         // same outer width as one that is not polished yet. Restyle only when
         // the width changes; restyling polishes the button again.
         if (action->property("action_width").toInt() != actionWidth) {
-            ui::readerStyle(
-                    action,
-                    ui::styles::outlined()
-                            + QString("QPushButton{font-size:%1px;min-height:%2px;max-height:%2px;min-width:%3px;max-width:%3px;padding:0;border:%4px solid palette(window-text);}")
-                                      .arg(int(chrome::labelText))
-                                      .arg(ui::px(66))
-                                      .arg(actionWidth - 2 * int(metrics::control::border))
-                                      .arg(int(metrics::control::border)));
+            const int inner = actionWidth - 2 * int(metrics::control::border);
+            ui::setLook(action,
+                        ui::looks::outlined()
+                                .size(chrome::labelText)
+                                .fixedHeight(ui::px(66))
+                                .widths(inner, inner)
+                                .padded(0)
+                                .edged(metrics::control::border, ui::Tone::Ink));
             action->setFixedSize(actionWidth, ui::px(66));
             action->setProperty("action_width", actionWidth);
         }

@@ -11,7 +11,7 @@
 #include "bookmark_list.h"
 #include "word_list.h"
 #include "reading/reading_progress.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/fonts.h"
 #include <QLocale>
 #include "render/highlight_paint.h"
@@ -62,15 +62,13 @@ BookmarkList::BookmarkList(QWidget *parent, KeyboardFactory factory)
     empty->setObjectName("bookmarkListEmpty");
     empty->setTextFormat(Qt::PlainText);
     empty->setAlignment(Qt::AlignCenter);
-    ui::readerStyle(empty, ui::styles::font(chrome::labelText) + "background:transparent;");
+    ui::setTreeLook(empty, ui::looks::font(chrome::labelText).transparent());
     emptyHint = new ui::InterfaceLabel(strings::get("bookmarks.empty_hint"), this);
     emptyHint->setObjectName("bookmarkListEmptyHint");
     emptyHint->setTextFormat(Qt::PlainText);
     emptyHint->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
     emptyHint->setWordWrap(true);
-    ui::readerStyle(emptyHint,
-                    ui::styles::font(chrome::descriptionText)
-                            + "color:palette(placeholder-text);background:transparent;");
+    ui::setTreeLook(emptyHint, ui::looks::font(chrome::descriptionText).captionInk().transparent());
     pager = new ui::PagerBar(this, "bookmarkList");
     pager->previous->setAccessibleName(strings::get("bookmarks.previous"));
     pager->next->setAccessibleName(strings::get("bookmarks.next"));
@@ -88,9 +86,7 @@ BookmarkList::BookmarkList(QWidget *parent, KeyboardFactory factory)
         tab->setCheckable(true);
         static_cast<ui::Button *>(tab)->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
         tab->setFont(ui::brandFont(chrome::titleText));
-        ui::readerStyle(tab,
-                        "QPushButton{border:none;padding:0;min-height:0;"
-                                + ui::styles::brand(chrome::titleText) + "}");
+        ui::setLook(tab, ui::looks::brand(chrome::titleText).bare());
     }
     connect(bookmarksTab, &QPushButton::clicked, this, [this] {
         if (tabRequested)
@@ -110,7 +106,7 @@ BookmarkList::BookmarkList(QWidget *parent, KeyboardFactory factory)
     // The cell carries the strip's divider; a button's usual minimum height
     // would reach under the rows.
     moreButton->setRule(ui::Edges(Qt::LeftEdge) | Qt::BottomEdge);
-    ui::readerStyle(moreButton, "QPushButton{min-height:0;}");
+    ui::setLook(moreButton, ui::Look().minimumHeight(0));
     moreButton->setMinimumHeight(0);
     connect(moreButton, &QPushButton::clicked, this, [this] {
         closeSort();
@@ -153,9 +149,7 @@ void BookmarkList::setWordsView(WordList *view)
     wordsTab->setCheckable(true);
     static_cast<ui::Button *>(wordsTab)->setPaintMode(ui::ButtonPaintMode::ToolbarCell);
     wordsTab->setFont(ui::brandFont(chrome::titleText));
-    ui::readerStyle(wordsTab,
-                    "QPushButton{border:none;padding:0;min-height:0;"
-                            + ui::styles::brand(chrome::titleText) + "}");
+    ui::setLook(wordsTab, ui::looks::brand(chrome::titleText).bare());
     connect(wordsTab, &QPushButton::clicked, this, [this] {
         if (wordsRequested)
             wordsRequested();
@@ -249,7 +243,7 @@ void BookmarkList::showPinErrors()
         label->setTextFormat(Qt::PlainText);
         label->setContentsMargins(ui::metrics::chrome::inset, ui::metrics::notice::cardGap,
                                   ui::metrics::chrome::inset, ui::metrics::notice::cardGap);
-        ui::readerStyle(label, ui::styles::font(chrome::descriptionText));
+        ui::setTreeLook(label, ui::looks::font(chrome::descriptionText));
         card->rows()->removeWidget(label);
         card->rows()->insertWidget(card->rows()->count() - 1, label);
     };
@@ -452,11 +446,12 @@ void BookmarkList::openPin(const BookmarkRow &row)
     input->setMinimumHeight(chrome::actionHeight);
     input->setTextMargins(ui::metrics::notice::cardMargins.left(), 0,
                           ui::metrics::notice::cardMargins.right(), 0);
-    ui::readerStyle(
-            input,
-            QString("QLineEdit{border:%1px solid palette(mid);border-radius:0;padding:0;background:palette(window);color:palette(window-text);")
-                            .arg(int(ui::metrics::control::border))
-                    + ui::styles::font(chrome::labelText) + "}");
+    ui::setLook(input,
+                ui::looks::font(chrome::labelText)
+                        .edged(ui::metrics::control::border, ui::Tone::Disabled)
+                        .padded(0)
+                        .filled(ui::Tone::Paper)
+                        .inked(ui::Tone::Ink));
     auto *inputRow = new QWidget(card);
     auto *inputLayout = new QHBoxLayout(inputRow);
     inputLayout->setContentsMargins(

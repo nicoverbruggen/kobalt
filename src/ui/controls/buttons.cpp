@@ -4,7 +4,7 @@
 #include "support/strings.h"
 #include "assets/font_catalog.h"
 #include "ui/style/fonts.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "support/qt_font.h"
 #include <QFontInfo>
 #include <QMouseEvent>
@@ -45,6 +45,61 @@ void Button::mouseReleaseEvent(QMouseEvent *event)
         parent->update(oldGeometry);
 }
 
+void Button::drawPushButton(QPainter &painter, const QStyleOptionButton &option) const
+{
+    if (!looked(this)) {
+        style()->drawControl(QStyle::CE_PushButton, &option, &painter, this);
+        return;
+    }
+    const auto box = buttonBox(this);
+    paintButtonBox(painter, this, box);
+    if (isEnabled() || option.icon.isNull()) {
+        paintButtonLabel(painter, this, box, option);
+        return;
+    }
+    // Qt would fade a disabled icon; give it the label's solid ink instead.
+    auto label = option;
+    label.icon = tintedIcon(option.icon, option.iconSize, toneColor(this, box.ink));
+    paintButtonLabel(painter, this, box, label);
+}
+
+QRect Button::labelRect(const QStyleOptionButton &option) const
+{
+    if (!looked(this))
+        return style()->subElementRect(QStyle::SE_PushButtonContents, &option, this);
+    return buttonBox(this).contents;
+}
+
+QSize Button::sizeForContents(const QSize &contents, const QStyleOptionButton &option) const
+{
+    if (!looked(this))
+        return style()->sizeFromContents(QStyle::CT_PushButton, &option, contents, this);
+    return buttonSize(this, contents);
+}
+
+QSize Button::sizeHint() const
+{
+    if (!looked(this))
+        return QPushButton::sizeHint();
+    // The contents that QPushButton measures, without the host style's margins.
+    ensurePolished();
+    QStyleOptionButton option;
+    initStyleOption(&option);
+    int width = 0, height = 0;
+    if (!icon().isNull()) {
+        width += option.iconSize.width() + 4;
+        height = option.iconSize.height();
+    }
+    const bool empty = text().isEmpty();
+    const auto measured =
+            fontMetrics().size(Qt::TextShowMnemonic, empty ? QStringLiteral("XXXX") : text());
+    if (!empty || !width)
+        width += measured.width();
+    if (!empty || !height)
+        height = qMax(height, measured.height());
+    return sizeForContents(QSize(width, height), option);
+}
+
 void Button::setPaintMode(ButtonPaintMode value)
 {
     if (mode == value)
@@ -73,7 +128,7 @@ void Button::paintEvent(QPaintEvent *)
             option.text.clear();
             option.icon = QIcon();
             QPainter painter(this);
-            style()->drawControl(QStyle::CE_PushButton, &option, &painter, this);
+            drawPushButton(painter, option);
             const bool primary = property("reader_primary_action").toBool();
             // Ordinary actions use a gray pressed fill and keep their ink.
             // Checkable controls, keyboard keys and primary actions use inverted content.
@@ -83,9 +138,9 @@ void Button::paintEvent(QPaintEvent *)
             const auto colors = primary
                     ? readerPalette(palette(), darkTheme(this), interfacePalette(this))
                     : palette();
-            painter.setPen(colors.color(!isEnabled()     ? QPalette::Mid
-                                                : active ? QPalette::Window
-                                                         : QPalette::WindowText));
+            painter.setPen(
+                    !isEnabled() ? labelInk(this)
+                                 : colors.color(active ? QPalette::Window : QPalette::WindowText));
             painter.setFont(font());
             const int labelWidth = interfaceTextWidth(text(), font());
             const QSize glyph = icon().isNull() ? QSize(0, 0) : iconSize();
@@ -100,9 +155,11 @@ void Button::paintEvent(QPaintEvent *)
                                     painter.pen().color(), tabIconColor(this));
                     return;
                 }
-                icon().paint(&painter, area, Qt::AlignCenter,
-                             isEnabled() ? QIcon::Normal : QIcon::Disabled,
-                             active ? QIcon::On : QIcon::Off);
+                if (!isEnabled())
+                    paintTintedIcon(painter, icon(), area, painter.pen().color());
+                else
+                    icon().paint(&painter, area, Qt::AlignCenter, QIcon::Normal,
+                                 active ? QIcon::On : QIcon::Off);
             };
             if (iconAboveLabel) {
                 // Capitals' height is the label's ink, so the icon and that
@@ -117,9 +174,7 @@ void Button::paintEvent(QPaintEvent *)
                 return;
             }
             const int left = contentAlignment == Qt::AlignLeft
-                    ? qMax(int(px(24)),
-                           style()->subElementRect(QStyle::SE_PushButtonContents, &option, this)
-                                   .left())
+                    ? qMax(int(px(24)), labelRect(option).left())
                     : (width() - glyph.width() - gap - labelWidth) / 2;
             paintIcon(QRect(left, (height() - glyph.height()) / 2, glyph.width(), glyph.height()));
             drawOpticalText(painter, QRect(left + glyph.width() + gap, 0, labelWidth, height()),
@@ -131,7 +186,7 @@ void Button::paintEvent(QPaintEvent *)
         QPainter painter(this);
         if (needsPrivateText(text(), font())) {
             option.text.clear();
-            style()->drawControl(QStyle::CE_PushButton, &option, &painter, this);
+            drawPushButton(painter, option);
             painter.setFont(font());
             // The stylesheet can keep the normal text color on a selected or pressed
             // control. Match the ink to the background painted above.
@@ -142,9 +197,9 @@ void Button::paintEvent(QPaintEvent *)
             const auto colors = primary || invertPressed
                     ? readerPalette(palette(), darkTheme(this), interfacePalette(this))
                     : palette();
-            painter.setPen(colors.color(!isEnabled()       ? QPalette::Mid
-                                                : inverted ? QPalette::Window
-                                                           : QPalette::WindowText));
+            painter.setPen(!isEnabled() ? labelInk(this)
+                                        : colors.color(inverted ? QPalette::Window
+                                                                : QPalette::WindowText));
             if (property("keyboard.character").isValid() || property("keyboard.accent").isValid()) {
                 const auto glyph = renderPrivateText(text(), font());
                 // Use the same font line for every key, including fallback symbols.
@@ -160,13 +215,13 @@ void Button::paintEvent(QPaintEvent *)
             // Qt treats an ampersand as a mnemonic marker when it paints the label.
             if (option.text == QLatin1String("&"))
                 option.text = QStringLiteral("&&");
-            style()->drawControl(QStyle::CE_PushButton, &option, &painter, this);
+            drawPushButton(painter, option);
         }
         return;
     }
     QPainter painter(this);
     const bool active = isEnabled() && (isChecked() || isDown());
-    const auto ink = palette().color(isEnabled() ? QPalette::WindowText : QPalette::Mid);
+    const auto ink = labelInk(this);
     const auto paper = fill == QPalette::Midlight ? sectionColor(this) : palette().color(fill);
     const bool toolbar =
             mode == ButtonPaintMode::ToolbarSquare || mode == ButtonPaintMode::ToolbarCell;
@@ -193,15 +248,16 @@ void Button::paintEvent(QPaintEvent *)
         drawOpticalText(painter, toolbar ? rect() : rect().adjusted(px(8), px(4), -px(8), -px(4)),
                         text(), contentAlignment != Qt::AlignLeft);
     } else {
-        if (!isEnabled())
-            painter.setOpacity(.4);
         // Toolbar cells keep their size; large text can enlarge their icons.
         const QSize glyph = toolbar ? iconSize() * detail::iconScale : iconSize();
         const QRect bounds((width() - glyph.width()) / 2, (height() - glyph.height()) / 2,
                            glyph.width(), glyph.height());
         const auto style = toolbar && hasConfiguredIcon ? widgetIconStyle(this) : IconStyle::Plain;
+        // A disabled styled icon keeps its shape in the disabled label ink.
         if (style != IconStyle::Plain) {
             paintStyledIcon(painter, style, configuredIcon.glyph, bounds, active ? paper : ink);
+        } else if (!isEnabled()) {
+            paintTintedIcon(painter, icon(), bounds, ink);
         } else {
             icon().paint(&painter, bounds, Qt::AlignCenter, QIcon::Normal,
                          active ? QIcon::On : QIcon::Off);
@@ -225,10 +281,10 @@ void BackButton::paintEvent(QPaintEvent *)
     initStyleOption(&option);
     option.text.clear();
     option.icon = QIcon();
-    style()->drawControl(QStyle::CE_PushButton, &option, &painter, this);
+    drawPushButton(painter, option);
     painter.setFont(font());
     painter.setRenderHint(QPainter::Antialiasing);
-    const auto ink = palette().color(isEnabled() ? QPalette::WindowText : QPalette::Mid);
+    const auto ink = labelInk(this);
     const QRect arrow(metrics::navigation::arrowLeft,
                       (height() - metrics::navigation::arrowSize) / 2,
                       metrics::navigation::arrowSize, metrics::navigation::arrowSize);
@@ -254,7 +310,7 @@ TapZoneButton::TapZoneButton(tapZones::Layout layout, tapZones::MenuTap menuTap,
 {
     setCheckable(true);
     setFocusPolicy(Qt::NoFocus);
-    readerStyle(this, "QPushButton{border:0;padding:0;min-width:0;min-height:0;}");
+    setLook(this, Look().unedged().padded(0).minimumWidth(0).minimumHeight(0));
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     setFixedHeight(sizeHint().height());
 }
@@ -338,10 +394,9 @@ QSize ElidingButton::sizeHint() const
     const auto measured = measurePrivateTextSize(text(), font());
     const int iconWidth =
             icon().isNull() ? 0 : iconSize().width() + metrics::control::elidingIconGap;
-    return style()->sizeFromContents(
-            QStyle::CT_PushButton, &option,
+    return sizeForContents(
             QSize(measured.width() + iconWidth, qMax(measured.height(), iconSize().height())),
-            this);
+            option);
 }
 
 void ElidingButton::paintEvent(QPaintEvent *)
@@ -351,16 +406,18 @@ void ElidingButton::paintEvent(QPaintEvent *)
     option.text.clear();
     option.icon = QIcon();
     QPainter painter(this);
-    style()->drawControl(QStyle::CE_PushButton, &option, &painter, this);
-    auto contents = style()->subElementRect(QStyle::SE_PushButtonContents, &option, this);
+    drawPushButton(painter, option);
+    auto contents = labelRect(option);
     if (!icon().isNull()) {
         const QRect target(contents.left(), contents.center().y() - iconSize().height() / 2,
                            iconSize().width(), iconSize().height());
-        icon().paint(&painter, target, Qt::AlignCenter,
-                     isEnabled() ? QIcon::Normal : QIcon::Disabled);
+        if (isEnabled())
+            icon().paint(&painter, target, Qt::AlignCenter, QIcon::Normal);
+        else
+            paintTintedIcon(painter, icon(), target, labelInk(this));
         contents.setLeft(target.right() + 1 + metrics::control::elidingIconGap);
     }
-    painter.setPen(palette().color(isEnabled() ? QPalette::WindowText : QPalette::Mid));
+    painter.setPen(labelInk(this));
     painter.setFont(font());
     drawInterfaceText(painter, contents,
                       elideInterfaceText(text(), font(), qMax(0, contents.width())),
@@ -370,12 +427,13 @@ void ElidingButton::paintEvent(QPaintEvent *)
 StepButton::StepButton(ControlIcon icon, QWidget *parent)
     : kobalt::ui::Button(parent), normal(controlIcon(icon)), pressed(controlIcon(icon, Qt::white))
 {
-    // QSS minimum sizes are applied during polish, after setFixedSize(). Keep
-    // both constraints identical so a label-only row cannot flatten the button.
-    readerStyle(
-            this,
-            QString("QPushButton{min-width:%1px;max-width:%1px;min-height:%1px;max-height:%1px;padding:0;border:none;}")
-                    .arg(int(metrics::control::stepSize)));
+    // Look sizes are applied during polish, after setFixedSize(). Keep both
+    // constraints identical so a label-only row cannot flatten the button.
+    setLook(this,
+            Look().widths(metrics::control::stepSize, metrics::control::stepSize)
+                    .fixedHeight(metrics::control::stepSize)
+                    .padded(0)
+                    .unedged());
     setFixedSize(metrics::control::stepSize, metrics::control::stepSize);
 }
 
@@ -394,22 +452,21 @@ void StepButton::paintEvent(QPaintEvent *)
             palette().color(isEnabled() && isDown() ? QPalette::WindowText : QPalette::Window));
     const qreal inset = int(metrics::control::border) / 2.0;
     painter.drawRect(QRectF(rect()).adjusted(inset, inset, -inset, -inset));
-    if (!isEnabled())
-        painter.setOpacity(.4);
-    (((isEnabled() && isDown()) != (palette().color(QPalette::Window) == Qt::black)) ? pressed
-                                                                                     : normal)
-            .paint(&painter,
-                   rect().adjusted(metrics::control::stepIconInset, metrics::control::stepIconInset,
-                                   -metrics::control::stepIconInset,
-                                   -metrics::control::stepIconInset),
-                   Qt::AlignCenter, QIcon::Normal);
+    const auto glyph =
+            rect().adjusted(metrics::control::stepIconInset, metrics::control::stepIconInset,
+                            -metrics::control::stepIconInset, -metrics::control::stepIconInset);
+    if (!isEnabled()) {
+        paintTintedIcon(painter, normal, glyph, labelInk(this));
+        return;
+    }
+    ((isDown() != (palette().color(QPalette::Window) == Qt::black)) ? pressed : normal)
+            .paint(&painter, glyph, Qt::AlignCenter, QIcon::Normal);
 }
 
 DropdownButton::DropdownButton(QWidget *parent) : Button(parent)
 {
-    readerStyle(this,
-                QString("QPushButton{min-height:%1px;max-height:%1px;}")
-                        .arg(metrics::choices::fontButtonHeight - 2 * metrics::control::padding));
+    setLook(this,
+            Look().fixedHeight(metrics::choices::fontButtonHeight - 2 * metrics::control::padding));
 }
 
 FontButton::FontButton(QWidget *parent) : DropdownButton(parent)
@@ -440,7 +497,7 @@ void DropdownButton::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
     const auto paper = palette().color(QPalette::Window);
-    const auto ink = palette().color(isEnabled() ? QPalette::WindowText : QPalette::Mid);
+    const auto ink = labelInk(this);
     painter.fillRect(rect(), isEnabled() && isDown() ? palette().color(QPalette::Midlight) : paper);
     paintEdges(painter, rect(), Edges(Qt::TopEdge) | Qt::BottomEdge | Qt::LeftEdge | Qt::RightEdge,
                palette().color(isEnabled() ? QPalette::WindowText : QPalette::Midlight));
@@ -593,7 +650,7 @@ void CaptionButton::paintEvent(QPaintEvent *)
 {
     if (mode == Presentation::ToolbarAction || mode == Presentation::CompactAction) {
         QPainter painter(this);
-        const auto ink = palette().color(isEnabled() ? QPalette::WindowText : QPalette::Mid);
+        const auto ink = labelInk(this);
         const auto paper = palette().color(QPalette::Window);
         const bool pressed = isEnabled() && isDown();
         painter.fillRect(rect(), pressed ? ink : paper);
@@ -604,9 +661,12 @@ void CaptionButton::paintEvent(QPaintEvent *)
             const int iconSize = metrics::chrome::cellIcon, gap = px(8);
             const int labelHeight = interfaceLineHeight(font());
             const int top = (height() - iconSize - gap - labelHeight) / 2;
-            icon().paint(&painter, QRect((width() - iconSize) / 2, top, iconSize, iconSize),
-                         Qt::AlignCenter, isEnabled() ? QIcon::Normal : QIcon::Disabled,
-                         pressed ? QIcon::On : QIcon::Off);
+            const QRect iconArea((width() - iconSize) / 2, top, iconSize, iconSize);
+            if (isEnabled())
+                icon().paint(&painter, iconArea, Qt::AlignCenter, QIcon::Normal,
+                             pressed ? QIcon::On : QIcon::Off);
+            else
+                paintTintedIcon(painter, icon(), iconArea, ink);
             const QRect labelArea(px(16), top + iconSize + gap, qMax(0, width() - 2 * px(16)),
                                   labelHeight);
             drawInterfaceText(painter, labelArea,
@@ -622,9 +682,12 @@ void CaptionButton::paintEvent(QPaintEvent *)
         const auto label = elideInterfaceText(text(), painter.font(), available);
         const int labelWidth = interfaceTextWidth(label, painter.font());
         const int left = (width() - iconSize - gap - labelWidth) / 2;
-        icon().paint(&painter, QRect(left, (height() - iconSize) / 2, iconSize, iconSize),
-                     Qt::AlignCenter, isEnabled() ? QIcon::Normal : QIcon::Disabled,
-                     pressed ? QIcon::On : QIcon::Off);
+        const QRect iconArea(left, (height() - iconSize) / 2, iconSize, iconSize);
+        if (isEnabled())
+            icon().paint(&painter, iconArea, Qt::AlignCenter, QIcon::Normal,
+                         pressed ? QIcon::On : QIcon::Off);
+        else
+            paintTintedIcon(painter, icon(), iconArea, ink);
         const QRect labelArea(left + iconSize + gap, 0, labelWidth, height());
         if (mode == Presentation::CompactAction) {
             drawOpticalPrivateText(painter, labelArea, label, Qt::AlignHCenter);
@@ -640,18 +703,22 @@ void CaptionButton::paintEvent(QPaintEvent *)
                          isEnabled() && isDown() ? themeColors(this).pressedPaper
                                                  : palette().color(QPalette::Window));
         paintEdges(painter, rect(), rule, dividerColor(this));
-        if (!isEnabled())
-            painter.setOpacity(.45);
-        painter.setPen(labelInk(this));
+        // A disabled row paints all of its contents in the disabled label ink.
+        const auto ink = labelInk(this);
+        painter.setPen(ink);
         QFont label = font();
         painter.setFont(label);
         const bool actionIcon = iconVisible;
         const int left = chrome::inset + (actionIcon ? chrome::cellIcon + px(20) : 0);
         // Balance the visible icon-to-border and icon-to-label gaps, including the glyph bearings.
-        if (actionIcon)
-            icon().paint(&painter,
-                         QRect(chrome::inset - px(7), (height() - chrome::cellIcon) / 2 + px(1),
-                               chrome::cellIcon, chrome::cellIcon));
+        if (actionIcon) {
+            const QRect iconArea(chrome::inset - px(7), (height() - chrome::cellIcon) / 2 + px(1),
+                                 chrome::cellIcon, chrome::cellIcon);
+            if (isEnabled())
+                icon().paint(&painter, iconArea);
+            else
+                paintTintedIcon(painter, icon(), iconArea, ink);
+        }
         const int previewWidth = this->previewWidth();
         const int textWidth = qMax(0,
                                    width() - left - chrome::actionRight
@@ -687,14 +754,14 @@ void CaptionButton::paintEvent(QPaintEvent *)
                           Qt::AlignVCenter | Qt::AlignLeft);
         if (chevron) {
             const int size = px(28);
-            controlIcon(ControlIcon::Next, labelInk(this))
+            controlIcon(ControlIcon::Next, ink)
                     .paint(&painter,
                            QRect(width() - chrome::chevronRight - size / 2, (height() - size) / 2,
                                  size, size));
         }
         if (!description.isEmpty()) {
             const int descriptionTop = top + titleHeight + descriptionGap;
-            const auto descriptionInk = noteColor(this);
+            const auto descriptionInk = isEnabled() ? noteColor(this) : ink;
             if (information) {
                 const int iconSize = descriptionIconSize;
                 const int iconTop =
@@ -717,7 +784,7 @@ void CaptionButton::paintEvent(QPaintEvent *)
         }
         if (!note.isEmpty()) {
             painter.setFont(noteFont);
-            painter.setPen(noteColor(this));
+            painter.setPen(isEnabled() ? noteColor(this) : ink);
             drawInterfaceText(painter,
                               QRect(left, top + labelHeight / 2 + pitch - noteHeight / 2, textWidth,
                                     noteHeight),
@@ -768,7 +835,7 @@ void DismissButton::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    const auto ink = palette().color(isEnabled() ? QPalette::WindowText : QPalette::Mid);
+    const auto ink = labelInk(this);
     const auto paper = palette().color(QPalette::Window);
     const bool pressed = isEnabled() && isDown();
     const int side = px(44);
@@ -786,7 +853,7 @@ CaptionDropdown::CaptionDropdown(QWidget *parent) : Button(parent)
     setFocusPolicy(Qt::NoFocus);
     // The strip sets the height; a button's usual minimum would reach under
     // the rows below it and cover the strip's divider.
-    readerStyle(this, "QPushButton{min-height:0;}");
+    setLook(this, Look().minimumHeight(0));
     setMinimumHeight(0);
 }
 
@@ -938,8 +1005,6 @@ void CellButton::paintCell(bool fillWhenChecked, int glyphOffset)
             painter.setBrush(ink);
             painter.drawEllipse(QRectF(rect()).adjusted(inset, inset, -inset, -inset));
         }
-        if (!isEnabled())
-            painter.setOpacity(.45);
         paintGlyph(QRect((width() - iconPixels) / 2, (height() - iconPixels) / 2, iconPixels,
                          iconPixels),
                    active ? paper : ink);
@@ -950,8 +1015,6 @@ void CellButton::paintCell(bool fillWhenChecked, int glyphOffset)
                              : pressed && grayPress ? themeColors(this).pressedPaper
                                                     : paper);
     paintEdges(painter, rect(), rule, palette().color(QPalette::Mid));
-    if (!isEnabled())
-        painter.setOpacity(.45);
     const auto color = active ? paper : ink;
     if (text().isEmpty()) {
         const int indicator = dropdownIndicator ? int(metrics::chrome::selectorIcon) : 0;
@@ -997,8 +1060,6 @@ void CheckCellButton::paintEvent(QPaintEvent *)
     paintCell(false, -px(6));
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    if (!isEnabled())
-        painter.setOpacity(.45);
     const auto colors = themeColors(this);
     const QColor paper =
             isEnabled() && isDown() ? colors.pressedPaper : palette().color(QPalette::Window);

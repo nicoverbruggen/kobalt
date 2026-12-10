@@ -2,7 +2,7 @@
 #include "panels.h"
 #include "icons.h"
 #include "ui/style/metrics.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
 #include "support/percentage_text.h"
@@ -114,9 +114,8 @@ LightSwipeNotice::LightSwipeNotice(QWidget *parent)
     percentage->setObjectName("lightSwipeValue");
     caption = new ui::InterfaceLabel(this);
     caption->setObjectName("lightSwipeCaption");
-    readerStyle(percentage, styles::font(metrics::lightSwipe::percentText));
-    readerStyle(caption,
-                styles::font(metrics::lightSwipe::captionText) + "color:@swipe-caption-ink@;");
+    setTreeLook(percentage, looks::font(metrics::lightSwipe::percentText));
+    setTreeLook(caption, looks::font(metrics::lightSwipe::captionText).inked(Tone::SwipeCaption));
     auto font = interfaceFont(metrics::lightSwipe::captionText);
     font.setLetterSpacing(QFont::AbsoluteSpacing, px(2));
     caption->setFont(font);
@@ -285,7 +284,7 @@ void WifiIndicator::paintEvent(QPaintEvent *)
                                    ControlIcon::WifiMedium, ControlIcon::WifiHigh };
     // Map Nickel's 0..4 reports to Phosphor's four signal silhouettes. Before
     // the first report, and while not connected, the icon shows full signal.
-    // Without a network it is dimmed, as disabled controls are.
+    // Without a network it is dimmed.
     const auto icon =
             !connected || strength < 0 ? ControlIcon::WifiHigh : levels[(strength * 3 + 2) / 4];
     if (!connected)
@@ -339,10 +338,8 @@ AnnotationModeNotice::AnnotationModeNotice(QWidget *parent)
     state = new InterfaceLabel(this);
     state->setObjectName("annotationModeState");
     caption = new InterfaceLabel(strings::get("annotations.mode").toUpper(), this);
-    readerStyle(state, styles::font(metrics::lightSwipe::percentText));
-    readerStyle(caption,
-                styles::font(metrics::chrome::descriptionText)
-                        + "color:palette(placeholder-text);");
+    setTreeLook(state, looks::font(metrics::lightSwipe::percentText));
+    setTreeLook(caption, looks::font(metrics::chrome::descriptionText).captionInk());
     setModeEnabled(false);
 }
 
@@ -466,7 +463,7 @@ void BatteryIndicator::paintEvent(QPaintEvent *event)
     QPainter painter(this);
     if (privateText) {
         painter.setFont(font());
-        painter.setPen(palette().color(isEnabled() ? QPalette::WindowText : QPalette::Mid));
+        painter.setPen(labelInk(this));
         // Align the visible digits with the icon, rather than the padded font line.
         drawOpticalPrivateText(painter, contentsRect(), text(), alignment());
     }

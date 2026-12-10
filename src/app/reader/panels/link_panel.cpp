@@ -9,7 +9,7 @@
 #include "link_panel.h"
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include <QPainter>
 
 namespace kobalt {
@@ -26,7 +26,7 @@ LinkPanel::LinkPanel(QWidget *parent) : ReadingCard(parent, "linkResize")
     headingFont.setCapitalization(QFont::AllUppercase);
     heading->setFont(headingFont);
     heading->setTextFormat(Qt::PlainText);
-    ui::readerStyle(heading, ui::styles::font(chrome::countText) + "background:transparent;");
+    ui::setTreeLook(heading, ui::looks::font(chrome::countText).transparent());
     close = new ui::CellButton(ui::ControlIcon::Close, this);
     close->setObjectName("linkClose");
     close->setRule(Qt::LeftEdge);
@@ -243,7 +243,7 @@ WebsiteDialog::WebsiteDialog(QWidget *parent)
     address->setAlignment(Qt::AlignCenter | Qt::AlignTop);
     address->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     address->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-    ui::readerStyle(address, ui::styles::font(chrome::descriptionText));
+    ui::setTreeLook(address, ui::looks::font(chrome::descriptionText));
     scroll->setWidget(address);
     addressLayout->addWidget(scroll);
     content->rows()->insertWidget(1, addressRow);

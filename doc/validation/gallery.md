@@ -12,6 +12,24 @@ The light gallery, the full gallery and a scene-filtered run have separate outpu
 
 To capture a new screenshot case before the full gallery has a scene index for it, name the case: `KOBALT_GALLERY_CASE=pressFeedback cmake --build --preset mac-screenshots`. The value is a comma-separated list of screenshot case names. An unknown name fails the run. The gallery workers capture every device and theme row of those cases into `build/screenshots/mac-cases/`, with the same capture, checksum and HTML generation as the full gallery, and leave the full gallery as it is. Case selection cannot be combined with scene selection or the light gallery.
 
+## Hostile host
+
+On Kobo, Nickel's application style sheet and Large Print Mode apply to Kobalt's widgets too, and the Mac has neither. `KOBALT_GALLERY_HOSTILE=1` captures the gallery under a host that behaves like Nickel, so that host styling which reaches Kobalt shows on the Mac. It is a test mode only; see `tests/support/hostile_host.h`.
+
+- The host sheet imitates the shapes of Nickel's rules with values that no Kobalt look uses: a background for every widget, colors for dark windows, check box and radio button fonts, slider, scroll bar and text field rules, and a label property rule. Its rules reach only Kobalt's windows, because the size of the desktop window around the reader sets the preview scale that test input goes through.
+- The host sets `fontScale` to 1.5. Kobo's Qt multiplies a pixel-size font by it whenever a style sheet resolves the font, and the gallery workers do the same. Kobalt's hold from `platforms/kobo/common/native_font_scale.cpp` clears it while Kobalt windows are open, as on Kobo. Other runs of the desktop test executable do not install the hold.
+- Every hostile capture must equal the normal capture of the same tree. Capture the normal gallery with the same selection first, then run the same command with `KOBALT_GALLERY_HOSTILE=1`. For example, `KOBALT_GALLERY_CASE=dictionary,kosyncManual KOBALT_GALLERY_HOSTILE=1 cmake --build --preset mac-screenshots` compares against `build/screenshots/mac-cases/`.
+- The hostile captures go to the selection's directory with `-hostile` added, such as `build/screenshots/mac-cases-hostile/`. The run lists each capture that differs and fails. `differences/` holds each differing capture with the changed pixels in red. A failed assertion under the hostile host is a leak too, usually a layout one.
+- It works with `KOBALT_GALLERY_CASE`, `KOBALT_GALLERY_SCENE` and the full gallery, but not the light gallery. A hostile run does not count as a full gallery for the [validation guard](../validation.md#validation-guard).
+- Fix a difference where the look is applied, so that the look comes after the host's polish; see `src/ui/style/look.h`.
+
+Known gaps:
+
+- Repaints on e-ink. A stale palette that the next repaint corrects cannot show in a capture.
+- Nickel's own widgets inside Kobalt windows, such as its keyboard. The gallery has none.
+- A host rule that names a font size wins over the emulated Large Print scale when Qt resolves the font again. Kobo's Qt scales that size instead.
+- Captures can depend on the cases that share a gallery worker. Compare a hostile run only with a normal run of the same selection.
+
 ## Viewports
 
 All scenes render the production reader or Library widget directly, without the desktop preview or a device frame. Six-inch images are 1072 × 1448 pixels and seven-inch images are 1264 × 1680 pixels, transposed for landscape. The six-inch landscape viewport is 1448 × 1072 pixels. PNG density metadata and manifest entries record 300 PPI.

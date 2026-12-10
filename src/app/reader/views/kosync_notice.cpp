@@ -1,6 +1,6 @@
 #include "kosync_notice.h"
 #include "ui/controls/icons.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 #include "support/strings.h"
 #include <QHBoxLayout>
@@ -40,9 +40,7 @@ KosyncNotice::KosyncNotice(QWidget *parent)
     headerRows->insertWidget(index, headingRow);
     auto *cancel = primaryButton();
     cancel->setProperty("reader_primary_action", false);
-    ui::readerStyle(cancel,
-                    "QPushButton{border:none;padding:0;min-height:0;font-weight:400;"
-                            + ui::styles::font(ui::metrics::chrome::labelText) + "}");
+    ui::setLook(cancel, ui::Look().bare().strong(false).size(ui::metrics::chrome::labelText));
     // The member timer belongs to the notice, so a check of its children finds it.
     successTimer.setParent(this);
     successTimer.setObjectName("kosyncSuccessTimer");

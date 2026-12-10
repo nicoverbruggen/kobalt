@@ -30,11 +30,6 @@ if(KOBALT_QT_MAJOR EQUAL 5)
     set_target_properties(Qt5::GuiPrivate PROPERTIES
         INTERFACE_INCLUDE_DIRECTORIES "${Qt5Gui_PRIVATE_INCLUDE_DIRS};${Qt5Core_PRIVATE_INCLUDE_DIRS}"
         INTERFACE_LINK_LIBRARIES Qt5::Gui)
-    # Reader styling stores style sheets the way Qt 6 does; see theme.cpp.
-    add_library(Qt5::WidgetsPrivate INTERFACE IMPORTED)
-    set_target_properties(Qt5::WidgetsPrivate PROPERTIES
-        INTERFACE_INCLUDE_DIRECTORIES "${Qt5Widgets_PRIVATE_INCLUDE_DIRS}"
-        INTERFACE_LINK_LIBRARIES "Qt5::Widgets;Qt5::GuiPrivate")
 endif()
 
 include("${KOBALT_ROOT}/dependencies/cache.cmake")
@@ -150,9 +145,6 @@ if(TARGET kobalt-local-engine)
 endif()
 set(qt_libraries Qt${KOBALT_QT_MAJOR}::Widgets Qt${KOBALT_QT_MAJOR}::GuiPrivate
     Qt${KOBALT_QT_MAJOR}::Network Qt${KOBALT_QT_MAJOR}::Sensors Qt${KOBALT_QT_MAJOR}::Sql Qt${KOBALT_QT_MAJOR}::DBus)
-if(KOBALT_QT_MAJOR EQUAL 5)
-    list(APPEND qt_libraries Qt5::WidgetsPrivate)
-endif()
 set(kobalt_libraries ${qt_libraries}
     "${engine}" "${prefix}/lib/libharfbuzz.a" "${prefix}/lib/libxxhash.a" "${prefix}/lib/libutf8proc.a"
     "${prefix}/lib/libjpeg.a" "${prefix}/lib/liblunasvg.a" "${prefix}/lib/libfreetype.a"

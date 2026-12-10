@@ -32,7 +32,6 @@
 #include "ui/style/fonts.h"
 #include "ui/style/scale.h"
 #include "ui/style/theme.h"
-#include "ui/style/styles.h"
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDir>
@@ -374,41 +373,43 @@ public:
         // Queue the read behind the previous book's close, even when the user
         // immediately reopens it from Kobalt's Library.
         ++pendingHomeWrites;
-        homeWrites.post([snapshot = homeProgress] {
-                            DiagnosticOperation timing("pocketbook-progress-read");
-                            return snapshot->capture();
-                        },
-                        [this, snapshot = homeProgress, absolute, position](bool) {
-                            qt::invoke(
-                                    this,
-                                    [this, snapshot, absolute, position] {
-                                        --pendingHomeWrites;
-                                        if (snapshot != homeProgress)
-                                            return;
-                                        if (closing) {
-                                            close();
-                                            return;
-                                        }
-                                        const auto observed = snapshot->observed();
-                                        const auto book = store.index().books.value(absolute);
-                                        // Explicit Library marks last until the next successful open,
-                                        // including a launch from PocketBook Home.
-                                        const bool restart = observed.status == 2
-                                                || book.mark != library::Book::Mark::None
-                                                || (!external && !observed.valid
-                                                    && book.status() == library::Status::Finished);
-                                        controller.setHostProgress(positionCodec(), observed);
-                                        controller.open(absolute, contentsRect().size(), {},
-                                                        restart, position);
-                                    },
-                                    Qt::QueuedConnection);
-                        });
+        homeWrites.post(
+                [snapshot = homeProgress] {
+                    DiagnosticOperation timing("pocketbook-progress-read");
+                    return snapshot->capture();
+                },
+                [this, snapshot = homeProgress, absolute, position](bool) {
+                    qt::invoke(
+                            this,
+                            [this, snapshot, absolute, position] {
+                                --pendingHomeWrites;
+                                if (snapshot != homeProgress)
+                                    return;
+                                if (closing) {
+                                    close();
+                                    return;
+                                }
+                                const auto observed = snapshot->observed();
+                                const auto book = store.index().books.value(absolute);
+                                // Explicit Library marks last until the next successful open,
+                                // including a launch from PocketBook Home.
+                                const bool restart = observed.status == 2
+                                        || book.mark != library::Book::Mark::None
+                                        || (!external && !observed.valid
+                                            && book.status() == library::Status::Finished);
+                                controller.setHostProgress(positionCodec(), observed);
+                                controller.open(absolute, contentsRect().size(), {}, restart,
+                                                position);
+                            },
+                            Qt::QueuedConnection);
+                });
     }
 
 protected:
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (!layoutRepairPending && (event->type() == QEvent::Show || event->type() == QEvent::Resize)) {
+        if (!layoutRepairPending
+            && (event->type() == QEvent::Show || event->type() == QEvent::Resize)) {
             auto *widget = qobject_cast<QWidget *>(object);
             auto *reader = controller.window();
             if (widget && reader && (widget == reader || reader->isAncestorOf(widget))) {

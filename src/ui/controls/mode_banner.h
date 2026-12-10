@@ -1,7 +1,7 @@
 #pragma once
 #include "text.h"
 #include "ui/style/fonts.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "support/qt_font.h"
 #include <QEvent>
 #include <QLabel>
@@ -25,13 +25,12 @@ public:
             label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
             label->setFont(chromeFont(px(25)));
             const bool strong = label == heading;
-            readerStyle(
-                    label,
-                    QString("QLabel{background:transparent;color:%1;font-family:'%2';font-size:%3px;font-weight:%4;}")
-                            .arg(strong ? "palette(window)" : "palette(midlight)")
-                            .arg(chromeFont().family())
-                            .arg(px(25))
-                            .arg(strong ? 700 : 400));
+            setLook(label,
+                    Look().transparent()
+                            .inked(strong ? Tone::Paper : Tone::Pressed)
+                            .typeface(Face::Chrome)
+                            .size(px(25))
+                            .strong(strong));
             label->ensurePolished();
             label->installEventFilter(this);
         }

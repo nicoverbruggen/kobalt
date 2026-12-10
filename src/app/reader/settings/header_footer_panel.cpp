@@ -9,7 +9,7 @@
 #include "ui/dialogs/modals.h"
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 #include "support/percentage_text.h"
 #include "support/qt_font.h"
@@ -585,8 +585,7 @@ QLabel *barTitle(QWidget *parent, const char *name)
     auto *title = new ui::InterfaceLabel(parent);
     title->setObjectName(name);
     title->setTextFormat(Qt::PlainText);
-    ui::readerStyle(title,
-                    ui::styles::brand(metrics::chrome::titleText) + "background:transparent;");
+    ui::setTreeLook(title, ui::looks::brand(metrics::chrome::titleText).transparent());
     return title;
 }
 

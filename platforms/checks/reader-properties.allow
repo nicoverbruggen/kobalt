@@ -8,7 +8,6 @@ reader_annotation_drag|Reader window: a finger is dragging a selection or a hand
 reader_annotation_regions|Reader window: annotation colour areas on the current page, for the colour refresh.
 reader_annotation_repairs|Reader window: areas where annotation colour appeared or went, repaired with a colour update. The adapter clears it.
 reader_arrow_only|Toolbar return action: show the arrow alone, centered in its cell, as in Zen mode.
-reader_button_callout|Button controls callout: stylesheet selector for its left rule.
 reader_colour_regions|Reader window: the page shows colour, so the turn may need a colour waveform.
 reader_controls_opening|Reader window: the reading bars are opening, so their frame is flushed as one update.
 reader_dark|Reader window or modal: dark theme on. Theming and refresh read it from the nearest ancestor.
@@ -38,7 +37,6 @@ reader_palette_regions|Reader window: colour areas of the highlight palette.
 reader_palette_repairs|Reader window: highlight palette areas that changed, repaired with a colour update.
 reader_partial_controls|Reader window: area of the controls that may refresh in partial mode.
 reader_plain_controls|Reader window: only the plain reading bars are open, so they can cross a text page with a partial refresh.
-reader_popup_overlay|Pop-up overlay: stylesheet selector that keeps its background transparent.
 reader_preparing_handoff|Reader window: the reader is preparing to hand the screen to Nickel for sleep.
 reader_preparing_wake|Reader window: the reader is preparing its first frame after wake.
 reader_primary_action|Button: primary action, drawn filled with inverted content.
@@ -50,7 +48,6 @@ reader_safe_top|Reader window: height of the camera band at the top, for panels 
 reader_sleep_clean_pending|Reader window: the Qt6 adapter owes a clean refresh after sleep.
 reader_sleep_handoff|Reader window: the screen is being handed to Nickel for sleep.
 reader_standard_modal|Modal overlay: fits its card to the window on resize instead of only centering it.
-reader_style|Widget: its stylesheet source, kept so a theme change can apply it again.
 reader_swipe_hold|Widget: a long press on it is a hold, so the release after a hold does not turn the page.
 reader_tab_icon|Settings tab button: its icon, set again when the tabs switch between rail and section list.
 reader_tab_label|Settings tab button: its label, uppercase in the rail and as written in the section list.

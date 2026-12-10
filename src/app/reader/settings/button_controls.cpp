@@ -4,7 +4,7 @@
 #include "ui/controls/rows.h"
 #include "ui/controls/text.h"
 #include "ui/style/metrics.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -79,8 +79,9 @@ public:
                                                volume ? 10 : 24, volume ? 52 : 64);
             button->setGeometry(transform.mapRect(key).toRect());
             keys.append(button);
-            ui::readerStyle(button,
-                            "min-width:0;min-height:0;padding:0;border:0;background:transparent;");
+            ui::setTreeLook(
+                    button,
+                    ui::Look().minimumWidth(0).minimumHeight(0).padded(0).unedged().transparent());
             connect(button, &QPushButton::clicked, this, [choose, i] { choose(i); });
         }
     }
@@ -195,21 +196,18 @@ void SettingsPanel::showButtonControls(const pageButtons::Buttons &buttons,
     labelRows->addStretch();
     for (const auto &button : buttons) {
         auto *callout = new QWidget(labels);
-        callout->setProperty("reader_button_callout", true);
-        ui::readerStyle(
-                callout,
-                "QWidget[reader_button_callout=\"true\"]{border-left:1px solid palette(light);}");
+        ui::setLook(callout, ui::Look().edged(QMargins(1, 0, 0, 0), ui::Tone::Divider));
         auto *calloutRows = new QVBoxLayout(callout);
         calloutRows->setContentsMargins(ui::px(24), 0, 0, 0);
         calloutRows->setSpacing(ui::px(6));
         auto *name =
                 new ui::InterfaceLabel(strings::get(button.labelKey.toUtf8().constData()), callout);
         name->setWordWrap(true);
-        ui::readerStyle(name, ui::styles::font(chrome::descriptionText));
+        ui::setTreeLook(name, ui::looks::font(chrome::descriptionText));
         auto *value = new ui::InterfaceLabel(callout);
         value->setObjectName("buttonPreview_" + button.id);
         value->setWordWrap(true);
-        ui::readerStyle(value, ui::styles::font(chrome::labelText));
+        ui::setTreeLook(value, ui::looks::font(chrome::labelText));
         QJsonObject prefs;
         prefs[pageButtons::preferenceKey] = *draft;
         value->setText(
@@ -224,7 +222,7 @@ void SettingsPanel::showButtonControls(const pageButtons::Buttons &buttons,
     if (volume) {
         auto *note = card->message(strings::get("buttons.volume_note"));
         note->setContentsMargins(chrome::inset, 0, chrome::inset, chrome::inset);
-        ui::readerStyle(note, ui::styles::font(chrome::descriptionText));
+        ui::setTreeLook(note, ui::looks::font(chrome::descriptionText));
         rows->removeWidget(note);
         overviewRows->addWidget(note);
     }
@@ -236,12 +234,15 @@ void SettingsPanel::showButtonControls(const pageButtons::Buttons &buttons,
         auto *row = ui::makeCaptionButton(
                 card, nullptr, ("buttonAction_" + button.id).toUtf8().constData(),
                 strings::get(button.labelKey.toUtf8().constData()), [] { });
-        ui::readerStyle(
-                row,
-                QString("QPushButton{font-size:%1px;min-height:%2px;max-height:%2px;border:0;border-radius:0;text-align:left;padding:0 %3px;background:palette(window);color:palette(window-text);} QPushButton:pressed{background:palette(midlight);}")
-                        .arg(int(chrome::labelText))
-                        .arg(int(chrome::listActionHeight))
-                        .arg(int(chrome::inset)));
+        auto rowLook = ui::looks::font(chrome::labelText)
+                               .fixedHeight(chrome::listActionHeight)
+                               .unedged()
+                               .leftAligned()
+                               .padded(0, chrome::inset)
+                               .filled(ui::Tone::Paper)
+                               .inked(ui::Tone::Ink);
+        rowLook.pressed.fill = ui::Tone::Pressed;
+        ui::setLook(row, rowLook);
         // The card adds the top rule where a row follows other content.
         row->setRule(Qt::BottomEdge);
         row->setFixedHeight(chrome::listActionHeight);
@@ -329,9 +330,9 @@ void SettingsPanel::showButtonControls(const pageButtons::Buttons &buttons,
             parentWidget()->height() >= ui::px(900) ? int(chrome::inset) : ui::px(12);
     note->setContentsMargins(chrome::inset, notePadding, chrome::inset, notePadding);
     if (volume) {
-        ui::readerStyle(note, ui::styles::font(chrome::descriptionText));
+        ui::setTreeLook(note, ui::looks::font(chrome::descriptionText));
     } else {
-        ui::readerStyle(note, ui::styles::font(chrome::descriptionText) + "font-style:italic;");
+        ui::setTreeLook(note, ui::looks::font(chrome::descriptionText).slanted());
         auto *invert = checklistOption(card, "invertLandscapeButtons",
                                        strings::get("buttons.invert_landscape"),
                                        strings::get("buttons.invert_landscape_hint"), false);

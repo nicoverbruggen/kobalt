@@ -6,7 +6,7 @@ These checks cover Settings drafts, apply and persistence, appearance previews, 
 
 - Settings pages and the Text and Layout controls build on first use or after the book's background work settles and the screen has been idle for two seconds. Each quiet interval builds one panel.
   - The lazy-page checks use e-reader and phone layouts and cover first-visit state, reuse and closing with an unvisited section. Zen can show account actions and change dark mode before the corresponding full pages exist.
-  - A late Settings build starts in the reader window with light style sheets until its first fit. Theme repolishing then gives it the same pixels as a panel built with the window. Building it in place avoids resolving every widget's style again after moving it.
+  - A late Settings build starts in the reader window with light colors until its first fit. The theme pass then gives it the same pixels as a panel built with the window. Building it in place avoids polishing every widget again after moving it.
 - Appearance changes use separate contracts.
   - `appearance::Patch` changes only named fields. `appearance::Requested` holds the complete request without a reading position. `appearance::Displayed` pairs resolved settings with the completed frame revision. `appearance::SavedInput` preserves absent and null fields when restoring persisted input.
   - `AppearanceEditSession` owns preview and apply lifetimes. Model and session checks cover partial edits, persisted fields and render completion. Before completion, displayed and checkpoint settings stay with the old frame. Temporary typography does not replace the original saved appearance in checkpoints.
@@ -26,8 +26,8 @@ These checks cover Settings drafts, apply and persistence, appearance previews, 
 - Headless opening-cover checks cover the cover preference, reopening and cached or late cover delivery. Progress, reopening status and native-reader handoff remain available when the logo replaces the cover.
   - The loading gallery includes logo and logo-reopening screens. Physical e-ink refresh remains unverified.
 - Themes and shared controls use pixel checks.
-  - `component.ui` renders both themes at 212 and 300 PPI. Border checks include fractional scales and pixel offsets. An option row measured before polish uses its style sheet font. Measuring with Nickel's application font on Kobo can leave a row too short and clip its dialog.
-  - Theme comparisons include views built before and after the change. The Stats comparison waits for the visible Activity summary. Light captions and notes use plain ink, dark ones use secondary ink, and disabled light rows retain plain ink under dimming.
+  - `component.ui` renders both themes at 212 and 300 PPI. Border checks include fractional scales and pixel offsets. An option row measured before polish uses its look's font. Measuring with Nickel's application font on Kobo can leave a row too short and clip its dialog.
+  - Theme comparisons include views built before and after the change. The Stats comparison waits for the visible Activity summary. Light captions and notes use plain ink, dark ones use secondary ink, and disabled rows paint solid in the theme's disabled label color.
   - The desktop preview has a sleep screen. The disabled sleep-screen action check uses a presentation without one in both themes.
   - Prototype theme preferences select Playful, Custom or Classic as described in `doc/storage.md`. A saved `ui_theme` takes precedence. The `playfulTheme` gallery checks preset and palette reuse at normal and 125% interface text, and captures Notebook settings. The palette gallery shows Sage and Sepia in the Library and Zen menu.
   - Preset switches preserve custom icons and palettes. Classic restores IBM Plex Sans while Settings is open.

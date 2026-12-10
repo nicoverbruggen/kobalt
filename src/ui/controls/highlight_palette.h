@@ -4,7 +4,7 @@
 #include "buttons.h"
 #include "render/highlight_paint.h"
 #include "ui/style/theme.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "support/strings.h"
 #include <QAbstractButton>
 #include <QEvent>
@@ -101,8 +101,7 @@ public:
         error->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         error->setWordWrap(true);
         error->setFont(chromeFont(px(23)));
-        readerStyle(error,
-                    QStringLiteral("font-family:'@ui-caption-family@';") + styles::font(px(23)));
+        setTreeLook(error, looks::font(px(23)).typeface(Face::Chrome));
         layout->addWidget(error);
         error->hide();
     }
@@ -219,7 +218,7 @@ public:
         setMinimumWidth(0);
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         setFont(interfaceFont(px(21)));
-        readerStyle(this, styles::font(px(21)));
+        setTreeLook(this, looks::font(px(21)));
     }
 
     static int height() { return px(80); }

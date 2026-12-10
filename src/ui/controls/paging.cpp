@@ -1,7 +1,7 @@
 #include "ui/controls/text.h"
 #include "paging.h"
 #include "ui/style/metrics.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
 #include "support/strings.h"
@@ -192,7 +192,7 @@ PagerBar::PagerBar(QWidget *parent, const QString &prefix) : QWidget(parent)
     counter = new ui::InterfaceLabel(this);
     counter->setObjectName(prefix + "Page");
     counter->setAlignment(Qt::AlignCenter);
-    readerStyle(counter, styles::font(metrics::chrome::countText) + "background:transparent;");
+    setTreeLook(counter, looks::font(metrics::chrome::countText).transparent());
     previous = new CellButton(ControlIcon::Previous, this);
     previous->setObjectName(prefix + "Previous");
     next = new CellButton(ControlIcon::Next, this);
@@ -208,10 +208,8 @@ PagerBar::PagerBar(QWidget *parent, const QString &prefix) : QWidget(parent)
     continuationHint->setTextFormat(Qt::PlainText);
     continuationHint->setAlignment(Qt::AlignCenter);
     continuationHint->setAttribute(Qt::WA_TransparentForMouseEvents);
-    readerStyle(
-            continuationHint,
-            styles::font(metrics::chrome::descriptionText)
-                    + "font-style:italic;color:palette(placeholder-text);background:transparent;");
+    setTreeLook(continuationHint,
+                looks::font(metrics::chrome::descriptionText).slanted().captionInk().transparent());
     continuationHint->hide();
 }
 

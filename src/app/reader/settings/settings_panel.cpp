@@ -25,7 +25,7 @@
 #include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
 #include "ui/style/fonts.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include <QApplication>
 #include <algorithm>
 #include <memory>
@@ -44,9 +44,7 @@
 namespace kobalt::reader {
 namespace metrics = ui::metrics;
 namespace chrome = ui::metrics::chrome;
-namespace styles = ui::styles;
 using ui::makeButton;
-using ui::readerStyle;
 
 QString fontSectionLabel(FontSection section)
 {
@@ -171,12 +169,10 @@ public:
     void setCell(bool value)
     {
         cell = value;
-        // Qt reapplies the sheet on a theme change. Keep the height here
-        // so the button still leaves room for the heading's bottom rule.
+        // A restyle applies the look's height again. Keep the height here so
+        // the button still leaves room for the heading's bottom rule.
         const int height = chrome::actionHeight - (cell ? int(chrome::heavyRule) : 0);
-        readerStyle(this,
-                    QString("QPushButton{min-height:%1px;max-height:%1px;border:0;padding:0;}")
-                            .arg(height));
+        ui::setLook(this, ui::Look().fixedHeight(height).unedged().padded(0));
         update();
     }
 
@@ -302,7 +298,7 @@ public:
     explicit SectionChevron(QPushButton *row) : QWidget(row), row(row)
     {
         setObjectName("settingsSectionChevron");
-        ui::readerStyle(this, "background:transparent;");
+        ui::setTreeLook(this, ui::Look().transparent());
         setAttribute(Qt::WA_TransparentForMouseEvents);
         row->installEventFilter(this);
         place();
@@ -515,19 +511,18 @@ ui::CaptionButton *listAction(QWidget *parent, QBoxLayout *rows, const char *nam
 {
     auto *button = ui::makeCaptionButton(parent, rows, name, label, std::move(action));
     button->setRule(Qt::BottomEdge);
+    auto look = ui::looks::font(chrome::labelText)
+                        .unedged()
+                        .leftAligned()
+                        .filled(ui::Tone::Paper)
+                        .inked(ui::Tone::Ink);
     if (wrap) {
-        readerStyle(
-                button,
-                QString("QPushButton{font-size:%1px;border:0;border-radius:0;text-align:left;padding:0;background:palette(window);color:palette(window-text);}")
-                        .arg(int(chrome::labelText)));
+        ui::setLook(button, look.padded(0));
         button->setMinimumHeight(rowHeight);
     } else {
-        ui::readerStyle(
-                button,
-                QString("QPushButton{font-size:%1px;min-height:%2px;max-height:%2px;border:0;border-radius:0;text-align:left;padding:0 %3px;background:palette(window);color:palette(window-text);} QPushButton:pressed{background:palette(midlight);}")
-                        .arg(int(chrome::labelText))
-                        .arg(rowHeight)
-                        .arg(int(chrome::inset)));
+        look.fixedHeight(rowHeight).padded(0, chrome::inset);
+        look.pressed.fill = ui::Tone::Pressed;
+        ui::setLook(button, look);
         button->setFixedHeight(rowHeight);
     }
     return button;
@@ -609,7 +604,7 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     settingsTitle = new SettingsTitle(strings::get("settings.title"), heading);
     settingsTitle->setObjectName("settingsTitle");
     settingsTitle->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
-    readerStyle(settingsTitle, styles::brand(chrome::titleText) + "background:transparent;");
+    ui::setTreeLook(settingsTitle, ui::looks::brand(chrome::titleText).transparent());
     headingRows->addWidget(settingsTitle, 1);
     connectionsButton = new ConnectionsCell(heading);
     headingRows->addWidget(connectionsButton);
@@ -657,12 +652,9 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     settingsPages->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     settingsPages->layout()->setSizeConstraint(QLayout::SetNoConstraint);
     settingsPages->setObjectName("settingsPages");
-    // The rule beside the rail. Without the rail, a property removes it: a
-    // new style sheet would restyle every page.
-    readerStyle(settingsPages,
-                QString("QStackedWidget{border:0;border-left:%1px solid palette(window-text);}"
-                        "QStackedWidget[kobalt_railless=\"true\"]{border-left:0;}")
-                        .arg(int(metrics::control::border)));
+    // The rule beside the rail; see the railless look in fitSettings().
+    ui::setLook(settingsPages,
+                ui::Look().edged(QMargins(metrics::control::border, 0, 0, 0), ui::Tone::Ink));
     auto *tabGroup = new QButtonGroup(this);
     const char *tabNames[] = { "settingsDisplay", "settingsControls",     "settingsDefaults",
                                "settingsStyling", "settingsDictionaries", "settingsSystem",
@@ -695,14 +687,7 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
         button->setCheckable(true);
         tabGroup->addButton(button, index);
         settingsTabButtons.append(button);
-        readerStyle(button, styles::tab(index == 0));
-        // Qt 5.2 ignores a font set in the :checked rule. A property rule
-        // applies on both Qt versions once the style is polished again.
-        connect(button, &QPushButton::toggled, button, [button](bool on) {
-            button->setProperty("kobalt_selected", on);
-            button->style()->unpolish(button);
-            button->style()->polish(button);
-        });
+        ui::setLook(button, ui::looks::tab(index == 0));
         settingsTabs->setStretch(index, 1);
         if (index == int(SettingsPage::Dictionaries) && !inputs.downloadableDictionaries) {
             button->setEnabled(false);
@@ -1442,10 +1427,12 @@ void SettingsPanel::buildAbout()
         debugProgress->setToolTip(label);
         kobalt::ui::iconAction(debugProgress, ui::ControlIcon::Debug, label);
         debugProgress->setFixedWidth(metrics::control::iconButtonWidth);
-        readerStyle(
-                debugProgress,
-                QString("padding:0;border:none;min-width:%1px;max-width:%1px;min-height:%1px;max-height:%1px;")
-                        .arg(int(metrics::control::stepSize)));
+        ui::setTreeLook(debugProgress,
+                        ui::Look()
+                                .padded(0)
+                                .unedged()
+                                .widths(metrics::control::stepSize, metrics::control::stepSize)
+                                .fixedHeight(metrics::control::stepSize));
         debugProgress->setFixedSize(metrics::control::stepSize, metrics::control::stepSize);
     }
 }
@@ -1581,9 +1568,7 @@ void SettingsPanel::buildZen()
     leaveNote->setObjectName("settingsZenLeaveNote");
     leaveNote->setAlignment(Qt::AlignCenter);
     leaveNote->setWordWrap(true);
-    readerStyle(leaveNote,
-                QString("font-size:%1px;font-style:italic;background:transparent;")
-                        .arg(int(chrome::descriptionText)));
+    ui::setTreeLook(leaveNote, ui::looks::font(chrome::descriptionText).slanted().transparent());
     leaveRows->addWidget(leaveNote);
     leave->stepChanged = [leaveNote](int step) {
         leaveNote->setText(
@@ -1839,21 +1824,21 @@ void SettingsPanel::styleTabs(bool list)
             chevron = new SectionChevron(button);
         if (chevron)
             chevron->setVisible(list);
-        const QString selected = list
-                ? "QPushButton:pressed{background:palette(midlight);color:palette(window-text);}"
-                : "QPushButton:checked,QPushButton:pressed{background:palette(window-text);color:palette(window);}";
-        ui::readerStyle(
-                button,
-                QString("QPushButton{font-size:%1px;min-height:%2px;max-height:%2px;border:0;border-bottom:%5px solid %3;%6border-radius:0;text-align:left;padding:0 %4px;background:palette(window);color:palette(window-text);} %7")
-                        .arg(list ? int(chrome::labelText) : int(chrome::tabText))
-                        .arg(height)
-                        .arg("palette(light)")
-                        .arg(list ? int(chrome::inset) : int(chrome::railInset))
-                        .arg(int(metrics::control::border))
-                        .arg(list ? QString()
-                                  : QString("border-right:%1px solid palette(window-text);")
-                                             .arg(int(metrics::control::border)))
-                        .arg(selected));
+        const int border = metrics::control::border;
+        auto look = ui::looks::font(list ? int(chrome::labelText) : int(chrome::tabText))
+                            .fixedHeight(height)
+                            .edged(QMargins(0, 0, list ? 0 : border, border), ui::Tone::Divider)
+                            .leftAligned()
+                            .padded(0, list ? int(chrome::inset) : int(chrome::railInset))
+                            .filled(ui::Tone::Paper)
+                            .inked(ui::Tone::Ink);
+        if (list)
+            look.pressed = { ui::Tone::Pressed, ui::Tone::Ink, ui::Tone::Inherit };
+        else {
+            look.sideTone(Qt::RightEdge, ui::Tone::Ink);
+            look.checked = look.pressed = { ui::Tone::Ink, ui::Tone::Paper, ui::Tone::Inherit };
+        }
+        ui::setLook(button, look);
     }
     const int current = settingsPages->currentIndex();
     if (!list && current >= 0 && current < settingsTabButtons.size())
@@ -1861,11 +1846,11 @@ void SettingsPanel::styleTabs(bool list)
     // Without the rail beside it, as in a list or Zen mode, the page has no
     // left rule.
     const bool railless = list || zen;
-    if (settingsPages->property("kobalt_railless").toBool() != railless) {
-        settingsPages->setProperty("kobalt_railless", railless);
-        settingsPages->style()->unpolish(settingsPages);
-        settingsPages->style()->polish(settingsPages);
-    }
+    // Without the rail the rule goes, but the pages keep its inset, as they
+    // did when a sheet property hid the rule.
+    ui::setLook(settingsPages,
+                ui::Look().edged(QMargins(metrics::control::border, 0, 0, 0),
+                                 railless ? ui::Tone::Transparent : ui::Tone::Ink));
     static_cast<ui::Panel *>(optionsViewport)
             ->setEdges(railless ? ui::Edges() : ui::Edges(Qt::LeftEdge));
 }
@@ -2482,14 +2467,13 @@ void SettingsPanel::showDictionaryFontSizes(int current, const QString &family, 
             label->setTextFormat(Qt::PlainText);
             label->setFont(font);
             label->setText(sample);
-            auto face = font.family();
-            face.replace('\\', "\\\\");
-            face.replace('"', "\\\"");
-            readerStyle(
-                    label,
-                    QString("font-family:\"%1\";font-size:%2px;font-weight:400;background:transparent;border:none;")
-                            .arg(face)
-                            .arg(font.pixelSize()));
+            ui::setTreeLook(label,
+                            ui::Look()
+                                    .typeface(ui::Face::Named, font.family())
+                                    .size(font.pixelSize())
+                                    .strong(false)
+                                    .transparent()
+                                    .unedged());
             label->ensurePolished();
             layout->addWidget(label);
             const auto sampleFont = label->font();
@@ -2537,10 +2521,11 @@ void SettingsPanel::setTextWeights(int uiWeight, int headerFooterWeight)
             button->setSample(sample);
         }
         sample->setFont(font);
-        const auto family = headerFooter ? QStringLiteral("font-family:@header-footer-font@;")
-                                         : QStringLiteral("font-family:\"@ui-font-family@\";");
-        ui::readerStyle(sample,
-                        family + ui::styles::font(font.pixelSize()) + "background:transparent;");
+        ui::setTreeLook(
+                sample,
+                ui::looks::font(font.pixelSize())
+                        .typeface(headerFooter ? ui::Face::HeaderFooter : ui::Face::Interface)
+                        .transparent());
         sample->setFixedWidth(ui::interfaceTextWidth(text, font) + ui::px(4));
         sample->setAppearance({ ui::interfaceBaseWeight() + steps });
     };
@@ -2635,9 +2620,7 @@ void SettingsPanel::buildNormalization(QWidget *page)
     auto *note = new ui::InterfaceLabel(strings::get("settings.beautifier_description"), presetRow);
     note->setObjectName("settingsNormalizationNote");
     note->setWordWrap(true);
-    readerStyle(note,
-                styles::font(chrome::descriptionText)
-                        + QString("color:%1;").arg(ui::noteColor(note).name()));
+    ui::setTreeLook(note, ui::looks::font(chrome::descriptionText).inked(ui::Tone::Note));
     presetLayout->addWidget(note);
     presetRows->addWidget(presetRow);
     normalizationPresetBox->hide();
@@ -2959,7 +2942,7 @@ QPushButton *segmentButton(QWidget *parent, QHBoxLayout *layout, QButtonGroup *g
     button->setCheckable(true);
     button->setFocusPolicy(Qt::NoFocus);
     button->setProperty("segment_first", group->buttons().isEmpty());
-    readerStyle(button, styles::segment());
+    ui::setLook(button, ui::looks::segment(button->property("segment_first").toBool()));
     group->addButton(button);
     layout->addWidget(button, 1);
     return button;
@@ -3112,7 +3095,7 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
     auto *title = new ui::InterfaceLabel(text(""), header);
     title->setObjectName("settingsAdvancedTextTitle");
     title->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
-    readerStyle(title, styles::font(chrome::labelText, true));
+    ui::setTreeLook(title, ui::looks::font(chrome::labelText, true));
     headerRow->addWidget(title, 1);
     auto *close = new ui::CellButton(ui::ControlIcon::Close, header);
     close->setObjectName(prefix + "Close");
@@ -3168,9 +3151,7 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
                 new ui::InterfaceLabel(strings::get("settings.styling_preview_same"), same);
         sameText->setAlignment(Qt::AlignCenter);
         sameText->setWordWrap(true);
-        readerStyle(sameText,
-                    styles::font(chrome::descriptionText)
-                            + QString("color:%1;").arg(ui::noteColor(sameText).name()));
+        ui::setTreeLook(sameText, ui::looks::font(chrome::descriptionText).inked(ui::Tone::Note));
         sameRows->addWidget(sameText);
         same->hide();
     }
@@ -3211,7 +3192,7 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
     auto *description = new ui::InterfaceLabel(texts);
     description->setObjectName("settingsAdvancedTextDescription");
     description->setWordWrap(true);
-    readerStyle(description, styles::font(chrome::descriptionText));
+    ui::setTreeLook(description, ui::looks::font(chrome::descriptionText));
     textRows->addWidget(description);
     // Tracking depends on the alignment chosen in Text, so its note explains
     // whether the current text uses it.
@@ -3232,9 +3213,7 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
     auto *hint = new ui::InterfaceLabel(note, texts);
     hint->setObjectName(tracking ? "settingsTrackingAlignmentNotice" : "settingsAdvancedTextHint");
     hint->setWordWrap(true);
-    readerStyle(hint,
-                styles::font(chrome::descriptionText)
-                        + QString("color:%1;").arg(ui::noteColor(hint).name()));
+    ui::setTreeLook(hint, ui::looks::font(chrome::descriptionText).inked(ui::Tone::Note));
     textRows->addWidget(hint);
 
     const auto choiceDescription = [text, values, feature](int index) {
@@ -3332,7 +3311,7 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
         rows->setContentsMargins(chrome::inset, 0, chrome::inset, ui::px(24));
         rows->setSpacing(ui::px(16));
         auto *label = new ui::InterfaceLabel(strings::get("settings.vertical_spacing_scope"), area);
-        readerStyle(label, styles::font(chrome::labelText));
+        ui::setTreeLook(label, ui::looks::font(chrome::labelText));
         rows->addWidget(label);
         auto *segments = new QHBoxLayout;
         segments->setSpacing(0);
@@ -3893,11 +3872,10 @@ void SettingsPanel::fitRail(int availableHeight)
     for (auto *button : settingsTabButtons)
         if (!button->isHidden()) {
             if (button->height() != rowHeight) {
-                auto style = button->property("reader_style").toString();
-                // Style minimums must agree with the fitted height on Qt 5.2 too.
-                style.replace(QRegularExpression("(min-height|max-height):[0-9]+px"),
-                              "\\1:" + QString::number(rowHeight) + "px");
-                ui::readerStyle(button, style);
+                // The look's heights must agree with the fitted height.
+                auto look = ui::ownLook(button);
+                look.fixedHeight(rowHeight);
+                ui::setLook(button, look);
                 button->setFixedHeight(rowHeight);
                 button->setIconSize(QSize(
                         chrome::tabIcon,

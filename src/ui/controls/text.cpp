@@ -3,7 +3,7 @@
 #include "support/qt_font.h"
 #include "ui/style/fonts.h"
 #include "ui/style/font_data.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 #include "reading/header_footer.h"
 #include "support/strings.h"
@@ -33,10 +33,8 @@ QLabel *makeZenMark(QWidget *parent, const char *name)
     auto *mark = new QLabel(strings::get("navigation.zen"), parent);
     mark->setObjectName(name);
     mark->setAlignment(Qt::AlignCenter);
-    readerStyle(mark,
-                QString("QLabel{%1font-weight:bold;background:palette(window-text);"
-                        "color:palette(window);padding:%2px %3px;}")
-                        .arg(styles::caption(), QString::number(px(2)), QString::number(px(12))));
+    setLook(mark,
+            looks::caption().strong().filled(Tone::Ink).inked(Tone::Paper).padded(px(2), px(12)));
     auto font = captionFont();
     font.setBold(true);
     mark->setFont(font);
@@ -529,7 +527,7 @@ void InterfaceLabel::paintEvent(QPaintEvent *event)
     }
     QPainter painter(this);
     painter.setFont(font());
-    painter.setPen(!isEnabled()           ? palette().color(QPalette::Mid)
+    painter.setPen(!isEnabled()           ? labelInk(this)
                            : secondaryInk ? themeColors(this).secondaryInk
                                           : palette().color(QPalette::WindowText));
     const QRect bounds = contentsRect().adjusted(margin(), margin(), -margin(), -margin());
@@ -1114,7 +1112,7 @@ void captionLabel(QLabel *label, int pixels)
 {
     label->setFont(captionFont(pixels));
     label->setTextFormat(Qt::PlainText);
-    readerStyle(label, styles::caption(pixels));
+    setLook(label, looks::caption(pixels));
 }
 
 } // namespace kobalt::ui

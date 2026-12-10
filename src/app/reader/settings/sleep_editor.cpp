@@ -13,7 +13,7 @@
 #include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
 #include "ui/style/scale.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 
 #include <QHBoxLayout>
@@ -239,7 +239,7 @@ SleepEditor::SleepEditor(QWidget *parent, Setup setup) : ui::Panel(parent), setu
             heading);
     title->setObjectName("sleepEditorTitle");
     title->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
-    ui::readerStyle(title, ui::styles::brand(chrome::titleText) + "background:transparent;");
+    ui::setTreeLook(title, ui::looks::brand(chrome::titleText).transparent());
     headingRows->addWidget(title, 1);
     if (!setup_.arrange && setup_.wallpaperHelp) {
         // Where wallpapers come from, explained on request rather than in a
@@ -284,8 +284,8 @@ SleepEditor::SleepEditor(QWidget *parent, Setup setup) : ui::Panel(parent), setu
         stateRow_ = new QWidget(this);
         auto *topRows = new QVBoxLayout(stateRow_);
         // The preview frame's centered stroke takes up half its width outside the frame.
-        const int frameInset = ui::px(previewMargin) - ui::px(previewFrameGap)
-                - int(metrics::control::border) / 2;
+        const int frameInset =
+                ui::px(previewMargin) - ui::px(previewFrameGap) - int(metrics::control::border) / 2;
         topRows->setContentsMargins(chrome::inset, frameInset, chrome::inset, 0);
         topRows->setSpacing(0);
         rows->addWidget(stateRow_);
@@ -317,7 +317,7 @@ SleepEditor::SleepEditor(QWidget *parent, Setup setup) : ui::Panel(parent), setu
     rows->addWidget(controls);
     const auto secondary = [](ui::InterfaceLabel *label) {
         label->setSecondaryInk(true);
-        ui::readerStyle(label, ui::styles::font(metrics::control::captionValueText));
+        ui::setTreeLook(label, ui::looks::font(metrics::control::captionValueText));
     };
     // A row that steps through a list: ‹ value  n of m ›.
     const auto stepper = [&](const char *name, const QString &label, ui::InterfaceLabel *&value,
@@ -332,7 +332,7 @@ SleepEditor::SleepEditor(QWidget *parent, Setup setup) : ui::Panel(parent), setu
         value = new ui::InterfaceLabel(controls);
         value->setObjectName(name);
         value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        ui::readerStyle(value, ui::styles::font(metrics::text::secondary));
+        ui::setTreeLook(value, ui::looks::font(metrics::text::secondary));
         count = new ui::InterfaceLabel(controls);
         count->setObjectName(QString(name) + "Count");
         count->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);

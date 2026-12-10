@@ -3,6 +3,7 @@
 #include "ui/style/metrics.h"
 #include "ui/style/theme.h"
 #include <QIconEngine>
+#include <QImage>
 #include <QCache>
 #include <QHash>
 #include <QDataStream>
@@ -1159,6 +1160,8 @@ private:
     void render(QPainter *painter, const QRect &rect, QIcon::Mode mode, QIcon::State state)
     {
         painter->save();
+        // Kobalt paints a disabled icon solid with paintTintedIcon(); the
+        // engine has no theme. This fade is for Qt's own disabled painting.
         if (mode == QIcon::Disabled)
             painter->setOpacity(painter->opacity() * .4);
         paintGeometry(*painter, shape, glyph, rect, state == QIcon::On ? active : color, rendition);
@@ -1172,6 +1175,48 @@ private:
     Geometry shape;
 };
 } // namespace
+
+namespace {
+QImage tintedImage(const QIcon &icon, const QSize &pixels, const QColor &color, QIcon::State state)
+{
+    QImage image(pixels, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter tint(&image);
+    icon.paint(&tint, image.rect(), Qt::AlignCenter, QIcon::Normal, state);
+    tint.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    tint.fillRect(image.rect(), color);
+    return image;
+}
+} // namespace
+
+void paintTintedIcon(QPainter &painter, const QIcon &icon, const QRect &rect, const QColor &color,
+                     QIcon::State state)
+{
+    if (icon.isNull() || rect.isEmpty())
+        return;
+    // Render at the device's scale, so a scaled preview stays sharp.
+    const auto transform = painter.deviceTransform();
+    const qreal scale =
+            transform.type() <= QTransform::TxScale ? qMax<qreal>(1, transform.m11()) : 1;
+    const QSize pixels(qRound(rect.width() * scale), qRound(rect.height() * scale));
+    painter.save();
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.drawImage(QRectF(rect), tintedImage(icon, pixels, color, state));
+    painter.restore();
+}
+
+QIcon tintedIcon(const QIcon &icon, const QSize &size, const QColor &color)
+{
+    QIcon result;
+    if (icon.isNull() || size.isEmpty())
+        return result;
+    for (const auto state : { QIcon::Off, QIcon::On }) {
+        const auto pixmap = QPixmap::fromImage(tintedImage(icon, size, color, state));
+        for (const auto mode : { QIcon::Normal, QIcon::Disabled, QIcon::Active, QIcon::Selected })
+            result.addPixmap(pixmap, mode, state);
+    }
+    return result;
+}
 
 void paintOpeningIcon(QPainter &painter, ControlIcon icon, const QRectF &bounds, QColor color)
 {

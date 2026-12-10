@@ -5,7 +5,7 @@
 #include "ui/dialogs/choice_sheet.h"
 #include "ui/dialogs/modals.h"
 #include "ui/style/metrics.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 
 namespace kobalt::pocketbook {
 class Integration final : public ui::ModalOverlay
@@ -21,7 +21,7 @@ public:
         setPalette(library->palette());
         setDimmed(true);
         auto *panel = card();
-        ui::readerStyle(panel, ui::styles::reader() + ui::styles::popup());
+        ui::styleRoot(panel, ui::looks::popup());
         auto heading = panel->heading(strings::get("pocketbook.integration"),
                                       strings::get("pocketbook.integration_intro"));
         hint = heading.description;
@@ -45,7 +45,7 @@ public:
         auto *changeMode = panel->message({}, "pocketbookChangeModeHint");
         changeMode->setContentsMargins(ui::metrics::chrome::inset, ui::metrics::notice::cardGap,
                                        ui::metrics::chrome::inset, ui::metrics::notice::cardGap);
-        ui::readerStyle(changeMode, ui::styles::font(ui::metrics::chrome::descriptionText));
+        ui::setTreeLook(changeMode, ui::looks::font(ui::metrics::chrome::descriptionText));
         auto *cancel = ui::makeModalButton(
                 panel, { strings::get("common.cancel"), "pocketbookCancel" }, false);
         apply = ui::makeModalButton(

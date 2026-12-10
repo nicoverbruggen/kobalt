@@ -3,7 +3,7 @@
 #include "reading/reading_activity.h"
 #include "reading/reading_progress.h"
 #include "support/strings.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include <QDateTime>
 #include <QUrl>
 
@@ -137,9 +137,8 @@ void Reader::deleteActivityBook(const QString &key, const QString &title)
     choice->setObjectName("activityDelete");
     choice->setDimmed(true);
     choice->setGeometry(rect());
-    ui::readerStyle(choice->descriptionLabel(),
-                    ui::styles::font(ui::metrics::chrome::descriptionText)
-                            + "color:palette(placeholder-text);");
+    ui::setTreeLook(choice->descriptionLabel(),
+                    ui::looks::font(ui::metrics::chrome::descriptionText).captionInk());
     QPointer<ui::ChoiceModal> modal(choice);
     QPointer<Reader> guard(this);
     const auto finish = [modal, guard, key, opening = activityOpening](bool remove) {

@@ -13,7 +13,7 @@
 #include "dictionaries/manager.h"
 #include "dictionaries/web_search.h"
 #include "ui/style/metrics.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
 #include <QPainter>
@@ -134,16 +134,13 @@ DictionaryPanel::DictionaryPanel(QWidget *parent, KeyboardFactory makeKeyboard)
     query->setAccessibleName(strings::get("dictionary_panel.lookup_word"));
     query->setInputMethodHints(Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase);
     query->setTextMargins(chrome::inset, 0, chrome::inset, 0);
-    ui::readerStyle(query,
-                    "QLineEdit{border:none;padding:0;background:palette(window);"
-                            + ui::styles::font(chrome::titleText) + "}");
+    ui::setLook(query,
+                ui::looks::font(chrome::titleText).unedged().padded(0).filled(ui::Tone::Paper));
     query->hide();
     editHint = new ui::InterfaceLabel(strings::get("dictionary_panel.edit_hint"), this);
     editHint->setObjectName("dictionaryEditHint");
     editHint->setWordWrap(true);
-    ui::readerStyle(editHint,
-                    ui::styles::font(chrome::descriptionText)
-                            + "background:transparent;color:palette(placeholder-text);");
+    ui::setTreeLook(editHint, ui::looks::font(chrome::descriptionText).transparent().captionInk());
     editHint->hide();
     submit = new ui::CellButton(ui::ControlIcon::Check, this);
     submit->setObjectName("dictionarySubmit");
@@ -353,12 +350,12 @@ void DictionaryPanel::open(const QString &word, const DictionaryResult &result,
     headwordFont = ui::renewedFont(headwordFont);
     headword->setFont(headwordFont);
     query->setFont(headwordFont);
-    const auto family = QString(headwordFont.family()).replace('\\', "\\\\").replace('\'', "\\'");
-    const auto typography =
-            QString("font-family:'%1';font-weight:400;font-style:normal;").arg(family)
-            + ui::styles::font(chrome::titleText);
-    ui::readerStyle(headword, typography + "background:transparent;");
-    ui::readerStyle(query, typography + "border:none;padding:0;background:palette(window);");
+    const auto typography = ui::looks::font(chrome::titleText)
+                                    .typeface(ui::Face::Named, headwordFont.family())
+                                    .strong(false)
+                                    .slanted(false);
+    ui::setTreeLook(headword, ui::Look(typography).transparent());
+    ui::setTreeLook(query, ui::Look(typography).unedged().padded(0).filled(ui::Tone::Paper));
     const auto characters = this->word.toUcs4();
     const QFontMetrics nativeMetrics(headwordFont);
     // Keep the private fallback for scripts the host's editor font cannot draw.

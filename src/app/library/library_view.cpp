@@ -10,7 +10,7 @@
 #include "ui/dialogs/action_menu.h"
 #include "ui/dialogs/modals.h"
 #include "ui/style/fonts.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "app/reader/panels/word_list.h"
 #include "app/reader/panels/word_page.h"
 #include "library/arrangement.h"
@@ -89,9 +89,8 @@ ui::Button *actionButton(QWidget *parent, const QString &text, const char *name,
     auto *button = new ui::Button(text, parent);
     button->setObjectName(name);
     button->setProperty("reader_primary_action", primary);
-    ui::readerStyle(button,
-                    (primary ? ui::styles::primary() : ui::styles::outlined()) + "QPushButton{"
-                            + ui::styles::font(chrome::labelText) + "}");
+    ui::setLook(button,
+                (primary ? ui::looks::primary() : ui::looks::outlined()).size(chrome::labelText));
     button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     button->setFocusPolicy(Qt::StrongFocus);
     return button;
@@ -722,7 +721,7 @@ public:
         back->setAccessibleName(strings::get("library.back"));
         title = new kobalt::ui::InterfaceLabel(strings::get("library.folders"), this);
         title->setTextFormat(Qt::PlainText);
-        ui::readerStyle(title, ui::styles::brand(chrome::titleText) + "background:transparent;");
+        ui::setTreeLook(title, ui::looks::brand(chrome::titleText).transparent());
         heading = new ui::ListHeader(this);
         heading->setTrailingInset(chrome::cellWidth);
         viewport = new QWidget(this);
@@ -752,9 +751,8 @@ public:
                                                      content);
         description->setWordWrap(true);
         description->setTextFormat(Qt::PlainText);
-        ui::readerStyle(description,
-                        ui::styles::font(chrome::descriptionText)
-                                + "color:palette(placeholder-text);background:transparent;");
+        ui::setTreeLook(description,
+                        ui::looks::font(chrome::descriptionText).captionInk().transparent());
         hide();
     }
 
@@ -881,7 +879,7 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
 {
     setObjectName("library");
     setAttribute(Qt::WA_StyledBackground);
-    ui::readerStyle(this, ui::styles::reader());
+    ui::styleRoot(this);
     const auto cell = [this](ui::ControlIcon icon, const char *name, const QString &label) {
         auto *button = new ui::CellButton(icon, this);
         button->setObjectName(name);
@@ -901,9 +899,8 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
     query->setMaxLength(128);
     query->setPlaceholderText(strings::get("library.search_placeholder"));
     query->setInputMethodHints(Qt::ImhNoPredictiveText);
-    ui::readerStyle(query,
-                    "QLineEdit{border:none;padding:0;background:palette(window);"
-                            + ui::styles::font(chrome::queryText) + "}");
+    ui::setLook(query,
+                ui::looks::font(chrome::queryText).unedged().padded(0).filled(ui::Tone::Paper));
     query->hide();
     // Home first, then the views that list every book.
     const char *modeNames[] = { "libraryViewHome", "libraryViewList", "libraryViewGrid" };
@@ -1063,7 +1060,7 @@ QWidget *LibraryView::buildEmpty()
     message->setMargin(ui::px(8));
     message->setWordWrap(true);
     message->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    ui::readerStyle(message, ui::styles::brand(metrics::message, true) + "background:transparent;");
+    ui::setTreeLook(message, ui::looks::brand(metrics::message, true).transparent());
     column->addWidget(message);
     column->addSpacing(ui::px(24));
     const auto instructions = fixedBookFolder.isEmpty()
@@ -1073,9 +1070,7 @@ QWidget *LibraryView::buildEmpty()
     body->setObjectName("libraryEmptyBody");
     body->setWordWrap(true);
     body->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    ui::readerStyle(body,
-                    ui::styles::font(metrics::body)
-                            + "color:palette(placeholder-text);background:transparent;");
+    ui::setTreeLook(body, ui::looks::font(metrics::body).captionInk().transparent());
     column->addWidget(body);
     column->addSpacing(ui::px(40));
     const auto button = [this, page, column](const QString &text, const char *name, bool primary,

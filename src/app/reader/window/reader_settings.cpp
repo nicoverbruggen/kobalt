@@ -10,7 +10,7 @@
 #include "support/percentage_text.h"
 #include <QMoveEvent>
 #include <QResizeEvent>
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "support/strings.h"
 #include "support/percentage_text.h"
 #include "ui/style/fonts.h"
@@ -40,7 +40,6 @@ namespace metrics = kobalt::ui::metrics;
 using kobalt::platform::textRefresh;
 using kobalt::ui::buttonIcon;
 using kobalt::ui::ControlIcon;
-using kobalt::ui::readerStyle;
 
 namespace {
 // A user changed these reader settings. Each changed key is one
@@ -1507,13 +1506,13 @@ void Reader::applyStandaloneMode(bool enabled)
     });
 }
 
-void Reader::themeWidget(QWidget *widget, const QPalette &colors, bool builtInTheme)
+void Reader::themeWidget(QWidget *widget, const QPalette &colors)
 {
     // Native controls manage their own source colors and cached icons.
     for (auto *ancestor = widget; ancestor && ancestor != this; ancestor = ancestor->parentWidget())
         if (ancestor->property("reader_native_colors").toBool())
             return;
-    ui::applyReaderPalette(widget, colors, builtInTheme);
+    ui::applyReaderPalette(widget, colors);
     textRefresh(widget);
     if (auto *button = qobject_cast<QPushButton *>(widget))
         kobalt::ui::refreshButtonIcon(button);
@@ -1979,9 +1978,10 @@ void Reader::rebuildOverlay(bool reopenSettings)
     rebuildingOverlay = true;
     tearDownOverlay();
     ui::setInterfaceTextSize(appearance::interfaceTextSize(preferences));
-    // The window's font and sheet hold text sizes, which the new widgets inherit.
+    // The window's font and looks hold text sizes, which the new widgets inherit.
     setFont(ui::interfaceFont());
-    readerStyle(this, ui::styles::reader());
+    ui::styleRoot(this);
+    ui::restyleTree(this);
     page->setFont(ui::headerFooterFont());
     // The new sheet gives the window and the page its own colors back.
     QSet<QWidget *> before;
@@ -2011,7 +2011,7 @@ void Reader::rebuildOverlay(bool reopenSettings)
         }
     for (auto *widget : added) {
         if (themeReady)
-            themeWidget(widget, themePalette, builtInDarkTheme);
+            themeWidget(widget, themePalette);
         else
             textRefresh(widget);
     }
@@ -2207,7 +2207,7 @@ void Reader::applyInterfaceFonts()
         const bool weightChanged = previousUiWeight != ui::interfaceWeight();
         if (previousStrip != ui::headerFooterFont().family()
             || previousStripWeight != ui::headerFooterAddedWeight()) {
-            readerStyle(page, page->property("reader_style").toString());
+            ui::restyle(page);
             page->setFont(ui::headerFooterFont());
             page->refreshStrips();
             syncChromeControls();
@@ -2237,17 +2237,11 @@ void Reader::applyInterfaceFonts()
         busyNotice->repaint();
     }
     setFont(ui::interfaceFont());
-    for (auto *widget : findChildren<QWidget *>()) {
-        const auto style = widget->property("reader_style").toString();
-        if (!style.isEmpty())
-            readerStyle(widget, style);
-    }
+    ui::restyleTree(this);
     if (notice)
         showProgress(50);
-    const auto previousSheet = styleSheet();
-    readerStyle(this, ui::styles::reader());
     page->setFont(ui::headerFooterFont());
-    ui::refreshInterfaceText(this, styleSheet() != previousSheet);
+    ui::refreshInterfaceText(this);
     fitSettings();
     if (notice)
         busyNotice->setDelayedProgress(false, 0, 0);

@@ -2,7 +2,7 @@
 #include "image_viewer.h"
 #include "ui/controls/buttons.h"
 #include "ui/style/fonts.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "platform/api/display_refresh.h"
 #include "support/strings.h"
 #include "support/qt_compat.h"
@@ -327,7 +327,7 @@ ImageViewer::ImageViewer(QWidget *parent) : Panel(parent)
     auto *title = new ui::InterfaceLabel(strings::get("image.title"), header);
     title->setObjectName("imageTitle");
     title->setFont(ui::brandFont(chrome::titleText));
-    ui::readerStyle(title, ui::styles::brand(chrome::titleText) + "background:transparent;");
+    ui::setTreeLook(title, ui::looks::brand(chrome::titleText).transparent());
     title->setAlignment(Qt::AlignCenter);
     row->addSpacing(chrome::cellWidth);
     row->addWidget(title, 1);

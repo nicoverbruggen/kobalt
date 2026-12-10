@@ -7,7 +7,7 @@
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
 #include "ui/style/metrics.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 #include "support/strings.h"
 #include <QPainter>
@@ -60,7 +60,7 @@ WordLayoutButton::WordLayoutButton(QWidget *parent, const char *name)
     setObjectName(QLatin1String(name));
     setFocusPolicy(Qt::TabFocus);
     setRule(ui::Edges(Qt::LeftEdge) | Qt::BottomEdge);
-    ui::readerStyle(this, "QPushButton{min-height:0;}");
+    ui::setLook(this, ui::Look().minimumHeight(0));
     setMinimumHeight(0);
     setLargeWords(true);
 }
@@ -85,8 +85,8 @@ void confirmWordRemoval(QWidget *host, const SavedWord &word, std::function<void
     choice->setObjectName("removeWord");
     choice->setDimmed(true);
     choice->setGeometry(host->rect());
-    ui::readerStyle(choice->descriptionLabel(),
-                    ui::styles::font(chrome::descriptionText) + "color:palette(placeholder-text);");
+    ui::setTreeLook(choice->descriptionLabel(),
+                    ui::looks::font(chrome::descriptionText).captionInk());
     QPointer<ui::ChoiceModal> guard(choice);
     auto *focused = host->focusWidget();
     const QPointer<QWidget> returnFocus = focused && focused->hasFocus() ? focused : nullptr;
@@ -125,21 +125,19 @@ WordList::WordList(QWidget *parent, Scope scope) : ui::Panel(parent), scope(scop
         });
         title = new ui::InterfaceLabel(strings::get("words.title"), this);
         title->setTextFormat(Qt::PlainText);
-        ui::readerStyle(title, ui::styles::brand(chrome::titleText) + "background:transparent;");
+        ui::setTreeLook(title, ui::looks::brand(chrome::titleText).transparent());
         count = new ui::InterfaceLabel({}, this);
         count->setObjectName("myWordsCount");
         count->setTextFormat(Qt::PlainText);
         count->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        ui::readerStyle(count,
-                        ui::styles::font(chrome::countText)
-                                + "background:transparent;color:palette(placeholder-text);");
+        ui::setTreeLook(count, ui::looks::font(chrome::countText).transparent().captionInk());
         // The strip below the bar, as in the Library: the book filter on the
         // left and the sort on the right.
         sortButton = new ui::CellButton(ui::ControlIcon::Sort, this);
         sortButton->setObjectName("myWordsSort");
         sortButton->setAccessibleName(strings::get("marks.sort_title"));
         sortButton->setRule(ui::Edges(Qt::LeftEdge) | Qt::BottomEdge);
-        ui::readerStyle(sortButton, "QPushButton{min-height:0;}");
+        ui::setLook(sortButton, ui::Look().minimumHeight(0));
         sortButton->setMinimumHeight(0);
         connect(sortButton, &QPushButton::clicked, this, [this] { openSort(); });
         layoutButton = new WordLayoutButton(this, "myWordsLayout");
@@ -160,14 +158,12 @@ WordList::WordList(QWidget *parent, Scope scope) : ui::Panel(parent), scope(scop
     empty->setObjectName("wordListEmpty");
     empty->setTextFormat(Qt::PlainText);
     empty->setAlignment(Qt::AlignCenter);
-    ui::readerStyle(empty, ui::styles::font(chrome::labelText) + "background:transparent;");
+    ui::setTreeLook(empty, ui::looks::font(chrome::labelText).transparent());
     emptyHint = new ui::InterfaceLabel(strings::get("words.empty_hint"), this);
     emptyHint->setTextFormat(Qt::PlainText);
     emptyHint->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
     emptyHint->setWordWrap(true);
-    ui::readerStyle(emptyHint,
-                    ui::styles::font(chrome::descriptionText)
-                            + "color:palette(placeholder-text);background:transparent;");
+    ui::setTreeLook(emptyHint, ui::looks::font(chrome::descriptionText).captionInk().transparent());
     pager = new ui::PagerBar(this, scope == Scope::Book ? "words" : "myWords");
     pager->onTurn(this, [this](int direction) {
         cancelPendingSelection();

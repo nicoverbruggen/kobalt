@@ -3,6 +3,7 @@
 #include "ui/controls/icons.h"
 #include "ui/controls/options.h"
 #include "ui/controls/panels.h"
+#include "ui/style/look.h"
 #include "ui/style/metrics.h"
 #include <QWidget>
 #include <functional>
@@ -254,11 +255,11 @@ private:
     QPushButton *formattingWarning;
     QPushButton *memoryLimitWarning;
     QPushButton *search, *sync;
-    QString searchStyle, syncStyle;
+    ui::Look searchLook, syncLook;
     ui::ButtonPaintMode syncPaint = ui::ButtonPaintMode::Native;
     ui::ButtonPaintMode searchPaint = ui::ButtonPaintMode::Native;
-    QString sessionStyle, settingsStyle, bookmarksStyle, annotateStyle, formattingWarningStyle,
-            memoryLimitWarningStyle;
+    ui::Look sessionLook, settingsLook, bookmarksLook, annotateLook, formattingWarningLook,
+            memoryLimitWarningLook;
     ui::ButtonPaintMode annotatePaint = ui::ButtonPaintMode::Native;
     ui::ButtonPaintMode settingsPaint = ui::ButtonPaintMode::Native,
                         bookmarksPaint = ui::ButtonPaintMode::Native,

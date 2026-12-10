@@ -1,10 +1,10 @@
 #include "native_font_scale.h"
 #include "support/qt_compat.h"
+#include "ui/style/look.h"
 #include <QCoreApplication>
 #include <QEvent>
 #include <QHash>
 #include <QPointer>
-#include <QStyle>
 #include <QVariant>
 #include <QWidget>
 #include <utility>
@@ -18,14 +18,14 @@ bool kobaltWidget(QWidget *widget)
 {
     return widget->window()->findChild<QObject *>(QLatin1String(holdName),
                                                   Qt::FindDirectChildrenOnly)
-            || widget->property("reader_style").isValid();
+            || ui::styled(widget);
 }
 
 // Widgets restyled under the other scale are styled again once the scale
 // changes. Nickel keeps restyling its hidden Library while Kobalt is open;
 // Kobalt can restyle its panels while a Nickel dialog has the scale. Which
-// side a widget belongs to is decided only then, because a new Kobalt window
-// gets its hold after its first polish.
+// side a widget belongs to is decided only then, because a widget can move
+// into a Kobalt window after it was restyled.
 class Restyled final : public QObject
 {
 public:
@@ -49,10 +49,8 @@ public:
     {
         const auto changed = std::exchange(widgets, {});
         for (const auto &widget : changed)
-            if (widget && kobaltWidget(widget) == kobalt) {
-                widget->style()->unpolish(widget);
-                widget->style()->polish(widget);
-            }
+            if (widget && kobaltWidget(widget) == kobalt)
+                ui::repolish(widget);
     }
 
 private:
@@ -130,22 +128,41 @@ void release()
     }
 }
 
+// Holds while the window is visible. Before it shows, a window that a
+// coordinator named holds from then on, because the coordinator restyles it
+// in later turns before it shows. Any other window holds only while Qt can
+// polish it: for the rest of the turn that set it up, which builds it, and
+// from its polish, which comes before it shows, to the end of that turn. So a
+// root that is built but never shown leaves Nickel its scale.
 class WindowHold final : public QObject
 {
 public:
-    explicit WindowHold(QWidget *window) : QObject(window)
+    WindowHold(QWidget *window, bool untilHidden)
+        : QObject(window), window(window), untilHidden(untilHidden)
     {
         setObjectName(QLatin1String(holdName));
         window->installEventFilter(this);
-        set(true);
+        untilHidden ? set(true) : holdThisTurn();
     }
 
     ~WindowHold() override { set(false); }
 
+    void holdUntilHidden()
+    {
+        untilHidden = true;
+        set(true);
+    }
+
 protected:
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (object == parent() && (event->type() == QEvent::Show || event->type() == QEvent::Hide))
+        if (object != window)
+            return false;
+        // The window's polish event comes before its style and its children
+        // polish.
+        if (event->type() == QEvent::Polish && !untilHidden && !window->isVisible())
+            holdThisTurn();
+        else if (event->type() == QEvent::Show || event->type() == QEvent::Hide)
             set(event->type() == QEvent::Show);
         return false;
     }
@@ -159,8 +176,36 @@ private:
         held ? hold() : release();
     }
 
-    bool held = false;
+    void holdThisTurn()
+    {
+        set(true);
+        if (pending)
+            return;
+        pending = true;
+        qt::later(0, this, [this] {
+            pending = false;
+            if (!untilHidden && !window->isVisible())
+                set(false);
+        });
+    }
+
+    QWidget *window;
+    bool untilHidden, held = false, pending = false;
 };
+
+WindowHold *windowHold(QWidget *window)
+{
+    return static_cast<WindowHold *>(
+            window->findChild<QObject *>(QLatin1String(holdName), Qt::FindDirectChildrenOnly));
+}
+
+// Every Kobalt root holds the scale out while Qt can polish it, also where no
+// coordinator built it, such as the Library and its books.
+void holdRoot(QWidget *root)
+{
+    if (!windowHold(root))
+        new WindowHold(root, false);
+}
 
 const char *const dialogName = "kobaltNativeDialogScale";
 
@@ -190,10 +235,8 @@ public:
     {
         auto widgets = dialog->findChildren<QWidget *>();
         widgets.prepend(dialog);
-        for (auto *widget : widgets) {
-            widget->style()->unpolish(widget);
-            widget->style()->polish(widget);
-        }
+        for (auto *widget : widgets)
+            ui::repolish(widget);
     }
 
 protected:
@@ -222,9 +265,18 @@ NativeFontScaleScope::~NativeFontScaleScope()
 
 void ignoreNativeFontScale(QWidget *window)
 {
-    if (window)
-        new WindowHold(window);
+    if (!window)
+        return;
+    // The root's own hold, from styleRoot(), now lasts until the window hides.
+    if (auto *existing = windowHold(window))
+        existing->holdUntilHidden();
+    else
+        new WindowHold(window, true);
 }
+
+namespace {
+[[maybe_unused]] const bool rootsHeld = (ui::setStyleRootHook(holdRoot), true);
+} // namespace
 
 void allowNativeFontScale(QWidget *dialog, bool polishing)
 {

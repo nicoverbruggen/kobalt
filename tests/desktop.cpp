@@ -22569,6 +22569,60 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(opened.count(), 1);
     }
 
+    // The Text tab of the bottom bar draws its Aa in the reading font. A text
+    // size change builds the bar again; the new tab keeps that font.
+    void liveTextSizeKeepsTextTabFont()
+    {
+        if (largeTextVariant())
+            QSKIP("This check starts at 100% interface text.");
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        auto preferences = storage::readJson(fixture.paths.preferences());
+        // Not Jost: the reading font must differ from the interface fonts.
+        preferences["default_font_face"] = "NV Ancizar Serif";
+        preferences[appearance::inheritTextLayoutKey] = false;
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QCOMPARE(fixture.state().value("font_face").toString(), QString("NV Ancizar Serif"));
+        // The ink of the Aa, cropped so that the tab's width does not matter.
+        const auto textTab = [&] {
+            auto *tab = fixture.widget("navigationText");
+            if (!tab)
+                return QImage();
+            const auto image = tab->grab().toImage().convertToFormat(QImage::Format_Grayscale8);
+            QRect ink;
+            for (int y = 0; y < image.height() * 3 / 5; ++y)
+                for (int x = 0; x < image.width(); ++x)
+                    if (qGray(image.pixel(x, y)) < 128)
+                        ink |= QRect(x, y, 1, 1);
+            return image.copy(ink);
+        };
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("navigationText"));
+        const auto serif = textTab();
+        QVERIFY(!serif.isNull());
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(!fixture.visible("navigationText") && !fixture.state().value("busy").toBool());
+        // Two rebuilds bring the bar back to the same size, so the pixels compare.
+        QVERIFY(openTextSizeOption(fixture));
+        QPointer<QWidget> oldTab = fixture.widget("navigationText");
+        QVERIFY(chooseTextSize(fixture, 115));
+        QTRY_COMPARE(ui::textScale(), 1.15);
+        QVERIFY(!oldTab);
+        QTRY_VERIFY(fixture.visible("settingsThemingTextSize"));
+        QVERIFY(chooseTextSize(fixture, 100));
+        QTRY_COMPARE(ui::textScale(), 1.0);
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+        if (!fixture.visible("navigationText"))
+            QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("navigationText"));
+        QCOMPARE(textTab(), serif);
+    }
+
     // Slightly larger text on and off again while the rebuild waits. Nothing
     // is built again.
     void liveTextSizeDropped()

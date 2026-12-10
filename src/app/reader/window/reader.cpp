@@ -2596,6 +2596,8 @@ void Reader::startClock(const QDateTime &now)
 void Reader::configureNavigation()
 {
     navigation = std::make_unique<kobalt::reader::Navigation>(this, toolbarComposition);
+    // A new Text tab has no sample face yet, so the next sync sets it.
+    navigationFontFace.clear();
     navigation->setScrubber(pageScrubber);
     navigation->setStatusVisible(!hideNativeStatus());
     // Stats takes its padding and edges when it is built.

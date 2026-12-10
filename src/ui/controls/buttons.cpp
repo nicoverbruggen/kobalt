@@ -872,8 +872,10 @@ QFont CaptionDropdown::labelFont()
 void CaptionDropdown::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
+    // Scan progress and plain captions disable the button, but they are
+    // headings, not unavailable controls, so they keep the theme's ink.
     const auto paper = palette().color(QPalette::Window),
-               ink = palette().color(QPalette::WindowText);
+               ink = busy || plain ? themeColors(this).ink : palette().color(QPalette::WindowText);
     painter.fillRect(rect(), isDown() ? palette().color(QPalette::Midlight) : paper);
     const int inset = metrics::chrome::inset;
     const int left = busy && progressWidth ? inset + progressWidth + px(24) : inset;

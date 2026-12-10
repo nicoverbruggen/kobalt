@@ -9133,11 +9133,11 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(!progress->isVisible());
             // The caption's ink starts at the inset and spans its full width.
             const auto image = sort->grab().toImage().convertToFormat(QImage::Format_RGB32);
-            // The sort button is disabled while scanning, so the caption
-            // paints in the theme's disabled label color. Ink is any pixel
-            // nearer to that color than to the paper.
+            // The sort button is disabled while scanning, but the caption is
+            // a heading and keeps the theme's ink. Ink is any pixel nearer to
+            // that color than to the paper.
             const auto &colors = ui::themeColors(sort);
-            const int label = qGray(colors.disabledLabel.rgb());
+            const int label = qGray(colors.ink.rgb());
             const int edge = (label + qGray(colors.paper.rgb())) / 2;
             int first = -1, last = -1, darkest = 255;
             for (int x = 0; x < image.width(); ++x)
@@ -9151,7 +9151,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                     }
                 }
             QVERIFY2(std::abs(darkest - label) <= 8,
-                     "the scanning caption must use the disabled label color");
+                     "the scanning caption must use the theme's ink");
             QVERIFY2(first >= inset - ui::px(4) && first <= inset + ui::px(8),
                      "the caption must start at the inset, without progress squares");
             QVERIFY2(last - first + 1 >= full - ui::px(8), "the scan caption was elided");

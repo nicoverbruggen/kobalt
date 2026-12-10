@@ -273,60 +273,43 @@ QVector<Highlight> readRows(Connection &c, const QString &key, int kind,
     // into QStrings. Actual UTF-16 and JSON byte limits are checked below.
     QSqlQuery bounds(c.db);
     bounds.setForwardOnly(true);
-    check(bounds.prepare(
-                  "SELECT count(*) FROM entries WHERE book=? AND kind=? AND ("
-                  "length(CAST(id AS BLOB))>512 OR length(CAST(start AS BLOB))>16384 OR "
-                  "length(CAST(end AS BLOB))>16384 OR length(CAST(text AS BLOB))>? OR "
-                  "length(CAST(chapter AS BLOB))>2048 OR length(CAST(created AS BLOB))>128 OR "
-                  "length(CAST(color AS BLOB))>256 OR length(CAST(style AS BLOB))>256 OR "
-                  "length(CAST(note AS BLOB))>262144 OR length(CAST(chosen_start AS BLOB))>16384 OR "
-                  "length(CAST(chosen_end AS BLOB))>16384)"),
-          "invalid-database");
-    bounds.addBindValue(key);
-    bounds.addBindValue(kind);
+    QString status = QStringLiteral(
+            "SELECT max(CASE WHEN "
+            "length(CAST(id AS BLOB))>512 OR length(CAST(start AS BLOB))>16384 OR "
+            "length(CAST(end AS BLOB))>16384 OR length(CAST(text AS BLOB))>? OR "
+            "length(CAST(chapter AS BLOB))>2048 OR length(CAST(created AS BLOB))>128 OR "
+            "length(CAST(color AS BLOB))>256 OR length(CAST(style AS BLOB))>256 OR "
+            "length(CAST(note AS BLOB))>262144 OR length(CAST(chosen_start AS BLOB))>16384 OR "
+            "length(CAST(chosen_end AS BLOB))>16384 THEN 2 "
+            "WHEN (start_policy=0 AND chosen_start<>'') OR (end_policy=0 AND chosen_end<>'') ");
+    if (compact)
+        status += QStringLiteral(
+                "OR typeof(text)<>'text' OR typeof(chapter)<>'text' OR typeof(note)<>'text' OR "
+                "typeof(id)<>'text' OR typeof(start)<>'text' OR typeof(end)<>'text' OR "
+                "typeof(created)<>'text' OR typeof(color)<>'text' OR typeof(style)<>'text' OR "
+                "typeof(chosen_start)<>'text' OR typeof(chosen_end)<>'text' OR "
+                "typeof(bytes)<>'integer' OR bytes<=0 OR bytes>8388608 OR "
+                "typeof(ordinal)<>'integer' OR ordinal<0 OR "
+                "typeof(start_policy)<>'integer' OR typeof(end_policy)<>'integer' OR "
+                "length(CAST(text AS BLOB))=0 OR length(CAST(text AS BLOB))+"
+                "length(CAST(chapter AS BLOB))+length(CAST(note AS BLOB))+length(CAST(id AS BLOB))+"
+                "length(CAST(start AS BLOB))+length(CAST(end AS BLOB))+length(CAST(created AS BLOB))+"
+                "length(CAST(color AS BLOB))+length(CAST(style AS BLOB))+length(CAST(chosen_start AS BLOB))+"
+                "length(CAST(chosen_end AS BLOB))>bytes ");
+    if (kind == bookmarkKind)
+        status += QStringLiteral(
+                "OR end<>'' OR note<>'' OR chosen_start<>'' OR chosen_end<>'' OR "
+                "start_policy<>0 OR end_policy<>0 OR color<>'gray' OR style<>'shaded' ");
+    status += QStringLiteral("THEN 1 ELSE 0 END) FROM entries WHERE book=? AND kind=?");
+    check(bounds.prepare(status), "invalid-database");
     bounds.addBindValue(kind == highlightKind ? 4 * HighlightStore::maxTextUnits : 2048);
-    check(bounds.exec() && bounds.next() && bounds.value(0).toInt() == 0, "storage-limit");
-    bounds.finish();
-    if (compact) {
-        check(bounds.prepare(
-                      "SELECT count(*) FROM entries WHERE book=? AND kind=1 AND ("
-                      "typeof(text)<>'text' OR typeof(chapter)<>'text' OR typeof(note)<>'text' OR "
-                      "typeof(id)<>'text' OR typeof(start)<>'text' OR typeof(end)<>'text' OR "
-                      "typeof(created)<>'text' OR typeof(color)<>'text' OR typeof(style)<>'text' OR "
-                      "typeof(chosen_start)<>'text' OR typeof(chosen_end)<>'text' OR "
-                      "typeof(bytes)<>'integer' OR bytes<=0 OR bytes>8388608 OR "
-                      "typeof(ordinal)<>'integer' OR ordinal<0 OR "
-                      "typeof(start_policy)<>'integer' OR typeof(end_policy)<>'integer' OR "
-                      "length(CAST(text AS BLOB))=0 OR length(CAST(text AS BLOB))+"
-                      "length(CAST(chapter AS BLOB))+length(CAST(note AS BLOB))+length(CAST(id AS BLOB))+"
-                      "length(CAST(start AS BLOB))+length(CAST(end AS BLOB))+length(CAST(created AS BLOB))+"
-                      "length(CAST(color AS BLOB))+length(CAST(style AS BLOB))+length(CAST(chosen_start AS BLOB))+"
-                      "length(CAST(chosen_end AS BLOB))>bytes)"),
-              "invalid-database");
-        bounds.addBindValue(key);
-        check(bounds.exec() && bounds.next() && bounds.value(0).toInt() == 0, "invalid-database");
-        bounds.finish();
-    }
-    check(bounds.prepare(
-                  "SELECT count(*) FROM entries WHERE book=? AND kind=? AND ("
-                  "(start_policy=0 AND chosen_start<>'') OR (end_policy=0 AND chosen_end<>''))"),
-          "invalid-database");
     bounds.addBindValue(key);
     bounds.addBindValue(kind);
-    check(bounds.exec() && bounds.next() && bounds.value(0).toInt() == 0, "invalid-database");
+    check(bounds.exec() && bounds.next(), "storage-limit");
+    const int problem = bounds.value(0).toInt();
+    check(problem != 2, "storage-limit");
+    check(problem == 0, "invalid-database");
     bounds.finish();
-    if (kind == bookmarkKind) {
-        // Bookmark rows never carry highlight-only payloads. Do not let hidden
-        // fields accumulate outside the bookmark quota during normalization.
-        check(bounds.prepare(
-                      "SELECT count(*) FROM entries WHERE book=? AND kind=0 AND ("
-                      "end<>'' OR note<>'' OR chosen_start<>'' OR chosen_end<>'' OR "
-                      "start_policy<>0 OR end_policy<>0 OR color<>'gray' OR style<>'shaded')"),
-              "invalid-database");
-        bounds.addBindValue(key);
-        check(bounds.exec() && bounds.next() && bounds.value(0).toInt() == 0, "invalid-database");
-        bounds.finish();
-    }
     QSqlQuery q(c.db);
     q.setForwardOnly(true);
     const auto projection = compact

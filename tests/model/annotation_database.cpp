@@ -564,6 +564,9 @@ void tamperedQuota()
     sql(root.path(), "UPDATE entries SET text=zeroblob(9*1024*1024) WHERE kind=1");
     HighlightStore huge(root.path(), identity, fingerprint, "Book");
     require(!huge.load() && !huge.save(), "Oversized database payload bypassed load bounds");
+    QString error;
+    require(!huge.loadCompact(&error) && error == "storage-limit",
+            "A compact read must report the size limit before the invalid payload type");
     sql(root.path(), "UPDATE entries SET note='unaccounted highlight payload' WHERE kind=0");
     BookmarkStore marks(root.path(), identity, fingerprint, "Book");
     require(!marks.load() && !marks.save(), "Bookmark row accepted hidden highlight-only payload");

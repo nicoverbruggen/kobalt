@@ -620,9 +620,9 @@ int CaptionButton::heightForWidth(int width) const
     const auto noteFont = valueCaption ? interfaceFont(chrome::descriptionText) : captionFont();
     const auto descriptionFont =
             interfaceFont(information ? chrome::captionText : chrome::descriptionText);
-    const int titleHeight = note.isEmpty()
-            ? interfaceLineHeight(label)
-            : interfaceLineHeight(label) / 2 + px(40) + interfaceLineHeight(noteFont) / 2;
+    const int titleHeight = note.isEmpty() ? interfaceLineHeight(label)
+                                           : interfaceLineHeight(label) / 2 + chrome::noteLinePitch
+                    + interfaceLineHeight(noteFont) / 2;
     return qMax(int(chrome::listActionHeight),
                 titleHeight + px(40)
                         + wrappedInterfaceTextHeight(description, descriptionFont, available));
@@ -724,12 +724,13 @@ void CaptionButton::paintEvent(QPaintEvent *)
                                    width() - left - chrome::actionRight
                                            - (previewWidth ? previewWidth + px(20) : 0));
         // The label and its note are one block, centred on its letters. Their
-        // line boxes keep the same centre-to-centre distance as before.
+        // line boxes are noteLinePitch apart, centre to centre, which grows
+        // with the text.
         const QFont noteFont =
                 valueCaption ? interfaceFont(chrome::descriptionText) : captionFont();
         const int labelHeight = interfaceLineHeight(label),
                   noteHeight = interfaceLineHeight(noteFont);
-        const int pitch = px(40);
+        const int pitch = chrome::noteLinePitch;
         const int titleHeight =
                 note.isEmpty() ? labelHeight : labelHeight / 2 + pitch + noteHeight / 2;
         const bool information = descriptionStyle == DescriptionStyle::Information;

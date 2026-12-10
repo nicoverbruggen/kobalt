@@ -209,6 +209,9 @@ inline constexpr TextPx bottomTabText{ 25 };
 inline constexpr TextPx captionText{ 22 }, numberText{ 22 };
 // The small label above a caption dropdown's value.
 inline constexpr TextPx captionLabelText{ 17 };
+// The distance between the centres of a list row's label and its note line.
+// It grows with the text, so larger labels keep their gap to the note.
+inline constexpr TextPx noteLinePitch{ 40 };
 inline constexpr Px captionSpacing{ 2 };
 inline constexpr Px themingRowHeight{ 140 };
 inline constexpr Px listActionHeight{ list::twoLines }, menuActionHeight{ 128 },

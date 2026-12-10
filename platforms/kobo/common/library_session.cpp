@@ -51,10 +51,14 @@ public:
 
     ~NickelDatabase() { QSqlDatabase::removeDatabase(name); }
 
-    QSqlDatabase get() const { return QSqlDatabase::database(name, false); }
+    BookProtection protection(const QString &identity)
+    {
+        return bookProtection(QSqlDatabase::database(name, false), identity, schema);
+    }
 
 private:
     QString name;
+    BookProtectionSchema schema;
 };
 
 // Kobalt reads only books without DRM. Kobo's DRM shows only in Nickel's
@@ -62,7 +66,7 @@ private:
 bool protectedBook(const QString &path)
 {
     thread_local NickelDatabase database;
-    const auto protection = bookProtection(database.get(), contentId(path));
+    const auto protection = database.protection(contentId(path));
     return protection != BookProtection::None && protection != BookProtection::Unavailable;
 }
 

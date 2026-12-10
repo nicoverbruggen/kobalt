@@ -8,25 +8,45 @@
 namespace kobalt {
 enum class BookProtection { None, Kobo, Other, Unavailable };
 
-// Query presence and classification only. Key material stays in Nickel.
-inline BookProtection bookProtection(const QSqlDatabase &database, const QString &identity)
+// The scan thread keeps this with its read-only connection for one scan.
+class BookProtectionSchema
 {
-    if (!database.isValid() || !database.isOpen() || identity.isEmpty())
-        return BookProtection::Unavailable;
-    QSqlQuery schema(database);
-    if (!schema.exec("SELECT name FROM sqlite_master WHERE type='table' AND name IN "
-                     "('content_keys','tolino_contentItem','tolino_drmKeysKobo')"))
-        return BookProtection::Unavailable;
+public:
+    bool load(const QSqlDatabase &database)
+    {
+        if (known)
+            return true;
+        QSqlQuery query(database);
+        if (!query.exec("SELECT name FROM sqlite_master WHERE type='table' AND name IN "
+                        "('content_keys','tolino_contentItem','tolino_drmKeysKobo')"))
+            return false;
+        QStringList found;
+        while (query.next())
+            found.append(query.value(0).toString());
+        if (query.lastError().isValid())
+            return false;
+        tables = found;
+        known = true;
+        return true;
+    }
+
+    bool contains(const QString &table) const { return tables.contains(table); }
+
+private:
     QStringList tables;
-    while (schema.next())
-        tables.append(schema.value(0).toString());
-    if (schema.lastError().isValid())
+    bool known = false;
+};
+
+// Query presence and classification only. Key material stays in Nickel.
+inline BookProtection bookProtection(const QSqlDatabase &database, const QString &identity,
+                                     BookProtectionSchema &schema)
+{
+    if (!database.isValid() || !database.isOpen() || identity.isEmpty() || !schema.load(database))
         return BookProtection::Unavailable;
-    schema.finish();
     bool kobo = false;
     for (const auto &table :
          { QStringLiteral("content_keys"), QStringLiteral("tolino_drmKeysKobo") }) {
-        if (!tables.contains(table))
+        if (!schema.contains(table))
             continue;
         QSqlQuery query(database);
         if (!query.prepare("SELECT 1 FROM " + table + " WHERE "
@@ -39,7 +59,7 @@ inline BookProtection bookProtection(const QSqlDatabase &database, const QString
         if (query.lastError().isValid())
             return BookProtection::Unavailable;
     }
-    if (tables.contains("tolino_contentItem")) {
+    if (schema.contains("tolino_contentItem")) {
         QSqlQuery query(database);
         if (!query.prepare("SELECT contentProtectionType FROM tolino_contentItem WHERE uuid = ?"))
             return BookProtection::Unavailable;
@@ -59,5 +79,11 @@ inline BookProtection bookProtection(const QSqlDatabase &database, const QString
             return BookProtection::Unavailable;
     }
     return kobo ? BookProtection::Kobo : BookProtection::None;
+}
+
+inline BookProtection bookProtection(const QSqlDatabase &database, const QString &identity)
+{
+    BookProtectionSchema schema;
+    return bookProtection(database, identity, schema);
 }
 } // namespace kobalt

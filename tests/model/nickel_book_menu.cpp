@@ -210,6 +210,11 @@ int main(int argc, char **argv)
             "Nickel database");
     using Protection = kobalt::BookProtection;
     const auto metadata = [&] { return kobalt::bookProtection(database, identity); };
+    kobalt::BookProtectionSchema scan;
+    require(kobalt::bookProtection(QSqlDatabase{}, identity, scan) == Protection::Unavailable,
+            "An unavailable connection must not cache an empty schema");
+    require(kobalt::bookProtection(database, identity, scan) == Protection::None,
+            "The scanner must retry schema discovery on an available connection");
     require(metadata() == Protection::None, "sideload without protection records");
     query.prepare("INSERT INTO tolino_contentItem (uuid, contentProtectionType) VALUES (?, ?)");
     query.addBindValue(identity);
@@ -228,6 +233,8 @@ int main(int argc, char **argv)
         query.prepare("UPDATE tolino_contentItem SET contentProtectionType=?");
         query.addBindValue(sample.first);
         require(query.exec(), "change protection metadata");
+        require(kobalt::bookProtection(database, identity, scan) == sample.second,
+                "A scan must recheck the book even with a known schema");
         require(metadata() == sample.second,
                 "protection types distinguish encryption from watermarks");
         const auto route = kobalt::readerBookRoute(&fields);

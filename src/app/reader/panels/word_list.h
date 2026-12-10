@@ -33,8 +33,12 @@ public:
     bool useScreens = false;
     enum class Scope { Book, Library };
     WordList(QWidget *parent, Scope scope);
-    // `loading` shows the list's loading text until the words arrive.
-    void setWords(QVector<SavedWord> words, bool loading = false);
+    void showLoading();
+
+    void cancelPendingSelection() { ++selectionRequest; }
+
+    // With a source, words are list fields and full records are read one page at a time.
+    void setWords(QVector<SavedWord> words, SavedWords *source = nullptr);
     // Book scope: the zero-based page of each saved position, as the reader
     // resolved it. A position without a page has none in this layout.
     void setPages(QHash<QString, int> pages, QHash<QString, QString> labels = {});
@@ -54,8 +58,6 @@ public:
     // The definition line under each word uses the dictionary font setting.
     void setGlossFont(const QString &family);
 
-    const QVector<SavedWord> &words() const { return all; }
-
     std::function<void(const SavedWord &)> selected, removeRequested;
     std::function<void(const QString &)> sortRequested;
     std::function<void(bool)> layoutRequested;
@@ -68,7 +70,11 @@ protected:
 
 private:
     Scope scope;
-    QVector<SavedWord> all, items;
+    QVector<SavedWord> all, items, pageDetails;
+    QPointer<SavedWords> source;
+    QVector<QPair<QString, QString>> requestedKeys;
+    quint64 pageRequest = 0, selectionRequest = 0;
+    void readPage(int first, int count);
     QString order = QStringLiteral("newest"), book, excerptFamily, glossFamily;
     bool loading = false, largeWords = true;
     int page = 0;

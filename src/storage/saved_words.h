@@ -21,6 +21,7 @@ struct SavedWord
     // UTC milliseconds of the first and the latest lookup.
     qint64 created = 0, lookedUp = 0;
     int lookups = 1;
+    QString storedKey; // The stored key can be longer than the bounded display word.
     // Lookups of "Type" and "type" are the same saved word.
     static QString key(const QString &word);
     // The plain text of the definition's first lines, for a list row. Empty
@@ -37,17 +38,24 @@ public:
     explicit SavedWords(QString directory, QObject *parent = nullptr);
     ~SavedWords() override;
     using Loaded = std::function<void(bool ok, QVector<SavedWord> words)>;
+
     // A word already saved for this book counts one more lookup. It keeps its
     // first sentence and position and takes the latest definition, but an
     // empty definition never replaces a saved one.
     bool discardQueuedWrites() { return writer.discardQueued(); }
+
     void record(SavedWord word, std::function<void(bool)> finished = {});
     void remove(const QString &book, const QString &word, std::function<void(bool)> finished = {});
     // An opened book updates the path and title its saved words point to.
     void relocate(const QString &book, const QString &sourceKey, const QString &title,
                   const QString &author);
     // An empty book lists every book's words, newest lookup first.
-    void load(const QString &book, Loaded loaded);
+    enum class Fields { All, List };
+    void load(const QString &book, Loaded loaded, Fields fields = Fields::All);
+    // Fetches the full rows in the requested order. A deleted row leaves an empty slot.
+    void loadDetails(QVector<SavedWord> words, Loaded loaded);
+    void removeKey(const QString &book, const QString &key,
+                   std::function<void(bool)> finished = {});
     // Whether this book has the word. False when the read fails.
     void contains(const QString &book, const QString &word, std::function<void(bool)> answer);
     // After each successful change.

@@ -8817,7 +8817,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         largeWord->setFocus(Qt::TabFocusReason);
         QVERIFY(largeWord->hasFocus());
         QTest::keyClick(largeWord, Qt::Key_Space);
-        QVERIFY(view->findChild<QWidget *>("wordPage")->isVisible());
+        QTRY_VERIFY(view->findChild<QWidget *>("wordPage")->isVisible());
         auto *definition =
                 dynamic_cast<ui::PagedText *>(view->findChild<QWidget *>("wordPageDefinition"));
         QVERIFY(definition && definition->isVisible());
@@ -8853,7 +8853,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         layout->click();
         largeWord->setFocus(Qt::TabFocusReason);
         QTest::keyClick(largeWord, Qt::Key_Space);
-        QVERIFY(back->hasFocus());
+        QTRY_VERIFY(back->hasFocus());
         QTest::keyClick(back, Qt::Key_Tab);
         QTest::keyClick(remove, Qt::Key_Space);
         cancel = view->findChild<QPushButton *>("keepWord");
@@ -11437,6 +11437,128 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(cell(nextIndex) && cell(nextIndex)->isVisible());
         } while (index < expected.size());
         QCOMPARE(cell(0)->accessibleName(), expected[0]);
+
+        // Both taps run before the queued detail reads can deliver their callbacks.
+        // Moving to the next page must cancel opening the first page's word.
+        SavedWords store(fixture.paths.directory);
+        for (auto &word : words) {
+            word.book = "grid";
+            word.definition = "Definition of " + word.word;
+            store.record(word);
+        }
+        QVector<SavedWord> indexRows;
+        store.load(
+                {},
+                [&](bool ok, QVector<SavedWord> rows) {
+                    if (ok)
+                        indexRows = std::move(rows);
+                },
+                SavedWords::Fields::List);
+        QTRY_COMPARE(indexRows.size(), words.size());
+        list.setSortOrder("alphabetical");
+        list.setWords(indexRows, &store);
+        QStringList opened;
+        list.selected = [&](const SavedWord &word) { opened.append(word.definition); };
+        cell(0)->click();
+        next->click();
+        const int nextIndex = 2;
+        QVERIFY(cell(nextIndex) && cell(nextIndex)->isVisible());
+        const auto definition = "Definition of " + cell(nextIndex)->accessibleName();
+        cell(nextIndex)->click();
+        QTRY_COMPARE(opened, QStringList{ definition });
+
+        // Refresh the list before either the grid's tap or the compact rows' glosses return.
+        // The same word can move off the first page when updated lookup times arrive.
+        const auto drain = [&] {
+            bool done = false;
+            store.loadDetails({}, [&](bool ok, QVector<SavedWord>) { done = ok; });
+            QTRY_VERIFY(done);
+        };
+        auto reordered = indexRows;
+        for (int i = 0; i < reordered.size(); ++i)
+            reordered[i].lookedUp = i + 1;
+        for (bool grid : { true, false }) {
+            WordList library(&host, WordList::Scope::Library);
+            library.resize(ui::px(721), 4 * ui::metrics::chrome::actionHeight);
+            library.setLargeWords(grid);
+            library.setWords(indexRows, &store);
+            library.show();
+            const auto button = [&](const char *name) {
+                return library.findChild<QPushButton *>(name);
+            };
+            auto *first = button(grid ? "myLargeWord0" : "myWord0");
+            QVERIFY(first && first->isVisible());
+            const auto original = first->accessibleName();
+            library.selected = [&](const SavedWord &word) { opened.append(word.definition); };
+            opened.clear();
+            first->click();
+            library.setWords(reordered, &store);
+            QVERIFY(first->accessibleName() != original);
+            QTRY_COMPARE(opened, QStringList{ "Definition of " + original });
+
+            // Opening another control wins even when the queued read succeeds.
+            for (const auto &action : { qMakePair("myWordsSort", "myWordsSortPopup"),
+                                        qMakePair("wordsFilter", "myWordsFilterPopup"),
+                                        qMakePair("myWordRemove0", "removeWord") }) {
+                if (grid && QByteArray(action.first) == "myWordRemove0")
+                    continue;
+                library.removeRequested = [](const SavedWord &) { };
+                library.setWords(indexRows, &store);
+                opened.clear();
+                first->click();
+                auto *control = button(action.first);
+                QVERIFY(control && control->isVisible());
+                control->click();
+                drain();
+                QVERIFY(opened.isEmpty());
+                auto *popup = dynamic_cast<ui::ModalOverlay *>(
+                        library.findChild<QWidget *>(action.second));
+                QVERIFY(popup && popup->isVisible());
+                popup->dismissed();
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            }
+
+            // A word with the same key in a different book cannot satisfy the pending tap.
+            library.setWords(indexRows, &store);
+            first->click();
+            auto otherBooks = indexRows;
+            for (auto &row : otherBooks)
+                row.book = "another book";
+            library.setWords(otherBooks, &store);
+            drain();
+            QVERIFY(opened.isEmpty());
+
+            SavedWords otherStore(fixture.paths.directory);
+            library.setWords(indexRows, &store);
+            first->click();
+            library.setWords(indexRows, &otherStore);
+            drain();
+            QVERIFY(opened.isEmpty());
+        }
+
+        // The book's sort and all-words controls cover the list without hiding it.
+        BookmarkList marks(&host);
+        WordList bookWords(&marks, WordList::Scope::Book);
+        marks.setWordsView(&bookWords);
+        marks.setFeatures(true, true, true);
+        marks.setGeometry(host.rect());
+        marks.showWords();
+        bookWords.selected = [&](const SavedWord &word) { opened.append(word.definition); };
+        for (const auto *action : { "marksSort", "annotationMore" }) {
+            bookWords.setWords(indexRows, &store);
+            auto *first = bookWords.findChild<QPushButton *>("largeWord0");
+            QVERIFY(first && first->isVisible());
+            first->click();
+            marks.findChild<QPushButton *>(action)->click();
+            drain();
+            QVERIFY(opened.isEmpty());
+            if (QByteArray(action) == "marksSort") {
+                auto *popup = dynamic_cast<ui::ModalOverlay *>(
+                        marks.findChild<QWidget *>("marksSortPopup"));
+                QVERIFY(popup && popup->isVisible());
+                popup->dismissed();
+            }
+        }
     }
 
     // Rotating a bookmarked book keeps the Words tab and its saved word visible.

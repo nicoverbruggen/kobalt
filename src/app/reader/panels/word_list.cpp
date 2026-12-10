@@ -170,17 +170,32 @@ WordList::WordList(QWidget *parent, Scope scope) : ui::Panel(parent), scope(scop
                             + "color:palette(placeholder-text);background:transparent;");
     pager = new ui::PagerBar(this, scope == Scope::Book ? "words" : "myWords");
     pager->onTurn(this, [this](int direction) {
+        cancelPendingSelection();
         page = pager->turnTarget(direction);
         redraw();
     });
     hide();
 }
 
-void WordList::setWords(QVector<SavedWord> words, bool pending)
+void WordList::showLoading()
+{
+    if (all.isEmpty()) {
+        loading = true;
+        redraw();
+    }
+}
+
+void WordList::setWords(QVector<SavedWord> words, SavedWords *detailsSource)
 {
     const bool changedList = all.size() != words.size();
     all = std::move(words);
-    loading = pending;
+    loading = false;
+    if (source != detailsSource)
+        cancelPendingSelection();
+    source = detailsSource;
+    ++pageRequest;
+    requestedKeys.clear();
+    pageDetails.clear();
     // A filter for a book whose last word was removed falls back to every book.
     if (!book.isEmpty() && std::none_of(all.cbegin(), all.cend(), [this](const SavedWord &w) {
             return w.book == book;
@@ -217,6 +232,7 @@ void WordList::setSortOrder(const QString &value)
     const auto next = valid.contains(value) ? value : valid.first();
     if (order == next)
         return;
+    cancelPendingSelection();
     order = next;
     page = 0;
     filterItems();
@@ -236,6 +252,8 @@ void WordList::setLargeWords(bool enabled)
 {
     if (largeWords == enabled)
         return;
+    cancelPendingSelection();
+    requestedKeys.clear();
     largeWords = enabled;
     if (layoutButton)
         layoutButton->setLargeWords(enabled);
@@ -321,6 +339,7 @@ void WordList::resizeEvent(QResizeEvent *)
 
 void WordList::hideEvent(QHideEvent *event)
 {
+    cancelPendingSelection();
     closePopup();
     ui::Panel::hideEvent(event);
 }
@@ -379,6 +398,35 @@ void WordList::arrange()
                            height);
 }
 
+void WordList::readPage(int first, int count)
+{
+    if (!source)
+        return;
+    QVector<QPair<QString, QString>> keys;
+    for (int i = first; i < first + count; ++i)
+        keys.append(qMakePair(items[i].book, items[i].storedKey));
+    if (keys == requestedKeys)
+        return;
+    requestedKeys = std::move(keys);
+    pageDetails.clear();
+    const auto request = ++pageRequest;
+    // The grid displays headwords only. A tap there reads just the selected row.
+    if (!count || largeWords)
+        return;
+    QPointer<WordList> guard(this);
+    source->loadDetails(items.mid(first, count),
+                        [guard, request](bool ok, QVector<SavedWord> words) {
+                            if (!guard || request != guard->pageRequest)
+                                return;
+                            if (!ok) {
+                                guard->requestedKeys.clear();
+                                return;
+                            }
+                            guard->pageDetails = std::move(words);
+                            guard->redraw();
+                        });
+}
+
 void WordList::redraw()
 {
     if (scope == Scope::Library) {
@@ -399,6 +447,7 @@ void WordList::redraw()
     const int first = pageStarts.value(page, 0);
     const int end = pageStarts.value(page + 1, items.size());
     const int shown = end - first;
+    readPage(first, shown);
     empty->setText(strings::get(loading ? "words.loading" : "words.empty"));
     empty->setVisible(items.isEmpty());
     emptyHint->setVisible(items.isEmpty() && !loading);
@@ -437,6 +486,7 @@ void WordList::redraw()
             const int index = pageStarts.value(page, 0) + row;
             if (index >= items.size() || !removeRequested)
                 return;
+            cancelPendingSelection();
             const auto word = items[index];
             confirmWordRemoval(scope == Scope::Book && parentWidget() ? parentWidget() : this, word,
                                [this, word] {
@@ -486,8 +536,12 @@ void WordList::redraw()
         item->setDetailHighlight(QString(), QColor(), ui::px(44));
         item->setDetail(word.word);
         // A word saved without a dictionary entry says so in place of its definition.
-        const auto gloss = word.gloss();
-        item->setCaption(gloss.isEmpty() ? strings::get("words.no_entry") : gloss);
+        if (source && row >= pageDetails.size()) {
+            item->setCaption({});
+        } else {
+            const auto gloss = (source ? pageDetails[row] : word).gloss();
+            item->setCaption(gloss.isEmpty() ? strings::get("words.no_entry") : gloss);
+        }
         item->setAccessibleName(word.word);
         const auto label = scope == Scope::Book ? pageLabel(word.position) : QString();
         item->setAccessory(ui::ListRow::Caption{ label, numberWidth });
@@ -501,8 +555,34 @@ void WordList::redraw()
 void WordList::openWordAt(int offset)
 {
     const int index = pageStarts.value(page, 0) + offset;
-    if (index < items.size() && selected)
+    if (index >= items.size() || !selected)
+        return;
+    const auto request = ++selectionRequest;
+    if (!source) {
         selected(items[index]);
+    } else if (!largeWords && offset < pageDetails.size()) {
+        if (!pageDetails[offset].book.isEmpty())
+            selected(pageDetails[offset]);
+    } else {
+        // A refresh can reorder or repaginate the list while this exact-key read is queued.
+        const auto pageAtTap = pageRequest;
+        QPointer<WordList> guard(this);
+        source->loadDetails(
+                { items[index] }, [guard, request, pageAtTap](bool ok, QVector<SavedWord> rows) {
+                    if (!guard || !guard->isVisible() || request != guard->selectionRequest || !ok
+                        || rows.isEmpty() || rows.first().book.isEmpty() || !guard->selected)
+                        return;
+                    const auto &word = rows.first();
+                    if (guard->pageRequest != pageAtTap
+                        && std::none_of(guard->items.cbegin(), guard->items.cend(),
+                                        [&](const SavedWord &item) {
+                                            return item.book == word.book
+                                                    && item.storedKey == word.storedKey;
+                                        }))
+                        return;
+                    guard->selected(word);
+                });
+    }
 }
 
 void WordList::redrawLargeWords(int first, int count, int height)
@@ -548,6 +628,7 @@ void WordList::closePopup()
 
 void WordList::openSort()
 {
+    cancelPendingSelection();
     closePopup();
     popup = new ui::ModalOverlay(this);
     popup->setObjectName("myWordsSortPopup");
@@ -591,6 +672,7 @@ void WordList::openSort()
 // Every book with saved words, most recent lookup first, after All books.
 void WordList::openFilter()
 {
+    cancelPendingSelection();
     closePopup();
     QStringList keys{ QString() }, names{ strings::get("words.all_books") };
     QSet<QString> seen;

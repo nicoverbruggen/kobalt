@@ -115,6 +115,7 @@ BookmarkList::BookmarkList(QWidget *parent, KeyboardFactory factory)
     connect(moreButton, &QPushButton::clicked, this, [this] {
         closeSort();
         if (words) {
+            wordsView->cancelPendingSelection();
             if (allWordsRequested)
                 allWordsRequested();
         } else if (actionsRequested) {
@@ -144,7 +145,7 @@ BookmarkList::~BookmarkList()
     closePin();
 }
 
-void BookmarkList::setWordsView(QWidget *view)
+void BookmarkList::setWordsView(WordList *view)
 {
     wordsView = view;
     wordsTab = new ui::Button(strings::get("words.tab"), this);
@@ -626,6 +627,8 @@ void BookmarkList::openSort()
 {
     if (sortPopup)
         return;
+    if (words)
+        wordsView->cancelPendingSelection();
     sortPopup = new ui::ModalOverlay(this);
     sortPopup->setObjectName("marksSortPopup");
     sortPopup->setGeometry(rect());

@@ -1732,12 +1732,12 @@ void LibraryView::showWords()
         wordList->back = [this] { wordList->hide(); };
         wordList->selected = [this](const SavedWord &word) { openWord(word); };
         wordList->removeRequested = [this](const SavedWord &word) {
-            savedWords->remove(word.book, word.word);
+            savedWords->removeKey(word.book, word.storedKey);
         };
         wordPage = new WordPage(this);
         wordPage->back = [this] { wordPage->hide(); };
         wordPage->removeRequested = [this](const SavedWord &word) {
-            savedWords->remove(word.book, word.word);
+            savedWords->removeKey(word.book, word.storedKey);
             wordPage->hide();
         };
         wordPage->passageRequested = [this](const SavedWord &word) {
@@ -1764,16 +1764,19 @@ void LibraryView::showWords()
                        appearance::dictionaryTextAlignment(
                                preferences.value("dictionary_alignment").toString()));
     if (!wordList->isVisible())
-        wordList->setWords(wordList->words(), wordList->words().isEmpty());
+        wordList->showLoading();
     wordList->show();
     wordList->raise();
     if (wordPage->isVisible())
         wordPage->raise();
     QPointer<LibraryView> guard(this);
-    savedWords->load({}, [guard](bool ok, QVector<SavedWord> words) {
-        if (guard && ok && guard->wordList)
-            guard->wordList->setWords(std::move(words));
-    });
+    savedWords->load(
+            {},
+            [guard](bool ok, QVector<SavedWord> words) {
+                if (guard && ok && guard->wordList)
+                    guard->wordList->setWords(std::move(words), guard->savedWords.get());
+            },
+            SavedWords::Fields::List);
 }
 
 void LibraryView::openWord(const SavedWord &word)

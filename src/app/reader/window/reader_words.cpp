@@ -14,7 +14,7 @@ void Reader::buildWords()
     wordList->setSortOrder(preferences.value("marks_sort").toString("position"));
     wordList->selected = [this](const kobalt::SavedWord &word) { openWord(word); };
     wordList->removeRequested = [this](const kobalt::SavedWord &word) {
-        savedWords->remove(word.book, word.word);
+        savedWords->removeKey(word.book, word.storedKey);
     };
     bookmarkList->setWordsView(wordList);
     bookmarkList->wordsRequested = [this] {
@@ -28,7 +28,7 @@ void Reader::buildWords()
     allWords->back = [this] { allWords->hide(); };
     allWords->selected = [this](const kobalt::SavedWord &word) { openWord(word); };
     allWords->removeRequested = [this](const kobalt::SavedWord &word) {
-        savedWords->remove(word.book, word.word);
+        savedWords->removeKey(word.book, word.storedKey);
     };
     const auto changeWordsLayout = [this](bool enabled) {
         largeWords = enabled;
@@ -46,7 +46,7 @@ void Reader::buildWords()
     bookmarkList->addCoveringPanel(wordPage);
     wordPage->back = [this] { wordPage->hide(); };
     wordPage->removeRequested = [this](const kobalt::SavedWord &word) {
-        savedWords->remove(word.book, word.word);
+        savedWords->removeKey(word.book, word.storedKey);
         wordPage->hide();
     };
     wordPage->passageRequested = [this](const kobalt::SavedWord &word) {
@@ -162,7 +162,7 @@ void Reader::showWords()
     wordList->setExcerptFont(bookFace());
     wordList->setGlossFont(settingsDictionaryFontFace.isEmpty() ? bookFace()
                                                                 : settingsDictionaryFontFace);
-    wordList->setWords(wordList->words(), wordList->words().isEmpty());
+    wordList->showLoading();
     bookmarkList->showWords();
     reloadWords();
 }
@@ -175,7 +175,7 @@ void Reader::showAllWords()
     allWords->setExcerptFont(bookFace());
     allWords->setGlossFont(settingsDictionaryFontFace.isEmpty() ? bookFace()
                                                                 : settingsDictionaryFontFace);
-    allWords->setWords(allWords->words(), allWords->words().isEmpty());
+    allWords->showLoading();
     allWords->show();
     allWords->raise();
     reloadWords();
@@ -188,34 +188,41 @@ void Reader::reloadWords()
         return;
     QPointer<Reader> guard(this);
     if (bookmarkList.shown() && bookmarkList->wordsShown())
-        savedWords->load(wordsBook(), [guard](bool ok, QVector<kobalt::SavedWord> words) {
-            if (!guard || !ok || !guard->wordList)
-                return;
-            QStringList positions;
-            for (const auto &word : words)
-                positions.append(word.position);
-            guard->wordList->setWords(words);
-            // Pages follow the current layout, as bookmark pages do.
-            guard->session->bookmarkPageLabels(
-                    positions, [guard, positions](BookmarkLocations locations) {
-                        const auto &found = locations.bookPages;
-                        if (!guard || found.size() != positions.size())
-                            return;
-                        QHash<QString, int> pages;
-                        QHash<QString, QString> labels;
-                        for (int i = 0; i < positions.size(); ++i) {
-                            pages.insert(positions[i], found[i]);
-                            if (guard->publisherPagesEnabled())
-                                labels.insert(positions[i], locations.printedPages.value(i));
-                        }
-                        guard->wordList->setPages(std::move(pages), std::move(labels));
-                    });
-        });
+        savedWords->load(
+                wordsBook(),
+                [guard](bool ok, QVector<kobalt::SavedWord> words) {
+                    if (!guard || !ok || !guard->wordList)
+                        return;
+                    QStringList positions;
+                    for (const auto &word : words)
+                        positions.append(word.position);
+                    guard->wordList->setWords(std::move(words), guard->savedWords.get());
+                    // Pages follow the current layout, as bookmark pages do.
+                    guard->session->bookmarkPageLabels(
+                            positions, [guard, positions](BookmarkLocations locations) {
+                                const auto &found = locations.bookPages;
+                                if (!guard || found.size() != positions.size())
+                                    return;
+                                QHash<QString, int> pages;
+                                QHash<QString, QString> labels;
+                                for (int i = 0; i < positions.size(); ++i) {
+                                    pages.insert(positions[i], found[i]);
+                                    if (guard->publisherPagesEnabled())
+                                        labels.insert(positions[i],
+                                                      locations.printedPages.value(i));
+                                }
+                                guard->wordList->setPages(std::move(pages), std::move(labels));
+                            });
+                },
+                SavedWords::Fields::List);
     if (allWords && allWords->isVisible())
-        savedWords->load({}, [guard](bool ok, QVector<kobalt::SavedWord> words) {
-            if (guard && ok && guard->allWords)
-                guard->allWords->setWords(std::move(words));
-        });
+        savedWords->load(
+                {},
+                [guard](bool ok, QVector<kobalt::SavedWord> words) {
+                    if (guard && ok && guard->allWords)
+                        guard->allWords->setWords(std::move(words), guard->savedWords.get());
+                },
+                SavedWords::Fields::List);
 }
 
 void Reader::openWord(const kobalt::SavedWord &word)

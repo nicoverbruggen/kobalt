@@ -162,6 +162,47 @@ void recordsAndCounts()
             "Removal changed the wrong rows");
 }
 
+// Two long headwords can display the same bounded text. Page reads use their
+// stored keys and keep the result aligned even if an intervening removal wins.
+void listAndDetails()
+{
+    QTemporaryDir root;
+    SavedWords store(root.path());
+    const QString prefix(256, 'x');
+    const auto first = lookup("book", prefix + 'a', 1);
+    auto second = lookup("book", prefix + 'b', 2);
+    second.definition = "<p>A different entry</p>";
+    store.record(first);
+    store.record(second);
+    QVector<SavedWord> index;
+    bool done = false;
+    store.load(
+            {},
+            [&](bool ok, QVector<SavedWord> result) {
+                require(ok, "Cannot read word list");
+                index = std::move(result);
+                done = true;
+            },
+            SavedWords::Fields::List);
+    wait([&] { return done; });
+    require(index.size() == 2 && index[0].word == prefix && index[1].word == prefix
+                    && index[0].storedKey == prefix + 'b' && index[1].storedKey == prefix + 'a'
+                    && index[0].definition.isEmpty() && index[0].context.isEmpty()
+                    && index[0].position == second.position && index[0].title == second.title,
+            "List projection loaded heavy fields or lost the stored keys");
+    store.removeKey(index[1].book, index[1].storedKey);
+    done = false;
+    store.loadDetails({ index[1], index[0] }, [&](bool ok, QVector<SavedWord> page) {
+        require(ok && page.size() == 2 && page[0].book.isEmpty()
+                        && page[1].definition == second.definition
+                        && page[1].context == second.context
+                        && page[1].fingerprint == second.fingerprint,
+                "Page read returned the wrong word, lost detail, or shifted a missing row");
+        done = true;
+    });
+    wait([&] { return done; });
+}
+
 void survivesBookMoves()
 {
     QTemporaryDir root;
@@ -247,6 +288,7 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     recordsAndCounts();
+    listAndDetails();
     wordsWithoutEntries();
     survivesBookMoves();
     boundsAndText();

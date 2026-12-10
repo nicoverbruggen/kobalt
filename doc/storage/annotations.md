@@ -86,6 +86,7 @@ My Words stores dictionary lookups in the `saved_words` table.
 - A repeated lookup increments the count and updates the latest time. When it found an entry, it also updates `definition` and `dictionary`. A lookup without an entry never replaces a saved definition. The first sentence and position stay.
 - Each row keeps a snapshot of the book: reading identity, content fingerprint, source key, title and author. Opening the book updates the source key, title and author.
 - The sentence is at most 1,024 UTF-16 code units, the definition HTML at most 16 KiB, and other text at most 4,096 code units. Times are UTC milliseconds.
+- Lists read the word keys, sort fields and labels. List rows fetch definitions and context for the visible page. The large-word grid fetches the selected word when it opens.
 - There is no foreign key to annotations or the Library, so removing a book keeps its words.
 - Reads and writes run in order on the profile writer. Results come back through the owner's event queue, so a lookup never waits for storage.
 - The Android and desktop Library find a word's book by source key, then by title and content fingerprint. The fingerprint check reads only the archive directory. A local file must match the saved fingerprint. An Android document matches by key alone.

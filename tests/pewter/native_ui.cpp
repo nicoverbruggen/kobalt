@@ -103,11 +103,11 @@ static void checkBattery()
     check(-1, false, false);
     MTK mtk;
     iMX508 imx;
-    void *mtkTable[0xa0 / sizeof(void *)]{}, *imxTable[0xa0 / sizeof(void *)]{};
+    void *mtkTable[0xa0 / sizeof(void *) + 1]{}, *imxTable[0xa0 / sizeof(void *) + 1]{};
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     const int mtkSlot = 0x84, imxSlot = 0x90;
 #else
-    const int mtkSlot = 0x9c, imxSlot = 0x9c;
+    const int mtkSlot = 0x9c, imxSlot = 0xa0;
 #endif
     auto setLevel = [](void **table, int offset, const char *name) {
         table[offset / sizeof(void *)] = __real_dlsym(RTLD_DEFAULT, name);

@@ -71,7 +71,7 @@ NativeBatteryStatus nativeReaderBattery()
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     static constexpr int offsets[] = { 0x84, 0x90 }; // Firmware 4.38.23697 and 4.46.23836.
 #else
-    static constexpr int offsets[] = { 0x9c }; // Firmware 5.18.
+    static constexpr int offsets[] = { 0x9c, 0xa0 }; // Firmware 5.18/6.0 and 6.1.
 #endif
     for (const auto offset : offsets) {
         const auto level = reinterpret_cast<Level>(vtable[offset / sizeof(void *)]);

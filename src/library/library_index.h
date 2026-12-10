@@ -5,6 +5,8 @@
 #include <QStringList>
 #include <QVector>
 
+class QSqlQuery;
+
 namespace kobalt::library {
 // A folder the user added. Its key is what the host source understands: a
 // local path on the desktop, a granted document tree on Android.
@@ -48,6 +50,10 @@ struct Book
     Status status() const;
     QJsonObject json() const;
     static Book fromJson(const QJsonObject &value);
+    static Book fromDatabaseRow(const QSqlQuery &row);
+
+private:
+    void normalizeStoredFields(const QString &storedMark);
 };
 
 struct Settings

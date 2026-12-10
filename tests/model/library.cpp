@@ -588,6 +588,40 @@ int main(int argc, char **argv)
                 "A removed book with a leading FEFF returned");
     }
     {
+        const auto directory = root.filePath("stored-library-fields");
+        Index index;
+        require(index.loadDatabase(directory), "Could not open the Library row fixture");
+        require(kobalt::storage::profileTransaction(
+                        directory,
+                        [](QSqlDatabase &db) {
+                            QSqlQuery query(db);
+                            return query.exec(
+                                           "INSERT INTO library_folders VALUES('shelf','Shelf',0)")
+                                    && query.exec(
+                                            "INSERT INTO library_books VALUES('book','shelf','file','Title','Author',"
+                                            "'../unsafe','Series',-1,4500000000,123,456,789,2.5,120,1,'unread',0)");
+                        }),
+                "Could not seed the Library row fixture");
+        require(index.loadDatabase(directory) && index.books.size() == 1,
+                "Could not read the stored Library book");
+        const auto entry = index.books.value("book");
+        require(entry.folder == "shelf" && entry.name == "file" && entry.title == "Title"
+                        && entry.author == "Author" && entry.cover.isEmpty()
+                        && entry.series == "Series" && entry.seriesIndex == 0
+                        && entry.size == 4500000000LL && entry.modified == 123 && entry.added == 456
+                        && entry.opened == 789 && entry.metadata == 0 && entry.percent == 100
+                        && entry.finished && entry.mark == Book::Mark::Unread && !entry.hidden,
+                "Stored Library fields changed during decoding");
+        require(kobalt::storage::profileTransaction(directory,
+                                                    [](QSqlDatabase &db) {
+                                                        return QSqlQuery(db).exec(
+                                                                "DELETE FROM library_folders");
+                                                    })
+                        && !index.loadDatabase(directory)
+                        && index.books.value("book").folder == "shelf",
+                "A missing folder replaced the last usable catalogue");
+    }
+    {
         const auto directory = root.filePath("book-batch");
         Index legacy;
         auto first = book("a", "First", "", 11);

@@ -88,20 +88,27 @@ Book Book::fromJson(const QJsonObject &value)
     book.author = value.value("author").toString();
     book.cover = value.value("cover").toString();
     book.series = value.value("series").toString();
-    book.seriesIndex = qMax(0.0, value.value("series_index").toDouble());
+    book.seriesIndex = value.value("series_index").toDouble();
     book.metadata = value.value("metadata").toInt();
     book.size = qint64(value.value("size").toDouble());
     book.modified = qint64(value.value("modified").toDouble());
     book.added = qint64(value.value("added").toDouble());
     book.opened = qint64(value.value("opened").toDouble());
-    book.percent = qBound(0, value.value("percent").toInt(), 100);
+    book.percent = value.value("percent").toInt();
     book.finished = value.value("finished").toBool();
-    book.mark = named(value.value("mark").toString(), marks, Mark::None);
     book.hidden = value.value("hidden").toBool();
-    // A cover is a file name in the cover folder, never a path.
-    if (book.cover.contains('/') || book.cover.contains('\\') || book.cover.startsWith('.'))
-        book.cover.clear();
+    book.normalizeStoredFields(value.value("mark").toString());
     return book;
+}
+
+void Book::normalizeStoredFields(const QString &storedMark)
+{
+    mark = named(storedMark, marks, Mark::None);
+    percent = qBound(0, percent, 100);
+    seriesIndex = qMax(0.0, seriesIndex);
+    // A cover is a file name in the cover folder, never a path.
+    if (cover.contains('/') || cover.contains('\\') || cover.startsWith('.'))
+        cover.clear();
 }
 
 bool Index::load(const QString &path)

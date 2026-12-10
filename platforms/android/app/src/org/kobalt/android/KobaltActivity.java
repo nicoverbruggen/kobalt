@@ -12,6 +12,7 @@ import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
+import android.text.format.DateFormat;
 import android.view.WindowManager;
 import android.util.Log;
 import android.database.Cursor;
@@ -33,6 +34,7 @@ import java.io.InputStream;
 import java.security.MessageDigest;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -42,6 +44,10 @@ import java.util.function.Function;
 
 public class KobaltActivity extends QtActivity {
     private final ApkUpdate updates = new ApkUpdate(this);
+
+    public String clockText() {
+        return DateFormat.getTimeFormat(this).format(new Date());
+    }
 
     public boolean updateWifiConnected() {
         android.net.ConnectivityManager manager = getSystemService(android.net.ConnectivityManager.class);

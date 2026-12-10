@@ -14,6 +14,7 @@ Reading time pauses when Android puts the app to sleep or it becomes inactive. I
 
 - The Android launcher icon is an outlined open book with Kobalt's serif K and a bookmark. The artwork fills more of the icon while leaving space for the launcher’s adaptive mask.
 
+- The reader clock follows the 12-hour or 24-hour format selected in Android settings.
 - Android follows the device’s rotation setting on the start screen, in the library and on the reading page. Its Layout menu omits Kobo’s manual rotation controls.
 - Android shows system bars on the start screen and in the library, and hides them while reading.
   - The Library, the surrounding app surface and system-bar icons use the saved light or dark theme, including after returning from a book.

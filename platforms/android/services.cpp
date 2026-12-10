@@ -14,7 +14,6 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QPointer>
-#include <QTime>
 #include <QJniObject>
 #include <QJsonDocument>
 
@@ -88,7 +87,10 @@ ReaderHostServices readerHostServices()
                 && (url.scheme() == "http" || url.scheme() == "https")
                 && QDesktopServices::openUrl(url);
     };
-    result.clock = [] { return QTime::currentTime().toString("HH:mm"); };
+    result.clock = [] {
+        const QJniObject context = QNativeInterface::QAndroidApplication::context();
+        return context.callMethod<QString>("clockText");
+    };
     result.battery = [] {
         const auto value = battery();
         return BatteryStatus{ value.percent, value.charging };

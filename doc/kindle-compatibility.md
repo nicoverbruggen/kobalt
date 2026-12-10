@@ -24,7 +24,7 @@ On Scribe models, use finger touch to read and navigate. Kobalt does not support
 
 ## Implementation notes
 
-- **Model and runtime.** In `platforms/kindle/launcher/check-model.sh`, each supported model code maps to a runtime and display profile. Paperwhite 2 uses characters 3 and 4 of its legacy serial number. Both Paperwhite 2 and 3 use `kindle-softfp`, with profiles `wario212` and `wario300` respectively.
+- The model code selects the display profile. Paperwhite 2 uses characters 3 and 4 of its legacy serial number. The launcher selects the runtime separately by checking which ARM loader the firmware uses for the stock `lipc-get-prop` command.
 - **Display.** In `platforms/kindle/qpa/framebuffer.cpp`, `Display::open` uses the profile to select the refresh driver and pixel density. Wario, Rex and Zelda all report `mxc_epdc_fb`, but each requires a different update structure. The layouts and size checks are in `platforms/kindle/qpa/framebuffer.h`.
 - **Touch.** In `platforms/kindle/qpa/touch_probe.h`, the probe scans input devices for advertised multitouch X and Y axes with usable ranges. It checks slot information only when the device advertises `ABS_MT_SLOT`. Some packet-based drivers answer slot queries even though they do not use slots.
 

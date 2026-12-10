@@ -92,6 +92,10 @@ EOF
 chmod +x "$TEST_DIR/tools/status" "$TEST_DIR/tools/start" "$TEST_DIR/tools/stop" "$TEST_DIR/tools/usleep" "$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt"
 cat >"$TEST_DIR/tools/lipc-get-prop" <<'EOF'
 #!/bin/sh
+if [ "${KINDLE_TEST_TRACE:-}" = 1 ]; then
+    cat "$KINDLE_TEST_ROOT/stock-trace"
+    exit 0
+fi
 case "$4" in
     load) echo "${KINDLE_TEST_MODULES-screensaver langpicker blankwindow}" ;;
     accelerometer) cat "$KINDLE_TEST_ROOT/grip" ;;
@@ -139,20 +143,21 @@ mkdir "$TEST_DIR/app/launcher"
 cp "$SUPERVISOR" "$(dirname "$SUPERVISOR")/check-model.sh" "$TEST_DIR/app/launcher/"
 printf '#!/bin/sh\nexit 0\n' >"$TEST_DIR/app/launcher/check-storage.sh"
 printf 'G000WL1234567890\n' >"$TEST_DIR/usid"
-sed -e "s|/proc/usid|$TEST_DIR/usid|" \
-    -e "s|/lib/ld-linux.so.3|$TEST_DIR/tools/soft-loader|g" \
-    -e "s|/lib/ld-linux-armhf.so.3|$TEST_DIR/tools/arm-loader|g" \
-    -e "s|/var/local/system/userpasswdenabled|$TEST_DIR/passcode|" \
-    -e "s|/var/tmp/kobalt-kindle-prototype|$TEST_DIR/run|" \
+sed -e 's|/proc/usid|"$KINDLE_TEST_ROOT/usid"|' \
+    -e 's|LD_TRACE_LOADED_OBJECTS=1 /usr/bin/lipc-get-prop|KINDLE_TEST_TRACE=1 "$KINDLE_TEST_ROOT/tools/lipc-get-prop"|' \
+    -e '/-x "\$loader"/s|"$loader"|"$KINDLE_TEST_ROOT/tools/${loader##*/}"|' \
+    -e '/--list/s|"$loader"|"$KINDLE_TEST_ROOT/tools/${loader##*/}"|' \
+    -e 's|/var/local/system/userpasswdenabled|"$KINDLE_TEST_ROOT/passcode"|' \
+    -e 's|/var/tmp/kobalt-kindle-prototype|"$KINDLE_TEST_ROOT/run"|' \
     "$(dirname "$SUPERVISOR")/launch.sh" >"$TEST_DIR/app/launcher/launch.sh"
 cat >"$TEST_DIR/tools/uname" <<'EOF'
 #!/bin/sh
 echo Linux
 EOF
-cat >"$TEST_DIR/tools/arm-loader" <<'EOF'
+cat >"$TEST_DIR/tools/ld-linux-armhf.so.3" <<'EOF'
 #!/bin/sh
 test "$1" = --list && test "$2" = "$KINDLE_TEST_ROOT/app/runtime/kindle-armhf/bin/kobalt" || exit 99
-echo loader >>"$KINDLE_TEST_ROOT/actions"
+echo "${0##*/}" >>"$KINDLE_TEST_ROOT/actions"
 exit "${KINDLE_TEST_LOADER_EXIT:-0}"
 EOF
 cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt-device-info" <<'EOF'
@@ -162,8 +167,9 @@ echo probe >>"$KINDLE_TEST_ROOT/actions"
 exit 1
 EOF
 printf '#!/bin/sh\nexit 0\n' >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt-power-bridge"
-chmod +x "$TEST_DIR/tools/uname" "$TEST_DIR/tools/arm-loader" \
+chmod +x "$TEST_DIR/tools/uname" "$TEST_DIR/tools/ld-linux-armhf.so.3" \
     "$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt-device-info" "$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt-power-bridge"
+printf '\t/lib/ld-linux-armhf.so.3 (0x1234)\n' >"$TEST_DIR/stock-trace"
 for loader_exit in 1 0; do
     : >"$TEST_DIR/actions"
     if KINDLE_TEST_LOADER_EXIT=$loader_exit sh "$TEST_DIR/app/launcher/launch.sh"; then
@@ -172,22 +178,37 @@ for loader_exit in 1 0; do
     fi
     [ ! -e "$TEST_DIR/run" ]
     if [ "$loader_exit" = 1 ]; then
-        [ "$(cat "$TEST_DIR/actions")" = loader ]
+        [ "$(cat "$TEST_DIR/actions")" = ld-linux-armhf.so.3 ]
     else
-        [ "$(cat "$TEST_DIR/actions")" = "$(printf 'loader\nprobe')" ]
+        [ "$(cat "$TEST_DIR/actions")" = "$(printf 'ld-linux-armhf.so.3\nprobe')" ]
     fi
 done
 
-# Even when both loaders exist, a PW3 must select only the soft-float tree.
+# The same Oasis 3 uses either ABI. Both loaders are installed in this fixture.
 cp -R "$TEST_DIR/app/runtime/kindle-armhf" "$TEST_DIR/app/runtime/kindle-softfp"
-sed 's/kindle-armhf/kindle-softfp/g' "$TEST_DIR/tools/arm-loader" >"$TEST_DIR/tools/soft-loader"
+sed 's/kindle-armhf/kindle-softfp/g' "$TEST_DIR/tools/ld-linux-armhf.so.3" >"$TEST_DIR/tools/ld-linux.so.3"
+chmod +x "$TEST_DIR/tools/ld-linux.so.3"
+for native_loader in ld-linux.so.3 ld-linux-armhf.so.3; do
+    printf '\tlibc.so.6 => /lib/libc.so.6 (0x1000)\n\t/lib/%s (0x2000)\n' "$native_loader" >"$TEST_DIR/stock-trace"
+    : >"$TEST_DIR/actions"
+    if sh "$TEST_DIR/app/launcher/launch.sh"; then exit 1; fi
+    test "$(cat "$TEST_DIR/actions")" = "$(printf '%s\nprobe' "$native_loader")"
+done
+
+# An unknown loader cannot select a runtime, even if both are installed.
+echo '/lib/unknown-loader (0x2000)' >"$TEST_DIR/stock-trace"
+: >"$TEST_DIR/actions"
+if sh "$TEST_DIR/app/launcher/launch.sh"; then exit 1; fi
+test ! -s "$TEST_DIR/actions"
+
+# A soft-float PW3 keeps its Wario profile.
+printf '\t/lib/ld-linux.so.3 => /lib/ld-linux.so.3 (0x1234)\n' >"$TEST_DIR/stock-trace"
 sed 's/zelda300/wario300/g' "$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt-device-info" >"$TEST_DIR/app/runtime/kindle-softfp/bin/kobalt-device-info"
-chmod +x "$TEST_DIR/tools/soft-loader"
 printf 'G000G11234567890\n' >"$TEST_DIR/usid"
 : >"$TEST_DIR/actions"
 if sh "$TEST_DIR/app/launcher/launch.sh"; then exit 1; fi
-test "$(cat "$TEST_DIR/actions")" = "$(printf 'loader\nprobe')"
-chmod -x "$TEST_DIR/tools/soft-loader"
+test "$(cat "$TEST_DIR/actions")" = "$(printf 'ld-linux.so.3\nprobe')"
+chmod -x "$TEST_DIR/tools/ld-linux.so.3"
 : >"$TEST_DIR/actions"
 if sh "$TEST_DIR/app/launcher/launch.sh"; then exit 1; fi
 test ! -s "$TEST_DIR/actions"
@@ -402,7 +423,7 @@ wait "$supervisor_pid" || result=$?
 [ "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nsaved\nstart')" ]
 # Indexing runs while Home is still active and USB storage is guarded.
 mkdir "$TEST_DIR/dictionaries" "$TEST_DIR/run"
-sed "s|/mnt/us/documents/dictionaries|$TEST_DIR/dictionaries|g" "$SUPERVISOR" >"$TEST_DIR/run/supervisor.sh"
+sed 's|/mnt/us/documents/dictionaries|"$KINDLE_TEST_ROOT/dictionaries"|g' "$SUPERVISOR" >"$TEST_DIR/run/supervisor.sh"
 cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt" <<'EOF'
 #!/bin/sh
 [ "$1" = --index-kindle-dictionaries ] || exit 1
@@ -423,7 +444,7 @@ case "$(ps -o stat= -p "$KINDLE_TEST_VOLUME_PID")" in *T*) exit 1 ;; esac
 # exit cancels a still-running importer before the volume daemon resumes.
 for outcome in finish cancel; do
     mkdir "$TEST_DIR/run"
-    sed "s|/mnt/us/documents/dictionaries|$TEST_DIR/dictionaries|g" "$SUPERVISOR" >"$TEST_DIR/run/supervisor.sh"
+    sed 's|/mnt/us/documents/dictionaries|"$KINDLE_TEST_ROOT/dictionaries"|g' "$SUPERVISOR" >"$TEST_DIR/run/supervisor.sh"
     cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt" <<'EOF'
 #!/bin/sh
 if [ "$1" = --index-kindle-dictionaries ]; then
@@ -450,7 +471,7 @@ EOF
 done
 # Use the grip reported after the user turns the Oasis during indexing.
 mkdir "$TEST_DIR/run"
-sed "s|/mnt/us/documents/dictionaries|$TEST_DIR/dictionaries|g" "$SUPERVISOR" >"$TEST_DIR/run/supervisor.sh"
+sed 's|/mnt/us/documents/dictionaries|"$KINDLE_TEST_ROOT/dictionaries"|g' "$SUPERVISOR" >"$TEST_DIR/run/supervisor.sh"
 echo 15 >"$TEST_DIR/grip"
 cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt" <<'EOF'
 #!/bin/sh
@@ -464,7 +485,7 @@ KOBALT_KINDLE_DISPLAY_PROFILE=zelda300 sh "$TEST_DIR/run/supervisor.sh" "$TEST_D
 test ! -e "$TEST_DIR/run"
 # Refuse to stop a framework that entered a transition during the import.
 mkdir "$TEST_DIR/run"
-sed "s|/mnt/us/documents/dictionaries|$TEST_DIR/dictionaries|g" "$SUPERVISOR" >"$TEST_DIR/run/supervisor.sh"
+sed 's|/mnt/us/documents/dictionaries|"$KINDLE_TEST_ROOT/dictionaries"|g' "$SUPERVISOR" >"$TEST_DIR/run/supervisor.sh"
 cat >"$TEST_DIR/tools/status" <<'EOF'
 #!/bin/sh
 case "$1" in

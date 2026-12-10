@@ -6,16 +6,19 @@ APP_DIR=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 # Reject other ABIs before the supervisor stops any stock service.
 serial=''
 IFS= read -r serial < /proc/usid || [ -n "$serial" ]
-if KOBALT_KINDLE_DISPLAY_PROFILE=$(sh "$APP_DIR/launcher/check-model.sh" "$serial" kindle-armhf 2>/dev/null); then
-    runtime="$APP_DIR/runtime/kindle-armhf"
-    loader=/lib/ld-linux-armhf.so.3
-else
-    KOBALT_KINDLE_DISPLAY_PROFILE=$(sh "$APP_DIR/launcher/check-model.sh" "$serial" kindle-softfp) || exit 1
-    runtime="$APP_DIR/runtime/kindle-softfp"
-    loader=/lib/ld-linux.so.3
-fi
+KOBALT_KINDLE_DISPLAY_PROFILE=$(sh "$APP_DIR/launcher/check-model.sh" "$serial") || exit 1
 export KOBALT_KINDLE_DISPLAY_PROFILE
 unset serial
+
+# Trace a stock dynamically linked program. Both loader paths can exist on one Kindle.
+loader=$(LD_TRACE_LOADED_OBJECTS=1 /usr/bin/lipc-get-prop | awk '
+    $1 == "/lib/ld-linux-armhf.so.3" || $1 == "/lib/ld-linux.so.3" { print $1 }
+')
+case "$loader" in
+    /lib/ld-linux-armhf.so.3) runtime="$APP_DIR/runtime/kindle-armhf" ;;
+    /lib/ld-linux.so.3) runtime="$APP_DIR/runtime/kindle-softfp" ;;
+    *) echo 'Cannot identify the native Kindle ARM loader.' >&2; exit 1 ;;
+esac
 if [ "$(uname -s)" != Linux ] || [ ! -x "$loader" ]; then
     echo "Kobalt requires Kindle Linux with $loader." >&2
     exit 1

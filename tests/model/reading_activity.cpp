@@ -330,7 +330,7 @@ void storeReadsProfile()
     ActivityRecordStore store(directory);
     bool done = false, ok = false;
     ActivityRecords records;
-    store.load("open-2", weekStart, {}, [&](bool success, ActivityRecords result) {
+    store.load("open-2", today, {}, [&](bool success, ActivityRecords result) {
         ok = success;
         records = std::move(result);
         done = true;
@@ -370,7 +370,7 @@ ActivityRecords load(ActivityRecordStore &store,
     bool done = false, ok = false;
     ActivityRecords records;
     store.load(
-            {}, weekStart, {},
+            {}, today, {},
             [&](bool success, ActivityRecords result) {
                 ok = success;
                 records = std::move(result);
@@ -534,7 +534,7 @@ void deleteEdgeCases()
     });
     // A load posted between edits must not replace them.
     bool loaded = false;
-    store.load({}, weekStart, {}, [&](bool, ActivityRecords) { loaded = true; });
+    store.load({}, today, {}, [&](bool, ActivityRecords) { loaded = true; });
     store.remove("x", "op-keep", [&](bool ok) {
         removedOk = removedOk && ok;
         ++removals;
@@ -587,7 +587,7 @@ void upgradeAndSleep()
     history.stop(15 * minute, "after");
     require(history.save(), "Could not save reading after midnight");
     ActivityRecords records;
-    require(ActivityRecordStore::read(directory, {}, weekStart, &records),
+    require(ActivityRecordStore::read(directory, {}, second, &records),
             "Cannot load both openings");
     const auto summary = activity::summarize(records, second);
     require(summary.days.value(first) == 40 * minute && summary.days.value(second) == 5 * minute,
@@ -599,17 +599,14 @@ void upgradeAndSleep()
     require(days.value(first) == 10 * minute && days.value(second) == 5 * minute
                     && summary.months.first().milliseconds == 5 * minute,
             "The book's time went to the wrong date or month");
-    require(ActivityRecordStore::read(directory, history.openingId(), weekStart, &records),
+    require(ActivityRecordStore::read(directory, history.openingId(), second, &records),
             "Could not load the open book's history");
     require(activity::summarize(records, second, days).days == summary.days,
             "The open book's time was counted twice");
     ActivityRecords captionRecords;
-    require(ActivityRecordStore::read(directory, history.openingId(), weekStart, &captionRecords,
-                                      ActivityRecordStore::Scope::Caption),
+    require(ActivityRecordStore::read(directory, history.openingId(), second, &captionRecords,
+                                      ActivityRecordStore::Scope::Caption, days),
             "Cannot load the Stats caption");
-    require(captionRecords.sessions.size() == 2 && captionRecords.sessions[0].book.isEmpty()
-                    && captionRecords.sessions[1].title.isEmpty(),
-            "The Stats caption loaded full book details");
     const auto caption = activity::summarizeCaption(captionRecords, second, days);
     require(caption.todayMilliseconds == summary.todayMilliseconds
                     && caption.current.days == summary.current.days
@@ -618,10 +615,58 @@ void upgradeAndSleep()
             "The Stats caption disagrees with Activity across the upgrade date");
     require(ActivityRecordStore::remove(directory, book, QString()),
             "Could not delete the new book");
-    require(ActivityRecordStore::read(directory, {}, weekStart, &records) && records.days.isEmpty()
+    require(ActivityRecordStore::read(directory, {}, second, &records) && records.days.isEmpty()
                     && records.sessions.size() == 1
                     && activity::summarize(records, second).totalMilliseconds == 30 * minute,
             "Deletion changed the other book or left part of the deleted book");
+}
+
+// A streak can cross several lookup windows, including an unsaved day. Compare
+// with full Activity for an interval whose start and hour records are outside
+// the dates needed for the caption.
+void captionAcrossWeeks()
+{
+    QTemporaryDir root;
+    const auto directory = root.path();
+    for (int ago = 1; ago <= 17; ++ago) {
+        if (ago == 8 || ago == 16)
+            continue;
+        sql(directory, "INSERT INTO profile_state VALUES(?,1,0,?)",
+            { "reading-day:" + today.addDays(-ago).toString(Qt::ISODate) + ":saved",
+              QStringLiteral("{\"milliseconds\":60000,\"book\":\"saved\"}") });
+    }
+    const auto start = at(today.addDays(-15), 12);
+    const auto end = at(today.addDays(-8), 12);
+    sql(directory,
+        "INSERT INTO reading_sessions VALUES('old','b','b','','','','',?,?,?,'','','completed')",
+        { start, end, end - start });
+    const auto recent = at(today, 9);
+    sql(directory,
+        "INSERT INTO reading_sessions VALUES('recent','b','b','','','','',?,?,?,'','','completed')",
+        { recent, recent + 5 * minute, 5 * minute });
+    const QString hours = "reading-hours:recent:";
+    sql(directory, "INSERT INTO profile_state VALUES(?,1,0,'{}')",
+        { hours + today.addDays(-41).toString(Qt::ISODate) });
+    const auto validHour = hours + today.addDays(-40).toString(Qt::ISODate);
+    sql(directory, "INSERT INTO profile_state VALUES(?,1,0,'{\"9\":300000}')", { validHour });
+    const auto checkCaption = [&](qint64 expected, int streak) {
+        const QMap<QDate, qint64> unsaved{ { today, minute / 2 }, { today.addDays(-16), minute } };
+        ActivityRecords full, subset;
+        require(ActivityRecordStore::read(directory, {}, today, &full)
+                        && ActivityRecordStore::read(directory, {}, today, &subset,
+                                                     ActivityRecordStore::Scope::Caption, unsaved),
+                "Cannot read multi-week history");
+        const auto all = activity::summarize(full, today, unsaved);
+        const auto caption = activity::summarizeCaption(subset, today, unsaved);
+        require(caption.todayMilliseconds == expected && caption.current.days == streak
+                        && caption.todayMilliseconds == all.todayMilliseconds
+                        && caption.current.first == all.current.first
+                        && caption.current.last == all.current.last,
+                "Bounded caption lost legacy time or an unsaved streak day");
+    };
+    checkCaption(minute / 2, 17);
+    sql(directory, "UPDATE profile_state SET payload='invalid' WHERE name=?", { validHour });
+    checkCaption(5 * minute + minute / 2, 18);
 }
 
 void deleteAnonymousOvernight(bool survivorHasHourlyRecords)
@@ -651,8 +696,8 @@ void deleteAnonymousOvernight(bool survivorHasHourlyRecords)
     require(ActivityRecordStore::remove(root.path(), "only", QString()),
             "Cannot remove overnight history");
     ActivityRecords records;
-    require(ActivityRecordStore::read(root.path(), {}, weekStart, &records)
-                    && records.days.size() == 1 && records.days.value(day) == 20 * minute,
+    require(ActivityRecordStore::read(root.path(), {}, day, &records) && records.days.size() == 1
+                    && records.days.value(day) == 20 * minute,
             "Deleting the overnight book should keep only the other book's time");
 }
 } // namespace
@@ -677,6 +722,7 @@ int main(int argc, char **argv)
     hideAndRemove();
     deleteEdgeCases();
     upgradeAndSleep();
+    captionAcrossWeeks();
     deleteAnonymousOvernight(true);
     deleteAnonymousOvernight(false);
     storage::closeProfile();

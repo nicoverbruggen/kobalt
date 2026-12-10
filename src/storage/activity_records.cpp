@@ -1,5 +1,6 @@
 #include "activity_records.h"
 #include "profile_database.h"
+#include "activity_days.h"
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
 #include <QDateTime>
@@ -20,9 +21,12 @@ namespace kobalt {
 namespace {
 // No session reads for more than a month. A damaged row cannot make the
 // per-hour and per-day loops over a session run for long.
+constexpr qint64 dayMilliseconds = 86400000;
+constexpr qint64 longestSession = 31 * dayMilliseconds;
+
 qint64 clampedActive(qint64 milliseconds)
 {
-    return qBound<qint64>(0, milliseconds, qint64(31) * 24 * 3600 * 1000);
+    return qBound<qint64>(0, milliseconds, longestSession);
 }
 
 // The columns are selected as BLOBs, so embedded NUL characters and a leading
@@ -32,17 +36,33 @@ QString text(const QVariant &value)
     return storage::profileText(value);
 }
 
-bool readSessions(QSqlDatabase &db, ActivityRecords *records, bool full)
+// With no destination, one valid observation is enough to identify a modern session.
+bool readHours(const QByteArray &payload, QMap<int, qint64> *result = nullptr)
+{
+    const auto hours = QJsonDocument::fromJson(payload).object();
+    for (auto it = hours.begin(); it != hours.end(); ++it) {
+        bool ok = false;
+        const int hour = it.key().toInt(&ok);
+        const double ms = it.value().toDouble(-1);
+        if (ok && hour >= 0 && hour < 24 && ms > 0 && ms <= 31.0 * 86400000) {
+            if (!result)
+                return true;
+            (*result)[hour] = qint64(ms);
+        }
+    }
+    return result && !result->isEmpty();
+}
+
+bool readSessions(QSqlDatabase &db, ActivityRecords *records)
 {
     QHash<QString, int> indices;
     QSqlQuery query(db);
     query.setForwardOnly(true);
     if (!query.exec(
-                full ? "SELECT started,observed,active_ms,id,CAST(book AS BLOB),CAST(identity AS BLOB),"
-                       "CAST(source_key AS BLOB),CAST(title AS BLOB),CAST(author AS BLOB),"
-                       "CAST(start_position AS BLOB),CAST(end_position AS BLOB) "
-                       "FROM reading_sessions ORDER BY started,id"
-                     : "SELECT started,observed,active_ms,id FROM reading_sessions"))
+                "SELECT started,observed,active_ms,id,CAST(book AS BLOB),CAST(identity AS BLOB),"
+                "CAST(source_key AS BLOB),CAST(title AS BLOB),CAST(author AS BLOB),"
+                "CAST(start_position AS BLOB),CAST(end_position AS BLOB) "
+                "FROM reading_sessions ORDER BY started,id"))
         return false;
     while (query.next()) {
         ActivitySession session;
@@ -50,15 +70,13 @@ bool readSessions(QSqlDatabase &db, ActivityRecords *records, bool full)
         session.observed = query.value(1).toLongLong();
         session.milliseconds = clampedActive(query.value(2).toLongLong());
         indices.insert(query.value(3).toString(), records->sessions.size());
-        if (full) {
-            session.book = text(query.value(4));
-            session.identity = text(query.value(5));
-            session.sourceKey = text(query.value(6));
-            session.title = text(query.value(7));
-            session.author = text(query.value(8));
-            session.startPosition = text(query.value(9));
-            session.endPosition = text(query.value(10));
-        }
+        session.book = text(query.value(4));
+        session.identity = text(query.value(5));
+        session.sourceKey = text(query.value(6));
+        session.title = text(query.value(7));
+        session.author = text(query.value(8));
+        session.startPosition = text(query.value(9));
+        session.endPosition = text(query.value(10));
         records->sessions.append(session);
     }
     if (query.lastError().isValid())
@@ -75,38 +93,28 @@ bool readSessions(QSqlDatabase &db, ActivityRecords *records, bool full)
         if (index == indices.cend())
             continue;
         auto &session = records->sessions[index.value()];
-        // The caption only needs one valid hour to rule out the legacy estimate.
-        if (!full && !session.hours.isEmpty())
-            continue;
         const auto date = QDate::fromString(parts[2], Qt::ISODate);
         if (!date.isValid())
             continue;
-        const auto hours = QJsonDocument::fromJson(query.value(1).toByteArray()).object();
-        for (auto it = hours.begin(); it != hours.end(); ++it) {
-            bool ok = false;
-            const int hour = it.key().toInt(&ok);
-            const double ms = it.value().toDouble(-1);
-            if (ok && hour >= 0 && hour < 24 && ms > 0 && ms <= 31.0 * 86400000) {
-                session.hours[date][hour] = qint64(ms);
-                if (!full)
-                    break;
-            }
-        }
+        readHours(query.value(1).toByteArray(), &session.hours[date]);
+        if (session.hours[date].isEmpty())
+            session.hours.remove(date);
     }
     return !query.lastError().isValid();
 }
 
 // `reading-day:<ISO date>:<opening>` records, as the sleep widget reads them.
 // A damaged record is skipped instead of failing the whole screen.
-bool readDays(QSqlDatabase &db, const QString &excludeOpening, ActivityRecords *records)
+bool readDays(QSqlDatabase &db, const QString &excludeOpening, ActivityRecords *records,
+              const QDate &first = {}, const QDate &last = {})
 {
     const QString prefix = QStringLiteral("reading-day:");
     QSqlQuery query(db);
     query.setForwardOnly(true);
     query.prepare("SELECT name,format,CASE WHEN length(CAST(payload AS BLOB))<=16384 THEN payload "
                   "END FROM profile_state WHERE name>=? AND name<?");
-    query.addBindValue(prefix);
-    query.addBindValue(prefix + QChar(0xffff));
+    query.addBindValue(prefix + first.toString(Qt::ISODate));
+    query.addBindValue(prefix + last.toString(Qt::ISODate) + QChar(0xffff));
     if (!query.exec())
         return false;
     while (query.next()) {
@@ -123,6 +131,78 @@ bool readDays(QSqlDatabase &db, const QString &excludeOpening, ActivityRecords *
         records->days[date] += qint64(milliseconds);
         if (!payload.value("book").toString().isEmpty())
             records->recordedDays[date] += qint64(milliseconds);
+    }
+    return !query.lastError().isValid();
+}
+
+// A legacy interval can contribute at most 31 elapsed days starting at its opening.
+// Widen UTC midnight by one day on each side to include all local UTC offsets,
+// including on dates when local midnight did not exist.
+bool readCaptionSessions(QSqlDatabase &db, const QDate &first, const QDate &last,
+                         ActivityRecords *records)
+{
+    const QDate epoch(1970, 1, 1);
+    const auto lower = (epoch.daysTo(first) - 1) * dayMilliseconds;
+    const auto upper = (epoch.daysTo(last) + 2) * dayMilliseconds;
+    QSqlQuery query(db);
+    query.setForwardOnly(true);
+    query.prepare(
+            "SELECT s.rowid,s.started,s.observed,s.active_ms,h.name,"
+            "CASE WHEN h.format=1 AND length(CAST(h.payload AS BLOB))<=2048 THEN h.payload END "
+            "FROM reading_sessions s LEFT JOIN profile_state h ON "
+            "h.name>='reading-hours:'||s.id||':' AND h.name<'reading-hours:'||s.id||';' "
+            "WHERE s.started>=? AND s.started<? AND s.active_ms>0 AND s.active_ms>?-s.started "
+            "ORDER BY s.started,s.rowid");
+    query.addBindValue(lower - longestSession);
+    query.addBindValue(upper);
+    query.addBindValue(lower);
+    if (!query.exec())
+        return false;
+    qint64 previous = 0;
+    bool seen = false, modern = false;
+    while (query.next()) {
+        const auto row = query.value(0).toLongLong();
+        const bool same = seen && row == previous;
+        if (same && modern)
+            continue;
+        previous = row;
+        seen = true;
+        modern = false;
+        if (!query.value(5).isNull()) {
+            const auto parts = query.value(4).toString().split(':');
+            modern = parts.size() == 3 && QDate::fromString(parts[2], Qt::ISODate).isValid()
+                    && readHours(query.value(5).toByteArray());
+        }
+        if (same && modern)
+            records->sessions.removeLast();
+        if (!same && !modern) {
+            ActivitySession session;
+            session.started = query.value(1).toLongLong();
+            session.observed = query.value(2).toLongLong();
+            session.milliseconds = clampedActive(query.value(3).toLongLong());
+            records->sessions.append(session);
+        }
+    }
+    return !query.lastError().isValid();
+}
+
+bool readCaption(QSqlDatabase &db, const QString &excludeOpening, const QDate &today,
+                 const QMap<QDate, qint64> &unsaved, ActivityRecords *records)
+{
+    for (QDate last = today; last.isValid();) {
+        const QDate first = last.addDays(-6);
+        ActivityRecords window;
+        if (!readDays(db, excludeOpening, &window, first, last)
+            || !readCaptionSessions(db, first, last, &window))
+            return false;
+        const auto totals = activity::readingDays(window, last, {});
+        for (auto date = last; date >= first; date = date.addDays(-1)) {
+            const auto time = totals.value(date);
+            records->days.insert(date, time);
+            if (date != today && time + unsaved.value(date) < activity::readingDayMinimum)
+                return true;
+        }
+        last = first.addDays(-1);
     }
     return true;
 }
@@ -314,15 +394,16 @@ ActivityRecordStore::ActivityRecordStore(QString directory, QObject *parent)
 ActivityRecordStore::~ActivityRecordStore() = default;
 
 bool ActivityRecordStore::read(const QString &directory, const QString &excludeOpening,
-                               const QDate &weekStart, ActivityRecords *records, Scope scope)
+                               const QDate &date, ActivityRecords *records, Scope scope,
+                               const QMap<QDate, qint64> &unsaved)
 {
     ActivityRecords result;
-    const bool full = scope == Scope::Full;
     const bool ok = storage::profileTransaction(directory, [&](QSqlDatabase &db) {
-        return readSessions(db, &result, full) && readDays(db, excludeOpening, &result)
-                && (!full
-                    || (readBooks(db, &result) && readWordCounts(db, weekStart, &result)
-                        && readHidden(db, &result.hidden)));
+        if (scope == Scope::Caption)
+            return readCaption(db, excludeOpening, date, unsaved, &result);
+        return readSessions(db, &result) && readDays(db, excludeOpening, &result)
+                && readBooks(db, &result) && readWordCounts(db, activity::weekStart(date), &result)
+                && readHidden(db, &result.hidden);
     });
     if (!ok) {
         diagnostic("activity-read-failed", {}, DiagnosticSeverity::Warning);
@@ -469,15 +550,15 @@ void ActivityRecordStore::remove(const QString &book, const QString &keepOpening
          std::move(done));
 }
 
-void ActivityRecordStore::load(const QString &excludeOpening, const QDate &weekStart,
-                               Prepare prepare, Loaded loaded, Scope scope)
+void ActivityRecordStore::load(const QString &excludeOpening, const QDate &date, Prepare prepare,
+                               Loaded loaded, Scope scope, const QMap<QDate, qint64> &unsaved)
 {
     const auto ticket = ++generation;
     auto result = std::make_shared<ActivityRecords>();
     QPointer<ActivityRecordStore> guard(this);
     writer.post(
-            [directory = directory, excludeOpening, weekStart, result, prepare, scope] {
-                if (!read(directory, excludeOpening, weekStart, result.get(), scope))
+            [directory = directory, excludeOpening, date, result, prepare, scope, unsaved] {
+                if (!read(directory, excludeOpening, date, result.get(), scope, unsaved))
                     return false;
                 if (prepare)
                     prepare(*result);

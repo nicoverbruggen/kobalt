@@ -7,19 +7,9 @@
 #include <limits>
 
 namespace kobalt::activity {
-QDate localDate(qint64 utcMilliseconds)
-{
-    return QDateTime::fromMSecsSinceEpoch(utcMilliseconds).date();
-}
-
 bool countsAsSession(const ActivitySession &session)
 {
     return session.milliseconds >= sessionMinimum;
-}
-
-QDate weekStart(const QDate &date)
-{
-    return date.addDays(1 - date.dayOfWeek());
 }
 
 namespace {
@@ -68,60 +58,6 @@ QVector<Streak> streaks(const QMap<QDate, qint64> &days)
         }
     }
     return runs;
-}
-
-// Older sessions only recorded their total duration. Use their starting
-// time to estimate the local hours when actual observations are unavailable.
-template <typename Visit>
-void visitHours(const ActivitySession &session, Visit visit)
-{
-    if (!session.hours.isEmpty()) {
-        for (auto day = session.hours.cbegin(); day != session.hours.cend(); ++day)
-            for (auto hour = day.value().cbegin(); hour != day.value().cend(); ++hour)
-                visit(day.key(), hour.key(), hour.value());
-        return;
-    }
-    qint64 left = session.milliseconds;
-    auto cursor = QDateTime::fromMSecsSinceEpoch(session.started);
-    while (left > 0) {
-        const auto time = cursor.time();
-        const qint64 hourLeft =
-                qint64(60 - time.minute()) * 60000 - time.second() * 1000 - time.msec();
-        const qint64 used = qMax<qint64>(1, qMin(left, hourLeft));
-        visit(cursor.date(), time.hour(), used);
-        left -= used;
-        cursor = cursor.addMSecs(used);
-    }
-}
-
-QMap<QDate, qint64> readingDays(const ActivityRecords &records, const QDate &today,
-                                const QMap<QDate, qint64> &unsaved)
-{
-    auto days = records.days;
-    // Old sessions can share an upgrade date with newly recorded time. Compare
-    // them only with the anonymous totals from older builds.
-    QMap<QDate, qint64> legacy, certain;
-    for (const auto &session : records.sessions) {
-        if (!session.hours.isEmpty())
-            continue;
-        visitHours(session, [&](const QDate &date, int, qint64 milliseconds) {
-            legacy[date] += milliseconds;
-            if (localDate(session.started) == localDate(session.observed))
-                certain[date] += milliseconds;
-        });
-    }
-    for (auto it = legacy.cbegin(); it != legacy.cend(); ++it) {
-        const auto recorded = records.recordedDays.value(it.key());
-        const auto anonymous = records.days.value(it.key()) - recorded;
-        days[it.key()] =
-                recorded + (anonymous ? qMax(anonymous, certain.value(it.key())) : it.value());
-    }
-    for (auto it = unsaved.cbegin(); it != unsaved.cend(); ++it)
-        days[it.key()] += it.value();
-    // Nothing after today belongs to the summary, even after a clock change.
-    for (auto it = days.upperBound(today); it != days.end();)
-        it = days.erase(it);
-    return days;
 }
 
 Caption captionForDays(const QMap<QDate, qint64> &days, const QDate &today)

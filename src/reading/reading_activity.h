@@ -1,13 +1,11 @@
 #pragma once
-#include "storage/activity_records.h"
+#include "storage/activity_days.h"
 #include <QDate>
 #include <QMap>
 #include <QString>
 #include <QVector>
 
 namespace kobalt::activity {
-// A day counts as a reading day from one minute of reading.
-inline constexpr qint64 readingDayMinimum = 60 * 1000;
 // A session counts from two minutes of reading. Shorter ones, such as opening
 // a book to look something up, add their time to the day but are not listed
 // or counted as sessions.
@@ -114,8 +112,4 @@ BookTotal bookTotal(const ActivityRecords &records, const QString &book, const Q
 QDate bookFinishDate(const QMap<QDate, qint64> &days, const QDate &today, int percent,
                      qint64 remainingMilliseconds);
 
-// The local date of a UTC time in milliseconds.
-QDate localDate(qint64 utcMilliseconds);
-// Monday of the week that contains `date`.
-QDate weekStart(const QDate &date);
 } // namespace kobalt::activity

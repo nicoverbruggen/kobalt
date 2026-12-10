@@ -141,7 +141,7 @@ Android, desktop and Kobo record foreground reading intervals in `reading_sessio
 
 ### Activity records
 
-The Stats caption reads daily totals and session timing on the writer thread. It uses hourly records to distinguish sessions with recorded hours from older sessions that need an estimate. Opening [Activity](../reader/progress.md#activity) also reads full session details, book records and saved-word counts. Daily and hourly totals are format-1 `profile_state` records.
+The Stats caption reads recent days on the writer thread. It reads earlier days while the current streak continues, including unsaved time from the open book. It uses the session start index to find older intervals whose estimated time could reach those dates. If the session has a valid hourly observation on any date, Kobalt skips that estimate. Opening [Activity](../reader/progress.md#activity) also reads full session details, book records and saved-word counts. Daily and hourly totals are format-1 `profile_state` records.
 
 - `activity-hidden-books` holds a `books` array of book keys. It is deleted when empty. A missing, damaged or newer record hides nothing and is not rewritten.
 - `reading-day:<ISO date>:<opening UUID>` holds one opening's active milliseconds for one local date. Newer records also hold the book key.

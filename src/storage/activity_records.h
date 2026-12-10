@@ -24,7 +24,7 @@ struct ActivitySession
 // already exist for other features.
 struct ActivityRecords
 {
-    // The full Activity load returns sessions oldest first.
+    // Full Activity returns sessions oldest first. Caption returns only daily totals.
     QVector<ActivitySession> sessions;
     // Active milliseconds per local date, summed over every opening except
     // the one the caller excluded.
@@ -57,11 +57,11 @@ public:
     // `excludeOpening` leaves out that opening's daily totals, so the reader
     // can add its own unsaved time without counting the saved part twice.
     // Only the newest load's result arrives.
-    // `weekStart` is the local Monday used to count newly saved words.
+    // Pass today's local date. The caption includes unsaved days when finding where the streak ends.
     // Caption loads only the data needed for daily time and the current streak.
     // `prepare` runs after a successful read.
-    void load(const QString &excludeOpening, const QDate &weekStart, Prepare prepare, Loaded loaded,
-              Scope scope = Scope::Full);
+    void load(const QString &excludeOpening, const QDate &date, Prepare prepare, Loaded loaded,
+              Scope scope = Scope::Full, const QMap<QDate, qint64> &unsaved = {});
     // Hides a book from the lists, or shows it again.
     void hide(const QString &book, bool hidden, Done done);
     // Deletes a book's sessions and takes their time out of the daily totals
@@ -70,8 +70,9 @@ public:
     void remove(const QString &book, const QString &keepOpening, Done done);
 
     // The same read, for callers already on a thread that may wait.
-    static bool read(const QString &directory, const QString &excludeOpening,
-                     const QDate &weekStart, ActivityRecords *records, Scope scope = Scope::Full);
+    static bool read(const QString &directory, const QString &excludeOpening, const QDate &date,
+                     ActivityRecords *records, Scope scope = Scope::Full,
+                     const QMap<QDate, qint64> &unsaved = {});
     static bool remove(const QString &directory, const QString &book, const QString &keepOpening);
 
 private:

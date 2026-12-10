@@ -56,7 +56,7 @@ void Reader::loadActivity()
     auto summary = std::make_shared<activity::Summary>();
     QPointer<Reader> guard(this);
     activityRecords->load(
-            book->readingOpeningId(), activity::weekStart(today),
+            book->readingOpeningId(), today,
             [summary, today, unsaved, full](const ActivityRecords &records) {
                 if (full) {
                     *summary = activity::summarize(records, today, unsaved);
@@ -88,7 +88,7 @@ void Reader::loadActivity()
                     guard->mapActivityBook(currentBook);
                 prepareRefresh(guard->activityView);
             },
-            full ? ActivityRecordStore::Scope::Full : ActivityRecordStore::Scope::Caption);
+            full ? ActivityRecordStore::Scope::Full : ActivityRecordStore::Scope::Caption, unsaved);
 }
 
 // Hiding keeps the book's time and only takes it out of the lists, so it

@@ -1,3 +1,4 @@
+#include "support/strings.h"
 #include "platforms/kobo/common/kobalt_settings.h"
 #include "platforms/kobo/common/nickel_controller.h"
 #include <QApplication>
@@ -216,10 +217,12 @@ int main(int argc, char **argv)
     };
     kobalt::nickel::installKobaltSettings(list, bindings);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    check(about->text() == QStringLiteral("Manage Kobalt"), "the About row reads Manage Kobalt");
+    check(about->text() == kobalt::strings::get("native_ui.manage_kobalt"),
+          "the About row reads Manage Kobalt");
     about->setText("About Kobo Clara Colour");
     kobalt::nickel::installKobaltSettings(list, bindings);
-    check(about->text() == QStringLiteral("Manage Kobalt"), "installing again names the row again");
+    check(about->text() == kobalt::strings::get("native_ui.manage_kobalt"),
+          "installing again names the row again");
 #else
     // Without moc, the fake row has no tapped(bool) signal.
     check(about->text() == QStringLiteral("About Kobo Clara Colour"),
@@ -240,7 +243,8 @@ int main(int argc, char **argv)
 
     emit about->tapped(true);
     check(createdDialog, "the row opens a Nickel settings dialog");
-    check(largeTitle == QStringLiteral("Manage Kobalt"), "the dialog is titled Manage Kobalt");
+    check(largeTitle == kobalt::strings::get("native_ui.manage_kobalt"),
+          "the dialog is titled Manage Kobalt");
     check(backEnabled, "the dialog has a back button");
     check(createdDialog && createdDialog->windowTitle() == QStringLiteral("Settings"),
           "the dialog keeps the Settings title");
@@ -260,7 +264,7 @@ int main(int argc, char **argv)
     if (standalone) {
         standalone->setChecked(true);
         check(createdConfirmation, "Standalone Mode asks before it changes");
-        check(confirmationTitle == QStringLiteral("Turn on Standalone Mode?"),
+        check(confirmationTitle == kobalt::strings::get("settings.standalone_mode_on_title"),
               "the question names the change");
         check(!standalone->isChecked(), "the switch keeps the saved choice while it asks");
         if (createdConfirmation)

@@ -92,7 +92,7 @@ static void checkHeaders()
         if (xml.isStartElement() && xml.name() == QStringLiteral("text")) {
             require(xml.attributes().value("font-family") == QStringLiteral("System & \"font\""),
                     "Resolved system font was not preserved");
-            label = xml.readElementText() == "Image could not be loaded";
+            label = xml.readElementText() == strings::get("image.unavailable");
         }
     }
     require(!xml.hasError() && label, "Placeholder label or XML escaping failed");

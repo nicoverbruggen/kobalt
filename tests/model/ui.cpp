@@ -2789,8 +2789,10 @@ int main(int argc, char **argv)
         singleWord[20].words = 1;
         graph.setData(singleWord, { 20, -1, 1, 1 }, true, {});
         graph.setReading(23, 1);
-        require(text("graphChapterWords") == get("stats.chapter_words").arg(13).arg("1 word")
-                        && text("graphBookWords") == get("stats.main_words").arg("1 word"),
+        require(text("graphChapterWords")
+                                == get("stats.chapter_words").arg(13).arg(get("words.count_one"))
+                        && text("graphBookWords")
+                                == get("stats.main_words").arg(get("words.count_one")),
                 "Stats must use the singular for a one-word chapter or book");
         graph.setData(chapters, { 20, -1, 1, 1 }, true, {});
         graph.setReading(23, 35706);
@@ -6391,8 +6393,8 @@ int main(int argc, char **argv)
         scrubber.setBook(1100, 2400, {}, {});
         scrubber.showCurrentPage();
         const auto *slider = scrubber.slider();
-        require(scrubber.selectedPage() == 1100 && slider->value() == 1100
-                        && slider->minimum() > 0 && slider->maximum() < 2399
+        require(scrubber.selectedPage() == 1100 && slider->value() == 1100 && slider->minimum() > 0
+                        && slider->maximum() < 2399
                         && slider->maximum() - slider->minimum() + 1 <= 1000,
                 "Whole-book Navigate handoff lost the initial zoom range");
     }

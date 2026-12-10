@@ -2075,7 +2075,7 @@ private slots:
                         view.findChild<QWidget *>("libraryMoreSheet"));
                 QVERIFY(menu);
                 QCOMPARE(menu->actions().last()->objectName(), QString("libraryMoreAbout"));
-                QCOMPARE(menu->actions().last()->accessibleName(), QString("About Kobalt"));
+                QCOMPARE(menu->actions().last()->accessibleName(), strings::get("library.about"));
                 menu->actions().last()->click();
                 QVERIFY(!menu->isVisible());
             };
@@ -2280,7 +2280,7 @@ private slots:
         // the right column, opens its own book in reading order.
         view.resize(ui::px(1480), ui::px(720));
         QCoreApplication::processEvents();
-        QCOMPARE(counter->text(), QString("1 of 10"));
+        QCOMPARE(counter->text(), strings::get("navigation.page_count").arg(1).arg(10));
         const auto sorted = library::arrange(index, { index.settings.sort, false, {} });
         for (int page = 0; page < 2; ++page) {
             for (int i = 0; i < 4; ++i) {
@@ -2309,7 +2309,7 @@ private slots:
         index.books.insert(sixth.key, sixth);
         view.refresh();
         QTRY_VERIFY(pager->isVisible());
-        QCOMPARE(counter->text(), QString("1 of 2"));
+        QCOMPARE(counter->text(), strings::get("navigation.page_count").arg(1).arg(2));
         QCOMPARE(pages->geometry().bottom() + 1, pager->y());
     }
 
@@ -4721,12 +4721,13 @@ private slots:
             opening->setProgress(80);
             QCOMPARE(bar->value(), 100);
             QCOMPARE(label->text(),
-                     protectedBook ? QStringLiteral("Opening in the built-in reader")
-                                   : QStringLiteral("Letting Tolino handle this book"));
+                     protectedBook ? strings::get("opening.native")
+                                   : strings::get("opening.native_brand").arg("Tolino"));
             QCOMPARE(hint->text(),
-                     QLocale().toUpper(protectedBook
-                                               ? strings::get("opening.protected")
-                                               : QStringLiteral("This book uses Tolino's reader")));
+                     QLocale().toUpper(
+                             protectedBook
+                                     ? strings::get("opening.protected")
+                                     : strings::get("opening.remembered_brand").arg("Tolino")));
             QVERIFY(ui::interfaceTextWidth(hint->text(), hint->font()) <= hint->width());
             QVERIFY(view->rect().contains(label->geometry()));
             QVERIFY(view->rect().contains(redirect->geometry()));
@@ -4740,9 +4741,9 @@ private slots:
             auto *failure =
                     dynamic_cast<ui::ChoiceModal *>(view->findChild<QWidget *>("openingFailure"));
             QVERIFY(failure && failure->isVisible());
-            const auto reader = protectedBook ? QStringLiteral("the built-in reader")
-                                              : QStringLiteral("Tolino's built-in reader");
-            QVERIFY(failure->descriptionLabel()->text().contains(reader));
+            QCOMPARE(failure->descriptionLabel()->text(),
+                     protectedBook ? strings::get("opening.failed_detail")
+                                   : strings::get("opening.failed_detail_brand").arg("Tolino"));
         }
     }
 

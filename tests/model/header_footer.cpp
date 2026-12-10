@@ -231,25 +231,36 @@ int main()
     // Beside a name the page reads "6 of 20"; alone it keeps the slash.
     require(content(Field::ChapterAndPage, values, false).text
                     == strings::get("reader.chapter_position")
-                               .arg(values.chapter, QStringLiteral("6 of 20")),
+                               .arg(values.chapter,
+                                    strings::get("header_footer.page_of").arg(6).arg(20)),
             "Chapter and page is wrong");
     const auto combined = content(Field::ChapterAndPage, values, true);
     require(combined.chapterTitle == values.chapter.toUpper()
-                    && combined.chapterPosition == QStringLiteral("6 OF 20"),
+                    && combined.chapterPosition
+                            == strings::get("header_footer.page_of").arg(6).arg(20).toUpper(),
             "Combined chapter parts lost their case or page count");
     auto missingChapter = values;
     missingChapter.chapter.clear();
-    require(content(Field::ChapterAndPage, missingChapter, false).text == QStringLiteral("6 of 20"),
+    require(content(Field::ChapterAndPage, missingChapter, false).text
+                    == strings::get("header_footer.page_of").arg(6).arg(20),
             "An empty chapter left a separator before its page count");
     // An estimated total shows with a mark; a counted one is plain.
     auto estimated = values;
     estimated.pagesEstimated = estimated.chapterPagesEstimated = true;
-    require(content(Field::ChapterPage, estimated, false).text == QStringLiteral("6 / ~20")
+    require(content(Field::ChapterPage, estimated, false).text
+                            == strings::get("common.page_fraction")
+                                       .arg(6)
+                                       .arg(strings::get("common.estimated_total").arg(20))
                     && content(Field::BookPage, estimated, false).text
-                            == QStringLiteral("%1 / ~193").arg(values.page)
-                    && content(Field::BookPagesLeft, estimated, false).text == "~188 pages left"
+                            == strings::get("common.page_fraction")
+                                       .arg(values.page)
+                                       .arg(strings::get("common.estimated_total").arg(193))
+                    && content(Field::BookPagesLeft, estimated, false).text
+                            == strings::get("header_footer.pages_left")
+                                       .arg(strings::get("common.estimated_total").arg(188),
+                                            strings::get("stats.pages_left"))
                     && content(Field::ChapterAndPage, missingChapter, false).text
-                            == QStringLiteral("6 of 20"),
+                            == strings::get("header_footer.page_of").arg(6).arg(20),
             "An estimated total needs its mark");
     estimated.chapter.clear();
     // Before the estimate there are no page numbers. The page fields say so
@@ -277,15 +288,27 @@ int main()
     auto screens = values;
     screens.useScreens = true;
     screens.chapterPage = 13;
-    require(content(Field::ChapterPagesLeft, screens, false).text == "8 screens remaining"
-                    && content(Field::BookPage, screens, false).text.startsWith("Screen "),
+    require(content(Field::ChapterPagesLeft, screens, false).text
+                            == strings::get("header_footer.pages_left")
+                                       .arg(8)
+                                       .arg(strings::get("stats.screens_left"))
+                    && content(Field::BookPage, screens, false).text
+                            == strings::get("reader.screen_number")
+                                       .arg(strings::get("common.page_fraction").arg(6).arg(193)),
             "Layout counts should use screens when publisher pages are enabled");
     screens.chapterPage = screens.chapterPages;
     screens.page = screens.pages;
-    require(content(Field::ChapterPagesLeft, screens, false).text == "1 screen remaining",
+    require(content(Field::ChapterPagesLeft, screens, false).text
+                    == strings::get("header_footer.pages_left")
+                               .arg(1)
+                               .arg(strings::get("stats.screen_left")),
             "Use the singular for the final screen");
-    require(content(Field::BookPagesLeft, screens, false).text == "1 screen remaining"
-                    && fieldLabel(Field::BookPagesLeft, true) == "Screens remaining in book",
+    require(content(Field::BookPagesLeft, screens, false).text
+                            == strings::get("header_footer.pages_left")
+                                       .arg(1)
+                                       .arg(strings::get("stats.screen_left"))
+                    && fieldLabel(Field::BookPagesLeft, true)
+                            == strings::get("header_footer.field.book_screens_left"),
             "Book counts use screens with publisher page numbers");
     noPages.decimalPercentages = true;
     require(content(Field::BookPercent, noPages, false).text == QStringLiteral("42.7%")
@@ -303,7 +326,8 @@ int main()
     require(content(Field::BookPercent, noPages, false).text == QStringLiteral("42.7%"),
             "The device locale added a space before the percent sign");
     require(fieldDescription(Field::BatteryWarning)
-                    == QStringLiteral("Shows the battery only below %1%.").arg(batteryWarningBelow),
+                    == strings::get("header_footer.field_description.battery_warning")
+                               .arg(QStringLiteral("%1%").arg(batteryWarningBelow)),
             "A composed label must keep the interface's percent format");
     strings::showKeys(true);
     require(content(Field::BookPercent, noPages, false).text
@@ -316,14 +340,20 @@ int main()
                 "The device locale changed the order, digits or sign of progress");
     }
     QLocale::setDefault(QLocale::c());
-    require(content(Field::ChapterAndPage, estimated, false).text == QStringLiteral("6 of ~20"),
+    require(content(Field::ChapterAndPage, estimated, false).text
+                    == strings::get("header_footer.page_of")
+                               .arg(6)
+                               .arg(strings::get("common.estimated_total").arg(20)),
             "An estimated total beside a name needs its mark");
     auto missingTotal = values;
     missingTotal.chapterPages = 0;
     require(content(Field::ChapterAndPage, missingTotal, false).chapterPosition.isEmpty()
                     && content(Field::ChapterAndPage, missingTotal, false).text == values.chapter,
             "An unknown chapter total left a page suffix");
-    require(content(Field::TitleAndPage, values, false).text.endsWith(QStringLiteral(" 6 of 193")),
+    require(content(Field::TitleAndPage, values, false).text
+                    == strings::get("reader.chapter_position")
+                               .arg(values.title,
+                                    strings::get("header_footer.page_of").arg(6).arg(193)),
             "Title and page is wrong");
     require(pageCount(Field::ChapterPage) && pageCount(Field::BookPage)
                     && !pageCount(Field::ChapterAndPage),
@@ -340,17 +370,30 @@ int main()
                                .arg(1)
                                .arg(strings::get("stats.page_left")),
             "The last page of a chapter shows 1 page left");
-    require(content(Field::BookPagesLeft, values, false).text == "188 pages left"
-                    && content(Field::BookPagesLeft, lastPage, false).text == "1 page left"
+    require(content(Field::BookPagesLeft, values, false).text
+                            == strings::get("header_footer.pages_left")
+                                       .arg(188)
+                                       .arg(strings::get("stats.pages_left"))
+                    && content(Field::BookPagesLeft, lastPage, false).text
+                            == strings::get("header_footer.pages_left")
+                                       .arg(1)
+                                       .arg(strings::get("stats.page_left"))
                     && content(Field::BookPagesLeft, {}, false).empty()
-                    && fieldLabel(Field::BookPagesLeft) == "Pages left in book",
+                    && fieldLabel(Field::BookPagesLeft)
+                            == strings::get("header_footer.field.book_pages_left"),
             "Book pages left includes the current page and needs a book total");
     auto matter = values;
     matter.page = 0;
-    require(content(Field::BookPagesLeft, matter, false).text == "193 pages left",
+    require(content(Field::BookPagesLeft, matter, false).text
+                    == strings::get("header_footer.pages_left")
+                               .arg(193)
+                               .arg(strings::get("stats.pages_left")),
             "Front matter should leave the whole main-text count");
     matter.page = matter.pages + 1;
-    require(content(Field::BookPagesLeft, matter, false).text == "0 pages left",
+    require(content(Field::BookPagesLeft, matter, false).text
+                    == strings::get("header_footer.pages_left")
+                               .arg(0)
+                               .arg(strings::get("stats.pages_left")),
             "Back matter should leave zero main-text pages");
     const auto chapterPagesLeft = std::find(std::begin(choosableFields), std::end(choosableFields),
                                             Field::ChapterPagesLeft);
@@ -495,22 +538,23 @@ int main()
     struct Estimate
     {
         qint64 milliseconds;
-        const char *duration;
+        QString duration;
     };
 
-    for (const auto &estimate : { Estimate{ 1, "about 15 minutes" },
-                                  { 15 * 60000, "about 15 minutes" },
-                                  { 15 * 60000 + 1, "about 30 minutes" },
-                                  { 30 * 60000, "about 30 minutes" },
-                                  { 30 * 60000 + 1, "about 45 minutes" },
-                                  { 45 * 60000, "about 45 minutes" },
-                                  { 45 * 60000 + 1, "about an hour" },
-                                  { 60 * 60000, "about an hour" },
-                                  { 60 * 60000 + 1, "about 2 hours" },
-                                  { 120 * 60000, "about 2 hours" },
-                                  { 120 * 60000 + 1, "about 3 hours" } }) {
+    for (const auto &estimate :
+         { Estimate{ 1, strings::get("time_remaining.about_minutes").arg(15) },
+           { 15 * 60000, strings::get("time_remaining.about_minutes").arg(15) },
+           { 15 * 60000 + 1, strings::get("time_remaining.about_minutes").arg(30) },
+           { 30 * 60000, strings::get("time_remaining.about_minutes").arg(30) },
+           { 30 * 60000 + 1, strings::get("time_remaining.about_minutes").arg(45) },
+           { 45 * 60000, strings::get("time_remaining.about_minutes").arg(45) },
+           { 45 * 60000 + 1, strings::get("time_remaining.about_hour") },
+           { 60 * 60000, strings::get("time_remaining.about_hour") },
+           { 60 * 60000 + 1, strings::get("time_remaining.about_hours").arg(2) },
+           { 120 * 60000, strings::get("time_remaining.about_hours").arg(2) },
+           { 120 * 60000 + 1, strings::get("time_remaining.about_hours").arg(3) } }) {
         values.chapterMilliseconds = values.bookMilliseconds = estimate.milliseconds;
-        const auto duration = QString::fromLatin1(estimate.duration);
+        const auto &duration = estimate.duration;
         require(remainingTime::approximateDuration(estimate.milliseconds) == duration,
                 "Approximate duration crossed a rounding boundary incorrectly");
         for (const auto field : { Field::ChapterTimeLeft, Field::BookTimeLeft }) {

@@ -41,6 +41,7 @@ QVariantMap nativePowerBook()
     return selectedPowerBook;
 }
 } // namespace nickel
+
 bool nativeReaderSleepScreenAvailable()
 {
     return true;
@@ -1456,7 +1457,7 @@ private slots:
                                   + QString::fromLatin1(QTest::currentDataTag()) + ".png"));
         }
         QCOMPARE(kobalt::reader::sleepStatusText(kobalt::reader::SleepStatus::PoweredOff),
-                 QString("Powered off"));
+                 kobalt::strings::get("sleep.powered_off"));
         screen.clear();
         QVERIFY(!power.findChild<QWidget *>("sleepFrame"));
         power.hide();

@@ -4401,9 +4401,17 @@ private slots:
         panel->append(progress, 100);
         QCOMPARE(status->text(), strings::get("search_panel.search_complete"));
         QVERIFY(!status->isVisible());
-        const auto exactPages = counter->text();
-        QVERIFY(exactPages.startsWith("Page 1 of "));
-        QVERIFY(!exactPages.contains("at least"));
+        int rowsPerPage = 0;
+        while (auto *row = panel->findChild<QPushButton *>(
+                       QString("searchResult%1").arg(rowsPerPage))) {
+            if (!row->isVisible())
+                break;
+            ++rowsPerPage;
+        }
+        QVERIFY(rowsPerPage > 0);
+        const int resultPages = (81 + rowsPerPage - 1) / rowsPerPage;
+        QCOMPARE(counter->text(),
+                 strings::get("search_panel.result_pages").arg(1).arg(resultPages));
         // Every scope uses plain digits, including on devices with different grouping rules.
         const auto previousLocale = QLocale();
 
@@ -4437,25 +4445,33 @@ private slots:
                                       strings::get(scopeKeys[id])));
                 QCOMPARE(counter->isVisible(), count > 0);
                 if (count == 1)
-                    QCOMPARE(counter->text(), QString("Page 1 of 1"));
+                    QCOMPARE(counter->text(),
+                             strings::get("search_panel.result_pages").arg(1).arg(1));
             }
         }
-        QCOMPARE(scopeStatus->text(), QString("1,288 matches in Whole book"));
+        const auto expectedScopeStatus =
+                strings::get("search_panel.matches_in_scope")
+                        .arg(strings::get("search_panel.matches").arg("1,288"),
+                             strings::get("search_panel.whole_book"));
+        QCOMPARE(scopeStatus->text(), expectedScopeStatus);
         QLocale::setDefault(QLocale(QLocale::German, QLocale::Germany));
         panel->resize(panel->width() - 1, panel->height());
-        QCOMPARE(scopeStatus->text(), QString("1,288 matches in Whole book"));
+        QCOMPARE(scopeStatus->text(), expectedScopeStatus);
         SearchBatch partial;
         partial.reset = true;
         partial.hits.append({ "first", "end", "Before", "match", "after", 0 });
         panel->append(partial, 100);
-        QCOMPARE(counter->text(), QString("Page 1 of at least 1"));
+        QCOMPARE(counter->text(), strings::get("search_panel.result_pages_so_far").arg(1).arg(1));
         QVERIFY(!status->isVisible());
-        QVERIFY(scopeStatus->text().contains("1 match so far"));
+        const auto partialStatus = strings::get("search_panel.matches_so_far_in_scope")
+                                           .arg(strings::get("search_panel.match").arg(1),
+                                                strings::get("search_panel.whole_book"));
+        QCOMPARE(scopeStatus->text(), partialStatus);
         panel->stop();
         QCOMPARE(status->text(), strings::get("search_panel.search_stopped"));
         panel->resize(panel->width() - 1, panel->height());
-        QVERIFY(scopeStatus->text().contains("1 match so far"));
-        QCOMPARE(counter->text(), QString("Page 1 of at least 1"));
+        QCOMPARE(scopeStatus->text(), partialStatus);
+        QCOMPARE(counter->text(), strings::get("search_panel.result_pages_so_far").arg(1).arg(1));
         QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("searchBack")));
     }
 
@@ -6374,9 +6390,12 @@ private slots:
         QVERIFY(charging
                 != reader::sleepScreenImage(page, "42% read", "37 min to go", dark, -1,
                                             reader::SleepStatus::Charging));
-        QCOMPARE(reader::sleepStatusText(reader::SleepStatus::Sleeping), QString("Sleeping"));
-        QCOMPARE(reader::sleepStatusText(reader::SleepStatus::Charging), QString("Charging"));
-        QCOMPARE(reader::sleepStatusText(reader::SleepStatus::Charged), QString("Charged"));
+        QCOMPARE(reader::sleepStatusText(reader::SleepStatus::Sleeping),
+                 strings::get("sleep.sleeping"));
+        QCOMPARE(reader::sleepStatusText(reader::SleepStatus::Charging),
+                 strings::get("sleep.charging"));
+        QCOMPARE(reader::sleepStatusText(reader::SleepStatus::Charged),
+                 strings::get("sleep.charged"));
         ui::setDensity(previous);
     }
 
@@ -9078,7 +9097,7 @@ private slots:
         QVERIFY(!host.session()->busy());
         auto *button = popup->findChild<QPushButton *>("kosyncCancel");
         QVERIFY(button && button->isVisible());
-        QCOMPARE(button->text(), QString("Cancel sync"));
+        QCOMPARE(button->text(), strings::get("kosync.cancel_sync"));
         auto *icon = popup->findChild<QLabel *>("kosyncStatusIcon");
         QVERIFY(icon && icon->isVisible() && !icon->pixmap().isNull());
         QVERIFY(icon->parentWidget() == popup->findChild<QLabel *>("modalTitle")->parentWidget());
@@ -10335,7 +10354,9 @@ private slots:
         QVERIFY(press("headerFooterSlot0"));
         auto *title = reader->findChild<QLabel *>("headerFooterChooserTitle");
         QVERIFY(title);
-        QCOMPARE(title->text(), QString("Customize Slot: Top Left"));
+        QCOMPARE(title->text(),
+                 strings::get("header_footer.customize_slot")
+                         .arg(strings::get("header_footer.slot.top_left")));
         QVERIFY(press("headerFooterSlotOptions"));
         auto *popup = reader->findChild<QWidget *>("headerFooterSlotOptionsPopup");
         auto *uppercase = reader->findChild<QCheckBox *>("headerFooterUppercase");
@@ -14388,7 +14409,7 @@ private slots:
             engineActivity().pause(true);
             host.window()->findChild<QPushButton *>("readingMenuBookmarks")->click();
             QVERIFY(list->isVisible() && empty->isVisible());
-            QCOMPARE(empty->text(), QString::fromUtf8("Finding pages…"));
+            QCOMPARE(empty->text(), strings::get("annotations.loading"));
             QVERIFY(!host.window()->findChild<QWidget *>("bookmarkListEmptyHint")->isVisible());
             // Cancel before the queued job can run, then drain it without an
             // annotation list demanding another lookup. Reopening must still
@@ -14413,7 +14434,7 @@ private slots:
                                                          : "annotationsTab")
                     ->click();
             QVERIFY(list->isVisible() && empty->isVisible());
-            QCOMPARE(empty->text(), QString::fromUtf8("Finding pages…"));
+            QCOMPARE(empty->text(), strings::get("annotations.loading"));
             if (pass == 0) {
                 host.window()->sleepReader();
                 host.window()->sleepViewReady();
@@ -14430,7 +14451,7 @@ private slots:
                 host.window()->findChild<QPushButton *>("bookmarksTab")->click();
                 QCOMPARE(empty->text(), strings::get("bookmarks.empty"));
                 host.window()->findChild<QPushButton *>("annotationsTab")->click();
-                QCOMPARE(empty->text(), QString::fromUtf8("Finding pages…"));
+                QCOMPARE(empty->text(), strings::get("annotations.loading"));
             }
             engineActivity().pause(false);
             QTRY_VERIFY(!empty->isVisible());

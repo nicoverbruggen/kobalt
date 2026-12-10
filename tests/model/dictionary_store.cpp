@@ -125,7 +125,7 @@ void checkDictzip(const QString &directory, const QByteArray &body)
         save(prefix + ".dict.dz", bytes);
         QString error;
         require(!StarDict::prepare(directory, "fixture", &error), message);
-        require(error == "Invalid dictzip data.",
+        require(error == strings::get("dictionaries.invalid_dictzip_data"),
                 "invalid compression metadata reports its own failure");
         require(!QFile::exists(prefix + ".idx.kobalt"),
                 "invalid compression metadata creates no lookup index");
@@ -214,7 +214,8 @@ void checkDictzip(const QString &directory, const QByteArray &body)
         require(dictionary.open(directory, "fixture", &error), qPrintable(error));
         const auto result = dictionary.lookup("word");
         require(result.received && result.html.isEmpty()
-                        && result.error == "Dictionary definition is damaged.",
+                        && result.error
+                                == strings::get("dictionaries.dictionary_definition_is_damaged"),
                 "decompression length mismatch cannot return a partial definition");
     }
 
@@ -227,7 +228,9 @@ void checkDictzip(const QString &directory, const QByteArray &body)
         StarDict dictionary;
         require(dictionary.open(directory, "fixture", &error), qPrintable(error));
         const auto result = dictionary.lookup("word");
-        require(result.html.isEmpty() && result.error == "Dictionary definition is damaged.",
+        require(result.html.isEmpty()
+                        && result.error
+                                == strings::get("dictionaries.dictionary_definition_is_damaged"),
                 "an installed index changed to an invalid body offset cannot return data");
     }
     save(prefix + ".idx", index);
@@ -250,7 +253,8 @@ void checkDictzip(const QString &directory, const QByteArray &body)
         StarDict dictionary;
         require(dictionary.open(directory, "fixture", &error), qPrintable(error));
         const auto result = dictionary.lookup("alias");
-        require(result.html.isEmpty() && result.error == "Dictionary index is damaged.",
+        require(result.html.isEmpty()
+                        && result.error == strings::get("dictionaries.dictionary_index_is_damaged"),
                 "an installed synonym changed to an invalid word number cannot return data");
     }
 }
@@ -469,11 +473,12 @@ int main(int argc, char **argv)
             require(reply.aborts == 1 && reply.readsAfterAbort == 0,
                     "abort does not drain more buffered data");
         });
-        require(manager.status() == "Download size or storage error.",
+        require(manager.status() == strings::get("dictionaries.download_size_or_storage_error"),
                 "abort preserves the local download failure");
         for (const int status : { 404, 200 }) {
             download([status](auto &reply) { reply.complete(status); });
-            require(manager.status() == "Dictionary checksum or size differs.",
+            require(manager.status()
+                            == strings::get("dictionaries.dictionary_checksum_or_size_differs"),
                     "failed HTTP or truncated download is rejected");
             require(!manager.installed(entry.id), "failed download cannot become installed");
         }
@@ -482,7 +487,8 @@ int main(int argc, char **argv)
             reply.complete();
         });
         require(!manager.installed(entry.id)
-                        && manager.status() == "Dictionary checksum or size differs.",
+                        && manager.status()
+                                == strings::get("dictionaries.dictionary_checksum_or_size_differs"),
                 "digest is checked after exact-size download");
         download([](auto &reply) {
             reply.complete(200, {}, QNetworkReply::ConnectionRefusedError);
@@ -495,7 +501,7 @@ int main(int argc, char **argv)
                             && reply.aborts == 1,
                     "An inactivity timeout did not abort the pending network reply");
         });
-        require(manager.status() == "The dictionary download timed out."
+        require(manager.status() == strings::get("dictionaries.download_timed_out")
                         && manager.transfer().result == DictionaryDownloadResult::Failed,
                 "A download timeout was reported as user cancellation");
         download([](BufferedDownload &reply) { reply.abort(); });
@@ -506,10 +512,14 @@ int main(int argc, char **argv)
         download([](auto &reply) {
             reply.complete(302, QUrl("http://unsafe.example/dictionary.zip"));
         });
-        require(requests == before + 1 && manager.status() == "Unsafe download redirect.",
+        require(requests == before + 1
+                        && manager.status()
+                                == strings::get("dictionaries.unsafe_download_redirect"),
                 "HTTPS downgrade never starts a second request");
         download([](auto &reply) { reply.complete(302, QUrl("/dictionary.zip")); });
-        require(requests == before + 7 && manager.status() == "Unsafe download redirect.",
+        require(requests == before + 7
+                        && manager.status()
+                                == strings::get("dictionaries.unsafe_download_redirect"),
                 "redirect limit ends the transfer");
         const bool previousKeyDisplay = strings::keyDisplay().load();
         strings::showKeys(true);

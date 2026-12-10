@@ -630,8 +630,8 @@ int main(int argc, char **argv)
             "password entry hides characters and disables keyboard learning");
     editor->setText("private-test-password");
     auto *reveal = page->editorDialog->findChild<QPushButton *>("kosyncPasswordReveal");
-    require(reveal && !reveal->isChecked() && reveal->text() == "Show"
-                    && reveal->accessibleName() == "Show password",
+    require(reveal && !reveal->isChecked() && reveal->text() == strings::get("kosync.show_password")
+                    && reveal->accessibleName() == strings::get("kosync.show_password_accessible"),
             "password reveal is explicit and masked by default");
     const auto *originalKeyboard = keyboard;
     editor->setSelection(3, 5);
@@ -641,8 +641,8 @@ int main(int argc, char **argv)
     const auto revealBounds = reveal->geometry();
     QTest::mouseClick(reveal, Qt::LeftButton);
     QApplication::processEvents();
-    require(reveal->isChecked() && reveal->text() == "Hide"
-                    && reveal->accessibleName() == "Hide password"
+    require(reveal->isChecked() && reveal->text() == strings::get("kosync.hide_password")
+                    && reveal->accessibleName() == strings::get("kosync.hide_password_accessible")
                     && editor->displayText() == editor->text(),
             "Show reveals the existing password and updates its action");
     require(editor->hasFocus() && keyboard == originalKeyboard && destroyed == 1
@@ -697,10 +697,16 @@ int main(int argc, char **argv)
     require(automatic->isEnabled() && sync->isEnabled() && logout->isEnabled(),
             "signed-in account enables sync controls");
     auto *lastSync = page->findChild<QLabel *>("kosyncLastSync");
-    require(lastSync && lastSync->isVisible() && lastSync->text() == "Last synced: Never",
+    require(lastSync && lastSync->isVisible()
+                    && lastSync->text()
+                            == strings::get("kosync.last_synced").arg(strings::get("kosync.never")),
             "new account clearly has no recorded sync");
-    page->setLastSync(QDateTime::fromString("2026-10-25T09:42:00Z", Qt::ISODate));
-    require(lastSync->text().startsWith("Last synced: ") && !lastSync->text().contains("Never"),
+    const auto syncTime = QDateTime::fromString("2026-10-25T09:42:00Z", Qt::ISODate);
+    page->setLastSync(syncTime);
+    require(lastSync->text()
+                    == strings::get("kosync.last_synced")
+                               .arg(QLocale().toString(syncTime.toLocalTime(),
+                                                       QLocale::ShortFormat)),
             "successful sync has a local date and time");
     auto *deviceName = page->findChild<QPushButton *>("kosyncDeviceName");
     require(deviceName && deviceName->isVisible(), "sync device name is editable");
@@ -723,7 +729,8 @@ int main(int argc, char **argv)
     require(renamed.isEmpty(), "empty device name requests the automatic default");
     auto *matching =
             dynamic_cast<ui::CaptionButton *>(page->findChild<QPushButton *>("kosyncMatching"));
-    require(matching && matching->caption() == "Binary (default)", "matching defaults to Binary");
+    require(matching && matching->caption() == strings::get("kosync.match_binary"),
+            "matching defaults to Binary");
     int matchingChanges = 0;
     page->filenameMatchingChanged = [&](bool filename) {
         ++matchingChanges;
@@ -741,7 +748,7 @@ int main(int argc, char **argv)
     auto *filename = matchingDialog->findChild<QAbstractButton *>("kosyncFilename");
     require(filename, "filename option is available");
     filename->click();
-    require(matchingChanges == 1 && matching->caption() == "Filename"
+    require(matchingChanges == 1 && matching->caption() == strings::get("kosync.match_filename")
                     && !matchingDialog->isVisible(),
             "filename selection reaches the owner");
     page->setStatus(strings::get("kosync.matching_changed"), false);
@@ -776,13 +783,13 @@ int main(int argc, char **argv)
     matchingDialog = dynamic_cast<ui::NoticeModal *>(
             window.findChildren<QWidget *>("kosyncMatchingDialog").last());
     matchingDialog->primaryButton()->click();
-    require(matchingChanges == 1 && matching->caption() == "Filename",
+    require(matchingChanges == 1 && matching->caption() == strings::get("kosync.match_filename"),
             "Cancel leaves matching unchanged");
     matching->click();
     matchingDialog = dynamic_cast<ui::NoticeModal *>(
             window.findChildren<QWidget *>("kosyncMatchingDialog").last());
     matchingDialog->findChild<QAbstractButton *>("kosyncBinary")->click();
-    require(matchingChanges == 2 && matching->caption() == "Binary (default)",
+    require(matchingChanges == 2 && matching->caption() == strings::get("kosync.match_binary"),
             "binary selection can be restored");
     // KOReader's opt-in metadata is a checkbox that starts off.
     auto *metadata = page->findChild<QCheckBox *>("kosyncMetadata");
@@ -895,7 +902,7 @@ int main(int argc, char **argv)
     page->setNativeCloudSync({ true, QStringLiteral("kosync.kobo_cloud") }, ReaderBrand::Kobo);
     panel.fitContent(window.size());
     QApplication::processEvents();
-    require(visible(nativeTitle) && nativeTitle->text().contains("Kobo Cloud")
+    require(visible(nativeTitle) && nativeTitle->text() == strings::get("kosync.kobo_cloud")
                     && visible(nativeStatus) && visible(nativeDetail)
                     && nativeDetail->text().contains(strings::get("kosync.kobo_local_data"))
                     && !sync->isVisible() && !automatic->isVisible(),

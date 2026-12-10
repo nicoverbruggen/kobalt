@@ -408,7 +408,7 @@ foreach(lane qt5 qt6 qt5-eval qt6-eval)
     write_response_file("${work}/${lane}/cxx.rsp" ${lane_target} ${warnings} ${kobo_code_options} ${lane_defines} ${kobalt_includes} ${lane_qt} ${${sdk}_cxx_library} ${${sdk}_system_includes})
     write_response_file("${work}/${lane}/c.rsp" ${lane_target} ${warnings} ${kobo_code_options} ${lane_defines} ${kobalt_includes} ${lane_qt} ${${sdk}_system_includes})
     write_response_file("${work}/${lane}/test.rsp" ${lane_target} ${warnings} ${qt_defines} ${animation_defines}
-        "-I${root}" "-I${root}/src" "-I${root}/tests/support" "-I${moc}" ${lane_qt} ${${sdk}_cxx_library} ${${sdk}_system_includes})
+        "-I${root}" "-I${root}/src" "-I${root}/tests/support" "-I${generated}" "-I${moc}" ${lane_qt} ${${sdk}_cxx_library} ${${sdk}_system_includes})
 endforeach()
 
 # Definitions of single sources, with the defaults of the options in

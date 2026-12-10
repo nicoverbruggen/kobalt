@@ -2010,7 +2010,8 @@ void activityTour(Fixture &fixture, const Scene &scene, const Pages &pages)
     QVERIFY(fixture.press("activityCalendarTab"));
     QTRY_COMPARE(labelText(fixture, "activityMonthTotalCaption"), QString("October"));
     QVERIFY(fixture.press("activityMonthsNext"));
-    QTRY_COMPARE(labelText(fixture, "activityMonthTotalCaption"), QString("This month"));
+    QTRY_COMPARE(labelText(fixture, "activityMonthTotalCaption"),
+                 strings::get("activity.this_month"));
     QVERIFY(fixture.press("activityMonthsPrevious"));
     QTRY_COMPARE(labelText(fixture, "activityMonthTotalCaption"), QString("October"));
     QVERIFY(fixture.press("activityBooksTab"));
@@ -2062,7 +2063,8 @@ void activityTour(Fixture &fixture, const Scene &scene, const Pages &pages)
     QVERIFY(todayFigure && todayFigure == fixture.widget("activityTodayFigure"));
     QVERIFY(!fixture.visible("activityBookPage") && !fixture.visible("activityBack"));
     QVERIFY(fixture.press("activityCalendarTab"));
-    QTRY_COMPARE(labelText(fixture, "activityMonthTotalCaption"), QString("This month"));
+    QTRY_COMPARE(labelText(fixture, "activityMonthTotalCaption"),
+                 strings::get("activity.this_month"));
     QVERIFY(fixture.press("activityClose"));
     QTRY_VERIFY(!fixture.visible("activity"));
     QVERIFY(fixture.press("navigationStats"));
@@ -3308,8 +3310,9 @@ void textPresetsTour(Fixture &fixture, const Scene &scene, bool screenshots)
     QVERIFY(fixture.press("textPresetToggle"));
     QTRY_VERIFY(fixture.visible("textPreset_kobalt"));
     QVERIFY(fixture.visible("textPresetAll") && !fixture.visible("textPresetUpdate"));
+    const auto kobaltName = strings::get("text_presets.example_kobalt");
     // The book starts at the defaults, which Kobalt matches.
-    QCOMPARE(fixture.widget("textPresetToggle")->accessibleDescription(), QString("Kobalt"));
+    QCOMPARE(fixture.widget("textPresetToggle")->accessibleDescription(), kobaltName);
     QVERIFY(scene("text-presets"));
     if (!screenshots) {
         // A preset applies to the preview; closing the panel keeps it.
@@ -3329,19 +3332,19 @@ void textPresetsTour(Fixture &fixture, const Scene &scene, bool screenshots)
             QTRY_VERIFY(fixture.visible("textPreset_kobalt"));
             QCOMPARE(fixture.widget("textPresetToggle")->accessibleDescription(), label);
         };
-        applied("textPreset_modern", "NV Jost", "Modern");
+        applied("textPreset_modern", "NV Jost", strings::get("text_presets.example_modern"));
         if (QTest::currentTestFailed())
             return;
-        applied("textPreset_kobalt", "Libron", "Kobalt");
+        applied("textPreset_kobalt", "Libron", kobaltName);
         if (QTest::currentTestFailed())
             return;
     }
     // A change after a preset marks it and offers to update it or save a new one.
     QVERIFY(fixture.press("appearanceLarger"));
     QTRY_VERIFY_WITH_TIMEOUT(fixture.visible("textPresetUpdate") && settled(), 30000);
-    QCOMPARE(fixture.widget("textPresetToggle")->accessibleDescription(), QString("Kobalt*"));
+    QCOMPARE(fixture.widget("textPresetToggle")->accessibleDescription(), kobaltName + "*");
     QCOMPARE(fixture.window.readerWindow()->findChild<QPushButton *>("textPresetUpdate")->text(),
-             QString("Update selected preset"));
+             strings::get("text_presets.update"));
     // The preview page follows the larger text after the model is idle.
     QTRY_VERIFY_WITH_TIMEOUT(previewSettled(fixture), 30000);
     QVERIFY(scene("text-presets-changed"));
@@ -4193,8 +4196,13 @@ void checkPercentageFormat(int preset, bool dark, bool screenshots)
     for (const auto &style : secondaryNumberStyles()) {
         auto *option = fixture.widget(qPrintable("settingsSecondaryNumbers_" + style));
         QVERIFY(option);
-        QVERIFY(option->accessibleDescription().contains("Front"));
-        QVERIFY(option->accessibleDescription().contains("Back"));
+        QStringList front, back;
+        for (int n : { 1, 2, 27 }) {
+            front.append(bookPageLabel(n - 1, 27, 27, style));
+            back.append(bookPageLabel(27 + n, 27, 27, style));
+        }
+        QCOMPARE(option->accessibleDescription(),
+                 strings::get("settings.secondary_preview").arg(front.join(", "), back.join(", ")));
     }
     if (screenshots)
         capturePages(fixture, name + "-settings-secondary-numbers", "settingsSecondaryNumbers");
@@ -4284,7 +4292,7 @@ void checkHeaderFooterSizes(int preset, bool dark)
     QCOMPARE(padding->value(), 0);
     auto *paddingValue = qobject_cast<QLabel *>(fixture.widget("stripPaddingValue"));
     QVERIFY(paddingValue);
-    QCOMPARE(paddingValue->text(), QStringLiteral("0 px"));
+    QCOMPARE(paddingValue->text(), strings::get("reader.strip_size_value").arg(0));
     if (preset == 1 && !largeTextVariant()) {
         QVERIFY(!fixture.visible("headerFooterNext"));
         const auto buttonGap = [view](QWidget *above, QWidget *below) {
@@ -4317,7 +4325,7 @@ void checkHeaderFooterSizes(int preset, bool dark)
         const int x = paddingInset + qRound((padding->width() - 2 * paddingInset) * stop / 4.0);
         QVERIFY(fixture.click(padding, QPoint(x, padding->height() / 2)));
         QTRY_COMPARE(page->chrome.stripPadding, stop * 12);
-        QCOMPARE(paddingValue->text(), QStringLiteral("%1 px").arg(stop * 12));
+        QCOMPARE(paddingValue->text(), strings::get("reader.strip_size_value").arg(stop * 12));
         QTRY_VERIFY(view->isEnabled());
         if (preset == 1 && !largeTextVariant()) {
             const auto image = map->grab().toImage();
@@ -4380,7 +4388,7 @@ void checkHeaderFooterSizes(int preset, bool dark)
         QCOMPARE(slider->value(), mediumSize);
         auto *value = qobject_cast<QLabel *>(fixture.widget(qPrintable(name + "Value")));
         QVERIFY(value);
-        QCOMPARE(value->text(), QStringLiteral("26 px"));
+        QCOMPARE(value->text(), strings::get("reader.strip_size_value").arg(26));
         QTRY_VERIFY(view->isEnabled());
         QVERIFY(fixture.press(qPrintable(name + "More")));
         QTRY_COMPARE(slider->value(), mediumSize + 1);
@@ -4819,7 +4827,7 @@ void checkResourceFolders(int preset, bool dark)
         view->findChild<QPushButton *>("libraryMoreResourceFolders")->click();
         auto *title = qobject_cast<QLabel *>(visible("modalTitle"));
         QVERIFY(title);
-        QCOMPARE(title->text(), QString("Resource Folders"));
+        QCOMPARE(title->text(), strings::get("library.resource_folders"));
     };
     const auto reveal = [&](const QString &objectName) {
         for (int i = 0; i < 4; ++i) {
@@ -5133,7 +5141,7 @@ void checkPinnedBookmarks(int preset, bool dark)
             break;
         }
         QTRY_VERIFY(fixture.visible("pinEditor"));
-        QCOMPARE(labelText(fixture, "modalTitle"), QString("Pin Bookmark"));
+        QCOMPARE(labelText(fixture, "modalTitle"), strings::get("bookmarks.pin_title"));
         QVERIFY(fixture.visible("pinHelp"));
         QVERIFY(!fixture.widget("pinErrors"));
         auto *input = qobject_cast<QLineEdit *>(fixture.widget("pinName"));
@@ -5405,7 +5413,7 @@ void checkPinnedBookmarks(int preset, bool dark)
     for (int iconPage = 2; iconPage <= iconPages; ++iconPage) {
         QVERIFY(fixture.press("pinIconsNext"));
         QTRY_COMPARE(qobject_cast<QLabel *>(fixture.widget("pinIconsPage"))->text(),
-                     QString("%1 of %2").arg(iconPage).arg(iconPages));
+                     strings::get("navigation.page_count").arg(iconPage).arg(iconPages));
         // Every profile has cards for pages 2 to 4; the short screen's later pages are only checked.
         if (iconPage <= 4)
             QVERIFY(capture(fixture,
@@ -5643,7 +5651,7 @@ void checkImageViewer(int preset, bool dark, bool screenshots)
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("scrubberImage"));
     QCOMPARE(qobject_cast<QPushButton *>(fixture.widget("scrubberImage"))->text(),
-             QString("Zoom image"));
+             strings::get("image.zoom_suggestion"));
     QVERIFY(fixture.press("scrubberImage"));
     QTRY_VERIFY(fixture.visible("imageViewer"));
     auto *image = fixture.widget("imageCanvas");
@@ -5666,7 +5674,7 @@ void checkImageViewer(int preset, bool dark, bool screenshots)
     auto *fit = qobject_cast<QPushButton *>(fixture.widget("imageFit"));
     auto *title = qobject_cast<QLabel *>(fixture.widget("imageTitle"));
     QVERIFY(viewer && header && controls && fit && title);
-    QCOMPARE(title->text(), QString("Image Viewer"));
+    QCOMPARE(title->text(), strings::get("image.title"));
     QCOMPARE(title->font().family(), ui::brandFont(ui::metrics::chrome::titleText).family());
     QCOMPARE(title->font().pixelSize(), int(ui::metrics::chrome::titleText));
     QVERIFY(!title->font().bold());
@@ -6150,7 +6158,7 @@ void checkAndroidBrightness(int preset, bool dark, bool supportsWarmth, bool scr
     QTRY_VERIFY(fixture.visible("lightPanel"));
     auto *option = qobject_cast<QCheckBox *>(fixture.widget("automaticBrightness"));
     QVERIFY(option && option->isVisible() && option->isChecked());
-    QCOMPARE(option->text(), QString("Follow system brightness"));
+    QCOMPARE(option->text(), strings::get("light_panel.system_brightness"));
     QCOMPARE(fixture.visible("warmth"), supportsWarmth);
     QVERIFY(!fixture.visible("automaticWarmth"));
     auto *panel = fixture.widget("lightPanel");
@@ -6198,8 +6206,8 @@ void checkAndroidBrightness(int preset, bool dark, bool supportsWarmth, bool scr
     auto *edge = qobject_cast<QCheckBox *>(fixture.widget("settingsEdgeLight"));
     QVERIFY(edge && edge->isEnabled());
     QCOMPARE(edge->text(),
-             supportsWarmth ? QString("Adjust light with edge swipes")
-                            : QString("Swipe along the left edge to adjust brightness"));
+             supportsWarmth ? strings::get("reader.edge_brightness_and_warmth")
+                            : strings::get("reader.edge_brightness"));
     if (screenshots)
         capturePages(fixture, name + "-android-brightness-controls", "settingsOptions");
     QVERIFY(fixture.press("settingsSystem"));
@@ -6519,7 +6527,7 @@ void checkReadingCards(int preset, bool dark, bool vertical, bool customFont = f
     QVERIFY(fixture.press("dictionaryActions"));
     QTRY_VERIFY(fixture.visible("dictionaryMenuWeb"));
     QCOMPARE(fixture.widget("dictionaryMenuWeb")->accessibleName(),
-             QStringLiteral("Search the Web"));
+             strings::get("dictionary_panel.search_web"));
     QVERIFY(fixture.visible("dictionaryMenuWikipedia"));
     if (!vertical)
         QVERIFY(capture(fixture, name + "-dictionary-search-options"));
@@ -7171,13 +7179,15 @@ private slots:
         QTest::addColumn<QString>("choice");
         QTest::addColumn<QString>("choiceLabel");
         QTest::addColumn<QString>("hint");
-        QTest::newRow("swipe-up") << QString("swipe_up") << QString("Swipe up")
+        QTest::newRow("swipe-up") << QString("swipe_up")
+                                  << strings::get("settings.menu_gesture_swipe_up")
                                   << QString("settings.tap_zones_swipe_up_hint");
         QTest::newRow("swipe-down-from-legacy-off")
-                << QString("swipe_down") << QString("Swipe down")
+                << QString("swipe_down") << strings::get("settings.menu_gesture_swipe_down")
                 << QString("settings.tap_zones_swipe_down_hint");
-        QTest::newRow("tap-or-swipe") << QString("tap_or_swipe") << QString("Tap or swipe (both)")
-                                      << QString("settings.tap_zones_tap_or_swipe_hint");
+        QTest::newRow("tap-or-swipe")
+                << QString("tap_or_swipe") << strings::get("settings.menu_gesture_tap_or_swipe")
+                << QString("settings.tap_zones_tap_or_swipe_hint");
     }
 
     // Checks radio choices, preview hints, persistence and competing reader gestures.
@@ -7269,7 +7279,7 @@ private slots:
         checkChoice("menuGesture_tap");
         const auto *tap = qobject_cast<QCheckBox *>(fixture.widget("menuGesture_tap"));
         QVERIFY(tap);
-        QCOMPARE(tap->text(), QString("Tap (default)"));
+        QCOMPARE(tap->text(), strings::get("settings.menu_gesture_tap_default"));
         const auto *selected = qobject_cast<QCheckBox *>(fixture.widget(choiceRow.constData()));
         QVERIFY(selected);
         QCOMPARE(selected->text(), choiceLabel);
@@ -7586,16 +7596,21 @@ private slots:
             QVERIFY(fixture.press("readingPage"));
             QVERIFY(fixture.press("navigationStats"));
             // The two anchors enclose 35 paragraphs of 3 x 30 words and one two-word heading.
-            QTRY_COMPARE(labelText(fixture, "graphBookWords"), QString("Main text · 3,152 words"));
+            QTRY_COMPARE(
+                    labelText(fixture, "graphBookWords"),
+                    strings::get("stats.main_words").arg(strings::get("stats.words").arg("3,152")));
             const auto mainPagesLeft = initial.value("main_last_page").toInt()
                     - initial.value("main_first_page").toInt() + 1;
             QCOMPARE(labelText(fixture, "graphBookFigure").toInt(), mainPagesLeft);
             QVERIFY(fixture.press("graphWordScope"));
-            QCOMPARE(labelText(fixture, "statsWordScopeTitle"), QString("Book Stats For"));
+            QCOMPARE(labelText(fixture, "statsWordScopeTitle"),
+                     strings::get("stats.count_words_in_title"));
             QVERIFY(fixture.press("statsWordVolume"));
             QTRY_VERIFY(!fixture.widget("statsWordScopePopup"));
             QCOMPARE(labelText(fixture, "graphBookFigure").toInt(), initial.value("pages").toInt());
-            QTRY_COMPARE(labelText(fixture, "graphBookWords"), QString("Volume · 8,106 words"));
+            QTRY_COMPARE(labelText(fixture, "graphBookWords"),
+                         strings::get("stats.volume_words")
+                                 .arg(strings::get("stats.words").arg("8,106")));
             QCOMPARE(storage::readJson(fixture.paths.preferences())
                              .value("stats_word_scope")
                              .toString(),
@@ -7605,7 +7620,9 @@ private slots:
             QVERIFY(fixture.press("statsWordMain"));
             QTRY_VERIFY(!fixture.widget("statsWordScopePopup"));
             QCOMPARE(labelText(fixture, "graphBookFigure").toInt(), mainPagesLeft);
-            QTRY_COMPARE(labelText(fixture, "graphBookWords"), QString("Main text · 3,152 words"));
+            QTRY_COMPARE(
+                    labelText(fixture, "graphBookWords"),
+                    strings::get("stats.main_words").arg(strings::get("stats.words").arg("3,152")));
             QVERIFY(fixture.press("readingPage"));
         }
         const auto chapters = [&] {
@@ -7629,8 +7646,11 @@ private slots:
             QVERIFY(fixture.press("navigationStats"));
             QTRY_VERIFY(fixture.visible("chapterGraph"));
             QCOMPARE(fixture.visible("graphWordScope"), expected);
-            QVERIFY(labelText(fixture, "graphBookWords")
-                            .startsWith(expected ? "Main text" : "Volume"));
+            const auto counts = fixture.state().value("word_counts").toObject();
+            const int count = counts.value(expected ? "main_words" : "total_words").toInt();
+            QTRY_COMPARE(labelText(fixture, "graphBookWords"),
+                         strings::get(expected ? "stats.main_words" : "stats.volume_words")
+                                 .arg(strings::get("stats.words").arg(strings::count(count))));
             QVERIFY(fixture.press("navigationChapters"));
             QTRY_VERIFY(fixture.visible("contents"));
         };
@@ -7645,7 +7665,8 @@ private slots:
                      initial.value("pages").toInt() - 1);
         mark(middle, "markEnd");
         QTRY_VERIFY(fixture.state().value("main_first_page").toInt() > 0);
-        QTRY_VERIFY(fixture.widget(middle)->accessibleName().contains("Start and end"));
+        QTRY_VERIFY(fixture.widget(middle)->accessibleName().contains(
+                strings::get("chapter_contents.both")));
         QCOMPARE(fixture.state().value("word_counts").toObject().value("main_words").toInt(), 2702);
         const auto relative = fixture.state();
         QVERIFY(relative.value("main_last_page").toInt()
@@ -9022,7 +9043,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(fixture.press("navigationText"));
             QTRY_VERIFY(fixture.visible("textPresetToggle"));
             QCOMPARE(fixture.widget("textPresetToggle")->accessibleDescription(),
-                     QString("Kobalt"));
+                     strings::get("text_presets.example_kobalt"));
             fixture.window.readerWindow()->close();
             QTRY_VERIFY(fixture.window.idle());
             // Once saved, the book keeps its own preset if the default changes.
@@ -11748,7 +11769,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(fixture.widget("dictionaryMenuSave")->accessibleName(),
                  strings::get("dictionary_panel.remove_from_words"));
         QCOMPARE(fixture.widget("dictionaryMenuSave")->accessibleDescription(),
-                 QString("This word is currently saved in My Words."));
+                 strings::get("dictionary_panel.word_saved"));
         QVERIFY(fixture.widget("dictionaryMenuSave")->y()
                 < fixture.widget("dictionaryMenuSearch")->y());
         QTest::keyClick(fixture.widget("dictionaryMenu"), Qt::Key_Escape);
@@ -11830,7 +11851,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(!save->isChecked());
         QTRY_VERIFY(fixture.visible("wordNotice"));
         QCOMPARE(qobject_cast<QLabel *>(fixture.widget("buttonFeedbackText"))->text(),
-                 QString("Removed from My Words"));
+                 strings::get("words.removed"));
         auto *notice = static_cast<ui::ModalOverlay *>(fixture.widget("wordNotice"));
         const QRect anchor(more->mapTo(fixture.window.readerWindow(), QPoint()), more->size());
         QVERIFY(notice->card()->geometry().bottom() > anchor.top());
@@ -11849,7 +11870,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_COMPARE(save->accessibleName(), strings::get("dictionary_panel.remove_from_words"));
         QVERIFY(save->isChecked());
         QTRY_COMPARE(qobject_cast<QLabel *>(fixture.widget("buttonFeedbackText"))->text(),
-                     QString("Added to My Words!"));
+                     strings::get("words.added"));
         QTRY_VERIFY(!fixture.visible("wordNotice"));
         int rows = -1;
         {
@@ -12457,7 +12478,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(fixture.visible("annotationAddNote"));
         QVERIFY(fixture.press("annotationAddNote"));
         QTRY_VERIFY(fixture.visible("noteEditor") && editorText());
-        QCOMPARE(labelText(fixture, "modalTitle"), QString("Add Note"));
+        QCOMPARE(labelText(fixture, "modalTitle"), strings::get("annotations.add_note_title"));
         QCOMPARE(fixture.stored("highlights.json", "highlights").size(), 1);
         QVERIFY(keyboardShown());
         QVERIFY(editorText()->toPlainText().isEmpty());
@@ -12549,7 +12570,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(left("annotationSave") < left("annotationEditNote"));
         QVERIFY(left("annotationEditNote") < left("annotationCancel"));
         QCOMPARE(qobject_cast<QAbstractButton *>(fixture.widget("annotationCancel"))->text(),
-                 QStringLiteral("Discard"));
+                 strings::get("annotations.discard"));
         QVERIFY(fixture.press("annotationEditNote"));
         QTRY_VERIFY(fixture.visible("noteEditor") && editorText());
         QCOMPARE(editorText()->toPlainText(), note);
@@ -18025,7 +18046,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             return result;
         };
         QHash<QString, QString> records, sessions, charts;
-        const auto readChart = [&](const char *widget, const char *expectedName) {
+        const auto readChart = [&](const char *widget, const QString &expectedName) {
             auto *chart = QAccessible::queryAccessibleInterface(fixture.widget(widget));
             if (chart && !chart->state().invisible
                 && chart->text(QAccessible::Name) == expectedName)
@@ -18061,7 +18082,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                         checkShading(true, true, { "chapterBars" });
                     if (scene == "stats-activity-overview") {
                         checkShading(true, true, { "activityWeek" });
-                        readChart("activityWeek", "This week");
+                        readChart("activityWeek", strings::get("activity.this_week"));
                     }
                     if (scene == "stats-activity-calendar") {
                         calendarView = fixture.widget("activity");
@@ -18071,16 +18092,16 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                     }
                     if (scene == "stats-activity-records") {
                         checkShading(true, true, { "activityHours", "activityMilestones" });
-                        readChart("activityHours", "When you read");
-                        readChart("activityMilestones", "Milestones");
+                        readChart("activityHours", strings::get("activity.when_you_read"));
+                        readChart("activityMilestones", strings::get("activity.milestones"));
                     }
                     if (scene == "stats-activity-book") {
                         checkShading(true, true, { "activityBookChart" });
-                        readChart("activityBookChart", "Time per day");
+                        readChart("activityBookChart", strings::get("activity.time_per_day"));
                     }
                     if (scene == "stats-activity-open-book") {
                         checkShading(true, true, { "activityBookChart" });
-                        readChart("activityBookChart", "Progress");
+                        readChart("activityBookChart", strings::get("activity.progress"));
                     }
                     if (scene == "stats-activity-records")
                         records = rowDescriptions("activityRecords");
@@ -18091,22 +18112,35 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                 [](const QString &, const char *) {});
         if (QTest::currentTestFailed())
             return;
-        QVERIFY(charts.value("This week").contains("Sat: 42 min"));
-        QVERIFY(!charts.value("This week").contains("Sun: 0 min"));
-        QVERIFY(charts.value("November 2026").contains("14 Nov: 42 min"));
-        QVERIFY(charts.value("November 2026").contains("2 Nov: 0 min"));
+        const auto chartMinutes = [](const QString &label, int minutes) {
+            return strings::get("activity.chart_value")
+                    .arg(label, strings::get("stats.duration_minutes").arg(minutes));
+        };
+        QVERIFY(charts.value(strings::get("activity.this_week")).contains(chartMinutes("Sat", 42)));
+        QVERIFY(!charts.value(strings::get("activity.this_week")).contains(chartMinutes("Sun", 0)));
+        QVERIFY(charts.value("November 2026").contains(chartMinutes("14 Nov", 42)));
+        QVERIFY(charts.value("November 2026").contains(chartMinutes("2 Nov", 0)));
         QVERIFY(!charts.value("November 2026").contains("15 Nov"));
-        QVERIFY(charts.value("2026").contains("November: 13 days read"));
+        QVERIFY(charts.value("2026").contains(
+                strings::get("activity.chart_value")
+                        .arg("November", strings::get("activity.days_read_count").arg(13))));
         QVERIFY(!charts.value("2026").contains("August"));
-        QVERIFY(charts.value("When you read").contains("21:00"));
-        QVERIFY(charts.value("Milestones").contains("Books: 2 / "));
-        QVERIFY(charts.value("Time per day").contains("14 Nov: 28 min"));
-        QVERIFY(charts.value("Progress").contains("14 Nov")
-                && charts.value("Progress").contains('%'));
-        QVERIFY(records.value("Most in one day").contains("3 h 5 min"));
-        QVERIFY(records.value("Longest streak").contains("31 days"));
-        const auto session = sessions.value("Today, 07:48");
-        QVERIFY(session.contains("14 min"));
+        QVERIFY(charts.value(strings::get("activity.when_you_read")).contains("21:00"));
+        QVERIFY(charts.value(strings::get("activity.milestones"))
+                        .contains(
+                                strings::get("activity.chart_value")
+                                        .arg(strings::get("activity.milestone_books"),
+                                             strings::get("activity.progress_of").arg(2).arg(5))));
+        QVERIFY(charts.value(strings::get("activity.time_per_day"))
+                        .contains(chartMinutes("14 Nov", 28)));
+        QVERIFY(charts.value(strings::get("activity.progress")).contains("14 Nov")
+                && charts.value(strings::get("activity.progress")).contains('%'));
+        QVERIFY(records.value(strings::get("activity.most_in_day"))
+                        .contains(strings::get("stats.duration_hours").arg(3).arg(5)));
+        QVERIFY(records.value(strings::get("activity.longest_streak"))
+                        .contains(QString::number(31) + " " + strings::get("activity.days")));
+        const auto session = sessions.value(strings::get("activity.today_at").arg("07:48"));
+        QVERIFY(session.contains(strings::get("stats.duration_minutes").arg(14)));
         QVERIFY(session.contains('%'));
         QVERIFY(fixture.press("navigationStats"));
         QTRY_VERIFY(fixture.visible("graphActivity") || fixture.visible("graphActivityCell"));
@@ -18864,7 +18898,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         // A sparse history keeps the duration and offers a hint until the progress threshold.
         auto *timeLeft = view.findChild<QLabel *>("activityBookLastFigure");
         QVERIFY(timeLeft);
-        const auto hint = QStringLiteral("read more for an estimate");
+        const auto hint = strings::get("activity.finish_needs_reading");
         QVERIFY(!chart->accessibleDescription().contains(hint));
         open.percent = 9;
         view.setOpenBook(open);
@@ -19319,10 +19353,18 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(revealSettingsOption(fixture, "settingsDisabledFeatures"));
             auto *featuresButton =
                     static_cast<ui::CaptionButton *>(fixture.widget("settingsDisabledFeatures"));
-            const QString allHidden =
-                    "Navigation, Stats, Activity, Reading menu progress, KOSync, Annotations, "
-                    "Bookmarks, Highlight links, My Words";
-            QCOMPARE(featuresButton->caption(), pass ? allHidden : QString("None"));
+            const auto allHidden = QStringList{ strings::get("features.navigate"),
+                                                strings::get("features.stats"),
+                                                strings::get("features.activity"),
+                                                strings::get("features.menu_book_progress"),
+                                                strings::get("features.kosync"),
+                                                strings::get("features.annotations"),
+                                                strings::get("features.bookmarks"),
+                                                strings::get("features.highlight_links"),
+                                                strings::get("features.words") }
+                                           .join(", ");
+            QCOMPARE(featuresButton->caption(),
+                     pass ? allHidden : strings::get("settings.hidden_features_none"));
             QVERIFY(fixture.press("settingsDisabledFeatures"));
             QTRY_VERIFY(fixture.visible("settingsDisabledFeaturesPopup"));
             if (!pass) {
@@ -19339,7 +19381,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                 QVERIFY(activity->isChecked() && activity->isEnabled());
                 QVERIFY(fixture.press("settingsDisabledFeaturesCancel"));
                 QTRY_VERIFY(!fixture.widget("settingsDisabledFeaturesPopup"));
-                QCOMPARE(featuresButton->caption(), QString("None"));
+                QCOMPARE(featuresButton->caption(), strings::get("settings.hidden_features_none"));
                 QVERIFY(fixture.press("settingsDisabledFeatures"));
                 QTRY_VERIFY(fixture.visible("settingsDisabledFeaturesPopup"));
             }
@@ -19357,7 +19399,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QCOMPARE(activity->isChecked(), !pass);
             QCOMPARE(activity->isEnabled(), bool(pass));
             QVERIFY(fixture.press("settingsDisabledFeaturesDone"));
-            QCOMPARE(featuresButton->caption(), pass ? QString("None") : allHidden);
+            QCOMPARE(featuresButton->caption(),
+                     pass ? strings::get("settings.hidden_features_none") : allHidden);
             QCOMPARE(fixture.widget("settingsKosync")->isHidden(), pass == 0);
             if (!fixture.visible("settingsControls"))
                 QVERIFY(fixture.press("settingsBack"));
@@ -20356,10 +20399,10 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         auto *stripSample = dynamic_cast<ui::SampleLabel *>(stripRow->sample());
         QVERIFY(mainSample && stripSample);
         for (auto *row : { mainRow, stripRow })
-            QCOMPARE(row->text(), QStringLiteral("UI Font Weight"));
-        QCOMPARE(mainSample->text(), QStringLiteral("Sample"));
+            QCOMPARE(row->text(), strings::get("settings.ui_font_weight"));
+        QCOMPARE(mainSample->text(), strings::get("settings.ui_font_weight_sample"));
         QCOMPARE(mainSample->font().family(), ui::interfaceFont().family());
-        QCOMPARE(stripSample->text(), QStringLiteral("Sample / SAMPLE"));
+        QCOMPARE(stripSample->text(), strings::get("settings.header_footer_weight_sample"));
         QCOMPARE(stripSample->font().family(), ui::headerFooterFont().family());
         QVERIFY(revealSettingsOption(fixture, "settingsHeaderFooterWeight"));
         QCOMPARE(stripSample->geometry().top(), 0);
@@ -26504,16 +26547,26 @@ private slots:
         };
         const int chapter = starts[180].page;
         check(chapter - 1, chapter + 1, reader::SyncChoiceView::Scale::Pages,
-              "2 pages ahead · 1 chapter");
-        check(chapter + 3, chapter + 2, reader::SyncChoiceView::Scale::Pages, "1 page back");
+              strings::get("kosync.jump_label")
+                      .arg(strings::get("kosync.pages_ahead").arg(2),
+                           strings::get("kosync.chapters_crossed_one")));
+        check(chapter + 3, chapter + 2, reader::SyncChoiceView::Scale::Pages,
+              strings::get("kosync.pages_back_one"));
         // A jump onto the last page, with neighbouring page numbers.
-        check(pages - 2, pages - 1, reader::SyncChoiceView::Scale::Pages, "1 page ahead");
+        check(pages - 2, pages - 1, reader::SyncChoiceView::Scale::Pages,
+              strings::get("kosync.pages_ahead_one"));
         check(chapter, chapter + 12, reader::SyncChoiceView::Scale::Pages,
-              "12 pages ahead · 2 chapters");
+              strings::get("kosync.jump_label")
+                      .arg(strings::get("kosync.pages_ahead").arg(12),
+                           strings::get("kosync.chapters_crossed").arg(2)));
         check(chapter, chapter + 13, reader::SyncChoiceView::Scale::Track,
-              "13 pages ahead · 2 chapters");
+              strings::get("kosync.jump_label")
+                      .arg(strings::get("kosync.pages_ahead").arg(13),
+                           strings::get("kosync.chapters_crossed").arg(2)));
         check(chapter, chapter - 200, reader::SyncChoiceView::Scale::Track,
-              "200 pages back · 40 chapters");
+              strings::get("kosync.jump_label")
+                      .arg(strings::get("kosync.pages_back").arg(200),
+                           strings::get("kosync.chapters_crossed").arg(40)));
         // From a quarter of the book, the graph shows the whole book.
         const int quarter = (pages + 3) / 4;
         const auto crossing = [&](int distance) {
@@ -26522,9 +26575,15 @@ private slots:
             });
         };
         check(chapter, chapter + quarter - 1, reader::SyncChoiceView::Scale::Track,
-              QString("%1 pages ahead · %2 chapters").arg(quarter - 1).arg(crossing(quarter - 1)));
+              strings::get("kosync.jump_label")
+                      .arg(strings::get("kosync.pages_ahead").arg(strings::count(quarter - 1)),
+                           strings::get("kosync.chapters_crossed")
+                                   .arg(strings::count(crossing(quarter - 1)))));
         check(chapter, chapter + quarter, reader::SyncChoiceView::Scale::Book,
-              QString("%1 pages ahead · %2 chapters").arg(quarter).arg(crossing(quarter)));
+              strings::get("kosync.jump_label")
+                      .arg(strings::get("kosync.pages_ahead").arg(strings::count(quarter)),
+                           strings::get("kosync.chapters_crossed")
+                                   .arg(strings::count(crossing(quarter)))));
         // The From row reads "Same chapter" only when the graph shows a jump.
         jump.toChapter = jump.fromChapter;
         jump.here = chapter;
@@ -27590,7 +27649,7 @@ private slots:
         QTRY_COMPARE(save->accessibleName(), strings::get("dictionary_panel.save_to_words"));
         QTRY_VERIFY(fixture.visible("wordNotice"));
         QTRY_COMPARE(qobject_cast<QLabel *>(fixture.widget("buttonFeedbackText"))->text(),
-                     QString("Removed from My Words"));
+                     strings::get("words.removed"));
         QVERIFY(capture(fixture, name + "-dictionary-word-removed"));
         fixture.widget("wordNotice")->hide();
         QVERIFY(capture(fixture, name + "-dictionary-unsaved-word"));
@@ -27598,7 +27657,7 @@ private slots:
         QTRY_COMPARE(save->accessibleName(), strings::get("dictionary_panel.remove_from_words"));
         QTRY_VERIFY(fixture.visible("wordNotice"));
         QTRY_COMPARE(qobject_cast<QLabel *>(fixture.widget("buttonFeedbackText"))->text(),
-                     QString("Added to My Words!"));
+                     strings::get("words.added"));
         QVERIFY(capture(fixture, name + "-dictionary-word-added"));
         fixture.widget("wordNotice")->hide();
         QVERIFY(fixture.dismissDictionary());

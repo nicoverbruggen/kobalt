@@ -106,7 +106,7 @@ Android, desktop and Kobo record foreground reading intervals in `reading_sessio
 - Text and positions are at most 4,096 UTF-16 code units each.
 - The book key is the annotation book key. Matching fingerprints share a key. Changed editions stay separate.
 - Android folder books also keep their document-provider key.
-- Indexes cover book and start time, and start time.
+- Indexes cover book and start time, and start time. The first recovery adds a partial index on active sessions, including in existing version-4 profiles. Later recoveries use it to find unfinished intervals.
 - There is no foreign key to annotations or the Library. Removing a book or marking it unread keeps its sessions.
 - Migration creates no rows for reading before sessions existed.
 

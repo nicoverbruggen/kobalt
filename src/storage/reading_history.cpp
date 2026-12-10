@@ -395,7 +395,12 @@ bool ReadingHistory::recover(const QString &directory)
 {
     return storage::profileTransaction(directory, [](QSqlDatabase &db) {
         QSqlQuery query(db);
-        return query.exec("UPDATE reading_sessions SET status='interrupted' WHERE status='active'");
+        // Install the index when this owner first needs it. Older version-4
+        // profiles gain it here too. Completed sessions never enter the index.
+        return query.exec("CREATE INDEX IF NOT EXISTS reading_sessions_active "
+                          "ON reading_sessions(status) WHERE status='active'")
+                && query.exec(
+                        "UPDATE reading_sessions SET status='interrupted' WHERE status='active'");
     });
 }
 

@@ -257,6 +257,31 @@ void crashRecoveryDoesNotStealLiveProfileOwnership()
             "Recovery lost committed reading time or counted downtime");
 }
 
+void recoveryIndexesExistingHistory()
+{
+    QTemporaryDir root;
+    // A profile written before the active-session index existed.
+    sql(root.path(), "DROP INDEX IF EXISTS reading_sessions_active");
+    require(recoverProfile(root.path()), "Cannot recover the older profile");
+    require(storage::profileTransaction(
+                    root.path(),
+                    [](QSqlDatabase &db) {
+                        QSqlQuery plan(db);
+                        if (!plan.exec(
+                                    "EXPLAIN QUERY PLAN UPDATE reading_sessions SET status='interrupted' "
+                                    "WHERE status='active'"))
+                            return false;
+                        while (plan.next())
+                            if (plan.value(3).toString().contains("reading_sessions_active"))
+                                return true;
+                        return false;
+                    }),
+            "Recovery still scans completed reading sessions");
+    const auto schema = sql(root.path(), "PRAGMA schema_version");
+    require(recoverProfile(root.path()) && sql(root.path(), "PRAGMA schema_version") == schema,
+            "Repeated recovery rebuilt the active-session index");
+}
+
 void interruptedOwnershipMarkerCreationDoesNotBlockProfile()
 {
     QTemporaryDir root;
@@ -851,6 +876,7 @@ int main(int argc, char **argv)
     coalescedFailureRetainsEveryInterval();
     destructionDrainsLatestSnapshot();
     crashRecoveryDoesNotStealLiveProfileOwnership();
+    recoveryIndexesExistingHistory();
     interruptedOwnershipMarkerCreationDoesNotBlockProfile();
     unsafeOwnershipMarkersAreRefused();
     failedRecoveryReleasesOwnershipForRetry();

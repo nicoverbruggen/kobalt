@@ -17,3 +17,6 @@ int GetFrontlightColor();
 void SetFrontlightEnabled(int enabled);
 void SetFrontlightStateEx(int level, int temporary);
 void SetFrontlightColor(int warmth);
+
+int QueryGSensor();
+int GetGSensorOrientation();

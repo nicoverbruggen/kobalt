@@ -19,6 +19,7 @@ public:
 
 signals:
     void beforeFirmwarePoll();
+    void backgrounded();
     void orientationSample(int value);
 
 private:

@@ -160,6 +160,7 @@ void Input::event(int type, int first, int second)
         return;
     }
     if (type == EVT_HIDE || type == EVT_BACKGROUND) {
+        emit backgrounded();
         cancelTouch();
         QWindowSystemInterface::handleApplicationStateChanged(Qt::ApplicationHidden);
         return;

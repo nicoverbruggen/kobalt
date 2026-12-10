@@ -5,6 +5,7 @@
 #include "integration.h"
 #include "associations.h"
 #include "network.h"
+#include "orientation.h"
 #include "positions.h"
 #include "sleep_art.h"
 #include "power_logo.h"
@@ -104,6 +105,7 @@ public:
         : external(launchedForBook),
           preferencesPath(paths.preferences()),
           bookFolder(std::move(books)),
+          sensor(OrientationSensor::create(this)),
           controller(
                   paths, std::move(fonts), std::move(placeholder),
                   [this, profile = paths.directory] {
@@ -120,7 +122,7 @@ public:
                       if (auto *handle = windowHandle())
                           handle->reportContentOrientationChange(value);
                   },
-                  orientationSensor(this)),
+                  sensor),
           store(paths.directory,
                 std::make_shared<library::LocalSource>(
                         library::LocalSource::Options{ {}, {}, QStringLiteral(SDCARDDIR) }))
@@ -172,8 +174,11 @@ public:
                             reader->wakeReader();
                         }
                     }
-                    if (state == Qt::ApplicationActive)
+                    if (state == Qt::ApplicationActive) {
+                        if (sensor)
+                            emit sensor->foregrounded();
                         platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
+                    }
                 });
         auto host = services(paths.directory);
         start = new standalone::StartScreen(host.presentation, store, {}, this, bookFolder,
@@ -731,6 +736,7 @@ private:
     storage::RecordWriter homeWrites{ storage::RecordWriter::Delivery::All };
     std::shared_ptr<HomeProgress> homeProgress;
     int pendingHomeWrites = 0;
+    OrientationSensor *sensor;
     standalone::ReaderController controller;
     library::Store store;
     standalone::StartScreen *start = nullptr;

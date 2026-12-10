@@ -3,6 +3,7 @@
 #include <QKeyEvent>
 #include "reader_host_services.h"
 #include "native_dictionary.h"
+#include "native_font_scale.h"
 #include "dictionaries/stardict.h"
 #include "native_keyboard.h"
 #include "native_sync_network.h"
@@ -305,6 +306,9 @@ ReaderHostServices readerHostServices()
     result.pageButtonsRotated = nativePageButtonsRotated;
     result.fontFamilies = nativeReaderFontFamilies;
     result.uiFont = nativeReaderUiFont;
+    // Large Print Mode. A book opened from Nickel gets it from the
+    // coordinator; the Library and its books read it here.
+    result.textScale = nativeFontScale;
     result.suspended = NativeLifecycle::suspended;
     result.lightAvailable = NativeLight::available;
     result.animationSupport = pageAnimationSupport;

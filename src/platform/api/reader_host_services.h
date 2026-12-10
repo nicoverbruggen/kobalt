@@ -213,10 +213,10 @@ struct ReaderHostServices
     // The reader paints page turns on hosts with software animation.
     bool softwarePageAnimations = false;
     std::function<bool()> einkRefreshPreview;
-    // Optional: the platform's text size setting, where 1 is standard. On
-    // Android and desktop, the reader applies it when a book opens and the
-    // Library when it is shown. Kobo applies Nickel's Large Print scale in its
-    // coordinator instead.
+    // Optional: the platform's text size setting, where 1 is standard. The
+    // reader applies it when a book opens and the Library when it is shown.
+    // On Kobo it is Nickel's Large Print scale, which the coordinator also
+    // applies to books opened from Nickel.
     std::function<qreal()> textScale;
     std::function<void()> cancelAnimation;
     std::function<std::unique_ptr<LightControls>(QWidget *)> light;

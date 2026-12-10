@@ -543,6 +543,16 @@ int main(int argc, char **argv)
                     QStringLiteral("N3_FULL"), "cover lookup requests the full-size image");
         volume.data->values.clear();
     }
+    {
+        // The Library and the books it opens read Large Print Mode from the
+        // host; only books opened from Nickel get it from the coordinator.
+        const auto services = kobalt::nickel::readerHostServices();
+        require(bool(services.textScale), "host reports Nickel's Large Print scale");
+        application.setProperty("fontScale", 1.5);
+        requireSame(services.textScale(), 1.5, "Large Print reaches the Library");
+        application.setProperty("fontScale", QVariant());
+        requireSame(services.textScale(), 1.0, "no Large Print leaves the standard size");
+    }
     std::puts("PASS native UI sleep, covers and battery");
     return 0;
 }

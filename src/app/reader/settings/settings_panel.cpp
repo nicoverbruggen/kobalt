@@ -829,23 +829,35 @@ void SettingsPanel::buildDisplay(QWidget *displayPage)
     animationOption->setEnabled(animationsSupported);
     section(displayPage, generalOptions, "settingsDisplayModesHeading",
             strings::get("settings.section_modes"));
-    auto *modes = new ModeRow(displayPage);
-    modes->setObjectName("settingsModes");
-    zenModeOption =
-            new ModeCell(strings::get("settings.zen_mode"),
-                         strings::get("settings.zen_mode_subtitle"), ui::ControlIcon::Lotus, modes);
-    zenModeOption->setObjectName("settingsZenMode");
-    darkOption =
-            new ModeCell(strings::get("settings.dark_mode"),
-                         strings::get("settings.dark_mode_subtitle"), ui::ControlIcon::Moon, modes);
-    darkOption->setObjectName("settingsDarkMode");
-    bionicOption = new ModeCell(strings::get("reader.bold_reading"),
-                                strings::get("settings.bold_mode_subtitle"),
-                                ui::ControlIcon::BoldSquare, modes);
-    bionicOption->setObjectName("settingsBionicReading");
-    for (auto *cell : { zenModeOption, darkOption, bionicOption })
-        modes->add(cell);
-    generalOptions->addWidget(modes);
+    auto *cells = new ModeRow(displayPage);
+    cells->setObjectName("settingsModes");
+    generalOptions->addWidget(cells);
+    modes = std::make_unique<ModeOptions>(cells);
+    // Each mode is a cell and a Settings row with the same name, subtitle and
+    // icon. fitContent() shows one of them for the page's width.
+    const auto addMode = [this, cells, displayPage,
+                          generalOptions](const char *name, const QString &label,
+                                          const QString &subtitle, ui::ControlIcon icon) {
+        auto *row = settingsOption(displayPage, QString(), label, subtitle);
+        row->setLeadingIcon(icon);
+        generalOptions->addWidget(row);
+        modes->add(name, new ModeCell(label, subtitle, icon, cells), row);
+        return modes->shown(row);
+    };
+    zenModeOption = addMode("settingsZenMode", strings::get("settings.zen_mode"),
+                            strings::get("settings.zen_mode_subtitle"), ui::ControlIcon::Lotus);
+    darkOption = addMode("settingsDarkMode", strings::get("settings.dark_mode"),
+                         strings::get("settings.dark_mode_subtitle"), ui::ControlIcon::Moon);
+    bionicOption =
+            addMode("settingsBionicReading", strings::get("reader.bold_reading"),
+                    strings::get("settings.bold_mode_subtitle"), ui::ControlIcon::BoldSquare);
+    modes->switched = [this] {
+        zenModeOption = modes->shown(zenModeOption);
+        darkOption = modes->shown(darkOption);
+        bionicOption = modes->shown(bionicOption);
+        if (modesSwitched)
+            modesSwitched();
+    };
     section(displayPage, generalOptions, "settingsDisplayInterfaceHeading",
             strings::get("settings.section_user_interface"));
     textSizeButton = listAction(displayPage, generalOptions, "settingsTextSize",
@@ -1926,6 +1938,8 @@ int SettingsPanel::fitContent(QSize availableSize)
     settingsPages->ensurePolished();
     const auto frame = settingsPages->contentsMargins();
     const int contentWidth = qMax(1, fullWidth - frame.left() - frame.right());
+    if (modes && settingsPages->currentIndex() == int(SettingsPage::Display))
+        modes->fitWidth(contentWidth);
     int presetHeight = 0;
     if (normalization) {
         presetHeight = normalizationPresetBox->layout()->totalHeightForWidth(contentWidth);

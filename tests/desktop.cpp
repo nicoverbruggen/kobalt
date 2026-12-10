@@ -3786,8 +3786,9 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
             QVERIFY(fixture.press(qPrintable(QString("settings") + tab)));
             capturePages(fixture, name + "-settings-" + QString(tab).toLower(), "settingsOptions");
             if (QString(tab) == "Display") {
-                // A mode that is on: its check box takes the tick.
-                rewindPager(fixture, "settingsOptionsPrevious");
+                // A mode that is on: its check box takes the tick. Where the
+                // modes are rows, Bold Mode can be on a later page.
+                QVERIFY(revealSettingsOption(fixture, "settingsBionicReading"));
                 QVERIFY(fixture.press("settingsBionicReading"));
                 QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 30000);
                 QVERIFY(capture(fixture, name + "-settings-display-modes"));
@@ -25040,17 +25041,24 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
     {
         QTest::addColumn<int>("preset");
         QTest::addColumn<int>("textSize");
-        QTest::newRow("six-inch") << 1 << 100;
-        QTest::newRow("phone") << 3 << 100;
-        QTest::newRow("large") << 1 << 125;
+        QTest::addColumn<bool>("cells");
+        QTest::newRow("six-inch") << 1 << 100 << true;
+        QTest::newRow("phone") << 3 << 100 << true;
+        QTest::newRow("large") << 1 << 125 << true;
+        QTest::newRow("seven-inch") << 2 << 100 << false;
+        QTest::newRow("seven-inch-large") << 2 << 125 << false;
+        QTest::newRow("six-inch-landscape") << 4 << 100 << false;
+        QTest::newRow("phone-landscape") << 5 << 100 << false;
     }
 
-    // The three modes share a row of even cells. A tap anywhere in a cell
-    // toggles its mode, which ticks or clears its check box.
+    // On a page up to six inches wide, the three modes share a row of even
+    // cells. A tap anywhere in a cell toggles its mode, which ticks or clears
+    // its check box. A wider page shows them as Settings rows instead.
     void settingsModesRow()
     {
         QFETCH(int, preset);
         QFETCH(int, textSize);
+        QFETCH(bool, cells);
         Fixture fixture;
         QVERIFY(fixture.prepared);
         selectPreview(fixture, preset);
@@ -25064,15 +25072,37 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.press("readingPage"));
         QTRY_VERIFY(fixture.visible("readingMenuSettings"));
         QVERIFY(fixture.press("readingMenuSettings"));
-        QTRY_VERIFY(fixture.visible("settingsDisplay") || fixture.visible("settingsModes"));
-        if (!fixture.visible("settingsModes"))
+        QTRY_VERIFY(fixture.visible("settingsDisplay") || fixture.visible("settingsZenMode"));
+        if (!fixture.visible("settingsZenMode"))
             QVERIFY(fixture.press("settingsDisplay"));
-        QTRY_VERIFY(fixture.visible("settingsModes"));
+        QTRY_VERIFY(fixture.visible("settingsZenMode"));
 
         const char *const modes[] = { "settingsZenMode", "settingsDarkMode",
                                       "settingsBionicReading" };
 
         auto *row = fixture.widget("settingsModes");
+        QVERIFY(row);
+        QCOMPARE(row->isVisible(), cells);
+        if (!cells) {
+            // Settings rows: one control per mode, full width, below the
+            // section heading, each turned on and off by a tap.
+            auto *page = fixture.widget("settingsDisplayOptions");
+            for (const auto &mode : modes) {
+                auto *option = dynamic_cast<ui::DescribedOption *>(fixture.widget(mode));
+                QVERIFY2(option, mode);
+                QCOMPARE(page->findChildren<QCheckBox *>(mode).size(), 1);
+                QCOMPARE(option->width(), page->width());
+                QVERIFY(revealSettingsOption(fixture, mode));
+                QVERIFY(!option->isChecked());
+                QVERIFY(fixture.click(option));
+                QTRY_VERIFY(option->isChecked());
+                QTRY_VERIFY(!fixture.state().value("busy").toBool());
+                QVERIFY(fixture.click(option));
+                QTRY_VERIFY(!option->isChecked());
+                QTRY_VERIFY(!fixture.state().value("busy").toBool());
+            }
+            return;
+        }
         // Whether the check box is filled: a point inside its corner, clear
         // of the tick, is not paper.
         const auto boxFilled = [](reader::ModeCell *cell) {
@@ -25187,6 +25217,44 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(!atDarkTick.value("busy").toBool());
         QVERIFY(!atDarkTick.value("dark_mode_preference").toBool());
         qApp->removeEventFilter(&paints);
+    }
+
+    // Turning the screen moves the modes between cells and rows. The shown
+    // shape keeps the mode's state, and a tap on it still applies the mode.
+    void settingsModesRotation()
+    {
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        selectPreview(fixture, 1);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QTRY_VERIFY(fixture.visible("settingsModes"));
+        const auto boldSaved = [&fixture] {
+            return storage::readJson(fixture.paths.preferences()).value("bold_reading").toString();
+        };
+        auto *cell = qobject_cast<QCheckBox *>(fixture.widget("settingsBionicReading"));
+        QVERIFY(dynamic_cast<reader::ModeCell *>(cell));
+        QVERIFY(fixture.click(cell));
+        QTRY_COMPARE(boldSaved(), QString("bold"));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        selectPreview(fixture, 4);
+        QTRY_VERIFY(!fixture.visible("settingsModes"));
+        auto *row = qobject_cast<QCheckBox *>(fixture.widget("settingsBionicReading"));
+        QVERIFY(dynamic_cast<ui::DescribedOption *>(row));
+        QVERIFY(row->isChecked());
+        QVERIFY(revealSettingsOption(fixture, "settingsBionicReading"));
+        QVERIFY(fixture.click(row));
+        QTRY_COMPARE(boldSaved(), QString("off"));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        selectPreview(fixture, 1);
+        QTRY_VERIFY(fixture.visible("settingsModes"));
+        QCOMPARE(fixture.widget("settingsBionicReading"), cell);
+        QVERIFY(!cell->isChecked());
     }
 
     // Zen Mode switches between two layouts of Settings. Both stay built, so

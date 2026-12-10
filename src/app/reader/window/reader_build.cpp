@@ -586,6 +586,7 @@ void Reader::tearDownOverlay()
     if (general) {
         general->stylingHidden = {};
         general->hidden = {};
+        general->modesSwitched = {};
     }
     lightPopup->changed = {};
     pageScrubber->printedLabel = {};
@@ -2292,17 +2293,28 @@ void Reader::connectSettingsPage(SettingsPage section)
         zenModeOption.bind(settings->zenModeOption);
         bionicOption.bind(settings->bionicOption);
         refreshButton = settings->refreshButton;
-        // A mode's cell shows its new state in a frame of its own, then the
-        // mode applies: Dark Mode inverts the screen, Bold Mode lays out the
-        // book behind Settings.
-        connect(darkOption.widget, &QCheckBox::clicked, this, [this](bool enabled) {
-            ui::repaintThen(this, { darkOption.widget },
-                            [this, enabled] { applyDarkMode(enabled); });
-        });
-        connect(bionicOption.widget, &QCheckBox::clicked, this, [this](bool enabled) {
-            ui::repaintThen(this, { bionicOption.widget },
-                            [this, enabled] { applyBoldReading(enabled); });
-        });
+        // A mode shows its new state in a frame of its own, then the mode
+        // applies: Dark Mode inverts the screen, Bold Mode lays out the book
+        // behind Settings. Only the shown shape of a mode can be tapped.
+        for (auto *shape : settings->modes->shapes(settings->darkOption))
+            connect(shape, &QCheckBox::clicked, this, [this](bool enabled) {
+                ui::repaintThen(this, { darkOption.widget },
+                                [this, enabled] { applyDarkMode(enabled); });
+            });
+        for (auto *shape : settings->modes->shapes(settings->bionicOption))
+            connect(shape, &QCheckBox::clicked, this, [this](bool enabled) {
+                ui::repaintThen(this, { bionicOption.widget },
+                                [this, enabled] { applyBoldReading(enabled); });
+            });
+        // A change of page width shows the other shape, which keeps the state.
+        settings->modesSwitched = [this, settings] {
+            for (auto [check, widget] : { std::pair{ &zenModeOption, settings->zenModeOption },
+                                          std::pair{ &darkOption, settings->darkOption },
+                                          std::pair{ &bionicOption, settings->bionicOption } }) {
+                check->unbind();
+                check->bind(widget);
+            }
+        };
         if (refreshButton)
             connect(refreshButton, &QPushButton::clicked, this, [this] { openScreenRefresh(); });
         connect(settings->columnsButton, &QPushButton::clicked, this, [this, settings] {

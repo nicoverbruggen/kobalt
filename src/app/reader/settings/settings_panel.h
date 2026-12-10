@@ -24,6 +24,7 @@
 #include <QVector>
 #include <QPointer>
 #include <QVariant>
+#include <memory>
 
 class QButtonGroup;
 
@@ -268,8 +269,12 @@ public:
     QJsonObject featurePreferences;
     void showDisabledFeatures();
     void updateFeatureOptions();
-    // The Display tab's Modes row: Zen Mode, Dark Mode and Bold Mode.
-    ModeCell *zenModeOption = nullptr, *darkOption = nullptr, *bionicOption = nullptr;
+    // The Display tab's Modes: Zen Mode, Dark Mode and Bold Mode. These point
+    // at the shape that shows, cell or row. modesSwitched follows a change of
+    // shape, after they point at the new one.
+    std::unique_ptr<ModeOptions> modes;
+    QCheckBox *zenModeOption = nullptr, *darkOption = nullptr, *bionicOption = nullptr;
+    std::function<void()> modesSwitched;
     ui::DescribedOption *animationOption = nullptr, *openingCoverOption = nullptr;
     // Defaults: what new books start with. The reader opens the preset grid.
     ui::CaptionButton *textForNewBooksButton = nullptr;

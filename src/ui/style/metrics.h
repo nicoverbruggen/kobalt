@@ -141,6 +141,12 @@ inline constexpr Px descriptionPadding{ 12 };
 // the check box, a little smaller than a Settings row's.
 inline constexpr Px modeCellTop{ 22 }, modeCellSide{ 24 }, modeCellEnd{ 16 };
 inline constexpr Px modeCheck{ 36 };
+// The widest page that shows the modes as cells; wider pages show Settings
+// rows. Like every size here, it is physical: 960 is 3.2 inches. A six-inch
+// page in portrait is about 880 wide beside the tab rail, and a phone's is
+// narrower. A seven-inch page is about 1040 at 125% text, and landscape
+// pages are wider still. 960 sits between the two.
+inline constexpr Px modeCellsWidth{ 960 };
 } // namespace settings
 
 namespace about {

@@ -686,4 +686,34 @@ int main(int argc, char **argv)
                                 "main thread was blocked"),
                 "a blocked main thread fails the check");
     }
+
+    // A filter with commas names exact identifiers, as a suite resolved by
+    // run.cmake does; a single value still matches by prefix.
+    {
+        QJsonArray timed;
+        for (const auto *id : { "page.turn", "page.turn.chapter", "book.open" })
+            timed.append(QJsonObject{ { "id", id },
+                                      { "repeat", 1 },
+                                      { "steps",
+                                        QJsonArray{ QJsonObject{ { "mark", true } },
+                                                    QJsonObject{ { "mark_end", true } } } },
+                                      { "sample", QJsonObject{ { "timer", true } } } });
+        const auto ran = [&](const QString &filter) {
+            kobalt::scenario::Options selection;
+            selection.filter = filter;
+            QStringList ids;
+            for (const auto &result : kobalt::scenario::run(QJsonObject{ { "scenarios", timed } },
+                                                            kobalt::scenario::Host(), selection))
+                ids << result.value("id").toString();
+            return ids;
+        };
+        require(ran("page.turn") == QStringList({ "page.turn", "page.turn.chapter" }),
+                "a single filter selects by prefix");
+        require(ran("page.turn,page.turn.chapter") == QStringList({ "page.turn", "page.turn.chapter" })
+                        && ran("book.open,page.turn,") == QStringList({ "page.turn", "book.open" }),
+                "a list selects exact identifiers");
+        require(ran("book.open,page.turn.chapter")
+                        == QStringList({ "page.turn.chapter", "book.open" }),
+                "a list keeps the order of the scenario file");
+    }
 }

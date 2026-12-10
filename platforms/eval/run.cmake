@@ -4,8 +4,12 @@
 #
 #   cmake [-DSUBJECT=worktree|<revision>] [-DPROFILE=quick|release] [-DPARTS=tests;screenshots;perf;device]
 #         [-DRUNS=n] [-DPATCH=<file>] [-DDEVICE_RUNNER=<program>] [-DDEVICE_TARGETS=qt5] [-DKEEP_DEVICE=<name>]
-#         [-DDEVICE_FILTER=check.]
+#         [-DDEVICE_FILTER=check.] [-DSUITE=core | -DSCENARIOS=<id;id>] [-DSUBJECT_INFO=<file>]
 #         [-DRECORD_BASELINE=ON] -P platforms/eval/run.cmake
+#
+# RUNS=0 only exports and builds the subject and records no run; quick.cmake
+# uses it. SUBJECT_INFO then names a file that receives the subject's label
+# and source folder as JSON.
 cmake_minimum_required(VERSION 3.22)
 get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
@@ -72,6 +76,30 @@ endif()
 if(NOT DEFINED RUNS)
     set(RUNS ${default_runs})
 endif()
+# A suite or a list of scenarios becomes an exact list of identifiers for the
+# performance processes. The suite comes from this checkout's scenario file,
+# so an older subject runs the same list.
+if(NOT DEFINED SUITE AND NOT DEFINED SCENARIOS AND NOT "$ENV{KOBALT_PERF_SUITE}" STREQUAL "")
+    set(SUITE "$ENV{KOBALT_PERF_SUITE}")
+endif()
+if(SUITE AND SCENARIOS)
+    message(FATAL_ERROR "Pass SUITE or SCENARIOS, not both")
+endif()
+if(SUITE)
+    file(READ "${CMAKE_CURRENT_LIST_DIR}/scenarios.json" catalog)
+    string(JSON suite_json ERROR_VARIABLE suite_error GET "${catalog}" suites "${SUITE}")
+    if(suite_error)
+        message(FATAL_ERROR "scenarios.json has no suite named ${SUITE}")
+    endif()
+    string(JSON count LENGTH "${suite_json}")
+    math(EXPR last "${count} - 1")
+    set(SCENARIOS "")
+    foreach(index RANGE ${last})
+        string(JSON id GET "${suite_json}" ${index})
+        list(APPEND SCENARIOS "${id}")
+    endforeach()
+endif()
+string(REPLACE "," ";" SCENARIOS "${SCENARIOS}")
 if("device" IN_LIST PARTS AND NOT DEVICE_RUNNER)
     message(FATAL_ERROR "The device part needs DEVICE_RUNNER or KOBALT_DEVICE_RUNNER")
 endif()
@@ -111,7 +139,11 @@ if(NOT EXISTS "${QT_PREFIX}/lib/cmake/Qt6" AND NOT EXISTS "${QT_PREFIX}/Qt6Confi
 endif()
 # One evaluation at a time in all worktrees. Kobo builds wait while it runs.
 include("${CMAKE_CURRENT_LIST_DIR}/../load-lock.cmake")
-kobalt_lock_evaluation("${root}")
+
+# A nested call from quick.cmake runs under its caller's lock.
+if(NOT "$ENV{KOBALT_EVAL_LOCK_HELD}" STREQUAL "1")
+    kobalt_lock_evaluation("${root}")
+endif()
 
 # Resolve the subject. A worktree subject is measured in place. A revision is
 # exported with git archive, so no checkout or branch is created.
@@ -317,8 +349,48 @@ if("device" IN_LIST PARTS)
     endforeach()
 endif()
 finish(build)
+if(RUNS EQUAL 0)
+    file(REMOVE_RECURSE "${partial}")
+    if(SUBJECT_INFO)
+        file(WRITE "${SUBJECT_INFO}" "{\"label\":\"${label}\",\"source\":\"${source}\"}\n")
+    endif()
+    message(STATUS "Evaluation: built ${label} in ${source}")
+    return()
+endif()
 # A Kobo build that started before this evaluation must end before the measured steps.
 kobalt_wait_for_builds("${root}")
+
+# Scenarios of the list that the subject's own scenario file lacks, such as
+# scenarios added after an older subject, are left out, not failed.
+set(perf_filter "$ENV{KOBALT_PERF_FILTER}")
+set(perf_left_out "")
+if(SCENARIOS AND "perf" IN_LIST PARTS)
+    file(READ "${source}/platforms/eval/scenarios.json" subject_catalog)
+    string(JSON count LENGTH "${subject_catalog}" scenarios)
+    math(EXPR last "${count} - 1")
+    set(subject_ids "")
+    foreach(index RANGE ${last})
+        string(JSON id GET "${subject_catalog}" scenarios ${index} id)
+        list(APPEND subject_ids "${id}")
+    endforeach()
+    set(selected "")
+    foreach(id IN LISTS SCENARIOS)
+        if(id IN_LIST subject_ids)
+            list(APPEND selected "${id}")
+        else()
+            list(APPEND perf_left_out "${id}")
+        endif()
+    endforeach()
+    if(perf_left_out)
+        message(STATUS "Evaluation: ${label} has no scenario ${perf_left_out}; left out")
+    endif()
+    if(NOT selected)
+        message(FATAL_ERROR "The subject has none of the selected scenarios")
+    endif()
+    # A trailing comma keeps a single identifier an exact match.
+    string(REPLACE ";" "," perf_filter "${selected},")
+    set(ENV{KOBALT_PERF_FILTER} "${perf_filter}")
+endif()
 
 set(tests_exit "")
 if("tests" IN_LIST PARTS)
@@ -405,10 +477,14 @@ function(json_text output value)
     string(REPLACE "\"" "\\\"" value "${value}")
     set(${output} "\"${value}\"" PARENT_SCOPE)
 endfunction()
-foreach(name PATCH QT_PREFIX DEVICE_FILTER model cpu os load)
+foreach(name PATCH QT_PREFIX DEVICE_FILTER SUITE perf_filter model cpu os load)
     json_text(${name}_json "${${name}}")
 endforeach()
 string(REPLACE ";" "\",\"" parts_json "${PARTS}")
+set(left_out_json "")
+if(perf_left_out)
+    string(REPLACE ";" "\",\"" left_out_json "\"${perf_left_out}\"")
+endif()
 string(REPLACE ";" "\",\"" device_failures_json "${device_failures}")
 if(device_failures)
     set(device_failures_json "\"${device_failures_json}\"")
@@ -423,6 +499,7 @@ file(WRITE "${partial}/meta.json" "{
   \"tests_exit\": \"${tests_exit}\", \"screenshots_exit\": \"${screenshots_exit}\",
   \"perf_failures\": ${perf_failures}, \"device_failures\": [${device_failures_json}],
   \"device_filter\": ${DEVICE_FILTER_json}, \"qt\": ${QT_PREFIX_json},
+  \"suite\": ${SUITE_json}, \"perf_filter\": ${perf_filter_json}, \"perf_left_out\": [${left_out_json}],
   \"host\": {\"hw_model\": ${model_json}, \"cpu\": ${cpu_json}, \"cores\": \"${cores}\", \"os\": ${os_json},
             \"power\": \"${power}\", \"low_power_mode\": ${low_power}, \"perf_cpus\": \"${perf_cpus}\", \"load_start\": ${load_json}},
   \"durations_s\": {${durations}}

@@ -1,6 +1,6 @@
 # Checks the resource gate of the comparator: a pass, one profile write in one page turn, a
-# resource metric beyond its band, a resource scenario missing from the target and a run
-# without resource scenarios.
+# resource metric beyond its band, a resource scenario missing from the target, a run
+# without resource scenarios, and the paired change of two quick.cmake runs.
 cmake_minimum_required(VERSION 3.22)
 set(root "${CMAKE_CURRENT_BINARY_DIR}/resource-gate")
 file(REMOVE_RECURSE "${root}")
@@ -150,4 +150,29 @@ execute_process(COMMAND "${COMPARE}" --base "${root}/pinned" --target "${root}/s
     RESULT_VARIABLE result)
 if(NOT result STREQUAL "0" OR EXISTS "${root}/calibration.json")
     message(FATAL_ERROR "A pair with different CPU affinities must not be used for calibration")
+endif()
+
+# Two runs from quick.cmake: their processes ran in pairs under the same
+# names. The paired change is the median change within a pair, here 10%, 20%
+# and 30%. A scenario that only the target measured is named, not compared.
+string(JSON paired_meta SET "${meta}" paired true)
+foreach(side paired-base paired-target)
+    file(MAKE_DIRECTORY "${root}/${side}")
+    file(WRITE "${root}/${side}/meta.json" "${paired_meta}")
+endforeach()
+foreach(pair 1 2 3)
+    math(EXPR target "100 + ${pair} * 10")
+    file(WRITE "${root}/paired-base/perf-${pair}.json" "{\"kind\":\"kobalt-perf\",\"scenarios\":[
+        {\"id\":\"page.turn\",\"kind\":\"e2e\",\"unit\":\"ms\",\"paths\":[\"src/\"],\"samples_ms\":[100]}]}")
+    file(WRITE "${root}/paired-target/perf-${pair}.json" "{\"kind\":\"kobalt-perf\",\"scenarios\":[
+        {\"id\":\"page.turn\",\"kind\":\"e2e\",\"unit\":\"ms\",\"paths\":[\"src/\"],\"samples_ms\":[${target}]},
+        {\"id\":\"contents.jump\",\"kind\":\"e2e\",\"unit\":\"ms\",\"paths\":[\"src/\"],\"samples_ms\":[5]}]}")
+endforeach()
+compare(paired-base paired-target paired)
+check(paired "not measured" "| +20.0% (+10.0% to +30.0%)")
+check(paired "not measured" "`contents.jump` (target only)")
+file(READ "${root}/paired/report.json" report)
+string(JSON pairs GET "${report}" perf metrics 0 pairs)
+if(NOT pairs EQUAL 3)
+    message(FATAL_ERROR "Expected three pairs, got ${pairs}")
 endif()

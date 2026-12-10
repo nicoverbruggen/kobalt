@@ -21,7 +21,9 @@ The first command records a baseline. The second command records the current wor
 | `SUBJECT` | `worktree` (default) measures this checkout as it is, including uncommitted changes. A commit, tag or branch name exports that revision with `git archive` into `build/eval/<label>/src` and measures the export. No checkout or branch is created. |
 | `PROFILE` | `quick` (default) runs the light tests, the light screenshot set and three performance processes. `release` runs the full native suite, the full screenshot gallery, five performance processes and the device scenarios when a device runner is set. |
 | `PARTS` | Overrides the profile's parts: `tests`, `screenshots`, `perf`, `device`. |
-| `RUNS` | The number of performance processes. |
+| `RUNS` | The number of performance processes. `0` only exports and builds the subject and records no run. |
+| `SUITE` | Runs only the scenarios of a suite in the scenario file, such as `core`. `KOBALT_PERF_SUITE` in the environment does the same. See [Core performance suite](#core-performance-suite). |
+| `SCENARIOS` | Runs exactly these scenarios of `platforms/eval/scenarios.json`, separated by semicolons or commas. |
 | `PATCH` | A patch to apply to an exported revision. It never applies to the working tree. |
 | `DEVICE_RUNNER` | The external device runner. `KOBALT_DEVICE_RUNNER` in the environment does the same. |
 | `DEVICE_TARGETS` | The device builds to measure. The default is `qt5`. |
@@ -51,11 +53,13 @@ Device comparisons retain failed and skipped scenario outcomes and their reasons
 
 The report compares screenshots by checksum. For each changed image, it gives the number of changed pixels and their bounding box. Some screens change on every run by design. `platforms/eval/eval.json` lists them with the reason. The About screen shows the source commit and whether the tree is modified. The annotation-export screens show the export time and a temporary path.
 
-The report compares each timing metric as the median of the process medians. A slow process then counts once, not once per sample. The spread is the median absolute deviation between processes, relative to the median. The verdict is:
+A metric that only one run measured is listed under the table and not compared. The report compares each timing metric as the median of the process medians. A slow process then counts once, not once per sample. The spread is the median absolute deviation between processes, relative to the median. The verdict is:
 
 - `slower` or `faster` when the change exceeds the metric's band and its absolute floor;
 - `noisy` when the change exceeds the band, but the spread of either run is larger than the band and the change is not much larger than that spread;
 - `same` otherwise.
+
+When both runs come from [`quick.cmake`](#core-performance-suite), their processes ran in pairs, and the `Paired change` column gives the median change within a pair and the smallest and largest change of a pair, such as `+4.2% (+2.9% to +6.0%)`. A pair runs one process of each side right after the other, so slow changes of the machine, such as heat, cancel out. The verdict does not use it.
 
 `touched_by` lists the changed files under a metric's source paths. A flagged metric that no changed file touches is reported as unexpected.
 
@@ -87,7 +91,7 @@ Both runs must measure the same subject. `CALIBRATE` adds the pair to `build/eva
 
 ## Mac performance scenarios
 
-`kobalt-desktop-tests --perf FILE` runs the performance scenarios in one headless process and writes raw samples to `FILE`. `cmake --build --preset mac-perf` builds the RelWithDebInfo directory `build/desktop-mac-perf` and writes `build/desktop-mac-perf/perf/perf.json`. Configure it once with `cmake --preset mac-perf -DCMAKE_PREFIX_PATH="$HOME/Qt/6.11.3/macos"`. The first run downloads the pinned War and Peace edition into `build/screenshot-books/`. `KOBALT_PERF_FILTER` selects scenarios by the start of an identifier. `KOBALT_PERF_REPETITIONS` sets the repetitions; the default is five. `KOBALT_PERF_EVENTS=FILE` keeps the reader's diagnostics events from the run in `FILE`, for audits of a single scenario. Use an absolute path, because the process runs in a temporary folder. The reader rotates its log at 128 KiB, so `FILE` holds only the newest part of a long run. `kobalt-desktop-tests --watch` runs the scenario file in a visible window at real speed and prints each scenario as it starts, so a person can follow the run. It saves no timings. It is the only mode that opens a window, so run it only when someone asked to watch.
+`kobalt-desktop-tests --perf FILE` runs the performance scenarios in one headless process and writes raw samples to `FILE`. `cmake --build --preset mac-perf` builds the RelWithDebInfo directory `build/desktop-mac-perf` and writes `build/desktop-mac-perf/perf/perf.json`. Configure it once with `cmake --preset mac-perf -DCMAKE_PREFIX_PATH="$HOME/Qt/6.11.3/macos"`. The first run downloads the pinned War and Peace edition into `build/screenshot-books/`. `KOBALT_PERF_FILTER` selects scenarios by the start of an identifier. A list separated by commas selects exactly the identifiers it names; end a single identifier with a comma, such as `page.turn,`, to select it without `page.turn.chapter`. A micro-benchmark group, such as `text.`, runs whole when the list names one of its scenarios. `KOBALT_PERF_REPETITIONS` sets the repetitions; the default is five. `KOBALT_PERF_EVENTS=FILE` keeps the reader's diagnostics events from the run in `FILE`, for audits of a single scenario. Use an absolute path, because the process runs in a temporary folder. The reader rotates its log at 128 KiB, so `FILE` holds only the newest part of a long run. `kobalt-desktop-tests --watch` runs the scenario file in a visible window at real speed and prints each scenario as it starts, so a person can follow the run. It saves no timings. It is the only mode that opens a window, so run it only when someone asked to watch.
 
 Micro-benchmarks lay out and draw text with new content in each sample, so the layout cache cannot hide the work: a dictionary entry, a footnote, the AGPL notice, a page draw, a wrapped label and an elided title.
 
@@ -120,6 +124,75 @@ The opt-in `panel.percentage-format`, `panel.stats`, `panel.appearance.text.prep
 `sleep_capture_ms` measures the synchronous sleep backdrop capture. `sleep_dispatch_ms` measures handing that backdrop to the platform. Kobo's committed-token lookup and persistence run on a worker and can continue after `book-close`; they are not included in `sync_ms`.
 
 These events do not sync the log to storage, so they do not slow the reader.
+
+## Core performance suite
+
+The core suite answers in a few minutes whether a change makes the main reading paths slower or faster. The `core` entry of `suites` in `platforms/eval/scenarios.json` lists its scenarios. They cover opening, pagination, page turns, panels, setting changes, closing and memory, in the benchmark book.
+
+The five scenarios below were added for the suite. They are opt-in, so a run without a filter, such as a release evaluation, runs the same scenarios as before and its memory metrics stay comparable with older runs:
+
+- `contents.panel` times the Contents button until the chapter list shows and the reader has settled. The reader builds the panel on the first open, so the first sample is slower than the others.
+- `contents.jump` times a chapter in the list until Contents has closed and the reader has settled on the page of that chapter.
+- `settings.dark-mode` times the Dark mode option in Settings until the engine has rendered the page in dark mode, the reader reports dark mode and the reader has settled. `render_ms` is the engine's render. No event marks the paint of the dark page, so the sample ends when the reader has settled. Each sample turns dark mode back off afterwards, outside the sample.
+- `settings.text-size` times Apply in the Text size dialog, one step larger, until the reader has rebuilt its controls, Settings is back and the reader has settled. `rebuild_ms` is the `reader-overlay-rebuild` operation. Each sample returns to the previous size afterwards, outside the sample.
+- `book.close.library` times a close until the reader is gone, the host is idle and the Library has painted. `book_close_ms` is the close itself, as in `book.close`, and `library_paint_ms` the Library's paint. The test profile has an empty Library, so the paint is short.
+- App startup is not in the suite. The performance process creates the window before the scenario player starts, so the player cannot time a launch.
+
+### Compare with a base
+
+```sh
+cmake -DBASE=develop -P platforms/eval/quick.cmake
+```
+
+`quick.cmake` compares the working tree with a base revision on the core suite:
+
+1. It builds the base and the working tree with `run.cmake -DRUNS=0`. The base is exported once per revision and patch into `build/eval/<label>/src`, so a repeat only builds the working tree, incrementally.
+2. It runs the performance processes in pairs, one base and one target process each, and changes the order from pair to pair. Each process is a `run.cmake` call with `RUNS=1`.
+3. It pools each side's processes into one run, compares the two runs with `compare.cmake` and prints the paired change of each scenario.
+
+| Option | Effect |
+| --- | --- |
+| `BASE` | The base revision. Required. `worktree` measures the working tree on both sides, which shows the noise of each metric on this machine. |
+| `PATCH` | A patch to apply to the exported base. |
+| `TARGET` | `worktree` (default) or a revision. |
+| `TARGET_PATCH` | A patch to apply to an exported target. |
+| `SUITE` | The suite, `core` by default. `KOBALT_PERF_SUITE` in the environment does the same. |
+| `SCENARIOS` | Exactly these scenarios instead of a suite, such as `-DSCENARIOS=page.turn`. |
+| `PAIRS` | The number of process pairs, 3 by default and at least 2. With an odd number the base runs first in one pair more than the target. |
+| `QT_PREFIX` | The Qt SDK, passed to every `run.cmake` call. Needed in a checkout without a configured `mac` or `linux` preset. |
+| `REPETITIONS` | `KOBALT_PERF_REPETITIONS` for every process, 3 by default. |
+
+Both sides run the scenarios that both scenario files have, in the order of the file, so the state that earlier scenarios leave in a process is the same. A scenario that one side does not have is left out on both sides, with a message. A scenario with different steps on the two sides is run, with a warning, because its timings may not mean the same.
+
+Read the printed list first. `+4.2% (+2.9% to +6.0%) (slower)` means that the target took 4.2% longer in the median pair, that the pairs ranged from 2.9% to 6.0% longer, and that the change is beyond the metric's band. A wide range means that one pair disagreed. Judge a change against the noise of its metric. Then read `report.md` for the stages and the resource metrics.
+
+Two comparisons of the same source on the development Mac moved the metrics by these amounts:
+
+| Paired change between same-source runs | Metrics |
+| --- | --- |
+| Under 3% | `book.open`, `book.close`, `book.close.library`, `contents.jump`, `memory.kobalt.reading`, `resources.open.cold`, `resources.layout`, `settings.dark-mode` |
+| Up to about 7% | `settings.text-size`, `panel.dictionary.short`, `contents.panel` and the `cpu_ms` stages of the resource scenarios |
+| 15% to 35% | `page.turn`, `page.turn.chapter`, `panel.settings`, `reflow.font-size` |
+
+- A page turn takes about 0.5 ms on the Mac, below the 1 ms floor of end-to-end metrics, so `page.turn` and `page.turn.chapter` are never flagged there. Use `resources.turn.forward:cpu_ms` and `resources.turn.backward:cpu_ms` for the cost of a turn on the Mac.
+- The wall time of the resource turn scenarios includes their quiet second, so it does not change.
+- For a metric in the noisy group, add pairs, or run `-DBASE=worktree` first to see its noise.
+
+On the development Mac, the core suite takes about 27 seconds per process. A repeat comparison after a one-line change took about 3 minutes: 7 seconds to build and 164 seconds to measure and compare. One scenario, `-DSCENARIOS=page.turn`, took 7 seconds. The first comparison with a new base also exports and builds the base and its dependencies, which took about 4 minutes more.
+
+Linux runs the same command. Every process of a comparison is pinned to the same CPUs, as `run.cmake` pins them; set `KOBALT_PERF_CPUS` to choose them. In the pinned Linux image, in a container on the development Mac, a same-source comparison of the core suite took about 3 minutes. Its noise was larger than on the Mac: up to about 18% for the close scenarios and 8% for `book.open`, `contents.jump` and `contents.panel`.
+
+To run the suite without a comparison, add `-DSUITE=core` to `run.cmake`, or set `KOBALT_PERF_FILTER` to its list for `cmake --build --preset mac-perf`.
+
+### Compare with an older release
+
+An older revision runs its own scenario file and its own player. The player understands a list in `KOBALT_PERF_FILTER` only from the change that added the suite. Pass that change to the base as `PATCH`, with any new scenarios that the base's controls support, copied unchanged. Without it, the base's player matches only the first scenario of the list, and `quick.cmake` stops because a base process did not run the others.
+
+Some events measure less on newer revisions:
+
+- `reader-shown` no longer includes building the hidden panels over the page, such as the dictionary and Contents. They are built when they first open or in idle time. On an older revision `book.open` and `window_ms` include them, and the first `panel-open` of such a panel does not.
+- `panel.dictionary.short` closes the dictionary by tapping the page on newer revisions, so its steps differ from older ones.
+- `settings.text-size` needs the Text size dialog, and `book.close.library` the `library-page-paint` operation. On a revision without them, leave the two scenarios out of the patch.
 
 ## Resource gate
 

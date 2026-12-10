@@ -112,8 +112,16 @@ private:
     QString filter;
     int repetitions;
 
+    // A list separated by commas names exact scenario identifiers. A micro
+    // group runs whole when the list names any of its scenarios.
     bool wanted(const QString &prefix) const
     {
+        if (filter.contains(QLatin1Char(','))) {
+            for (const auto &id : filter.split(QLatin1Char(',')))
+                if (id.startsWith(prefix))
+                    return true;
+            return false;
+        }
         return filter.isEmpty() || prefix.startsWith(filter) || filter.startsWith(prefix);
     }
 

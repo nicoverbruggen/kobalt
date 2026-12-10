@@ -382,6 +382,9 @@ struct Metric
     bool resource = false;
     QStringList paths;
     QVector<double> processMedians, samples;
+    // Each process's median by its file name. quick.cmake writes the
+    // processes of both sides in alternating pairs under the same names.
+    QMap<QString, double> byProcess;
     // Device runs also record the time observed from input to result.
     QVector<double> observedMedians, observed;
 };
@@ -433,7 +436,8 @@ double summarize(const QVector<double> &values, ResourceStage::Summary summary)
 // The CPU time of single threads stays in the raw results only: thread
 // names are not stable enough to compare.
 void addResourceMetrics(QMap<QString, Metric> &result, const QString &id,
-                        const QJsonObject &scenario, const QStringList &paths)
+                        const QJsonObject &scenario, const QStringList &paths,
+                        const QString &process)
 {
     QStringList counts;
     for (const auto &value : scenario["counts"].toArray())
@@ -455,6 +459,7 @@ void addResourceMetrics(QMap<QString, Metric> &result, const QString &id,
         metric.paths = paths;
         metric.source = "resources";
         metric.processMedians.append(summarize(values, stage.summary));
+        metric.byProcess[process] = metric.processMedians.last();
         metric.samples += values;
     }
 }
@@ -491,11 +496,12 @@ QMap<QString, Metric> metrics(const Run &run, bool device)
             for (const auto &path : scenario["paths"].toArray())
                 metric.paths.append(path.toString());
             metric.processMedians.append(median(samples));
+            metric.byProcess[QFileInfo(file).fileName()] = median(samples);
             metric.samples += samples;
             metric.source = scenario["metric_source"].toString("event");
             if (scenario["resources"].toBool())
                 addResourceMetrics(result, prefix + scenario["id"].toString(), scenario,
-                                   metric.paths);
+                                   metric.paths, QFileInfo(file).fileName());
             QVector<double> observed;
             for (const auto &sample : scenario["stages"].toObject()["observed_ms"].toArray())
                 observed.append(sample.toDouble());
@@ -639,8 +645,21 @@ QJsonObject compareMetrics(const Run &base, const Run &target, bool device,
             return { { "compared", false }, { "comparison_error", error } };
         }
     }
-    lines << "| Metric | Base | Target | Ratio | Spread | Verdict | Touched by |"
-          << "|---|---:|---:|---:|---:|---|---|";
+    // Pairs run one after the other, so the change within each pair leaves
+    // out slow drift of the machine. Its median is the paired change and the
+    // median distance from it the paired spread, both on a ratio scale.
+    const bool paired = base.meta["paired"].toBool() && target.meta["paired"].toBool();
+    QStringList unmatched;
+    for (auto it = before.begin(); it != before.end(); ++it)
+        if (!after.contains(it.key()) && !it.key().contains(':'))
+            unmatched << "`" + it.key() + "` (base only)";
+    for (auto it = after.begin(); it != after.end(); ++it)
+        if (!before.contains(it.key()) && !it.key().contains(':'))
+            unmatched << "`" + it.key() + "` (target only)";
+    if (!unmatched.isEmpty())
+        lines << "Not compared, measured on one side only: " + unmatched.join(", ") + "." << "";
+    lines << "| Metric | Base | Target | Ratio | Spread | Paired change | Verdict | Touched by |"
+          << "|---|---:|---:|---:|---:|---:|---|---|";
     QJsonArray rows;
     for (auto it = after.begin(); it != after.end(); ++it) {
         if (!before.contains(it.key()))
@@ -688,6 +707,28 @@ QJsonObject compareMetrics(const Run &base, const Run &target, bool device,
                 : b.unit == "count" ? config["floors_count"].toObject()[b.kind].toDouble(1)
                                     : config["floors_ms"].toObject()[b.kind].toDouble(1);
         const double noise = std::max(spread(a), spread(b));
+        QVector<double> pairChanges;
+        if (paired && basis == a.source)
+            for (auto process = b.byProcess.begin(); process != b.byProcess.end(); ++process) {
+                const double before = a.byProcess.value(process.key());
+                if (a.byProcess.contains(process.key()) && before > 0 && process.value() > 0)
+                    pairChanges.append(std::log(process.value() / before));
+            }
+        const double pairChange = std::exp(median(pairChanges)) - 1;
+        const auto percent = [](double value) {
+            return QString("%1%2%").arg(value >= 0 ? "+" : "").arg(value * 100, 0, 'f', 1);
+        };
+        // With a few pairs, the range shows a pair that disagrees; a median
+        // distance would hide it.
+        const double pairLow = pairChanges.isEmpty()
+                ? 0
+                : std::exp(*std::min_element(pairChanges.begin(), pairChanges.end())) - 1;
+        const double pairHigh = pairChanges.isEmpty()
+                ? 0
+                : std::exp(*std::max_element(pairChanges.begin(), pairChanges.end())) - 1;
+        const QString shownPair = pairChanges.size() >= 2
+                ? QString("%1 (%2 to %3)").arg(percent(pairChange), percent(pairLow), percent(pairHigh))
+                : QString();
         const double change = std::abs(std::log(ratio > 0 ? ratio : 1));
         QString verdict = "same";
         // A resource amount can be zero or negative, such as writes during a
@@ -729,6 +770,13 @@ QJsonObject compareMetrics(const Run &base, const Run &target, bool device,
                          { "processes",
                            QJsonArray{ a.processMedians.size(), b.processMedians.size() } },
                          { "touched_by", QJsonArray::fromStringList(touched) } };
+        if (pairChanges.size() >= 2) {
+            row["pairs"] = pairChanges.size();
+            row["paired_change"] = pairChange;
+            row["paired_low"] = pairLow;
+            row["paired_high"] = pairHigh;
+            row["paired_text"] = shownPair;
+        }
         rows.append(row);
         const auto shownRatio =
                 baseMs > 0 && targetMs > 0 ? QString::number(ratio, 'f', 2) : QStringLiteral("n/a");
@@ -743,13 +791,13 @@ QJsonObject compareMetrics(const Run &base, const Run &target, bool device,
                                       unexpected ? ", unexpected: no changed file touches it"
                                                  : QString()));
         }
-        lines << QString("| `%1`%8 | %2 | %3 | %4 | %5 | %6 | %7 |")
+        lines << QString("| `%1`%8 | %2 | %3 | %4 | %5 | %9 | %6 | %7 |")
                          .arg(it.key(), number(baseMs) + " " + b.unit,
                               number(targetMs) + " " + b.unit, shownRatio,
                               QString::number(noise * 100, 'f', 0) + "%", verdict,
                               touched.isEmpty() ? QString()
                                                 : QString::number(touched.size()) + " files",
-                              basis == "observed" ? " (observed)" : "");
+                              basis == "observed" ? " (observed)" : "", shownPair);
     }
     lines << "";
     return { { "compared", true }, { "metrics", rows } };
@@ -818,6 +866,11 @@ int main(int argc, char **argv)
         notes << "the runs used different profiles";
     if (base.meta["device_filter"].toString() != target.meta["device_filter"].toString())
         notes << "the device runs used different scenario filters";
+    // Memory and later scenarios depend on what ran before them in the process.
+    // Runs recorded before the filter was saved have no filter to compare.
+    if (base.meta.contains("perf_filter") && target.meta.contains("perf_filter")
+        && base.meta["perf_filter"].toString() != target.meta["perf_filter"].toString())
+        notes << "the performance runs used different scenario filters";
     if (!notes.isEmpty())
         lines << "**Measure again before trusting timings:** " + notes.join("; ") + "." << "";
     // A part that failed must not read like a part that was never run.

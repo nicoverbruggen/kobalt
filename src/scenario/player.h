@@ -80,6 +80,7 @@ struct Host
 struct Options
 {
     // Runs only scenarios whose id starts with this, or that this starts with.
+    // A list separated by commas runs exactly the scenarios it names.
     QString filter;
     // Multiplies each scenario's repetitions. Warm-up runs stay as they are.
     double repeatScale = 1;

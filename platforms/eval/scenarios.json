@@ -13,6 +13,9 @@
     "songbook-10000": {"songs": 10000},
     "opened": {"current": true}
   },
+  "suites": {
+    "core": ["book.open", "book.close", "book.close.library", "page.turn", "page.turn.chapter", "panel.menu", "panel.dictionary.short", "reflow.font-size", "memory.kobalt.reading", "contents.panel", "contents.jump", "panel.settings", "settings.dark-mode", "settings.text-size", "resources.open.cold", "resources.layout", "resources.turn.forward", "resources.turn.backward"]
+  },
   "scenarios": [
     {
       "id": "loading.large.accurate.cold",
@@ -324,6 +327,77 @@
       "sample": {"memory": "kobalt_rss_kib"}
     },
     {
+      "id": "book.close.library",
+      "kind": "e2e",
+      "opt_in": true,
+      "paths": ["src/reading/", "src/storage/", "src/app/reader/window/", "src/app/library/", "platforms/standalone/", "platforms/desktop/"],
+      "book": "benchmark",
+      "steps": [
+        {"key": "PageDown"},
+        {"settle": true},
+        {"mark": true},
+        {"close": true},
+        {"event": "book-close", "as": "closed"},
+        {"visible": "libraryPages"},
+        {"event": "operation-end", "where": {"operation": "library-page-paint"}, "earlier": true, "as": "library"},
+        {"mark_end": true}
+      ],
+      "after": [
+        {"open": "benchmark"},
+        {"event": "reader-shown"},
+        {"settle": true}
+      ],
+      "sample": {"timer": true, "stages": {"book_close_ms": {"event": "closed", "field": "total_ms"}, "library_paint_ms": {"event": "library", "field": "elapsed_ms"}}}
+    },
+    {
+      "id": "contents.panel",
+      "kind": "e2e",
+      "opt_in": true,
+      "paths": ["src/app/reader/panels/", "src/app/reader/window/", "src/engine/blaze/adapter/", "src/ui/"],
+      "book": "benchmark",
+      "steps": [
+        {"press": "readingPage", "unless": "navigationChapters"},
+        {"visible": "navigationChapters"},
+        {"mark": true},
+        {"press": "navigationChapters"},
+        {"visible": "chapter1"},
+        {"settle": true}
+      ],
+      "sample": {"timer": true},
+      "after": [
+        {"press": "contentsClose"},
+        {"hidden": "contents"},
+        {"press": "readingPage", "if": "readingMenuControlsTop"},
+        {"hidden": "readingMenuControlsTop"},
+        {"settle": true}
+      ]
+    },
+    {
+      "id": "contents.jump",
+      "kind": "e2e",
+      "opt_in": true,
+      "paths": ["src/app/reader/panels/", "src/app/reader/window/", "src/reading/", "src/engine/"],
+      "book": "benchmark",
+      "steps": [
+        {"press": "readingPage", "unless": "navigationChapters"},
+        {"visible": "navigationChapters"},
+        {"press": "navigationChapters"},
+        {"visible": ["chapter2", "chapter3", "chapter4", "chapter5", "chapter6"]},
+        {"settle": true},
+        {"mark": true},
+        {"press": ["chapter2", "chapter3", "chapter4", "chapter5", "chapter6"]},
+        {"hidden": "contents"},
+        {"settle": true},
+        {"mark_end": true}
+      ],
+      "after": [
+        {"press": "readingPage", "if": "readingMenuControlsTop"},
+        {"hidden": "readingMenuControlsTop"},
+        {"settle": true}
+      ],
+      "sample": {"timer": true}
+    },
+    {
       "id": "panel.settings",
       "kind": "e2e",
       "paths": ["src/app/reader/settings/", "src/ui/", "src/app/reader/window/reader_settings.cpp"],
@@ -339,6 +413,92 @@
         {"hidden": "settingsPages"}
       ],
       "sample": {"event": "panel-open", "panel": "settings", "field": "total_ms", "stages": true}
+    },
+    {
+      "id": "settings.dark-mode",
+      "kind": "e2e",
+      "opt_in": true,
+      "paths": ["src/app/reader/window/reader_settings.cpp", "src/app/reader/window/reader_refresh.cpp", "src/reading/", "src/engine/", "src/render/", "src/ui/"],
+      "book": "benchmark",
+      "setup": [
+        {"press": "readingPage", "unless": "readingMenuSettings"},
+        {"visible": "readingMenuSettings"},
+        {"press": "readingMenuSettings"},
+        {"visible": "settingsPages"},
+        {"press": "settingsDisplay"},
+        {"reveal": "settingsDarkMode"},
+        {"settle": true}
+      ],
+      "steps": [
+        {"mark": true},
+        {"press": "settingsDarkMode"},
+        {"event": "render-end", "as": "render"},
+        {"settle": true},
+        {"mark_end": true},
+        {"expect": "dark_mode", "is": true}
+      ],
+      "after": [
+        {"press": "settingsDarkMode"},
+        {"event": "render-end"},
+        {"expect": "dark_mode", "is": false},
+        {"settle": true}
+      ],
+      "sample": {"timer": true, "stages": {"render_ms": {"event": "render", "field": "elapsed_ms"}}},
+      "teardown": [
+        {"press": "settingsBack", "if": "settingsBack"},
+        {"press": "settingsClose"},
+        {"hidden": "settingsPages"},
+        {"press": "readingPage", "if": "readingMenuControlsTop"},
+        {"hidden": "readingMenuControlsTop"},
+        {"settle": true}
+      ]
+    },
+    {
+      "id": "settings.text-size",
+      "kind": "e2e",
+      "opt_in": true,
+      "paths": ["src/app/reader/settings/", "src/app/reader/window/", "src/ui/"],
+      "book": "benchmark",
+      "setup": [
+        {"press": "readingPage", "unless": "readingMenuSettings"},
+        {"visible": "readingMenuSettings"},
+        {"press": "readingMenuSettings"},
+        {"visible": "settingsPages"},
+        {"press": "settingsDisplay"},
+        {"reveal": "settingsTextSize"},
+        {"settle": true}
+      ],
+      "steps": [
+        {"press": "settingsTextSize"},
+        {"visible": "uiTextSizeDialog"},
+        {"press": "uiTextSizeLarger"},
+        {"settle": true},
+        {"mark": true},
+        {"press": "uiTextSizeApply"},
+        {"event": "operation-end", "where": {"operation": "reader-overlay-rebuild"}, "as": "rebuild"},
+        {"visible": "settingsTextSize"},
+        {"settle": true},
+        {"mark_end": true}
+      ],
+      "after": [
+        {"press": "settingsTextSize"},
+        {"visible": "uiTextSizeDialog"},
+        {"press": "uiTextSizeSmaller"},
+        {"settle": true},
+        {"press": "uiTextSizeApply"},
+        {"event": "operation-end", "where": {"operation": "reader-overlay-rebuild"}},
+        {"visible": "settingsTextSize"},
+        {"settle": true}
+      ],
+      "sample": {"timer": true, "stages": {"rebuild_ms": {"event": "rebuild", "field": "elapsed_ms"}}},
+      "teardown": [
+        {"press": "settingsBack", "if": "settingsBack"},
+        {"press": "settingsClose"},
+        {"hidden": "settingsPages"},
+        {"press": "readingPage", "if": "readingMenuControlsTop"},
+        {"hidden": "readingMenuControlsTop"},
+        {"settle": true}
+      ]
     },
     {
       "id": "panel.styling.word-spacing",

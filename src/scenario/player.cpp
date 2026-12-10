@@ -968,8 +968,12 @@ bool needs(const QJsonObject &scenario, const QString &what)
     return false;
 }
 
+// A list separated by commas names exact identifiers, such as a suite that
+// run.cmake resolved. A single value keeps matching by prefix.
 bool wanted(const QString &id, const QString &filter)
 {
+    if (filter.contains(QLatin1Char(',')))
+        return filter.split(QLatin1Char(',')).contains(id);
     return filter.isEmpty() || id.startsWith(filter) || filter.startsWith(id);
 }
 } // namespace

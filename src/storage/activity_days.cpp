@@ -19,7 +19,8 @@ QMap<QDate, qint64> readingDays(const ActivityRecords &records, const QDate &tod
     // them only with the anonymous totals from older builds.
     QMap<QDate, qint64> legacy, certain;
     for (const auto &session : records.sessions) {
-        if (!session.hours.isEmpty())
+        if (!session.hours.isEmpty()
+            || session.overviewObservation != ActivitySession::Observation::None)
             continue;
         visitHours(session, [&](const QDate &date, int, qint64 milliseconds) {
             legacy[date] += milliseconds;

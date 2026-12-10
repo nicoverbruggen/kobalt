@@ -3033,6 +3033,7 @@ void ActivityView::reset()
     copiesTitle.clear();
     copiesAuthor.clear();
     current = Section::Overview;
+    fullHistory = false;
     detail = bookReturn = Detail::None;
     calendar->reset();
     for (auto *list : { books, hiddenPage, copiesPage })
@@ -3131,8 +3132,18 @@ void ActivityView::updateCopies(bool firstPage)
     copiesPage->setGroups({ copies }, 0, firstPage);
 }
 
+void ActivityView::setOverview(activity::Summary computed, bool empty)
+{
+    summary = std::move(computed);
+    loading = unavailable = false;
+    message->setText(empty ? strings::get("activity.empty") : QString());
+    overview->setSummary(summary, {});
+    arrange();
+}
+
 void ActivityView::setRecords(ActivityRecords value, activity::Summary computed)
 {
+    fullHistory = true;
     records = std::move(value);
     summary = std::move(computed);
     loading = unavailable = false;
@@ -3187,6 +3198,12 @@ void ActivityView::showSection(Section section)
 {
     current = section;
     detail = Detail::None;
+    if (!fullHistory && current != Section::Overview && fullHistoryRequested) {
+        fullHistory = true;
+        setLoading();
+        fullHistoryRequested();
+        return;
+    }
     arrange();
 }
 

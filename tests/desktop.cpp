@@ -18191,6 +18191,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(fixture.visible("activityOverview"));
         checkShading(false, true, { "activityWeek" });
         QVERIFY(fixture.press("activityCalendarTab"));
+        QTRY_VERIFY(fixture.visible("activityCalendar"));
         QCOMPARE(fixture.widget("activity"), calendarView.data());
         checkCalendarShading(false);
         QVERIFY(fixture.press("activityRecordsTab"));

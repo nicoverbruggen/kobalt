@@ -97,6 +97,8 @@ struct Caption
 // `unsaved` holds the open book's daily totals that the records left out.
 Caption summarizeCaption(const ActivityRecords &records, const QDate &today,
                          const QMap<QDate, qint64> &unsaved = {});
+Summary summarizeOverview(const ActivityRecords &records, const QDate &today,
+                          const QMap<QDate, qint64> &unsaved = {});
 Summary summarize(const ActivityRecords &records, const QDate &today,
                   const QMap<QDate, qint64> &unsaved = {});
 

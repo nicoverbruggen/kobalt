@@ -81,12 +81,11 @@ Caption summarizeCaption(const ActivityRecords &records, const QDate &today,
     return captionForDays(readingDays(records, today, unsaved), today);
 }
 
-Summary summarize(const ActivityRecords &records, const QDate &today,
-                  const QMap<QDate, qint64> &unsaved)
+static Summary daySummary(const ActivityRecords &records, const QDate &today,
+                          const QMap<QDate, qint64> &unsaved)
 {
     Summary summary;
     summary.today = today;
-    summary.hours = QVector<qint64>(24, 0);
     summary.days = readingDays(records, today, unsaved);
     const auto caption = captionForDays(summary.days, today);
     summary.todayMilliseconds = caption.todayMilliseconds;
@@ -120,13 +119,22 @@ Summary summarize(const ActivityRecords &records, const QDate &today,
         summary.weekMilliseconds += qMax<qint64>(0, value);
     }
 
-    QSet<QString> todayBooks, allBooks, monthBooks, bestDayBooks;
-    QMap<QDate, QHash<QString, BookTotal>> months;
-    QHash<QString, BookTotal> hiddenBooks;
-    QHash<QString, const ActivitySession *> latest;
+    return summary;
+}
+
+using LatestSessions = QHash<QString, const ActivitySession *>;
+
+static LatestSessions latestSessions(const ActivityRecords &records, const QDate &today)
+{
+    LatestSessions latest;
     for (const auto &session : records.sessions)
         if (localDate(session.started) <= today)
             latest.insert(session.book, &session);
+    return latest;
+}
+
+static QHash<QString, QString> bookGroups(const LatestSessions &latest)
+{
     // Use the newest metadata for each stored key. Missing titles or authors
     // cannot identify a work, so those keys keep their own rows.
     QMap<QPair<QString, QString>, QString> namedBooks;
@@ -143,6 +151,85 @@ Summary summarize(const ActivityRecords &records, const QDate &today,
             group = it.key();
         groupFor.insert(it.key(), group);
     }
+    return groupFor;
+}
+
+static void bookAndWordCounts(const ActivityRecords &records, Summary &summary)
+{
+    summary.finished = records.finished.size();
+    QSet<QString> reading;
+    for (const auto &session : records.sessions)
+        if (!records.finished.contains(session.identity)) {
+            const int percent = records.percent.value(session.identity, -1);
+            if (percent > 0 && percent < 100)
+                reading.insert(session.identity);
+        }
+    summary.inProgress = reading.size();
+
+    summary.words = records.words;
+    summary.wordsThisWeek = records.wordsThisWeek;
+}
+
+Summary summarizeOverview(const ActivityRecords &records, const QDate &today,
+                          const QMap<QDate, qint64> &unsaved)
+{
+    auto summary = daySummary(records, today, unsaved);
+    LatestSessions latest;
+    const auto month = monthOf(today);
+    QSet<QString> allBooks, monthBooks, todayBooks;
+    qint64 sessionTime = 0;
+    for (const auto &session : records.sessions) {
+        if (localDate(session.started) > today)
+            continue;
+        latest.insert(session.book, &session);
+        if (!countsAsSession(session))
+            continue;
+        ++summary.sessions;
+        sessionTime += session.milliseconds;
+        allBooks.insert(session.book);
+        using Observation = ActivitySession::Observation;
+        bool inMonth = session.overviewObservation >= Observation::ThisMonth;
+        bool onDay = session.overviewObservation == Observation::Today;
+        if (session.overviewObservation == Observation::None) {
+            // Legacy sessions carry active time but no observations. Use the same
+            // local-hour split as full Activity, including across midnight.
+            visitHours(session, [&](const QDate &date, int, qint64) {
+                inMonth |= date >= month && date <= today;
+                onDay |= date == today;
+            });
+        }
+        if (inMonth)
+            monthBooks.insert(session.book);
+        if (onDay) {
+            ++summary.todaySessions;
+            todayBooks.insert(session.book);
+        }
+    }
+    const auto groups = bookGroups(latest);
+    const auto countGroups = [&](const QSet<QString> &books) {
+        QSet<QString> unique;
+        for (const auto &book : books)
+            unique.insert(groups.value(book));
+        return unique.size();
+    };
+    summary.averageSession = summary.sessions ? sessionTime / summary.sessions : 0;
+    summary.books = countGroups(allBooks);
+    summary.booksThisMonth = countGroups(monthBooks);
+    summary.todayBooks = countGroups(todayBooks);
+    bookAndWordCounts(records, summary);
+    return summary;
+}
+
+Summary summarize(const ActivityRecords &records, const QDate &today,
+                  const QMap<QDate, qint64> &unsaved)
+{
+    auto summary = daySummary(records, today, unsaved);
+    summary.hours = QVector<qint64>(24, 0);
+    QSet<QString> todayBooks, allBooks, monthBooks, bestDayBooks;
+    QMap<QDate, QHash<QString, BookTotal>> months;
+    QHash<QString, BookTotal> hiddenBooks;
+    const auto latest = latestSessions(records, today);
+    const auto groupFor = bookGroups(latest);
     for (const auto &session : records.sessions) {
         const auto date = localDate(session.started);
         if (date > today)
@@ -244,18 +331,7 @@ Summary summarize(const ActivityRecords &records, const QDate &today,
                                                  : left.title < right.title;
               });
 
-    summary.finished = records.finished.size();
-    QSet<QString> reading;
-    for (const auto &session : records.sessions)
-        if (!records.finished.contains(session.identity)) {
-            const int percent = records.percent.value(session.identity, -1);
-            if (percent > 0 && percent < 100)
-                reading.insert(session.identity);
-        }
-    summary.inProgress = reading.size();
-
-    summary.words = records.words;
-    summary.wordsThisWeek = records.wordsThisWeek;
+    bookAndWordCounts(records, summary);
 
     const int hours = int(summary.totalMilliseconds / 3600000);
     // Each kind has a ladder of targets. Activity shows the next and the last

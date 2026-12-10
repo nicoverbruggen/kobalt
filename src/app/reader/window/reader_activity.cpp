@@ -42,53 +42,72 @@ QDate Reader::activityToday() const
                                                              : QDateTime::currentMSecsSinceEpoch());
 }
 
-// Stats loads today's reading time and the current streak. Opening Activity
-// loads the full history. Both reads run on the profile writer thread.
+// Read full history when the reader visits a detail tab.
 void Reader::loadActivity()
 {
     if (!book || !book->tracksReadingHistory())
         return;
     if (!activityRecords)
         activityRecords = std::make_unique<ActivityRecordStore>(book->paths().directory);
-    const bool full = activityOpen();
+    using Scope = ActivityRecordStore::Scope;
+    const auto scope = !activityOpen()         ? Scope::Caption
+            : activityView->needsFullHistory() ? Scope::Full
+                                               : Scope::Overview;
     const auto today = activityToday();
     const auto unsaved = book->readingDays();
-    auto summary = std::make_shared<activity::Summary>();
+
+    struct Result
+    {
+        activity::Summary summary;
+        bool empty = false;
+    };
+
+    auto result = std::make_shared<Result>();
     QPointer<Reader> guard(this);
     activityRecords->load(
             book->readingOpeningId(), today,
-            [summary, today, unsaved, full](const ActivityRecords &records) {
-                if (full) {
-                    *summary = activity::summarize(records, today, unsaved);
+            [result, today, unsaved, scope](ActivityRecords &records) {
+                if (scope == Scope::Overview) {
+                    result->summary = activity::summarizeOverview(records, today, unsaved);
+                    result->empty = result->summary.days.isEmpty() && records.sessions.isEmpty();
+                    records = {};
+                } else if (scope == Scope::Full) {
+                    result->summary = activity::summarize(records, today, unsaved);
                 } else {
                     const auto caption = activity::summarizeCaption(records, today, unsaved);
-                    summary->todayMilliseconds = caption.todayMilliseconds;
-                    summary->current = caption.current;
+                    result->summary.todayMilliseconds = caption.todayMilliseconds;
+                    result->summary.current = caption.current;
                 }
             },
-            [guard, summary, full](bool ok, ActivityRecords records) {
+            [guard, result, scope](bool ok, ActivityRecords records) {
                 if (!guard || !guard->book)
                     return;
                 if (!ok) {
-                    if (full && guard->activityOpen())
+                    if (scope != Scope::Caption && guard->activityOpen())
                         guard->activityView->setUnavailable();
                     return;
                 }
-                const auto time = todayCaption(summary->todayMilliseconds);
-                guard->activityCaption = summary->current.days >= 2
-                        ? strings::get("activity.row_streak").arg(time).arg(summary->current.days)
+                const auto time = todayCaption(result->summary.todayMilliseconds);
+                guard->activityCaption = result->summary.current.days >= 2
+                        ? strings::get("activity.row_streak")
+                                  .arg(time)
+                                  .arg(result->summary.current.days)
                         : time;
                 if (guard->chapterGraph.built())
                     guard->chapterGraph->setActivity(guard->activityCaption);
-                if (!full || !guard->activityOpen())
+                if (scope == Scope::Caption || !guard->activityOpen())
                     return;
-                guard->activityView->setRecords(std::move(records), std::move(*summary));
+                if (scope == Scope::Overview) {
+                    guard->activityView->setOverview(std::move(result->summary), result->empty);
+                } else {
+                    guard->activityView->setRecords(std::move(records), std::move(result->summary));
+                }
                 const auto currentBook = guard->wordsBook();
                 if (guard->activityView->bookOpen(currentBook))
                     guard->mapActivityBook(currentBook);
                 prepareRefresh(guard->activityView);
             },
-            full ? ActivityRecordStore::Scope::Full : ActivityRecordStore::Scope::Caption, unsaved);
+            scope, unsaved);
 }
 
 // Hiding keeps the book's time and only takes it out of the lists, so it
@@ -171,6 +190,7 @@ void Reader::openActivity()
     if (!activityView) {
         const bool calendarColors = KOBALT_ACTIVITY_CALENDAR_COLORS && hasColorDisplay();
         activityView = new ActivityView(this, calendarColors);
+        activityView->fullHistoryRequested = [this] { loadActivity(); };
         activityView->closed = [this] { closeActivity(); };
         activityView->hideRequested = [this](const QString &key, bool hidden) {
             hideActivityBook(key, hidden);

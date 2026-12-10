@@ -45,6 +45,7 @@ public:
     void setUnavailable();
     // The records and their summary, which the caller computes off the
     // interface thread.
+    void setOverview(activity::Summary summary, bool empty);
     void setRecords(ActivityRecords records, activity::Summary summary);
     void setOpenBook(const ActivityOpenBook &book);
     // The book open in the reader. Its activity cannot be deleted while it
@@ -54,6 +55,8 @@ public:
     void openBook(const QString &book);
     // Leaves a book's page for where it opened from.
     void closeBook(const QString &book);
+
+    bool needsFullHistory() const { return fullHistory; }
 
     Section section() const { return current; }
 
@@ -66,6 +69,7 @@ public:
     const QDate &today() const { return summary.today; }
 
     std::function<void()> closed;
+    std::function<void()> fullHistoryRequested;
     // The book page opened; the reader answers with setOpenBook() for its book.
     std::function<void(const QString &book)> bookRequested;
     // A book's page asked to hide the book from the lists or show it again.
@@ -96,7 +100,7 @@ private:
     QString copiesTitle, copiesAuthor;
     void updateCopies(bool firstPage = false);
     QString currentBook;
-    bool loading = true, unavailable = false;
+    bool loading = true, unavailable = false, fullHistory = false;
     QWidget *header;
     QLabel *title;
     ui::CellButton *back, *close, *hideCell, *deleteCell;

@@ -304,6 +304,72 @@ QVariant sql(const QString &directory, const QString &statement, const QVariantL
 
 // The store reads the profile on the writer thread and leaves out the
 // excluded opening's daily totals.
+void checkOverview(const QString &directory, const QDate &day, const QString &opening = {},
+                   const QMap<QDate, qint64> &unsaved = {})
+{
+    ActivityRecords full, overview;
+    require(ActivityRecordStore::read(directory, opening, day, &full)
+                    && ActivityRecordStore::read(directory, opening, day, &overview,
+                                                 ActivityRecordStore::Scope::Overview),
+            "Cannot compare Activity reads");
+    const auto a = activity::summarize(full, day, unsaved);
+    const auto b = activity::summarizeOverview(overview, day, unsaved);
+    require(a.todayMilliseconds == b.todayMilliseconds && a.todaySessions == b.todaySessions
+                    && a.todayBooks == b.todayBooks && a.current.first == b.current.first
+                    && a.current.last == b.current.last && a.current.days == b.current.days
+                    && a.longest.days == b.longest.days && a.week == b.week
+                    && a.weekMilliseconds == b.weekMilliseconds && a.since == b.since
+                    && a.totalMilliseconds == b.totalMilliseconds && a.daysSince == b.daysSince
+                    && a.finished == b.finished && a.inProgress == b.inProgress
+                    && a.sessions == b.sessions && a.averageSession == b.averageSession
+                    && a.daysRead == b.daysRead && a.words == b.words
+                    && a.wordsThisWeek == b.wordsThisWeek && a.books == b.books
+                    && a.booksThisMonth == b.booksThisMonth,
+            "Overview differs from full Activity");
+    require(b.months.isEmpty() && b.milestones.isEmpty(), "Overview prepared detail tabs");
+    for (const auto &session : overview.sessions)
+        require(session.startPosition.isEmpty() && session.endPosition.isEmpty()
+                        && session.sourceKey.isEmpty(),
+                "Overview loaded positions or source keys");
+}
+
+void overviewObservationDates()
+{
+    QTemporaryDir root;
+    const auto directory = root.path();
+    const QDate day(2026, 12, 1);
+    const auto before = at(day.addDays(-1), 23, 55);
+    for (const auto &id : { "legacy", "modern", "same-title", "damaged" }) {
+        sql(directory,
+            "INSERT INTO reading_sessions VALUES(?,?,?,'','','Title','Author',?,?,?,"
+            "'first','last','completed')",
+            { id, id, id, before, before + 20 * minute, 20 * minute });
+    }
+    const auto hour = [&](const QString &id, const QString &date, const QString &payload) {
+        sql(directory, "INSERT INTO profile_state VALUES(?,1,0,?)",
+            { "reading-hours:" + id + ':' + date, payload });
+    };
+    hour("modern", "2026-11-30", "{\"23\":300000}");
+    hour("modern", "2026-12-01", "{\"0\":900000}");
+    hour("same-title", "2026-12-02", "{\"8\":900000}");
+    hour("damaged", "2026-12-01", "{\"42\":900000}");
+    checkOverview(directory, day);
+    ActivityRecords records;
+    require(ActivityRecordStore::read(directory, {}, day, &records,
+                                      ActivityRecordStore::Scope::Overview),
+            "Cannot load Overview across a month boundary");
+    const auto summary = activity::summarizeOverview(records, day);
+    require(summary.todaySessions == 3 && summary.todayBooks == 1 && summary.booksThisMonth == 1,
+            "Overview lost legacy, damaged, future or duplicate-book semantics");
+
+    // The same books with valid hourly observations for every opening.
+    hour("legacy", "2026-12-01", "{\"0\":1200000}");
+    hour("damaged", "2026-11-30", "{\"23\":1200000}");
+    sql(directory, "INSERT INTO profile_state VALUES('reading-day:2026-12-01:legacy',1,0,?)",
+        { QStringLiteral("{\"milliseconds\":1200000,\"book\":\"legacy\"}") });
+    checkOverview(directory, day);
+}
+
 void storeReadsProfile()
 {
     QTemporaryDir root;
@@ -327,6 +393,7 @@ void storeReadsProfile()
     sql(directory, "INSERT INTO book_state(identity,format,revision,payload) VALUES(?,1,0,?)",
         { "file:///b.epub", QStringLiteral("{\"percent\":100,\"finished_position\":\"/end\"}") });
 
+    checkOverview(directory, today, "open-2");
     ActivityRecordStore store(directory);
     bool done = false, ok = false;
     ActivityRecords records;
@@ -398,6 +465,7 @@ void savedWordCounts()
             "VALUES('book',?,'word','','','','','','','','','','',?,?,2)",
             { QString::number(created), created, at(today, 12) });
     }
+    checkOverview(root.path(), today);
     summary = activity::summarize(load(store), today);
     require(summary.words == 3 && summary.wordsThisWeek == 2,
             "Saved word counts must use creation time from local Monday inclusive");
@@ -603,6 +671,7 @@ void upgradeAndSleep()
             "Could not load the open book's history");
     require(activity::summarize(records, second, days).days == summary.days,
             "The open book's time was counted twice");
+    checkOverview(directory, second, history.openingId(), days);
     ActivityRecords captionRecords;
     require(ActivityRecordStore::read(directory, history.openingId(), second, &captionRecords,
                                       ActivityRecordStore::Scope::Caption, days),
@@ -717,6 +786,7 @@ int main(int argc, char **argv)
     hours();
     shortSessions();
     milestones();
+    overviewObservationDates();
     storeReadsProfile();
     savedWordCounts();
     hideAndRemove();

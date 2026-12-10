@@ -53,16 +53,20 @@ bool readHours(const QByteArray &payload, QMap<int, qint64> *result = nullptr)
     return result && !result->isEmpty();
 }
 
-bool readSessions(QSqlDatabase &db, ActivityRecords *records)
+bool readSessions(QSqlDatabase &db, ActivityRecords *records, bool overview, const QDate &today)
 {
     QHash<QString, int> indices;
     QSqlQuery query(db);
     query.setForwardOnly(true);
-    if (!query.exec(
-                "SELECT started,observed,active_ms,id,CAST(book AS BLOB),CAST(identity AS BLOB),"
-                "CAST(source_key AS BLOB),CAST(title AS BLOB),CAST(author AS BLOB),"
-                "CAST(start_position AS BLOB),CAST(end_position AS BLOB) "
-                "FROM reading_sessions ORDER BY started,id"))
+    const QString fields =
+            QStringLiteral("SELECT started,observed,active_ms,id,CAST(book AS BLOB),"
+                           "CAST(identity AS BLOB),CAST(title AS BLOB),CAST(author AS BLOB)");
+    const QString details = overview
+            ? QString()
+            : QStringLiteral(
+                      ",CAST(source_key AS BLOB),CAST(start_position AS BLOB),CAST(end_position AS BLOB)");
+    if (!query.exec(fields + details
+                    + QStringLiteral(" FROM reading_sessions ORDER BY started,id")))
         return false;
     while (query.next()) {
         ActivitySession session;
@@ -72,11 +76,13 @@ bool readSessions(QSqlDatabase &db, ActivityRecords *records)
         indices.insert(query.value(3).toString(), records->sessions.size());
         session.book = text(query.value(4));
         session.identity = text(query.value(5));
-        session.sourceKey = text(query.value(6));
-        session.title = text(query.value(7));
-        session.author = text(query.value(8));
-        session.startPosition = text(query.value(9));
-        session.endPosition = text(query.value(10));
+        session.title = text(query.value(6));
+        session.author = text(query.value(7));
+        if (!overview) {
+            session.sourceKey = text(query.value(8));
+            session.startPosition = text(query.value(9));
+            session.endPosition = text(query.value(10));
+        }
         records->sessions.append(session);
     }
     if (query.lastError().isValid())
@@ -85,6 +91,7 @@ bool readSessions(QSqlDatabase &db, ActivityRecords *records)
                 "SELECT name,CASE WHEN length(CAST(payload AS BLOB))<=2048 THEN payload END "
                 "FROM profile_state WHERE name>='reading-hours:' AND name<'reading-hours;' AND format=1"))
         return false;
+    const QDate month(today.year(), today.month(), 1);
     while (query.next()) {
         const auto parts = query.value(0).toString().split(':');
         if (parts.size() != 3)
@@ -96,6 +103,15 @@ bool readSessions(QSqlDatabase &db, ActivityRecords *records)
         const auto date = QDate::fromString(parts[2], Qt::ISODate);
         if (!date.isValid())
             continue;
+        if (overview) {
+            using Observation = ActivitySession::Observation;
+            const auto period = date == today       ? Observation::Today
+                    : date >= month && date < today ? Observation::ThisMonth
+                                                    : Observation::Other;
+            if (period > session.overviewObservation && readHours(query.value(1).toByteArray()))
+                session.overviewObservation = period;
+            continue;
+        }
         readHours(query.value(1).toByteArray(), &session.hours[date]);
         if (session.hours[date].isEmpty())
             session.hours.remove(date);
@@ -401,9 +417,10 @@ bool ActivityRecordStore::read(const QString &directory, const QString &excludeO
     const bool ok = storage::profileTransaction(directory, [&](QSqlDatabase &db) {
         if (scope == Scope::Caption)
             return readCaption(db, excludeOpening, date, unsaved, &result);
-        return readSessions(db, &result) && readDays(db, excludeOpening, &result)
+        const bool overview = scope == Scope::Overview;
+        return readSessions(db, &result, overview, date) && readDays(db, excludeOpening, &result)
                 && readBooks(db, &result) && readWordCounts(db, activity::weekStart(date), &result)
-                && readHidden(db, &result.hidden);
+                && (overview || readHidden(db, &result.hidden));
     });
     if (!ok) {
         diagnostic("activity-read-failed", {}, DiagnosticSeverity::Warning);

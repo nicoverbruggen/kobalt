@@ -13,10 +13,13 @@ namespace kobalt {
 // One saved reading interval from reading_sessions.
 struct ActivitySession
 {
+    // Overview only needs the most recent of these periods with a valid observation.
+    enum class Observation { None, Other, ThisMonth, Today };
     QString book, identity, sourceKey, title, author, startPosition, endPosition;
     // UTC milliseconds; `milliseconds` is active reading time.
     qint64 started = 0, observed = 0, milliseconds = 0;
     QMap<QDate, QMap<int, qint64>> hours;
+    Observation overviewObservation = Observation::None;
 };
 
 // What Activity reads from the profile. Nothing here is written for it: the
@@ -24,7 +27,8 @@ struct ActivitySession
 // already exist for other features.
 struct ActivityRecords
 {
-    // Full Activity returns sessions oldest first. Caption returns only daily totals.
+    // Full and Overview return sessions oldest first. Overview retains observation periods
+    // without hourly buckets or position details. Caption returns only daily totals.
     QVector<ActivitySession> sessions;
     // Active milliseconds per local date, summed over every opening except
     // the one the caller excluded.
@@ -45,12 +49,12 @@ struct ActivityRecords
 class ActivityRecordStore final : public QObject
 {
 public:
-    enum class Scope { Caption, Full };
+    enum class Scope { Caption, Overview, Full };
 
     using Loaded = std::function<void(bool ok, ActivityRecords records)>;
     // Work on the loaded records that belongs on the store's thread too, such
     // as a summary the interface would otherwise compute.
-    using Prepare = std::function<void(const ActivityRecords &)>;
+    using Prepare = std::function<void(ActivityRecords &)>;
     using Done = std::function<void(bool ok)>;
     explicit ActivityRecordStore(QString directory, QObject *parent = nullptr);
     ~ActivityRecordStore() override;
@@ -59,7 +63,7 @@ public:
     // Only the newest load's result arrives.
     // Pass today's local date. The caption includes unsaved days when finding where the streak ends.
     // Caption loads only the data needed for daily time and the current streak.
-    // `prepare` runs after a successful read.
+    // `prepare` runs on the writer and may discard data the interface does not use.
     void load(const QString &excludeOpening, const QDate &date, Prepare prepare, Loaded loaded,
               Scope scope = Scope::Full, const QMap<QDate, qint64> &unsaved = {});
     // Hides a book from the lists, or shows it again.

@@ -130,5 +130,6 @@ private:
     void closeOverlay();
     QWidget *buildEmpty();
     void setSearching(bool value);
+    void hideSearchKeyboard();
 };
 } // namespace kobalt::library

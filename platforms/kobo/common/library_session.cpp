@@ -1,5 +1,6 @@
 #include "library_session.h"
 #include "platforms/standalone/start_screen.h"
+#include "platforms/standalone/canvas.h"
 #include "library/book_metadata.h"
 #include "app/library/library_view.h"
 #include "book_protection.h"
@@ -108,7 +109,13 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     };
     start->setLibraryExitAction([this] { finish([this] { emit exited(); }); });
     start->setCoverBeforeFirstPaint(true);
-    start->setKeyboardFactory(hostServices.keyboard);
+    // The Library is embedded in a graphics proxy. Keep Nickel's keys on the
+    // canvas itself so Nickel can paint them and receive touches directly.
+    auto *canvas = start->libraryCanvas();
+    start->setKeyboardFactory(
+            [canvas, keyboard = hostServices.keyboard](QWidget *, QWidget *editor) {
+                return keyboard(canvas, editor);
+            });
     start->applyLibraryTheme(controller.preferences(), controller.fontSources());
     stack->addWidget(start);
 

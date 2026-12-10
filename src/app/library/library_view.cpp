@@ -5,6 +5,7 @@
 #include "ui/controls/loading.h"
 #include "ui/controls/options.h"
 #include "ui/controls/paging.h"
+#include "ui/controls/query_edit.h"
 #include "ui/controls/rows.h"
 #include "ui/dialogs/action_menu.h"
 #include "ui/dialogs/modals.h"
@@ -68,6 +69,21 @@ inline constexpr int coverCacheEntries = 64, throttleMilliseconds = 1000;
 constexpr View modeViews[] = { View::Home, View::List, View::Grid };
 
 namespace {
+class LibrarySearchEdit final : public QLineEdit
+{
+public:
+    using QLineEdit::QLineEdit;
+
+protected:
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        // The canvas forwards taps as mouse events. Qt only assigns click
+        // focus automatically for a spontaneous mouse press.
+        setFocus(Qt::MouseFocusReason);
+        QLineEdit::mousePressEvent(event);
+    }
+};
+
 ui::Button *actionButton(QWidget *parent, const QString &text, const char *name, bool primary)
 {
     auto *button = new ui::Button(text, parent);
@@ -879,7 +895,7 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
     closeSearch = cell(ui::ControlIcon::Close, "libraryCloseSearch",
                        strings::get("library.close_search"));
     closeSearch->hide();
-    query = new QLineEdit(this);
+    query = new LibrarySearchEdit(this);
     kobalt::ui::prepareNativeEditor(query);
     query->setObjectName("librarySearchQuery");
     query->setMaxLength(128);
@@ -935,6 +951,7 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
             closeOverlay();
             return;
         }
+        hideSearchKeyboard();
         if (!sortSheet) {
             sortSheet = new SortSheet(this);
             setDark(dark);
@@ -1008,7 +1025,7 @@ void LibraryView::setKeyboardFactory(KeyboardFactory factory)
     if (!keyboard)
         return;
     keyboard->setSubmitText(strings::get("search_panel.search"));
-    keyboard->submitted = [this] { query->clearFocus(); };
+    keyboard->submitted = [this] { hideSearchKeyboard(); };
     if (searching)
         keyboard->show();
 }
@@ -1137,6 +1154,7 @@ void LibraryView::setDark(bool value)
 void LibraryView::showNotice(const QString &title, const QString &message)
 {
     closeOverlay();
+    hideSearchKeyboard();
     auto *notice = new ui::NoticeModal(this, { message, title, {} },
                                        { strings::get("common.ok"), "libraryNoticeOk" });
     overlay = notice;
@@ -1213,6 +1231,17 @@ void LibraryView::applySettings(const Settings &settings)
         settingsChanged(settings);
     pages->page = 0;
     rebuild(false);
+}
+
+void LibraryView::hideSearchKeyboard()
+{
+    if (!searching)
+        return;
+    ui::clearQueryFocus(query);
+    if (keyboard)
+        keyboard->hide();
+    else
+        QGuiApplication::inputMethod()->hide();
 }
 
 void LibraryView::setSearching(bool value)
@@ -1456,6 +1485,7 @@ void LibraryView::showBookMenu(const QString &key)
 
 void LibraryView::showMenu(ui::ActionMenu *menu, const char *name)
 {
+    hideSearchKeyboard();
     menu->setObjectName(name);
     overlay = menu;
     menu->dismissed = [this] { closeOverlay(); };

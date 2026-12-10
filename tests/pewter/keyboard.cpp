@@ -1,6 +1,16 @@
 #include "platforms/kobo/common/native_keyboard.h"
+#ifndef Q_MOC_RUN
+#  include "platforms/kobo/common/library_session.h"
+#  include "platforms/kobo/common/reader_host_services.h"
+#  include "platforms/standalone/start_screen.h"
+#  include "platforms/standalone/canvas.h"
+#  include "app/library/library_view.h"
+#endif
+#include <QPushButton>
+#include <QTemporaryDir>
 #include <QApplication>
 #include <QLineEdit>
+#include <QMouseEvent>
 #include <QTextEdit>
 #include <QMetaType>
 #include <QVariant>
@@ -184,6 +194,42 @@ int main(int argc, char **argv)
         require(textController->receiver->property("text").toBool(),
                 "text box used the single-line receiver");
         textKeyboard.hide();
+    }
+    {
+        QTemporaryDir directory;
+        require(directory.isValid(), "temporary Library profile");
+        kobalt::storage::Paths paths;
+        paths.directory = directory.path();
+        kobalt::nickel::LibrarySession session(paths, {}, {}, kobalt::nickel::readerHostServices,
+                                               directory.path());
+        auto *start = session.findChild<kobalt::standalone::StartScreen *>();
+        auto *view = start->library();
+        auto *query = view->findChild<QLineEdit *>("librarySearchQuery");
+        session.show();
+        session.activateWindow();
+        QCoreApplication::processEvents();
+        view->findChild<QPushButton *>("librarySearch")->click();
+        auto *frame = start->libraryCanvas()->findChild<KeyboardFrame *>(
+                "searchKeyboard", Qt::FindDirectChildrenOnly);
+        require(frame && frame->isVisible(), "Library keyboard must be on the canvas");
+        auto *controller = frame->findChild<SearchKeyboardController *>();
+        require(query && controller && controller->receiver
+                        && controller->receiver->parent() == query,
+                "Library keyboard must type into the embedded search field");
+        query->setText("book");
+        emit controller->commitRequested();
+        require(!frame->isVisible(), "submitting the Library query must hide the keyboard");
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(5, 5), QPointF(5, 5), Qt::LeftButton,
+                          Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(query, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, QPointF(5, 5), QPointF(5, 5),
+                            Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(query, &release);
+        QCoreApplication::processEvents();
+        require(frame->isVisible(), "tapping the submitted query must reopen the keyboard");
+        view->findChild<QPushButton *>("librarySort")->click();
+        require(!frame->isVisible() && query->text() == "book",
+                "sort must preserve the query and hide the keyboard");
     }
     std::puts("PASS: native keyboard construction, ownership, submission, language, text box and "
               "cleanup");

@@ -253,6 +253,14 @@ endif()
 
 string(TIMESTAMP stamp "%Y%m%dT%H%M%SZ" UTC)
 set(run "${eval}/${label}/runs/${stamp}")
+# Short runs of the same subject can start within one second, as two of
+# quick.cmake's pairs in a row do. Number the later ones, and keep an
+# earlier run's partial evidence.
+set(number 2)
+while(EXISTS "${run}" OR EXISTS "${run}.partial")
+    set(run "${eval}/${label}/runs/${stamp}-${number}")
+    math(EXPR number "${number} + 1")
+endwhile()
 set(partial "${run}.partial")
 file(REMOVE_RECURSE "${partial}")
 file(MAKE_DIRECTORY "${partial}")

@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+target=${1:?Expected pocketbook or pocketbook-armhf}
+case "$target" in
+    pocketbook) image=${KOBALT_POCKETBOOK_SDK_IMAGE:-$(sh "$root/platforms/sdk-image.sh" pocketbook)} ;;
+    pocketbook-armhf) image=${KOBALT_POCKETBOOK_ARMHF_SDK_IMAGE:-$(sh "$root/platforms/sdk-image.sh" pocketbook-armhf)} ;;
+    *) exit 2 ;;
+esac
+export DOCKER_CONFIG=${DOCKER_CONFIG:-"$root/build/pocketbook-sdk/docker-config"}
+mkdir -p "$DOCKER_CONFIG"
+jobs=${JOBS:-2}
+source "$root/platforms/build-container.sh"
+[[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo 'JOBS must be positive' >&2; exit 2; }
+load_build_config "$root"
+engine=${CONTAINER_ENGINE:-docker}
+sdk_id=$("$engine" image inspect "$image" --format '{{.Id}}') || {
+    echo "PocketBook SDK image is unavailable locally: $image. Build it in kobuild or pull the prepared image." >&2; exit 1;
+}
+cache=$("${CMAKE_COMMAND:-cmake}" -P "$root/dependencies/cache.cmake")
+mkdir -p "$cache" "$root/build"
+own_build_container "$root/build/pocketbook-run.XXXXXX"
+"$engine" run --cidfile "$container_run_dir/container.cid" --pull=never --platform linux/amd64 --init \
+    --label kobalt.purpose=pocketbook-app --user "$(id -u):$(id -g)" -e KOBALT_BUILD_NUMBER -e KOBALT_RESOLVED_VERSION -e HOME=/tmp \
+    -e JOBS="$jobs" -e CMAKE_BUILD_PARALLEL_LEVEL="$jobs" -e KOBALT_CONTAINER_BUILD_ORIGIN \
+    -e KOBALT_SOURCE_COMMIT -e KOBALT_SOURCE_MODIFIED -e KOBALT_SDK_ID="$sdk_id" \
+    -v "$root:/work" -v "$cache:/dependency-cache" \
+    --workdir /work/platforms/pocketbook "$image" bash -euc '
+        target=$1
+        build="/work/build/$target"
+        cmake --preset "$target" -DKOBALT_DEPENDENCY_JOBS="$JOBS" \
+            -DKOBALT_DEPENDENCY_CACHE=/dependency-cache -DKOBALT_SDK_ID="$KOBALT_SDK_ID" \
+            -DKOBALT_BUILD_NUMBER="$KOBALT_BUILD_NUMBER" -DKOBALT_COMMIT="$KOBALT_SOURCE_COMMIT" -DKOBALT_COMMIT_MODIFIED="$KOBALT_SOURCE_MODIFIED"
+        cmake --build "$build" --parallel "$JOBS"
+        cmake "-DPATHS=$build/package" -P /work/platforms/cleanup.cmake
+        cmake --install "$build"
+        cmake -DBUILD="$build" -DTARGET="$target" -P package.cmake
+    ' kobalt-pocketbook "$target"

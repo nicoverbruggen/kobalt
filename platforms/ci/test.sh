@@ -38,7 +38,7 @@ done
 mkdir -p "$scratch/ci/platforms/ci" "$scratch/ci/platforms/kobo" "$scratch/ci-bin"
 cp platforms/ci/{build,diagnostics}.sh "$scratch/ci/platforms/ci/"
 printf '#!/bin/bash\nprintf "%%s\\n" "$KOBALT_RELEASE_VERSION"\n' > "$scratch/ci/platforms/ci/version.sh"
-printf '#!/bin/bash\necho fixture-sdk\n' > "$scratch/ci/platforms/sdk-image.sh"
+printf '#!/bin/bash\necho "fixture-$1"\n' > "$scratch/ci/platforms/sdk-image.sh"
 printf '#!/bin/bash\nexit 0\n' > "$scratch/ci-bin/docker"
 chmod +x "$scratch/ci-bin/docker"
 cat > "$scratch/ci/platforms/kobo/build.sh" <<'SH'
@@ -68,6 +68,10 @@ for target in kindle pocketbook; do
     else name=Kobalt-pocketbook-arm32.zip; fi
     cat > "$scratch/ci/platforms/$target/build.sh" <<'SH'
 set -eu
+if [[ $target == pocketbook ]]; then
+    [[ $KOBALT_POCKETBOOK_SDK_IMAGE == fixture-pocketbook ]]
+    [[ $KOBALT_POCKETBOOK_ARMHF_SDK_IMAGE == fixture-pocketbook-armhf ]]
+fi
 mkdir -p "build/$target"
 (cd "build/$target" && printf '%s' "$target" > "$name" && shasum -a 256 "$name" > "$name.sha256")
 SH
@@ -77,6 +81,7 @@ SH
     jq -e --arg target "$target" '.target == $target and (.sha256 | length == 64)' \
         "$scratch/ci/build/release/build-$target.json" >/dev/null
 done
+jq -e '.armhfSdk == "fixture-pocketbook-armhf" and .sdk == "fixture-pocketbook"' "$scratch/ci/build/release/build-pocketbook.json" >/dev/null
 (cd "$scratch/ci/build/release" && shasum -a 256 -c Kobalt-kindle-universal.zip.sha256)
 env -u JOBS -u KOBALT_DOCKER_CPUS GITHUB_REF=refs/heads/develop KOBALT_RELEASE_VERSION=v1.0-beta.6 PATH="$scratch/ci-bin:$PATH" \
     bash "$scratch/ci/platforms/ci/build.sh" qt6

@@ -236,7 +236,9 @@ ctest --preset kindle-native
 
 ## PocketBook
 
-Build the experimental 32-bit ARM package locally with `bash platforms/pocketbook/build.sh`. Before the first build, pull the pinned kobuild SDK with `docker pull --platform linux/amd64 "$(sh platforms/sdk-image.sh pocketbook)"`. For Podman, use `podman pull` with the same arguments and set `CONTAINER_ENGINE=podman` for the build. To use your own kobuild image, set `KOBALT_POCKETBOOK_SDK_IMAGE=localhost/kobuild:pocketbook`. The build checks the ARM ABI, loader, shared libraries and GLIBC requirements and writes `build/pocketbook/Kobalt-pocketbook-arm32.zip`. The ZIP records the configured first-parent commit count as `buildNumber` in `applications/kobalt/assets/manifest.json`.
+Run `bash platforms/pocketbook/build.sh` to build both 32-bit ARM readers and package them in `build/pocketbook/Kobalt-pocketbook-arm32.zip`. The filename stays the same for existing USB installers and release links. Extract it at the root of PocketBook USB storage. Applications and Open with select the reader for the firmware ABI. Both readers use the same assets and existing profile.
+
+The build uses two Linux AMD64 SDK images. Pull the pinned soft-float image with `docker pull --platform linux/amd64 "$(sh platforms/sdk-image.sh pocketbook)"`. Pull the pinned v0.8.0 Rockchip image with `docker pull --platform linux/amd64 "$(sh platforms/sdk-image.sh pocketbook-armhf)"`. Set `KOBALT_POCKETBOOK_SDK_IMAGE` or `KOBALT_POCKETBOOK_ARMHF_SDK_IMAGE` to override either image. For Podman, use `podman pull` and set `CONTAINER_ENGINE=podman`. Each build checks its ARM ABI, loader, libraries and glibc requirements. The ZIP records the build number in `applications/kobalt/assets/manifest.json`.
 
 See [device support](device-support.md#pocketbook) and [PocketBook validation](validation/pocketbook.md) for compatibility and test coverage.
 

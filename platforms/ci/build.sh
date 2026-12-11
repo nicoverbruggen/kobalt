@@ -17,6 +17,7 @@ case "$1" in
 esac
 mkdir -p build/release
 softfp_image=
+armhf_image=
 if [[ $1 == android ]]; then
     export KOBALT_ANDROID_RELEASE=1
     bash platforms/android/build.sh
@@ -34,6 +35,9 @@ elif [[ $1 == kindle ]]; then
     (cd build/kindle && shasum -a 256 -c Kobalt-kindle-universal.zip.sha256)
     cp "$package" "$package.sha256" build/release/
 elif [[ $1 == pocketbook ]]; then
+    armhf_image=$(sh platforms/sdk-image.sh pocketbook-armhf)
+    export KOBALT_POCKETBOOK_SDK_IMAGE="$image" KOBALT_POCKETBOOK_ARMHF_SDK_IMAGE="$armhf_image"
+    docker pull --platform linux/amd64 "$armhf_image"
     bash platforms/pocketbook/build.sh
     package=build/pocketbook/Kobalt-pocketbook-arm32.zip
     cp "$package" build/release/
@@ -50,5 +54,5 @@ else
     cp "$package" "build/release/Kobalt-$1.zip"
 fi
 jq -n --arg version "$version" --arg target "$1" --arg commit "$(git rev-parse HEAD)" \
-    --arg sdk "$image" --arg softfp "$softfp_image" --arg sha "$(shasum -a 256 "$package" | awk '{print $1}')" \
-    '{version:$version,target:$target,commit:$commit,sdk:$sdk,sha256:$sha} + (if $softfp == "" then {} else {softfpSdk:$softfp} end)' > "build/release/build-$1.json"
+    --arg sdk "$image" --arg softfp "$softfp_image" --arg armhf "$armhf_image" --arg sha "$(shasum -a 256 "$package" | awk '{print $1}')" \
+    '{version:$version,target:$target,commit:$commit,sdk:$sdk,sha256:$sha} + (if $softfp == "" then {} else {softfpSdk:$softfp} end) + (if $armhf == "" then {} else {armhfSdk:$armhf} end)' > "build/release/build-$1.json"

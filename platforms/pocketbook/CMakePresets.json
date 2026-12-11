@@ -10,6 +10,16 @@
       "QT_HOST_PATH": "/sdk/qt-host",
       "CMAKE_INSTALL_PREFIX": "${sourceDir}/../../build/pocketbook/package"
     }
+  }, {
+    "name": "pocketbook-armhf",
+    "inherits": "pocketbook",
+    "binaryDir": "${sourceDir}/../../build/pocketbook-armhf",
+    "toolchainFile": "/opt/pocketbook-rk/toolchain.cmake",
+    "cacheVariables": {
+      "CMAKE_INSTALL_PREFIX": "${sourceDir}/../../build/pocketbook-armhf/package",
+      "CMAKE_SKIP_RPATH": "ON",
+      "ZLIB_ROOT": "/sdk/runtime"
+    }
   }],
   "buildPresets": [{"name": "pocketbook", "configurePreset": "pocketbook"}]
 }

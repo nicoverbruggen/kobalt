@@ -81,7 +81,8 @@ public:
     QJsonObject benchmarkState(const QString &identity) const;
     bool selectBenchmarkReader(bool enabled);
     bool clearBenchmarkReader();
-    bool benchmarkCommand(const QString &identity, int command, int argument);
+    bool benchmarkCommand(const QString &identity, int command, int argument,
+                          const QString &anchor = {});
 #endif
     bool begin(const RetainOpening &retainOpening);
     bool handleHomeKey(QKeyEvent *event);

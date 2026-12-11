@@ -130,10 +130,10 @@ public:
     virtual bool busy() const { return false; }
 
     // Optional in-memory driver for a temporary benchmark session. Commands
-    // use normal reader operations: 1 forward, 2 backward, 3 jump to page.
+    // use normal reader operations: 1 forward, 2 backward, 3 local page, 4 book start, 5 page anchor.
     virtual QJsonObject benchmarkState() const { return {}; }
 
-    virtual bool benchmarkCommand(int, int) { return false; }
+    virtual bool benchmarkCommand(int, int, const QString & = {}) { return false; }
 
     // For the scenario player: what the state report would hold now, built in
     // memory, so a check can read it without waiting for a file.

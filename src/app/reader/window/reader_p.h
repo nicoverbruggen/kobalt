@@ -230,7 +230,7 @@ public:
     void scriptedPageButton(int direction) override;
     QJsonObject benchmarkState() const override;
     QJsonObject inspect() override;
-    bool benchmarkCommand(int command, int argument) override;
+    bool benchmarkCommand(int command, int argument, const QString &anchor) override;
 
     bool closeGuardActive() const override { return closeGuarded; }
 

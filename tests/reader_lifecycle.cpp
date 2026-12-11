@@ -407,6 +407,7 @@ public:
     std::shared_ptr<test::HostProgress> progress;
     PositionCodec positions;
     bool importHostProgress = false;
+    bool benchmarkTypography = false;
     ReadingHistory::UtcClock utc;
     ReadingTimer::Clock readingClock;
     std::function<void(ReaderHostServices &)> configureServices;
@@ -443,6 +444,8 @@ public:
                              source->resources(lease) };
         request.appearanceDefaults = appearance::bookDefaults(preferences);
         request.positions = positions;
+        if (benchmarkTypography)
+            request.temporaryAppearance = appearance::benchmarkTypography();
         if (importHostProgress) {
             const auto baseline =
                     ReadingProgress::fromJson(saved.value("nickel_progress").toObject());
@@ -770,6 +773,84 @@ private slots:
     {
         engineActivity().pause(false);
         directory.reset();
+    }
+
+    // A turn across a layout boundary counts once and either page can be restored by anchor.
+    void benchmarkChapterNavigation()
+    {
+        renderingMode::setOverride(1);
+        const auto restoreMode = qScopeGuard([] { renderingMode::setOverride(-1); });
+        const auto paths = testPaths();
+        QVERIFY(storage::writeJson(paths.preferences(), { { "two_columns_landscape", true } }));
+        const QSize landscape(1024, 758);
+        ReaderFixture host(paths, testFonts, testPlaceholder);
+        CloseHost cleanup{ host };
+        host.benchmarkTypography = true;
+        host.open(fixture(), landscape);
+        QTRY_VERIFY_WITH_TIMEOUT(host.window(), 30000);
+        auto *reader = host.window();
+        reader->show();
+        const auto state = [&] { return reader->benchmarkState(); };
+        const auto idle = [&] { return !state().value("busy").toBool(true); };
+        const auto anchor = [&] { return state().value("page_start").toString(); };
+        QTRY_VERIFY(idle());
+        // The temporary typography keeps the benchmark in one column, even in landscape.
+        QCOMPARE(host.session()->state().value("columns").toInt(), 1);
+        const auto first = anchor();
+        QVERIFY(!first.isEmpty());
+        QVERIFY(!state().value("continues_before").toBool(true));
+        QVERIFY(state().value("continues_after").toBool());
+        const int last = state().value("pages").toInt() - 1;
+        QVERIFY(reader->benchmarkCommand(3, last));
+        QTRY_VERIFY(idle() && state().value("page").toInt(-1) == last);
+        const auto before = anchor();
+        QVERIFY(reader->benchmarkCommand(1, 0));
+        QTRY_VERIFY(idle() && state().value("forward_turns").toInt() == 1);
+        const auto next = anchor();
+        QVERIFY(!next.isEmpty() && next != before);
+        QVERIFY(state().value("continues_before").toBool());
+        QVERIFY(reader->benchmarkCommand(2, 0));
+        QTRY_VERIFY(idle() && state().value("backward_turns").toInt() == 1);
+        QCOMPARE(anchor(), before);
+        QVERIFY(!reader->benchmarkCommand(5, 0, QString()));
+        QVERIFY(reader->benchmarkCommand(5, 0, next));
+        QTRY_VERIFY(idle() && anchor() == next);
+        QVERIFY(host.session()->goToFraction(1));
+        QTRY_VERIFY(idle() && !state().value("continues_after").toBool(true)
+                    && state().value("next_page") == state().value("page"));
+        QVERIFY(reader->benchmarkCommand(4, 0));
+        QTRY_VERIFY(idle() && anchor() == first);
+        QCOMPARE(state().value("forward_turns").toInt(), 1);
+        QCOMPARE(state().value("backward_turns").toInt(), 1);
+
+        host.shutdown();
+        QTRY_VERIFY(host.idle());
+        renderingMode::setOverride(0);
+        host.open(fixture(), landscape);
+        QTRY_VERIFY_WITH_TIMEOUT(host.window(), 30000);
+        reader = host.window();
+        reader->show();
+        QTRY_VERIFY(idle());
+        QVERIFY(!host.session()->state().contains("book_fraction"));
+        QVERIFY(reader->benchmarkCommand(5, 0, next));
+        QTRY_VERIFY(idle() && anchor() == next);
+        QVERIFY(reader->benchmarkCommand(1, 0));
+        QTRY_VERIFY(idle() && state().value("forward_turns").toInt() == 1);
+        const auto wholeBookPage = anchor();
+
+        host.shutdown();
+        QTRY_VERIFY(host.idle());
+        renderingMode::setOverride(2);
+        host.open(fixture(), landscape);
+        QTRY_VERIFY_WITH_TIMEOUT(host.window(), 30000);
+        reader = host.window();
+        reader->show();
+        QTRY_VERIFY(idle());
+        QVERIFY(host.session()->state().contains("book_fraction"));
+        QVERIFY(reader->benchmarkCommand(5, 0, wholeBookPage));
+        QTRY_VERIFY(idle() && anchor() == wholeBookPage);
+        QCOMPARE(state().value("forward_turns").toInt(), 0);
+        QCOMPARE(state().value("backward_turns").toInt(), 0);
     }
 
     void developmentOptions_data()

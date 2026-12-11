@@ -1029,6 +1029,7 @@ void ReaderSession::open(OpenRequest request, std::function<void(OpeningResult)>
     auto original = request.originalAppearance;
     appearance::migrateLineSpacing(original);
     originalAppearance = appearance::SavedInput(original);
+    benchmarkForwardTurns_ = benchmarkBackwardTurns_ = 0;
     const auto pinnedAppearance = temporaryAppearance;
     const auto appearanceDefaults = std::move(request.appearanceDefaults);
     const auto nativeLocation = std::move(request.platformLocation);
@@ -3632,6 +3633,14 @@ void ReaderSession::dispatch(bool pageTurn, std::function<void()> afterFrame)
                                             return;
                                         }
                                         guard->frame = result;
+                                        // Count only turns that reached the displayed frame. A chapter
+                                        // switch can deliver one turn with unrelated page numbers.
+                                        if (result.turnDirection && guard->temporaryTypography()) {
+                                            if (result.turnDirection > 0)
+                                                ++guard->benchmarkForwardTurns_;
+                                            else
+                                                ++guard->benchmarkBackwardTurns_;
+                                        }
                                         // Explicit mode is pending intent, not the mode of
                                         // completed frames. Later requests use that frame.
                                         guard->desiredChapterMode = -1;

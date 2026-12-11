@@ -427,6 +427,10 @@ public:
     // it stays the same when the next slice is laid out.
     QString pageStart() const { return frame.pageStart; }
 
+    int benchmarkForwardTurns() const { return benchmarkForwardTurns_; }
+
+    int benchmarkBackwardTurns() const { return benchmarkBackwardTurns_; }
+
     int pages() const { return frame.state.value("pages").toInt(); }
 
     // Display pages cover the whole book. Local pages still drive navigation and geometry.
@@ -679,6 +683,7 @@ private:
     QString placeholderFamily_;
     std::shared_ptr<Engine> engine_;
     ReaderFrame frame;
+    int benchmarkForwardTurns_ = 0, benchmarkBackwardTurns_ = 0;
     void completeFrameMarkup(ReaderFrame result, quint64 job,
                              const std::shared_ptr<SourceLease> &lease,
                              std::function<void(ReaderFrame)> finished);

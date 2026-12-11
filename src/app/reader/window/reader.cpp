@@ -3413,15 +3413,19 @@ QJsonObject Reader::benchmarkState() const
         return {};
     const auto source = session->state();
     QJsonObject result;
-    for (const auto *key : { "page", "pages", "next_page", "position", "font_face",
-                             "default_font_face", "embedded_font_count" })
+    for (const auto *key :
+         { "page", "pages", "next_page", "position", "font_face", "default_font_face",
+           "embedded_font_count", "continues_before", "continues_after" })
         result[QLatin1String(key)] = source.value(QLatin1String(key));
     result["busy"] = busy();
     result["benchmark_typography"] = true;
+    result["page_start"] = session->pageStart();
+    result["forward_turns"] = session->benchmarkForwardTurns();
+    result["backward_turns"] = session->benchmarkBackwardTurns();
     return result;
 }
 
-bool Reader::benchmarkCommand(int command, int argument)
+bool Reader::benchmarkCommand(int command, int argument, const QString &anchor)
 {
     if (!session->temporaryTypography() || closing || exportRunning || lifecycleHidden
         || services.suspended() || !isVisible() || !isEnabled() || busy()
@@ -3429,6 +3433,14 @@ bool Reader::benchmarkCommand(int command, int argument)
         || (QApplication::activeModalWidget() && QApplication::activeModalWidget() != this)
         || (QApplication::activePopupWidget() && QApplication::activePopupWidget() != this))
         return false;
+    if (command == 4 && argument == 0) {
+        dismissControls();
+        return session->goToFraction(0);
+    }
+    if (command == 5 && anchor.startsWith('/')) {
+        dismissControls();
+        return anchor == session->pageStart() || session->goTo(anchor);
+    }
     if (command == 3) {
         if (argument < 0 || argument >= session->pages())
             return false;

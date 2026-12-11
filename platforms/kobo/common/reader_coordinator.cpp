@@ -183,6 +183,16 @@ kobalt_benchmark_command_v1(const char *contentId, int command, int argument)
 }
 
 extern "C" __attribute__((visibility("default"))) int
+kobalt_benchmark_seek_v1(const char *contentId, const char *pageStart)
+{
+    if (!qApp || QThread::currentThread() != qApp->thread() || !contentId || !pageStart
+        || !activeCoordinator)
+        return 0;
+    return activeCoordinator->benchmarkCommand(QString::fromUtf8(contentId), 5, 0,
+                                               QString::fromUtf8(pageStart));
+}
+
+extern "C" __attribute__((visibility("default"))) int
 kobalt_benchmark_reader_v1(const char *contentId, int enable)
 {
     if (!qApp || QThread::currentThread() != qApp->thread() || !contentId
@@ -215,10 +225,11 @@ QJsonObject ReaderCoordinator::benchmarkState(const QString &identity) const
     return state;
 }
 
-bool ReaderCoordinator::benchmarkCommand(const QString &identity, int command, int argument)
+bool ReaderCoordinator::benchmarkCommand(const QString &identity, int command, int argument,
+                                         const QString &anchor)
 {
     return benchmarkTypographyEnabled && benchmarkPublication(identity) && identity == run.identity
-            && run.reader && run.reader->benchmarkCommand(command, argument);
+            && run.reader && run.reader->benchmarkCommand(command, argument, anchor);
 }
 
 #endif

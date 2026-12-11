@@ -29388,6 +29388,9 @@ private slots:
                         && view->geometry().bottomRight() + QPoint(1, 1)
                                 == canvas->sceneRect().bottomRight().toPoint()
                         && view->width() > 600);
+            // The window starts a scan of the fixture library, and its progress
+            // would show in the toolbar.
+            QTRY_VERIFY_WITH_TIMEOUT(!view->isScanning(), 10000);
             // The library opens as a cover grid.
             QVERIFY(capture(fixture, name + (reading ? "-grid" : "-grid-new")));
             const auto press = [view](const char *control) {

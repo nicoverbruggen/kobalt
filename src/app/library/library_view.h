@@ -43,6 +43,9 @@ public:
     // once a second, which keeps e-paper refreshes down.
     void refresh();
     void setScanning(bool scanning, int found);
+
+    bool isScanning() const { return scanning; }
+
     void setDark(bool dark);
     void setKeyboardFactory(KeyboardFactory factory);
     void showNotice(const QString &title, const QString &message);

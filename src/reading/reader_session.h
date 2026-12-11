@@ -666,6 +666,7 @@ private:
     struct BackgroundWork
     {
         std::atomic_bool count{ false };
+        std::atomic<quint64> paginationGeneration{ 0 };
         std::atomic<HybridTurnPreparation> hybridTurn{ HybridTurnPreparation::Allowed };
     };
 

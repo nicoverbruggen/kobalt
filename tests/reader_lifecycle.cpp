@@ -12471,6 +12471,8 @@ private slots:
         struct Preparation
         {
             QSemaphore release;
+            QSemaphore paginationRequested, closeCancelled;
+            std::atomic_bool estimating{ false }, queueChecked{ false };
             std::atomic_int starts{ 0 }, finished{ 0 }, completed{ 0 };
             std::atomic_bool gateTimedOut{ false }, gatedTurnCompleted{ false };
         };
@@ -12478,23 +12480,34 @@ private slots:
         const auto prep = std::make_shared<Preparation>();
         initializeDiagnostics(paths.directory + "/diagnostics", false);
         pauseDiagnostics(false);
-        setDiagnosticObserver([prep](const QJsonObject &event) {
-            if (event.value("work").toString() != "Whole-book turn")
+        setDiagnosticObserver([prep, syncing](const QJsonObject &event) {
+            const auto work = event.value("work").toString();
+            const auto name = event.value("event").toString();
+            // Interrupt the opening estimate with the explicit pagination request.
+            if (syncing && work == "Page estimates" && name == "engine-work-start"
+                && !prep->estimating.exchange(true)
+                && !prep->paginationRequested.tryAcquire(1, 20000))
+                prep->gateTimedOut = true;
+            if (work != "Whole-book turn")
                 return;
-            if (event.value("event").toString() == "engine-work-start") {
-                if (++prep->starts == 1)
-                    prep->gateTimedOut = !prep->release.tryAcquire(1, 20000);
-            } else if (event.value("event").toString() == "engine-work-end") {
+            if (name == "engine-work-start") {
+                if (++prep->starts == 1 && !prep->release.tryAcquire(1, 20000))
+                    prep->gateTimedOut = true;
+            } else if (name == "engine-work-end") {
                 const bool completed = event.value("completed").toBool();
                 if (prep->starts.load() == 1)
                     prep->gatedTurnCompleted = completed;
                 if (completed)
                     ++prep->completed;
-                ++prep->finished;
+                // Leave the opening retry queued until the UI has resumed reading.
+                if (++prep->finished == 1 && syncing && !prep->closeCancelled.tryAcquire(1, 20000))
+                    prep->gateTimedOut = true;
             }
         });
         const auto release = qScopeGuard([prep] {
             prep->release.release();
+            prep->paginationRequested.release();
+            prep->closeCancelled.release();
             setDiagnosticObserver({});
             pauseDiagnostics(true);
         });
@@ -12507,7 +12520,10 @@ private slots:
         canvas.show();
         QVERIFY(QTest::qWaitForWindowExposed(&canvas));
         QTRY_VERIFY(!host.session()->busy());
+        if (syncing)
+            QTRY_VERIFY(prep->estimating.load());
         host.session()->requestPagination();
+        prep->paginationRequested.release();
         QTRY_COMPARE_WITH_TIMEOUT(prep->starts.load(), 1, 10000);
 
         if (exit == "reading") {
@@ -12534,6 +12550,7 @@ private slots:
         if (syncing) {
             QVERIFY(clickAt(canvas, QPoint(12, 12)));
             syncing = false;
+            prep->closeCancelled.release();
         } else {
             QPushButton *stay = nullptr;
             QTRY_VERIFY((stay = host.window()->findChild<QPushButton *>("closeSaveReturn"))
@@ -12542,7 +12559,20 @@ private slots:
             QVERIFY(click(canvas, stay));
         }
         // Resuming reading restarts preparation without another page turn.
-        QTRY_COMPARE(prep->completed.load(), 1);
+        QTRY_VERIFY(prep->completed.load() >= 1);
+        // A retry goes through the GUI before returning to the worker. Check
+        // the count after that work, without announcing a new engine request.
+        qt::invoke(
+                qApp,
+                [prep] {
+                    qt::invoke(
+                            engineWorkerForIdle(), [prep] { prep->queueChecked = true; },
+                            Qt::QueuedConnection);
+                },
+                Qt::QueuedConnection);
+        QTRY_VERIFY(prep->queueChecked.load());
+        QVERIFY(!prep->gateTimedOut.load());
+        QCOMPARE(prep->completed.load(), 1);
         QCOMPARE(closed.count(), 0);
     }
 

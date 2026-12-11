@@ -3235,10 +3235,14 @@ void ReaderSession::resumeIdleWork(int direction, quint64 job)
     const auto latest = newest;
     const auto lease = lease_;
     const auto neighbours = std::make_shared<NeighbourJob>(neighbourJobs);
+    // Two idle jobs can request pagination for the same frame. The newer
+    // request takes over from any queued retry of the older one.
+    const auto generation = ++background_->paginationGeneration;
     QPointer<ReaderSession> guard(this);
     kobalt::qt::invoke(
             engineWorker(),
-            [engine, latest, direction, job, guard, lease, neighbours, background = background_] {
+            [engine, latest, direction, job, guard, lease, neighbours, background = background_,
+             generation] {
                 EngineJob activity;
                 const bool timing = diagnosticsActive();
                 QElapsedTimer timer;
@@ -3283,17 +3287,20 @@ void ReaderSession::resumeIdleWork(int direction, quint64 job)
                 // the reader closes. Only an active job should own the engine.
                 const std::weak_ptr<Engine> weakEngine = engine;
                 const quint64 queued = engineWorkRequests();
+                const auto paginationCurrent = [current, background, generation] {
+                    return current() && background->paginationGeneration.load() == generation;
+                };
                 kobalt::qt::invoke(
                         engineWorker(),
-                        [background, weakEngine, current, guard, job, lease, queued] {
+                        [background, weakEngine, paginationCurrent, guard, job, lease, queued] {
                             const auto engine = weakEngine.lock();
-                            if (!engine || !current())
+                            if (!engine || !paginationCurrent())
                                 return;
                             EngineJob activity;
                             // After the neighbour pages: the documents that
                             // the last turn replaced.
                             engine->releaseRetired();
-                            refinePageEstimate(engine, current, guard, job, lease, queued,
+                            refinePageEstimate(engine, paginationCurrent, guard, job, lease, queued,
                                                background);
                         },
                         Qt::QueuedConnection);

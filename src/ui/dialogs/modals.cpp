@@ -335,13 +335,22 @@ void PopupCard::fitToWidth(int width)
         label->setMaximumHeight(QWIDGETSIZE_MAX);
         label->setFixedHeight(qMax(0, label->heightForWidth(textWidth)));
     }
-    // A changed label invalidates its own layout immediately, but the parent
-    // layout still caches the heading widget's height until LayoutRequest is
-    // delivered. fitCard() can run in that same callback, so invalidate the
-    // enclosing widget measurements before asking for the card's height.
-    for (auto *widget : findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
-        if (widget->layout())
-            widget->updateGeometry();
+    // Lay the rows out once at this width before measuring. A row such as
+    // ControlRow arranges its caption for its width when its layout runs, and
+    // its height depends on that arrangement. A card that is not shown yet
+    // gets no resize events, so the nested layouts run here, parents before
+    // children.
+    contentRows->setGeometry(rect());
+    for (auto *widget : findChildren<QWidget *>())
+        if (auto *layout = widget->layout(); layout && !widget->isHidden())
+            layout->setGeometry(widget->rect());
+    // A changed label or row invalidates only its own layout and its parent's.
+    // The layouts above them keep the heights they measured before, so clear
+    // every measurement in the card before asking for its height.
+    for (auto *widget : findChildren<QWidget *>())
+        widget->updateGeometry();
+    for (auto *layout : findChildren<QLayout *>())
+        layout->invalidate();
     // Measure nested wrapped content at the fixed width. adjustSize() uses
     // the layout's natural width and can leave too little height for a footer.
     const int height = contentRows->hasHeightForWidth() ? contentRows->totalHeightForWidth(width)

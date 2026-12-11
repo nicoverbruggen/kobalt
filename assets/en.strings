@@ -199,6 +199,11 @@
 "app.name" = "Kobalt";
 "app.wordmark" = "Kobalt";
 
+/* kindle */
+"kindle.returning_to_home" = "Returning to Kindle…";
+"kindle.closing_kobalt" = "Closing Kobalt.";
+"kindle.restarting_home" = "Restarting Kindle Home. This may take a few minutes.";
+
 /* android */
 
 /* library */

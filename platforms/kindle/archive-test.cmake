@@ -5,7 +5,7 @@ set(fixture "${BUILD}/test-tmp/package-${suffix}")
 set(input "${fixture}/package")
 foreach(name bin/kobalt bin/kobalt-device-info bin/kobalt-power-bridge bin/kobalt-repaint bin/qt.conf
         plugins/platforms/libqkindle.so plugins/sqldrivers/libqsqlite.so
-        plugins/tls/libqopensslbackend.so launcher/launch.sh launcher/supervisor.sh
+        plugins/tls/libqopensslbackend.so launcher/launch.sh launcher/supervisor.sh launcher/show-loading.sh
         launcher/check-storage.sh launcher/check-model.sh licenses/Kobalt-MIT.txt
         lib/libQt6Core.so.6 lib/libQt6Gui.so.6 lib/libQt6Widgets.so.6 lib/libQt6Network.so.6
         lib/libQt6Sql.so.6 lib/libQt6Sensors.so.6 lib/libssl.so.3 lib/libcrypto.so.3
@@ -51,6 +51,9 @@ if(members MATCHES "private|unexpected-tool|/data/|/logs/|\\.verified\\.json|\\.
 endif()
 file(MAKE_DIRECTORY "${fixture}/extracted")
 execute_process(COMMAND "${CMAKE_COMMAND}" -E tar xf "${zip}" WORKING_DIRECTORY "${fixture}/extracted" COMMAND_ERROR_IS_FATAL ANY)
+if(NOT EXISTS "${fixture}/extracted/kobalt/launcher/show-loading.sh")
+    message(FATAL_ERROR "The Kindle scriptlet needs the loading screen helper")
+endif()
 file(READ "${fixture}/extracted/Kobalt-build.json" metadata)
 string(JSON experimental GET "${metadata}" experimental)
 string(JSON modified GET "${metadata}" modified)

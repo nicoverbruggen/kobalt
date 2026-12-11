@@ -166,6 +166,8 @@ cleanup()
         fi
         wait "$indexer" 2>/dev/null || :
     fi
+    # Let the scriptlet finish before we resume USB storage and restore Home.
+    if [ "$started_from_scriptlet" = 1 ]; then exec 3>&-; fi
     stop_bridge || echo 'Could not inspect the power bridge PID.' >&2
     restore_waveform_mounts
     if [ -f "$RUN_DIR/launcher.log" ]; then
@@ -320,7 +322,7 @@ if [ -d /mnt/us/documents/dictionaries ]; then
     KOBALT_KINDLE_DICTIONARY_DEFAULTS=$(lipc-get-prop -s -q com.lab126.LocalizationServices dictionaryLanguageData 2>/dev/null) || KOBALT_KINDLE_DICTIONARY_DEFAULTS=
     export KOBALT_KINDLE_DICTIONARY_DEFAULTS
     QT_PLUGIN_PATH="$runtime/plugins" LD_LIBRARY_PATH="$runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-        "$runtime/bin/kobalt" --index-kindle-dictionaries /mnt/us/documents/dictionaries "$APP_DIR/data/kindle-dictionaries" &
+        "$runtime/bin/kobalt" --index-kindle-dictionaries /mnt/us/documents/dictionaries "$APP_DIR/data/kindle-dictionaries" 3>&- &
     indexer=$!
     attempts=0
     while kill -0 "$indexer" 2>/dev/null && [ "$attempts" -lt 50 ]; do
@@ -374,6 +376,10 @@ else
     trap terminate INT TERM
 fi
 
+# Stopping the framework clears the display. A resident Home leaves our first frame intact.
+if [ "$started_from_scriptlet" = 1 ] && [ "$framework_stopped" = yes ]; then
+    sh "$APP_DIR/launcher/show-loading.sh" || :
+fi
 record_handoff 'Launching Kobalt.'
 
 # Stock recovery commands must keep their original library environment even
@@ -387,7 +393,7 @@ KOBALT_KINDLE_STOCK_UI_RUNNING="$stock_ui_running" \
 KOBALT_KINDLE_HOME="$APP_DIR" \
 KOBALT_KINDLE_RUN_DIR="$RUN_DIR" \
 KOBALT_KINDLE_POWER_BRIDGE="$RUN_DIR/power-bridge" \
-"$runtime/bin/kobalt" --assets "$APP_DIR/assets" "$@" &
+"$runtime/bin/kobalt" --assets "$APP_DIR/assets" "$@" 3>&- &
 child=$!
 wait "$child"
 exit_status=$?

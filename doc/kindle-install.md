@@ -27,7 +27,7 @@ Use the current [Kindle Modding guide](https://kindlemodding.org/) for jailbreak
 3. Extract the ZIP on your computer. Copy the `kobalt` folder and the contents of `extensions` to the top level of the Kindle USB storage. Merge `extensions` with the existing folder. Do not replace or delete other launchers' folders.
 4. Confirm that `kobalt/runtime/kindle-armhf/bin/kobalt`, `kobalt/runtime/kindle-softfp/bin/kobalt` and `extensions/kobalt/menu.json` are on the device. They must not be inside an extra ZIP-named folder. Leave `Kobalt-build.json` on your computer.
 5. Copy `documents/Kobalt.sh` from the ZIP into your Kindle’s `documents` folder. Put any DRM-free EPUBs you want to read in that folder too.
-6. Eject the Kindle safely. Tap **Kobalt** in the Kindle Library. If your setup uses KUALA, open it and select **Start Kobalt experimental**. The Kobalt Library should appear.
+6. Eject the Kindle safely. Tap **Kobalt** in the Kindle Library. The scriptlet shows **Opening Kobalt…** while the reader starts. If your setup uses KUALA, open it and select **Start Kobalt experimental**. The Kobalt Library should appear.
 
 The package includes its own Qt libraries. It does not replace stock firmware libraries or KOReader files.
 

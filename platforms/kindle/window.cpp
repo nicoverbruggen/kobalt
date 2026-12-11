@@ -9,6 +9,7 @@
 #include "app/library/library_view.h"
 #include "app/reader/views/annotation_exporter.h"
 #include "platform/api/reader_refresh.h"
+#include "support/strings.h"
 #include "ui/style/fonts.h"
 #include <QCloseEvent>
 #include <QDir>
@@ -419,11 +420,15 @@ void Window::closeEvent(QCloseEvent *event)
             if (!std::exchange(exitFramePending, true)) {
                 closing = true;
                 pendingOpen.clear();
+                const QString description = qgetenv("KOBALT_KINDLE_STOCK_UI_RUNNING") == "0"
+                        ? strings::get("kindle.restarting_home")
+                        : strings::get("kindle.closing_kobalt");
+                sleepView->setWordWrap(true);
                 sleepView->setText(
                         QStringLiteral(
                                 "<div>%1</div><div style='font-size:32px; margin-top:24px'>%2</div>")
-                                .arg(tr("Returning to Kindle…").toHtmlEscaped(),
-                                     tr("This may take a few minutes.").toHtmlEscaped()));
+                                .arg(strings::get("kindle.returning_to_home").toHtmlEscaped(),
+                                     description.toHtmlEscaped()));
                 sleepView->setGeometry(rect());
                 sleepView->show();
                 sleepView->raise();

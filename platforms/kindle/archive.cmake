@@ -27,7 +27,7 @@ function(stage_runtime runtime_build abi)
     foreach(required bin/kobalt bin/kobalt-device-info bin/kobalt-power-bridge bin/kobalt-repaint
             plugins/platforms/libqkindle.so plugins/sqldrivers/libqsqlite.so
             plugins/tls/libqopensslbackend.so assets/manifest.json bin/qt.conf
-            launcher/launch.sh launcher/supervisor.sh launcher/check-storage.sh launcher/check-model.sh
+            launcher/launch.sh launcher/supervisor.sh launcher/show-loading.sh launcher/check-storage.sh launcher/check-model.sh
             lib/libQt6Core.so.6 lib/libQt6Gui.so.6 lib/libQt6Widgets.so.6 lib/libQt6Network.so.6
             lib/libQt6Sql.so.6 lib/libQt6Sensors.so.6 lib/libssl.so.3 lib/libcrypto.so.3
             lib/libstdc++.so.6 lib/libgcc_s.so.1 lib/libatomic.so.1 lib/libz.so.1)
@@ -86,7 +86,7 @@ function(stage_runtime runtime_build abi)
         endforeach()
     endforeach()
     list(APPEND files extensions/kobalt/config.xml extensions/kobalt/menu.json)
-    foreach(script launch.sh supervisor.sh check-storage.sh check-model.sh)
+    foreach(script launch.sh supervisor.sh show-loading.sh check-storage.sh check-model.sh)
         list(APPEND files kobalt/launcher/${script})
     endforeach()
     list(SORT files)

@@ -142,6 +142,39 @@ export PATH="$TEST_DIR/tools:$PATH"
 # incompatible runtimes and input/display layouts without starting a supervisor.
 mkdir "$TEST_DIR/app/launcher"
 cp "$SUPERVISOR" "$(dirname "$SUPERVISOR")/check-model.sh" "$TEST_DIR/app/launcher/"
+# Run the shipped scriptlet against a display and launcher with controlled output.
+sed "s|/mnt/us/kobalt/launcher|$TEST_DIR/app/launcher|g" "$(dirname "$SUPERVISOR")/Kobalt.sh" >"$TEST_DIR/scriptlet.sh"
+sed "s|/mnt/us/libkh/bin/fbink|$TEST_DIR/tools/fbink|g" "$(dirname "$SUPERVISOR")/show-loading.sh" >"$TEST_DIR/app/launcher/show-loading.sh"
+cat >"$TEST_DIR/tools/fbink" <<'EOF'
+#!/bin/sh
+echo draw >>"$KINDLE_TEST_ROOT/scriptlet-actions"
+EOF
+chmod +x "$TEST_DIR/tools/fbink"
+cat >"$TEST_DIR/app/launcher/launch.sh" <<'EOF'
+#!/bin/sh
+test "$KOBALT_KINDLE_SCRIPTLET" = 1 || exit 99
+echo launch >>"$KINDLE_TEST_ROOT/scriptlet-actions"
+echo 'launcher diagnostic' >&2
+exit "${KINDLE_TEST_LAUNCH_RESULT:-0}"
+EOF
+sh "$TEST_DIR/scriptlet.sh" >"$TEST_DIR/scriptlet-output" 2>&1
+test ! -s "$TEST_DIR/scriptlet-output"
+test "$(cat "$TEST_DIR/scriptlet-actions")" = "$(printf 'draw\nlaunch')"
+result=0
+KINDLE_TEST_LAUNCH_RESULT=17 sh "$TEST_DIR/scriptlet.sh" >"$TEST_DIR/scriptlet-output" 2>&1 || result=$?
+test "$result" = 17
+grep -qx 'launcher diagnostic' "$TEST_DIR/scriptlet-output"
+# An installation with FBInk only on PATH can also draw after the stock UI stops.
+mkdir "$TEST_DIR/path-fbink"
+cp "$TEST_DIR/tools/fbink" "$TEST_DIR/path-fbink/fbink"
+chmod -x "$TEST_DIR/tools/fbink"
+: >"$TEST_DIR/scriptlet-actions"
+test -z "$(PATH="$TEST_DIR/path-fbink:$PATH" sh "$TEST_DIR/app/launcher/show-loading.sh")"
+test "$(cat "$TEST_DIR/scriptlet-actions")" = draw
+printf '#!/bin/sh\nexit 1\n' >"$TEST_DIR/path-fbink/fbink"
+test "$(PATH="$TEST_DIR/path-fbink:$PATH" sh "$TEST_DIR/scriptlet.sh")" = 'Opening Kobalt…'
+chmod +x "$TEST_DIR/tools/fbink"
+
 printf '#!/bin/sh\nexit 0\n' >"$TEST_DIR/app/launcher/check-storage.sh"
 printf 'G000WL1234567890\n' >"$TEST_DIR/usid"
 sed -e 's|/proc/usid|"$KINDLE_TEST_ROOT/usid"|' \
@@ -220,6 +253,42 @@ sed 's|/proc/meminfo|"$KINDLE_TEST_ROOT/meminfo"|g' "$SUPERVISOR" >"$TEST_DIR/su
 SUPERVISOR="$TEST_DIR/supervisor.sh"
 : >"$TEST_DIR/meminfo"
 
+# Model SH_Integration's waitpid: it requests Home as soon as the scriptlet exits.
+# Use the shipped launch.sh and detached supervisor, with a reader we can close.
+cp "$SUPERVISOR" "$TEST_DIR/app/launcher/supervisor.sh"
+chmod +x "$TEST_DIR/tools/ld-linux.so.3"
+printf '#!/bin/sh\nexit 0\n' >"$TEST_DIR/app/runtime/kindle-softfp/bin/kobalt-device-info"
+cat >"$TEST_DIR/app/runtime/kindle-softfp/bin/kobalt" <<'EOF'
+#!/bin/sh
+touch "$KINDLE_TEST_ROOT/reading"
+for attempt in $(seq 1 200); do
+    [ ! -e "$KINDLE_TEST_ROOT/reader-exit" ] || exit 0
+    sleep 0.02
+done
+exit 1
+EOF
+printf 'MemTotal: 514724 kB\nMemAvailable: 262144 kB\n' >"$TEST_DIR/meminfo"
+: >"$TEST_DIR/home-waits"
+: >"$TEST_DIR/scriptlet-actions"
+(sh "$TEST_DIR/scriptlet.sh" && touch "$TEST_DIR/scriptlet-returned") &
+scriptlet_pid=$!
+for attempt in $(seq 1 200); do
+    [ ! -e "$TEST_DIR/reading" ] || break
+    sleep 0.02
+done
+test -e "$TEST_DIR/reading"
+test ! -e "$TEST_DIR/scriptlet-returned"
+test "$(cat "$TEST_DIR/scriptlet-actions")" = draw
+touch "$TEST_DIR/reader-exit"
+wait "$scriptlet_pid"
+test -e "$TEST_DIR/scriptlet-returned"
+for attempt in $(seq 1 200); do
+    [ -d "$TEST_DIR/run" ] || break
+    sleep 0.02
+done
+test ! -d "$TEST_DIR/run"
+: >"$TEST_DIR/meminfo"
+
 run_case()
 {
     mkdir "$TEST_DIR/run"
@@ -230,12 +299,12 @@ run_case()
     : >"$TEST_DIR/home-waits"
     : >"$TEST_DIR/app/logs/launcher.log"
     result=0
-    sh "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" "$TEST_DIR/app/runtime/kindle-armhf" || result=$?
+    env "$@" sh "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" "$TEST_DIR/app/runtime/kindle-armhf" || result=$?
     kill -0 "$KINDLE_TEST_VOLUME_PID"
     case "$(ps -o stat= -p "$KINDLE_TEST_VOLUME_PID")" in *T*) echo 'Volume daemon was not resumed.' >&2; exit 1 ;; esac
 }
 
-KINDLE_TEST_FRAMEWORK=start/starting run_case
+run_case KINDLE_TEST_FRAMEWORK=start/starting
 unset KINDLE_TEST_FRAMEWORK
 test "$result" = 1
 test ! -e "$TEST_DIR/run"
@@ -243,15 +312,15 @@ test ! -s "$TEST_DIR/actions"
 
 # Colorsoft keeps the framework alive and returns Home even after a QPA abort.
 for app_exit in 0 134; do
-    KINDLE_TEST_HOME_URI='app://com.lab126.KPPMainApp?view=KPP_HOME' KOBALT_KINDLE_SCRIPTLET=1 \
-        KOBALT_KINDLE_DISPLAY_PROFILE=colorsoft300 KINDLE_TEST_APP_EXIT=$app_exit run_case
+    run_case KINDLE_TEST_HOME_URI='app://com.lab126.KPPMainApp?view=KPP_HOME' KOBALT_KINDLE_SCRIPTLET=1 \
+        KOBALT_KINDLE_DISPLAY_PROFILE=colorsoft300 KINDLE_TEST_APP_EXIT=$app_exit
     test "$result" = "$app_exit"
     test ! -e "$TEST_DIR/run"
     test "$(cat "$TEST_DIR/actions")" = "$(printf 'disable\napp\nenable\nrepaint\nhome')"
     case "$(ps -o stat= -p "$KINDLE_TEST_WINDOW_PID")" in *T*) exit 1 ;; esac
 done
 kill -STOP "$KINDLE_TEST_WINDOW_PID"
-KOBALT_KINDLE_DISPLAY_PROFILE=colorsoft300 run_case
+run_case KOBALT_KINDLE_DISPLAY_PROFILE=colorsoft300
 test "$result" = 1
 test ! -s "$TEST_DIR/actions"
 case "$(ps -o stat= -p "$KINDLE_TEST_WINDOW_PID")" in *T*) ;; *) exit 1 ;; esac
@@ -267,11 +336,12 @@ for sample in modern legacy pressured small; do
         pressured) printf 'MemTotal: 977748 kB\nMemAvailable: 163839 kB\nInactive(file): 400000 kB\n' ;;
         small) printf 'MemTotal: 250000 kB\nMemAvailable: 180000 kB\n' ;;
     esac >"$TEST_DIR/meminfo"
-    KOBALT_KINDLE_DISPLAY_PROFILE=mtk300 KOBALT_KINDLE_SCRIPTLET=1 run_case
+    : >"$TEST_DIR/scriptlet-actions"
+    run_case KOBALT_KINDLE_DISPLAY_PROFILE=mtk300 KOBALT_KINDLE_SCRIPTLET=1
     test "$result" = 0
     case "$sample" in
-        modern|legacy) expected=$(printf 'disable\napp\nenable\nrepaint\nhome') ;;
-        pressured|small) expected=$(printf 'stop\napp\nstart\nhome') ;;
+        modern|legacy) test ! -s "$TEST_DIR/scriptlet-actions"; expected=$(printf 'disable\napp\nenable\nrepaint\nhome') ;;
+        pressured|small) test "$(cat "$TEST_DIR/scriptlet-actions")" = draw; expected=$(printf 'stop\napp\nstart\nhome') ;;
     esac
     test "$(cat "$TEST_DIR/actions")" = "$expected"
     test ! -e "$TEST_DIR/run"
@@ -296,19 +366,19 @@ run_case
 test "$result" = 0
 test ! -e "$TEST_DIR/run"
 test "$(cat "$TEST_DIR/actions")" = "$(printf 'disable\napp\nenable\nrepaint')"
-KINDLE_TEST_NO_WINDOW_MANAGER=1 run_case
+run_case KINDLE_TEST_NO_WINDOW_MANAGER=1
 test "$result" = 0
 test ! -e "$TEST_DIR/run"
 test "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nstart')"
-KOBALT_KINDLE_DISPLAY_PROFILE=colorsoft300 KINDLE_TEST_NO_WINDOW_MANAGER=1 run_case
+run_case KOBALT_KINDLE_DISPLAY_PROFILE=colorsoft300 KINDLE_TEST_NO_WINDOW_MANAGER=1
 test "$result" = 1
 test ! -e "$TEST_DIR/run"
 test ! -s "$TEST_DIR/actions"
-KINDLE_TEST_PROBE_FAIL=1 run_case
+run_case KINDLE_TEST_PROBE_FAIL=1
 test "$result" = 0
 test ! -e "$TEST_DIR/run"
 test "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nstart')"
-KINDLE_TEST_REPAINT_FAIL=1 run_case
+run_case KINDLE_TEST_REPAINT_FAIL=1
 test -x "$TEST_DIR/run/repaint"
 grep -q 'Kindle Home recovery failed' "$TEST_DIR/app/logs/launcher.log"
 rm -rf "$TEST_DIR/run"
@@ -371,7 +441,7 @@ test "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nstart')"
 test "$(wc -l <"$TEST_DIR/home-waits")" -eq 120
 grep -q 'Timed out waiting for the scriptlet launcher' "$TEST_DIR/app/logs/launcher.log"
 # Colorsoft keeps recovery files if its live framework never leaves the launcher.
-KOBALT_KINDLE_DISPLAY_PROFILE=colorsoft300 run_case
+run_case KOBALT_KINDLE_DISPLAY_PROFILE=colorsoft300
 test -f "$TEST_DIR/run/supervisor.sh"
 grep -q 'Kindle Home recovery failed' "$TEST_DIR/app/logs/launcher.log"
 rm -rf "$TEST_DIR/run"

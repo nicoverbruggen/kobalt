@@ -3,6 +3,7 @@
 #include "book_fixtures.h"
 #include "engine_fixtures.h"
 #include "engine/blaze/adapter/engine_document.h"
+#include "engine/blaze/extensions/page_spacing.h"
 #include <lvpagesplitter.h>
 #include <QCryptographicHash>
 #include <QFile>
@@ -27,6 +28,25 @@ static QRect inkBounds(const QImage &image)
 }
 
 namespace {
+void checkSpacingPage()
+{
+    LVRendPageList pages;
+    require(blaze::spacingPage(pages, 0, 0) == 0, "Empty layout returned a page");
+    for (int i = 0; i < 8; ++i)
+        pages.add(new LVRendPageInfo(i * 100, i == 3 ? 0 : 100, i));
+
+    // Include a zero-height page, exact page ends, jumps in both directions
+    // and a return from beyond the last page.
+    int previous = 0;
+    for (int y : { 0, 99, 100, 299, 300, 400, 799, 800, 801, 700, 10, 640, 250 }) {
+        int expected = 0;
+        while (expected < pages.length() && pages[expected]->start + pages[expected]->height <= y)
+            ++expected;
+        previous = blaze::spacingPage(pages, previous, y);
+        require(previous == expected, "Spacing lookup chose the wrong page for a line");
+    }
+}
+
 QVector<QRect> imageRegions(const QImage &image)
 {
     QVector<QRect> result;
@@ -369,6 +389,7 @@ void decorativePages()
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    checkSpacingPage();
     spacingGeometry();
     decorativePages();
     // The density boundary uses occupied line-box height, excluding margins.

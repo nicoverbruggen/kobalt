@@ -6,6 +6,34 @@
 
 namespace blaze {
 
+int spacingPage(const LVRendPageList &pages, int previous, int y)
+{
+    const auto endsBeforeLine = [&](int i) {
+        const auto *page = pages[i];
+        return page->start + page->height <= y;
+    };
+    int lo = previous, hi = pages.length();
+    if (lo > 0 && !endsBeforeLine(lo - 1)) {
+        // Lines can arrive out of order. Search the earlier pages.
+        hi = lo - 1;
+        lo = 0;
+    } else {
+        // Most lines are on the same page or the next one.
+        for (int step = 0; step < 2 && lo < hi; ++step, ++lo) {
+            if (!endsBeforeLine(lo))
+                return lo;
+        }
+    }
+    while (lo < hi) {
+        const int mid = lo + (hi - lo) / 2;
+        if (endsBeforeLine(mid))
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo;
+}
+
 BlockSpacing::BlockSpacing(ldomNode *enode, bool vertical)
 {
     // Page-spacing eligibility is independent of horizontal alignment.
@@ -200,15 +228,11 @@ void LVRendPageContext::collectJustificationLines()
     // Retain text boxes while split lines still exist. Unknown content disables
     // filling for its entire page. Footnotes and forced endings retain their spacing.
     int spacing_group_page = -1;
+    int lo = 0;
     for (int i=0; i<lines.length(); ++i) {
         LVRendLineInfo *line = lines[i];
         if ((line->flags & RN_SPLIT_FOOT_NOTE) || line->getHeight() <= 0) continue;
-        int lo=0, hi=page_list->length();
-        while (lo < hi) {
-            int mid=(lo+hi)/2;
-            if ((*page_list)[mid]->start + (*page_list)[mid]->height <= line->getStart()) lo=mid+1;
-            else hi=mid;
-        }
+        lo = blaze::spacingPage(*page_list, lo, line->getStart());
         if (lo >= page_list->length()) continue;
         LVRendPageInfo *page=(*page_list)[lo];
         if (line->flags & RN_LINE_SPACING_GROUP_START) spacing_group_page = lo;

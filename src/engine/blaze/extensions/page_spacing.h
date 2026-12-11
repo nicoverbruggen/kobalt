@@ -7,6 +7,9 @@
 
 namespace blaze {
 
+// Find the first page ending after y, starting with the previous line's page.
+int spacingPage(const LVRendPageList &pages, int previous, int y);
+
 // Classify the block once. The splitter consumes the flags of each line.
 class BlockSpacing {
 public:

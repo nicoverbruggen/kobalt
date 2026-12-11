@@ -53,7 +53,7 @@ if ! mkdir "$RUN_DIR" 2>/dev/null; then
     echo "Kobalt is running, or its previous supervisor failed. Inspect $RUN_DIR before removing it." >&2
     exit 1
 fi
-trap 'rm -f "$RUN_DIR/supervisor.sh" "$RUN_DIR/power-bridge"; rmdir "$RUN_DIR" 2>/dev/null || :' EXIT
+trap 'rm -f "$RUN_DIR/supervisor.sh" "$RUN_DIR/power-bridge" "$RUN_DIR/repaint"; rmdir "$RUN_DIR" 2>/dev/null || :' EXIT
 chmod 700 "$RUN_DIR"
 if ! cp "$APP_DIR/launcher/supervisor.sh" "$RUN_DIR/supervisor.sh"; then
     rmdir "$RUN_DIR"
@@ -61,6 +61,10 @@ if ! cp "$APP_DIR/launcher/supervisor.sh" "$RUN_DIR/supervisor.sh"; then
 fi
 cp "$runtime/bin/kobalt-power-bridge" "$RUN_DIR/power-bridge"
 chmod 700 "$RUN_DIR/power-bridge"
+if ! command -v xrefresh >/dev/null && [ -x "$runtime/bin/kobalt-repaint" ]; then
+    cp "$runtime/bin/kobalt-repaint" "$RUN_DIR/repaint"
+    chmod 700 "$RUN_DIR/repaint"
+fi
 # Keep the supervisor and its open files on system storage. USB export must
 # not depend on a shell or log descriptor inside /mnt/us.
 cd /

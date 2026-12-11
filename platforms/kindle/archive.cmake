@@ -24,7 +24,7 @@ function(stage_runtime runtime_build abi)
     if(NOT installed_abi STREQUAL abi)
         message(FATAL_ERROR "Incorrect installed runtime in ${runtime_build}")
     endif()
-    foreach(required bin/kobalt bin/kobalt-device-info bin/kobalt-power-bridge
+    foreach(required bin/kobalt bin/kobalt-device-info bin/kobalt-power-bridge bin/kobalt-repaint
             plugins/platforms/libqkindle.so plugins/sqldrivers/libqsqlite.so
             plugins/tls/libqopensslbackend.so assets/manifest.json bin/qt.conf
             launcher/launch.sh launcher/supervisor.sh launcher/check-storage.sh launcher/check-model.sh
@@ -64,7 +64,7 @@ function(stage_runtime runtime_build abi)
             message(FATAL_ERROR "USB packages cannot contain symlinks: ${directory}")
         endif()
     endforeach()
-    set(files kobalt/bin/kobalt kobalt/bin/kobalt-device-info kobalt/bin/kobalt-power-bridge kobalt/bin/qt.conf
+    set(files kobalt/bin/kobalt kobalt/bin/kobalt-device-info kobalt/bin/kobalt-power-bridge kobalt/bin/kobalt-repaint kobalt/bin/qt.conf
         kobalt/plugins/platforms/libqkindle.so kobalt/plugins/sqldrivers/libqsqlite.so kobalt/plugins/tls/libqopensslbackend.so)
     foreach(directory assets lib plugins/imageformats)
         if(IS_SYMLINK "${input}/kobalt/${directory}")

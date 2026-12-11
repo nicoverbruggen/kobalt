@@ -9,12 +9,18 @@ framework_stopped=no
 pillow_disabled=no
 window_held=no
 window_pid=
+repaint=
 child=
 indexer=
 exit_status=1
 volume_held=no
 volume_pid=
 screensaver_loaded=no
+home_uri=app://com.lab126.booklet.home
+if [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" = colorsoft300 ]; then
+    # The legacy Home booklet opens setup on an unregistered Colorsoft.
+    home_uri='app://com.lab126.KPPMainApp?view=KPP_HOME'
+fi
 started_from_scriptlet=${KOBALT_KINDLE_SCRIPTLET:-0}
 cd / || exit 1
 
@@ -181,13 +187,12 @@ cleanup()
         lipc-set-prop com.lab126.pillow disableEnablePillow enable || recovery_ok=no
         # Stock still owns its windows. Repaint them after our last direct
         # framebuffer write, even if the foreground app never changed.
-        DISPLAY=:0 xrefresh || recovery_ok=no
+        DISPLAY=:0 "$repaint" || recovery_ok=no
         if [ "$started_from_scriptlet" = 1 ]; then
-            # The legacy Home booklet opens setup on an unregistered Colorsoft.
-            restore_scriptlet_home 'app://com.lab126.KPPMainApp?view=KPP_HOME' || recovery_ok=no
+            restore_scriptlet_home "$home_uri" || recovery_ok=no
         fi
         if [ "$recovery_ok" != yes ]; then
-            record_handoff 'Colorsoft Home recovery failed. See the supervisor log.'
+            record_handoff 'Kindle Home recovery failed. See the supervisor log.'
             return
         fi
     fi
@@ -204,7 +209,7 @@ cleanup()
             framework_stopped=no
             record_handoff 'Stock GUI startup accepted.'
             if [ "$started_from_scriptlet" = 1 ]; then
-                restore_scriptlet_home app://com.lab126.booklet.home
+                restore_scriptlet_home "$home_uri"
             fi
         else
             record_handoff 'Stock GUI startup failed.'
@@ -216,18 +221,34 @@ cleanup()
     fi
     [ "$volume_held" = no ] || return
     [ "$waveform_restored" = yes ] || return
-    rm -f "$RUN_DIR/supervisor.sh" "$RUN_DIR/pid" "$RUN_DIR/bridge.pid" "$RUN_DIR/power-bridge" "$RUN_DIR/volume.pid" "$RUN_DIR/launcher.log" "$RUN_DIR/screensaver.loaded"
+    rm -f "$RUN_DIR/supervisor.sh" "$RUN_DIR/pid" "$RUN_DIR/bridge.pid" "$RUN_DIR/power-bridge" "$RUN_DIR/repaint" "$RUN_DIR/volume.pid" "$RUN_DIR/launcher.log" "$RUN_DIR/screensaver.loaded"
     rmdir "$RUN_DIR" || :
 }
 terminate()
 {
-    if [ -n "$child" ]; then kill -TERM "$child" 2>/dev/null || :; fi
+    # The EXIT trap signals the child and waits for its checkpoint.
     exit 143
 }
 trap cleanup EXIT
 trap terminate INT TERM
 trap '' HUP
 echo "$$" >"$RUN_DIR/pid"
+
+has_reading_memory()
+{
+    # Leave the 256 MiB models on the framework-stop path. On older kernels
+    # without MemAvailable, count only free RAM and inactive file-backed pages.
+    awk '
+        $1 == "MemTotal:"       { total = $2 }
+        $1 == "MemAvailable:"   { available = $2; reported = 1 }
+        $1 == "MemFree:"        { free_kib = $2 }
+        $1 == "Inactive(file):" { inactive_file = $2 }
+        END {
+            if (!reported) available = free_kib + inactive_file
+            exit !(total > 256 * 1024 && available >= 160 * 1024)
+        }
+    ' /proc/meminfo
+}
 
 check_stock_ui()
 {
@@ -245,15 +266,31 @@ check_stock_ui()
             exit 1 ;;
     esac
 
-    # On Colorsoft keep the stock GUI alive. Check who owns the window manager
-    # before changing any service, and refuse a session paused by another reader.
-    if [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" = colorsoft300 ]; then
-        command -v xrefresh >/dev/null || { echo "Missing stock X repaint tool." >&2; exit 1; }
-        window_pid=$(pidof awesome) || exit 1
-        case "$window_pid" in ''|*[!0-9]*) exit 1 ;; esac
-        window_state=$(ps -o stat= -p "$window_pid") || exit 1
-        case "$window_state" in ''|*T*|*t*|*Z*|*X*) exit 1 ;; esac
+    # Recheck after dictionary indexing, which can change memory pressure.
+    window_pid=
+    if [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" != colorsoft300 ] && ! has_reading_memory; then
+        return 0
     fi
+    if [ -z "$repaint" ]; then
+        if command -v xrefresh >/dev/null; then
+            repaint=xrefresh
+        elif [ -x "$RUN_DIR/repaint" ] && DISPLAY=:0 "$RUN_DIR/repaint" --check; then
+            repaint="$RUN_DIR/repaint"
+        elif [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" = colorsoft300 ]; then
+            echo "Cannot repaint Kindle Home." >&2
+            exit 1
+        else
+            return 0
+        fi
+    fi
+    window_pid=$(pidof awesome) || window_pid=
+    if [ -z "$window_pid" ]; then
+        [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" != colorsoft300 ] || exit 1
+        return 0
+    fi
+    case "$window_pid" in *[!0-9]*) exit 1 ;; esac
+    window_state=$(ps -o stat= -p "$window_pid") || exit 1
+    case "$window_state" in ''|*T*|*t*|*Z*|*X*) exit 1 ;; esac
 }
 check_stock_ui
 
@@ -313,7 +350,9 @@ if [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" = zelda300 ]; then
     export KOBALT_KINDLE_OASIS_GRIP
 fi
 
+stock_ui_running=0
 if [ -n "$window_pid" ]; then
+    stock_ui_running=1
     pillow_disabled=yes
     lipc-set-prop com.lab126.pillow disableEnablePillow disable || exit 1
     window_held=yes
@@ -344,6 +383,7 @@ QT_QPA_PLATFORM_PLUGIN_PATH="$runtime/plugins/platforms" \
 QT_PLUGIN_PATH="$runtime/plugins" \
 QT_QPA_FONTDIR="$APP_DIR/assets/fonts" \
 LD_LIBRARY_PATH="$runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+KOBALT_KINDLE_STOCK_UI_RUNNING="$stock_ui_running" \
 KOBALT_KINDLE_HOME="$APP_DIR" \
 KOBALT_KINDLE_RUN_DIR="$RUN_DIR" \
 KOBALT_KINDLE_POWER_BRIDGE="$RUN_DIR/power-bridge" \

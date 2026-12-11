@@ -129,8 +129,8 @@ int main(void)
     LOAD(LipcGetStringProperty);
     LOAD(LipcFreeString);
     int error = 0;
-    const char *profile = getenv("KOBALT_KINDLE_DISPLAY_PROFILE");
-    const int stock_running = profile && strcmp(profile, "colorsoft300") == 0;
+    const char *stock_ui = getenv("KOBALT_KINDLE_STOCK_UI_RUNNING");
+    const int stock_running = stock_ui && strcmp(stock_ui, "1") == 0;
     const char *service = stock_running ? "com.lab126.kobalt.power" : "com.lab126.kaf";
     Lipc *handle = LipcOpenEx(service, &error);
     if (!handle) {

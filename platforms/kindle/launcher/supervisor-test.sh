@@ -47,7 +47,7 @@ esac
 EOF
 cat >"$TEST_DIR/tools/pidof" <<'EOF'
 #!/bin/sh
-[ "$1" = awesome ] && echo "$KINDLE_TEST_WINDOW_PID"
+[ "$1" = awesome ] && [ "${KINDLE_TEST_NO_WINDOW_MANAGER:-0}" = 0 ] && echo "$KINDLE_TEST_WINDOW_PID"
 EOF
 cat >"$TEST_DIR/tools/xrefresh" <<'EOF'
 #!/bin/sh
@@ -82,9 +82,10 @@ cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt" <<'EOF'
 case "$(ps -o stat= -p "$KINDLE_TEST_VOLUME_PID")" in *T*) ;; *) exit 99 ;; esac
 [ "$(pwd)" = / ] || exit 98
 case "${LD_LIBRARY_PATH:-}" in "$KINDLE_TEST_ROOT/app/runtime/kindle-armhf/lib"*) ;; *) exit 96 ;; esac
-if [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" = colorsoft300 ]; then
-    case "$(ps -o stat= -p "$KINDLE_TEST_WINDOW_PID")" in *T*) ;; *) exit 95 ;; esac
-fi
+case "$(ps -o stat= -p "$KINDLE_TEST_WINDOW_PID")" in
+    *T*) test "$KOBALT_KINDLE_STOCK_UI_RUNNING" = 1 || exit 95 ;;
+    *) test "$KOBALT_KINDLE_STOCK_UI_RUNNING" = 0 || exit 95 ;;
+esac
 echo app >>"$KINDLE_TEST_ROOT/actions"
 mkdir "$KOBALT_KINDLE_RUN_DIR/waveform-abandoned"
 exit "${KINDLE_TEST_APP_EXIT:-0}"
@@ -214,10 +215,16 @@ if sh "$TEST_DIR/app/launcher/launch.sh"; then exit 1; fi
 test ! -s "$TEST_DIR/actions"
 test ! -e "$TEST_DIR/run"
 
+# Give each launch a deterministic stock memory sample.
+sed 's|/proc/meminfo|"$KINDLE_TEST_ROOT/meminfo"|g' "$SUPERVISOR" >"$TEST_DIR/supervisor.sh"
+SUPERVISOR="$TEST_DIR/supervisor.sh"
+: >"$TEST_DIR/meminfo"
+
 run_case()
 {
     mkdir "$TEST_DIR/run"
     cp "$SUPERVISOR" "$TEST_DIR/run/supervisor.sh"
+    if [ -f "$TEST_DIR/repaint" ]; then cp "$TEST_DIR/repaint" "$TEST_DIR/run/repaint"; fi
     : >"$TEST_DIR/actions"
     : >"$TEST_DIR/delays"
     : >"$TEST_DIR/home-waits"
@@ -251,6 +258,64 @@ case "$(ps -o stat= -p "$KINDLE_TEST_WINDOW_PID")" in *T*) ;; *) exit 1 ;; esac
 kill -CONT "$KINDLE_TEST_WINDOW_PID"
 
 unset KOBALT_KINDLE_DISPLAY_PROFILE KINDLE_TEST_APP_EXIT KOBALT_KINDLE_SCRIPTLET KINDLE_TEST_HOME_URI
+
+# Memory at launch selects the handoff independently of the display profile.
+for sample in modern legacy pressured small; do
+    case "$sample" in
+        modern) printf 'MemTotal: 485604 kB\nMemAvailable: 163840 kB\n' ;;
+        legacy) printf 'MemTotal: 500000 kB\nMemFree: 60000 kB\nInactive(file): 110000 kB\n' ;;
+        pressured) printf 'MemTotal: 977748 kB\nMemAvailable: 163839 kB\nInactive(file): 400000 kB\n' ;;
+        small) printf 'MemTotal: 250000 kB\nMemAvailable: 180000 kB\n' ;;
+    esac >"$TEST_DIR/meminfo"
+    KOBALT_KINDLE_DISPLAY_PROFILE=mtk300 KOBALT_KINDLE_SCRIPTLET=1 run_case
+    test "$result" = 0
+    case "$sample" in
+        modern|legacy) expected=$(printf 'disable\napp\nenable\nrepaint\nhome') ;;
+        pressured|small) expected=$(printf 'stop\napp\nstart\nhome') ;;
+    esac
+    test "$(cat "$TEST_DIR/actions")" = "$expected"
+    test ! -e "$TEST_DIR/run"
+done
+
+# Exercise firmware without xrefresh even on hosts that have it installed.
+saved_supervisor=$SUPERVISOR
+sed 's/command -v xrefresh/false/' "$SUPERVISOR" >"$TEST_DIR/no-xrefresh.sh"
+SUPERVISOR="$TEST_DIR/no-xrefresh.sh"
+cat >"$TEST_DIR/repaint" <<'EOF'
+#!/bin/sh
+[ "$DISPLAY" = :0 ] || exit 1
+case "${1:-}" in
+    --check) exit "${KINDLE_TEST_PROBE_FAIL:-0}" ;;
+    '') echo repaint >>"$KINDLE_TEST_ROOT/actions"; exit "${KINDLE_TEST_REPAINT_FAIL:-0}" ;;
+    *) exit 2 ;;
+esac
+EOF
+chmod +x "$TEST_DIR/repaint"
+printf 'MemTotal: 514724 kB\nMemFree: 60000 kB\nInactive(file): 110000 kB\n' >"$TEST_DIR/meminfo"
+run_case
+test "$result" = 0
+test ! -e "$TEST_DIR/run"
+test "$(cat "$TEST_DIR/actions")" = "$(printf 'disable\napp\nenable\nrepaint')"
+KINDLE_TEST_NO_WINDOW_MANAGER=1 run_case
+test "$result" = 0
+test ! -e "$TEST_DIR/run"
+test "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nstart')"
+KOBALT_KINDLE_DISPLAY_PROFILE=colorsoft300 KINDLE_TEST_NO_WINDOW_MANAGER=1 run_case
+test "$result" = 1
+test ! -e "$TEST_DIR/run"
+test ! -s "$TEST_DIR/actions"
+KINDLE_TEST_PROBE_FAIL=1 run_case
+test "$result" = 0
+test ! -e "$TEST_DIR/run"
+test "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nstart')"
+KINDLE_TEST_REPAINT_FAIL=1 run_case
+test -x "$TEST_DIR/run/repaint"
+grep -q 'Kindle Home recovery failed' "$TEST_DIR/app/logs/launcher.log"
+rm -rf "$TEST_DIR/run"
+rm "$TEST_DIR/repaint"
+SUPERVISOR=$saved_supervisor
+: >"$TEST_DIR/meminfo"
+unset KOBALT_KINDLE_DISPLAY_PROFILE KOBALT_KINDLE_SCRIPTLET
 
 # A volume daemon already paused by another reader is not ours to resume.
 kill -STOP "$KINDLE_TEST_VOLUME_PID"
@@ -308,7 +373,7 @@ grep -q 'Timed out waiting for the scriptlet launcher' "$TEST_DIR/app/logs/launc
 # Colorsoft keeps recovery files if its live framework never leaves the launcher.
 KOBALT_KINDLE_DISPLAY_PROFILE=colorsoft300 run_case
 test -f "$TEST_DIR/run/supervisor.sh"
-grep -q 'Colorsoft Home recovery failed' "$TEST_DIR/app/logs/launcher.log"
+grep -q 'Kindle Home recovery failed' "$TEST_DIR/app/logs/launcher.log"
 rm -rf "$TEST_DIR/run"
 unset KOBALT_KINDLE_DISPLAY_PROFILE KOBALT_KINDLE_SCRIPTLET KINDLE_TEST_KPP_WAIT
 
@@ -393,9 +458,10 @@ EOF
 cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt" <<'EOF'
 #!/bin/sh
 trap 'echo saved >>"$KINDLE_TEST_ROOT/actions"; exit 0' TERM
-if [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" = colorsoft300 ]; then
-    case "$(ps -o stat= -p "$KINDLE_TEST_WINDOW_PID")" in *T*) ;; *) exit 95 ;; esac
-fi
+case "$(ps -o stat= -p "$KINDLE_TEST_WINDOW_PID")" in
+    *T*) test "$KOBALT_KINDLE_STOCK_UI_RUNNING" = 1 || exit 95 ;;
+    *) test "$KOBALT_KINDLE_STOCK_UI_RUNNING" = 0 || exit 95 ;;
+esac
 echo app >>"$KINDLE_TEST_ROOT/actions"
 while :; do :; done
 EOF
@@ -512,9 +578,10 @@ echo start/running >"$TEST_DIR/framework"
 cat >"$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt" <<'EOF'
 #!/bin/sh
 trap '' TERM
-if [ "${KOBALT_KINDLE_DISPLAY_PROFILE:-}" = colorsoft300 ]; then
-    case "$(ps -o stat= -p "$KINDLE_TEST_WINDOW_PID")" in *T*) ;; *) exit 95 ;; esac
-fi
+case "$(ps -o stat= -p "$KINDLE_TEST_WINDOW_PID")" in
+    *T*) test "$KOBALT_KINDLE_STOCK_UI_RUNNING" = 1 || exit 95 ;;
+    *) test "$KOBALT_KINDLE_STOCK_UI_RUNNING" = 0 || exit 95 ;;
+esac
 echo app >>"$KINDLE_TEST_ROOT/actions"
 while :; do :; done
 EOF

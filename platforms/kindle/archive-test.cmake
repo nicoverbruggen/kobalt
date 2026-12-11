@@ -3,7 +3,7 @@ get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 string(RANDOM LENGTH 12 ALPHABET 0123456789abcdef suffix)
 set(fixture "${BUILD}/test-tmp/package-${suffix}")
 set(input "${fixture}/package")
-foreach(name bin/kobalt bin/kobalt-device-info bin/kobalt-power-bridge bin/qt.conf
+foreach(name bin/kobalt bin/kobalt-device-info bin/kobalt-power-bridge bin/kobalt-repaint bin/qt.conf
         plugins/platforms/libqkindle.so plugins/sqldrivers/libqsqlite.so
         plugins/tls/libqopensslbackend.so launcher/launch.sh launcher/supervisor.sh
         launcher/check-storage.sh launcher/check-model.sh licenses/Kobalt-MIT.txt
@@ -74,6 +74,11 @@ if(NOT checksum STREQUAL "${second}  Kobalt-kindle-universal.zip\n")
     message(FATAL_ERROR "Incorrect archive checksum")
 endif()
 # Reject symlinks and state nested within a selected runtime directory.
+foreach(abi kindle-armhf kindle-softfp)
+    if(NOT EXISTS "${fixture}/extracted/kobalt/runtime/${abi}/bin/kobalt-repaint")
+        message(FATAL_ERROR "Missing repaint helper for ${abi}")
+    endif()
+endforeach()
 file(SHA256 "${fixture}/extracted/kobalt/runtime/kindle-softfp/bin/kobalt" soft_hash)
 string(JSON expected_soft GET "${metadata}" executable_sha256 kindle-softfp)
 if(NOT expected_soft STREQUAL soft_hash OR soft_hash STREQUAL actual_hash OR EXISTS "${fixture}/extracted/kobalt/bin")

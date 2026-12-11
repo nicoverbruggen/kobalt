@@ -33,7 +33,9 @@ The package includes its own Qt libraries. It does not replace stock firmware li
 
 ## Use and exit
 
-Use **Rescan books** in the Library’s three-dot menu after adding EPUBs over USB. The Kindle scans its `documents` folder by default. Open a book from the Library. The Library arrow in the reader closes the book. The Library's three-dot menu contains **Exit Kobalt**. Wait for Kindle Home before copying files or launching another reader. Returning to the stock interface may take a few minutes.
+Use **Rescan books** in the Library’s three-dot menu after adding EPUBs over USB. The Kindle scans its `documents` folder by default. Open a book from the Library. The Library arrow in the reader closes the book. The Library's three-dot menu contains **Exit Kobalt**. Wait for Kindle Home before copying files or launching another reader.
+
+Kobalt normally keeps Kindle Home in memory while you read. On the 7-inch Colorsoft, Kobalt requires a running stock window manager and a way to repaint Home before it can launch. On other Kindles, low available memory, a missing window manager, or unavailable repaint support can make Kobalt stop Home while you read. Restarting Home on exit can then take a few minutes.
 
 Kobalt uses `.ttf` and `.otf` files from `fonts/` at the top level of the Kindle USB storage. It also checks `kobalt/data/fonts/`. Relaunch Kobalt and open a book to see the fonts under **Sideloaded Fonts** in the Text panel’s font picker.
 

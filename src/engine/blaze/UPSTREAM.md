@@ -930,6 +930,16 @@ We checked that `GetFallbackFont` returns the main font object itself when the m
 
 **Upstream:** the same allocation is present at `a459d926` by source inspection.
 
+### The last page loses a deferred footnote
+
+When the first line of a footnote does not fit, the splitter defers the note to the next page. The last flush can start that page after the book has run out of text. Blaze now emits the page if it contains footnotes.
+
+Reproduced in Blaze with an EPUB whose last line links to an earlier note and in the [layout interrupt test](../../../tests/model/layout_interrupt.cpp). The reference remained visible, but the note did not appear below the text.
+
+**Code:** `PageSplitState2::splitToPages` in [lvpagesplitter.cpp](crengine/src/lvpagesplitter.cpp).
+
+**Upstream:** found the same final flush by reading `a459d926`. [spfenwick’s fix](https://github.com/spfenwick/crengine/commit/06559e63d7) also handles notes carried between partially rendered fragments. Blaze only needs the end-of-book fix.
+
 ### Expanding a full-page table drops its footnotes
 
 A single-column table initially records its footnote references on the lines in each cell. When full-page sizing grows the rows, the page splitter receives whole rows instead of those lines. The expanded rows now retain the references from their recorded lines. Each row also owns its temporary line context, so changing how the row is split cannot leave the context allocated.

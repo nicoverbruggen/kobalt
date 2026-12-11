@@ -1462,6 +1462,11 @@ public:
                 }
             }
         }
+        // Blaze: the last flush can move delayed footnotes onto a new page.
+        // No more text will arrive to flush that page.
+        if ( !cur_page_footnotes.empty() )
+            flushCurrentPage(false);
+
         // Blaze: a document of only margin and padding keeps its first page.
         if ( page_list->length() == 0 && first_skipped_top >= 0 ) {
             LVRendPageInfo * page = new LVRendPageInfo(first_skipped_top,

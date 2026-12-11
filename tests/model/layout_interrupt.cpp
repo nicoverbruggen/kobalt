@@ -36,6 +36,26 @@ void open(EngineDocument &model, const test::BookFiles &files, bool notes = fals
     require(model.openResources(source, sizes, { 600, 800 }, settings, &error), qPrintable(error));
 }
 
+// A note that cannot fit below the last line needs a page of its own.
+void checkDelayedFinalFootnote()
+{
+    LVRendPageList pages;
+    LVRendPageContext splitter(&pages, 100, 10);
+    const lString32 note(U"note");
+    splitter.enterFootNote(note);
+    splitter.AddLine(0, 20, 0);
+    splitter.leaveFootNote();
+
+    splitter.AddLine(20, 95, 0);
+    splitter.addLink(note);
+    splitter.Finalize();
+
+    require(pages.length() == 2 && pages[0]->footnotes.empty() && pages[1]->height == 0
+                    && pages[1]->footnotes.length() == 1 && pages[1]->footnotes[0].start == 0
+                    && pages[1]->footnotes[0].height == 20,
+            "The final page must contain the deferred footnote");
+}
+
 void checkFullPageTableFootnote()
 {
     EngineDocument fontHost(test::readerFonts());
@@ -383,6 +403,7 @@ void interruptedViewportChange()
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    checkDelayedFinalFootnote();
     checkFullPageTableFootnote();
 #if __has_include(<koblaze.h>)
     // A layout destructor can reach a second cancellation check while the first unwinds.

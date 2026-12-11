@@ -37,6 +37,10 @@ public:
 
     void setUserDictionaryDirectory(QString path) { userDictionaryDirectory = std::move(path); }
 
+    // Where Blaze keeps parsed books, so a reopened book shows the whole book
+    // soon instead of building it again. Empty keeps no parsed books.
+    void setDocumentCacheDirectory(QString path) { documentCacheDirectory = std::move(path); }
+
     void close();
     // Firmware has withdrawn input, so a failed final save cannot ask for a retry.
     void closeForShutdown();
@@ -93,7 +97,8 @@ private:
     Phase phase = Phase::Idle;
     storage::Paths paths;
     EngineFontInputs fonts;
-    QString placeholder, current, currentSourceKey, openingPosition, userDictionaryDirectory;
+    QString placeholder, current, currentSourceKey, openingPosition, userDictionaryDirectory,
+            documentCacheDirectory;
 
     struct BookOpen
     {

@@ -23987,6 +23987,98 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(live, 1);
     }
 
+    // Checks that a standalone host with a parsed-book folder saves the book
+    // when the reader closes and that the next opening builds the whole book
+    // from there.
+    void standaloneReopensParsedBook()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        storage::Paths paths{ directory.path() };
+        // Hybrid saves only the whole book, once a page turn has shown it.
+        renderingMode::setOverride(2);
+        const int quiet = renderingMode::buildQuietMilliseconds();
+        renderingMode::setBuildQuietMilliseconds(400);
+        const auto restoreMode = qScopeGuard([quiet] {
+            renderingMode::setOverride(-1);
+            renderingMode::setBuildQuietMilliseconds(quiet);
+        });
+        // The engine worker sends these events.
+        std::atomic_int built{ 0 }, fromCache{ 0 }, wholeRenders{ 0 }, saves{ 0 }, savedBooks{ 0 };
+        QTemporaryDir logs;
+        QVERIFY(logs.isValid());
+        initializeDiagnostics(logs.path());
+        pauseDiagnostics(false);
+        setDiagnosticObserver([&](const QJsonObject &event) {
+            const auto name = event.value("event").toString();
+            if (name == QLatin1String("full-document-ready")) {
+                ++(event.value("from_cache").toBool() ? fromCache : built);
+            } else if (name == QLatin1String("render-end")
+                       && event.value("book_fraction").toDouble() < 0) {
+                ++wholeRenders;
+            } else if (name == QLatin1String("document-cache-save")) {
+                ++saves;
+                if (event.value("saved").toBool())
+                    ++savedBooks;
+            }
+        });
+        const auto quietLog = qScopeGuard([] {
+            setDiagnosticObserver({});
+            pauseDiagnostics(true);
+        });
+        const auto services = [] {
+            auto result = desktop::readerHostServices();
+            result.suspended = [] { return false; };
+            return result;
+        };
+        // Opens the book, waits for the whole book, shows it and closes.
+        const auto read = [&] {
+            standalone::ReaderController controller(paths, fixtureFonts(), fixturePlaceholder(),
+                                                    services, [](Qt::ScreenOrientation) {});
+            controller.setDocumentCacheDirectory(paths.documentCache());
+            QSignalSpy opened(&controller, &standalone::ReaderController::opened);
+            connect(&controller, &standalone::ReaderController::opened, &controller,
+                    [&] { controller.window()->show(); });
+            const int whole = built + fromCache;
+            controller.open(book, QSize(600, 800));
+            if (!QTest::qWaitFor([&] { return opened.count() == 1; }, 30000)) {
+                qWarning("The book did not open");
+                return false;
+            }
+            if (!QTest::qWaitFor([&] { return built + fromCache > whole; }, 15000)) {
+                qWarning("The whole book was not ready");
+                return false;
+            }
+            const int rendersBefore = wholeRenders;
+            for (int turn = 0; turn < 3 && wholeRenders == rendersBefore; ++turn) {
+                test::skipPageTurnWindow();
+                controller.window()->pageButton(1);
+                QTest::qWaitFor([&] { return wholeRenders > rendersBefore; }, 3000);
+            }
+            if (wholeRenders == rendersBefore) {
+                qWarning("The reader did not show the whole book");
+                return false;
+            }
+            const int savesBefore = saves;
+            // Leave the book as a reader does. The controller's own close is
+            // for shutdown and does not keep the book.
+            controller.window()->close();
+            if (!QTest::qWaitFor([&] { return controller.idle() && saves > savesBefore; },
+                                 30000)) {
+                qWarning("No save after closing");
+                return false;
+            }
+            return true;
+        };
+        QVERIFY(read());
+        QCOMPARE(built.load(), 1);
+        QCOMPARE(fromCache.load(), 0);
+        QCOMPARE(savedBooks.load(), 1);
+        QVERIFY(read());
+        QCOMPARE(built.load(), 1);
+        QCOMPARE(fromCache.load(), 1);
+    }
+
     void openingProgressStages_data()
     {
         QTest::addColumn<bool>("showOpeningCover");

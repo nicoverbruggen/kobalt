@@ -68,6 +68,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
       libraryRoot(QFileInfo(root).absoluteFilePath())
 {
     setWindowTitle(QStringLiteral("Kobalt"));
+    controller.setDocumentCacheDirectory(paths.documentCache());
     new PointerCancellation(this);
     setObjectName("kindleWindow");
     auto *layout = new QVBoxLayout(this);

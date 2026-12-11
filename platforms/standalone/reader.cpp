@@ -234,6 +234,7 @@ void ReaderController::begin(BookOpen book)
     QPointer<ReaderController> guard(this);
     OpenRequest request{ identity, path, viewport, saved, {}, lease, source->resources(lease) };
     request.dictionariesPath = userDictionaryDirectory;
+    request.documentCachePath = documentCacheDirectory;
     request.positions = hostPositions;
     const auto observed = std::exchange(hostProgress, ReadingProgress{});
     const auto previous = hostPositions
@@ -244,11 +245,6 @@ void ReaderController::begin(BookOpen book)
             || previous.location != observed.location || observed.modified != previous.modified))
         request.exactHostPassage = observed.location;
 #ifdef Q_OS_ANDROID
-    // The parsed book, as on Kobo: Hybrid shows the whole book soon after a
-    // reopening instead of building it again. The app's cache folder holds
-    // it, so the system can reclaim the space and backups leave it out.
-    request.documentCachePath =
-            QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/blaze-documents";
     // Materialize the selected document trees before the engine discovers
     // fonts. This factory runs on the opening worker, after the old reader drains.
     const auto resources = request.resources;

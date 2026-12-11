@@ -152,6 +152,7 @@ public:
                     && lock != ArtworkResult::Failed;
         });
         controller.setUserDictionaryDirectory(userDictionaries(paths.directory));
+        controller.setDocumentCacheDirectory(paths.documentCache());
         qApp->installEventFilter(this);
         platform::setReaderRefreshWindow(this);
         connect(qApp, &QGuiApplication::applicationStateChanged, this,

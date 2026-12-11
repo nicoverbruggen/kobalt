@@ -76,6 +76,11 @@ public:
           store(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/config",
                 std::make_shared<android::LibrarySource>())
     {
+        // The app's cache folder holds parsed books, so the system can reclaim
+        // the space and backups leave it out.
+        controller.setDocumentCacheDirectory(
+                QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+                + "/blaze-documents");
         setWindowTitle("Kobalt");
         // Match the activity's edge-to-edge layout. A normal Qt window can
         // restore decor fitting when the embedded reader closes.

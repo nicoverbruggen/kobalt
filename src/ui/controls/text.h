@@ -15,6 +15,22 @@ struct Content;
 namespace kobalt::ui {
 QLabel *makeZenMark(QWidget *parent, const char *name);
 
+// Paints a label's text as QLabel::paintEvent() lays it out, but in the
+// label's own palette. Under a host's application sheet, QLabel takes its
+// text color from the sheet at paint time, so a host rule would win over the
+// look's ink. Plain and rich text only, without mnemonics or selection.
+void paintLabelText(QPainter &painter, const QLabel *label);
+
+// A label with Qt's text layout and font rendering, painted in its palette.
+class PlainLabel : public QLabel
+{
+public:
+    using QLabel::QLabel;
+
+protected:
+    void paintEvent(QPaintEvent *) override;
+};
+
 // Elides only the title in a combined chapter field.
 QString headerFooterText(const headerfooter::Content &content, const QFont &font, int width);
 

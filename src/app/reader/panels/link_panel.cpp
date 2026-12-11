@@ -242,7 +242,14 @@ WebsiteDialog::WebsiteDialog(QWidget *parent)
     address->setWordWrap(true);
     address->setAlignment(Qt::AlignCenter | Qt::AlignTop);
     address->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    address->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    // An address has no words to balance, so it wraps as Qt wraps it, with or
+    // without a selection. Labels paint their own text under a host's
+    // application sheet, without a selection, so the address is selectable
+    // only on other hosts.
+    if (auto *label = dynamic_cast<ui::InterfaceLabel *>(address))
+        label->setBalancedWrapping(false);
+    if (!ui::hostSheet())
+        address->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     ui::setTreeLook(address, ui::looks::font(chrome::descriptionText));
     scroll->setWidget(address);
     addressLayout->addWidget(scroll);

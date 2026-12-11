@@ -55,6 +55,7 @@ inline QString hostileHostSheet()
              "background-color: #ffb0b0; color: #a000a0; placeholder-text-color: #00a0a0;"),
         rule({ "QScrollBar" }, "background-color: #40e0e0; width: 31px;"),
         rule({ "QLabel[enabled=\"true\"]" }, "color: #c06000; background-color: #f0f040;"),
+        rule({ "QLabel[enabled=\"false\"]" }, "color: #6000c0;"),
     }
             .join(QString());
 }

@@ -133,6 +133,8 @@ QObject *boxPainter()
     return painter;
 }
 
+} // namespace
+
 // Nickel runs every widget through its application style sheet, on firmware
 // 4 and 6. Its rules give widgets a white background and fonts of its own,
 // and only a sheet beats a sheet. So under such a host each Kobalt root
@@ -144,6 +146,7 @@ bool hostSheet()
     return !qApp->styleSheet().isEmpty() || QApplication::style()->inherits("QStyleSheetStyle");
 }
 
+namespace {
 constexpr auto fillProperty = "kobalt_fill";
 
 QString fillName(Tone fill)
@@ -191,11 +194,11 @@ QString faceName(Face face)
     }
 }
 
-// Qt paints the text of labels, text fields and text editors in the color of
-// a matching sheet rule, whatever the widget's palette holds, so a host rule's
+// Qt paints the text of text fields and text editors in the color of a
+// matching sheet rule, whatever the widget's palette holds, so a host rule's
 // color would win over the look's ink. The reset sheet names the look's ink
 // for them, by a property that the looks set, with one rule for each ink that
-// such a widget uses.
+// such a widget uses. Labels paint their own text; see paintLabelText().
 constexpr auto inkProperty = "kobalt_ink";
 constexpr auto disabledInkProperty = "kobalt_disabled_ink";
 constexpr Tone sheetInks[] = { Tone::Ink,     Tone::Caption,       Tone::Note,        Tone::Paper,
@@ -203,8 +206,7 @@ constexpr Tone sheetInks[] = { Tone::Ink,     Tone::Caption,       Tone::Note,  
 
 bool hostInkClass(const QWidget *widget)
 {
-    return qobject_cast<const QLabel *>(widget) || qobject_cast<const QLineEdit *>(widget)
-            || qobject_cast<const QTextEdit *>(widget);
+    return qobject_cast<const QLineEdit *>(widget) || qobject_cast<const QTextEdit *>(widget);
 }
 
 QString inkName(Tone ink)

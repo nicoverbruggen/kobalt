@@ -47,9 +47,10 @@ public:
 protected:
     void paintEvent(QPaintEvent *event) override
     {
-        if (native)
-            QLabel::paintEvent(event);
-        else
+        if (native) {
+            QPainter painter(this);
+            ui::paintLabelText(painter, this);
+        } else
             ui::PrivateTextLabel::paintEvent(event);
     }
 

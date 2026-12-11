@@ -1932,13 +1932,13 @@ QSize PrivateTextLabel::minimumSizeHint() const
     return needsPrivateText(text(), font()) ? QSize() : QLabel::minimumSizeHint();
 }
 
-void PrivateTextLabel::paintEvent(QPaintEvent *event)
+void PrivateTextLabel::paintEvent(QPaintEvent *)
 {
+    QPainter painter(this);
     if (!needsPrivateText(text(), font()) && !(wordWrap() && maximumLines > 0)) {
-        QLabel::paintEvent(event);
+        paintLabelText(painter, this);
         return;
     }
-    QPainter painter(this);
     painter.setFont(font());
     painter.setPen(palette().color(QPalette::WindowText));
     const auto visual = QStyle::visualAlignment(

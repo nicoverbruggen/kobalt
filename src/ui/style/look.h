@@ -319,6 +319,9 @@ void paintButtonBox(QPainter &painter, const QPushButton *button, const ButtonBo
 // Paints the label and icon in the box's contents, in the box's ink.
 void paintButtonLabel(QPainter &painter, const QPushButton *button, const ButtonBox &box,
                       QStyleOptionButton option);
+// Whether the host runs every widget through an application style sheet, as
+// Nickel does on firmware 4 and 6.
+bool hostSheet();
 // The size hint of a push button with these contents, as Kobalt's looks
 // size it: contents clamped to the look's sizes, plus padding and borders.
 QSize buttonSize(const QPushButton *button, const QSize &contents);

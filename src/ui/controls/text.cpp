@@ -22,6 +22,7 @@
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTextFragment>
+#include <QTextFrame>
 #include <QTextLayout>
 #include <QtMath>
 #include <algorithm>
@@ -30,7 +31,7 @@
 namespace kobalt::ui {
 QLabel *makeZenMark(QWidget *parent, const char *name)
 {
-    auto *mark = new QLabel(strings::get("navigation.zen"), parent);
+    auto *mark = new PlainLabel(strings::get("navigation.zen"), parent);
     mark->setObjectName(name);
     mark->setAlignment(Qt::AlignCenter);
     setLook(mark,
@@ -39,6 +40,105 @@ QLabel *makeZenMark(QWidget *parent, const char *name)
     font.setBold(true);
     mark->setFont(font);
     return mark;
+}
+
+namespace {
+// QLabel's flags beyond the alignment that alignment() returns: it always
+// expands tabs and wraps when asked.
+int labelFlags(const QLabel *label)
+{
+    return int(label->alignment()) | Qt::TextExpandTabs
+            | (label->wordWrap() ? int(Qt::TextWordWrap) : 0);
+}
+
+// QLabelPrivate::documentRect(): the contents less the margin and indent. A
+// label without an indent indents only inside a frame.
+QRect labelTextRect(const QLabel *label, int visualFlags)
+{
+    const int margin = label->margin();
+    auto rect = label->contentsRect().adjusted(margin, margin, -margin, -margin);
+    int indent = label->indent();
+    if (indent < 0 && label->frameWidth())
+        indent = qt::textWidth(label->fontMetrics(), QLatin1Char('x')) / 2 - margin;
+    if (indent > 0) {
+        if (visualFlags & Qt::AlignLeft)
+            rect.setLeft(rect.left() + indent);
+        if (visualFlags & Qt::AlignRight)
+            rect.setRight(rect.right() - indent);
+        if (visualFlags & Qt::AlignTop)
+            rect.setTop(rect.top() + indent);
+        if (visualFlags & Qt::AlignBottom)
+            rect.setBottom(rect.bottom() - indent);
+    }
+    return rect;
+}
+
+// QLabel lays rich text out in its text control's document with these
+// settings, and paints it in the palette with the foreground ink as text.
+void paintRichLabelText(QPainter &painter, const QLabel *label, int flags)
+{
+    QTextDocument document;
+    document.setUndoRedoEnabled(false);
+    document.setDefaultFont(label->font());
+    document.setHtml(label->text());
+    auto option = document.defaultTextOption();
+    option.setAlignment(Qt::Alignment(flags));
+    option.setWrapMode(flags & Qt::TextWordWrap ? QTextOption::WordWrap : QTextOption::ManualWrap);
+    document.setDefaultTextOption(option);
+    auto frame = document.rootFrame()->frameFormat();
+    frame.setMargin(0);
+    document.rootFrame()->setFrameFormat(frame);
+    // The document's direction is automatic, so the alignment stays logical.
+    const auto bounds = labelTextRect(label, flags);
+    document.setTextWidth(bounds.width());
+    // QLabelPrivate::layoutRect() places the document vertically by hand.
+    const qreal height = document.documentLayout()->documentSize().height();
+    qreal top = 0;
+    if (flags & Qt::AlignVCenter)
+        top = qMax((bounds.height() - height) / 2, qreal(0));
+    else if (flags & Qt::AlignBottom)
+        top = qMax(bounds.height() - height, qreal(0));
+    const auto area =
+            QRectF(bounds.x(), bounds.y() + top, bounds.width(), bounds.height()).toAlignedRect();
+    QAbstractTextDocumentLayout::PaintContext context;
+    context.palette = label->palette();
+    if (label->foregroundRole() != QPalette::Text && label->isEnabled())
+        context.palette.setColor(QPalette::Text, context.palette.color(label->foregroundRole()));
+    painter.save();
+    painter.translate(area.topLeft());
+    painter.setClipRect(QRect(QPoint(), area.size()));
+    document.documentLayout()->draw(&painter, context);
+    painter.restore();
+}
+} // namespace
+
+void paintLabelText(QPainter &painter, const QLabel *label)
+{
+    const auto text = label->text();
+    if (text.isEmpty())
+        return;
+    const int flags = labelFlags(label);
+    if (label->textFormat() == Qt::RichText
+        || (label->textFormat() == Qt::AutoText && Qt::mightBeRichText(text))) {
+        paintRichLabelText(painter, label, flags);
+        return;
+    }
+    const auto direction = text.isRightToLeft() ? Qt::RightToLeft : Qt::LeftToRight;
+    const int visual = QStyle::visualAlignment(direction, Qt::Alignment(flags));
+    const auto pen = painter.pen();
+    painter.setPen(QPen(label->palette().brush(label->foregroundRole()), pen.widthF()));
+    painter.drawText(labelTextRect(label, visual),
+                     visual
+                             | (direction == Qt::LeftToRight ? Qt::TextForceLeftToRight
+                                                             : Qt::TextForceRightToLeft),
+                     text);
+    painter.setPen(pen);
+}
+
+void PlainLabel::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    paintLabelText(painter, this);
 }
 
 QString headerFooterText(const headerfooter::Content &content, const QFont &font, int width)
@@ -522,7 +622,17 @@ void InterfaceLabel::setOpticalCentering(bool enabled)
 void InterfaceLabel::paintEvent(QPaintEvent *event)
 {
     if ((!usesBalancedWrapping() && !needsPrivateText(text(), font())) || text().isEmpty()) {
-        QLabel::paintEvent(event);
+        // Qt paints a pixmap, which takes no text color from a sheet, and the
+        // selection of selectable text. Labels are selectable only on hosts
+        // without an application sheet; see WebsiteDialog.
+        if (text().isEmpty()
+            || textInteractionFlags()
+                    & (Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard)) {
+            QLabel::paintEvent(event);
+            return;
+        }
+        QPainter painter(this);
+        paintLabelText(painter, this);
         return;
     }
     QPainter painter(this);

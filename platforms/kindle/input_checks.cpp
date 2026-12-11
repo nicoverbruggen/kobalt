@@ -461,6 +461,25 @@ bool checkReaderInput(Window &window, ReadingPage &page)
         qCritical() << "Reader wake did not restore its viewport or canceled input";
         return false;
     }
+    // Oasis sends page keys to the focused window. Let Qt deliver the wake's
+    // pending activation before choosing the target, as it would on the device.
+    const auto pageNumber = [&] { return window.readerWindow()->inspect().value("page").toInt(); };
+    const int wakePage = pageNumber();
+    const auto turn = [&](Qt::Key key, int expectedPage) {
+        QApplication::processEvents();
+        auto *target = QApplication::focusWindow();
+        if (!target)
+            return false;
+        QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+        QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+        QApplication::sendEvent(target, &press);
+        QApplication::sendEvent(target, &release);
+        return waitFor([&] { return pageNumber() == expectedPage; });
+    };
+    if (!turn(Qt::Key_PageDown, wakePage + 1)) {
+        qCritical() << "Page Down did not advance the reader after wake";
+        return false;
+    }
     for (const auto type : { QEvent::MouseButtonPress, QEvent::MouseButtonDblClick }) {
         pointer.send(type, 0xfffffc18u);
         pointer.send(QEvent::MouseMove, 0xfffffc30u, { 450, 0 });
@@ -477,6 +496,11 @@ bool checkReaderInput(Window &window, ReadingPage &page)
     pointer.send(QEvent::MouseButtonRelease, 3000);
     if (tapped != 1 || held != 1 || swiped) {
         qCritical() << "Reader source-duration checks failed" << tapped << held << swiped;
+        return false;
+    }
+    // The intervening gestures also separate the two physical presses.
+    if (!turn(Qt::Key_PageUp, wakePage)) {
+        qCritical() << "Page Up did not return to the original page after wake";
         return false;
     }
     return true;

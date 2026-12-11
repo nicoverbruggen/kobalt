@@ -89,7 +89,7 @@ See [PocketBook validation](validation/pocketbook.md) for per-model firmware res
 ## Kindle
 
 - Use the [Kindle build commands](building.md#kindle) for native headless testing and stock-runtime package verification.
-  - Native checks exercise the standalone reader, profile persistence, touch handling, display refresh requests and launcher recovery with simulated services.
+  - Native checks exercise the standalone reader, profile persistence, touch handling, page buttons after wake, display refresh requests and launcher recovery with simulated services.
   - The fake display driver uses the production submission and completion path for MediaTek, Rex and Zelda. It checks busy submissions, failed waits, the firmware's silent timeout boundary and the positive completion results returned by Rex and Zelda. The Wario test checks the request fields, alignment and ioctl value.
   - The independent ABI fixture records facts from a checksum-pinned KOReader declaration: structure offsets, ioctl values, waveform numbers and swipe flags.
   - It is a static contract comparison, not a captured KOReader execution or a comparison of refresh policy.

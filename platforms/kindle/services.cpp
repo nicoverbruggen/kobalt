@@ -19,6 +19,9 @@ class Presentation final : public WindowPresentation
 public:
     explicit Presentation(std::shared_ptr<Device> device) : device(std::move(device)) { }
 
+    // The host window owns page keys. Show the reader inside its canvas on wake.
+    void showReader(QWidget *reader, bool) override { reader->show(); }
+
     void pauseBackground(bool) override { }
 
     void resumeBackground() override { }

@@ -5766,8 +5766,6 @@ void checkImageViewer(int preset, bool dark, bool screenshots)
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
-        // The panels this test drives directly are built on first use.
-        fixture.window.readerWindow()->preparePanelsNow();
         image = fixture.widget("imageCanvas");
         QVERIFY(page && image);
         QVERIFY(openImage());
@@ -6489,8 +6487,6 @@ void checkReadingCards(int preset, bool dark, bool vertical, bool customFont = f
     fixture.window.openBook(path);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
-    // The panels this test drives directly are built on first use.
-    fixture.window.readerWindow()->preparePanelsNow();
     auto *reader = fixture.window.readerWindow();
     auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
     auto *dictionary = fixture.widget("dictionary");
@@ -10819,8 +10815,6 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         QCoreApplication::processEvents();
-        // The panels this test drives directly are built on first use.
-        fixture.window.readerWindow()->preparePanelsNow();
         auto *reader = fixture.window.readerWindow();
         const auto position = fixture.state().value("position");
         const QString definition =
@@ -11258,8 +11252,6 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(fixture.visible("dictionary"));
         if (fixture.visible("dictionaryResize"))
             QVERIFY(fixture.press("dictionaryResize"));
-        // The panels this test drives directly are built on first use.
-        fixture.window.readerWindow()->preparePanelsNow();
         auto *headword = qobject_cast<QLabel *>(fixture.widget("dictionaryWord"));
         auto *query = qobject_cast<QLineEdit *>(fixture.widget("searchQuery"));
         auto *lookup = qobject_cast<QLineEdit *>(fixture.widget("dictionaryQuery"));
@@ -11959,8 +11951,6 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         fixture.window.openBook(fixture.directory.path() + "/lookup.epub");
         QTRY_COMPARE(opened.count(), 1);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
-        // The panels this test drives directly are built on first use.
-        fixture.window.readerWindow()->preparePanelsNow();
         auto *panel = dynamic_cast<DictionaryPanel *>(fixture.widget("dictionary"));
         auto *lookup = qobject_cast<QLineEdit *>(fixture.widget("dictionaryQuery"));
         auto *query = qobject_cast<QLineEdit *>(fixture.widget("searchQuery"));
@@ -17006,7 +16996,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(fixture.press("readingPage"));
         QVERIFY(fixture.press("readingMenuSettings"));
         QTRY_VERIFY(fixture.visible("settingsControls"));
-        QCOMPARE(bool(fixture.widget("settingsDarkMode")), !phone);
+        QVERIFY(fixture.widget("settingsDarkMode"));
+        QCOMPARE(fixture.visible("settingsDarkMode"), !phone);
         for (const char *name : { "settingsEdgeLight", "settingsDefaultFont", "kosyncLogin",
                                   "settingsDebugClearCaches", "settingsIconTheme" })
             QVERIFY2(!fixture.widget(name), name);
@@ -17195,8 +17186,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_COMPARE(fixture.visible("settingsZenSyncHeading"), signedIn);
         QCOMPARE(fixture.visible("settingsZenSyncNow"), signedIn);
         QCOMPARE(fixture.visible("settingsZenAutomaticSync"), signedIn);
-        for (const char *row :
-             { "kosyncLogin", "settingsDarkMode", "settingsEdgeLight", "aboutVersion" })
+        QVERIFY(!fixture.visible("settingsDarkMode"));
+        for (const char *row : { "kosyncLogin", "settingsEdgeLight", "aboutVersion" })
             QVERIFY2(!fixture.widget(row), row);
         if (shortScreen) {
             auto *row = dynamic_cast<ui::DescribedOption *>(fixture.widget("settingsZenDarkMode"));
@@ -17243,7 +17234,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(!fixture.state().value("dark_mode").toBool());
         QVERIFY(fixture.press("settingsZenDarkMode"));
         QTRY_VERIFY(fixture.state().value("dark_mode").toBool());
-        QVERIFY(!fixture.widget("settingsDarkMode"));
+        QVERIFY(!fixture.visible("settingsDarkMode"));
         QVERIFY(fixture.press("settingsZenDarkMode"));
         QTRY_VERIFY(!fixture.state().value("dark_mode").toBool());
         // About opens full width with a back cell, without the hold button.
@@ -17285,7 +17276,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         holder->show();
         QCOMPARE(leave->property("reader_hold_step").toInt(), 0);
         QVERIFY(!leave->isDown());
-        QVERIFY(!fixture.widget("settingsZenMode"));
+        QVERIFY(!fixture.visible("settingsZenMode"));
         QVERIFY(fixture.visible("settingsZenSettings"));
         // Held through all three steps, Zen mode turns off in the draft and
         // all settings return, starting on Display.
@@ -17678,8 +17669,6 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             bodyFace = fixture.state().value("text_font_face").toString();
         if (bodyFace.isEmpty())
             bodyFace = QString::fromLatin1(defaultFontFace);
-        // The panels this test drives directly are built on first use.
-        fixture.window.readerWindow()->preparePanelsNow();
         auto *definition = dynamic_cast<ui::PagedText *>(fixture.widget("dictionaryDefinition"));
         QVERIFY(definition);
         QVERIFY(fixture.selectWord(page, fixture.wordPoint()));
@@ -17770,7 +17759,6 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         fixture.window.openBook(book);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
-        fixture.window.readerWindow()->preparePanelsNow();
         definition = dynamic_cast<ui::PagedText *>(fixture.widget("dictionaryDefinition"));
         QVERIFY(definition);
         QCOMPARE(definition->textFont().family(), QString("Libron"));
@@ -23221,133 +23209,64 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(slightlyLargerTextSaved(fixture), platform == 100);
     }
 
-    // The panels over the page are built after the first page is on the
-    // screen, one per turn of the event loop. Each goes where it went when
-    // the window built it.
-    void lazyPanels()
+    // The Library prepares the real reader widgets. Search clears its book
+    // when the next book takes the same panel and toolbar.
+    void preparedReaderPanels()
     {
-        QTemporaryDir logs;
-        QVERIFY(logs.isValid());
-        kobalt::initializeDiagnostics(logs.path());
-        QMutex mutex;
-        QJsonObject shown;
-        QStringList builds;
-        double firstBuild = -1;
-        kobalt::setDiagnosticObserver([&](const QJsonObject &event) {
-            QMutexLocker lock(&mutex);
-            if (event.value("event").toString() == QLatin1String("reader-shown"))
-                shown = event;
-            const auto operation = event.value("operation").toString();
-            if (firstBuild < 0
-                && event.value("event").toString() == QLatin1String("operation-start")
-                && operation == QLatin1String("reader-panels-prepare"))
-                firstBuild = event.value("monotonic_ms").toDouble();
-            if (event.value("event").toString() == QLatin1String("operation-end")
-                && (operation.startsWith("reader-panel-") || operation == "reader-panels-prepare"))
-                builds.append(QString("%1 %2 ms")
-                                      .arg(operation)
-                                      .arg(event.value("elapsed_ms").toDouble(), 0, 'f', 2));
-        });
-        const auto shownEvent = [&] {
-            QMutexLocker lock(&mutex);
-            return shown;
-        };
-        const auto buildStart = [&] {
-            QMutexLocker lock(&mutex);
-            return firstBuild;
-        };
-        {
-            Fixture fixture;
-            QVERIFY(fixture.prepared);
-            // The build paints nothing: on e-ink every paint can cost a refresh.
-            // The paints of the opening come before it. The reading page is
-            // kept apart: its strips can change meanwhile.
-            QRegion painted, pagePainted;
-            QStringList painters;
-            PaintCounter paints([&](QObject *object, const QRegion &region) {
-                auto *reader = fixture.window.readerWindow();
-                auto *widget = qobject_cast<QWidget *>(object);
-                if (!reader || !widget || buildStart() < 0
-                    || (widget != reader && !reader->isAncestorOf(widget)))
-                    return;
-                if (widget->objectName() == QLatin1String("readingPage"))
-                    pagePainted += region;
-                else
-                    painted += region.translated(
-                            widget == reader ? QPoint() : widget->mapTo(reader, QPoint()));
-                painters.append(widget->objectName());
-            });
-            qApp->installEventFilter(&paints);
-            fixture.window.openBook(book);
-            QTRY_VERIFY_WITH_TIMEOUT(!shownEvent().isEmpty(), 30000);
-            QVERIFY(shownEvent().value("panels_built").isDouble());
-            QCOMPARE(shownEvent().value("panels_built").toInt(), 0);
-            // The footer and header may still change with the page count or
-            // the time, and paint for that. The panels do not change them.
-            auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
-            QVERIFY(page);
-            const auto header = page->headerImage().cacheKey();
-            const auto footer = page->footerImage().cacheKey();
-            for (const char *name :
-                 { "dictionary", "annotationPopover", "choices", "bookmarkList", "search",
-                   "chapterGraph", "linkPanel", "imageViewer", "textSize", "settingsPanel" })
-                QTRY_VERIFY2_WITH_TIMEOUT(fixture.widget(name), name, 30000);
-            // The reader waits for two quiet seconds after the first page.
-            QVERIFY(buildStart() - shownEvent().value("monotonic_ms").toDouble() >= 1990);
-            QCoreApplication::processEvents();
-            qApp->removeEventFilter(&paints);
-            if (page->headerImage().cacheKey() != header)
-                pagePainted -= QRect(0, 0, page->width(), page->topHeight());
-            if (page->footerImage().cacheKey() != footer)
-                pagePainted -= QRect(0, page->height() - page->bottomHeight(), page->width(),
-                                     page->bottomHeight());
-            painted += pagePainted.translated(page->mapTo(fixture.window.readerWindow(), QPoint()));
-            {
-                QMutexLocker lock(&mutex);
-                qInfo() << "panel builds" << builds;
-            }
-            QVERIFY2(painted.isEmpty(),
-                     qPrintable(QString("%5 painted %1,%2 %3x%4")
-                                        .arg(painted.boundingRect().x())
-                                        .arg(painted.boundingRect().y())
-                                        .arg(painted.boundingRect().width())
-                                        .arg(painted.boundingRect().height())
-                                        .arg(painters.join(','))));
-            auto *reader = fixture.window.readerWindow();
-            const auto children = reader->children();
-            const auto order = [&](const char *name) {
-                return children.indexOf(
-                        reader->findChild<QWidget *>(name, Qt::FindDirectChildrenOnly));
-            };
-            for (const char *name : { "dictionary", "linkPanel", "search", "imageViewer" })
-                QVERIFY2(order(name) >= 0 && order(name) < order("readingMenuControlsTop"), name);
-            QVERIFY(order("chapterGraph") < order("bottomNavigation"));
-            // The tab bar stays directly under Contents, where Navigation keeps it.
-            QCOMPARE(order("bottomNavigation") + 1, order("choices"));
-            QVERIFY(order("choices") < order("pinnedBookmarks"));
-            QVERIFY(order("pinnedBookmarks") < order("bookmarkList"));
-            QVERIFY(order("bookmarkList") < order("busyNotice") || order("busyNotice") < 0);
-            for (const char *name : { "dictionary", "choices", "bookmarkList", "chapterGraph" })
-                QVERIFY2(!fixture.visible(name), name);
-            // The prebuilt Contents opens as usual.
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        QWidget *holder = nullptr;
+        for (auto *window : QApplication::topLevelWidgets())
+            if (window->objectName() == QLatin1String("preparedReaderControls"))
+                holder = window;
+        QVERIFY(holder && !holder->isVisible());
+        const QPointer<QWidget> search = holder->findChild<QWidget *>("search");
+        const QPointer<QWidget> toolbar = holder->findChild<QWidget *>("readingMenuControlsTop");
+        const QPointer<QWidget> choices = holder->findChild<QWidget *>("choices");
+        QVERIFY(search && toolbar && choices);
+        QVERIFY(holder->findChild<QWidget *>("appearanceFont"));
+        QVERIFY(holder->findChild<QWidget *>("settingsZenSettings"));
+
+        const QString second = fixture.paths.directory + "/second.epub";
+        QVERIFY(QFile::copy(book, second));
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        for (const auto &path : { book, second }) {
+            const int before = opened.count();
+            fixture.window.openBook(path);
+            QTRY_COMPARE_WITH_TIMEOUT(opened.count(), before + 1, 10000);
+            QTRY_VERIFY(!fixture.state().value("busy").toBool());
+            QCOMPARE(fixture.widget("readingMenuControlsTop"), toolbar.data());
+            QCOMPARE(fixture.window.readerWindow()->findChild<QWidget *>("search"), search.data());
+            auto *attachedChoices = fixture.window.readerWindow()->findChild<QWidget *>("choices");
+            QVERIFY(attachedChoices);
+            if (before == 0)
+                QCOMPARE(attachedChoices, choices.data());
             QVERIFY(fixture.press("readingPage"));
-            QTRY_VERIFY(fixture.visible("navigationChapters"));
-            QVERIFY(fixture.press("navigationChapters"));
-            QTRY_VERIFY(fixture.visible("chapter1"));
+            QVERIFY(fixture.press("readingMenuSearchOpen"));
+            QCOMPARE(fixture.widget("search"), search.data());
+            auto *query = qobject_cast<QLineEdit *>(fixture.widget("searchQuery"));
+            QVERIFY(query && query->text().isEmpty());
+            query->setText("Trevelyan");
+            QVERIFY(fixture.press("searchSubmit"));
+            QVERIFY(fixture.pressSearchResult());
+            QTRY_VERIFY(!fixture.visible("search"));
         }
-        kobalt::setDiagnosticObserver({});
-        kobalt::pauseDiagnostics(true);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        if (!fixture.visible("navigationChapters"))
+            QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("navigationChapters"));
+        QVERIFY(fixture.press("navigationChapters"));
+        QVERIFY(fixture.visible("choices") && fixture.visible("chapter1"));
     }
 
-    // A panel that opens before the reader has built it is built as it opens.
-    void lazyPanelsOpenEarly_data()
+    void preparedPanelsOpen_data()
     {
         QTest::addColumn<QString>("panel");
         for (const char *panel : { "chapters", "bookmarks", "search", "stats", "dictionary" })
             QTest::newRow(panel) << QString::fromLatin1(panel);
     }
 
-    void lazyPanelsOpenEarly()
+    void preparedPanelsOpen()
     {
         QFETCH(QString, panel);
         Fixture fixture;
@@ -23355,24 +23274,22 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
         fixture.window.openBook(book);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
-        // Input holds the idle build back.
         QVERIFY(fixture.press("readingPage"));
         QTRY_VERIFY(fixture.visible("navigationChapters"));
         if (panel == "chapters") {
-            QVERIFY(!fixture.widget("choices"));
+            QVERIFY(fixture.widget("choices") && !fixture.visible("choices"));
             QVERIFY(fixture.press("navigationChapters"));
             QTRY_VERIFY(fixture.visible("choices") && fixture.visible("chapter1"));
             QVERIFY(fixture.press("chapter1"));
             QTRY_VERIFY(!fixture.visible("choices"));
         } else if (panel == "bookmarks") {
-            QVERIFY(!fixture.widget("bookmarkList"));
+            QVERIFY(fixture.widget("bookmarkList") && !fixture.visible("bookmarkList"));
             QVERIFY(fixture.press("readingMenuBookmarks"));
             QTRY_VERIFY(fixture.visible("bookmarkList"));
             QVERIFY(fixture.press("bookmarkListClose"));
             QTRY_VERIFY(!fixture.visible("bookmarkList"));
-            // The bar goes back to where Contents will be built: directly
-            // under the pins, not above them and the notices.
-            QVERIFY(!fixture.widget("choices"));
+            // Closing Bookmarks restores the bar directly below Contents.
+            QVERIFY(fixture.widget("choices") && !fixture.visible("choices"));
             auto *reader = fixture.window.readerWindow();
             const auto children = reader->children();
             const auto order = [&](const char *name) {
@@ -23380,9 +23297,9 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                         reader->findChild<QWidget *>(name, Qt::FindDirectChildrenOnly));
             };
             QVERIFY(order("bottomNavigation") >= 0);
-            QCOMPARE(order("bottomNavigation") + 1, order("pinnedBookmarks"));
+            QCOMPARE(order("bottomNavigation") + 1, order("choices"));
         } else if (panel == "search") {
-            QVERIFY(!fixture.widget("search"));
+            QVERIFY(fixture.widget("search") && !fixture.visible("search"));
             QVERIFY(fixture.press("readingMenuSearchOpen"));
             QTRY_VERIFY(fixture.visible("search") && fixture.visible("searchQuery"));
             qobject_cast<QLineEdit *>(fixture.widget("searchQuery"))->setText("Trevelyan");
@@ -23390,7 +23307,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(fixture.pressSearchResult());
             QTRY_VERIFY(!fixture.visible("search"));
         } else if (panel == "stats") {
-            QVERIFY(!fixture.widget("chapterGraph"));
+            QVERIFY(fixture.widget("chapterGraph") && !fixture.visible("chapterGraph"));
             QVERIFY(fixture.press("navigationStats"));
             QTRY_VERIFY(fixture.visible("chapterGraph"));
             // Placed above the bottom bar, as Stats built with the window is.
@@ -23401,7 +23318,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             openPrologueBody(fixture);
             auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
             const auto point = fixture.wordPoint();
-            QVERIFY(!fixture.widget("dictionary"));
+            QVERIFY(fixture.widget("dictionary") && !fixture.visible("dictionary"));
             QVERIFY(fixture.selectWord(page, point));
             QTRY_VERIFY(fixture.visible("dictionary"));
             QVERIFY(!qobject_cast<QLabel *>(fixture.widget("dictionaryWord"))->text().isEmpty());
@@ -23410,9 +23327,9 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
     }
 
-    // A new interface text size builds the panels again, later, at the new
+    // A new interface text size prepares fresh panels at the new
     // size. They open as before.
-    void lazyPanelsAfterTextSize()
+    void preparedPanelsAfterTextSize()
     {
         if (largeTextVariant())
             QSKIP("This check starts at 100% interface text.");
@@ -23422,7 +23339,6 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         fixture.window.openBook(book);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
-        fixture.window.readerWindow()->preparePanelsNow();
         QPointer<QWidget> oldChoices = fixture.widget("choices"),
                           oldBookmarks = fixture.widget("bookmarkList"),
                           oldDictionary = fixture.widget("dictionary");
@@ -23434,9 +23350,6 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
         QVERIFY(fixture.press("settingsClose"));
         QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
-        // Built again once the reader is idle.
-        for (const char *name : { "dictionary", "choices", "bookmarkList", "search" })
-            QTRY_VERIFY2_WITH_TIMEOUT(fixture.widget(name), name, 30000);
         QVERIFY(fixture.press("readingPage"));
         QTRY_VERIFY(fixture.visible("navigationChapters"));
         QVERIFY(fixture.press("navigationChapters"));
@@ -24162,7 +24075,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         // closes. Reports whether the menu showed the hourglass.
         const auto read = [&](bool &counted) {
             standalone::ReaderController controller(paths, fixtureFonts(), fixturePlaceholder(),
-                                                    services, [](Qt::ScreenOrientation) {});
+                                                    services, [](Qt::ScreenOrientation) { });
             controller.setDocumentCacheDirectory(paths.documentCache());
             QSignalSpy opened(&controller, &standalone::ReaderController::opened);
             connect(&controller, &standalone::ReaderController::opened, &controller,
@@ -24210,8 +24123,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             // Leave the book as a reader does. The controller's own close is
             // for shutdown and does not keep the book.
             controller.window()->close();
-            if (!QTest::qWaitFor([&] { return controller.idle() && saves > savesBefore; },
-                                 30000)) {
+            if (!QTest::qWaitFor([&] { return controller.idle() && saves > savesBefore; }, 30000)) {
                 qWarning("No save after closing");
                 return false;
             }
@@ -24227,6 +24139,29 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(built.load(), 1);
         QCOMPARE(fromCache.load(), 1);
         QVERIFY(!counted);
+    }
+
+    // A cold direct launch runs once the current loading screen has painted.
+    void directOpeningWaitsForPaint()
+    {
+        QTemporaryDir directory;
+        library::Store store(directory.path(), std::make_shared<library::LocalSource>());
+        standalone::StartScreen start(desktop::readerHostServices().presentation, store,
+                                      [] { return 1; });
+        start.resize(640, 800);
+        int opens = 0;
+        start.showOpening({});
+        start.afterOpeningPaint([&] { ++opens; });
+        QCoreApplication::processEvents();
+        QCOMPARE(opens, 0);
+        // Replacing a pending launch drops the callback with the old splash.
+        start.showOpening({});
+        start.afterOpeningPaint([&] { ++opens; });
+        start.show();
+        QTRY_COMPARE(opens, 1);
+        start.repaint();
+        QCoreApplication::processEvents();
+        QCOMPARE(opens, 1);
     }
 
     void openingProgressStages_data()
@@ -25521,12 +25456,10 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QTRY_VERIFY(!fixture.visible("settingsPanel"));
             QTRY_VERIFY(!fixture.state().value("busy").toBool());
         };
-        // The idle build makes both layouts before either is needed.
-        QTRY_VERIFY_WITH_TIMEOUT(
-                fixture.widget("settingsModes") && fixture.widget("settingsZenSettings"), 20000);
+        openSettings();
         QPointer<QWidget> modes = fixture.widget("settingsModes");
         QPointer<QWidget> zenPage = fixture.widget("settingsZenSettings");
-        openSettings();
+        QVERIFY(modes && zenPage);
         QTRY_VERIFY(fixture.visible("settingsModes"));
         QCOMPARE(fixture.widget("settingsModes"), modes.data());
         QVERIFY(fixture.press("settingsZenMode"));
@@ -28298,7 +28231,6 @@ private slots:
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         openPrologueBody(fixture);
         // The scene drives the panel directly, before any lookup would build it.
-        fixture.window.readerWindow()->preparePanelsNow();
         auto *panel = dynamic_cast<DictionaryPanel *>(fixture.widget("dictionary"));
         auto *definition = dynamic_cast<ui::PagedText *>(fixture.widget("dictionaryDefinition"));
         auto *headword = qobject_cast<QLabel *>(fixture.widget("dictionaryWord"));

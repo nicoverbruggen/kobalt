@@ -122,6 +122,26 @@ bool ReaderController::resetBook(const QString &path)
     return storage::writeBookState(paths, identity, reset);
 }
 
+ReaderHostServices ReaderController::windowServices(QSize pixels) const
+{
+    auto host = services();
+    host.phoneLayout = isPhoneScreen(pixels, readingPpi.load());
+    if (host.backButtonLabel.isEmpty())
+        host.backButtonLabel = strings::get("library.exit_to_library");
+    host.preparedControls = preparedControls;
+    return host;
+}
+
+void ReaderController::prepareReaderControls(QSize pixels)
+{
+    if (!reader::prepareControlsUpfront() || window_
+        || (phase != Phase::Idle && phase != Phase::Opening))
+        return;
+    auto host = windowServices(pixels);
+    const auto theme = preferences();
+    reader::prepareControls(preparedControls, host, orientation.automaticAvailable(), &theme);
+}
+
 void ReaderController::open(const QString &path, QSize pixels, QString sourceKey,
                             bool restartAtStart, QString position)
 {
@@ -322,11 +342,8 @@ void ReaderController::begin(BookOpen book)
                 auto book = std::make_unique<ReadingBook>(
                         std::move(guard->opening), statePath, guard->paths, identity, hash, nullptr,
                         observed.valid ? observed : previous, observed, guard->currentSourceKey);
-                auto services = guard->services();
-                services.phoneLayout = isPhoneScreen(pixels, readingPpi.load());
+                auto services = guard->windowServices(pixels);
                 services.startupNotice = std::exchange(guard->recoveryNotice, ReaderNotice{});
-                if (services.backButtonLabel.isEmpty())
-                    services.backButtonLabel = strings::get("library.exit_to_library");
                 // A plain window, as a widget without a parent ends up. Built
                 // with these flags, it is not styled a second time.
                 services.windowFlags = Qt::Window;
@@ -436,6 +453,11 @@ void ReaderController::begin(BookOpen book)
                 if (guard && guard->phase == Phase::Opening)
                     emit guard->reopeningBook();
             });
+    // The engine has its request. A cold external launch has no Library
+    // interval in which to build the controls.
+    if (guard && guard->phase == Phase::Opening && reader::prepareControlsUpfront())
+        reader::prepareControls(guard->preparedControls, guard->windowServices(pixels),
+                                guard->orientation.automaticAvailable(), &settings);
 }
 
 bool ReaderController::reload(QSize pixels)

@@ -36,7 +36,7 @@ enum class ChapterGroups { Current, All, Off };
 class ChapterContents : public ui::Panel
 {
 public:
-    explicit ChapterContents(QWidget *parent, QWidget *overlayHost = nullptr);
+    explicit ChapterContents(QWidget *parent);
     void showChapters(const QString &title, QVector<Choice> choices, const QString &current,
                       ChapterGroups groups = ChapterGroups::Current);
     bool useScreens = false;
@@ -87,7 +87,6 @@ private:
     ui::ListHeader *listHeader;
     ui::CellButton *moreButton;
     QVector<ContentsList> availableLists;
-    QWidget *modalHost;
     ui::ModalOverlay *listMenu = nullptr;
     ContentsList listMode = ContentsList::Chapters;
     ui::CellButton *close;

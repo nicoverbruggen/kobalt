@@ -293,6 +293,7 @@ public:
                                              color);
                     if (!failed)
                         start->showLibrary();
+                    controller.prepareReaderControls(contentsRect().size());
                     setCurrentWidget(start);
                 });
         connect(&controller, &standalone::ReaderController::failed, this,
@@ -399,8 +400,12 @@ public:
                                         || (!external && !observed.valid
                                             && book.status() == library::Status::Finished);
                                 controller.setHostProgress(positionCodec(), observed);
-                                controller.open(absolute, contentsRect().size(), {}, restart,
-                                                position);
+                                start->afterOpeningPaint(
+                                        [this, snapshot, absolute, restart, position] {
+                                            if (!closing && homeProgress == snapshot)
+                                                controller.open(absolute, contentsRect().size(), {},
+                                                                restart, position);
+                                        });
                             },
                             Qt::QueuedConnection);
                 });
@@ -667,6 +672,7 @@ private:
     {
         start->showLibrary();
         setCurrentWidget(start);
+        controller.prepareReaderControls(QGuiApplication::primaryScreen()->size());
         QVector<library::Folder> missing;
         for (const auto &root : { bookFolder, QStringLiteral(SDCARDDIR) }) {
             if (!store.index().hasFolder(root))

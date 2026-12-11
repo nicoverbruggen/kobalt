@@ -389,6 +389,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         environment_.invalidateAssets();
         // The files can change while the computer has the storage.
         interfaceFontsLoaded = false;
+        preparedControls.reset();
     };
     lifecycle->storageRestored = [this] {
         homeSleep->restoreBooks();
@@ -396,7 +397,13 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         if (startupReady)
             environment_.recordSuccessfulLaunch(NativeLifecycle::stockStorageGeneration);
 #endif
-        environment_.verifyAssets(this, "usb", {}, NativeLifecycle::stockStorageGeneration);
+        environment_.verifyAssets(
+                this, "usb",
+                [this](bool valid) {
+                    if (valid)
+                        prepareReaderControls();
+                },
+                NativeLifecycle::stockStorageGeneration);
     };
     lifecycle->preparePowerScreen = [this](NativeLifecycle::Shutdown mode) {
         homeSleep->pauseBookUpdates(true);
@@ -1320,6 +1327,7 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
             run.baseline, run.diskBaseline, QString(), kobalt::ReadingHistory::UtcClock(),
             nickel::bootTimeClock());
     auto services = readerHostServices();
+    services.preparedControls = preparedControls;
     services.sleepPrivacyChanged = [this](const QString &identity, bool hidden) {
         homeSleep->setPrivacy(identity, hidden);
     };
@@ -1614,6 +1622,7 @@ void ReaderCoordinator::showReader()
                 else if (!lifecycle->blocked()) {
                     authorization->setBlocked(false);
                     timer.start();
+                    prepareReaderControls();
                 }
             });
         });
@@ -1715,6 +1724,24 @@ void ReaderCoordinator::rememberLastBook()
                 return storage::readJson(path) == record || storage::writeJson(path, record);
             },
             {});
+}
+
+void ReaderCoordinator::prepareReaderControls()
+{
+    if (!reader::prepareControlsUpfront())
+        return;
+    if (standalone::requested() || standalone::enabled() || updating || busy || run.reader
+        || lifecycle->blocked() || lifecycle->draining || NativeLifecycle::suspended()
+        || !environment_.assetsAvailable() || !loadInterfaceFonts())
+        return;
+    NativeFontScaleScope building;
+    ui::setDensity(currentScreenDensity());
+    ui::setLargeText(nativeFontScale());
+    auto preferences = storage::readPreferencesOnly(environment_.paths.preferences()).object;
+    appearance::migrateSlightlyLargerText(preferences, ui::platformTextScale());
+    ui::setInterfaceTextSize(appearance::interfaceTextSize(preferences));
+    reader::prepareControls(preparedControls, readerHostServices(),
+                            nativeOrientationSensor() != nullptr, &preferences);
 }
 
 void ReaderCoordinator::preloadLastBook()

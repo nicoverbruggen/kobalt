@@ -274,7 +274,7 @@ ChoiceScreen::ChoiceScreen(QWidget *parent) : kobalt::ui::Panel(parent)
     fontHeader->hide();
     fontPager->hide();
     fontSectionBar->hide();
-    contents = new ChapterContents(this, parent);
+    contents = new ChapterContents(this);
     contents->previewImage = [this](const QString &path) {
         if (previewImage)
             previewImage(path);

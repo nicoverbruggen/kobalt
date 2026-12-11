@@ -69,11 +69,14 @@ private:
     QLabel *valueLabel;
 };
 
+class TextPresetSection;
+
 // The existing pages own the controls. Reader keeps preview and apply policy.
 class AppearancePanel
 {
 public:
     AppearancePanel(const AppearanceLayout &layout, const AppearancePanelInputs &inputs);
+    TextPresetSection *presets = nullptr;
     ui::FontButton *fontButton = nullptr;
     ui::SettingSlider *opticalSizeSlider = nullptr, *sizeSlider = nullptr, *weightSlider = nullptr,
                       *variableWeightSlider = nullptr, *spacingSlider = nullptr,

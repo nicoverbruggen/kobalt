@@ -4,9 +4,9 @@ Label `settings`. Build `mac-tests`, then run `ctest --preset mac -L settings` f
 
 These checks cover Settings drafts, apply and persistence, appearance previews, the Light shortcut for dark mode, shared controls, borders, themes and the acknowledgment and license pages.
 
-- Settings pages and the Text and Layout controls build on first use or after the book's background work settles and the screen has been idle for two seconds. Each quiet interval builds one panel.
+- The upfront mode prepares Display and Zen before the first reading page. The idle mode can open Settings while either page is still unbuilt. A section receives the reader's settings once its controls are complete, including when a second request arrives during construction.
   - The lazy-page checks use e-reader and phone layouts and cover first-visit state, reuse and closing with an unvisited section. Zen can show account actions and change dark mode before the corresponding full pages exist.
-  - A late Settings build starts in the reader window with light colors until its first fit. The theme pass then gives it the same pixels as a panel built with the window. Building it in place avoids polishing every widget again after moving it.
+  - Deferred pages receive the reader theme after construction. Prepared controls keep their theme when the book uses the same palette.
 - Appearance changes use separate contracts.
   - `appearance::Patch` changes only named fields. `appearance::Requested` holds the complete request without a reading position. `appearance::Displayed` pairs resolved settings with the completed frame revision. `appearance::SavedInput` preserves absent and null fields when restoring persisted input.
   - `AppearanceEditSession` owns preview and apply lifetimes. Model and session checks cover partial edits, persisted fields and render completion. Before completion, displayed and checkpoint settings stay with the old frame. Temporary typography does not replace the original saved appearance in checkpoints.

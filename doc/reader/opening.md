@@ -94,6 +94,8 @@ On Kobo, the first reading page after opening a book gets a full-screen refresh 
 
 - Closing a book keeps its parsed document in memory. Reopening the same unchanged book is faster, but still goes through Nickel's opening and authorization checks. Opening another book, USB, account changes and restart discard the kept document.
 
+- In integrated mode Kobalt prepares its reader controls when Nickel and the verified assets are ready. In Standalone Mode the Library prepares them. A cold book launch from PocketBook Home or Android Open With prepares the controls during the loading screen, after its first paint. Preparation also applies the reader theme. The reader keeps those colors when the book uses the same theme. During the loading screen, the reader attaches the panels and binds them to the book before showing the first page. When returning to the Library or Nickel, Kobalt prepares replacements for panels that were destroyed with the book.
+
 - After Nickel starts, Kobalt prepares the last book on the engine worker while Home is visible.
   - It prepares only plain EPUBs still on the device. The worker can restore the parsed book from disk. A tap during preparation cancels it. Once preparation finishes, Kobalt keeps the parsed document in memory, as it does after a normal close.
   - Tapping the book shows the loading logo first. Kobalt checks authorization, opens a fresh source through Nickel and reads the current progress and settings before it builds the reader window.

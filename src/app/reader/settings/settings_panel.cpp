@@ -727,14 +727,15 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
 
 bool SettingsPanel::pageIsBuilt(SettingsPage page) const
 {
-    return settingsPages->widget(int(page))->layout() != nullptr;
+    return pageStates[int(page)] == PageState::Ready;
 }
 
 void SettingsPanel::ensurePage(SettingsPage page)
 {
     const int index = int(page);
-    if (pageIsBuilt(page))
+    if (pageStates[index] != PageState::Empty)
         return;
+    pageStates[index] = PageState::Building;
     auto *placeholder = settingsPages->widget(index);
     // Qt queues showing rows added to an already visible layout. Build the
     // selected section while hidden so its first fit measures all visible rows.
@@ -806,8 +807,33 @@ void SettingsPanel::ensurePage(SettingsPage page)
     content->installEventFilter(this);
     if (page == SettingsPage::Controls || page == SettingsPage::System)
         updateFeatureOptions();
-    if (pageBuilt)
-        pageBuilt(page, content);
+    pageStates[index] = PageState::Ready;
+    pageReady(page);
+    if (widgetCreated)
+        widgetCreated(content);
+}
+
+void SettingsPanel::bindReader(const SettingsPanelInputs &readerInputs,
+                               std::function<void(SettingsPage)> binding)
+{
+    inputs = readerInputs;
+    bindPage = std::move(binding);
+    // A binding can build another page. ensurePage binds that page itself.
+    const auto existing = pageStates;
+    for (std::size_t index = 0; index < existing.size(); ++index)
+        if (existing[index] == PageState::Ready)
+            pageReady(SettingsPage(index));
+}
+
+void SettingsPanel::pageReady(SettingsPage page)
+{
+    Q_ASSERT(pageIsBuilt(page));
+    if (page == SettingsPage::Zen)
+        zenLightButton->setCaption(strings::get(inputs.warmthSupported
+                                                        ? "settings.zen_light_caption"
+                                                        : "settings.zen_light_brightness"));
+    if (bindPage)
+        bindPage(page);
 }
 
 void SettingsPanel::buildDisplay(QWidget *displayPage)
@@ -1619,9 +1645,6 @@ void SettingsPanel::buildZen()
                                     if (zenLightRequested)
                                         zenLightRequested();
                                 });
-    zenLightButton->setCaption(strings::get(inputs.warmthSupported
-                                                    ? "settings.zen_light_caption"
-                                                    : "settings.zen_light_brightness"));
     zenSyncSection =
             section(zenPage, zenRows, "settingsZenSyncHeading", strings::get("kosync.title"));
     zenSyncButton = listAction(

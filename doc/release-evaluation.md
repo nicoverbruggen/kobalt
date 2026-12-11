@@ -103,19 +103,18 @@ The scenarios cover book opening and closing, page turns, a page turn back into 
 
 The `panel.styling.widows` and `panel.styling.page-spacing` scenarios separate entry from prepared previews. The `.entry` timer starts before pressing Styling and ends when the preview has painted, including tab entry and preparation of the requested preview. Its stages also report the modal event and sample wait. The `.prepared` scenario opens and closes the requested sheet once before measuring cached reopening. Compare both metrics; timing only the modal can hide work moved into the tab.
 
-The opt-in `panel.percentage-format`, `panel.stats`, `panel.appearance.text.prepared`, `panel.fonts.reader` and `panel.fonts.header-footer` scenarios time the opening tap until the target widget is visible. The Text scenario waits for the reader to prepare its hidden controls before the tap. Run each scenario in a fresh process to compare first opens.
+The opt-in `panel.percentage-format`, `panel.stats`, `panel.appearance.text.prepared`, `panel.fonts.reader` and `panel.fonts.header-footer` scenarios time the opening tap until the target widget is visible. The Text scenario checks that the reader received its prepared controls before the tap. Run each scenario in a fresh process to compare first opens.
 
-`panel-open` events time a panel from the input that opens it until its first paint has finished. They record `total_ms`, the synchronous `open_ms` and `paint_ms`, plus `range_ms` and `lookup_ms` for the dictionary and `details_ms` for a footnote. Settings splits its synchronous part into `build_ms` (building the panel on first use), `prepare_ms`, `fonts_ms` (the font rows), `controls_ms`, `fit_ms` (fitting the rows) and `open_ms`, which is then the reader refresh. `page-turn-painted` records the turn until the page paints. `render_ms` ends when the reader starts to paint: it covers the engine's page and the wait on the GUI thread. `paint_ms` covers the changed area, the paint and the flush. On some screens the flush only queues the update, and the screen composes it on the GUI thread later. That time is not part of the event, but a following input waits for it.
+`panel-open` events time a panel from the input that opens it until its first paint has finished. They record `total_ms`, the synchronous `open_ms` and `paint_ms`, plus `range_ms` and `lookup_ms` for the dictionary and `details_ms` for a footnote. Settings splits its synchronous part into `build_ms` (ensuring the Settings panel is attached), `prepare_ms`, `fonts_ms` (the font rows), `controls_ms`, `fit_ms` (fitting the rows) and `open_ms`, which is then the reader refresh. `page-turn-painted` records the turn until the page paints. `render_ms` ends when the reader starts to paint: it covers the engine's page and the wait on the GUI thread. `paint_ms` covers the changed area, the paint and the flush. On some screens the flush only queues the update, and the screen composes it on the GUI thread later. That time is not part of the event, but a following input waits for it.
 
 `reader-shown` times a book opening from the open request until the first reader page has painted. `total_ms` is the sum of four stages:
 
 - `engine_ms`: until the reading engine has laid out the book. On Kobo, `prepare_ms` gives the part before the engine started.
 - `window_ms`: creating and sizing the reader window.
   - `build_ms` is the window's own construction, with one `build_<part>_ms` per part, such as `build_menu_ms`.
-  - Settings, the Text and Layout controls and the hidden panels over the page are built when they first open, or by the idle build. Their cost is in that panel's opening time or a `reader-panels-prepare` operation, not in `build_ms`.
-  - The hidden panels are the dictionary, the footnote panel, Search, the image viewer, Stats, Contents and its choice lists, Bookmarks with the saved words views, and the selection menu.
-  - The idle build starts two seconds after the first page has painted, once the book has settled and nobody has touched the screen. It builds one panel per turn of the event loop, and a press pauses it for another two seconds. A `reader-panel-<name>` operation times each panel.
-  - `panels_built` counts the hidden panels that existed when the first page painted, and is 0. `widgets` counts the reader's widgets at that moment.
+  - Reader panels use upfront preparation by default. To compare the two-second idle preload on Kobo, create the empty file `.adds/kobalt/idle-reader-panels` and restart Nickel. Remove the file and restart to select upfront preparation. Other hosts accept `KOBALT_READER_PANELS=idle` at process startup. The `reader-shown` event records the active mode in `panel_preparation`.
+  - `reader-controls-prepare` includes applying the prepared theme and constructing the toolbar, scrubber, Text and Layout controls, hidden panels, and the Display and Zen pages of Settings. The host prepares them when Nickel starts, when the standalone Library loads, or during a direct book opening.
+  - During opening the reader attaches the prepared controls and binds them to the book. The `reader-panel-<name>` operations time panel attachment. `build_panels_ms` includes panel attachment, appearance and Settings binding. `panels_built` counts attached overlay panels at first paint. `widgets` counts widgets in the reader.
 - `wait_ms`: waiting until the window may be shown, for example for a pending sync.
 - `show_ms`: from handing the window over until its page has painted. `theme_ms` is the first theme pass inside it.
 
@@ -190,7 +189,7 @@ An older revision runs its own scenario file and its own player. The player unde
 
 Some events measure less on newer revisions:
 
-- `reader-shown` no longer includes building the hidden panels over the page, such as the dictionary and Contents. They are built when they first open or in idle time. On an older revision `book.open` and `window_ms` include them, and the first `panel-open` of such a panel does not.
+- `book.open` and `window_ms` include attaching hidden panels to the book. A standalone Library or Nickel startup can construct the controls before the book opens. On revisions with idle preparation, an early panel tap can include the cost of building the panel.
 - `panel.dictionary.short` closes the dictionary by tapping the page on newer revisions, so its steps differ from older ones.
 - `settings.text-size` needs the Text size dialog, and `book.close.library` the `library-page-paint` operation. On a revision without them, leave the two scenarios out of the patch.
 

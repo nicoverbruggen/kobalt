@@ -71,6 +71,7 @@ public class KobaltActivity extends QtActivity {
     private ScreenWarmth screenWarmth;
     private final ScreenWarmthLayer warmthLayer = new ScreenWarmthLayer();
     private volatile boolean warmthAvailable;
+    private volatile boolean openingBookIntent;
     private boolean nativeLight;
     private volatile int systemBrightness = 50;
     private ContentObserver brightnessObserver;
@@ -120,7 +121,8 @@ public class KobaltActivity extends QtActivity {
     }
 
     @Override public void onCreate(Bundle state) {
-        // Qt can start its native thread in super.onCreate. Publish capabilities first.
+        // Qt can start its native thread in super.onCreate. Publish the launch intent and capabilities first.
+        openingBookIntent = isBookIntent(getIntent());
         volumeButtons = (KeyCharacterMap.deviceHasKey(KeyEvent.KEYCODE_VOLUME_UP) ? 1 : 0)
             | (KeyCharacterMap.deviceHasKey(KeyEvent.KEYCODE_VOLUME_DOWN) ? 2 : 0);
         boox = new BooxDevice();
@@ -244,8 +246,13 @@ public class KobaltActivity extends QtActivity {
         immersive();
         receive(getIntent());
     }
+    public boolean launchingBook() { return openingBookIntent; }
+    private static boolean isBookIntent(Intent intent) {
+        return intent != null && Intent.ACTION_VIEW.equals(intent.getAction());
+    }
     @Override public void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        openingBookIntent = isBookIntent(intent);
         setIntent(intent);
         receive(intent);
     }
@@ -640,7 +647,7 @@ public class KobaltActivity extends QtActivity {
         });
     }
     private void receive(Intent intent) {
-        if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction())) importBook(intent.getData());
+        if (isBookIntent(intent)) importBook(intent.getData());
     }
     private void toast(String message) {
         runOnUiThread(() -> Toast.makeText(this, message, Toast.LENGTH_LONG).show());

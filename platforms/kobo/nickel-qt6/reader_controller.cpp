@@ -375,8 +375,10 @@ public:
                         attempt(false);
                         // The preload at ready skips while the assets are unchecked,
                         // which on a device often outlasts Nickel's startup.
-                        if (valid && controller)
+                        if (valid && controller) {
+                            controller->prepareReaderControls();
                             controller->preloadLastBook();
+                        }
                     },
                     kobalt::NativeLifecycle::stockStorageGeneration);
         }
@@ -531,6 +533,7 @@ public:
         candidate->finishStartup();
         // Nickel has finished its startup. Get the book shown last ready, so
         // tapping it opens at once.
+        candidate->prepareReaderControls();
         candidate->preloadLastBook();
         nh_log("reader: native controller ready");
     }

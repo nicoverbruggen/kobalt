@@ -1515,16 +1515,66 @@ void Reader::applyStandaloneMode(bool enabled)
     });
 }
 
-void Reader::themeWidget(QWidget *widget, const QPalette &colors)
+namespace {
+constexpr auto preparedPalette = "kobalt_prepared_palette";
+
+bool applyControlTheme(QWidget *widget, const QPalette &colors, QWidget *root)
 {
     // Native controls manage their own source colors and cached icons.
-    for (auto *ancestor = widget; ancestor && ancestor != this; ancestor = ancestor->parentWidget())
+    for (auto *ancestor = widget; ancestor && ancestor != root; ancestor = ancestor->parentWidget())
         if (ancestor->property("reader_native_colors").toBool())
-            return;
+            return false;
     ui::applyReaderPalette(widget, colors);
     textRefresh(widget);
     if (auto *button = qobject_cast<QPushButton *>(widget))
         kobalt::ui::refreshButtonIcon(button);
+    return true;
+}
+} // namespace
+
+void PreparedControls::theme(const ReaderHostServices &host, const QJsonObject &preferences)
+{
+    auto *root = holder.get();
+    const auto style = savedInterfaceStyle(preferences);
+    const bool color = host.colorDisplay && host.colorDisplay();
+    const auto paletteId = host.colorSchemes && color ? style.palette : QString();
+    const bool dark = preferences.value("dark_mode").toBool();
+    const bool softer = preferences.value(appearance::softerDividersKey).toBool();
+    const int iconColor = int(displayIconColor(style.iconColor, color, host.brand, paletteId));
+    root->setProperty("kobalt_palette", paletteId);
+    root->setProperty("reader_dark", dark);
+    root->setProperty(ui::softerDividersProperty, softer);
+    root->setProperty("kobalt_icon_style", int(style.icons));
+    root->setProperty("kobalt_icon_color", iconColor);
+    const auto colors = ui::readerPalette(root->palette(), dark, paletteId, softer);
+    themeColors = colors;
+    ui::applyReaderPalette(root, colors);
+    for (auto *widget : root->findChildren<QWidget *>()) {
+        if (applyControlTheme(widget, colors, root))
+            widget->setProperty(preparedPalette, widget->palette());
+    }
+}
+
+bool PreparedControls::matchesTheme(const QWidget *reader, const QPalette &colors) const
+{
+    if (themeColors != colors)
+        return false;
+    for (const auto *key : { "reader_dark", "kobalt_palette", ui::softerDividersProperty,
+                             "kobalt_icon_style", "kobalt_icon_color" })
+        if (holder->property(key) != reader->property(key))
+            return false;
+    return true;
+}
+
+void Reader::themeWidget(QWidget *widget, const QPalette &colors)
+{
+    // Reparenting under a host style sheet can replace a control's palette.
+    if (reusePreparedTheme) {
+        const auto prepared = widget->property(preparedPalette);
+        if (prepared.isValid() && prepared.value<QPalette>() == widget->palette())
+            return;
+    }
+    applyControlTheme(widget, colors, this);
 }
 
 void Reader::applyTheme(bool dark)
@@ -1546,6 +1596,7 @@ void Reader::applyTheme(bool dark)
     const auto colors = ui::readerPalette(palette(), dark, paletteId, softer);
     themePalette = colors;
     setProperty("reader_dark", dark);
+    reusePreparedTheme = first && services.preparedControls->matchesTheme(this, colors);
     ui::applyReaderPalette(this, colors);
     textRefresh(this);
     for (auto *widget : findChildren<QWidget *>())
@@ -1985,6 +2036,7 @@ void Reader::rebuildOverlay(bool reopenSettings)
     const bool updates = updatesEnabled();
     setUpdatesEnabled(false);
     rebuildingOverlay = true;
+    reusePreparedTheme = false;
     tearDownOverlay();
     ui::setInterfaceTextSize(appearance::interfaceTextSize(preferences));
     // The window's font and looks hold text sizes, which the new widgets inherit.
@@ -2035,7 +2087,6 @@ void Reader::rebuildOverlay(bool reopenSettings)
         menuBluetooth->setStatus(lastBluetooth.enabled, lastBluetooth.connected);
     // The panels over the page take the reader's state for them when they
     // are built again; see OverlayPiece.
-    panelsPrepared = false;
     syncBookmarks();
     syncAnnotationControls();
     updateLinkReturn();
@@ -2069,7 +2120,10 @@ void Reader::rebuildOverlay(bool reopenSettings)
     // again, so that its next frame is complete and no second frame follows.
     settleWidgets();
     setUpdatesEnabled(updates);
-    preparePanels();
+    if (!prepareControlsUpfront()) {
+        panelsPrepared = false;
+        preparePanels();
+    }
 }
 
 void Reader::settleWidgets()
@@ -2180,6 +2234,7 @@ void Reader::abandonReload()
 
 void Reader::applyThemeFonts()
 {
+    reusePreparedTheme = false;
     setProperty("kobalt_icon_color",
                 int(displayIconColor(themeDraft.iconColor, hasColorDisplay(), services.brand,
                                      activePalette())));

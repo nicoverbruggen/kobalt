@@ -19,6 +19,7 @@ void setPageButtonsAvailable(bool available);
 void setLibraryDark(bool dark);
 void activity(const char *method);
 bool readingGeometryReady();
+bool launchingBook();
 bool libraryGeometryReady();
 QSize libraryContentSize();
 int screenDensity();

@@ -41,6 +41,9 @@ public:
     // soon instead of building it again. Empty keeps no parsed books.
     void setDocumentCacheDirectory(QString path) { documentCacheDirectory = std::move(path); }
 
+    // Called at Library startup and on return. A direct book launch prepares
+    // the same controls while the engine is opening the book.
+    void prepareReaderControls(QSize pixels);
     void close();
     // Firmware has withdrawn input, so a failed final save cannot ask for a retry.
     void closeForShutdown();
@@ -123,6 +126,8 @@ private:
     QPointer<ReaderWindow> window_;
     std::shared_ptr<SourceLease> lease;
     void begin(BookOpen request);
+    std::shared_ptr<reader::PreparedControls> preparedControls;
+    ReaderHostServices windowServices(QSize pixels) const;
     // Moves unusable saved data aside. Until the storage works, books do not open.
     void prepareProfile();
     bool storageFailed = false;

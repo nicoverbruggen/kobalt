@@ -118,6 +118,28 @@ Reader::~Reader()
     lightFeedback.stop();
     annotationModeHide.stop();
     lightPopup->changed = {};
+    // Only reusable controls with no remaining book callbacks go back to
+    // the host. The rest leave with this window.
+    if (prepareControlsUpfront() && services.preparedControls
+        && !services.preparedControls->toolbar.panel) {
+        auto &prepared = *services.preparedControls;
+        navigation.reset();
+        topControls->hide();
+        topControls->setParent(prepared.holder.get());
+        prepared.toolbar = toolbarComposition;
+        prepared.topActions = std::move(topActions);
+        prepared.lightButton = toolbarButtons.light;
+        prepared.typeButton = toolbarButtons.typography;
+        prepared.layoutButton = toolbarButtons.layout;
+        prepared.graphButton = toolbarButtons.graph;
+        if (searchPanel.built() && !prepared.search) {
+            ++searchEpoch;
+            prepared.search = searchPanel.built();
+            prepared.search->releaseBook();
+            prepared.search->setParent(prepared.holder.get());
+            searchPanel.reset();
+        }
+    }
     delete lightPopup;
     light.reset();
     presentation->clearSleepScreen();
@@ -1335,7 +1357,8 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
     if (type == QEvent::TouchBegin || type == QEvent::TouchUpdate
         || type == QEvent::MouseButtonPress || type == QEvent::KeyPress) {
         kobalt::diagnosticInput();
-        inputQuiet.start();
+        if (!prepareControlsUpfront())
+            inputQuiet.start();
     }
     // Check the cheap event type before the diagnostics state; this filter
     // sees every event in the application.
@@ -1594,7 +1617,9 @@ void Reader::reportShown()
         return;
     auto fields = openingStages;
     fields["show_ms"] = showing.nsecsElapsed() / 1e6;
-    // The panels over the page are built after this; see OverlayPiece.
+    // Count panels already attached when the first reading page paints.
+    fields["panel_preparation"] =
+            prepareControlsUpfront() ? QStringLiteral("upfront") : QStringLiteral("idle");
     fields["panels_built"] = builtPieces();
     fields["widgets"] = findChildren<QWidget *>().size();
     if (openingStarted.isValid())
@@ -1694,9 +1719,8 @@ void Reader::showEvent(QShowEvent *event)
             showing.start();
         kobalt::ui::afterNextPaint(page, [this] {
             pagePainted = true;
-            // The tap that opened the book came before this window saw input.
-            // The panels wait for a quiet moment from here; see preparePanels().
-            inputQuiet.start();
+            if (!prepareControlsUpfront())
+                inputQuiet.start();
             reportShown();
             if (!recordedOpening)
                 recordOpening();

@@ -35,6 +35,8 @@ public:
     void setChapters(const QVector<ChapterLink> &links);
     void append(const SearchBatch &batch, int totalPages);
     void stop();
+    // Discard the query, excerpts and editor before returning the panel to the host.
+    void releaseBook();
 
 protected:
     void paintEvent(QPaintEvent *event) override;

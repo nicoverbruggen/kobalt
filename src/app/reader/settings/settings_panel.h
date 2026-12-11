@@ -24,6 +24,7 @@
 #include <QVector>
 #include <QPointer>
 #include <QVariant>
+#include <array>
 #include <memory>
 
 class QButtonGroup;
@@ -112,13 +113,12 @@ class SettingsPanel final : public ui::Panel
 public:
     SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs);
     ~SettingsPanel() override;
-    // Called once, before measuring a section, to connect and fill its controls.
-    std::function<void(SettingsPage, QWidget *)> pageBuilt;
+    // Bind existing sections now and each deferred section after its controls exist.
+    void bindReader(const SettingsPanelInputs &readerInputs,
+                    std::function<void(SettingsPage)> bindPage);
     std::function<void(SettingsPage)> tabOpened;
     bool pageIsBuilt(SettingsPage page) const;
-    // Builds a section's page and calls pageBuilt, once. The reader builds
-    // Display and Zen ahead, so leaving or entering Zen Mode only changes
-    // the page on show.
+    // Repeated requests for the same section reuse its controls and bindings.
     void ensurePage(SettingsPage page);
     void dismissRestore();
     void dismissStandbyConfirmation();
@@ -132,7 +132,7 @@ public:
     std::function<void(bool)> standaloneModeChosen;
     // A confirmed restore, after its dialog closed.
     std::function<void()> restoreBookConfirmed, restoreDefaultsConfirmed, restorePresetsConfirmed;
-    // Prepares widgets outside a section, such as a dialog or the Zen heading.
+    // Prepares newly built sections and widgets outside them, such as dialogs.
     std::function<void(QWidget *)> widgetCreated;
     // With `interfaceFonts`, a family too large for the interface shows
     // disabled, with the reason.
@@ -353,7 +353,11 @@ private:
                             std::function<void(int, int, bool)> paragraphChosen = {});
     QWidget *tabRail = nullptr, *optionsColumn = nullptr;
     QWidget *themingPage = nullptr;
-    const SettingsPanelInputs inputs;
+    enum class PageState { Empty, Building, Ready };
+    std::array<PageState, int(SettingsPage::Normalization) + 1> pageStates{};
+    SettingsPanelInputs inputs;
+    std::function<void(SettingsPage)> bindPage;
+    void pageReady(SettingsPage page);
     void buildDisplay(QWidget *displayPage);
     void buildControls(QWidget *controlsPage);
     void buildDefaults(QWidget *defaultsPage);

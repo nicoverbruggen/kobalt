@@ -598,9 +598,14 @@ private:
 
     void scheduleAfterPaint(std::function<void()> callback)
     {
-        kobalt::qt::later(0, this, [this, callback = std::move(callback)] {
-            if (isVisible()) {
+        kobalt::qt::later(0, this, [this, callback = std::move(callback)]() mutable {
+            if (isVisible())
                 callback();
+            else {
+                // A direct book launch can be backgrounded between paint and
+                // dispatch. Resume the opening on its next visible paint.
+                painted = false;
+                firstPaint = std::move(callback);
             }
         });
     }

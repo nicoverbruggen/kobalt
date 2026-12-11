@@ -53,6 +53,9 @@ using kobalt::ui::ControlIcon;
 using kobalt::ui::makeButton;
 using kobalt::ui::SettingSlider;
 
+template <class T, class... Args>
+static T *takeControl(T *&prepared, QWidget *reader, Args &&...args);
+
 namespace {
 class BookmarkTray final : public ui::Panel
 {
@@ -196,10 +199,12 @@ private:
 };
 
 kobalt::ui::Button *iconButton(QWidget *parent, QBoxLayout *layout, const char *name,
-                               const QString &label, ControlIcon icon, std::function<void()> action)
+                               const QString &label, ControlIcon icon)
 {
-    auto *button = static_cast<kobalt::ui::Button *>(
-            makeButton(parent, layout, name, {}, std::move(action)));
+    auto *button = new kobalt::ui::Button({}, parent);
+    button->setObjectName(name);
+    button->setFocusPolicy(Qt::NoFocus);
+    layout->addWidget(button);
     button->setAccessibleName(label);
     button->setToolTip(label);
     kobalt::ui::iconAction(button, icon, label);
@@ -381,8 +386,7 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     Q_ASSERT(light);
     warmthSupported = services.lightAvailable() && light->initialize() && light->hasWarmth();
     buildNoticeTimers();
-    // Settings is built when it first opens; see ensureSettings(). KOSync
-    // runs without it, and lookups use the book's language.
+    // Set up KOSync and the book's dictionary language before binding Settings.
     buildKosync();
     if (services.downloadableDictionaries)
         static_cast<kobalt::DictionaryManager *>(dictionary.get())
@@ -420,7 +424,8 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
         if (choices.shown())
             choices->refreshPageLabels();
     };
-    this->session->settled = [this] { preparePanels(); };
+    if (!prepareControlsUpfront())
+        this->session->settled = [this] { preparePanels(); };
     // Kobo's Qt 5 does not resize a full-screen window when the screen
     // turns. A reader inside another window follows that window's layout.
     connect(QGuiApplication::primaryScreen(), &QScreen::geometryChanged, this,
@@ -533,6 +538,7 @@ void Reader::buildOverlay(const std::function<void(const char *)> &built)
         if (built)
             built(name);
     };
+    prepareControls(services.preparedControls, services, orientation->automaticAvailable());
     buildLinkReturn();
     buildToolbar();
     step("toolbar");
@@ -548,10 +554,13 @@ void Reader::buildOverlay(const std::function<void(const char *)> &built)
     // The Sync button follows the account that buildKosync() read.
     updateKosyncToolbar();
     configureNavigation();
-    // The Text and Layout controls are built when the menu first opens one
-    // of them; see ensureAppearance(). Settings is built when it first
-    // opens; see ensureSettings(). The panels that cover the page are built
-    // when they first open, or by preparePanels(); see OverlayPiece.
+    // Bind the book while the loading screen still covers the reader.
+    if (prepareControlsUpfront()) {
+        preparePanelsNow();
+        ensureAppearance();
+        ensureSettings();
+        step("panels");
+    }
     menu->hide();
     topControls->hide();
     bottomControls->hide();
@@ -824,7 +833,8 @@ void Reader::buildReadingPage()
 
 QWidget *Reader::buildDictionaryPanel()
 {
-    dictionaryPanel.adopt(new kobalt::DictionaryPanel(this, services.keyboard));
+    dictionaryPanel.adopt(
+            takeControl(services.preparedControls->dictionary, this, services.keyboard));
     dictionaryPanel->cardSizeChanged = [this](bool expanded) { rememberReadingCardSize(expanded); };
     dictionaryPanel->setDefinitionFont(settingsDictionaryFontFace, settingsDictionaryFontSize);
     dictionaryPanel->setDefinitionAlignment(
@@ -902,7 +912,7 @@ QWidget *Reader::buildDictionaryPanel()
 
 QWidget *Reader::buildLinkPanel()
 {
-    linkPanel.adopt(new kobalt::LinkPanel(this));
+    linkPanel.adopt(takeControl(services.preparedControls->link, this));
     linkPanel->cardSizeChanged = [this](bool expanded) { rememberReadingCardSize(expanded); };
     linkPanel->dismissed = [this] {
         dismissLookup();
@@ -938,7 +948,7 @@ void Reader::buildLinkReturn()
 
 QWidget *Reader::buildSearchPanel()
 {
-    searchPanel.adopt(new kobalt::SearchPanel(this, services.keyboard));
+    searchPanel.adopt(takeControl(services.preparedControls->search, this, services.keyboard));
     searchPanel->requested = [this](const QString &query) {
         const auto epoch = ++searchEpoch;
         QPointer<Reader> guard(this);
@@ -986,7 +996,7 @@ QWidget *Reader::buildSearchPanel()
 
 QWidget *Reader::buildImageViewer()
 {
-    imageViewer.adopt(new ImageViewer(this));
+    imageViewer.adopt(takeControl(services.preparedControls->image, this));
     imageViewer->rememberView = [this](QString id, QJsonObject view) {
         if (book->rememberImageView(id, view)) {
             QJsonObject snapshot;
@@ -1124,9 +1134,10 @@ void MenuSessionLabel::paintEvent(QPaintEvent *event)
                          palette().color(QPalette::WindowText));
 }
 
-void Reader::buildToolbar()
+static void prepareToolbar(PreparedControls &controls)
 {
-    topControls = new kobalt::ui::Panel(this, Qt::BottomEdge);
+    auto &toolbarComposition = controls.toolbar;
+    auto *topControls = new kobalt::ui::Panel(controls.holder.get(), Qt::BottomEdge);
     topControls->setObjectName("readingMenuControlsTop");
     auto *toolbar = new QVBoxLayout(topControls);
     toolbarComposition.panel = topControls;
@@ -1138,13 +1149,13 @@ void Reader::buildToolbar()
     toolbar->addLayout(status);
     auto *clockLabel = new ui::InterfaceLabel(topControls);
     clockLabel->setOpticalCentering(true);
-    menuClock = clockLabel;
+    auto *menuClock = clockLabel;
     menuClock->setObjectName("menuClock");
     menuClock->setFixedHeight(metrics::panel::statusHeight);
     menuClock->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     kobalt::ui::setTreeLook(menuClock, kobalt::ui::looks::font(metrics::panel::statusText));
     status->addWidget(menuClock, 0, 0);
-    menuSession = new MenuSessionLabel(topControls);
+    auto *menuSession = new MenuSessionLabel(topControls);
     menuSession->setObjectName("menuSession");
     menuSession->setFixedHeight(metrics::panel::statusHeight);
     menuSession->setAlignment(Qt::AlignCenter);
@@ -1152,22 +1163,20 @@ void Reader::buildToolbar()
     status->addWidget(menuSession, 0, 1);
     status->setColumnStretch(0, 1);
     status->setColumnStretch(2, 1);
-    menuBattery = new kobalt::ui::BatteryIndicator(topControls);
+    auto *menuBattery = new kobalt::ui::BatteryIndicator(topControls);
     menuBattery->setObjectName("menuBattery");
     kobalt::ui::setTreeLook(menuBattery, kobalt::ui::looks::font(metrics::panel::batteryText));
     status->addWidget(menuBattery, 0, 2, Qt::AlignRight);
-    menuBluetooth = new kobalt::ui::BluetoothIndicator(topControls);
+    auto *menuBluetooth = new kobalt::ui::BluetoothIndicator(topControls);
     menuBluetooth->setObjectName("menuBluetooth");
     toolbarComposition.bluetooth = menuBluetooth;
-    menuWifi = new kobalt::ui::WifiIndicator(topControls);
+    auto *menuWifi = new kobalt::ui::WifiIndicator(topControls);
     menuWifi->setObjectName("menuWifi");
     toolbarComposition.wifi = menuWifi;
     auto *top = new QHBoxLayout;
     toolbar->addLayout(top);
     top->setSpacing(metrics::panel::toolbarGap);
-    updateMenuStatus();
-    const auto returnLabel = services.backButtonLabel.isEmpty() ? strings::get("reader.exit")
-                                                                : services.backButtonLabel;
+    const auto &returnLabel = controls.returnLabel;
     auto *back = new ReturnButton(returnLabel, topControls);
     back->setObjectName("readingMenuReturn");
     back->setAccessibleName(returnLabel);
@@ -1190,100 +1199,46 @@ void Reader::buildToolbar()
     toolbarComposition.exitAction = back;
     top->addWidget(back);
     const auto repaintTitle = [returnTitle] { returnTitle->update(); };
-    connect(back, &QPushButton::pressed, returnTitle, repaintTitle);
-    connect(back, &QPushButton::released, returnTitle, repaintTitle);
-    connect(back, &QPushButton::clicked, this, [this] { close(); });
+    QObject::connect(back, &QPushButton::pressed, returnTitle, repaintTitle);
+    QObject::connect(back, &QPushButton::released, returnTitle, repaintTitle);
     back->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     top->addStretch(1);
-    auto *lightButton = iconButton(topControls, top, "readingMenuLight",
-                                   strings::get("reader.brightness_and_warmth"), ControlIcon::Light,
-                                   [this] { toggleLight(); });
-    lightButton->setCheckable(true);
-    lightButton->setEnabled(services.lightAvailable());
-    toolbarButtons.light = lightButton;
-    lightPopup = new kobalt::LightPanel(*light, this);
-    applyEdgeLight();
-    lightPopup->darkModeChanged = [this](bool enabled) { applyDarkMode(enabled); };
-    lightPopup->changed = [lightButton, this] {
-        lightButton->setChecked(lightPopup->isVisible());
-        if (navigation && lightPopup->isVisible())
-            navigation->stackPanel(lightPopup);
-        syncNavigation();
-    };
-    lightPopup->placement = [this](int h) { return panelBounds(h); };
-    lightPopup->availableHeight = [this] {
-        return navigation ? navigation->contentBottom(size()) - navigation->toolbarHeight()
-                          : height() - 2 * int(metrics::panel::toolbarHeight);
-    };
-    auto *typeButton =
-            iconButton(topControls, top, "readingMenuTypography", strings::get("reader.typography"),
-                       ControlIcon::Typography, [this] { selectPanel(0); });
-    typeButton->setFixedWidth(metrics::control::typographyButtonWidth);
-    typeButton->setAccessibleName(strings::get("reader.typography"));
-    typeButton->setToolTip(strings::get("reader.typography"));
-    typeButton->setCheckable(true);
-    toolbarButtons.typography = typeButton;
-    toolbarButtons.layout =
-            iconButton(topControls, top, "readingMenuLayout", strings::get("reader.page_layout"),
-                       ControlIcon::Layout, [this] { selectPanel(1); });
-    toolbarButtons.layout->setCheckable(true);
-    toolbarButtons.graph =
-            iconButton(topControls, top, "readingMenuGraph", strings::get("reader.chapter_lengths"),
-                       ControlIcon::Graph, [this] { toggleGraph(); });
-    toolbarButtons.graph->setCheckable(true);
-    toolbarComposition.search =
-            iconButton(topControls, top, "readingMenuSearchOpen",
-                       strings::get("reader.search_book"), ControlIcon::Search,
-                       [this] { activateNavigation(kobalt::NavigationDestination::Search); });
-    toolbarComposition.sync =
-            iconButton(topControls, top, "readingMenuKosyncManual", strings::get("kosync.sync_now"),
-                       ControlIcon::Sync, [this] { requestManualKosync(); });
-    toolbarComposition.sync->hide();
+    controls.lightButton =
+            iconButton(topControls, top, "readingMenuLight",
+                       strings::get("reader.brightness_and_warmth"), ControlIcon::Light);
+    controls.typeButton = iconButton(topControls, top, "readingMenuTypography",
+                                     strings::get("reader.typography"), ControlIcon::Typography);
+    controls.layoutButton = iconButton(topControls, top, "readingMenuLayout",
+                                       strings::get("reader.page_layout"), ControlIcon::Layout);
+    controls.graphButton = iconButton(topControls, top, "readingMenuGraph",
+                                      strings::get("reader.chapter_lengths"), ControlIcon::Graph);
+    toolbarComposition.search = iconButton(topControls, top, "readingMenuSearchOpen",
+                                           strings::get("reader.search_book"), ControlIcon::Search);
+    toolbarComposition.sync = iconButton(topControls, top, "readingMenuKosyncManual",
+                                         strings::get("kosync.sync_now"), ControlIcon::Sync);
     toolbarComposition.bookmarks =
             iconButton(topControls, top, "readingMenuBookmarks", strings::get("reader.bookmarks"),
-                       ControlIcon::Bookmark, [this] { openBookmarks(); });
-    toolbarComposition.bookmarks->setEnabled(bookmarks->available());
+                       ControlIcon::Bookmark);
     toolbarComposition.annotate =
             iconButton(topControls, top, "readingMenuAnnotate", strings::get("annotations.title"),
-                       ControlIcon::Annotate, [this] {
-                           if (annotationMode)
-                               leaveAnnotations();
-                           else
-                               enterAnnotations();
-                       });
-    toolbarComposition.annotate->setCheckable(true);
-    toolbarComposition.annotate->setEnabled(highlights->writable());
-    toolbarComposition.formattingWarning = iconButton(
-            topControls, top, "formattingWarning", strings::get("reader.formatting_warning"),
-            ControlIcon::FileWarning, [this] { showFormattingWarning(); });
-    toolbarComposition.formattingWarning->setVisible(session->formattingWarning());
-    toolbarComposition.memoryLimitWarning = iconButton(
-            topControls, top, "memoryLimitWarning", strings::get("reader.memory_limit_warning"),
-            ControlIcon::Warning, [this] { showMemoryLimitWarning(); });
-    toolbarComposition.memoryLimitWarning->setVisible(
-            session->wholeBookMemoryLimited() && (!book || !book->memoryLimitWarningDismissed())
-            && renderingMode::effective(renderingMode::fromPreferences(preferences))
-                    != renderingMode::Mode::Fast);
-
+                       ControlIcon::Annotate);
+    toolbarComposition.formattingWarning =
+            iconButton(topControls, top, "formattingWarning",
+                       strings::get("reader.formatting_warning"), ControlIcon::FileWarning);
+    toolbarComposition.memoryLimitWarning =
+            iconButton(topControls, top, "memoryLimitWarning",
+                       strings::get("reader.memory_limit_warning"), ControlIcon::Warning);
     toolbarComposition.settings =
             iconButton(topControls, top, "readingMenuSettings",
-                       strings::get("reader.reader_settings"), ControlIcon::Settings, [this] {
-                           // A panel's close cell sits where this button is. A
-                           // second tap that lands after the panel closed must
-                           // not open Settings.
-                           if (closeGuarded && !closeGuardElapsed())
-                               return;
-                           // The button stays enabled while a panel's changes apply, so the
-                           // visible top bar does not repaint twice. Ignore taps then.
-                           if (appearanceEdit.applying())
-                               return;
-                           if (settingsVisible())
-                               applySettings();
-                           else
-                               openSettings();
-                       });
+                       strings::get("reader.reader_settings"), ControlIcon::Settings);
+    controls.lightButton->setCheckable(true);
+    controls.typeButton->setCheckable(true);
+    controls.layoutButton->setCheckable(true);
+    controls.graphButton->setCheckable(true);
+    toolbarComposition.annotate->setCheckable(true);
     toolbarComposition.settings->setCheckable(true);
-    toolbarButtons.settings = toolbarComposition.settings;
+    controls.typeButton->setFixedWidth(metrics::control::typographyButtonWidth);
+    toolbarComposition.sync->hide();
     toolbarComposition.clock = menuClock;
     toolbarComposition.session = menuSession;
     toolbarComposition.battery = menuBattery;
@@ -1298,7 +1253,7 @@ void Reader::buildToolbar()
             && button->objectName() != "memoryLimitWarning"
             && button->objectName() != "readingMenuSearchOpen"
             && button->objectName() != "readingMenuKosyncManual")
-            topActions.append(button);
+            controls.topActions.append(button);
         if (auto *action = dynamic_cast<kobalt::ui::Button *>(button))
             action->setPaintMode(kobalt::ui::ButtonPaintMode::ToolbarSquare);
         button->setFixedSize(metrics::control::toolbarButtonSize,
@@ -1306,6 +1261,220 @@ void Reader::buildToolbar()
         // Toolbar squares paint their icons; their label size never shows.
         ui::setLook(button, ui::Look().bare());
     }
+}
+
+// A hidden widget belongs to the host until a book needs it. Once bound, its
+// callbacks and any book content die with the reader.
+template <class T, class... Args>
+static T *takeControl(T *&prepared, QWidget *reader, Args &&...args)
+{
+    if (!prepared)
+        return new T(reader, std::forward<Args>(args)...);
+    auto *widget = std::exchange(prepared, nullptr);
+    widget->setParent(reader);
+    widget->hide();
+    return widget;
+}
+
+static std::unique_ptr<AppearancePanel> makeAppearance(AppearanceSheet *menu,
+                                                       const AppearanceLayout &layout,
+                                                       const AppearancePanelInputs &inputs)
+{
+    auto panel = std::make_unique<AppearancePanel>(layout, inputs);
+    panel->presets = new TextPresetSection(menu);
+    menu->setTopSection(panel->presets);
+    return panel;
+}
+
+static void prepareBookmarkWords(PreparedControls &c, BookmarkList *marks)
+{
+    if (!c.includeWords)
+        return;
+    c.words = new WordList(marks, WordList::Scope::Book);
+    marks->setWordsView(c.words);
+    c.allWords = new WordList(marks, WordList::Scope::Library);
+    marks->addCoveringPanel(c.allWords);
+    c.wordPage = new WordPage(marks);
+    marks->addCoveringPanel(c.wordPage);
+}
+
+bool prepareControlsUpfront()
+{
+    // Keep the mode fixed while a host owns prepared widgets or a book is open.
+    static const bool upfront = qgetenv("KOBALT_READER_PANELS") != "idle"
+#ifdef KOBALT_CONFIG_DIR
+            && !QFile::exists(QStringLiteral(KOBALT_CONFIG_DIR "/idle-reader-panels"))
+#endif
+            ;
+    return upfront;
+}
+
+void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderHostServices &host,
+                     bool automaticRotation, const QJsonObject *themePreferences)
+{
+    const auto returnLabel =
+            host.backButtonLabel.isEmpty() ? strings::get("reader.exit") : host.backButtonLabel;
+    const AppearancePanelInputs appearance{ host.phoneLayout, host.pageButtons(),
+                                            host.reverseLandscapeButtons(), automaticRotation,
+                                            host.systemRotation };
+    const auto animations = host.animationSupport();
+    const bool refresh = bool(host.screenRefreshSupported);
+    if (controls) {
+        const auto &old = controls->appearanceInputs;
+        if (controls->density != ui::density() || controls->scale != ui::textScale()
+            || controls->iconScale != ui::detail::iconScale || controls->font != ui::interfaceFont()
+            || controls->includeWords != annotationDatabaseEnabled()
+            || controls->returnLabel != returnLabel || controls->animations != animations
+            || controls->refreshSupported != refresh || old.phone != appearance.phone
+            || old.sideButtons != appearance.sideButtons
+            || old.systemRotation != appearance.systemRotation
+            || old.reverseLandscapeButtons != appearance.reverseLandscapeButtons
+            || old.automaticRotationAvailable != automaticRotation)
+            *controls = PreparedControls{};
+    }
+    if (!controls)
+        controls = std::make_shared<PreparedControls>();
+    if (!controls->holder) {
+        controls->holder = std::make_unique<QWidget>();
+        controls->returnLabel = returnLabel;
+        controls->appearanceInputs = appearance;
+        controls->animations = animations;
+        controls->refreshSupported = refresh;
+        controls->holder->setObjectName("preparedReaderControls");
+        controls->holder->setAttribute(Qt::WA_DontShowOnScreen);
+        platform::markReaderRoot(controls->holder.get());
+        ui::styleRoot(controls->holder.get());
+    }
+    auto &c = *controls;
+    if (c.toolbar.panel && c.menu && c.scrubber && c.dictionary && c.link && c.search && c.image
+        && c.stats && c.choices && c.marks && c.selection && c.settings)
+        return;
+    DiagnosticOperation timing("reader-controls-prepare");
+    auto *parent = c.holder.get();
+    parent->setFont(ui::interfaceFont());
+    if (!c.toolbar.panel)
+        prepareToolbar(c);
+    if (!c.scrubber)
+        c.scrubber = new ui::PageScrubber(parent);
+    if (!c.menu) {
+        c.menu = new AppearanceSheet(parent);
+        c.headerFooter = new HeaderFooterView(parent);
+        if (prepareControlsUpfront()) {
+            auto layout = c.menu->controls();
+            layout.headerFooter = c.headerFooter->body();
+            layout.headerFooterRows = c.headerFooter->rows();
+            c.appearance = makeAppearance(c.menu, layout, appearance);
+        }
+    }
+    if (!prepareControlsUpfront())
+        return;
+    if (!c.dictionary)
+        c.dictionary = new DictionaryPanel(parent, host.keyboard);
+    if (!c.link)
+        c.link = new LinkPanel(parent);
+    if (!c.search)
+        c.search = new SearchPanel(parent, host.keyboard);
+    if (!c.image)
+        c.image = new ImageViewer(parent);
+    if (!c.stats)
+        c.stats = new ChapterGraph(parent, host.phoneLayout);
+    if (!c.choices)
+        c.choices = new ChoiceScreen(parent);
+    if (!c.marks) {
+        c.marks = new BookmarkList(parent, host.keyboard);
+        prepareBookmarkWords(c, c.marks);
+    }
+    if (!c.selection)
+        c.selection = new ui::ModalOverlay(parent);
+    if (!c.settings) {
+        SettingsPanelInputs inputs;
+        inputs.downloadableDictionaries = host.downloadableDictionaries;
+        inputs.animationSupport = animations;
+        inputs.screenRefreshSupported = refresh;
+        c.settings = new SettingsPanel(parent, inputs);
+        c.settings->ensurePage(SettingsPage::Display);
+        c.settings->ensurePage(SettingsPage::Zen);
+    }
+    for (auto *child : parent->findChildren<QWidget *>())
+        child->ensurePolished();
+    if (themePreferences)
+        c.theme(host, *themePreferences);
+}
+
+void Reader::buildToolbar()
+{
+    auto &prepared = *services.preparedControls;
+    toolbarComposition = std::exchange(prepared.toolbar, ToolbarComposition{});
+    topControls = toolbarComposition.panel;
+    topControls->setParent(this);
+    menuClock = toolbarComposition.clock;
+    menuSession = static_cast<MenuSessionLabel *>(toolbarComposition.session);
+    menuBattery = toolbarComposition.battery;
+    menuBluetooth = toolbarComposition.bluetooth;
+    menuWifi = toolbarComposition.wifi;
+    topActions = std::move(prepared.topActions);
+    auto *back = static_cast<QPushButton *>(toolbarComposition.exitAction);
+    auto *lightButton = prepared.lightButton;
+    toolbarButtons = { lightButton, prepared.typeButton, prepared.layoutButton,
+                       toolbarComposition.settings, prepared.graphButton };
+    updateMenuStatus();
+    connect(back, &QPushButton::clicked, this, [this] { close(); });
+    connect(lightButton, &QPushButton::clicked, this, [this] { toggleLight(); });
+    lightButton->setEnabled(services.lightAvailable());
+    lightPopup = new kobalt::LightPanel(*light, this);
+    applyEdgeLight();
+    lightPopup->darkModeChanged = [this](bool enabled) { applyDarkMode(enabled); };
+    lightPopup->changed = [lightButton, this] {
+        lightButton->setChecked(lightPopup->isVisible());
+        if (navigation && lightPopup->isVisible())
+            navigation->stackPanel(lightPopup);
+        syncNavigation();
+    };
+    lightPopup->placement = [this](int h) { return panelBounds(h); };
+    lightPopup->availableHeight = [this] {
+        return navigation ? navigation->contentBottom(size()) - navigation->toolbarHeight()
+                          : height() - 2 * int(metrics::panel::toolbarHeight);
+    };
+    connect(prepared.typeButton, &QPushButton::clicked, this, [this] { selectPanel(0); });
+    connect(prepared.layoutButton, &QPushButton::clicked, this, [this] { selectPanel(1); });
+    connect(prepared.graphButton, &QPushButton::clicked, this, [this] { toggleGraph(); });
+    connect(toolbarComposition.search, &QPushButton::clicked, this,
+            [this] { activateNavigation(kobalt::NavigationDestination::Search); });
+    connect(toolbarComposition.sync, &QPushButton::clicked, this,
+            [this] { requestManualKosync(); });
+    connect(toolbarComposition.bookmarks, &QPushButton::clicked, this, [this] { openBookmarks(); });
+    connect(toolbarComposition.annotate, &QPushButton::clicked, this, [this] {
+        if (annotationMode)
+            leaveAnnotations();
+        else
+            enterAnnotations();
+    });
+    connect(toolbarComposition.formattingWarning, &QPushButton::clicked, this,
+            [this] { showFormattingWarning(); });
+    connect(toolbarComposition.memoryLimitWarning, &QPushButton::clicked, this,
+            [this] { showMemoryLimitWarning(); });
+    connect(toolbarComposition.settings, &QPushButton::clicked, this, [this] {
+        // A panel's close cell sits where this button is. A
+        // second tap that lands after the panel closed must
+        // not open Settings.
+        if (closeGuarded && !closeGuardElapsed())
+            return;
+        // The button stays enabled while a panel's changes apply, so the
+        // visible top bar does not repaint twice. Ignore taps then.
+        if (appearanceEdit.applying())
+            return;
+        if (settingsVisible())
+            applySettings();
+        else
+            openSettings();
+    });
+    toolbarComposition.bookmarks->setEnabled(bookmarks->available());
+    toolbarComposition.annotate->setEnabled(highlights->writable());
+    toolbarComposition.formattingWarning->setVisible(session->formattingWarning());
+    toolbarComposition.memoryLimitWarning->setVisible(
+            session->wholeBookMemoryLimited() && (!book || !book->memoryLimitWarningDismissed())
+            && renderingMode::effective(renderingMode::fromPreferences(preferences))
+                    != renderingMode::Mode::Fast);
 }
 
 void Reader::buildBottomControls()
@@ -1316,7 +1485,7 @@ void Reader::buildBottomControls()
     bottom->setContentsMargins(metrics::panel::footerMargins);
     bottom->setSpacing(metrics::panel::footerGap);
     bottom->addWidget(linkReturn, 0, Qt::AlignLeft);
-    pageScrubber = new kobalt::ui::PageScrubber(this);
+    pageScrubber = takeControl(services.preparedControls->scrubber, this);
     pageScrubber->setPreviewDismissible(false);
     bookSlider = pageScrubber->slider();
     pageScrubber->linksRequested = [this] { showRevealedLinks(); };
@@ -1428,10 +1597,10 @@ void Reader::buildBottomControls()
 
 kobalt::reader::AppearanceLayout Reader::buildMenu()
 {
-    menu = new AppearanceSheet(this);
+    menu = takeControl(services.preparedControls->menu, this);
     panels = menu->pages;
     previewLabel = menu->message;
-    headerFooterView = new kobalt::reader::HeaderFooterView(this);
+    headerFooterView = takeControl(services.preparedControls->headerFooter, this);
     auto layout = menu->controls();
     layout.headerFooter = headerFooterView->body();
     layout.headerFooterRows = headerFooterView->rows();
@@ -1440,7 +1609,7 @@ kobalt::reader::AppearanceLayout Reader::buildMenu()
 
 QWidget *Reader::buildChapterGraph()
 {
-    chapterGraph.adopt(new kobalt::ChapterGraph(this, services.phoneLayout));
+    chapterGraph.adopt(takeControl(services.preparedControls->stats, this, services.phoneLayout));
     chapterGraph->changed = [this] { saveSoon(); };
     chapterGraph->wordScopeRequested = [this] { openStatsWordScope(); };
     chapterGraph->denseChanged = [this](bool dense) { setDenseGraph(dense); };
@@ -1455,7 +1624,7 @@ QWidget *Reader::buildChapterGraph()
 
 QWidget *Reader::buildChoices()
 {
-    choices.adopt(new ChoiceScreen(this));
+    choices.adopt(takeControl(services.preparedControls->choices, this));
     choices->setFontAppearance(choicesFontAppearance);
     choices->changed = [this] {
         if (choosingTypography && choices.shown())
@@ -1506,7 +1675,13 @@ void Reader::buildPinnedBookmarks()
 
 QWidget *Reader::buildBookmarkList()
 {
-    bookmarkList.adopt(new kobalt::BookmarkList(this, services.keyboard));
+    auto &marks = services.preparedControls->marks;
+    if (marks)
+        marks->parentWidget()->removeEventFilter(marks);
+    bookmarkList.adopt(takeControl(marks, this, services.keyboard));
+    installEventFilter(bookmarkList.built());
+    if (!prepareControlsUpfront())
+        prepareBookmarkWords(*services.preparedControls, bookmarkList.built());
     bookmarkList->setCustomPins(session->customPins());
     bookmarkList->setCustomPinDirectory(book->paths().customPins());
     bookmarkList->pinRequested = [this](const QString &position, const QString &name,
@@ -1591,13 +1766,10 @@ QWidget *Reader::buildBookmarkList()
 void Reader::buildAppearance(const kobalt::reader::AppearanceLayout &layout)
 {
     auto *typeRows = layout.typeRows, *pageRows = layout.pageRows;
-    kobalt::reader::AppearancePanelInputs appearanceInputs;
-    appearanceInputs.phone = services.phoneLayout;
-    appearanceInputs.sideButtons = services.pageButtons();
-    appearanceInputs.reverseLandscapeButtons = services.reverseLandscapeButtons();
-    appearanceInputs.automaticRotationAvailable = orientation->automaticAvailable();
-    appearanceInputs.systemRotation = services.systemRotation;
-    kobalt::reader::AppearancePanel appearance(layout, appearanceInputs);
+    auto controls = std::move(services.preparedControls->appearance);
+    if (!controls)
+        controls = makeAppearance(menu, layout, services.preparedControls->appearanceInputs);
+    const auto &appearance = *controls;
     fontButton = appearance.fontButton;
     sizeSlider = appearance.sizeSlider;
     opticalSizeSlider = appearance.opticalSizeSlider;
@@ -1611,6 +1783,7 @@ void Reader::buildAppearance(const kobalt::reader::AppearanceLayout &layout)
     spacingSlider = appearance.spacingSlider;
     marginSlider = appearance.marginSlider;
     verticalMarginSlider = appearance.verticalMarginSlider;
+    textPresetSection = appearance.presets;
     buildTextPresets();
     appearancePreview = new kobalt::reader::AppearancePreview(this);
     appearancePreview->followPanel(menu, [this] { syncAppearancePreview(); });
@@ -2030,29 +2203,16 @@ void Reader::buildPiece(const char *operation, const std::function<QWidget *()> 
     const bool builtInDarkTheme = themeReady && dark.toBool();
     if (!builtInDarkTheme)
         setProperty("reader_dark", QVariant());
-    // A panel can make widgets outside itself, such as the pointer of a
-    // reading card, so the new widgets are what the window did not have.
-    QSet<QWidget *> before;
-    for (auto *widget : findChildren<QWidget *>())
-        before.insert(widget);
+    // The reading card's pointer is a sibling. Only new direct children
+    // and their descendants need the reader's palette.
+    const auto previous = findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly);
     auto *piece = build();
     if (!builtInDarkTheme)
         setProperty("reader_dark", dark);
-    // A child made after the window was shown would show with it the next
-    // time the window shows. The panel shows when it opens.
     piece->hide();
-    QVector<QWidget *> widgets;
-    for (auto *widget : findChildren<QWidget *>())
-        if (!before.contains(widget)) {
-            widget->ensurePolished();
-            widgets.append(widget);
-        }
-    for (auto *widget : widgets) {
-        if (themeReady)
-            themeWidget(widget, themePalette);
-        else
-            textRefresh(widget);
-    }
+    for (auto *root : findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
+        if (!previous.contains(root))
+            prepareNewWidgets(root);
     stackPiece(piece);
     placePieces(piece);
 }
@@ -2207,7 +2367,7 @@ void Reader::buildSettings(QWidget *parent)
     settingsInputs.radioSimulation = services.development.simulatedRadios
             && services.development.simulateRadios && services.development.slowRadioChanges
             && services.development.setSlowRadioChanges;
-    auto *settings = new kobalt::reader::SettingsPanel(parent, settingsInputs);
+    auto *settings = takeControl(services.preparedControls->settings, parent, settingsInputs);
     general = settings;
     connectKosyncSchedule(*settings);
     settingsPages = settings->settingsPages;
@@ -2271,11 +2431,10 @@ void Reader::buildSettings(QWidget *parent)
             }
         });
     };
-    settings->pageBuilt = [this](SettingsPage section, QWidget *content) {
+    settings->bindReader(settingsInputs, [this](SettingsPage section) {
         connectSettingsPage(section);
         showSettingsPage(section);
-        prepareNewWidgets(content);
-    };
+    });
 }
 
 void Reader::connectSettingsPage(SettingsPage section)

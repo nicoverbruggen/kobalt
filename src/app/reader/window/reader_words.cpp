@@ -10,21 +10,20 @@ void Reader::buildWords()
 {
     if (!savedWords)
         return;
-    wordList = new kobalt::WordList(bookmarkList.built(), kobalt::WordList::Scope::Book);
+    auto &prepared = *services.preparedControls;
+    wordList = std::exchange(prepared.words, nullptr);
     wordList->setSortOrder(preferences.value("marks_sort").toString("position"));
     wordList->selected = [this](const kobalt::SavedWord &word) { openWord(word); };
     wordList->removeRequested = [this](const kobalt::SavedWord &word) {
         savedWords->removeKey(word.book, word.storedKey);
     };
-    bookmarkList->setWordsView(wordList);
     bookmarkList->wordsRequested = [this] {
         if (features::enabled(preferences, features::Words))
             showWords();
     };
     bookmarkList->allWordsRequested = [this] { showAllWords(); };
     // Both cover the Bookmarks list and share its place between the reader's bars.
-    allWords = new kobalt::WordList(bookmarkList.built(), kobalt::WordList::Scope::Library);
-    bookmarkList->addCoveringPanel(allWords);
+    allWords = std::exchange(prepared.allWords, nullptr);
     allWords->back = [this] { allWords->hide(); };
     allWords->selected = [this](const kobalt::SavedWord &word) { openWord(word); };
     allWords->removeRequested = [this](const kobalt::SavedWord &word) {
@@ -42,8 +41,7 @@ void Reader::buildWords()
     allWords->layoutRequested = changeWordsLayout;
     if (!largeWords)
         changeWordsLayout(false);
-    wordPage = new kobalt::WordPage(bookmarkList.built());
-    bookmarkList->addCoveringPanel(wordPage);
+    wordPage = std::exchange(prepared.wordPage, nullptr);
     wordPage->back = [this] { wordPage->hide(); };
     wordPage->removeRequested = [this](const kobalt::SavedWord &word) {
         savedWords->removeKey(word.book, word.storedKey);

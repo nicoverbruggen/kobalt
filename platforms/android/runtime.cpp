@@ -96,6 +96,11 @@ bool readingGeometryReady()
             "readerGeometryReady");
 }
 
+bool launchingBook()
+{
+    return QNativeInterface::QAndroidApplication::context().callMethod<jboolean>("launchingBook");
+}
+
 bool libraryGeometryReady()
 {
     return QNativeInterface::QAndroidApplication::context().callMethod<jboolean>(
@@ -186,9 +191,8 @@ void hideKeyboard()
 }
 } // namespace kobalt::android
 
-extern "C" JNIEXPORT void JNICALL
-Java_org_kobalt_android_KobaltActivity_openBook(JNIEnv *, jobject activity, jstring value, jlong request,
-                                               jlong generation)
+extern "C" JNIEXPORT void JNICALL Java_org_kobalt_android_KobaltActivity_openBook(
+        JNIEnv *, jobject activity, jstring value, jlong request, jlong generation)
 {
     if (!value)
         return;
@@ -226,8 +230,10 @@ Java_org_kobalt_android_KobaltActivity_turnPage(JNIEnv *, jobject, jint directio
     return true;
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_org_kobalt_android_KobaltActivity_folderChosen(JNIEnv *, jobject, jstring uri, jstring label)
+extern "C" JNIEXPORT void JNICALL Java_org_kobalt_android_KobaltActivity_folderChosen(JNIEnv *,
+                                                                                      jobject,
+                                                                                      jstring uri,
+                                                                                      jstring label)
 {
     if (!uri)
         return;

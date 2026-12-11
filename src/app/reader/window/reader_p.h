@@ -57,6 +57,8 @@
 #include "library/cover_thumbnails.h"
 #include "storage/activity_records.h"
 #include "storage/saved_words.h"
+#include "storage/annotation_database.h"
+#include "ui/style/fonts.h"
 #include "appearance_edit_session.h"
 #include "ui/controls/text.h"
 #include "app/reader/views/navigation.h"
@@ -115,14 +117,8 @@ private:
     bool countingPages = false;
 };
 
-// A panel over the page that stays hidden until the reader asks for it. It is
-// built on first use, or by Reader::preparePanels() once the book has
-// settled, so the reader's first show neither builds nor polishes it.
-//
-// `->` and get() build the panel first. The other calls never build it and
-// treat a panel that is not built yet as hidden. A question about the panel,
-// such as one in a frame's refresh hints, must use them: building there would
-// put the panel back on the opening path.
+// During overlay construction a panel attaches before its book callbacks are wired.
+// Visibility and identity checks can also run while the overlay is being rebuilt.
 template <class T>
 class OverlayPiece
 {
@@ -166,6 +162,43 @@ public:
 private:
     std::function<void()> build;
     T *widget = nullptr;
+};
+
+// Only the reader and its hosts hold this object. The holder is never shown.
+struct PreparedControls
+{
+    std::unique_ptr<QWidget> holder;
+    QPalette themeColors;
+    void theme(const ReaderHostServices &host, const QJsonObject &preferences);
+    bool matchesTheme(const QWidget *reader, const QPalette &colors) const;
+    DictionaryPanel *dictionary = nullptr;
+    LinkPanel *link = nullptr;
+    SearchPanel *search = nullptr;
+    ImageViewer *image = nullptr;
+    ChapterGraph *stats = nullptr;
+    ChoiceScreen *choices = nullptr;
+    BookmarkList *marks = nullptr;
+    ui::ModalOverlay *selection = nullptr;
+    SettingsPanel *settings = nullptr;
+    AppearanceSheet *menu = nullptr;
+    HeaderFooterView *headerFooter = nullptr;
+    std::unique_ptr<AppearancePanel> appearance;
+    WordList *words = nullptr, *allWords = nullptr;
+    WordPage *wordPage = nullptr;
+    ui::PageScrubber *scrubber = nullptr;
+    ToolbarComposition toolbar;
+    QVector<QWidget *> topActions;
+    QPushButton *lightButton = nullptr, *typeButton = nullptr, *layoutButton = nullptr,
+                *graphButton = nullptr;
+    int density = ui::density();
+    qreal scale = ui::textScale();
+    qreal iconScale = ui::detail::iconScale;
+    QFont font = ui::interfaceFont();
+    bool includeWords = annotationDatabaseEnabled();
+    QString returnLabel;
+    AppearancePanelInputs appearanceInputs;
+    PageAnimationSupport animations = PageAnimationSupport::Unavailable;
+    bool refreshSupported = false;
 };
 
 class Reader : public kobalt::ReaderWindow
@@ -318,8 +351,6 @@ private:
     void buildPinnedBookmarks();
     void buildWords();
     void saveLookedUpWord(bool save);
-    // Builds the next panel that is not built yet. False when all are.
-    bool prepareNextPiece();
     // How many of the panels above are built.
     int builtPieces() const;
     OverlayPiece<kobalt::DictionaryPanel> dictionaryPanel{ [this] {
@@ -549,22 +580,23 @@ private:
     void buildBottomControls();
     kobalt::reader::AppearanceLayout buildMenu();
     void buildAppearance(const kobalt::reader::AppearanceLayout &layout);
-    // The Text and Layout controls, the text presets bar and the Header and
-    // footer rows are built when a Text or Layout page first opens, or by
-    // preparePanels. Until then their controls are null or empty.
+    // Bind the prepared Text and Layout controls to the current book.
     void ensureAppearance();
     kobalt::reader::AppearanceLayout appearanceLayout;
     bool appearanceBuilt = false;
-    // Settings is built when it first opens. Most readings never open it,
-    // and building it takes a large part of the window build on a Kobo.
-    // Until then general, kosyncPage and the Settings controls are null.
-    // Builds Settings into `parent`; ensureSettings moves it into the window.
+    // Attach the prepared Settings panel and connect its reader actions.
     void buildSettings(QWidget *parent);
     bool wifiConnected = false;
     UpdateChannel savedUpdateChannel() const;
     void checkForAutomaticUpdate();
     void showUpdateOffer(const QString &version, std::function<void()> install);
     void connectSettingsPage(SettingsPage section);
+    void preparePanels();
+    bool prepareNextPiece();
+    QElapsedTimer inputQuiet;
+    bool panelsWaiting = false;
+    bool panelsPrepared = false;
+    bool builtPanelNow = false;
     void prepareNewWidgets(QWidget *root);
     void showZenSettings();
     void showSettingsPage(SettingsPage section);
@@ -581,22 +613,10 @@ private:
     // What applyTheme gives each widget: the reader palette, its text and
     // button icons. Also for widgets built after the theme.
     void themeWidget(QWidget *widget, const QPalette &colors);
+    bool reusePreparedTheme = false;
     // The palette applyTheme gave the widgets. The window's own palette is
     // already themed, so it is not a base for another one.
     QPalette themePalette;
-    // Builds the hidden panels once the book's background work has settled
-    // and nobody has touched the screen for a moment, so that their first
-    // opening does not wait for them and the build meets neither the
-    // whole-book layout nor a tap. Opening a panel first builds it then.
-    void preparePanels();
-    // Since the last press or key, or since the first page painted.
-    QElapsedTimer inputQuiet;
-    bool panelsWaiting = false;
-    // preparePanels has built every panel. The overlay rebuild clears it.
-    bool panelsPrepared = false;
-    // preparePanels built one panel in this call; the next waits its turn.
-    bool builtPanelNow = false;
-
     bool settingsVisible() const;
 
     // The KOSync client and coordinator. Its page in Settings is wired by

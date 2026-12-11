@@ -1140,6 +1140,8 @@ void Window::applyLibraryTheme()
     start->applyLibraryTheme(controller.preferences(), controller.fontSources(),
                              hostColorSchemes
                                      && refreshPreviewPicker->currentData().toInt() != Carta1300);
+    if (!closing && controller.idle())
+        controller.prepareReaderControls(pixels());
 }
 
 void Window::fitPowerFrame()

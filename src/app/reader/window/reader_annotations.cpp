@@ -199,7 +199,16 @@ void Reader::syncPopoverExclusions()
 
 QWidget *Reader::buildAnnotationPopover()
 {
-    annotationPopover.adopt(new ui::ModalOverlay(this));
+    auto *popover = std::exchange(services.preparedControls->selection, nullptr);
+    if (popover) {
+        popover->parentWidget()->removeEventFilter(popover);
+        popover->setParent(this);
+        installEventFilter(popover);
+        popover->setGeometry(rect());
+    } else {
+        popover = new ui::ModalOverlay(this);
+    }
+    annotationPopover.adopt(popover);
     annotationPopover->setObjectName("annotationPopover");
     annotationPopover->dismissed = [this] {
         // Quick annotation mode keeps no draft without its menu.

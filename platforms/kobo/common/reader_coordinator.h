@@ -92,6 +92,7 @@ public:
     // Tapping it then takes the fast reopening path. Any opening, USB or
     // other transition cancels a preload that is still running.
     void preloadLastBook();
+    void prepareReaderControls();
     // Standalone Mode: shows Kobalt's own Library over Nickel. Books opened
     // there never use Nickel's opening, progress or reading sessions.
     void openLibrary();
@@ -188,6 +189,7 @@ private:
     bool profilePrepared = false;
     // The interface fonts are registered; the Home sleep screen reuses them.
     bool interfaceFontsLoaded = false;
+    std::shared_ptr<kobalt::reader::PreparedControls> preparedControls;
     // Shown by the next reader: a saved-data reset, or a benchmark result that
     // no reader was open to show.
     kobalt::ReaderNotice pendingNotice;

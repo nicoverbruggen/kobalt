@@ -201,6 +201,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     connect(&controller, &standalone::ReaderController::closed, this, [this] {
         recordProgress();
         start->applyLibraryTheme(controller.preferences(), controller.fontSources());
+        if (!closing)
+            controller.prepareReaderControls(readerPixels());
         if (!failed)
             start->showLibrary();
         stack->setCurrentWidget(start);
@@ -225,6 +227,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         }
     });
     QTimer::singleShot(0, this, [this] {
+        controller.prepareReaderControls(readerPixels());
         if (!QFileInfo(libraryRoot).isDir()) {
             start->showLibraryError(tr("Library folder %1 does not exist.").arg(libraryRoot));
             return;

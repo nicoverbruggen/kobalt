@@ -440,6 +440,12 @@ void StartScreen::showOpeningView(std::unique_ptr<ReaderOpeningView> view, QWidg
     fitOpening();
 }
 
+void StartScreen::afterOpeningPaint(std::function<void()> callback)
+{
+    if (opening)
+        opening->afterFirstPaint(std::move(callback));
+}
+
 void StartScreen::releaseOpening()
 {
     if (!openingSurface)

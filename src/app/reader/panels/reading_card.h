@@ -40,6 +40,7 @@ protected:
     bool expanded = true;
     virtual void relayoutCard() = 0;
 
+    void changeEvent(QEvent *event) override;
     void showEvent(QShowEvent *event) override;
     void hideEvent(QHideEvent *event) override;
 

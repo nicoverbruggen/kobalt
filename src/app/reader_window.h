@@ -11,6 +11,16 @@ class ReaderOrientation;
 class ReadingBook;
 struct ReaderHostServices;
 struct ReaderNotice;
+
+namespace reader {
+struct PreparedControls;
+bool prepareControlsUpfront();
+// Builds hidden reader widgets on the GUI thread. Unclaimed panels can serve
+// the next book. Hosts supply their theme. A window that needs to build its
+// own controls themes them on first show.
+void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderHostServices &host,
+                     bool automaticRotation, const QJsonObject *themePreferences = nullptr);
+} // namespace reader
 enum class OpeningSaveState { Inactive, Sleeping, Awake, Required, LowBatteryShutdown };
 
 // The firmware controller owns opening, authorization and publication lifetime.
@@ -139,8 +149,7 @@ public:
     // memory, so a check can read it without waiting for a file.
     virtual QJsonObject inspect() { return {}; }
 
-    // Builds now the panels that the reader otherwise builds when it is idle
-    // or when they first open. For tests that drive such a panel directly.
+    // Attach the prepared reader panels and bind their book callbacks.
     virtual void preparePanelsNow() { }
 
     // When the opening began and the host's stages before and around the

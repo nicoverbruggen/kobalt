@@ -13,6 +13,7 @@
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
 #include <QApplication>
+#include <QScreen>
 #include <QFile>
 #include <QFileInfo>
 #include <QSqlDatabase>
@@ -121,6 +122,8 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
                 return keyboard(canvas, editor);
             });
     start->applyLibraryTheme(controller.preferences(), controller.fontSources());
+    if (controller.idle())
+        controller.prepareReaderControls(QGuiApplication::primaryScreen()->size());
     stack->addWidget(start);
 
     connect(start, &standalone::StartScreen::bookRequested, this,
@@ -306,8 +309,10 @@ void LibrarySession::closed()
     }
     if (!std::exchange(returnedEarly, false)) {
         returnToLibrary();
+        controller.prepareReaderControls(stack->size());
         return;
     }
+    controller.prepareReaderControls(stack->size());
     // The book's widgets went with the drain.
     keepWindowActive();
 }

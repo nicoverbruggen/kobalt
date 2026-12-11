@@ -36,6 +36,7 @@
 #include "app/reader/panels/bookmark_list.h"
 #include "app/reader/views/appearance_preview.h"
 #include "app/reader/settings/settings_panel.h"
+#include "support/strings.h"
 #include "app/reader/views/kosync_notice.h"
 #include "app/reader/views/sync_choice.h"
 #include "app/reader/views/image_viewer.h"
@@ -2118,8 +2119,6 @@ private slots:
         QTRY_VERIFY(!host.session()->busy());
         QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
         auto *tab = host.window()->findChild<QPushButton *>(tabName);
-        // The panels this test checks directly are built on first use.
-        host.window()->preparePanelsNow();
         auto *panel = host.window()->findChild<QWidget *>(panelName);
         QVERIFY(tab);
         QVERIFY(panel);
@@ -2204,8 +2203,6 @@ private slots:
         auto *toolbar = host.window()->findChild<QWidget *>("readingMenuControlsTop");
         QVERIFY(page);
         QVERIFY(toolbar);
-        // The panels this test checks directly are built on first use.
-        host.window()->preparePanelsNow();
         if (start == "navigationStats") {
             auto *position = host.window()->findChild<QLabel *>("graphChapterPosition");
             QVERIFY(position);
@@ -2249,8 +2246,6 @@ private slots:
         auto *startPanel = host.window()->findChild<QWidget *>(panels[startIndex]);
         QVERIFY(startPanel);
         QTRY_VERIFY(startPanel->isVisible());
-        // The panels this test checks directly are built on first use.
-        host.window()->preparePanelsNow();
         for (int index = 0; index < tabs.size(); ++index) {
             if (tabs[index] == "navigationLight")
                 continue;
@@ -2380,8 +2375,6 @@ private slots:
         QTRY_VERIFY(!host.session()->busy());
         auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
         auto *toolbar = host.window()->findChild<QWidget *>("readingMenuControlsTop");
-        // The panels this test checks directly are built on first use.
-        host.window()->preparePanelsNow();
         auto *stats = host.window()->findChild<QWidget *>("chapterGraph");
         auto *seek = dynamic_cast<ui::PageScrubber *>(
                 host.window()->findChild<QWidget *>("pageScrubber"));
@@ -2715,8 +2708,6 @@ private slots:
             const auto expected = inspect()["preview_settings"].toObject();
             QVERIFY(!expected.isEmpty());
             QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("navigationStats")));
-            // The panels this test checks directly are built on first use.
-            host.window()->preparePanelsNow();
             auto *graph = host.window()->findChild<QWidget *>("chapterGraph");
             QVERIFY(graph);
             QTRY_VERIFY_WITH_TIMEOUT(graph->isVisible() && !host.session()->busy()
@@ -2835,8 +2826,6 @@ private slots:
         }
         QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("readingMenuSettings")));
         QTRY_VERIFY(host.window()->findChild<QWidget *>("settingsPanel")->isVisible());
-        // The panels this test checks directly are built on first use.
-        host.window()->preparePanelsNow();
         for (const auto *name : { "readingMenuPanel", "choices", "lightPanel", "chapterGraph",
                                   "bookmarkList", "search", "readingMenuControlsBottom" }) {
             auto *panel = host.window()->findChild<QWidget *>(name);
@@ -3891,8 +3880,6 @@ private slots:
             event.setTimestamp(timestamp);
             QApplication::sendEvent(page, &event);
         };
-        // The panels this test checks directly are built on first use.
-        host.window()->preparePanelsNow();
         auto *dictionary = host.window()->findChild<QWidget *>("dictionary");
         QVERIFY(dictionary);
         bool started = false;
@@ -7045,8 +7032,6 @@ private slots:
         host.window()->show();
         QTRY_VERIFY(host.window()->readyForPresentation());
         auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
-        // The panels this test checks directly are built on first use.
-        host.window()->preparePanelsNow();
         auto *viewer =
                 static_cast<ImageViewer *>(host.window()->findChild<QWidget *>("imageViewer"));
         QVERIFY(page && viewer);
@@ -10258,8 +10243,6 @@ private slots:
         QVERIFY(!field.charging);
         QCOMPARE(page->headerImage(), unplugged);
         if (!zen) {
-            // The panels this test checks directly are built on first use.
-            host.window()->preparePanelsNow();
             auto *viewer =
                     dynamic_cast<ImageViewer *>(host.window()->findChild<QWidget *>("imageViewer"));
             QVERIFY(viewer);
@@ -10581,8 +10564,6 @@ private slots:
         };
         // Opening syncs the controls once, hidden.
         QCoreApplication::processEvents();
-        // The panels this test checks directly are built on first use.
-        host.window()->preparePanelsNow();
         auto *marks =
                 dynamic_cast<BookmarkList *>(host.window()->findChild<QWidget *>("bookmarkList"));
         QVERIFY(marks && !marks->isVisible());
@@ -10711,36 +10692,112 @@ private slots:
         QCOMPARE(host.session()->state().value("position"), position);
     }
 
-    // Checks that neither the Text and Layout controls nor Settings are built
-    // with the window, and that the reader builds them by itself, one per turn
-    // of the event loop, once the book's background work has settled and
-    // nobody has touched the screen, so that their first opening is quick.
-    void panelsAfterBackgroundWork()
+    void settingsPageBindings_data()
     {
+        QTest::addColumn<bool>("otherPagesPrepared");
+        QTest::addColumn<bool>("zenPrepared");
+        QTest::newRow("all deferred") << false << false;
+        QTest::newRow("all except Zen prepared") << true << false;
+        QTest::newRow("only Zen prepared") << false << true;
+        QTest::newRow("all prepared") << true << true;
+    }
+
+    // Binding may happen before or after a page exists. Each page must
+    // receive the book's settings once, even when opened more than once.
+    void settingsPageBindings()
+    {
+        QFETCH(bool, otherPagesPrepared);
+        QFETCH(bool, zenPrepared);
+        using reader::SettingsPage;
+        QWidget parent;
+        reader::SettingsPanel panel(&parent, {});
+        bool sawZenConstruction = false;
+        panel.widgetCreated = [&](QWidget *widget) {
+            if (sawZenConstruction || !widget->findChild<QWidget *>("settingsZenMark"))
+                return;
+            sawZenConstruction = true;
+            panel.ensurePage(SettingsPage::Zen);
+            QVERIFY(!panel.pageIsBuilt(SettingsPage::Zen));
+        };
+        QList<SettingsPage> prepared;
+        for (int index = 0; index < panel.settingsPages->count(); ++index) {
+            const auto page = SettingsPage(index);
+            if (page == SettingsPage::Zen ? zenPrepared : otherPagesPrepared) {
+                panel.ensurePage(page);
+                prepared.append(page);
+            }
+        }
+        reader::SettingsPanelInputs inputs;
+        inputs.warmthSupported = true;
+        QList<SettingsPage> bound;
+        panel.bindReader(inputs, [&](SettingsPage page) {
+            QVERIFY(panel.pageIsBuilt(page));
+            const auto *content = panel.settingsPages->widget(int(page));
+            QVERIFY(content && content->layout() && content->layout()->count() > 0);
+            if (page == SettingsPage::Zen) {
+                auto *light = dynamic_cast<ui::CaptionButton *>(
+                        panel.findChild<QWidget *>("settingsZenLight"));
+                QVERIFY(light);
+                QCOMPARE(light->caption(), strings::get("settings.zen_light_caption"));
+            } else if (page == SettingsPage::Display) {
+                QVERIFY(panel.findChild<QWidget *>("settingsPageAnimations"));
+            }
+            bound.append(page);
+        });
+        QCOMPARE(bound.size(), prepared.size());
+        for (int index = 0; index < panel.settingsPages->count(); ++index) {
+            const auto page = SettingsPage(index);
+            QCOMPARE(bound.count(page), int(prepared.contains(page)));
+            QCOMPARE(panel.pageIsBuilt(page), prepared.contains(page));
+            panel.ensurePage(page);
+            panel.ensurePage(page);
+            QCOMPARE(bound.count(page), 1);
+        }
+        QVERIFY(sawZenConstruction);
+    }
+
+    // A section built by another section's binding is bound once.
+    void settingsBindingBuildsAnotherPage()
+    {
+        using reader::SettingsPage;
+        QWidget parent;
+        reader::SettingsPanel panel(&parent, {});
+        panel.ensurePage(SettingsPage::Display);
+        QList<SettingsPage> bound;
+        panel.bindReader({}, [&](SettingsPage page) {
+            bound.append(page);
+            if (page == SettingsPage::Display)
+                panel.ensurePage(SettingsPage::Zen);
+        });
+        QCOMPARE(bound, QList<SettingsPage>({ SettingsPage::Display, SettingsPage::Zen }));
+    }
+
+    // Open Settings immediately, before the idle preload has a chance to run.
+    // The upfront and idle cases exercise the same reader entry point.
+    void preparedSettings()
+    {
+        const bool upfront = qgetenv("KOBALT_READER_PANELS") != "idle";
         auto paths = testPaths();
         ReaderFixture host(paths, testFonts, testPlaceholder);
         CloseHost cleanup{ host };
         QSignalSpy opened(&host, &ReaderFixture::opened);
-        // Look when the window is made. A small book can settle in the same
-        // event batch, so a look after the wait can already see a panel.
-        bool builtWithWindow = true;
-        connect(&host, &ReaderFixture::opened, &host, [&] {
-            builtWithWindow = host.window()->findChild<QWidget *>("textSize")
-                    || host.window()->findChild<QWidget *>("settingsPanel");
-        });
         host.open(textBook, nativeSize);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
-        QVERIFY(!builtWithWindow);
-        // The build waits for the first page on the screen.
+        QCOMPARE(bool(host.window()->findChild<QWidget *>("appearanceFont")), upfront);
+        auto *prepared = host.window()->findChild<QWidget *>("settingsPanel");
+        QCOMPARE(bool(prepared), upfront);
+        if (prepared)
+            QVERIFY(prepared->isHidden());
         host.window()->show();
         QVERIFY(QTest::qWaitForWindowExposed(host.window()));
-        QTRY_VERIFY_WITH_TIMEOUT(host.window()->findChild<QWidget *>("textSize"), 15000);
-        QTRY_VERIFY_WITH_TIMEOUT(host.window()->findChild<QWidget *>("settingsPanel"), 15000);
-        auto *settings = host.window()->findChild<QWidget *>("settingsPanel");
-        QVERIFY(settings->isHidden());
+        auto *settings = dynamic_cast<reader::SettingsPanel *>(openSettings(host));
+        QVERIFY(settings);
+        if (upfront)
+            QCOMPARE(settings, prepared);
         QCOMPARE(settings->parentWidget(), static_cast<QWidget *>(host.window()));
-        // Opening it uses the panel that is already there.
-        QCOMPARE(openSettings(host), settings);
+        QCOMPARE(settings->pageIsBuilt(reader::SettingsPage::Zen), upfront);
+        settings->ensurePage(reader::SettingsPage::Zen);
+        QVERIFY(settings->findChild<QWidget *>("settingsZenLight"));
     }
 
     // Checks that opening a book draws no text preset tiles: a tile depends
@@ -10794,9 +10851,6 @@ private slots:
                 activeReaderTimers(host.window()).isEmpty(),
                 qPrintable("Active reader timers: " + activeReaderTimers(host.window()).join(", ")),
                 10000);
-        // Settings is built once, after the book's background work settles
-        // and the screen has been left alone.
-        QTRY_VERIFY_WITH_TIMEOUT(host.window()->findChild<QWidget *>("settingsPanel"), 15000);
 
         // No timer of any main-thread object fires for a few idle seconds:
         // this also covers unparented timers and single-shot calls.
@@ -14102,8 +14156,6 @@ private slots:
         host.window()->progressTick();
         QPushButton *close = nullptr;
         if (image) {
-            // The panels this test checks directly are built on first use.
-            host.window()->preparePanelsNow();
             auto *viewer =
                     static_cast<ImageViewer *>(host.window()->findChild<QWidget *>("imageViewer"));
             QVERIFY(viewer);
@@ -14165,8 +14217,6 @@ private slots:
         host.window()->progressTick();
         auto *page = host.window()->findChild<QWidget *>("readingPage");
         auto *top = host.window()->findChild<QWidget *>("readingMenuControlsTop");
-        // The panels this test checks directly are built on first use.
-        host.window()->preparePanelsNow();
         auto *list = host.window()->findChild<QWidget *>("bookmarkList");
         QVERIFY(page && top && list);
         QVERIFY(clickAt(canvas, page->mapTo(canvas.surface(), page->rect().center())));
@@ -14458,8 +14508,6 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&canvas));
         QTRY_VERIFY(!host.session()->busy());
         auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
-        // The panels this test checks directly are built on first use.
-        host.window()->preparePanelsNow();
         auto *list = host.window()->findChild<QWidget *>("bookmarkList");
         auto *empty = host.window()->findChild<QLabel *>("bookmarkListEmpty");
         QVERIFY(page && list && empty);

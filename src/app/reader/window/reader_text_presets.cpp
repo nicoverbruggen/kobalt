@@ -191,8 +191,6 @@ TextPresetView Reader::textPresetView(const Preset &preset)
 
 void Reader::buildTextPresets()
 {
-    textPresetSection = new TextPresetSection(menu);
-    menu->setTopSection(textPresetSection);
     textPresetSection->toggled = [this] {
         auto next = preferences;
         next[textpresets::rowKey] = !textPresetSection->isOpen();

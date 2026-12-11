@@ -540,6 +540,41 @@ void SearchPanel::stop()
     scanning = false;
 }
 
+void SearchPanel::releaseBook()
+{
+    hide();
+    requested = {};
+    selected = {};
+    detailsRequested = {};
+    dismissed = {};
+    returnToStart = {};
+    stop();
+    keyboard.reset();
+    query->setText({});
+    searchScope = SearchScope::Book;
+    submittedQuery.clear();
+    pendingStatus.clear();
+    restoreStart.clear();
+    excerptFamily.clear();
+    chapters.clear();
+    hits.clear();
+    searched = complete = canReturn = restartOnOpen = false;
+    shownCount = firstResult = resultPage = rowHeight = 0;
+    original->setCaption({});
+    status->setText(strings::get("search_panel.search_this_book"));
+    // The result rows hold book text in both their labels and accessibility names.
+    qDeleteAll(buttons);
+    buttons.clear();
+    metadata.clear();
+    labels.clear();
+    renderedStarts.clear();
+    renderedSizes.clear();
+    empty->clear();
+    hint->clear();
+    scopeStatus->clear();
+    scopeStatus->setAccessibleDescription({});
+}
+
 void SearchPanel::resizeEvent(QResizeEvent *)
 {
     closePopup();

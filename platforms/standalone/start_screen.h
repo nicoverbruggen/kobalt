@@ -46,6 +46,7 @@ public:
     // file on the GUI thread, for an e-ink host. Off by default.
     void setCoverBeforeFirstPaint(bool on) { coverBeforeFirstPaint = on; }
 
+    void afterOpeningPaint(std::function<void()> callback);
     void releaseOpening();
     void setProgress(int percent);
     void setReopening();

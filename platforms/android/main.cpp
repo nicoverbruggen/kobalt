@@ -320,6 +320,7 @@ public:
             layout->setStackingMode(QStackedLayout::StackOne);
             recordProgress();
             applyLibraryTheme();
+            controller.prepareReaderControls(pixels());
             setReadingMode(false);
             if (!failedOpening)
                 start->showLibrary();
@@ -328,6 +329,8 @@ public:
             libraryHandoff.start();
         });
         QTimer::singleShot(0, this, [this] {
+            if (!android::launchingBook())
+                controller.prepareReaderControls(pixels());
             android::activity("readerReady");
             if (store.index().settings.checkAtStart)
                 store.scan();
@@ -519,7 +522,15 @@ private:
         layout->setStackingMode(QStackedLayout::StackAll);
         setReadingMode(true);
         layout->activate();
-        controller.open(path, pixels(), openedKey, restart, selection.position);
+        auto open = [this, path, key = openedKey, restart, selection] {
+            if (!closing && openedPath == path)
+                controller.open(path, pixels(), key, restart, selection.position);
+        };
+        // Replace an active request before its completion can dismiss this loader.
+        if (controller.idle())
+            start->afterOpeningPaint(std::move(open));
+        else
+            open();
     }
 
     bool eventFilter(QObject *object, QEvent *event) override

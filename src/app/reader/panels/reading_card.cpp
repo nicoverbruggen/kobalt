@@ -97,6 +97,13 @@ ReadingCard::~ReadingCard()
     delete pointer.data();
 }
 
+void ReadingCard::changeEvent(QEvent *event)
+{
+    ui::Panel::changeEvent(event);
+    if (event->type() == QEvent::ParentChange && pointer)
+        pointer->setParent(parentWidget());
+}
+
 void ReadingCard::relayoutKeepingPlace()
 {
     if (retainedTextPosition < 0)

@@ -27,6 +27,10 @@ class QWidget;
 class QObject;
 
 namespace kobalt {
+namespace reader {
+struct PreparedControls;
+}
+
 enum class BrowserMode { Modal, FullScreen };
 
 struct BatteryStatus
@@ -99,6 +103,7 @@ struct ReaderHostServices
 {
     std::function<void(const QString &, bool)> sleepPrivacyChanged;
     ReaderDevelopment development;
+    std::shared_ptr<reader::PreparedControls> preparedControls;
     // Human-readable model used for the default sync device name.
     QString deviceName;
     ReaderBrand brand = ReaderBrand::Other;

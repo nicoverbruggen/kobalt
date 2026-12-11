@@ -5,6 +5,7 @@
 #  include <QElapsedTimer>
 #  include <QWindow>
 #endif
+#include "platform/api/reader_root.h"
 #include "ui/controls/text.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/icons.h"
@@ -241,8 +242,7 @@ private:
 };
 } // namespace
 
-ChapterContents::ChapterContents(QWidget *parent, QWidget *overlayHost)
-    : Panel(parent), modalHost(overlayHost ? overlayHost : this)
+ChapterContents::ChapterContents(QWidget *parent) : Panel(parent)
 {
     setObjectName("contents");
     close = new ui::CellButton(ui::ControlIcon::Close, this);
@@ -333,8 +333,8 @@ void ChapterContents::openListMenu()
     if (actions.isEmpty())
         return;
     listMenu = new ui::ActionMenu(
-            modalHost, { {}, strings::get("chapter_contents.additional_actions"), {}, {} },
-            actions);
+            platform::readerRoot(this),
+            { {}, strings::get("chapter_contents.additional_actions"), {}, {} }, actions);
     listMenu->setObjectName("contentsMenu");
     listMenu->setDimmed(true);
     listMenu->dismissed = [this] { closeListMenu(); };
@@ -349,7 +349,7 @@ void ChapterContents::showPrintedPageInput(const QHash<QString, QString> &pages,
                                            std::function<void()> other)
 {
     closeListMenu();
-    auto *dialog = new ui::ChoiceModal(modalHost,
+    auto *dialog = new ui::ChoiceModal(platform::readerRoot(this),
                                        { strings::get("chapter_contents.enter_printed_page"),
                                          strings::get("chapter_contents.go_to_printed_page"),
                                          {} },

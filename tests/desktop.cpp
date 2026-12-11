@@ -29463,9 +29463,10 @@ private slots:
             auto *progress = dynamic_cast<ui::LoadingIndicator *>(
                     view->findChild<QWidget *>("libraryScanProgress"));
             QVERIFY(progress);
-            // At 150% on the six-inch, the caption takes the squares' place.
+            // On the narrowest preset, the caption takes the squares' place.
+            // At 150% the six-inch still fits both.
             QTRY_VERIFY(progress->isRunning());
-            QCOMPARE(progress->isVisible(), !(preset == 3 || (largeTextVariant() && preset == 1)));
+            QCOMPARE(progress->isVisible(), preset != 3);
             // Capture the same revealed animation frame on every run.
             auto *timer = progress->findChild<QTimer *>();
             QVERIFY(timer);

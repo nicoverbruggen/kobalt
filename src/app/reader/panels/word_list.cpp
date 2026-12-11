@@ -405,6 +405,8 @@ void WordList::readPage(int first, int count)
         return;
     requestedKeys = std::move(keys);
     pageDetails.clear();
+    // Tests wait for the definitions of the shown page, as for a styling sample.
+    setProperty("details_ready", false);
     const auto request = ++pageRequest;
     // The grid displays headwords only. A tap there reads just the selected row.
     if (!count || largeWords)
@@ -419,6 +421,7 @@ void WordList::readPage(int first, int count)
                                 return;
                             }
                             guard->pageDetails = std::move(words);
+                            guard->setProperty("details_ready", true);
                             guard->redraw();
                         });
 }

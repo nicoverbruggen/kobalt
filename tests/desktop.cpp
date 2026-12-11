@@ -27801,6 +27801,8 @@ private slots:
         QVERIFY(capture(fixture, name + "-words-large-labels"));
         QVERIFY(fixture.press("wordsLayout"));
         QTRY_VERIFY(fixture.visible("word0"));
+        // The list reads the shown page's definitions in the background.
+        QTRY_VERIFY(fixture.widget("wordList")->property("details_ready").toBool());
         QVERIFY(capture(fixture, name + "-words"));
         // A short screen pages the rows; turn pages until the word is shown.
         const auto reveal = [&fixture](const char *prefix, const QString &word) -> QWidget * {
@@ -28038,6 +28040,13 @@ private slots:
         QCOMPARE(query->text(), QString("Trevelyan"));
         QTRY_VERIFY(fixture.visible("searchResult0"));
         QTRY_VERIFY(!status->text().contains("Searching", Qt::CaseInsensitive));
+        // A row shows before its excerpt arrives, and stays disabled until then.
+        QTRY_VERIFY([&fixture] {
+            for (int i = 0; fixture.visible(qPrintable(QString("searchResult%1").arg(i))); ++i)
+                if (!fixture.widget(qPrintable(QString("searchResult%1").arg(i)))->isEnabled())
+                    return false;
+            return true;
+        }());
         QVERIFY(capture(fixture, name + "-search-results"));
     }
 

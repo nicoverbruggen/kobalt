@@ -25,6 +25,37 @@ enum { KW_UNKNOWN = INT_MIN, KW_UNUSABLE = INT_MIN + 1 };
 
 } // namespace word
 
+// One history per face and run length class. Counting skipped runs as failures
+// would keep a class disabled even if every later probe succeeded.
+class PairKerningHistory {
+public:
+    bool shouldTry()
+    {
+        if (attempts < 16 || failures * 4 < attempts * 3)
+            return true;
+        if (++skipped < 32)
+            return false;
+        skipped = 0;
+        return true;
+    }
+
+    void record(bool usable)
+    {
+        if (attempts == 1024) {
+            attempts /= 2;
+            failures /= 2;
+        }
+        ++attempts;
+        if (!usable)
+            ++failures;
+    }
+
+private:
+    unsigned short attempts = 0;
+    unsigned short failures = 0;
+    unsigned char skipped = 0;
+};
+
 class WordCache {
 public:
     struct Glyphs {

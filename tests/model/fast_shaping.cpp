@@ -249,6 +249,24 @@ void checkReentrantFallback()
     ShutdownFontManager();
 }
 
+void checkPairKerningRecovery()
+{
+    blaze::PairKerningHistory history;
+    for (int i = 0; i < 16; ++i) {
+        require(history.shouldTry(), "Stopped trying pair kerning before 16 attempts");
+        history.record(false);
+    }
+    // Five successes leave 16 failures in 21 attempts. The sixth brings the
+    // failure rate below three quarters, so the very next run must try again.
+    for (int probe = 0; probe < 6; ++probe) {
+        for (int i = 1; i < 32; ++i)
+            require(!history.shouldTry(), "Probed pair kerning too early");
+        require(history.shouldTry(), "Missed the pair kerning probe");
+        history.record(true);
+    }
+    require(history.shouldTry(), "Skipped runs prevented pair kerning from recovering");
+}
+
 void checkWordCache()
 {
     blaze::WordCache cache;
@@ -405,6 +423,7 @@ int main(int argc, char **argv)
     checkShortRtlRuns();
     checkFallbackChainChange();
     checkReentrantFallback();
+    checkPairKerningRecovery();
     checkWordCache();
     checkExtendedLatin();
     checkLongRuns();

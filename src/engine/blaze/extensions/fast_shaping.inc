@@ -80,8 +80,8 @@ inline void LVFreeTypeFace::koblazeClearKerning() {
         return;
     _koblaze_kern_failed = false;
     _koblaze_kern_runs = 0;
-    for ( int c = 0; c < 4; c++ )
-        _koblaze_kern_tried[c] = _koblaze_kern_unusable[c] = 0;
+    for ( auto & history : _koblaze_kern_history )
+        history = blaze::PairKerningHistory();
 }
 
 // Shapes the codepoints of _koblaze_text from `from` for `count` into
@@ -239,16 +239,8 @@ inline void LVFreeTypeFace::koblazeShapeRun( bool usable )
     unsigned int len = 0;
     hb_glyph_info_t * added = hb_buffer_get_glyph_infos(_hb_buffer, &len);
     const int length_class = len < 16 ? 0 : len < 64 ? 1 : len < 256 ? 2 : 3;
-    unsigned short & tried = _koblaze_kern_tried[length_class];
-    unsigned short & unusable = _koblaze_kern_unusable[length_class];
-    if ( tried >= 1024 ) {
-        // Recent runs count more than old ones.
-        tried /= 2;
-        unusable /= 2;
-    }
-    tried++;
-    if ( tried > 16 && unusable * 4 >= (tried - 1) * 3 && tried % 32 != 0 ) {
-        unusable++;
+    auto & history = _koblaze_kern_history[length_class];
+    if ( !history.shouldTry() ) {
         hb_shape(_hb_font, _hb_buffer, _hb_features.ptr(), (unsigned int)_hb_features.length());
         return;
     }
@@ -269,8 +261,7 @@ inline void LVFreeTypeFace::koblazeShapeRun( bool usable )
     }
     hb_shape(_hb_font, _hb_buffer, _koblaze_features_nokern.ptr(), (unsigned int)_koblaze_features_nokern.length());
     const bool kerned = len >= 2 ? koblazeKernRun(script, language) : true;
-    if ( !kerned )
-        unusable++;
+    history.record(kerned);
     const bool check = kerned && ( _koblaze_kern_runs < 200 || _koblaze_kern_runs % 50 == 0 );
     _koblaze_kern_runs++;
     if ( kerned && !check )

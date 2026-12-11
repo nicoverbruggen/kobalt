@@ -39,7 +39,7 @@ elif [[ $1 == pocketbook ]]; then
     export KOBALT_POCKETBOOK_SDK_IMAGE="$image" KOBALT_POCKETBOOK_ARMHF_SDK_IMAGE="$armhf_image"
     docker pull --platform linux/amd64 "$armhf_image"
     bash platforms/pocketbook/build.sh
-    package=build/pocketbook/Kobalt-pocketbook-arm32.zip
+    package=build/pocketbook/Kobalt-pocketbook-universal.zip
     cp "$package" build/release/
 else
     export KOBALT_DOCKER_CPUS=${KOBALT_DOCKER_CPUS:-$JOBS}

@@ -65,7 +65,7 @@ done
 for target in kindle pocketbook; do
     mkdir -p "$scratch/ci/platforms/$target"
     if [[ $target == kindle ]]; then name=Kobalt-kindle-universal.zip
-    else name=Kobalt-pocketbook-arm32.zip; fi
+    else name=Kobalt-pocketbook-universal.zip; fi
     cat > "$scratch/ci/platforms/$target/build.sh" <<'SH'
 set -eu
 if [[ $target == pocketbook ]]; then
@@ -414,7 +414,7 @@ else
 fi
 SH
 chmod +x "$scratch/bin/gh"
-for name in Kobalt-qt5.zip Kobalt-qt6.zip Kobalt-android-arm64.apk Kobalt-kindle-universal.zip Kobalt-kindle-universal.zip.sha256 Kobalt-pocketbook-arm32.zip Kobalt-sources.tar.gz \
+for name in Kobalt-qt5.zip Kobalt-qt6.zip Kobalt-android-arm64.apk Kobalt-kindle-universal.zip Kobalt-kindle-universal.zip.sha256 Kobalt-pocketbook-universal.zip Kobalt-sources.tar.gz \
     Kobalt-android-arm64.apk.signing.txt build-android.json build-kindle.json build-pocketbook.json build-qt5.json build-qt6.json; do
     printf 'fixture\n' > "$scratch/draft/build/release/$name"
 done
@@ -433,7 +433,7 @@ build/release/Kobalt-android-arm64.apk#Kobalt for Android
 build/release/Kobalt-android-arm64.apk.signing.txt#Android signing report
 build/release/Kobalt-kindle-universal.zip#Kobalt for Kindle
 build/release/Kobalt-kindle-universal.zip.sha256#Kindle package checksum
-build/release/Kobalt-pocketbook-arm32.zip#Kobalt for PocketBook
+build/release/Kobalt-pocketbook-universal.zip#Kobalt for PocketBook
 build/release/Kobalt-qt5.zip#Kobalt for Kobo OS 4
 build/release/Kobalt-qt6.zip#Kobalt for Kobo OS 6
 build/release/Kobalt-sources.tar.gz#Source code and dependencies

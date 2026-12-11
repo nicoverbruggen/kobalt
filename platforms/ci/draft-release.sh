@@ -3,7 +3,7 @@
 set -euo pipefail
 version=${KOBALT_RELEASE_VERSION:?}
 [[ ${GITHUB_REF:-} == "refs/tags/$version" ]] || { echo 'Draft releases require the matching tag push' >&2; exit 2; }
-for name in Kobalt-qt5.zip Kobalt-qt6.zip Kobalt-android-arm64.apk Kobalt-kindle-universal.zip Kobalt-pocketbook-arm32.zip Kobalt-sources.tar.gz; do
+for name in Kobalt-qt5.zip Kobalt-qt6.zip Kobalt-android-arm64.apk Kobalt-kindle-universal.zip Kobalt-pocketbook-universal.zip Kobalt-sources.tar.gz; do
     [[ -s build/release/$name ]] || { echo "Missing release artifact: $name" >&2; exit 1; }
 done
 (cd build/release && shasum -a 256 Kobalt-* build-*.json > SHA256SUMS)
@@ -25,7 +25,7 @@ for asset in build/release/Kobalt-* build/release/build-*.json build/release/SHA
         Kobalt-qt6.zip) label='Kobalt for Kobo OS 6';;
         Kobalt-kindle-universal.zip) label='Kobalt for Kindle';;
         Kobalt-kindle-universal.zip.sha256) label='Kindle package checksum';;
-        Kobalt-pocketbook-arm32.zip) label='Kobalt for PocketBook';;
+        Kobalt-pocketbook-universal.zip) label='Kobalt for PocketBook';;
         build-kindle.json) label='Kindle build metadata';;
         build-pocketbook.json) label='PocketBook build metadata';;
         Kobalt-sources.tar.gz) label='Source code and dependencies';;

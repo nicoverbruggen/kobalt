@@ -12418,7 +12418,7 @@ private slots:
         {
             QSemaphore release;
             std::atomic_int starts{ 0 }, finished{ 0 }, completed{ 0 };
-            std::atomic_bool gateTimedOut{ false };
+            std::atomic_bool gateTimedOut{ false }, gatedTurnCompleted{ false };
         };
 
         const auto prep = std::make_shared<Preparation>();
@@ -12431,7 +12431,10 @@ private slots:
                 if (++prep->starts == 1)
                     prep->gateTimedOut = !prep->release.tryAcquire(1, 20000);
             } else if (event.value("event").toString() == "engine-work-end") {
-                if (event.value("completed").toBool())
+                const bool completed = event.value("completed").toBool();
+                if (prep->starts.load() == 1)
+                    prep->gatedTurnCompleted = completed;
+                if (completed)
                     ++prep->completed;
                 ++prep->finished;
             }
@@ -12450,18 +12453,12 @@ private slots:
         canvas.show();
         QVERIFY(QTest::qWaitForWindowExposed(&canvas));
         QTRY_VERIFY(!host.session()->busy());
-        // Three page turns make Hybrid start building the whole book.
-        for (int turn = 0; turn < 3; ++turn) {
-            const auto position = host.session()->state().value("position");
-            QVERIFY(host.session()->turn(1));
-            QTRY_VERIFY(!host.session()->busy()
-                        && host.session()->state().value("position") != position);
-        }
+        host.session()->requestPagination();
         QTRY_COMPARE_WITH_TIMEOUT(prep->starts.load(), 1, 10000);
 
         if (exit == "reading") {
             prep->release.release();
-            QTRY_COMPARE(prep->completed.load(), 1);
+            QTRY_VERIFY(prep->gatedTurnCompleted.load());
             QVERIFY(!prep->gateTimedOut.load());
             return;
         }

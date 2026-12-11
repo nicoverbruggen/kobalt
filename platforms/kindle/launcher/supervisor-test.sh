@@ -64,6 +64,12 @@ EOF
 cat >"$TEST_DIR/tools/start" <<'EOF'
 #!/bin/sh
 echo start >>"$KINDLE_TEST_ROOT/actions"
+qt="$KINDLE_TEST_ROOT/qtembedded-0-0"
+case "${KINDLE_TEST_QT:-}" in
+    replace) mv "$qt" "$qt.old"; mkdir "$qt"; chmod 2770 "$qt" ;;
+    link) mv "$qt" "$qt.old"; chmod 2770 "$qt.old"; ln -s "$qt.old" "$qt" ;;
+    widen) chmod 2770 "$qt" ;;
+esac
 case "${LD_LIBRARY_PATH:-}" in "$KINDLE_TEST_ROOT/app/runtime/kindle-armhf/lib"*)
     echo 'Stock recovery inherited application libraries.' >&2
     exit 97
@@ -99,6 +105,15 @@ if [ "${KINDLE_TEST_TRACE:-}" = 1 ]; then
     exit 0
 fi
 case "$4" in
+    frameworkStarted)
+        echo check >>"$KINDLE_TEST_ROOT/qt-checks"
+        case "${KINDLE_TEST_QT:-}" in
+            delayed)
+                [ -s "$KINDLE_TEST_ROOT/home-waits" ] || exit 1
+                chmod 2770 "$KINDLE_TEST_ROOT/qtembedded-0-0" ;;
+            timeout) exit 1 ;;
+        esac
+        echo 1 ;;
     load) echo "${KINDLE_TEST_MODULES-screensaver langpicker blankwindow}" ;;
     accelerometer) cat "$KINDLE_TEST_ROOT/grip" ;;
     activeApp)
@@ -258,8 +273,10 @@ if sh "$TEST_DIR/app/launcher/launch.sh"; then exit 1; fi
 test ! -s "$TEST_DIR/actions"
 test ! -e "$TEST_DIR/run"
 
-# Give each launch a deterministic stock memory sample.
-sed 's|/proc/meminfo|"$KINDLE_TEST_ROOT/meminfo"|g' "$SUPERVISOR" >"$TEST_DIR/supervisor.sh"
+# Keep both the stock memory sample and Qt directory inside the fixture.
+sed -e 's|/proc/meminfo|"$KINDLE_TEST_ROOT/meminfo"|g' \
+    -e 's|/var/tmp/qtembedded-0-0|"$KINDLE_TEST_ROOT/qtembedded-0-0"|g' \
+    "$SUPERVISOR" >"$TEST_DIR/supervisor.sh"
 SUPERVISOR="$TEST_DIR/supervisor.sh"
 : >"$TEST_DIR/meminfo"
 
@@ -472,6 +489,58 @@ Requesting stock GUI startup.
 Stock GUI startup accepted.
 EOF
 diff "$TEST_DIR/expected-handoff" "$TEST_DIR/handoff"
+
+# Keep real directory identities and permissions, simulating root ownership on the host.
+cat >"$TEST_DIR/tools/stat" <<'EOF'
+#!/bin/sh
+PATH=/usr/bin:/bin
+if [ "$(uname -s)" = Darwin ]; then
+    # BSD stat reports special bits separately from the access bits.
+    stat -f '%d:%i:0:%Mp%Lp' "$3" | sed 's/:0:0/:0:/'
+else
+    stat -c '%d:%i:0:%a' "$3"
+fi
+EOF
+chmod +x "$TEST_DIR/tools/stat"
+qt="$TEST_DIR/qtembedded-0-0"
+qt_mode()
+{
+    stat -c '%d:%i:%u:%a' "$qt/." | cut -d: -f4
+}
+mkdir "$qt"
+for mode in 700 2700; do
+    chmod "00$mode" "$qt"
+    run_case KINDLE_TEST_QT=delayed KINDLE_TEST_APP_EXIT=134
+    test "$result" = 134
+    test ! -e "$TEST_DIR/run"
+    test "$(cat "$TEST_DIR/home-waits")" = wait
+    test "$(qt_mode)" = "$mode"
+done
+
+# The launcher must not follow a link, change a replacement, or privatize a shared directory.
+for change in replace link; do
+    run_case KINDLE_TEST_QT=$change
+    test "$result" = 0
+    test "$(qt_mode)" = 2770
+    if [ -L "$qt" ]; then unlink "$qt"; else rmdir "$qt"; fi
+    mv "$qt.old" "$qt"
+    chmod 2700 "$qt"
+done
+chmod 750 "$qt"
+run_case KINDLE_TEST_QT=widen
+test "$(qt_mode)" = 2770
+chmod 2700 "$qt"
+run_case KINDLE_TEST_QT=timeout
+test "$result" = 0
+test ! -e "$TEST_DIR/run"
+grep -q 'Could not restore Qt runtime directory permissions' "$TEST_DIR/app/logs/launcher.log"
+: >"$TEST_DIR/qt-checks"
+run_case KOBALT_KINDLE_DISPLAY_PROFILE=colorsoft300
+test "$result" = 0
+test ! -s "$TEST_DIR/qt-checks"
+rmdir "$qt"
+rm "$TEST_DIR/tools/stat"
+
 # Scriptlet recovery waits for KPP, then retries if navigation is asynchronous.
 export KOBALT_KINDLE_SCRIPTLET=1 KINDLE_TEST_KPP_WAIT=3 KINDLE_TEST_ACTIVE_WAIT=1 KINDLE_TEST_HOME_REQUESTS=2
 run_case

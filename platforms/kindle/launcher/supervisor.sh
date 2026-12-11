@@ -6,6 +6,8 @@ RUN_DIR=$2
 runtime=$3
 shift 3
 framework_stopped=no
+qt_runtime=/var/tmp/qtembedded-0-0
+qt_snapshot=
 pillow_disabled=no
 window_held=no
 window_pid=
@@ -134,6 +136,43 @@ restore_waveform_mounts()
     done
 }
 
+remember_qt_runtime()
+{
+    [ -d "$qt_runtime" ] && [ ! -L "$qt_runtime" ] || return 0
+    snapshot=$(stat -c '%d:%i:%u:%a' "$qt_runtime" 2>/dev/null) || return 0
+    # Leave shared directories and other users' directories alone.
+    case "$snapshot" in
+        *:0:700|*:0:2700) qt_snapshot=$snapshot ;;
+    esac
+}
+
+restore_qt_runtime()
+(
+    # On 5.14.2, framework.conf copies owner permissions to the group under
+    # /var/tmp and sets setgid. Cool Reader's Qt launcher rejects that mode.
+    # Pin the directory so a path replacement cannot redirect chmod.
+    cd -P "$qt_runtime" 2>/dev/null || exit 0
+    identity=${qt_snapshot%:*}
+    attempt=0
+    while [ "$attempt" -lt 120 ]; do
+        # start lab126_gui returns before the framework runs its chmod.
+        ready=$(lipc-get-prop -i -q com.lab126.kaf frameworkStarted 2>/dev/null) || ready=
+        [ ! -L "$qt_runtime" ] && [ "$qt_runtime" -ef . ] || exit 0
+        current=$(stat -c '%d:%i:%u:%a' .) || exit 1
+        case "$current" in
+            "$identity:2770")
+                # Extra leading zeros let GNU chmod clear setgid for mode 700.
+                chmod "00${qt_snapshot##*:}" . || exit 1
+                exit 0 ;;
+            "$qt_snapshot"|"$identity:770") [ "$ready" != 1 ] || exit 0 ;;
+            *) exit 0 ;;
+        esac
+        sleep 1
+        attempt=$((attempt + 1))
+    done
+    exit 1
+)
+
 restore_home()
 {
     # The supervisor log was copied before USB resumed. Record each failure
@@ -163,6 +202,9 @@ restore_home()
         record_handoff 'Requesting stock GUI startup.'
         if start lab126_gui; then
             record_handoff 'Stock GUI startup accepted.'
+            if [ -n "$qt_snapshot" ]; then
+                restore_qt_runtime || record_handoff 'Could not restore Qt runtime directory permissions.'
+            fi
         else
             record_handoff 'Stock GUI startup failed.'
             echo "Could not restart lab126_gui. Run 'start lab126_gui' from SSH." >&2
@@ -368,6 +410,7 @@ if [ -n "$window_pid" ]; then
     window_held=yes
     kill -STOP "$window_pid" || exit 1
 else
+    remember_qt_runtime
     # Stopping the framework may signal the KUAL process tree. Ignore TERM until
     # ownership is recorded, as in the upstream Kindle framework-stop launch flow.
     trap '' INT TERM

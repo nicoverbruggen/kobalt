@@ -4,7 +4,7 @@
 
 ### Custom pin icons
 
-- To add a custom pin icon on Kobo, create `.adds/kobalt/custom-pins/` and copy SVG files there over USB.
+- To add a custom pin icon on Kobo, create `.adds/kobalt/userdata/custom-pins/` and copy SVG files there over USB.
 
 - On desktop, use `custom-pins/` under the app's existing profile directory.
 - On Android, choose the icon folder in Library > More > Resource Folders. See [Android resource folders](android.md#resource-folders).
@@ -57,14 +57,13 @@
 - Tap a shortcut to jump to its saved passage. Moving between pinned shortcuts keeps the return destination at the reading location before the first shortcut. Return takes you back there; the next shortcut starts a new return point. Ordinary bookmark and link jumps keep their normal return history.
 - For pinned bookmarks, the first action is Modify pinned bookmark. Use it to rename the bookmark or change its icon. Choose Unpin bookmark in the same menu to remove its shortcut and keep the bookmark. Choose Remove this bookmark to delete it after confirmation.
 
-- Bookmarks are Kobalt's own and separate from Nickel's.
-  - Each book has a folder in `.adds/kobalt/annotations/`: `kobo-<id>` for existing UUID book IDs, `kobo-id-<hash>` for other server IDs, and `file-<fingerprint>` for sideloaded books. The server-ID hash preserves case and keeps arbitrary ID characters out of folder names.
-  - A moved or renamed sideloaded file keeps its bookmarks through the content fingerprint. Existing UUID folders stay unchanged. `book.json` records the book's identity and title.
-  - When a sideloaded file changes, its bookmarks come from the most recently saved folder for that path and move to the new folder on the next save.
-  - If saved bookmarks cannot be read, Kobalt keeps the file intact and disables bookmark edits until you fix the file and reopen the book. Opening Bookmarks or tapping the bookmark corner shows an error.
+- Kobalt saves bookmarks separately from Nickel. On Kobo, it stores them in `.adds/kobalt/userdata/kobalt.sqlite`.
+  - Kobalt identifies store books by their book ID. It uses a content fingerprint for sideloaded books, so moving or renaming a file keeps its bookmarks.
+  - If you replace a sideloaded file at the same path, Kobalt can recover the bookmarks from the most recently saved version.
+  - If Kobalt cannot read the bookmarks, it keeps the saved data intact and disables edits until you fix the problem and reopen the book. Opening Bookmarks or tapping the bookmark corner shows an error.
   - If a bookmark save fails, Kobalt shows an error and keeps the previous list and ribbon state. This also applies to automatic merges after a layout change and saves that exceed the 1 MiB storage limit.
 
-- Changed-file bookmark lookup keeps a disposable index in `annotations/.index/paths.json`, limited to 4 MiB and 10,000 book folders.
+- The [legacy JSON backend](../storage/annotations.md#legacy-json-files) looks up changed files with a disposable index in `annotations/.index/paths.json`, limited to 4 MiB and 10,000 book folders.
   - The first lookup in an existing library reads the book metadata to build it. Later lookups check the folder inventory and metadata file stamps, then read only matching books. Missing, invalid or stale indexes are rebuilt.
   - Deleting the index does not delete bookmarks.
 

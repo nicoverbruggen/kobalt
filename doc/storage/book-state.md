@@ -5,7 +5,7 @@ Each book has one record in `kobalt.sqlite`: `book_state(identity, format, revis
 - The `book` and `fingerprint` fields identify the publication.
 - The record stores the canonical reading position, book-specific text preferences, dictionary choices and native progress reconciliation fields.
 - The Android and desktop libraries read main-text progress from `percent`, regardless of the scope selected for Stats.
-- Global layout preferences stay in `reader-settings.json`.
+- Global layout preferences stay in the [reader settings file](settings.md).
 - Bookmarks and annotations live in their own tables, not in this record.
 - Legacy JSON book state uses a host prefix, the SHA-256 of the UTF-8 book identity and `.json`. Its `schema` is 1. Profile preparation imports these files; see [Database and recovery](database.md#profile-migration-and-cleanup).
 

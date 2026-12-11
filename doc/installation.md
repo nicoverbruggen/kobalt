@@ -11,7 +11,7 @@ The easiest way is via [the website](https://kobalt.nicoverbruggen.be). Click on
 
 #### Manual installation
 
-There are two installation packages: one for the firmware 4.x line, and one for the latest beta, which is currently at version 6.x. Choose the right one for your Kobo, so check what software version you have installed first!
+Check the firmware version on your Kobo and choose the matching package.
 
 | Package | Firmware
 |---|---|
@@ -35,4 +35,6 @@ Like the installation, the easiest way is via [the website](https://kobalt.nicov
 
 #### Manual removal
 
-You can also connect your device via USB and remove the uninstallation file (`.adds/kobalt/uninstall`) which will cause Kobalt to remove itself but retain your configuration files, annotations and more. If you would like to remove _everything_, remove `.adds/kobalt` in its entirety. After removing either of these, make sure to safely eject your device.
+1. Connect your Kobo over USB. Delete only `.adds/kobalt/releases/uninstall`. Older builds use `.adds/kobalt/uninstall`.
+2. Eject the Kobo safely and disconnect it. Restart it if it does not restart automatically. During the restart, Kobalt undoes its change to Nickel's library scan settings unless you changed them later. Your books and reading data stay on the drive.
+3. If you also want to remove Kobalt's data, reconnect over USB. Back up anything you want to keep, including books in `.adds/kobalt/books/`. Delete `.adds/kobalt/` and eject the Kobo safely.

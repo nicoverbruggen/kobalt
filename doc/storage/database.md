@@ -2,7 +2,7 @@
 
 ## Profile database
 
-`kobalt.sqlite` is in the profile directory, next to `reader-settings.json` and outside every cache. It stores bookmarks, annotations, book state, the standalone Library catalogue, recent-book metadata, reading speed, reading sessions and saved words. Global settings stay in JSON.
+`kobalt.sqlite` is in the profile directory, outside every cache. On Kobo its path is `.adds/kobalt/userdata/kobalt.sqlite`. It stores bookmarks, annotations, book state, the standalone Library catalogue, recent-book metadata, reading speed, reading sessions and saved words. Global [reader settings](settings.md) stay in JSON.
 
 - The application ID is `KAN1`. The encoding is UTF-8. The schema version is 4, in `PRAGMA user_version`. It does not follow JSON format versions or app releases.
 - Strings are bound as explicit UTF-8 bytes and read back with an explicit length. This keeps embedded NUL characters and a leading U+FEFF with every Qt SQLite provider.
@@ -22,7 +22,7 @@
 | `saved_words` | My Words. See [Saved words](annotations.md#saved-words). |
 | `imports(source, digest, record)` | Completed JSON imports. |
 
-- Kobo uses its native library, not the Library tables.
+- On Kobo, Standalone Mode uses the Library tables. In integrated mode, Nickel manages the library.
 - `book_state` and `profile_state` payloads are compact UTF-8 JSON, checked by the app without SQLite JSON extensions. Their record format is 1, apart from the schema version.
 - An unsupported record format, or a malformed or oversized payload, blocks updates.
 - Optional fields, nested values, Unicode and embedded NUL characters survive import and edits.
@@ -179,11 +179,11 @@ The Stats caption reads recent days on the writer thread. It reads earlier days 
 
 ### Diagnostics folders
 
-- Kobo always writes the bounded event log in `diagnostics/` and crash reports in `crash-reporting/`.
+- Kobo writes the bounded event log in `.adds/kobalt/diagnostics/` and crash reports in `.adds/kobalt/crash-reporting/`.
 - At startup, Kobo also copies the firmware's `stack_NN.log` crash and freeze logs into `crash-reporting/` as `firmware-<crash time>-stack_NN.log`. Firmware 4 writes them in `.kobo/`, firmware 6 in `.kobo/logs/stacks/`. Nickel deletes the originals when it uploads analytics. Kobalt keeps the newest 20 copies and at most 1 MiB of each, and leaves the originals.
-- It writes inspection reports only when `KOBALT_DIAGNOSTICS=1` is set or the profile has a `diagnostics-enabled` file.
-- Older inspection reports and logs move to `migration-backup/diagnostics/`.
-- `active-session.json` and `startup-session` keep their recovery behavior.
+- It writes inspection reports only when `KOBALT_DIAGNOSTICS=1` is set or `.adds/kobalt/diagnostics-enabled` exists.
+- During import, older inspection reports and logs found directly in the profile directory move to `migration-backup/diagnostics/` inside that directory.
+- `active-session.json` and `startup-session` stay in `.adds/kobalt/` for recovery.
 - None of these files are reading data.
 
 ## Unusable saved data

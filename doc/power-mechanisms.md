@@ -167,7 +167,7 @@ When a Bluetooth remote turns pages, Kobalt posts Nickel's `BluetoothHeartbeatEv
 
 ## Storage writes
 
-Writing to storage costs power and time on a Kobo, most on devices with an SD card. Kobalt keeps reading state in memory and writes it in batches or at lifecycle boundaries. The formats are in [Storage compatibility](storage.md); this section is about when writes happen.
+Writing to storage costs power and time on a Kobo, most on devices with an SD card. Kobalt keeps reading state in memory and writes it in batches or at lifecycle boundaries. Database, reader settings and cache paths below are relative to `.adds/kobalt/userdata/`. The diagnostic log is relative to `.adds/kobalt/`. See [Storage compatibility](storage.md) for file formats.
 
 ### While reading
 
@@ -175,7 +175,7 @@ Writing to storage costs power and time on a Kobo, most on devices with an SD ca
 | --- | --- | --- |
 | Reading position, reading history, reading speed (`kobalt.sqlite`) | A batch after page turns, at most once every 5 minutes (once a minute at 5% battery or less). Unchanged rows are skipped. | Profile writer thread, `synchronous=NORMAL` |
 | Bookmarks, highlights and notes (`kobalt.sqlite`) | At each edit | Profile writer thread, `synchronous=NORMAL` |
-| Settings (`reader-settings.json`) | When a setting or the appearance changes | `QSaveFile`, profile writer thread |
+| Reader settings (`settings.json`) | When a setting or the appearance changes | `QSaveFile`, profile writer thread |
 | Diagnostic log (`diagnostics/events.jsonl`) | In normal mode, as in release builds, a page turn adds nothing; only failed renders and failed page animations are logged. Verbose mode adds per-turn timing lines. Routine lines are appended 30 seconds after the last one, at most 60 seconds after the first. Warnings, errors and verbose mode use 1 and 5 seconds. | Diagnostic thread, no sync unless the batch has a warning or error |
 | Nickel's database | Nothing on a page turn; Nickel's `pageTurned` event stays in Nickel's memory | |
 

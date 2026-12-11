@@ -101,7 +101,7 @@ On Kobo, the first reading page after opening a book gets a full-screen refresh 
   - Tapping the book shows the loading logo first. Kobalt checks authorization, opens a fresh source through Nickel and reads the current progress and settings before it builds the reader window.
   - For a matching book, the loading controls and cover appear if opening takes longer than 600 ms. The `book-preload-start`, `book-preload-end` and `book-preload-cancelled` events record the background preparation.
 
-- On Kobo, closing a book also saves its parsed document and its pages in `.adds/kobalt/.cache/`.
+- On Kobo in integrated mode, closing a book saves its parsed document and pages in `.adds/kobalt/userdata/.cache/` when using Hybrid or Accurate mode.
   - A later opening of the same unchanged book restores them instead of parsing and laying out the book again, also after a restart. Different typography or screen size reuses the parsed document and lays out only the pages.
   - Kobalt still reads one chapter file through Nickel before it opens a cached book, so authorization is checked as for any other opening. A changed book file or an incompatible parsed-book format opens without the old cache entry.
   - Release versions alone do not invalidate the cache. A compatible rendering-policy change keeps the parsed document and rebuilds styles and pagination. After a successful cache save, Kobalt removes older cache entries for the same book. Entries for other books remain available.

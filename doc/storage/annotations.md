@@ -4,7 +4,7 @@
 
 ## Book keys
 
-- Book keys come from `BookmarkStore::bookKey`.
+- `BookmarkStore::bookKey` uses `kobo-<lowercase UUID>` for UUIDs, `kobo-id-<hash>` for other supported server IDs and `file-<fingerprint>` for sideloaded books. The SHA-256 hash preserves case distinctions in server IDs.
 - Native book identities stay the same across downloads. Sideloaded books use their content fingerprint.
 - A changed file can adopt the annotations of the previous record at the same path.
 

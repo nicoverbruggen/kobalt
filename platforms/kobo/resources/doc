@@ -15,32 +15,41 @@ Tap the left or right third of the page to turn pages, or swipe. Tap the
 middle or the title for the menus. The bottom tabs open Chapters, Text,
 Layout, Light, Stats and Search. Settings is at the top.
 
-Fonts and their manifest are in releases/current/package/assets/. Global
-preferences are in userdata/settings.json. Book settings, positions,
-bookmarks and annotations are in userdata/kobalt.sqlite. Kobalt also saves your position to Nickel when you
-leave a book. Existing saved data is imported after an upgrade. Original
-files are kept in migration-backup/; keep that backup until you have
-checked your books. If saved data is damaged or comes from a newer
-version, Kobalt moves it to backups/, starts again from the defaults and
-tells you.
+Fonts and their manifest are in releases/current/package/assets/.
+Reader preferences are in userdata/settings.json. Book settings,
+positions, bookmarks and annotations are in userdata/kobalt.sqlite.
+In integrated mode, Kobalt also saves your position to Nickel when
+you leave a book.
 
-To remove Kobalt, delete releases/uninstall (uninstall on legacy builds), or this whole folder, and
-restart the device. Saved positions and settings stay unless you delete
-the folder. A temporary test build creates uninstall-now and removes
+When you upgrade from beta 10 or earlier, Kobalt copies your profile
+into userdata/. After you see the first page of a book, Kobalt moves
+the originals to userdata/backups/legacy-profile/. If Kobalt imports
+old JSON reading data into the database, it keeps the imported files
+in userdata/migration-backup/. Keep these backups until you have
+checked your books.
+
+If saved data is damaged or comes from an unsupported version, Kobalt
+moves the affected files to userdata/backups/, starts from defaults
+and tells you.
+
+To remove Kobalt, delete only releases/uninstall (uninstall on older
+builds). Eject the Kobo and restart it. To remove your data too,
+reconnect after the restart, back up any books and data you want
+to keep, then delete this folder.
+
+A temporary test build creates uninstall-now and removes
 itself on the next restart. To install a new build over a temporary one,
 delete uninstall-now before you eject.
 
-If Kobalt stops during startup or while a book is open, it leaves
-startup-session or active-session.json here. While either file exists,
-Kobalt stays off and Nickel's reader is used. Look at the logs first,
-then delete the file and restart to try Kobalt again.
+If Kobalt fails to start twice in a row, it removes itself on the
+next startup and leaves startup-removed.txt here. Your books, settings
+and reading data stay on the device. Reinstall Kobalt to try again.
 
 Kobalt always keeps an event log in diagnostics/. events.jsonl and
 events.jsonl.previous are limited to 128 KiB each. They contain no book
 text or account data. To also write the inspection reports state.json
 and session.json there, create diagnostics-enabled here and restart.
-Those can contain book identifiers; keep them private. Old reports are
-retained under migration-backup/diagnostics/.
+These reports can contain book identifiers. Keep them private.
 
 When Nickel crashes, Kobalt writes a report in crash-reporting/. It
 keeps the newest 20 reports. They contain no book text.

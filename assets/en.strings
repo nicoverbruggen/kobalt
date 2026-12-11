@@ -15,7 +15,7 @@
 "bookmarks.custom_missing" = "Missing icon: %1";
 "bookmarks.custom_help_action" = "Help";
 "bookmarks.custom_help_title" = "Custom Bookmark Icons";
-"bookmarks.custom_help_kobo" = "Copy your SVG files to .adds/kobalt/custom-pins/ over USB.";
+"bookmarks.custom_help_kobo" = "Copy your SVG files to .adds/kobalt/userdata/custom-pins/ over USB.";
 "bookmarks.custom_help_android" = "In Library, open More > Resource Folders and choose your custom icon folder.";
 "bookmarks.custom_help_desktop" = "Copy your SVG files to:\n%1";
 "bookmarks.custom_help_reload" = "Close and reopen your book to load them. Your icons appear first.";

@@ -1,13 +1,14 @@
 # Settings
 
-`reader-settings.json` holds the global preferences. Its schema is 1.
+The reader saves global preferences in `reader-settings.json` by default. On packaged Kobo builds it uses `.adds/kobalt/userdata/settings.json`. Both use schema 1.
 
 - Settings without a `schema` are older settings. Kobalt upgrades them atomically.
 - Recognized retired keys are converted or removed. Invalid known values use their defaults. Unknown keys are kept.
 - A file with a newer schema blocks writes until profile preparation moves it aside. See [Unusable saved data](database.md#unusable-saved-data).
-- The Reader and the standalone Library share the file. Each applies only its changed fields, on the profile writer. Removing a setting removes its field.
+- The standalone Library saves its `library` object in `reader-settings.json` in the profile directory. On Kobo this is `.adds/kobalt/userdata/reader-settings.json`, separate from the reader settings. On hosts that use the default file, the reader and Library share it.
+- The profile writer applies only changed fields. Removing a setting removes its field.
 - Independent settings and unknown keys survive edits, also inside the `library` object. That object holds the Library view, sort and filter preferences.
-- `config.json` is the small Kobo enable and disable configuration. `enabled` holds Open books automatically in Kobalt. `standalone_mode` holds the Standalone Mode choice; a missing value is off, and a change applies after the restart that saving it starts.
+- Kobo keeps `.adds/kobalt/config.json` outside the profile. `enabled` holds Open books automatically in Kobalt. `standalone_mode` controls Standalone Mode. It defaults to off. Saving a change restarts the Kobo to apply it.
 
 Every key below is optional and keeps settings schema 1. Missing or invalid values use the default. Older builds ignore keys they do not know, unless a row says otherwise.
 

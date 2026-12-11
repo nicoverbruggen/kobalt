@@ -5,7 +5,7 @@ Kobalt keeps saved reading data apart from disposable caches. Storage formats ha
 ## Rules
 
 - Never change a format version only because the release version changed.
-- Hosts choose the storage directory. `storage::Paths` owns the shared file names.
+- Each host chooses the profile directory and can override the default reader settings file in `storage::Paths`. On Kobo, profile paths are relative to `.adds/kobalt/userdata/`. See [Kobo updates](reader/kobo-ota.md) for the move from the older layout.
 - JSON files use UTF-8. Writes use `QSaveFile`, so a file is only replaced by a complete new file.
 - A compatible optional field keeps the current format version. Older records load with an explicit default for it.
 - Edits keep the supported optional fields of a record.
@@ -19,7 +19,7 @@ Kobalt keeps saved reading data apart from disposable caches. Storage formats ha
 
 | Data | Version |
 | --- | --- |
-| `reader-settings.json` | `schema: 1` |
+| Reader settings (`settings.json` on Kobo, `reader-settings.json` by default) | `schema: 1` |
 | `kosync.json` | `schema: 1` for standard KOSync, `schema: 2` for Basic authentication |
 | `kobalt.sqlite` | `PRAGMA user_version = 4` |
 | Book records (`book_state`) and `profile_state` records | format 1 |
@@ -34,7 +34,7 @@ Read only the file for the area you change.
 
 | File | Covers |
 | --- | --- |
-| [Settings](storage/settings.md) | `reader-settings.json`, global preferences, retired keys, `config.json` |
+| [Settings](storage/settings.md) | Reader and Library preferences, retired keys, Kobo `config.json` |
 | [Book state](storage/book-state.md) | Per-book checkpoints, `main_text_marks`, `image_views`, `page_estimate`, sleep privacy |
 | [Annotations and words](storage/annotations.md) | Bookmarks, pins, custom pin SVGs, highlights, notes, saved words, annotation exports |
 | [Database and recovery](storage/database.md) | `kobalt.sqlite`, the profile connection, durability, backups, reading sessions, migration, `backups/` recovery |

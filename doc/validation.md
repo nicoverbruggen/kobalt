@@ -234,7 +234,7 @@ The reader also names these lifecycle scopes explicitly:
 
 - `closing reader`: the reader is being destroyed and cannot accept input. Its destructor persists the informational KOSync timestamp and requests a diagnostic flush bounded to one second.
 - `opening status before reader input`: the loading view still owns presentation. Nickel's interface-thread API attempts the status-only update once before the reader accepts input.
-- `remembered layout before reader input`: the reader window is still being built. When the opened book's layout, margins or screen density differ from the last layout remembered in the shared settings, `reader-settings.json` is written, so the reader starts from settings that are on disk.
+- `remembered layout before reader input`: the reader window is still being built. When the opened book's layout, margins or screen density differ from the last layout remembered in the shared settings, Kobalt saves the [reader settings](storage/settings.md) before it accepts input.
 - `wifi-off before reader input`: the opened book is not presented yet. With the Wi-Fi power saver on, Nickel's `WirelessWorkflowManager::turnWifiOff()` waits for `killall dhcpcd` on firmware 4.46.23836, and for four child processes on firmware 6.0.279225, before the reader accepts input. Nickel offers no call that hands the whole shutdown to a worker.
 - `wifi-off at sleep`: the reader is hidden for sleep, or wake has not shown it yet. The Wi-Fi power saver's `turnWifiOff()`, or `WirelessManager::off()` for Wi-Fi that a cancelled or finished KOSync sync turned on, waits for the same child processes.
 - `wifi-off while closing`: the reader is closing and takes no input. `WirelessManager::off()` turns off Wi-Fi that a cancelled or finished KOSync sync turned on.
@@ -334,14 +334,14 @@ The full screenshot gallery also uses the international chapters, the Gutenberg 
 
 ## Profile fixtures
 
-`tests/fixtures/profiles/v1.0-beta.N/` holds the Kobo profile of each released beta, as `.adds/kobalt` holds it after reading the Type Tester. Each profile has the reading position, a text size one step above the default and a bookmark. Betas that support highlights also have the highlight "into". The folders contain only profile files and the root files a device keeps there, such as `config.json`, `uninstall` and `.initialized`. They contain no package, logs or caches. `profiles.json` records the expected values for each beta.
+`tests/fixtures/profiles/v1.0-beta.N/` covers the legacy Kobo profiles from betas 1 through 10. Each fixture reproduces the layout in `.adds/kobalt/` after reading the Type Tester. Each profile has the reading position, a text size one step above the default and a bookmark. Betas that support highlights also have the highlight "into". The folders contain only profile files and the root files a device keeps there, such as `config.json`, `uninstall` and `.initialized`. They contain no package, logs or caches. `profiles.json` records the expected values for each beta.
 
-- Betas 9 and 10 are real profiles. The official release ran in VirtualNickel on a Clara BW with firmware 4, and the profile was copied after the session.
-- Betas 1 to 8 were made by a small program compiled against that tag's own storage code. It calls the tag's own save functions with the Kobo paths and options of that release. Values that only the engine produces, such as page counts and `dom_version`, come from a VirtualNickel run of the same release. The file names, keys and database schema match those runs. The databases use SQLite's 4096-byte default page size, while the Kobo packages wrote 1024-byte pages. No check depends on the page size.
+- The profiles for betas 9 and 10 came from runs of the official packages on an emulated Clara BW with firmware 4.
+- Betas 1 to 8 were made by a small program compiled against that tag's own storage code. It calls the tag's own save functions with the Kobo paths and options of that release. Values that only the engine produces, such as page counts and `dom_version`, come from running the same release in an emulator. The file names, keys and database schema match those runs. The databases use SQLite's 4096-byte default page size, while the Kobo packages wrote 1024-byte pages. No check depends on the page size.
 - `model.legacy-profiles` opens each profile with the current storage code: profile preparation without reset, readable settings, the current database schema, and the same position, text size, bookmarks and highlights.
-- `kobo.profile-migration` runs each profile through the Kobo update worker and checks that every profile file reaches `userdata/` unchanged, that the rest stays at the root and that the cleanup moves the originals into `userdata/backups/legacy-profile/`.
+- `kobo.profile-migration` checks that the Kobo update worker copies the legacy profile into `userdata/` without changing the file contents. It copies `reader-settings.json` as `settings.json` and leaves unrelated files at the root. After the first page, cleanup moves the originals into `userdata/backups/legacy-profile/`.
 
-When a beta is released, add its profile from a VirtualNickel run of the official package, and add its values to `profiles.json`. Never edit an existing profile to make a check pass.
+When a beta is released, capture its profile from a run of the official package. Preserve the layout used by that release and add the expected values to `profiles.json`. For profiles that already contain `userdata/`, check that the updater keeps the existing profile and skips legacy migration. Both fixture tests currently assume the older layout. Never edit an existing profile to make a check pass.
 
 ## Temporary files and timing
 

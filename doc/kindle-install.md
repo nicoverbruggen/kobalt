@@ -55,6 +55,8 @@ To remove Kobalt, back up your profile, then delete `kobalt`, `extensions/kobalt
 
 ## If the screen stops responding
 
+If Kindle Home responds but Kobalt will not reopen, check `kobalt/logs/launcher.log` over USB. A failed repaint or request to open Home does not keep Kobalt locked after the launcher finishes. If the log says `Launch lock retained`, the launcher could not resume a paused service or clean up a mount. In that case, restart the Kindle before trying again.
+
 Allow a few minutes for normal exit recovery. If it does not recover, hold the power button until the Kindle restarts using its normal forced-restart procedure. The launcher does not install Kobalt as a boot service. After reboot, use USB storage to remove or replace the package before retrying. Do not repeatedly launch Kobalt while an earlier session is still exiting.
 
 Experimental builds can still freeze or fail to restore the stock interface. Emulator tests do not establish physical panel behavior, standby power use or USB recovery. Only install on a device whose normal restart and jailbreak recovery procedures you understand.

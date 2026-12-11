@@ -134,6 +134,46 @@ restore_waveform_mounts()
     done
 }
 
+restore_home()
+{
+    # The supervisor log was copied before USB resumed. Record each failure
+    # directly so the launcher log identifies the step that failed.
+    if [ "$framework_stopped" = yes ]; then
+        record_handoff 'Restoring stock screensaver.'
+    fi
+    restore_screensaver || record_handoff 'Could not restore stock screensaver.'
+    if [ "$pillow_disabled" = yes ]; then
+        if [ "$window_held" = yes ]; then
+            # Only resume the window manager we paused. If it disappeared,
+            # its replacement belongs to the system.
+            if ! kill -0 "$window_pid" 2>/dev/null; then
+                window_held=no
+            elif [ "$(pidof awesome)" = "$window_pid" ] && kill -CONT "$window_pid"; then
+                window_held=no
+            else
+                record_handoff 'Could not resume the Kindle window manager. Launch lock retained.'
+            fi
+        fi
+        lipc-set-prop com.lab126.pillow disableEnablePillow enable ||
+            record_handoff 'Could not re-enable Pillow.'
+        # Stock still owns its windows. Repaint them after our last direct
+        # framebuffer write, even if the foreground app never changed.
+        DISPLAY=:0 "$repaint" || record_handoff 'Could not repaint Kindle Home.'
+    else
+        record_handoff 'Requesting stock GUI startup.'
+        if start lab126_gui; then
+            record_handoff 'Stock GUI startup accepted.'
+        else
+            record_handoff 'Stock GUI startup failed.'
+            echo "Could not restart lab126_gui. Run 'start lab126_gui' from SSH." >&2
+            return 1
+        fi
+    fi
+    if [ "$started_from_scriptlet" = 1 ]; then
+        restore_scriptlet_home "$home_uri"
+    fi
+}
+
 cleanup()
 {
     trap '' HUP INT TERM
@@ -177,52 +217,20 @@ cleanup()
         if kill -CONT "$volume_pid" 2>/dev/null; then
             volume_held=no
         else
-            echo "Could not resume volumd PID $volume_pid. Recovery files remain in $RUN_DIR." >&2
+            record_handoff 'Could not resume the USB volume daemon. Launch lock retained.'
         fi
     fi
-    if [ "$pillow_disabled" = yes ]; then
-        recovery_ok=yes
-        restore_screensaver || recovery_ok=no
-        if [ "$window_held" = yes ] && [ "$(pidof awesome)" = "$window_pid" ]; then
-            kill -CONT "$window_pid" || recovery_ok=no
-        fi
-        lipc-set-prop com.lab126.pillow disableEnablePillow enable || recovery_ok=no
-        # Stock still owns its windows. Repaint them after our last direct
-        # framebuffer write, even if the foreground app never changed.
-        DISPLAY=:0 "$repaint" || recovery_ok=no
-        if [ "$started_from_scriptlet" = 1 ]; then
-            restore_scriptlet_home "$home_uri" || recovery_ok=no
-        fi
-        if [ "$recovery_ok" != yes ]; then
-            record_handoff 'Kindle Home recovery failed. See the supervisor log.'
-            return
-        fi
+    # A failed repaint or navigation does not leave a reader running.
+    # The next supervisor will recheck stock readiness before taking over.
+    if [ "$pillow_disabled" = yes ] || [ "$framework_stopped" = yes ]; then
+        restore_home || :
     fi
-    if [ "$framework_stopped" = yes ]; then
-        record_handoff 'Restoring stock screensaver.'
-        screen_restored=yes
-        if ! restore_screensaver; then
-            screen_restored=no
-            echo 'Could not reload stock screensaver. Recovery files remain.' >&2
-            record_handoff 'Could not restore stock screensaver.'
-        fi
-        record_handoff 'Requesting stock GUI startup.'
-        if start lab126_gui; then
-            framework_stopped=no
-            record_handoff 'Stock GUI startup accepted.'
-            if [ "$started_from_scriptlet" = 1 ]; then
-                restore_scriptlet_home "$home_uri"
-            fi
-        else
-            record_handoff 'Stock GUI startup failed.'
-            echo "Could not restart lab126_gui. Run 'start lab126_gui' from SSH." >&2
-            # Retain the lock and this recovery script after a restoration failure.
-            return
-        fi
-        [ "$screen_restored" = yes ] || return
-    fi
+    [ "$window_held" = no ] || return
     [ "$volume_held" = no ] || return
-    [ "$waveform_restored" = yes ] || return
+    if [ "$waveform_restored" != yes ]; then
+        record_handoff 'Could not clean up waveform mounts. Launch lock retained.'
+        return
+    fi
     rm -f "$RUN_DIR/supervisor.sh" "$RUN_DIR/pid" "$RUN_DIR/bridge.pid" "$RUN_DIR/power-bridge" "$RUN_DIR/repaint" "$RUN_DIR/volume.pid" "$RUN_DIR/launcher.log" "$RUN_DIR/screensaver.loaded"
     rmdir "$RUN_DIR" || :
 }

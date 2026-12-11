@@ -53,6 +53,7 @@ cat >"$TEST_DIR/tools/xrefresh" <<'EOF'
 #!/bin/sh
 [ "$DISPLAY" = :0 ] || exit 1
 echo repaint >>"$KINDLE_TEST_ROOT/actions"
+exit "${KINDLE_TEST_REPAINT_FAIL:-0}"
 EOF
 chmod +x "$TEST_DIR/tools/pidof" "$TEST_DIR/tools/xrefresh"
 cat >"$TEST_DIR/tools/stop" <<'EOF'
@@ -116,6 +117,7 @@ cat >"$TEST_DIR/tools/lipc-set-prop" <<'EOF'
 #!/bin/sh
 if [ "$1" = com.lab126.pillow ]; then
     echo "$3" >>"$KINDLE_TEST_ROOT/actions"
+    if [ "$3" = enable ]; then exit "${KINDLE_TEST_PILLOW_FAIL:-0}"; fi
     exit 0
 fi
 if [ "$4" = start ]; then
@@ -278,7 +280,7 @@ EOF
 printf 'MemTotal: 514724 kB\nMemAvailable: 262144 kB\n' >"$TEST_DIR/meminfo"
 : >"$TEST_DIR/home-waits"
 : >"$TEST_DIR/scriptlet-actions"
-(sh "$TEST_DIR/scriptlet.sh" && touch "$TEST_DIR/scriptlet-returned") &
+(KINDLE_TEST_REPAINT_FAIL=1 sh "$TEST_DIR/scriptlet.sh" && touch "$TEST_DIR/scriptlet-returned") &
 scriptlet_pid=$!
 for attempt in $(seq 1 200); do
     [ ! -e "$TEST_DIR/reading" ] || break
@@ -287,14 +289,29 @@ done
 test -e "$TEST_DIR/reading"
 test ! -e "$TEST_DIR/scriptlet-returned"
 test "$(cat "$TEST_DIR/scriptlet-actions")" = draw
+# A second launch cannot take the lock away from a running reader.
+if sh "$TEST_DIR/app/launcher/launch.sh" 2>"$TEST_DIR/duplicate"; then exit 1; fi
+grep -q 'Kobalt is running' "$TEST_DIR/duplicate"
+grep -q 'Kobalt is running' "$TEST_DIR/app/logs/launcher.log"
 touch "$TEST_DIR/reader-exit"
 wait "$scriptlet_pid"
 test -e "$TEST_DIR/scriptlet-returned"
-for attempt in $(seq 1 200); do
-    [ -d "$TEST_DIR/run" ] || break
-    sleep 0.02
-done
-test ! -d "$TEST_DIR/run"
+wait_for_cleanup()
+{
+    for attempt in $(seq 1 200); do
+        [ -d "$TEST_DIR/run" ] || return 0
+        sleep 0.02
+    done
+    echo 'Finished supervisor left the launch lock behind.' >&2
+    return 1
+}
+wait_for_cleanup
+grep -q 'Could not repaint Kindle Home' "$TEST_DIR/app/logs/launcher.log"
+# Launch through the real scriptlet again without removing any recovery files.
+rm "$TEST_DIR/reading"
+sh "$TEST_DIR/scriptlet.sh"
+wait_for_cleanup
+test -e "$TEST_DIR/reading"
 : >"$TEST_DIR/meminfo"
 
 run_case()
@@ -387,13 +404,49 @@ test "$result" = 0
 test ! -e "$TEST_DIR/run"
 test "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nstart')"
 run_case KINDLE_TEST_REPAINT_FAIL=1
-test -x "$TEST_DIR/run/repaint"
-grep -q 'Kindle Home recovery failed' "$TEST_DIR/app/logs/launcher.log"
-rm -rf "$TEST_DIR/run"
+test ! -e "$TEST_DIR/run"
+grep -q 'Could not repaint Kindle Home' "$TEST_DIR/app/logs/launcher.log"
 rm "$TEST_DIR/repaint"
 SUPERVISOR=$saved_supervisor
 : >"$TEST_DIR/meminfo"
 unset KOBALT_KINDLE_DISPLAY_PROFILE KOBALT_KINDLE_SCRIPTLET
+
+# A failed stock overlay request must not skip the remaining recovery steps.
+for failure in SCREEN_RESTORE PILLOW; do
+    run_case KOBALT_KINDLE_DISPLAY_PROFILE=colorsoft300 "KINDLE_TEST_${failure}_FAIL=1"
+    test "$result" = 0
+    test ! -e "$TEST_DIR/run"
+    test "$(cat "$TEST_DIR/actions")" = "$(printf 'disable\napp\nenable\nrepaint')"
+    case "$(ps -o stat= -p "$KINDLE_TEST_WINDOW_PID")" in *T*) exit 1 ;; esac
+    case "$failure" in
+        SCREEN_RESTORE) grep -q 'Could not restore stock screensaver' "$TEST_DIR/app/logs/launcher.log" ;;
+        PILLOW) grep -q 'Could not re-enable Pillow' "$TEST_DIR/app/logs/launcher.log" ;;
+    esac
+done
+
+# A failed CONT leaves an owned process paused. Keep the lock until recovery.
+cat >"$TEST_DIR/fail-resume" <<'EOF'
+#!/bin/sh
+source=$1
+shift
+kill() {
+    if [ "$1" = -CONT ] && [ "$2" = "$blocked_pid" ]; then return 1; fi
+    command kill "$@"
+}
+. "$source"
+EOF
+for blocked_pid in "$KINDLE_TEST_WINDOW_PID" "$KINDLE_TEST_VOLUME_PID"; do
+    mkdir "$TEST_DIR/run"
+    cp "$SUPERVISOR" "$TEST_DIR/run/supervisor.sh"
+    : >"$TEST_DIR/app/logs/launcher.log"
+    blocked_pid="$blocked_pid" KOBALT_KINDLE_DISPLAY_PROFILE=colorsoft300 sh "$TEST_DIR/fail-resume" \
+        "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" "$TEST_DIR/app/runtime/kindle-armhf"
+    test -f "$TEST_DIR/run/supervisor.sh"
+    grep -q 'Launch lock retained' "$TEST_DIR/app/logs/launcher.log"
+    case "$(ps -o stat= -p "$blocked_pid")" in *T*) ;; *) exit 1 ;; esac
+    kill -CONT "$blocked_pid"
+    rm -rf "$TEST_DIR/run"
+done
 
 # A volume daemon already paused by another reader is not ours to resume.
 kill -STOP "$KINDLE_TEST_VOLUME_PID"
@@ -448,11 +501,10 @@ test ! -e "$TEST_DIR/run"
 test "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nstart')"
 test "$(wc -l <"$TEST_DIR/home-waits")" -eq 120
 grep -q 'Timed out waiting for the scriptlet launcher' "$TEST_DIR/app/logs/launcher.log"
-# Colorsoft keeps recovery files if its live framework never leaves the launcher.
+# Timing out with Home still running must also allow another launch.
 run_case KOBALT_KINDLE_DISPLAY_PROFILE=colorsoft300
-test -f "$TEST_DIR/run/supervisor.sh"
-grep -q 'Kindle Home recovery failed' "$TEST_DIR/app/logs/launcher.log"
-rm -rf "$TEST_DIR/run"
+test ! -e "$TEST_DIR/run"
+grep -q 'Timed out waiting for the scriptlet launcher' "$TEST_DIR/app/logs/launcher.log"
 unset KOBALT_KINDLE_DISPLAY_PROFILE KOBALT_KINDLE_SCRIPTLET KINDLE_TEST_KPP_WAIT
 
 # Execution can still fail after preflight, for example after a mount change.
@@ -478,16 +530,17 @@ run_case
 [ "$(cat "$TEST_DIR/actions")" = stop ]
 export KINDLE_TEST_STOP_FAIL=0 KINDLE_TEST_START_FAIL=1
 run_case
-[ "$result" = 23 ] && [ -f "$TEST_DIR/run/supervisor.sh" ]
+test "$result" = 23
+test ! -e "$TEST_DIR/run"
 [ "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nstart')" ]
 [ "$(tail -n 1 "$TEST_DIR/app/logs/launcher.log" | sed 's/^[^ ]*: //')" = 'Stock GUI startup failed.' ]
-rm -rf "$TEST_DIR/run"
 
 export KINDLE_TEST_START_FAIL=0 KINDLE_TEST_SCREEN_RESTORE_FAIL=1
 run_case
-[ "$result" = 23 ] && [ -f "$TEST_DIR/run/supervisor.sh" ]
+test "$result" = 23
+test ! -e "$TEST_DIR/run"
 [ "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nstart')" ]
-rm -rf "$TEST_DIR/run"
+grep -q 'Could not restore stock screensaver' "$TEST_DIR/app/logs/launcher.log"
 # A screensaver module that was absent before launch is not ours to reload.
 export KINDLE_TEST_MODULES=
 run_case

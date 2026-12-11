@@ -50,7 +50,9 @@ LD_LIBRARY_PATH="$runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 RUN_DIR=/var/tmp/kobalt-kindle-prototype
 mkdir -p "$APP_DIR/logs"
 if ! mkdir "$RUN_DIR" 2>/dev/null; then
-    echo "Kobalt is running, or its previous supervisor failed. Inspect $RUN_DIR before removing it." >&2
+    message="Kobalt is running, or its previous supervisor failed. Inspect $RUN_DIR before removing it."
+    printf '%s: %s\n' "$(date -u +%FT%TZ)" "$message" >>"$APP_DIR/logs/launcher.log" || :
+    echo "$message" >&2
     exit 1
 fi
 trap 'rm -f "$RUN_DIR/supervisor.sh" "$RUN_DIR/power-bridge" "$RUN_DIR/repaint"; rmdir "$RUN_DIR" 2>/dev/null || :' EXIT

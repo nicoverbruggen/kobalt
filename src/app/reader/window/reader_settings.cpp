@@ -237,7 +237,14 @@ bool Reader::bookStatusShown() const
 bool Reader::menuShowsPagination() const
 {
     return topControls && topControls->isVisible() && !zenMode() && !hideNativeStatus()
-            && session->paginationPending();
+            && session->paginationPending() && cachedCountHoldMilliseconds() == 0;
+}
+
+qint64 Reader::cachedCountHoldMilliseconds() const
+{
+    if (!paginationClock.isValid() || !session->state().value("whole_book_cached").toBool())
+        return 0;
+    return qMax<qint64>(0, cachedCountQuietMilliseconds - paginationClock.elapsed());
 }
 
 void Reader::syncStatusTimer()

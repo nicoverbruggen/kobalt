@@ -72,6 +72,10 @@ void Reader::refresh()
         });
     }
     recoverSleepSave();
+    // Each count starts its own clock; see cachedCountHoldMilliseconds().
+    if (const bool pending = session->paginationPending();
+        std::exchange(paginationSeen, pending) != pending && pending)
+        paginationClock.start();
     // Apply a waiting KOSync result once the visible reader has settled.
     if (syncCoordinator && isVisible() && !services.suspended())
         syncCoordinator->resume();
@@ -1043,6 +1047,9 @@ void Reader::updateMenuSession()
     const auto reading = book->sessionReadingMilliseconds();
     QString label;
     const bool counting = menuShowsPagination();
+    if (const auto hold = cachedCountHoldMilliseconds();
+        hold > 0 && session->paginationPending() && !cachedCountShown.isActive())
+        cachedCountShown.start(int(hold));
     menuSession->setCountingPages(counting, publisherPagesEnabled());
     if (!counting && features::enabled(preferences, features::Stats) && reading > 300000)
         label = strings::get("reader.session_minutes").arg(reading / 60000);

@@ -884,6 +884,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         fullFailed_.clear();
         fullMemoryLimited_ = false;
         fullUncached_.clear();
+        cachedCopyKey_.clear();
     }
     configure(size, saved);
     layoutInterrupted_ = false;
@@ -2200,6 +2201,37 @@ bool EngineDocument::fullDocumentStarted() const
 #endif
 }
 
+bool EngineDocument::hasParsedCopy() const
+{
+    if (cacheDirectory_.isEmpty() || cacheFingerprint_.isEmpty())
+        return false;
+    // A parsed cache for another policy cannot supply this layout.
+    const QString name = documentCacheName(cacheFingerprint_);
+    const auto stem = name.size() > 25 ? name.left(12) + '-' + name.right(12) : name;
+    const auto checksum = documentCacheChecksum(
+            documentCachePolicy() + ":bionic-v3:" + bionic_.toUtf8(), domVersion_);
+    const QString pattern = stem + '.' + QStringLiteral("%1").arg(checksum, 8, 16, QChar('0'))
+            + QStringLiteral(".*.cr3");
+    return !QDir(cacheDirectory_).entryList({ pattern, pattern + ".keep" }, QDir::Files).isEmpty();
+}
+
+bool EngineDocument::wholeBookCached()
+{
+#if __has_include(<koblaze.h>) && defined(KOBLAZE_CANCEL_CHECK)
+    if (slicePages_ <= 0 || windowFirst_ < 0 || !source_ || source_->parent || !engine_)
+        return false;
+    // Each page asks. Look at the folder once per appearance.
+    const auto key = fullDocumentKey(settingsState());
+    if (key != cachedCopyKey_) {
+        cachedCopyKey_ = key;
+        cachedCopy_ = hasParsedCopy();
+    }
+    return cachedCopy_;
+#else
+    return false;
+#endif
+}
+
 Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<bool()> &current,
                                                          bool cachedOnly)
 {
@@ -2219,21 +2251,9 @@ Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<boo
         return FullDocument::None;
     if (current && !current())
         return FullDocument::Stopped;
-    if (cachedOnly && !resized_) {
-        // A parsed cache for another policy cannot supply this layout.
-        const QString name = documentCacheName(cacheFingerprint_);
-        const auto stem = name.size() > 25 ? name.left(12) + '-' + name.right(12) : name;
-        const auto checksum = documentCacheChecksum(
-                documentCachePolicy() + ":bionic-v3:" + bionic_.toUtf8(), domVersion_);
-        const QString pattern = stem + '.' + QStringLiteral("%1").arg(checksum, 8, 16, QChar('0'))
-                + QStringLiteral(".*.cr3");
-        const auto files = cacheDirectory_.isEmpty() || cacheFingerprint_.isEmpty()
-                ? QStringList()
-                : QDir(cacheDirectory_).entryList({ pattern, pattern + ".keep" }, QDir::Files);
-        if (files.isEmpty()) {
-            fullUncached_ = key;
-            return FullDocument::None;
-        }
+    if (cachedOnly && !resized_ && !hasParsedCopy()) {
+        fullUncached_ = key;
+        return FullDocument::None;
     }
     if (building_ && (building_->key != key || building_->size != size_))
         building_.reset();
@@ -2580,6 +2600,8 @@ bool EngineDocument::adoptAhead(int first, int last)
     fullMemoryLimited_ = old->fullMemoryLimited_;
     memoryRetried_ = std::move(old->memoryRetried_);
     fullUncached_ = std::move(old->fullUncached_);
+    cachedCopyKey_ = std::move(old->cachedCopyKey_);
+    cachedCopy_ = old->cachedCopy_;
     fullSize_ = old->fullSize_;
     resized_ = std::move(old->resized_);
     resizedKey_ = std::move(old->resizedKey_);

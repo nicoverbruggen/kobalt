@@ -982,6 +982,16 @@ private:
     // wakes the reader for it.
     bool bookStatusShown() const;
     bool menuShowsPagination() const;
+    // A whole book from the parsed-book cache is usually ready within
+    // moments. The menu shows its count only once it has taken longer than
+    // cachedCountQuietMilliseconds. paginationClock runs from the start of
+    // each count, and cachedCountShown asks the menu again when the time
+    // is up.
+    static constexpr int cachedCountQuietMilliseconds = 2000;
+    qint64 cachedCountHoldMilliseconds() const;
+    QElapsedTimer paginationClock;
+    bool paginationSeen = false;
+    QTimer cachedCountShown;
     void syncStatusTimer();
     QTimer *statusTimer = nullptr;
     // How long the whole book took after the session's layout start that

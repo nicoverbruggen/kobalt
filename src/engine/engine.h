@@ -480,6 +480,11 @@ public:
     // fallback is in use.
     virtual bool fullDocumentMemoryLimited() const { return false; }
 
+    // True when the parsed-book cache holds the whole book for the
+    // appearance in force, so prepareFullDocument() loads it instead of
+    // laying the book out.
+    virtual bool wholeBookCached() { return false; }
+
     // Turns `delta` pages. Past the first or the last page that the engine
     // has, it loads the spine item there and continues. False at an end of
     // the book.

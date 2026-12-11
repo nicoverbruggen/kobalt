@@ -927,6 +927,7 @@ bool EngineDocument::saveDocumentCache()
             return false;
         ldomDocCache::removeObsolete(name, document->getCacheFilePath());
     }
+    cachedCopyKey_.clear();
     return true;
 }
 

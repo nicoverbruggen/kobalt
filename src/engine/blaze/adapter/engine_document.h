@@ -269,6 +269,8 @@ public:
         return !fullFailed_.isEmpty() && fullMemoryLimited_;
     }
 
+    bool wholeBookCached() override;
+
     bool continuesAfter() const override
     {
         return windowFirst_ >= 0
@@ -609,8 +611,14 @@ private:
     // Whether the last openSource() of this document finished. A failed or
     // interrupted opening can leave a document without its markers.
     bool opened_ = false;
+    // Whether the parsed-book cache has a file for this book and appearance.
+    bool hasParsedCopy() const;
     // The page for which the parsed-book cache had no usable document.
     QString fullUncached_;
+    // The appearance that wholeBookCached() last checked, and its answer.
+    // Saving the book clears it.
+    QString cachedCopyKey_;
+    bool cachedCopy_ = false;
     QSize fullSize_;
 
     // Documents of other units that stay in memory after

@@ -246,6 +246,7 @@ void captureChapters(ReaderFrame &result, Engine &engine, const std::function<bo
         result.state["book_fraction"] = fraction;
         result.state["whole_book_failed"] = engine.fullDocumentFailed();
         result.state["whole_book_memory_limited"] = engine.fullDocumentMemoryLimited();
+        result.state["whole_book_cached"] = engine.wholeBookCached();
         result.state["whole_book_ready"] = wholeBookReady;
         result.state["slice_start"] = engine.pageStart(0);
         result.state["rough_page"] = rough.page;
@@ -443,6 +444,7 @@ bool ReaderSession::publishPageEstimate(Engine &engine, const std::function<bool
     if (engine.partOfBook()) {
         estimate.state["whole_book_failed"] = engine.fullDocumentFailed();
         estimate.state["whole_book_memory_limited"] = engine.fullDocumentMemoryLimited();
+        estimate.state["whole_book_cached"] = engine.wholeBookCached();
     }
     kobalt::qt::invoke(
             qApp,

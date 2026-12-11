@@ -23989,7 +23989,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
 
     // Checks that a standalone host with a parsed-book folder saves the book
     // when the reader closes and that the next opening builds the whole book
-    // from there.
+    // from there. The menu shows the hourglass while the book is laid out,
+    // but not for a quick load from the cache.
     void standaloneReopensParsedBook()
     {
         QTemporaryDir directory;
@@ -24029,10 +24030,13 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         const auto services = [] {
             auto result = desktop::readerHostServices();
             result.suspended = [] { return false; };
+            // The device status row, where the hourglass shows.
+            result.devicePreview = [] { return true; };
             return result;
         };
-        // Opens the book, waits for the whole book, shows it and closes.
-        const auto read = [&] {
+        // Opens the book and the menu, waits for the whole book, shows it and
+        // closes. Reports whether the menu showed the hourglass.
+        const auto read = [&](bool &counted) {
             standalone::ReaderController controller(paths, fixtureFonts(), fixturePlaceholder(),
                                                     services, [](Qt::ScreenOrientation) {});
             controller.setDocumentCacheDirectory(paths.documentCache());
@@ -24045,10 +24049,29 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                 qWarning("The book did not open");
                 return false;
             }
-            if (!QTest::qWaitFor([&] { return built + fromCache > whole; }, 15000)) {
+            auto *page = controller.window()->findChild<QWidget *>("readingPage");
+            if (!page) {
+                qWarning("No reading page");
+                return false;
+            }
+            QTest::mouseClick(page, Qt::LeftButton, {}, page->rect().center());
+            auto *menu = controller.window()->findChild<QWidget *>("readingMenuSettings");
+            if (!QTest::qWaitFor([&] { return menu && menu->isVisible(); }, 3000)) {
+                qWarning("The menu did not open");
+                return false;
+            }
+            auto *label = controller.window()->findChild<QLabel *>("menuSession");
+            counted = false;
+            if (!QTest::qWaitFor(
+                        [&] {
+                            counted = counted || (label && !label->accessibleName().isEmpty());
+                            return built + fromCache > whole;
+                        },
+                        15000)) {
                 qWarning("The whole book was not ready");
                 return false;
             }
+            QTest::mouseClick(page, Qt::LeftButton, {}, page->rect().center());
             const int rendersBefore = wholeRenders;
             for (int turn = 0; turn < 3 && wholeRenders == rendersBefore; ++turn) {
                 test::skipPageTurnWindow();
@@ -24070,13 +24093,16 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             }
             return true;
         };
-        QVERIFY(read());
+        bool counted = false;
+        QVERIFY(read(counted));
         QCOMPARE(built.load(), 1);
         QCOMPARE(fromCache.load(), 0);
         QCOMPARE(savedBooks.load(), 1);
-        QVERIFY(read());
+        QVERIFY(counted);
+        QVERIFY(read(counted));
         QCOMPARE(built.load(), 1);
         QCOMPARE(fromCache.load(), 1);
+        QVERIFY(!counted);
     }
 
     void openingProgressStages_data()

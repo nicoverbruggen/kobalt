@@ -379,7 +379,8 @@ public:
 
     void complete(int status = 200, const QUrl &redirect = {}, NetworkError error = NoError)
     {
-        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, status);
+        setAttribute(QNetworkRequest::HttpStatusCodeAttribute,
+                     status ? QVariant(status) : QVariant());
         if (!redirect.isEmpty())
             setAttribute(QNetworkRequest::RedirectionTargetAttribute, redirect);
         if (error != NoError)
@@ -442,6 +443,9 @@ int main(int argc, char **argv)
                                       });
                                   });
         mainthread::Interaction reading([] { return true; });
+        QStringList connectionFailures;
+        QObject::connect(&manager, &DictionaryManager::downloadConnectionFailed, &manager,
+                         [&](const QString &id) { connectionFailures.append(id); });
         auto waitForDownload = [&] {
             QEventLoop loop;
             QTimer deadline;
@@ -491,10 +495,12 @@ int main(int argc, char **argv)
                                 == strings::get("dictionaries.dictionary_checksum_or_size_differs"),
                 "digest is checked after exact-size download");
         download([](auto &reply) {
-            reply.complete(200, {}, QNetworkReply::ConnectionRefusedError);
+            reply.complete(503, {}, QNetworkReply::ServiceUnavailableError);
         });
         require(manager.status() == "Fixture network failure", "network error survives cleanup");
+        require(connectionFailures.isEmpty(), "Server and storage failures must not offer Wi-Fi");
         download([](BufferedDownload &reply) {
+            reply.deliver(10);
             auto *timer = reply.findChild<QTimer *>(QString(), Qt::FindDirectChildrenOnly);
             require(timer && timer->isActive(), "The request has no inactivity timer");
             require(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection)
@@ -508,6 +514,28 @@ int main(int argc, char **argv)
         require(manager.status() == "Operation canceled"
                         && manager.transfer().result == DictionaryDownloadResult::Failed,
                 "A network abort without a Stop request must report a failed download");
+        require(connectionFailures == QStringList{ entry.id },
+                "An interrupted transfer must offer Wi-Fi once, and cancellation must not");
+        for (auto error :
+             { QNetworkReply::HostNotFoundError, QNetworkReply::UnknownNetworkError,
+               QNetworkReply::ConnectionRefusedError, QNetworkReply::ProxyConnectionRefusedError,
+               QNetworkReply::ProxyTimeoutError }) {
+            connectionFailures.clear();
+            download([error](auto &reply) { reply.complete(0, {}, error); });
+            require(connectionFailures == QStringList{ entry.id },
+                    "A failed connection must identify the download to retry");
+        }
+        connectionFailures.clear();
+        download([](auto &reply) {
+            reply.deliver(10);
+            reply.complete(200, {}, QNetworkReply::RemoteHostClosedError);
+        });
+        require(connectionFailures == QStringList{ entry.id },
+                "A disconnected transfer must offer Wi-Fi after receiving data");
+        connectionFailures.clear();
+        download(
+                [](auto &reply) { reply.complete(0, {}, QNetworkReply::SslHandshakeFailedError); });
+        require(connectionFailures.isEmpty(), "A TLS error must not offer Wi-Fi");
         const int before = requests;
         download([](auto &reply) {
             reply.complete(302, QUrl("http://unsafe.example/dictionary.zip"));

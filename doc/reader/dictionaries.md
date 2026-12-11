@@ -19,11 +19,13 @@
   - Unpack matching `.ifo`, `.idx` and `.dict.dz` files there, with optional `.syn`, `LICENSE` and `ATTRIBUTION` files. Subfolders are supported. The supported format is StarDict 2.4.2 with `sametypesequence=h`. Valid dictionaries appear alongside Nickel dictionaries in the lookup selector.
   - Close and reopen the book after adding, replacing or removing files. Kobalt writes derived indexes beside the dictionary files and refreshes them when file sizes or modification times change. Invalid dictionaries are omitted. No folder setting or download is required.
 
+- Kindle uses the current connection for catalogue downloads, including USB networking. If the download cannot connect or loses its connection while Wi-Fi is offline, choose **Turn on Wi-Fi and download** to retry. Kobalt leaves airplane mode on. If Kobalt turns on Wi-Fi, it leaves it on after the download or cancellation.
+
 - PocketBook scans `applications/kobalt/profile/dictionaries/` when a book opens. Use the same StarDict files as on Kobo. Installed dictionaries work offline. For catalogue downloads, PocketBook opens its Wi-Fi prompt when a connection is needed.
 
 - Android also accepts user-supplied dictionaries through [Resource Folders in Library](android.md#resource-folders). These remain separate from downloaded dictionaries.
 
-- On desktop, Android and PocketBook, open the Lookup tab below Styling in settings to install and remove downloaded dictionaries from one paged list.
+- On desktop, Android, Kindle and PocketBook, open the Lookup tab below Styling in settings to install and remove downloaded dictionaries from one paged list.
   - Dictionaries for the book's language appear first, followed by other languages. Monolingual dictionaries come before translations. Get opens a confirmation with the dictionary name, download size and license. Download starts the transfer; Cancel leaves it uninstalled.
   - A circle in the Stop button shows download progress without changing the row height. Section headers have a gray background, and a divider separates the storage footer. Remove asks for confirmation before deleting an installed dictionary. Get becomes available again when deletion finishes. Open readers that use the same dictionary folder pick up installs and removals.
   - The footer shows space used and available. The catalogue contains the dictionaries from DanielGregorini's [koreader-dicts](https://github.com/DanielGregorini/koreader-dicts) release v1.2.0. Downloading requires an internet connection.

@@ -225,6 +225,8 @@ struct ReaderHostServices
     // Optional on hosts whose operating system already supplies connectivity.
     std::function<bool()> nickelSyncing;
     SyncNetworkFactory syncNetwork;
+    // Try the regular download route (including USB), then offer Wi-Fi after a connection failure.
+    SyncNetworkFactory dictionaryWifiFallback;
     // Publish a saved close to the firmware Library. The host queues the write.
     std::function<void(int page, int pages, bool finished, const QString &position)> bookClosed;
     // Optional durable handoff after a successful local checkpoint on app pause.

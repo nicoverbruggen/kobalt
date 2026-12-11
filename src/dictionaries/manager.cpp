@@ -81,6 +81,7 @@ public:
     DictionaryManager *owner;
     DictionaryManager::NetworkFactory networkFactory;
     std::function<void(qint64, bool)> progress;
+    bool connectionFailed = false;
     std::atomic_bool stopped{ false };
 
     void run() override
@@ -118,7 +119,13 @@ public:
             QTimer timeout(reply.get());
             timeout.setSingleShot(true);
             timeout.setInterval(30000);
+            auto awaitingOrReceivingFile = [&] {
+                const int status =
+                        reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                return status == 0 || status == 200;
+            };
             connect(&timeout, &QTimer::timeout, &loop, [&] {
+                connectionFailed = awaitingOrReceivingFile();
                 result = strings::get("dictionaries.download_timed_out");
                 reply->abort();
             });
@@ -162,6 +169,19 @@ public:
                 continue;
             }
             if (reply->error() != QNetworkReply::NoError) {
+                const auto error = reply->error();
+                connectionFailed = awaitingOrReceivingFile()
+                        && (error == QNetworkReply::HostNotFoundError
+                            || error == QNetworkReply::ConnectionRefusedError
+                            || error == QNetworkReply::RemoteHostClosedError
+                            || error == QNetworkReply::ProxyConnectionRefusedError
+                            || error == QNetworkReply::ProxyConnectionClosedError
+                            || error == QNetworkReply::ProxyTimeoutError
+                            || error == QNetworkReply::ProxyNotFoundError
+                            || error == QNetworkReply::TemporaryNetworkFailureError
+                            || error == QNetworkReply::NetworkSessionFailedError
+                            || error == QNetworkReply::UnknownNetworkError
+                            || error == QNetworkReply::TimeoutError);
                 result = reply->errorString();
                 return;
             }
@@ -545,8 +565,12 @@ void DictionaryManager::download(const QString &id)
         data->message = job->result;
         data->result = job->outcome;
         data->job = nullptr;
+        const QString offlineId =
+                job->connectionFailed && !job->stopped ? job->entry.id : QString();
         job->deleteLater();
         emit changed();
+        if (!offlineId.isEmpty())
+            emit downloadConnectionFailed(offlineId);
     });
     job->start();
     emit changed();

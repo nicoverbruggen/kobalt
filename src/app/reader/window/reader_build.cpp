@@ -2703,7 +2703,7 @@ void Reader::connectSettingsPage(SettingsPage section)
                     dictionaryPanel->setChoices(manager->choices());
             };
             dictionarySettings->installRequested = [this, manager](const QString &id) {
-                if (!services.syncNetwork) {
+                if (services.dictionaryWifiFallback || !services.syncNetwork) {
                     manager->download(id);
                     return;
                 }
@@ -2719,6 +2719,13 @@ void Reader::connectSettingsPage(SettingsPage section)
                                 guard->download(id);
                         });
             };
+            if (services.dictionaryWifiFallback) {
+                connect(manager, &DictionaryManager::downloadConnectionFailed, dictionarySettings,
+                        [this, dictionarySettings](const QString &id) {
+                            dictionarySettings->offerWifiDownload(
+                                    id, services.dictionaryWifiFallback());
+                        });
+            }
             dictionarySettings->removeRequested = [manager, dictionarySettings,
                                                    catalog](const QString &id) {
                 QString error;

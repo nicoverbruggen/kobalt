@@ -69,6 +69,7 @@ public:
 signals:
     void changed();
     void cancelDownload();
+    void downloadConnectionFailed(const QString &id);
 
 private:
     struct Data;

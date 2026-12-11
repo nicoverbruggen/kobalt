@@ -39,16 +39,16 @@ System > Hidden features > KOSync hides the Sync page and manual button and stop
   - It syncs a changed position at the chosen interval: every page (at most every 30 seconds), every minute, every 5, 15 or 30 minutes, every hour, or never. The default is every 15 minutes.
   - There is no timer: when the reader shows a new position, it syncs if the interval has passed since the last sync. A book left open does not sync until the next page or, if those syncs are on, sleep or close.
 - When you open a book, When your device sleeps or wakes, and When you close the book each have a checkbox, on by default. Tapping anywhere on the row toggles it. The sheet shows only the moments the platform has.
-- Kobo offers sleep and wake and the Wi-Fi choice. Desktop and Android leave both out: desktop has no device sleep, and Android syncs when the app pauses instead.
+- Kobo, Kindle and PocketBook offer sleep and wake and the Wi-Fi choice. Desktop and Android leave both out: desktop has no device sleep, and Android syncs when the app pauses instead.
 - With automatic sync on, Android first saves progress locally, then schedules a short KOSync attempt through WorkManager.
   - Failed connections retry when a network is available, including after process death or a device restart. A boot receiver initializes WorkManager without opening the reader. Android may delay the attempt because of battery restrictions.
   - Returning to the app cancels these pending attempts; the reader handles sync again. A queued attempt fetches server progress before uploading and stops if that progress differs from its saved comparison. It cannot ask which position to keep in the background.
 - The desktop e-reader previews show the Kobo moments, and the phone previews show the Android ones.
 - The interval list opens over the sheet and pages on short screens. A periodic sync only contacts the server when the position differs from the last successfully synchronized position.
-- Kobo’s Wi-Fi choice controls what periodic sync does when Wi-Fi is off.
+- The Wi-Fi choice controls what periodic sync does when Wi-Fi is off.
   - Wait keeps the position local until a later sync finds a connection.
   - Turn on Wi-Fi connects silently for the periodic sync and turns Wi-Fi off again when that sync ends. Kobalt turns Wi-Fi off only when it turned it on for this sync.
-    - A connection that was already up, or that the user started, stays on. Turning Wi-Fi off waits briefly on the main thread; see [the main-thread guard](../validation.md#main-thread-guard).
+    - A connection that was already up, or that the user started, stays on. On Kobo, turning Wi-Fi off waits briefly on the main thread; see [the main-thread guard](../validation.md#main-thread-guard).
 - After three background connections in a row find no network or get no answer within the ten-second sync deadline, periodic syncs stop trying until the device wakes, the user taps Sync now or a sync finds Wi-Fi connected.
   - This count lives in memory only. Opening and waking connect silently as before, whatever the Wi-Fi choice. With Never, the Wi-Fi choice is gray.
 - The time of a successful sync is saved in the background; a failed save is logged and shows no message. Failed attempts remain eligible for retry.

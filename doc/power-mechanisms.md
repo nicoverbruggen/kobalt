@@ -75,6 +75,12 @@ A page turn paints the new page and then lets the rest follow from the event loo
 
 ## Wi-Fi
 
+### Kindle sleep and wake
+
+- At sleep, Kindle checks whether its Wi-Fi interface has a connection. With a connection, KOSync has up to two seconds for the final exchange. Without one, the reader keeps the saved position.
+- On wake, connection preparation and sync share the ten-second deadline. If system wireless is enabled, Kobalt can ask the Wi-Fi daemon to turn the radio on for a saved network. It leaves airplane mode alone.
+- After a silent sync, Kobalt turns Wi-Fi off if it enabled the radio. An existing connection or one requested by the user stays on.
+
 ### When Kobalt turns Wi-Fi on
 
 Kobalt asks Nickel for a connection only for KOSync (`common/native_sync_network.cpp`):

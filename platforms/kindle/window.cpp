@@ -47,8 +47,9 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     : device(makeDevice()),
       controller(
               paths, std::move(fonts), std::move(placeholder),
-              [device = device, exports = paths.directory + QStringLiteral("/exports")] {
-                  auto services = readerServices(device);
+              [host = readerServices(device),
+               exports = paths.directory + QStringLiteral("/exports")] {
+                  auto services = host;
                   services.annotationExporter = [exports](QWidget *widget) {
                       return reader::directoryAnnotationExporter(widget, exports);
                   };

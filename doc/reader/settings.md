@@ -67,9 +67,9 @@ System starts with System Integration, which contains Open books automatically i
   - See [Fonts](typography.md#fonts) for the picker order. Font names preview their own face. Each page loads only its visible families. The typeface popup shows radio buttons in two columns on e-readers and one column on phones in either orientation.
   - The popup fits the rows on that page. Typeface selection rows, including Default font and the UI typefaces, show an Aa preview in the selected face before their chevron. Default names the bundled fallback and restores it.
   - Choices apply when Settings closes and persist across books. They resolve generic font families and books without embedded fonts. Named publisher fonts and embedded fonts keep precedence, and a reading font selected in Text keeps its override for non-code text.
-- Dictionaries: browse, install and remove downloaded dictionaries. This tab is available on Android and in the desktop app's Fill window mode.
+- Dictionaries: browse, install and remove downloaded dictionaries. This tab is available on Kindle, PocketBook, Android and in the desktop app's Fill window mode.
 - Styling: Words and Letters, Paragraphs, Page Breaks, Book Beautifier and Book Content group the book-formatting choices.
-- Sync: account, book matching and automatic synchronization choices.
+- Sync: account, book matching and automatic synchronization choices. On Kobo, Kindle and PocketBook, [Automatic sync](sync.md#automatic-and-manual-sync) includes sleep and wake and the Wi-Fi choice for sync while reading.
 - System: Each row has an icon beside its title. Unsupported options remain visible and explain why they are disabled.
   - System Integration comes first, followed by Feature Visibility, User Interface, Sleep and Wake, Dictionary, Power Savings (with Disable standby, where the platform offers it), Experimental (only on Kobo and Tolino, with Standalone Mode) and Developer. Rendering engine is the first row in Developer.
   - Sleep and Wake contains the sleep and power-off design, the session timeout, the supported Wi-Fi power control, and Hide this book while asleep.

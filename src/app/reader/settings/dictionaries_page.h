@@ -2,6 +2,7 @@
 #include "ui/controls/paging.h"
 #include "ui/dialogs/modals.h"
 #include "dictionaries/manager.h"
+#include "platform/api/sync_network.h"
 #include <QWidget>
 #include <QSet>
 #include <QHash>
@@ -20,6 +21,7 @@ public:
     explicit DictionariesPage(QWidget *parent);
     ~DictionariesPage() override;
     int preferredHeight() const;
+    void offerWifiDownload(const QString &id, std::unique_ptr<SyncNetwork> network);
     void setLanguage(const QString &language);
     void setCatalog(const QVector<DownloadDictionary> &entries);
     void setState(const QSet<QString> &installed, bool busy, DictionaryDownloadResult result,
@@ -36,9 +38,12 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
 
 private:
+    void startDownload(const QString &id);
     void redraw();
     void refreshStorage();
     void dismissConfirmation();
+    QWidget *confirmationOwner();
+    void showConfirmation();
     void askConfirmation(const DownloadDictionary &entry, bool removing);
     QVector<DownloadDictionary> entries;
     QSet<QString> installedIds, removingIds;
@@ -51,5 +56,6 @@ private:
     QLabel *storage;
     ui::PagerBar *pager;
     QPointer<ui::ChoiceModal> confirmation;
+    std::unique_ptr<SyncNetwork> wifi;
 };
 } // namespace kobalt::reader

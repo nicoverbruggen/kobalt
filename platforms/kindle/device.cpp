@@ -443,7 +443,7 @@ void Device::powerEvent(const QByteArray &event)
     }
 }
 
-std::shared_ptr<Device> makeDevice()
+Properties::Commands deviceCommands()
 {
     Properties::Commands commands;
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
@@ -454,7 +454,12 @@ std::shared_ptr<Device> makeDevice()
     if (qEnvironmentVariableIsSet("KOBALT_KINDLE_TEST_LIPC_SET"))
         commands.set = qEnvironmentVariable("KOBALT_KINDLE_TEST_LIPC_SET");
 #endif
-    return std::make_shared<Device>(std::move(commands));
+    return commands;
+}
+
+std::shared_ptr<Device> makeDevice()
+{
+    return std::make_shared<Device>(deviceCommands());
 }
 
 std::unique_ptr<LightControls> makeLight(std::shared_ptr<Device> device)

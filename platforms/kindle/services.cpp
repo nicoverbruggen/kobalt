@@ -1,5 +1,6 @@
 #include "services.h"
 #include "device.h"
+#include "network.h"
 #include "dictionary.h"
 #include "ui/style/fonts.h"
 #include "ui/controls/keyboard.h"
@@ -116,6 +117,11 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device)
     result.lightAvailable = [device] { return device->state().hasLight(); };
     result.rotatesReaderCanvas = true;
     result.readerStandbySupported = true;
+    result.kosyncSleepWake = true;
+    result.kosyncWifiControl = true;
+    auto networks = networkFactories(deviceCommands());
+    result.syncNetwork = std::move(networks.sync);
+    result.dictionaryWifiFallback = std::move(networks.dictionary);
     result.screenRefreshSupported = [] { return true; };
     result.downloadableDictionaries = true;
     result.animationSupport = [] {

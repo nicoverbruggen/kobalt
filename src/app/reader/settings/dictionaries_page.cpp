@@ -230,6 +230,8 @@ void DictionariesPage::setState(const QSet<QString> &installed, bool busy,
 void DictionariesPage::dismissConfirmation()
 {
     if (confirmation) {
+        if (wifi)
+            wifi->cancel();
         confirmation->hide();
         confirmation->setObjectName({});
         for (auto *child : confirmation->findChildren<QWidget *>())
@@ -244,12 +246,6 @@ void DictionariesPage::askConfirmation(const DownloadDictionary &entry, bool rem
     failedId.clear();
     if (confirmation)
         return;
-    QWidget *owner = this;
-    for (auto *parent = parentWidget(); parent; parent = parent->parentWidget())
-        if (parent->objectName() == "settingsPanel") {
-            owner = parent->parentWidget();
-            break;
-        }
     auto license = entry.license;
     if (license.startsWith("CC-BY-SA-"))
         license = "CC BY-SA " + license.mid(9);
@@ -261,7 +257,7 @@ void DictionariesPage::askConfirmation(const DownloadDictionary &entry, bool rem
                       .arg(bytes(installedSizes.value(entry.id)))
             : strings::get("dictionaries.download_description").arg(bytes(entry.size), license);
     confirmation = new ui::ChoiceModal(
-            owner,
+            confirmationOwner(),
             { description,
               strings::get(removing ? "dictionaries.remove_title" : "dictionaries.download_title")
                       .arg(entry.name),
@@ -271,9 +267,6 @@ void DictionariesPage::askConfirmation(const DownloadDictionary &entry, bool rem
               prefix + "Confirm" });
     confirmation->setObjectName(prefix);
     auto *dialog = confirmation.data();
-    dialog->dismissed = [this] { dismissConfirmation(); };
-    connect(dialog->secondaryButton(), &QPushButton::clicked, this,
-            [this] { dismissConfirmation(); });
     connect(dialog->primaryButton(), &QPushButton::clicked, this,
             [this, dialog, id = entry.id, removing] {
                 if (confirmation != dialog)
@@ -282,15 +275,72 @@ void DictionariesPage::askConfirmation(const DownloadDictionary &entry, bool rem
                 if (removing) {
                     if (removeRequested)
                         removeRequested(id);
-                } else if (!working && !installedIds.contains(id) && !removingIds.contains(id)
-                           && installRequested) {
-                    requestedId = id;
-                    installRequested(id);
+                } else {
+                    startDownload(id);
                 }
             });
+    showConfirmation();
+}
+
+QWidget *DictionariesPage::confirmationOwner()
+{
+    for (auto *parent = parentWidget(); parent; parent = parent->parentWidget())
+        if (parent->objectName() == "settingsPanel")
+            return parent->parentWidget();
+    return this;
+}
+
+void DictionariesPage::showConfirmation()
+{
+    auto *dialog = confirmation.data();
+    dialog->dismissed = [this] { dismissConfirmation(); };
+    connect(dialog->secondaryButton(), &QPushButton::clicked, this,
+            [this] { dismissConfirmation(); });
     dialog->show();
     dialog->raise();
     dialog->setFocus();
+}
+
+void DictionariesPage::startDownload(const QString &id)
+{
+    if (working || installedIds.contains(id) || removingIds.contains(id) || !installRequested)
+        return;
+    failedId.clear();
+    requestedId = id;
+    installRequested(id);
+}
+
+void DictionariesPage::offerWifiDownload(const QString &id, std::unique_ptr<SyncNetwork> network)
+{
+    if (!isVisible() || confirmation || working || installedIds.contains(id) || !network
+        || network->connected())
+        return;
+    wifi = std::move(network);
+    confirmation = new ui::ChoiceModal(
+            confirmationOwner(),
+            { strings::get("dictionaries.wifi_description"),
+              strings::get("dictionaries.wifi_title"),
+              {} },
+            { strings::get("common.cancel"), "dictionaryWifiCancel" },
+            { strings::get("dictionaries.wifi_download"), "dictionaryWifiConfirm" });
+    confirmation->setObjectName("dictionaryWifi");
+    auto *dialog = confirmation.data();
+    connect(dialog->primaryButton(), &QPushButton::clicked, this, [this, dialog, id] {
+        dialog->primaryButton()->setEnabled(false);
+        dialog->descriptionLabel()->setText(strings::get("kosync.connecting"));
+        wifi->prepare(true, [this, dialog, id](bool ready) {
+            if (confirmation != dialog)
+                return;
+            if (ready) {
+                dismissConfirmation();
+                startDownload(id);
+            } else {
+                dialog->descriptionLabel()->setText(strings::get("dictionaries.wifi_failed"));
+                dialog->primaryButton()->setEnabled(true);
+            }
+        });
+    });
+    showConfirmation();
 }
 
 void DictionariesPage::showEvent(QShowEvent *event)

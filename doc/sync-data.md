@@ -192,7 +192,7 @@ When a Nickel symbol that Kobalt resolves at run time is missing on a new firmwa
 
 ## KOSync: a separate sync mechanism
 
-KOSync is Kobalt's own sync. It does not use Nickel's sync, and it works the same way on Kobo, Android and desktop. It is used only for books that Nickel's sync does not carry.
+Kobalt uses the KOSync protocol on Kobo, Kindle, PocketBook, Android and desktop. It is used only for books that Nickel's sync does not carry.
 
 ### What is sent
 
@@ -212,6 +212,7 @@ Kobalt talks to the KOSync server over HTTPS with the standard KOSync protocol:
 - `src/sync/kosync.*`: the account, the requests and the conflict rules.
 - `src/app/reader/window/reader_kosync.cpp`: when the reader syncs.
 - `platforms/kobo/common/native_sync_network.*`: on Kobo, how the connection is made through Nickel's Wi-Fi.
+- `platforms/kindle/network.cpp`: how Kindle checks for a Wi-Fi connection and restores the radio after a silent sync.
 - `kosync.json`: the saved account and its settings. See [Storage compatibility](storage.md).
 
 ### How it touches Nickel

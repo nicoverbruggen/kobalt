@@ -13,6 +13,8 @@
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
 #  include "captures.h"
 #  include "input_checks.h"
+#  include "services.h"
+#  include "device.h"
 #  include "engine/engine_worker.h"
 #  include <QSemaphore>
 #endif
@@ -249,6 +251,14 @@ int main(int argc, char **argv)
                                QFileInfo(parser.value("screenshots")).absoluteFilePath());
 #endif
     if (smoke) {
+#ifdef KOBALT_KINDLE_NATIVE_TESTING
+        const auto host = kindle::readerServices(kindle::makeDevice());
+        if (!host.kosyncSleepWake || !host.kosyncWifiControl || !host.syncNetwork
+            || !host.syncNetwork() || !host.dictionaryWifiFallback) {
+            qCritical() << "Kindle KOSync schedule or network service is missing";
+            return 1;
+        }
+#endif
         const AboutPage about;
         const auto *platform = about.findChild<QLabel *>("aboutPlatform");
         const auto expected =

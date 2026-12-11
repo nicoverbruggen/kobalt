@@ -10,7 +10,7 @@ if(NOT KOBALT_KINDLE_NATIVE_TESTING AND NOT CMAKE_CROSSCOMPILING)
     message(FATAL_ERROR "Use the Kindle SDK toolchain, or explicitly enable KOBALT_KINDLE_NATIVE_TESTING")
 endif()
 set(KOBALT_KINDLE ON)
-set(adapters dictionary.cpp main.cpp window.cpp window.h services.cpp services.h display.cpp device.cpp device.h properties.cpp properties.h
+set(adapters dictionary.cpp main.cpp window.cpp window.h services.cpp services.h network.cpp display.cpp device.cpp device.h properties.cpp properties.h
     ../standalone/native_image.cpp ../standalone/library_sleep_frame.cpp ../standalone/reader.cpp ../standalone/reader.h
     ../standalone/start_screen.cpp ../standalone/start_screen.h)
 set(reader_platform kindle)

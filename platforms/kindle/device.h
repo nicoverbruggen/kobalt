@@ -87,6 +87,7 @@ private:
     int setLight(const QString &name, int value, int maximum);
 };
 
+Properties::Commands deviceCommands();
 std::shared_ptr<Device> makeDevice();
 std::unique_ptr<LightControls> makeLight(std::shared_ptr<Device> device);
 } // namespace kobalt::kindle

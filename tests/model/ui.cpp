@@ -4626,6 +4626,38 @@ int main(int argc, char **argv)
             page.setTransfer({}, 0, 0, false);
             page.setState({}, false, kobalt::DictionaryDownloadResult::Cancelled);
         };
+
+        struct WifiAttempt : kobalt::SyncNetwork
+        {
+            bool connected() const override { return false; }
+
+            void prepare(bool interactive, std::function<void(bool)> done) override
+            {
+                require(interactive, "Dictionary Wi-Fi needs an explicit user request");
+                finish = std::move(done);
+            }
+
+            void cancel() override { finish = {}; }
+
+            std::function<void(bool)> finish;
+        };
+
+        auto wifi = std::make_unique<WifiAttempt>();
+        auto *attempt = wifi.get();
+        page.offerWifiDownload("en-en", std::move(wifi));
+        auto *offer = dynamic_cast<kobalt::ui::ChoiceModal *>(
+                owner.findChild<QWidget *>("dictionaryWifi"));
+        require(offer && !attempt->finish && starts == 0, "Offering Wi-Fi must not start it");
+        offer->primaryButton()->click();
+        require(attempt->finish && !offer->primaryButton()->isEnabled(),
+                "Wi-Fi preparation must wait before downloading");
+        auto finish = std::move(attempt->finish);
+        finish(false);
+        require(offer->primaryButton()->isEnabled() && starts == 0,
+                "Failed Wi-Fi preparation must allow retry without downloading");
+        offer->primaryButton()->click();
+        offer->secondaryButton()->click();
+        require(!attempt->finish && starts == 0, "Cancel must stop a pending Wi-Fi retry");
         QPointer<QPushButton> downloadAction = page.findChild<QPushButton *>("dictionaryAction0");
         downloadAction->click();
         auto *confirmation = dynamic_cast<kobalt::ui::ChoiceModal *>(
@@ -4697,6 +4729,18 @@ int main(int argc, char **argv)
         page.setState({}, false, kobalt::DictionaryDownloadResult::Failed);
         app.processEvents();
         require(failureShown(), "Failed transfer lacks its row error");
+        auto retryWifi = std::make_unique<WifiAttempt>();
+        auto *retry = retryWifi.get();
+        page.offerWifiDownload("en-en", std::move(retryWifi));
+        owner.findChild<QPushButton *>("dictionaryWifiConfirm")->click();
+        auto online = std::move(retry->finish);
+        online(true);
+        require(starts == 3 && !failureShown(), "A successful Wi-Fi retry must clear the failure");
+        page.setTransfer({}, 0, 0, false);
+        page.setState({ "en-en" }, false, kobalt::DictionaryDownloadResult::Installed);
+        require(!failureShown(), "An installed dictionary must not retain its Wi-Fi retry error");
+
+        page.setState({}, false, {});
         page.installRequested = [](const QString &) { };
         page.findChild<QPushButton *>("dictionaryAction0")->click();
         app.processEvents();

@@ -623,6 +623,7 @@ void Reader::tearDownOverlay()
                  settingsSheet,
                  fontDefaultDialog,
                  textSizeDialog,
+                 swipeLimitsDialog,
                  linkDialog,
                  debugDialog,
                  evictionDialog,
@@ -2391,6 +2392,8 @@ void Reader::connectSettingsPage(SettingsPage section)
             settingsDictionaryAlignment = QStringLiteral("default");
             for (auto &binding : preferenceCheckBindings)
                 binding.restoreDefault();
+            settingsSwipeLimits = {};
+            showMenuGesture();
             settingsTimeRemainingFormat = "detailed";
             settingsPercentageFormat = "whole";
             settingsRenderingMode = renderingMode::value(renderingMode::Mode::Hybrid);
@@ -2651,6 +2654,9 @@ void Reader::connectSettingsPage(SettingsPage section)
         openingCoverOption.bind(settings->openingCoverOption);
         connect(settings->menuGestureButton, &QPushButton::clicked, this,
                 [this] { openMenuGesture(); });
+        if (settings->swipeLimitsButton)
+            connect(settings->swipeLimitsButton, &QPushButton::clicked, this,
+                    [this] { openSwipeLimits(); });
         publisherPageOption.bind(settings->publisherPageOption);
         sideloadedFontsFirstOption.bind(settings->sideloadedFontsFirstOption);
         connect(settings->secondaryNumbersButton, &QPushButton::clicked, this, [this, settings] {
@@ -2885,6 +2891,15 @@ void Reader::connectLightGestures()
                 return false;
             brightnessInitial = light->brightness();
         }
+        const auto limits = swipeLimits::read(preferences);
+        gestureLimits = warmth ? limits.warmth : limits.brightness;
+        gestureStart = warmth ? warmthPercent(warmthInitial) : brightnessInitial;
+        const auto &stop = warmth ? warmthStop : brightnessStop;
+        // A limit changed since then no longer counts.
+        if (stop.level >= 0 && stop.level == gestureStart
+            && (stop.limit == gestureLimits.lowest || stop.limit == gestureLimits.highest))
+            gestureStart = stop.limit;
+        gestureStop = {};
         gestureWarmth = warmth;
         lightGestureActive = true;
         lightFeedback.stop();
@@ -2907,8 +2922,10 @@ void Reader::connectLightGestures()
     page->lightFinished = [this](bool save) {
         // Release can arrive before the queued command. Save the final level;
         // cancellation drops it before restoring the original host state.
-        if (save)
+        if (save) {
             dispatchLightGesture();
+            (gestureWarmth ? warmthStop : brightnessStop) = gestureStop;
+        }
         lightCommandPending = false;
         QCoreApplication::removePostedEvents(this, lightCommandEventType());
         lightGestureActive = false;
@@ -2938,6 +2955,12 @@ void Reader::connectLightGestures()
     };
 }
 
+int Reader::warmthPercent(int level) const
+{
+    const int minimum = light->warmthMinimum(), range = light->warmthMaximum() - minimum;
+    return range > 0 ? qRound(100.0 * (level - minimum) / range) : 0;
+}
+
 QEvent::Type Reader::lightCommandEventType()
 {
     static const auto type = static_cast<QEvent::Type>(QEvent::registerEventType());
@@ -2959,20 +2982,32 @@ void Reader::dispatchLightGesture()
         const double percent = 100.0 * (warmthInitial - minimum) / range
                 + kobalt::ui::BrightnessGesture::change(moved);
         const int percentStep = light->hasFineWarmthAdjustment() ? 1 : 10;
-        const int snapped = qBound(0, qRound(percent / percentStep) * percentStep, 100);
+        // The limit applies after the steps, so a swipe stops on it even
+        // when the light only has steps of 10%.
+        const int free = qRound(percent / percentStep) * percentStep;
+        const int limited = swipeLimits::limit(gestureStart, free, gestureLimits);
+        const int snapped = qBound(0, limited, 100);
         const int step = qMax(1, light->warmthStep());
         const int level = qBound(minimum, minimum + qRound(snapped * range / (100.0 * step)) * step,
                                  minimum + range);
         const int value = light->setWarmth(snapped == 100 ? minimum + range : level);
         if (value < 0)
             return;
-        feedback = qRound(100.0 * (value - minimum) / range);
+        feedback = warmthPercent(value);
+        gestureStop = (snapped == gestureLimits.lowest || snapped == gestureLimits.highest)
+                ? LimitStop{ feedback, snapped }
+                : LimitStop{};
     } else {
-        const int value = light->setGestureLevel(brightnessInitial
-                                                 + kobalt::ui::BrightnessGesture::change(moved));
+        const int free = brightnessInitial + kobalt::ui::BrightnessGesture::change(moved);
+        const int limited = swipeLimits::limit(gestureStart, free, gestureLimits);
+        const int target = qBound(0, limited, 100);
+        const int value = light->setGestureLevel(target);
         if (value < 0)
             return;
         feedback = value;
+        gestureStop = (target == gestureLimits.lowest || target == gestureLimits.highest)
+                ? LimitStop{ value, target }
+                : LimitStop{};
     }
     if (preferences.value("show_light_gesture_feedback").toBool(true)) {
         lightFeedbackLevel = feedback;

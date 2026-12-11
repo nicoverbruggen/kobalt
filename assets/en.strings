@@ -1095,6 +1095,19 @@
 "settings.menu_gesture_tap_or_swipe" = "Tap or swipe (both)";
 "settings.disable_warmth_swipes" = "Disable warmth swipes";
 "settings.disable_warmth_swipes_description" = "Swiping along the right edge no longer changes warmth.";
+"settings.swipe_limits" = "Edge swipe limits";
+"swipe_limits.title" = "Edge swipe limits";
+"swipe_limits.description" = "Set where edge swipes stop. Once you hit a limit, swipe again to go past it.";
+"swipe_limits.description_brightness" = "Set where brightness swipes stop. Once you hit a limit, swipe again to go past it.";
+"swipe_limits.lowest" = "Min";
+"swipe_limits.highest" = "Max";
+"swipe_limits.lowest_brightness" = "Minimum brightness";
+"swipe_limits.highest_brightness" = "Maximum brightness";
+"swipe_limits.lowest_warmth" = "Minimum warmth";
+"swipe_limits.highest_warmth" = "Maximum warmth";
+/* Arguments: %1 lowest allowed percentage; %2 highest allowed percentage. */
+"swipe_limits.enter_value" = "Enter a percentage from %1 to %2.";
+"swipe_limits.set" = "Set";
 "settings.ignore_inactive_reading_time" = "Ignore inactive reading time";
 "settings.ignore_inactive_reading_time_description" = "Pause Kobalt's reading timer while the reading menu or Settings is open.";
 "settings.immediately_save_highlight" = "Immediately save highlight";

@@ -316,7 +316,7 @@ public:
                       *tappableLinksButton = nullptr, *annotationInteractionButton = nullptr,
                       *chapterGroupsButton = nullptr;
     ui::CaptionButton *refreshButton = nullptr, *refreshStrengthButton = nullptr,
-                      *menuGestureButton = nullptr;
+                      *menuGestureButton = nullptr, *swipeLimitsButton = nullptr;
     ui::CaptionButton *resetDefaults = nullptr, *resetPresets = nullptr, *resetBook = nullptr;
     QPushButton *openAcknowledgments = nullptr, *debugProgress = nullptr;
     DictionariesPage *dictionaries = nullptr;

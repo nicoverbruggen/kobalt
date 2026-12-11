@@ -36,6 +36,7 @@
 #include "platforms/desktop/engine_monitor.h"
 #include "engine/engine_worker.h"
 #include "reading/style_sample.h"
+#include "reading/swipe_limits.h"
 #include <QTableWidget>
 #include <QResizeEvent>
 #include "platforms/desktop/services.h"
@@ -418,6 +419,8 @@ struct GestureLightState
     bool warmthScheduleSupported = true;
     bool automatic = true, originalAutomatic = true;
     int brightness = 40, warmth = 30, maximumWarmth = 100, changes = 0;
+    // Hosts with coarse brightness levels round to a multiple of this.
+    int brightnessStep = 1;
     int savedBrightness = -1, savedWarmth = -1, initialBrightness = 40;
 };
 
@@ -478,9 +481,10 @@ public:
     int setGestureLevel(int value) override
     {
         ++state->changes;
-        if (state->failChanges)
+        if (state->failChanges || value < 0 || value > 100)
             return -1;
-        return state->brightness = qBound(0, value, 100);
+        const int step = qMax(1, state->brightnessStep);
+        return state->brightness = qBound(0, qRound(double(value) / step) * step, 100);
     }
 
     void finishGesture(bool save) override
@@ -7253,16 +7257,23 @@ private slots:
         for (int index = 0; index < rows->count(); ++index)
             if (auto *row = rows->itemAt(index)->widget())
                 rowNames.append(row->objectName());
-        const QStringList expectedRows{
-            "settingsNitpicksControlsHeading",   "settingsMenuGesture",
-            "settingsDisableWarmthSwipes",       "settingsImmediatelySaveHighlight",
-            "settingsPageTurnRefreshStrength",   "settingsNitpicksProgressHeading",
-            "settingsIgnoreInactiveReadingTime", "settingsTimeRemainingFormat",
-            "settingsPercentageFormat",          "settingsNitpicksPageNumbersHeading",
-            "settingsSecondaryNumbers",          "settingsPublisherPageNumbers",
-            "settingsNitpicksStartupHeading",    "settingsHideOpeningCover",
-            "settingsNitpicksTypographyHeading", "settingsSideloadedFontsFirst"
-        };
+        const QStringList expectedRows{ "settingsNitpicksControlsHeading",
+                                        "settingsMenuGesture",
+                                        "settingsSwipeLimits",
+                                        "settingsDisableWarmthSwipes",
+                                        "settingsImmediatelySaveHighlight",
+                                        "settingsPageTurnRefreshStrength",
+                                        "settingsNitpicksProgressHeading",
+                                        "settingsIgnoreInactiveReadingTime",
+                                        "settingsTimeRemainingFormat",
+                                        "settingsPercentageFormat",
+                                        "settingsNitpicksPageNumbersHeading",
+                                        "settingsSecondaryNumbers",
+                                        "settingsPublisherPageNumbers",
+                                        "settingsNitpicksStartupHeading",
+                                        "settingsHideOpeningCover",
+                                        "settingsNitpicksTypographyHeading",
+                                        "settingsSideloadedFontsFirst" };
         QCOMPARE(rowNames, expectedRows);
         auto *ignoreInactive =
                 qobject_cast<QCheckBox *>(fixture.widget("settingsIgnoreInactiveReadingTime"));
@@ -17962,6 +17973,119 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(warmth ? light->warmth : light->brightness, final);
     }
 
+    // An edge swipe stops at the saved lowest or highest level. A second
+    // swipe that starts there goes past it.
+    void lightSwipeLimits()
+    {
+        auto light = std::make_shared<GestureLightState>();
+        Fixture fixture(false, false, false, true, false, false,
+                        [light](ReaderHostServices &services) {
+                            services.lightAvailable = [] { return true; };
+                            services.light = [light](QWidget *) {
+                                return std::make_unique<GestureLight>(light);
+                            };
+                        });
+        QVERIFY(fixture.prepared);
+        auto preferences = storage::readJson(fixture.paths.preferences());
+        preferences[swipeLimits::brightnessLowestKey] = 3;
+        preferences[swipeLimits::brightnessHighestKey] = 80;
+        preferences[swipeLimits::warmthLowestKey] = 10;
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE(opened.count(), 1);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        QVERIFY(page);
+        const auto swipe = [&](bool warmth, double moved) {
+            if (!page->lightStarted(warmth))
+                return -1;
+            page->lightChanged(moved);
+            page->lightFinished(true);
+            return warmth ? light->warmth : light->brightness;
+        };
+        // From 40%, a long swipe down stops at 3%. The next one turns the light off.
+        QCOMPARE(swipe(false, -1), 3);
+        QCOMPARE(light->savedBrightness, 3);
+        QCOMPARE(swipe(false, -1), 0);
+        // Up from 0%, it stops at 80%, then goes on to 100%.
+        QCOMPARE(swipe(false, 1), 80);
+        QCOMPARE(swipe(false, 1), 100);
+        // A short swipe between the limits is unchanged.
+        QCOMPARE(swipe(false, -.1), 85);
+        // A light with coarse levels stops on the level nearest the limit,
+        // 4% here. A swipe that starts there still goes past the limit.
+        light->brightnessStep = 4;
+        QCOMPARE(swipe(false, -1), 4);
+        QCOMPARE(swipe(false, -1), 0);
+        // Landing directly on the limit without overshoot still remembers the
+        // limit when hardware rounding puts the level back on the near side.
+        light->brightness = 40;
+        QCOMPARE(swipe(false, -37.0 / 150.0), 4);
+        QCOMPARE(swipe(false, -1), 0);
+        light->brightnessStep = 1;
+        // Warmth, in steps of 10%, stops at its own lowest level and has no highest.
+        QCOMPARE(swipe(true, -1), 10);
+        QCOMPARE(swipe(true, -1), 0);
+        QCOMPARE(swipe(true, 1), 100);
+        // On 24-level warmth, landing directly on 20% rounds to 5/24 (21%, near side).
+        light->maximumWarmth = 24;
+        light->warmth = 12;
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(revealNitpick(fixture, "settingsSwipeLimits"));
+        auto *row = static_cast<ui::CaptionButton *>(fixture.widget("settingsSwipeLimits"));
+        QCOMPARE(row->caption(), strings::get("common.on").toUpper());
+        QVERIFY(fixture.press("settingsSwipeLimits"));
+        QTRY_VERIFY(fixture.visible("swipeLimitsDialog"));
+        // Drag brightness high handle past low handle; it stops 1% above low.
+        auto *slider = static_cast<ui::RangeSlider *>(fixture.widget("swipeLimitsBrightness"));
+        const int y = slider->height() / 2;
+        const int right = slider->width() - ui::metrics::control::sliderInset;
+        QTest::mousePress(slider, Qt::LeftButton, {}, QPoint(right, y));
+        QTest::mouseMove(slider, QPoint(0, y));
+        QTest::mouseRelease(slider, Qt::LeftButton, {}, QPoint(0, y));
+        QCOMPARE(slider->low(), 3);
+        QCOMPARE(slider->high(), 4);
+        // Cancel discards the drag.
+        QVERIFY(fixture.press("swipeLimitsCancel"));
+        QTRY_VERIFY(!fixture.visible("swipeLimitsDialog"));
+        // Re-open, set warmth minimum to 20% via keypad, apply, and save Settings.
+        QVERIFY(fixture.press("settingsSwipeLimits"));
+        QTRY_VERIFY(fixture.visible("swipeLimitsDialog"));
+        QVERIFY(fixture.press("swipeLimitsWarmthLow"));
+        QTRY_VERIFY(fixture.visible("swipeLimitsKeypad"));
+        QVERIFY(fixture.press("swipeLimitsKeypadKey1")); // 2
+        QVERIFY(fixture.press("swipeLimitsKeypadKey10")); // 0
+        QVERIFY(fixture.press("swipeLimitsKeypadSet"));
+        QTRY_VERIFY(!fixture.widget("swipeLimitsKeypad"));
+        QVERIFY(fixture.press("swipeLimitsApply"));
+        QTRY_VERIFY(!fixture.visible("swipeLimitsDialog"));
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel"));
+        QTRY_COMPARE(storage::readJson(fixture.paths.preferences())
+                             .value(swipeLimits::warmthLowestKey)
+                             .toInt(),
+                     20);
+        // Swipe down from 50% (12/24) by -30% -> lands directly on 20% -> 5/24 (21%).
+        // Next swipe down must still go past 20% to 0.
+        QCOMPARE(swipe(true, -0.2), 5);
+        QCOMPARE(swipe(true, -1), 0);
+        // Restore defaults clears all limits and flips the row caption to Off.
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsDefaults"));
+        QVERIFY(revealSettingsOption(fixture, "settingsRestoreDefaults"));
+        QVERIFY(fixture.press("settingsRestoreDefaults"));
+        QTRY_VERIFY(fixture.visible("settingsRestoreConfirmation"));
+        QVERIFY(fixture.press("settingsConfirmDefaults"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(revealNitpick(fixture, "settingsSwipeLimits"));
+        QCOMPARE(static_cast<ui::CaptionButton *>(fixture.widget("settingsSwipeLimits"))->caption(),
+                 strings::get("common.off").toUpper());
+    }
+
     // Checks that light gestures stay safe without light control, with gestures off and when light calls fail.
     void lightGestureUnavailable_data()
     {
@@ -25923,6 +26047,112 @@ private slots:
                         });
         selectPreview(fixture, preset);
         ::buttonMapping(fixture, screenshotVariant(preset, dark), volume);
+    }
+
+    void swipeLimitsDialog_data() { screenshotVariants(); }
+
+    // The edge swipe limits dialog in Nitpicks, with and without a warmth
+    // light, and the keypad that types a value.
+    void swipeLimitsDialog()
+    {
+        QFETCH(int, preset);
+        QFETCH(bool, dark);
+        const auto variant = screenshotVariant(preset, dark);
+        for (const bool warmth : { true, false }) {
+            auto light = std::make_shared<GestureLightState>();
+            light->warmthSupported = warmth;
+            Fixture fixture(dark, false, false, true, false, false,
+                            [light](ReaderHostServices &services) {
+                                services.lightAvailable = [] { return true; };
+                                services.light = [light](QWidget *) {
+                                    return std::make_unique<GestureLight>(light);
+                                };
+                            });
+            QVERIFY(fixture.prepared);
+            selectPreview(fixture, preset);
+            QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+            fixture.window.openBook(book);
+            QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+            QTRY_VERIFY(!fixture.state().value("busy").toBool());
+            QVERIFY(fixture.press("readingPage"));
+            QVERIFY(fixture.press("readingMenuSettings"));
+            QVERIFY(fixture.press("settingsSystem"));
+            QVERIFY(revealNitpick(fixture, "settingsSwipeLimits"));
+            if (warmth)
+                QVERIFY(capture(fixture, variant + "-settings-swipe-limits-row"));
+            QVERIFY(fixture.press("settingsSwipeLimits"));
+            QTRY_VERIFY(fixture.visible("swipeLimitsDialog"));
+            // A short screen, as in landscape, pages the card.
+            QCOMPARE(fixture.widget("swipeLimitsWarmth") != nullptr, warmth);
+            capturePages(fixture,
+                         variant
+                                 + (warmth ? "-settings-swipe-limits"
+                                           : "-settings-swipe-limits-brightness"),
+                         "swipeLimitsDialog");
+            const auto firstPage = [&] {
+                while (fixture.visible("swipeLimitsDialogPrevious")
+                       && fixture.widget("swipeLimitsDialogPrevious")->isEnabled())
+                    if (!fixture.press("swipeLimitsDialogPrevious"))
+                        return false;
+                return QTest::qWaitFor([&] { return fixture.visible("swipeLimitsBrightness"); });
+            };
+            QVERIFY(firstPage());
+            auto *slider = static_cast<ui::RangeSlider *>(fixture.widget("swipeLimitsBrightness"));
+            if (!warmth) {
+                // A drag of the high handle past the low one stops one step after it.
+                const int y = slider->height() / 2;
+                const int right = slider->width() - ui::metrics::control::sliderInset;
+                QTest::mousePress(slider, Qt::LeftButton, {}, QPoint(right, y));
+                QTest::mouseMove(slider, QPoint(0, y));
+                QTest::mouseRelease(slider, Qt::LeftButton, {}, QPoint(0, y));
+                QCOMPARE(slider->low(), 0);
+                QCOMPARE(slider->high(), 1);
+                QVERIFY(fixture.press("swipeLimitsCancel"));
+                QTRY_VERIFY(!fixture.visible("swipeLimitsDialog"));
+                continue;
+            }
+            // Type 1% as the lowest brightness on the keypad.
+            QVERIFY(fixture.press("swipeLimitsBrightnessLow"));
+            QTRY_VERIFY(fixture.visible("swipeLimitsKeypad"));
+            // The keypad stays above the dialog that opened it.
+            {
+                auto *keypad = fixture.widget("swipeLimitsKeypad");
+                auto *reader = fixture.window.readerWindow();
+                auto *top = reader->childAt(keypad->mapTo(reader, keypad->rect().center()));
+                QVERIFY(top && (top == keypad || keypad->isAncestorOf(top)));
+            }
+            QVERIFY(fixture.press("swipeLimitsKeypadKey0"));
+            QVERIFY(capture(fixture, variant + "-settings-swipe-limits-keypad"));
+            QVERIFY(fixture.press("swipeLimitsKeypadSet"));
+            QTRY_VERIFY(!fixture.widget("swipeLimitsKeypad"));
+            // And 80% as the highest.
+            QVERIFY(firstPage());
+            QVERIFY(fixture.press("swipeLimitsBrightnessHigh"));
+            QTRY_VERIFY(fixture.visible("swipeLimitsKeypad"));
+            QVERIFY(fixture.press("swipeLimitsKeypadKey7"));
+            QVERIFY(fixture.press("swipeLimitsKeypadKey10"));
+            QVERIFY(fixture.press("swipeLimitsKeypadSet"));
+            QTRY_VERIFY(!fixture.widget("swipeLimitsKeypad"));
+            QCOMPARE(slider->low(), 1);
+            QCOMPARE(slider->high(), 80);
+            QVERIFY(firstPage());
+            capturePages(fixture, variant + "-settings-swipe-limits-moved", "swipeLimitsDialog");
+            QVERIFY(fixture.press("swipeLimitsApply"));
+            QTRY_VERIFY(!fixture.visible("swipeLimitsDialog"));
+            QCOMPARE(static_cast<ui::CaptionButton *>(fixture.widget("settingsSwipeLimits"))
+                             ->caption(),
+                     strings::get("common.on").toUpper());
+            // Settings saves the limits when it closes.
+            QVERIFY(fixture.press("settingsClose"));
+            QTRY_VERIFY(!fixture.visible("settingsPanel"));
+            QTRY_VERIFY(storage::readJson(fixture.paths.preferences())
+                                .value(swipeLimits::brightnessHighestKey)
+                                .toInt()
+                        == 80);
+            const auto saved = storage::readJson(fixture.paths.preferences());
+            QCOMPARE(saved.value(swipeLimits::brightnessLowestKey).toInt(), 1);
+            QVERIFY(!saved.contains(swipeLimits::warmthLowestKey));
+        }
     }
 
     void nitpicksMenuSwipe_data() { screenshotVariants(); }

@@ -1801,6 +1801,34 @@ void Reader::showMenuGesture()
 {
     if (general->menuGestureButton)
         general->menuGestureButton->setCaption(menuGestureLabel(settingsMenuGesture).toUpper());
+    if (general->swipeLimitsButton) {
+        const bool active = settingsSwipeLimits.brightness.limits()
+                || (warmthSupported && settingsSwipeLimits.warmth.limits());
+        general->swipeLimitsButton->setCaption(
+                strings::get(active ? "common.on" : "common.off").toUpper());
+    }
+}
+
+// Settings saves the limits with its other choices when it applies them.
+void Reader::openSwipeLimits()
+{
+    if (swipeLimitsDialog && swipeLimitsDialog->isVisible())
+        return;
+    // A closed dialog can still wait for its deletion.
+    delete swipeLimitsDialog.data();
+    auto *dialog = new SwipeLimitsDialog(this, warmthSupported);
+    swipeLimitsDialog = dialog;
+    // The dialog hides before it calls back. It goes after the call.
+    dialog->cancelled = [dialog] { dialog->deleteLater(); };
+    dialog->applied = [this, dialog](const SwipeLimitsDialog::Limits &limits) {
+        dialog->deleteLater();
+        settingsSwipeLimits = limits;
+        showMenuGesture();
+    };
+    dialog->prepareKeypad = [this](QWidget *keypad) { prepareNewWidgets(keypad); };
+    prepareNewWidgets(dialog);
+    dialog->open(settingsSwipeLimits);
+    raisePopups();
 }
 
 void Reader::openMenuGesture()

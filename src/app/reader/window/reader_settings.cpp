@@ -595,6 +595,7 @@ void Reader::openSettings()
     darkOption.set(session->state().value("dark_mode").toBool(false));
     openingCoverOption.set(!preferences.value("show_opening_cover").toBool(true));
     settingsMenuGesture = pageNavigation::menuGesture(preferences);
+    settingsSwipeLimits = swipeLimits::read(preferences);
     showMenuGesture();
     for (auto &binding : preferenceCheckBindings)
         binding.load(preferences);
@@ -1130,6 +1131,7 @@ void Reader::applySettings()
     if (settingsMenuGesture != pageNavigation::MenuGesture::Tap
         || preferences.contains(pageNavigation::menuGestureKey))
         next[pageNavigation::menuGestureKey] = pageNavigation::value(settingsMenuGesture);
+    swipeLimits::write(next, settingsSwipeLimits);
     for (const auto &binding : preferenceCheckBindings)
         binding.apply(next);
     next["hide_tab_labels"] = hideTabLabelsOption.checked();

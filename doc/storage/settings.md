@@ -43,6 +43,8 @@ Kobo OTA stores the selected channel in `update_channel`. Values are `stable`, `
 | `edge_light_gestures` | Boolean | `true` | Swipes along the left edge change brightness and along the right edge change warmth. |
 | `show_light_gesture_feedback` | Boolean | `true` | False hides the brightness and warmth popup and its cleanup refresh. `edge_light_gestures` still turns the gestures on or off. |
 | `disable_warmth_swipes` | Boolean | `false` | True disables right-edge warmth swipes. |
+| `brightness_swipe_lowest`, `brightness_swipe_highest` | `0` to `100` | `0`, `100` | Minimum and maximum brightness, in percent, that one left-edge swipe reaches. A swipe starting at or past a limit can go beyond it. The lower limit stays at least 1 below the upper limit, and out-of-range values are clamped. Settings writes only values that differ from the defaults. |
+| `warmth_swipe_lowest`, `warmth_swipe_highest` | `0` to `100` | `0`, `100` | Same limits for right-edge warmth swipes, as a percentage of the warmth range. |
 | `orientation` | `1`, `2`, `4`, `8` | host default | The saved reading orientation. |
 | `auto_rotate` | Boolean | `false` | Follow the orientation sensor. |
 | `locked_orientation` | `0`, `1`, `2`, `4`, `8` | `0` | Zero leaves rotation unlocked. Other values lock that orientation. `orientation` and `auto_rotate` choose the mode that resumes after unlocking. Older builds use their own rotation behavior. |

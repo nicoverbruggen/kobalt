@@ -46,6 +46,7 @@
 #include "app/reader/panels/search_panel.h"
 #include "app/reader/settings/appearance_panel.h"
 #include "app/reader/settings/text_presets_panel.h"
+#include "app/reader/settings/swipe_limits_dialog.h"
 #include "app/reader/settings/text_size_dialog.h"
 #include "reading/text_presets.h"
 #include "reading/style_sample_cache.h"
@@ -670,6 +671,8 @@ private:
     void connectLightGestures();
     static QEvent::Type lightCommandEventType();
     void dispatchLightGesture();
+    // A warmth level as a percentage of the light's warmth range.
+    int warmthPercent(int level) const;
     void connectPageInput();
     void tapPage(QPoint point, quint32 sourceTime, bool checkLinks = true);
     // The phases of refresh(), in this order.
@@ -865,6 +868,9 @@ private:
     void openTextSizeDialog(bool theming);
     void showTextSizeRows();
     QPointer<kobalt::reader::TextSizeDialog> textSizeDialog;
+    QPointer<kobalt::reader::SwipeLimitsDialog> swipeLimitsDialog;
+    // The limits Settings shows, saved when Settings applies.
+    kobalt::swipeLimits::Limits settingsSwipeLimits;
     bool textSizeFromTheming = false;
 
     // Zen mode keeps only Chapters, Search, Annotate and Bookmarks in the reading menu.
@@ -896,6 +902,21 @@ private:
     int lightFeedbackLevel = -1;
     bool lightCommandPending = false, lightGestureActive = false;
     int brightnessInitial = 0, warmthInitial = 0;
+    // The saved limits of the light that the current edge swipe changes.
+    kobalt::swipeLimits::Range gestureLimits;
+
+    // Where the last swipe that a limit stopped ended, per light, and that
+    // limit. A light with coarse levels rounds the limit to a level on either
+    // side of it. A swipe that starts on that level counts as starting at the
+    // limit, so it can still go past it.
+    struct LimitStop
+    {
+        int level = -1, limit = -1;
+    };
+
+    LimitStop brightnessStop, warmthStop, gestureStop;
+    // The level the limit rule takes as the start of the current swipe.
+    int gestureStart = 0;
     bool gestureWarmth = false, warmthAutomatic = false, warmthSupported = false;
     int pendingDarkMode = -1;
     bool applyingText = false, closing = false;
@@ -1337,6 +1358,7 @@ private:
     void settleQuickAnnotations();
     void showMenuGesture();
     void openMenuGesture();
+    void openSwipeLimits();
     void showMenuView();
     void openMenuView();
     void showChapterGroups();

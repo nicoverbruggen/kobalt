@@ -1,4 +1,5 @@
 #include "support/qt_compat.h"
+#include "reading/swipe_limits.h"
 #include "ui/input/brightness_gesture.h"
 #include <QCoreApplication>
 #include <cmath>
@@ -99,5 +100,39 @@ int main(int argc, char **argv)
         gesture.begin({ size.width() * .86, 600 }, size, true, true);
         CHECK(gesture.edge() == Gesture::Edge::None);
     }
-    qInfo("PASS: enabled edges, vertical intent, horizontal rejection, cancellation, linear sensitivity, reversal, clamping, event-independent levels and orientation scaling");
+    // Edge swipe limits: a swipe stops at a limit unless it starts there.
+    namespace limits = kobalt::swipeLimits;
+    const limits::Range range{ 1, 80 };
+    CHECK(limits::limit(40, -110, range) == 1);
+    CHECK(limits::limit(1, -149, range) == -149);
+    CHECK(limits::limit(0, 30, range) == 30);
+    CHECK(limits::limit(0, 150, range) == 80);
+    CHECK(limits::limit(80, 230, range) == 230);
+    CHECK(limits::limit(90, 60, range) == 60);
+    CHECK(limits::limit(90, -60, range) == 1);
+    CHECK(limits::limit(40, 50, range) == 50);
+    // Without limits, a swipe still ends in the light's own range.
+    CHECK(limits::limit(40, -60, limits::Range{}) == 0);
+    // Saved values are put back in range and kept apart.
+    QJsonObject saved;
+    CHECK(limits::read(saved) == limits::Limits{} && !limits::read(saved).limits());
+    saved[limits::brightnessLowestKey] = 1;
+    saved[limits::brightnessHighestKey] = 80;
+    saved[limits::warmthLowestKey] = 70;
+    saved[limits::warmthHighestKey] = 70;
+    auto read = limits::read(saved);
+    CHECK(read.brightness == range && read.limits());
+    CHECK(read.warmth.lowest == 69 && read.warmth.highest == 70);
+    saved[limits::warmthLowestKey] = "low";
+    saved[limits::warmthHighestKey] = 400;
+    CHECK(limits::read(saved).warmth == limits::Range{});
+    CHECK(limits::valid(0, 0) == (limits::Range{ 0, 1 }));
+    // Writing removes the ends that are at 0% and 100%.
+    limits::write(saved, { range, {} });
+    CHECK(saved.value(limits::brightnessLowestKey).toInt() == 1
+          && saved.value(limits::brightnessHighestKey).toInt() == 80
+          && !saved.contains(limits::warmthLowestKey) && !saved.contains(limits::warmthHighestKey));
+    limits::write(saved, {});
+    CHECK(saved.isEmpty());
+    qInfo("PASS: enabled edges, vertical intent, horizontal rejection, cancellation, linear sensitivity, reversal, clamping, event-independent levels, orientation scaling and edge swipe limits");
 }

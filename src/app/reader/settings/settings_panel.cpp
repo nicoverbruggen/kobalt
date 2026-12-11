@@ -1313,6 +1313,12 @@ void SettingsPanel::buildNitpicks(QWidget *page)
                                    strings::get("settings.menu_gesture"), [] { });
     menuGestureButton->setIconVisible(true);
     ui::buttonIcon(menuGestureButton, ui::ControlIcon::Swipe);
+    if (inputs.lightSupported) {
+        swipeLimitsButton = listAction(page, rows, "settingsSwipeLimits",
+                                       strings::get("settings.swipe_limits"), [] { });
+        swipeLimitsButton->setIconVisible(true);
+        ui::buttonIcon(swipeLimitsButton, ui::ControlIcon::Light);
+    }
     auto *disableWarmthSwipes = addPreferenceCheck(
             page, rows, PreferenceCheck::DisableWarmthSwipes,
             inputs.warmthSupported ? QString() : strings::get("settings.unsupported_description"));

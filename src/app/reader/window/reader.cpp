@@ -1154,6 +1154,8 @@ QVector<QWidget *> Reader::popups() const
              annotationModeNotice,
              fontDefaultDialog.data(),
              textSizeDialog.data(),
+             swipeLimitsDialog.data(),
+             swipeLimitsDialog ? swipeLimitsDialog->keypadDialog() : nullptr,
              settingsSheet.data(),
              kosyncPage ? kosyncPage->editorDialog.data() : nullptr,
              bookmarkList.built() ? bookmarkList.built()->pinDialog() : nullptr,

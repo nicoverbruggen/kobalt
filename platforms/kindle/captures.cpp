@@ -1,5 +1,6 @@
 #include "captures.h"
 #include "window.h"
+#include "ui/style/metrics.h"
 #include "platforms/standalone/start_screen.h"
 #include "app/library/library_view.h"
 #include "app/reader/views/reading_page.h"
@@ -43,8 +44,11 @@ void captureScreens(Window &window, const QString &book, const QString &director
     };
     QObject::connect(&window, &Window::bookFailed, &window, fail);
     QObject::connect(poll, &QTimer::timeout, &window, [&, book, directory, state, poll, fail] {
-        auto save = [&](const QString &name) {
-            const auto image = window.grab().toImage().convertToFormat(QImage::Format_Grayscale8);
+        auto frame = [](QWidget &view) {
+            return view.grab().toImage().convertToFormat(QImage::Format_Grayscale8);
+        };
+        auto save = [&](const QString &name, QWidget *view = nullptr) {
+            const auto image = frame(view ? *view : window);
             const auto path = QDir(directory).filePath(name + ".png");
             if (image.size() != QSize(1236, 1648) || !image.save(path)) {
                 fail(QStringLiteral("Cannot save a PW5 frame to %1").arg(path));
@@ -69,7 +73,20 @@ void captureScreens(Window &window, const QString &book, const QString &director
         if (state->stage == 0) {
             if (!window.libraryContains(book) || state->settled.elapsed() < 800)
                 return;
-            if (!save("01-library"))
+            // The scriptlet runs before Qt starts. Export its frame at the opening
+            // view's reference aspect ratio for FBInk to fit to the panel.
+            namespace opening = ui::metrics::opening;
+            Splash starting(Splash::Mode::Starting);
+            starting.resize(3 * opening::referenceWidth, 3 * opening::referenceHeight);
+            if (!frame(starting).save(QDir(directory).filePath("kobalt-splash.png"))) {
+                fail(QStringLiteral("Cannot export the Kindle launcher splash"));
+                return;
+            }
+            Splash returning(Splash::Mode::Returning), restarting(Splash::Mode::Restarting);
+            returning.resize(window.size());
+            restarting.resize(window.size());
+            if (!save("08-returning", &returning) || !save("09-restarting", &restarting)
+                || !save("01-library"))
                 return;
             auto *start = window.findChild<standalone::StartScreen *>();
             auto *more =

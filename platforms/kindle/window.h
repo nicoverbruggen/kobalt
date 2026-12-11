@@ -15,6 +15,20 @@ class WidgetCanvas;
 namespace kobalt::kindle {
 class Device;
 
+class Splash final : public QWidget
+{
+public:
+    enum class Mode { Starting, Returning, Restarting };
+
+    explicit Splash(Mode mode, QWidget *parent = nullptr) : QWidget(parent), mode(mode) { }
+
+protected:
+    void paintEvent(QPaintEvent *) override;
+
+private:
+    Mode mode;
+};
+
 class Window final : public QWidget
 {
     Q_OBJECT

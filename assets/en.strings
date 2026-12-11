@@ -200,8 +200,8 @@
 "app.wordmark" = "Kobalt";
 
 /* kindle */
-"kindle.returning_to_home" = "Returning to Kindle…";
-"kindle.closing_kobalt" = "Closing Kobalt.";
+"kindle.starting_kobalt" = "STARTING, PLEASE WAIT";
+"kindle.returning_to_home" = "RETURNING TO KINDLE";
 "kindle.restarting_home" = "Restarting Kindle Home. This may take a few minutes.";
 
 /* android */

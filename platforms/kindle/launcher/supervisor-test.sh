@@ -147,7 +147,13 @@ sed "s|/mnt/us/kobalt/launcher|$TEST_DIR/app/launcher|g" "$(dirname "$SUPERVISOR
 sed "s|/mnt/us/libkh/bin/fbink|$TEST_DIR/tools/fbink|g" "$(dirname "$SUPERVISOR")/show-loading.sh" >"$TEST_DIR/app/launcher/show-loading.sh"
 cat >"$TEST_DIR/tools/fbink" <<'EOF'
 #!/bin/sh
-echo draw >>"$KINDLE_TEST_ROOT/scriptlet-actions"
+case "$*" in
+    "-q -c -g file=/mnt/us/kobalt/launcher/kobalt-splash.png,halign=CENTER,valign=CENTER,w=-2")
+        [ "${KINDLE_TEST_NO_IMAGES:-0}" = 0 ] || exit 1
+        echo draw >>"$KINDLE_TEST_ROOT/scriptlet-actions" ;;
+    "-q -c -m -M Kobalt") echo wordmark >>"$KINDLE_TEST_ROOT/scriptlet-actions" ;;
+    *) exit 1 ;;
+esac
 EOF
 chmod +x "$TEST_DIR/tools/fbink"
 cat >"$TEST_DIR/app/launcher/launch.sh" <<'EOF'
@@ -164,6 +170,8 @@ result=0
 KINDLE_TEST_LAUNCH_RESULT=17 sh "$TEST_DIR/scriptlet.sh" >"$TEST_DIR/scriptlet-output" 2>&1 || result=$?
 test "$result" = 17
 grep -qx 'launcher diagnostic' "$TEST_DIR/scriptlet-output"
+KINDLE_TEST_NO_IMAGES=1 sh "$TEST_DIR/scriptlet.sh"
+test "$(tail -2 "$TEST_DIR/scriptlet-actions")" = "$(printf 'wordmark\nlaunch')"
 # An installation with FBInk only on PATH can also draw after the stock UI stops.
 mkdir "$TEST_DIR/path-fbink"
 cp "$TEST_DIR/tools/fbink" "$TEST_DIR/path-fbink/fbink"
@@ -172,7 +180,7 @@ chmod -x "$TEST_DIR/tools/fbink"
 test -z "$(PATH="$TEST_DIR/path-fbink:$PATH" sh "$TEST_DIR/app/launcher/show-loading.sh")"
 test "$(cat "$TEST_DIR/scriptlet-actions")" = draw
 printf '#!/bin/sh\nexit 1\n' >"$TEST_DIR/path-fbink/fbink"
-test "$(PATH="$TEST_DIR/path-fbink:$PATH" sh "$TEST_DIR/scriptlet.sh")" = 'Opening Kobalt…'
+test "$(PATH="$TEST_DIR/path-fbink:$PATH" sh "$TEST_DIR/scriptlet.sh")" = Kobalt
 chmod +x "$TEST_DIR/tools/fbink"
 
 printf '#!/bin/sh\nexit 0\n' >"$TEST_DIR/app/launcher/check-storage.sh"

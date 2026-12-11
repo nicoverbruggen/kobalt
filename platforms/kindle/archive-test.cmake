@@ -51,8 +51,9 @@ if(members MATCHES "private|unexpected-tool|/data/|/logs/|\\.verified\\.json|\\.
 endif()
 file(MAKE_DIRECTORY "${fixture}/extracted")
 execute_process(COMMAND "${CMAKE_COMMAND}" -E tar xf "${zip}" WORKING_DIRECTORY "${fixture}/extracted" COMMAND_ERROR_IS_FATAL ANY)
-if(NOT EXISTS "${fixture}/extracted/kobalt/launcher/show-loading.sh")
-    message(FATAL_ERROR "The Kindle scriptlet needs the loading screen helper")
+if(NOT EXISTS "${fixture}/extracted/kobalt/launcher/show-loading.sh"
+        OR NOT EXISTS "${fixture}/extracted/kobalt/launcher/kobalt-splash.png")
+    message(FATAL_ERROR "The Kindle scriptlet needs the loading screen helper and splash image")
 endif()
 file(READ "${fixture}/extracted/Kobalt-build.json" metadata)
 string(JSON experimental GET "${metadata}" experimental)

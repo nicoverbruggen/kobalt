@@ -10,7 +10,10 @@
 #include "app/reader/views/annotation_exporter.h"
 #include "platform/api/reader_refresh.h"
 #include "support/strings.h"
+#include "ui/controls/panels.h"
 #include "ui/style/fonts.h"
+#include "ui/style/private_text.h"
+#include <QPainter>
 #include <QCloseEvent>
 #include <QDir>
 #include <QFileInfo>
@@ -43,6 +46,31 @@ public:
     }
 };
 } // namespace
+
+void Splash::paintEvent(QPaintEvent *)
+{
+    namespace opening = ui::metrics::opening;
+    const auto scale = qMin(width() / opening::referenceWidth, height() / opening::referenceHeight);
+    QPainter painter(this);
+    painter.fillRect(rect(), Qt::white);
+    ui::paintBrandSplash(painter, QRectF(rect()).center(), scale, Qt::black);
+
+    // Keep the footer independent of the centered logo, even when Home needs a restart.
+    const int line = qRound(opening::hint.height() * scale);
+    const QRect caption(0, height() - 2 * line - line / 2, width(), line);
+    const int pixels = qMax(1, qRound(opening::hintText * scale));
+    painter.setPen(Qt::black);
+    painter.setFont(ui::captionFont(pixels));
+    ui::drawInterfaceText(painter, caption,
+                          mode == Mode::Starting ? strings::get("kindle.starting_kobalt")
+                                                 : strings::get("kindle.returning_to_home"),
+                          Qt::AlignCenter);
+    if (mode == Mode::Restarting) {
+        painter.setFont(ui::interfaceFont(pixels));
+        ui::drawInterfaceText(painter, caption.translated(0, line),
+                              strings::get("kindle.restarting_home"), Qt::AlignCenter);
+    }
+}
 
 Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder, QString root)
     : device(makeDevice()),
@@ -420,18 +448,12 @@ void Window::closeEvent(QCloseEvent *event)
             if (!std::exchange(exitFramePending, true)) {
                 closing = true;
                 pendingOpen.clear();
-                const QString description = qgetenv("KOBALT_KINDLE_STOCK_UI_RUNNING") == "0"
-                        ? strings::get("kindle.restarting_home")
-                        : strings::get("kindle.closing_kobalt");
-                sleepView->setWordWrap(true);
-                sleepView->setText(
-                        QStringLiteral(
-                                "<div>%1</div><div style='font-size:32px; margin-top:24px'>%2</div>")
-                                .arg(strings::get("kindle.returning_to_home").toHtmlEscaped(),
-                                     description.toHtmlEscaped()));
-                sleepView->setGeometry(rect());
-                sleepView->show();
-                sleepView->raise();
+                const auto mode = qgetenv("KOBALT_KINDLE_STOCK_UI_RUNNING") == "0"
+                        ? Splash::Mode::Restarting
+                        : Splash::Mode::Returning;
+                auto *splash = new Splash(mode, this);
+                splash->setGeometry(rect());
+                splash->show();
                 windowHandle()->setProperty("kobalt.inputBlocked", true);
                 windowHandle()->setProperty("kobalt.exitRequested", true);
                 platform::requestRefresh(this, platform::RefreshIntent::CleanPage);

@@ -234,6 +234,8 @@ cmake --build --preset kindle-native
 ctest --preset kindle-native
 ```
 
+After changing the Kindle splash or its wording, run `bash platforms/kindle/capture.sh` from the repository root with the updated native build. Check the return and restart screens in `build/screenshots/kindle/`. Copy the generated `kobalt-splash.png` from that directory to `platforms/kindle/launcher/` so the scriptlet can show the startup frame before Qt loads.
+
 ## PocketBook
 
 Run `bash platforms/pocketbook/build.sh` to build both 32-bit ARM readers and package them in `build/pocketbook/Kobalt-pocketbook-universal.zip`. Extract it at the root of PocketBook USB storage. Applications and Open with select the reader for the firmware ABI. Both readers use the same assets and existing profile.

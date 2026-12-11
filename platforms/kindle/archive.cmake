@@ -138,12 +138,15 @@ if(NOT info_kindle-armhf STREQUAL info_kindle-softfp OR NOT shared_kindle-armhf 
 endif()
 # These files are package inputs and can be updated without rebuilding the ARM app.
 configure_file("${CMAKE_CURRENT_LIST_DIR}/launcher/Kobalt.sh" "${stage}/documents/Kobalt.sh" COPYONLY)
-configure_file("${CMAKE_CURRENT_LIST_DIR}/launcher/kobalt-cover.png" "${stage}/kobalt/launcher/kobalt-cover.png" COPYONLY)
+foreach(image kobalt-cover.png kobalt-splash.png)
+    configure_file("${CMAKE_CURRENT_LIST_DIR}/launcher/${image}" "${stage}/kobalt/launcher/${image}" COPYONLY)
+    list(APPEND members "kobalt/launcher/${image}")
+endforeach()
 file(CHMOD "${stage}/documents/Kobalt.sh" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 set(archive_name Kobalt-kindle-universal.zip)
 file(WRITE "${stage}/Kobalt-build.json"
     "{\n  \"experimental\": true,\n  \"version\": \"${version}\",\n  \"buildNumber\": ${build_number},\n  \"commit\": \"${commit}\",\n  \"modified\": ${modified},\n  \"executable_sha256\": {\"kindle-armhf\": \"${hash_kindle-armhf}\", \"kindle-softfp\": \"${hash_kindle-softfp}\"},\n  \"target\": \"kindle\",\n  \"verification\": \"Experimental; package generation does not certify hardware support.\"\n}\n")
-list(APPEND members Kobalt-build.json documents/Kobalt.sh kobalt/launcher/kobalt-cover.png)
+list(APPEND members Kobalt-build.json documents/Kobalt.sh)
 list(SORT members)
 set(archive "${BUILD}/${archive_name}")
 execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${stage}/archive.zip" --format=zip

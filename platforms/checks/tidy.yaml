@@ -1,0 +1,6 @@
+Checks: >
+  -*,
+  bugprone-integer-division,
+  bugprone-sizeof-expression,
+  bugprone-use-after-move,
+  performance-for-range-copy

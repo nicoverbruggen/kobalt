@@ -56,6 +56,16 @@ option(KOBALT_SANITIZE "Check desktop memory accesses and C++ object lifetimes" 
 include("${KOBALT_ROOT}/dependencies/local-engine.cmake")
 # The engine build reads KOBALT_SANITIZE and adds the same address and division checks.
 kobalt_local_engine()
+option(KOBALT_COVERAGE "Collect Clang source coverage for desktop tests" OFF)
+if(KOBALT_COVERAGE)
+    if(NOT BUILD_TESTING OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "KOBALT_COVERAGE requires Clang and BUILD_TESTING")
+    endif()
+    set(profiles "${CMAKE_CURRENT_BINARY_DIR}/profiles")
+    file(MAKE_DIRECTORY "${profiles}")
+    add_compile_options("-fprofile-instr-generate=${profiles}/%m-%p.profraw" -fcoverage-mapping)
+    add_link_options(-fprofile-instr-generate)
+endif()
 if(KOBALT_SANITIZE)
     # At -O0 GCC instruments a separate stack frame for inline helpers on each pixel.
     if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")

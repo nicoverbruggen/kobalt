@@ -25,6 +25,26 @@ This file holds the everyday commands, the guards, the test groups, the book fix
 
 Gallery workers, scene filters and their limits are described in [Screenshots and gallery](validation/gallery.md).
 
+### Mac test coverage
+
+The optional `mac-coverage` preset instruments desktop code and tests with Clang. It uses the normal dependency cache and leaves the external engine build unchanged. From `platforms/desktop/`, select the same [Mac SDK](building.md#mac) as the regular build:
+
+```sh
+cmake --preset mac-coverage -DCMAKE_PREFIX_PATH="$HOME/Qt/6.11.3/macos"
+cmake --build --preset mac-coverage
+ctest --preset mac-coverage
+```
+
+Each process writes its own profile under the coverage build directory. Start with an empty `profiles/` directory for a fresh measurement. Merge the profiles and select the executables that exercise the code of interest. For example:
+
+```sh
+build=../../build/desktop-mac-coverage
+xcrun llvm-profdata merge -sparse "$build/profiles" -o "$build/all.profdata"
+xcrun llvm-cov report -instr-profile="$build/all.profdata" "$build/kobalt-startup-recovery-tests" -object "$build/kobalt-native-startup-wait-tests"
+```
+
+Use `llvm-cov show` with the same arguments to see individual lines. Check device-only paths with the corresponding platform tests.
+
 ### Desktop memory checks
 
 Use the sanitizer presets for bug fixing and regression testing. The suite covers startup, reading, the opening logo, the reader lifecycle and desktop annotation tests. Highlight and reader session tests run in both Accurate and Hybrid modes. It also runs `engine.epub-compatibility`, `engine.image-proportions` and `engine.document-cache`, which hold cases that only an instrumented engine reports: reads after a malformed GIF, a division by a zero image side and a use after free in the name tables. The tests run headlessly with local fixtures and temporary profiles.

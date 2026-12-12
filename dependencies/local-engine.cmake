@@ -75,7 +75,7 @@ function(kobalt_local_engine)
         DOWNLOAD_COMMAND "" UPDATE_COMMAND "" INSTALL_COMMAND ""
         CONFIGURE_COMMAND "${CMAKE_COMMAND}" -E env ${environment}
             "${CMAKE_COMMAND}" -S <SOURCE_DIR> -B <BINARY_DIR> -G Ninja ${options}
-        BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --target crengine
+        BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --target crengine --parallel "${KOBALT_DEPENDENCY_JOBS}"
         BUILD_ALWAYS TRUE USES_TERMINAL_BUILD TRUE
         BUILD_BYPRODUCTS "${build}/libcrengine.a")
     set(CRENGINE_SOURCE "${engine}" PARENT_SCOPE)

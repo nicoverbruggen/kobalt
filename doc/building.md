@@ -69,7 +69,7 @@ The check finds missing C++17 library headers such as `<optional>` in GCC 4.9, Q
 
 The default checks both lanes. To check one lane, put `-DSDK=qt5` or `-DSDK=qt6` before `-P`. Add `-DEVAL=ON` to also check the evaluation package of each selected lane: every source again with `KOBALT_SCENARIO_PLAYER` defined, and the scenario player. This doubles the work of a first run, so it is off by default.
 
-The check is incremental. A later run checks only the sources whose files, headers or flags changed. To check only some sources, give their paths as arguments. Each selected lane that compiles a source checks it. A header argument checks all sources of the selected lanes again, because the recorded dependencies decide which sources include it. The Ninja file, response files and recorded dependencies stay in `build/kobo-syntax/` in each worktree.
+Set `CMAKE_BUILD_PARALLEL_LEVEL` to a positive integer to limit simultaneous syntax checks. The check is incremental. A later run checks only the sources whose files, headers or flags changed. To check only some sources, give their paths as arguments. Each selected lane that compiles a source checks it. A header argument checks all sources of the selected lanes again, because the recorded dependencies decide which sources include it. The Ninja file, response files and recorded dependencies stay in `build/kobo-syntax/` in each worktree.
 
 The first run of a lane copies its SDK headers out of the prepared image into `sdk-headers/` in the [dependency cache](#dependency-cache), so all worktrees share one copy for each image. This needs a running container engine and the image from `platforms/sdk-image.sh`. Later runs do not use the container engine until that image pin or the copy recipe in the script changes. The check never pulls or builds an image.
 
@@ -248,6 +248,17 @@ See [device support](device-support.md#pocketbook) and [PocketBook validation](v
 
 First-party C and C++ code uses the Qt project style in `.clang-format`. Format changed files with clang-format 21 before you commit, for example `xcrun clang-format -i FILE` on the Mac. A newer major version can format untouched lines differently. The style keeps string literals and comment text as written. `.clang-format-ignore` excludes `dependencies/`, the vendored NickelHook files and the hand-kept icon geometry. `.git-blame-ignore-revs` lists whole-tree formatting commits. Run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once, and `git blame` skips them.
 
+### Optional C++ checks
+
+Use clang-tidy 21 to check selected first-party C++ sources for correctness and performance issues. Configure the desktop build with a compilation database and build the tests to generate the required headers. For example, from the repository root on Mac:
+
+```sh
+(cd platforms/desktop && cmake --preset mac -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && cmake --build --preset mac-tests)
+cmake -DBUILD=build/desktop-mac -P platforms/checks/tidy.cmake src/reading/appearance_settings.cpp
+```
+
+Pass one or more source paths. The script reports files outside the desktop compilation database, engine sources and vendored code as unchecked. It fails if no files qualify. Review warnings against the supported SDKs, including Qt 5.2. The check never edits files. Normal builds do not need clang-tidy.
+
 ## Dependencies and validation
 
 Kobalt builds Blaze, its hard fork of CREngine, from the source in this repository. Its text/image libraries use the versions and patches recorded in `dependencies/`. Android also builds OpenSSL and downloads the pinned BOOX compatibility JAR. These application dependencies are separate from Qt SDK production. A change to a third-party recipe, patch or source pin selects a new dependency set; application and engine source changes reuse that set.
@@ -256,7 +267,7 @@ Kobalt builds Blaze, its hard fork of CREngine, from the source in this reposito
 
 Desktop, Kobo and Android builds compile the Blaze source at `src/engine/blaze`. No separate checkout, symlink or source override is needed. Configuration prints `Blaze: repository source` and the path. This is also the source used by release evaluation and source archives.
 
-`dependencies/local-engine.cmake` builds the engine under each platform's output directory in `blaze/`. Engine edits rebuild only the affected engine objects. Its libraries still come from the shared dependency cache. The old pinned CREngine download and build are no longer part of that cache, and the former CREngine patch series is retained in Git history. Its changes are integrated into the repository source.
+`dependencies/local-engine.cmake` builds the engine under each platform's output directory in `blaze/`. The nested build uses `KOBALT_DEPENDENCY_JOBS` (two by default). Engine edits rebuild only the affected engine objects. Its libraries still come from the shared dependency cache. The old pinned CREngine download and build are no longer part of that cache, and the former CREngine patch series is retained in Git history. Its changes are integrated into the repository source.
 
 The first configure after this separation creates a new dependency set for each SDK because the recipes changed. Later engine edits do not change the dependency key. The import itself does not invalidate parsed-book caches; parser or layout changes still follow [Storage compatibility](storage.md).
 

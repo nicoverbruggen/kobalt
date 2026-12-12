@@ -193,7 +193,19 @@ int main(int argc, char **argv)
         require(textController, "text box receiver was not attached");
         require(textController->receiver->property("text").toBool(),
                 "text box used the single-line receiver");
+        // Sleep hides the host. On wake the existing keyboard shows with it.
+        const auto bounds = [&] { return host.property("reader_keyboard_bounds").toRect(); };
+        const auto before = bounds();
+        require(!before.isEmpty(), "text box did not reserve keyboard space");
+        host.hide();
+        require(bounds().isEmpty(), "hidden frame kept bounds");
+        host.show();
+        require(bounds() == before && text.property("reader_native_keyboard_editor").toBool(),
+                "waking did not restore the note keyboard bounds");
         textKeyboard.hide();
+        host.hide();
+        host.show();
+        require(bounds().isEmpty(), "waking reopened a dismissed keyboard");
     }
     {
         QTemporaryDir directory;

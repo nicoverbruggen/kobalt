@@ -143,7 +143,7 @@
 - Add note on a draft saves the highlight with the chosen color and style, then opens the note editor.
   - Add note and Edit note on a saved highlight open the same editor. The editor is a centered card with the patterned backdrop. Its heading reads Add note or Edit note.
   - Below it, the chapter and up to three lines of the passage appear in the reading font with the highlight's marking. A longer passage ends with an ellipsis. The text box shows four lines and opens with the keyboard.
-  - On Kobo it uses Nickel's keyboard. When the keyboard leaves too little room, the card hides the heading, then the passage, then shrinks the text box to two lines. They return when the keyboard closes.
+  - On Kobo it uses Nickel's keyboard. If you put the reader to sleep with the keyboard open, Save and Cancel stay above it when you wake the reader. When the keyboard leaves too little room, the card hides the heading, then the passage, then shrinks the text box to two lines. They return when the keyboard closes.
   - Save, Enter and Done save the note, including the word you are typing, and close the card. Shift+Enter starts a new line.
   - Cancel or a tap outside closes the card without saving. Cancel after Add note on a draft keeps the saved highlight without a note.
   - Saving an empty note, or one of only spaces and line breaks, removes the note. A note can hold 65,536 UTF-16 code units. A longer note, or a failed save, shows an error below the text box and keeps the text.

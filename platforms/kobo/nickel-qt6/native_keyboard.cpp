@@ -202,6 +202,8 @@ bool NativeKeyboard::eventFilter(QObject *object, QEvent *event)
     QPointer<NativeKeyboard> guard(this);
     if (object == frame && event->type() == QEvent::Hide)
         clearBounds();
+    else if (object == frame && event->type() == QEvent::Show)
+        publishBounds(); // Wake can show the keyboard without refocusing the editor.
     if (!guard)
         return false;
     const bool viewport = qobject_cast<QTextEdit *>(editor)

@@ -296,11 +296,11 @@ bool ReadingBook::Persistence::checkpoint(QJsonObject *snapshot, bool background
             source.history ? source.history->snapshot() : ReadingHistory::Snapshot();
     const auto speedState =
             source.speed && source.speed->dirty() ? source.speed->state() : QJsonObject();
-    const bool saved =
-            writer->writeNow([paths = source.paths_, identity = source.identity_, persisted,
-                              path = source.statePath, state, layout = layoutWriter,
-                              rememberAppearance = !source.session_->temporaryTypography(),
-                              historySnapshot, speedState, &layoutSaved] {
+    const bool saved = writer->writeNow(
+            [paths = source.paths_, identity = source.identity_, persisted, path = source.statePath,
+             memory = appearance::layoutMemory(state), layout = layoutWriter,
+             rememberAppearance = !source.session_->temporaryTypography(), historySnapshot,
+             speedState, &layoutSaved] {
                 const bool ok = storage::writeReadingActivity(
                         paths, identity, persisted, speedState, historySnapshot.write, path);
                 if (historySnapshot.complete)
@@ -309,8 +309,8 @@ bool ReadingBook::Persistence::checkpoint(QJsonObject *snapshot, bool background
                     return false;
                 if (!rememberAppearance)
                     return true;
-                layoutSaved = layout->save(paths.preferences(), appearance::layoutMemory(state),
-                                           LayoutWriter::Save::Checkpoint);
+                layoutSaved =
+                        layout->save(paths.preferences(), memory, LayoutWriter::Save::Checkpoint);
                 return true;
             });
     if (!saved) {
@@ -375,15 +375,15 @@ void ReadingBook::Persistence::checkpointForClose(std::function<void(bool)> done
     const std::weak_ptr<ReadingBook *> guard = source.alive;
     writer->post(
             [paths = source.paths_, identity = source.identity_, persisted, path = source.statePath,
-             state, layout = layoutWriter, rememberAppearance, historySnapshot, speedState] {
+             memory = appearance::layoutMemory(state), layout = layoutWriter, rememberAppearance,
+             historySnapshot, speedState] {
                 bool ok = storage::writeReadingActivity(paths, identity, persisted, speedState,
                                                         historySnapshot.write, path);
                 if (historySnapshot.complete)
                     historySnapshot.complete(ok);
                 // Close still tries the layout write when the book write fails.
                 if (rememberAppearance)
-                    ok = layout->save(paths.preferences(), appearance::layoutMemory(state),
-                                      LayoutWriter::Save::Checkpoint)
+                    ok = layout->save(paths.preferences(), memory, LayoutWriter::Save::Checkpoint)
                             && ok;
                 // An unchanged book record can leave an earlier routine save in
                 // WAL. Complete its sync before declaring the close saved.

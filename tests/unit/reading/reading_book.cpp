@@ -1787,6 +1787,43 @@ int main(int argc, char **argv)
         }
     }
     {
+        const int originalPpi = readingPpi.exchange(300);
+        auto session = open();
+        const auto hash = session->sourceHash();
+        ReadingBook book(std::move(session), paths.bookState("density-close"), paths,
+                         "density-close", hash, nullptr, {}, {});
+        require(book.session()->setVerticalMargins(readingPixels(36)), "Set close margin");
+        waitUntil([&] { return !book.session()->busy(); });
+
+        // Move to a different display while the close is waiting for the profile writer.
+        QSemaphore entered, release;
+        storage::RecordWriter blocker;
+        blocker.post(
+                [&] {
+                    entered.release();
+                    release.acquire();
+                    return true;
+                },
+                {});
+        entered.acquire();
+        bool closed = false, saved = false;
+        book.checkpointForClose([&](bool ok) {
+            saved = ok;
+            closed = true;
+        });
+        readingPpi.store(212);
+        release.release();
+        waitUntil([&] { return closed; });
+        readingPpi.store(originalPpi);
+        require(saved, "Save appearance on close");
+        const auto preferences = storage::readPreferences(paths.preferences()).object;
+        const auto text = preferences.value(appearance::lastTextLayoutKey).toObject();
+        const auto margins = preferences.value(appearance::pageMarginsKey).toObject();
+        require(text.value("reading_ppi").toInt() == 300
+                        && margins.value("top_margin_pixels").toInt() == 36,
+                "Queued close used the new display density for the previous layout");
+    }
+    {
         auto session = open();
         const auto hash = session->sourceHash();
         ReadingBook book(std::move(session), paths.bookState("appearance-retry"), paths,

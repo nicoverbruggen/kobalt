@@ -96,7 +96,8 @@ public:
         QString text, note, compact, chapter;
     };
 
-    ReturnAction returnAction(bool publisherPages, bool compactLabel) const;
+    ReturnAction returnAction(bool publisherPages, bool compactLabel,
+                              const QString &secondaryStyle) const;
     QStringList historyPositions() const;
     void updatePrintedPages(const QHash<QString, QString> &labels);
 

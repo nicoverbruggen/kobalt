@@ -18,6 +18,7 @@ class SearchPanel : public ui::Panel
 public:
     bool useScreens = false;
     SearchPanel(QWidget *parent, KeyboardFactory makeKeyboard);
+    std::function<QString(int)> pageLabel;
     std::function<void(QString, bool)> requested;
     std::function<void(SearchHit)> selected;
     std::function<void(QVector<SearchHit>, std::function<void(QVector<SearchHit>)>)>
@@ -99,7 +100,8 @@ private:
     QVector<QString> renderedStarts;
     QVector<QSize> renderedSizes;
     QFont excerptFont() const;
-    QString caption(const SearchHit &hit) const;
+    QString locationLabel(int page, const QString &printed) const;
+    QString caption(const SearchHit &hit, const QString &label) const;
     void invalidateRows();
     void flush();
     void visitPage(int page);

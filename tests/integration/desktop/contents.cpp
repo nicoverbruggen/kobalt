@@ -18,7 +18,7 @@ void DesktopTests::contentsReturn()
     const int originPage = fixture.state().contains("book_fraction")
             ? fixture.state().value("rough_page").toInt()
             : fixture.state().value("page").toInt() + 1;
-    const auto returnLabel = originPage > 0 ? strings::get("reader.return_page").arg(originPage)
+    const auto returnLabel = originPage > 0 ? strings::get("reader.return_page").arg("I")
                                             : strings::get("reader.return_to_passage");
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("navigationChapters"));
@@ -40,6 +40,59 @@ void DesktopTests::contentsReturn()
     QTRY_VERIFY(fixture.visible("navigationChapters"));
     QVERIFY(!fixture.visible("scrubberReturn"));
     QVERIFY(!fixture.visible("navigationLinkReturn"));
+}
+
+void DesktopTests::navigationPageLabels()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    // Each chapter fits on one page. The fourth page starts the main text.
+    auto files = test::engineBook(false, 5, 0);
+    files["OEBPS/book.opf"].replace(
+            "</package>", "<guide><reference type='text' href='c4.xhtml'/></guide></package>");
+    QVERIFY(writeBook(fixture.directory.path(), "labels.epub", files));
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(fixture.directory.filePath("labels.epub"));
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("navigationChapters"));
+    QTRY_COMPARE(labelText(fixture, "chapter3Page"), QString("1"));
+    QVERIFY(fixture.press("chapter3"));
+    QTRY_COMPARE(fixture.state().value("chapter_title").toString(), QString("Chapter 4"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    const auto origin = fixture.state().value("position");
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("scrubberReturn"));
+    QCOMPARE(fixture.widget("scrubberReturn")->property("text").toString(),
+             strings::get("reader.return_page").arg("I"));
+    QVERIFY(fixture.press("readingMenuSearchOpen"));
+    auto *query = qobject_cast<QLineEdit *>(fixture.widget("searchQuery"));
+    QVERIFY(query);
+    query->setText("Chapter 4");
+    QVERIFY(fixture.press("searchSubmit"));
+    QTRY_VERIFY(fixture.visible("searchResult0") && fixture.searchResultsReady());
+    QCOMPARE(labelText(fixture, "searchOriginalLocation"),
+             strings::get("search_panel.page_number").arg(1));
+    auto *result = fixture.widget("searchResult0");
+    QCOMPARE(result->accessibleName(),
+             strings::get("search_panel.page_detail").arg(1).arg("Chapter 4"));
+    const auto *caption = result->findChild<QLabel *>();
+    QVERIFY(caption);
+    QCOMPARE(caption->text(), strings::get("search_panel.page_chapter").arg(1).arg("Chapter 4"));
+    QVERIFY(fixture.press("searchBack"));
+    QTRY_VERIFY(!fixture.visible("search"));
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("navigationChapters"));
+    QVERIFY(fixture.press("chapter4"));
+    QTRY_COMPARE(fixture.state().value("chapter_title").toString(), QString("Chapter 5"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("scrubberReturn"));
+    QCOMPARE(fixture.widget("scrubberReturn")->property("text").toString(),
+             strings::get("reader.return_page").arg(1));
+    QVERIFY(fixture.press("scrubberReturn"));
+    QTRY_COMPARE(fixture.state().value("position"), origin);
 }
 
 // Drives the real reader's last TOC page without allocating one widget per song.

@@ -34,7 +34,9 @@ void DesktopTests::fastSavedLists()
         else
             qputenv("KOBALT_CHAPTER_PAGES", previousPages);
     });
-    Fixture fixture;
+    Fixture fixture(false, false, false, true, false, false, [](ReaderHostServices &services) {
+        services.diagnostics.detailedStateReports = true;
+    });
     QVERIFY(fixture.prepared);
     selectPreview(fixture, 1);
     const auto saveCapture = [&](const QString &name) {
@@ -182,19 +184,22 @@ void DesktopTests::fastSavedLists()
     // Rows resolve their pages on demand, after the row itself shows.
     QTRY_VERIFY(annotationRow->trailingLabel()->text().toInt() > 0);
     QVERIFY(saveCapture("fast-highlights"));
-    const auto returnPosition = fixture.state().value("position");
-    const int returnPage = fixture.state().contains("book_fraction")
-            ? fixture.state().value("rough_page").toInt()
-            : fixture.state().value("page").toInt() + 1;
+    const auto beforeJump = fixture.state();
+    const auto returnPosition = beforeJump.value("position");
+    const int returnPage = beforeJump.contains("book_fraction")
+            ? beforeJump.value("rough_page").toInt()
+            : beforeJump.value("page").toInt() + 1;
     if (!adoptWhole && !reopenAccurate)
-        QVERIFY(returnPage > fixture.state().value("page").toInt() + 1);
+        QVERIFY(returnPage > beforeJump.value("page").toInt() + 1);
+    const int displayPage = returnPage - beforeJump.value("main_first_page").toInt();
+    QVERIFY(displayPage > 0 && displayPage < returnPage);
     QVERIFY(fixture.press("annotation0"));
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QTRY_COMPARE(fixture.state().value("position"), highlight.value("start"));
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("scrubberReturn"));
     QVERIFY(saveCapture(QString("return-%1").arg(QTest::currentDataTag())));
-    const auto returnLabel = strings::get("reader.return_page").arg(returnPage);
+    const auto returnLabel = strings::get("reader.return_page").arg(displayPage);
     QCOMPARE(fixture.widget("scrubberReturn")->property("text").toString(), returnLabel);
     QVERIFY(fixture.press("scrubberReturn"));
     QTRY_VERIFY(!fixture.state().value("busy").toBool());

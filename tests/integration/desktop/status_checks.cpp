@@ -512,7 +512,7 @@ void checkMenuBookProgress(int preset, bool dark)
     auto *returnAction = qobject_cast<QPushButton *>(fixture.widget("scrubberReturn"));
     auto *linksAction = qobject_cast<QPushButton *>(fixture.widget("scrubberLinks"));
     QVERIFY(returnAction && returnAction->isVisible() && linksAction);
-    const auto fullReturn = strings::get("reader.return_page").arg(1);
+    const auto fullReturn = strings::get("reader.return_page").arg("I");
     const auto fullLinks = strings::get("reader.highlight_links").arg(3);
     const auto compactLinks = strings::get("reader.highlight_links_short");
     QCOMPARE(returnAction->text(), fullReturn);
@@ -529,7 +529,7 @@ void checkMenuBookProgress(int preset, bool dark)
     QVERIFY(linksAction->isVisible());
     QCOMPARE(linksAction->text(), preset == 3 ? compactLinks : fullLinks);
     QCOMPARE(returnAction->text(),
-             preset == 3 ? strings::get("search_panel.page_number").arg(1) : fullReturn);
+             preset == 3 ? strings::get("search_panel.page_number").arg("I") : fullReturn);
     QCOMPARE(linksAction->accessibleName(), fullLinks);
     QCOMPARE(returnAction->accessibleName(), fullReturn);
     checkCentered(linksAction, dismiss);
@@ -550,9 +550,9 @@ void checkMenuBookProgress(int preset, bool dark)
     QVERIFY(linksAction->isVisible() && !returnAction->isVisible());
     checkCentered(linksAction, linksAction);
     QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-menu-highlight-action"));
-    scrubber->setReturnAction(fullReturn, {},
-                              phonePreset(preset) ? strings::get("search_panel.page_number").arg(1)
-                                                  : QString());
+    scrubber->setReturnAction(
+            fullReturn, {},
+            phonePreset(preset) ? strings::get("search_panel.page_number").arg("I") : QString());
     scrubber->setLinksAction({});
     QCOMPARE(returnAction->text(), fullReturn);
 

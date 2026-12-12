@@ -389,13 +389,20 @@ void SearchPanel::choosePage()
     number->setFocus();
 }
 
+QString SearchPanel::locationLabel(int page, const QString &printed) const
+{
+    return printed.isEmpty() && pageLabel ? pageLabel(page) : locationPageLabel(page, printed);
+}
+
 void SearchPanel::setOrigin(bool returnAvailable, int originalPage, const QString &printedPage)
 {
     canReturn = returnAvailable;
-    originalLocation->setText(strings::get(useScreens && printedPage.isEmpty()
-                                                   ? "reader.screen_number"
-                                                   : "search_panel.page_number")
-                                      .arg(locationPageLabel(originalPage, printedPage)));
+    const auto label = locationLabel(originalPage, printedPage);
+    const bool screen = useScreens && printedPage.isEmpty();
+    originalLocation->setText(label.isEmpty() ? QString()
+                                              : strings::get(screen ? "reader.screen_number"
+                                                                    : "search_panel.page_number")
+                                                        .arg(label));
 }
 
 void SearchPanel::startNewQuery()
@@ -513,7 +520,7 @@ QFont SearchPanel::excerptFont() const
     return font;
 }
 
-QString SearchPanel::caption(const SearchHit &hit) const
+QString SearchPanel::caption(const SearchHit &hit, const QString &label) const
 {
     QString title = hit.chapter.simplified();
     if (title.isEmpty()) {
@@ -526,7 +533,6 @@ QString SearchPanel::caption(const SearchHit &hit) const
                 title = chapter.title.simplified();
             }
     }
-    const auto label = locationPageLabel(hit.page, hit.printedPage);
     if (label.isEmpty())
         return title;
     const bool screen = useScreens && hit.printedPage.isEmpty();
@@ -662,6 +668,7 @@ void SearchPanel::stop()
 
 void SearchPanel::detach()
 {
+    pageLabel = {};
     requested = {};
     selected = {};
     detailsRequested = {};
@@ -982,19 +989,20 @@ void SearchPanel::redraw(bool refreshDetails)
             continue;
         renderedStarts[row] = hit.start;
         renderedSizes[row] = labels[row]->size();
+        const auto label = locationLabel(hit.page, hit.printedPage);
         metadata[row]->setText(
-                ui::elideInterfaceText(caption(hit), metadata[row]->font(), textWidth));
+                ui::elideInterfaceText(caption(hit, label), metadata[row]->font(), textWidth));
         {
             DiagnosticOperation timing("search-excerpt-fit");
             labels[row]->setText(ui::fitSearchExcerpt(hit.before, hit.text, hit.after, font,
                                                       labels[row]->size()));
         }
         buttons[row]->setAccessibleName(
-                !hit.printedPage.isEmpty() || hit.page >= 0 || hit.chapter.isEmpty()
+                !label.isEmpty() || hit.chapter.isEmpty()
                         ? strings::get(useScreens && hit.printedPage.isEmpty()
                                                ? "search_panel.screen_detail"
                                                : "search_panel.page_detail")
-                                  .arg(locationPageLabel(hit.page, hit.printedPage))
+                                  .arg(label)
                                   .arg(hit.text)
                         : strings::get("search_panel.chapter_detail")
                                   .arg(hit.chapter.simplified(), hit.text));

@@ -257,6 +257,6 @@ void DesktopTests::bookmarkReturn()
         QVERIFY(fixture.press("navigationSeek"));
     QTRY_VERIFY(fixture.visible("scrubberReturn"));
     QCOMPARE(fixture.widget("scrubberReturn")->property("text").toString(),
-             strings::get("reader.return_page").arg(1));
-    QVERIFY(used != strings::get("reader.return_page").arg(1));
+             strings::get("reader.return_page").arg("I"));
+    QVERIFY(used != strings::get("reader.return_page").arg("I"));
 }

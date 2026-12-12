@@ -300,8 +300,9 @@ QString NavigationController::returnCaption() const
                                               : "reader.return_to_passage");
 }
 
-NavigationController::ReturnAction NavigationController::returnAction(bool publisherPages,
-                                                                      bool compactLabel) const
+NavigationController::ReturnAction
+NavigationController::returnAction(bool publisherPages, bool compactLabel,
+                                   const QString &secondaryStyle) const
 {
     ReturnAction result;
     if (returnToSearchResults) {
@@ -309,9 +310,8 @@ NavigationController::ReturnAction NavigationController::returnAction(bool publi
     } else if (!linkHistory.isEmpty()) {
         const auto &visit = linkHistory.last();
         const auto printed = publisherPages ? visit.printedPage : QString();
-        const auto number = !printed.isEmpty() ? printed
-                : visit.page >= 0              ? QString::number(visit.page + 1)
-                                               : QString();
+        const auto number =
+                printed.isEmpty() ? session.displayPageLabel(visit.page, secondaryStyle) : printed;
         if (number.isEmpty()) {
             result.text = strings::get("reader.return_to_passage");
         } else {

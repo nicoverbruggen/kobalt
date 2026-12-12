@@ -73,7 +73,7 @@ void DesktopTests::searchScopeAfterNavigation()
         QCOMPARE(query->text(), QString("the"));
         QTRY_VERIFY(fixture.visible("searchResult0"));
         QCOMPARE(location->property("text").toString(),
-                 strings::get("search_panel.page_number").arg(1));
+                 strings::get("search_panel.page_number").arg("I"));
     }
     query->setText("trevelyan");
     QVERIFY(fixture.press("searchScope"));

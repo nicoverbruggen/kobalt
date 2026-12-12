@@ -2209,7 +2209,8 @@ void Reader::syncNavigation()
         const auto action = linkReturnAvailable
                 ? navigationController.returnAction(publisherPagesEnabled(),
                                                     services.display.phoneLayout
-                                                            || active == int(Nav::Stats))
+                                                            || active == int(Nav::Stats),
+                                                    secondaryNumberStyle())
                 : NavigationController::ReturnAction{};
         pageScrubber->setReturnAction(action.text, action.note,
                                       services.display.phoneLayout ? action.compact : QString());

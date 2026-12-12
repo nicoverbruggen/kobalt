@@ -915,6 +915,9 @@ QWidget *Reader::buildSearchPanel()
 {
     searchPanel.adopt(takeControl(services.display.preparedControls->search, this,
                                   services.integrations.keyboard));
+    searchPanel.built()->pageLabel = [this](int page) {
+        return session->displayPageLabel(page, secondaryNumberStyle());
+    };
     navigationController.attachSearch(
             *searchPanel.built(), [this] { closeSearch(); }, [this] { return lifecycleHidden; });
     syncLocationUnits();

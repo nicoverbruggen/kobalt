@@ -14,6 +14,7 @@ private slots:
     void buttonMappingFollowsRotation();
     void buttonMappingUnavailable();
     void contentsReturn();
+    void navigationPageLabels();
     void largeToc();
     void settingsChoicePopupDismissal();
     void pageSwipes_data();

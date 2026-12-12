@@ -828,6 +828,16 @@ Upstream stores `nonlinear` on the shared `EpubItem`, so the last spine referenc
 
 **Upstream:** present upstream.
 
+### Search joins words across a hard line break
+
+**Summary:** searching `cat<br/>dog` in Blaze found `catdog` and missed both `cat` and `dog` as whole words. A dictionary lookup on either word returned `catdog`.
+
+The enhanced search walks visible text nodes in the same block. It skips `<br>` because the element has no text. Blaze ends the search buffer at each visible `<br>` in both directions. Word selection uses the same check. Inline styles and hidden breaks still let a word continue into the next text node.
+
+**Code:** `buildForwardEnhancedSearchBlock`, `buildReverseEnhancedSearchBlock` and `isVisibleBreak` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp). The `hardBreaks` test in [search.cpp](../../../tests/model/search.cpp) covers search and lookup.
+
+**Upstream:** present upstream. We checked the search code at `a459d926`. The dictionary lookup uses Kobalt's adapter.
+
 ### Page text can take the first line of the next page
 
 **Summary:** `getPageText` can return the first line of the following page, because the end of the page range is found by scanning from a row that already belongs to that page.

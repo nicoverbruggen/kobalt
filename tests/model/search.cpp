@@ -1,4 +1,5 @@
 #include "book_fixtures.h"
+#include "epub_fixture.h"
 #include "reader_inputs.h"
 #include "reading/search_results.h"
 #include "engine/blaze/adapter/engine_document.h"
@@ -150,6 +151,46 @@ static void reorderedMarks()
             "An excerpt crossed chapter boundaries inside a text node");
 }
 
+// Search and dictionary lookup must agree on words beside a hard line break.
+static void hardBreaks()
+{
+    using namespace kobalt;
+    const auto files = test::epub({ { "text.xhtml",
+                                      "<html xmlns='http://www.w3.org/1999/xhtml'><body>"
+                                      "<p>cat<br/>dog</p>"
+                                      "<p>r<em>ai</em>n<span><br/></span><em>bo</em>w</p>"
+                                      "<p>co<span style='display:none'><br/></span>w</p>"
+                                      "</body></html>" } },
+                                  { "Hard breaks" });
+    EngineDocument model(test::readerFonts());
+    QString error;
+    require(model.openResources(test::memoryResources(files), test::resourceSizes(files),
+                                { 600, 800 }, {}, &error),
+            qPrintable(error));
+    const auto search = [&](const QString &query, bool wholeWords) {
+        QVector<SearchHit> hits;
+        SearchBatch batch;
+        batch.cursor.options.wholeWords = wholeWords;
+        for (int pass = 0; !batch.done; ++pass) {
+            require(pass < 100, "Search did not advance past a hard break");
+            batch = model.searchText(query, batch.cursor, 8, SearchScope::Book, {}, false);
+            hits += batch.hits;
+        }
+        return hits;
+    };
+    for (const QString &query : { QStringLiteral("catdog"), QStringLiteral("rainbow") }) {
+        require(search(query, false).isEmpty() && model.searchPage(query, 0).hits.isEmpty(),
+                qPrintable("Search joined words across a hard break: " + query));
+    }
+    for (const QString &word : QStringList{ "cat", "dog", "rain", "bow", "cow" }) {
+        const auto hits = search(word, true);
+        require(hits.size() == 1, qPrintable("Whole-word search missed " + word));
+        const auto rects = model.rangeRects(hits.first().start, hits.first().end);
+        require(!rects.isEmpty() && model.wordAt(rects.first().center()).text == word,
+                qPrintable("Dictionary selected the wrong word for " + word));
+    }
+}
+
 static void resultPages()
 {
     using namespace kobalt;
@@ -198,6 +239,7 @@ int main(int argc, char **argv)
     resultPages();
     chapterScopes();
     reorderedMarks();
+    hardBreaks();
     require(argc == 2, "Pass the synthetic dictionary EPUB");
     QFile file(QString::fromLocal8Bit(argv[1]));
     require(file.open(QIODevice::ReadOnly), "Missing fixture");

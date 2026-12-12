@@ -14251,7 +14251,8 @@ static bool buildForwardEnhancedSearchBlock(const ldomXPointerEx & start, const 
         if (!allowAcrossTextNodes)
             break;
         ldomXPointerEx next(pos);
-        if (!next.nextVisibleText(true))
+        // Blaze: finish the buffer at a visible <br> before folding the next word.
+        if (!next.nextVisibleText(true, true))
             break;
         pos = next;
     }
@@ -14302,7 +14303,8 @@ static bool buildReverseEnhancedSearchBlock(const ldomXPointerEx & end, const ld
         // text node in that block that still belongs to the caller-provided range.
         while (true) {
             ldomXPointerEx prev(first);
-            if (!prev.prevVisibleText(true))
+            // Blaze: rewind only as far as the preceding visible <br>.
+            if (!prev.prevVisibleText(true, true))
                 break;
             if (prev.getThisBlockNode() != block)
                 break;
@@ -14329,7 +14331,7 @@ static bool buildReverseEnhancedSearchBlock(const ldomXPointerEx & end, const ld
         firstNode = false;
         if (pos.getNode() == end.getNode())
             break;
-        if (!pos.nextVisibleText(true))
+        if (!pos.nextVisibleText(true, true))
             break;
     }
     flushFindTextCanonicalUnits(buffer.pendingCanonicalUnits, searchFlags, buffer.text, &buffer.origins);
@@ -15607,12 +15609,12 @@ bool ldomXPointerEx::isVisibleFinal()
 }
 
 /// move to next visible text node
-bool ldomXPointerEx::nextVisibleText( bool thisBlockOnly )
+bool ldomXPointerEx::nextVisibleText( bool thisBlockOnly, bool stopAtBreak )
 {
     ldomXPointerEx backup;
     if ( thisBlockOnly )
         backup = *this;
-    while ( nextText(thisBlockOnly) ) {
+    while ( nextText(thisBlockOnly, stopAtBreak) ) {
         if ( isVisible() )
             return true;
     }
@@ -15698,8 +15700,15 @@ bool ldomXPointerEx::nextTextOrImage( bool thisBlockOnly )
     }
 }
 
+// Blaze: check for a hard line break while walking between text nodes.
+// A <br> hidden by its own style or an ancestor does not end a word.
+static bool isVisibleBreak( ldomXPointerEx & pos )
+{
+    return pos.getNode()->getEffectiveNodeId() == el_br && pos.isVisible();
+}
+
 /// move to next text node
-bool ldomXPointerEx::nextText( bool thisBlockOnly )
+bool ldomXPointerEx::nextText( bool thisBlockOnly, bool stopAtBreak )
 {
     ldomNode * block = NULL;
     if ( thisBlockOnly )
@@ -15708,14 +15717,20 @@ bool ldomXPointerEx::nextText( bool thisBlockOnly )
     while ( firstChild() ) {
         if ( isText() )
             return (!thisBlockOnly || getThisBlockNode()==block);
+        if ( stopAtBreak && isVisibleBreak(*this) )
+            return false;
     }
     for (;;) {
         while ( nextSibling() ) {
             if ( isText() )
                 return (!thisBlockOnly || getThisBlockNode()==block);
+            if ( stopAtBreak && isVisibleBreak(*this) )
+                return false;
             while ( firstChild() ) {
                 if ( isText() )
                     return (!thisBlockOnly || getThisBlockNode()==block);
+                if ( stopAtBreak && isVisibleBreak(*this) )
+                    return false;
             }
         }
         if ( !parent() )
@@ -15724,7 +15739,7 @@ bool ldomXPointerEx::nextText( bool thisBlockOnly )
 }
 
 /// move to previous text node
-bool ldomXPointerEx::prevText( bool thisBlockOnly )
+bool ldomXPointerEx::prevText( bool thisBlockOnly, bool stopAtBreak )
 {
     ldomNode * block = NULL;
     if ( thisBlockOnly )
@@ -15734,9 +15749,13 @@ bool ldomXPointerEx::prevText( bool thisBlockOnly )
         while ( prevSibling() ) {
             if ( isText() )
                 return  (!thisBlockOnly || getThisBlockNode()==block);
+            if ( stopAtBreak && isVisibleBreak(*this) )
+                return false;
             while ( lastChild() ) {
                 if ( isText() )
                     return (!thisBlockOnly || getThisBlockNode()==block);
+                if ( stopAtBreak && isVisibleBreak(*this) )
+                    return false;
             }
         }
         if ( !parent() )
@@ -15745,12 +15764,12 @@ bool ldomXPointerEx::prevText( bool thisBlockOnly )
 }
 
 /// move to previous visible text node
-bool ldomXPointerEx::prevVisibleText( bool thisBlockOnly )
+bool ldomXPointerEx::prevVisibleText( bool thisBlockOnly, bool stopAtBreak )
 {
     ldomXPointerEx backup;
     if ( thisBlockOnly )
         backup = *this;
-    while ( prevText( thisBlockOnly ) )
+    while ( prevText( thisBlockOnly, stopAtBreak ) )
         if ( isVisible() )
             return true;
     if ( thisBlockOnly )
@@ -15759,13 +15778,13 @@ bool ldomXPointerEx::prevVisibleText( bool thisBlockOnly )
 }
 
 /// move to previous visible char
-bool ldomXPointerEx::prevVisibleChar( bool thisBlockOnly )
+bool ldomXPointerEx::prevVisibleChar( bool thisBlockOnly, bool stopAtBreak )
 {
     if ( isNull() )
         return false;
     if ( !isText() || !isVisible() || _data->getOffset()==0 ) {
         // move to previous text
-        if ( !prevVisibleText(thisBlockOnly) )
+        if ( !prevVisibleText(thisBlockOnly, stopAtBreak) )
             return false;
         ldomNode * node = getNode();
         lString32 text = node->getText();
@@ -15777,13 +15796,13 @@ bool ldomXPointerEx::prevVisibleChar( bool thisBlockOnly )
 }
 
 /// move to next visible char
-bool ldomXPointerEx::nextVisibleChar( bool thisBlockOnly )
+bool ldomXPointerEx::nextVisibleChar( bool thisBlockOnly, bool stopAtBreak )
 {
     if ( isNull() )
         return false;
     if ( !isText() || !isVisible() ) {
         // move to next text
-        if ( !nextVisibleText(thisBlockOnly) )
+        if ( !nextVisibleText(thisBlockOnly, stopAtBreak) )
             return false;
         _data->setOffset( 0 );
         return true;
@@ -15793,7 +15812,7 @@ bool ldomXPointerEx::nextVisibleChar( bool thisBlockOnly )
     int textLen = text.length();
     if ( _data->getOffset() == textLen ) {
         // move to next text
-        if ( !nextVisibleText(thisBlockOnly) )
+        if ( !nextVisibleText(thisBlockOnly, stopAtBreak) )
             return false;
         _data->setOffset( 0 );
         return true;

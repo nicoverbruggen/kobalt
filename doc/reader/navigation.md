@@ -142,7 +142,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
 - Submitting a query closes the keyboard and stops editing the query. Tap the query to edit it again. If the layout changes while Search is open, Kobalt restarts the query after the new layout is ready and replaces its results, including completed results.
 - Opening Search prepares searchable text on the engine worker while the user types. Queries reuse this in-memory text and its source-position map; they do not scan rendered pages. Preparation and matching yield between worker batches. Layout changes discard the prepared text. Closing Search or submitting another query cancels the previous search.
 - By default, Search ignores case and matches parts of words. Tap the sliders beside Search to turn on Whole words only or Match case. Apply runs the query again. The options reset with the search panel when you close the book or change the interface text size. Changing Match case rebuilds the prepared text on the worker.
-- Search matches ligatures such as "ﬁ", non-breaking hyphens and zero-width characters as typed.
+- Search matches ligatures such as "ﬁ", non-breaking hyphens and zero-width characters as typed. A match can span changes in text style. It stops at a visible line break (`<br>`).
 - Selecting a result highlights the match until the displayed page changes.
   - Page turns and typesetting previews clear this temporary highlight. Each result shows its page and chapter, and an excerpt in the font the book is displayed in.
   - With Publisher fonts, the excerpt uses the book's own face when it is a bundled, built-in or sideloaded font, and Libron otherwise.

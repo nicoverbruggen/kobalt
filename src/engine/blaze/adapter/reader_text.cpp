@@ -404,13 +404,13 @@ AnnotationToken sourceWord(ColumnView *engine, QSize size, ldomXPointerEx hit,
         return result;
     }
     // Collect a bounded window in this rendered block, retaining a pointer for
-    // every UTF-16 unit. Inline markup must not introduce word boundaries.
-    auto previous = [](ldomXPointerEx &p) { return p.prevVisibleChar(true); };
+    // every UTF-16 unit. Stop at hard breaks but keep inline words together.
+    auto previous = [](ldomXPointerEx &p) { return p.prevVisibleChar(true, true); };
     auto next = [](ldomXPointerEx &p) {
-        if (!p.nextVisibleChar(true))
+        if (!p.nextVisibleChar(true, true))
             return false;
         if (p.getOffset() == p.getNode()->getText().length())
-            return p.nextVisibleChar(true);
+            return p.nextVisibleChar(true, true);
         return true;
     };
     if (hit.getOffset() >= hit.getNode()->getText().length() && !previous(hit))

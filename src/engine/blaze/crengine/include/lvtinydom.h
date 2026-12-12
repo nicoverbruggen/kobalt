@@ -2059,21 +2059,23 @@ public:
     bool isVisible();
     // returns true if text node char at offset is part of a word
     bool isVisibleWordChar();
+    // Blaze: search and word selection stop at visible <br> elements.
+    // Other callers can still move across the entire block.
     /// move to next text node
-    bool nextText( bool thisBlockOnly = false );
+    bool nextText( bool thisBlockOnly = false, bool stopAtBreak = false );
     /// move to previous text node
-    bool prevText( bool thisBlockOnly = false );
+    bool prevText( bool thisBlockOnly = false, bool stopAtBreak = false );
     /// move to next visible text node
-    bool nextVisibleText( bool thisBlockOnly = false );
+    bool nextVisibleText( bool thisBlockOnly = false, bool stopAtBreak = false );
     /// move to previous visible text node
-    bool prevVisibleText( bool thisBlockOnly = false );
+    bool prevVisibleText( bool thisBlockOnly = false, bool stopAtBreak = false );
     /// move to next text node or image
     bool nextTextOrImage( bool thisBlockOnly = false );
 
     /// move to prev visible char
-    bool prevVisibleChar( bool thisBlockOnly = false );
+    bool prevVisibleChar( bool thisBlockOnly = false, bool stopAtBreak = false );
     /// move to next visible char
-    bool nextVisibleChar( bool thisBlockOnly = false );
+    bool nextVisibleChar( bool thisBlockOnly = false, bool stopAtBreak = false );
 
     /// move to previous visible word beginning
     bool prevVisibleWordStart( bool thisBlockOnly = false );

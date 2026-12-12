@@ -2081,6 +2081,35 @@ private slots:
                  3);
     }
 
+    // Only the opening bars can cross an illustration with a partial refresh.
+    void menuOverIllustration()
+    {
+        QTemporaryDir directory;
+        QVERIFY(test::writeBook(directory.path(), "illustrated.epub", test::engineBook(true)));
+        ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+        CloseHost cleanup{ host };
+        QSignalSpy opened(&host, &ReaderFixture::opened);
+        host.open(directory.filePath("illustrated.epub"), nativeSize);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        auto *reader = host.window();
+        Canvas canvas(reader, nativeSize);
+        canvas.resize(900, 900);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        QTRY_VERIFY(!host.session()->busy());
+        QVERIFY(!pageTextOnly(host.session()->image()));
+        QVERIFY(!pageContent(host.session()->image()).images.rectangles.isEmpty());
+        QVERIFY(!reader->property("reader_plain_controls").toBool());
+
+        QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+        QTRY_VERIFY(reader->property("reader_controls_opening").toBool());
+        QTRY_VERIFY(reader->property("reader_plain_controls").toBool());
+        // The Kobo adapter consumes the opening hint on the first flush.
+        reader->setProperty("reader_controls_opening", false);
+        reader->update();
+        QTRY_VERIFY(!reader->property("reader_plain_controls").toBool());
+    }
+
     void navigationDismissalWaitsForPanel_data()
     {
         QTest::addColumn<QString>("tabName");

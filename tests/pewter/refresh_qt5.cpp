@@ -210,6 +210,23 @@ int main(int argc, char **argv)
             require(rect == panelAndBar, "MTK's one update lost painted pixels");
             require(update[5] == 0U, "MTK drove unchanged tab pixels in full mode");
         }
+        // Opening the bars over a picture leaves the picture alone.
+        setPageRefreshContent(&reader, { damage, damage, true });
+        reader.setProperty("reader_controls_opening", true);
+        reader.setProperty("reader_plain_controls", true);
+        updates.clear();
+        flushes = 0;
+        expectImmediate = 0;
+        submit();
+        require(flushes == 1 && updates.size() == 1 && updates[0][5] == 0
+                        && updates[0][2] == unsigned(reader.width())
+                        && updates[0][3] == unsigned(reader.height()),
+                "Opening the bars over an illustration must use one partial screen update");
+        require(!reader.property("reader_controls_opening").toBool(),
+                "The opening hint survived the first flush");
+        reader.setProperty("reader_plain_controls", false);
+        setPageRefreshContent(&reader, {});
+        expectImmediate = 1;
         for (bool plain : { true, false }) {
             reader.setProperty("reader_navigation_dismissal", true);
             reader.setProperty("reader_navigation_dismissal_plain", plain);

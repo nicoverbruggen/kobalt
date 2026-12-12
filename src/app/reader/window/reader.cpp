@@ -1254,6 +1254,10 @@ void Reader::prepareFrame()
             flashAfterZenSwitch = false;
             requestFlash("zen-mode");
         }
+        // Opening just the bars leaves the picture underneath unchanged.
+        // Check before Zen views reuse the opening hint to group their updates.
+        const bool openingBars = property("reader_controls_opening").toBool()
+                && topControls->isVisible() && !seekOpen && !platform::isPageTurnRefresh(this);
         // In Zen mode, Chapters and Bookmarks cover the page beside the bottom
         // group, and Settings returns to a menu of separate groups. The
         // display would refresh those disjoint parts one by one. Opening the
@@ -1286,8 +1290,8 @@ void Reader::prepareFrame()
             setProperty("reader_navigation_dismissal", dismissed);
             setProperty("reader_navigation_dismissal_plain", pageTextOnly(page->image));
         }
-        // Only the plain reading bars can cross an unchanged text page
-        // with a partial refresh. Other panels may contain color.
+        // Later paints can expose the picture again. Keep those partial
+        // updates restricted to text pages.
         setProperty("reader_plain_controls",
                     !appearanceEdit.panelOpen() && !settingsVisible() && !choices.shown()
                             && !chapterGraph.shown() && !linkReturn->isVisible()
@@ -1297,7 +1301,7 @@ void Reader::prepareFrame()
                             && !kosyncDialog && !finishDialog && !annotationErrorDialog
                             && !formattingWarningDialog && !memoryLimitWarningDialog
                             && !settingsWriteErrorDialog && !closeSaveError && !services.suspended()
-                            && pageTextOnly(page->image));
+                            && (openingBars || pageTextOnly(page->image)));
         // These panels hold text and line controls. Changes inside them can
         // use a partial refresh; showing the whole panel keeps its policy.
         QWidget *partialPanel = nullptr;

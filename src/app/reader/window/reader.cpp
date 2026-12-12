@@ -2906,7 +2906,7 @@ void Reader::syncNavigation()
                 && !kosyncDialog && !finishDialog && !imageTarget.isEmpty();
         pageScrubber->setImageAction(imageSuggestion ? strings::get("image.zoom_suggestion")
                                                      : QString());
-        QString returnText, returnNote, compactReturnText;
+        QString returnText, returnNote, compactReturnText, returnChapter;
         if (linkReturnAvailable && returnToSearchResults) {
             returnText = strings::get("search_panel.back_to_results");
         } else if (linkReturnAvailable && !linkHistory.isEmpty()) {
@@ -2921,15 +2921,17 @@ void Reader::syncNavigation()
                 const bool screen = printed.isEmpty() && publisherPagesEnabled();
                 returnText = strings::get(screen ? "reader.return_screen" : "reader.return_page")
                                      .arg(number);
-                if (services.phoneLayout)
+                if (services.phoneLayout || active == int(Nav::Stats))
                     compactReturnText = strings::get(screen ? "reader.screen_number"
                                                             : "search_panel.page_number")
                                                 .arg(number);
             }
-            if (!visit.chapter.isEmpty())
-                returnNote = strings::get("reader.jumped_from_chapter").arg(visit.chapter);
+            returnChapter = visit.chapter;
+            if (!returnChapter.isEmpty())
+                returnNote = strings::get("reader.jumped_from_chapter").arg(returnChapter);
         }
-        pageScrubber->setReturnAction(returnText, returnNote, compactReturnText);
+        pageScrubber->setReturnAction(returnText, returnNote,
+                                      services.phoneLayout ? compactReturnText : QString());
         const bool showProgress = topControls->isVisible() && active < 0 && !zen
                 && menuStyle == pageNavigation::MenuView::Standard
                 && features::enabled(preferences, features::MenuBookProgress) && !sheetOpen()
@@ -2954,7 +2956,8 @@ void Reader::syncNavigation()
                   cover || chapters || bookmarkList.shown(),
                   topControls->isVisible() && !searchPanel.shown() && !acknowledgmentsVisible(),
                   !session->busy() && !appearanceEdit.applying(), services.lightAvailable(), active,
-                  returnText, topActions, general, lightPopup, returnNote, seekOpen && !zen,
+                  returnText, topActions, general, lightPopup, returnNote, compactReturnText,
+                  returnChapter, seekOpen && !zen,
                   zen ? -1
                           : menuStyle == pageNavigation::MenuView::Seek && navigateAvailable()
                           ? int(Nav::Seek)

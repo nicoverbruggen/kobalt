@@ -884,7 +884,8 @@ void BottomNavigation::updateLabels()
     }
 }
 
-void BottomNavigation::setReturnLabel(const QString &label, const QString &note, bool besideTabs)
+void BottomNavigation::setReturnLabel(const QString &label, const QString &note, bool besideTabs,
+                                      const QString &compactLabel, const QString &chapter)
 {
     const auto direction = besideTabs ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom;
     if (rows->direction() != direction) {
@@ -895,8 +896,9 @@ void BottomNavigation::setReturnLabel(const QString &label, const QString &note,
     returnRow->setFixedHeight(besideTabs ? barHeight() - toolbarBorder
                                          : int(ui::metrics::links::returnHeight));
     returnRow->setVisible(!label.isEmpty());
-    returnButton->setText(label);
-    returnButton->setCaption(note);
+    // Beside the tabs the undo arrow supplies the verb. Keep the destination visible.
+    returnButton->setText(besideTabs && !compactLabel.isEmpty() ? compactLabel : label);
+    returnButton->setCaption(besideTabs ? chapter : note);
     returnButton->setAccessibleName(label + " " + note);
 }
 
@@ -1341,7 +1343,8 @@ void Navigation::update(QSize size, const NavigationState &state)
             && !(state.stats && state.stats->isVisible()) && !state.light->isVisible();
     const bool statsOpen = state.active == int(NavigationDestination::Stats);
     bar->setReturnLabel(!scrubber || statsOpen ? state.returnLabel : QString(), state.returnNote,
-                        statsOpen && size.width() > size.height());
+                        statsOpen && size.width() > size.height(), state.compactReturnLabel,
+                        state.returnChapter);
     bar->setZen(state.zen, state.showAnnotate, state.bookmarksEnabled, state.annotating,
                 state.bookmarksOpen, annotate && annotate->isEnabled(),
                 bookmarks && bookmarks->isEnabled(), state.annotationsOnly);

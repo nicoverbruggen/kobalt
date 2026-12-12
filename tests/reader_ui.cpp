@@ -3926,6 +3926,40 @@ private slots:
         QVERIFY(requests.isEmpty());
     }
 
+    void landscapeStatsReturnKeepsDestination()
+    {
+        const auto scale = ui::textScale();
+        const auto restore = qScopeGuard([scale] { ui::setLargeText(scale); });
+        ui::setLargeText(1.25);
+        QWidget owner;
+        reader::BottomNavigation bar(&owner);
+        bar.resize(ui::px(1448), bar.barHeight());
+        bar.show();
+        owner.show();
+        auto *button = bar.findChild<QPushButton *>("navigationLinkReturn");
+        QVERIFY(button);
+        const QString chapter = "Island 6";
+        const auto note = strings::get("reader.jumped_from_chapter").arg(chapter);
+        for (const bool screen : { false, true }) {
+            const auto label =
+                    strings::get(screen ? "reader.return_screen" : "reader.return_page").arg(1234);
+            const auto compact =
+                    strings::get(screen ? "reader.screen_number" : "search_panel.page_number")
+                            .arg(1234);
+            bar.setReturnLabel(label, note, true, compact, chapter);
+            QCoreApplication::processEvents();
+            QCOMPARE(button->text(), compact);
+            QCOMPARE(button->accessibleName(), label + " " + note);
+            namespace chrome = ui::metrics::chrome;
+            const int available =
+                    button->width() - 2 * chrome::inset - chrome::cellIcon - ui::px(24);
+            QVERIFY(ui::interfaceTextWidth(button->text(), ui::interfaceFont(chrome::labelText))
+                    <= available);
+            bar.setReturnLabel(label, note, false, compact, chapter);
+            QCOMPARE(button->text(), label);
+        }
+    }
+
     // Checks tab labels when Return takes or releases space in landscape Stats.
     void landscapeStatsReturnFitsTabLabels()
     {

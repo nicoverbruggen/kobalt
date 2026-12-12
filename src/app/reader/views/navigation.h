@@ -67,7 +67,7 @@ struct NavigationState
     QVector<QWidget *> topActions;
     // The Settings panel, or null before Settings first opens.
     QWidget *settings, *light;
-    QString returnNote;
+    QString returnNote, compactReturnLabel, returnChapter;
     bool scrubberVisible = true;
     int defaultView = -1;
     bool hideTabLabels = false;
@@ -106,7 +106,8 @@ public:
     void setPanelOpen(bool open);
     void setProgressAttached(bool attached);
     void setTextFace(const QString &face);
-    void setReturnLabel(const QString &label, const QString &note, bool besideTabs = false);
+    void setReturnLabel(const QString &label, const QString &note, bool besideTabs = false,
+                        const QString &compactLabel = {}, const QString &chapter = {});
     void setLightTab(bool shown);
     void setDefaultView(int destination, bool navigateEnabled = true, bool statsEnabled = true);
     void setLabelsHidden(bool hidden);

@@ -1,5 +1,7 @@
 #include "platform/api/display_refresh.h"
 #include "platform/api/loopback.h"
+#include <QPointer>
+#include <QWidget>
 #include <cerrno>
 
 namespace kobalt::platform {
@@ -7,11 +9,16 @@ namespace kobalt::platform {
 // commands have no desktop equivalent; a device-specific adapter can add one.
 void requestRefresh(QWidget *, RefreshIntent) { }
 
-void setReaderRefreshWindow(QWidget *) { }
+static QPointer<QWidget> readerWindow;
+
+void setReaderRefreshWindow(QWidget *widget)
+{
+    readerWindow = widget;
+}
 
 QWidget *readerRefreshWindow()
 {
-    return nullptr;
+    return readerWindow.data();
 }
 } // namespace kobalt::platform
 

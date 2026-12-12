@@ -1,6 +1,7 @@
 #include "render/image_damage.h"
 #include "reading/header_footer.h"
 #include "support/host_presentation.h"
+#include "platform/api/display_refresh.h"
 #include "platform/posix/diagnostics.h"
 #include "platforms/kobo/common/browser_handoff.h"
 #include "app/reader/views/annotation_exporter.h"
@@ -25887,22 +25888,25 @@ void checkPageAnimationCompatibility(int preset, bool dark)
     for (const auto support : { PageAnimationSupport::Supported, PageAnimationSupport::Uncertain,
                                 PageAnimationSupport::Unavailable }) {
         bool refreshAvailable = true;
-        Fixture fixture(dark, false, false, false, false, false,
-                        [support, &refreshAvailable](ReaderHostServices &services) {
-                            services.softwarePageAnimations = false;
-                            services.animationSupport = [support] { return support; };
-                            if (support == PageAnimationSupport::Supported) {
-                                const auto available = [&refreshAvailable] {
-                                    return refreshAvailable;
-                                };
-                                services.screenRefreshSupported = available;
-                                services.strongPageTurnRefreshSupported = available;
-                            } else {
-                                services.strongPageTurnRefreshSupported = {};
-                                if (support == PageAnimationSupport::Unavailable)
-                                    services.screenRefreshSupported = {};
-                            }
-                        });
+        Fixture fixture(
+                dark, false, false, false, false, false,
+                [support, &refreshAvailable](ReaderHostServices &services) {
+                    services.softwarePageAnimations = false;
+                    // Kobo installs the hook on first window registration.
+                    services.animationSupport = [support] {
+                        return platform::readerRefreshWindow() ? support
+                                                               : PageAnimationSupport::Unavailable;
+                    };
+                    if (support == PageAnimationSupport::Supported) {
+                        const auto available = [&refreshAvailable] { return refreshAvailable; };
+                        services.screenRefreshSupported = available;
+                        services.strongPageTurnRefreshSupported = available;
+                    } else {
+                        services.strongPageTurnRefreshSupported = {};
+                        if (support == PageAnimationSupport::Unavailable)
+                            services.screenRefreshSupported = {};
+                    }
+                });
         QVERIFY(fixture.prepared);
         selectPreview(fixture, preset);
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);

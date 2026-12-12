@@ -391,6 +391,8 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     dictionary->setLanguage(session->state().value("language").toString());
     built("kosync");
     connectLightGestures();
+    // Kobo installs its display hook here. Settings needs the result on the first opening.
+    kobalt::platform::setReaderRefreshWindow(this);
     buildOverlay(built);
     if (savedWords) {
         savedWords->relocate(wordsBook(), wordsSource(), session->title(), session->author());
@@ -444,7 +446,6 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     book->onCheckpointFailed([this] { localSaveDue = true; });
     connectPageInput();
     openingStages["build_ms"] = building.nsecsElapsed() / 1e6;
-    kobalt::platform::setReaderRefreshWindow(this);
     qApp->installEventFilter(this);
     // Remember this book's layout as the last layout in the shared profile.
     if ((savedSettings.status == kobalt::storage::ReadStatus::Ok

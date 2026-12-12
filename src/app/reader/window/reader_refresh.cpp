@@ -56,6 +56,20 @@ void Reader::refreshRenderNotice()
     }
 }
 
+void Reader::queueTextSizeRebuild()
+{
+    // Let the current refresh or dialog teardown finish before replacing widgets.
+    if (textSizeRebuildPending && !std::exchange(textSizeRebuildQueued, true)) {
+        qt::later(0, this, [this] {
+            textSizeRebuildQueued = false;
+            // Settings hides in the same call as the rebuild, with no turn of
+            // the event loop between them; see dismissAppearance().
+            finishDeferredSettingsHide();
+            rebuildForTextSize(false);
+        });
+    }
+}
+
 void Reader::refresh()
 {
     if (lifecycleHidden || rebuildingOverlay)
@@ -67,17 +81,7 @@ void Reader::refresh()
             presentRotation();
         return;
     }
-    // A text size change that waited for the reader tries again, outside
-    // this refresh.
-    if (textSizeRebuildPending && !std::exchange(textSizeRebuildQueued, true)) {
-        qt::later(0, this, [this] {
-            textSizeRebuildQueued = false;
-            // Settings hides in the same call as the rebuild, with no turn of
-            // the event loop between them; see dismissAppearance().
-            finishDeferredSettingsHide();
-            rebuildForTextSize(false);
-        });
-    }
+    queueTextSizeRebuild();
     recoverSleepSave();
     // Each count starts its own clock; see cachedCountHoldMilliseconds().
     if (const bool pending = session->paginationPending();

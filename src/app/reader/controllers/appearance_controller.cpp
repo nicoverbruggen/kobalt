@@ -107,7 +107,7 @@ void AppearanceController::clearContinuation()
 void AppearanceController::beginApply(Retention retention)
 {
     if (destination() == Destination::None)
-        request(Destination::Controls);
+        destination_ = Destination::Controls;
     retention_ = retention;
     applyState_ = ApplyState::Running;
 }
@@ -290,7 +290,8 @@ void AppearanceController::finishPreviewWrite(const QJsonObject &next, bool save
 
 void AppearanceController::finishApply()
 {
-    if (!applying() || session->busy())
+    // A refresh while storage is busy must not dismiss an unsaved draft.
+    if (applyState_ != ApplyState::Running || session->busy())
         return;
     const bool switchingAppearance = appearanceDestination();
     const bool returnToReading = destination() == Destination::Reading;

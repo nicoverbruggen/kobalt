@@ -169,6 +169,102 @@ void DesktopTests::settings()
     QTRY_COMPARE(fixture.state().value("hide_nonlinear_fragments"), QJsonValue(!previous));
 }
 
+// Closing Settings must let the GUI dispatch events while the profile writer is busy.
+void DesktopTests::settingsWriterResponsive()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsStyling"));
+    QVERIFY(revealSettingsOption(fixture, "settingsHideNonlinearFragments"));
+    QPointer<QCheckBox> option =
+            fixture.window.readerWindow()->findChild<QCheckBox *>("settingsHideNonlinearFragments");
+    QVERIFY(option);
+    const bool expected = !option->isChecked();
+    QVERIFY(fixture.press("settingsHideNonlinearFragments"));
+    QCOMPARE(option->isChecked(), expected);
+
+    struct Gate
+    {
+        QSemaphore release;
+        std::atomic_bool entered{ false }, timedOut{ false };
+    };
+
+    const auto gate = std::make_shared<Gate>();
+    storage::RecordWriter blocker;
+    const auto unblock = qScopeGuard([gate] { gate->release.release(); });
+    blocker.post(
+            [gate, path = fixture.paths.preferences()] {
+                gate->entered.store(true);
+                if (!gate->release.tryAcquire(1, 3000))
+                    gate->timedOut.store(true);
+                // The Library updates its own field after the reader took its snapshot.
+                return storage::updatePreferences(
+                        path, {}, { { "library", QJsonObject{ { "sort", "author" } } } });
+            },
+            {});
+    QTRY_VERIFY(gate->entered.load());
+
+    // Only the event after the tap releases the writer. The timeout keeps a
+    // synchronous save from hanging the test.
+    QVERIFY(fixture.press("settingsClose"));
+    QVERIFY2(!gate->timedOut.load(), "Closing Settings blocked input on the profile writer");
+    QVERIFY(fixture.visible("settingsPanel"));
+    QVERIFY(fixture.window.readerWindow()->pendingStorageSave());
+    // Later taps must not mutate the draft that the writer is about to save.
+    QVERIFY(fixture.press("settingsHideNonlinearFragments"));
+    QCOMPARE(option->isChecked(), expected);
+    QVERIFY(fixture.press("settingsClose"));
+    QTimer::singleShot(0, &fixture.window, [gate] { gate->release.release(); });
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("hide_nonlinear_fragments"),
+                 QJsonValue(expected));
+    QVERIFY2(!gate->timedOut.load(), "The GUI did not release the writer");
+    QCOMPARE(storage::readJson(fixture.paths.preferences())
+                     .value("library")
+                     .toObject()
+                     .value("sort"),
+             QJsonValue("author"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(fixture.state().value("hide_nonlinear_fragments"), QJsonValue(expected));
+
+    // An exit that cannot save the next draft must leave it available for retry.
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsStyling"));
+    QVERIFY(revealSettingsOption(fixture, "settingsHideNonlinearFragments"));
+    QVERIFY(fixture.press("settingsHideNonlinearFragments"));
+    QVERIFY(option);
+    QCOMPARE(option->isChecked(), !expected);
+    {
+        BlockedFile blocked(fixture.paths.preferences());
+        QVERIFY(blocked.active());
+        fixture.window.readerWindow()->close();
+        QTRY_VERIFY(fixture.visible("settingsWriteError"));
+        QVERIFY(blocked.restore());
+    }
+    QVERIFY(fixture.press("settingsWriteErrorConfirm"));
+    QTRY_VERIFY(!fixture.visible("settingsWriteError"));
+    QVERIFY(fixture.visible("settingsPanel"));
+    QVERIFY(fixture.window.readerWindow()->isEnabled());
+    QVERIFY(option);
+    QCOMPARE(option->isChecked(), !expected);
+    QCOMPARE(fixture.state().value("hide_nonlinear_fragments"), QJsonValue(expected));
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(fixture.window.idle());
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(fixture.state().value("hide_nonlinear_fragments"), QJsonValue(!expected));
+}
+
 void DesktopTests::settingsCloseFonts()
 {
     Fixture fixture;

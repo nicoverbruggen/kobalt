@@ -17,10 +17,11 @@ class AppearanceController final : public QObject
 {
 public:
     enum class PreviewState { Absent, Opening, Ready, Failed };
-    enum class ApplyState { Idle, Deferred, Running };
+    enum class ApplyState { Idle, Deferred, SavingSettings, Running };
     enum class Destination {
         None,
         Controls,
+        ReopenSettings,
         Reading,
         Text,
         Layout,
@@ -88,7 +89,17 @@ public:
 
     PreviewState previewState() const { return previewState_; }
 
-    bool applying() const { return applyState_ == ApplyState::Running; }
+    void beginSettingsSave() { applyState_ = ApplyState::SavingSettings; }
+
+    bool savingSettings() const { return applyState_ == ApplyState::SavingSettings; }
+
+    void cancelSettingsSave()
+    {
+        applyState_ = ApplyState::Idle;
+        cancelNavigation();
+    }
+
+    bool applying() const { return savingSettings() || applyState_ == ApplyState::Running; }
 
     bool finishPending() const { return applyState_ == ApplyState::Deferred; }
 
@@ -102,7 +113,11 @@ public:
 
     Destination destination() const { return destination_; }
 
-    void request(Destination destination) { destination_ = destination; }
+    void request(Destination destination)
+    {
+        if (!savingSettings())
+            destination_ = destination;
+    }
 
     void clearDestination() { destination_ = Destination::None; }
 

@@ -1052,6 +1052,7 @@ private:
     // on Theming. When the reader is not free, the rebuild waits until it is
     // and Settings has closed; refresh() looks for that moment.
     void applyTextSize();
+    void queueTextSizeRebuild();
     void rebuildForTextSize(bool reopenSettings);
     bool textSizeChanged() const;
     bool overlayRebuildBlocked() const;

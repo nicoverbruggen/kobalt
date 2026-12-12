@@ -263,6 +263,7 @@ void DesktopTests::liveTextSizeDeferred()
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QCOMPARE(ui::textScale(), 1.0);
     QVERIFY(oldSettings && oldClock);
+    QTRY_VERIFY(!reader->pendingStorageSave());
     block.reset();
     QCOMPARE(ui::textScale(), 1.0);
     if (fixture.visible("settingsPanel"))

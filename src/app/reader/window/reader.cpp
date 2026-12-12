@@ -598,6 +598,10 @@ bool Reader::event(QEvent *event)
         dispatchLightGesture();
         return true;
     }
+    // A dialog deleted while visible can go straight to ChildRemoved without Hide.
+    if (event->type() == QEvent::ChildRemoved && isVisible() && textSizeRebuildPending && !closing
+        && !rebuildingOverlay)
+        queueTextSizeRebuild();
     if (event->type() == QEvent::UpdateRequest)
         prepareFrame();
     return QWidget::event(event);
@@ -753,6 +757,9 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
     if (type == QEvent::MouseButtonPress || type == QEvent::TouchBegin || type == QEvent::KeyPress
         || (type == QEvent::Hide && choices.is(watched)))
         ++chapterActionRequest;
+    // A modal can outlive the Settings save and close without a reader refresh.
+    if (type == QEvent::Hide && textSizeRebuildPending && watched->parent() == this)
+        queueTextSizeRebuild();
     if (bookmarkList.is(watched) && type == QEvent::Hide) {
         annotationOverlays.closeActions();
         // Bookmarks reopen on their list, not on a word.
@@ -1898,6 +1905,8 @@ void Reader::configureNavigation()
 void Reader::activateNavigation(kobalt::NavigationDestination destination)
 {
     using Nav = kobalt::NavigationDestination;
+    if (appearanceEdit.savingSettings())
+        return;
     session->cancelPendingTurn();
     if (destination == Nav::Bookmarks) {
         // The selected tab closes the list, as its close cell does.

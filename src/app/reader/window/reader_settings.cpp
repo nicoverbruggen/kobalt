@@ -1015,7 +1015,7 @@ void Reader::writePreferences(const QJsonObject &next, PreferencesWritten done)
 void Reader::applySettings()
 {
     // Settings applies the choices in its own controls.
-    if (!general || session->temporaryTypography())
+    if (closing || !general || session->temporaryTypography() || appearanceEdit.applying())
         return;
     // Leaving an unanswered confirmation must not select or save defaults.
     general->dismissRestore();
@@ -1097,9 +1097,24 @@ void Reader::applySettings()
     for (auto it = rotation.begin(); it != rotation.end(); ++it)
         next[it.key()] = it.value();
     next = appearance::cleanPreferences(next);
-    writePreferences(next, [this](const QJsonObject &applied, bool saved) {
+    appearanceEdit.beginSettingsSave();
+    const auto finish = [this, panel = QPointer<SettingsPanel>(general)](const QJsonObject &applied,
+                                                                         bool saved) {
+        if (!appearanceEdit.savingSettings())
+            return;
+        // USB handoff can retire the reader while a write is already running.
+        if (closing || !panel || panel != general) {
+            appearanceEdit.cancelSettingsSave();
+            return;
+        }
+        if (saved)
+            logSettingChanges(preferences, applied, restoringDefaults);
+        const bool reopen = appearanceEdit.destination() == AppearanceDestination::ReopenSettings;
         finishSettingsWrite(applied, saved);
-    });
+        if (saved && reopen)
+            rebuildForTextSize(true);
+    };
+    preferenceStore.saveDraft(next, session->state(), finish);
 }
 
 void Reader::syncLocationUnits()
@@ -1117,6 +1132,7 @@ void Reader::syncLocationUnits()
 void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
 {
     if (!saved) {
+        showSettingsWriteError();
         bionicOption.set(
                 session->requestedAppearance().fields().value("bold_reading").toString("off")
                 == "bold");
@@ -1125,8 +1141,11 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
         general->controlsPage.setDraft(controls);
         settingsError->setText(strings::get("reader.could_not_save_reader_settings"));
         settingsError->show();
-        appearanceEdit.cancelNavigation();
-        refresh();
+        appearanceEdit.cancelSettingsSave();
+        if (exitPending)
+            cancelExit();
+        else
+            refresh();
         return;
     }
     if (zenMode() != next.value("zen_mode").toBool(false))
@@ -1626,6 +1645,8 @@ void Reader::updateAppearanceHeader()
 // Continues a Settings or panel apply that waited for the preview to open.
 void Reader::resumeAppearanceApply()
 {
+    if (appearanceEdit.savingSettings())
+        return;
     if (settingsVisible())
         applySettings();
     else
@@ -1781,10 +1802,12 @@ void Reader::applyTextSize()
     // Settings applies and saves its drafts with the option, as when it
     // closes. The save marks the rebuild pending. The apply closes Settings,
     // so the rebuild opens it again.
-    const bool reopenSettings = settingsVisible();
-    if (reopenSettings)
+    if (settingsVisible()) {
+        appearanceEdit.request(AppearanceDestination::ReopenSettings);
         applySettings();
-    rebuildForTextSize(reopenSettings);
+    } else {
+        rebuildForTextSize(false);
+    }
 }
 
 bool Reader::textSizeChanged() const

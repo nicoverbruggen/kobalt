@@ -16,6 +16,14 @@ QJsonObject globalWithLayout(const QJsonObject &values, const QJsonObject &state
                                          appearance::layoutMemory(state));
 }
 
+QJsonObject globalForEdit(const QJsonObject &next, const QJsonObject &state)
+{
+    auto global = appearance::globalPreferences(next);
+    // ReadingBook saves margin edits. Other settings can still have the opening values.
+    appearance::rememberTextLayout(global, state);
+    return global;
+}
+
 bool usable(storage::ReadStatus status)
 {
     return status == storage::ReadStatus::Ok || status == storage::ReadStatus::Missing;
@@ -58,32 +66,72 @@ void PreferencesStore::persistApplied(const QJsonObject &before, const QJsonObje
 {
     for (auto it = next.begin(); it != next.end(); ++it)
         current[it.key()] = it.value();
+    postChange(before, next);
+}
+
+void PreferencesStore::postChange(const QJsonObject &before, const QJsonObject &next,
+                                  std::function<void(bool)> done)
+{
+    if (discarded)
+        return;
     ++pending;
     QPointer<PreferencesStore> guard(this);
     writer.post(
             [path = path, before, next] { return storage::updatePreferences(path, before, next); },
-            [guard](bool saved) {
+            [guard, done = std::move(done)](bool saved) {
                 qt::invoke(
                         QCoreApplication::instance(),
-                        [guard, saved] {
-                            if (!guard)
+                        [guard, saved, done] {
+                            if (!guard || guard->discarded)
                                 return;
                             --guard->pending;
                             saves::settled();
-                            if (!saved)
+                            if (done)
+                                done(saved);
+                            else if (!saved)
                                 guard->showError();
                         },
                         Qt::QueuedConnection);
             });
 }
 
+bool PreferencesStore::discardQueued()
+{
+    // USB handoff retires this writer. Dropped jobs have no completion.
+    discarded = true;
+    pending = 0;
+    return writer.discardQueued();
+}
+
+void PreferencesStore::saveDraft(const QJsonObject &next, const QJsonObject &state,
+                                 std::function<void(const QJsonObject &, bool)> done)
+{
+    const auto before = appearance::globalPreferences(current);
+    const auto global = globalForEdit(next, state);
+    if (global == before) {
+        done(next, true);
+        return;
+    }
+    postChange(before, global, [this, initial = current, next, done = std::move(done)](bool saved) {
+        // Keep edits already applied in this session while the draft was queued.
+        auto applied = next;
+        if (saved && initial != current) {
+            for (auto it = initial.begin(); it != initial.end(); ++it)
+                if (!current.contains(it.key()))
+                    applied.remove(it.key());
+            for (auto it = current.constBegin(); it != current.constEnd(); ++it)
+                if (it.value() != initial.value(it.key()))
+                    applied.insert(it.key(), it.value());
+        }
+        done(applied, saved);
+    });
+}
+
 void PreferencesStore::saveBeforeApply(const QJsonObject &next, const QJsonObject &state,
                                        std::function<void(bool)> done)
 {
     const auto before = appearance::globalPreferences(current);
-    auto global = appearance::globalPreferences(next);
-    // ReadingBook saves margin edits. Other settings can still have the opening values.
-    appearance::rememberTextLayout(global, state);
+    const auto global = globalForEdit(next, state);
     if (global == before) {
         done(true);
         return;

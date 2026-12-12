@@ -129,10 +129,10 @@ void Button::paintEvent(QPaintEvent *)
             option.icon = QIcon();
             QPainter painter(this);
             drawPushButton(painter, option);
-            const bool primary = property("reader_primary_action").toBool();
+            const bool primary = WidgetTraits::isPrimaryAction(this);
             // Ordinary actions use a gray pressed fill and keep their ink.
             // Checkable controls, keyboard keys and primary actions use inverted content.
-            const bool invertPressed = isCheckable() || property("reader_invert_pressed").toBool();
+            const bool invertPressed = isCheckable() || WidgetTraits::invertsOnPress(this);
             const bool active = isEnabled()
                     && (primary ? !isDown() : invertPressed && (isChecked() || isDown()));
             const auto colors = primary
@@ -148,10 +148,8 @@ void Button::paintEvent(QPaintEvent *)
                     ? 0
                     : (iconLabelGap ? iconLabelGap : px(12));
             const auto paintIcon = [&](const QRect &area) {
-                const auto tab = property("reader_tab_icon");
-                const auto style = tab.isValid() ? widgetIconStyle(this) : IconStyle::Plain;
-                if (isEnabled() && tab.isValid()) {
-                    paintStyledIcon(painter, style, ControlIcon(tab.toInt()), area,
+                if (const auto *tab = dynamic_cast<const TabButton *>(this); tab && isEnabled()) {
+                    paintStyledIcon(painter, widgetIconStyle(this), tab->glyph, area,
                                     painter.pen().color(), tabIconColor(this));
                     return;
                 }
@@ -190,9 +188,9 @@ void Button::paintEvent(QPaintEvent *)
             painter.setFont(font());
             // The stylesheet can keep the normal text color on a selected or pressed
             // control. Match the ink to the background painted above.
-            const bool primary = property("reader_primary_action").toBool();
+            const bool primary = WidgetTraits::isPrimaryAction(this);
             const bool segment = property("segment_first").isValid();
-            const bool invertPressed = segment || property("reader_invert_pressed").toBool();
+            const bool invertPressed = segment || WidgetTraits::invertsOnPress(this);
             const bool inverted = invertPressed ? isChecked() || isDown() : primary && !isDown();
             const auto colors = primary || invertPressed
                     ? readerPalette(palette(), darkTheme(this), interfacePalette(this))

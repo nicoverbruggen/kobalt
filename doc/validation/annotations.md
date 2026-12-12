@@ -22,7 +22,7 @@ On desktop, a right-click turns highlight mode on or off. Other hosts disable th
 
 `desktop.quickAnnotations` chooses Quick annotation mode in Settings, checks that the regular toolbar button and the Zen tab are hidden while the Zen saved list remains available, and drives a hold and drag across words through the production reader. It checks the release menu, saving, Clear selection and Look up, leaving annotation mode after each, and holding a saved highlight. The `quickAnnotation` gallery case captures the setting's choices and the menu over an outlined selection.
 
-`AnnotationDraft` owns selection endpoints, punctuation policies, the resolved range, viewport identity and draft geometry. `AnnotationHandles` maps page geometry to handle targets. The page recognizes selection and mode gestures. `AnnotationDrag` tracks pending hits and releases across page turns. The reader coordinates popovers, note editing and persistence.
+`AnnotationDraft` owns selection endpoints, punctuation policies, the resolved range, viewport identity and draft geometry. `AnnotationHandles` maps page geometry to handle targets. The page recognizes selection and mode gestures. `AnnotationController` uses `AnnotationDrag` to track pending hits, edge turns and releases. It resolves overlaps, coordinates draft saves and keeps the editor open for retries. A delayed menu belongs to the draft and viewport that scheduled it. The reader paints the selection and places the popovers. `desktop.annotationCrossPageDrag` queues a page button turn during a handle extension in each direction and checks that the original selection survives. `desktop.wordSelection` checks that a turn cancels a pending lookup both before the first word arrives and after a grip reaches the page edge but before release.
 
 `model.annotation-draft` checks that overlap rejection preserves the previous selection, reversed endpoints retain resolved policies, old asynchronous responses cannot replace a newer selection, and image decoding keeps current geometry when its markup is older. Save preparation uses a separate revision: sleep invalidates interactive queries but does not abandon a pending save. Abandoned saves cannot clear a newer draft. Existing desktop and lifecycle checks cover dragging across pages, editing, save failures and annotation frames.
 
@@ -51,7 +51,6 @@ After building `mac-fast-tests`, run from the repository root:
 ```sh
 mkdir -p build/annotation-export-preview/search-check
 KOBALT_TEST_EXPORT_ARCHIVE="$PWD/build/annotation-export-preview/search-check/fixture.zip" ctest --preset mac -R '^model.highlight-store$'
-cd ../..
 unzip -p build/annotation-export-preview/search-check/fixture.zip annotations.html > build/annotation-export-preview/search-check/fixture.html
 node tests/support/annotation_export_html.cjs build/annotation-export-preview/search-check/fixture.html
 ```

@@ -142,7 +142,6 @@ bool NativeKeyboard::show()
             return false;
         frame->raise();
     }
-    publishBounds();
     if (!guard || !frame || !editor)
         return false;
     // Redraw the theme only when opening, not for queued focus events.
@@ -197,7 +196,7 @@ bool NativeKeyboard::eventFilter(QObject *object, QEvent *event)
     if (object == frame && event->type() == QEvent::Hide)
         clearBounds();
     else if (object == frame && event->type() == QEvent::Show)
-        publishBounds(); // Wake can show the keyboard without refocusing the editor.
+        publishBounds(); // Waking can show the frame without refocusing the editor.
     if (!guard)
         return false;
     const bool viewport = qobject_cast<QTextEdit *>(editor)

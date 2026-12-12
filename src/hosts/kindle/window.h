@@ -50,6 +50,8 @@ public:
     void setPreview(bool enabled);
     void startDeviceLifecycle();
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
+    standalone::WidgetCanvas *readerCanvas() const { return canvas; }
+
     void simulatePowerEvent(const QByteArray &event);
     void simulateBattery(int percent, bool charging);
 #endif
@@ -81,7 +83,6 @@ private:
     int readerAngle = 0;
     QSize readerPixels() const;
     void sizeCanvas();
-    void recordProgress();
     void sleepingChanged(bool sleeping);
     QImage librarySleepFrame() const;
     void updateSleepView();

@@ -1,6 +1,6 @@
 #include "about_screen.h"
 #include "app/about/about_page.h"
-#include "app/reader/settings/acknowledgments.h"
+#include "app/about/acknowledgments.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/paging.h"
 #include "ui/controls/text.h"
@@ -71,8 +71,7 @@ AboutScreen::AboutScreen(QWidget *parent, CheckForUpdate check, UpdateChannelPre
     credits = new Acknowledgments(this);
     credits->finished = [this] { credits->hide(); };
     credits->hide();
-    connect(content->acknowledgmentsButton, &QPushButton::clicked, this,
-            [this] { credits->open(); });
+    content->onAcknowledgments(this, [this] { credits->open(); });
     hide();
 }
 

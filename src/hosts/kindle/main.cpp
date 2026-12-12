@@ -5,14 +5,14 @@
 #include "app/about/about_page.h"
 #include "ui/style/fonts.h"
 #include "ui/style/scale.h"
-#include "app/reader/views/reading_page.h"
+#include "app/reader_refresh_page.h"
 #include "support/reading_density.h"
 #include "reading/header_footer.h"
 #include "support/diagnostics.h"
 #include "support/strings.h"
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
 #  include "captures.h"
-#  include "input_checks.h"
+#  include "tests/integration/kindle/input_checks.h"
 #  include "services.h"
 #  include "device.h"
 #  include "engine/engine_worker.h"
@@ -319,7 +319,7 @@ int main(int argc, char **argv)
                 fail(QStringLiteral("Scaled preview changed the PW5 reader layout dimensions"));
                 return;
             }
-            auto *page = static_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
+            auto *page = reader->refreshPage();
             if (!page) {
                 fail(QStringLiteral("Reader page is unavailable"));
                 return;
@@ -336,7 +336,7 @@ int main(int argc, char **argv)
                 return;
             }
 #endif
-            const auto imageHash = pageImageHash(page->image);
+            const auto imageHash = pageImageHash(page->bodyImage());
             if (imageHash.isEmpty())
                 return;
             reader->checkpoint();
@@ -382,7 +382,7 @@ int main(int argc, char **argv)
                 }
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
                 poll->stop();
-                if (!kindle::checkReaderInput(window, *page)) {
+                if (!kindle::checkReaderInput(window)) {
                     fail(QStringLiteral("Reader pointer input regression"));
                     return;
                 }

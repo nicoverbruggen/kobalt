@@ -1,4 +1,5 @@
 #include "suite.h"
+#include "ui/style/widget_theme.h"
 
 #include "fixture.h"
 
@@ -395,7 +396,7 @@ void DesktopTests::lightDarkModeShortcut()
                 QTRY_VERIFY(!fixture.state().value("busy").toBool());
                 QVERIFY(toggle->isChecked());
                 QVERIFY(dark->isChecked());
-                QVERIFY(fixture.window.readerWindow()->property("reader_dark").toBool());
+                QVERIFY(kobalt::ui::WidgetTheme::locallyDark(fixture.window.readerWindow()));
                 QVERIFY(fixture.press("lightDarkMode"));
                 QTRY_VERIFY(!fixture.state().value("dark_mode").toBool());
                 QTRY_VERIFY(!fixture.state().value("busy").toBool());

@@ -1,6 +1,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "hosts/standalone/library_progress.h"
 
 using namespace desktop_tests;
 
@@ -24,6 +25,56 @@ void DesktopTests::startup()
     QVERIFY(start && start->libraryShown());
     QVERIFY(start->library()->findChild<QPushButton *>("libraryOpenBook")->isVisible());
     QVERIFY(!start->findChild<QWidget *>("androidIntro"));
+}
+
+// A second close must neither read the book again nor update the Library twice.
+void DesktopTests::libraryProgressOnClose()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    storage::Paths paths{ directory.path() };
+    const auto key = directory.filePath("shelf.epub");
+    const auto cached = directory.filePath("cached.epub");
+    QVERIFY(QFile::copy(book, key));
+    QString openedKey = key;
+    QStringList lookups;
+    int changes = 0;
+    standalone::ReaderController controller(paths, fixtureFonts(), fixturePlaceholder(),
+                                            desktop::readerHostServices,
+                                            [](Qt::ScreenOrientation) { });
+    controller.setIdentity([&](const QString &path) {
+        lookups.append(path);
+        return "content-id:" + path;
+    });
+    library::Store store(paths.directory, std::make_shared<library::LocalSource>());
+    QVERIFY(store.addBook(key));
+    store.changed = [&] {
+        ++changes;
+        QVERIFY(openedKey.isEmpty());
+    };
+
+    const auto identity = "content-id:" + cached;
+    QVERIFY(storage::writeBookState(
+            paths, identity,
+            { { "book", identity }, { "percent", 73 }, { "finished_position", "end" } }));
+    standalone::recordLibraryProgress(controller, store, openedKey, cached);
+    QCOMPARE(lookups, QStringList{ cached });
+    QCOMPARE(changes, 1);
+    QCOMPARE(store.index().books.value(key).percent, 73);
+    QVERIFY(store.index().books.value(key).finished);
+    standalone::recordLibraryProgress(controller, store, openedKey, cached);
+    QCOMPARE(lookups.size(), 1);
+    QCOMPARE(changes, 1);
+
+    // Local files use the Library key as the path, still with the host's identity.
+    openedKey = key;
+    const auto local = "content-id:" + key;
+    QVERIFY(storage::writeBookState(paths, local, { { "book", local }, { "percent", 12 } }));
+    standalone::recordLibraryProgress(controller, store, openedKey);
+    QCOMPARE(lookups.last(), key);
+    QCOMPARE(changes, 2);
+    QCOMPARE(store.index().books.value(key).percent, 12);
+    QVERIFY(!store.index().books.value(key).finished);
 }
 
 // Checks a first start without an index: no intro screen or root Back, the single-book picker and a first-folder scan.
@@ -653,7 +704,7 @@ void DesktopTests::libraryAbout()
         seen.insert(creditPage->text());
         int visibleProjects = 0;
         for (auto *row : credits->findChildren<QPushButton *>())
-            if (row->isVisible() && row->property("reader_entry").isValid()) {
+            if (row->isVisible() && dynamic_cast<ui::ListRow *>(row)) {
                 ++visibleProjects;
                 QTRY_VERIFY(row->updatesEnabled());
                 QVERIFY(credits->rect().contains(row->geometry()));

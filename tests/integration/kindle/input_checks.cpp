@@ -1,6 +1,6 @@
 #include "input_checks.h"
 #include "platform/api/reader_refresh.h"
-#include "window.h"
+#include "hosts/kindle/window.h"
 #include "hosts/standalone/canvas.h"
 #include "hosts/standalone/start_screen.h"
 #include "app/library/library_view.h"
@@ -8,6 +8,7 @@
 #include "support/percentage_text.h"
 #include "support/strings.h"
 #include "app/reader/views/reading_page.h"
+#include <QAbstractButton>
 #include <QApplication>
 #include <QDebug>
 #include <QMouseEvent>
@@ -313,12 +314,24 @@ bool requestLibraryExit(Window &window)
     return true;
 }
 
+bool openReaderSettings(ReaderWindow &reader)
+{
+    auto *page = dynamic_cast<ReadingPage *>(reader.refreshPage());
+    if (!page || !page->tapped)
+        return false;
+    page->tapped(page->rect().center());
+    auto *settings = reader.findChild<QAbstractButton *>("readingMenuSettings");
+    if (!settings || !settings->isVisible() || !settings->isEnabled())
+        return false;
+    settings->click();
+    return true;
+}
+
 // Exercise the Layout buttons through the same pointer mapping as the device.
-bool checkReaderRotation(Window &window, ReadingPage &page)
+bool checkReaderRotation(Window &window, ReaderRefreshPage &page)
 {
     auto *reader = window.readerWindow();
-    auto *canvas = static_cast<standalone::WidgetCanvas *>(
-            window.findChild<QGraphicsView *>("kindleReaderCanvas"));
+    auto *canvas = window.readerCanvas();
     if (!canvas || canvas->content != reader) {
         qCritical() << "Missing Kindle reader canvas";
         return false;
@@ -371,13 +384,15 @@ bool checkReaderRotation(Window &window, ReadingPage &page)
     return false;
 }
 
-bool checkReaderInput(Window &window, ReadingPage &page)
+bool checkReaderInput(Window &window)
 {
-    auto *canvas = static_cast<standalone::WidgetCanvas *>(
-            window.findChild<QGraphicsView *>("kindleReaderCanvas"));
-    if (!canvas || canvas->content != page.window())
+    auto *reader = window.readerWindow();
+    auto *view = reader ? dynamic_cast<ReadingPage *>(reader->refreshPage()) : nullptr;
+    auto *canvas = window.readerCanvas();
+    if (!view || !canvas || canvas->content != view->window())
         return false;
-    const auto sleep = window.readerWindow()->powerScreenSnapshot();
+    auto &page = *view;
+    const auto sleep = reader->powerScreenSnapshot();
     if (sleep.orientation != Qt::LandscapeOrientation
         || sleep.image.width() <= sleep.image.height()) {
         qCritical() << "Reopened book lost its landscape sleep orientation";

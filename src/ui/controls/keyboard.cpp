@@ -1,4 +1,5 @@
 #include "keyboard.h"
+#include "platform/api/keyboard_state.h"
 #include "buttons.h"
 #include "ui/style/fonts.h"
 #include "ui/style/look.h"
@@ -29,10 +30,10 @@
 
 namespace kobalt::ui {
 namespace {
-class ShiftButton final : public Button
+class ShiftButton final : public ActionButton
 {
 public:
-    using Button::Button;
+    using ActionButton::ActionButton;
     quint32 releasedAt = 0;
     bool pointerRelease = false;
 
@@ -162,7 +163,7 @@ public:
             layout->addWidget(rowWidgets[row], 1);
             for (int column = 0; column < qMax(letterRows[row].size(), symbolRows[row].size());
                  ++column) {
-                auto *key = new Button(panel);
+                auto *key = new ActionButton(panel);
                 key->setObjectName(QStringLiteral("widgetKey%1_%2").arg(row).arg(column));
                 prepareKey(key);
                 line->addWidget(key, 1);
@@ -177,7 +178,7 @@ public:
         auto *actions = new QHBoxLayout;
         layout->addLayout(actions);
         shift = new ShiftButton(panel);
-        symbols = new Button(panel);
+        symbols = new ActionButton(panel);
         symbols->setAccessibleName(strings::get("keyboard.symbols"));
         shift->setObjectName("widgetKeyboardShift");
         symbols->setObjectName("widgetKeyboardSymbols");
@@ -204,11 +205,11 @@ public:
             symbolPage = enabled;
             render();
         });
-        auto *space = new Button(strings::get("keyboard.space"), panel);
-        erase = new Button(panel);
-        done = new Button(strings::get("keyboard.done"), panel);
+        auto *space = new ActionButton(strings::get("keyboard.space"), panel);
+        erase = new ActionButton(panel);
+        done = new ActionButton(strings::get("keyboard.done"), panel);
         for (const auto &item :
-             { qMakePair(static_cast<Button *>(shift), ControlIcon::KeyboardShift),
+             { qMakePair(static_cast<ActionButton *>(shift), ControlIcon::KeyboardShift),
                qMakePair(erase, ControlIcon::KeyboardBackspace),
                qMakePair(done.data(), ControlIcon::KeyboardReturn) }) {
             buttonIcon(item.first, item.second);
@@ -225,7 +226,7 @@ public:
         doneLook.border = Tone::Ink;
         doneLook.pressed = { Tone::Paper, Tone::Ink, Tone::Inherit };
         setLook(done, doneLook);
-        for (auto *key : std::array<QPushButton *, 5>{ shift, symbols, space, erase, done.data() })
+        for (auto *key : std::array<ActionButton *, 5>{ shift, symbols, space, erase, done.data() })
             prepareKey(key);
         lastRow->insertWidget(1, shift);
         lastRow->insertWidget(lastRow->count() - 1, erase);
@@ -336,13 +337,13 @@ public:
     }
 
 private:
-    void prepareKey(QPushButton *key)
+    void prepareKey(ActionButton *key)
     {
         // Match the label and icon to the pressed fill. Done starts inverted.
         if (key == done.data())
-            key->setProperty("reader_primary_action", true);
+            key->setPrimaryAction(true);
         else
-            key->setProperty("reader_invert_pressed", true);
+            key->setInvertsOnPress(true);
         key->setFocusPolicy(Qt::NoFocus);
         key->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         key->installEventFilter(this);
@@ -403,9 +404,13 @@ private:
                 return true;
         }
         if (object == editor && panel && panel->isVisible() && window
-            && (event->type() == QEvent::Move || event->type() == QEvent::Resize))
-            window->setProperty("reader_keyboard_editor_bounds",
-                                QRect(editor->mapTo(window, QPoint()), editor->size()));
+            && (event->type() == QEvent::Move || event->type() == QEvent::Resize)
+            && platform::ownsKeyboardBounds(window, panel)) {
+            platform::setKeyboardEditorBounds(
+                    window, QRect(editor->mapTo(window, QPoint()), editor->size()));
+            if (!guard || !editor)
+                return true;
+        }
         if (object == panel) {
             if (event->type() == QEvent::Hide) {
                 closeAccents();
@@ -418,14 +423,12 @@ private:
                 const auto host = window;
                 const auto owner = panel;
                 const QRect bounds(panel->mapTo(host, QPoint()), panel->size());
-                host->setProperty("reader_keyboard_editor_bounds",
-                                  editor ? QRect(editor->mapTo(host, QPoint()), editor->size())
-                                         : QRect());
-                host->setProperty("reader_keyboard_widget", QVariant::fromValue<QObject *>(owner));
-                if (host && owner
-                    && host->property("reader_keyboard_widget").value<QObject *>() == owner)
-                    host->setProperty("reader_keyboard_bounds", bounds);
+                const QRect field =
+                        editor ? QRect(editor->mapTo(host, QPoint()), editor->size()) : QRect();
+                platform::publishWidgetKeyboard(host, owner, field, bounds);
             }
+            if (!guard || !panel)
+                return true;
         }
         return !guard || QObject::eventFilter(object, event);
     }
@@ -462,7 +465,7 @@ private:
         const int rows = (count + columns - 1) / columns;
         for (int index = 0; index < choices.size(); ++index) {
             const auto value = choices.mid(index, 1);
-            auto *choice = new Button(value, popup);
+            auto *choice = new ActionButton(value, popup);
             choice->setObjectName(QStringLiteral("widgetAccent%1")
                                           .arg(uint(choices[index].unicode()), 4, 16, QChar('0')));
             choice->setProperty("keyboard.accent", value);
@@ -490,24 +493,15 @@ private:
         popup->raise();
     }
 
-    void clearBounds(QObject *owner)
-    {
-        const auto host = window;
-        if (host && owner && host->property("reader_keyboard_widget").value<QObject *>() == owner) {
-            host->setProperty("reader_keyboard_editor_bounds", QRect());
-            host->setProperty("reader_keyboard_widget", QVariant());
-            if (host && !host->property("reader_keyboard_widget").value<QObject *>())
-                host->setProperty("reader_keyboard_bounds", QRect());
-        }
-    }
+    void clearBounds(QObject *owner) { platform::clearWidgetKeyboard(window, owner); }
 
     const QStringList letterRows = alphabetRows();
     const QStringList symbolRows{ "1234567890", "!@#$%^&*()", "-_=+[]{}\\|", ";:'\",.<>/?`~" };
     std::array<QVector<QPushButton *>, 4> keys;
     std::array<QWidget *, 4> rowWidgets;
     ShiftButton *shift = nullptr;
-    Button *erase = nullptr;
-    QPushButton *symbols = nullptr;
+    ActionButton *erase = nullptr;
+    ActionButton *symbols = nullptr;
     QHBoxLayout *lastRow = nullptr;
     enum class Case { Lower, Once, Locked };
     Case caseMode = Case::Lower;
@@ -592,7 +586,7 @@ private:
         }
     }
 
-    QPointer<Button> done;
+    QPointer<ActionButton> done;
     QPointer<QWidget> editor;
     QPointer<QWidget> panel;
     QPointer<QWidget> window;

@@ -1,11 +1,11 @@
 #pragma once
+#include "ui/controls/buttons.h"
 #include "ui/controls/panels.h"
 #include <QBoxLayout>
 #include <QDialog>
 #include <QImage>
 #include <QPixmap>
 #include <QRegion>
-#include <QPushButton>
 #include <QPointer>
 #include <QTimer>
 #include <functional>
@@ -34,7 +34,7 @@ public:
     QLabel *message(const QString &text, const QString &name = {});
     QHBoxLayout *actions();
     void image(const QImage &image);
-    void adaptiveActions(const QVector<QPushButton *> &buttons);
+    void adaptiveActions(const QVector<ActionButton *> &buttons);
     void fitToWidth(int width);
     // A card taller than `height`, as on a phone in landscape, keeps its first
     // row and its actions and pages the rows between them. Call after
@@ -57,14 +57,14 @@ private:
     // The card joins list rows to headings and prose, including nested sections.
     void updateListDividers();
     QBoxLayout *actionRows = nullptr;
-    QVector<QPushButton *> actionButtons;
+    QVector<ActionButton *> actionButtons;
     QLabel *artwork = nullptr;
     QImage artworkImage;
 };
 
 // The input barrier can pattern the background for settings choices. Transparent
 // overlays keep local refreshes for progress and anchored reading tools.
-class ModalOverlay : public QWidget
+class ModalOverlay : public QWidget, public WidgetTraits
 {
 public:
     explicit ModalOverlay(QWidget *parent);
@@ -154,10 +154,10 @@ struct ModalAction
     QString name;
 };
 
-QPushButton *makeModalButton(QWidget *parent, const ModalAction &action, bool primary);
+ActionButton *makeModalButton(QWidget *parent, const ModalAction &action, bool primary);
 // The primary action has a bold label. A choice can move that weight to the
 // safer action, as the sync choice does when the synced position is behind.
-void setModalActionPrimary(QPushButton *button, bool primary);
+void setModalActionPrimary(ActionButton *button, bool primary);
 
 // Brief, nonblocking confirmation anchored to the button that caused it.
 class ButtonFeedback final : public ModalOverlay
@@ -195,12 +195,12 @@ public:
 
     QLabel *descriptionLabel() const { return description; }
 
-    QPushButton *primaryButton() const { return primary; }
+    ActionButton *primaryButton() const { return primary; }
 
 private:
     QLabel *title;
     QLabel *description;
-    QPushButton *primary;
+    ActionButton *primary;
 };
 
 class ChoiceModal : public ModalOverlay
@@ -214,15 +214,15 @@ public:
 
     QLabel *descriptionLabel() const { return description; }
 
-    QPushButton *primaryButton() const { return primary; }
+    ActionButton *primaryButton() const { return primary; }
 
-    QPushButton *secondaryButton() const { return secondary; }
+    ActionButton *secondaryButton() const { return secondary; }
 
 private:
     QLabel *title;
     QLabel *description;
-    QPushButton *primary;
-    QPushButton *secondary;
+    ActionButton *primary;
+    ActionButton *secondary;
 };
 
 // Opening a book has no Reader parent yet. This modal host captures the

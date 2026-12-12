@@ -395,9 +395,8 @@ void ReaderLifecycleTests::readerUsesSelectedSleepScreen()
     const int percent = host.session()->statsPercent(!host.session()->hasMainTextBoundary());
     // This profile has no native reading pace and has not made forward turns.
     const auto expected = reader::sleepScreenImage(
-            background,
-            strings::get("sleep.percent_read").arg(strings::percentArgument(percent)), {}, dark,
-            67, status, !useCover, sleep::tile(preferences), percent);
+            background, strings::get("sleep.percent_read").arg(strings::percentArgument(percent)),
+            {}, dark, 67, status, !useCover, sleep::tile(preferences), percent);
     host.window()->sleepReader();
     QVERIFY(host.window()->isVisible());
     QVERIFY(sleep->image.isNull());

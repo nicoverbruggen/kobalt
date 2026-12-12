@@ -18,6 +18,7 @@ public:
     KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory keyboard,
                KosyncScheduleEditor &scheduleEditor);
     ~KosyncPage() override;
+    void detach();
     void setAccount(const QString &server, const QString &username, bool signedIn, bool automatic,
                     const QString &system = {});
     void setServerSystem(const QString &system);
@@ -41,6 +42,9 @@ public:
     void clearPassword();
     void dismissEditor();
     QPointer<ui::ModalOverlay> editorDialog;
+    // Only an explicit tab visit starts server detection. Preparing the page
+    // and restoring a selection must not start a network request.
+    std::function<void()> tabOpened;
     std::function<void()> loginRequested, logoutRequested, syncRequested;
 
     // Zen mode's settings page offers Sync now and Automatic sync on their

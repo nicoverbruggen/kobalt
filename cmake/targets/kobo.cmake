@@ -49,6 +49,22 @@ kobalt_add_core_modules(Qt${KOBALT_QT_MAJOR})
 list(FILTER kobo_shared_sources EXCLUDE REGEX "${kobalt_module_sources}")
 list(REMOVE_ITEM kobo_adapter_sources "${kobo_directory}/common/loopback.cpp" "${kobo_directory}/common/native_image.cpp")
 set(hooks "${kobo_hooks}")
+# Keep the nightly version on the hooks, the host files that read it and
+# users of reader_environment.h. Other objects survive a new build number.
+list(FILTER kobo_definitions EXCLUDE REGEX "^NH_VERSION=")
+set_property(SOURCE ${kobo_hook_sources} APPEND PROPERTY COMPILE_DEFINITIONS NH_VERSION="${KOBALT_VERSION}")
+set_property(SOURCE
+    "${kobo_directory}/common/crash_reports.cpp"
+    "${kobo_directory}/common/kobalt_settings.cpp"
+    "${kobo_directory}/common/home_sleep_screen.cpp"
+    "${kobo_directory}/common/native_lifecycle.cpp"
+    "${kobo_directory}/common/reader_coordinator.cpp"
+    "${kobo_directory}/common/reader_opening.cpp"
+    "${kobo_directory}/common/reader_scenarios.cpp"
+    "${kobo_directory}/common/reader_update.cpp"
+    "${kobo_directory}/common/reader_handoff.cpp"
+    "${kobo_directory}/nickel-qt${KOBALT_QT_MAJOR}/reader_controller.cpp"
+    APPEND PROPERTY COMPILE_DEFINITIONS KOBALT_VERSION="${KOBALT_VERSION}")
 configure_file("${hooks}/nhplugin.h" nhplugin.h COPYONLY)
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/nhplugin.json" CONTENT "{\"Keys\":[\"nh.kobalt\"]}\n" @ONLY)
 set(embedded "#include <resources.h>\n")
@@ -72,7 +88,7 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/embedded_resources.h" CONTENT
 # The application objects are compiled once. The mod library links them, and
 # so do the Kobo adapter tests (KOBALT_BUILD_TESTS). NickelHook's loader stays
 # in the mod library only.
-set(kobo_targets kobalt-code kobalt)
+set(kobo_targets kobalt-code kobalt-hooks kobalt)
 add_subdirectory("${kobo_directory}/update" update)
 add_library(kobalt-bootstrap MODULE "${kobo_directory}/update/bootstrap.cpp" "${CMAKE_CURRENT_BINARY_DIR}/nhplugin.h")
 set_target_properties(kobalt-bootstrap PROPERTIES OUTPUT_NAME kobalt)
@@ -80,7 +96,9 @@ target_include_directories(kobalt-bootstrap PRIVATE "${CMAKE_CURRENT_BINARY_DIR}
 target_compile_definitions(kobalt-bootstrap PRIVATE ${kobo_definitions})
 target_link_libraries(kobalt-bootstrap PRIVATE kobalt-update Qt${KOBALT_QT_MAJOR}::Gui)
 add_library(kobalt-code OBJECT ${kobo_shared_sources} ${kobo_adapter_sources} ${kobo_c_sources})
-add_library(kobalt MODULE ${kobalt_widget_objects} ${kobo_hook_sources} "${CMAKE_CURRENT_BINARY_DIR}/nhplugin.h")
+add_library(kobalt-hooks STATIC ${kobo_hook_sources})
+set_target_properties(kobalt-hooks PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
+add_library(kobalt MODULE ${kobalt_widget_objects} "${CMAKE_CURRENT_BINARY_DIR}/nhplugin.h")
 option(KOBALT_WIFI_IDLE_DIAGNOSTICS "Record physical Wi-Fi state for an A/B test" OFF)
 option(KOBALT_WIFI_IDLE_FIX "Apply the verified firmware 4 idle correction" ON)
 option(KOBALT_PAGE_ANIMATIONS "Enable page animations on compatible display backends" ON)
@@ -107,7 +125,6 @@ set_target_properties(kobalt PROPERTIES PREFIX "" OUTPUT_NAME kobalt)
 target_compile_definitions(kobalt PRIVATE KOBALT_RELEASE_MARKER)
 target_compile_definitions(kobalt-code PRIVATE KOBALT_PACKAGE_READER KOBALT_RELEASE_MARKER)
 target_compile_definitions(kobalt_support PRIVATE KOBALT_PACKAGE_READER KOBALT_RELEASE_MARKER)
-target_link_libraries(kobalt PRIVATE kobalt-update)
 
 if(KOBALT_QT_MAJOR EQUAL 5 AND NOT KOBALT_WIFI_IDLE_FIX)
     set_property(SOURCE
@@ -126,9 +143,17 @@ if(TARGET kobalt-local-engine)
 endif()
 set(qt_libraries Qt${KOBALT_QT_MAJOR}::Widgets Qt${KOBALT_QT_MAJOR}::GuiPrivate
     Qt${KOBALT_QT_MAJOR}::Network Qt${KOBALT_QT_MAJOR}::Sensors Qt${KOBALT_QT_MAJOR}::Sql Qt${KOBALT_QT_MAJOR}::DBus)
-set(kobalt_libraries ${qt_libraries} "${engine}" ${kobalt_engine_archives} z dl pthread)
+# Publication provides the reader's hidden ZIP implementation. The updater
+# must follow it but precede Qt to keep Qt Network in its original load order.
+# The bootstrap still links the updater separately.
+set(kobalt_libraries ${kobalt_modules} kobalt-update ${qt_libraries} "${engine}" ${kobalt_engine_archives} z dl pthread)
 target_link_libraries(kobalt-code PRIVATE ${qt_libraries} ${kobalt_modules})
-target_link_libraries(kobalt PRIVATE kobalt-code ${kobalt_modules} ${kobalt_libraries})
+
+# NickelHook calls the reader from its ELF constructor. Link it after the
+# C++ modules so their globals exist when the reader starts diagnostics.
+# Both the loader and the embedded resources register through constructors.
+target_link_libraries(kobalt PRIVATE kobalt-code ${kobalt_libraries}
+    -Wl,--whole-archive kobalt-hooks -Wl,--no-whole-archive)
 # An evaluation package adds the scenario player, its scenario file, the test
 # books and the diagnostics switch. Release packages never contain them.
 option(KOBALT_VERBOSE_DIAGNOSTICS "Enable verbose diagnostics without a profile marker" ON)
@@ -182,8 +207,13 @@ add_custom_command(OUTPUT "${package_file}"
         "${KOBALT_ROOT}/tools/eval/scenarios.json" VERBATIM)
 add_custom_target(package DEPENDS "${package_file}")
 
+# CMake can select the Qt 5 SDK's x86-only nm on an ARM build host.
+find_program(KOBALT_KOBO_NM NAMES arm-linux-gnueabihf-nm NO_CMAKE_FIND_ROOT_PATH)
+if(NOT KOBALT_KOBO_NM)
+    set(KOBALT_KOBO_NM "${CMAKE_NM}")
+endif()
 add_custom_target(check-package
-    COMMAND bash "${kobo_build_dir}/check-package.sh" "${package_file}" "qt${KOBALT_QT_MAJOR}"
+    COMMAND bash "${kobo_build_dir}/check-package.sh" "${package_file}" "qt${KOBALT_QT_MAJOR}" "${KOBALT_KOBO_NM}"
     DEPENDS package VERBATIM)
 
 # The Kobo adapter tests build with this SDK and run under qemu-arm against its
@@ -208,7 +238,7 @@ if(KOBALT_BUILD_TESTS)
     # The tests link the same application objects as the mod library. The
     # archive gives each test only the objects it uses.
     add_library(kobalt-test-code STATIC ${kobalt_widget_objects} $<TARGET_OBJECTS:kobalt-code>)
-    target_link_libraries(kobalt-test-code PUBLIC kobalt-update ${kobalt_modules})
+    target_link_libraries(kobalt-test-code PUBLIC kobalt-update)
     # Pewter, the fake Nickel: the shared functions and those of this SDK's
     # firmware. Nothing calls them directly; the adapter finds them with dlsym,
     # as it finds Nickel's. An object library keeps every one of them linked.

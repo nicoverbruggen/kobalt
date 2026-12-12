@@ -7,10 +7,15 @@
 #include <memory>
 
 namespace kobalt {
+class ReaderRefreshPreview;
 class ReaderSession;
+class ReaderRefreshPage;
 class ReaderOrientation;
 class ReadingBook;
+struct ReaderDisplay;
+struct ReaderHardware;
 struct ReaderHostServices;
+struct ReaderIntegrations;
 struct ReaderNotice;
 
 namespace reader {
@@ -18,7 +23,8 @@ struct PreparedControls;
 // Builds hidden reader widgets on the GUI thread. Unclaimed panels can serve
 // the next book. Hosts supply their theme. A window that needs to build its
 // own controls themes them on first show.
-void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderHostServices &host,
+void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDisplay &display,
+                     const ReaderHardware &hardware, const ReaderIntegrations &integrations,
                      bool automaticRotation, const QJsonObject *themePreferences = nullptr);
 } // namespace reader
 enum class OpeningSaveState { Inactive, Sleeping, Awake, Required, LowBatteryShutdown };
@@ -35,6 +41,9 @@ public:
     // during a reload removes the cover.
     std::function<void()> reloadInterrupted;
     virtual bool readyForPresentation() const = 0;
+
+    // Owned by this window for its lifetime. A canvas may outlive the reader.
+    virtual ReaderRefreshPage *refreshPage() const { return nullptr; }
 
     // A host that knows the next screen size can wait for the page before rotating.
     virtual void prepareRotation(QSize, std::function<void()> rotate) { rotate(); }
@@ -120,6 +129,12 @@ public:
     // host's periodic checks share the clock's wakeup instead of their own timer.
     std::function<void()> minuteTicked;
     virtual void refreshHostPresentation() = 0;
+
+    // +1 swipes left, -1 swipes right. Apply the book direction and swipe
+    // preferences only when no visible controls need the shortcut.
+    virtual void swipeReadingSurface(int direction) = 0;
+    virtual void cancelPageGesture() = 0;
+
     // Logical forward/backward input, independent of touch swipe direction.
     virtual void pageButton(int direction) = 0;
 
@@ -137,6 +152,8 @@ public:
     // When the close began and the stages the window has timed, so the host
     // can add its own and write "book-close".
     virtual ActionTiming closingTiming() const { return {}; }
+
+    virtual ReaderRefreshPreview *refreshPreview() { return nullptr; }
 
     ReaderAutomation &automation() { return *this; }
 

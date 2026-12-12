@@ -164,6 +164,10 @@ void checkReadingCards(int preset, bool dark, bool vertical, bool customFont)
     class SampleDictionary final : public DictionaryService
     {
     public:
+        explicit SampleDictionary(QString &bookLanguage) : language(bookLanguage) { }
+
+        void setLanguage(const QString &value) override { language = value; }
+
         QVector<DictionaryChoice> choices() const override
         {
             return { { "fixture", "Sample dictionary", {}, true },
@@ -193,9 +197,11 @@ void checkReadingCards(int preset, bool dark, bool vertical, bool customFont)
         }
 
     private:
+        QString &language;
         QString selected = "fixture";
     };
 
+    QString dictionaryLanguage;
     QVector<QUrl> searches;
     QVector<BrowserMode> browserModes;
     BrowserHandoff browserHandoff;
@@ -207,7 +213,9 @@ void checkReadingCards(int preset, bool dark, bool vertical, bool customFont)
     bool browserAvailable = true;
     Fixture fixture(dark, false, false, true, false, false, [&](ReaderHostServices &services) {
         services.integrations.downloadableDictionaries = false;
-        services.integrations.dictionary = [] { return std::make_unique<SampleDictionary>(); };
+        services.integrations.dictionary = [&] {
+            return std::make_unique<SampleDictionary>(dictionaryLanguage);
+        };
         services.integrations.browserAvailable = [&] { return browserAvailable; };
         services.integrations.openBrowser = [&](const QUrl &url, QWidget *reader,
                                                 BrowserMode mode) {
@@ -264,6 +272,7 @@ void checkReadingCards(int preset, bool dark, bool vertical, bool customFont)
     fixture.window.openBook(path);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(dictionaryLanguage, QString::fromLatin1(language));
     auto *reader = fixture.window.readerWindow();
     auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
     auto *dictionary = fixture.widget("dictionary");

@@ -1,4 +1,5 @@
 #include "reader_ui.h"
+#include "ui/style/widget_theme.h"
 #include "app/reader/views/reading_page.h"
 #include "engine/types.h"
 #include "hosts/kobo/display/panel_damage.h"
@@ -120,7 +121,7 @@ void ReaderUiTests::annotationDamageBatchesLogicalUpdate()
     ui::setDensity(ppi);
     ReadingPage page(nullptr, [] { });
     page.resize(600, 800);
-    page.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&page, dark);
     page.image = QImage(600, 700, QImage::Format_RGB32);
     page.image.fill(dark ? Qt::black : Qt::white);
     page.refreshContent();
@@ -192,7 +193,7 @@ void ReaderUiTests::annotationFrameDamageJoinsRawDamage()
     ui::setDensity(ppi);
     ReadingPage page(nullptr, [] { });
     page.resize(600, 800);
-    page.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&page, dark);
     page.image = QImage(600, 700, QImage::Format_RGB32);
     page.image.fill(dark ? Qt::black : Qt::white);
     page.refreshContent();

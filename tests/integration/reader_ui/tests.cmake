@@ -90,7 +90,7 @@ foreach(check widgetKeyboardEntry widgetKeyboardAccents widgetKeyboardLayouts wi
         annotationDamageBatchesLogicalUpdate
         annotationFrameDamageJoinsRawDamage
         annotationContourKeepsParagraphGaps annotationHandlesDragAndCancel
-        annotationHitTargets annotationDragRelease
+        annotationHitTargets annotationDragRelease annotationMenuCallbacks
         connectionsBusyState)
     add_test(NAME ui.${check} COMMAND "${CMAKE_COMMAND}"
         "-DTEST_EXECUTABLE=$<TARGET_FILE:kobalt-reader-ui-tests>" "-DTEST_ARGUMENTS=${check}"

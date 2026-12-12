@@ -1119,9 +1119,25 @@ int main()
     inherited["position"] = QStringLiteral("chapter#last");
     inherited["dark_mode"] = true;
     inherited["header_footer"] = QStringLiteral("alternative_a");
-    QJsonObject nextBook;
-    appearance::rememberTextLayout(nextBook, inherited);
-    appearance::rememberPageMargins(nextBook, inherited);
+    auto nextBook = appearance::layoutMemory(inherited);
+    {
+        auto saved = nextBook;
+        saved["another_setting"] = true;
+        auto margins = saved.value(appearance::pageMarginsKey).toObject();
+        margins["extra"] = 7;
+        saved[appearance::pageMarginsKey] = margins;
+        const auto change = qt::object(
+                { { "top_margin_pixels", readingPixels(48) }, { "position", "elsewhere" } });
+        const auto merged = appearance::mergeLayoutMemory(saved, appearance::layoutMemory(change));
+        margins["top_margin_pixels"] = 48;
+        saved[appearance::pageMarginsKey] = margins;
+        require(merged == saved, "A partial margin edit lost other preferences or copied position");
+        const auto snapshot = appearance::layoutMemory(change);
+        require(snapshot
+                        == qt::object({ { appearance::pageMarginsKey,
+                                          qt::object({ { "top_margin_pixels", 48 } }) } }),
+                "A queued margin snapshot included unrelated settings");
+    }
     require(nextBook.value(appearance::lastTextLayoutKey).toObject().size() == 10,
             "Last text style included unrelated layout or book state");
     auto initial = appearance::bookDefaults(nextBook);

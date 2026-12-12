@@ -16,9 +16,10 @@ public:
     static QString versionText(Qt::TextFormat format = Qt::PlainText);
     int actionsTop() const;
     QVector<int> pageStarts(int availableHeight) const;
-    QPushButton *acknowledgmentsButton;
+    QMetaObject::Connection onAcknowledgments(QObject *context, std::function<void()> open);
 
 private:
+    QPushButton *acknowledgmentsButton;
     QWidget *buildStart;
 };
 

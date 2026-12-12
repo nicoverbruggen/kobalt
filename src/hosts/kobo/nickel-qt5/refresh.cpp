@@ -1,4 +1,6 @@
 #include "support/diagnostics.h"
+#include "platform/api/keyboard_state.h"
+#include "ui/style/widget_theme.h"
 #include "platform/api/reader_root.h"
 #include "../display/annotation_damage.h"
 #include "platform/api/display_refresh.h"
@@ -152,9 +154,9 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
     pendingRotationSize = {};
     cancelPageAnimation();
     if (qApp && QThread::currentThread() == qApp->thread() && readerWindow
-        && ((readerWindow->property("reader_preparing_handoff").toBool()
+        && ((handoffRefresh(readerWindow).preparingHandoff
              && store->window() != readerHandle(readerWindow))
-            || (readerWindow->property("reader_preparing_wake").toBool()
+            || (handoffRefresh(readerWindow).preparingWake
                 && store->window() == readerHandle(readerWindow)))
         && (!target || target == store->window()) && offset.isNull())
         return;
@@ -163,15 +165,14 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
         return;
     }
     auto *window = store->window();
-    const bool yielding = readerWindow && readerWindow->property("reader_sleep_handoff").toBool();
-    const bool stockCleanup =
-            yielding && readerWindow->property("reader_sleep_clean_pending").toBool();
+    const bool yielding = readerWindow && handoffRefresh(readerWindow).sleepHandoff;
+    const bool stockCleanup = yielding && handoffRefresh(readerWindow).sleepCleanPending;
     if (window && nickelsFlush(readerWindow, window) && (!target || target == window)
         && offset.isNull() && !region.isEmpty()
         && (stockCleanup
             || SleepRefresh::take(window, {}, yielding ? readerWindow.data() : nullptr))) {
         if (stockCleanup)
-            readerWindow->setProperty("reader_sleep_clean_pending", false);
+            setSleepCleanPending(readerWindow, false);
         keyboardPixels.clear();
         const QRect screen(QPoint(), window->size());
         deliver(QRegion(screen), { { screen, gc16 | full } });
@@ -208,7 +209,7 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
     } sendAtEnd{ [&] {
         if (batch.isEmpty())
             return;
-        const bool darkUpdate = readerWindow && readerWindow->property("reader_dark").toBool();
+        const bool darkUpdate = readerWindow && ui::WidgetTheme::locallyDark(readerWindow);
         UpdateBits bits;
         bits.waveforms = automatic | autoText | autoImage | glr16 | glkw16 | gl16 | gc16 | gck16;
         bits.cleanups = autoImage | gc16 | gck16;
@@ -224,18 +225,14 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
     const int direction = refresh.animationDirection;
     const QRect &progressUpdate = refresh.progressDamage;
     const bool pageTurn = refresh.pageTurn;
-    const bool dark = readerWindow->property("reader_dark").toBool();
-    const bool navigationDismissal = readerWindow->property("reader_navigation_dismissal").toBool();
-    readerWindow->setProperty("reader_navigation_dismissal", false);
-    const bool controlsOpening = readerWindow->property("reader_controls_opening").toBool();
-    readerWindow->setProperty("reader_controls_opening", false);
+    const bool dark = ui::WidgetTheme::locallyDark(readerWindow);
+    const auto transitions = takeControlTransitions(readerWindow);
     if (refresh.clean || (dark && !previousDark)) {
         keyboardPixels.clear();
         // Clear the entire panel, including UI remnants. Entering dark mode
         // always does this.
         previousDark = dark;
-        readerWindow->setProperty("reader_annotation_repairs", QVariant::fromValue(QRegion()));
-        readerWindow->setProperty("reader_palette_repairs", QVariant::fromValue(QRegion()));
+        clearAnnotationRepairs(readerWindow);
         const QRect screen = readerWindow->rect();
         submit(QRegion(screen), { { screen, repairPolicy(dark, wide) } });
         return;
@@ -245,7 +242,7 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
     // waveform, which only drives pixels to black or white and is much faster
     // than the text waveforms. Partial mode leaves unchanged pixels alone.
     // A page turn during the drag keeps its own refresh.
-    if (readerWindow->property("reader_annotation_drag").toBool() && !pageTurn && !direction) {
+    if (kobalt::platform::annotationDragging(readerWindow) && !pageTurn && !direction) {
         keyboardPixels.clear();
         dragArea += region;
         deliver(region, { { region.boundingRect(), direct | partialMode } });
@@ -282,7 +279,7 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
     // policy: a page turn arrives with the controls' automatic policy. Give
     // the page's own rectangles the policy pageRefresh chose.
     FlushFlags policies = flags;
-    const QRect keyboardBounds = readerWindow->property("reader_keyboard_bounds").toRect();
+    const QRect keyboardBounds = platform::keyboardBounds(readerWindow);
     for (auto &entry : policies)
         entry.second = completeKeyboardWaveform(entry.first, keyboardBounds, entry.second,
                                                 ordinaryPolicy(dark, wide),
@@ -343,21 +340,19 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
                 return (entry.second & ~(heuristic | full | partialMode))
                         == (ordinaryPolicy(dark, wide) & ~(heuristic | full | partialMode));
             });
-    if (navigationDismissal && !pageTurn && !direction
+    if (transitions.navigationDismissal && !pageTurn && !direction
         && refreshBackend(readerWindow) == RefreshBackend::Mtk
         && submitNavigationDismissal(
                 policies, region, navigationRefreshRegion(readerWindow), ordinaryPolicy(dark, wide),
                 repairPolicy(dark, wide), heuristic | full | partialMode, partialMode, full,
-                bit(128),
-                !dark && readerWindow->property("reader_navigation_dismissal_plain").toBool(),
-                submit))
+                bit(128), !dark && controlsRefresh(readerWindow).navigationDismissalPlain, submit))
         return;
-    if (controlsOpening && compatible && ordinaryControls
+    if (transitions.opening && compatible && ordinaryControls
         && refreshBackend(readerWindow) == RefreshBackend::Mtk) {
         keyboardPixels.clear();
         const QRect screen = readerWindow->rect();
         auto policy = ordinaryPolicy(dark, wide);
-        if (!dark && readerWindow->property("reader_plain_controls").toBool())
+        if (!dark && controlsRefresh(readerWindow).plain)
             policy = (policy & ~(heuristic | full)) | partialMode;
         submit(QRegion(screen), { { screen, policy } });
         return;
@@ -379,7 +374,7 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
     if (!dark && !pageTurn && !direction && compatible && ordinaryControls
         && refreshBackend(readerWindow) == RefreshBackend::Mtk
         && keyboardEditDamage(region, keyboardBounds,
-                              readerWindow->property("reader_keyboard_editor_bounds").toRect())) {
+                              platform::keyboardEditorBounds(readerWindow))) {
         const QRect bounds = region.boundingRect();
         const auto policy = (ordinaryPolicy(false, wide) & ~(heuristic | full)) | partialMode;
         submit(QRegion(bounds), { { bounds, policy } });
@@ -390,8 +385,8 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
         // Typing with Nickel's keyboard: refresh the edited text in partial
         // mode, as Nickel refreshes its own keys, not every pixel of the field.
         const auto *editor = QApplication::focusWidget();
-        if (editor && editor->property("reader_native_keyboard_editor").toBool()
-            && editor->isVisible() && readerWindow->isAncestorOf(editor))
+        if (editor && platform::nativeKeyboardEditor(editor) && editor->isVisible()
+            && readerWindow->isAncestorOf(editor))
             partialEditorPolicies(policies,
                                   QRect(editor->mapTo(readerWindow, QPoint()), editor->size()),
                                   heuristic | full | partialMode, partialMode);
@@ -436,8 +431,7 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
             submit(QRegion(rect), { { rect, ordinaryPolicy(dark, wide) | bit(128) } });
             return;
         }
-        const bool plainControls =
-                !dark && readerWindow->property("reader_plain_controls").toBool();
+        const bool plainControls = !dark && controlsRefresh(readerWindow).plain;
         if (!dark && !pageTurn && !direction && progressDamage
             && refreshBackend(readerWindow) == RefreshBackend::Mtk && compatible
             && chosen.size() == 1 && progressUpdate.contains(damage.boundingRect())
@@ -462,7 +456,7 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
         // font sample. Partial mode updates only their changed pixels instead
         // of flashing the whole rectangle. Showing or hiding the whole panel,
         // and the page beside it, keep their policy.
-        const QRect controls = readerWindow->property("reader_partial_controls").toRect();
+        const QRect controls = controlsRefresh(readerWindow).partial;
         if (!dark && !pageTurn && !direction && compatible && !controls.isEmpty()
             && refreshBackend(readerWindow) == RefreshBackend::Mtk) {
             FlushFlags partial = chosen;
@@ -509,7 +503,7 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
                 : policies[0].second;
         // Page transitions keep one rectangle for their existing refresh policy.
         // UI damage keeps one rectangle per panel so unchanged gaps are not refreshed.
-        const QRect keyboard = readerWindow->property("reader_keyboard_bounds").toRect();
+        const QRect keyboard = platform::keyboardBounds(readerWindow);
         const bool keyboardDamage = !keyboard.isEmpty() && keyboard.contains(bounds);
         QRegion damage;
         FlushFlags selected;
@@ -590,7 +584,7 @@ void applyTextPolicy(QWidget *widget)
 
 void applyPagePolicy(QWidget *widget, bool clean)
 {
-    const bool dark = platform::readerRoot(widget)->property("reader_dark").toBool();
+    const bool dark = ui::WidgetTheme::locallyDark(platform::readerRoot(widget));
     // Keep the full native policy even when the widget exposes only low flags.
     pageWidget = widget;
     pagePolicy = clean ? repairPolicy(dark) : ordinaryPolicy(dark);

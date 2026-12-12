@@ -10,6 +10,7 @@
 #include "ui/input/tap_filter.h"
 #include "ui/style/scale.h"
 #include "ui/style/theme.h"
+#include "ui/style/widget_theme.h"
 #include <QApplication>
 #include <QLabel>
 #include <QLineEdit>
@@ -38,7 +39,7 @@ void ReaderUiTests::pagedListSwipes()
     QFETCH(int, ppi);
     ui::setDensity(ppi);
     auto *chapters = new ChapterContents(nullptr);
-    chapters->setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(chapters, dark);
     Canvas canvas(chapters, QSize(ui::px(1072), ui::px(1448)));
     canvas.resize(536, 724);
     canvas.show();
@@ -116,7 +117,7 @@ void ReaderUiTests::pagedChapterGroups()
     QFETCH(int, ppi);
     ui::setDensity(ppi);
     auto *chapters = new ChapterContents(nullptr);
-    chapters->setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(chapters, dark);
     Canvas canvas(chapters, QSize(ui::px(1072), ui::px(1448)));
     canvas.resize(536, 724);
     canvas.show();

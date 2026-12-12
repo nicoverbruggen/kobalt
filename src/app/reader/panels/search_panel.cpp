@@ -1,6 +1,6 @@
 #include "support/diagnostics.h"
+#include "platform/api/keyboard_state.h"
 #include "platform/api/reader_root.h"
-#include <QDynamicPropertyChangeEvent>
 #include "support/percentage_text.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/icons.h"
@@ -660,14 +660,19 @@ void SearchPanel::stop()
     scanning = false;
 }
 
-void SearchPanel::releaseBook()
+void SearchPanel::detach()
 {
-    hide();
     requested = {};
     selected = {};
     detailsRequested = {};
     dismissed = {};
     returnToStart = {};
+}
+
+void SearchPanel::releaseBook()
+{
+    hide();
+    detach();
     stop();
     keyboard.reset();
     previousQuery.clear();
@@ -735,9 +740,7 @@ int SearchPanel::layoutReturnRow()
 
 bool SearchPanel::eventFilter(QObject *object, QEvent *event)
 {
-    if (event->type() == QEvent::DynamicPropertyChange
-        && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
-                == "reader_keyboard_bounds")
+    if (platform::RefreshHintChange::is(event, platform::RefreshHint::KeyboardBounds))
         layoutEmpty();
     return Panel::eventFilter(object, event);
 }
@@ -756,7 +759,7 @@ void SearchPanel::layoutEmpty()
     hint->setText(submittedQuery.isEmpty() ? strings::get("search_panel.search_hint")
                                            : strings::get("search_panel.no_matches_hint"));
     auto *root = platform::readerRoot(this);
-    const auto bounds = root->property("reader_keyboard_bounds").toRect();
+    const auto bounds = platform::keyboardBounds(root);
     const int top = chrome::actionHeight + chrome::statusHeight;
     const int bottom = bounds.isEmpty() ? height() : mapFrom(root, bounds.topLeft()).y();
     const int room = qMax(0, bottom - top);

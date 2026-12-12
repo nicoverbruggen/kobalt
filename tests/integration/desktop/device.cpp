@@ -1,3 +1,4 @@
+#include "platform/api/reader_refresh.h"
 #include "suite.h"
 
 #include "fixture.h"
@@ -215,6 +216,9 @@ void DesktopTests::refreshPreview()
     QVERIFY(frame() == cleaned);
 
     // The inversion stays in the prepared damage even when Qt also repaints the viewport.
+    // The simulator must get the page from the reader even without a widget name.
+    const auto pageName = page->objectName();
+    page->setObjectName(QString());
     const auto beforeStrong = frame();
     page->preparedFrom = page->image.cacheKey();
     page->preparedDamage = QRect(70, 108, 140, 70);
@@ -230,10 +234,12 @@ void DesktopTests::refreshPreview()
     finish();
     QTRY_VERIFY(settled());
     QVERIFY(frame() == beforeStrong);
+    QVERIFY(page->pendingStrongPageTurnDamage().isEmpty());
+    page->setObjectName(pageName);
 
     auto *reader = fixture.window.readerWindow();
     const auto beforeDrag = frame();
-    reader->setProperty("reader_annotation_drag", true);
+    kobalt::platform::setAnnotationDragging(reader, true);
     page->annotate({ QRect(90, 120, 90, 35) }, {}, {});
     QTRY_VERIFY(!settled());
     QCOMPARE(effect->duration(), 200);
@@ -251,7 +257,7 @@ void DesktopTests::refreshPreview()
         }
     }
     QVERIFY(frame() == threshold);
-    reader->setProperty("reader_annotation_drag", false);
+    kobalt::platform::setAnnotationDragging(reader, false);
     page->annotate({}, {}, {});
     QTRY_VERIFY(!settled());
     QCOMPARE(effect->duration(), 350);
@@ -331,11 +337,11 @@ void DesktopTests::refreshPreview()
 
     picker->setCurrentIndex(2);
     QCOMPARE(picker->currentText(), QString("Fake Carta 1300"));
-    reader->setProperty("reader_annotation_drag", true);
+    kobalt::platform::setAnnotationDragging(reader, true);
     page->annotate({ QRect(90, 120, 90, 35) }, {}, {});
     QTRY_VERIFY(!settled());
     QCOMPARE(effect->duration(), 140);
-    reader->setProperty("reader_annotation_drag", false);
+    kobalt::platform::setAnnotationDragging(reader, false);
     page->annotate({}, {}, {});
     QTRY_VERIFY(settled());
 

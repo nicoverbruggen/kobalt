@@ -1,6 +1,8 @@
 #pragma once
 #include <utility>
 #include "annotation_gestures.h"
+#include "app/reader_refresh_page.h"
+#include "app/reader_refresh_preview.h"
 #include <QPainterPath>
 #include "ui/style/metrics.h"
 #include "reading/header_footer.h"
@@ -12,6 +14,7 @@
 #include <QWidget>
 #include <QImage>
 #include "ui/input/hold_timer.h"
+#include <QPointer>
 #include <QRegion>
 #include <QTimeLine>
 #include <QTimer>
@@ -35,7 +38,7 @@ struct ProgressBarColors
 void paintProgressBar(QPainter &painter, int left, int span, int edge, bool atTop, qreal fraction,
                       const QVector<double> &ticks, const ProgressBarColors &colors);
 
-class ReadingPage : public QWidget
+class ReadingPage : public ReaderRefreshPage, public ReaderRefreshPreview
 {
 public:
     QImage image;
@@ -109,8 +112,13 @@ public:
     // The header's accessible text: its slots from left to right.
     QString headerText() const;
     void setPanelBelowHeader(bool visible);
-    int topHeight() const;
-    int bottomHeight() const;
+    int topHeight() const override;
+    int bottomHeight() const override;
+
+    qint64 imageKey() const override { return image.cacheKey(); }
+
+    QImage bodyImage() const override { return image; }
+
     QRect headerTextRect() const;
     // The footer's text line, in page coordinates. Empty without a footer.
     QRect footerTextRect() const;
@@ -192,26 +200,41 @@ public:
     QImage snapshot(bool sleeping = false) const;
     bool needsImageCleanup(bool colorDisplay);
     // Cached chrome with the bookmark ribbon, without copying the page body.
-    QImage stripSnapshot(bool footer) const;
+    QImage stripSnapshot(bool footer) const override;
     void refreshContent(bool reading = false, bool now = false,
                         PageTurnRefreshStrength strength = PageTurnRefreshStrength::Standard,
                         bool einkPreview = false, bool colourPreview = true);
     void refreshStrips();
 
-    std::function<void(QRegion)> previewDirectDamage;
+    bool sweeping() const override { return pageTurnAnimation.state() == QTimeLine::Running; }
 
-    bool sweeping() const { return pageTurnAnimation.state() == QTimeLine::Running; }
-
-    // The final sweep paint can reach the host after the animation has stopped.
-    bool takePreviewSweepFrame();
+    bool takePreviewSweepFrame() override;
     bool deferSweepInput(std::function<void()> input);
 
-    void cancelSweepInput() { pendingSweepInput = {}; }
+    void cancelSweepInput() override { pendingSweepInput = {}; }
+
+    QRegion takeStrongPageTurnDamage() override;
+
+    // The toolbar can be rebuilt while this page remains on screen.
+    void setRefreshControls(QWidget *toolbar) { refreshControls = toolbar; }
+
+    bool isRefreshToolbar(const QObject *object) const override
+    {
+        return refreshControls && refreshControls.data() == object;
+    }
+
+    bool refreshControlsVisible() const override
+    {
+        return refreshControls && refreshControls->isVisible();
+    }
 
     // BOOX may prepare its canvas after the reader's post-turn refresh.
-    QRegion pendingStrongPageTurnDamage() const { return strongPageTurnDamage; }
+    QRegion pendingStrongPageTurnDamage() const override { return strongPageTurnDamage; }
 
-    void consumeStrongPageTurnDamage(const QRegion &damage) { strongPageTurnDamage -= damage; }
+    void consumeStrongPageTurnDamage(const QRegion &damage) override
+    {
+        strongPageTurnDamage -= damage;
+    }
 
     // Set before refreshContent when the engine prepared the changed rectangle
     // from the image with this cache key to `image`. 0 means not prepared.
@@ -257,6 +280,7 @@ private:
     HeaderState headerState;
     FooterState footerState;
     QImage renderedBody, headerPixels, footerPixels;
+    QPointer<QWidget> refreshControls;
     QRegion strongPageTurnDamage;
 
     // The refresh regions of the last two page images, by image cache key, so

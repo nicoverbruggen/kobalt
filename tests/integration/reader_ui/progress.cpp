@@ -1,4 +1,5 @@
 #include "reader_ui.h"
+#include "ui/style/widget_theme.h"
 #include "tests/support/paint_regions.h"
 #include "ui/controls/panels.h"
 #include "ui/dialogs/modals.h"
@@ -22,7 +23,7 @@ void ReaderUiTests::delayedProgressPaintsAfterTheEventLoop()
     QFETCH(int, ppi);
     ui::setDensity(ppi);
     QWidget owner;
-    owner.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&owner, dark);
     auto colors = owner.palette();
     colors.setColor(QPalette::Window, dark ? Qt::black : Qt::white);
     colors.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);

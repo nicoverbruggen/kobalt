@@ -32,6 +32,7 @@ list(APPEND kobo_shared_sources
     "${KOBALT_ROOT}/src/hosts/standalone/reader.cpp"
     "${KOBALT_ROOT}/src/hosts/standalone/reader.h"
     "${KOBALT_ROOT}/src/hosts/standalone/canvas.h"
+    "${KOBALT_ROOT}/src/hosts/standalone/library_progress.h"
     "${KOBALT_ROOT}/src/hosts/standalone/library_sleep_frame.cpp"
     "${KOBALT_ROOT}/src/hosts/standalone/library_sleep_frame.h")
 # The adapters of this SDK's firmware.

@@ -1,6 +1,6 @@
 #pragma once
+#include "ui/controls/widget_traits.h"
 #include <QRegion>
-#include <QVariant>
 #include <QWidget>
 
 namespace kobalt {
@@ -50,7 +50,7 @@ inline QRegion navigationRefreshRegion(const QWidget *window)
         auto *widget = qobject_cast<QWidget *>(child);
         if (!widget || !widget->isVisibleTo(window))
             continue;
-        if (widget->property("reader_navigation_bar").toBool()) {
+        if (ui::WidgetTraits::isNavigationBar(widget)) {
             region = widget->geometry().intersected(window->rect());
             found = true;
         } else if (found) {

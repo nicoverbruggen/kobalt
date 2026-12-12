@@ -7,7 +7,7 @@ endif()
 file(MAKE_DIRECTORY "${OUTPUT}/classes")
 execute_process(COMMAND "${Java_JAVAC_EXECUTABLE}" -d "${OUTPUT}/classes"
     "${root}/src/hosts/android/app/src/org/kobalt/android/UserFolders.java"
-    "${root}/tests/android/UserFoldersTest.java" RESULT_VARIABLE result)
+    "${root}/tests/integration/android/UserFoldersTest.java" RESULT_VARIABLE result)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "Cannot compile Android folder checks")
 endif()

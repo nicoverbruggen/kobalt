@@ -1,4 +1,5 @@
 #include "suite.h"
+#include "app/reader/settings/settings_panel.h"
 
 #include "fixture.h"
 
@@ -662,15 +663,14 @@ void DesktopTests::headerFooterDismissal()
     auto *list = static_cast<ui::RadioList *>(fixture.widget("settingsFontChoices"));
     ui::DescribedOption *option = nullptr;
     for (auto *row : list->options()) {
-        if (row->isVisible() && row->isEnabled()
-            && !row->property("reader_font_family").toString().isEmpty()
-            && row->property("reader_font_family").toString() != ui::headerFooterFont().family()) {
+        if (row->isVisible() && row->isEnabled() && !kobalt::reader::fontChoiceFamily(row).isEmpty()
+            && kobalt::reader::fontChoiceFamily(row) != ui::headerFooterFont().family()) {
             option = row;
             break;
         }
     }
     QVERIFY(option);
-    const auto family = option->property("reader_font_family").toString();
+    const auto family = kobalt::reader::fontChoiceFamily(option);
     QVERIFY(fixture.click(option));
     QTRY_VERIFY(!fixture.visible("settingsFontPopup") && fixture.visible("headerFooterView"));
     QTRY_COMPARE(ui::headerFooterFont().family(), family);
@@ -687,7 +687,7 @@ void DesktopTests::headerFooterDismissal()
     QTRY_VERIFY(fixture.visible("settingsFontPopup"));
     auto *selected = static_cast<ui::RadioList *>(fixture.widget("settingsFontChoices"));
     QVERIFY(std::any_of(selected->options().cbegin(), selected->options().cend(), [&](auto *row) {
-        return row->isChecked() && row->property("reader_font_family").toString() == family;
+        return row->isChecked() && kobalt::reader::fontChoiceFamily(row) == family;
     }));
     QVERIFY(fixture.press("settingsFontChoice0"));
     QTRY_COMPARE(ui::headerFooterFont().family(), ui::defaultHeaderFooterFontFamily());

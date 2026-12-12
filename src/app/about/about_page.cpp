@@ -207,6 +207,11 @@ AboutPage::AboutPage(QWidget *parent, std::function<void()> manageUpdates) : QWi
     ui::setLook(acknowledgmentsButton, ui::looks::outlined().size(chrome::labelText));
 }
 
+QMetaObject::Connection AboutPage::onAcknowledgments(QObject *context, std::function<void()> open)
+{
+    return connect(acknowledgmentsButton, &QPushButton::clicked, context, std::move(open));
+}
+
 UpdateChannel updateChannelFromPreferences(const QJsonObject &preferences)
 {
     const auto value = preferences.value("update_channel").toString();

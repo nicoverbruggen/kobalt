@@ -4,6 +4,7 @@
 #include "ui/controls/panels.h"
 #include "ui/dialogs/modals.h"
 #include "ui/style/theme.h"
+#include "ui/style/widget_theme.h"
 #include "support/strings.h"
 #include "opening.h"
 #include "ui/style/fonts.h"
@@ -81,7 +82,7 @@ public:
         setObjectName("opening");
         setProperty("kobalt_touch_window", true);
         setWindowModality(embedded ? Qt::NonModal : Qt::ApplicationModal);
-        setProperty("reader_dark", dark);
+        ui::WidgetTheme::setDark(this, dark);
         setAutoFillBackground(true);
         QPalette colors = palette();
         colors.setColor(QPalette::Window, dark ? Qt::black : Qt::white);
@@ -96,7 +97,7 @@ public:
         const bool dark = preferences.value("dark_mode").toBool(false);
         if (!embedded)
             ui::setInterfaceAddedWeight(preferences.value("ui_added_weight").toInt());
-        setProperty("reader_dark", dark);
+        ui::WidgetTheme::setDark(this, dark);
         const auto paletteId = embedded ? ui::interfacePalette(parentWidget()) : QString();
         setProperty("kobalt_palette", paletteId);
         QPalette colors = ui::readerPalette(palette(), dark, paletteId);
@@ -199,7 +200,7 @@ public:
     void showFallback(OpeningFallback state, const QString &readerBrand)
     {
         if (!progress)
-            prepareControls(qt::object({ { "dark_mode", property("reader_dark").toBool() } }));
+            prepareControls(qt::object({ { "dark_mode", ui::WidgetTheme::locallyDark(this) } }));
         fallback = true;
         automatic = state == OpeningFallback::Protected || state == OpeningFallback::Remembered;
         storageFailure = state == OpeningFallback::Storage;
@@ -310,7 +311,7 @@ protected:
         }
         if (!progress) {
             ui::paintBrandSplash(painter, QRectF(rect()).center(), scale(),
-                                 property("reader_dark").toBool() ? Qt::white : Qt::black);
+                                 ui::WidgetTheme::locallyDark(this) ? Qt::white : Qt::black);
             return;
         }
         // Only the logo uses the measured text lift.

@@ -149,14 +149,35 @@ void rememberTextLayout(QJsonObject &preferences, const QJsonObject &state)
     preferences[lastTextLayoutKey] = last;
 }
 
-void rememberPageMargins(QJsonObject &preferences, const QJsonObject &state)
+QJsonObject layoutMemory(const QJsonObject &state)
 {
-    auto margins = preferences.value(pageMarginsKey).toObject();
+    QJsonObject memory, margins;
+    rememberTextLayout(memory, state);
     for (const auto *key : marginKeys)
         if (state.value(key).isDouble())
             margins[key] = qBound(0, marginDesign(state.value(key).toInt()), 120);
     if (!margins.isEmpty())
+        memory[pageMarginsKey] = margins;
+    return memory;
+}
+
+QJsonObject mergeLayoutMemory(QJsonObject preferences, const QJsonObject &memory,
+                              const QJsonObject &previousMargins)
+{
+    // Text describes one complete layout. Each margin can change independently.
+    if (memory.contains(lastTextLayoutKey))
+        preferences[lastTextLayoutKey] = memory.value(lastTextLayoutKey);
+    const auto changes = memory.value(pageMarginsKey).toObject();
+    if (!changes.isEmpty()) {
+        auto margins = preferences.value(pageMarginsKey).toObject();
+        for (auto it = changes.begin(); it != changes.end(); ++it) {
+            if (it.value() != previousMargins.value(it.key())
+                || !margins.value(it.key()).isDouble())
+                margins[it.key()] = it.value();
+        }
         preferences[pageMarginsKey] = margins;
+    }
+    return preferences;
 }
 
 void applyFontDefault(QJsonObject &saved, const QJsonObject &preferences)

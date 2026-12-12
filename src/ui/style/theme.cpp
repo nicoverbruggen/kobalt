@@ -1,4 +1,5 @@
 #include "theme.h"
+#include "ui/style/widget_theme.h"
 #include "metrics.h"
 #include "fonts.h"
 #include "look.h"
@@ -159,9 +160,9 @@ void paintButtonShape(QPainter &painter, const QRect &rect, const QColor &paper,
 bool darkTheme(const QWidget *widget)
 {
     for (auto *ancestor = widget; ancestor; ancestor = ancestor->parentWidget()) {
-        const auto theme = ancestor->property("reader_dark");
-        if (theme.isValid())
-            return theme.toBool();
+        const auto theme = WidgetTheme::local(ancestor);
+        if (theme != WidgetTheme::Mode::Inherit)
+            return theme == WidgetTheme::Mode::Dark;
     }
     return false;
 }

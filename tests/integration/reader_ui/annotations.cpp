@@ -1,10 +1,14 @@
 #include "reader_ui.h"
+#include "ui/style/widget_theme.h"
 #include "app/reader/controllers/annotation_drag.h"
+#include "app/reader/controllers/annotation_controller.h"
+#include "ui/style/metrics.h"
 #include "app/reader/views/reading_page.h"
 #include "engine/types.h"
 #include "hosts/kobo/display/annotation_damage.h"
 #include "platform/api/reader_refresh.h"
 #include "tests/support/paint_regions.h"
+#include "ui/controls/highlight_palette.h"
 #include "ui/style/scale.h"
 #include <QApplication>
 #include <QTest>
@@ -39,7 +43,7 @@ void ReaderUiTests::annotationPaintPreservesText()
     QCoreApplication::processEvents();
     page.image = QImage(500, 500, QImage::Format_RGB32);
     const QRect passage(100, 100, 200, 60);
-    page.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&page, dark);
     QPalette palette = page.palette();
     palette.setColor(QPalette::Window, dark ? Qt::black : Qt::white);
     palette.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);
@@ -134,17 +138,33 @@ void ReaderUiTests::annotationPaintPreservesText()
             { { QVector<QRect>{ passage }, "yellow" }, { QVector<QRect>{ passage }, "gray" } });
     QCOMPARE(page.snapshot(), saved);
     QVERIFY(!platform::pageRefreshContent(&page).containsColour);
-    QVERIFY(!page.property("reader_annotation_repairs").value<QRegion>().isEmpty());
+    QVERIFY(!platform::annotationRefresh(&page).annotationRepairs.isEmpty());
     page.annotate({}, {});
     QCOMPARE(page.snapshot(), plain);
-    QVERIFY(page.property("reader_annotation_regions").value<QRegion>().isEmpty());
+    QVERIFY(platform::annotationRefresh(&page).annotationRegions.isEmpty());
     // A page turn repairs every pending region that the flush paints.
     AnnotationRepair repair;
     const QRegion wholePage(page.rect());
     const auto outgoing = repair.damage(&page, wholePage, true);
     QVERIFY(!outgoing.isEmpty());
-    consumeAnnotationRepairs(&page, outgoing);
+    platform::consumeAnnotationRepairs(&page, outgoing);
     QVERIFY(repair.damage(&page, wholePage, true).isEmpty());
+
+    QRegion paletteDamage;
+    {
+        ui::HighlightPalette colours("yellow", [](QString) { }, &page);
+        colours.resize(page.width(), colours.height());
+        colours.syncRepairBounds();
+        paletteDamage = QRegion(colours.geometry());
+        QCOMPARE(platform::annotationRefresh(&page).paletteRegions, paletteDamage);
+        platform::consumeAnnotationRepairs(&page, paletteDamage);
+        QVERIFY(platform::annotationRefresh(&page).paletteRepairs.isEmpty());
+        QCOMPARE(repair.damage(&page, paletteDamage, false), paletteDamage);
+    }
+    QVERIFY(platform::annotationRefresh(&page).paletteRegions.isEmpty());
+    QCOMPARE(repair.damage(&page, paletteDamage, false), paletteDamage);
+    platform::consumeAnnotationRepairs(&page, paletteDamage);
+    QVERIFY(repair.damage(&page, paletteDamage, false).isEmpty());
 }
 
 void ReaderUiTests::annotationHitTargets()
@@ -211,6 +231,81 @@ void ReaderUiTests::annotationDragRelease()
     QVERIFY(!drag.canRequest());
     QVERIFY(drag.takeAwaitedRelease());
     QVERIFY(!drag.takeAwaitedRelease());
+
+    for (const int direction : { -1, 1 }) {
+        drag.begin(AnnotationDrag::Boundary::End, first);
+        drag.edges.first.text = QStringLiteral("word");
+        drag.startTurn(direction);
+        drag.released = true;
+        QVERIFY(!drag.canRequest());
+        QVERIFY(drag.queueTurnEdges(1));
+        QVERIFY(!drag.queueTurnEdges(1));
+        QVERIFY(drag.queueTurnEdges(2));
+        QCOMPARE(drag.finishLoadingEdges(), direction);
+        drag.endBeforeRelease();
+        QVERIFY(!drag.active());
+        QVERIFY(!drag.takeAwaitedRelease());
+
+        drag.beginPageAction();
+        drag.startTurn(direction);
+        QVERIFY(drag.queueTurnEdges(3));
+        drag.end();
+        QVERIFY(!drag.queueTurnEdges(4));
+        QCOMPARE(drag.finishLoadingEdges(), 0);
+        QVERIFY(!drag.takeAwaitedRelease());
+    }
+}
+
+void ReaderUiTests::annotationMenuCallbacks()
+{
+    AnnotationDraft draft(AnnotationDraft::Queries{}, [] { return true; });
+    draft.setViewport("page");
+    AnnotationGeometry geometry;
+    geometry.rectangles = { QRect(10, 20, 50, 20), QRect(20, 40, 60, 10) };
+    QList<QRect> opened;
+    const auto show = [&](QRect bounds) { opened.append(bounds); };
+    int reopens = 0;
+    std::function<void(AnnotationGeometry)> afterDestruction;
+    {
+        reader::AnnotationController::MenuRequests menus(draft, [&] { ++reopens; });
+        auto *timer = menus.findChild<QTimer *>();
+        QVERIFY(timer && timer->isSingleShot());
+        QCOMPARE(timer->interval(), ui::metrics::selection::reopenMilliseconds);
+        menus.scheduleReopen();
+        QVERIFY(timer->isActive());
+        menus.cancelReopen();
+        QVERIFY(!timer->isActive());
+
+        // Replacing an overlay need not change the page or the selection.
+        const auto oldMenu = menus.whenLocated(show);
+        const auto generation = draft.generation();
+        menus.scheduleReopen();
+        menus.detach();
+        QVERIFY(!timer->isActive());
+        QCOMPARE(draft.generation(), generation);
+        oldMenu(geometry);
+        QVERIFY(opened.isEmpty());
+
+        const auto nextMenu = menus.whenLocated(show);
+        nextMenu(geometry);
+        QCOMPARE(opened, QList<QRect>({ QRect(10, 20, 70, 30) }));
+        const auto oldPage = menus.whenLocated(show);
+        draft.setViewport("next");
+        oldPage(geometry);
+        QCOMPARE(opened.size(), 1);
+        menus.scheduleReopen();
+        QVERIFY(timer->isActive());
+        QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
+        QCOMPARE(reopens, 1);
+        // A new viewport can replace the selected text before the delayed menu fires.
+        menus.scheduleReopen();
+        draft.setViewport("replacement");
+        QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
+        QCOMPARE(reopens, 1);
+        afterDestruction = menus.whenLocated(show);
+    }
+    afterDestruction(geometry);
+    QCOMPARE(opened.size(), 1);
 }
 
 void ReaderUiTests::annotationHandlesDragAndCancel()

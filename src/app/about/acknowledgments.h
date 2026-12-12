@@ -38,7 +38,8 @@ private:
     ui::PagerBar *pager;
     QLabel *title, *section, *detail, *intro;
     QLabel *description, *version, *license, *url;
-    QVector<QPushButton *> rows;
+    class ProjectRow;
+    QVector<ProjectRow *> rows;
     QVector<ui::ListHeader *> headings;
     // Each list page holds entry indexes; -1 marks a group heading before the next entry.
     QVector<QVector<int>> listPages;

@@ -1,4 +1,5 @@
 #include "suite.h"
+#include "app/reader/settings/zen_page.h"
 
 #include "fixture.h"
 
@@ -59,10 +60,8 @@ void DesktopTests::settingsLazyPages()
     QCOMPARE(saved.value("edge_light_gestures"), QJsonValue(false));
 }
 
-// Plain Nitpicks checkboxes share one preference binding for load, lazy bind,
-// restore defaults and apply. Leaving Nitpicks unvisited must preserve both
-// defaults for absent keys and stored values, while Restore defaults resets
-// only ignore_inactive_reading_time.
+// Closing Settings without visiting Nitpicks preserves stored values and
+// fills in missing defaults. Restore only resets some of those settings.
 void DesktopTests::settingsPlainChecks()
 {
     {
@@ -88,6 +87,9 @@ void DesktopTests::settingsPlainChecks()
         QCOMPARE(saved.value(appearance::disableWarmthSwipesKey), QJsonValue(false));
         QCOMPARE(saved.value(appearance::immediatelySaveHighlightKey), QJsonValue(false));
         QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(true));
+        QCOMPARE(saved.value("time_remaining_format"), QJsonValue("detailed"));
+        QCOMPARE(saved.value("header_footer_percentage_format"), QJsonValue("whole"));
+        QCOMPARE(saved.value("secondary_page_numbers"), QJsonValue("upper_roman"));
     }
 
     Fixture fixture;
@@ -96,13 +98,16 @@ void DesktopTests::settingsPlainChecks()
     prefs[appearance::disableWarmthSwipesKey] = true;
     prefs[appearance::immediatelySaveHighlightKey] = true;
     prefs["ignore_inactive_reading_time"] = false;
+    prefs["time_remaining_format"] = "approximate";
+    prefs["header_footer_percentage_format"] = "decimal";
+    prefs["secondary_page_numbers"] = "prefixed";
     QVERIFY(storage::writeJson(fixture.paths.preferences(), prefs));
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
     fixture.window.openBook(book);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
 
-    // Apply with Nitpicks unvisited preserves all three stored values.
+    // Apply with Nitpicks unvisited preserves the stored values.
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("readingMenuSettings"));
     QTRY_VERIFY(fixture.visible("settingsPanel"));
@@ -115,8 +120,11 @@ void DesktopTests::settingsPlainChecks()
     QCOMPARE(saved.value(appearance::disableWarmthSwipesKey), QJsonValue(true));
     QCOMPARE(saved.value(appearance::immediatelySaveHighlightKey), QJsonValue(true));
     QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(false));
+    QCOMPARE(saved.value("time_remaining_format"), QJsonValue("approximate"));
+    QCOMPARE(saved.value("header_footer_percentage_format"), QJsonValue("decimal"));
+    QCOMPARE(saved.value("secondary_page_numbers"), QJsonValue("prefixed"));
 
-    // Restore defaults with Nitpicks still unvisited resets only inactive reading time.
+    // Restore resets inactive reading time and both progress formats, but keeps page numbering.
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("readingMenuSettings"));
     QVERIFY(fixture.press("settingsDefaults"));
@@ -131,6 +139,9 @@ void DesktopTests::settingsPlainChecks()
     QCOMPARE(saved.value(appearance::disableWarmthSwipesKey), QJsonValue(true));
     QCOMPARE(saved.value(appearance::immediatelySaveHighlightKey), QJsonValue(true));
     QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(true));
+    QCOMPARE(saved.value("time_remaining_format"), QJsonValue("detailed"));
+    QCOMPARE(saved.value("header_footer_percentage_format"), QJsonValue("whole"));
+    QCOMPARE(saved.value("secondary_page_numbers"), QJsonValue("prefixed"));
 
     // Visiting Nitpicks binds the widgets to those values and keeps capability checks.
     QVERIFY(fixture.press("readingPage"));
@@ -290,28 +301,28 @@ void DesktopTests::settingsZenPage()
     // Letting go before the last step keeps Zen mode.
     auto *leave = qobject_cast<QPushButton *>(fixture.widget("settingsZenLeave"));
     QVERIFY(leave);
-    leave->setProperty("reader_hold_step_ms", 1000000);
+    QVERIFY(kobalt::reader::ZenPage::setHoldInterval(leave, 1000000));
     QTest::mousePress(leave, Qt::LeftButton);
     QVERIFY(leave->isDown());
     QTest::mouseRelease(leave, Qt::LeftButton);
-    QCOMPARE(leave->property("reader_hold_step").toInt(), 0);
+    QCOMPARE(kobalt::reader::ZenPage::holdStep(leave), 0);
     QVERIFY(fixture.visible("settingsZenSettings"));
     QVERIFY(storage::readJson(fixture.paths.preferences()).value("zen_mode").toBool());
     // A press that ends because Settings is hidden, without a release,
     // keeps Zen mode too: the steps would have finished within the wait.
-    leave->setProperty("reader_hold_step_ms", 20);
+    QVERIFY(kobalt::reader::ZenPage::setHoldInterval(leave, 20));
     QTest::mousePress(leave, Qt::LeftButton);
     auto *holder = leave->parentWidget();
     holder->hide();
     QTest::qWait(100);
     holder->show();
-    QCOMPARE(leave->property("reader_hold_step").toInt(), 0);
+    QCOMPARE(kobalt::reader::ZenPage::holdStep(leave), 0);
     QVERIFY(!leave->isDown());
     QVERIFY(!fixture.visible("settingsZenMode"));
     QVERIFY(fixture.visible("settingsZenSettings"));
     // Held through all three steps, Zen mode turns off in the draft and
     // all settings return, starting on Display.
-    leave->setProperty("reader_hold_step_ms", 10);
+    QVERIFY(kobalt::reader::ZenPage::setHoldInterval(leave, 10));
     QTest::mousePress(leave, Qt::LeftButton);
     QTRY_VERIFY(fixture.visible("settingsRail"));
     QTest::mouseRelease(leave, Qt::LeftButton);
@@ -336,7 +347,7 @@ void DesktopTests::settingsZenPage()
     QTRY_VERIFY(storage::readJson(fixture.paths.preferences()).value("zen_mode").toBool());
     openSettings();
     QTRY_VERIFY(fixture.visible("settingsZenLeave"));
-    QCOMPARE(leave->property("reader_hold_step").toInt(), 0);
+    QCOMPARE(kobalt::reader::ZenPage::holdStep(leave), 0);
     QVERIFY(!leave->isDown());
     QCOMPARE(qobject_cast<QLabel *>(fixture.widget("settingsZenLeaveNote"))->text(),
              strings::get("settings.zen_leave_note"));
@@ -398,8 +409,7 @@ void DesktopTests::settingsOpeningCover()
             continue;
         fixture.window.readerWindow()->close();
         // The Library receives the saved cover preference after the reader drains.
-        QTRY_VERIFY(!fixture.window.readerWindow() && start->isVisible()
-                    && start->libraryShown());
+        QTRY_VERIFY(!fixture.window.readerWindow() && start->isVisible() && start->libraryShown());
     }
 }
 

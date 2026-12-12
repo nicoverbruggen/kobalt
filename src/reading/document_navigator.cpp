@@ -12,9 +12,47 @@ namespace {
 constexpr int backgroundCountTurns = 3;
 } // namespace
 
-ReaderSession::DocumentNavigator::Target ReaderSession::DocumentNavigator::takeTarget()
+NavigationTarget ReaderSession::DocumentNavigator::takeTarget()
 {
     return std::exchange(target_, {});
+}
+
+NavigationTarget::Handoff NavigationTarget::prepareHandoff(Engine &engine) const
+{
+    Handoff handoff;
+    handoff.swap = true;
+    if (delta)
+        handoff.spread = engine.preparedSpreadTurn(delta, &handoff.swap);
+    // Page numbers address the displayed chapter. Check the requested
+    // spread while its column pair is still known.
+    if (page >= 0) {
+        handoff.numbered = true;
+        handoff.swap = engine.go(page) && engine.prepareMatchingSpread();
+    }
+    return handoff;
+}
+
+bool NavigationTarget::apply(Engine &engine, const Handoff &handoff, int turned,
+                             bool appearanceChanged, QString &error) const
+{
+    if (!anchor.isEmpty()
+        && !(chapter >= 0 ? engine.goToChapter(chapter, anchor) : engine.goTo(anchor)))
+        error = strings::get("error.could_not_find_that_passage");
+    else if (page >= 0 && !handoff.numbered)
+        engine.go(page);
+    else if (fraction >= 0)
+        engine.goToFraction(fraction);
+    else if (handoff.swap && handoff.spread >= 0)
+        return engine.go(handoff.spread);
+    else if (delta) {
+        if (appearanceChanged)
+            turned = engine.turnTarget(engine.page(), delta);
+        // A chapter window can need text that has no layout yet.
+        if (turned == engine.page() || engine.partOfBook())
+            return engine.turnInWindow(delta);
+        engine.go(turned);
+    }
+    return false;
 }
 
 int ReaderSession::DocumentNavigator::takePendingTurn()

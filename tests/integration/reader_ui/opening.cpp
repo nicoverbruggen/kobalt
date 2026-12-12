@@ -104,8 +104,7 @@ void ReaderUiTests::openingLogoLayout()
                                      screen.height() / opening::referenceHeight);
             auto *brand = view->findChild<QLabel *>("openingBrand");
             auto *hint = view->findChild<QLabel *>("openingHint");
-            const qreal logoTop =
-                    brand->y() - (opening::brand.top() - opening::icon.top()) * scale;
+            const qreal logoTop = brand->y() - (opening::brand.top() - opening::icon.top()) * scale;
             const QFontMetricsF metrics(hint->font());
             const qreal baseline = hint->geometry().center().y() + 0.5
                     + (metrics.ascent() - metrics.descent()) / 2;
@@ -143,8 +142,7 @@ void ReaderUiTests::openingLogoLayout()
                                      screen.height() / layout::referenceHeight);
             const auto y = screen.height() / 2.0
                     + (layout::cover.center().y() - layout::referenceHeight / 2) * factor;
-            QCOMPARE(pixels.pixelColor(pixels.width() / 2,
-                                       qRound(y * pixels.devicePixelRatio())),
+            QCOMPARE(pixels.pixelColor(pixels.width() / 2, qRound(y * pixels.devicePixelRatio())),
                      QColor(Qt::red));
             illustrated->showFallback(OpeningFallback::Protected, {});
             QCOMPARE(progress->geometry(), track);
@@ -174,8 +172,7 @@ void ReaderUiTests::openingHandoffLayout()
     for (const auto screen : { QSize(1072, 1448), QSize(1448, 1072), QSize(720, 1600),
                                QSize(1480, 720), QSize(320, 480) }) {
         QWidget owner;
-        auto opening =
-                createOpening(&owner, { { "dark_mode", dark } }, test::makeHostPresentation);
+        auto opening = createOpening(&owner, { { "dark_mode", dark } }, test::makeHostPresentation);
         auto *view = opening->window();
         view->resize(screen);
         opening->setProgress(45);
@@ -193,9 +190,8 @@ void ReaderUiTests::openingHandoffLayout()
         QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
         QCoreApplication::processEvents();
         const auto brand = protectedBook ? QString() : QStringLiteral("Tolino");
-        opening->showFallback(protectedBook ? OpeningFallback::Protected
-                                            : OpeningFallback::Remembered,
-                              brand);
+        opening->showFallback(
+                protectedBook ? OpeningFallback::Protected : OpeningFallback::Remembered, brand);
         QCoreApplication::processEvents();
         QCOMPARE(bar->geometry(), barRect);
         QCOMPARE(hint->geometry(), hintRect);
@@ -209,9 +205,8 @@ void ReaderUiTests::openingHandoffLayout()
                                : strings::get("opening.native_brand").arg("Tolino"));
         QCOMPARE(hint->text(),
                  QLocale().toUpper(
-                         protectedBook
-                                 ? strings::get("opening.protected")
-                                 : strings::get("opening.remembered_brand").arg("Tolino")));
+                         protectedBook ? strings::get("opening.protected")
+                                       : strings::get("opening.remembered_brand").arg("Tolino")));
         QVERIFY(ui::interfaceTextWidth(hint->text(), hint->font()) <= hint->width());
         QVERIFY(view->rect().contains(label->geometry()));
         QVERIFY(view->rect().contains(redirect->geometry()));
@@ -260,8 +255,8 @@ void ReaderUiTests::openingMessages()
         QCOMPARE(hint->text(), QLocale().toUpper(strings::get("opening.reopening")));
     }
     const auto bounds = hint->geometry();
-    QTRY_COMPARE_WITH_TIMEOUT(
-            hint->text(), QLocale().toUpper(strings::get("opening.may_take_a_while")), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(hint->text(),
+                              QLocale().toUpper(strings::get("opening.may_take_a_while")), 5000);
     QCOMPARE(hint->geometry(), bounds);
     QCOMPARE(bar->geometry(), track);
     opening->setReopening();

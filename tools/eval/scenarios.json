@@ -681,7 +681,7 @@
     {
       "id": "panel.acknowledgments",
       "kind": "e2e",
-      "paths": ["src/app/reader/settings/acknowledgments.cpp", "src/ui/"],
+      "paths": ["src/app/about/acknowledgments.cpp", "src/ui/"],
       "book": "benchmark",
       "setup": [
         {"press": "readingPage", "unless": "readingMenuSettings"},
@@ -708,7 +708,7 @@
     {
       "id": "panel.licence",
       "kind": "e2e",
-      "paths": ["src/app/reader/settings/acknowledgments.cpp", "src/ui/"],
+      "paths": ["src/app/about/acknowledgments.cpp", "src/ui/"],
       "book": "benchmark",
       "setup": [
         {"press": "readingPage", "unless": "readingMenuSettings"},
@@ -1211,7 +1211,7 @@
       "kind": "check",
       "opt_in": true,
       "needs": ["rotation"],
-      "paths": ["src/app/reader/settings/appearance_panel.cpp", "src/app/reader/window/", "src/platform/", "src/hosts/kobo/common/orientation.cpp"],
+      "paths": ["src/app/reader/settings/appearance_panel.cpp", "src/app/reader/window/", "src/platform/", "src/hosts/kobo/common/orientation.h", "src/hosts/kobo/nickel-qt5/orientation.cpp", "src/hosts/kobo/nickel-qt6/orientation.cpp"],
       "book": "benchmark",
       "setup": [{"close": true}, {"event": "book-close"}, {"open": "benchmark"}, {"settle": true}],
       "steps": [

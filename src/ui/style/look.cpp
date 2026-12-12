@@ -2,6 +2,7 @@
 #include "fonts.h"
 #include "metrics.h"
 #include "theme.h"
+#include "ui/style/widget_theme.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QCommonStyle>
@@ -674,7 +675,7 @@ bool looked(const QWidget *widget)
     for (; widget; widget = widget->parentWidget()) {
         // A host's own widgets inside a Kobalt window, such as Nickel's
         // keyboard, keep the host's style.
-        if (widget->property("reader_native_colors").toBool())
+        if (WidgetTheme::usesNativeColors(widget))
             return false;
         if (widget->property(styleRootProperty).toBool()
             || widget->property(childLooksProperty).isValid())

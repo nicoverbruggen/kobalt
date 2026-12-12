@@ -1,6 +1,6 @@
 #pragma once
 #include "app/reader_interface.h"
-#include "platform/api/update_channel.h"
+#include "platform/api/reader_update.h"
 #include "native_dialog_overlay.h"
 #include "nickel_page.h"
 #include "engine/blaze/adapter/engine_document.h"
@@ -163,6 +163,20 @@ private:
         QElapsedTimer openingTimer;
         QJsonObject openingTimings;
         qint64 layoutStarted = 0;
+
+        struct LoadingFrame
+        {
+            QJsonObject preferences;
+            bool splash;
+        };
+
+        LoadingFrame prepareLoading(const ReaderEnvironment &environment);
+        void openingStep(const char *name) const;
+        void startProgress();
+        void showLateControls(const QJsonObject &preferences);
+        void updateOpening(kobalt::OpeningStage stage, int percent);
+
+    private:
         kobalt::OpeningStage openingStage = kobalt::OpeningStage::Content;
         int openingPercent = -1;
         qint64 progressPainted = -1000;
@@ -175,12 +189,12 @@ private:
     bool saveBeforeUsb = false;
     QPointer<kobalt::ReaderWindow> sleepingOpening;
 
-    void updateOpening(kobalt::OpeningStage stage, int percent);
     unsigned generation = 0;
     bool busy = false;
     bool updating = false;
 #ifdef KOBALT_PACKAGE_READER
     bool updateSaveFailed = false;
+    CheckForUpdate updateCheck();
     void installUpdate(const QString &receipt, UpdateChannel channel);
     void recoverFailedTrial();
     // Accepts a new package's trial, or finishes a profile migration, at the
@@ -214,11 +228,15 @@ private:
     void poll();
     void checkProgressSoon();
     void watch();
+    static QString usbPath(QString path);
+#if defined(KOBALT_BENCHMARK_API) || defined(KOBALT_SCENARIO_PLAYER)
+    static bool useBenchmarkTypography(const QString &identity);
+#endif
+    void returnToNickel();
     void prepareOpening(kobalt::ReaderBookRoute candidate, QJsonObject preferences);
     bool configureLoading(QJsonObject &preferences);
     void showLoading(QJsonObject preferences, bool splash);
     void afterLoadingPaint(QJsonObject preferences, bool splash);
-    void openingStep(const char *name);
     void missingAssets(bool assetsReady);
     void load(const QJsonObject &globalPreferences);
 

@@ -43,6 +43,7 @@ function(kobalt_add_regression name executable arguments timeout labels)
     if(name MATCHES "^session[.]"
         OR name MATCHES "^engine[.](document-word-count|large-toc|links|search|source-index|word-selection)$"
         OR name MATCHES "^lifecycle[.](readingTimeStatsVisibility|readingTimeStatus)$"
+        OR name MATCHES "^lifecycle[.](appearanceTeardownStopsPanelCallbacks|appearanceCloseDuringPreview)$"
         OR name STREQUAL "lifecycle.lightReplacesDefaultMenu"
         OR name STREQUAL "lifecycle.annotationFramesKeepFirstPaintComplete"
         OR name MATCHES "^lifecycle[.](pageButtonsAfterTouchUseDeliveryTime|pageFrameDuringHold|pageImageDuringHold|pageGestureBurstIgnoresRapidTurns|pageTurnTimingIgnoresNoopNavigation)$"
@@ -74,7 +75,7 @@ foreach(check teardownRemovesApplicationFilter settingsTeardownReleasesConfirmat
         appearanceCloseDuringPreview appearanceSleepDuringFirstEdit appearanceDragsDuringPreview
         sleepDuringTurnResumesReadingClock pageTurnsResumeWhenReaderIsShownAfterSleep readerAsPageOfAnotherWindow sleepFinishesHighlightSave clockUpdatesOnlyReadingStrips clockStopsWhileReaderIsHidden preloadedBookOpensWithFreshHost closeWithPendingBookmark
         progressExitDuringSync slowCloseSave sleepCancelsPendingExit sleepOpeningSaveFailure preSleepCloseAcknowledgedAfterWake retryFailedSaveAfterWake hybridTurnPreparationDuringExit layoutTimeEndsWhenWholeBookIsReady closeWaitsForLocalSave closeRetriesRequiredNativeSaves closeRetriesBusyDatabase quitAfterFailedLocalSaveRetry closeWritesPositionBeforeNativeTime sleepWritesPositionBeforeNativeTime revokedNativeDrainRetainsLocalSave
-        pageTurnTimingIgnoresNoopNavigation pageButtonsAfterTouchUseDeliveryTime pageFrameDuringHold pageImageDuringHold pageGestureBurstIgnoresRapidTurns exitThroughReaderAndReopen closeGuardUsesTapTime staleSearchReplyIgnored searchScopesAndPagination searchSurvivesReflow
+        pageTurnTimingIgnoresNoopNavigation pageButtonsAfterTouchUseDeliveryTime pageFrameDuringHold pageImageDuringHold pageGestureBurstIgnoresRapidTurns exitThroughReaderAndReopen closeGuardUsesTapTime staleSearchReplyIgnored searchPanelReuseDropsOldDetails searchScopesAndPagination searchSurvivesReflow
         searchHighlightClearsOnReflow
         settingsOrientationHandoff exactRotationLock rotationRoundTripKeepsReadingResponsive sleepRequestFreezesOrientationBeforeHandoff closePublishesHeldOrientationBeforeBackgroundPaint
         closeRestoresOrientationBeforeBackgroundPaint rotationOwnership readerUsesSelectedSleepScreen

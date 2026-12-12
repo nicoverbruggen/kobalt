@@ -96,11 +96,7 @@ target_include_directories(kobalt-core SYSTEM INTERFACE
     "${KOBALT_TEST_PNG_INCLUDE}")
 # Each commit changes the nightly version. Only recompile sources that use it.
 set(desktop_definitions ${kobalt_shared_definitions})
-list(FILTER desktop_definitions EXCLUDE REGEX "^KOBALT_VERSION=")
 set_property(SOURCE "${host_dir}/main.cpp" "${host_dir}/window.cpp"
-    APPEND PROPERTY COMPILE_DEFINITIONS KOBALT_VERSION="${KOBALT_VERSION}")
-# The standalone sleep persistence test also compiles diagnostics without a version.
-set_property(SOURCE "${source}/support/diagnostics.cpp" TARGET_DIRECTORY kobalt_support
     APPEND PROPERTY COMPILE_DEFINITIONS KOBALT_VERSION="${KOBALT_VERSION}")
 if(APPLE)
     list(APPEND desktop_definitions fdatasync=fsync)
@@ -115,7 +111,7 @@ target_compile_definitions(kobalt_support PRIVATE ${desktop_definitions})
 foreach(module IN LISTS kobalt_compiled_modules)
     target_compile_options(${module} PRIVATE -Wall -Wextra)
 endforeach()
-target_link_libraries(kobalt-core INTERFACE Qt6::Widgets Qt6::Network Qt6::Sql ${kobalt_modules}
+target_link_libraries(kobalt-core INTERFACE ${kobalt_modules} Qt6::Widgets Qt6::Network Qt6::Sql
     "${CRENGINE_BUILD}/libcrengine.a" ${kobalt_engine_archives} z)
 # The engine and Qt must keep separate FreeType glyph implementations.
 if(APPLE)

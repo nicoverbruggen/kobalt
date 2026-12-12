@@ -9,8 +9,10 @@ QJsonObject bookDefaults(const QJsonObject &preferences);
 void applyBookDefaults(QJsonObject &saved, const QJsonObject &defaults);
 // Records only text. Global layout and reading position stay separate.
 void rememberTextLayout(QJsonObject &preferences, const QJsonObject &state);
-// Stores applied margins globally in 300 ppi units, independent of host density.
-void rememberPageMargins(QJsonObject &preferences, const QJsonObject &state);
+// Capture the density with the text and convert margins to 300 ppi before queuing a write.
+QJsonObject layoutMemory(const QJsonObject &state);
+QJsonObject mergeLayoutMemory(QJsonObject preferences, const QJsonObject &memory,
+                              const QJsonObject &previousMargins = {});
 // Global layout takes precedence over legacy book values.
 // Converts the legacy global Bionic Reading key unless Bold Reading is already set.
 QJsonObject readerPreferences(const QJsonObject &global, const QJsonObject &book);

@@ -1,8 +1,10 @@
 #pragma once
 #include "engine/engine.h"
 #include "model/appearance.h"
+#include "model/reader_markup_range.h"
 #include "support/reading_density.h"
 #include "open_request.h"
+#include "navigation_target.h"
 #include "reading_progress.h"
 #include "highlight_geometry.h"
 #include "storage/custom_pins.h"
@@ -28,18 +30,6 @@ struct BookmarkLocations
     // Whole-book display indexes, separate from the loaded layout pages.
     QVector<int> bookPages = {};
     QStringList chapters = {}, printedPages = {};
-};
-
-struct ReaderMarkupRange
-{
-    QString start, end, color;
-    QString style = QStringLiteral("shaded");
-
-    bool operator==(const ReaderMarkupRange &other) const
-    {
-        return start == other.start && end == other.end && color == other.color
-                && style == other.style;
-    }
 };
 
 struct ReaderMarkupRequest
@@ -670,7 +660,15 @@ private:
 
         const Generation &layouts() const { return layouts_; }
 
-        const Generation &previews() const { return previews_; }
+        // A preview can outlive its session. Both threads check the same
+        // request, frame and source without consulting the session.
+        auto previewGuard() const
+        {
+            return [token = previews_, request = previews_->load(), latest = frames_,
+                    job = revision_, lease = lease_] {
+                return token->load() == request && latest->load() == job && !lease->revoked();
+            };
+        }
 
         void invalidateLayout() { layouts_->fetch_add(1); }
 
@@ -924,19 +922,7 @@ private:
 
         // Dispatch consumes one destination. A turn buffered during rendering
         // waits for the event loop to compose the current frame.
-        struct Target
-        {
-            QString anchor;
-            bool keepLayout = false;
-            // The entry of chapters() that anchor names, or -1.
-            int chapter = -1;
-            int delta = 0;
-            int page = -1;
-            // A part of the whole book to go to, from 0 to 1, or negative.
-            double fraction = -1;
-        };
-
-        Target takeTarget();
+        NavigationTarget takeTarget();
 
         void clearTarget() { target_ = {}; }
 
@@ -948,7 +934,7 @@ private:
 
     private:
         ReaderSession &session;
-        Target target_;
+        NavigationTarget target_;
         int pendingTurn = 0;
         // Page turns since the book opened or the appearance changed.
         int quietTurns_ = 0;

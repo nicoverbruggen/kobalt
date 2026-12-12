@@ -2,7 +2,7 @@
 
 # Mock only command boundaries. This exercises the real supervisor and its traps.
 set -eu
-SUPERVISOR=$(CDPATH='' cd "$(dirname "$0")" && pwd -P)/supervisor.sh
+SUPERVISOR=$(CDPATH='' cd "$(dirname "$0")/../../../../src/hosts/kindle/launcher" && pwd -P)/supervisor.sh
 TEST_ROOT=${1:?pass an ignored workspace scratch directory}
 mkdir -p "$TEST_ROOT"
 TEST_ROOT=$(CDPATH='' cd "$TEST_ROOT" && pwd -P)

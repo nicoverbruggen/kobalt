@@ -7,9 +7,9 @@
 #include "services.h"
 #include "hosts/standalone/library_sleep_frame.h"
 #include "hosts/standalone/canvas.h"
+#include "hosts/standalone/library_progress.h"
 #include "hosts/standalone/start_screen.h"
 #include "platform/api/safe_area.h"
-#include "app/reader/views/reading_page.h"
 #include "support/reading_density.h"
 #include "ui/style/scale.h"
 #include "ui/style/metrics.h"
@@ -681,7 +681,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     connect(&controller, &standalone::ReaderController::retiring, this,
             &Window::updateDeviceControls);
     connect(&controller, &standalone::ReaderController::closed, this, [this] {
-        recordProgress();
+        standalone::recordLibraryProgress(controller, store, openedKey);
         applyLibraryTheme();
         if (!failed)
             start->showLibrary();
@@ -1066,14 +1066,6 @@ void Window::chooseFolder()
               folder.fileName().isEmpty() ? folder.absoluteFilePath() : folder.fileName() });
 }
 
-void Window::recordProgress()
-{
-    if (openedKey.isEmpty())
-        return;
-    const auto progress = library::savedProgress(controller.savedState(openedKey));
-    store.setProgress(std::exchange(openedKey, {}), progress.percent, progress.finished);
-}
-
 QWidget *Window::libraryWidget()
 {
     return start->library();
@@ -1085,7 +1077,7 @@ void Window::openBook(const QString &path, const QString &position)
     if (closing || powerState != PowerState::Awake
         || (controller.window() && controller.path() == absolute))
         return;
-    recordProgress();
+    standalone::recordLibraryProgress(controller, store, openedKey);
     const bool restart = store.index().books.value(absolute).status() == library::Status::Finished;
     // Every entry point, including Finder and drag-and-drop, joins the library.
     if (store.index().books.contains(absolute) || store.addBook(absolute)) {
@@ -1124,15 +1116,7 @@ void Window::turnPage(int direction, bool hardware)
         reader->physicalPageButton(direction < 0 ? Qt::Key_F23 : Qt::Key_F24, direction);
         return;
     }
-    // Only turn from the reading surface. The same keys must remain available
-    // to search fields, sliders, lists and dialogs while controls are open.
-    for (auto *child : reader->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
-        if (child->isVisible() && child->objectName() != "readingPage"
-            && child->objectName() != "header")
-            return;
-    auto *page = static_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
-    if (page && page->swiped)
-        page->swiped(direction);
+    reader->swipeReadingSurface(direction);
 }
 
 void Window::watchScreen(QScreen *screen)

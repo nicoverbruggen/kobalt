@@ -132,7 +132,6 @@ private:
     void setPreviewControlsEnabled(bool enabled);
     void chooseBook();
     void chooseFolder();
-    void recordProgress();
     void turnPage(int direction, bool hardware = false);
 };
 } // namespace kobalt::desktop

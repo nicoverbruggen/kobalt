@@ -18,7 +18,7 @@ if(NOT CMAKE_SCRIPT_MODE_FILE)
 endif()
 
 # Definitions of every Kobalt target that compiles shared sources.
-set(kobalt_shared_definitions KOBALT_READER_HARDWARE KOBALT_VERSION="${KOBALT_VERSION}"
+set(kobalt_shared_definitions KOBALT_READER_HARDWARE
     KOBALT_LAYOUT_POLICY="${layout_policy}" KOBALT_RENDERING_POLICY="${rendering_policy}")
 
 # The annotation store reads its default from a definition of its own source.
@@ -38,6 +38,7 @@ set(kobalt_notice_samples "${kobalt_notice_base}/samples/words-and-letters.html"
     "${kobalt_notice_base}/samples/layout.html" "${kobalt_notice_base}/samples/hanging-punctuation.html")
 
 if(CMAKE_SCRIPT_MODE_FILE)
+    list(APPEND kobalt_shared_definitions KOBALT_VERSION="${KOBALT_VERSION}")
     return()
 endif()
 

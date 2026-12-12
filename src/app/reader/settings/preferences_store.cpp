@@ -12,10 +12,8 @@ namespace kobalt::reader {
 namespace {
 QJsonObject globalWithLayout(const QJsonObject &values, const QJsonObject &state)
 {
-    auto global = appearance::globalPreferences(values);
-    appearance::rememberTextLayout(global, state);
-    appearance::rememberPageMargins(global, state);
-    return global;
+    return appearance::mergeLayoutMemory(appearance::globalPreferences(values),
+                                         appearance::layoutMemory(state));
 }
 
 bool usable(storage::ReadStatus status)

@@ -1,6 +1,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include <QPointer>
 
 using namespace desktop_tests;
 
@@ -81,6 +82,7 @@ void DesktopTests::annotationNotes()
     QVERIFY(!fixture.visible("annotationEditNote"));
     QVERIFY(fixture.press("annotationAddNote"));
     QTRY_VERIFY(fixture.visible("noteEditor") && editorText());
+    QPointer<QTextEdit> retryEditor = editorText();
     const QString note = QStringLiteral("Named on a whim.\nCompare chapter 3.");
     editorText()->setPlainText(note);
     const auto changeSql = [&](const QString &statement) {
@@ -92,12 +94,14 @@ void DesktopTests::annotationNotes()
                       "BEGIN SELECT RAISE(ABORT,'test'); END"));
     QVERIFY(fixture.press("noteSave"));
     QTRY_VERIFY(fixture.visible("noteError"));
+    QVERIFY(retryEditor && retryEditor.data() == editorText());
     QCOMPARE(editorText()->toPlainText(), note);
     QVERIFY(!editorText()->isReadOnly());
     QVERIFY(storedNote().isEmpty());
     QVERIFY(changeSql("DROP TRIGGER refuse_note"));
     QTest::keyClick(editorText(), Qt::Key_Return);
     QTRY_VERIFY(!fixture.visible("noteEditor"));
+    QTRY_VERIFY(retryEditor.isNull());
     QTRY_COMPARE(storedNote(), note);
 
     // A noted highlight shows its note and one row of actions.

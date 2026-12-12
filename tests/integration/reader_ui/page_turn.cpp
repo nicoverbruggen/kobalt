@@ -7,6 +7,7 @@
 #include "ui/style/private_text.h"
 #include "ui/style/scale.h"
 #include "ui/style/theme.h"
+#include "ui/style/widget_theme.h"
 #include <QPainter>
 #include <QTest>
 #include <QTimeLine>
@@ -109,7 +110,7 @@ void ReaderUiTests::pageTurnFrames()
     QCOMPARE(pageTurn::parse("sweep"), pageTurn::Style::Sweep);
     QCOMPARE(pageTurn::parse("off"), pageTurn::Style::Off);
     QWidget host;
-    host.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&host, dark);
     host.setPalette(ui::readerPalette(host.palette(), dark));
     host.resize(ui::px(720), ui::px(1600));
     ReadingPage page(&host, [] { });

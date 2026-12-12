@@ -9,6 +9,7 @@
 #include "ui/style/look.h"
 #include "ui/style/metrics.h"
 #include "ui/style/theme.h"
+#include "ui/style/widget_theme.h"
 #include <QDateTime>
 #include <QDir>
 #include <QLabel>
@@ -32,7 +33,7 @@ void ReaderUiTests::annotationSwatchLabelsFit()
     QFETCH(int, ppi);
     ui::setDensity(ppi);
     QWidget host;
-    host.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&host, dark);
     host.setPalette(ui::readerPalette(host.palette(), dark));
     // The phone's narrow swatches and the wider e-reader swatches.
     for (int width : { ui::px(110), ui::px(160) }) {
@@ -101,7 +102,7 @@ void ReaderUiTests::marksSortingAndAnnotationRows()
     QFETCH(int, ppi);
     ui::setDensity(ppi);
     QWidget owner;
-    owner.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&owner, dark);
     auto colors = owner.palette();
     colors.setColor(QPalette::Window, dark ? Qt::black : Qt::white);
     colors.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);
@@ -440,7 +441,7 @@ void ReaderUiTests::annotationDetailsOnlyLoadVisiblePage()
     QFETCH(int, ppi);
     ui::setDensity(ppi);
     QWidget owner;
-    owner.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&owner, dark);
     ui::styleRoot(&owner);
     owner.resize(ui::px(1072), ui::px(1448));
     BookmarkList list(&owner);

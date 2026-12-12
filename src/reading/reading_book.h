@@ -218,46 +218,11 @@ private:
     bool hideBookOnSleepScreen_ = false;
     bool memoryLimitWarningDismissed_ = false;
     QJsonObject sleepPositions_;
-    struct ActivitySave;
-    void writeActivity(std::shared_ptr<ActivitySave>, int attempt);
-    void resumeDeferredCheckpoints();
-    bool checkpoint(QJsonObject *snapshot, bool background, quint64 epoch);
-    void checkpointForClose(std::function<void(bool)> done, quint64 epoch);
-    QElapsedTimer activitySaved, activityFailed;
-    bool activityPending = false;
-    quint64 deferredCheckpointEpoch = 0, positionSaveEpoch = 1;
-    QVector<std::function<void(bool)>> deferredCloses;
-    quint64 activityGeneration = 0;
-    std::unique_ptr<storage::RecordWriter> activityWriter, appearanceWriter;
-
-    // After construction only the profile writer updates this baseline. Its next
-    // job can start before the GUI receives the previous save's completion.
-    struct LayoutWriter
-    {
-        enum class Save { Background, Checkpoint };
-        QJsonObject margins;
-        bool save(const QString &path, const QJsonObject &layout, Save kind);
-    };
-
-    std::shared_ptr<LayoutWriter> layoutWriter;
-    QJsonObject rememberedAppearance;
-    bool appearanceDirty = false, appearancePending = false;
-    QElapsedTimer appearanceFailed;
-    quint64 appearanceGeneration = 0;
-    void writeAppearance(int attempt);
-    void appearanceCheckpointSaved(const QJsonObject &state);
     void finishNativeReading(quint64 generation, NativeActivityResult result);
     quint64 nativeFinishGeneration = 0;
     QVector<std::function<void(NativeActivityResult)>> nativeFinishCallbacks;
     QJsonObject persistedCheckpoint(const QJsonObject &state) const;
-    struct CloseCheckpoint;
-    void finishCloseCheckpoint(const CloseCheckpoint &save, bool saved,
-                               std::function<void(bool)> done);
-    bool closeCheckpointPending = false;
     ReadingActivity readingActivity() const;
-    // Writes a changed reading speed and waits for it. Reading saves it with
-    // the activity; this covers stopping and closing.
-    void saveSpeed();
     std::unique_ptr<ReaderSession> session_;
     QString statePath, identity_, sourceKey_;
     storage::Paths paths_;
@@ -283,27 +248,91 @@ private:
     NativeSaveResult nativeWriteback;
     QJsonObject nativeFailure;
     QString acceptedFinishedAnchor;
-    // The last checkpoint that reached storage. An identical one is not written again.
-    QJsonObject savedCheckpoint, layoutPreferences_;
+    QJsonObject layoutPreferences_;
     // Keep extra fields from the supported record loaded at opening. Reader
     // fields are regenerated at each checkpoint.
     QJsonObject preservedState;
     QJsonArray imageViews;
-    // The background checkpoint that has not reported back yet.
-    QJsonObject pendingCheckpoint;
-    quint64 checkpointRequest = 0;
-    quint64 beginCheckpoint();
-    void recordSavedCheckpoint(const QJsonObject &checkpoint, quint64 epoch);
+    quint64 positionSaveEpoch = 1;
     std::function<void(const QString &, quint64)> positionSaved;
     std::function<void()> checkpointFailed;
-    void finishBackgroundCheckpoint(quint64 request, quint64 epoch, bool saved);
-    // A writer holds one waiting write, so each record has its own: a speed
-    // record must not replace a waiting position. The destructor resets both
-    // after their last writes have finished.
-    std::unique_ptr<storage::RecordWriter> writer, speedWriter, dictionaryWriter;
+
+    // The GUI thread owns all queues and retry state. Workers receive snapshots.
+    // Completions use the book's lifetime guard before accessing these members.
+    class Persistence
+    {
+    public:
+        explicit Persistence(ReadingBook &book) : source(book) { }
+
+        void initialize();
+        void closeWriters();
+        bool discardQueuedWrites();
+        bool savesPending() const;
+        bool activitySaveCoolingDown() const;
+        bool activitySaveDue(int intervalMilliseconds) const;
+        void saveReadingActivity(bool durable);
+        void rememberAppearance();
+        void retryAppearanceSave();
+        // Stopping and closing can require a synchronous speed save.
+        void saveSpeed();
+        void saveDictionaryChoice(const QString &id, std::function<void(bool)> done);
+        bool checkpoint(QJsonObject *snapshot, bool background, quint64 epoch);
+        void checkpointForClose(std::function<void(bool)> done, quint64 epoch);
+
+    private:
+        struct ActivitySave;
+        struct CloseCheckpoint;
+        static QJsonObject withoutAppearance(QJsonObject record);
+        void writeActivity(std::shared_ptr<ActivitySave> save, int attempt);
+        void finishActivity(const std::shared_ptr<ActivitySave> &save, int attempt, bool ok);
+        void writeAppearance(int attempt);
+        void finishAppearance(const QJsonObject &appearance, quint64 generation, int attempt,
+                              bool ok);
+        void appearanceCheckpointSaved(const QJsonObject &state);
+        void resumeDeferredCheckpoints();
+        quint64 beginCheckpoint();
+        void recordSavedCheckpoint(const QJsonObject &checkpoint, quint64 epoch);
+        void finishBackgroundCheckpoint(quint64 request, quint64 epoch, bool saved);
+        void finishCloseCheckpoint(const CloseCheckpoint &save, bool saved,
+                                   std::function<void(bool)> done);
+
+        ReadingBook &source;
+        // A writer holds one waiting write. Separate writers keep one kind
+        // of record from replacing another, such as a speed save replacing a position.
+        std::unique_ptr<storage::RecordWriter> writer, speedWriter, dictionaryWriter;
+        std::unique_ptr<storage::RecordWriter> activityWriter, appearanceWriter;
+
+        QElapsedTimer activitySaved, activityFailed;
+        bool activityPending = false;
+        quint64 activityGeneration = 0;
+
+        // Only the profile writer touches the baseline after initialization.
+        // Its next job can run before the GUI gets the last completion.
+        struct LayoutWriter
+        {
+            enum class Save { Background, Checkpoint };
+            QJsonObject margins;
+            bool save(const QString &path, const QJsonObject &memory, Save kind);
+        };
+
+        std::shared_ptr<LayoutWriter> layoutWriter;
+        QJsonObject rememberedAppearance;
+        bool appearanceDirty = false, appearancePending = false;
+        QElapsedTimer appearanceFailed;
+        quint64 appearanceGeneration = 0;
+
+        // Only a successful completion of the latest request establishes
+        // the saved checkpoint. A newer write can supersede an older reply.
+        QJsonObject savedCheckpoint, pendingCheckpoint;
+        quint64 checkpointRequest = 0;
+        bool closeCheckpointPending = false;
+        quint64 deferredCheckpointEpoch = 0;
+        QVector<std::function<void(bool)>> deferredCloses;
+        SaveWait saveWait;
+    };
+
+    Persistence persistence{ *this };
     std::shared_ptr<ReadingBook *> alive = std::make_shared<ReadingBook *>(this);
-    // Waits for the reading history's write when a close checkpoint ends.
-    SaveWait saveWait;
     QString dictionaryChoice_;
     QString textPreset_;
 };

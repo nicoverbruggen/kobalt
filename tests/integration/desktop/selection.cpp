@@ -28,6 +28,24 @@ void DesktopTests::wordSelection()
     const auto first = fixture.wordPoint(0), later = fixture.wordPoint(3);
     QVERIFY(first.x() >= 0 && later.x() >= 0);
     const auto position = fixture.state().value("position");
+    // Release before the word lookup can finish. A page button must cancel
+    // the old request even though highlight mode is off.
+    {
+        auto *reader = fixture.window.readerWindow();
+        const auto gate = holdEngine();
+        auto release = qScopeGuard([gate] { gate->release.release(); });
+        QTRY_VERIFY(gate->entered.load());
+        QVERIFY(fixture.selectWord(page, first));
+        QVERIFY(reader->automation().inspect().value("annotation_dragging").toBool());
+        test::skipPageTurnWindow();
+        reader->pageButton(1);
+        QVERIFY(reader->automation().inspect().value("busy").toBool());
+        QVERIFY(!reader->automation().inspect().value("annotation_dragging").toBool());
+    }
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(!fixture.visible("dictionary"));
+    QVERIFY(fixture.turnPage(-1));
+    QTRY_COMPARE(fixture.state().value("position"), position);
     QVERIFY(fixture.selectWord(page, first));
     QTRY_VERIFY(fixture.visible("dictionary"));
     auto *headword = qobject_cast<QLabel *>(fixture.widget("dictionaryWord"));
@@ -104,6 +122,27 @@ void DesktopTests::wordSelection()
     QCOMPARE(fixture.stored("highlights.json", "highlights").size(), 0);
     QVERIFY(fixture.selectWord(page, first));
     QTRY_VERIFY(fixture.visible("dictionary"));
+    // A grip can reach the last word before the finger lifts. Turning
+    // while it is still down must discard the previous page's release.
+    QTRY_VERIFY(!page->annotationHandleRect(false).isEmpty());
+    const auto heldGrip = page->annotationHandleRect(false).center();
+    const auto heldExit = QPoint(page->width() / 2, page->height() - 2);
+    QVERIFY(fixture.holdDrag(page, heldGrip, heldExit, [&] {
+        return QTest::qWaitFor(
+                       [&] {
+                           return !fixture.state().value("annotation_dragging").toBool()
+                                   && !page->annotationHandleRect(false).isEmpty()
+                                   && page->annotationHandleRect(false).center() != heldGrip;
+                       },
+                       5000)
+                && fixture.turnPage(1);
+    }));
+    QVERIFY(fixture.wordPoint(1).x() >= 0);
+    QVERIFY(!fixture.visible("dictionary"));
+    QVERIFY(fixture.turnPage(-1));
+    QCOMPARE(fixture.state().value("position"), position);
+    QVERIFY(fixture.selectWord(page, first));
+    QTRY_VERIFY(fixture.visible("dictionary"));
     // Cancelling a grip must not schedule a lookup that reopens a dismissed sheet.
     auto *canvas = fixture.window.findChild<QGraphicsView *>();
     auto *reader = fixture.window.readerWindow();
@@ -113,7 +152,7 @@ void DesktopTests::wordSelection()
     QTest::mousePress(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, at);
     QTest::mouseMove(canvas->viewport(), moved);
     QTRY_VERIFY(fixture.state().value("annotation_dragging").toBool());
-    page->cancelHold();
+    reader->cancelPageGesture();
     QTest::mouseRelease(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, moved);
     QTRY_VERIFY(!fixture.state().value("annotation_dragging").toBool());
     // The geometry query waits behind any earlier lookup work on the engine worker.

@@ -238,8 +238,7 @@ void twoColumnAnnotationPages()
                 hits += batch.hits.size();
                 done = batch.done;
             },
-            SearchScope::Book,
-            hybrid.state().value("position").toString(), false);
+            SearchScope::Book, hybrid.state().value("position").toString(), false);
     waitUntil([&] { return done; }, "Cannot finish search in the two-column book");
     require(hits > 0 && hybrid.paginationPending(), "Search must find hits before pagination");
     hybrid.cancelSearch();
@@ -332,18 +331,27 @@ void bookmarkAcrossSliceSwitch()
     waitUntil([&] { return added == 1; });
     int switched = 0;
     for (int turn = 0; turn < 40; ++turn) {
+        // Queue a marker after any bookmark lookup, before the reader queues
+        // neighbour preparation. Tap from its reply so the worker prepares
+        // the slice before answering, but the GUI still shows the old slice.
+        const auto previous = reader.renderId();
+        bool queued = false;
+        reader.updated = [&] {
+            if (queued || reader.busy() || reader.renderId() == previous)
+                return;
+            queued = true;
+            bookmarks.sync();
+            reader.pageSummary(reader.page(), [&](QString, QString) {
+                require(bookmarks.resolved(), "The turn did not resolve bookmark pages");
+                tapped = reader.state().value("slice_start");
+                require(bookmarks.toggle(reader.page()) == BookmarkSession::Toggle::Adding,
+                        "Cannot add a bookmark");
+            });
+        };
         require(reader.turn(1), "Cannot turn through the slice switch fixture");
-        // Tap at once, while idle time may lay out the next slice.
-        waitUntil([&] { return !reader.busy(); });
-        waitUntil([&] { return bookmarks.sync(); });
-        tapped = reader.state().value("slice_start");
-        require(bookmarks.toggle(reader.page()) == BookmarkSession::Toggle::Adding,
-                "Cannot add a bookmark");
         waitUntil([&] { return added == turn + 2; },
                   "A bookmark tap was lost when the next slice was laid out");
-        // Count the taps answered after the next slice was laid out. The
-        // worker lays it out before it answers the tap, at the same turn
-        // each time: the order of its queue decides it, not timing.
+        reader.updated = {};
         switched += answered != tapped;
         waitUntil([&] { return !reader.preparingNeighbours() && bookmarks.sync(); });
         require(bookmarks.toggle(reader.page()) == BookmarkSession::Toggle::Removed,
@@ -783,6 +791,9 @@ int main(int argc, char **argv)
         const int beforeLookup = changed;
         require(!session->sync() && !session->sync(),
                 "A new bookmark layout resolved synchronously");
+        require(session->toggle(model.page()) == BookmarkSession::Toggle::Refused
+                        && session->bookmarks().size() == 2,
+                "A tap changed bookmarks before their pages were known");
         require(model.go(2), "Cannot turn during bookmark lookup");
         waitUntil([&] { return !model.busy(); });
         drain(model);

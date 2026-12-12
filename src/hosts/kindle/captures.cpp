@@ -3,7 +3,8 @@
 #include "ui/style/metrics.h"
 #include "hosts/standalone/start_screen.h"
 #include "app/library/library_view.h"
-#include "app/reader/views/reading_page.h"
+#include "app/reader_refresh_page.h"
+#include "tests/integration/kindle/input_checks.h"
 #include "build_info.h"
 #include <QAbstractButton>
 #include <QApplication>
@@ -150,8 +151,8 @@ void captureScreens(Window &window, const QString &book, const QString &director
         auto *reader = window.readerWindow();
         if (!reader || !reader->readyForPresentation())
             return;
-        auto *page = static_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
-        if (!page || page->image.isNull())
+        auto *page = reader->refreshPage();
+        if (!page || page->bodyImage().isNull())
             return;
         reader->checkpoint();
         const auto position = window.savedState(book).value("position").toString();
@@ -175,13 +176,10 @@ void captureScreens(Window &window, const QString &book, const QString &director
             }
             if (!save("03-reading"))
                 return;
-            page->tapped(page->rect().center());
-            auto *settings = reader->findChild<QAbstractButton *>("readingMenuSettings");
-            if (!settings || !settings->isVisible() || !settings->isEnabled()) {
+            if (!openReaderSettings(*reader)) {
                 fail(QStringLiteral("Reader settings button is unavailable"));
                 return;
             }
-            settings->click();
             state->stage = 3;
             state->settled.restart();
         } else if (state->stage == 3 && state->settled.elapsed() >= 500) {

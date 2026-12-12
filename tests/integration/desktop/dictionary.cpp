@@ -114,6 +114,7 @@ void DesktopTests::dictionaryNestedLookup()
     {
     public:
         QStringList queries;
+        std::function<void()> duringLookup;
 
         QVector<DictionaryChoice> choices() const override
         {
@@ -125,6 +126,8 @@ void DesktopTests::dictionaryNestedLookup()
         DictionaryResult lookup(const QString &, const QString &word) override
         {
             queries.append(word);
+            if (duringLookup)
+                duringLookup();
             DictionaryResult result;
             result.word = word;
             result.dictionary = "English fixture";
@@ -253,6 +256,18 @@ void DesktopTests::dictionaryNestedLookup()
     QTRY_VERIFY(!fixture.visible("dictionary"));
     QVERIFY(page->annotationHandleRect(true).isEmpty());
     QCOMPARE(fixture.state().value("position"), position);
+
+    // Native lookup can cover and uncover the reader before returning a result.
+    // The reader is visible again, but the dismissed visit must stay closed.
+    QTRY_VERIFY(!reader->automation().closeGuardActive());
+    provider->duringLookup = [reader] {
+        reader->hide();
+        reader->show();
+    };
+    QVERIFY(fixture.selectWord(page, fixture.wordPoint()));
+    QTRY_COMPARE(provider->queries.size(), 4);
+    QVERIFY(reader->isVisible());
+    QVERIFY(!fixture.visible("dictionary"));
 }
 
 // Checks the edited lookup, menu return to later results and exact reading-position return.

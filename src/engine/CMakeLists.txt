@@ -5,7 +5,7 @@ add_library(kobalt_engine STATIC engine_worker.cpp ${adapter})
 set_target_properties(kobalt_engine PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(kobalt_engine
     PUBLIC kobalt_assets kobalt_model kobalt_platform kobalt_publication
-    PRIVATE kobalt_render kobalt_settings kobalt_support)
+    PRIVATE kobalt_render kobalt_settings kobalt_support ${kobalt_zlib})
 target_compile_definitions(kobalt_engine PRIVATE KOBALT_RENDERING_POLICY="${rendering_policy}")
 target_include_directories(kobalt_engine SYSTEM PRIVATE
     "${CRENGINE_SOURCE}/crengine/include" "${CRENGINE_BUILD}"

@@ -1,4 +1,5 @@
 #include "ui/controls/text.h"
+#include "platform/api/keyboard_state.h"
 #include "platform/api/reader_root.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/icons.h"
@@ -26,7 +27,6 @@
 #include <QTimer>
 #include <QStyle>
 #include "ui/dialogs/action_menu.h"
-#include <QDynamicPropertyChangeEvent>
 #include "storage/bookmark_store.h"
 #include "support/reading_density.h"
 
@@ -306,7 +306,7 @@ void BookmarkList::placePin()
     if (!pinPopup)
         return;
     pinPopup->setGeometry(parentWidget()->rect());
-    const auto bounds = platform::readerRoot(this)->property("reader_keyboard_bounds").toRect();
+    const auto bounds = platform::keyboardBounds(platform::readerRoot(this));
     const int bottom = bounds.isEmpty() ? pinPopup->height()
                                         : pinPopup->mapFrom(window(), bounds.topLeft()).y();
     if (auto *icons = pinPopup->findChild<QWidget *>("pinIconSection"))
@@ -343,9 +343,7 @@ void BookmarkList::placePin()
 
 bool BookmarkList::eventFilter(QObject *object, QEvent *event)
 {
-    if (pinPopup && event->type() == QEvent::DynamicPropertyChange
-        && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
-                == "reader_keyboard_bounds")
+    if (pinPopup && platform::RefreshHintChange::is(event, platform::RefreshHint::KeyboardBounds))
         placePin();
     if (object == pinPopup && event->type() == QEvent::Resize) {
         if (keyboard)
@@ -378,7 +376,6 @@ void BookmarkList::openRowActions(const BookmarkRow &row)
     menu->setObjectName("bookmarkRowActions");
     menu->dismissed = [this] { closePin(); };
     menu->setDimmed(true);
-    menu->setProperty("reader_standard_modal", true);
     menu->setGeometry(parentWidget()->rect());
     menu->fitCard();
     menu->show();

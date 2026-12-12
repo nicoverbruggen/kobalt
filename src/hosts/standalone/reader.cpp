@@ -3,7 +3,6 @@
 #include "reading/rendering_mode.h"
 #include "support/strings.h"
 #include "support/main_thread.h"
-#include "ui/style/private_text.h"
 #include "support/diagnostics.h"
 #include "reader.h"
 #include "app/reader_interface.h"
@@ -21,12 +20,6 @@
 #include <QTimer>
 #include <QUrl>
 #include <utility>
-#ifdef Q_OS_ANDROID
-#  include <QCoreApplication>
-#  include <QStandardPaths>
-#  include <QJniObject>
-#  include <QtCore/qnativeinterface.h>
-#endif
 
 namespace kobalt::standalone {
 namespace {
@@ -138,7 +131,8 @@ void ReaderController::prepareReaderControls(QSize pixels)
         return;
     auto host = windowServices(pixels);
     const auto theme = preferences();
-    reader::prepareControls(preparedControls, host, orientation.automaticAvailable(), &theme);
+    reader::prepareControls(preparedControls, host.display, host.hardware, host.integrations,
+                            orientation.automaticAvailable(), &theme);
 }
 
 void ReaderController::open(const QString &path, QSize pixels, QString sourceKey,
@@ -264,45 +258,13 @@ void ReaderController::begin(BookOpen book)
         && (!previous.valid || previous.book != observed.book
             || previous.location != observed.location || observed.modified != previous.modified))
         request.exactHostPassage = observed.location;
-#ifdef Q_OS_ANDROID
-    // Materialize the selected document trees before the engine discovers
-    // fonts. This factory runs on the opening worker, after the old reader drains.
-    const auto resources = request.resources;
-    request.resources = [resources](const QMap<QString, qint64> &sizes, const QString &font,
-                                    std::shared_ptr<std::atomic_bool> rejected) {
-        mainthread::BlockingOperation operation("android-resource-folder-refresh");
-        if (QNativeInterface::QAndroidApplication::context().callMethod<jboolean>(
-                    "refreshUserFolders")) {
-            // Posted before this worker's opening completion constructs the next reader.
-            QMetaObject::invokeMethod(
-                    qApp,
-                    [] {
-                        ui::forgetPrivateInterfaceFonts(
-                                QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-                                + "/user-folders/fonts");
-                    },
-                    Qt::QueuedConnection);
-        }
-        return resources(sizes, font, std::move(rejected));
-    };
-    const QJniObject context = QNativeInterface::QAndroidApplication::context();
-    request.syncFilename =
-            context.callObjectMethod("syncFilename", "(Ljava/lang/String;)Ljava/lang/String;",
-                                     QJniObject::fromString(path).object<jstring>())
-                    .toString();
-    // An absent legacy name must not silently identify the internal hashed filename.
-    if (request.syncFilename.isNull())
-        request.syncFilename = QStringLiteral("");
-#endif
+    if (configureOpeningResources)
+        configureOpeningResources(request);
     request.restartAtStart = restartAtStart;
     request.keepPosition = reload;
     request.userStyleSheetPath = paths.directory + "/userstyle.css";
-#ifdef Q_OS_ANDROID
-    request.customPinsPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-            + "/user-folders/custom-pins";
-#else
-    request.customPinsPath = paths.customPins();
-#endif
+    if (request.customPinsPath.isNull())
+        request.customPinsPath = paths.customPins();
     request.appearanceDefaults = appearance::bookDefaults(settings);
     opening->setPublisherPageNumbers(settings.value("publisher_page_numbers").toBool());
     // Only ask the engine for the last-book image on a Library cache miss.
@@ -464,9 +426,12 @@ void ReaderController::begin(BookOpen book)
             });
     // The engine has its request. A cold external launch has no Library
     // interval in which to build the controls.
-    if (guard && guard->phase == Phase::Opening)
-        reader::prepareControls(guard->preparedControls, guard->windowServices(pixels),
-                                guard->orientation.automaticAvailable(), &settings);
+    if (guard && guard->phase == Phase::Opening) {
+        const auto windowHost = guard->windowServices(pixels);
+        reader::prepareControls(guard->preparedControls, windowHost.display, windowHost.hardware,
+                                windowHost.integrations, guard->orientation.automaticAvailable(),
+                                &settings);
+    }
 }
 
 bool ReaderController::reload(QSize pixels)

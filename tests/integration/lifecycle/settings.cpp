@@ -1,5 +1,9 @@
 #include "suite.h"
+#include "app/reader/settings/settings_panel.h"
+#include "app/reader/settings/settings_check.h"
 #include "fixture.h"
+#include "app/reader/settings/settings_check.h"
+#include "support/percentage_text.h"
 
 using namespace lifecycle;
 
@@ -215,7 +219,7 @@ void ReaderLifecycleTests::interfaceFontSections()
                 sections.append(caption);
             for (auto *row : sheet->findChildren<QCheckBox *>())
                 if (row->isVisible()) {
-                    const auto family = row->property("reader_font_family").toString();
+                    const auto family = kobalt::reader::fontChoiceFamily(row);
                     if (family.startsWith("Noto "))
                         QCOMPARE(caption, QStringLiteral("SUPPLEMENTAL FONTS (INTERNATIONAL)"));
                     families.append(family);
@@ -315,7 +319,7 @@ void ReaderLifecycleTests::settingsFontSheetReusesRows()
     QVERIFY(activeSheet && activeSheet->isVisible());
     auto *replacement = activeSheet->findChild<QCheckBox *>("settingsFontChoice2");
     QVERIFY(replacement && replacement->isVisible() && replacement->isChecked());
-    QCOMPARE(replacement->property("reader_font_family").toString(), QStringLiteral("NV Bitter"));
+    QCOMPARE(kobalt::reader::fontChoiceFamily(replacement), QStringLiteral("NV Bitter"));
     replacement->click();
     QCOMPARE(chosen, (QStringList{ "strip:Libron", "NV Bitter" }));
 }
@@ -400,6 +404,73 @@ void ReaderLifecycleTests::settingsChoiceFitsAfterResize()
              "Opening the chooser in landscape clips its card");
 }
 
+// Preparing Sync installs no account actions and starts no server detection.
+// Both sections must use the current reader after binding or rebinding.
+static void checkAboutAndSyncBindings(bool prepared, bool debug)
+{
+    using reader::SettingsPage;
+    QWidget host;
+    reader::SettingsPanelInputs inputs;
+    inputs.window = &host;
+    inputs.debugProgressAvailable = debug;
+    reader::SettingsPanel panel(&host, inputs);
+    if (prepared) {
+        panel.ensurePage(SettingsPage::About);
+        panel.ensurePage(SettingsPage::Kosync);
+    }
+    int credits = 0, progress = 0, bindings = 0, visits = 0, logins = 0;
+    inputs.acknowledgmentsRequested = [&] { ++credits; };
+    inputs.debugProgressRequested = [&] { ++progress; };
+    inputs.bindKosync = [&](reader::KosyncPage &page) {
+        ++bindings;
+        QVERIFY(panel.pageIsBuilt(SettingsPage::Kosync));
+        QCOMPARE(panel.settingsPages->widget(int(SettingsPage::Kosync)),
+                 static_cast<QWidget *>(&page));
+        page.loginRequested = [&] { ++logins; };
+        page.tabOpened = [&] {
+            QCOMPARE(panel.settingsPages->currentIndex(), int(SettingsPage::Kosync));
+            ++visits;
+        };
+    };
+    panel.bindReader(inputs, {});
+    QCOMPARE(bindings, prepared ? 1 : 0);
+    QCOMPARE(panel.pageIsBuilt(SettingsPage::About), prepared);
+    for (auto section : { SettingsPage::About, SettingsPage::Kosync }) {
+        panel.ensurePage(section);
+        panel.ensurePage(section);
+    }
+    QCOMPARE(bindings, 1);
+    QCOMPARE(visits, 0);
+    auto *acknowledgments = panel.findChild<QPushButton *>("openAcknowledgments");
+    auto *simulate = panel.findChild<QPushButton *>("settingsDebugProgress");
+    auto *tab = panel.findChild<QPushButton *>("settingsKosync");
+    auto *login = panel.findChild<QPushButton *>("kosyncLogin");
+    QVERIFY(acknowledgments && tab && login);
+    QCOMPARE(simulate != nullptr, debug);
+    acknowledgments->click();
+    if (simulate)
+        simulate->click();
+    tab->click();
+    tab->click();
+    login->click();
+    QCOMPARE(credits, 1);
+    QCOMPARE(progress, int(debug));
+    QCOMPARE(visits, 2);
+    QCOMPARE(logins, 1);
+    QCOMPARE(bindings, 1);
+
+    panel.bindReader({}, {});
+    acknowledgments->click();
+    if (simulate)
+        simulate->click();
+    tab->click();
+    login->click();
+    QCOMPARE(credits, 1);
+    QCOMPARE(progress, int(debug));
+    QCOMPARE(visits, 2);
+    QCOMPARE(logins, 1);
+}
+
 void ReaderLifecycleTests::settingsPageBindings_data()
 {
     QTest::addColumn<bool>("otherPagesPrepared");
@@ -410,15 +481,157 @@ void ReaderLifecycleTests::settingsPageBindings_data()
     QTest::newRow("all prepared") << true << true;
 }
 
+// Display can change shape before the reader binds, then again with edits pending.
+static void checkDisplayBinding(bool prepared)
+{
+    using reader::SettingsPage;
+    QWidget host;
+    reader::SettingsCheck dark, animations, zen, bold;
+    dark.set(true);
+    animations.set(true);
+    reader::SettingsPanelInputs inputs;
+    inputs.animationSupport = PageAnimationSupport::Supported;
+    inputs.screenRefreshSupported = true;
+    reader::SettingsPanel panel(&host, inputs);
+    const int narrow = ui::metrics::settings::modeCellsWidth;
+    if (prepared) {
+        panel.ensurePage(SettingsPage::Display);
+        panel.displayPage.fitWidth(narrow + 1);
+    } else {
+        QVERIFY(!panel.findChild<QCheckBox *>("settingsDarkMode"));
+    }
+
+    QList<bool> darkChanges, boldChanges;
+    int bindings = 0, text = 0, refresh = 0, columns = 0;
+    inputs.bindDisplay = [&](reader::DisplayPage &page) {
+        ++bindings;
+        reader::DisplayPage::Actions actions;
+        actions.textSizeRequested = [&] { ++text; };
+        actions.refreshRequested = [&] { ++refresh; };
+        actions.columnsRequested = [&] { ++columns; };
+        actions.darkChanged = [&](bool on) { darkChanges.append(on); };
+        actions.boldChanged = [&](bool on) { boldChanges.append(on); };
+        page.bind(&host, { dark, animations, zen, bold }, std::move(actions));
+    };
+    panel.bindReader(inputs, {});
+    QCOMPARE(bindings, prepared ? 1 : 0);
+    panel.ensurePage(SettingsPage::Display);
+    panel.ensurePage(SettingsPage::Display);
+    QCOMPARE(bindings, 1);
+    auto *animation = panel.findChild<QCheckBox *>("settingsPageAnimations");
+    QVERIFY(animation && animation->isEnabled() && animation->isChecked());
+    animation->click();
+    QVERIFY(!animations.checked());
+    for (const char *name :
+         { "settingsTextSize", "settingsScreenRefresh", "settingsColumnsSettings" }) {
+        auto *action = panel.findChild<QPushButton *>(name);
+        QVERIFY(action);
+        action->click();
+    }
+    QCOMPARE(text, 1);
+    QCOMPARE(refresh, 1);
+    QCOMPARE(columns, 1);
+
+    auto *first = panel.findChild<QCheckBox *>("settingsDarkMode");
+    QVERIFY(first && first->isChecked());
+    first->click();
+    QVERIFY(!dark.checked() && darkChanges.isEmpty());
+    panel.displayPage.fitWidth(prepared ? narrow : narrow + 1);
+    auto *second = panel.findChild<QCheckBox *>("settingsDarkMode");
+    QVERIFY(second && second != first && !second->isChecked());
+    QTRY_COMPARE(darkChanges, QList<bool>({ false }));
+    second->click();
+    QTRY_COMPARE(darkChanges, QList<bool>({ false, true }));
+    auto *boldMode = panel.findChild<QCheckBox *>("settingsBionicReading");
+    auto *zenMode = panel.findChild<QCheckBox *>("settingsZenMode");
+    QVERIFY(boldMode && zenMode);
+    zenMode->click();
+    boldMode->click();
+    QVERIFY(boldChanges.isEmpty());
+    panel.detachDisplay();
+    QVERIFY(zen.checked() && bold.checked() && dark.checked() && !animations.checked());
+    // The pending application belongs to the reader. A later click on the
+    // retired page must neither apply another change nor edit the draft.
+    boldMode->click();
+    QTRY_COMPARE(boldChanges, QList<bool>({ true }));
+    QVERIFY(bold.checked());
+}
+
+static void checkSettingsCaptions(reader::SettingsPanel &panel,
+                                  const reader::SystemPage::Draft &systemDraft)
+{
+    auto &systemPage = panel.systemPage;
+    auto *debug = panel.findChild<QCheckBox *>("settingsDebugMode");
+    QVERIFY(debug);
+    const auto caption = [&](const char *name) {
+        auto *button = dynamic_cast<ui::CaptionButton *>(panel.findChild<QWidget *>(name));
+        return button ? button->caption() : QString();
+    };
+    systemPage.setDraft(systemDraft);
+    systemPage.showChoices();
+    QCOMPARE(caption("settingsWebSearchProvider"),
+             strings::get("settings.web_search_google").toUpper());
+    QCOMPARE(caption("settingsRendering"), strings::get("settings.rendering_fast").toUpper());
+    int choiceChanges = 0;
+    systemPage.bindChoices(panel, [&] {
+        ++choiceChanges;
+        systemPage.showChoices();
+    });
+    debug->click();
+    panel.detachSystemPage();
+    QCOMPARE(choiceChanges, 1);
+    QCOMPARE(systemPage.draft().rendering, QString("hybrid"));
+    QCOMPARE(caption("settingsRendering"), strings::get("settings.rendering_hybrid").toUpper());
+    const QJsonObject controlsDraft{
+        { "page_navigation", "buttons_only" }, { "tap_zones", "reversed" },
+        { "long_press_duration_ms", 750 },     { "tappable_links", "all" },
+        { "annotation_interaction", "quick" }, { "navigation_bar_buttons", "pages" },
+        { "chapter_groups", "off" },           { "pin_stats", true }
+    };
+    int barUpdates = 0;
+    panel.controlsPage.showCaptions(controlsDraft, false, [&] {
+        ++barUpdates;
+        panel.controlsPage.showNavigationBar(pageNavigation::barButtons(controlsDraft));
+    });
+    QCOMPARE(barUpdates, 1);
+    QCOMPARE(caption("settingsPageNavigation"),
+             strings::get("settings.navigation_taps_and_swipes").toUpper());
+    QCOMPARE(caption("settingsTapZones"), strings::get("settings.tap_reversed").toUpper());
+    QCOMPARE(caption("settingsLongPress"),
+             strings::get("header_footer.milliseconds").arg(750).toUpper());
+    QCOMPARE(caption("settingsTappableLinks"),
+             strings::get("settings.tappable_links_all").toUpper());
+    QCOMPARE(caption("settingsAnnotationInteraction"),
+             strings::get("settings.annotation_interaction_quick").toUpper());
+    QCOMPARE(caption("settingsNavigationBarButtons"),
+             strings::get("settings.navigation_bar_pages").toUpper());
+    QCOMPARE(caption("settingsChapterGroups"),
+             strings::get("settings.chapter_groups_off").toUpper());
+    QCOMPARE(caption("settingsDefaultMenuView"),
+             strings::get("settings.menu_view_stats").toUpper());
+    panel.controlsPage.showPageNavigation(controlsDraft, true);
+    QCOMPARE(caption("settingsPageNavigation"),
+             strings::get("settings.navigation_buttons_only").toUpper());
+}
+
 // Binding may happen before or after a page exists. Each page must
 // receive the book's settings once, even when opened more than once.
 void ReaderLifecycleTests::settingsPageBindings()
 {
     QFETCH(bool, otherPagesPrepared);
     QFETCH(bool, zenPrepared);
+    checkDisplayBinding(otherPagesPrepared);
+    checkAboutAndSyncBindings(otherPagesPrepared, zenPrepared);
     using reader::SettingsPage;
     QWidget parent;
-    reader::SettingsPanel panel(&parent, {});
+    reader::SettingsPanelInputs preparedInputs;
+    preparedInputs.wifiPowerSaverSupported = true;
+    preparedInputs.automaticBookOpeningSupported = true;
+    preparedInputs.readerStandbySupported = true;
+    preparedInputs.lightSupported = true;
+    preparedInputs.colorDisplay = true;
+    preparedInputs.colorSchemes = true;
+    reader::SettingsPanel panel(&parent, preparedInputs);
     bool sawZenConstruction = false;
     panel.widgetCreated = [&](QWidget *widget) {
         if (sawZenConstruction || !widget->findChild<QWidget *>("settingsZenMark"))
@@ -435,10 +648,95 @@ void ReaderLifecycleTests::settingsPageBindings()
             prepared.append(page);
         }
     }
-    reader::SettingsPanelInputs inputs;
+    auto inputs = preparedInputs;
+    using ThemeRow = reader::ThemingPage::Row;
+    QList<ThemeRow> themeRequests;
+    reader::SettingsCheck hideLabels, softerDividers;
+    softerDividers.set(true);
+    inputs.bindTheming = [&](reader::ThemingPage &theming) {
+        theming.bindOptions(hideLabels, softerDividers, true);
+        theming.requested = [&](ThemeRow row) { themeRequests.append(row); };
+    };
     inputs.warmthSupported = true;
+    auto &systemPage = panel.systemPage;
+    reader::SystemPage::Draft systemDraft;
+    systemDraft.hideBookOnSleep = true;
+    systemDraft.disableStandby = true;
+    systemDraft.wifiPowerSaver = true;
+    systemDraft.debug = true;
+    systemDraft.rendering = "fast";
+    systemDraft.webSearchProvider = "google";
+    systemPage.setDraft(systemDraft);
+    systemPage.restoreDefaults(true);
+    QCOMPARE(systemPage.draft().rendering, QString("hybrid"));
+    QCOMPARE(systemPage.draft().webSearchProvider, QString("google"));
+    QVERIFY(systemPage.draft().saveWords && !systemPage.draft().wifiPowerSaver);
+    QVERIFY(systemPage.draft().disableStandby && systemPage.draft().hideBookOnSleep);
+    systemPage.setDraft(systemDraft);
+    QCOMPARE(panel.pageIsBuilt(SettingsPage::System), otherPagesPrepared);
+    int timeouts = 0, renderers = 0;
+    QList<bool> debugChanges;
+    inputs.bindSystem = [&](reader::SystemPage &page) {
+        page.actions.sessionTimeout = [&] { ++timeouts; };
+        page.actions.rendering = [&] { ++renderers; };
+        page.actions.debugChanged = [&](bool enabled) { debugChanges.append(enabled); };
+    };
+    using Control = reader::ControlsPage::Row;
+    using Feature = reader::StylingPage::Feature;
+    QList<Feature> stylingRequests;
+    reader::SettingsCheck hideNonlinear, inpageFootnotes;
+    hideNonlinear.set(true);
+    inputs.bindStyling = [&](reader::StylingPage &page) {
+        page.bindContent(hideNonlinear, inpageFootnotes);
+        page.requested = [&](Feature feature) { stylingRequests.append(feature); };
+    };
+    QList<Control> controlRequests;
+    panel.controlsPage.setDraft({ true, false, true });
+    QVERIFY(panel.controlsPage.draft().edgeLight);
+    QCOMPARE(panel.pageIsBuilt(SettingsPage::Controls), otherPagesPrepared);
+    inputs.bindControls = [&](reader::ControlsPage &controls) {
+        controls.requested = [&](Control row) { controlRequests.append(row); };
+        controls.updateButtonControls(pageButtons::paging(), {});
+    };
+    int dictionaryBindings = 0;
+    inputs.bindDictionaries = [&](reader::DictionariesPage &page) {
+        QCOMPARE(page.objectName(), QStringLiteral("dictionaries"));
+        ++dictionaryBindings;
+    };
+    QList<bool> darkChanges;
+    int lightRequests = 0;
+    inputs.zenDarkChanged = [&](bool on) { darkChanges.append(on); };
+    inputs.zenLightRequested = [&] { ++lightRequests; };
+    using Restore = reader::DefaultsPage::Restore;
+    int textRequests = 0;
+    QStringList fontKeys;
+    QList<Restore> restores;
+    inputs.defaults.newBookTextRequested = [&] { ++textRequests; };
+    inputs.defaults.fontRequested = [&](const QString &key) { fontKeys.append(key); };
+    inputs.defaults.restoreConfirmed = [&](Restore which) { restores.append(which); };
     QList<QJsonObject> edits;
     inputs.normalizationChosen = [&](QJsonObject draft) { edits.append(draft); };
+    int gestures = 0;
+    inputs.nitpicks.menuGesture = [&] { ++gestures; };
+    auto &nitpicks = panel.nitpicksPage;
+    nitpicks.load({ { "publisher_page_numbers", true },
+                    { "sideloaded_fonts_first", true },
+                    { "show_opening_cover", false },
+                    { "time_remaining_format", "approximate" },
+                    { "header_footer_percentage_format", "decimal" },
+                    { "secondary_page_numbers", "prefixed" },
+                    { "disable_warmth_swipes", true },
+                    { "ignore_inactive_reading_time", false } });
+    QCOMPARE(panel.pageIsBuilt(SettingsPage::Nitpicks), otherPagesPrepared);
+    QVERIFY(nitpicks.sideloadedFirst() && nitpicks.draft().hideOpeningCover);
+    const auto original = nitpicks.draft();
+    nitpicks.restoreDefaults();
+    QVERIFY(!nitpicks.sideloadedFirst() && nitpicks.draft().hideOpeningCover);
+    QCOMPARE(nitpicks.draft().timeRemainingFormat, QString("detailed"));
+    QCOMPARE(nitpicks.draft().percentageFormat, QString("whole"));
+    QCOMPARE(nitpicks.draft().secondaryNumbers, QString("prefixed"));
+    nitpicks.setDraft(original);
+    QCOMPARE(panel.pageIsBuilt(SettingsPage::Nitpicks), otherPagesPrepared);
     QList<SettingsPage> bound;
     panel.bindReader(inputs, [&](SettingsPage page) {
         QVERIFY(panel.pageIsBuilt(page));
@@ -464,6 +762,158 @@ void ReaderLifecycleTests::settingsPageBindings()
         QCOMPARE(bound.count(page), 1);
     }
     QVERIFY(sawZenConstruction);
+    QCOMPARE(dictionaryBindings, 1);
+
+    auto *timeout = panel.findChild<QPushButton *>("settingsSessionTimeout");
+    auto *rendering = panel.findChild<QPushButton *>("settingsRendering");
+    auto *debug = panel.findChild<QCheckBox *>("settingsDebugMode");
+    auto *wifi = panel.findChild<QCheckBox *>("settingsWifiPowerSaver");
+    auto *saveWords = panel.findChild<QCheckBox *>("settingsSaveWords");
+    auto *automatic = panel.findChild<QCheckBox *>("settingsAutomaticBookOpening");
+    QVERIFY(timeout && rendering && debug && wifi && saveWords && automatic);
+    QVERIFY(wifi->isChecked() && debug->isChecked() && !saveWords->isChecked());
+    QVERIFY(debugChanges.isEmpty());
+    timeout->click();
+    rendering->click();
+    QCOMPARE(timeouts, 1);
+    QCOMPARE(renderers, 1);
+    debug->click();
+    QCOMPARE(debugChanges, QList<bool>({ false }));
+    QVERIFY(!systemPage.debugMode());
+    systemPage.setAutomaticOpening(true);
+    systemPage.enableAutomaticOpening(false);
+    QVERIFY(automatic->isChecked() && !automatic->isEnabled());
+    systemPage.restoreDefaults(true);
+    QVERIFY(!wifi->isChecked() && saveWords->isChecked() && automatic->isChecked());
+    panel.detachSystemPage();
+    rendering->click();
+    QCOMPARE(renderers, 1);
+
+    auto *hardware = panel.findChild<QPushButton *>("settingsButtonControls");
+    auto *zones = panel.findChild<QPushButton *>("settingsTapZones");
+    auto *edge = panel.findChild<QCheckBox *>("settingsEdgeLight");
+    auto *feedback = panel.findChild<QCheckBox *>("settingsLightGestureFeedback");
+    auto *minimal = panel.findChild<QCheckBox *>("settingsMinimalAnnotationMode");
+    QVERIFY(hardware && zones && edge && feedback && minimal);
+    QVERIFY(edge->isChecked() && !feedback->isChecked() && minimal->isChecked());
+    feedback->click();
+    QVERIFY(panel.controlsPage.draft().lightFeedback);
+    panel.controlsPage.setDraft({ false, true, false });
+    QVERIFY(!edge->isChecked() && feedback->isChecked() && !minimal->isChecked());
+    checkSettingsCaptions(panel, systemDraft);
+    QVERIFY(controlRequests.isEmpty());
+    zones->click();
+    hardware->click();
+    QCOMPARE(controlRequests, QList<Control>({ Control::TapZones, Control::HardwareButtons }));
+    panel.controlsPage.updateButtonControls({}, {});
+    QVERIFY(hardware->isHidden() && !hardware->isEnabled());
+    panel.detachControlsPage();
+    zones->click();
+    QCOMPARE(controlRequests.size(), 2);
+    QCOMPARE(textRequests, 0);
+    QVERIFY(fontKeys.isEmpty());
+    for (const char *name : { "settingsTextForNewBooks", "settingsDefaultFont", "settingsSerifFont",
+                              "settingsSansFont", "settingsMonoFont" }) {
+        auto *button = panel.findChild<QPushButton *>(name);
+        QVERIFY(button);
+        button->click();
+    }
+    QCOMPARE(textRequests, 1);
+    QCOMPARE(fontKeys,
+             QStringList({ "default_font_face", "serif_font_face", "sans_font_face",
+                           "monospace_font_face" }));
+
+    struct RestoreCase
+    {
+        Restore which;
+        const char *request, *cancel, *confirm;
+    };
+
+    const RestoreCase choices[] = { { Restore::Book, "settingsRestoreBookDefaults",
+                                      "settingsKeepBookDefaults", "settingsConfirmBookDefaults" },
+                                    { Restore::Appearance, "settingsRestoreDefaults",
+                                      "settingsKeepDefaults", "settingsConfirmDefaults" },
+                                    { Restore::Presets, "settingsRestorePresets",
+                                      "settingsKeepPresets", "settingsConfirmPresets" } };
+    QList<Restore> expected;
+    for (const auto &choice : choices) {
+        auto *request = panel.findChild<QPushButton *>(choice.request);
+        QVERIFY(request && request->isEnabled());
+        request->click();
+        QCOMPARE(panel.settingsPages->currentIndex(), int(SettingsPage::Defaults));
+        auto *cancel = parent.findChild<QPushButton *>(choice.cancel);
+        auto *confirm = parent.findChild<QPushButton *>(choice.confirm);
+        QVERIFY(cancel && confirm);
+        cancel->click();
+        QCOMPARE(restores, expected);
+        QVERIFY(request->isEnabled());
+        request->click();
+        confirm->click();
+        expected.append(choice.which);
+        QCOMPARE(restores, expected);
+        QVERIFY(!request->isEnabled());
+    }
+    panel.defaultsPage.resetRestoreButtons();
+    for (const auto &choice : choices)
+        QVERIFY(panel.findChild<QPushButton *>(choice.request)->isEnabled());
+
+    auto *dark = panel.findChild<QCheckBox *>("settingsZenDarkMode");
+    auto *light = panel.findChild<QPushButton *>("settingsZenLight");
+    QVERIFY(dark && light);
+    panel.zenPage.setDarkMode(true, false);
+    QVERIFY(dark->isChecked() && !dark->isEnabled());
+    panel.zenPage.setDarkMode(true, true);
+    QVERIFY(darkChanges.isEmpty());
+    dark->click();
+    QCOMPARE(darkChanges, QList<bool>({ false }));
+    light->click();
+    QCOMPARE(lightRequests, 1);
+
+    auto *labels = panel.findChild<QCheckBox *>("settingsHideTabLabels");
+    auto *dividers = panel.findChild<QCheckBox *>("settingsSofterDividers");
+    QVERIFY(labels && labels->isHidden() && dividers && dividers->isChecked());
+    dividers->click();
+    QVERIFY(!softerDividers.checked());
+    panel.selectTheme("custom", {});
+    auto *palette =
+            dynamic_cast<ui::CaptionButton *>(panel.findChild<QWidget *>("settingsColorTheme"));
+    QVERIFY(palette && palette->sample());
+    auto *preview = palette->sample();
+    reader::InterfaceStyle style;
+    style.palette = "sepia";
+    panel.selectTheme("custom", style);
+    QCOMPARE(palette->sample(), preview);
+    QCOMPARE(palette->caption(), strings::get("settings.palette_sepia").toUpper());
+    panel.themingPage.setTextSizeCaption("120%");
+    auto *sizeRow = dynamic_cast<ui::CaptionButton *>(panel.themingPage.textSizeAnchor());
+    QVERIFY(sizeRow);
+    QCOMPARE(sizeRow->caption(), QString("120%"));
+    QVERIFY(themeRequests.isEmpty());
+    for (const char *name :
+         { "settingsIconTheme", "settingsIconColor", "settingsColorTheme", "settingsUiFont",
+           "settingsUiMonoFont", "settingsUiWeight", "settingsHeaderFooterFont",
+           "settingsHeaderFooterWeight", "settingsDictionaryFont", "settingsDictionaryFontSize",
+           "settingsDictionaryAlignment", "settingsThemingTextSize" }) {
+        auto *button = panel.findChild<QPushButton *>(name);
+        QVERIFY(button);
+        button->click();
+    }
+    const QList<ThemeRow> expectedThemeRows{ ThemeRow::Icons,
+                                             ThemeRow::IconColor,
+                                             ThemeRow::Palette,
+                                             ThemeRow::UiFont,
+                                             ThemeRow::MonoFont,
+                                             ThemeRow::UiWeight,
+                                             ThemeRow::HeaderFooterFont,
+                                             ThemeRow::HeaderFooterWeight,
+                                             ThemeRow::DictionaryFont,
+                                             ThemeRow::DictionarySize,
+                                             ThemeRow::DictionaryAlignment,
+                                             ThemeRow::TextSize };
+    QCOMPARE(themeRequests, expectedThemeRows);
+    panel.detachThemingPage();
+    sizeRow->click();
+    QCOMPARE(themeRequests, expectedThemeRows);
 
     // Reopening the page must not add another callback. Restoring a draft
     // updates the controls without sending another edit to the reader.
@@ -485,6 +935,82 @@ void ReaderLifecycleTests::settingsPageBindings()
     panel.showNormalization(edits.first());
     QCOMPARE(edits.size(), 2);
     QVERIFY(full->isChecked() && margins->isChecked() && wrapper->isEnabled());
+
+    auto *hidden = panel.findChild<QCheckBox *>("settingsHideNonlinearFragments");
+    auto *footnotes = panel.findChild<QCheckBox *>("settingsInpageFootnotes");
+    QVERIFY(hidden && footnotes);
+    QVERIFY(hidden->isChecked() && !footnotes->isChecked());
+    footnotes->click();
+    QVERIFY(inpageFootnotes.checked());
+    inpageFootnotes.set(false);
+    QVERIFY(!footnotes->isChecked());
+    auto *paragraph = dynamic_cast<ui::CaptionButton *>(
+            panel.findChild<QWidget *>("settingsParagraphSpacing"));
+    QVERIFY(paragraph);
+    panel.stylingPage.setCaptions({ "recommended", 100, -1, 60, 5, true, "avoid", "center" });
+    QCOMPARE(paragraph->caption(),
+             strings::get("settings.paragraph_adjustments_value")
+                     .arg(strings::get("reader.publisher_spacing"), strings::percentage(60))
+                     .toUpper());
+    QVERIFY(stylingRequests.isEmpty());
+    for (const char *name :
+         { "settingsWordSpacing", "settingsJustificationTracking", "settingsHangingPunctuation",
+           "settingsParagraphSpacing", "settingsWidowsOrphans", "settingsVerticalSpacing" }) {
+        auto *button = panel.findChild<QPushButton *>(name);
+        QVERIFY(button);
+        button->click();
+    }
+    const QList<Feature> expectedFeatures{ Feature::WordSpacing,        Feature::Tracking,
+                                           Feature::HangingPunctuation, Feature::ParagraphSpacing,
+                                           Feature::Pagination,         Feature::VerticalSpacing };
+    QCOMPARE(stylingRequests, expectedFeatures);
+    auto *beautifier = panel.findChild<QPushButton *>("settingsBeautifierSettings");
+    QVERIFY(beautifier);
+    panel.settingsPages->setCurrentIndex(int(SettingsPage::Styling));
+    beautifier->click();
+    QCOMPARE(panel.settingsPages->currentIndex(), int(SettingsPage::Normalization));
+    panel.detachStylingPage();
+    paragraph->click();
+    QCOMPARE(stylingRequests, expectedFeatures);
+    auto *menu = panel.findChild<QPushButton *>("settingsMenuGesture");
+    auto *percentage = dynamic_cast<ui::CaptionButton *>(
+            panel.findChild<QWidget *>("settingsPercentageFormat"));
+    auto *highlight = panel.findChild<QCheckBox *>("settingsImmediatelySaveHighlight");
+    auto *inactive = panel.findChild<QCheckBox *>("settingsIgnoreInactiveReadingTime");
+    QVERIFY(menu && percentage && highlight && inactive);
+    QVERIFY(!inactive->isChecked() && !highlight->isChecked());
+    QVERIFY(nitpicks.draft().publisherPages);
+    QCOMPARE(percentage->caption(), strings::get("settings.percentage_decimal").toUpper());
+    menu->click();
+    percentage->click();
+    QCOMPARE(gestures, 1);
+    auto *whole = parent.findChild<QCheckBox *>("settingsPercentageFormat_whole");
+    auto *decimal = parent.findChild<QCheckBox *>("settingsPercentageFormat_decimal");
+    QVERIFY(whole && decimal && !whole->isChecked() && decimal->isChecked());
+    whole->click();
+    QCOMPARE(nitpicks.draft().percentageFormat, QString("whole"));
+    QCOMPARE(percentage->caption(), strings::get("settings.percentage_whole").toUpper());
+    nitpicks.setDraft(original);
+    QCOMPARE(percentage->caption(), strings::get("settings.percentage_decimal").toUpper());
+    highlight->click();
+    nitpicks.restoreDefaults();
+    const auto restored = nitpicks.draft();
+    QVERIFY(!restored.publisherPages && !restored.sideloadedFirst && restored.hideOpeningCover);
+    QVERIFY(inactive->isChecked() && highlight->isChecked());
+    QJsonObject saved;
+    restored.applyToPreferences(saved);
+    QCOMPARE(saved.value("time_remaining_format"), QJsonValue("detailed"));
+    QCOMPARE(saved.value("header_footer_percentage_format"), QJsonValue("whole"));
+    QCOMPARE(saved.value("secondary_page_numbers"), QJsonValue("prefixed"));
+    QCOMPARE(percentage->caption(), strings::get("settings.percentage_whole").toUpper());
+    QVERIFY(saved.value("ignore_inactive_reading_time").toBool());
+    QVERIFY(saved.value("disable_warmth_swipes").toBool());
+    QVERIFY(saved.value("immediately_save_highlight").toBool());
+    panel.detachNitpicks();
+    menu->click();
+    percentage->click();
+    QVERIFY(!panel.sheet);
+    QCOMPARE(gestures, 1);
 }
 
 // A section built by another section's binding is bound once.

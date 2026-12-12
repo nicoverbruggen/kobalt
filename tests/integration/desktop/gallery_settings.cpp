@@ -1,6 +1,8 @@
 #include "suite.h"
+#include "app/reader/settings/settings_panel.h"
 
 #include "fixture.h"
+#include "ui/controls/widget_traits.h"
 
 using namespace desktop_tests;
 
@@ -110,7 +112,7 @@ void ScreenshotTests::kfFontVariants()
     QTRY_VERIFY(fixture.visible("settingsFontChoices"));
     QStringList offered;
     for (auto *button : fixture.widget("settingsFontChoices")->findChildren<QAbstractButton *>())
-        offered.append(button->property("reader_font_family").toString());
+        offered.append(kobalt::reader::fontChoiceFamily(button));
     QVERIFY(offered.contains("NV Bitter") && offered.contains("KF Unique"));
     QVERIFY(!offered.contains("KF Bitter") && !offered.contains("KF Jost"));
     QVERIFY(capture(fixture, name + "-fonts-kf-default"));
@@ -358,10 +360,8 @@ void ScreenshotTests::kosyncChoice()
         QCOMPARE(dialog->primaryButton()->text(),
                  strings::get(jump.direction > 0 ? "kosync.jump_ahead" : "kosync.go_back"));
         QCOMPARE(dialog->secondaryButton()->text(), strings::get("kosync.stay_here"));
-        QCOMPARE(dialog->primaryButton()->property("reader_primary_action").toBool(),
-                 jump.direction > 0);
-        QCOMPARE(dialog->secondaryButton()->property("reader_primary_action").toBool(),
-                 jump.direction < 0);
+        QCOMPARE(ui::WidgetTraits::isPrimaryAction(dialog->primaryButton()), jump.direction > 0);
+        QCOMPARE(ui::WidgetTraits::isPrimaryAction(dialog->secondaryButton()), jump.direction < 0);
         if (jump.direction < 0)
             QCOMPARE(dialog->focusWidget(), dialog->secondaryButton());
         QVERIFY(capture(fixture, name + jump.scene));

@@ -1,9 +1,9 @@
 #include "text_presets_panel.h"
-#include "settings_panel.h"
 
 #include "support/reading_density.h"
 #include "support/strings.h"
 #include "ui/controls/icons.h"
+#include "ui/controls/page_heading.h"
 #include "ui/controls/paging.h"
 #include "ui/controls/rows.h"
 #include "ui/controls/text.h"
@@ -725,7 +725,7 @@ TextPresetGallery::TextPresetGallery(QWidget *parent) : ui::Panel(parent)
     auto *headingRows = new QHBoxLayout(heading);
     headingRows->setContentsMargins(0, 0, 0, chrome::heavyRule);
     headingRows->setSpacing(0);
-    title = new SettingsTitle(strings::get("text_presets.gallery_title"), heading);
+    title = new ui::PageHeading(strings::get("text_presets.gallery_title"), heading);
     title->setObjectName("textPresetGalleryTitle");
     title->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
     ui::setTreeLook(title, ui::looks::brand(chrome::titleText).transparent());

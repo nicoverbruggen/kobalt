@@ -4,10 +4,11 @@
 #include "reader_session.h"
 #include "reader_query.h"
 #include "opening_job.h"
+#include "render_layout.h"
 #include "background_diagnostic.h"
 #include "engine/engine_worker.h"
-#include "render/highlight_paint.h"
 #include "render/page_content.h"
+#include "render/preview_paint.h"
 #include "settings/typography.h"
 #include "style_sample.h"
 #include "engine/engine_activity.h"
@@ -945,19 +946,15 @@ void ReaderSession::previewPage(int page, QSize bounds, std::function<void(QImag
     if (running || retiring || !scheduler.active() || page < 0 || page >= pages()
         || bounds.isEmpty() || qint64(bounds.width()) * bounds.height() > 1024 * 1024)
         return;
-    const auto request = scheduler.previews()->load();
-    const auto token = scheduler.previews();
-    const auto latest = scheduler.frames();
-    const auto job = scheduler.revision();
-    const auto lease = scheduler.lease();
+    const auto current = scheduler.previewGuard();
     const auto engine = scheduler.engine();
     const auto markup = markupQueries.request();
     const auto markupGeneration = markupQueries.generation();
     const bool dark = frame.state.value("dark_mode").toBool(false);
     QPointer<ReaderSession> guard(this);
-    EngineScheduler::enqueue([engine, guard, page, bounds, finished, request, token, latest, job,
-                              lease, markup, markupGeneration, dark] {
-        if (token->load() != request || latest->load() != job || lease->revoked())
+    EngineScheduler::enqueue([engine, guard, page, bounds, finished, current, markup,
+                              markupGeneration, dark] {
+        if (!current())
             return;
         EngineJob activity;
         auto full = engine->image(page);
@@ -969,29 +966,16 @@ void ReaderSession::previewPage(int page, QSize bounds, std::function<void(QImag
             bool marked = false;
             for (const auto &rectangles : geometry)
                 marked = marked || !rectangles.isEmpty();
-            if (marked) {
-                QPainter painter(&full);
-                QRegion covered;
-                for (int index = geometry.size() - 1; index >= 0; --index) {
-                    QRegion region;
-                    for (const auto &rect : geometry[index])
-                        region += rect;
-                    render::paintHighlightMark(painter, geometry[index], region - covered,
-                                               render::highlightTint(markup.saved[index].color),
-                                               markup.saved[index].style, dark);
-                    covered += region;
-                }
-            }
+            if (marked)
+                render::paintPreviewHighlights(full, geometry, markup.saved, dark);
         }
         const auto image = full.scaled(bounds, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-        if (token->load() != request || latest->load() != job || lease->revoked())
+        if (!current())
             return;
-        EngineScheduler::deliver(
-                [guard, image, finished, token, latest, job, request, lease, markupGeneration] {
-                    if (guard && token->load() == request && latest->load() == job
-                        && !lease->revoked() && guard->markupGeneration() == markupGeneration)
-                        finished(image);
-                });
+        EngineScheduler::deliver([guard, image, finished, current, markupGeneration] {
+            if (guard && current() && guard->markupGeneration() == markupGeneration)
+                finished(image);
+        });
     });
 }
 
@@ -1002,22 +986,15 @@ void ReaderSession::previewAdjacentPage(int direction, QSize bounds, QStringList
     if (running || retiring || !scheduler.active() || (direction != -1 && direction != 1)
         || bounds.isEmpty() || qint64(bounds.width()) * bounds.height() > 1024 * 1024)
         return;
-    const auto request = scheduler.previews()->load();
-    const auto token = scheduler.previews();
-    const auto latest = scheduler.frames();
-    const auto job = scheduler.revision();
-    const auto lease = scheduler.lease();
+    const auto current = scheduler.previewGuard();
     const auto engine = scheduler.engine();
     const auto markup = markupQueries.request();
     const auto markupGeneration = markupQueries.generation();
     const bool dark = frame.state.value("dark_mode").toBool(false);
     QPointer<ReaderSession> guard(this);
-    EngineScheduler::enqueue([engine, guard, direction, bounds, finished, request, token, latest,
-                              job, lease, markup, markupGeneration, dark, bookmarkPositions,
+    EngineScheduler::enqueue([engine, guard, direction, bounds, finished, current, markup,
+                              markupGeneration, dark, bookmarkPositions,
                               adoptingFullDocument = fullDocumentPending_] {
-        const auto current = [token, request, latest, job, lease] {
-            return token->load() == request && latest->load() == job && !lease->revoked();
-        };
         if (!current())
             return;
         EngineJob activity;
@@ -1030,28 +1007,16 @@ void ReaderSession::previewAdjacentPage(int direction, QSize bounds, QStringList
                                            adoptingFullDocument);
         if (!current() || preview.image.isNull())
             return;
-        if (!preview.image.isNull() && !markup.saved.isEmpty()) {
-            QPainter painter(&preview.image);
-            QRegion covered;
-            for (int index = preview.ranges.size() - 1; index >= 0; --index) {
-                QRegion region;
-                for (const auto &rect : preview.ranges[index])
-                    region += rect;
-                render::paintHighlightMark(painter, preview.ranges[index], region - covered,
-                                           render::highlightTint(markup.saved[index].color),
-                                           markup.saved[index].style, dark);
-                covered += region;
-            }
-        }
+        if (!markup.saved.isEmpty())
+            render::paintPreviewHighlights(preview.image, preview.ranges, markup.saved, dark);
         const auto image =
                 preview.image.scaled(bounds, Qt::KeepAspectRatio, Qt::SmoothTransformation);
         slowdown.checkpoint();
         if (!current())
             return;
-        EngineScheduler::deliver([guard, image, bookmarked = preview.bookmarked, finished, token,
-                                  latest, job, request, lease, markupGeneration] {
-            if (guard && token->load() == request && latest->load() == job && !lease->revoked()
-                && guard->markupGeneration() == markupGeneration)
+        EngineScheduler::deliver([guard, image, bookmarked = preview.bookmarked, finished, current,
+                                  markupGeneration] {
+            if (guard && current() && guard->markupGeneration() == markupGeneration)
                 finished(image, bookmarked);
         });
     });
@@ -1110,16 +1075,9 @@ bool ReaderSession::appearancePage(PreviewPage kind, int cropTop, int inset,
     cancelPagePreview();
     if (running || retiring || !scheduler.active())
         return false;
-    const auto request = scheduler.previews()->load();
-    const auto token = scheduler.previews();
-    const auto latest = scheduler.frames();
-    const auto job = scheduler.revision();
-    const auto lease = scheduler.lease();
+    const auto current = scheduler.previewGuard();
     const auto engine = scheduler.engine();
     QPointer<ReaderSession> guard(this);
-    const auto current = [token, request, latest, job, lease] {
-        return token->load() == request && latest->load() == job && !lease->revoked();
-    };
     // Reports a replaced request on the main thread.
     const auto drop = [guard, dropped] {
         if (guard && dropped)
@@ -1600,21 +1558,14 @@ void ReaderSession::dispatch(bool pageTurn, std::function<void()> afterFrame)
     const auto positions = positions_;
     const auto markup = markupQueries.request();
     const auto markupGeneration = markupQueries.generation();
-    const auto requested = desired;
-    // The prepared document of the whole book is shown with this render.
     auto navigation = navigator.takeTarget();
     const bool keepLayout = navigation.keepLayout && !navigation.anchor.isEmpty();
     const bool swapToFull =
             !keepLayout && std::exchange(fullDocumentPending_, false) && desiredChapterMode < 0;
     // A ready notification is only a try. Keep it local to this job until
     // adoption succeeds, so a superseded try cannot request a full load.
-    const auto chapterMode = desiredChapterMode;
-    const auto size = desiredSize;
-    const auto anchor = std::move(navigation.anchor);
-    const int chapter = navigation.chapter;
-    const auto delta = navigation.delta;
-    const auto target = navigation.page;
-    const double fraction = navigation.fraction;
+    RenderLayout layout{ desired, desiredSize, desiredChapterMode, swapToFull,
+                         std::move(navigation) };
     const auto job = scheduler.revision();
     auto engine = scheduler.engine();
     QPointer<ReaderSession> guard(this);
@@ -1653,11 +1604,13 @@ void ReaderSession::dispatch(bool pageTurn, std::function<void()> afterFrame)
         });
     };
     if (diagnosticsActive())
-        diagnostic("render-queued", { { "render_id", double(job) }, { "delta", delta } }, false);
-    EngineScheduler::enqueue([guard, engine, requested, chapterMode, swapToFull, size, anchor,
-                              chapter, delta, target, fraction, job, lease, latest, layouts,
-                              progress, positions, markup, markupGeneration, afterFrame,
+        diagnostic("render-queued",
+                   { { "render_id", double(job) }, { "delta", layout.navigation.delta } }, false);
+    EngineScheduler::enqueue([guard, engine, layout = std::move(layout), job, lease, latest,
+                              layouts, progress, positions, markup, markupGeneration, afterFrame,
                               printed = usePublisherPageNumbers] {
+        const auto &navigation = layout.navigation;
+        const int delta = navigation.delta;
         EngineJob activity;
         const bool timing = diagnosticsActive();
         QElapsedTimer timer;
@@ -1667,99 +1620,15 @@ void ReaderSession::dispatch(bool pageTurn, std::function<void()> afterFrame)
             diagnostic("render-start",
                        { { "render_id", double(job) },
                          { "page_turn", delta != 0 },
-                         { "jump", !anchor.isEmpty() || target >= 0 || fraction >= 0 } },
+                         { "jump",
+                           !navigation.anchor.isEmpty() || navigation.page >= 0
+                                   || navigation.fraction >= 0 } },
                        delta == 0);
-        EngineSlowdownScope slowdown(true, [latest, job, lease] {
-            return latest->load() != job || !lease || lease->revoked();
-        });
-        const auto before = engine->settingsState();
-        const auto oldSize = engine->viewport();
-        auto oldPage = engine->page();
-        const auto oldImage = engine->cachedImageKey(oldPage);
-        int turned = engine->turnTarget(oldPage, delta);
-        bool windowTurned = false;
-        bool adopted = false;
-        ReaderFrame result;
-        bool appearanceChanged = false;
-        // Turns carry the last requested settings. Only a settings or viewport
-        // change needs validation and application; rotation can change the latter
-        // without opening the menu.
-        // The prepared document can be gone, after a change that
-        // this render does not know. Loading the whole book here
-        // would make the page turn wait: keep the chapter then.
-        // In two columns the whole book can pair the columns otherwise
-        // than the chapter. A turn there stays in the chapter; idle
-        // time offers the switch again after it.
-        const bool readyToSwap = swapToFull && oldSize == size
-                && appearance::same(before, requested) && engine->fullDocumentReady();
-        bool continues = true;
-        const int spreadTurn =
-                readyToSwap && delta ? engine->preparedSpreadTurn(delta, &continues) : -1;
-        // Page numbers address the displayed chapter. Check the requested
-        // spread after moving there, while its column pair is still known.
-        const bool numberedHandoff = readyToSwap && target >= 0;
-        if (numberedHandoff)
-            continues = engine->go(target) && engine->prepareMatchingSpread();
-        const bool swap = readyToSwap && continues;
-        const int mode = swap ? 0 : chapterMode;
-        const bool modeChanged = mode >= 0 && engine->partOfBook() != (mode > 0);
-        const bool unchanged =
-                !modeChanged && appearance::same(before, requested) && oldSize == size;
-        bool applied = unchanged
-                || (modeChanged ? engine->setChapterMode(mode > 0, appearance::Patch(requested),
-                                                         size, progress,
-                                                         [latest, job, lease] {
-                                                             return latest->load() == job && lease
-                                                                     && !lease->revoked();
-                                                         })
-                                : engine->applyAppearance(appearance::Patch(requested), size,
-                                                          progress));
-        // The prepared document refused the place on screen. Nothing
-        // else was asked: the reader stays with the chapter, and the
-        // turn or jump of this render goes on there.
-        const bool refused = !applied && swap && modeChanged && appearance::same(before, requested)
-                && oldSize == size;
-        // The engine now pages the whole book, unless it refused.
-        adopted = swap && modeChanged && !refused;
-        if (refused) {
-            applied = true;
-            diagnostic("full-document-refused", { { "render_id", double(job) } },
-                       DiagnosticSeverity::Warning);
-        }
-        if (!applied)
-            result.error = strings::get("error.could_not_update_text");
-        else {
-            appearanceChanged = !unchanged && !refused
-                    && ((modeChanged && !swap) || !appearance::same(before, engine->settingsState())
-                        || oldSize != engine->viewport());
-            if (swap && modeChanged && !refused) {
-                // The same page in the document of the whole book:
-                // a page turn goes on from there as a page turn.
-                oldPage = engine->page();
-                turned = engine->turnTarget(oldPage, delta);
-            }
-            if (!anchor.isEmpty()
-                && !(chapter >= 0 ? engine->goToChapter(chapter, anchor) : engine->goTo(anchor)))
-                result.error = strings::get("error.could_not_find_that_passage");
-            else if (target >= 0 && !numberedHandoff)
-                engine->go(target);
-            else if (fraction >= 0)
-                engine->goToFraction(fraction);
-            else if (swap && !refused && spreadTurn >= 0)
-                windowTurned = engine->go(spreadTurn);
-            else if (delta) {
-                const int to =
-                        appearanceChanged ? engine->turnTarget(engine->page(), delta) : turned;
-                // An engine with the text of only a part of the
-                // book decides each turn itself: the next page can
-                // need text that has no layout yet.
-                if (to == engine->page() || engine->partOfBook())
-                    windowTurned = engine->turnInWindow(delta);
-                else
-                    engine->go(to);
-            }
-        }
-        const auto error = result.error;
+        const auto current = [latest, job, lease] {
+            return latest->load() == job && lease && !lease->revoked();
+        };
+        EngineSlowdownScope slowdown(true, [&current] { return !current(); });
+        const auto move = layout.apply(*engine, job, progress, current);
         // What the render spent before the frame: the appearance, the
         // turn or the jump. The rest is the capture of the frame.
         const double movedMs = timing ? timer.nsecsElapsed() / 1e6 : 0;
@@ -1768,19 +1637,16 @@ void ReaderSession::dispatch(bool pageTurn, std::function<void()> afterFrame)
         QJsonObject captureTimes;
         // Whether idle time drew the page that this render shows.
         const bool imageCached = timing && engine->cachedImageKey(engine->page()) != 0;
-        result = capture(*engine, positions, false, markup, markupGeneration, printed,
-                         timing ? &captureTimes : nullptr);
+        auto result = capture(*engine, positions, false, markup, markupGeneration, printed,
+                              timing ? &captureTimes : nullptr);
         const double capturedMs = timing ? timer.nsecsElapsed() / 1e6 - movedMs : 0;
-        if (!error.isEmpty())
-            result.error = error;
-        // A turn into another part of the book is a page turn too.
-        // Its page number starts again, so it does not match `turned`.
-        if (!appearanceChanged && anchor.isEmpty() && result.error.isEmpty() && qAbs(delta) == 1
-            && ((engine->page() == turned && turned != oldPage) || windowTurned))
-            result.turnDirection = delta;
-        if (result.turnDirection && oldImage
-            && engine->preparedDamage(oldImage, result.image.cacheKey(), &result.damage))
-            result.damageFrom = oldImage;
+        if (!move.error.isEmpty())
+            result.error = move.error;
+        if (result.error.isEmpty())
+            result.turnDirection = move.turnDirection(*engine);
+        if (result.turnDirection && move.oldImage
+            && engine->preparedDamage(move.oldImage, result.image.cacheKey(), &result.damage))
+            result.damageFrom = move.oldImage;
         slowdown.checkpoint();
         if (timing)
             diagnostic("render-end",
@@ -1806,7 +1672,7 @@ void ReaderSession::dispatch(bool pageTurn, std::function<void()> afterFrame)
         result.renderId = job;
         const bool failed = !result.error.isEmpty();
         EngineScheduler::deliver([guard, result = std::move(result), job, lease, delta, failed,
-                                  afterFrame, layouts, adopted] {
+                                  afterFrame, layouts, adopted = move.adopted] {
             // Results of queries that ran before this render
             // reached the GUI before this frame and describe
             // the chapter that is still shown. Once the whole

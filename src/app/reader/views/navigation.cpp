@@ -106,6 +106,14 @@ public:
         update();
     }
 
+    void setGroupEnd(bool end)
+    {
+        if (groupEnd == end)
+            return;
+        groupEnd = end;
+        update();
+    }
+
     void setLabelsHidden(bool hidden)
     {
         if (labelsHidden == hidden)
@@ -135,7 +143,7 @@ protected:
         const auto ink = ui::labelInk(this, QPalette::Text);
         painter.fillRect(rect(), active ? ink : paper);
         // In Zen mode the group's heavy rule follows the last tab.
-        if (!active && !property("reader_group_end").toBool()) {
+        if (!active && !groupEnd) {
             ui::paintEdges(painter, rect(), Qt::RightEdge, palette().color(QPalette::Mid));
         }
         const auto color = active ? paper : ink;
@@ -174,6 +182,7 @@ private:
     ui::ControlIcon glyph;
     QFont sample;
     bool labelsHidden = false;
+    bool groupEnd = false;
 };
 } // namespace
 
@@ -268,10 +277,11 @@ private:
     int actionHeight = 0;
 };
 
-BottomNavigation::BottomNavigation(QWidget *parent) : ui::Panel(parent, Qt::TopEdge)
+BottomNavigation::BottomNavigation(QWidget *parent)
+    : ui::Panel(parent, Qt::TopEdge), ui::WidgetTraits(this)
 {
     setObjectName("bottomNavigation");
-    setProperty("reader_navigation_bar", true);
+    setNavigationBar(true);
     rows = new QVBoxLayout(this);
     rows->setContentsMargins(0, toolbarBorder, 0, 0);
     rows->setSpacing(0);
@@ -455,13 +465,8 @@ void BottomNavigation::setZen(bool value, bool annotations, bool bookmarks, bool
     for (auto *tab : tabs)
         if (!tab->isHidden())
             last = tab;
-    for (auto *tab : tabs) {
-        const bool end = zen && tab == last;
-        if (tab->property("reader_group_end").toBool() != end) {
-            tab->setProperty("reader_group_end", end);
-            tab->update();
-        }
-    }
+    for (auto *tab : tabs)
+        static_cast<Tab *>(tab)->setGroupEnd(zen && tab == last);
     zenFrame->setGeometry(rect());
     zenFrame->raise();
     updateLabels();
@@ -776,11 +781,7 @@ void Navigation::placeStandardToolbar(QSize size, const QVector<QWidget *> &acti
             : exitRoom - exitWidth < chrome::cellWidth / 2 ? exitRoom
                                                            : exitWidth;
     // A narrow gap should not look like an empty toolbar cell.
-    const bool returnDivider = exitRoom - exitCell >= int(chrome::cellWidth);
-    if (exitAction->property("reader_return_divider").toBool() != returnDivider) {
-        exitAction->setProperty("reader_return_divider", returnDivider);
-        exitAction->update();
-    }
+    exitAction->setDivider(exitRoom - exitCell >= int(chrome::cellWidth));
     // The status line keeps its proportions as large text enlarges it. It
     // sits at the bottom of a taller camera band, or inside the action row.
     const int statusTop = inlineStatus ? statusHeight()

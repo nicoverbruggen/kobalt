@@ -1,4 +1,6 @@
+#include "platform/api/reader_refresh.h"
 #include "suite.h"
+#include "ui/style/widget_theme.h"
 #include "fixture.h"
 #include "render/sleep_paint.h"
 #include <QPainter>
@@ -625,7 +627,7 @@ void ReaderLifecycleTests::sleepRefreshUsesDisplayedContent()
         host.window()->sleepViewReady();
         QCOMPARE(state->presented, before + 1);
         QCOMPARE(state->clean, clean);
-        QVERIFY(!host.window()->property("reader_sleep_clean_pending").toBool());
+        QVERIFY(!kobalt::platform::handoffRefresh(host.window()).sleepCleanPending);
         host.window()->wakeReader();
         QTRY_VERIFY(host.window()->readyForPresentation());
     };
@@ -736,7 +738,7 @@ void ReaderLifecycleTests::sleepSnapshotReplacesEachClockWithoutChangingTheReadi
 
     ui::setDensity(ppi);
     ReadingPage page(nullptr, [] { });
-    page.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&page, dark);
     page.resize(800, 1100);
     auto palette = page.palette();
     palette.setColor(QPalette::Window, dark ? Qt::black : Qt::white);

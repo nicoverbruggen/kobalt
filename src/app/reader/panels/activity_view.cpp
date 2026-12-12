@@ -1,12 +1,15 @@
 #include "activity_view.h"
+#include "activity_calendar.h"
 #include "activity_charts.h"
+#include "activity_page.h"
 #include "activity_style.h"
 #include "stats_cell.h"
-#include "app/reader/settings/settings_panel.h"
 #include "platform/api/display_refresh.h"
 #include "support/percentage_text.h"
+#include "support/strings.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/icons.h"
+#include "ui/controls/page_heading.h"
 #include "ui/controls/paging.h"
 #include "ui/controls/rows.h"
 #include "ui/controls/text.h"
@@ -18,6 +21,7 @@
 #include <QUrl>
 #include <QDateTime>
 #include <QLocale>
+#include <QMap>
 #include <QPainter>
 #include <QRegularExpression>
 #include <QResizeEvent>
@@ -41,11 +45,8 @@ using activity_ui::hour;
 using activity_ui::HourBars;
 using activity_ui::levelColor;
 using activity_ui::minute;
-using activity_ui::MonthGrid;
 using activity_ui::plural;
-using activity_ui::ShadeLegend;
 using activity_ui::WeekBars;
-using activity_ui::YearStrip;
 
 QString clock(qint64 utc)
 {
@@ -57,20 +58,6 @@ QString authorCaption(const QString &author)
     static const QRegularExpression lineBreak(QStringLiteral("\\s*\\R\\s*"),
                                               QRegularExpression::UseUnicodePropertiesOption);
     return author.trimmed().toUpper().replace(lineBreak, QStringLiteral(", "));
-}
-
-// A figure cell's value: minutes under an hour, otherwise hours with the
-// minutes in the unit.
-void setDuration(StatsCell *cell, qint64 milliseconds, const QString &detail)
-{
-    const qint64 minutes = qMax<qint64>(0, (milliseconds + 30000) / minute);
-    if (minutes < 60)
-        cell->set(QString::number(minutes), strings::get("stats.minutes"), detail);
-    else if (minutes % 60 == 0 || minutes >= 100 * 60)
-        cell->set(QString::number(minutes / 60), strings::get("activity.hours_unit"), detail);
-    else
-        cell->set(QString::number(minutes / 60),
-                  strings::get("activity.hours_minutes_unit").arg(minutes % 60), detail);
 }
 
 // "6 h 10 min" with the numbers in the brand face and the units small, as in
@@ -113,90 +100,11 @@ int drawFigure(QPainter *painter, int right, int baseline, qint64 milliseconds, 
     return width;
 }
 
-// A shaded band with a caption on each side, as in Settings.
-ui::ListHeader *band(QWidget *parent, const QString &name)
-{
-    auto *header = new ui::ListHeader(parent);
-    header->setObjectName(name);
-    header->setShaded(true);
-    header->setTopDivider(true);
-    header->setFixedHeight(ui::metrics::list::headerHeight);
-    return header;
-}
-
-void setBand(ui::ListHeader *header, const QString &left, const QString &right = {})
-{
-    header->setCaptions(left.toUpper(), right.toUpper());
-}
-
-// Places cells in rows of `columns` from `origin`, each `height` tall.
-int placeCells(const QVector<StatsCell *> &cells, int top, int width, int columns, int origin = 0,
-               int height = chapters::cellHeight)
-{
-    const int border = ui::metrics::control::border;
-    for (int index = 0; index < cells.size(); ++index) {
-        const int row = index / columns, column = index % columns;
-        const int left = width * column / columns + (column ? border : 0);
-        cells[index]->setGeometry(origin + left, top + row * height + (row ? border : 0),
-                                  width * (column + 1) / columns - left,
-                                  height - (row ? border : 0));
-    }
-    return top + (int(cells.size()) + columns - 1) / columns * height;
-}
-
-// A landscape screen puts parts side by side instead of above each other.
-bool wideLayout(const QWidget *page)
-{
-    return page->width() > page->height();
-}
-
 // A list row is at least its design height and grows with larger text.
 int rowHeight(int design, int lines)
 {
     return qMax(design, lines + 2 * ui::px(20));
 }
-
-void paintVerticalRule(QPainter &painter, const QWidget *view, int x, int top, int bottom)
-{
-    painter.fillRect(x, top, ui::metrics::control::border, bottom - top,
-                     view->palette().color(QPalette::Mid));
-}
-
-// The rules between cells: one under each row and one between columns.
-void paintCellRules(QPainter &painter, const QWidget *view, const QVector<StatsCell *> &cells,
-                    int columns)
-{
-    const int border = ui::metrics::control::border;
-    for (int index = 0; index < cells.size(); ++index) {
-        const auto area = cells[index]->geometry();
-        if (!cells[index]->isVisible())
-            continue;
-        if (index % columns)
-            painter.fillRect(area.left() - border, area.top(), border, area.height(),
-                             view->palette().color(QPalette::Mid));
-        if (index >= columns)
-            painter.fillRect(area.left(), area.top() - border, area.width(), border,
-                             ui::dividerColor(view));
-    }
-}
-
-class ActivityPage : public QWidget
-{
-public:
-    explicit ActivityPage(QWidget *parent) : QWidget(parent) { }
-
-    virtual void setSummary(const activity::Summary &, const ActivityRecords &) { }
-
-protected:
-    QVector<StatsCell *> cells;
-    int columns = 3;
-
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        paintCellRules(painter, this, cells, columns);
-    }
-};
 } // namespace
 
 class ActivityOverview final : public ActivityPage
@@ -207,9 +115,9 @@ public:
         setObjectName("activityOverview");
         todayCell = new StatsCell(this, "activityToday", strings::get("activity.today"));
         streakCell = new StatsCell(this, "activityStreak", strings::get("activity.streak"));
-        weekBand = band(this, "activityWeekBand");
+        weekBand = band("activityWeekBand");
         week = new WeekBars(this);
-        totalBand = band(this, "activityTotalBand");
+        totalBand = band("activityTotalBand");
         const char *const names[] = { "Reading", "Finished", "Sessions", "Days", "Words", "Books" };
         const char *const titles[] = { "activity.reading",     "activity.finished",
                                        "activity.sessions",    "activity.days_read",
@@ -303,7 +211,7 @@ private:
         cells = totals;
         // Landscape: today and the streak in a column beside the week, and
         // all six totals in one row, or in two when their captions do not fit.
-        if (wideLayout(this)) {
+        if (wideLayout()) {
             columns = wideColumns();
             const int upper = height() - header - 6 / columns * chapters::cellHeight;
             if (columns == 3) {
@@ -348,188 +256,20 @@ private:
     {
         ActivityPage::paintEvent(event);
         QPainter painter(this);
-        if (wideLayout(this)) {
+        if (wideLayout()) {
             const int upper = height() - ui::metrics::list::headerHeight
                     - 6 / wideColumns() * chapters::cellHeight;
             if (wideColumns() == 3) {
-                paintVerticalRule(painter, this, width() / 4, 0, upper);
-                paintVerticalRule(painter, this, width() / 4 * 2, 0, upper);
+                paintVerticalRule(painter, width() / 4, 0, upper);
+                paintVerticalRule(painter, width() / 4 * 2, 0, upper);
                 return;
             }
-            paintVerticalRule(painter, this, width() / 3, 0, upper);
+            paintVerticalRule(painter, width() / 3, 0, upper);
             painter.fillRect(0, upper / 2, width() / 3, ui::metrics::control::border,
                              ui::dividerColor(this));
         } else {
-            paintVerticalRule(painter, this, width() / 2, 0, chapters::cellHeight);
+            paintVerticalRule(painter, width() / 2, 0, chapters::cellHeight);
         }
-    }
-};
-
-class ActivityCalendar final : public ActivityPage
-{
-public:
-    ActivityCalendar(QWidget *parent, bool colorDisplay) : ActivityPage(parent)
-    {
-        setObjectName("activityCalendar");
-        months = new ui::PagerBar(this, "activityMonths");
-        months->setTopDivider(false);
-        ui::setTreeLook(months->counter,
-                        ui::looks::font(ui::metrics::text::small, true).transparent());
-        months->onTurn(this, [this](int direction) { step(direction); });
-        streak =
-                new StatsCell(this, "activityCurrentStreak", strings::get("activity.streak"), true);
-        longest = new StatsCell(this, "activityLongest", strings::get("activity.longest"), true);
-        month = new StatsCell(this, "activityMonthTotal", strings::get("activity.this_month"),
-                              true);
-        grid = new MonthGrid(this, colorDisplay);
-        legend = new ShadeLegend(this, colorDisplay);
-        yearBand = band(this, "activityYearBand");
-        year = new YearStrip(this, colorDisplay);
-        cells = { streak, longest, month };
-    }
-
-    void reset()
-    {
-        summary = {};
-        shown = {};
-        grid->setMonth({}, {}, {}, {});
-        year->setYear({}, {}, {});
-    }
-
-    void setSummary(const activity::Summary &value, const ActivityRecords &) override
-    {
-        summary = value;
-        // A reload, such as after hiding a book, keeps the month in view while
-        // it is still between the first month with reading and this one.
-        const QDate thisMonth(summary.today.year(), summary.today.month(), 1);
-        if (!shown.isValid() || shown > thisMonth || shown < firstMonth())
-            shown = thisMonth;
-        streak->set(QString::number(summary.current.days),
-                    summary.current.days == 1 ? strings::get("activity.day")
-                                              : strings::get("activity.days"),
-                    summary.current.days
-                            ? strings::get("activity.since").arg(day(summary.current.first))
-                            : QString());
-        longest->set(QString::number(summary.longest.days),
-                     summary.longest.days == 1 ? strings::get("activity.day")
-                                               : strings::get("activity.days"),
-                     summary.longest.days ? day(summary.longest.first) + QStringLiteral(" – ")
-                                     + day(summary.longest.last)
-                                          : QString());
-        const int read = year->setYear(summary.days, summary.today, summary.since);
-        setBand(yearBand, QString::number(summary.today.year()),
-                plural("activity.day_read", "activity.days_read_count", read));
-        showMonth();
-        arrange();
-    }
-
-protected:
-    void resizeEvent(QResizeEvent *) override { arrange(); }
-
-private:
-    activity::Summary summary;
-    QDate shown;
-    ui::PagerBar *months;
-    StatsCell *streak, *longest, *month;
-    MonthGrid *grid;
-    ShadeLegend *legend;
-    ui::ListHeader *yearBand;
-    YearStrip *year;
-
-    QDate firstMonth() const
-    {
-        const auto since = summary.since.isValid() ? summary.since : summary.today;
-        return QDate(since.year(), since.month(), 1);
-    }
-
-    int monthIndex(const QDate &date) const
-    {
-        return (date.year() - firstMonth().year()) * 12 + date.month() - firstMonth().month();
-    }
-
-    void step(int direction)
-    {
-        const auto next = shown.addMonths(direction);
-        if (next < firstMonth() || next > QDate(summary.today.year(), summary.today.month(), 1))
-            return;
-        shown = next;
-        showMonth();
-    }
-
-    void showMonth()
-    {
-        qint64 total = 0;
-        int read = 0, days = 0;
-        for (auto date = shown; date.month() == shown.month() && date <= summary.today;
-             date = date.addDays(1)) {
-            ++days;
-            total += summary.days.value(date);
-            read += summary.days.value(date) >= activity::readingDayMinimum;
-        }
-        const bool thisMonth =
-                shown.year() == summary.today.year() && shown.month() == summary.today.month();
-        month->caption->setText(thisMonth ? strings::get("activity.this_month")
-                                          : english().monthName(shown.month()));
-        setDuration(month, total,
-                    strings::get(days == 1 ? "activity.days_of_one" : "activity.days_of")
-                            .arg(read)
-                            .arg(days));
-        grid->setMonth(shown, summary.days, summary.today, summary.since);
-        months->setPage(monthIndex(shown), monthIndex(summary.today) + 1,
-                        english().toString(shown, QStringLiteral("MMMM yyyy")), false, {}, true);
-    }
-
-    void arrange()
-    {
-        const int pager = chrome::actionHeight;
-        const int legendHeight = ui::px(52);
-        // Landscape: the month on the left and the figures stacked on the right.
-        if (wideLayout(this)) {
-            const int left = width() * 2 / 3;
-            columns = 1;
-            months->setGeometry(0, 0, left, pager);
-            placeCells(cells, 0, width() - left - ui::metrics::control::border, 1,
-                       left + ui::metrics::control::border, height() / 3);
-            yearBand->hide();
-            year->hide();
-            grid->setGeometry(0, pager + ui::metrics::control::border, left,
-                              height() - pager - ui::metrics::control::border - legendHeight);
-            legend->setGeometry(0, height() - legendHeight, left, legendHeight);
-            update();
-            return;
-        }
-        columns = 3;
-        // The pager keeps its own height; the rule under it sits below.
-        months->setGeometry(0, 0, width(), pager);
-        const int cellsBottom = placeCells(cells, pager + ui::metrics::control::border, width(),
-                                           columns, 0, StatsCell::compactHeight());
-        const int header = ui::metrics::list::headerHeight;
-        const int preferredYearHeight = year->preferredHeight(width());
-        const int yearRoom = height() - cellsBottom - legendHeight - header - grid->minimumHeight();
-        const int yearHeight = qMin(preferredYearHeight, yearRoom);
-        const bool showYear = yearHeight >= qMin(preferredYearHeight, ui::px(150));
-        yearBand->setVisible(showYear);
-        year->setVisible(showYear);
-        const int gridHeight =
-                height() - cellsBottom - legendHeight - (showYear ? header + yearHeight : 0);
-        grid->setGeometry(0, cellsBottom, width(), gridHeight);
-        legend->setGeometry(0, cellsBottom + gridHeight, width(), legendHeight);
-        yearBand->setGeometry(0, cellsBottom + gridHeight + legendHeight, width(), header);
-        if (showYear)
-            year->setGeometry(0, cellsBottom + gridHeight + legendHeight + header, width(),
-                              yearHeight);
-        update();
-    }
-
-    void paintEvent(QPaintEvent *event) override
-    {
-        ActivityPage::paintEvent(event);
-        QPainter painter(this);
-        const bool wide = wideLayout(this);
-        painter.fillRect(0, chrome::actionHeight, wide ? width() * 2 / 3 : width(),
-                         ui::metrics::control::border, ui::dividerColor(this));
-        if (wide)
-            paintVerticalRule(painter, this, width() * 2 / 3, 0, height());
     }
 };
 
@@ -886,7 +626,7 @@ private:
                 const auto &month = months[item.month];
                 if (item.book < 0) {
                     if (bandsUsed == bands.size())
-                        bands.append(band(this, "activityMonthBand"));
+                        bands.append(band("activityMonthBand"));
                     auto *header = bands[bandsUsed++];
                     setBand(header,
                             month.month.isValid()
@@ -1080,12 +820,12 @@ public:
     explicit ActivityRecordsPage(QWidget *parent) : ActivityPage(parent)
     {
         setObjectName("activityRecords");
-        hoursBand = band(this, "activityHoursBand");
+        hoursBand = band("activityHoursBand");
         hours = new HourBars(this);
-        recordsBand = band(this, "activityRecordsBand");
+        recordsBand = band("activityRecordsBand");
         for (int index = 0; index < 3; ++index)
             records.append(new RecordRow(this));
-        milestonesBand = band(this, "activityMilestonesBand");
+        milestonesBand = band("activityMilestonesBand");
         badges = new Badges(this);
         all = new LinkRow(this, "activityAllMilestones", strings::get("activity.all_milestones"));
         connect(all, &QPushButton::clicked, this, [this] {
@@ -1188,7 +928,7 @@ private:
         const int border = ui::metrics::control::border;
         // Landscape: the hours beside the records, and the milestones in one row.
         const int link = chapters::activityHeight;
-        if (wideLayout(this)) {
+        if (wideLayout()) {
             // A short landscape screen, such as a phone's, keeps the three
             // records whole: the milestones give way to their link.
             const bool badgesShown = height() - header - ui::px(220) - link >= header + 3 * row;
@@ -1238,12 +978,12 @@ private:
     void paintEvent(QPaintEvent *event) override
     {
         ActivityPage::paintEvent(event);
-        if (!wideLayout(this))
+        if (!wideLayout())
             return;
         QPainter painter(this);
         // The rule ends where the milestones band starts, or above the link
         // when the milestones gave way.
-        paintVerticalRule(painter, this, width() / 2, 0,
+        paintVerticalRule(painter, width() / 2, 0,
                           milestonesBand->isVisibleTo(this) ? milestonesBand->y() : all->y());
     }
 };
@@ -1259,7 +999,7 @@ public:
         setObjectName("activityMilestonesScreen");
         const char *const names[] = { "Books", "Hours", "Streak", "Days" };
         for (int kind = 0; kind < 4; ++kind) {
-            bands.append(band(this, QString("activity%1MilestonesBand").arg(names[kind])));
+            bands.append(band(QString("activity%1MilestonesBand").arg(names[kind])));
             ladders.append(new Badges(this, QString("activity%1Milestones").arg(names[kind])));
             auto *phrase = new ui::InterfaceLabel(this);
             phrase->setObjectName(QString("activity%1MilestonesPhrase").arg(names[kind]));
@@ -1383,7 +1123,7 @@ private:
     void arrange()
     {
         const int header = ui::metrics::list::headerHeight;
-        const bool wide = wideLayout(this);
+        const bool wide = wideLayout();
         const int columns = wide ? 2 : 1;
         const int border = ui::metrics::control::border;
         const int columnWidth = width() / columns;
@@ -1464,10 +1204,10 @@ private:
     void paintEvent(QPaintEvent *event) override
     {
         ActivityPage::paintEvent(event);
-        if (!wideLayout(this))
+        if (!wideLayout())
             return;
         QPainter painter(this);
-        paintVerticalRule(painter, this, width() / 2, 0,
+        paintVerticalRule(painter, width() / 2, 0,
                           height() - (pager->isVisible() ? int(chrome::actionHeight) : 0));
     }
 };
@@ -1607,9 +1347,9 @@ public:
                 new StatsCell(this, "activityBookSessions", strings::get("activity.sessions"));
         lastCell = new StatsCell(this, "activityBookLast", strings::get("activity.to_finish"));
         cells = { timeCell, sessionsCell, lastCell };
-        chartBand = band(this, "activityChartBand");
+        chartBand = band("activityChartBand");
         chart = new BookChart(this);
-        sessionsBand = band(this, "activitySessionsBand");
+        sessionsBand = band("activitySessionsBand");
         pager = new ui::PagerBar(this, "activitySessions");
         pager->onTurn(this, [this](int direction) { showSessions(pager->turnTarget(direction)); });
     }
@@ -1737,7 +1477,7 @@ private:
         const int headingHeight = BookHeading::preferredHeight();
         // Landscape: the book, its figures and sessions on the left, the chart
         // on the right.
-        const bool landscape = wideLayout(this);
+        const bool landscape = wideLayout();
         listWidth = landscape ? width() / 2 : width();
         heading->setGeometry(0, 0, listWidth, headingHeight);
         int cellsBottom = placeCells(cells, landscape ? headingHeight : headingHeight + border,
@@ -1774,8 +1514,8 @@ private:
     {
         ActivityPage::paintEvent(event);
         QPainter painter(this);
-        if (wideLayout(this)) {
-            paintVerticalRule(painter, this, listWidth, 0, height());
+        if (wideLayout()) {
+            paintVerticalRule(painter, listWidth, 0, height());
         } else {
             const int border = ui::metrics::control::border;
             painter.fillRect(0, timeCell->y() - border, width(), border, ui::dividerColor(this));
@@ -1842,7 +1582,7 @@ ActivityView::ActivityView(QWidget *parent, bool colorDisplay) : ui::Panel(paren
         detail = Detail::None;
         arrange();
     });
-    title = new reader::SettingsTitle(strings::get("activity.title"), header);
+    title = new ui::PageHeading(strings::get("activity.title"), header);
     title->setObjectName("activityTitle");
     title->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
     ui::setTreeLook(title, ui::looks::brand(chrome::titleText).transparent());

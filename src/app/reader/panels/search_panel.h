@@ -38,6 +38,7 @@ public:
     void refreshPagination(const QVector<ChapterLink> &links);
     void append(const SearchBatch &batch, int totalPages);
     void stop();
+    void detach();
     // Discard the query, excerpts and editor before returning the panel to the host.
     void releaseBook();
 

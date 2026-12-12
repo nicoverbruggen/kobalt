@@ -137,9 +137,10 @@ private:
 };
 } // namespace
 
-void SettingsPanel::updateButtonControls(const pageButtons::Buttons &buttons,
-                                         const QJsonObject &preferences)
+void ControlsPage::updateButtonControls(const pageButtons::Buttons &buttons,
+                                        const QJsonObject &preferences)
 {
+    auto *buttonControlsButton = rowButtons[int(Row::HardwareButtons)];
     buttonControlsButton->setVisible(!buttons.isEmpty());
     buttonControlsButton->setEnabled(!buttons.isEmpty());
     QStringList actions;

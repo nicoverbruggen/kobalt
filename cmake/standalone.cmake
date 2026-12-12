@@ -17,16 +17,16 @@ include("${KOBALT_ROOT}/cmake/shared-inputs.cmake")
 set(KOBALT_COMMIT "" CACHE STRING "Source commit supplied by the container launcher")
 option(KOBALT_COMMIT_MODIFIED "Source has uncommitted changes" OFF)
 if(NOT KOBALT_COMMIT)
-    execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY "${KOBALT_ROOT}"
-        OUTPUT_VARIABLE KOBALT_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
-    execute_process(COMMAND git status --porcelain WORKING_DIRECTORY "${KOBALT_ROOT}"
-        OUTPUT_VARIABLE modified COMMAND_ERROR_IS_FATAL ANY)
-    if(modified)
-        set(KOBALT_COMMIT_MODIFIED ON)
+    include("${KOBALT_ROOT}/cmake/source-info.cmake")
+    kobalt_source_info("${KOBALT_ROOT}")
+    if(NOT DEFINED KOBALT_BUILD_NUMBER)
+        kobalt_build_number("${KOBALT_ROOT}" KOBALT_BUILD_NUMBER)
     endif()
 endif()
 configure_file("${source}/support/build_info.h.in" build_info.h @ONLY)
 kobalt_add_core_modules(Qt6)
+set_property(SOURCE "${host_dir}/main.cpp" APPEND PROPERTY
+    COMPILE_DEFINITIONS KOBALT_VERSION="${KOBALT_VERSION}")
 
 file(GLOB_RECURSE shared CONFIGURE_DEPENDS "${source}/*.cpp" "${source}/*.h")
 list(FILTER shared EXCLUDE REGEX "/src/hosts/")
@@ -59,8 +59,8 @@ else()
         "LINKER:--whole-archive,${prefix}/lib/libfreetype.a,--no-whole-archive")
 endif()
 add_dependencies(${reader_target} kobalt-local-engine)
-target_link_libraries(${reader_target} PRIVATE Qt6::Widgets Qt6::Network Qt6::Sensors Qt6::Sql
-    ${kobalt_modules} "${engine}" ${kobalt_engine_archives} ZLIB::ZLIB)
+target_link_libraries(${reader_target} PRIVATE ${kobalt_modules}
+    Qt6::Widgets Qt6::Network Qt6::Sensors Qt6::Sql "${engine}" ${kobalt_engine_archives} ZLIB::ZLIB)
 if(UNIX AND NOT APPLE)
     target_link_libraries(${reader_target} PRIVATE dl pthread)
     set_target_properties(${reader_target} PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")

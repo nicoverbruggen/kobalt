@@ -1,5 +1,7 @@
 #include "native_keyboard.h"
+#include "platform/api/keyboard_state.h"
 #include "ui/style/theme.h"
+#include "ui/style/widget_theme.h"
 #include <QApplication>
 #include <QGraphicsEffect>
 #include <QImage>
@@ -47,16 +49,7 @@ void NativeKeyboard::publishBounds()
         return;
     const QRect bounds(owner->mapTo(target, QPoint()), owner->size());
     boundsOwner = owner;
-    target->setProperty("reader_keyboard_widget", QVariant::fromValue<QObject *>(owner));
-    if (!target || !owner || target->property("reader_keyboard_widget").value<QObject *>() != owner)
-        return;
-    // The widget keyboard's editing policy does not apply to Nickel's keys.
-    target->setProperty("reader_keyboard_editor_bounds", QRect());
-    // The MTK flush refreshes this editor's text in partial mode instead.
-    if (editor)
-        editor->setProperty("reader_native_keyboard_editor", true);
-    if (target && owner && target->property("reader_keyboard_widget").value<QObject *>() == owner)
-        target->setProperty("reader_keyboard_bounds", bounds);
+    platform::publishNativeKeyboard(target, owner, editor, bounds);
 }
 
 void NativeKeyboard::clearBounds()
@@ -64,20 +57,12 @@ void NativeKeyboard::clearBounds()
     const auto target = window;
     const auto owner = boundsOwner;
     boundsOwner = nullptr;
-    if (editor)
-        editor->setProperty("reader_native_keyboard_editor", false);
-    if (!target || !owner || target->property("reader_keyboard_widget").value<QObject *>() != owner)
-        return;
-    target->setProperty("reader_keyboard_widget", QVariant());
-    if (target && !target->property("reader_keyboard_widget").value<QObject *>())
-        target->setProperty("reader_keyboard_editor_bounds", QRect());
-    if (target && !target->property("reader_keyboard_widget").value<QObject *>())
-        target->setProperty("reader_keyboard_bounds", QRect());
+    platform::clearNativeKeyboard(target, owner, editor);
 }
 
 void styleNativeKeyboard(QWidget *frame)
 {
-    frame->setProperty("reader_native_colors", true);
+    ui::WidgetTheme::useNativeColors(frame);
     auto palette = ui::readerPalette(QApplication::palette(), false);
     // Resolve every role so native icons cannot inherit the reader's dark ink.
     for (const auto group : { QPalette::Active, QPalette::Inactive, QPalette::Disabled })

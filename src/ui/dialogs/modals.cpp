@@ -1,4 +1,5 @@
 #include "ui/controls/text.h"
+#include "ui/style/widget_theme.h"
 #include "modals.h"
 #include "platform/api/display_refresh.h"
 #include "ui/style/metrics.h"
@@ -110,7 +111,7 @@ void PopupCard::image(const QImage &image)
     artwork->setVisible(!image.isNull());
 }
 
-void PopupCard::adaptiveActions(const QVector<QPushButton *> &buttons)
+void PopupCard::adaptiveActions(const QVector<ActionButton *> &buttons)
 {
     Q_ASSERT(!actionRows && !buttons.isEmpty() && buttons.size() <= 2);
     actionButtons = buttons;
@@ -122,11 +123,11 @@ void PopupCard::adaptiveActions(const QVector<QPushButton *> &buttons)
 }
 
 namespace {
-class ModalButton final : public Button
+class ModalButton final : public ActionButton
 {
 public:
     ModalButton(const ModalAction &action, bool primary, QWidget *parent)
-        : Button(action.text, parent)
+        : ActionButton(action.text, parent)
     {
         setObjectName(action.name);
         setFocusPolicy(Qt::StrongFocus);
@@ -159,7 +160,7 @@ protected:
         const auto ink = labelInk(this);
         painter.fillRect(rect(), isEnabled() && isDown() ? sectionColor(this) : paper);
         auto edges = topDivider ? Edges(Qt::TopEdge) : Edges{};
-        if (property("reader_modal_left_rule").toBool())
+        if (hasModalLeftRule(this))
             edges |= Qt::LeftEdge;
         paintEdges(painter, rect(), edges, dividerColor(this), metrics::control::border);
         painter.setFont(font());
@@ -273,7 +274,7 @@ void PopupCard::fitToWidth(int width)
         artwork->setFixedHeight(size.height());
     }
     if (actionRows) {
-        QVector<QPushButton *> visible;
+        QVector<ActionButton *> visible;
         int longest = 0;
         for (auto *button : actionButtons) {
             if (button->isHidden())
@@ -306,7 +307,7 @@ void PopupCard::fitToWidth(int width)
             std::reverse(visible.begin(), visible.end());
         for (int index = 0; index < visible.size(); ++index) {
             auto *button = visible[index];
-            button->setProperty("reader_modal_left_rule", !stacked && index > 0);
+            button->setModalLeftRule(!stacked && index > 0);
             actionRows->addWidget(button, 1);
         }
         const int buttonWidth = visible.isEmpty() ? textWidth
@@ -555,7 +556,7 @@ void ButtonFeedback::hideEvent(QHideEvent *event)
     ModalOverlay::hideEvent(event);
 }
 
-ModalOverlay::ModalOverlay(QWidget *parent) : QWidget(parent)
+ModalOverlay::ModalOverlay(QWidget *parent) : QWidget(parent), WidgetTraits(this)
 {
     setObjectName("modalBackdrop");
     // Clear the root's paper on the backdrop, not on its child controls.
@@ -745,7 +746,7 @@ void ModalOverlay::setDelayedProgress(bool active, qint64 elapsedMilliseconds, i
         loadingProgress->setObjectName("applyingProgress");
         content->rows()->addWidget(loadingProgress);
         loadingProgress->hide();
-        setProperty("reader_standard_modal", true);
+        setStandardModal(true);
     }
     const bool showBar = active && elapsedMilliseconds >= 1000;
     const bool wasVisible = isVisible();
@@ -772,7 +773,7 @@ void ModalOverlay::resizeEvent(QResizeEvent *)
 {
     if (fitChoiceContents) {
         fitChoiceContents(true);
-    } else if (property("reader_standard_modal").toBool()) {
+    } else if (isStandardModal()) {
         // Qt delivers the first resize before showing the dialog, after its
         // caller has finished adding rows, setting styles and choosing actions.
         fitCard();
@@ -818,13 +819,13 @@ bool ModalOverlay::focusNextPrevChild(bool next)
     return true;
 }
 
-void setModalActionPrimary(QPushButton *button, bool primary)
+void setModalActionPrimary(ActionButton *button, bool primary)
 {
-    button->setProperty("reader_primary_action", primary);
+    button->setPrimaryAction(primary);
     setLook(button, looks::font(metrics::chrome::labelText, primary).bare());
 }
 
-QPushButton *makeModalButton(QWidget *parent, const ModalAction &action, bool primary)
+ActionButton *makeModalButton(QWidget *parent, const ModalAction &action, bool primary)
 {
     return new ModalButton(action, primary, parent);
 }
@@ -838,7 +839,7 @@ NoticeModal::NoticeModal(QWidget *parent, const ModalContent &content, const Mod
     description = heading.description;
     primary = makeModalButton(card(), action, true);
     card()->adaptiveActions({ primary });
-    setProperty("reader_standard_modal", true);
+    setStandardModal(true);
 }
 
 ChoiceModal::ChoiceModal(QWidget *parent, const ModalContent &content,
@@ -852,7 +853,7 @@ ChoiceModal::ChoiceModal(QWidget *parent, const ModalContent &content,
     secondary = makeModalButton(card(), secondaryAction, false);
     primary = makeModalButton(card(), primaryAction, true);
     card()->adaptiveActions({ secondary, primary });
-    setProperty("reader_standard_modal", true);
+    setStandardModal(true);
 }
 
 QLineEdit *ChoiceModal::addPageKeypad(const QString &prefix, const QString &placeholder)
@@ -928,7 +929,7 @@ PopupWindow::PopupWindow(QWidget *source, bool dark)
     if (source)
         background = source->grab();
     setWindowModality(Qt::ApplicationModal);
-    setProperty("reader_dark", dark);
+    WidgetTheme::setDark(this, dark);
     const auto colors = readerPalette(palette(), dark, interfacePalette(this));
     setPalette(colors);
     setFont(interfaceFont());

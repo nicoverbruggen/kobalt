@@ -27,14 +27,15 @@ Flag suboptimal approaches before extending them: duplicated build logic, applic
 | `src/storage/` | `kobalt_storage` owns the profile SQLite database, JSON stores, record writer, caches, annotation export |
 | `src/ui/` | `kobalt_ui` owns shared controls, dialogs, input handling, theme styling |
 | `src/library/`, `src/dictionaries/`, `src/sync/` | `kobalt_library` for the standalone Library, `kobalt_dictionaries` for StarDict lookup, `kobalt_sync` for KOSync transport and scheduling |
-| `src/platform/`, `src/assets/` | `kobalt_platform` for headless platform services and `kobalt_assets` for font and asset loading |
+| `src/platform/` | `kobalt_platform` owns headless services. Only widget callers include the Qt Widgets helpers in `src/platform/api/`. Keep rendering in `kobalt_render`. |
+| `src/assets/` | `kobalt_assets` loads fonts and assets |
 | `src/support/` | `kobalt_support` links Qt Core and owns screen density, page labels, diagnostics and the main-thread guard |
 | `cmake/targets/` | Product definitions selected by the root CMake project |
-| `src/hosts/` | Runtime adapters and resources for desktop, standalone, Kobo, Android, Kindle and PocketBook |
+| `src/hosts/` | Runtime adapters and resources for desktop, standalone, Kobo, Android, Kindle and PocketBook. List host implementations built into `kobalt_platform` in `src/platform/host_sources.cmake`. |
 | `cmake/` | Shared build logic, scripts, packaging and toolchains |
 | `platforms/` | Dependency setup and Kobo compatibility entry points, including the Qt toolchain files |
 | `tools/` | Developer launcher, source checks, CI, scenario player, evaluation and screen review |
-| `tests/` | Desktop test registration, area labels, build checks, fixtures and test suites |
+| `tests/` | Desktop test registration, area labels, build checks, fixtures and test suites. Keep Android and Kindle checks under `tests/integration/android/` and `tests/integration/kindle/`. |
 | `assets/` | Shared asset inputs, staged into each platform output |
 | `dependencies/` | Pinned third-party URLs, checksums, patches and CMake recipes |
 
@@ -72,7 +73,7 @@ While the user can turn a page or interact with the reader, **the main thread mu
 
 - Block the main thread only where no input can arrive (sleep, USB export, closing, power-off, host checkpoint), marked with `mainthread::AllowBlocking` and a reason. Never use it to silence a reading-path violation; remove existing exceptions rather than add to them ([Main-thread guard](doc/validation.md#main-thread-guard)).
 - Every operation that writes storage or waits for another thread must call `mainthread::blocking()` (`src/support/main_thread.h`), including a new storage helper or a new firmware call. Native tests run with `KOBALT_STRICT_MAIN_THREAD=1` (use `=trace` for call stacks); Kobo logs `main-thread-blocked`.
-- Run `cmake -P tools/checks/source-checks.cmake` after changes touching UI storage access, `AllowBlocking`, `reader_*` names, short timers or `reading/` headers. Any change to an allowlist in `tools/checks/` is a decision for the user: ask and wait.
+- Run `cmake -P tools/checks/source-checks.cmake` after changes touching includes in `src/model/` or `src/support/`, UI storage access, `AllowBlocking`, `reader_*` names, short timers or `reading/` headers. Use `ui::WidgetTheme` for local themes and native keyboard colors. Only its Qt bridge may name those properties directly. Any change to an allowlist in `tools/checks/` is a decision for the user: ask and wait.
 
 ## Validation, screenshots and evaluation
 

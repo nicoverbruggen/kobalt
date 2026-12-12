@@ -1,4 +1,5 @@
 #include "reader_ui.h"
+#include "ui/style/widget_theme.h"
 #include "input_helpers.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/sliders.h"
@@ -239,7 +240,7 @@ void ReaderUiTests::canvasInputRespectsModalBarrier()
     QVERIFY(!click(canvas, button));
     button->show();
     for (bool dark : { false, true }) {
-        surface->setProperty("reader_dark", dark);
+        kobalt::ui::WidgetTheme::setDark(surface, dark);
         auto colors = surface->palette();
         colors.setColor(QPalette::Window, dark ? Qt::black : Qt::white);
         colors.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);

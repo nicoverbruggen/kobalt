@@ -13,7 +13,7 @@ These checks cover the profile database, record writers, saves at close and slee
 | `desktop.settingsKeepPendingLibrarySort` | Select Author in the Library, delay its save until the Reader opens, switch on dark mode and verify both settings on disk |
 | `model.save-wait` | Save waits: a report runs the waiting check from the event loop, also from a worker thread; the writer thread reports each write; the fallback timer covers a save that does not report; a waiter destroyed during a report leaves the list. The prepared Kobo Qt5 and Qt6 checks also run it under emulation, because firmware 4's Qt 5.2 corrupts a shared `QVector` in `removeAll()` |
 | `model.reading-history` | Reading history, its migration and its recovery |
-| `session.reading-book` | Saved book state, background saves and retries, independent margin changes, reading time and history in the session |
+| `session.reading-book` | Saved book state, background saves and retries, independent preference edits during an appearance retry, reading time and history in the session |
 | `platform.nickel-save-trace` | The `native-save-slow` warning of a slow Nickel save, with its stages |
 | `lifecycle.closeWaitsFor*`, `lifecycle.closeWritesPositionBeforeNativeTime`, `lifecycle.closeRetriesRequiredNativeSaves`, `lifecycle.closeRetriesBusyDatabase`, `lifecycle.sleepWritesPositionBeforeNativeTime` | Saves and their order at close and sleep, and the retry of a busy Nickel database |
 | `lifecycle.background*`, `lifecycle.standaloneReadingHistory`, `lifecycle.activityBatchesAndLowBattery` | Reading history and activity saves through background, resume and low battery |

@@ -1,12 +1,10 @@
 #include "sleep_gallery.h"
 
-#include <QPointer>
-#include "settings_panel.h"
-
 #include "app/reader/views/sleep_screen.h"
 #include "render/sleep_paint.h"
 #include "support/strings.h"
 #include "ui/controls/buttons.h"
+#include "ui/controls/page_heading.h"
 #include "ui/controls/paging.h"
 #include "ui/dialogs/modals.h"
 #include "ui/controls/text.h"
@@ -19,6 +17,7 @@
 
 #include <QHBoxLayout>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QPolygonF>
 #include <QRegion>
 #include <QPainter>
@@ -259,7 +258,7 @@ SleepGallery::SleepGallery(QWidget *parent, QVector<Entry> entries, sleep::Desig
     auto *headingRows = new QHBoxLayout(heading);
     headingRows->setContentsMargins(0, 0, 0, chrome::heavyRule);
     headingRows->setSpacing(0);
-    title_ = new SettingsTitle(strings::get("sleep.gallery_title"), heading);
+    title_ = new ui::PageHeading(strings::get("sleep.gallery_title"), heading);
     title_->setObjectName("sleepGalleryTitle");
     title_->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
     ui::setTreeLook(title_, ui::looks::brand(chrome::titleText).transparent());

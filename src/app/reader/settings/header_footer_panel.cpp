@@ -775,7 +775,7 @@ FieldChooser::FieldChooser(QWidget *parent) : ui::Panel(parent)
     optionsButton = wrench;
     optionsPopup = new ui::ModalOverlay(this);
     optionsPopup->setObjectName("headerFooterSlotOptionsPopup");
-    optionsPopup->setProperty("reader_standard_modal", true);
+    optionsPopup->setStandardModal(true);
     optionsPopup->setDimmed(true);
     optionsPopup->dismissed = [this] { optionsPopup->hide(); };
     auto *card = optionsPopup->card();

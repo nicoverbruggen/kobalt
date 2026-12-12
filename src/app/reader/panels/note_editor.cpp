@@ -1,4 +1,5 @@
 #include "note_editor.h"
+#include "platform/api/keyboard_state.h"
 #include "platform/api/reader_root.h"
 #include "render/highlight_paint.h"
 #include "support/strings.h"
@@ -9,7 +10,6 @@
 #include "ui/style/private_text.h"
 #include "ui/style/look.h"
 #include "ui/style/theme.h"
-#include <QDynamicPropertyChangeEvent>
 #include <QFontMetrics>
 #include <QGuiApplication>
 #include <QInputMethod>
@@ -111,6 +111,7 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
     textLayout->setSpacing(ui::px(8));
     auto *noteText = new NoteText(textRow);
     editor = noteText;
+    platform::setNoteEditor(platform::readerRoot(parent), editor);
     editor->installEventFilter(this);
     editor->setObjectName("noteText");
     editor->setAcceptRichText(false);
@@ -233,7 +234,7 @@ void NoteEditor::place()
         return;
     auto *host = dialog->parentWidget();
     dialog->setGeometry(host->rect());
-    const auto bounds = platform::readerRoot(host)->property("reader_keyboard_bounds").toRect();
+    const auto bounds = platform::keyboardBounds(platform::readerRoot(host));
     const int bottom = bounds.isEmpty() ? dialog->height()
                                         : dialog->mapFrom(host->window(), bounds.topLeft()).y();
     dialog->setCardArea(QRect(0, 0, dialog->width(), qMax(1, bottom)));
@@ -287,9 +288,7 @@ bool NoteEditor::eventFilter(QObject *object, QEvent *event)
             return true;
         }
     }
-    if (dialog && event->type() == QEvent::DynamicPropertyChange
-        && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
-                == "reader_keyboard_bounds")
+    if (dialog && platform::RefreshHintChange::is(event, platform::RefreshHint::KeyboardBounds))
         place();
     if (object == dialog && event->type() == QEvent::Resize) {
         if (keyboard)

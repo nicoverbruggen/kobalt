@@ -1,4 +1,5 @@
 #include "suite.h"
+#include "app/reader/settings/settings_panel.h"
 
 #include "fixture.h"
 
@@ -89,7 +90,7 @@ void DesktopTests::interfaceFontSizeLimit()
     ui::DescribedOption *smallRow = nullptr, *largeRow = nullptr;
     QStringList enabledFamilies;
     for (auto *option : list->options()) {
-        const auto family = option->property("reader_font_family").toString();
+        const auto family = kobalt::reader::fontChoiceFamily(option);
         if (option->isEnabled())
             enabledFamilies.append(family);
         if (family == "KF Little")
@@ -202,7 +203,7 @@ void DesktopTests::kfFontVariants()
     QTRY_VERIFY(fixture.visible("settingsFontChoices"));
     QAbstractButton *selectedOption = nullptr;
     for (auto *button : fixture.widget("settingsFontChoices")->findChildren<QAbstractButton *>())
-        if (button->property("reader_font_family").toString() == "KF Bitter")
+        if (kobalt::reader::fontChoiceFamily(button) == "KF Bitter")
             selectedOption = button;
     QVERIFY(selectedOption && selectedOption->isChecked());
     QVERIFY(fixture.click(selectedOption));
@@ -262,7 +263,7 @@ void DesktopTests::publisherFontDefault()
     auto *publisher = qobject_cast<QAbstractButton *>(fixture.widget("settingsFontChoice0"));
     QVERIFY(publisher);
     QCOMPARE(publisher->text(), strings::get("reader.publisher_fonts"));
-    QVERIFY(publisher->property("reader_font_family").toString().isEmpty());
+    QVERIFY(kobalt::reader::fontChoiceFamily(publisher).isEmpty());
     QVERIFY(fixture.press("settingsFontChoice0"));
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());

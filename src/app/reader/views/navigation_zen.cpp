@@ -410,12 +410,7 @@ void Navigation::resetZenToolbar()
     zenMark->hide();
     zenStatsButton->hide();
     zenStatsPanel->hide();
-    if (exitAction->property("reader_arrow_only").toBool()) {
-        exitAction->setProperty("reader_arrow_only", false);
-        if (auto *title = exitAction->findChild<QWidget *>("readingMenuReturnTitle"))
-            title->show();
-        exitAction->update();
-    }
+    exitAction->setArrowOnly(false);
     if (rules->property("zen_width").toInt()) {
         rules->setProperty("zen_width", 0);
         rules->update();
@@ -438,14 +433,9 @@ void Navigation::placeZenToolbar(QSize size, const QVector<QWidget *> &actions,
     settings->setFixedWidth(cell);
     settings->setGeometry(left + 2 * cell, statusHeight(), cell, chrome::actionHeight);
     // The arrow alone. Its accessible name stays Exit Kobalt or Library.
-    if (auto *title = exitAction->findChild<QWidget *>("readingMenuReturnTitle"))
-        title->hide();
-    exitAction->setProperty("reader_arrow_only", true);
+    exitAction->setArrowOnly(true);
     exitAction->setGeometry(left, statusHeight(), cell, chrome::actionHeight);
-    if (exitAction->property("reader_return_divider").toBool()) {
-        exitAction->setProperty("reader_return_divider", false);
-        exitAction->update();
-    }
+    exitAction->setDivider(false);
     zenStatsButton->setChecked(zenStatsShown);
     zenStatsButton->setGeometry(left + cell, statusHeight(), cell, chrome::actionHeight);
     zenStatsButton->show();

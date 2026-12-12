@@ -132,6 +132,8 @@ void MainWindowController::remove(AbstractController *controller, bool top)
 void MainWindowController::pop(AbstractController *controller)
 {
     calls << QStringLiteral("pop");
+    if (!pages)
+        return;
     check(controllers.contains(controller), "pop gets a pushed controller");
     remove(controller, !controllers.isEmpty() && controllers.last() == controller);
     if (!controllers.isEmpty())
@@ -371,9 +373,36 @@ void pageWithBars()
     deliverDeletes();
     check(content && !content->parentWidget(), "the content leaves the page with bars");
 }
-} // namespace
 
-int main(int argc, char **argv)
+void ownerGoneAtExit()
+{
+    struct Owner : QObject
+    {
+        NickelPage page;
+
+        ~Owner() override
+        {
+            check(QCoreApplication::closingDown() && page.shown(),
+                  "the owner still has a pushed controller during Qt teardown");
+        }
+    };
+
+    calls.clear();
+    auto *owner = new Owner;
+    owner->setParent(qApp);
+    auto *stack = MainWindowController::sharedInstance();
+    if (!owner->page.open({}) || stack->controllers.size() != 1) {
+        check(false, "one page is open at exit");
+        return;
+    }
+    // Destroy the widgets before QApplication, but keep the controller alive
+    // until after the owner's NickelPage member goes.
+    if (auto *controller = dynamic_cast<QObject *>(stack->controllers.takeLast()))
+        controller->setParent(owner);
+    stack->pages = nullptr;
+}
+
+void runChecks(int argc, char **argv)
 {
     QApplication app(argc, argv);
     QStackedWidget pages;
@@ -386,6 +415,14 @@ int main(int argc, char **argv)
     ownerGoneFirst();
     openAndPlace();
     pageWithBars();
+    ownerGoneAtExit();
+}
+} // namespace
+
+int main(int argc, char **argv)
+{
+    runChecks(argc, argv);
+    check(!calls.contains("pop"), "the owner leaves Nickel's stack alone during Qt teardown");
     if (failures)
         return 1;
     std::printf("nickel page checks passed\n");

@@ -1,4 +1,5 @@
 #include "suite.h"
+#include "platform/api/keyboard_state.h"
 
 #include "fixture.h"
 
@@ -42,7 +43,7 @@ void DesktopTests::settingsTextPresetName()
     QVERIFY(fixture.click(letter));
     QCOMPARE(input->text().toLower(), QString("b"));
     // Nickel deselects synchronously before it delivers the key event.
-    input->setProperty("reader_native_keyboard_editor", true);
+    kobalt::platform::setNativeKeyboardEditor(input, input, true);
     input->setText("Libron 11.5");
     input->selectAll();
     input->deselect();
@@ -63,7 +64,7 @@ void DesktopTests::settingsTextPresetName()
     QCoreApplication::processEvents();
     QTest::keyClicks(input, "b");
     QCOMPARE(input->text(), QString("nameb"));
-    input->setProperty("reader_native_keyboard_editor", false);
+    kobalt::platform::setNativeKeyboardEditor(input, input, false);
     input->setText("Evening");
     QVERIFY(fixture.press("textPresetNameSave"));
     QTRY_VERIFY(!fixture.widget("textPresetName"));

@@ -53,6 +53,7 @@ private slots:
     void timingEvents();
     void startup();
     void libraryOnboarding();
+    void libraryProgressOnClose();
     void library();
     void libraryTextInheritance();
     void libraryGridRows();

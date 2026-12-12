@@ -1,6 +1,7 @@
 #include "reading/reading_progress.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/icons.h"
+#include "ui/controls/page_heading.h"
 #include "ui/controls/rows.h"
 #include "ui/controls/text.h"
 #include "ui/controls/options.h"
@@ -41,7 +42,6 @@
 #include <QHideEvent>
 #include <QRegularExpression>
 #include <QPainter>
-#include <QTimer>
 
 namespace kobalt::reader {
 namespace metrics = ui::metrics;
@@ -50,7 +50,6 @@ using settingsRows::section;
 using settingsRows::segmentButton;
 using settingsRows::settingsOption;
 using ui::listAction;
-using ui::makeButton;
 
 QString fontSectionLabel(FontSection section)
 {
@@ -105,14 +104,6 @@ void showConfirmation(ui::ChoiceModal *dialog)
     dialog->raise();
 }
 
-ui::DescribedOption *darkModeOption(QWidget *parent, const QString &name)
-{
-    auto *option = settingsOption(parent, name, strings::get("settings.dark_mode"),
-                                  strings::get("settings.night_mode_description"));
-    option->setLeadingIcon(ui::ControlIcon::Moon);
-    return option;
-}
-
 } // namespace
 
 ui::DescribedOption *checklistOption(QWidget *parent, const QString &name, const QString &label,
@@ -122,155 +113,6 @@ ui::DescribedOption *checklistOption(QWidget *parent, const QString &name, const
 }
 
 namespace {
-// Leaves Zen mode only after a held press. While held, it inverts and fills
-// three steps, one update each, so an e-ink panel sees no animation. Letting
-// go early clears the steps. The step length is half a second; the
-// `reader_hold_step_ms` property shortens it for tests.
-class HoldButton final : public QPushButton
-{
-public:
-    HoldButton(const QString &label, const QString &holding, QWidget *parent)
-        : QPushButton(label, parent), idleLabel(label), holdingLabel(holding)
-    {
-        setFocusPolicy(Qt::StrongFocus);
-        setAccessibleName(label);
-        timer.setSingleShot(false);
-        connect(&timer, &QTimer::timeout, this, [this] { advance(); });
-        connect(this, &QPushButton::pressed, this, [this] {
-            const int interval = property("reader_hold_step_ms").toInt();
-            setStep(0);
-            timer.start(interval > 0 ? interval : 500);
-            update();
-        });
-        connect(this, &QPushButton::released, this, [this] { cancel(); });
-    }
-
-    static constexpr int steps = 3;
-    std::function<void()> held;
-
-    // In the heading the button is a cell like the close cell: a rule on its
-    // left instead of a heavy frame.
-    void setCell(bool value)
-    {
-        cell = value;
-        // A restyle applies the look's height again. Keep the height here so
-        // the button still leaves room for the heading's bottom rule.
-        const int height = chrome::actionHeight - (cell ? int(chrome::heavyRule) : 0);
-        ui::setLook(this, ui::Look().fixedHeight(height).unedged().padded(0));
-        update();
-    }
-
-    int cellWidth() const
-    {
-        const auto font = ui::interfaceFont(chrome::labelText);
-        return qMax(ui::interfaceTextWidth(idleLabel, font),
-                    ui::interfaceTextWidth(holdingLabel, font))
-                + chrome::cellIcon + ui::px(16) + 2 * chrome::inset;
-    }
-
-    // Called when the steps change, so the note below can follow.
-    std::function<void(int)> stepChanged;
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        const bool down = isDown() || step > 0;
-        const auto paper = palette().color(QPalette::Window);
-        const auto ink = palette().color(QPalette::WindowText);
-        painter.fillRect(rect(), down ? ink : paper);
-        if (cell)
-            ui::paintEdges(painter, rect(), Qt::LeftEdge, palette().color(QPalette::Mid));
-        else
-            ui::paintEdges(painter, rect(),
-                           ui::Edges(Qt::LeftEdge) | Qt::TopEdge | Qt::RightEdge | Qt::BottomEdge,
-                           ink, chrome::heavyRule);
-        const auto color = down ? paper : ink;
-        const auto font = ui::interfaceFont(chrome::labelText);
-        const QString label = down ? holdingLabel : idleLabel;
-        const int icon = chrome::cellIcon, gap = ui::px(16);
-        const int textWidth = ui::interfaceTextWidth(label, font);
-        const int stepWidth = ui::px(64), stepHeight = ui::px(10), stepGap = ui::px(10);
-        const int labelHeight = qMax(icon, QFontMetrics(font).height());
-        const int block = labelHeight + ui::px(14) + stepHeight;
-        const int top = (height() - block) / 2;
-        int x = (width() - icon - gap - textWidth) / 2;
-        ui::controlIcon(ui::ControlIcon::Lock, color)
-                .paint(&painter, QRect(x, top + (labelHeight - icon) / 2, icon, icon));
-        painter.setPen(color);
-        painter.setFont(font);
-        ui::drawInterfaceText(painter,
-                              QRect(x + icon + gap, top, textWidth + ui::px(4), labelHeight), label,
-                              Qt::AlignLeft | Qt::AlignVCenter);
-        const int stepsLeft = (width() - steps * stepWidth - (steps - 1) * stepGap) / 2;
-        const int stepsTop = top + labelHeight + ui::px(14);
-        for (int index = 0; index < steps; ++index) {
-            const QRect box(stepsLeft + index * (stepWidth + stepGap), stepsTop, stepWidth,
-                            stepHeight);
-            if (index < step)
-                painter.fillRect(box, color);
-            else
-                ui::paintEdges(painter, box,
-                               ui::Edges(Qt::LeftEdge) | Qt::TopEdge | Qt::RightEdge
-                                       | Qt::BottomEdge,
-                               color);
-        }
-    }
-
-    // A press that ends without a release, because Settings was hidden or
-    // the button moved between the heading and the bar, must not leave Zen
-    // mode later.
-    void hideEvent(QHideEvent *event) override
-    {
-        cancel();
-        QPushButton::hideEvent(event);
-    }
-
-    bool event(QEvent *event) override
-    {
-        if (event->type() == QEvent::ParentChange)
-            cancel();
-        return QPushButton::event(event);
-    }
-
-private:
-    void cancel()
-    {
-        timer.stop();
-        setDown(false);
-        setStep(0);
-        update();
-    }
-
-    void setStep(int next)
-    {
-        if (step == next)
-            return;
-        step = next;
-        setProperty("reader_hold_step", step);
-        if (stepChanged)
-            stepChanged(step);
-        update();
-    }
-
-    void advance()
-    {
-        setStep(step + 1);
-        if (step < steps)
-            return;
-        timer.stop();
-        if (held)
-            held();
-        // The next time Zen mode opens Settings, the button starts empty.
-        setStep(0);
-    }
-
-    QString idleLabel, holdingLabel;
-    QTimer timer;
-    int step = 0;
-    bool cell = false;
-};
-
 // The chevron of a section row in the narrow Settings list, as other rows
 // that open a page show it. It follows its row's size and pressed state.
 class SectionChevron final : public QWidget
@@ -485,26 +327,6 @@ QPushButton *actionButton(QWidget *parent, QBoxLayout *layout, const char *name,
 }
 } // namespace
 
-void SettingsTitle::paintEvent(QPaintEvent *event)
-{
-    if (!ui::needsPrivateText(text(), font())) {
-        ui::InterfaceLabel::paintEvent(event);
-        return;
-    }
-    const auto reference = ui::renderPrivateText(strings::get("settings.title"), font());
-    const auto shown = ui::renderPrivateText(text(), font());
-    const auto area = contentsRect();
-    const int baseline =
-            area.top() + (area.height() - reference.image.height()) / 2 - reference.origin.y();
-    QPainter painter(this);
-    painter.setFont(font());
-    painter.setPen(palette().color(QPalette::WindowText));
-    ui::drawInterfaceText(
-            painter,
-            QRect(area.left(), baseline + shown.origin.y(), area.width(), shown.image.height()),
-            text(), Qt::AlignLeft | Qt::AlignTop);
-}
-
 SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     : ui::Panel(parent, Qt::BottomEdge), inputs(inputs)
 {
@@ -530,7 +352,7 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     backButton->hide();
     headingRows->addWidget(backButton);
     connect(backButton, &QPushButton::clicked, this, [this] {
-        if (settingsPages->currentWidget() == themingPage
+        if (settingsPages->currentIndex() == int(SettingsPage::Theming)
             || settingsPages->currentIndex() == int(SettingsPage::Nitpicks) || zen) {
             settingsPages->setCurrentIndex(int(zen ? SettingsPage::Zen : SettingsPage::System));
             showOptionsPage(returnOptionPage);
@@ -545,7 +367,7 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
         if (refitRequested)
             refitRequested();
     });
-    settingsTitle = new SettingsTitle(strings::get("settings.title"), heading);
+    settingsTitle = new ui::PageHeading(strings::get("settings.title"), heading);
     settingsTitle->setObjectName("settingsTitle");
     settingsTitle->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
     ui::setTreeLook(settingsTitle, ui::looks::brand(chrome::titleText).transparent());
@@ -614,20 +436,22 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
                                strings::get("settings.about"),    strings::get("kosync.title"),
                                strings::get("settings.debug") };
     for (int index = 0; index < tabs.size(); ++index) {
-        auto *button = makeButton(this, settingsTabs, tabNames[index], tabs[index], [this, index] {
+        auto *button = new ui::TabButton(tabs[index], tabIcons[index], this);
+        button->setObjectName(tabNames[index]);
+        button->setFocusPolicy(Qt::NoFocus);
+        settingsTabs->addWidget(button);
+        connect(button, &QPushButton::clicked, this, [this, index] {
             const bool same = settingsPages->currentIndex() == index;
             sectionOpen = listMode;
             ensurePage(SettingsPage(index));
             settingsPages->setCurrentIndex(index);
             if (same && listMode && refitRequested)
                 refitRequested();
-            if (tabOpened)
-                tabOpened(SettingsPage(index));
+            if (index == int(SettingsPage::Kosync) && kosync && kosync->tabOpened)
+                kosync->tabOpened();
         });
         if (index == int(SettingsPage::Dictionaries))
             button->setAccessibleName(strings::get("settings.dictionaries"));
-        button->setProperty("reader_tab_label", tabs[index]);
-        button->setProperty("reader_tab_icon", int(tabIcons[index]));
         button->setCheckable(true);
         tabGroup->addButton(button, index);
         settingsTabButtons.append(button);
@@ -649,7 +473,6 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
                                settingsTabButtons[int(SettingsPage::Kosync)], 1);
     for (int index = 0; index <= int(SettingsPage::Normalization); ++index)
         settingsPages->addWidget(new QWidget(settingsPages));
-    themingPage = settingsPages->widget(int(SettingsPage::Theming));
     settingsError = new ui::InterfaceLabel(this);
     settingsError->setWordWrap(true);
     settingsError->hide();
@@ -689,16 +512,25 @@ void SettingsPanel::ensurePage(SettingsPage page)
     QWidget *content = placeholder;
     switch (page) {
     case SettingsPage::Display:
-        buildDisplay(content);
+        displayPage.build(content, inputs.animationSupport, inputs.screenRefreshSupported);
         break;
     case SettingsPage::Controls:
-        buildControls(content);
+        controlsPage.build(content, inputs.lightSupported, inputs.screenBrightness,
+                           inputs.warmthSupported);
         break;
     case SettingsPage::Defaults:
-        buildDefaults(content);
+        defaultsPage.build(content, [this](DefaultsPage::Restore which) {
+            settingsPages->setCurrentIndex(int(SettingsPage::Defaults));
+            auto *dialog = restoreConfirmation(which);
+            showConfirmation(dialog);
+            dialog->setFocus();
+        });
         break;
     case SettingsPage::Styling:
-        buildStyling(content);
+        stylingPage.build(content, [this] {
+            returnOptionPage = optionPage;
+            settingsPages->setCurrentIndex(int(SettingsPage::Normalization));
+        });
         break;
     case SettingsPage::Dictionaries:
         content = dictionaries = new DictionariesPage(settingsPages);
@@ -720,17 +552,21 @@ void SettingsPanel::ensurePage(SettingsPage page)
                                inputs.keyboard, kosyncSchedule);
         break;
     case SettingsPage::Debug:
-        buildDebug(content);
+        debugPage.build(content, inputs.radioSimulation);
+        debugPage.showRadioHosts = [this](SimulatedRadios current, DebugPage::RadioChosen chosen) {
+            showRadioHosts(current, std::move(chosen));
+        };
+        debugPage.connectionsChanged = [this](bool shown) { setConnectionsShown(shown); };
         break;
     case SettingsPage::Zen:
-        zenPage = content;
-        buildZen();
+        zenPage.build(content, optionsColumn, headingLayout, closeButton, widgetCreated);
         break;
     case SettingsPage::Theming:
-        buildTheming();
+        themingPage.build(content, inputs.colorDisplay, inputs.colorSchemes);
         break;
     case SettingsPage::Nitpicks:
-        buildNitpicks(content);
+        nitpicksPage.build(content, inputs.lightSupported, inputs.warmthSupported,
+                           inputs.strongPageTurnRefreshSupported);
         break;
     case SettingsPage::Normalization:
         normalizationPage.build(content, optionsViewport, widgetCreated);
@@ -752,6 +588,8 @@ void SettingsPanel::ensurePage(SettingsPage page)
     if (page == SettingsPage::Controls || page == SettingsPage::System)
         updateFeatureOptions();
     pageStates[index] = PageState::Ready;
+    if (page == SettingsPage::System)
+        systemPage.showDraft();
     pageReady(page);
     if (widgetCreated)
         widgetCreated(content);
@@ -760,6 +598,16 @@ void SettingsPanel::ensurePage(SettingsPage page)
 void SettingsPanel::bindReader(const SettingsPanelInputs &readerInputs,
                                std::function<void(SettingsPage)> binding)
 {
+    detachSystemPage();
+    detachThemingPage();
+    detachControlsPage();
+    detachStylingPage();
+    detachDebug();
+    detachDisplay();
+    disconnect(acknowledgmentsConnection);
+    disconnect(debugProgressConnection);
+    if (kosync)
+        kosync->detach();
     inputs = readerInputs;
     bindPage = std::move(binding);
     // A binding can build another page. ensurePage binds that page itself.
@@ -772,642 +620,97 @@ void SettingsPanel::bindReader(const SettingsPanelInputs &readerInputs,
 void SettingsPanel::pageReady(SettingsPage page)
 {
     Q_ASSERT(pageIsBuilt(page));
+    if (page == SettingsPage::About) {
+        auto *context = inputs.window ? inputs.window : this;
+        if (inputs.acknowledgmentsRequested)
+            acknowledgmentsConnection =
+                    aboutPage->onAcknowledgments(context, inputs.acknowledgmentsRequested);
+        if (debugProgress && inputs.debugProgressRequested)
+            debugProgressConnection = connect(debugProgress, &QPushButton::clicked, context,
+                                              inputs.debugProgressRequested);
+    }
+    if (page == SettingsPage::Kosync && inputs.bindKosync)
+        inputs.bindKosync(*kosync);
+    if (page == SettingsPage::Controls && inputs.bindControls)
+        inputs.bindControls(controlsPage);
+    if (page == SettingsPage::Display && inputs.bindDisplay)
+        inputs.bindDisplay(displayPage);
+    if (page == SettingsPage::Defaults)
+        defaultsPage.bind(inputs.defaults);
+    if (page == SettingsPage::System && inputs.bindSystem)
+        inputs.bindSystem(systemPage);
+    if (page == SettingsPage::Dictionaries && inputs.bindDictionaries)
+        inputs.bindDictionaries(*dictionaries);
+    if (page == SettingsPage::Debug && inputs.bindDebug)
+        inputs.bindDebug(debugPage);
+    if (page == SettingsPage::Styling && inputs.bindStyling)
+        inputs.bindStyling(stylingPage);
+    if (page == SettingsPage::Nitpicks)
+        nitpicksPage.bind(inputs.nitpicks, *this);
     if (page == SettingsPage::Normalization)
         normalizationPage.chosen = inputs.normalizationChosen;
+    if (page == SettingsPage::Theming && inputs.bindTheming)
+        inputs.bindTheming(themingPage);
     if (page == SettingsPage::Zen)
-        zenLightButton->setCaption(strings::get(inputs.warmthSupported
-                                                        ? "settings.zen_light_caption"
-                                                        : "settings.zen_light_brightness"));
+        zenPage.bind(inputs.warmthSupported,
+                     { inputs.zenDarkChanged, inputs.zenLightRequested,
+                       [this] {
+                           displayPage.leaveZen();
+                           if (inputs.zenLeft)
+                               inputs.zenLeft();
+                           setZenLayout(false);
+                           if (refitRequested)
+                               refitRequested();
+                       },
+                       [this] {
+                           returnOptionPage = optionPage;
+                           settingsPages->setCurrentIndex(int(SettingsPage::About));
+                           if (refitRequested)
+                               refitRequested();
+                       } });
     if (bindPage)
         bindPage(page);
 }
 
-void SettingsPanel::buildDisplay(QWidget *displayPage)
+void SettingsPanel::buildSystem(QWidget *page)
 {
-    displayPage->setObjectName("settingsDisplayOptions");
-    auto *generalOptions = new QVBoxLayout(displayPage);
-    generalOptions->setContentsMargins(0, 0, 0, 0);
-    generalOptions->setSpacing(0);
-    const bool animationsSupported = pageAnimationsAvailable(inputs.animationSupport);
-    const auto animationDescription =
-            strings::get(inputs.animationSupport == PageAnimationSupport::Uncertain
-                                 ? "settings.animations_uncertain_description"
-                                 : animationsSupported ? "settings.animations_description"
-                                                       : "settings.unsupported_description");
-    animationOption =
-            settingsOption(displayPage, "settingsPageAnimations",
-                           strings::get("reader.enable_page_animations"), animationDescription);
-    animationOption->setLeadingIcon(ui::ControlIcon::Note);
-    animationOption->setEnabled(animationsSupported);
-    section(displayPage, generalOptions, "settingsDisplayModesHeading",
-            strings::get("settings.section_modes"));
-    auto *cells = new ModeRow(displayPage);
-    cells->setObjectName("settingsModes");
-    generalOptions->addWidget(cells);
-    modes = std::make_unique<ModeOptions>(cells);
-    // Each mode is a cell and a Settings row with the same name, subtitle and
-    // icon. fitContent() shows one of them for the page's width.
-    const auto addMode = [this, cells, displayPage,
-                          generalOptions](const char *name, const QString &label,
-                                          const QString &subtitle, ui::ControlIcon icon) {
-        auto *row = settingsOption(displayPage, QString(), label, subtitle);
-        row->setLeadingIcon(icon);
-        generalOptions->addWidget(row);
-        modes->add(name, new ModeCell(label, subtitle, icon, cells), row);
-        return modes->shown(row);
+    SystemPage::Router router;
+    router.hiddenFeatures = [this] { showDisabledFeatures(); };
+    router.theming = [this] {
+        returnOptionPage = optionPage;
+        settingsPages->setCurrentIndex(int(SettingsPage::Theming));
     };
-    zenModeOption = addMode("settingsZenMode", strings::get("settings.zen_mode"),
-                            strings::get("settings.zen_mode_subtitle"), ui::ControlIcon::Lotus);
-    darkOption = addMode("settingsDarkMode", strings::get("settings.dark_mode"),
-                         strings::get("settings.dark_mode_subtitle"), ui::ControlIcon::Moon);
-    bionicOption =
-            addMode("settingsBionicReading", strings::get("reader.bold_reading"),
-                    strings::get("settings.bold_mode_subtitle"), ui::ControlIcon::BoldSquare);
-    modes->switched = [this] {
-        zenModeOption = modes->shown(zenModeOption);
-        darkOption = modes->shown(darkOption);
-        bionicOption = modes->shown(bionicOption);
-        if (modesSwitched)
-            modesSwitched();
+    router.nitpicks = [this] {
+        returnOptionPage = optionPage;
+        settingsPages->setCurrentIndex(int(SettingsPage::Nitpicks));
     };
-    section(displayPage, generalOptions, "settingsDisplayInterfaceHeading",
-            strings::get("settings.section_user_interface"));
-    textSizeButton = listAction(displayPage, generalOptions, "settingsTextSize",
-                                strings::get("settings.text_size_title"), [] { });
-    textSizeButton->setIconVisible(true);
-    ui::buttonIcon(textSizeButton, ui::ControlIcon::Typography);
-    section(displayPage, generalOptions, "settingsDisplayLayoutHeading",
-            strings::get("reader.page_layout"));
-    columnsButton = listAction(displayPage, generalOptions, "settingsColumnsSettings",
-                               strings::get("settings.landscape_column_layout"), [] { });
-    columnsButton->setIconVisible(true);
-    ui::buttonIcon(columnsButton, ui::ControlIcon::TwoColumns);
-    section(displayPage, generalOptions, "settingsDisplayScreenHeading",
-            strings::get("settings.section_screen"));
-    if (inputs.screenRefreshSupported) {
-        refreshButton = listAction(displayPage, generalOptions, "settingsScreenRefresh",
-                                   strings::get("reader.refresh_the_screen"), [] { });
-        refreshButton->setIconVisible(true);
-        ui::buttonIcon(refreshButton, ui::ControlIcon::Refresh);
-    }
-    generalOptions->addWidget(animationOption);
-    generalOptions->addStretch(1);
-}
-
-void SettingsPanel::buildControls(QWidget *controlsPage)
-{
-    controlsPage->setObjectName("settingsControlsOptions");
-    auto *controlsRows = new QVBoxLayout(controlsPage);
-    controlsRows->setContentsMargins(0, 0, 0, 0);
-    controlsRows->setSpacing(0);
-    section(controlsPage, controlsRows, "settingsControlsNavigationHeading",
-            strings::get("settings.section_navigation"));
-    pageNavigationButton = listAction(controlsPage, nullptr, "settingsPageNavigation",
-                                      strings::get("settings.page_navigation"), [] { });
-    controlsRows->addWidget(pageNavigationButton);
-    buttonControlsButton = listAction(controlsPage, nullptr, "settingsButtonControls",
-                                      strings::get("buttons.hardware_title"), [] { });
-    controlsRows->addWidget(buttonControlsButton);
-    tapZonesButton = listAction(controlsPage, nullptr, "settingsTapZones",
-                                strings::get("settings.tap_zones"), [] { });
-    controlsRows->addWidget(tapZonesButton);
-    longPressButton = listAction(controlsPage, controlsRows, "settingsLongPress",
-                                 strings::get("settings.long_press_duration"), [] { });
-    section(controlsPage, controlsRows, "settingsControlsMenuHeading",
-            strings::get("settings.section_reading_menu"));
-    menuViewButton = listAction(controlsPage, nullptr, "settingsDefaultMenuView",
-                                strings::get("settings.default_menu_view"), [] { });
-    controlsRows->addWidget(menuViewButton);
-    section(controlsPage, controlsRows, "settingsControlsLinksHeading",
-            strings::get("settings.section_links"));
-    tappableLinksButton = listAction(controlsPage, nullptr, "settingsTappableLinks",
-                                     strings::get("settings.tappable_links"), [] { });
-    controlsRows->addWidget(tappableLinksButton);
-    section(controlsPage, controlsRows, "settingsControlsAnnotationsHeading",
-            strings::get("settings.section_annotations"));
-    annotationInteractionButton =
-            listAction(controlsPage, nullptr, "settingsAnnotationInteraction",
-                       strings::get("settings.annotation_interaction"), [] { });
-    controlsRows->addWidget(annotationInteractionButton);
-    section(controlsPage, controlsRows, "settingsControlsChapterListHeading",
-            strings::get("settings.section_chapter_list"));
-    chapterGroupsButton = listAction(controlsPage, nullptr, "settingsChapterGroups",
-                                     strings::get("settings.chapter_groups"), [] { });
-    controlsRows->addWidget(chapterGroupsButton);
-    section(controlsPage, controlsRows, "settingsControlsNavigationBarHeading",
-            strings::get("settings.section_navigation_bar"));
-    navigationBarButton = listAction(controlsPage, nullptr, "settingsNavigationBarButtons",
-                                     strings::get("settings.navigation_bar_buttons"), [] { });
-    controlsRows->addWidget(navigationBarButton);
-    minimalAnnotationOption =
-            settingsOption(controlsPage, "settingsMinimalAnnotationMode",
-                           strings::get("settings.minimal_annotation_mode"),
-                           strings::get("settings.minimal_annotation_mode_description"));
-    minimalAnnotationOption->hide();
-    const bool screenWarmth = inputs.screenBrightness && inputs.warmthSupported;
-    section(controlsPage, controlsRows, "settingsControlsLightHeading",
-            strings::get(screenWarmth                      ? "reader.brightness_and_warmth"
-                                 : inputs.screenBrightness ? "light_panel.brightness"
-                                                           : "settings.section_frontlight"));
-    const bool lightSupported = inputs.lightSupported;
-    edgeLightOption =
-            settingsOption(controlsPage, "settingsEdgeLight",
-                           strings::get(screenWarmth ? "reader.edge_brightness_and_warmth"
-                                                : inputs.screenBrightness ? "reader.edge_brightness"
-                                                                          : "reader.edge_light"),
-                           !lightSupported ? strings::get("settings.unsupported_description")
-                                   : inputs.warmthSupported
-                                   ? strings::get("settings.edge_light_description")
-                                   : strings::get("settings.edge_brightness_description"));
-    edgeLightOption->setEnabled(lightSupported);
-    controlsRows->addWidget(edgeLightOption);
-    lightGestureFeedbackOption = settingsOption(
-            controlsPage, "settingsLightGestureFeedback",
-            strings::get(screenWarmth ? "settings.brightness_and_warmth_gesture_feedback"
-                                 : inputs.screenBrightness ? "settings.brightness_gesture_feedback"
-                                                           : "settings.light_gesture_feedback"),
-            strings::get("settings.light_gesture_feedback_description"));
-    lightGestureFeedbackOption->setEnabled(lightSupported);
-    controlsRows->addWidget(lightGestureFeedbackOption);
-    for (const auto &[button, icon] :
-         { std::pair{ pageNavigationButton, ui::ControlIcon::SpreadHorizontal },
-           std::pair{ buttonControlsButton, ui::ControlIcon::HardwareButtons },
-           std::pair{ tapZonesButton, ui::ControlIcon::HandTap },
-           std::pair{ longPressButton, ui::ControlIcon::ClockCountdown },
-           std::pair{ menuViewButton, ui::ControlIcon::Layout },
-           std::pair{ tappableLinksButton, ui::ControlIcon::Link },
-           std::pair{ annotationInteractionButton, ui::ControlIcon::Annotate },
-           std::pair{ chapterGroupsButton, ui::ControlIcon::ChapterTree },
-           std::pair{ navigationBarButton, ui::ControlIcon::SearchAfter } }) {
-        button->setIconVisible(true);
-        ui::buttonIcon(button, icon);
-    }
-    edgeLightOption->setLeadingIcon(ui::ControlIcon::Light);
-    lightGestureFeedbackOption->setLeadingIcon(ui::ControlIcon::Gauge);
-    controlsRows->addStretch(1);
-}
-
-void SettingsPanel::buildDefaults(QWidget *defaultsPage)
-{
-    defaultsPage->setObjectName("settingsDefaultsOptions");
-    auto *defaultsRows = new QVBoxLayout(defaultsPage);
-    defaultsRows->setContentsMargins(0, 0, 0, 0);
-    defaultsRows->setSpacing(0);
-    section(defaultsPage, defaultsRows, "settingsDefaultsNewBooksHeading",
-            strings::get("settings.section_new_books"));
-    textForNewBooksButton = listAction(defaultsPage, defaultsRows, "settingsTextForNewBooks",
-                                       strings::get("settings.text_for_new_books"), [] { });
-    section(defaultsPage, defaultsRows, "settingsDefaultsGlobalFontHeading",
-            strings::get("settings.section_default_global_font"));
-    defaultFontButton = listAction(defaultsPage, nullptr, "settingsDefaultFont",
-                                   strings::get("reader.default_font"), [] { });
-    defaultsRows->addWidget(defaultFontButton);
-    // Fallback fonts are global font defaults too, so they sit with the
-    // default font rather than with the typography settings.
-    section(defaultsPage, defaultsRows, "settingsDefaultsFontsFamiliesHeading",
-            strings::get("settings.font_families"));
-    serifFontButton = listAction(defaultsPage, defaultsRows, "settingsSerifFont",
-                                 strings::get("settings.serif_font"), [] { });
-    sansFontButton = listAction(defaultsPage, defaultsRows, "settingsSansFont",
-                                strings::get("settings.sans_font"), [] { });
-    monoFontButton = listAction(defaultsPage, defaultsRows, "settingsMonoFont",
-                                strings::get("settings.mono_font"), [] { });
-    section(defaultsPage, defaultsRows, "settingsDefaultsRestoreHeading",
-            strings::get("reader.restore_defaults"));
-    // Only this book's text, as a new book would start now.
-    auto *bookRow = kobalt::ui::horizontalRow();
-    defaultsRows->addLayout(bookRow);
-    bookRow->addStretch(1);
-    resetBook = listAction(defaultsPage, bookRow, "settingsRestoreBookDefaults",
-                           strings::get("reader.restore_book_defaults"), [this] {
-                               settingsPages->setCurrentIndex(int(SettingsPage::Defaults));
-                               auto *dialog = restoreBookConfirmation();
-                               showConfirmation(dialog);
-                               dialog->setFocus();
-                           });
-    resetBook->setCaption(strings::get("settings.asks_first"));
-    bookRow->addStretch(1);
-    auto *resetRow = kobalt::ui::horizontalRow();
-    defaultsRows->addLayout(resetRow);
-    resetRow->addStretch(1);
-    resetDefaults = listAction(defaultsPage, resetRow, "settingsRestoreDefaults",
-                               strings::get("reader.restore_appearance_defaults"), [this] {
-                                   settingsPages->setCurrentIndex(int(SettingsPage::Defaults));
-                                   auto *dialog = restoreConfirmation();
-                                   showConfirmation(dialog);
-                                   dialog->setFocus();
-                               });
-    resetDefaults->setCaption(strings::get("settings.asks_first"));
-    resetRow->addStretch(1);
-    // Text presets are not appearance defaults: a restore of either leaves
-    // the other alone.
-    auto *presetsRow = kobalt::ui::horizontalRow();
-    defaultsRows->addLayout(presetsRow);
-    presetsRow->addStretch(1);
-    resetPresets = listAction(defaultsPage, presetsRow, "settingsRestorePresets",
-                              strings::get("text_presets.restore"), [this] {
-                                  settingsPages->setCurrentIndex(int(SettingsPage::Defaults));
-                                  auto *dialog = restorePresetsConfirmation();
-                                  showConfirmation(dialog);
-                                  dialog->setFocus();
-                              });
-    resetPresets->setCaption(strings::get("settings.asks_first"));
-    presetsRow->addStretch(1);
-    defaultsRows->addStretch(1);
-    for (auto *row : { bookRow, resetRow, presetsRow }) {
-        row->setStretch(0, 0);
-        row->setStretch(1, 1);
-        row->setStretch(2, 0);
-    }
-}
-
-void SettingsPanel::buildStyling(QWidget *stylingPage)
-{
-    stylingPage->setObjectName("settingsStylingOptions");
-    auto *stylingRows = new QVBoxLayout(stylingPage);
-    stylingRows->setContentsMargins(0, 0, 0, 0);
-    stylingRows->setSpacing(0);
-    // Group line styling, paragraph layout and page spacing separately.
-    section(stylingPage, stylingRows, "settingsStylingAdvancedTextHeading",
-            strings::get("settings.section_words_letters"));
-    wordSpacingButton = listAction(
-            stylingPage, stylingRows, "settingsWordSpacing", strings::get("settings.word_spacing"),
-            [] { }, true);
-    trackingButton = listAction(
-            stylingPage, stylingRows, "settingsJustificationTracking",
-            strings::get("settings.justification_tracking"), [] { }, true);
-    hangingPunctuationButton = listAction(
-            stylingPage, stylingRows, "settingsHangingPunctuation",
-            strings::get("settings.hanging_punctuation"), [] { }, true);
-    hangingPunctuationButton->setDescription(strings::get("settings.hanging_punctuation_summary"));
-    section(stylingPage, stylingRows, "settingsStylingParagraphSpacingHeading",
-            strings::get("settings.section_paragraphs"));
-    paragraphSpacingButton = listAction(
-            stylingPage, stylingRows, "settingsParagraphSpacing",
-            strings::get("settings.paragraph_spacing"), [] { }, true);
-    paragraphSpacingButton->setDescription(strings::get("settings.paragraph_spacing_summary"));
-    widowsOrphansButton = listAction(
-            stylingPage, stylingRows, "settingsWidowsOrphans",
-            strings::get("settings.widows_orphans"), [] { }, true);
-    section(stylingPage, stylingRows, "settingsStylingVerticalSpacingHeading",
-            strings::get("settings.section_page_breaks"));
-    verticalSpacingButton = listAction(
-            stylingPage, stylingRows, "settingsVerticalSpacing",
-            strings::get("settings.vertical_spacing_mode"), [] { }, true);
-    verticalSpacingButton->setDescription(strings::get("settings.vertical_spacing_description"));
-    section(stylingPage, stylingRows, "settingsStylingNormalizationHeading",
-            strings::get("reader.book_beautifier"));
-    beautifierButton = listAction(
-            stylingPage, stylingRows, "settingsBeautifierSettings",
-            strings::get("reader.book_beautifier"),
-            [this] {
-                returnOptionPage = optionPage;
-                settingsPages->setCurrentIndex(int(SettingsPage::Normalization));
-            },
-            true);
-    beautifierButton->setDescription(strings::get("settings.beautifier_summary"));
-    section(stylingPage, stylingRows, "settingsStylingAdvancedContentHeading",
-            strings::get("settings.section_book_content"));
-    hideNonlinearOption =
-            settingsOption(stylingPage, "settingsHideNonlinearFragments",
-                           strings::get("reader.hide_nonlinear_fragments"),
-                           strings::get("settings.hide_nonlinear_fragments_description"));
-    stylingRows->addWidget(hideNonlinearOption);
-    inpageFootnotesOption = settingsOption(stylingPage, "settingsInpageFootnotes",
-                                           strings::get("settings.inpage_footnotes"),
-                                           strings::get("settings.inpage_footnotes_description"));
-    stylingRows->addWidget(inpageFootnotesOption);
-    for (const auto &[button, icon] :
-         { std::pair{ beautifierButton, ui::ControlIcon::MagicWand },
-           std::pair{ wordSpacingButton, ui::ControlIcon::SpreadHorizontal },
-           std::pair{ paragraphSpacingButton, ui::ControlIcon::Paragraph },
-           std::pair{ trackingButton, ui::ControlIcon::AlignJustify },
-           std::pair{ hangingPunctuationButton, ui::ControlIcon::HangingPunctuation },
-           std::pair{ widowsOrphansButton, ui::ControlIcon::WidowsOrphans },
-           std::pair{ verticalSpacingButton, ui::ControlIcon::SpreadVertical } }) {
-        button->setIconVisible(true);
-        ui::buttonIcon(button, icon);
-    }
-    hideNonlinearOption->setLeadingIcon(ui::ControlIcon::Hidden);
-    inpageFootnotesOption->setLeadingIcon(ui::ControlIcon::Link);
-    wordSpacingButton->setDescription(strings::get("settings.word_spacing_summary"));
-    trackingButton->setDescription(strings::get("settings.justification_tracking_summary"));
-    widowsOrphansButton->setDescription(strings::get("settings.widows_orphans_summary"));
-    stylingRows->addStretch(1);
-}
-
-void SettingsPanel::buildSystem(QWidget *systemPage)
-{
-    systemPage->setObjectName("settingsSystemOptions");
-    auto *systemRows = new QVBoxLayout(systemPage);
-    systemRows->setContentsMargins(0, 0, 0, 0);
-    systemRows->setSpacing(0);
-    if (inputs.showNativeReaderOptions)
-        section(systemPage, systemRows, "settingsSystemIntegrationHeading",
-                strings::get("settings.section_system_integration"));
-    automaticOpeningOption = settingsOption(
-            systemPage, "settingsAutomaticBookOpening",
-            strings::get(inputs.brand == ReaderBrand::PocketBook
-                                 ? "pocketbook.default_reader"
-                                 : "settings.automatic_book_opening"),
-            inputs.standaloneModeActive ? strings::get("settings.automatic_book_opening_standalone")
-                    : inputs.brand == ReaderBrand::PocketBook
-                    ? strings::get("pocketbook.default_reader_description")
-                    : inputs.automaticBookOpeningSupported
-                    ? strings::get("settings.automatic_book_opening_description")
-                    : strings::get("settings.unsupported_description"));
-    automaticOpeningOption->setEnabled(inputs.automaticBookOpeningSupported
-                                       && !inputs.standaloneModeActive);
-    automaticOpeningOption->setVisible(inputs.showNativeReaderOptions);
-    automaticOpeningOption->setLeadingIcon(ui::ControlIcon::Dictionary);
-    systemRows->addWidget(automaticOpeningOption);
-    if (inputs.automaticBookOpeningSupported) {
-        // Turning automatic opening off sends every later book to Kobo's
-        // reader, so ask first.
-        connect(automaticOpeningOption, &QCheckBox::clicked, this, [this](bool checked) {
-            if (checked) {
-                if (automaticOpeningChosen)
-                    automaticOpeningChosen(true);
-                return;
-            }
-            // An unanswered confirmation must never turn the choice off.
-            automaticOpeningOption->setChecked(true);
-            auto *dialog = automaticOpeningConfirmation();
-            showConfirmation(dialog);
-            dialog->secondaryButton()->setFocus();
-        });
-    }
-    section(systemPage, systemRows, "settingsSystemVisibilityHeading",
-            strings::get("settings.section_feature_visibility"));
-    disabledFeaturesButton = listAction(systemPage, systemRows, "settingsDisabledFeatures",
-                                        strings::get("settings.hidden_features"),
-                                        [this] { showDisabledFeatures(); });
-    section(systemPage, systemRows, "settingsSystemInterfaceHeading",
-            strings::get("settings.section_user_interface"));
-    themingButton = listAction(systemPage, systemRows, "settingsTheming",
-                               strings::get("settings.theming"), [this] {
-                                   returnOptionPage = optionPage;
-                                   settingsPages->setCurrentIndex(int(SettingsPage::Theming));
-                               });
-    themingButton->setDescription(strings::get("settings.theming_description"),
-                                  ui::CaptionButton::DescriptionStyle::Compact);
-    auto *nitpicks = listAction(systemPage, systemRows, "settingsNitpicks",
-                                strings::get("settings.section_nitpicks"), [this] {
-                                    returnOptionPage = optionPage;
-                                    settingsPages->setCurrentIndex(int(SettingsPage::Nitpicks));
-                                });
-    nitpicks->setDescription(strings::get("settings.nitpicks_description"),
-                             ui::CaptionButton::DescriptionStyle::Compact);
-    nitpicks->setIconVisible(true);
-    ui::buttonIcon(nitpicks, ui::ControlIcon::Advanced);
-    section(systemPage, systemRows, "settingsSystemSleepHeading",
-            strings::get("settings.section_sleep"));
-    sleepScreenButton = listAction(systemPage, nullptr, "settingsSleepScreen",
-                                   strings::get("settings.sleep_screen"), [] { });
-    sleepScreenButton->setEnabled(inputs.sleepScreenSupported);
-    if (!inputs.sleepScreenSupported)
-        sleepScreenButton->setCaption(strings::get("settings.unsupported_caption"));
-    sleepScreenButton->setVisible(inputs.brand != ReaderBrand::PocketBook);
-    systemRows->addWidget(sleepScreenButton);
-    sessionTimeoutButton = listAction(systemPage, nullptr, "settingsSessionTimeout",
-                                      strings::get("settings.session_timeout"), [] { });
-    systemRows->addWidget(sessionTimeoutButton);
-    if (inputs.wifiPowerSaverSupported) {
-        wifiPowerSaverOption = settingsOption(
-                systemPage, "settingsWifiPowerSaver", strings::get("settings.wifi_power_saver"),
-                strings::get("settings.wifi_power_saver_description"));
-        wifiPowerSaverOption->setLeadingIcon(ui::ControlIcon::WifiHigh);
-        systemRows->addWidget(wifiPowerSaverOption);
-    }
-    hideBookOnSleepOption =
-            settingsOption(systemPage, "settingsHideBookOnSleepScreen",
-                           strings::get("settings.hide_book_on_sleep_screen"),
-                           strings::get("settings.hide_book_on_sleep_screen_description"));
-    hideBookOnSleepOption->setEnabled(inputs.sleepScreenSupported);
-    hideBookOnSleepOption->setLeadingIcon(ui::ControlIcon::EyeClosed);
-    hideBookOnSleepOption->setVisible(inputs.brand != ReaderBrand::PocketBook);
-    systemRows->addWidget(hideBookOnSleepOption);
-    section(systemPage, systemRows, "settingsSystemDictionaryHeading",
-            strings::get("settings.section_dictionary_ui"));
-    webSearchProviderButton = listAction(
-            systemPage, systemRows, "settingsWebSearchProvider",
-            strings::get("settings.web_search_provider"), [] { }, true);
-    webSearchProviderButton->setDescription(
-            strings::get("settings.web_search_provider_description"));
-    saveWordsOption =
-            settingsOption(systemPage, "settingsSaveWords", strings::get("settings.save_words"),
-                           strings::get("settings.save_words_description"));
-    saveWordsOption->setLeadingIcon(ui::ControlIcon::Bookmark);
-    systemRows->addWidget(saveWordsOption);
-    // Power savings will also hold the Wi-Fi and Bluetooth power savers.
-    if (inputs.readerStandbySupported) {
-        section(systemPage, systemRows, "settingsSystemPowerHeading",
-                strings::get("settings.section_power_savings"));
-        disableStandbyOption =
-                settingsOption(systemPage, "settingsDisableReaderStandby",
-                               strings::get("settings.disable_reader_standby"),
-                               strings::get("settings.disable_reader_standby_description"));
-        disableStandbyOption->setLeadingIcon(ui::ControlIcon::Coffee);
-        systemRows->addWidget(disableStandbyOption);
-        connect(disableStandbyOption, &QCheckBox::clicked, this, [this](bool checked) {
-            if (!checked)
-                return;
-            // An unanswered confirmation must never enable the preference.
-            disableStandbyOption->setChecked(false);
-            auto *dialog = standbyConfirmation();
-            showConfirmation(dialog);
-            dialog->secondaryButton()->setFocus();
-        });
-    }
-    // Only Nickel hosts can run Kobalt on its own, so other platforms omit the row.
-    if (inputs.standaloneModeSupported) {
-        section(systemPage, systemRows, "settingsSystemExperimentalHeading",
-                strings::get("settings.section_experimental"));
-        standaloneModeOption = settingsOption(systemPage, "settingsStandaloneMode",
-                                              strings::get("settings.standalone_mode"),
-                                              strings::get("settings.standalone_mode_description"));
-        standaloneModeOption->setLeadingIcon(ui::ControlIcon::Grid);
-        systemRows->addWidget(standaloneModeOption);
-        connect(standaloneModeOption, &QCheckBox::clicked, this, [this](bool checked) {
-            // The saved choice changes only after the confirmation, and then
-            // the device restarts. Keep the shown state until then.
-            standaloneModeOption->setChecked(!checked);
-            auto *dialog = standaloneModeConfirmation(checked);
-            showConfirmation(dialog);
-            dialog->secondaryButton()->setFocus();
-        });
-    }
-    section(systemPage, systemRows, "settingsSystemDeveloperHeading",
-            strings::get("settings.section_developer"));
-    renderingButton = listAction(systemPage, systemRows, "settingsRendering",
-                                 strings::get("settings.rendering"), [] { });
-    debugModeOption =
-            settingsOption(systemPage, "settingsDebugMode", strings::get("settings.debug_mode"),
-                           strings::get("settings.debug_mode_description"));
-    debugModeOption->setLeadingIcon(ui::ControlIcon::Debug);
-    systemRows->addWidget(debugModeOption);
-    connect(debugModeOption, &QCheckBox::toggled, this, [this](bool on) { showDebug(on); });
-    for (const auto &[button, icon] :
-         { std::pair{ disabledFeaturesButton, ui::ControlIcon::Hidden },
-           std::pair{ sleepScreenButton, ui::ControlIcon::MoonStars },
-           std::pair{ sessionTimeoutButton, ui::ControlIcon::ClockCountdown },
-           std::pair{ themingButton, ui::ControlIcon::Palette },
-           std::pair{ webSearchProviderButton, ui::ControlIcon::Globe },
-           std::pair{ renderingButton, ui::ControlIcon::Cpu } }) {
-        button->setIconVisible(true);
-        ui::buttonIcon(button, icon);
-    }
-    systemRows->addStretch(1);
-}
-
-ui::DescribedOption *SettingsPanel::addPreferenceCheck(QWidget *page, QBoxLayout *rows,
-                                                       PreferenceCheck id,
-                                                       const QString &descriptionOverride)
-{
-    const auto &spec = preferenceCheckSpec(id);
-    auto *option = settingsOption(page, spec.objectName, strings::get(spec.labelKey),
-                                  descriptionOverride.isEmpty() ? strings::get(spec.descriptionKey)
-                                                                : descriptionOverride);
-    option->setLeadingIcon(spec.icon);
-    rows->addWidget(option);
-    preferenceChecks[static_cast<std::size_t>(id)] = option;
-    return option;
-}
-
-void SettingsPanel::buildNitpicks(QWidget *page)
-{
-    page->setObjectName("settingsNitpicksOptions");
-    auto *rows = new QVBoxLayout(page);
-    rows->setContentsMargins(0, 0, 0, 0);
-    rows->setSpacing(0);
-    section(page, rows, "settingsNitpicksControlsHeading", strings::get("settings.controls"));
-    menuGestureButton = listAction(page, rows, "settingsMenuGesture",
-                                   strings::get("settings.menu_gesture"), [] { });
-    menuGestureButton->setIconVisible(true);
-    ui::buttonIcon(menuGestureButton, ui::ControlIcon::Swipe);
-    if (inputs.lightSupported) {
-        swipeLimitsButton = listAction(page, rows, "settingsSwipeLimits",
-                                       strings::get("settings.swipe_limits"), [] { });
-        swipeLimitsButton->setIconVisible(true);
-        ui::buttonIcon(swipeLimitsButton, ui::ControlIcon::Light);
-    }
-    auto *disableWarmthSwipes = addPreferenceCheck(
-            page, rows, PreferenceCheck::DisableWarmthSwipes,
-            inputs.warmthSupported ? QString() : strings::get("settings.unsupported_description"));
-    disableWarmthSwipes->setEnabled(inputs.warmthSupported);
-    addPreferenceCheck(page, rows, PreferenceCheck::ImmediatelySaveHighlight);
-    if (inputs.strongPageTurnRefreshSupported) {
-        refreshStrengthButton =
-                listAction(page, rows, "settingsPageTurnRefreshStrength",
-                           strings::get("settings.page_turn_refresh_strength"), [] { });
-        refreshStrengthButton->setIconVisible(true);
-        ui::buttonIcon(refreshStrengthButton, ui::ControlIcon::Refresh);
-    }
-    section(page, rows, "settingsNitpicksProgressHeading",
-            strings::get("settings.nitpicks_progress"));
-    addPreferenceCheck(page, rows, PreferenceCheck::IgnoreInactiveReadingTime);
-    timeRemainingFormatButton = listAction(page, nullptr, "settingsTimeRemainingFormat",
-                                           strings::get("settings.time_remaining_format"), [] { });
-    rows->addWidget(timeRemainingFormatButton);
-    percentageFormatButton = listAction(page, nullptr, "settingsPercentageFormat",
-                                        strings::get("settings.percentage_format"), [] { });
-    rows->addWidget(percentageFormatButton);
-    section(page, rows, "settingsNitpicksPageNumbersHeading",
-            strings::get("settings.nitpicks_page_numbers"));
-    secondaryNumbersButton = listAction(page, nullptr, "settingsSecondaryNumbers",
-                                        strings::get("settings.secondary_numbers"), [] { });
-    rows->addWidget(secondaryNumbersButton);
-    publisherPageOption = settingsOption(
-            page, "settingsPublisherPageNumbers", strings::get("settings.publisher_page_numbers"),
-            strings::get("settings.publisher_page_numbers_description"));
-    auto publisherPageStyle = publisherPageOption->presentation();
-    publisherPageStyle.wrapLabel = true;
-    publisherPageOption->setPresentation(publisherPageStyle);
-    publisherPageOption->setLeadingIcon(ui::ControlIcon::Books);
-    rows->addWidget(publisherPageOption);
-    section(page, rows, "settingsNitpicksStartupHeading",
-            strings::get("settings.nitpicks_startup"));
-    openingCoverOption =
-            settingsOption(page, "settingsHideOpeningCover", strings::get("settings.opening_cover"),
-                           strings::get("settings.opening_cover_description"));
-    openingCoverOption->setLeadingIcon(ui::ControlIcon::Image);
-    rows->addWidget(openingCoverOption);
-    section(page, rows, "settingsNitpicksTypographyHeading",
-            strings::get("settings.nitpicks_typography"));
-    sideloadedFontsFirstOption = settingsOption(
-            page, "settingsSideloadedFontsFirst", strings::get("settings.sideloaded_fonts_first"),
-            strings::get("settings.sideloaded_fonts_first_description"));
-    sideloadedFontsFirstOption->setLeadingIcon(ui::ControlIcon::Typography);
-    rows->addWidget(sideloadedFontsFirstOption);
-    for (const auto &[button, icon] :
-         { std::pair{ timeRemainingFormatButton, ui::ControlIcon::Clock },
-           std::pair{ percentageFormatButton, ui::ControlIcon::Percent },
-           std::pair{ secondaryNumbersButton, ui::ControlIcon::ChapterTree } }) {
-        button->setIconVisible(true);
-        ui::buttonIcon(button, icon);
-    }
-    rows->addStretch(1);
-}
-
-void SettingsPanel::buildTheming()
-{
-    auto *themeRows = new QVBoxLayout(themingPage);
-    themeRows->setContentsMargins(0, 0, 0, 0);
-    themeRows->setSpacing(0);
-    const auto action = [this, themeRows](const char *name, const char *label) {
-        return listAction(
-                themingPage, themeRows, name, strings::get(label), [] { }, false,
-                chrome::themingRowHeight);
+    router.confirmStandby = [this] {
+        auto *dialog = standbyConfirmation();
+        showConfirmation(dialog);
+        dialog->secondaryButton()->setFocus();
     };
-    section(themingPage, themeRows, "settingsThemingDetailsHeading",
-            strings::get("settings.theme_details"));
-    iconThemeButton = action("settingsIconTheme", "settings.icon_theme");
-    iconColorButton = action("settingsIconColor", "settings.icon_colors");
-    iconColorButton->setEnabled(inputs.colorDisplay);
-    if (inputs.colorSchemes)
-        paletteButton = action("settingsColorTheme", "settings.palette");
-    section(themingPage, themeRows, "settingsThemingPrimaryTypographyHeading",
-            strings::get("settings.primary_typography"));
-    uiFontButton = action("settingsUiFont", "settings.ui_font");
-    uiMonoFontButton = action("settingsUiMonoFont", "settings.ui_mono_font");
-    uiWeightButton = action("settingsUiWeight", "settings.ui_font_weight");
-    section(themingPage, themeRows, "settingsThemingSecondaryTypographyHeading",
-            strings::get("settings.secondary_typography"));
-    headerFooterFontButton = action("settingsHeaderFooterFont", "settings.header_footer_font");
-    headerFooterWeightButton = action("settingsHeaderFooterWeight", "settings.ui_font_weight");
-    section(themingPage, themeRows, "settingsThemingDictionaryHeading",
-            strings::get("settings.section_dictionary_and_footnotes"));
-    dictionaryFontButton = action("settingsDictionaryFont", "settings.dictionary_font");
-    dictionaryFontSizeButton =
-            action("settingsDictionaryFontSize", "settings.dictionary_font_size");
-    dictionaryAlignmentButton =
-            action("settingsDictionaryAlignment", "settings.dictionary_alignment");
-    section(themingPage, themeRows, "settingsThemingNitpicksHeading",
-            strings::get("settings.section_nitpicks"));
-    themingTextSizeButton = action("settingsThemingTextSize", "settings.text_size_title");
-    softerDividersOption = settingsOption(themingPage, "settingsSofterDividers",
-                                          strings::get("settings.softer_dividers"),
-                                          strings::get("settings.softer_dividers_description"));
-    auto nitpickStyle = softerDividersOption->presentation();
-    nitpickStyle.minimumRowHeight = chrome::themingRowHeight;
-    softerDividersOption->setPresentation(nitpickStyle);
-    softerDividersOption->setLeadingIcon(ui::ControlIcon::Rows);
-    themeRows->addWidget(softerDividersOption);
-    hideTabLabelsOption = settingsOption(themingPage, "settingsHideTabLabels",
-                                         strings::get("settings.hide_tab_labels"),
-                                         strings::get("settings.hide_tab_labels_description"));
-    auto presentation = hideTabLabelsOption->presentation();
-    presentation.minimumRowHeight = chrome::themingRowHeight;
-    hideTabLabelsOption->setPresentation(presentation);
-    hideTabLabelsOption->setLeadingIcon(ui::ControlIcon::TextTSlash);
-    themeRows->addWidget(hideTabLabelsOption);
-    themeRows->addStretch(1);
+    router.automaticOpening = [this](bool on) {
+        if (on) {
+            if (automaticOpeningChosen)
+                automaticOpeningChosen(true);
+            return;
+        }
+        auto *dialog = automaticOpeningConfirmation();
+        showConfirmation(dialog);
+        dialog->secondaryButton()->setFocus();
+    };
+    router.confirmStandalone = [this](bool on) {
+        auto *dialog = standaloneModeConfirmation(on);
+        showConfirmation(dialog);
+        dialog->secondaryButton()->setFocus();
+    };
+    router.showDebug = [this](bool on) { showDebug(on); };
+    systemPage.build(page, inputs, router);
 }
 
 void SettingsPanel::buildAbout()
 {
     auto *aboutLayout = static_cast<QGridLayout *>(aboutPage->layout());
-    openAcknowledgments = aboutPage->acknowledgmentsButton;
     if (inputs.debugProgressAvailable) {
         auto *debugRow = kobalt::ui::horizontalRow();
         aboutLayout->addLayout(debugRow, 0, 0, Qt::AlignRight | Qt::AlignBottom);
@@ -1427,83 +730,11 @@ void SettingsPanel::buildAbout()
     }
 }
 
-void SettingsPanel::buildDebug(QWidget *debugPage)
-{
-    debugPage->setObjectName("settingsDebugOptions");
-    auto *debugRows = new QVBoxLayout(debugPage);
-    debugRows->setContentsMargins(0, 0, 0, 0);
-    debugRows->setSpacing(0);
-    section(debugPage, debugRows, "settingsDebugCacheHeading",
-            strings::get("debug.section_caches"));
-    evictBookCacheButton = listAction(
-            debugPage, debugRows, "settingsDebugEvictCache", strings::get("debug.evict_cache"),
-            [] { }, true);
-    evictBookCacheButton->setDescription(strings::get("debug.evict_cache_description"));
-    clearCachesButton = listAction(
-            debugPage, debugRows, "settingsDebugClearCaches", strings::get("debug.clear_caches"),
-            [] { }, true);
-    clearCachesButton->setDescription(strings::get("debug.clear_caches_description"));
-    section(debugPage, debugRows, "settingsDebugDiagnosticsHeading",
-            strings::get("debug.section_diagnostics"));
-    detailedDiagnosticsOption =
-            settingsOption(debugPage, "settingsDebugDetailedDiagnostics",
-                           strings::get("debug.detailed_diagnostics"),
-                           strings::get("debug.detailed_diagnostics_description"));
-    debugRows->addWidget(detailedDiagnosticsOption);
-    clearDiagnosticLogButton = listAction(debugPage, debugRows, "settingsDebugClearLog",
-                                          strings::get("debug.clear_log"), [] { });
-    section(debugPage, debugRows, "settingsDebugDeviceHeading",
-            strings::get("debug.section_device"));
-    debugVersionButton = listAction(debugPage, debugRows, "settingsDebugVersion",
-                                    strings::get("debug.version"), [] { });
-    debugQtButton =
-            listAction(debugPage, debugRows, "settingsDebugQt", strings::get("debug.qt"), [] { });
-    debugFirmwareButton = listAction(debugPage, debugRows, "settingsDebugFirmware",
-                                     strings::get("debug.firmware"), [] { });
-    debugCoresButton = listAction(debugPage, debugRows, "settingsDebugCores",
-                                  strings::get("debug.cores"), [] { });
-    debugStorageButton = listAction(debugPage, debugRows, "settingsDebugStorage",
-                                    strings::get("debug.storage"), [] { });
-    // The facts open nothing: a tap reads them again.
-    for (auto *fact : { debugVersionButton, debugQtButton, debugFirmwareButton, debugCoresButton,
-                        debugStorageButton })
-        fact->setChevron(false);
-    // As Restore defaults: the action asks before it closes the book.
-    evictBookCacheButton->setCaption(strings::get("settings.asks_first"));
-    clearCachesButton->setCaption(strings::get("settings.asks_first"));
-    if (inputs.radioSimulation) {
-        section(debugPage, debugRows, "settingsDebugRadiosHeading",
-                strings::get("debug.section_radios"));
-        radioHostButton = listAction(debugPage, debugRows, "settingsDebugRadioHost",
-                                     strings::get("debug.radio_host"), [] { });
-        slowRadiosOption = settingsOption(debugPage, "settingsDebugSlowRadios",
-                                          strings::get("debug.slow_radios"),
-                                          strings::get("debug.slow_radios_description"));
-        debugRows->addWidget(slowRadiosOption);
-    }
-    debugRows->addStretch(1);
-}
-
 void SettingsPanel::setConnectionsShown(bool shown)
 {
     connectionsShown = shown;
     // Visible with the close cell, but not beside the back cell.
     connectionsButton->setVisible(shown && !closeButton->isHidden() && backButton->isHidden());
-}
-
-QString radioHostLabel(SimulatedRadios host)
-{
-    switch (host) {
-    case SimulatedRadios::Kobo4:
-        return strings::get("debug.radio_kobo4");
-    case SimulatedRadios::Kobo4WithoutBluetooth:
-        return strings::get("debug.radio_kobo4_no_bluetooth");
-    case SimulatedRadios::Kobo6:
-        return strings::get("debug.radio_kobo6");
-    case SimulatedRadios::None:
-        break;
-    }
-    return strings::get("debug.radio_none");
 }
 
 void SettingsPanel::showRadioHosts(SimulatedRadios current,
@@ -1513,220 +744,15 @@ void SettingsPanel::showRadioHosts(SimulatedRadios current,
         return;
     auto *choices = openChoiceSheet("settingsDebugRadioHosts", strings::get("debug.radio_host"),
                                     strings::get("debug.radio_host_description"));
-    const QVector<QPair<SimulatedRadios, const char *>> hosts{
-        { SimulatedRadios::None, "debug.radio_none_description" },
-        { SimulatedRadios::Kobo4, "debug.radio_kobo4_description" },
-        { SimulatedRadios::Kobo4WithoutBluetooth, "debug.radio_kobo4_no_bluetooth_description" },
-        { SimulatedRadios::Kobo6, "debug.radio_kobo6_description" },
-    };
-    if (choices->options().isEmpty())
-        for (const auto &host : hosts)
-            choices->add(QString("settingsDebugRadioHost%1").arg(int(host.first)),
-                         radioHostLabel(host.first), strings::get(host.second));
+    DebugPage::populateRadioHosts(choices);
     presentChoices(int(current),
                    [chosen = std::move(chosen)](int index) { chosen(SimulatedRadios(index)); });
 }
 
-void SettingsPanel::buildZen()
-{
-    // Zen mode marks its settings page as the reading menu marks its status
-    // line: the section heading caption, inverted to paper on an ink block.
-    zenMarkBox = new QWidget(closeButton->parentWidget());
-    auto *zenMarkRows = new QHBoxLayout(zenMarkBox);
-    zenMarkRows->setContentsMargins(0, 0, chrome::inset, 0);
-    auto *zenMark = ui::makeZenMark(zenMarkBox, "settingsZenMark");
-    zenMarkRows->addWidget(zenMark, 0, Qt::AlignVCenter);
-    zenMarkBox->hide();
-    headingLayout->insertWidget(headingLayout->indexOf(closeButton), zenMarkBox);
-    // The way out of Zen mode sits on the bottom edge, where the tabs are.
-    auto *leaveBar = new ui::Panel(optionsColumn, Qt::TopEdge);
-    zenLeaveBar = leaveBar;
-    leaveBar->setObjectName("settingsZenLeaveBar");
-    leaveBar->setEdgeWidth(chrome::heavyRule);
-    auto *leaveRows = new QVBoxLayout(leaveBar);
-    leaveLayout = leaveRows;
-    leaveRows->setContentsMargins(chrome::inset, chrome::heavyRule + ui::px(24), chrome::inset,
-                                  ui::px(24));
-    leaveRows->setSpacing(ui::px(12));
-    auto *leave = new HoldButton(strings::get("settings.zen_leave"),
-                                 strings::get("settings.zen_leave_holding"), leaveBar);
-    leave->setObjectName("settingsZenLeave");
-    leave->setCell(false);
-    leaveRows->addWidget(leave);
-    zenLeave = leave;
-    auto *leaveNote = new ui::InterfaceLabel(strings::get("settings.zen_leave_note"), leaveBar);
-    leaveNote->setObjectName("settingsZenLeaveNote");
-    leaveNote->setAlignment(Qt::AlignCenter);
-    leaveNote->setWordWrap(true);
-    ui::setTreeLook(leaveNote, ui::looks::font(chrome::descriptionText).slanted().transparent());
-    leaveRows->addWidget(leaveNote);
-    leave->stepChanged = [leaveNote](int step) {
-        leaveNote->setText(
-                strings::get(step > 0 ? "settings.zen_leave_release" : "settings.zen_leave_note"));
-    };
-    leave->held = [this] {
-        if (zenModeOption)
-            zenModeOption->setChecked(false);
-        if (zenLeft)
-            zenLeft();
-        setZenLayout(false);
-        if (refitRequested)
-            refitRequested();
-    };
-    optionsColumn->layout()->addWidget(leaveBar);
-    leaveBar->hide();
-    if (widgetCreated) {
-        widgetCreated(zenMarkBox);
-        widgetCreated(zenLeaveBar);
-    }
-    zenPage->setObjectName("settingsZenSettings");
-    auto *zenRows = new QVBoxLayout(zenPage);
-    zenRows->setContentsMargins(0, 0, 0, 0);
-    zenRows->setSpacing(0);
-    section(zenPage, zenRows, "settingsZenDisplayHeading", strings::get("settings.display"));
-    zenDarkOption = darkModeOption(zenPage, "settingsZenDarkMode");
-    zenRows->addWidget(zenDarkOption);
-    zenLightButton = listAction(zenPage, zenRows, "settingsZenLight",
-                                strings::get("settings.zen_light"), [this] {
-                                    if (zenLightRequested)
-                                        zenLightRequested();
-                                });
-    zenSyncSection =
-            section(zenPage, zenRows, "settingsZenSyncHeading", strings::get("kosync.title"));
-    zenSyncButton = listAction(
-            zenPage, zenRows, "settingsZenSyncNow", strings::get("kosync.sync_now"),
-            [this] {
-                if (zenSyncRequested)
-                    zenSyncRequested();
-            },
-            true);
-    zenAutomaticButton = listAction(zenPage, zenRows, "settingsZenAutomaticSync",
-                                    strings::get("kosync.automatic"), [this] {
-                                        if (zenScheduleRequested)
-                                            zenScheduleRequested();
-                                    });
-    section(zenPage, zenRows, "settingsZenAboutHeading", strings::get("settings.about"));
-    zenAboutButton = listAction(
-            zenPage, zenRows, "settingsZenAbout", strings::get("settings.zen_about"),
-            [this] {
-                returnOptionPage = optionPage;
-                settingsPages->setCurrentIndex(int(SettingsPage::About));
-                if (refitRequested)
-                    refitRequested();
-            },
-            true);
-    // The version reads as a description, not as a chosen value.
-    zenAboutButton->setDescription(AboutPage::versionText());
-    zenRows->addStretch(1);
-}
-
-namespace {
-QString iconStyleName(const QString &id)
-{
-    return strings::get(("settings.icon_" + id).toUtf8().constData());
-}
-
-class ThemeSample final : public QWidget
-{
-public:
-    using Kind = SettingsPanel::ThemeChoice;
-
-    ThemeSample(QWidget *parent, const InterfaceStyle &initial, Kind kind)
-        : QWidget(parent), kind(kind)
-    {
-        setAttribute(Qt::WA_NoSystemBackground);
-        setAppearance(initial);
-    }
-
-    void setAppearance(const InterfaceStyle &next)
-    {
-        setFixedSize(2 * chrome::tabIcon + chrome::tabGap, chrome::tabIcon);
-        if (style.mainFace == next.mainFace && style.icons == next.icons
-            && style.iconColor == next.iconColor && style.palette == next.palette)
-            return;
-        style = next;
-        update();
-    }
-
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        const auto &colors = ui::themeColors(ui::darkTheme(this), style.palette);
-        if (kind == Kind::IconColor) {
-            // Sample the palette from warm to cool.
-            const ui::ControlIcon tabs[] = { ui::ControlIcon::Layout, ui::ControlIcon::Compass,
-                                             ui::ControlIcon::Graph };
-            const int count = style.iconColor == ui::IconColor::Variety ? 3 : 1;
-            const int gap = height() / 8;
-            const int diameter = qMin(height() * 3 / 5, (width() - 2 * gap) / 3);
-            int x = width() - count * diameter - (count - 1) * gap;
-            painter.setRenderHint(QPainter::Antialiasing);
-            painter.setPen(Qt::NoPen);
-            for (int i = 0; i < count; ++i) {
-                painter.setBrush(ui::tabIconSwatch(tabs[i], ui::labelInk(this), style.iconColor));
-                painter.drawEllipse(x, (height() - diameter) / 2, diameter, diameter);
-                x += diameter + gap;
-            }
-            return;
-        }
-        if (kind == Kind::Palette) {
-            const auto accent = style.palette == "grayscale"
-                    ? colors.ink
-                    : ui::tabIconSwatch(ui::ControlIcon::Calendar, colors.ink, style.iconColor);
-            int x = 0;
-            for (const auto &ink : { colors.pressedPaper, colors.divider, accent }) {
-                painter.fillRect(x, height() / 5, width() / 3, height() * 3 / 5, ink);
-                x += width() / 3;
-            }
-            return;
-        }
-        int x = 0;
-        const int side = height();
-        const auto ink = ui::labelInk(this);
-        for (auto icon : { ui::ControlIcon::Compass, ui::ControlIcon::Bookmark }) {
-            ui::paintStyledIcon(painter, style.icons, icon, QRect(x, 0, side, side), ink,
-                                style.iconColor);
-            x += side + chrome::tabGap;
-        }
-    }
-
-private:
-    InterfaceStyle style;
-    Kind kind;
-};
-
-QString paletteName(const QString &id)
-{
-    return strings::get(("settings.palette_" + id).toUtf8().constData());
-}
-} // namespace
-
 void SettingsPanel::selectTheme(const QString &theme, const InterfaceStyle &style)
 {
     selectedTheme = theme;
-    if (!iconThemeButton)
-        return;
-    auto preview = style;
-    preview.iconColor = displayIconColor(preview.iconColor, inputs.colorDisplay, inputs.brand,
-                                         inputs.colorSchemes ? preview.palette : QString());
-    const auto setSample = [&preview](ui::CaptionButton *button, ThemeChoice kind) {
-        if (auto *sample = static_cast<ThemeSample *>(button->sample()))
-            sample->setAppearance(preview);
-        else
-            button->setSample(new ThemeSample(button, preview, kind));
-    };
-    if (paletteButton) {
-        paletteButton->setCaption(paletteName(style.palette).toUpper());
-        setSample(paletteButton, ThemeChoice::Palette);
-    }
-    iconThemeButton->setCaption(iconStyleName(ui::iconStyleId(style.icons)).toUpper());
-    setSample(iconThemeButton, ThemeChoice::Icons);
-    iconColorButton->setCaption(
-            iconStyleName(
-                    ui::iconColorId(inputs.colorDisplay ? style.iconColor : preview.iconColor))
-                    .toUpper());
-    setSample(iconColorButton, ThemeChoice::IconColor);
-    themingPage->update();
+    themingPage.setTheme(style, { inputs.colorDisplay, inputs.colorSchemes, inputs.brand });
 }
 
 void SettingsPanel::showThemeChoices(ThemeChoice kind, const InterfaceStyle &style,
@@ -1734,8 +760,6 @@ void SettingsPanel::showThemeChoices(ThemeChoice kind, const InterfaceStyle &sty
 {
     if (sheet)
         return;
-    const bool icons = kind == ThemeChoice::Icons, palette = kind == ThemeChoice::Palette;
-    const bool colors = kind == ThemeChoice::IconColor;
     QString name, current, title;
     QStringList ids;
     switch (kind) {
@@ -1759,30 +783,8 @@ void SettingsPanel::showThemeChoices(ThemeChoice kind, const InterfaceStyle &sty
         break;
     }
     auto *choices = openChoiceSheet(name, title);
-    const bool buildRows = choices->options().isEmpty();
-    for (int index = 0; index < ids.size(); ++index) {
-        const auto &id = ids[index];
-        auto *option = buildRows
-                ? choices->add(name + "_" + id, palette ? paletteName(id) : iconStyleName(id))
-                : choices->options()[index];
-        auto preview = style;
-        if (icons)
-            preview.icons = ui::iconStyleFromId(id);
-        if (colors)
-            preview.iconColor = ui::iconColorFromId(id);
-        if (palette) {
-            preview.palette = id;
-            preview.iconColor = ui::IconColor::Default;
-        }
-        preview.iconColor = displayIconColor(preview.iconColor, inputs.colorDisplay, inputs.brand,
-                                             inputs.colorSchemes ? preview.palette : QString());
-        if (buildRows) {
-            auto *sample = new ThemeSample(option, preview, kind);
-            option->setPreview(sample, sample->size());
-        } else {
-            static_cast<ThemeSample *>(option->previewWidget())->setAppearance(preview);
-        }
-    }
+    ThemingPage::populateThemes(choices, name, ids, kind, style,
+                                { inputs.colorDisplay, inputs.colorSchemes, inputs.brand });
     presentChoices(ids.indexOf(current), [ids, chosen](int index) { chosen(ids[index]); });
 }
 
@@ -1792,18 +794,14 @@ void SettingsPanel::styleTabs(bool list)
     // beside the label, as Settings rows do, and show no selection.
     const int height = list ? int(chrome::listActionHeight) : int(chrome::railRowHeight);
     for (auto *button : settingsTabButtons) {
-        const auto label = button->property("reader_tab_label").toString();
-        button->setText(list ? label : label.toUpper());
+        button->setText(list ? button->label : button->label.toUpper());
         button->setFixedHeight(height);
-        if (auto *tab = dynamic_cast<ui::Button *>(button);
-            tab && button->property("reader_tab_icon").isValid()) {
-            ui::buttonIcon(button, ui::ControlIcon(button->property("reader_tab_icon").toInt()));
-            button->setIconSize(QSize(chrome::tabIcon, chrome::tabIcon));
-            const bool beside = list || shortRail;
-            tab->setIconLabelGap(beside ? int(chrome::inset) : int(chrome::tabGap));
-            tab->setIconAboveLabel(!beside);
-            tab->setContentAlignment(beside ? Qt::AlignLeft : Qt::AlignHCenter);
-        }
+        button->setIconConfiguration({ button->glyph });
+        button->setIconSize(QSize(chrome::tabIcon, chrome::tabIcon));
+        const bool beside = list || shortRail;
+        button->setIconLabelGap(beside ? int(chrome::inset) : int(chrome::tabGap));
+        button->setIconAboveLabel(!beside);
+        button->setContentAlignment(beside ? Qt::AlignLeft : Qt::AlignHCenter);
         // A list shows no selection; the rail marks the open section.
         button->setCheckable(!list);
         auto *chevron = button->findChild<QWidget *>("settingsSectionChevron");
@@ -1863,7 +861,7 @@ int SettingsPanel::fitContent(QSize availableSize)
     // About, opened from it, has a back cell, as an opened section has.
     const bool zenPageShown = zen && settingsPages->currentIndex() == int(SettingsPage::Zen);
     const bool sectionShown = zen ? !zenPageShown : listMode && sectionOpen;
-    const bool theming = settingsPages->currentWidget() == themingPage;
+    const bool theming = settingsPages->currentIndex() == int(SettingsPage::Theming);
     const bool nitpicks = settingsPages->currentIndex() == int(SettingsPage::Nitpicks);
     const bool normalization = settingsPages->currentIndex() == int(SettingsPage::Normalization);
     const bool subpage = theming || nitpicks || normalization;
@@ -1878,17 +876,14 @@ int SettingsPanel::fitContent(QSize availableSize)
                                    : nitpicks      ? strings::get("settings.section_nitpicks")
                                    : normalization ? strings::get("reader.book_beautifier")
                                    : sectionShown
-                                   ? settingsTabButtons[settingsPages->currentIndex()]
-                                             ->property("reader_tab_label")
-                                             .toString()
+                                   ? settingsTabButtons[settingsPages->currentIndex()]->label
                                    : strings::get("settings.title"));
     if (!showList)
         ensurePage(SettingsPage(settingsPages->currentIndex()));
     normalizationPage.setPresetVisible(normalization);
-    if (zenMarkBox)
-        zenMarkBox->setVisible(zen);
+    zenPage.setMarkVisible(zen);
     if (showList) {
-        fitZenLeave(false, false);
+        zenPage.fitLeave(false, false, widgetCreated);
         tabRail->setFixedWidth(availableSize.width());
         optionsPager->hide();
         return availableSize.height();
@@ -1896,8 +891,8 @@ int SettingsPanel::fitContent(QSize availableSize)
     if (rail)
         fitRail(availableSize.height() - headingHeight);
     const int fullWidth = qMax(1, availableSize.width() - (rail ? tabRail->width() : 0));
-    const int leaveHeight =
-            fitZenLeave(zenPageShown, availableSize.width() > availableSize.height());
+    const int leaveHeight = zenPage.fitLeave(
+            zenPageShown, availableSize.width() > availableSize.height(), widgetCreated);
     auto *content = settingsPages->currentWidget();
     content->ensurePolished();
     auto *rows = content->layout();
@@ -1912,8 +907,8 @@ int SettingsPanel::fitContent(QSize availableSize)
     settingsPages->ensurePolished();
     const auto frame = settingsPages->contentsMargins();
     const int contentWidth = qMax(1, fullWidth - frame.left() - frame.right());
-    if (modes && settingsPages->currentIndex() == int(SettingsPage::Display))
-        modes->fitWidth(contentWidth);
+    if (settingsPages->currentIndex() == int(SettingsPage::Display))
+        displayPage.fitWidth(contentWidth);
     const int presetHeight =
             normalization ? normalizationPage.fitPreset(frame.left(), contentWidth) : 0;
     optionsClip->move(0, presetHeight);
@@ -1945,11 +940,8 @@ int SettingsPanel::fitContent(QSize availableSize)
             }
             const int top = sectionStart >= 0 ? sectionStart : geometry.top();
             const int bottom = geometry.bottom() + 1;
-            // Keep section headings with their first option. The two Header
-            // and Footer controls share their title with other typography rows.
-            const int groupBottom = theming && row == headerFooterFontButton
-                    ? headerFooterWeightButton->geometry().bottom() + content->y() + 1
-                    : bottom;
+            // Keep section headings with their first option.
+            const int groupBottom = theming ? themingPage.groupBottom(row, bottom) : bottom;
             const int requiredBottom = groupBottom - top <= pageHeight ? groupBottom : bottom;
             if (requiredBottom - start > pageHeight && top > start && occupied) {
                 optionPages.append({ start, top });
@@ -1976,33 +968,6 @@ int SettingsPanel::fitContent(QSize availableSize)
     pagedRows = pageRows();
     showOptionsPage(optionPage);
     return panelHeight + headingHeight + leaveHeight + presetHeight;
-}
-
-int SettingsPanel::fitZenLeave(bool shown, bool leaveInHeading)
-{
-    // A landscape screen is short, so the hold button moves into the
-    // heading as a cell, and the bar with its note goes.
-    if (!zenLeave)
-        return 0;
-    auto *leave = static_cast<HoldButton *>(zenLeave);
-    if (leaveInHeading != (leave->parentWidget() != zenLeaveBar)) {
-        if (leaveInHeading) {
-            // The hold cell goes before the close cell.
-            headingLayout->insertWidget(headingLayout->indexOf(closeButton), leave);
-            leave->setFixedWidth(leave->cellWidth());
-        } else {
-            leaveLayout->insertWidget(0, leave);
-            leave->setMinimumWidth(0);
-            leave->setMaximumWidth(QWIDGETSIZE_MAX);
-        }
-        leave->setCell(leaveInHeading);
-        // Reparenting makes Qt resolve the button palette against the new row.
-        if (widgetCreated)
-            widgetCreated(leave);
-    }
-    leave->setVisible(shown);
-    zenLeaveBar->setVisible(shown && !leaveInHeading);
-    return shown && !leaveInHeading ? zenLeaveBar->sizeHint().height() : 0;
 }
 
 QVector<QRect> SettingsPanel::pageRows() const
@@ -2053,29 +1018,15 @@ void SettingsPanel::setZenLayout(bool value)
 
 void SettingsPanel::setZenLightAvailable(bool available)
 {
-    if (!zenLightButton)
-        return;
-    const bool changed = zenLightButton->isVisibleTo(zenPage) != available;
-    zenLightButton->setVisible(available);
-    if (changed && zen && isVisible() && refitRequested)
+    if (zenPage.setLightAvailable(available) && zen && isVisible() && refitRequested)
         refitRequested();
 }
 
 void SettingsPanel::setZenSync(bool ready, bool enabled, const QString &last,
                                const QString &automatic)
 {
-    if (!zenSyncSection)
-        return;
     const bool show = features::enabled(featurePreferences, features::Kosync) && ready;
-    const bool changed = zenSyncSection->isVisibleTo(zenPage) != show;
-    for (QWidget *row : { zenSyncSection, static_cast<QWidget *>(zenSyncButton),
-                          static_cast<QWidget *>(zenAutomaticButton) })
-        row->setVisible(show);
-    zenSyncButton->setDescription(last);
-    zenSyncButton->setEnabled(enabled);
-    zenAutomaticButton->setCaption(automatic);
-    zenAutomaticButton->setEnabled(enabled);
-    if (changed && zen && isVisible() && refitRequested)
+    if (zenPage.setSync(show, enabled, last, automatic) && zen && isVisible() && refitRequested)
         refitRequested();
 }
 
@@ -2127,6 +1078,11 @@ void SettingsPanel::showOptionsPage(int page)
 
 SettingsPanel::~SettingsPanel()
 {
+    detachSystemPage();
+    detachThemingPage();
+    detachControlsPage();
+    detachStylingPage();
+    detachDebug();
     delete restoreDialog;
     delete restorePresetsDialog;
     delete restoreBookDialog;
@@ -2202,7 +1158,6 @@ public:
                     ? choices->options()[index]
                     : choices->add(QString("settingsFontChoice%1").arg(index), label);
             option->setText(label);
-            option->setProperty("reader_font_family", family);
             const bool tooLarge =
                     interfaceFonts && !family.isEmpty() && !fitsInterfaceFont(fonts[index]);
             option->setEnabled(!tooLarge);
@@ -2219,6 +1174,15 @@ public:
             chosen(family);
         };
         fit(selected);
+    }
+
+    QString familyFor(const QWidget *option) const
+    {
+        const auto &rows = choices->options();
+        for (int i = 0; i < fonts.size() && i < rows.size(); ++i)
+            if (rows[i] == option)
+                return fonts[i].family;
+        return {};
     }
 
     void release()
@@ -2301,6 +1265,14 @@ private:
 };
 } // namespace
 
+QString fontChoiceFamily(const QWidget *option)
+{
+    for (auto *parent = option->parentWidget(); parent; parent = parent->parentWidget())
+        if (auto *sheet = dynamic_cast<const SettingsFontSheet *>(parent))
+            return sheet->familyFor(option);
+    return {};
+}
+
 void SettingsPanel::showFontChoices(const QString &title, const QVector<ReadingFont> &fonts,
                                     const QString &current, const QString &emptyLabel,
                                     bool interfaceFonts,
@@ -2334,11 +1306,6 @@ void SettingsPanel::releaseFontChoice()
     static_cast<SettingsFontSheet *>(fontSheet.data())->release();
 }
 
-QString SettingsPanel::dictionaryAlignmentLabel(const QString &alignment)
-{
-    return strings::get(("settings.dictionary_alignment_" + alignment).toUtf8().constData());
-}
-
 void SettingsPanel::showDictionaryAlignments(const QString &current,
                                              std::function<void(const QString &)> chosen)
 {
@@ -2349,7 +1316,7 @@ void SettingsPanel::showDictionaryAlignments(const QString &current,
     auto *choices = openChoiceSheet(name, strings::get("settings.dictionary_alignment"));
     if (choices->options().isEmpty())
         for (const auto &alignment : alignments)
-            choices->add(name + "_" + alignment, dictionaryAlignmentLabel(alignment));
+            choices->add(name + "_" + alignment, ThemingPage::dictionaryAlignmentLabel(alignment));
     presentChoices(alignments.indexOf(current),
                    [alignments, chosen](int index) { chosen(alignments[index]); });
 }
@@ -2367,24 +1334,6 @@ void SettingsPanel::showWebSearchProviders(const QString &current,
                          strings::get(provider.description));
     presentChoices(qMax(0, websearch::providerIndex(current)),
                    [chosen](int index) { chosen(QLatin1String(websearch::providers[index].id)); });
-}
-
-QString SettingsPanel::dictionaryFontSizeLabel(int percent, bool compact)
-{
-    switch (percent) {
-    case 80:
-        return strings::get(compact ? "settings.dictionary_font_small_short"
-                                    : "settings.dictionary_font_small");
-    case 120:
-        return strings::get(compact ? "settings.dictionary_font_large_short"
-                                    : "settings.dictionary_font_large");
-    case 140:
-        return strings::get(compact ? "settings.dictionary_font_extra_large_short"
-                                    : "settings.dictionary_font_extra_large");
-    default:
-        return strings::get(compact ? "settings.dictionary_font_standard_short"
-                                    : "settings.dictionary_font_standard");
-    }
 }
 
 ui::RadioList *SettingsPanel::openChoiceSheet(const QString &name, const QString &title,
@@ -2437,8 +1386,8 @@ void SettingsPanel::showDictionaryFontSizes(int current, const QString &family, 
         choices->setMinimumRowHeight(metrics::list::oneLine);
         for (int percent : appearance::dictionaryFontSizes) {
             auto *option = choices->add(QString("settingsDictionaryFontSize%1").arg(percent),
-                                        dictionaryFontSizeLabel(percent, compact));
-            option->setAccessibleName(dictionaryFontSizeLabel(percent));
+                                        ThemingPage::dictionaryFontSizeLabel(percent, compact));
+            option->setAccessibleName(ThemingPage::dictionaryFontSizeLabel(percent));
             const auto font = ReadingCard::bodyFont(family, percent);
             const int lineHeight = ReadingCard::bodyLineHeight(percent, customFont);
             const auto sample = strings::get("settings.dictionary_font_sample");
@@ -2474,50 +1423,6 @@ void SettingsPanel::showDictionaryFontSizes(int current, const QString &family, 
                    [chosen](int index) { chosen(appearance::dictionaryFontSizes[index]); });
 }
 
-namespace {
-QString textWeightLabel(int steps)
-{
-    return steps ? strings::get("settings.header_footer_weight_heavier").arg(steps)
-                 : strings::get("settings.header_footer_weight_lighter");
-}
-
-QString textWeightSample(bool headerFooter)
-{
-    return headerFooter ? strings::get("settings.header_footer_weight_sample")
-                        : strings::get("settings.ui_font_weight_sample");
-}
-} // namespace
-
-void SettingsPanel::setTextWeights(int uiWeight, int headerFooterWeight)
-{
-    const auto setWeight = [](ui::CaptionButton *button, int steps, bool headerFooter) {
-        const auto text = textWeightSample(headerFooter);
-        const auto font = headerFooter ? ui::headerFooterFont(chrome::labelText)
-                                       : ui::interfaceFont(chrome::labelText);
-        button->setCaption(textWeightLabel(steps).toUpper());
-        auto *sample = static_cast<ui::SampleLabel *>(button->sample());
-        if (!sample) {
-            sample = new ui::SampleLabel(button);
-            sample->optical = true;
-            sample->setTextFormat(Qt::PlainText);
-            sample->setAlignment(Qt::AlignCenter);
-            sample->setText(text);
-            sample->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Ignored);
-            button->setSample(sample);
-        }
-        sample->setFont(font);
-        ui::setTreeLook(
-                sample,
-                ui::looks::font(font.pixelSize())
-                        .typeface(headerFooter ? ui::Face::HeaderFooter : ui::Face::Interface)
-                        .transparent());
-        sample->setFixedWidth(ui::interfaceTextWidth(text, font) + ui::px(4));
-        sample->setAppearance({ ui::interfaceBaseWeight() + steps });
-    };
-    setWeight(uiWeightButton, uiWeight, false);
-    setWeight(headerFooterWeightButton, headerFooterWeight, true);
-}
-
 void SettingsPanel::showTextWeights(bool headerFooter, int current, const QFont &sampleFont,
                                     std::function<void(int)> chosen)
 {
@@ -2530,17 +1435,7 @@ void SettingsPanel::showTextWeights(bool headerFooter, int current, const QFont 
     auto *choices =
             openChoiceSheet(name, title, {}, name + QStringLiteral("Title"), { sampleFont, base });
     const QVector<int> weights{ 0, 2, 4, 6, 8 };
-    if (choices->options().isEmpty()) {
-        const auto text = textWeightSample(headerFooter);
-        choices->setMinimumRowHeight(metrics::list::oneLine);
-        for (int steps : weights) {
-            auto *option = choices->add(name + QString::number(steps), textWeightLabel(steps));
-            ui::DescribedOption::ValueStyle sample;
-            sample.sampleFont = sampleFont;
-            sample.sampleWeight = base + steps;
-            option->setValue(text, sample);
-        }
-    }
+    ThemingPage::populateWeights(choices, name, weights, headerFooter, sampleFont, base);
     presentChoices(weights.indexOf(current),
                    [weights, chosen](int index) { chosen(weights[index]); });
 }
@@ -2550,11 +1445,6 @@ QString SettingsPanel::columnSpacingLabel(int percent)
     return percent == defaultColumnSpacingPercent
             ? strings::get("settings.column_spacing_default")
             : QString::number(percent / 100.0, 'f', 1) + QChar(0x00d7);
-}
-
-QString SettingsPanel::paragraphSpacingLabel(int percent)
-{
-    return percent < 0 ? strings::get("reader.publisher_spacing") : strings::percentage(percent);
 }
 
 QString SettingsPanel::timeRemainingFormatLabel(const QString &format)
@@ -2643,13 +1533,6 @@ void SettingsPanel::showPercentageFormats(const QString &current,
                    [chosen, formats](int index) { chosen(formats[index]); });
 }
 
-QString SettingsPanel::renderingModeLabel(const QString &mode)
-{
-    return strings::get(mode == "accurate"       ? "settings.rendering_accurate"
-                                : mode == "fast" ? "settings.rendering_fast"
-                                                 : "settings.rendering_hybrid");
-}
-
 void SettingsPanel::showRenderingModes(const QString &current,
                                        std::function<void(const QString &)> chosen)
 {
@@ -2657,13 +1540,14 @@ void SettingsPanel::showRenderingModes(const QString &current,
         return;
     // Hybrid replaces Fast. Debug mode still offers it.
     QStringList modes{ "hybrid", "accurate" };
-    if (debugModeOption && debugModeOption->isChecked())
+    if (pageIsBuilt(SettingsPage::System) && systemPage.debugMode())
         modes.insert(1, "fast");
     auto *choices = openChoiceSheet("settingsRendering", strings::get("settings.rendering"),
                                     strings::get("settings.rendering_description"), {}, { modes });
     if (choices->options().isEmpty())
         for (const auto &mode : modes)
-            choices->add(QString("settingsRendering_%1").arg(mode), renderingModeLabel(mode),
+            choices->add(QString("settingsRendering_%1").arg(mode),
+                         SystemPage::renderingModeLabel(mode),
                          strings::get(mode == "accurate" ? "settings.rendering_accurate_description"
                                               : mode == "fast"
                                               ? "settings.rendering_fast_description"
@@ -3077,8 +1961,8 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
         const auto showValue = [slider, area](int value) {
             area->findChild<QLabel *>("settingsParagraphSpacingValue")
                     ->setText(strings::get("controls.currently") + ' '
-                              + paragraphSpacingLabel(value));
-            slider->setAccessibleDescription(paragraphSpacingLabel(value));
+                              + StylingPage::paragraphSpacingLabel(value));
+            slider->setAccessibleDescription(StylingPage::paragraphSpacingLabel(value));
         };
         connect(slider, &QSlider::valueChanged, slider, showValue);
         slider->setValue(current);
@@ -3095,8 +1979,8 @@ void SettingsPanel::showStylingChoices(AdvancedText feature, int current,
         const auto showIndent = [indentSlider, area](int value) {
             area->findChild<QLabel *>("settingsParagraphIndentValue")
                     ->setText(strings::get("controls.currently") + ' '
-                              + paragraphSpacingLabel(value));
-            indentSlider->setAccessibleDescription(paragraphSpacingLabel(value));
+                              + StylingPage::paragraphSpacingLabel(value));
+            indentSlider->setAccessibleDescription(StylingPage::paragraphSpacingLabel(value));
         };
         connect(indentSlider, &QSlider::valueChanged, indentSlider, showIndent);
         indentSlider->setValue(secondary);
@@ -3360,58 +2244,46 @@ SettingsPanel::confirmation(QPointer<ui::ChoiceModal> &dialog, const char *name,
     return dialog;
 }
 
-ui::ChoiceModal *SettingsPanel::restoreConfirmation()
+ui::ChoiceModal *SettingsPanel::restoreConfirmation(DefaultsPage::Restore which)
 {
-    return confirmation(
-            restoreDialog, "settingsRestoreConfirmation",
-            { strings::get(
-                      "reader.your_reading_position_stays_the_same_the_defaults_apply_when_you_c"),
-              strings::get("reader.restore_appearance_defaults_prompt"),
-              {},
-              "settingsRestoreTitle" },
-            { strings::get("common.cancel"), "settingsKeepDefaults" },
-            { strings::get("reader.restore_defaults"), "settingsConfirmDefaults" },
-            [this] { dismissRestore(); },
-            [this] {
-                dismissRestore();
-                if (restoreDefaultsConfirmed)
-                    restoreDefaultsConfirmed();
-            },
-            "settingsRestoreDescription");
-}
-
-ui::ChoiceModal *SettingsPanel::restoreBookConfirmation()
-{
-    return confirmation(
-            restoreBookDialog, "settingsRestoreBookConfirmation",
-            { strings::get("reader.restore_book_defaults_detail"),
-              strings::get("reader.restore_book_defaults_prompt"),
-              {} },
-            { strings::get("common.cancel"), "settingsKeepBookDefaults" },
-            { strings::get("reader.restore_defaults"), "settingsConfirmBookDefaults" },
-            [this] { dismissRestore(); },
-            [this] {
-                dismissRestore();
-                if (restoreBookConfirmed)
-                    restoreBookConfirmed();
-            });
-}
-
-ui::ChoiceModal *SettingsPanel::restorePresetsConfirmation()
-{
-    return confirmation(
-            restorePresetsDialog, "settingsRestorePresetsConfirmation",
-            { strings::get("text_presets.restore_detail"),
-              strings::get("text_presets.restore_prompt"),
-              {} },
-            { strings::get("common.cancel"), "settingsKeepPresets" },
-            { strings::get("text_presets.restore_confirm"), "settingsConfirmPresets" },
-            [this] { dismissRestore(); },
-            [this] {
-                dismissRestore();
-                if (restorePresetsConfirmed)
-                    restorePresetsConfirmed();
-            });
+    const auto cancel = [this] { dismissRestore(); };
+    const auto confirm = [this, which] {
+        dismissRestore();
+        if (defaultsPage.confirmRestore(which))
+            settingsPages->setCurrentIndex(int(SettingsPage::Defaults));
+    };
+    switch (which) {
+    case DefaultsPage::Restore::Appearance:
+        return confirmation(
+                restoreDialog, "settingsRestoreConfirmation",
+                { strings::get(
+                          "reader.your_reading_position_stays_the_same_the_defaults_apply_when_you_c"),
+                  strings::get("reader.restore_appearance_defaults_prompt"),
+                  {},
+                  "settingsRestoreTitle" },
+                { strings::get("common.cancel"), "settingsKeepDefaults" },
+                { strings::get("reader.restore_defaults"), "settingsConfirmDefaults" }, cancel,
+                confirm, "settingsRestoreDescription");
+    case DefaultsPage::Restore::Book:
+        return confirmation(
+                restoreBookDialog, "settingsRestoreBookConfirmation",
+                { strings::get("reader.restore_book_defaults_detail"),
+                  strings::get("reader.restore_book_defaults_prompt"),
+                  {} },
+                { strings::get("common.cancel"), "settingsKeepBookDefaults" },
+                { strings::get("reader.restore_defaults"), "settingsConfirmBookDefaults" }, cancel,
+                confirm);
+    case DefaultsPage::Restore::Presets:
+        return confirmation(
+                restorePresetsDialog, "settingsRestorePresetsConfirmation",
+                { strings::get("text_presets.restore_detail"),
+                  strings::get("text_presets.restore_prompt"),
+                  {} },
+                { strings::get("common.cancel"), "settingsKeepPresets" },
+                { strings::get("text_presets.restore_confirm"), "settingsConfirmPresets" }, cancel,
+                confirm);
+    }
+    Q_UNREACHABLE();
 }
 
 ui::ChoiceModal *SettingsPanel::automaticOpeningConfirmation()
@@ -3471,7 +2343,7 @@ ui::ChoiceModal *SettingsPanel::standbyConfirmation()
             { strings::get("settings.disable_reader_standby"), "settingsConfirmDisableStandby" },
             [this] { dismissStandbyConfirmation(); },
             [this] {
-                disableStandbyOption->setChecked(true);
+                systemPage.confirmDisableStandby();
                 dismissStandbyConfirmation();
             });
 }
@@ -3480,15 +2352,15 @@ void SettingsPanel::dismissRestore()
 {
     if (restoreDialog && !restoreDialog->isHidden()) {
         restoreDialog->hide();
-        resetDefaults->setFocus();
+        defaultsPage.focusRestore(DefaultsPage::Restore::Appearance);
     }
     if (restorePresetsDialog && !restorePresetsDialog->isHidden()) {
         restorePresetsDialog->hide();
-        resetPresets->setFocus();
+        defaultsPage.focusRestore(DefaultsPage::Restore::Presets);
     }
     if (restoreBookDialog && !restoreBookDialog->isHidden()) {
         restoreBookDialog->hide();
-        resetBook->setFocus();
+        defaultsPage.focusRestore(DefaultsPage::Restore::Book);
     }
 }
 
@@ -3497,7 +2369,7 @@ void SettingsPanel::dismissAutomaticOpeningConfirmation()
     if (!automaticOpeningDialog || automaticOpeningDialog->isHidden())
         return;
     automaticOpeningDialog->hide();
-    automaticOpeningOption->setFocus();
+    systemPage.focusAutomaticOpening();
 }
 
 void SettingsPanel::dismissStandaloneModeConfirmation()
@@ -3508,8 +2380,8 @@ void SettingsPanel::dismissStandaloneModeConfirmation()
             dialog->hide();
             dismissed = true;
         }
-    if (dismissed && standaloneModeOption)
-        standaloneModeOption->setFocus();
+    if (dismissed)
+        systemPage.focusStandaloneMode();
 }
 
 void SettingsPanel::dismissStandbyConfirmation()
@@ -3517,7 +2389,7 @@ void SettingsPanel::dismissStandbyConfirmation()
     if (!standbyDialog || standbyDialog->isHidden())
         return;
     standbyDialog->hide();
-    disableStandbyOption->setFocus();
+    systemPage.focusStandby();
 }
 
 void SettingsPanel::hideEvent(QHideEvent *event)
@@ -3579,19 +2451,9 @@ void SettingsPanel::updateFeatureOptions()
         if (!features::enabled(featurePreferences, entry.feature))
             hidden.append(strings::get(entry.label));
     const bool navigate = features::enabled(featurePreferences, features::Navigate);
-    if (disabledFeaturesButton) {
-        disabledFeaturesButton->setCaption(hidden.isEmpty()
-                                                   ? strings::get("settings.hidden_features_none")
-                                                   : hidden.join(", "));
-        saveWordsOption->setVisible(features::enabled(featurePreferences, features::Words));
-    }
-    if (navigationBarButton) {
-        const bool annotations = features::enabled(featurePreferences, features::Annotations);
-        findChild<QWidget *>("settingsControlsNavigationBarHeading")->setVisible(navigate);
-        navigationBarButton->setVisible(navigate);
-        annotationInteractionButton->setVisible(annotations);
-        findChild<QWidget *>("settingsControlsAnnotationsHeading")->setVisible(annotations);
-    }
+    systemPage.showFeatures(hidden, features::enabled(featurePreferences, features::Words));
+    controlsPage.showFeatures(navigate,
+                              features::enabled(featurePreferences, features::Annotations));
     auto *syncTab = settingsTabButtons[int(SettingsPage::Kosync)];
     syncTab->setVisible(features::enabled(featurePreferences, features::Kosync));
     if (syncTab->isHidden() && settingsPages->currentIndex() == int(SettingsPage::Kosync))
@@ -3673,12 +2535,6 @@ void SettingsPanel::showDisabledFeatures()
     card->fitToWidth(width);
     sheet->centerCard();
     presentSheet();
-}
-
-void SettingsPanel::showPowerManagement(bool visible)
-{
-    if (wifiPowerSaverOption)
-        wifiPowerSaverOption->setVisible(visible);
 }
 
 void SettingsPanel::fitRail(int availableHeight)

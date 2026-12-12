@@ -15,9 +15,9 @@ void Reader::buildKosync()
     callbacks.menuVisible = [this] { return topControls->isVisible(); };
     callbacks.settingsVisible = [this] { return settingsVisible(); };
     callbacks.choiceBlocked = [this] {
-        return positionPromptOpen() || annotationMode || searchPanel.shown()
-                || dictionaryPanel.shown() || imageViewer.shown() || linksActive() || lookupPending
-                || appearanceEdit.panelOpen();
+        return positionPromptOpen() || annotation->mode() || searchPanel.shown()
+                || dictionaryPanel.shown() || imageViewer.shown() || linksActive()
+                || dictionaryWords.lookupPending() || appearanceEdit.panelOpen();
     };
     callbacks.progressBlocked = [this] { return progressBlocked(); };
     callbacks.publisherPagesEnabled = [this] { return publisherPagesEnabled(); };
@@ -34,9 +34,10 @@ void Reader::buildKosync()
 
 void Reader::showZenSettings()
 {
-    if (!general || !general->zenDarkOption)
+    if (!general || !general->pageIsBuilt(SettingsPage::Zen))
         return;
-    general->setZenLightAvailable(services.hardware.lightAvailable() && !edgeLightOption.checked());
+    general->setZenLightAvailable(services.hardware.lightAvailable()
+                                  && !general->controlsPage.draft().edgeLight);
     progressSync.showZenSync(*general);
 }
 

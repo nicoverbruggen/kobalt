@@ -1,13 +1,15 @@
 #include "reader_ui.h"
+#include "platform/api/keyboard_state.h"
 #include "input_helpers.h"
 #include "support/strings.h"
 #include "ui/controls/keyboard.h"
+#include "ui/controls/widget_traits.h"
 #include "ui/style/fonts.h"
 #include "ui/style/look.h"
 #include "ui/style/scale.h"
 #include "ui/style/theme.h"
+#include "ui/style/widget_theme.h"
 #include <QApplication>
-#include <QDynamicPropertyChangeEvent>
 #include <QLineEdit>
 #include <QLocale>
 #include <QMouseEvent>
@@ -48,7 +50,7 @@ void ReaderUiTests::widgetKeyboardEntry()
     QFETCH(int, ppi);
     ui::setDensity(ppi);
     QWidget host;
-    host.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&host, dark);
     host.resize(ui::px(1072), ui::px(1448));
     ui::applyReaderPalette(&host, ui::readerPalette(host.palette(), dark));
     QLineEdit editor(&host), foreign(&host);
@@ -61,8 +63,8 @@ void ReaderUiTests::widgetKeyboardEntry()
     auto *panel = host.findChild<QWidget *>("widgetKeyboard");
     QVERIFY(panel && panel->isVisible());
     QVERIFY(host.rect().contains(panel->geometry()));
-    QCOMPARE(host.property("reader_keyboard_bounds").toRect(), panel->geometry());
-    QCOMPARE(host.property("reader_keyboard_editor_bounds").toRect(), editor.geometry());
+    QCOMPARE(kobalt::platform::keyboardBounds(&host), panel->geometry());
+    QCOMPARE(kobalt::platform::keyboardEditorBounds(&host), editor.geometry());
     auto *firstKey = panel->findChild<QPushButton *>("widgetKey1_0");
     QVERIFY(firstKey);
     QCOMPARE(firstKey->font().family(), ui::interfaceFont().family());
@@ -109,6 +111,11 @@ void ReaderUiTests::widgetKeyboardEntry()
     auto *submit = panel->findChild<QPushButton *>("widgetKeyboardDone");
     auto *erase = panel->findChild<QPushButton *>("widgetKeyboardDelete");
     auto *symbols = panel->findChild<QPushButton *>("widgetKeyboardSymbols");
+    QVERIFY(ui::WidgetTraits::isPrimaryAction(submit));
+    QVERIFY(!ui::WidgetTraits::isPrimaryAction(erase));
+    QVERIFY(ui::WidgetTraits::invertsOnPress(erase));
+    QVERIFY(ui::WidgetTraits::invertsOnPress(symbols));
+    QVERIFY(ui::WidgetTraits::invertsOnPress(firstKey));
     QVERIFY(submit->width() > shift->width());
     QVERIFY(submit->width() > symbols->width());
     QVERIFY(erase->mapTo(panel, erase->rect().bottomRight()).y() < submit->geometry().top());
@@ -188,25 +195,25 @@ void ReaderUiTests::widgetKeyboardEntry()
     QVERIFY(action("widgetKeyboardDone"));
     QCOMPARE(submitted, 1);
     QVERIFY(panel->isHidden());
-    QVERIFY(host.property("reader_keyboard_bounds").toRect().isEmpty());
-    QVERIFY(host.property("reader_keyboard_editor_bounds").toRect().isEmpty());
+    QVERIFY(kobalt::platform::keyboardBounds(&host).isEmpty());
+    QVERIFY(kobalt::platform::keyboardEditorBounds(&host).isEmpty());
     QTest::mouseClick(&editor, Qt::LeftButton);
     QVERIFY(panel->isVisible());
     QVERIFY(keyboard->show());
     host.resize(800, 600);
     keyboard->place();
     QVERIFY(host.rect().contains(panel->geometry()));
-    QCOMPARE(host.property("reader_keyboard_bounds").toRect(), panel->geometry());
+    QCOMPARE(kobalt::platform::keyboardBounds(&host), panel->geometry());
     host.hide();
-    QVERIFY(host.property("reader_keyboard_bounds").toRect().isEmpty());
-    QVERIFY(host.property("reader_keyboard_editor_bounds").toRect().isEmpty());
+    QVERIFY(kobalt::platform::keyboardBounds(&host).isEmpty());
+    QVERIFY(kobalt::platform::keyboardEditorBounds(&host).isEmpty());
     host.show();
     QPointer<QWidget> guardedPanel(panel);
     keyboard.reset();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     QVERIFY(!guardedPanel);
-    QVERIFY(host.property("reader_keyboard_bounds").toRect().isEmpty());
-    QVERIFY(host.property("reader_keyboard_editor_bounds").toRect().isEmpty());
+    QVERIFY(kobalt::platform::keyboardBounds(&host).isEmpty());
+    QVERIFY(kobalt::platform::keyboardEditorBounds(&host).isEmpty());
 }
 
 // Checks accent popups: delayed releases, uppercase variants, drag selection, Escape, cancellation, hiding and placement.
@@ -221,7 +228,7 @@ void ReaderUiTests::widgetKeyboardAccents()
     QFETCH(int, ppi);
     ui::setDensity(ppi);
     QWidget host;
-    host.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&host, dark);
     host.resize(ui::px(1072), ui::px(1448));
     ui::applyReaderPalette(&host, ui::readerPalette(host.palette(), dark));
     QLineEdit editor(&host);
@@ -362,7 +369,7 @@ void ReaderUiTests::widgetKeyboardCase()
     QFETCH(int, ppi);
     ui::setDensity(ppi);
     QWidget host;
-    host.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&host, dark);
     host.resize(ui::px(1072), ui::px(1448));
     ui::applyReaderPalette(&host, ui::readerPalette(host.palette(), dark));
     QLineEdit editor(&host);
@@ -482,9 +489,98 @@ void ReaderUiTests::widgetKeyboardCase()
     QCOMPARE(shift->accessibleName(), strings::get("keyboard.caps_lock"));
 }
 
+namespace {
+void checkKeyboardReplacement()
+{
+    using namespace kobalt::platform;
+    QWidget host;
+    QWidget first(&host), next(&host);
+    QLineEdit field(&host);
+    host.show();
+    const QRect a(0, 200, 400, 100), b(0, 150, 400, 150);
+    const QRect editor(40, 40, 200, 50);
+
+    struct Observer : QObject
+    {
+        QVector<RefreshHint> order;
+        std::function<void()> replace;
+
+        bool eventFilter(QObject *, QEvent *event) override
+        {
+            for (const auto hint :
+                 { RefreshHint::KeyboardOwner, RefreshHint::KeyboardEditorBounds,
+                   RefreshHint::NativeKeyboardEditor, RefreshHint::KeyboardBounds }) {
+                if (!RefreshHintChange::is(event, hint))
+                    continue;
+                order.append(hint);
+                if (hint == RefreshHint::KeyboardEditorBounds && replace)
+                    std::exchange(replace, {})();
+            }
+            return false;
+        }
+    } observer;
+
+    host.installEventFilter(&observer);
+    field.installEventFilter(&observer);
+    publishWidgetKeyboard(&host, &first, editor, a);
+    const QVector<RefreshHint> widgetOrder{ RefreshHint::KeyboardEditorBounds,
+                                            RefreshHint::KeyboardOwner,
+                                            RefreshHint::KeyboardBounds };
+    QVERIFY(observer.order == widgetOrder);
+    observer.order.clear();
+    publishWidgetKeyboard(&host, &first, editor, a);
+    QVERIFY(observer.order.isEmpty());
+    clearWidgetKeyboard(&host, &first);
+    QVERIFY(observer.order == widgetOrder);
+    publishWidgetKeyboard(&host, &first, editor, a);
+
+    observer.replace = [&] { publishWidgetKeyboard(&host, &next, editor, b); };
+    clearWidgetKeyboard(&host, &first);
+    QVERIFY(ownsKeyboardBounds(&host, &next));
+    QCOMPARE(keyboardBounds(&host), b);
+    QCOMPARE(keyboardEditorBounds(&host), editor);
+    observer.order.clear();
+    publishNativeKeyboard(&host, &first, &field, a);
+    const QVector<RefreshHint> nativeOrder{ RefreshHint::KeyboardOwner,
+                                            RefreshHint::KeyboardEditorBounds,
+                                            RefreshHint::NativeKeyboardEditor,
+                                            RefreshHint::KeyboardBounds };
+    QVERIFY(observer.order == nativeOrder);
+    QVERIFY(nativeKeyboardEditor(&field));
+    publishNativeKeyboard(&host, &next, &field, b);
+    clearNativeKeyboard(&host, &first, &field);
+    QVERIFY(ownsKeyboardBounds(&host, &next));
+    QVERIFY(nativeKeyboardEditor(&field));
+    QCOMPARE(keyboardBounds(&host), b);
+    observer.order.clear();
+    clearNativeKeyboard(&host, &next, &field);
+    const QVector<RefreshHint> nativeClear{ RefreshHint::NativeKeyboardEditor,
+                                            RefreshHint::KeyboardOwner,
+                                            RefreshHint::KeyboardBounds };
+    QVERIFY(observer.order == nativeClear);
+    QVERIFY(!nativeKeyboardEditor(&field));
+    QVERIFY(keyboardBounds(&host).isEmpty());
+
+    observer.replace = [&] { publishNativeKeyboard(&host, &next, &field, b); };
+    publishWidgetKeyboard(&host, &first, editor, a);
+    QVERIFY(ownsKeyboardBounds(&host, &next));
+    QCOMPARE(keyboardBounds(&host), b);
+    QVERIFY(keyboardEditorBounds(&host).isEmpty());
+    clearNativeKeyboard(&host, &next, &field);
+
+    auto *transient = new QWidget(&host);
+    transient->show();
+    observer.replace = [&] { delete transient; };
+    publishWidgetKeyboard(&host, transient, editor, a);
+    QVERIFY(keyboardBounds(&host).isEmpty());
+    QVERIFY(keyboardEditorBounds(&host).isEmpty());
+}
+} // namespace
+
 // Checks that the keyboard survives a deleted editor or parent, and destruction from its submit callback or a bounds callback in `show()` or `place()`.
 void ReaderUiTests::widgetKeyboardLifetime()
 {
+    checkKeyboardReplacement();
     QWidget host;
     auto *editor = new QLineEdit(&host);
     ui::styleRoot(&host);
@@ -509,8 +605,8 @@ void ReaderUiTests::widgetKeyboardLifetime()
     nested->show();
     QVERIFY(keyboard->show());
     delete nested;
-    QVERIFY(host.property("reader_keyboard_bounds").toRect().isEmpty());
-    QVERIFY(host.property("reader_keyboard_editor_bounds").toRect().isEmpty());
+    QVERIFY(kobalt::platform::keyboardBounds(&host).isEmpty());
+    QVERIFY(kobalt::platform::keyboardEditorBounds(&host).isEmpty());
     keyboard.reset();
     QLineEdit submitEditor(&host);
     ui::styleRoot(&host);
@@ -537,10 +633,9 @@ void ReaderUiTests::widgetKeyboardLifetime()
 
         bool eventFilter(QObject *object, QEvent *event) override
         {
-            if (event->type() == QEvent::DynamicPropertyChange
-                && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
-                        == "reader_keyboard_bounds"
-                && !object->property("reader_keyboard_bounds").toRect().isEmpty()) {
+            if (kobalt::platform::RefreshHintChange::is(
+                        event, kobalt::platform::RefreshHint::KeyboardBounds)
+                && !kobalt::platform::keyboardBounds(static_cast<QWidget *>(object)).isEmpty()) {
                 const auto callback = std::exchange(close, {});
                 if (callback)
                     callback();
@@ -556,8 +651,8 @@ void ReaderUiTests::widgetKeyboardLifetime()
     host.installEventFilter(&closer);
     QVERIFY(!keyboard->show());
     QVERIFY(!keyboard);
-    QVERIFY(host.property("reader_keyboard_bounds").toRect().isEmpty());
-    QVERIFY(host.property("reader_keyboard_editor_bounds").toRect().isEmpty());
+    QVERIFY(kobalt::platform::keyboardBounds(&host).isEmpty());
+    QVERIFY(kobalt::platform::keyboardEditorBounds(&host).isEmpty());
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     QVERIFY(!host.findChild<QWidget *>("widgetKeyboard"));
 
@@ -567,8 +662,8 @@ void ReaderUiTests::widgetKeyboardLifetime()
     closer.close = [&] { keyboard.reset(); };
     keyboard->place();
     QVERIFY(!keyboard);
-    QVERIFY(host.property("reader_keyboard_bounds").toRect().isEmpty());
-    QVERIFY(host.property("reader_keyboard_editor_bounds").toRect().isEmpty());
+    QVERIFY(kobalt::platform::keyboardBounds(&host).isEmpty());
+    QVERIFY(kobalt::platform::keyboardEditorBounds(&host).isEmpty());
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     QVERIFY(!host.findChild<QWidget *>("widgetKeyboard"));
 }

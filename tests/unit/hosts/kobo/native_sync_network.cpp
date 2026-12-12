@@ -5,6 +5,7 @@
 #include "hosts/kobo/common/native_ui.h"
 #include "hosts/kobo/common/native_dialog_overlay.h"
 #include "platform/api/reader_host_services.h"
+#include "platform/api/reader_root.h"
 #include "check.h"
 #include <QApplication>
 #include <QDialog>
@@ -99,6 +100,32 @@ static void wifiNotifications()
     const auto before = states.size();
     emit wireless.networkConnected();
     require(states.size() == before, "the Wi-Fi subscription ends with the reader context");
+    wirelessStatus = nullptr;
+}
+
+static void wifiManagerLifetime()
+{
+    std::vector<kobalt::WifiStatus> states;
+    QObject liveContext;
+    {
+        WirelessStatus manager;
+        wirelessStatus = &manager;
+        kobalt::observeNativeWifi(&liveContext,
+                                  [&](kobalt::WifiStatus state) { states.push_back(state); });
+        emit manager.wifiEnabled(true);
+        require(states.size() == 2 && states.back().enabled, "Wi-Fi is on before manager loss");
+    }
+    require(states.size() == 3 && !states.back().enabled && !states.back().connected
+                    && states.back().strength == -1,
+            "losing the Wi-Fi manager clears the indicator while Qt is running");
+
+    // Nickel can destroy its manager before the reader during Qt shutdown.
+    // The manager and the observer's context are deleted in creation order.
+    wirelessStatus = new WirelessStatus;
+    wirelessStatus->setParent(qApp);
+    kobalt::observeNativeWifi(new QObject(qApp), [](kobalt::WifiStatus) {
+        require(!QCoreApplication::closingDown(), "Wi-Fi shutdown must not update reader widgets");
+    });
     wirelessStatus = nullptr;
 }
 
@@ -343,10 +370,10 @@ static void wifiHold()
     require(!kobalt::NativeSyncNetwork::preparing(), "a destroyed controller no longer counts");
     kobalt_connect_wireless_silently(nullptr);
     require(nickelConnections == 3, "the hold returns when Kobalt's request ends");
-    reader->setProperty("kobalt_native_browser", true);
+    kobalt::platform::NativeBrowser::setActive(reader, true);
     kobalt_connect_wireless_silently(nullptr);
     require(nickelConnections == 4, "Nickel's browser over the reader may connect");
-    reader->setProperty("kobalt_native_browser", false);
+    kobalt::platform::NativeBrowser::setActive(reader, false);
     std::thread worker([] { kobalt_connect_wireless_silently(nullptr); });
     worker.join();
     require(nickelConnections == 5,
@@ -362,6 +389,7 @@ int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     wifiNotifications();
+    wifiManagerLifetime();
     wifiPowerSaver();
     wifiHold();
     nativePrompt();

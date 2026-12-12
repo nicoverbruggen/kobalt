@@ -34,6 +34,12 @@ void DesktopTests::contentsReturn()
     QVERIFY(fixture.press("scrubberReturn"));
     QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 30000);
     QTRY_COMPARE(fixture.state().value("position").toString(), origin);
+    // The completed return consumes its entry. Reopening the controls must
+    // not offer another jump back to the same page.
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationChapters"));
+    QVERIFY(!fixture.visible("scrubberReturn"));
+    QVERIFY(!fixture.visible("navigationLinkReturn"));
 }
 
 // Drives the real reader's last TOC page without allocating one widget per song.

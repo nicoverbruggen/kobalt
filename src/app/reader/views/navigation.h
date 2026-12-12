@@ -3,6 +3,7 @@
 #include "ui/controls/icons.h"
 #include "ui/controls/options.h"
 #include "ui/controls/panels.h"
+#include "ui/controls/widget_traits.h"
 #include "ui/style/look.h"
 #include "ui/style/metrics.h"
 #include <QWidget>
@@ -25,11 +26,32 @@ class CaptionButton;
 class PageScrubber;
 } // namespace ui
 
+namespace reader {
+class ReturnButton final : public ui::Button
+{
+public:
+    ReturnButton(const QString &caption, QWidget *parent);
+    QSize sizeHint() const override;
+    void setArrowOnly(bool enabled);
+    void setDivider(bool visible);
+
+protected:
+    void paintEvent(QPaintEvent *) override;
+
+private:
+    int labelStart(const QFont &captionFont) const;
+    const int glyph = ui::metrics::chrome::backIcon;
+    QRect arrowInk;
+    QLabel *title = nullptr;
+    bool arrowOnly = false, divider = false;
+};
+} // namespace reader
+
 struct ToolbarComposition
 {
     ui::Panel *panel = nullptr;
     QLayout *rows = nullptr;
-    QWidget *exitAction = nullptr;
+    reader::ReturnButton *exitAction = nullptr;
     QPushButton *settings = nullptr, *bookmarks = nullptr, *annotate = nullptr;
     QLabel *clock = nullptr, *session = nullptr;
     ui::BatteryIndicator *battery = nullptr;
@@ -98,7 +120,7 @@ class ZenFrame;
 class ZenViewBase;
 
 // Navigation owns its tabs; reader panels retain their existing controls and actions.
-class BottomNavigation : public ui::Panel
+class BottomNavigation : public ui::Panel, public ui::WidgetTraits
 {
 public:
     explicit BottomNavigation(QWidget *parent);
@@ -249,7 +271,8 @@ private:
     BottomNavigation *bar;
     ui::Panel *toolbar;
     QLayout *toolbarRows;
-    QWidget *exitAction, *rules, *settings, *bookmarks, *annotate, *upperEdge, *lowerEdge;
+    ReturnButton *exitAction;
+    QWidget *rules, *settings, *bookmarks, *annotate, *upperEdge, *lowerEdge;
     MenuProgressStrip *progressStrip;
     // Paper beside Zen mode's bottom group while Chapters or Bookmarks fills
     // the screen above it.

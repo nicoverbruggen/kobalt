@@ -1,7 +1,9 @@
 add_library(kobalt_reading STATIC
     annotation_draft.cpp
     appearance_settings.cpp
+    book_checkpoint.cpp
     book_opening_pipeline.cpp
+    book_persistence.cpp
     bookmark_session.cpp
     document_navigator.cpp
     document_search_service.cpp

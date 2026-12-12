@@ -12,6 +12,7 @@
 #include "ui/style/look.h"
 #include "ui/style/metrics.h"
 #include "ui/style/theme.h"
+#include "ui/style/widget_theme.h"
 #include <QDir>
 #include <QLabel>
 #include <QPushButton>
@@ -31,7 +32,7 @@ void ReaderUiTests::annotationModeNotice()
     QFETCH(int, ppi);
     ui::setDensity(ppi);
     QWidget host;
-    host.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&host, dark);
     ui::styleRoot(&host);
     host.resize(ui::px(1072), ui::px(1448));
     ui::AnnotationModeNotice notice(&host);
@@ -83,16 +84,16 @@ void ReaderUiTests::regularIconWeight()
                ui::ControlIcon::Bookmark, ui::ControlIcon::FolderPlus, ui::ControlIcon::Folders,
                ui::ControlIcon::Dictionary }) {
             ui::Button button;
-            button.setProperty("reader_dark", dark);
+            kobalt::ui::WidgetTheme::setDark(&button, dark);
             button.setIconConfiguration({ glyph, ui::IconRendition::Action });
             const int side = 256;
             ui::Button source;
-            source.setProperty("reader_dark", dark);
+            kobalt::ui::WidgetTheme::setDark(&source, dark);
             source.setIconConfiguration({ glyph, ui::IconRendition::OriginalAsset });
             const auto original = source.icon().pixmap(QSize(side, side), dpr).toImage();
             const auto action = button.icon().pixmap(QSize(side, side), dpr).toImage();
             ui::ListRow row(nullptr);
-            row.setProperty("reader_dark", dark);
+            kobalt::ui::WidgetTheme::setDark(&row, dark);
             row.setLeadingIcon(glyph);
             QCOMPARE(row.icon().pixmap(QSize(side, side), dpr).toImage(), action);
             const auto originalBounds = bounds(original), actionBounds = bounds(action);
@@ -121,7 +122,7 @@ void ReaderUiTests::continuationHintClears()
     ui::setDensity(ppi);
     ui::Panel owner;
     // The hint's style sheet follows the reader theme, not the palette.
-    owner.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&owner, dark);
     auto colors = owner.palette();
     const QColor paper = dark ? Qt::black : Qt::white;
     colors.setColor(QPalette::Window, paper);
@@ -173,7 +174,7 @@ void ReaderUiTests::listPressFeedback()
     QFETCH(int, ppi);
     ui::setDensity(ppi);
     QWidget host;
-    host.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&host, dark);
     host.setPalette(ui::readerPalette(host.palette(), dark));
     host.resize(ui::px(1072), ui::px(1448));
     ui::ListRow row(&host);
@@ -219,7 +220,7 @@ void ReaderUiTests::optionAndSwatchPressFeedback()
     QFETCH(int, ppi);
     ui::setDensity(ppi);
     QWidget host;
-    host.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&host, dark);
     host.setPalette(ui::readerPalette(host.palette(), dark));
     host.resize(ui::px(800), ui::px(500));
     ui::DescribedOption option("Check at start", "Scan configured folders", &host);

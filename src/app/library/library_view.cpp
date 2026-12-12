@@ -1,4 +1,5 @@
 #include "library_view.h"
+#include "ui/style/widget_theme.h"
 #include "about_screen.h"
 #include "book_pages.h"
 #include "library_panels.h"
@@ -338,7 +339,7 @@ void LibraryView::setDark(bool value)
     dark = value;
     const auto colors = ui::readerPalette(palette(), dark, ui::interfacePalette(this),
                                           ui::softerDividers(this));
-    setProperty("reader_dark", dark);
+    ui::WidgetTheme::setDark(this, dark);
     ui::applyReaderPalette(this, colors);
     for (auto *widget : findChildren<QWidget *>()) {
         ui::applyReaderPalette(widget, colors);

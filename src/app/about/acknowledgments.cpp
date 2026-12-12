@@ -1,5 +1,6 @@
 #include "ui/controls/buttons.h"
 #include "ui/controls/icons.h"
+#include "ui/controls/page_heading.h"
 #include "ui/controls/text.h"
 #include "ui/controls/rows.h"
 #include "ui/controls/paging.h"
@@ -9,9 +10,9 @@
 #include "ui/style/fonts.h"
 #include "ui/style/look.h"
 #include "acknowledgments.h"
-#include "settings_panel.h"
 #include "ui/style/metrics.h"
 #include "ui/panel_timing.h"
+#include <QCoreApplication>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -66,6 +67,27 @@ void LicenseText::setText(const QString &text)
     setPlainText(lines.join('\n'));
 }
 
+class Acknowledgments::ProjectRow final : public ui::ListRow
+{
+public:
+    using ui::ListRow::ListRow;
+
+    int entry() const { return index; }
+
+    void setEntry(int next)
+    {
+        if (index == next)
+            return;
+        index = next;
+        // A reused row refreshes its label styles before receiving the new text.
+        QEvent event(ui::WidgetTraits::changeEventType());
+        QCoreApplication::sendEvent(this, &event);
+    }
+
+private:
+    int index = -1;
+};
+
 Acknowledgments::Acknowledgments(QWidget *parent) : QFrame(parent)
 {
     setObjectName("acknowledgments");
@@ -77,9 +99,7 @@ Acknowledgments::Acknowledgments(QWidget *parent) : QFrame(parent)
     back->setObjectName("acknowledgmentsBack");
     back->setRule(Qt::RightEdge);
     back->setAccessibleName(strings::get("common.back"));
-    // The Settings title keeps every name on the baseline of "Settings", so
-    // names with and without descenders or symbols sit at the same height.
-    title = new reader::SettingsTitle(QString(), this);
+    title = new ui::PageHeading(QString(), this);
     title->setObjectName("acknowledgmentsTitle");
     title->setTextFormat(Qt::PlainText);
     ui::setTreeLook(title, ui::looks::brand(chrome::titleText).transparent());
@@ -312,10 +332,9 @@ void Acknowledgments::redraw(bool paging)
     for (int index : shown)
         ++(index < 0 ? headingCount : rowCount);
     while (rows.size() < rowCount) {
-        auto *button = new ui::ListRow(this);
+        auto *button = new ProjectRow(this);
         rows.append(button);
-        connect(button, &QPushButton::clicked, this,
-                [this, button] { select(button->property("reader_entry").toInt()); });
+        connect(button, &QPushButton::clicked, this, [this, button] { select(button->entry()); });
     }
     while (headings.size() < headingCount) {
         auto *heading = new ui::ListHeader(this);
@@ -338,11 +357,10 @@ void Acknowledgments::redraw(bool paging)
         }
         auto *button = rows.at(row++);
         button->setObjectName(QString("acknowledgment%1").arg(index));
-        button->setProperty("reader_entry", index);
-        auto *itemRow = static_cast<ui::ListRow *>(button);
-        itemRow->setTitle(project.value("name").toString());
-        itemRow->setCaption(project.value("license").toString());
-        itemRow->setAccessory(ui::ListRow::Chevron{});
+        button->setEntry(index);
+        button->setTitle(project.value("name").toString());
+        button->setCaption(project.value("license").toString());
+        button->setAccessory(ui::ListRow::Chevron{});
         button->setGeometry(0, y, width(), metrics::list::twoLines);
         button->show();
         button->update();

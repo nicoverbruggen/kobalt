@@ -5,6 +5,7 @@
 #include "qpa/sleep_frame.h"
 #include "hosts/standalone/canvas.h"
 #include "hosts/standalone/library_sleep_frame.h"
+#include "hosts/standalone/library_progress.h"
 #include "hosts/standalone/start_screen.h"
 #include "app/library/library_view.h"
 #include "app/reader/views/annotation_exporter.h"
@@ -228,7 +229,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             sleepView->raise();
     });
     connect(&controller, &standalone::ReaderController::closed, this, [this] {
-        recordProgress();
+        standalone::recordLibraryProgress(controller, store, openedKey);
         start->applyLibraryTheme(controller.preferences(), controller.fontSources());
         if (!closing)
             controller.prepareReaderControls(readerPixels());
@@ -400,14 +401,6 @@ void Window::resizeEvent(QResizeEvent *event)
     retirementView->setGeometry(rect());
     sizeCanvas();
     updateSleepView();
-}
-
-void Window::recordProgress()
-{
-    if (openedKey.isEmpty())
-        return;
-    const auto progress = library::savedProgress(controller.savedState(openedKey));
-    store.setProgress(std::exchange(openedKey, {}), progress.percent, progress.finished);
 }
 
 void Window::openBook(const QString &path, const QString &position)

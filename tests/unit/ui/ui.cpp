@@ -1,6 +1,9 @@
 #include "support/diagnostics.h"
+#include "platform/api/keyboard_state.h"
+#include "platform/api/reader_root.h"
 #include "support/reading_density.h"
 #include "ui/controls/buttons.h"
+#include "ui/controls/widget_traits.h"
 #include "ui/controls/icons.h"
 #include "ui/controls/text.h"
 #include "ui/controls/rows.h"
@@ -12,10 +15,12 @@
 #include "ui/dialogs/modals.h"
 #include "ui/dialogs/action_menu.h"
 #include "ui/style/theme.h"
+#include "ui/style/widget_theme.h"
 #include "assets/assets.h"
 #include "assets/font_catalog.h"
 #include "reader_inputs.h"
 #include "font_fixtures.h"
+#include "app/reader/controllers/overlay_manager.h"
 #include "app/reader/views/opening.h"
 #include "app/reader/views/appearance_preview.h"
 #include "app/reader/settings/settings_panel.h"
@@ -703,6 +708,70 @@ static void checkPreparedOpeningFonts()
             "Unchanged full init replaced faces");
 }
 
+// A panel can be built on its own before the reader attaches all the others.
+void overlayStack()
+{
+    using kobalt::reader::OverlayManager;
+    using kobalt::reader::OverlayPiece;
+    QWidget window;
+    QWidget bar(&window);
+    QWidget nested(&bar);
+    QString built;
+    OverlayPiece<QWidget> first{ [&] {
+        built += QLatin1Char('A');
+        first.adopt(new QWidget(&window));
+    } };
+    OverlayPiece<QWidget> second{ [&] {
+        built += QLatin1Char('B');
+        second.adopt(new QWidget(&window));
+    } };
+    OverlayManager overlays(
+            [&] {
+                using Role = OverlayManager::Role;
+                using Removal = OverlayManager::Removal;
+                return OverlayManager::Inventory{
+                    { second.built(), Role::Panel, Removal::Controls },
+                    { first.built(), Role::Panel, Removal::Controls }
+                };
+            },
+            [&](OverlayManager::Stack &stack) {
+                stack.panel(first);
+                stack.anchor(&nested);
+                stack.panel(second);
+                stack.anchor(&bar);
+            });
+    require(overlays.builtPieces() == 0 && built.isEmpty(), "Counting panels built a widget");
+    auto *piece = first.get();
+    const QRect geometry(9, 11, 40, 60);
+    piece->setGeometry(geometry);
+    overlays.stackPiece(window, *piece);
+    require(!second.built() && overlays.builtPieces() == 1, "Restacking built another panel");
+    require(window.children().indexOf(piece) < window.children().indexOf(&bar)
+                    && piece->geometry() == geometry,
+            "Restacking missed the next sibling or changed panel geometry");
+    overlays.attachPanels();
+    overlays.attachPanels();
+    require(built == QStringLiteral("AB") && overlays.builtPieces() == 2,
+            "Attaching panels rebuilt a widget or counted a fixed anchor");
+    overlays.stackPiece(window, *second.built());
+    piece->raise();
+    overlays.stackPiece(window, *piece);
+    const auto &children = window.children();
+    require(children.indexOf(piece) < children.indexOf(second.built())
+                    && children.indexOf(second.built()) < children.indexOf(&bar),
+            "Restacking skipped a built panel before the fixed anchor");
+
+    auto teardown = overlays.teardown();
+    teardown.hideAndDisconnect(&window);
+    first.reset();
+    second.reset();
+    teardown.destroy();
+    require(overlays.builtPieces() == 0, "Panel count survived teardown");
+    overlays.attachPanels();
+    require(built == QStringLiteral("ABAB") && overlays.builtPieces() == 2,
+            "The rebuild lost the panel construction order");
+}
+
 int main(int argc, char **argv)
 {
     {
@@ -786,6 +855,7 @@ int main(int argc, char **argv)
     require(kobalt::ui::initializeInterfaceFonts(kobalt::test::readerAssets()),
             "Cannot restore the component fonts");
     dismissedContent();
+    overlayStack();
     checkSearchExcerptFit(true);
     checkWrappedLineTint();
     checkHalfSpacedFits();
@@ -1052,7 +1122,7 @@ int main(int argc, char **argv)
         // Replay the same widgets in both directions. Platform gray roles must
         // not leak into either looks or custom painting after a theme change.
         for (bool dark : { false, true, false, true }) {
-            host.setProperty("reader_dark", dark);
+            kobalt::ui::WidgetTheme::setDark(&host, dark);
             const auto theme = themeColors(dark);
             QPalette base;
             for (const auto group : { QPalette::Active, QPalette::Inactive, QPalette::Disabled })
@@ -1113,7 +1183,7 @@ int main(int argc, char **argv)
         }
         QLabel rule(&host);
         for (bool dark : { false, true }) {
-            host.setProperty("reader_dark", dark);
+            kobalt::ui::WidgetTheme::setDark(&host, dark);
             host.setProperty("kobalt_palette", QStringLiteral("sepia"));
             const ThemeColors theme = themeColors(dark, "sepia");
             for (bool softer : { false, true, false }) {
@@ -1240,7 +1310,7 @@ int main(int argc, char **argv)
                 styleRoot(&first);
                 styleRoot(&second);
                 const auto setTheme = [](QWidget &host, bool dark) {
-                    host.setProperty("reader_dark", dark);
+                    kobalt::ui::WidgetTheme::setDark(&host, dark);
                     auto colors = host.palette();
                     colors.setColor(QPalette::Window, dark ? Qt::black : Qt::white);
                     colors.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);
@@ -1459,7 +1529,7 @@ int main(int argc, char **argv)
         namespace metrics = kobalt::ui::metrics;
         QWidget host;
         host.resize(640, 600);
-        host.setProperty("reader_dark", dark);
+        kobalt::ui::WidgetTheme::setDark(&host, dark);
         auto palette = host.palette();
         palette.setColor(QPalette::Window, dark ? Qt::black : Qt::white);
         palette.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);
@@ -1626,6 +1696,14 @@ int main(int argc, char **argv)
         {
             using QWidget::QWidget;
             bool coveredOnHide = false;
+            int changes = 0;
+
+            bool event(QEvent *event) override
+            {
+                if (event->type() == QEvent::DynamicPropertyChange)
+                    ++changes;
+                return QWidget::event(event);
+            }
 
             void hideEvent(QHideEvent *event) override
             {
@@ -1636,6 +1714,12 @@ int main(int argc, char **argv)
 
         QWidget page;
         auto *reader = new PageReader(&page);
+        require(!kobalt::BrowserHandoff::activeFor(reader), "A new page has no browser");
+        const int before = reader->changes;
+        kobalt::platform::NativeBrowser::setActive(reader, false);
+        kobalt::platform::NativeBrowser::setActive(reader, false);
+        require(reader->changes == before + 1,
+                "The first explicit false must notify the reader once");
         page.show();
         QApplication::processEvents();
         kobalt::BrowserHandoff handoff;
@@ -1644,6 +1728,8 @@ int main(int argc, char **argv)
         QApplication::processEvents();
         require(reader->coveredOnHide,
                 "A reader page hidden for the browser did not count as covered while hiding");
+        require(!kobalt::BrowserHandoff::activeFor(&page),
+                "A browser over an embedded reader marked its host window");
         QWidget dialog;
         dialog.setObjectName("N3Dialog");
         QWidget browser(&dialog);
@@ -1953,7 +2039,7 @@ int main(int argc, char **argv)
 #endif
             }
             QWidget host;
-            host.setProperty("reader_dark", false);
+            kobalt::ui::WidgetTheme::setDark(&host, false);
             Button action(&host);
             for (auto glyph : { ControlIcon::Close, ControlIcon::Search, ControlIcon::Portrait,
                                 ControlIcon::Download }) {
@@ -2272,7 +2358,7 @@ int main(int argc, char **argv)
     for (bool dark : { false, true }) {
         QWidget host;
         host.resize(1072, 1448);
-        host.setProperty("reader_dark", dark);
+        kobalt::ui::WidgetTheme::setDark(&host, dark);
         QPalette palette = host.palette();
         palette.setColor(QPalette::Window, dark ? Qt::black : Qt::white);
         palette.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);
@@ -2404,7 +2490,7 @@ int main(int argc, char **argv)
     for (bool dark : { false, true }) {
         QWidget host;
         host.resize(1072, 1448);
-        host.setProperty("reader_dark", dark);
+        kobalt::ui::WidgetTheme::setDark(&host, dark);
         kobalt::ui::styleRoot(&host);
         host.show();
         kobalt::ChapterContents contents(&host);
@@ -3508,7 +3594,7 @@ int main(int argc, char **argv)
         for (const auto size : { QSize(1072, 1448), QSize(1448, 1072) }) {
             using namespace kobalt::ui;
             QWidget host;
-            host.setProperty("reader_dark", dark);
+            kobalt::ui::WidgetTheme::setDark(&host, dark);
             host.resize(size);
             styleRoot(&host);
             auto *rows = new QVBoxLayout(&host);
@@ -3837,7 +3923,7 @@ int main(int argc, char **argv)
             setDensity(ppi);
             for (bool dark : { false, true }) {
                 QWidget host;
-                host.setProperty("reader_dark", dark);
+                kobalt::ui::WidgetTheme::setDark(&host, dark);
                 QPalette palette = host.palette();
                 palette.setColor(QPalette::Window, dark ? Qt::black : Qt::white);
                 palette.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);
@@ -4012,7 +4098,7 @@ int main(int argc, char **argv)
     for (const bool dark : { false, true }) {
         QWidget host;
         host.resize(600, 800);
-        host.setProperty("reader_dark", dark);
+        kobalt::ui::WidgetTheme::setDark(&host, dark);
         QPalette colors = originalPalette;
         colors.setColor(QPalette::Window, dark ? Qt::black : Qt::white);
         colors.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);
@@ -4463,7 +4549,7 @@ int main(int argc, char **argv)
     for (const bool dark : { false, true }) {
         for (const auto alignment : { Qt::AlignLeft, Qt::AlignHCenter }) {
             QWidget host;
-            host.setProperty("reader_dark", dark);
+            kobalt::ui::WidgetTheme::setDark(&host, dark);
             kobalt::ui::styleRoot(&host);
             kobalt::ui::Button button("Get", &host);
             button.resize(220, 66);
@@ -4985,6 +5071,22 @@ int main(int argc, char **argv)
         kobalt::reader::SettingsPanel settings(&reader, {});
         settings.setGeometry(reader.rect());
         settings.show();
+        auto *tab = settings.findChild<QPushButton *>("settingsDisplay");
+        auto *title = settings.findChild<QLabel *>("settingsTitle");
+        const auto label = kobalt::strings::get("settings.display");
+        require(tab && title && tab->text() == label.toUpper() && !tab->icon().isNull(),
+                "Display rail tab lost its uppercase label or icon");
+        settings.fitContent({ kobalt::ui::px(720), reader.height() });
+        require(tab->text() == label && title->text() == label && !tab->icon().isNull(),
+                "Narrow settings lost the original section name or icon");
+        settings.fitContent({ kobalt::ui::px(1440), reader.height() });
+        require(tab->text() == label.toUpper() && !tab->icon().isNull(),
+                "Restoring the rail lost the uppercase label or icon");
+    }
+    {
+        kobalt::reader::SettingsPanel settings(&reader, {});
+        settings.setGeometry(reader.rect());
+        settings.show();
         app.processEvents();
         const auto sampleHeight = [&settings](const char *name) {
             auto *option = settings.sheet->findChild<QWidget *>(name);
@@ -5015,11 +5117,11 @@ int main(int argc, char **argv)
                         QString("settingsDictionaryFontSize%1").arg(percent));
                 require(choice
                                 && choice->text()
-                                        == kobalt::reader::SettingsPanel::dictionaryFontSizeLabel(
+                                        == kobalt::reader::ThemingPage::dictionaryFontSizeLabel(
                                                 percent),
                         "Standard interface text lost the dictionary size label");
                 require(choice->accessibleName()
-                                == kobalt::reader::SettingsPanel::dictionaryFontSizeLabel(percent),
+                                == kobalt::reader::ThemingPage::dictionaryFontSizeLabel(percent),
                         "Dictionary size choice lost its accessible name");
                 auto *sample = settings.sheet->findChild<QWidget *>(
                         QString("settingsDictionaryFontPreview%1").arg(percent));
@@ -5062,8 +5164,7 @@ int main(int argc, char **argv)
                 for (int percent : { 80, 100, 120, 140 }) {
                     auto *choice = settings.sheet->findChild<QAbstractButton *>(
                             QString("settingsDictionaryFontSize%1").arg(percent));
-                    const auto name =
-                            kobalt::reader::SettingsPanel::dictionaryFontSizeLabel(percent);
+                    const auto name = kobalt::reader::ThemingPage::dictionaryFontSizeLabel(percent);
                     const auto shown = phone ? shortNames[index] : name;
                     require(choice && choice->text() == shown,
                             "Dictionary size label does not match the screen and interface text size");
@@ -5383,7 +5484,7 @@ int main(int argc, char **argv)
     for (const bool dark : { false, true }) {
         QWidget host;
         host.resize(600, 800);
-        host.setProperty("reader_dark", dark);
+        kobalt::ui::WidgetTheme::setDark(&host, dark);
         host.setPalette(kobalt::ui::readerPalette(host.palette(), dark));
         host.show();
         kobalt::DictionaryPanel panel(&host);
@@ -5556,15 +5657,15 @@ int main(int argc, char **argv)
             bool show() override
             {
                 active = true;
-                host->window()->setProperty("reader_keyboard_bounds",
-                                            QRect(0, host->height() - 300, host->width(), 300));
+                kobalt::platform::setKeyboardBounds(
+                        host->window(), QRect(0, host->height() - 300, host->width(), 300));
                 return true;
             }
 
             void hide() override
             {
                 active = false;
-                host->window()->setProperty("reader_keyboard_bounds", QRect());
+                kobalt::platform::setKeyboardBounds(host->window(), QRect());
             }
 
             void place() override { }
@@ -5650,8 +5751,7 @@ int main(int argc, char **argv)
                 "Lookup must remain editable with its current query, with or without a definition");
         require(panel.y() == 0 && panel.height() <= original.height() && definition->isVisible(),
                 "Editing must move the compact dictionary sheet up and retain its definition");
-        require(panel.geometry().bottom()
-                        < reader.property("reader_keyboard_bounds").toRect().top(),
+        require(panel.geometry().bottom() < kobalt::platform::keyboardBounds(&reader).top(),
                 "The dictionary sheet must not overlap its sibling keyboard");
         require(panel.findChild<QLabel *>("dictionaryEditHint")->isVisible(),
                 "Editing must explain how to update the dictionary word");
@@ -6074,7 +6174,7 @@ int main(int argc, char **argv)
                 setDensity(ppi);
                 QWidget host;
                 host.resize(px(200), px(140));
-                host.setProperty("reader_dark", dark);
+                kobalt::ui::WidgetTheme::setDark(&host, dark);
                 auto colors = originalPalette;
                 const QColor ink = dark ? Qt::white : Qt::black,
                              paper = dark ? Qt::black : Qt::white;
@@ -6192,14 +6292,14 @@ int main(int argc, char **argv)
                         button.icon()
                                 .pixmap(metrics::control::iconCanvas, metrics::control::iconCanvas)
                                 .toImage();
-                host.setProperty("reader_dark", !dark);
+                kobalt::ui::WidgetTheme::setDark(&host, !dark);
                 refreshButtonIcon(&button);
                 require(button.icon().pixmap(metrics::control::iconCanvas,
                                              metrics::control::iconCanvas)
                                         .toImage()
                                 != beforeReplay,
                         "Theme replay retains the previous icon ink");
-                host.setProperty("reader_dark", dark);
+                kobalt::ui::WidgetTheme::setDark(&host, dark);
                 refreshButtonIcon(&button);
                 require(button.icon().pixmap(metrics::control::iconCanvas,
                                              metrics::control::iconCanvas)
@@ -6209,7 +6309,53 @@ int main(int argc, char **argv)
             }
         setDensity(savedDensity);
     }
-    panel.setProperty("reader_dark", true);
+    {
+        using namespace kobalt::ui;
+        QWidget host;
+        WidgetTheme::setDark(&host, true);
+
+        struct Frame : QWidget
+        {
+            using QWidget::QWidget;
+            int changes = 0;
+
+            bool event(QEvent *event) override
+            {
+                if (event->type() == QEvent::DynamicPropertyChange)
+                    ++changes;
+                return QWidget::event(event);
+            }
+        } frame(&host);
+
+        QWidget child(&frame);
+        require(!WidgetTheme::locallyDark(&frame) && themeColors(&child).paper == Qt::black,
+                "A frame without a local theme did not inherit dark paper");
+        const int before = frame.changes;
+        WidgetTheme::setDark(&frame, false);
+        WidgetTheme::setDark(&frame, false);
+        require(frame.changes == before + 1 && themeColors(&child).paper == Qt::white,
+                "An explicit light theme must override dark paper and notify once");
+        WidgetTheme::set(&frame, WidgetTheme::Mode::Inherit);
+        require(frame.changes == before + 2 && themeColors(&child).paper == Qt::black,
+                "Clearing a local theme did not restore inherited dark paper");
+
+        styleRoot(&host);
+        QWidget sibling(&host);
+        require(looked(&child), "Reader styling did not reach a nested control");
+        WidgetTheme::useNativeColors(&frame);
+        require(!looked(&frame) && !looked(&child) && looked(&sibling) && darkTheme(&child),
+                "Native colors must exclude only the keyboard subtree from reader styling");
+    }
+    {
+        QWidget host;
+        host.setStyleSheet("*[reader_dark=true] QLabel { color: #234567; }");
+        kobalt::ui::WidgetTheme::setDark(&host, true);
+        QLabel label(&host);
+        label.ensurePolished();
+        require(label.palette().color(QPalette::WindowText) == QColor("#234567"),
+                "The host style sheet no longer matches a dark reader");
+    }
+    kobalt::ui::WidgetTheme::setDark(&panel, true);
     {
         QWidget darkHost(&panel);
         kobalt::ui::styleRoot(&darkHost);
@@ -6227,9 +6373,9 @@ int main(int argc, char **argv)
     }
     {
         QWidget nativeWindow;
-        nativeWindow.setProperty("reader_dark", false);
+        kobalt::ui::WidgetTheme::setDark(&nativeWindow, false);
         QWidget reader(&nativeWindow);
-        reader.setProperty("reader_dark", true);
+        kobalt::ui::WidgetTheme::setDark(&reader, true);
         kobalt::ui::Button nested("Read", &reader);
         nested.resize(180, 80);
         kobalt::ui::styleRoot(&reader);
@@ -6244,7 +6390,8 @@ int main(int argc, char **argv)
         const auto image = nested.grab().toImage();
         require(qGray(image.pixel(4, 4)) == 0,
                 "Embedded reader button has white paper in dark mode");
-        require(!nativeWindow.property("reader_dark").toBool(),
+        require(kobalt::ui::WidgetTheme::local(&nativeWindow)
+                        == kobalt::ui::WidgetTheme::Mode::Light,
                 "Reader changed its host window's theme");
     }
     require(app.palette() == originalPalette, "Component changed the native application's palette");
@@ -6903,7 +7050,7 @@ int main(int argc, char **argv)
         using namespace kobalt::ui;
         setDensity(designPpi);
         QWidget host;
-        host.setProperty("reader_dark", dark);
+        kobalt::ui::WidgetTheme::setDark(&host, dark);
         host.resize(1000, 1400);
         QPalette colors = originalPalette;
         const QColor paper = dark ? Qt::black : Qt::white, ink = dark ? Qt::white : Qt::black;
@@ -6938,6 +7085,13 @@ int main(int argc, char **argv)
                     "Action menu header has spare height");
             require(menu.action("open")->width() >= menu.card()->width() - 4,
                     "Action menu rows do not span the card");
+            const auto original = host.size();
+            host.resize(600, host.height());
+            app.processEvents();
+            require(menu.card()->width() == host.width() - 2 * metrics::notice::sideClearance,
+                    "Action menu did not refit after the window narrowed");
+            host.resize(original);
+            app.processEvents();
             menu.action("open")->click();
             require(calls == QStringList({ "dismissed", "open" }),
                     "Choosing an action did not close the menu first");
@@ -6964,6 +7118,29 @@ int main(int argc, char **argv)
             require(early->heightForWidth(320) == reference->heightForWidth(320),
                     "Option was measured with the application font before polishing");
         }
+        {
+            struct Action final : ActionButton
+            {
+                using ActionButton::ActionButton;
+                int changes = 0;
+
+                bool event(QEvent *event) override
+                {
+                    if (event->type() == WidgetTraits::changeEventType())
+                        ++changes;
+                    return ActionButton::event(event);
+                }
+            } action(&host);
+
+            action.setPrimaryAction(false);
+            action.setInvertsOnPress(false);
+            action.setModalLeftRule(false);
+            require(action.changes == 3, "Initial false action traits must notify independently");
+            action.setPrimaryAction(false);
+            action.setInvertsOnPress(false);
+            action.setModalLeftRule(false);
+            require(action.changes == 3, "Unchanged action traits notified twice");
+        }
         ChoiceModal choice(&host, { "A required description", "A title", {} },
                            { "Cancel", "cancel" }, { "Continue", "continue" });
         choice.card()->fitToWidth(760);
@@ -6973,9 +7150,12 @@ int main(int argc, char **argv)
                 "Short modal actions were not side by side");
         require(choice.secondaryButton()->x() < choice.primaryButton()->x(),
                 "Secondary modal action was not on the left");
-        require(choice.primaryButton()->property("reader_primary_action").toBool()
-                        && !choice.secondaryButton()->property("reader_primary_action").toBool(),
+        require(WidgetTraits::isPrimaryAction(choice.primaryButton())
+                        && !WidgetTraits::isPrimaryAction(choice.secondaryButton()),
                 "Modal action appearances were reversed");
+        require(WidgetTraits::hasModalLeftRule(choice.primaryButton())
+                        && !WidgetTraits::hasModalLeftRule(choice.secondaryButton()),
+                "The divider belongs on the right action only");
         for (auto *button : { choice.primaryButton(), choice.secondaryButton() }) {
             const auto fill = paper;
             const auto hasLabel = [](const QImage &image, const QColor &background) {
@@ -7026,6 +7206,9 @@ int main(int argc, char **argv)
         app.processEvents();
         require(choice.primaryButton()->y() < choice.secondaryButton()->y(),
                 "Long modal actions were not stacked");
+        require(!WidgetTraits::hasModalLeftRule(choice.primaryButton())
+                        && !WidgetTraits::hasModalLeftRule(choice.secondaryButton()),
+                "Stacked modal actions kept a vertical divider");
         require(choice.primaryButton()->height() >= choice.secondaryButton()->height(),
                 "Long modal action lost its wrapping space");
         require(choice.card()->rect().contains(choice.primaryButton()->geometry()),
@@ -7035,6 +7218,8 @@ int main(int argc, char **argv)
         app.processEvents();
         require(choice.primaryButton()->y() == choice.secondaryButton()->y(),
                 "Modal actions did not return to one row");
+        require(WidgetTraits::hasModalLeftRule(choice.primaryButton()),
+                "Side-by-side modal actions lost their divider after stacking");
         {
             PopupCard resizing(&host);
             auto *body = resizing.message(

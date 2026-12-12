@@ -1,6 +1,7 @@
 #pragma once
 #include "ui/style/fonts.h"
 #include "platform/api/reader_root.h"
+#include "platform/api/reader_refresh.h"
 #include "buttons.h"
 #include "render/highlight_paint.h"
 #include "ui/style/theme.h"
@@ -13,7 +14,6 @@
 #include <QPainter>
 #include <QVBoxLayout>
 #include <QRegion>
-#include <QVariant>
 #include <functional>
 
 namespace kobalt::ui {
@@ -143,15 +143,7 @@ private:
         }
     }
 
-    void retireRepairBounds()
-    {
-        auto *root = platform::readerRoot(this);
-        root->setProperty(
-                "reader_palette_repairs",
-                QVariant::fromValue(root->property("reader_palette_repairs").value<QRegion>()
-                                    | root->property("reader_palette_regions").value<QRegion>()));
-        root->setProperty("reader_palette_regions", QVariant::fromValue(QRegion()));
-    }
+    void retireRepairBounds() { platform::setPaletteRegions(platform::readerRoot(this), {}); }
 
 protected:
     void paintEvent(QPaintEvent *event) override
@@ -194,13 +186,7 @@ public:
     void syncRepairBounds()
     {
         const QRegion region(QRect(mapTo(window(), QPoint()), size()));
-        auto *root = platform::readerRoot(this);
-        root->setProperty(
-                "reader_palette_repairs",
-                QVariant::fromValue(root->property("reader_palette_repairs").value<QRegion>()
-                                    | root->property("reader_palette_regions").value<QRegion>()
-                                    | region));
-        root->setProperty("reader_palette_regions", QVariant::fromValue(region));
+        platform::setPaletteRegions(platform::readerRoot(this), region);
     }
 };
 

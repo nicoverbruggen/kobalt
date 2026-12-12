@@ -2,7 +2,7 @@
 #include "ui/style/fonts.h"
 #include "support/qt_compat.h"
 #include "support/strings.h"
-#include "app/reader/settings/acknowledgments.h"
+#include "app/about/acknowledgments.h"
 #include <QApplication>
 #include <QFile>
 #include <QJsonDocument>
@@ -100,8 +100,23 @@ int main(int argc, char **argv)
             "Acknowledgments did not wrap backwards");
     click("acknowledgmentsNext");
     require(counter->text().startsWith("1 of"), "Acknowledgments did not wrap forwards");
+    auto *firstRow = button("acknowledgment0");
     click("acknowledgmentsNext");
     require(counter->text().startsWith("2 of"), "Project list did not advance");
+    const auto project = firstRow->text();
+    require(firstRow->isVisibleTo(&panel) && project != "Kobalt",
+            "The first project row did not change on the second page");
+    QString description;
+    for (const auto &entry : entries)
+        if (entry.toObject().value("name").toString() == project)
+            description = entry.toObject().value("description").toString();
+    firstRow->click();
+    app.processEvents();
+    auto *details = panel.findChild<QLabel *>("licenseDescription");
+    require(details && !description.isEmpty() && details->text() == description,
+            "Reused project row opened the wrong license details");
+    click("acknowledgmentsBack");
+    require(counter->text().startsWith("2 of"), "Back lost the second project page");
     click("acknowledgmentsPrevious");
     click("acknowledgment0");
     require(button("acknowledgmentsNext")->isEnabled(), "Long license was not paginated");

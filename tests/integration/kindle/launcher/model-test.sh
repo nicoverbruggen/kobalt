@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-directory=$(CDPATH='' cd "$(dirname "$0")" && pwd)
+directory=$(CDPATH='' cd "$(dirname "$0")/../../../../src/hosts/kindle/launcher" && pwd)
 check_profile() {
     expected=$1
     shift

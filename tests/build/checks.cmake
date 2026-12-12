@@ -35,3 +35,7 @@ add_test(NAME build.cleanup COMMAND "${CMAKE_COMMAND}"
     "-DCLEANUP=${KOBALT_ROOT}/cmake/cleanup.cmake"
     -P "${KOBALT_ROOT}/tests/build/test-cleanup.cmake")
 set_tests_properties(build.cleanup PROPERTIES LABELS "fast;build" TIMEOUT 30)
+add_test(NAME build.pocketbookPackage COMMAND "${CMAKE_COMMAND}"
+    "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-tmp"
+    -P "${KOBALT_ROOT}/tests/build/test-pocketbook-package.cmake")
+set_tests_properties(build.pocketbookPackage PROPERTIES LABELS "fast;build" TIMEOUT 30)

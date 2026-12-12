@@ -3,6 +3,7 @@
 #include "app/reader/panels/dictionary_panel.h"
 #include "app/reader/panels/word_list.h"
 #include "app/reader/panels/word_page.h"
+#include "app/reader/settings/dictionaries_page.h"
 #include "dictionaries/manager.h"
 #include "settings/features.h"
 #include "reading/reader_session.h"
@@ -10,6 +11,7 @@
 #include "reading/reading_progress.h"
 #include "storage/bookmark_store.h"
 #include "support/strings.h"
+#include "ui/panel_timing.h"
 #include <QDateTime>
 #include <QJsonObject>
 #include <QUrl>
@@ -20,6 +22,11 @@ DictionaryWordController::DictionaryWordController(ReadingBook &book,
                                                    const QJsonObject &preferences)
     : book(book), preferences(preferences)
 {
+}
+
+DictionaryWordController::~DictionaryWordController()
+{
+    detachSettings();
 }
 
 void DictionaryWordController::initialize(std::unique_ptr<DictionaryService> service,
@@ -35,6 +42,104 @@ void DictionaryWordController::initialize(std::unique_ptr<DictionaryService> ser
     if (!book.dictionaryChoice().isEmpty()) {
         QString error;
         dictionary->select(book.identity(), book.dictionaryChoice(), &error);
+    }
+}
+
+void DictionaryWordController::attachSettings(DictionariesPage &page, const QString &language,
+                                              SyncNetworkFactory network,
+                                              SyncNetworkFactory wifiFallback)
+{
+    detachSettings();
+    if (!downloads)
+        return;
+    settingsPage = &page;
+    auto *dictionarySettings = &page;
+    auto *manager = downloads;
+    dictionarySettings->setLanguage(language);
+    const auto catalog = kobalt::DictionaryManager::catalog();
+    dictionarySettings->setCatalog(catalog);
+    auto updateDictionaries = [this, manager, dictionarySettings, catalog,
+                               previous = QSet<QString>{},
+                               sizes = QHash<QString, qint64>{}]() mutable {
+        QSet<QString> installed;
+        for (const auto &entry : catalog)
+            if (manager->installed(entry.id))
+                installed.insert(entry.id);
+        if (installed != previous) {
+            sizes = manager->installedSizes();
+            previous = installed;
+        }
+        dictionarySettings->setStorage(sizes, manager->availableBytes());
+        const auto transfer = manager->transfer();
+        dictionarySettings->setTransfer(transfer);
+        dictionarySettings->setState(installed, manager->busy(), transfer.result,
+                                     manager->removingIds());
+        if (dictionaryPanel)
+            dictionaryPanel->setChoices(manager->choices());
+    };
+    dictionarySettings->installRequested = [this, manager, network,
+                                            wifiFallback](const QString &id) {
+        if (wifiFallback || !network) {
+            manager->download(id);
+            return;
+        }
+        if (!dictionaryNetwork)
+            dictionaryNetwork = network();
+        if (!dictionaryNetwork) {
+            manager->download(id);
+            return;
+        }
+        dictionaryNetwork->prepare(true,
+                                   [guard = QPointer<DictionaryManager>(manager), id](bool ready) {
+                                       if (guard && ready)
+                                           guard->download(id);
+                                   });
+    };
+    if (wifiFallback) {
+        offerWifi =
+                connect(manager, &DictionaryManager::downloadConnectionFailed, dictionarySettings,
+                        [wifiFallback, dictionarySettings](const QString &id) {
+                            dictionarySettings->offerWifiDownload(id, wifiFallback());
+                        });
+    }
+    dictionarySettings->removeRequested = [manager, dictionarySettings,
+                                           catalog](const QString &id) {
+        QString error;
+        if (!manager->remove(id, &error)) {
+            QSet<QString> installed;
+            for (const auto &entry : catalog)
+                if (manager->installed(entry.id))
+                    installed.insert(entry.id);
+            dictionarySettings->setState(installed, manager->busy(), DictionaryDownloadResult::None,
+                                         manager->removingIds());
+        }
+    };
+    dictionarySettings->cancelRequested = [this, manager] {
+        if (dictionaryNetwork)
+            dictionaryNetwork->cancel();
+        manager->cancel();
+    };
+    // The page's controls go with Settings, and the connection with them.
+    transferProgress = connect(manager, &DictionaryManager::progressChanged, dictionarySettings,
+                               [manager, dictionarySettings] {
+                                   dictionarySettings->setTransfer(manager->transfer());
+                               });
+    transferChanged =
+            connect(manager, &DictionaryManager::changed, dictionarySettings, updateDictionaries);
+    updateDictionaries();
+}
+
+void DictionaryWordController::detachSettings()
+{
+    // A transfer can outlive a settings rebuild. Only release the old page.
+    disconnect(transferChanged);
+    disconnect(transferProgress);
+    disconnect(offerWifi);
+    if (settingsPage) {
+        settingsPage->installRequested = {};
+        settingsPage->removeRequested = {};
+        settingsPage->cancelRequested = {};
+        settingsPage.clear();
     }
 }
 
@@ -138,13 +243,55 @@ DictionaryResult DictionaryWordController::lookup(const QString &query)
     return dictionary->lookup(book.identity(), query);
 }
 
-void DictionaryWordController::beginVisit(const QString &query, const DictionaryResult &result,
-                                          const QString &context, const QString &position)
+void DictionaryWordController::lookupSelection(const TextRange &selection, SelectionActions actions)
 {
-    dictionaryHistory.clear();
-    dictionaryVisit = { query, result };
-    lookupContext = context;
-    lookupPosition = position;
+    if (selection.start.isEmpty() || selection.end.isEmpty())
+        return;
+    const auto epoch = ++selectionEpoch;
+    pending = true;
+    QPointer<DictionaryWordController> guard(this);
+    actions.syncControls();
+    if (!guard || guard->selectionEpoch != epoch)
+        return;
+    ui::PanelTiming timing("dictionary");
+    book.session()->textRange(
+            selection.start, selection.end,
+            [guard, epoch, actions = std::move(actions), timing](TextRange range) mutable {
+                if (!guard || guard->selectionEpoch != epoch || actions.hidden()
+                    || actions.suspended())
+                    return;
+                timing.stage("range");
+                guard->pending = false;
+                const auto query = range.text.simplified();
+                if (query.isEmpty()) {
+                    actions.syncControls();
+                    return;
+                }
+                actions.locate();
+                const auto result = guard->lookup(query);
+                // A native dictionary can reenter the reader and dismiss this visit.
+                if (!guard || guard->selectionEpoch != epoch || actions.hidden())
+                    return;
+                timing.stage("lookup");
+                timing.field("chars", result.html.size());
+                guard->dictionaryHistory.clear();
+                guard->dictionaryVisit = { query, result };
+                guard->lookupContext = range.context;
+                guard->lookupPosition = range.start;
+                actions.present(timing);
+                if (guard)
+                    actions.syncControls();
+            },
+            true);
+}
+
+std::function<void()> DictionaryWordController::forCurrentVisit(std::function<void()> ready)
+{
+    QPointer<DictionaryWordController> guard(this);
+    return [guard, epoch = selectionEpoch, ready = std::move(ready)] {
+        if (guard && guard->selectionEpoch == epoch)
+            ready();
+    };
 }
 
 void DictionaryWordController::showVisit(const QRect &bounds, const QRect &area, bool vertical,
@@ -158,6 +305,8 @@ void DictionaryWordController::showVisit(const QRect &bounds, const QRect &area,
 
 void DictionaryWordController::cancelVisit()
 {
+    ++selectionEpoch;
+    pending = false;
     dictionaryVisit = {};
     dictionaryHistory.clear();
     lookupContext.clear();
@@ -196,6 +345,7 @@ void DictionaryWordController::closeWordPages()
 
 void DictionaryWordController::detach()
 {
+    detachSettings();
     cancelVisit();
     ++listRequest;
     if (dictionaryPanel) {

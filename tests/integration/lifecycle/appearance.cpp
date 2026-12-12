@@ -1099,8 +1099,8 @@ void ReaderLifecycleTests::appearanceRetryCooldown()
     QCOMPARE(storage::readPreferences(preferences).object, original);
 
     // A different writer changed only the side margin during the cooldown.
-    const auto currentSide = host.session()->state().value("margin_pixels").toInt();
-    const int side = currentSide == readingPixels(73) ? 61 : 73;
+    const int side =
+            host.session()->state().value("margin_pixels").toInt() == readingPixels(73) ? 61 : 73;
     const QJsonObject edit{ { appearance::pageMarginsKey,
                               QJsonObject{ { "margin_pixels", side } } } };
     QVERIFY(storage::updatePreferences(preferences, {}, edit));

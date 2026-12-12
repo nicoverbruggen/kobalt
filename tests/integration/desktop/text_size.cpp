@@ -148,8 +148,12 @@ void DesktopTests::liveTextSizeRepeated()
             && revealSettingsOption(fixture, "settingsThemingTextSize"));
     for (const qreal scale : { 1.15, 1.0 }) {
         QVERIFY(revealSettingsOption(fixture, "settingsThemingTextSize"));
+        QPointer<QWidget> oldSettings = fixture.widget("settingsPanel");
+        QPointer<QWidget> oldNotice = fixture.widget("brightnessNotice");
+        QVERIFY(oldSettings && oldNotice);
         QVERIFY(chooseTextSize(fixture, qRound(scale * 100)));
         QTRY_COMPARE(ui::textScale(), scale);
+        QVERIFY(!oldSettings && !oldNotice);
         QVERIFY(fixture.visible("settingsPanel"));
         QVERIFY(fixture.visible("settingsThemingTextSize"));
         QCOMPARE(textSizeCaption(fixture), strings::localizedPercent(qRound(scale * 100)));

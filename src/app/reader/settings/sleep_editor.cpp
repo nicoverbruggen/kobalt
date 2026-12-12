@@ -7,6 +7,7 @@
 #include "ui/controls/buttons.h"
 #include "ui/controls/icons.h"
 #include "ui/controls/options.h"
+#include "ui/controls/page_heading.h"
 #include "ui/controls/rows.h"
 #include "ui/controls/text.h"
 #include "ui/style/fonts.h"
@@ -233,7 +234,7 @@ SleepEditor::SleepEditor(QWidget *parent, Setup setup) : ui::Panel(parent), setu
     headingRows->setContentsMargins(0, 0, 0, chrome::heavyRule);
     headingRows->setSpacing(0);
     const auto status = sleep::statusDesign(setup_.preset);
-    auto *title = new SettingsTitle(
+    auto *title = new ui::PageHeading(
             setup_.arrange ? strings::get("sleep.arrange_title").arg(SleepGallery::label(status))
                            : strings::get("sleep.custom_title"),
             heading);

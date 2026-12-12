@@ -133,7 +133,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
 - Search uses Kobalt's keyboard on Kobo and Mac and the system keyboard on Android.
 - Search in the reading menu opens an empty field with Whole book selected. If the last search found matches, Show previous search results restores its query, options, scope and results page. Submitting a new search replaces those results. In Hybrid mode you can search while the page count is pending. Search uses the chapter text until a whole-book layout is available for a new query.
   - The scope button beside the query shows the icon of the selected scope and opens the Search in radio list. Each radio row shows the same icon on the right. It also offers Current chapter, Up to this page and After this page.
-  - A section header below the search box shows the selected scope. Reopening results keeps the original page and chapter. Submitting a different query sets the search scope and return position relative to the page you are reading. Up to this page includes the displayed page and clips excerpts at its end. After this page starts on the following page.
+  - A section header below the search box shows the selected scope and the match count. For example, it can show “8 matches up to this page” or “118 matches after this page”. Reopening results keeps the original page and chapter. Submitting a different query sets the search scope and return position relative to the page you are reading. Up to this page includes the displayed page and clips excerpts at its end. After this page starts on the following page.
 - Search delivers all matches in background batches and resolves excerpts and page numbers on the worker only for the visible results page. Chapter captions use the existing chapter list. Only the current results page retains resolved details; browsing another page resolves its details on demand.
   - When Hybrid finishes counting pages, Search updates the visible page numbers and the return page without repeating the search.
   - Tap the result-page counter to enter a results page number when there is more than one page. The first result appears immediately.
@@ -150,7 +150,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
   - Page turns and typesetting previews clear this temporary highlight. Each result shows its page and chapter, and an excerpt in the font the book is displayed in.
   - With Publisher fonts, the excerpt uses the book's own face when it is a bundled, built-in or sideloaded font, and Libron otherwise.
 
-- The search scope caption combines the count and scope, for example “8 matches up to this page” or “118 matches after this page”.
+- The search scope caption shows the match count with the selected scope.
   - While scanning, counts say “so far” and result-page totals say “at least”. Search keeps the same clock-and-battery strip as Settings, with its toolbar and match-and-scope caption below it. Completion shows exact totals. A stopped search keeps partial totals.
   - The bottom counter shows result pages, not EPUB pages. It shows “Page 1 of 1” for a single page and stays hidden when there are no matches. Counts and page numbers use digits without grouping, for example “1065 matches” and “page 1065”.
   - The match count uses singular or plural text.

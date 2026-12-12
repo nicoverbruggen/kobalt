@@ -1,17 +1,19 @@
 #include "reader_ui.h"
 #include "app/reader/views/navigation.h"
 #include "hosts/kobo/display/navigation_refresh.h"
+#include "platform/api/reader_refresh.h"
 #include "support/strings.h"
 #include "tests/support/paint_regions.h"
-#include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
 #include "ui/style/scale.h"
 #include "ui/style/theme.h"
+#include "ui/style/widget_theme.h"
 #include <QPushButton>
-#include <QRegion>
 #include <QScopeGuard>
+#include <QRegion>
 #include <QTest>
+#include <vector>
 
 using namespace kobalt;
 using test::PaintRegions;
@@ -54,6 +56,8 @@ void ReaderUiTests::landscapeStatsReturnFitsTabLabels()
 {
     QWidget owner;
     reader::BottomNavigation bar(&owner);
+    QVERIFY(ui::WidgetTraits::isNavigationBar(&bar));
+    QVERIFY(!ui::WidgetTraits::isNavigationBar(&owner));
     bar.setDefaultView(int(NavigationDestination::Stats));
     bar.setReturnLabel({}, {}, true);
     auto *chapters = bar.findChild<QPushButton *>("navigationChapters");
@@ -99,7 +103,7 @@ void ReaderUiTests::navigationPressKeepsDamageInItsTab()
     QFETCH(bool, selected);
     QWidget owner;
     owner.resize(1072, 1448);
-    owner.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&owner, dark);
     owner.setPalette(ui::readerPalette(owner.palette(), dark));
     reader::BottomNavigation bar(&owner);
     bar.setReturnLabel({}, {});
@@ -143,13 +147,79 @@ void ReaderUiTests::navigationPressKeepsDamageInItsTab()
     }
 }
 
+namespace {
+void checkControlTransitions()
+{
+    using namespace kobalt::platform;
+    QWidget host;
+    QWidget reader(&host);
+
+    struct Changes final : QObject
+    {
+        std::vector<RefreshHint> hints;
+        bool openOnDismissal = false;
+
+        bool eventFilter(QObject *object, QEvent *event) override
+        {
+            if (RefreshHintChange::is(event, RefreshHint::NavigationDismissal)) {
+                hints.push_back(RefreshHint::NavigationDismissal);
+                if (openOnDismissal)
+                    setControlsOpening(static_cast<QWidget *>(object), true);
+            }
+            if (RefreshHintChange::is(event, RefreshHint::ControlsOpening))
+                hints.push_back(RefreshHint::ControlsOpening);
+            return false;
+        }
+    } changes;
+
+    reader.installEventFilter(&changes);
+    const auto empty = takeControlTransitions(&reader);
+    QVERIFY(!empty.navigationDismissal && !empty.opening);
+    const std::vector<RefreshHint> first{ RefreshHint::NavigationDismissal,
+                                          RefreshHint::ControlsOpening };
+    QVERIFY(changes.hints == first);
+    changes.hints.clear();
+    takeControlTransitions(&reader);
+    QVERIFY(changes.hints.empty());
+
+    setNavigationDismissal(&reader, true);
+    setNavigationDismissalPlain(&reader, true);
+    setPlainControls(&reader, true);
+    setPartialControls(&reader, QRect(0, 0, 100, 100));
+    const QRect latest(10, 20, 40, 50);
+    setPartialControls(&reader, latest);
+    takeReaderRefresh(&reader);
+    QVERIFY(!controlsRefresh(&host).navigationDismissal);
+    changes.hints.clear();
+    changes.openOnDismissal = true;
+    const auto frame = takeControlTransitions(&reader);
+    QVERIFY(frame.navigationDismissal && frame.opening);
+    const std::vector<RefreshHint> nested{ RefreshHint::NavigationDismissal,
+                                           RefreshHint::ControlsOpening,
+                                           RefreshHint::ControlsOpening };
+    QVERIFY(changes.hints == nested);
+    const auto current = controlsRefresh(&reader);
+    QVERIFY(!current.navigationDismissal && !current.opening);
+    QVERIFY(current.navigationDismissalPlain && current.plain);
+    QCOMPARE(current.partial, latest);
+}
+} // namespace
+
 // Checks partial tab refresh coverage without changing panel or overlay cleanup policies.
 void ReaderUiTests::navigationRefreshKeepsOverlayAndPanelPolicies()
 {
+    checkControlTransitions();
     QWidget owner;
     owner.resize(300, 400);
-    QWidget bar(&owner);
-    bar.setProperty("reader_navigation_bar", true);
+
+    struct Bar final : QWidget, ui::WidgetTraits
+    {
+        explicit Bar(QWidget *parent) : QWidget(parent), WidgetTraits(this)
+        {
+            setNavigationBar(true);
+        }
+    } bar(&owner);
+
     bar.setGeometry(0, 340, 300, 60);
     QWidget overlay(&owner);
     overlay.setGeometry(100, 320, 100, 80);

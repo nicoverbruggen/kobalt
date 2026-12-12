@@ -138,6 +138,7 @@ private slots:
     void annotationFrameDamageJoinsRawDamage();
     void annotationHitTargets();
     void annotationDragRelease();
+    void annotationMenuCallbacks();
     void annotationHandlesDragAndCancel();
     void annotationContourKeepsParagraphGaps();
 };

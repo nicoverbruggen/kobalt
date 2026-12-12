@@ -19,7 +19,7 @@ class PreviewStore;
 }
 
 namespace reader {
-class AppearanceEditSession;
+class AppearanceController;
 class SettingsPanel;
 
 // One per book. The tile cache and the applied preset survive overlay rebuilds.
@@ -32,7 +32,6 @@ public:
     struct Callbacks
     {
         std::function<void(const QJsonObject &, Written)> writePreferences;
-        std::function<void(std::function<void(ReaderSession &)>)> mutateAppearance;
         std::function<void()> refresh;
         std::function<void()> fitVisibleAppearance;
         std::function<void()> fitSettings;
@@ -40,9 +39,9 @@ public:
         std::function<bool()> darkTheme;
     };
 
-    TextPresetsController(QWidget &surface, ReadingBook &book,
-                          AppearanceEditSession &appearanceEdit, QJsonObject &preferences,
-                          const KeyboardFactory &keyboard, Callbacks callbacks);
+    TextPresetsController(QWidget &surface, ReadingBook &book, AppearanceController &appearanceEdit,
+                          QJsonObject &preferences, const KeyboardFactory &keyboard,
+                          Callbacks callbacks);
     ~TextPresetsController() override;
     void attachSection(TextPresetSection &section);
     void attachSettings(SettingsPanel &panel);
@@ -62,7 +61,7 @@ private:
     QWidget &surface;
     ReadingBook &book;
     ReaderSession *const session;
-    AppearanceEditSession &appearanceEdit;
+    AppearanceController &appearanceEdit;
     QJsonObject &preferences;
     const KeyboardFactory &keyboard;
     const Callbacks callbacks;

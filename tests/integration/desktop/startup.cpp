@@ -1,4 +1,5 @@
 #include "suite.h"
+#include "ui/style/widget_theme.h"
 
 #include "fixture.h"
 
@@ -26,7 +27,7 @@ void DesktopTests::reading()
     QVERIFY(reader->automation().benchmarkState().isEmpty());
     QVERIFY(!reader->automation().benchmarkCommand(1, 0));
     QVERIFY(!reader->automation().benchmarkCommand(3, 0));
-    QCOMPARE(reader->property("reader_dark").toBool(), dark);
+    QCOMPARE(kobalt::ui::WidgetTheme::locallyDark(reader), dark);
     const auto bookPages = [&] {
         const auto state = fixture.state();
         return state.value(state.contains("book_fraction") ? "rough_pages" : "pages").toInt();

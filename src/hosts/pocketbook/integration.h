@@ -1,6 +1,7 @@
 #pragma once
 
 #include "support/strings.h"
+#include "ui/style/widget_theme.h"
 #include "ui/controls/options.h"
 #include "ui/dialogs/choice_sheet.h"
 #include "ui/dialogs/modals.h"
@@ -15,7 +16,7 @@ public:
         : ModalOverlay(parent)
     {
         setObjectName("pocketbookIntegrationPopup");
-        setProperty("reader_dark", ui::darkTheme(library));
+        ui::WidgetTheme::setDark(this, ui::darkTheme(library));
         setProperty("kobalt_palette", ui::interfacePalette(library));
         setProperty(ui::softerDividersProperty, ui::softerDividers(library));
         setPalette(library->palette());
@@ -74,7 +75,7 @@ public:
     }
 
     ui::DescribedOption *standaloneChoice;
-    QPushButton *apply;
+    ui::ActionButton *apply;
 
 private:
     ui::RadioList *choices;

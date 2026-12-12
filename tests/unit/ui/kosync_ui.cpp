@@ -1,4 +1,5 @@
 #include "app/reader/settings/settings_panel.h"
+#include "platform/api/keyboard_state.h"
 #include "app/reader/settings/kosync_schedule_sheet.h"
 #include "app/reader/views/kosync_notice.h"
 #include "check.h"
@@ -7,6 +8,7 @@
 #include "ui/style/fonts.h"
 #include "ui/style/look.h"
 #include "ui/style/theme.h"
+#include "ui/style/widget_theme.h"
 #include "ui/style/private_text.h"
 #include <QLabel>
 #include "ui/controls/keyboard.h"
@@ -39,12 +41,12 @@ public:
         return true;
     }
 
-    void hide() override { host_->window()->setProperty("reader_keyboard_bounds", QRect()); }
+    void hide() override { kobalt::platform::setKeyboardBounds(host_->window(), QRect()); }
 
     void place() override
     {
-        host_->window()->setProperty(
-                "reader_keyboard_bounds",
+        kobalt::platform::setKeyboardBounds(
+                host_->window(),
                 QRect(host_->mapTo(host_->window(), QPoint(0, host_->height() / 2)),
                       QSize(host_->width(), host_->height() - host_->height() / 2)));
     }
@@ -65,7 +67,7 @@ void checkKeyboardInputStaysInEditor()
         for (bool dark : { false, true }) {
             ui::setDensity(ppi);
             QWidget host;
-            host.setProperty("reader_dark", dark);
+            kobalt::ui::WidgetTheme::setDark(&host, dark);
             host.resize(ui::px(800), ui::px(1136));
             host.setFont(ui::interfaceFont());
             ui::applyReaderPalette(&host, ui::readerPalette(host.palette(), dark));
@@ -203,7 +205,7 @@ void checkPhoneSettings()
         ui::setDensity(ppi);
         for (bool dark : { false, true }) {
             QWidget host;
-            host.setProperty("reader_dark", dark);
+            kobalt::ui::WidgetTheme::setDark(&host, dark);
             host.setPalette(ui::readerPalette(host.palette(), dark));
             ui::styleRoot(&host);
             host.resize(ui::px(720), ui::px(1600));
@@ -290,16 +292,19 @@ void checkPhoneSettings()
                 require(baseline() == reference,
                         "Settings submenu titles keep the Settings baseline");
                 if (row->objectName() == "settingsKosync") {
+                    auto *page = dynamic_cast<reader::KosyncPage *>(
+                            panel.settingsPages->currentWidget());
+                    require(page, "The Sync section did not open the account page");
                     auto *serverField = dynamic_cast<ui::CaptionButton *>(
-                            panel.kosync->findChild<QPushButton *>("kosyncServer"));
-                    auto *username = panel.kosync->findChild<QPushButton *>("kosyncUsername");
+                            page->findChild<QPushButton *>("kosyncServer"));
+                    auto *username = page->findChild<QPushButton *>("kosyncUsername");
                     require(serverField && username
                                     && serverField->accessibleDescription().isEmpty(),
                             "the server URL row has no system detail before classification");
                     const int initialHeight = serverField->height();
                     const auto system = strings::get("kosync.system_cwng");
-                    panel.kosync->setAccount("https://books.example.com/kosync", "reader", true,
-                                             true, system);
+                    page->setAccount("https://books.example.com/kosync", "reader", true, true,
+                                     system);
                     panel.fitContent(host.size());
                     require(serverField->accessibleDescription() == system
                                     && serverField->height() > initialHeight
@@ -316,7 +321,7 @@ void checkPhoneSettings()
                                         out
                                         + (dark ? "-detected-dark.png" : "-detected-light.png")),
                                 "save detected server row");
-                    panel.kosync->setAccount({}, {}, false, true);
+                    page->setAccount({}, {}, false, true);
                     panel.fitContent(host.size());
                     require(serverField->accessibleDescription().isEmpty()
                                     && serverField->height() == initialHeight,
@@ -395,7 +400,7 @@ int main(int argc, char **argv)
             for (bool dark : { false, true }) {
                 ui::setDensity(ppi);
                 QWidget host;
-                host.setProperty("reader_dark", dark);
+                kobalt::ui::WidgetTheme::setDark(&host, dark);
                 host.setFont(ui::interfaceFont());
                 ui::applyReaderPalette(&host, ui::readerPalette(host.palette(), dark));
                 ui::styleRoot(&host);
@@ -513,8 +518,8 @@ int main(int argc, char **argv)
     panel.show();
     window.show();
     tab->click();
-    require(panel.kosync && panel.settingsPages->currentWidget() == panel.kosync,
-            "Sync has its own Settings page on desktop");
+    auto *page = dynamic_cast<reader::KosyncPage *>(panel.settingsPages->currentWidget());
+    require(page, "Sync has its own Settings page on desktop");
     panel.fitContent(window.size());
     QApplication::processEvents();
     // A narrow panel lists its sections without a selection; the rail checks the open one.
@@ -524,7 +529,6 @@ int main(int argc, char **argv)
     auto *about = panel.findChild<QPushButton *>("settingsAbout");
     require(about && tab->mapTo(&panel, QPoint()).y() < about->mapTo(&panel, QPoint()).y(),
             "Sync appears above About in the Settings rail");
-    auto *page = panel.kosync;
     page->setDeviceName({}, "Kobo Clara BW (Kobalt)");
     auto *server = page->findChild<QPushButton *>("kosyncServer");
     auto *password = page->findChild<QPushButton *>("kosyncPassword");

@@ -141,7 +141,8 @@ void DesktopTests::standaloneReopensParsedBook()
         for (int turn = 0; turn < 3 && wholeRenders == rendersBefore; ++turn) {
             test::skipPageTurnWindow();
             controller.window()->pageButton(1);
-            QTest::qWaitFor([&] { return wholeRenders > rendersBefore; }, 3000);
+            if (QTest::qWaitFor([&] { return wholeRenders > rendersBefore; }, 3000))
+                break;
         }
         if (wholeRenders == rendersBefore) {
             qWarning("The reader did not show the whole book");
@@ -225,6 +226,18 @@ void DesktopTests::openingProgressStages()
         if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
             QTest::qFail("Opening controller did not drain", __FILE__, __LINE__);
     });
+    // The host chooses the resource folders on the GUI thread. Opening
+    // those folders must wait for the book's worker job.
+    const auto resourcesOnWorker = std::make_shared<std::atomic_bool>(false);
+    controller.setOpeningResources([resourcesOnWorker](OpenRequest &request) {
+        QCOMPARE(QThread::currentThread(), qApp->thread());
+        QCOMPARE(request.path, book);
+        request.resources = [factory = std::move(request.resources), resourcesOnWorker](
+                                    const auto &sizes, const auto &font, auto rejected) {
+            resourcesOnWorker->store(QThread::currentThread() == engineWorkerState()->thread);
+            return factory(sizes, font, std::move(rejected));
+        };
+    });
     QVector<int> progress;
     // The window step gets an event-loop pass before presentation, so a
     // host that sends paints from its event loop can show it.
@@ -247,6 +260,7 @@ void DesktopTests::openingProgressStages()
     }
     controller.open(book, QSize(600, 800), {}, false, {}, thumbnail);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QVERIFY(resourcesOnWorker->load());
     QCOMPARE(covers.size(), cached ? 0 : 1);
     if (!cached)
         QVERIFY(!qvariant_cast<QImage>(covers.first().first()).isNull());

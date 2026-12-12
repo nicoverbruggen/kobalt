@@ -4,14 +4,22 @@
 
 using namespace desktop_tests;
 
-void DesktopTests::annotationCrossPageDrag_data()
+static void crossPageRows()
 {
     QTest::addColumn<bool>("startHandle");
     QTest::addColumn<int>("direction");
-    QTest::newRow("start-backward") << true << -1;
-    QTest::newRow("start-forward") << true << 1;
-    QTest::newRow("end-backward") << false << -1;
-    QTest::newRow("end-forward") << false << 1;
+    QTest::addColumn<bool>("interrupt");
+    QTest::newRow("start-backward") << true << -1 << false;
+    QTest::newRow("start-forward") << true << 1 << false;
+    QTest::newRow("end-backward") << false << -1 << false;
+    QTest::newRow("end-forward") << false << 1 << false;
+}
+
+void DesktopTests::annotationCrossPageDrag_data()
+{
+    crossPageRows();
+    QTest::newRow("interrupt-backward") << true << -1 << true;
+    QTest::newRow("interrupt-forward") << false << 1 << true;
 }
 
 void DesktopTests::annotationCrossPageDrag()
@@ -37,7 +45,7 @@ void DesktopTests::annotationPageEndMenu()
 
 void DesktopTests::selectionCrossPageDrag_data()
 {
-    annotationCrossPageDrag_data();
+    crossPageRows();
 }
 
 void DesktopTests::selectionCrossPageDrag()
@@ -47,7 +55,7 @@ void DesktopTests::selectionCrossPageDrag()
 
 void DesktopTests::annotationSectionBoundary_data()
 {
-    annotationCrossPageDrag_data();
+    crossPageRows();
 }
 
 void DesktopTests::annotationSectionBoundary()
@@ -105,6 +113,49 @@ void DesktopTests::checkCrossPageDrag(bool toolbarEntry, bool sectionBoundary)
     // Preserve the handle-to-word offset used by the production pointer path.
     const QPoint offset = handle - fixture.selectionHandleTarget(first, startHandle);
     const QPoint exit = target + QPoint(0, page->topHeight()) + offset;
+    QFETCH(bool, interrupt);
+    if (interrupt) {
+        const auto start = page->annotationHandleRect(true);
+        const auto end = page->annotationHandleRect(false);
+        // Let the first edge query finish, then hold the turn until the
+        // physical button has queued a second turn behind it.
+        std::shared_ptr<EngineGate> gate;
+        const auto original = page->annotationDragStarted;
+        page->annotationDragStarted = [&](QPoint point, int boundary) {
+            if (!original(point, boundary))
+                return false;
+            if (!gate)
+                gate = holdEngine();
+            return true;
+        };
+        const bool cancelled = fixture.holdDrag(page, handle, exit, [&] {
+            if (!QTest::qWaitFor(
+                        [&] {
+                            if (!gate || !gate->entered.load())
+                                return false;
+                            const auto state = reader->automation().inspect();
+                            return state.value("busy").toBool()
+                                    && state.value("annotation_dragging").toBool();
+                        },
+                        5000))
+                return false;
+            test::skipPageTurnWindow();
+            reader->pageButton(direction);
+            return !reader->automation().inspect().value("annotation_dragging").toBool();
+        });
+        page->annotationDragStarted = original;
+        if (gate)
+            gate->release.release();
+        QVERIFY(cancelled);
+        QTRY_VERIFY(fixture.state().value("page").toInt() == origin + 2 * direction
+                    && !fixture.state().value("busy").toBool());
+        QVERIFY(!fixture.visible("annotationPopover"));
+        QVERIFY(fixture.turnPage(-direction));
+        QVERIFY(fixture.turnPage(-direction));
+        QTRY_COMPARE(page->annotationHandleRect(true), start);
+        QTRY_COMPARE(page->annotationHandleRect(false), end);
+        return;
+    }
     auto *hold = page->findChild<QTimer *>("readingPageHoldTimer");
     QVERIFY(hold);
     QTest::mousePress(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, map(handle));

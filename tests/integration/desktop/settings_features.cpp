@@ -1,6 +1,8 @@
 #include "suite.h"
+#include "app/reader/settings/zen_page.h"
 
 #include "fixture.h"
+#include "platform/api/reader_refresh.h"
 
 using namespace desktop_tests;
 
@@ -359,7 +361,7 @@ void DesktopTests::settingsZenMode()
     const int cell = fixture.widget("navigationChapters")->width();
     QVERIFY(cell <= int(ui::metrics::chrome::zenCellWidth));
     QCOMPARE(fixture.widget("navigationSearch")->width(), cell);
-    const auto *exit = fixture.widget("readingMenuReturn");
+    auto *exit = fixture.widget("readingMenuReturn");
     const auto *settings = fixture.widget("readingMenuSettings");
     const auto *stats = fixture.widget("zenStats");
     // Three equal cells: the back arrow, reading stats and Settings.
@@ -369,6 +371,9 @@ void DesktopTests::settingsZenMode()
     QCOMPARE(stats->x() + stats->width(), settings->x());
     QVERIFY(qAbs((exit->x() + settings->geometry().right() + 1) / 2 - width / 2) <= 1);
     QVERIFY(!fixture.visible("readingMenuReturnTitle"));
+    const auto arrow = exit->grab().toImage();
+    QCOMPARE(QColor::fromRgb(arrow.pixel(arrow.width() - 1, arrow.height() / 2)),
+             exit->palette().color(QPalette::Window));
     QVERIFY(!fixture.visible("zenStatsPanel"));
     QCOMPARE(fixture.visible("zenMark"), fixture.visible("menuClock"));
     // The mark keeps the same space to its left as above and below it.
@@ -403,10 +408,10 @@ void DesktopTests::settingsZenMode()
 
             bool eventFilter(QObject *object, QEvent *event) override
             {
-                if (event->type() == QEvent::DynamicPropertyChange
-                    && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
-                            == "reader_navigation_dismissal"
-                    && object->property("reader_navigation_dismissal").toBool())
+                if (platform::RefreshHintChange::is(event,
+                                                    platform::RefreshHint::NavigationDismissal)
+                    && platform::controlsRefresh(static_cast<QWidget *>(object))
+                               .navigationDismissal)
                     ++count;
                 return false;
             }
@@ -420,7 +425,7 @@ void DesktopTests::settingsZenMode()
     }
     // Opening Chapters is one screen update: the display would otherwise
     // refresh the view and the paper beside the bottom group separately.
-    reader->setProperty("reader_controls_opening", false);
+    platform::setControlsOpening(reader, false);
     const auto *chaptersTab = fixture.widget("navigationChapters");
     const auto tabPlace = [&] {
         return QRect(chaptersTab->mapTo(fixture.window.readerWindow(), QPoint()),
@@ -429,7 +434,7 @@ void DesktopTests::settingsZenMode()
     const auto menuTab = tabPlace();
     QVERIFY(fixture.press("navigationChapters"));
     QTRY_VERIFY(fixture.visible("contents"));
-    QTRY_VERIFY(reader->property("reader_controls_opening").toBool());
+    QTRY_VERIFY(platform::controlsRefresh(reader).opening);
     // The tabs attach to the view and keep their cells, so the tapped tab
     // does not move.
     QCOMPARE(tabPlace(), menuTab);
@@ -562,14 +567,14 @@ void DesktopTests::settingsZenMode()
     QTRY_VERIFY(fixture.visible("readingMenuSettings"));
     QVERIFY(fixture.press("readingMenuSettings"));
     QTRY_VERIFY(fixture.visible("settingsClose"));
-    reader->setProperty("reader_controls_opening", false);
+    platform::setControlsOpening(reader, false);
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel"));
     QVERIFY(!fixture.visible("readingMenuControlsTop"));
-    QVERIFY(!reader->property("reader_controls_opening").toBool());
+    QVERIFY(!platform::controlsRefresh(reader).opening);
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("navigationChapters"));
-    QTRY_VERIFY(reader->property("reader_controls_opening").toBool());
+    QTRY_VERIFY(platform::controlsRefresh(reader).opening);
 
     // Turning Zen mode off brings back the regular menu. In Zen mode,
     // Settings turns it off only after a held press.
@@ -578,7 +583,7 @@ void DesktopTests::settingsZenMode()
     QTRY_VERIFY(fixture.visible("settingsZenLeave"));
     QVERIFY(!fixture.visible("settingsZenMode"));
     auto *leave = qobject_cast<QPushButton *>(fixture.widget("settingsZenLeave"));
-    leave->setProperty("reader_hold_step_ms", 10);
+    QVERIFY(kobalt::reader::ZenPage::setHoldInterval(leave, 10));
     QTest::mousePress(leave, Qt::LeftButton);
     QTRY_VERIFY(fixture.visible("settingsZenMode"));
     QTest::mouseRelease(leave, Qt::LeftButton);
@@ -668,7 +673,7 @@ void DesktopTests::settingChangesLogged()
         QVERIFY(fixture.press("readingMenuSettings"));
         QTRY_VERIFY(fixture.visible("settingsZenLeave"));
         auto *leave = qobject_cast<QPushButton *>(fixture.widget("settingsZenLeave"));
-        leave->setProperty("reader_hold_step_ms", 10);
+        QVERIFY(kobalt::reader::ZenPage::setHoldInterval(leave, 10));
         QTest::mousePress(leave, Qt::LeftButton);
         QTRY_VERIFY(fixture.visible("settingsRail"));
         QTest::mouseRelease(leave, Qt::LeftButton);

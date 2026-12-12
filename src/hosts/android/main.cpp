@@ -2,6 +2,7 @@
 #include "annotation_export.h"
 #include "app/reader/views/annotation_exporter.h"
 #include "hosts/standalone/reader.h"
+#include "hosts/standalone/library_progress.h"
 #include "hosts/standalone/start_screen.h"
 #include "ui/style/scale.h"
 #include "services.h"
@@ -17,7 +18,6 @@
 #include "library/library_store.h"
 #include "assets/assets.h"
 #include "assets/bundled_fonts.h"
-#include "app/reader/views/reading_page.h"
 #include "ui/style/fonts.h"
 #include "support/diagnostics.h"
 #include "support/strings.h"
@@ -81,6 +81,7 @@ public:
         controller.setDocumentCacheDirectory(
                 QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
                 + "/blaze-documents");
+        controller.setOpeningResources(android::configureOpeningResources);
         setWindowTitle("Kobalt");
         // Match the activity's edge-to-edge layout. A normal Qt window can
         // restore decor fitting when the embedded reader closes.
@@ -144,7 +145,8 @@ public:
         layout->addWidget(start);
         canvas = new standalone::WidgetCanvas(this, QGraphicsItem::NoCache);
         layout->addWidget(canvas);
-        new android::CanvasRefresh(canvas, android::refreshAvailable, submitRefresh);
+        auto *readerRefresh =
+                new android::CanvasRefresh(canvas, android::refreshAvailable, submitRefresh);
         libraryRefresh = new android::CanvasRefresh(start->libraryCanvas(),
                                                     android::refreshAvailable, submitRefresh);
         canvas->viewportResized = [this] { sizeCanvas(); };
@@ -254,9 +256,7 @@ public:
                 });
         canvas->cancelGesture = [this] {
             if (auto *reader = controller.window())
-                if (auto *page =
-                            static_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage")))
-                    page->cancelHold();
+                reader->cancelPageGesture();
         };
         connect(qApp, &QCoreApplication::aboutToQuit, this,
                 [] { android::setPageButtonsAvailable(false); });
@@ -281,10 +281,11 @@ public:
                 &standalone::StartScreen::setReopening);
         connect(&controller, &standalone::ReaderController::openingCover, start,
                 &standalone::StartScreen::setCover);
-        connect(&controller, &standalone::ReaderController::opened, this, [this] {
+        connect(&controller, &standalone::ReaderController::opened, this, [this, readerRefresh] {
             if (!openedKey.isEmpty())
                 store.setOpened(openedKey);
             auto *reader = controller.window();
+            readerRefresh->setReaderPage(reader->refreshPage());
             canvas->setContent(reader);
             setPalette(reader->palette());
             sizeCanvas();
@@ -319,7 +320,7 @@ public:
             }
             openingHandoff.stop();
             layout->setStackingMode(QStackedLayout::StackOne);
-            recordProgress();
+            standalone::recordLibraryProgress(controller, store, openedKey, openedPath);
             applyLibraryTheme();
             controller.prepareReaderControls(pixels());
             setReadingMode(false);
@@ -469,14 +470,6 @@ private:
         android::openLibraryBook(key, cachePath(key), book.size, book.modified, request);
     }
 
-    void recordProgress()
-    {
-        if (openedKey.isEmpty())
-            return;
-        const auto progress = library::savedProgress(controller.savedState(openedPath));
-        store.setProgress(std::exchange(openedKey, {}), progress.percent, progress.finished);
-    }
-
     android::LibraryOpen libraryOpen;
 
     void showOpening(const QString &key)
@@ -493,7 +486,7 @@ private:
     {
         if (closing)
             return;
-        recordProgress();
+        standalone::recordLibraryProgress(controller, store, openedKey, openedPath);
         if (path.isEmpty()) {
             // The activity could not copy a library book; it said why.
             start->showLibrary();

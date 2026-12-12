@@ -2,6 +2,7 @@
 #include "native_network_state.h"
 #include "platform/api/reader_host_services.h"
 #include "support/diagnostics.h"
+#include <QCoreApplication>
 #include <QObject>
 #include <QPointer>
 #include <cmath>
@@ -79,6 +80,10 @@ private slots:
 private:
     void publish()
     {
+        // Nickel can destroy the manager after Qt has shut down the widget
+        // system. The reader may still be subscribed at that point.
+        if (QCoreApplication::closingDown())
+            return;
         diagnostic("kosync-wifi-status",
                    qt::object({ { "enabled", state.enabled },
                                 { "connected", state.connected },

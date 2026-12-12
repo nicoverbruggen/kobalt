@@ -34,9 +34,9 @@ constexpr SortChoice sortChoices[] = { { "librarySortOpened", "library.sort_open
 ui::Button *libraryActionButton(QWidget *parent, const QString &text, const char *name,
                                 bool primary)
 {
-    auto *button = new ui::Button(text, parent);
+    auto *button = new ui::ActionButton(text, parent);
     button->setObjectName(name);
-    button->setProperty("reader_primary_action", primary);
+    button->setPrimaryAction(primary);
     ui::setLook(button,
                 (primary ? ui::looks::primary() : ui::looks::outlined()).size(chrome::labelText));
     button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);

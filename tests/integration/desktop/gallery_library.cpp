@@ -1,4 +1,5 @@
 #include "suite.h"
+#include "ui/style/widget_theme.h"
 
 #include "fixture.h"
 
@@ -28,7 +29,7 @@ void ScreenshotTests::screens()
     QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 30000);
     auto *reader = fixture.window.readerWindow();
     QVERIFY(reader);
-    QCOMPARE(reader->property("reader_dark").toBool(), dark);
+    QCOMPARE(kobalt::ui::WidgetTheme::locallyDark(reader), dark);
     QVERIFY(hasText(reader->findChild<QWidget *>("readingPage")->grab().toImage()));
     QVERIFY(capture(fixture, name + "-cover"));
     openPrologueBody(fixture);

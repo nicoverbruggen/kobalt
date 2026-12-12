@@ -365,6 +365,7 @@ void ScreenshotTests::loadingScreens_data()
 
 void ScreenshotTests::loadingScreens()
 {
+    QVERIFY2(captureBook.isEmpty(), "A previous gallery case left its book metadata behind");
     QFETCH(int, preset);
     QFETCH(bool, dark);
     Fixture fixture(dark);

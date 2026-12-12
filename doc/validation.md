@@ -11,7 +11,7 @@ This file holds the everyday commands, the guards, the test groups, the book fix
 | Light app checks | `cmake --build --preset mac-light-tests` | `ctest --preset mac-light` |
 | Light gallery | `cmake --build --preset mac-light-screenshots` | `build/screenshots/mac-light/index.html`, relative to the repository root |
 | Fast checks | `cmake --build --preset mac-fast-tests` | `ctest --preset mac-fast` |
-| All native checks | `cmake --build --preset mac-tests` | `ctest --preset mac`, or `cmake -DPRESET=mac -P ../validation-record.cmake` to build, run and [record](#validation-guard) the pass |
+| All native checks | `cmake --build --preset mac-tests` | `ctest --preset mac`, or `cmake -DPRESET=mac -P cmake/validation-record.cmake` to build, run and [record](#validation-guard) the pass |
 | Integration checks | `cmake --build --preset mac-tests` | `ctest --preset mac-integration` |
 | Screenshot gallery | `cmake --build --preset mac-screenshots` | `build/screenshots/mac/index.html`, relative to the repository root |
 | Interactive app | `cmake --build --preset mac` | Open `build/desktop-mac/Kobalt.app` manually |
@@ -287,15 +287,17 @@ After building `kobalt-desktop-tests`, run `ctest --test-dir build/desktop-mac -
 | Check | Allowlist | What fails |
 | --- | --- | --- |
 | Storage writes in interface code | `storage-io.allow` | `writeJson`, `QSaveFile`, `QSettings`, `QSql*`, `storage::checkpointProfile`, Qt file copy, rename or removal, recursive directory removal, `std::ofstream`, or a file opened for writing with Qt or a literal `fopen` mode in `src/app/` or `src/ui/`, outside a listed function |
-| Blocking reasons | `blocking-reasons.allow` | An `AllowBlocking` scope in `src/`, `cmake/`, `platforms/` or `tools/` with a reason that is not listed. Name a new reason in [Main-thread guard](#main-thread-guard) as well. |
+| Blocking reasons | `blocking-reasons.allow` | An `AllowBlocking` scope in `src/`, `cmake/`, `platforms/`, `tools/` or `tests/integration/kindle/` with a reason that is not listed. Name a new reason in [Main-thread guard](#main-thread-guard) as well. |
 | Forwarded blocking reasons | `blocking-forwarders.allow` | An `AllowBlocking` scope that takes its reason from a caller, outside a listed function |
-| Reader names | `reader-properties.allow` | A `"reader_*"` string in `src/`, `cmake/`, `platforms/`, `tools/` or `tests/` that is not listed with its meaning. Most are Qt properties, and a misspelled property reads as empty. |
+| Reader names | `reader-properties.allow` | A `"reader_*"` string in `src/`, `cmake/`, `platforms/`, `tools/` or `tests/` that is not listed with its meaning. Only `src/ui/style/widget_theme.h` may name the dark and native color properties directly. Use `WidgetTheme` elsewhere. |
 | Short timers | `short-timers.allow` | A literal timer from 1 to 99 ms in `src/app/` or `src/ui/`, outside a listed function. 0 ms is allowed. |
-| Module dependencies | None | A source under `src/` includes a Kobalt module outside the direct dependencies in `tools/checks/modules.cmake`. List dependencies before their consumers. The check covers the Blaze adapter and leaves the upstream library to its own build. |
-| Model dependencies | None | An include in `src/model/` that uses `..` or a directory other than `model/` or `QtCore/`. The check permits bare header names. |
-| Support dependencies | None | An include in `src/support/` that uses `..` or a directory other than `support/`, `QtCore/` or `sys/`. The check permits bare header names. |
+| Module dependencies | None | A source under `src/` or `tests/integration/kindle/` includes a Kobalt module outside the direct dependencies in `tools/checks/modules.cmake`. List dependencies before their consumers. The Kindle tests follow the host dependencies. The host sources in `src/platform/host_sources.cmake` follow the dependencies of `kobalt_platform`. Quoted includes resolve against the source directory first, including sibling headers. The check covers the Blaze adapter and leaves the upstream library to its own build. |
+| Model dependencies | None | An include in `src/model/` that uses `..` or a directory other than `model/` or `QtCore/`. The Qt Core rule below also applies. |
+| Support dependencies | None | An include in `src/support/` that uses `..` or a directory other than `support/`, `QtCore/` or `sys/`. The Qt Core rule below also applies. |
 | Publication dependencies | None | A direct include of an engine header from `src/publication/`. |
 | Reading headers below `reading/` | `reading-leaf.allow` | An include of a `reading/` header that is not listed, in `src/engine/`, `src/storage/`, `src/render/`, `src/platform/`, `src/ui/`, `src/publication/`, `src/settings/` or `src/support/`. These folders sit below `reading/`. The list is empty. The module check also rejects these dependencies. |
+
+In `src/model/` and `src/support/`, use the `QtCore/` prefix for new Qt header names, for example `#include <QtCore/QJsonValue>`. The prefix lets the source check verify the module without a Qt SDK. The check accepts the existing bare Qt Core names in `bare_qt_core_headers`. A consumer that also links Qt Gui or Widgets could otherwise hide a dependency in a shared header.
 
 Run `cmake -P tools/checks/source-checks.cmake` from the repository root, or `ctest --preset mac -R build.sourceChecks`, which also checks that planted matches and stale entries fail. The checks read source text. They do not follow calls through other functions, so a write that a helper hides is a matter for the [main-thread guard](#main-thread-guard).
 

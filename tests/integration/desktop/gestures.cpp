@@ -136,6 +136,11 @@ void DesktopTests::pageSwipes()
     if (fixture.visible("readingMenuControlsTop"))
         QVERIFY(fixture.press("readingPage"));
     swipe(true, 0);
+    const int tapsOnlyPage = fixture.state().value("page").toInt();
+    test::skipPageTurnWindow();
+    fixture.window.readerWindow()->swipeReadingSurface(1);
+    QVERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(fixture.state().value("page").toInt(), tapsOnlyPage);
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("readingMenuSettings"));
     QVERIFY(fixture.press("settingsControls"));
@@ -170,11 +175,18 @@ void DesktopTests::pageSwipes()
     auto *reader = relaunched.readerWindow();
     QVERIFY(reader);
     QTRY_VERIFY(!reader->automation().busy());
-    auto *paper = dynamic_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
-    QVERIFY(paper);
     const int beforeRestartSwipe = reader->automation().inspect().value("page").toInt();
+    const int forward = rtl != !reversed ? -1 : 1;
     test::skipPageTurnWindow();
-    paper->swiped(rtl != !reversed ? -1 : 1);
+    {
+        QWidget overlay(reader);
+        overlay.show();
+        QVERIFY(overlay.isVisible());
+        reader->swipeReadingSurface(forward);
+        QVERIFY(!reader->automation().busy());
+        QCOMPARE(reader->automation().inspect().value("page").toInt(), beforeRestartSwipe);
+    }
+    reader->swipeReadingSurface(forward);
     QTRY_COMPARE(reader->automation().inspect().value("page").toInt(), beforeRestartSwipe + 1);
     QCOMPARE(storage::readJson(fixture.paths.preferences()).value("reverse_page_swipes").toBool(),
              !reversed);

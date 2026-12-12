@@ -17,6 +17,7 @@
 #include "hosts/standalone/reader.h"
 #include "hosts/standalone/start_screen.h"
 #include "app/library/library_view.h"
+#include "app/reader_refresh_page.h"
 #include "assets/assets.h"
 #include "assets/bundled_fonts.h"
 #include "engine/engine_activity.h"
@@ -191,7 +192,7 @@ public:
         connect(&controller, &standalone::ReaderController::reopeningBook, start,
                 &standalone::StartScreen::setReopening);
         connect(&controller, &standalone::ReaderController::retiring, this, [this] {
-            trialMenu.clear();
+            trialPage.clear();
             endMenuTrial();
             finishOpening();
         });
@@ -204,9 +205,8 @@ public:
             const auto title = QFileInfo(opened).completeBaseName().toUtf8();
             SetSubtaskInfo(GetCurrentTask(), 0, title.constData(),
                            QFile::encodeName(opened).constData());
-            if (menuComparison) {
-                trialMenu = reader->findChild<QWidget *>("readingMenuControlsTop");
-            }
+            if (menuComparison)
+                trialPage = reader->refreshPage();
             canvas->setContent(reader);
             // Reader construction registered its own widget. The canvas now
             // paints that widget into this host's native backing store.
@@ -287,6 +287,7 @@ public:
     {
         workActive = false;
         interactionTimer.stop();
+        trialPage.clear();
         endMenuTrial();
         if (auto *handle = windowHandle())
             handle->setProperty(kobalt::pocketbook::handoff::requested, {});
@@ -380,7 +381,9 @@ protected:
                 standalone::deferChildUpdateRepair(this, layoutRepairPending,
                                                    [this] { return controller.window(); });
         }
-        if (menuComparison && object == trialMenu && !closing) {
+        if (menuComparison && !closing
+            && (event->type() == QEvent::Show || event->type() == QEvent::Hide) && trialPage
+            && trialPage->isRefreshToolbar(object)) {
             if (event->type() == QEvent::Show && !menuTrialActive) {
                 ++menuTrial;
                 menuTrialActive = true;
@@ -680,7 +683,7 @@ private:
     const QString preferencesPath, bookFolder;
     const bool menuComparison =
             pbtrace::tracing() && qEnvironmentVariableIsSet("KOBALT_PB_MENU_AB");
-    QPointer<QWidget> trialMenu;
+    QPointer<ReaderRefreshPage> trialPage;
     int menuTrial = 0;
     bool menuTrialActive = false;
     bool layoutRepairPending = false;

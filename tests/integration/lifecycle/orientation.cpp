@@ -66,7 +66,8 @@ void ReaderLifecycleTests::rotationRoundTripKeepsReadingResponsive()
         QCOMPARE(page->snapshot(), before);
         window->pageButton(1);
         QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, page->rect().center());
-        QVERIFY(!window->findChild<QWidget *>("readingMenuControlsTop")->isVisible());
+        auto *controls = window->findChild<QWidget *>("readingMenuControlsTop");
+        QVERIFY(controls && !controls->isVisible());
         if (outward == QOrientationReading::LeftUp) {
             QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
             QCOMPARE(shown, Qt::LandscapeOrientation);

@@ -2,12 +2,15 @@
 #include <functional>
 #include <memory>
 #include <QImage>
-#include "render/sleep_frame.h"
 #include <QRect>
 #include <QWidget>
 class QDialog;
 
 namespace kobalt {
+namespace sleep {
+struct Snapshot;
+}
+
 class WindowPresentation
 {
 public:

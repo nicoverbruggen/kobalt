@@ -1,5 +1,6 @@
 #pragma once
 #include "platform/api/window_presentation.h"
+#include "render/sleep_frame.h"
 #include <QDialog>
 #include <memory>
 #include <utility>

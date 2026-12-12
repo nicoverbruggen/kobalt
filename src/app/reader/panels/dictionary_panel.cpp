@@ -1,4 +1,5 @@
 #include "ui/controls/buttons.h"
+#include "platform/api/keyboard_state.h"
 #include "platform/api/reader_root.h"
 #include "ui/controls/icons.h"
 #include "ui/controls/rows.h"
@@ -279,8 +280,7 @@ void DictionaryPanel::relayoutCard()
                    size.height() * metrics::lookup::shortHeightPercent / 100);
     }
     if (editing) {
-        const auto keyboardBounds =
-                platform::readerRoot(parentWidget())->property("reader_keyboard_bounds").toRect();
+        const auto keyboardBounds = platform::keyboardBounds(platform::readerRoot(parentWidget()));
         if (!keyboardBounds.isEmpty()) {
             const int keyboardTop =
                     parentWidget()->mapFrom(parentWidget()->window(), keyboardBounds.topLeft()).y();
@@ -291,7 +291,6 @@ void DictionaryPanel::relayoutCard()
     lower = !editing && selection.center().y() < size.height() / 2;
     useSheet(lower ? Qt::TopEdge : Qt::BottomEdge);
     // At the top, the sheet starts below a camera band.
-    const int safeTop = lower ? 0 : parentWidget()->property("reader_safe_top").toInt();
     setGeometry(0, lower ? size.height() - h : safeTop, size.width(), h);
     arrange();
 }

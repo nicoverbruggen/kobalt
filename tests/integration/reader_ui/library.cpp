@@ -2,7 +2,7 @@
 #include "input_helpers.h"
 #include "app/about/about_page.h"
 #include "app/library/library_view.h"
-#include "app/reader/settings/acknowledgments.h"
+#include "app/about/acknowledgments.h"
 #include "library/arrangement.h"
 #include "library/library_store.h"
 #include "hosts/standalone/canvas.h"

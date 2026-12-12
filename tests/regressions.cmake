@@ -116,6 +116,8 @@ function(kobalt_regressions group)
             target_include_directories(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}" "${source}" "${KOBALT_ROOT}/tests/support/pocketbook")
             target_link_libraries(kobalt-${name}-tests PRIVATE Qt6::Gui Qt6::Sensors)
             set_target_properties(kobalt-${name}-tests PROPERTIES AUTOMOC ON)
+        elseif(check STREQUAL "preview_paint")
+            target_link_libraries(kobalt-${name}-tests PRIVATE kobalt_render)
         elseif(check STREQUAL "logical_word_counter")
             target_link_libraries(kobalt-${name}-tests PRIVATE kobalt_model)
         elseif(check STREQUAL "qt_compat")
@@ -237,7 +239,7 @@ kobalt_regressions(model
     model/logical_word_counter
     reading/brightness_gesture
     support/qt_compat
-    render/page_refresh_regions render/screen_refresh
+    render/page_refresh_regions render/preview_paint render/screen_refresh
     publication/plain_archive
     reading/reading_progress
     library/library

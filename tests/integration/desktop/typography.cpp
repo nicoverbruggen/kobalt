@@ -58,6 +58,7 @@ void DesktopTests::advancedText()
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QCOMPARE(fixture.state().value("font_face").toString(), bookFont);
+    const auto beforeStyling = fixture.state();
     const auto sampleFace =
             bookFont.isEmpty() ? fixture.state().value("text_font_face").toString() : bookFont;
     QVERIFY(!sampleFace.isEmpty());
@@ -312,8 +313,14 @@ void DesktopTests::advancedText()
     QVERIFY(!fixture.visible("settingsStylingSameNote"));
     QVERIFY(fixture.press("settingsWidowsOrphansClose"));
     QTRY_VERIFY(!fixture.visible("settingsWidowsOrphansPopup"));
-    QVERIFY(!storage::readJson(fixture.paths.preferences()).contains("justification_tracking"));
-    QVERIFY(!storage::readJson(fixture.paths.preferences()).contains("justification_tracking"));
+    const auto saved = storage::readJson(fixture.paths.preferences());
+    QVERIFY(!saved.contains("justification_tracking"));
+    QCOMPARE(saved.value("widows_orphans"), preferences.value("widows_orphans"));
+    // The preview changes while the book keeps its applied typography until Settings closes.
+    const auto duringStyling = fixture.state();
+    for (const auto *key :
+         { "word_spacing", "justification_tracking", "hanging_punctuation", "widows_orphans" })
+        QCOMPARE(duringStyling.value(key), beforeStyling.value(key));
     // Fallback fonts are font defaults, in the Defaults tab with Default font.
     QVERIFY(fixture.press("settingsDefaults"));
     auto *defaultsPage = fixture.widget("settingsDefaultsOptions");

@@ -1,0 +1,454 @@
+#include "navigation_controller.h"
+#include "app/reader/panels/search_panel.h"
+#include "app/reader/views/reading_page.h"
+#include "engine/links.h"
+#include "reading/reader_session.h"
+#include "support/strings.h"
+#include "ui/controls/page_scrubber.h"
+#include "ui/panel_timing.h"
+#include "ui/style/metrics.h"
+#include <QPointer>
+#include <QPushButton>
+#include <utility>
+
+namespace kobalt::reader {
+NavigationController::NavigationController(ReaderSession &session, std::function<bool()> inactive)
+    : session(session), inactive(std::move(inactive))
+{
+}
+
+NavigationController::~NavigationController()
+{
+    cancelLink();
+}
+
+void NavigationController::cancelLink()
+{
+    ++*linkEpoch;
+    resolving = false;
+}
+
+bool NavigationController::openLink(ReadingPage &page, QPoint point, const QString &mode,
+                                    bool direct, quint32 sourceTime)
+{
+    if (point.x() < 0 || point.x() >= page.width() || point.y() < 0
+        || point.y() >= page.height() - page.topHeight() - page.bottomHeight())
+        return false;
+    const auto visible = session.pageLinks();
+    const auto hit = linkAtPoint(visible, point, mode, int(ui::metrics::links::revealPadding),
+                                 direct ? 0 : ui::px(6));
+    if (hit.index < 0)
+        return false;
+
+    const auto &link = visible[hit.index];
+    const auto bounds = hit.bounds;
+    const bool verifyNote = direct && link.kind == LinkKind::Unresolved
+            && (mode == "footnotes" || !bounds.contains(point));
+    const QPoint pagePoint = point + QPoint(0, page.topHeight());
+    links.dismissLookup();
+    resolving = true;
+    links.hideReveal();
+    const auto epoch = ++*linkEpoch;
+    links.blockRotation();
+    QPointer<NavigationController> guard(this);
+    ui::PanelTiming timing("footnote");
+    // A lookup that cannot start, or whose page is gone before it ends,
+    // must not leave the reader waiting for a link.
+    const auto abandon = [guard, token = linkEpoch, epoch] {
+        if (!guard || token->load() != epoch)
+            return;
+        guard->resolving = false;
+        guard->links.dismissLookup();
+        guard->links.settled();
+    };
+    const bool started = session.linkDetails(
+            link.source,
+            [guard, bounds, timing, verifyNote, pagePoint, rectangles = link.rectangles, sourceTime,
+             view = QPointer<ReadingPage>(&page)](const LinkDetails &details) mutable {
+                if (!guard || !view || guard->links.hidden())
+                    return;
+                timing.stage("details");
+                guard->resolving = false;
+                if (verifyNote && details.kind != LinkKind::Footnote) {
+                    guard->links.dismissLookup();
+                    guard->links.replayTap(pagePoint, sourceTime);
+                    return;
+                }
+                if (details.kind == LinkKind::None) {
+                    guard->links.dismissLookup();
+                    guard->links.updateReturn();
+                    return;
+                }
+                if (verifyNote)
+                    view->mark(rectangles);
+                guard->links.present(details, bounds, timing);
+                if (guard)
+                    guard->links.settled();
+            },
+            [token = linkEpoch, epoch] { return token->load() == epoch; }, verifyNote, abandon);
+    if (!started) {
+        abandon();
+        return false;
+    }
+    // Unmarked references that need to be notes get feedback only after confirmation.
+    if (!verifyNote)
+        page.mark(link.rectangles);
+    return true;
+}
+
+NavigationController::LinkVisit NavigationController::currentVisit(bool pinnedShortcut) const
+{
+    return { session.state().value("position").toString(), session.bookPage(),
+             (session.chapterTitle().isEmpty() ? strings::get("reader.reading")
+                                               : session.chapterTitle())
+                     .toUpper(),
+             pinnedShortcut, session.currentPrintedPosition() };
+}
+
+bool NavigationController::goToPassage(const QString &target, bool pinnedShortcut)
+{
+    if (target.isEmpty() || session.busy() || inactive())
+        return false;
+    const auto origin = currentVisit(pinnedShortcut);
+    if (!session.goTo(target))
+        return false;
+    pendingPassage = origin;
+    return true;
+}
+
+bool NavigationController::goToContents(const QString &value, bool auxiliary)
+{
+    const auto origin = currentVisit();
+    if (!(auxiliary ? session.goTo(value) : session.goToChapter(value.toInt())))
+        return false;
+    pendingPassage = origin;
+    return true;
+}
+
+bool NavigationController::passageFrame() const
+{
+    return !session.busy() && (!pendingPassage.position.isEmpty() || returningFromLink);
+}
+
+void NavigationController::finishPassage()
+{
+    if (!session.busy() && !pendingPassage.position.isEmpty()) {
+        // Accept the visit only after the engine confirms a different passage.
+        const auto origin = std::exchange(pendingPassage, {});
+        if (session.error().isEmpty()
+            && session.state().value("position").toString() != origin.position) {
+            returnToSearchResults = false;
+            // One return point covers a chain of pinned reference shortcuts.
+            // Ordinary links can still nest above it and return normally.
+            if (!origin.pinnedShortcut || linkHistory.isEmpty()
+                || !linkHistory.last().pinnedShortcut)
+                linkHistory.append(origin);
+        }
+    }
+    if (returningFromLink && !session.busy()) {
+        returningFromLink = false;
+        if (!linkHistory.isEmpty()
+            && session.state().value("position").toString() == linkHistory.last().position)
+            linkHistory.removeLast();
+    }
+}
+
+bool NavigationController::currentSearch(quint64 epoch) const
+{
+    return epoch == searchEpoch && !readerHidden();
+}
+
+void NavigationController::attachSearch(SearchPanel &panel, std::function<void()> dismiss,
+                                        std::function<bool()> hidden)
+{
+    readerHidden = std::move(hidden);
+    panel.requested = [this, &panel](const QString &query, bool changed) {
+        if (changed) {
+            captureSearchOrigin();
+            searchOrigin.applyTo(panel);
+        }
+        const auto epoch = ++searchEpoch;
+        QPointer<NavigationController> guard(this);
+        session.search(
+                query,
+                [guard, epoch, view = QPointer<SearchPanel>(&panel)](SearchBatch batch) {
+                    if (guard && view && guard->currentSearch(epoch))
+                        view->append(batch, guard->session.pages());
+                },
+                panel.scope(), searchOrigin.position, false, panel.options());
+    };
+    panel.detailsRequested = [this, &panel](QVector<SearchHit> hits,
+                                            std::function<void(QVector<SearchHit>)> finished) {
+        QPointer<NavigationController> guard(this);
+        session.searchDetails(std::move(hits), panel.scope(), searchOrigin.position,
+                              [guard, epoch = searchEpoch, view = QPointer<SearchPanel>(&panel),
+                               finished = std::move(finished)](QVector<SearchHit> resolved) {
+                                  if (!guard || !view || !guard->currentSearch(epoch))
+                                      return;
+                                  if (!view->useScreens)
+                                      for (auto &hit : resolved)
+                                          hit.printedPage.clear();
+                                  finished(std::move(resolved));
+                              });
+    };
+    panel.dismissed = dismiss;
+    panel.returnToStart = [this, dismiss] {
+        // The previous results keep their origin until a new query replaces them.
+        const auto origin = searchOrigin;
+        dismiss();
+        if (session.state().value("position").toString() != origin.position)
+            session.goTo(origin.position);
+    };
+    panel.selected = [this, dismiss](SearchHit hit) {
+        dismiss();
+        pendingSearchHit = { hit.start, hit.end };
+        session.goTo(hit.start, true);
+    };
+}
+
+void NavigationController::SearchOrigin::applyTo(SearchPanel &panel) const
+{
+    panel.setOrigin(!position.isEmpty(), page, panel.useScreens ? printedPage : QString());
+}
+
+void NavigationController::captureSearchOrigin()
+{
+    searchOrigin = { session.state().value("position").toString(), session.currentPrintedPosition(),
+                     session.bookPage() };
+}
+
+void NavigationController::refreshSearchPagination(SearchPanel &panel)
+{
+    if (searchOrigin.position.isEmpty())
+        return;
+    // The reader may already be visiting a hit when the whole book is ready.
+    const auto origin = searchOrigin.position;
+    if (origin == session.state().value("position").toString()) {
+        searchOrigin.page = session.bookPage();
+        searchOrigin.applyTo(panel);
+    } else {
+        QPointer<NavigationController> guard(this);
+        session.bookmarkPages(
+                { origin },
+                [guard, origin, view = QPointer<SearchPanel>(&panel)](QVector<int> pages) {
+                    if (!guard || !view || guard->searchOrigin.position != origin
+                        || pages.value(0, -1) < 0)
+                        return;
+                    guard->searchOrigin.page = pages.first();
+                    guard->searchOrigin.applyTo(*view);
+                });
+    }
+    panel.refreshPagination(session.chapters());
+}
+
+const NavigationController::SearchOrigin &NavigationController::prepareSearch(const QString &query)
+{
+    if (!query.isEmpty() || searchOrigin.position.isEmpty())
+        captureSearchOrigin();
+    session.prepareSearch();
+    return searchOrigin;
+}
+
+void NavigationController::finishSearchHit(ReadingPage &page)
+{
+    if (session.busy() || pendingSearchHit.start.isEmpty())
+        return;
+    const auto hit = std::exchange(pendingSearchHit, {});
+    returnToSearchResults = session.error().isEmpty();
+    const auto imageKey = session.image().cacheKey();
+    QPointer<NavigationController> guard(this);
+    session.rangeRects(hit.start, hit.end,
+                       [guard, epoch = searchEpoch, imageKey,
+                        view = QPointer<ReadingPage>(&page)](QVector<QRect> rects) {
+                           if (guard && view && guard->currentSearch(epoch)
+                               && view->image.cacheKey() == imageKey)
+                               view->mark(rects);
+                       });
+}
+
+void NavigationController::invalidateSearch()
+{
+    ++searchEpoch;
+    pendingSearchHit = {};
+}
+
+void NavigationController::stopSearch()
+{
+    invalidateSearch();
+    session.cancelSearch();
+}
+
+void NavigationController::releaseSearch(SearchPanel &panel)
+{
+    invalidateSearch();
+    searchOrigin = {};
+    returnToSearchResults = false;
+    panel.releaseBook();
+}
+
+void NavigationController::stay()
+{
+    if (returnToSearchResults)
+        returnToSearchResults = false;
+    else
+        linkHistory.clear();
+}
+
+QString NavigationController::returnCaption() const
+{
+    return strings::get(returnToSearchResults ? "search_panel.back_to_results"
+                                              : "reader.return_to_passage");
+}
+
+NavigationController::ReturnAction NavigationController::returnAction(bool publisherPages,
+                                                                      bool compactLabel) const
+{
+    ReturnAction result;
+    if (returnToSearchResults) {
+        result.text = strings::get("search_panel.back_to_results");
+    } else if (!linkHistory.isEmpty()) {
+        const auto &visit = linkHistory.last();
+        const auto printed = publisherPages ? visit.printedPage : QString();
+        const auto number = !printed.isEmpty() ? printed
+                : visit.page >= 0              ? QString::number(visit.page + 1)
+                                               : QString();
+        if (number.isEmpty()) {
+            result.text = strings::get("reader.return_to_passage");
+        } else {
+            const bool screen = printed.isEmpty() && publisherPages;
+            result.text = strings::get(screen ? "reader.return_screen" : "reader.return_page")
+                                  .arg(number);
+            if (compactLabel)
+                result.compact =
+                        strings::get(screen ? "reader.screen_number" : "search_panel.page_number")
+                                .arg(number);
+        }
+        result.chapter = visit.chapter;
+        if (!visit.chapter.isEmpty())
+            result.note = strings::get("reader.jumped_from_chapter").arg(visit.chapter);
+    }
+    return result;
+}
+
+QStringList NavigationController::historyPositions() const
+{
+    QStringList positions;
+    for (const auto &visit : linkHistory)
+        positions.append(visit.position);
+    if (!searchOrigin.position.isEmpty())
+        positions.append(searchOrigin.position);
+    return positions;
+}
+
+void NavigationController::updatePrintedPages(const QHash<QString, QString> &labels)
+{
+    for (auto &visit : linkHistory)
+        if (labels.contains(visit.position))
+            visit.printedPage = labels.value(visit.position);
+    if (labels.contains(searchOrigin.position))
+        searchOrigin.printedPage = labels.value(searchOrigin.position);
+}
+
+void NavigationController::attachReturn(QPushButton &button, std::function<void()> openSearch,
+                                        std::function<void()> dismiss,
+                                        std::function<void()> refresh)
+{
+    returnConnection =
+            connect(&button, &QPushButton::clicked, this, [this, openSearch, dismiss, refresh] {
+                if (session.busy() || inactive())
+                    return;
+                if (returnToSearchResults) {
+                    openSearch();
+                    return;
+                }
+                if (linkHistory.isEmpty())
+                    return;
+                dismiss();
+                returningFromLink = true;
+                session.goTo(linkHistory.last().position);
+                refresh();
+            });
+}
+
+void NavigationController::attachScrubber(ui::PageScrubber &control, ReadingPage &page,
+                                          std::function<QStringList()> bookmarkPositions,
+                                          std::function<void(bool)> accepted)
+{
+    control.previewRequested = [this, &control, &page, bookmarkPositions](int target,
+                                                                          QSize bounds) {
+        if (inactive())
+            return;
+        if (session.state().contains("book_fraction")) {
+            const int current =
+                    int(session.page() > 0 || session.state().value("continues_before").toBool());
+            control.setCurrentPageBookmarked(page.bookmarked);
+            QPointer<kobalt::ui::PageScrubber> scrubber(&control);
+            const auto finished = [scrubber, target](QImage image) {
+                if (scrubber)
+                    scrubber->setPreview(target, std::move(image));
+            };
+            if (target == current)
+                session.previewPage(session.page(), bounds, finished);
+            else {
+                const auto marked = bookmarkPositions();
+                session.previewAdjacentPage(target - current, bounds, marked,
+                                            [scrubber, target](QImage image, bool bookmarked) {
+                                                if (scrubber)
+                                                    scrubber->setPreview(target, std::move(image),
+                                                                         bookmarked);
+                                            });
+            }
+            return;
+        }
+        QPointer<kobalt::ui::PageScrubber> scrubber(&control);
+        session.previewPage(target, bounds, [scrubber, target](QImage image) {
+            if (scrubber)
+                scrubber->setPreview(target, std::move(image));
+        });
+    };
+    control.chapterRequested = [this, &control](int chapter) {
+        if (session.busy() || inactive())
+            return;
+        const auto chapters = session.chapters();
+        if (chapter < 0 || chapter >= chapters.size())
+            return;
+        const auto origin = currentVisit();
+        session.cancelPagePreview();
+        control.beginNavigation();
+        if (session.goToChapter(chapter))
+            pendingPassage = origin;
+        else
+            control.showCurrentPage();
+    };
+    control.pageRequested = [this, &control](int direction) {
+        if (session.busy() || inactive())
+            return;
+        session.cancelPagePreview();
+        control.beginNavigation();
+        if (!session.turn(direction))
+            control.showCurrentPage();
+    };
+    control.accepted = [this, accepted](int target) {
+        if (session.busy() || inactive())
+            return;
+        if (session.state().contains("book_fraction") || target == session.page()) {
+            accepted(false);
+            return;
+        }
+        const auto origin = currentVisit();
+        if (!session.go(target))
+            return;
+        pendingPassage = origin;
+        accepted(true);
+    };
+}
+
+void NavigationController::detachControls(ui::PageScrubber &control)
+{
+    disconnect(returnConnection);
+    control.previewRequested = {};
+    control.chapterRequested = {};
+    control.pageRequested = {};
+    control.accepted = {};
+}
+} // namespace kobalt::reader

@@ -13,6 +13,7 @@
 #include "app/reader/views/opening.h"
 #include "ui/style/metrics.h"
 #include "ui/style/theme.h"
+#include "ui/style/widget_theme.h"
 #include "support/strings.h"
 #include "storage/reader_storage.h"
 #include "storage/record_writer.h"
@@ -307,7 +308,7 @@ void StartScreen::setDark(bool value, const QString &paletteId)
 {
     dark = value;
     setProperty("kobalt_palette", paletteId);
-    setProperty("reader_dark", dark);
+    ui::WidgetTheme::setDark(this, dark);
     const bool softer = ui::softerDividers(this);
     ui::applyReaderPalette(this, ui::readerPalette(palette(), dark, paletteId, softer));
     if (view) {
@@ -316,7 +317,7 @@ void StartScreen::setDark(bool value, const QString &paletteId)
         view->setDark(dark);
     }
     if (canvas) {
-        canvas->setProperty("reader_dark", dark);
+        ui::WidgetTheme::setDark(canvas, dark);
         ui::applyReaderPalette(canvas, view->palette());
     }
 }
@@ -390,7 +391,7 @@ QWidget *openingContent(bool dark, const QVariant &palette)
     // A parentless QDialog can become a native Android window before proxy
     // embedding, applying Android's pixel ratio to the scene dimensions again.
     auto *content = new QWidget;
-    content->setProperty("reader_dark", dark);
+    ui::WidgetTheme::setDark(content, dark);
     content->setProperty("kobalt_palette", palette);
     auto *body = new QVBoxLayout(content);
     body->setContentsMargins(0, 0, 0, 0);

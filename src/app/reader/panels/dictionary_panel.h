@@ -34,6 +34,8 @@ public:
 
     const QString &shownDictionary() const { return currentId; }
 
+    void setSafeTop(int top) { safeTop = top; }
+
     void setLanguage(const QString &language);
     // The resolved book face supplies the header and default definition text.
     void setBookFont(const QString &family);
@@ -61,6 +63,7 @@ protected:
     void keyPressEvent(QKeyEvent *event) override;
 
 private:
+    int safeTop = 0;
     ui::PagerBar *pages, *choicesPaging;
     KeyboardFactory keyboardFactory;
     std::unique_ptr<KeyboardController> keyboard;

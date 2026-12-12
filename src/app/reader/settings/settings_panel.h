@@ -4,20 +4,26 @@
 #include "platform/api/page_buttons.h"
 #include "platform/api/reader_host_services.h"
 #include "connections.h"
+#include "controls_page.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/options.h"
 #include "ui/controls/panels.h"
 #include "ui/controls/paging.h"
 #include "ui/controls/rows.h"
-#include "ui/controls/text.h"
 #include "ui/dialogs/modals.h"
+#include "debug_page.h"
+#include "defaults_page.h"
 #include "dictionaries_page.h"
+#include "display_page.h"
 #include "interface_style.h"
-#include "preference_checks.h"
+#include "nitpicks_page.h"
 #include "kosync_page.h"
 #include "kosync_schedule_sheet.h"
-#include "mode_row.h"
 #include "normalization_page.h"
+#include "styling_page.h"
+#include "system_page.h"
+#include "theming_page.h"
+#include "zen_page.h"
 #include "assets/font_catalog.h"
 #include "reading/style_sample.h"
 #include <QHash>
@@ -34,19 +40,7 @@ class AboutPage;
 
 namespace kobalt::reader {
 QString fontSectionLabel(FontSection section);
-// The name of a simulated radio host in the Debug tab.
-QString radioHostLabel(SimulatedRadios host);
-
-// The brand-face title of a full-screen settings page. It sits where the
-// word "Settings" sits, so every page title shares one baseline.
-class SettingsTitle final : public ui::InterfaceLabel
-{
-public:
-    using ui::InterfaceLabel::InterfaceLabel;
-
-protected:
-    void paintEvent(QPaintEvent *event) override;
-};
+QString fontChoiceFamily(const QWidget *option);
 
 // A Settings checkbox row: a square box before the label, with dividers.
 ui::DescribedOption *checklistOption(QWidget *parent, const QString &name, const QString &label,
@@ -100,7 +94,20 @@ struct SettingsPanelInputs
     bool readerStandbySupported = false;
     CheckForUpdate checkForUpdate;
     UpdateChannelPreference updateChannel;
+    std::function<void(StylingPage &)> bindStyling;
+    std::function<void()> acknowledgmentsRequested, debugProgressRequested;
+    std::function<void(KosyncPage &)> bindKosync;
     std::function<void(QJsonObject)> normalizationChosen;
+    std::function<void(ControlsPage &)> bindControls;
+    DefaultsPage::Actions defaults;
+    std::function<void(DictionariesPage &)> bindDictionaries;
+    std::function<void(DebugPage &)> bindDebug;
+    std::function<void(DisplayPage &)> bindDisplay;
+    std::function<void(SystemPage &)> bindSystem;
+    std::function<void(ThemingPage &)> bindTheming;
+    std::function<void(bool)> zenDarkChanged;
+    std::function<void()> zenLightRequested, zenLeft;
+    NitpicksPage::Actions nitpicks;
 };
 
 // Qt parents own every widget. Reader installs policy callbacks after construction.
@@ -112,7 +119,9 @@ public:
     // Bind existing sections now and each deferred section after its controls exist.
     void bindReader(const SettingsPanelInputs &readerInputs,
                     std::function<void(SettingsPage)> bindPage);
-    std::function<void(SettingsPage)> tabOpened;
+
+    void clearDeferredKosyncBinding() { inputs.bindKosync = {}; }
+
     bool pageIsBuilt(SettingsPage page) const;
     // Repeated requests for the same section reuse its controls and bindings.
     void ensurePage(SettingsPage page);
@@ -126,8 +135,6 @@ public:
     // Receives a confirmed Standalone Mode choice. Both directions ask first,
     // because saving it restarts the device.
     std::function<void(bool)> standaloneModeChosen;
-    // A confirmed restore, after its dialog closed.
-    std::function<void()> restoreBookConfirmed, restoreDefaultsConfirmed, restorePresetsConfirmed;
     // Prepares newly built sections and widgets outside them, such as dialogs.
     std::function<void(QWidget *)> widgetCreated;
     // With `interfaceFonts`, a family too large for the interface shows
@@ -141,15 +148,12 @@ public:
     void presentSheet();
     void showTextWeights(bool headerFooter, int current, const QFont &sampleFont,
                          std::function<void(int)> chosen);
-    void setTextWeights(int uiWeight, int headerFooterWeight);
     void showDictionaryFontSizes(int current, const QString &family, bool customFont,
                                  std::function<void(int)> chosen);
     void showDictionaryAlignments(const QString &current,
                                   std::function<void(const QString &)> chosen);
     void showWebSearchProviders(const QString &current,
                                 std::function<void(const QString &)> chosen);
-    static QString dictionaryAlignmentLabel(const QString &alignment);
-    static QString dictionaryFontSizeLabel(int percent, bool compact = false);
     void showTimeRemainingFormats(const QString &current,
                                   std::function<void(const QString &)> chosen);
     static QString timeRemainingFormatLabel(const QString &format);
@@ -158,25 +162,32 @@ public:
     static QString secondaryNumberLabel(const QString &style);
     static QString percentageFormatLabel(const QString &format);
     void showRenderingModes(const QString &current, std::function<void(const QString &)> chosen);
-    static QString renderingModeLabel(const QString &mode);
     void showUpdateSettings();
     void showColumns(bool landscape, bool alignChapters, int spacing,
                      std::function<void(bool, bool, int)> chosen);
     static QString columnSpacingLabel(int percent);
-    enum class AdvancedText {
-        WordSpacing,
-        Tracking,
-        HangingPunctuation,
-        Pagination,
-        VerticalSpacing,
-        ParagraphSpacing
-    };
-    static QString paragraphSpacingLabel(int percent);
-    void updateButtonControls(const pageButtons::Buttons &buttons, const QJsonObject &preferences);
+    using AdvancedText = StylingPage::Feature;
+    StylingPage stylingPage;
+
+    void detachStylingPage()
+    {
+        inputs.bindStyling = {};
+        stylingPage.requested = {};
+    }
+
+    ControlsPage controlsPage;
+
+    void detachControlsPage()
+    {
+        inputs.bindControls = {};
+        controlsPage.requested = {};
+    }
+
     void showButtonControls(const pageButtons::Buttons &buttons, const QJsonObject &current,
                             std::function<void(QJsonObject)> chosen);
 
     void showNormalization(const QJsonObject &current) { normalizationPage.setDraft(current); }
+
     void showPageSpacingChoices(int mode, int scope, std::function<void(int, int)> chosen);
     void showParagraphAdjustments(int spacing, int indent, bool skipOpening,
                                   std::function<void(int, int, bool)> chosen);
@@ -216,31 +227,42 @@ public:
     void showDictionaries(bool visible);
     // Shows or hides the Debug tab. Hiding it leaves the Debug page.
     void showDebug(bool visible);
-    // System > Developer.
-    ui::DescribedOption *debugModeOption = nullptr;
-    // DebugDiagnosticsController wires the actions and fills the captions.
-    ui::CaptionButton *evictBookCacheButton = nullptr, *clearCachesButton = nullptr,
-                      *clearDiagnosticLogButton = nullptr;
-    ui::DescribedOption *detailedDiagnosticsOption = nullptr;
-    // Device facts. Tapping one reads them again.
-    ui::CaptionButton *debugVersionButton = nullptr, *debugQtButton = nullptr,
-                      *debugFirmwareButton = nullptr, *debugCoresButton = nullptr,
-                      *debugStorageButton = nullptr;
-    // Desktop radio simulation, when the host offers it.
-    ui::CaptionButton *radioHostButton = nullptr;
-    ui::DescribedOption *slowRadiosOption = nullptr;
-    void showRadioHosts(SimulatedRadios current, std::function<void(SimulatedRadios)> chosen);
-    void showPowerManagement(bool visible);
+
+    SystemPage systemPage;
+
+    void detachSystemPage()
+    {
+        inputs.bindSystem = {};
+        systemPage.actions = {};
+        automaticOpeningChosen = {};
+        standaloneModeChosen = {};
+    }
+
+    void showDebugDetails(bool debugMode) { debugPage.show(debugMode); }
+
+    void detachDebug()
+    {
+        inputs.bindDebug = {};
+        debugPage.detach();
+    }
+
     int fitContent(QSize availableSize);
-    ui::DescribedOption *publisherPageOption = nullptr, *sideloadedFontsFirstOption = nullptr,
-                        *hideTabLabelsOption = nullptr, *saveWordsOption = nullptr,
-                        *softerDividersOption = nullptr;
-    // Text size, on the Display tab and in Theming. Both open the same dialog.
-    ui::CaptionButton *textSizeButton = nullptr, *themingTextSizeButton = nullptr;
-    std::array<ui::DescribedOption *, preferenceCheckCount> preferenceChecks{};
-    ui::CaptionButton *webSearchProviderButton = nullptr;
-    ui::CaptionButton *themingButton = nullptr, *iconThemeButton = nullptr,
-                      *iconColorButton = nullptr, *paletteButton = nullptr;
+    NitpicksPage nitpicksPage;
+
+    void detachNitpicks()
+    {
+        inputs.nitpicks = {};
+        nitpicksPage.actions = {};
+    }
+
+    ThemingPage themingPage;
+
+    void detachThemingPage()
+    {
+        inputs.bindTheming = {};
+        themingPage.requested = {};
+    }
+
     QString selectedTheme;
     void selectTheme(const QString &theme, const InterfaceStyle &style);
     // Selects System > Theming, as its tab and row do. Back returns to the
@@ -251,70 +273,32 @@ public:
     // Shows the page of the current section that holds `row`. Call after
     // fitContent(), which cuts the pages.
     void showOptionsPageWith(QWidget *row);
-    enum class ThemeChoice { Icons, IconColor, Palette };
+    using ThemeChoice = ThemingPage::ThemeChoice;
     void showThemeChoices(ThemeChoice kind, const InterfaceStyle &style,
                           std::function<void(const QString &)> chosen);
-    ui::DescribedOption *wifiPowerSaverOption = nullptr;
-    ui::DescribedOption *disableStandbyOption = nullptr;
-    ui::DescribedOption *hideBookOnSleepOption = nullptr;
     QStackedWidget *settingsPages = nullptr;
-    QVector<QPushButton *> settingsTabButtons;
-    ui::CaptionButton *disabledFeaturesButton = nullptr;
+    QVector<ui::TabButton *> settingsTabButtons;
     QJsonObject featurePreferences;
     void showDisabledFeatures();
     void updateFeatureOptions();
-    // The Display tab's Modes: Zen Mode, Dark Mode and Bold Mode. These point
-    // at the shape that shows, cell or row. modesSwitched follows a change of
-    // shape, after they point at the new one.
-    std::unique_ptr<ModeOptions> modes;
-    QCheckBox *zenModeOption = nullptr, *darkOption = nullptr, *bionicOption = nullptr;
-    std::function<void()> modesSwitched;
-    ui::DescribedOption *animationOption = nullptr, *openingCoverOption = nullptr;
-    // Defaults: what new books start with. The reader opens the preset grid.
-    ui::CaptionButton *textForNewBooksButton = nullptr;
-    ui::DescribedOption *edgeLightOption = nullptr, *lightGestureFeedbackOption = nullptr;
-    ui::DescribedOption *hideNonlinearOption = nullptr;
-    ui::DescribedOption *inpageFootnotesOption = nullptr;
+    DisplayPage displayPage;
+
+    void detachDisplay()
+    {
+        inputs.bindDisplay = {};
+        displayPage.detach();
+    }
+
+    DefaultsPage defaultsPage;
     // Zen mode shows one short page instead of the tabs: Dark mode, Light
     // when no edge swipe changes it, Sync when it is set up, About, and a bar
     // that leaves Zen mode only after a held press. Leaving turns Zen mode
     // off in the draft and shows all settings; closing Settings applies it.
     void setZenLayout(bool zen);
 
-    std::function<void()> zenLightRequested, zenSyncRequested, zenScheduleRequested, zenLeft;
-    ui::DescribedOption *zenDarkOption = nullptr;
+    ZenPage zenPage;
     void setZenLightAvailable(bool available);
     void setZenSync(bool ready, bool enabled, const QString &last, const QString &automatic);
-    ui::DescribedOption *automaticOpeningOption = nullptr, *minimalAnnotationOption = nullptr;
-    ui::DescribedOption *standaloneModeOption = nullptr;
-    ui::CaptionButton *defaultFontButton = nullptr, *uiFontButton = nullptr,
-                      *uiMonoFontButton = nullptr, *uiWeightButton = nullptr,
-                      *headerFooterFontButton = nullptr, *headerFooterWeightButton = nullptr;
-    ui::CaptionButton *serifFontButton = nullptr, *sansFontButton = nullptr,
-                      *monoFontButton = nullptr;
-    ui::CaptionButton *dictionaryFontButton = nullptr, *dictionaryFontSizeButton = nullptr,
-                      *dictionaryAlignmentButton = nullptr;
-    ui::CaptionButton *columnsButton = nullptr;
-    ui::CaptionButton *timeRemainingFormatButton = nullptr, *percentageFormatButton = nullptr,
-                      *secondaryNumbersButton = nullptr;
-    ui::CaptionButton *renderingButton = nullptr;
-    ui::CaptionButton *verticalSpacingButton = nullptr;
-    ui::CaptionButton *wordSpacingButton = nullptr, *trackingButton = nullptr,
-                      *hangingPunctuationButton = nullptr, *widowsOrphansButton = nullptr;
-    ui::CaptionButton *paragraphSpacingButton = nullptr, *beautifierButton = nullptr;
-    ui::CaptionButton *sleepScreenButton = nullptr, *sessionTimeoutButton = nullptr,
-                      *menuViewButton = nullptr;
-    ui::CaptionButton *buttonControlsButton = nullptr;
-    ui::CaptionButton *pageNavigationButton = nullptr, *tapZonesButton = nullptr,
-                      *longPressButton = nullptr, *navigationBarButton = nullptr,
-                      *tappableLinksButton = nullptr, *annotationInteractionButton = nullptr,
-                      *chapterGroupsButton = nullptr;
-    ui::CaptionButton *refreshButton = nullptr, *refreshStrengthButton = nullptr,
-                      *menuGestureButton = nullptr, *swipeLimitsButton = nullptr;
-    ui::CaptionButton *resetDefaults = nullptr, *resetPresets = nullptr, *resetBook = nullptr;
-    QPushButton *openAcknowledgments = nullptr, *debugProgress = nullptr;
-    DictionariesPage *dictionaries = nullptr;
-    KosyncPage *kosync = nullptr;
     KosyncScheduleEditor kosyncSchedule;
     QLabel *settingsError = nullptr;
 
@@ -346,35 +330,19 @@ private:
                             std::function<void(int, int)> pairChosen, bool skipOpening = true,
                             std::function<void(int, int, bool)> paragraphChosen = {});
     QWidget *tabRail = nullptr, *optionsColumn = nullptr;
-    QWidget *themingPage = nullptr;
     enum class PageState { Empty, Building, Ready };
     std::array<PageState, int(SettingsPage::Normalization) + 1> pageStates{};
     SettingsPanelInputs inputs;
     std::function<void(SettingsPage)> bindPage;
     void pageReady(SettingsPage page);
-    void buildDisplay(QWidget *displayPage);
-    void buildControls(QWidget *controlsPage);
-    void buildDefaults(QWidget *defaultsPage);
-    void buildStyling(QWidget *stylingPage);
-    void buildSystem(QWidget *systemPage);
-    void buildTheming();
-    void buildNitpicks(QWidget *page);
-    ui::DescribedOption *addPreferenceCheck(QWidget *page, QBoxLayout *rows, PreferenceCheck id,
-                                            const QString &descriptionOverride = {});
+    void buildSystem(QWidget *page);
     NormalizationPage normalizationPage;
     void buildAbout();
-    void buildDebug(QWidget *debugPage);
-    void buildZen();
-    int fitZenLeave(bool shown, bool landscape);
+    DictionariesPage *dictionaries = nullptr;
+    DebugPage debugPage;
+    void showRadioHosts(SimulatedRadios current, DebugPage::RadioChosen chosen);
     bool zen = false;
-    QWidget *zenPage = nullptr, *zenMarkBox = nullptr, *zenLeaveBar = nullptr,
-            *zenSyncSection = nullptr;
-    // The hold button sits in the bar below the page, or in the heading on a
-    // landscape screen, where the bar would take too much height.
-    QPushButton *zenLeave = nullptr;
-    QBoxLayout *headingLayout = nullptr, *leaveLayout = nullptr;
-    ui::CaptionButton *zenLightButton = nullptr, *zenSyncButton = nullptr,
-                      *zenAutomaticButton = nullptr, *zenAboutButton = nullptr;
+    QBoxLayout *headingLayout = nullptr;
     QLabel *settingsTitle = nullptr;
     ui::CellButton *backButton = nullptr;
     // A narrow screen shows the sections as a list. Choosing one opens its
@@ -398,6 +366,9 @@ private:
     void showOptionsPage(int page);
     void fitRail(int availableHeight = 0);
     AboutPage *aboutPage = nullptr;
+    QPushButton *debugProgress = nullptr;
+    QMetaObject::Connection acknowledgmentsConnection, debugProgressConnection;
+    KosyncPage *kosync = nullptr;
     QPointer<ui::ChoiceModal> restoreDialog, restorePresetsDialog, restoreBookDialog;
 
     QPointer<ui::ChoiceModal> standbyDialog;
@@ -410,9 +381,7 @@ private:
                                   const ui::ModalAction &confirm, std::function<void()> dismiss,
                                   std::function<void()> confirmed,
                                   const char *descriptionName = nullptr);
-    ui::ChoiceModal *restoreConfirmation();
-    ui::ChoiceModal *restorePresetsConfirmation();
-    ui::ChoiceModal *restoreBookConfirmation();
+    ui::ChoiceModal *restoreConfirmation(DefaultsPage::Restore which);
     ui::ChoiceModal *standbyConfirmation();
     ui::ChoiceModal *automaticOpeningConfirmation();
     ui::ChoiceModal *standaloneModeConfirmation(bool on);

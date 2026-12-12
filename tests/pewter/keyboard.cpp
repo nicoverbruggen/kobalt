@@ -1,5 +1,6 @@
 #include "hosts/kobo/common/native_keyboard.h"
 #ifndef Q_MOC_RUN
+#  include "platform/api/keyboard_state.h"
 #  include "hosts/kobo/common/library_session.h"
 #  include "hosts/kobo/common/reader_host_services.h"
 #  include "hosts/standalone/start_screen.h"
@@ -130,9 +131,11 @@ int main(int argc, char **argv)
     auto *frame = host.findChild<KeyboardFrame *>("searchKeyboard");
     require(frame && frame->isVisible(), "native frame is missing");
     require(frame->geometry() == QRect(0, 560, 600, 240), "keyboard placement");
-    require(host.property("reader_keyboard_bounds").toRect() == frame->geometry(),
-            "keyboard bounds");
-    require(host.property("reader_keyboard_editor_bounds").toRect().isEmpty(),
+    require(kobalt::platform::ownsKeyboardBounds(&host, frame)
+                    && kobalt::platform::nativeKeyboardEditor(&editor),
+            "Native keyboard did not claim the frame and editor");
+    require(kobalt::platform::keyboardBounds(&host) == frame->geometry(), "keyboard bounds");
+    require(kobalt::platform::keyboardEditorBounds(&host).isEmpty(),
             "native keyboard inherited custom refresh bounds");
     auto *controller = frame->findChild<SearchKeyboardController *>();
     require(controller && controller->receiver, "receiver was not attached");
@@ -147,7 +150,10 @@ int main(int argc, char **argv)
     emit controller->commitRequested();
     emit controller->returnPressed();
     require(submitted == 1, "duplicate submission");
-    require(host.property("reader_keyboard_bounds").toRect().isEmpty(), "hidden bounds remained");
+    require(!kobalt::platform::ownsKeyboardBounds(&host, frame)
+                    && !kobalt::platform::nativeKeyboardEditor(&editor),
+            "Dismissal left the native frame or editor active");
+    require(kobalt::platform::keyboardBounds(&host).isEmpty(), "hidden bounds remained");
     require(keyboard.show(), "keyboard did not reopen");
     emit controller->languageChanged(Symbols);
     QCoreApplication::processEvents();
@@ -168,7 +174,7 @@ int main(int argc, char **argv)
         kobalt::NativeKeyboard temporary(&host, &editor);
         require(temporary.show(), "temporary keyboard did not open");
     }
-    require(host.property("reader_keyboard_bounds").toRect().isEmpty(),
+    require(kobalt::platform::keyboardBounds(&host).isEmpty(),
             "destroyed keyboard bounds remained");
     auto *nested = new QWidget(&host);
     auto *nestedEditor = new QLineEdit(nested);
@@ -176,8 +182,7 @@ int main(int argc, char **argv)
     nested->show();
     require(nestedKeyboard->show(), "nested keyboard did not open");
     delete nested;
-    require(host.property("reader_keyboard_bounds").toRect().isEmpty(),
-            "host destruction retained bounds");
+    require(kobalt::platform::keyboardBounds(&host).isEmpty(), "host destruction retained bounds");
     {
         // A note uses Nickel's receiver for a text box of several lines.
         QTextEdit text(&host);
@@ -193,19 +198,20 @@ int main(int argc, char **argv)
         require(textController, "text box receiver was not attached");
         require(textController->receiver->property("text").toBool(),
                 "text box used the single-line receiver");
-        // Sleep hides the host. On wake the existing keyboard shows with it.
-        const auto bounds = [&] { return host.property("reader_keyboard_bounds").toRect(); };
-        const auto before = bounds();
-        require(!before.isEmpty(), "text box did not reserve keyboard space");
+        // Waking shows the keyboard with its parent, without a new focus event.
+        const QRect bounds = kobalt::platform::keyboardBounds(&host);
+        require(!bounds.isEmpty(), "text box did not reserve keyboard space");
         host.hide();
-        require(bounds().isEmpty(), "hidden frame kept bounds");
+        require(kobalt::platform::keyboardBounds(&host).isEmpty(), "hidden frame kept bounds");
         host.show();
-        require(bounds() == before && text.property("reader_native_keyboard_editor").toBool(),
+        require(kobalt::platform::keyboardBounds(&host) == bounds
+                        && kobalt::platform::nativeKeyboardEditor(&text),
                 "waking did not restore the note keyboard bounds");
         textKeyboard.hide();
         host.hide();
         host.show();
-        require(bounds().isEmpty(), "waking reopened a dismissed keyboard");
+        require(kobalt::platform::keyboardBounds(&host).isEmpty(),
+                "waking reopened a dismissed keyboard");
     }
     {
         QTemporaryDir directory;

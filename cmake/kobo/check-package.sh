@@ -1,7 +1,7 @@
 #!/bin/sh
-# Run in the prepared Kobo SDK. Check the installed library's tar metadata.
+# Run in the prepared Kobo SDK. Check the installer and the reader payload.
 set -eu
-[ "$#" -eq 2 ] || { echo 'Usage: check-package.sh PACKAGE qt5|qt6' >&2; exit 2; }
+[ "$#" -eq 2 ] || [ "$#" -eq 3 ] || { echo 'Usage: check-package.sh PACKAGE qt5|qt6 [NM]' >&2; exit 2; }
 package=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 case "$2" in
     qt5) installer=KoboRoot.tgz; member=usr/local/Kobo/imageformats/libkobalt.so ;;
@@ -26,3 +26,15 @@ awk -v path="$current/manifest.json" '$0 == path { count++ } END { exit count !=
 libraries=$(awk -v prefix="$current/package/libraries/" 'index($0, prefix) == 1 && $0 !~ /\/$/' "$scratch/members")
 [ "$libraries" = "$current/package/libraries/kobalt.so" ] || { echo 'Unexpected SD library contents' >&2; exit 1; }
 echo 'PASS: release manifest and single SD payload'
+
+# The SDK build supplies its target nm. The archive-only fixture has no ELF payload.
+if [ "$#" -eq 3 ]; then
+    (cd "$scratch" && cmake -E tar xf "$package" "$libraries")
+    "$3" -D -C --defined-only "$scratch/$libraries" > "$scratch/exports"
+    grep -q ' T kobalt_book_menu$' "$scratch/exports" || { echo 'Missing book menu hook' >&2; exit 1; }
+    if grep -Eq ' T kobalt::ZipResource(Index)?::' "$scratch/exports"; then
+        echo 'Reader exports the updater ZIP implementation' >&2
+        exit 1
+    fi
+    echo 'PASS: reader exports the book menu hook and keeps ZIP methods private'
+fi

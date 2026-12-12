@@ -1,8 +1,8 @@
 #pragma once
+#include "platform/api/reader_root.h"
 #include <QApplication>
 #include <QEvent>
 #include <QPointer>
-#include <QVariant>
 #include <QWidget>
 #include <functional>
 
@@ -22,7 +22,7 @@ public:
 
     static bool activeFor(const QWidget *reader)
     {
-        return reader && reader->property("kobalt_native_browser").toBool();
+        return platform::NativeBrowser::activeFor(reader);
     }
 
     void begin(QWidget *anchor, std::function<bool()> restore, bool modal = true)
@@ -47,7 +47,7 @@ protected:
     bool eventFilter(QObject *object, QEvent *event) override
     {
         if (event->type() == QEvent::Close && object == reader) {
-            reader->setProperty("kobalt_native_browser", false);
+            platform::NativeBrowser::setActive(reader, false);
             reader.clear();
             canRestore = {};
             waiting = false;
@@ -58,9 +58,9 @@ protected:
         // browser appeared was not covered by one.
         if (waiting && object == reader && canRestore && canRestore()) {
             if (event->type() == QEvent::Hide)
-                reader->setProperty("kobalt_native_browser", true);
+                platform::NativeBrowser::setActive(reader, true);
             else if (event->type() == QEvent::Show)
-                reader->setProperty("kobalt_native_browser", false);
+                platform::NativeBrowser::setActive(reader, false);
         }
         auto *widget = waiting && event->type() == QEvent::Show ? qobject_cast<QWidget *>(object)
                                                                 : nullptr;
@@ -74,7 +74,7 @@ protected:
                 return false;
             surface.clear();
             if (reader)
-                reader->setProperty("kobalt_native_browser", false);
+                platform::NativeBrowser::setActive(reader, false);
             if (reader && reader->isWindow() && canRestore && canRestore()) {
                 reader->show();
                 reader->raise();
@@ -117,7 +117,7 @@ private:
             return;
         // The coordinator also restores readers hidden for sleep. Keep that
         // visibility check from raising the reader over the native browser.
-        reader->setProperty("kobalt_native_browser", true);
+        platform::NativeBrowser::setActive(reader, true);
         if (reader->isWindow())
             reader->hide();
     }

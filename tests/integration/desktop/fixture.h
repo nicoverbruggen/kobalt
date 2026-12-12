@@ -101,7 +101,7 @@
 #include "app/reader/settings/settings_panel.h"
 #include "app/reader/settings/text_size_dialog.h"
 #include "app/reader/settings/mode_row.h"
-#include "app/reader/settings/acknowledgments.h"
+#include "app/about/acknowledgments.h"
 #include "ui/controls/paged_text.h"
 #include <lvtinydom.h>
 
@@ -120,7 +120,6 @@
 #include <QDateTime>
 #include <QDialog>
 #include <QDir>
-#include <QDynamicPropertyChangeEvent>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>

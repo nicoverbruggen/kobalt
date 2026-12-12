@@ -32,7 +32,7 @@ Use this reply when a contributor can try to reproduce a problem on their Kobo:
   - The Standalone Mode choice is logged as `standalone_mode`. Standalone Mode also logs `standalone-tab-added`, `standalone-tab-tapped`, `standalone-open-requested` and `standalone-library-opened`, and `standalone-tab-unavailable`, `standalone-tab-no-layout` or `standalone-library-assets-unavailable` when it cannot add the tab or open the library.
   - Manage Kobalt in Nickel's More > Settings logs `kobalt-settings-installed` when it replaces the About row and `kobalt-settings-opened` when it opens. `kobalt-settings-unavailable` names the missing part in `reason`: `row`, `symbols`, `signal`, `dialog` or `factory`.
   - A key that the preferences file did not hold yet is not logged, because the first save of Settings writes every key. A value that Settings corrects while it saves, such as an unavailable font, is logged as a change.
-  - Events are queued to the logging worker; the main thread does not wait for the log.
+  - While the reader accepts input, it queues events without waiting for the logging worker. When Qt quits, the reader stops accepting input even if the host keeps it visible. The worker finishes pending events before Qt destroys the application.
 
 `desktop.settingChangesLogged` turns on Zen mode, the Zen reading stats and, after a held press leaves Zen mode, Bold reading, and checks that each one is logged once with its old and new value, that unchanged keys are not logged and that no logged value is free text. The Kobo reader-choice event needs a device.
 

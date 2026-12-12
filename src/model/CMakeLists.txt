@@ -5,6 +5,7 @@ add_library(kobalt_model INTERFACE
     logical_word_counter.h
     native_progress.h
     page_turn_animation.h
+    reader_markup_range.h
     sleep_settings.h
     tap_layout.h)
 set_target_properties(kobalt_model PROPERTIES AUTOMOC OFF)

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 [[ $(uname -s) == Linux && $# == 1 ]] || { echo 'Run this check in the Linux verification container with an ignored scratch root.' >&2; exit 2; }
-source_dir=$(cd "$(dirname "$0")/../../src/hosts/kindle" && pwd)
+root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$1"
 scratch=$(mktemp -d "$1/power-bridge.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
-cc -std=c11 -Wall -Wextra -Werror -O2 "$source_dir/power_bridge.c" -ldl -o "$scratch/bridge"
-cc -std=c11 -Wall -Wextra -Werror -shared -fPIC "$source_dir/power_bridge_test.c" -pthread -o "$scratch/liblipc.so.1"
+cc -std=c11 -Wall -Wextra -Werror -O2 "$root/src/hosts/kindle/power_bridge.c" -ldl -o "$scratch/bridge"
+cc -std=c11 -Wall -Wextra -Werror -shared -fPIC "$root/tests/integration/kindle/power_bridge_test.c" -pthread -o "$scratch/liblipc.so.1"
 export LD_LIBRARY_PATH="$scratch"
 { sleep 0.2; } | timeout --kill-after=1s 3s "$scratch/bridge" >"$scratch/output" 2>"$scratch/errors"
 [[ $(grep -c '^defer:2$' "$scratch/errors") == 2 ]] || { cat "$scratch/errors" >&2; echo 'Suspend deferral repeated within one sleep cycle.' >&2; exit 1; }

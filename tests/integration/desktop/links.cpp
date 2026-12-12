@@ -1,4 +1,5 @@
 #include "suite.h"
+#include "ui/style/widget_theme.h"
 
 #include "fixture.h"
 
@@ -402,7 +403,7 @@ void DesktopTests::revealedLinkPress()
     page.rightClickAnnotations = true;
     page.resize(500, 600);
     page.setPalette(ui::readerPalette(page.palette(), dark));
-    page.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&page, dark);
     const QRect note(100, 100, 8, 32), ordinary(100, 200, 150, 32);
     page.revealLinks({ note, ordinary }, { note });
     int holds = 0, taps = 0, swipes = 0, annotations = 0;

@@ -1,4 +1,5 @@
 #include "suite.h"
+#include "ui/style/widget_theme.h"
 
 #include "fixture.h"
 
@@ -47,7 +48,7 @@ void DesktopTests::activityCalendarDisplay()
     for (const bool color : { false, true }) {
         for (const bool dark : { false, true }) {
             QWidget host;
-            host.setProperty("reader_dark", dark);
+            kobalt::ui::WidgetTheme::setDark(&host, dark);
             const auto neutral = ui::readerPalette(host.palette(), dark);
             const auto paper = neutral.color(QPalette::Window);
             const auto ink = neutral.color(QPalette::WindowText);
@@ -102,6 +103,20 @@ void DesktopTests::activityCalendarDisplay()
                         QCOMPARE(yearColors.value(shade), 0);
                     }
                 }
+                const auto portraitMonth = month->geometry();
+                const auto portraitStreak = streak->geometry();
+                auto *total = view.findChild<QWidget *>("activityMonthTotalCell");
+                QVERIFY(total);
+                QVERIFY(streak->geometry().right() < total->x());
+                view.resize(1264, 920);
+                QVERIFY(!year->isVisible());
+                QVERIFY(month->geometry().right() < streak->x());
+                QCOMPARE(streak->x(), total->x());
+                QVERIFY(streak->geometry().bottom() < total->y());
+                view.resize(1264, 1640);
+                QVERIFY(year->isVisible());
+                QCOMPARE(month->geometry(), portraitMonth);
+                QCOMPARE(streak->geometry(), portraitStreak);
                 host.setProperty("kobalt_icon_color", int(ui::IconColor::NickelRed));
                 const auto before = shadeColor(paper, blue, .32).rgb();
                 const auto after = shadeColor(paper, red, .32).rgb();

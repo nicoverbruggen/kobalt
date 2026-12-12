@@ -1,5 +1,6 @@
 #include "refresh_simulation.h"
-#include "app/reader/views/reading_page.h"
+#include "ui/style/widget_theme.h"
+#include "app/reader_refresh_preview.h"
 #include "hosts/standalone/canvas.h"
 #include "hosts/standalone/reader.h"
 #include "platform/api/display_refresh.h"
@@ -90,10 +91,12 @@ void RefreshSimulation::readerOpened()
 {
     clear();
     auto *reader = controller.window();
-    auto *page = static_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
-    if (page) {
-        page->previewDirectDamage = [guard = QPointer<RefreshSimulation>(this)](QRegion damage) {
-            if (guard && guard->refreshPreviewPicker->currentData().toInt() != NoSimulation)
+    auto *preview = reader ? reader->refreshPreview() : nullptr;
+    if (preview) {
+        preview->previewDirectDamage = [guard = QPointer<RefreshSimulation>(this),
+                                        owner = QPointer<ReaderWindow>(reader)](QRegion damage) {
+            if (guard && owner && guard->controller.window() == owner.data()
+                && guard->refreshPreviewPicker->currentData().toInt() != NoSimulation)
                 guard->pendingDirectRefresh += damage;
         };
     }
@@ -115,8 +118,8 @@ void RefreshSimulation::clear()
     submittedRefresh = waitingRefresh = activeRefresh = {};
     pendingDirectRefresh = dragRefreshArea = {};
     if (auto *reader = controller.window()) {
-        if (auto *page = static_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage")))
-            page->cancelSweepInput();
+        if (auto *preview = reader->refreshPreview())
+            preview->cancelSweepInput();
     }
 }
 
@@ -125,8 +128,8 @@ void RefreshSimulation::previewRefresh(const QRegion &damage)
     if (!refreshPreviewActive() || capturingRefresh || damage.isEmpty())
         return;
     auto *reader = controller.window();
-    auto *page = static_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
-    if (!page)
+    auto *preview = reader ? reader->refreshPreview() : nullptr;
+    if (!preview)
         return;
     const auto refresh = platform::takeReaderRefresh(reader);
     const auto mapRegion = [this](const QRegion &rects) {
@@ -136,25 +139,23 @@ void RefreshSimulation::previewRefresh(const QRegion &damage)
         return mapped;
     };
     const auto direct = mapRegion(std::exchange(pendingDirectRefresh, {}));
-    const bool dragging = reader->property("reader_annotation_drag").toBool();
-    Waveform waveform = page->takePreviewSweepFrame() ? Waveform::Immediate : Waveform::Ui;
+    const bool dragging = kobalt::platform::annotationDragging(reader);
+    Waveform waveform = preview->takePreviewSweepFrame() ? Waveform::Immediate : Waveform::Ui;
     QRegion region;
     if (refresh.clean) {
         waveform = Waveform::Cleanup;
         region = canvas->viewport()->rect();
         if (!dragging)
             dragRefreshArea = {};
-    } else if (refresh.pageTurn && !page->sweeping()) {
-        const bool dark = reader->property("reader_dark").toBool();
+    } else if (refresh.pageTurn && !preview->sweeping()) {
+        const bool dark = ui::WidgetTheme::locallyDark(reader);
         const bool color = refreshPreviewPicker->currentData().toInt() != Carta1300;
         const bool full =
                 platform::pageRefreshContent(reader).needsFullUpdate(reader->rect(), color);
         waveform = Waveform::Text;
         if (refresh.strongPageTurn && !dark && !full) {
             waveform = Waveform::Strong;
-            const auto changed = page->pendingStrongPageTurnDamage();
-            page->consumeStrongPageTurnDamage(changed);
-            region = mapRegion(changed.translated(page->mapTo(reader, QPoint())));
+            region = mapRegion(preview->takeStrongPageTurnDamage());
         }
     } else if (dragging && !direct.isEmpty()) {
         waveform = Waveform::Direct;
@@ -293,7 +294,7 @@ void RefreshSimulation::showRefreshStep(qreal progress)
         presentRefresh(inverted, activeRefresh.region);
     } else if (step == 2) {
         auto paper = refreshSource;
-        paper.fill(controller.window()->property("reader_dark").toBool() ? Qt::black : Qt::white);
+        paper.fill(ui::WidgetTheme::locallyDark(controller.window()) ? Qt::black : Qt::white);
         presentRefresh(paper, activeRefresh.region);
     } else if (waveform == Waveform::Direct) {
         auto threshold = refreshTarget;

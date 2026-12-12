@@ -91,7 +91,7 @@ public:
                 this, { strings::get("about.update_close"), "closeUpdate" }, true);
         retryButton = ui::makeModalButton(
                 this, { strings::get("about.retry_download"), "retryDownload" }, true);
-        retryButton->setProperty("reader_modal_left_rule", true);
+        retryButton->setModalLeftRule(true);
         actions->addWidget(closeButton, 1);
         actions->addWidget(retryButton, 1);
         closeButton->hide();
@@ -191,9 +191,9 @@ private:
         adjustSize();
     }
 
-    QPushButton *retryButton;
+    ui::ActionButton *retryButton;
     QLabel *label;
     QProgressBar *bar;
-    QPushButton *closeButton;
+    ui::ActionButton *closeButton;
 };
 } // namespace kobalt::nickel

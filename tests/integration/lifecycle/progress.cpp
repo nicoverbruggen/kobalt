@@ -1,5 +1,6 @@
 #include "suite.h"
 #include "fixture.h"
+#include "ui/controls/widget_traits.h"
 
 using namespace lifecycle;
 
@@ -270,7 +271,7 @@ void ReaderLifecycleTests::finishedSyncWithoutPositionKeepsLocalReading()
     QVERIFY(go->isHidden());
     auto *keep = card->findChild<QPushButton *>("keepPosition");
     QVERIFY(keep);
-    QVERIFY(keep->property("reader_primary_action").toBool());
+    QVERIFY(ui::WidgetTraits::isPrimaryAction(keep));
     QVERIFY(click(canvas, keep));
     QTRY_VERIFY(!host.window()->findChild<QWidget *>("syncedPosition"));
     QCOMPARE(host.session()->state().value("position"), original);
@@ -381,7 +382,7 @@ void ReaderLifecycleTests::progressChoiceUnavailablePosition()
         QTRY_VERIFY(keep->isEnabled());
         QVERIFY(go->isHidden());
         QCOMPARE(keep->text(), strings::get("common.ok"));
-        QVERIFY(keep->property("reader_primary_action").toBool());
+        QVERIFY(ui::WidgetTraits::isPrimaryAction(keep));
     }
     QCOMPARE(host.session()->page(), before);
     QVERIFY(click(canvas, keep));

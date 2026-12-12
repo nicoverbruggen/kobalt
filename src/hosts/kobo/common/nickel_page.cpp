@@ -2,6 +2,7 @@
 #include "nickel_controller.h"
 #include "native_symbol.h"
 #include "support/diagnostics.h"
+#include <QCoreApplication>
 #include <QObject>
 #include <QVariant>
 #include <QVBoxLayout>
@@ -221,7 +222,9 @@ bool NickelPage::place(QWidget *content)
 
 void NickelPage::pop()
 {
-    if (!controller || controller->removing)
+    // QApplication can delete the owner after it has shut down the widget
+    // system. Reparenting the content then would create a top-level window.
+    if (QCoreApplication::closingDown() || !controller || controller->removing)
         return;
     release(content_, page);
     // Nickel deletes the page, and the controller with it, after the pop.

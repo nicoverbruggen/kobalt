@@ -716,6 +716,35 @@ static void appearancePageEnds(const QString &path)
     session.updated = {};
     settle();
     require(finished == 1 && dropped == 2, "A refused appearance page reported a drop");
+
+    // Requests in the same GUI turn supersede even a result already queued for delivery.
+    const QSize bounds(180, 240);
+    int pages = 0, adjacent = 0;
+    const auto page = [&](QImage) { ++pages; };
+    const auto neighbour = [&](QImage image, bool) {
+        require(!image.isNull(), "An adjacent preview was empty");
+        ++adjacent;
+    };
+    session.previewPage(session.page(), bounds, page);
+    session.previewAdjacentPage(-1, bounds, {}, neighbour);
+    settle();
+    require(pages == 0 && adjacent == 1, "An adjacent preview did not replace the page preview");
+
+    session.previewAdjacentPage(-1, bounds, {}, neighbour);
+    ReaderMarkupRequest markup;
+    markup.draftStart = markup.draftEnd = session.pageStart();
+    const auto generation = session.markupGeneration();
+    require(session.setMarkup(markup) != generation, "The preview markup did not change");
+    settle();
+    require(adjacent == 1, "An adjacent preview returned after its markup changed");
+    session.setMarkup({});
+
+    // Even an invalid replacement cancels the previous preview before validation.
+    require(request(), "An appearance page did not start after the turn");
+    session.previewPage(-1, bounds, page);
+    settle();
+    require(pages == 0 && finished == 1 && dropped == 3,
+            "An invalid page preview failed to supersede the appearance preview");
 }
 
 static void chapterNavigation(const QString &path)
@@ -823,6 +852,23 @@ static void chapterNavigation(const QString &path)
     require(fallback->state().value("position") == openingAnchor
                     && fallback->image() == openingPage,
             "A missing native chapter must fall back to the first page of the book");
+    cold.updated = [&] {
+        if (!cold.busy())
+            loop.quit();
+    };
+    const auto openingChapter = cold.chapterTitle();
+    require(!cold.goTo(QString()), "An empty anchor must be rejected");
+    require(cold.goTo(missing), "Cannot submit an unavailable passage");
+    loop.exec();
+    require(cold.error() == strings::get("error.could_not_find_that_passage")
+                    && cold.state().value("position") == openingAnchor
+                    && cold.image() == openingPage && cold.chapterTitle() == openingChapter,
+            "An unavailable passage must preserve the displayed chapter and page");
+    require(cold.goToChapter(2), "Cannot leave the opening chapter after a failed jump");
+    loop.exec();
+    require(cold.error().isEmpty() && cold.chapterTitle() != openingChapter,
+            "A valid chapter jump must clear the passage error");
+    cold.updated = {};
     renderingMode::setOverride(-1);
     if (previous.isNull())
         qunsetenv("KOBALT_CHAPTER_PAGES");
@@ -1464,6 +1510,7 @@ int run(int argc, char **argv)
                             },
                             Qt::QueuedConnection);
                     damaged.exec();
+                    const auto layout = fast->layoutRevision();
                     for (int turn = 0; turn < 3; ++turn) {
                         const auto before = fast->state().value("position");
                         require(fast->turn(1), "Cannot turn after refusing the prepared document");
@@ -1472,6 +1519,8 @@ int run(int argc, char **argv)
                                         && fast->state().value("position") != before
                                         && fast->turnDirection() == 1,
                                 "Refusing the whole book must preserve the requested page turn");
+                        require(fast->layoutRevision() == layout,
+                                "Refusing the prepared document must keep chapter lookups valid");
                     }
                 } else if (scenario == 6) {
                     const auto anchor = fast->state().value("position");
@@ -1483,6 +1532,7 @@ int run(int argc, char **argv)
                                     && fast->state().contains("book_fraction"),
                             "Rotating with a prepared count must keep the chapter at the new viewport");
                 } else if (scenario == 5) {
+                    const auto chapterLayout = fast->layoutRevision();
                     const auto previousChapter = fast->chapterTitle();
                     const auto previousImage = fast->image();
                     require(previousChapter != nextChapter && previousImage != nextChapterImage,
@@ -1495,6 +1545,8 @@ int run(int argc, char **argv)
                             return;
                         require(!fast->state().contains("book_fraction") && fast->error().isEmpty(),
                                 "Both buffered frames must use the adopted whole book");
+                        require(fast->layoutRevision() == chapterLayout + 1,
+                                "Adoption and the buffered reversal must change the layout only once");
                         titles.append(fast->chapterTitle());
                         images.append(fast->image());
                         turns.append(fast->turnDirection());

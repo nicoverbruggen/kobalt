@@ -1,0 +1,175 @@
+#ifdef KOBALT_PACKAGE_READER
+#  include "reader_coordinator.h"
+#  include "native_lifecycle.h"
+#  include "reader_environment.h"
+#  include "app/reader_window.h"
+#  include "library_session.h"
+#  include "native_sync_network.h"
+#  include "support/diagnostics.h"
+#  include "support/qt_compat.h"
+#  include "support/strings.h"
+#  include "update_window.h"
+#  include <QGuiApplication>
+#  include <QScreen>
+#  include <utility>
+
+namespace kobalt::nickel {
+CheckForUpdate ReaderCoordinator::updateCheck()
+{
+    if (!update::hasUpdateApi())
+        return {};
+    return [this](UpdateChannel channel, UpdateCheckMode mode, UpdateOffer offer) {
+        const auto epoch = generation;
+        auto *network = new NativeSyncNetwork;
+        network->setParent(run.reader);
+        auto ready = [this, network, epoch, offer, channel](bool connected) {
+            network->deleteLater();
+            if (epoch != generation || !run.reader)
+                return;
+            if (!connected) {
+                offer(strings::get("about.update_wifi_failed"), {});
+                return;
+            }
+            environment_.updatePackage(
+                    this, update::Operation::Check, {},
+                    [this, epoch, offer, channel](update::Result result) {
+                        if (epoch != generation || !run.reader)
+                            return;
+                        if (result.state != update::State::Available) {
+                            if (result.state == update::State::Failed)
+                                diagnostic("update-check-failed", { { "error", result.detail } },
+                                           DiagnosticSeverity::Warning);
+                            offer(strings::get(result.state == update::State::Current
+                                                       ? "about.update_current"
+                                                       : "about.update_failed"),
+                                  {});
+                            return;
+                        }
+                        offer(strings::get("about.available_notice").arg(result.detail),
+                              [this, epoch, channel, receipt = result.releaseId] {
+                                  qt::later(0, this, [this, epoch, receipt, channel] {
+                                      if (epoch == generation && run.reader)
+                                          installUpdate(receipt, channel);
+                                  });
+                              });
+                    },
+                    {}, channel);
+        };
+        if (mode == UpdateCheckMode::Automatic)
+            ready(network->connected());
+        else
+            network->prepare(true, std::move(ready));
+    };
+}
+
+std::function<void(std::function<void()>)>
+ReaderCoordinator::firstPageAcceptance(std::function<bool()> readerOpen)
+{
+    if (!environment_.presentationTrial.isEmpty()) {
+        const auto epoch = generation;
+        return [this, epoch, readerOpen](std::function<void()> afterAcceptance) {
+            if (generation != epoch || lifecycle->blocked() || !readerOpen())
+                return;
+            environment_.acceptTrial(this, [this, epoch, afterAcceptance](bool accepted) {
+                if (accepted) {
+                    environment_.recordSuccessfulLaunch(NativeLifecycle::stockStorageGeneration);
+                    environment_.finishProfileMigration();
+                    if (generation == epoch && !lifecycle->blocked())
+                        afterAcceptance();
+                } else if (generation == epoch && !lifecycle->blocked()) {
+                    recoverFailedTrial();
+                }
+            });
+        };
+    }
+    if (!environment_.profileMigrationFinished) {
+        // Without a trial, the first page from the migrated profile is enough.
+        return [this](std::function<void()> afterPage) {
+            environment_.finishProfileMigration();
+            afterPage();
+        };
+    }
+    return {};
+}
+
+void ReaderCoordinator::recoverFailedTrial()
+{
+    updating = true;
+    // In Standalone Mode the trial's book is open in the Library. Close and
+    // save it first, as USB and shutdown do, so nothing takes input while
+    // the disposal below closes the profile.
+    if (library) {
+        library->finish([this] {
+            // deleteLater() leaves the pointer set. Clear it, so the call
+            // below takes the disposal path.
+            closeLibrary();
+            library.clear();
+            recoverFailedTrial();
+        });
+        return;
+    }
+    disposeForTransition([this] {
+        if (lifecycle->blocked()) {
+            updating = false;
+            return;
+        }
+        if (bindings_.goHome)
+            bindings_.goHome();
+        // Leave the attempt marker intact. The bootstrap restores both the
+        // package and the profile before loading any code on the next boot.
+        NativeLifecycle::restartForPackageUpdate();
+    });
+}
+
+void ReaderCoordinator::installUpdate(const QString &receipt, UpdateChannel channel)
+{
+    if (updating || lifecycle->blocked() || lifecycle->draining)
+        return;
+    updating = true;
+    updateSaveFailed = false;
+    disposeForTransition([this, receipt, channel] {
+        if (updateSaveFailed || lifecycle->blocked()) {
+            updating = false;
+            pendingNotice = { strings::get("about.check_update"),
+                              strings::get("about.update_cancelled"), "updateCancelled" };
+            return;
+        }
+        if (bindings_.goHome)
+            bindings_.goHome();
+        auto *window = new UpdateWindow;
+        window->setFixedWidth(QGuiApplication::primaryScreen()->availableGeometry().width() * 4
+                              / 5);
+        connect(this, &QObject::destroyed, window, &QObject::deleteLater);
+        window->show();
+        window->raise();
+        connect(window, &QDialog::finished, this, [this] { updating = false; });
+        window->retry = [this, window, receipt, channel] {
+            if (lifecycle->blocked() || lifecycle->draining) {
+                window->finish(strings::get("about.update_cancelled"), true);
+                return;
+            }
+            environment_.updatePackage(
+                    window, update::Operation::Update, receipt,
+                    [window](update::Result result) {
+                        if (result.state == update::State::Restart) {
+                            window->finish(strings::get("about.update_restart_detail"), false);
+                            NativeLifecycle::restartForPackageUpdate(true);
+                            return;
+                        }
+
+                        const auto message = result.state == update::State::Current
+                                ? strings::get("about.update_current")
+                                : result.detail.isEmpty() ? strings::get("about.update_failed")
+                                                          : result.detail;
+                        window->finish(message, true, result.retryDownload);
+                    },
+                    [window](update::Phase phase, int percent) {
+                        window->progress(phase, percent);
+                    },
+                    channel);
+        };
+        window->retry();
+    });
+}
+} // namespace kobalt::nickel
+#endif

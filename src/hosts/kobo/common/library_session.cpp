@@ -1,4 +1,6 @@
 #include "library_session.h"
+#include "ui/style/widget_theme.h"
+#include "hosts/standalone/library_progress.h"
 #include "hosts/standalone/start_screen.h"
 #include "hosts/standalone/canvas.h"
 #include "library/book_metadata.h"
@@ -149,7 +151,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     connect(&controller, &standalone::ReaderController::opened, this, [this] {
         // A book chosen while the last one drained opens without a close in
         // between. The last book's progress is saved by now.
-        recordProgress();
+        standalone::recordLibraryProgress(controller, store, openedKey);
         returnedEarly = false;
         const auto &path = controller.path();
         if (store.index().books.contains(path)) {
@@ -182,7 +184,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     connect(&controller, &standalone::ReaderController::failed, this, [this](const QString &error) {
         // A book chosen while the last one drained can fail to open. The
         // last book's progress is saved by now.
-        recordProgress();
+        standalone::recordLibraryProgress(controller, store, openedKey);
         returnedEarly = false;
         failed = true;
         start->showLibraryError(error);
@@ -282,19 +284,11 @@ void LibrarySession::openBook(const QString &path, const QString &position)
     controller.open(absolute, stack->size(), {}, false, position, start->openingThumbnail());
 }
 
-void LibrarySession::recordProgress()
-{
-    if (openedKey.isEmpty())
-        return;
-    const auto progress = library::savedProgress(controller.savedState(openedKey));
-    store.setProgress(std::exchange(openedKey, {}), progress.percent, progress.finished);
-}
-
 void LibrarySession::closed()
 {
     // The book's progress is saved once its engine has drained. The Library
     // updates the book's tile then, if it already shows.
-    recordProgress();
+    standalone::recordLibraryProgress(controller, store, openedKey);
     if (auto done = std::exchange(afterClose, {})) {
         showLibrary();
         {
@@ -319,7 +313,7 @@ void LibrarySession::showLibrary()
 {
     start->applyLibraryTheme(controller.preferences(), controller.fontSources());
     // The theme can have changed in the book.
-    setProperty("reader_dark", start->property("reader_dark"));
+    ui::WidgetTheme::set(this, ui::WidgetTheme::local(start));
     if (!failed)
         start->showLibrary();
     stack->setCurrentWidget(start);
@@ -383,7 +377,7 @@ void LibrarySession::finish(std::function<void()> done)
 void LibrarySession::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
-    setProperty("reader_dark", start->property("reader_dark"));
+    ui::WidgetTheme::set(this, ui::WidgetTheme::local(start));
     // An open book keeps its own refresh policy. Nickel shows the page again
     // at every wake and when its own views go.
     if (controller.reading())

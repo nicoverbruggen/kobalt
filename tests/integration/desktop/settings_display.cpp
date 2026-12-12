@@ -1,4 +1,5 @@
 #include "suite.h"
+#include "app/reader/settings/zen_page.h"
 
 #include "fixture.h"
 
@@ -282,7 +283,7 @@ void DesktopTests::settingsZenLayoutsKept()
     QCOMPARE(fixture.widget("settingsZenSettings"), zenPage.data());
     auto *leave = qobject_cast<QPushButton *>(fixture.widget("settingsZenLeave"));
     QVERIFY(leave);
-    leave->setProperty("reader_hold_step_ms", 10);
+    QVERIFY(kobalt::reader::ZenPage::setHoldInterval(leave, 10));
     QTest::mousePress(leave, Qt::LeftButton);
     QTRY_VERIFY(fixture.visible("settingsModes"));
     QTest::mouseRelease(leave, Qt::LeftButton);

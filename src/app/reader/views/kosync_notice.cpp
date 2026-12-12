@@ -39,7 +39,7 @@ KosyncNotice::KosyncNotice(QWidget *parent)
     row->addStretch(1);
     headerRows->insertWidget(index, headingRow);
     auto *cancel = primaryButton();
-    cancel->setProperty("reader_primary_action", false);
+    cancel->setPrimaryAction(false);
     ui::setLook(cancel, ui::Look().bare().strong(false).size(ui::metrics::chrome::labelText));
     // The member timer belongs to the notice, so a check of its children finds it.
     successTimer.setParent(this);

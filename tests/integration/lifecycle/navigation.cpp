@@ -1,5 +1,6 @@
 #include "suite.h"
 #include "fixture.h"
+#include "platform/api/reader_refresh.h"
 
 using namespace lifecycle;
 
@@ -21,15 +22,15 @@ void ReaderLifecycleTests::menuOverIllustration()
     QTRY_VERIFY(!host.session()->busy());
     QVERIFY(!pageTextOnly(host.session()->image()));
     QVERIFY(!pageContent(host.session()->image()).images.rectangles.isEmpty());
-    QVERIFY(!reader->property("reader_plain_controls").toBool());
+    QVERIFY(!platform::controlsRefresh(reader).plain);
 
     QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
-    QTRY_VERIFY(reader->property("reader_controls_opening").toBool());
-    QTRY_VERIFY(reader->property("reader_plain_controls").toBool());
+    QTRY_VERIFY(platform::controlsRefresh(reader).opening);
+    QTRY_VERIFY(platform::controlsRefresh(reader).plain);
     // The Kobo adapter consumes the opening hint on the first flush.
-    reader->setProperty("reader_controls_opening", false);
+    platform::setControlsOpening(reader, false);
     reader->update();
-    QTRY_VERIFY(!reader->property("reader_plain_controls").toBool());
+    QTRY_VERIFY(!platform::controlsRefresh(reader).plain);
 }
 
 void ReaderLifecycleTests::navigationDismissalWaitsForPanel_data()
@@ -80,7 +81,7 @@ void ReaderLifecycleTests::navigationDismissalWaitsForPanel()
     QTRY_VERIFY(other->isChecked());
     QVERIFY(click(canvas, tab));
     QTRY_VERIFY(panel->isVisible() && tab->isChecked());
-    QVERIFY(!host.window()->property("reader_navigation_dismissal").toBool());
+    QVERIFY(!platform::controlsRefresh(host.window()).navigationDismissal);
     if (edit) {
         auto *larger = sizeStep(host);
         QVERIFY(larger);
@@ -99,10 +100,8 @@ void ReaderLifecycleTests::navigationDismissalWaitsForPanel()
 
         bool eventFilter(QObject *object, QEvent *event) override
         {
-            if (event->type() == QEvent::DynamicPropertyChange
-                && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
-                        == "reader_navigation_dismissal"
-                && object->property("reader_navigation_dismissal").toBool()) {
+            if (platform::RefreshHintChange::is(event, platform::RefreshHint::NavigationDismissal)
+                && platform::controlsRefresh(static_cast<QWidget *>(object)).navigationDismissal) {
                 ++publications;
                 premature |= panel->isVisible() || tab->isChecked();
             }
@@ -119,11 +118,11 @@ void ReaderLifecycleTests::navigationDismissalWaitsForPanel()
     QTRY_VERIFY(!panel->isVisible() && !tab->isChecked() && !host.session()->busy());
     QTRY_COMPARE(probe.publications, 1);
     QVERIFY(!probe.premature);
-    // The desktop has no Kobo adapter to consume the one-shot property.
-    host.window()->setProperty("reader_navigation_dismissal", false);
+    // The desktop has no Kobo adapter to consume the one-shot hint.
+    platform::setNavigationDismissal(host.window(), false);
     QEvent update(QEvent::UpdateRequest);
     QCoreApplication::sendEvent(host.window(), &update);
-    QVERIFY(!host.window()->property("reader_navigation_dismissal").toBool());
+    QVERIFY(!platform::controlsRefresh(host.window()).navigationDismissal);
     QCOMPARE(probe.publications, 1);
 }
 

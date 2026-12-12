@@ -80,6 +80,7 @@ private slots:
     void exitThroughReaderAndReopen();
     void closeGuardUsesTapTime();
     void staleSearchReplyIgnored();
+    void searchPanelReuseDropsOldDetails();
     void searchHighlightClearsOnReflow_data();
     void searchHighlightClearsOnReflow();
     void searchScopesAndPagination();

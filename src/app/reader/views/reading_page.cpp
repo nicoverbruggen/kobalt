@@ -588,12 +588,8 @@ void ReadingPage::setSavedHighlights(const QVector<HighlightGeometry> &groups)
     }
     const QPoint offset = mapTo(window(), QPoint(0, topHeight()));
     auto *root = platform::readerRoot(this);
-    root->setProperty("reader_annotation_regions",
-                      QVariant::fromValue(annotationColorRegion.translated(offset)));
-    root->setProperty(
-            "reader_annotation_repairs",
-            QVariant::fromValue(root->property("reader_annotation_repairs").value<QRegion>()
-                                | (previousColor | annotationColorRegion).translated(offset)));
+    platform::setAnnotationRegions(root, annotationColorRegion.translated(offset),
+                                   (previousColor | annotationColorRegion).translated(offset));
     kobalt::platform::setPageRefreshColour(
             root, !annotationColorRegion.isEmpty() || pageHasColour(image));
     damageAnnotations(dirty);
@@ -607,8 +603,7 @@ void ReadingPage::damageAnnotations(const QRegion &dirty)
         stopPageAnimation();
         animationFrame = {};
         const auto pageDamage = dirty.translated(0, topHeight());
-        if (previewDirectDamage
-            && platform::readerRoot(this)->property("reader_annotation_drag").toBool())
+        if (previewDirectDamage && platform::annotationDragging(platform::readerRoot(this)))
             previewDirectDamage(pageDamage.translated(mapTo(window(), QPoint())));
         // MTK refreshes each damage rectangle separately, even after one Qt paint.
         update(pageDamage.boundingRect());
@@ -643,7 +638,7 @@ void ReadingPage::mark(const QVector<QRect> &rectangles)
 }
 
 ReadingPage::ReadingPage(QWidget *parent, std::function<void()> cancelAnimation)
-    : QWidget(parent), cancelAnimation(std::move(cancelAnimation))
+    : ReaderRefreshPage(parent), cancelAnimation(std::move(cancelAnimation))
 {
     Q_ASSERT(this->cancelAnimation);
     pageTurnAnimation.setObjectName("pageTurn");
@@ -713,6 +708,13 @@ void ReadingPage::setPanelBelowHeader(bool visible)
         return;
     panelBelowHeader = visible;
     refreshContent();
+}
+
+QRegion ReadingPage::takeStrongPageTurnDamage()
+{
+    const auto changed = pendingStrongPageTurnDamage();
+    consumeStrongPageTurnDamage(changed);
+    return changed.translated(mapTo(platform::readerRoot(this), QPoint()));
 }
 
 bool ReadingPage::takePreviewSweepFrame()

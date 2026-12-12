@@ -1,5 +1,6 @@
 #pragma once
 #include "platform/api/dictionary_service.h"
+#include "platform/api/sync_network.h"
 #include "storage/saved_words.h"
 #include <QObject>
 #include <QPair>
@@ -17,19 +18,28 @@ class DictionaryPanel;
 class ReadingBook;
 class WordList;
 class WordPage;
+struct TextRange;
+
+namespace ui {
+class PanelTiming;
+} // namespace ui
 
 namespace reader {
+class DictionariesPage;
+
 // The reader owns selection geometry and the overlay widgets. A dictionary
 // visit ends on dismissal, but the store and list layout survive overlay rebuilds.
 class DictionaryWordController final : public QObject
 {
 public:
     DictionaryWordController(ReadingBook &book, const QJsonObject &preferences);
+    ~DictionaryWordController() override;
     void initialize(std::unique_ptr<DictionaryService> service, bool downloadable);
 
-    DictionaryManager *manager() const { return downloads; }
     void setLanguage(const QString &language) { dictionary->setLanguage(language); }
 
+    void attachSettings(DictionariesPage &page, const QString &language, SyncNetworkFactory network,
+                        SyncNetworkFactory wifiFallback);
     void enableWords();
     void watchWords();
 
@@ -45,9 +55,20 @@ public:
 
     QVector<DictionaryChoice> choices() const { return dictionary->choices(); }
 
-    DictionaryResult lookup(const QString &query);
-    void beginVisit(const QString &query, const DictionaryResult &result, const QString &context,
-                    const QString &position);
+    struct SelectionActions
+    {
+        std::function<bool()> hidden, suspended;
+        std::function<void()> syncControls, locate;
+        std::function<void(ui::PanelTiming &)> present;
+    };
+
+    void lookupSelection(const TextRange &selection, SelectionActions actions);
+
+    bool lookupPending() const { return pending; }
+
+    // Browser return can finish measuring a selection after a new visit has started.
+    std::function<void()> forCurrentVisit(std::function<void()> ready);
+
     void showVisit(const QRect &bounds, const QRect &area, bool vertical, bool record);
     void cancelVisit();
     void disableSaving();
@@ -77,6 +98,8 @@ private:
         QPair<int, int> definitionWord = {};
     };
 
+    DictionaryResult lookup(const QString &query);
+    void detachSettings();
     void saveLookedUpWord(bool save);
     void updateLookupSavedState(bool record);
     QString wordsBook() const;
@@ -89,8 +112,13 @@ private:
     const QJsonObject &preferences;
     std::unique_ptr<DictionaryService> dictionary;
     DictionaryManager *downloads = nullptr;
+    std::unique_ptr<SyncNetwork> dictionaryNetwork;
+    QPointer<DictionariesPage> settingsPage;
+    QMetaObject::Connection transferChanged, transferProgress, offerWifi;
     QPointer<DictionaryPanel> dictionaryPanel;
     std::function<void(const QString &)> showWordNotice;
+    quint64 selectionEpoch = 0;
+    bool pending = false;
     DictionaryVisit dictionaryVisit;
     QVector<DictionaryVisit> dictionaryHistory;
     QString lookupContext, lookupPosition;

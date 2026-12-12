@@ -1,4 +1,5 @@
 #include "ui/style/fonts.h"
+#include "platform/api/keyboard_state.h"
 #include "platform/api/reader_root.h"
 #include "kosync_page.h"
 #include "kosync_schedule_sheet.h"
@@ -9,7 +10,6 @@
 #include "support/strings.h"
 #include <QHideEvent>
 #include <QHBoxLayout>
-#include <QDynamicPropertyChangeEvent>
 #include <QVariant>
 #include <QLineEdit>
 #include <QLocale>
@@ -218,6 +218,18 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
 KosyncPage::~KosyncPage()
 {
     dismissEditor();
+}
+
+void KosyncPage::detach()
+{
+    tabOpened = {};
+    stateChanged = {};
+    filenameMatchingChanged = {};
+    sendMetadataChanged = {};
+    deviceNameChanged = {};
+    loginRequested = {};
+    logoutRequested = {};
+    syncRequested = {};
 }
 
 void KosyncPage::setNativeCloudSync(const NativeSyncPolicy &policy, ReaderBrand brand)
@@ -678,8 +690,7 @@ void KosyncPage::placeEditor()
 {
     if (!editorDialog)
         return;
-    const auto bounds =
-            platform::readerRoot(overlayParent_)->property("reader_keyboard_bounds").toRect();
+    const auto bounds = platform::keyboardBounds(platform::readerRoot(overlayParent_));
     int bottom = editorDialog->height() / 2;
     if (!bounds.isEmpty())
         bottom = editorDialog->mapFrom(overlayParent_->window(), bounds.topLeft()).y();
@@ -702,9 +713,7 @@ bool KosyncPage::eventFilter(QObject *object, QEvent *event)
         editorDialog->fitCard();
         placeEditor();
     }
-    if (event->type() == QEvent::DynamicPropertyChange
-        && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
-                == "reader_keyboard_bounds")
+    if (platform::RefreshHintChange::is(event, platform::RefreshHint::KeyboardBounds))
         placeEditor();
     return QWidget::eventFilter(object, event);
 }

@@ -1,4 +1,5 @@
 #include "suite.h"
+#include "app/reader/settings/settings_panel.h"
 
 #include "fixture.h"
 
@@ -87,7 +88,7 @@ void DesktopTests::dictionaryAppearance()
     for (int attempt = 0; attempt < 12 && !chosen; ++attempt) {
         for (auto *option : reader->findChildren<QAbstractButton *>())
             if (option->isVisible() && option->objectName().startsWith("settingsFontChoice")
-                && option->property("reader_font_family").toString() == "Libron")
+                && kobalt::reader::fontChoiceFamily(option) == "Libron")
                 chosen = option;
         if (!chosen)
             QVERIFY(fixture.press("settingsFontNext"));

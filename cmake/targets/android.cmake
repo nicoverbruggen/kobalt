@@ -40,6 +40,8 @@ set(KOBALT_COMMIT "" CACHE STRING "Source commit, passed by the container launch
 option(KOBALT_COMMIT_MODIFIED "Source has uncommitted changes" OFF)
 configure_file("${source}/support/build_info.h.in" build_info.h @ONLY)
 kobalt_add_core_modules(Qt6)
+set_property(SOURCE "${host_dir}/assets.cpp" APPEND PROPERTY
+    COMPILE_DEFINITIONS KOBALT_VERSION="${KOBALT_VERSION}")
 
 file(GLOB_RECURSE shared CONFIGURE_DEPENDS "${source}/*.cpp" "${source}/*.h")
 list(FILTER shared EXCLUDE REGEX "/src/hosts/")
@@ -61,8 +63,8 @@ kobalt_prepare_reader_engine(reader-engine engine)
 add_dependencies(reader-engine kobalt-local-engine)
 add_dependencies(kobalt_android kobalt-local-engine)
 add_dependencies(kobalt_android reader-engine)
-target_link_libraries(kobalt_android PRIVATE Qt6::Widgets Qt6::Network Qt6::Sensors Qt6::Sql
-    ${kobalt_modules} "${engine}" ${kobalt_engine_archives} z)
+target_link_libraries(kobalt_android PRIVATE ${kobalt_modules}
+    Qt6::Widgets Qt6::Network Qt6::Sensors Qt6::Sql "${engine}" ${kobalt_engine_archives} z)
 target_link_options(kobalt_android PRIVATE -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)
 set_target_properties(kobalt_android PROPERTIES QT_ANDROID_EXTRA_LIBS "${openssl}/libcrypto_3.so;${openssl}/libssl_3.so")
 qt_add_resources(kobalt_android android_assets BIG_RESOURCES PREFIX "/android-assets" FILES ${bundled})
@@ -104,8 +106,8 @@ foreach(file IN LISTS package_files)
 endforeach()
 set_target_properties(kobalt_android PROPERTIES QT_ANDROID_PACKAGE_SOURCE_DIR "${package_source}")
 
-configure_file("${KOBALT_ROOT}/tests/android/ApkUpdateTest.java" "${package_source}/tests/org/kobalt/android/ApkUpdateTest.java" COPYONLY)
-configure_file("${KOBALT_ROOT}/tests/android/KosyncWorkTest.java" "${package_source}/tests/org/kobalt/android/KosyncWorkTest.java" COPYONLY)
-configure_file("${KOBALT_ROOT}/tests/android/ScreenBrightnessTest.java" "${package_source}/tests/org/kobalt/android/ScreenBrightnessTest.java" COPYONLY)
-configure_file("${KOBALT_ROOT}/tests/android/ScreenWarmthTest.java" "${package_source}/tests/org/kobalt/android/ScreenWarmthTest.java" COPYONLY)
-configure_file("${KOBALT_ROOT}/tests/android/AndroidLifecycleTest.java" "${package_source}/tests/org/kobalt/android/AndroidLifecycleTest.java" COPYONLY)
+configure_file("${KOBALT_ROOT}/tests/integration/android/ApkUpdateTest.java" "${package_source}/tests/org/kobalt/android/ApkUpdateTest.java" COPYONLY)
+configure_file("${KOBALT_ROOT}/tests/integration/android/KosyncWorkTest.java" "${package_source}/tests/org/kobalt/android/KosyncWorkTest.java" COPYONLY)
+configure_file("${KOBALT_ROOT}/tests/integration/android/ScreenBrightnessTest.java" "${package_source}/tests/org/kobalt/android/ScreenBrightnessTest.java" COPYONLY)
+configure_file("${KOBALT_ROOT}/tests/integration/android/ScreenWarmthTest.java" "${package_source}/tests/org/kobalt/android/ScreenWarmthTest.java" COPYONLY)
+configure_file("${KOBALT_ROOT}/tests/integration/android/AndroidLifecycleTest.java" "${package_source}/tests/org/kobalt/android/AndroidLifecycleTest.java" COPYONLY)

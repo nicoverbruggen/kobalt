@@ -1,10 +1,14 @@
 #include "runtime.h"
 #include "dictionaries/stardict.h"
+#include "reading/open_request.h"
+#include "support/main_thread.h"
+#include "ui/style/private_text.h"
 #include <QGuiApplication>
 #include <QInputMethod>
 #include <QJniObject>
 #include <QJniEnvironment>
 #include <QPointer>
+#include <QStandardPaths>
 #include <atomic>
 #include <QtCore/qnativeinterface.h>
 #include <utility>
@@ -61,6 +65,40 @@ void chooseResourceFolder(int kind, bool clear)
         QNativeInterface::QAndroidApplication::context().callMethod<void>(
                 "chooseResourceFolder", jint(kind), jboolean(clear));
     });
+}
+
+void configureOpeningResources(OpenRequest &request)
+{
+    // Materialize the selected document trees before the engine discovers
+    // fonts. This factory runs on the opening worker, after the old reader drains.
+    const auto resources = request.resources;
+    request.resources = [resources](const QMap<QString, qint64> &sizes, const QString &font,
+                                    std::shared_ptr<std::atomic_bool> rejected) {
+        mainthread::BlockingOperation operation("android-resource-folder-refresh");
+        if (QNativeInterface::QAndroidApplication::context().callMethod<jboolean>(
+                    "refreshUserFolders")) {
+            // Posted before this worker's opening completion constructs the next reader.
+            QMetaObject::invokeMethod(
+                    qApp,
+                    [] {
+                        ui::forgetPrivateInterfaceFonts(
+                                QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                                + "/user-folders/fonts");
+                    },
+                    Qt::QueuedConnection);
+        }
+        return resources(sizes, font, std::move(rejected));
+    };
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    request.syncFilename =
+            context.callObjectMethod("syncFilename", "(Ljava/lang/String;)Ljava/lang/String;",
+                                     QJniObject::fromString(request.path).object<jstring>())
+                    .toString();
+    // An absent legacy name must not silently identify the internal hashed filename.
+    if (request.syncFilename.isNull())
+        request.syncFilename = QStringLiteral("");
+    request.customPinsPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+            + "/user-folders/custom-pins";
 }
 
 void openLibraryBook(const QString &uri, const QString &destination, qint64 size, qint64 modified,

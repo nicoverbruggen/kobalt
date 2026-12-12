@@ -1,4 +1,5 @@
 #include "nickel.h"
+#include "ui/style/widget_theme.h"
 #include "dictionary.h"
 #include "app/about/about_page.h"
 #include <QCheckBox>
@@ -266,6 +267,7 @@ void checkReaderRefresh()
     struct ReaderDialog final : QDialog, kobalt::RefreshDriverOverride
     {
     } reader;
+
     reader.setModal(true);
     reader.resize(stock.size());
     reader.driver = "hwtcon";
@@ -296,7 +298,7 @@ void checkReaderRefresh()
 #endif
     const QRect damage(10, 20, 50, 60);
     for (bool dark : { false, true }) {
-        reader.setProperty("reader_dark", dark);
+        kobalt::ui::WidgetTheme::setDark(&reader, dark);
         const auto theme = dark ? darkFlag : 0;
         const auto ordinary = text | full | theme;
         const auto cleanup = image | full | theme;

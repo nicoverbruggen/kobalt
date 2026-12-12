@@ -20,6 +20,9 @@ public:
     // or drawing the pages beside the current one.
     virtual bool busy() const { return false; }
 
+    // Remains set after the transition exhausts its save retries, until the next request.
+    virtual bool transitionSaveFailed() const { return false; }
+
     // Optional in-memory driver for a temporary benchmark session. Commands
     // use normal reader operations: 1 forward, 2 backward, 3 local page, 4 book start, 5 page anchor.
     virtual QJsonObject benchmarkState() const { return {}; }

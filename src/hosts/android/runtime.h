@@ -7,6 +7,10 @@
 #include <QMargins>
 #include <functional>
 
+namespace kobalt {
+struct OpenRequest;
+}
+
 namespace kobalt::android {
 // Install on Qt's GUI thread. Delivery stops when owner is destroyed.
 // Book opens have a Library copy request ID, or zero for a document picked or shared externally.
@@ -42,6 +46,7 @@ void showKeyboard();
 void releaseFolder(const QString &uri);
 QStringList resourceFolderLabels();
 void chooseResourceFolder(int kind, bool clear);
+void configureOpeningResources(OpenRequest &request);
 void openLibraryBook(const QString &uri, const QString &destination, qint64 size, qint64 modified,
                      qint64 request);
 void hideKeyboard();

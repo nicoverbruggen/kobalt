@@ -7,6 +7,7 @@
 #include "ui/style/look.h"
 #include "ui/style/metrics.h"
 #include "ui/style/theme.h"
+#include "ui/style/widget_theme.h"
 #include <QDir>
 #include <QLabel>
 #include <QPushButton>
@@ -98,7 +99,7 @@ void ReaderUiTests::modalListDividers()
     QFETCH(int, ppi);
     ui::setDensity(ppi);
     QWidget host;
-    host.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&host, dark);
     auto colors = host.palette();
     colors.setColor(QPalette::Window, dark ? Qt::black : Qt::white);
     colors.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);
@@ -319,7 +320,7 @@ void ReaderUiTests::connectedModalFooter()
     QFETCH(int, ppi);
     ui::setDensity(ppi);
     QWidget host;
-    host.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&host, dark);
     auto colors = host.palette();
     const QColor paper = dark ? Qt::black : Qt::white;
     const QColor ink = dark ? Qt::white : Qt::black;

@@ -4,8 +4,11 @@
 #include <QCoreApplication>
 #include <QEvent>
 #include <QObject>
+#include <QPointer>
 #include <QRegion>
 #include <QWidget>
+
+class QTextEdit;
 
 namespace kobalt::platform {
 // Regions are in reader-window coordinates. Both pages contribute so a turn
@@ -24,9 +27,33 @@ struct PageRefreshContent
 };
 
 enum class PageTurnRefresh { None, Standard, Strong };
-enum class RefreshHint { Animation, Progress, PageTurn, Cleanup };
+enum class RefreshHint {
+    Animation,
+    Progress,
+    PageTurn,
+    Cleanup,
+    PreparingHandoff,
+    PreparingWake,
+    SleepHandoff,
+    SleepCleanPending,
+    ExitCleanPending,
+    AnnotationDrag,
+    KeyboardOwner,
+    KeyboardEditorBounds,
+    KeyboardBounds,
+    NativeKeyboardEditor,
+    AnnotationRegions,
+    AnnotationRepairs,
+    PaletteRegions,
+    PaletteRepairs,
+    NavigationDismissal,
+    NavigationDismissalPlain,
+    ControlsOpening,
+    PlainControls,
+    PartialControls
+};
 
-// Sent synchronously to the reader window. A later paint can replace a hint
+// Sent synchronously to the window or editor. A later paint can replace a hint
 // before the adapter consumes it, so observers must read it on notification.
 class RefreshHintChange final : public QEvent
 {
@@ -79,7 +106,9 @@ public:
     static WindowRefreshState *find(const QWidget *window)
     {
         for (auto *child : window->children()) {
-            if (child->isWidgetType())
+            // The palette retires its bounds during child teardown, when
+            // slots for already deleted siblings can be null.
+            if (!child || child->isWidgetType())
                 continue;
             if (auto *state = dynamic_cast<WindowRefreshState *>(child))
                 return state;
@@ -94,16 +123,139 @@ public:
         return *new WindowRefreshState(window);
     }
 
+    PendingHint<bool, RefreshHint::NavigationDismissal> navigationDismissal;
+    PendingHint<bool, RefreshHint::NavigationDismissalPlain> navigationDismissalPlain;
+    PendingHint<bool, RefreshHint::ControlsOpening> controlsOpening;
+    PendingHint<bool, RefreshHint::PlainControls> plainControls;
+    PendingHint<QRect, RefreshHint::PartialControls> partialControls;
+
     PageRefreshContent page;
     PendingHint<int, RefreshHint::Animation> animation;
     PendingHint<QRect, RefreshHint::Progress> progress;
     PendingHint<PageTurnRefresh, RefreshHint::PageTurn> turn;
     PendingHint<bool, RefreshHint::Cleanup> cleanup;
+    PendingHint<bool, RefreshHint::PreparingHandoff> preparingHandoff;
+    PendingHint<bool, RefreshHint::PreparingWake> preparingWake;
+    PendingHint<bool, RefreshHint::SleepHandoff> sleepHandoff;
+    PendingHint<bool, RefreshHint::SleepCleanPending> sleepCleanPending;
+    PendingHint<bool, RefreshHint::ExitCleanPending> exitCleanPending;
+    PendingHint<bool, RefreshHint::AnnotationDrag> annotationDrag;
+    // Identity only. QWidget clears guarded pointers before the panel's
+    // destroyed signal releases its bounds.
+    PendingHint<const QObject *, RefreshHint::KeyboardOwner> keyboardOwner;
+    PendingHint<QRect, RefreshHint::KeyboardEditorBounds> keyboardEditorBounds;
+    PendingHint<QRect, RefreshHint::KeyboardBounds> keyboardBounds;
+    quint64 keyboardRevision = 0;
+    QPointer<QTextEdit> noteEditor;
+    PendingHint<QRegion, RefreshHint::AnnotationRegions> annotationRegions;
+    PendingHint<QRegion, RefreshHint::AnnotationRepairs> annotationRepairs;
+    PendingHint<QRegion, RefreshHint::PaletteRegions> paletteRegions;
+    PendingHint<QRegion, RefreshHint::PaletteRepairs> paletteRepairs;
 
 private:
     explicit WindowRefreshState(QWidget *window) : QObject(window) { }
 };
 } // namespace detail
+
+struct HandoffRefresh
+{
+    bool preparingHandoff, preparingWake, sleepHandoff;
+    bool sleepCleanPending, exitCleanPending, sleepCleanAssigned;
+};
+
+inline HandoffRefresh handoffRefresh(const QWidget *window)
+{
+    const auto *state = detail::WindowRefreshState::find(window);
+    if (!state)
+        return {};
+    return { state->preparingHandoff.value, state->preparingWake.value,
+             state->sleepHandoff.value,     state->sleepCleanPending.value,
+             state->exitCleanPending.value, state->sleepCleanPending.assigned };
+}
+
+inline void setPreparingHandoff(QWidget *window, bool enabled)
+{
+    detail::WindowRefreshState::ensure(window).preparingHandoff.replace(window, enabled);
+}
+
+inline void setPreparingWake(QWidget *window, bool enabled)
+{
+    detail::WindowRefreshState::ensure(window).preparingWake.replace(window, enabled);
+}
+
+inline void setSleepHandoff(QWidget *window, bool enabled)
+{
+    detail::WindowRefreshState::ensure(window).sleepHandoff.replace(window, enabled);
+}
+
+inline void setSleepCleanPending(QWidget *window, bool enabled)
+{
+    detail::WindowRefreshState::ensure(window).sleepCleanPending.replace(window, enabled);
+}
+
+inline void setExitCleanPending(QWidget *window, bool enabled)
+{
+    detail::WindowRefreshState::ensure(window).exitCleanPending.replace(window, enabled);
+}
+
+inline bool annotationDragging(const QWidget *window)
+{
+    const auto *state = detail::WindowRefreshState::find(window);
+    return state && state->annotationDrag.value;
+}
+
+inline void setAnnotationDragging(QWidget *window, bool dragging)
+{
+    detail::WindowRefreshState::ensure(window).annotationDrag.replace(window, dragging);
+}
+
+// Active colour remains eligible for later paints. Repairs accumulate across
+// coalesced paints until the adapter submits the affected pixels.
+struct AnnotationRefresh
+{
+    QRegion annotationRegions, annotationRepairs, paletteRegions, paletteRepairs;
+};
+
+inline AnnotationRefresh annotationRefresh(const QWidget *window)
+{
+    const auto *state = detail::WindowRefreshState::find(window);
+    if (!state)
+        return {};
+    return { state->annotationRegions.value, state->annotationRepairs.value,
+             state->paletteRegions.value, state->paletteRepairs.value };
+}
+
+// The page maps both the outgoing and incoming highlights at its current offset.
+inline void setAnnotationRegions(QWidget *window, const QRegion &regions, const QRegion &repairs)
+{
+    auto &state = detail::WindowRefreshState::ensure(window);
+    state.annotationRegions.replace(window, regions);
+    state.annotationRepairs.replace(window, state.annotationRepairs.value | repairs);
+}
+
+// Publish the old and new damage before moving or hiding the palette.
+inline void setPaletteRegions(QWidget *window, const QRegion &regions)
+{
+    auto &state = detail::WindowRefreshState::ensure(window);
+    state.paletteRepairs.replace(window,
+                                 state.paletteRepairs.value | state.paletteRegions.value | regions);
+    state.paletteRegions.replace(window, regions);
+}
+
+inline void consumeAnnotationRepairs(QWidget *window, const QRegion &submitted)
+{
+    auto &state = detail::WindowRefreshState::ensure(window);
+    state.annotationRepairs.replace(window, state.annotationRepairs.value - submitted);
+    // A synchronous observer can change the palette during the first clear.
+    state.paletteRepairs.replace(window, state.paletteRepairs.value - submitted);
+}
+
+inline void clearAnnotationRepairs(QWidget *window)
+{
+    auto &state = detail::WindowRefreshState::ensure(window);
+    state.annotationRepairs.replace(window, {});
+    state.paletteRepairs.replace(window, {});
+}
 
 // Qt may coalesce paints. The latest page replaces the previous content.
 // Adapters still need it after takeReaderRefresh consumes the turn hints.
@@ -216,5 +368,61 @@ inline ReaderRefresh takeReaderRefresh(QWidget *window)
     const bool clean = state.cleanup.replace(window, false);
     return { direction, progressDamage, pageTurn != PageTurnRefresh::None, clean,
              pageTurn == PageTurnRefresh::Strong };
+}
+
+inline void setNavigationDismissal(QWidget *window, bool dismissed)
+{
+    detail::WindowRefreshState::ensure(window).navigationDismissal.replace(window, dismissed);
+}
+
+inline void setNavigationDismissalPlain(QWidget *window, bool plain)
+{
+    detail::WindowRefreshState::ensure(window).navigationDismissalPlain.replace(window, plain);
+}
+
+inline void setControlsOpening(QWidget *window, bool opening)
+{
+    detail::WindowRefreshState::ensure(window).controlsOpening.replace(window, opening);
+}
+
+inline void setPlainControls(QWidget *window, bool plain)
+{
+    detail::WindowRefreshState::ensure(window).plainControls.replace(window, plain);
+}
+
+inline void setPartialControls(QWidget *window, const QRect &area)
+{
+    detail::WindowRefreshState::ensure(window).partialControls.replace(window, area);
+}
+
+struct ControlsRefresh
+{
+    bool navigationDismissal, navigationDismissalPlain, opening, plain;
+    QRect partial;
+};
+
+inline ControlsRefresh controlsRefresh(const QWidget *window)
+{
+    const auto *state = detail::WindowRefreshState::find(window);
+    if (!state)
+        return {};
+    return { state->navigationDismissal.value, state->navigationDismissalPlain.value,
+             state->controlsOpening.value, state->plainControls.value,
+             state->partialControls.value };
+}
+
+struct ControlTransitions
+{
+    bool navigationDismissal, opening;
+};
+
+// Only the transitions are one-shot. Clearing dismissal may synchronously
+// publish an opening, and the adapter reads the panel bounds later in the flush.
+inline ControlTransitions takeControlTransitions(QWidget *window)
+{
+    auto &state = detail::WindowRefreshState::ensure(window);
+    const bool dismissed = state.navigationDismissal.replace(window, false);
+    const bool opening = state.controlsOpening.replace(window, false);
+    return { dismissed, opening };
 }
 } // namespace kobalt::platform

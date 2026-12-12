@@ -64,7 +64,7 @@ void ReaderLifecycleTests::sleepOpeningSaveFailure()
     if (handoff == "ordinary-sleep") {
         reader->sleepReader();
         QTRY_VERIFY(reader->flushBeforeStandby() && !reader->pendingStorageSave());
-        QVERIFY(!reader->property("reader_transition_save_failed").toBool());
+        QVERIFY(!reader->automation().transitionSaveFailed());
         QVERIFY(!retry() || !retry()->isVisible());
         QCOMPARE(position(), before);
         return;
@@ -90,7 +90,7 @@ void ReaderLifecycleTests::sleepOpeningSaveFailure()
     QVERIFY(reader->pendingStorageSave());
     QVERIFY(!reader->flushBeforeStandby());
     QTRY_VERIFY(reader->openingSaveParked());
-    QVERIFY(reader->property("reader_transition_save_failed").toBool());
+    QVERIFY(reader->automation().transitionSaveFailed());
     QTRY_VERIFY(!reader->pendingStorageSave() && reader->flushBeforeStandby());
     QCOMPARE(failures.load(), 3);
     QCOMPARE(completions, 0);
@@ -358,7 +358,7 @@ void ReaderLifecycleTests::shutdownFinalSave()
     QCOMPARE(completed, 1);
     if (outcome == "persistent-failure" || outcome == "battery-low") {
         QCOMPARE(host.progress->writeAttempts - attempts, 3);
-        QVERIFY(host.window()->property("reader_transition_save_failed").toBool());
+        QVERIFY(host.window()->automation().transitionSaveFailed());
         QVERIFY(!armedRetry());
     }
     QCOMPARE(host.progress->writes,

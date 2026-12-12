@@ -4,11 +4,19 @@
 #include <QWidget>
 
 namespace kobalt::ui {
-// Controls with their own gestures inherit WidgetTraits alongside their widget
-// base. The pager can query any receiver without searching its children.
+// Controls opt in alongside their widget base. Callers can query a receiver
+// without searching its children or knowing its concrete type.
 class WidgetTraits
 {
 public:
+    static bool isNavigationBar(const QWidget *widget)
+    {
+        const auto *traits = dynamic_cast<const WidgetTraits *>(widget);
+        return traits && traits->navigationBar == Flag::On;
+    }
+
+    void setNavigationBar(bool enabled) { set(navigationBar, enabled); }
+
     static bool ownsSwipes(const QWidget *widget)
     {
         const auto *traits = dynamic_cast<const WidgetTraits *>(widget);
@@ -20,6 +28,34 @@ public:
         const auto *traits = dynamic_cast<const WidgetTraits *>(widget);
         return traits && traits->holdAction == Flag::On;
     }
+
+    static bool isPrimaryAction(const QWidget *widget)
+    {
+        const auto *traits = dynamic_cast<const WidgetTraits *>(widget);
+        return traits && traits->primary == Flag::On;
+    }
+
+    static bool invertsOnPress(const QWidget *widget)
+    {
+        const auto *traits = dynamic_cast<const WidgetTraits *>(widget);
+        return traits && traits->invertPressed == Flag::On;
+    }
+
+    static bool hasModalLeftRule(const QWidget *widget)
+    {
+        const auto *traits = dynamic_cast<const WidgetTraits *>(widget);
+        return traits && traits->modalLeftRule == Flag::On;
+    }
+
+    void setPrimaryAction(bool enabled) { set(primary, enabled); }
+
+    void setInvertsOnPress(bool enabled) { set(invertPressed, enabled); }
+
+    void setModalLeftRule(bool enabled) { set(modalLeftRule, enabled); }
+
+    bool isStandardModal() const { return standardModal == Flag::On; }
+
+    void setStandardModal(bool enabled) { set(standardModal, enabled); }
 
     void setOwnsSwipes(bool enabled) { set(swipeOwner, enabled); }
 
@@ -53,7 +89,12 @@ private:
     }
 
     QWidget *const widget;
+    Flag navigationBar = Flag::Unset;
     Flag swipeOwner = Flag::Unset;
     Flag holdAction = Flag::Unset;
+    Flag primary = Flag::Unset;
+    Flag invertPressed = Flag::Unset;
+    Flag modalLeftRule = Flag::Unset;
+    Flag standardModal = Flag::Unset;
 };
 } // namespace kobalt::ui

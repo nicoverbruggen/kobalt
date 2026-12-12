@@ -2,6 +2,7 @@
 #include "icons.h"
 #include "render/tap_zones.h"
 #include "text.h"
+#include "widget_traits.h"
 #include "ui/style/theme.h"
 #include "ui/style/metrics.h"
 #include <QBoxLayout>
@@ -108,6 +109,29 @@ private:
     bool iconAboveLabel = false;
     bool hasConfiguredIcon = false, hasIconTheme = false;
     QColor iconInk;
+};
+
+// The rail and the section list share a button. Changing its displayed text
+// must not discard the original capitalization or the icon used for tinting.
+class TabButton final : public Button
+{
+public:
+    TabButton(const QString &label, ControlIcon glyph, QWidget *parent)
+        : Button(label, parent), label(label), glyph(glyph)
+    {
+    }
+
+    const QString label;
+    const ControlIcon glyph;
+};
+
+class ActionButton : public Button, public WidgetTraits
+{
+public:
+    explicit ActionButton(QWidget *parent) : Button(parent), WidgetTraits(this) { }
+
+    ActionButton(const QString &text, QWidget *parent)
+        : Button(text, parent), WidgetTraits(this) { }
 };
 
 // A selectable diagram of the actual page hit regions, with a label below it.

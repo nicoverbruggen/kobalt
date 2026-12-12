@@ -17,6 +17,23 @@ inline QWidget *readerRoot(const QWidget *widget)
     return widget ? widget->window() : nullptr;
 }
 
+// Nickel can cover one reader in a shared window. Mark the reader before
+// its hide event so it keeps the selected word. Qt notifies the reader on
+// the first assignment of false as well as on later changes.
+class NativeBrowser final
+{
+public:
+    static bool activeFor(const QWidget *reader)
+    {
+        return reader && reader->property(key).toBool();
+    }
+
+    static void setActive(QWidget *reader, bool active) { reader->setProperty(key, active); }
+
+private:
+    static constexpr auto key = "kobalt_native_browser";
+};
+
 // Whether a widget of the window that holds `page` lies over it: a dialog
 // that the host window shows beside the page, as Nickel shows its own. Only
 // direct children of the window count. Popups and dialogs that are windows

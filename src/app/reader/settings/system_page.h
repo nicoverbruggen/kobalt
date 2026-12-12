@@ -1,0 +1,82 @@
+#pragma once
+#include <QStringList>
+#include <functional>
+
+class QWidget;
+
+namespace kobalt::ui {
+class CaptionButton;
+class DescribedOption;
+} // namespace kobalt::ui
+
+namespace kobalt::reader {
+class SettingsPanel;
+struct SettingsPanelInputs;
+
+class SystemPage
+{
+public:
+    SystemPage() = default;
+    SystemPage(const SystemPage &) = delete;
+    SystemPage &operator=(const SystemPage &) = delete;
+
+    struct Router
+    {
+        std::function<void()> hiddenFeatures, theming, nitpicks, confirmStandby;
+        std::function<void(bool)> automaticOpening, confirmStandalone, showDebug;
+    };
+
+    struct Actions
+    {
+        std::function<void()> sleepScreen, sessionTimeout, webSearchProvider, rendering;
+        std::function<void(bool)> debugChanged;
+    };
+
+    Actions actions;
+
+    struct Draft
+    {
+        bool automaticOpening = false, standaloneMode = false, saveWords = false;
+        bool hideBookOnSleep = false, wifiPowerSaver = false, disableStandby = false, debug = false;
+        QString webSearchProvider, rendering;
+    };
+
+    void build(QWidget *page, const SettingsPanelInputs &inputs, const Router &router);
+
+    // Setting Debug can refit the panel, so restore the controls only once the page is ready.
+    void showDraft() { setDraft(initial); }
+
+    // The reader can apply the draft before this page has been visited.
+    void setDraft(Draft value);
+    Draft draft() const;
+    void restoreDefaults(bool wifiSupported);
+    bool debugMode() const;
+
+    void setAutomaticOpening(bool on);
+    void enableAutomaticOpening(bool enabled);
+    void setStandaloneMode(bool on);
+    void confirmDisableStandby();
+    void focusAutomaticOpening();
+    void focusStandaloneMode();
+    void focusStandby();
+
+    void showPowerManagement(bool visible);
+    void showFeatures(const QStringList &hidden, bool words);
+    void showDictionaryOptions(bool hasStore, bool browserAvailable);
+    void bindChoices(SettingsPanel &panel, const std::function<void()> &changed);
+    static QString renderingModeLabel(const QString &mode);
+    void showChoices();
+    bool sleepScreenEnabled() const;
+    void showSleep(const QString &timeout, const QString &design);
+
+private:
+    Draft initial;
+    ui::DescribedOption *automaticOpeningOption = nullptr, *standaloneModeOption = nullptr,
+                        *saveWordsOption = nullptr, *hideBookOnSleepOption = nullptr,
+                        *wifiPowerSaverOption = nullptr, *disableStandbyOption = nullptr,
+                        *debugModeOption = nullptr;
+    ui::CaptionButton *sleepScreenButton = nullptr, *sessionTimeoutButton = nullptr,
+                      *disabledFeaturesButton = nullptr, *webSearchProviderButton = nullptr,
+                      *renderingButton = nullptr;
+};
+} // namespace kobalt::reader

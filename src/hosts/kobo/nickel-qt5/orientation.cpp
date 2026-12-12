@@ -1,3 +1,4 @@
+#include "platform/api/reader_refresh.h"
 #include "private_functions.h"
 #include "touch_rotation.h"
 #include "hosts/kobo/common/orientation.h"
@@ -62,9 +63,9 @@ void turnReaderScreen(Qt::ScreenOrientation orientation)
     QWidget *reader = platform::readerRefreshWindow();
     QPointer<QWidget> window = reader ? reader->window() : nullptr;
     const bool pause = platform::readerOwnsScreen(reader) && window->updatesEnabled()
-            && !reader->property("reader_preparing_handoff").toBool()
-            && !reader->property("reader_sleep_handoff").toBool()
-            && !reader->property("reader_preparing_wake").toBool();
+            && !platform::handoffRefresh(reader).preparingHandoff
+            && !platform::handoffRefresh(reader).sleepHandoff
+            && !platform::handoffRefresh(reader).preparingWake;
     if (pause)
         window->setUpdatesEnabled(false);
     // libkobo queues a black frame after the geometry change. The next Qt

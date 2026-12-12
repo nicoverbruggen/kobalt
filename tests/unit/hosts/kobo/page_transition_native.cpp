@@ -76,6 +76,76 @@ void checkRefreshHints()
             "The next flush replayed consumed hints");
 }
 
+void checkAnnotationRefresh()
+{
+    using namespace kobalt::platform;
+    QWidget host;
+    QWidget reader(&host);
+
+    struct Changes final : QObject
+    {
+        std::vector<RefreshHint> hints;
+        QRegion nextPalette;
+
+        bool eventFilter(QObject *object, QEvent *event) override
+        {
+            for (const auto hint : { RefreshHint::AnnotationRegions, RefreshHint::AnnotationRepairs,
+                                     RefreshHint::PaletteRegions, RefreshHint::PaletteRepairs }) {
+                if (!RefreshHintChange::is(event, hint))
+                    continue;
+                hints.push_back(hint);
+                if (hint == RefreshHint::AnnotationRepairs && !nextPalette.isEmpty())
+                    setPaletteRegions(static_cast<QWidget *>(object), nextPalette);
+            }
+            return false;
+        }
+    } changes;
+
+    reader.installEventFilter(&changes);
+    setAnnotationRegions(&reader, {}, {});
+    setPaletteRegions(&reader, {});
+    const std::vector<RefreshHint> order{ RefreshHint::AnnotationRegions,
+                                          RefreshHint::AnnotationRepairs,
+                                          RefreshHint::PaletteRepairs,
+                                          RefreshHint::PaletteRegions };
+    require(changes.hints == order,
+            "Empty annotation hints lost their first notification or changed order");
+    changes.hints.clear();
+    setAnnotationRegions(&reader, {}, {});
+    setPaletteRegions(&reader, {});
+    require(changes.hints.empty(), "Unchanged annotation hints notified again");
+
+    const QRegion first(0, 0, 10, 10), second(0, 20, 10, 10), third(0, 40, 10, 10);
+    setAnnotationRegions(&reader, first, first);
+    setAnnotationRegions(&reader, second, second);
+    setPaletteRegions(&reader, first);
+    setPaletteRegions(&reader, second);
+    takeReaderRefresh(&reader);
+    const auto pending = annotationRefresh(&reader);
+    require(pending.annotationRegions == second && pending.paletteRegions == second
+                    && pending.annotationRepairs == (first | second)
+                    && pending.paletteRepairs == (first | second),
+            "Coalescing lost outgoing damage or kept obsolete colour");
+    require(annotationRefresh(&host).paletteRepairs.isEmpty(), "Palette damage leaked to the host");
+
+    changes.nextPalette = third;
+    changes.hints.clear();
+    consumeAnnotationRepairs(&reader, first);
+    const std::vector<RefreshHint> nested{ RefreshHint::AnnotationRepairs,
+                                           RefreshHint::PaletteRepairs, RefreshHint::PaletteRegions,
+                                           RefreshHint::PaletteRepairs };
+    const auto partial = annotationRefresh(&reader);
+    require(changes.hints == nested && partial.annotationRepairs == second
+                    && partial.paletteRepairs == (second | third),
+            "Partial repair lost the palette change published by a synchronous observer");
+    changes.nextPalette = {};
+    clearAnnotationRepairs(&reader);
+    const auto clean = annotationRefresh(&reader);
+    require(clean.annotationRepairs.isEmpty() && clean.paletteRepairs.isEmpty()
+                    && clean.annotationRegions == second && clean.paletteRegions == third,
+            "Full cleanup cleared visible colour or left pending repairs");
+}
+
 void checkPageRefreshContent()
 {
     using namespace kobalt::platform;
@@ -150,6 +220,7 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     checkRefreshHints();
     checkPageRefreshContent();
+    checkAnnotationRefresh();
     QWidget reader;
     reader.resize(300, 400);
     reader.show();

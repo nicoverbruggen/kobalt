@@ -1,8 +1,9 @@
 #pragma once
+#include "platform/api/keyboard_state.h"
+#include "platform/api/reader_refresh.h"
 #include <QPointer>
 #include <QRegion>
 #include <QTextEdit>
-#include <QVariant>
 #include <QWidget>
 
 namespace kobalt {
@@ -11,10 +12,10 @@ class AnnotationRepair
 public:
     QRegion damage(const QWidget *window, const QRegion &painted, bool turning)
     {
-        const auto highlights = window->property("reader_annotation_regions").value<QRegion>();
-        const auto required = window->property("reader_annotation_repairs").value<QRegion>()
-                | window->property("reader_palette_repairs").value<QRegion>()
-                | window->property("reader_palette_regions").value<QRegion>();
+        const auto refresh = platform::annotationRefresh(window);
+        const auto &highlights = refresh.annotationRegions;
+        const auto required =
+                refresh.annotationRepairs | refresh.paletteRepairs | refresh.paletteRegions;
         const auto candidates = highlights | required;
         if (turning || candidates.isEmpty()) {
             *this = {};
@@ -27,14 +28,13 @@ public:
         // repairs there until those parts of the page are exposed again.
         QRegion covered;
         QTextEdit *editing = nullptr;
-        for (auto *editor : window->findChildren<QTextEdit *>(QStringLiteral("noteText"))) {
+        auto *editor = platform::noteEditor(window);
+        if (editor && editor->viewport()->isVisible()) {
             const auto *viewport = editor->viewport();
-            if (!viewport->isVisible())
-                continue;
             covered += QRect(viewport->mapTo(window, QPoint()), viewport->size());
-            if (editor->property("reader_native_keyboard_editor").toBool()) {
+            if (platform::nativeKeyboardEditor(editor)) {
                 editing = editor;
-                covered += window->property("reader_keyboard_bounds").toRect();
+                covered += platform::keyboardBounds(window);
             }
         }
 
@@ -57,13 +57,4 @@ private:
     QRegion noteCoverage;
     QRegion restoredHighlights;
 };
-
-// Active color remains eligible for later damage. Outgoing color is repaired once.
-inline void consumeAnnotationRepairs(QWidget *window, const QRegion &submitted)
-{
-    for (const auto *key : { "reader_annotation_repairs", "reader_palette_repairs" }) {
-        window->setProperty(
-                key, QVariant::fromValue(window->property(key).value<QRegion>() - submitted));
-    }
-}
 } // namespace kobalt

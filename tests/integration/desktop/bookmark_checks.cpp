@@ -366,6 +366,11 @@ void checkPinnedBookmarks(int preset, bool dark)
         return QJsonObject{};
     };
     for (int i = 0; i < 9; ++i) {
+        // Hybrid can finish a turn before it resolves bookmarks for the new layout.
+        // The scrubber clears its marks during the lookup and the reader refuses taps.
+        auto *scrubber = dynamic_cast<ui::PageScrubber *>(fixture.widget("pageScrubber"));
+        QVERIFY(scrubber);
+        QTRY_COMPARE(scrubber->markedPages().size(), i);
         auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
         QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
         QTRY_COMPARE(fixture.state().value("bookmark_count").toInt(), i + 1);

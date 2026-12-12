@@ -37,6 +37,13 @@ public:
 
     void setUserDictionaryDirectory(QString path) { userDictionaryDirectory = std::move(path); }
 
+    // Called on the GUI thread for each opening. The resource factory it
+    // installs runs on the engine worker and must own its inputs.
+    void setOpeningResources(std::function<void(OpenRequest &)> configure)
+    {
+        configureOpeningResources = std::move(configure);
+    }
+
     // Where Blaze keeps parsed books, so a reopened book shows the whole book
     // soon instead of building it again. Empty keeps no parsed books.
     void setDocumentCacheDirectory(QString path) { documentCacheDirectory = std::move(path); }
@@ -116,6 +123,7 @@ private:
     PositionCodec hostPositions;
     ReadingProgress hostProgress;
     std::function<ReaderHostServices()> services;
+    std::function<void(OpenRequest &)> configureOpeningResources;
     std::function<QString(const QString &path)> identityOf;
     QString identity(const QString &path) const;
     ReaderOrientation orientation;

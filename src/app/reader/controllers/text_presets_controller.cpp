@@ -1,5 +1,6 @@
 #include "text_presets_controller.h"
-#include "app/reader/window/appearance_edit_session.h"
+#include "platform/api/keyboard_state.h"
+#include "app/reader/controllers/appearance_controller.h"
 #include "reading/appearance_settings.h"
 #include "reading/reading_book.h"
 #include "storage/preview_store.h"
@@ -62,7 +63,7 @@ public:
 protected:
     void keyPressEvent(QKeyEvent *event) override
     {
-        if (property("reader_native_keyboard_editor").toBool() && !hasSelectedText() && start >= 0)
+        if (platform::nativeKeyboardEditor(this) && !hasSelectedText() && start >= 0)
             setSelection(start, length);
         forgetSelection();
         QLineEdit::keyPressEvent(event);
@@ -171,7 +172,7 @@ QImage presetTileImage(const QImage &sample, QSize size, const ui::ThemeColors &
 }
 
 TextPresetsController::TextPresetsController(QWidget &surface, ReadingBook &book,
-                                             AppearanceEditSession &appearanceEdit,
+                                             AppearanceController &appearanceEdit,
                                              QJsonObject &preferences,
                                              const KeyboardFactory &keyboard, Callbacks callbacks)
     : surface(surface),
@@ -236,7 +237,7 @@ void TextPresetsController::attachSettings(SettingsPanel &panel)
 ReaderSession *TextPresetsController::currentSettings()
 {
     return appearanceEdit.edited() && appearanceEdit.preview()
-                    && appearanceEdit.previewState() != AppearanceEditSession::PreviewState::Failed
+                    && appearanceEdit.previewState() != AppearanceController::PreviewState::Failed
             ? appearanceEdit.preview()
             : session;
 }
@@ -273,7 +274,7 @@ void TextPresetsController::attachSection(TextPresetSection &section)
             preferences = applied;
             sync();
             // While the preview opens, refresh skips the appearance controls and their layout.
-            if (appearanceEdit.previewState() == AppearanceEditSession::PreviewState::Opening)
+            if (appearanceEdit.previewState() == AppearanceController::PreviewState::Opening)
                 callbacks.fitVisibleAppearance();
             callbacks.refresh();
         });
@@ -364,7 +365,7 @@ void TextPresetsController::applyPreset(const QString &id)
         return;
     }
     const auto values = textpresets::values(*preset);
-    callbacks.mutateAppearance([values](ReaderSession &preview) {
+    appearanceEdit.mutate([values](ReaderSession &preview) {
         preview.editAppearance(appearance::Patch(values));
     });
 }
@@ -555,8 +556,7 @@ void TextPresetsController::editName(const QString &id)
     if (presetKeyboard)
         presetKeyboard->show();
     // Keep the card above the keyboard.
-    const auto bounds =
-            presetKeyboard ? surface.property("reader_keyboard_bounds").toRect() : QRect();
+    const auto bounds = presetKeyboard ? platform::keyboardBounds(&surface) : QRect();
     if (!bounds.isEmpty()) {
         const int bottom = dialog->mapFrom(surface.window(), bounds.topLeft()).y();
         // As for the Night greeting: a wider card on a short landscape.
@@ -640,7 +640,6 @@ void TextPresetsController::showActions(const QString &id)
         textPresetActions.clear();
     };
     actions->setDimmed(true);
-    actions->setProperty("reader_standard_modal", true);
     actions->setGeometry(surface.rect());
     actions->fitCard();
     actions->show();
@@ -876,12 +875,12 @@ void TextPresetsController::closeGallery()
 void TextPresetsController::showSettings()
 {
     auto *panel = general;
-    if (!panel || !panel->textForNewBooksButton)
+    if (!panel || !panel->pageIsBuilt(SettingsPage::Defaults))
         return;
     const auto presets = textpresets::load(preferences);
     const auto choice = textpresets::newBookChoice(preferences);
     const auto *chosen = textpresets::find(presets, choice);
-    panel->textForNewBooksButton->setCaption(
+    panel->defaultsPage.setNewBookText(
             chosen ? chosen->name
                    : strings::get(choice == "book" ? "settings.new_book_book_default"
                                                    : "settings.new_book_last_used"));

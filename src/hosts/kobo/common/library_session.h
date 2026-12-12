@@ -77,7 +77,6 @@ private:
     // The Library returned when the book hid, before its engine drained.
     bool returnedEarly = false;
     void openBook(const QString &path, const QString &position = {});
-    void recordProgress();
     void closed();
     // Shows the Library in the session's stack, in the book's theme.
     void showLibrary();

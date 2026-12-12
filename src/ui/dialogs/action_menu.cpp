@@ -214,7 +214,7 @@ ActionMenu::ActionMenu(QWidget *parent, const ActionMenuHeader &header,
                        const QVector<ActionMenuItem> &items, const ActionMenuItem &headerAction)
     : ModalOverlay(parent)
 {
-    setProperty("reader_standard_modal", true);
+    setStandardModal(true);
     auto *rowsLayout = card()->rows();
     // The rows reach the card's two-pixel border; only the header keeps the card's margins.
     rowsLayout->setContentsMargins(2, 2, 2, 2);

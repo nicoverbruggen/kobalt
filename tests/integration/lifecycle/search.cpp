@@ -1,5 +1,6 @@
 #include "suite.h"
 #include "fixture.h"
+#include "app/reader/controllers/navigation_controller.h"
 
 using namespace lifecycle;
 
@@ -43,6 +44,55 @@ void ReaderLifecycleTests::staleSearchReplyIgnored()
     QCOMPARE(status->text(), none);
     auto *row = host.window()->findChild<QPushButton *>("searchResult0");
     QVERIFY(!row || !row->isVisible());
+}
+
+void ReaderLifecycleTests::searchPanelReuseDropsOldDetails()
+{
+    QVector<SearchHit> matches;
+    bool complete = false;
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(fixture(), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QTRY_VERIFY(!host.session()->busy());
+    host.session()->search(
+            "reader",
+            [&](SearchBatch batch) {
+                matches += batch.hits;
+                complete = batch.done;
+            },
+            SearchScope::Book, {}, false);
+    QTRY_VERIFY_WITH_TIMEOUT(complete, 10000);
+    QVERIFY(!matches.isEmpty());
+    host.session()->cancelSearch();
+
+    // Keep the session, panel and controller alive so only the change of
+    // search ownership can reject the queued reply.
+    bool stale = false;
+    QVector<SearchHit> current;
+    SearchPanel panel(nullptr, {});
+    reader::NavigationController navigation(*host.session(), [] { return false; });
+    const auto attach = [&] {
+        navigation.attachSearch(panel, [&] { navigation.stopSearch(); }, [] { return false; });
+    };
+    attach();
+    const auto origin = navigation.prepareSearch("reader");
+    QVERIFY(!origin.position.isEmpty());
+    navigation.updatePrintedPages({ { origin.position, "vii" } });
+    navigation.stopSearch();
+    QCOMPARE(navigation.prepareSearch({}).printedPage, QString("vii"));
+
+    // Release and reuse in the same GUI turn, before either excerpt arrives.
+    panel.detailsRequested({ matches.first() }, [&](QVector<SearchHit>) { stale = true; });
+    navigation.releaseSearch(panel);
+    QVERIFY(!panel.detailsRequested && !panel.requested && !panel.selected);
+    QVERIFY(navigation.historyPositions().isEmpty());
+    attach();
+    panel.detailsRequested({ matches.first() }, [&](QVector<SearchHit> hits) { current = hits; });
+    QTRY_COMPARE(current.size(), 1);
+    QVERIFY(!current.first().text.isEmpty());
+    QVERIFY(!stale);
 }
 
 // Checks that a search highlight stays when an unedited panel opens and is gone after a text-size or margin change.
@@ -384,8 +434,8 @@ void ReaderLifecycleTests::searchScopesAndPagination()
     } restoreLocale{ previousLocale };
 
     QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
-    const char *scopeKeys[] = { "search_panel.current_chapter", "search_panel.up_to_here",
-                                "search_panel.after_here", "search_panel.whole_book" };
+    const char *suffixes[] = { " in Current chapter", " up to this page", " after this page",
+                               " in Whole book" };
     for (int id : { 0, 1, 2, 3 }) {
         QVERIFY(click(canvas, scope));
         QVERIFY(click(
@@ -400,10 +450,7 @@ void ReaderLifecycleTests::searchScopesAndPagination()
             const auto matches =
                     strings::get(count == 1 ? "search_panel.match" : "search_panel.matches")
                             .arg(strings::count(count));
-            const auto label = strings::get(scopeKeys[id]);
-            const auto suffix = id == 1 || id == 2 ? QStringLiteral(" ") + label.toLower()
-                                                   : QStringLiteral(" in ") + label;
-            QCOMPARE(scopeStatus->text(), matches + suffix);
+            QCOMPARE(scopeStatus->text(), matches + QString::fromLatin1(suffixes[id]));
             QCOMPARE(counter->isVisible(), count > 0);
             if (count == 1)
                 QCOMPARE(counter->text(), strings::get("search_panel.result_pages").arg(1).arg(1));

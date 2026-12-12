@@ -140,6 +140,7 @@ void ScreenshotTests::androidPageAnimations()
     const auto name = screenshotVariant(preset, dark);
     captureBook = { { "title", "Type Tester with Android software animation support" },
                     { "fixture", "ordinary Android display capability" } };
+    const auto resetBook = qScopeGuard([] { captureBook = {}; });
     QVERIFY(fixture.press("settingsPageAnimations"));
     QVERIFY(capture(fixture, name + "-page-turn-animation"));
     QVERIFY(fixture.press("settingsClose"));

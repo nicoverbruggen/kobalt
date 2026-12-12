@@ -158,21 +158,15 @@ bool KosyncController::completingNotice() const
 void KosyncController::detachSettings()
 {
     if (settingsPage) {
-        settingsPage->stateChanged = {};
-        settingsPage->filenameMatchingChanged = {};
-        settingsPage->sendMetadataChanged = {};
-        settingsPage->deviceNameChanged = {};
-        settingsPage->loginRequested = {};
-        settingsPage->logoutRequested = {};
-        settingsPage->syncRequested = {};
+        settingsPage->detach();
         settingsPage = nullptr;
     }
     if (general) {
         general->kosyncSchedule.automaticChanged = {};
         general->kosyncSchedule.scheduleChanged = {};
-        general->zenScheduleRequested = {};
-        general->zenSyncRequested = {};
-        general->tabOpened = {};
+        general->zenPage.scheduleRequested = {};
+        general->zenPage.syncRequested = {};
+        general->clearDeferredKosyncBinding();
         general = nullptr;
     }
 }
@@ -335,10 +329,6 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
 void KosyncController::attachSettings(SettingsPanel &settings)
 {
     general = &settings;
-    settings.tabOpened = [this](SettingsPage section) {
-        if (section == SettingsPage::Kosync)
-            detectServer();
-    };
     settings.kosyncSchedule.automaticChanged = [this](bool enabled) {
         if (!client->setAutomatic(enabled))
             setStatus(strings::get("kosync.storage_error"));
@@ -354,7 +344,8 @@ void KosyncController::attachSettings(SettingsPanel &settings)
         refreshAccount();
         setStatus(lastMessage);
     };
-    settings.zenScheduleRequested = [this, &settings] {
+    settings.zenPage.syncRequested = [this] { synchronize(true); };
+    settings.zenPage.scheduleRequested = [this, &settings] {
         if (!client->signedIn() || book.nativeSyncPolicy().enabled || coordinator->busy())
             return;
         const bool preview = callbacks.ereaderPreview();
@@ -394,6 +385,7 @@ void KosyncController::dismissEditors()
 void KosyncController::attachPage(KosyncPage &panel)
 {
     settingsPage = &panel;
+    settingsPage->tabOpened = [this] { detectServer(); };
     settingsPage->stateChanged = [this] { callbacks.showZenSettings(); };
     settingsPage->setNativeCloudSync(book.nativeSyncPolicy(), brand);
     refreshAccount();

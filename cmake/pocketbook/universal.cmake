@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
+get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 if(BUILD_RUNTIMES)
-    get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
     set(build "${root}/build/pocketbook")
     file(MAKE_DIRECTORY "${build}")
     file(LOCK "${build}/universal-package.lock" GUARD PROCESS TIMEOUT 0)
@@ -62,7 +62,7 @@ foreach(input SOFTFP ARMHF)
     file(WRITE "${app}/bin${suffix}/qt.conf" "[Paths]\nPrefix=..\nPlugins=plugins${suffix}\nLibraries=lib${suffix}\n")
 endforeach()
 foreach(dir applications system/bin)
-    file(COPY "${CMAKE_CURRENT_LIST_DIR}/kobalt.app" DESTINATION "${stage}/${dir}"
+    file(COPY "${root}/src/hosts/pocketbook/kobalt.app" DESTINATION "${stage}/${dir}"
         FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 endforeach()
 execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${stage}/package.zip" --format=zip applications system

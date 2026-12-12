@@ -13,6 +13,7 @@
 #include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
 #include "ui/style/theme.h"
+#include "ui/style/widget_theme.h"
 #include <QDir>
 #include <QPainter>
 #include <QTest>
@@ -32,7 +33,7 @@ void ReaderUiTests::pagePaintsPaperAroundBody()
     QFETCH(int, ppi);
     ui::setDensity(ppi);
     ReadingPage page(nullptr, [] { });
-    page.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&page, dark);
     page.resize(400, 600);
     page.slotContents[0].text = "09:00";
     page.slotContents[4].text = "2 / 10";
@@ -41,6 +42,8 @@ void ReaderUiTests::pagePaintsPaperAroundBody()
     const int top = page.topHeight(), bottom = page.bottomHeight();
     QVERIFY(top > 0 && bottom > 0);
     const QSize body(page.width(), page.height() - top - bottom);
+    const ReaderRefreshPage &refreshPage = page;
+    QVERIFY(refreshPage.bodyImage().isNull());
     const auto blank = page.snapshot();
     const auto sleeping = page.snapshot(true);
     QCOMPARE(blank.pixelColor(0, top), paper);
@@ -49,6 +52,10 @@ void ReaderUiTests::pagePaintsPaperAroundBody()
     const auto checkBody = [&](QImage image) {
         page.image = image;
         page.refreshContent();
+        const auto captured = refreshPage.bodyImage();
+        QCOMPARE(captured, image);
+        QCOMPARE(captured.cacheKey(), image.cacheKey());
+        QCOMPARE(refreshPage.imageKey(), image.cacheKey());
         for (const bool sleep : { false, true }) {
             // The old paint order put opaque paper under the body. The
             // empty page supplies the same header and footer for each case.
@@ -124,7 +131,7 @@ void ReaderUiTests::readingStripChangesLeaveBodyUnpainted()
     ui::setDensity(ppi);
     ReadingPage page(nullptr, [] { });
     page.setFont(ui::headerFooterFont());
-    page.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&page, dark);
     auto colors = page.palette();
     colors.setColor(QPalette::Window, dark ? Qt::black : Qt::white);
     colors.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);
@@ -266,6 +273,18 @@ void ReaderUiTests::readingStripChangesLeaveBodyUnpainted()
     }
     QCOMPARE(submittedStrips, strips);
 
+    // Only the replacement toolbar owns the refresh decision during a rebuild.
+    QWidget previousControls(&page);
+    previousControls.setObjectName("readingMenuControlsTop");
+    page.setRefreshControls(&previousControls);
+    QVERIFY(page.isRefreshToolbar(&previousControls));
+    previousControls.show();
+    QWidget controls(&page);
+    controls.hide();
+    page.setRefreshControls(&controls);
+    QVERIFY(!page.isRefreshToolbar(&previousControls));
+    QVERIFY(page.isRefreshToolbar(&controls));
+
     // A canvas paint can be larger than a changed part of the body on a text turn.
     const QPoint pixel(70, 70);
     page.image.setPixelColor(pixel, Qt::white);
@@ -291,8 +310,6 @@ void ReaderUiTests::readingStripChangesLeaveBodyUnpainted()
     page.image.setPixelColor(pixel + QPoint(1, 0), Qt::white);
     page.refreshContent(true, false, PageTurnRefreshStrength::Strong);
     page.setProperty("boox_text_frame", true);
-    QWidget controls(&page);
-    controls.setObjectName("readingMenuControlsTop");
     controls.show();
     QVERIFY(policy.prepare(&page, &page, &page, damage, [&](const auto &frame) {
         accepted = frame;
@@ -456,7 +473,7 @@ void ReaderUiTests::batteryTextAlignment()
 
     ui::setDensity(ppi);
     ReadingPage page(nullptr, [] { });
-    page.setProperty("reader_dark", dark);
+    kobalt::ui::WidgetTheme::setDark(&page, dark);
     page.resize(ui::px(800), ui::px(1000));
     page.image = QImage(page.size(), QImage::Format_RGB32);
     const auto paper = dark ? Qt::black : Qt::white;

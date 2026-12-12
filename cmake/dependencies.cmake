@@ -51,6 +51,8 @@ function(kobalt_add_core_modules qt)
         kobalt_assets kobalt_sync kobalt_storage kobalt_render kobalt_settings kobalt_support)
     # The Kobo syntax check keeps the complete shared source list.
     set(kobalt_module_sources "/src/(app|ui|assets|dictionaries|engine|library|model|platform/qt|platform/posix|publication|reading|render|settings|storage|support|sync)/" PARENT_SCOPE)
+    # Link these archives before the host's Qt libraries. Otherwise CMake
+    # can move Network and Sql after their consumers and change load order.
     set(kobalt_modules ${compiled} kobalt_model PARENT_SCOPE)
     set(kobalt_compiled_modules ${compiled} kobalt_app kobalt_ui PARENT_SCOPE)
     # Include the same objects in the host and the Kobo test archive.

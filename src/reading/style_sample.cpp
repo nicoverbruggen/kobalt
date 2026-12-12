@@ -3,11 +3,11 @@
 #include "engine/engine_worker.h"
 #include "engine/engine_activity.h"
 #include "model/appearance.h"
+#include "render/preview_paint.h"
 #include "support/reading_density.h"
 #include "support/qt_compat.h"
 #include <QCoreApplication>
 #include <QPointer>
-#include <QPainter>
 #include <QFile>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
@@ -276,7 +276,7 @@ QVector<QRect> paragraphGaps(Engine &engine, const QRect &area, const QStringLis
     return gaps;
 }
 
-StyleSample render(const EngineFontInputs &fonts, const StyleSampleRequest &request)
+StyleSample renderSample(const EngineFontInputs &fonts, const StyleSampleRequest &request)
 {
     StyleSample result;
     result.cropRatio = request.cropRatio;
@@ -429,21 +429,10 @@ StyleSample render(const EngineFontInputs &fonts, const StyleSampleRequest &requ
     if (!pages) {
         // One height for every option keeps the preview steady while choosing.
         if (paragraphs) {
-            // Keep the canvas steady while changing the sliders, but clear a
-            // partial bottom line instead of showing fragments of its glyphs.
             for (int index = 0; index < result.crops.size(); ++index) {
                 auto &crop = result.crops[index];
                 const int visible = wholeLineHeight(crop);
-                QPainter painter(&crop);
-                painter.fillRect(QRect(0, visible, crop.width(), crop.height() - visible),
-                                 QColor::fromRgb(crop.pixel(0, 0)));
-                QVector<QRect> gaps;
-                for (const auto &gap : result.cropGaps[index]) {
-                    const auto clipped = gap.intersected(QRect(0, 0, crop.width(), visible));
-                    if (!clipped.isEmpty())
-                        gaps.append(clipped);
-                }
-                result.cropGaps[index] = gaps;
+                render::clearPartialLine(crop, visible, result.cropGaps[index]);
             }
         } else {
             const int height = wholeLineHeight(result.crops.first());
@@ -617,7 +606,7 @@ void renderStyleSample(EngineFontInputs fonts, StyleSampleRequest request, QObje
                     EngineJob activity;
                     deferred = yielded && engineWorkRequests() != queued;
                     if (!deferred)
-                        result = render(fonts, request);
+                        result = renderSample(fonts, request);
                 }
                 kobalt::qt::invoke(
                         qApp,

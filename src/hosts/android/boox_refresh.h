@@ -1,5 +1,5 @@
 #pragma once
-#include "app/reader/views/reading_page.h"
+#include "app/reader_refresh_page.h"
 #include "hosts/android/refresh.h"
 #include "render/image_damage.h"
 
@@ -16,8 +16,8 @@ public:
     void reset() { previous = {}; }
 
     template <class Prepare>
-    bool prepare(QWidget *reader, QWidget *viewport, ReadingPage *page, const QRegion &damage,
-                 Prepare submit)
+    bool prepare(QWidget *reader, QWidget *viewport, QPointer<ReaderRefreshPage> page,
+                 const QRegion &damage, Prepare submit)
     {
         return prepareRefreshFrame(reader, viewport, damage, [&](RefreshFrame frame) {
             State next;
@@ -29,7 +29,7 @@ public:
                 next.bounds = QRect(origin, page->size());
                 next.top = page->topHeight();
                 next.bottom = page->bottomHeight();
-                next.image = page->image.cacheKey();
+                next.image = page->imageKey();
                 const bool compatible = previous.page == page && previous.bounds == next.bounds
                         && previous.top == next.top && previous.bottom == next.bottom
                         && previous.valid;
@@ -41,12 +41,11 @@ public:
                 } else {
                     capture(page, next);
                 }
-                auto *controls = reader->findChild<QWidget *>("readingMenuControlsTop");
                 const auto pendingStrong = page->pendingStrongPageTurnDamage().translated(origin);
                 strongDamage = pendingStrong & frame.screenPixels & QRegion(next.bodyRect());
                 const bool reading =
                         (!pendingStrong.isEmpty() || platform::isPageTurnRefresh(reader))
-                        && (!controls || !controls->isVisible());
+                        && !page->refreshControlsVisible();
                 if (reading && compatible && next.valid && previous.image != next.image) {
                     auto changed = stripDamage(previous.header, next.header)
                                            .translated(next.headerRect().topLeft());
@@ -81,7 +80,7 @@ public:
 private:
     struct State
     {
-        QPointer<ReadingPage> page;
+        QPointer<ReaderRefreshPage> page;
         QRect bounds;
         int top = 0, bottom = 0;
         qint64 image = 0;
@@ -102,7 +101,7 @@ private:
         }
     } previous;
 
-    static void capture(ReadingPage *page, State &next)
+    static void capture(ReaderRefreshPage *page, State &next)
     {
         // At most 4 MiB for each set of retained strips. The old and new
         // strips overlap until submit accepts. Never copy the page body.

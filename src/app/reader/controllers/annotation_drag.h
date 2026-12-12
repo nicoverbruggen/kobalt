@@ -25,6 +25,7 @@ struct AnnotationDrag
     // The finger lifted while a request was running.
     bool released = false;
     bool loadingEdges = false;
+    quint64 edgeGeneration = 0;
     // The menu started this adjustment without a pointer drag.
     bool pageAction = false;
     // The page turn that this press asked for: -1, 1 or 0 for none.
@@ -74,6 +75,23 @@ struct AnnotationDrag
         return Next::Complete;
     }
 
+    void startTurn(int direction)
+    {
+        turn = direction;
+        requestPending = true;
+    }
+
+    // A replacement viewport invalidates the queued request. Let its frame
+    // request fresh edges even when the previous callback has not run yet.
+    bool queueTurnEdges(quint64 generation)
+    {
+        if (!active() || !turn || (loadingEdges && edgeGeneration == generation))
+            return false;
+        edgeGeneration = generation;
+        loadingEdges = true;
+        return true;
+    }
+
     int finishLoadingEdges()
     {
         loadingEdges = requestPending = false;
@@ -102,8 +120,6 @@ struct AnnotationDrag
         phase = Phase::Idle;
         return true;
     }
-
-    void forgetAwaitedRelease() { takeAwaitedRelease(); }
 
     // A range that resolved in reverse order swaps the end being moved.
     void swapEnd()

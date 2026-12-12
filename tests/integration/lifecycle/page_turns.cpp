@@ -1,3 +1,4 @@
+#include "platform/api/reader_refresh.h"
 #include "suite.h"
 #include "fixture.h"
 
@@ -13,7 +14,7 @@ void ReaderLifecycleTests::sleepDuringTurnResumesReadingClock()
     host.utc = [&] { return now; };
     host.readingClock = [&] { return now; };
     host.configureServices = [&](ReaderHostServices &services) {
-        services.suspended = [&] { return suspended; };
+        services.lifecycle.suspended = [&] { return suspended; };
     };
     host.progress = std::make_shared<test::HostProgress>();
     const auto identity =
@@ -200,14 +201,14 @@ void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
     reader->sleepViewReady();
     QVERIFY(!reader->isVisible());
     QVERIFY(mainWindow.isVisible());
-    QVERIFY(reader->property("reader_sleep_clean_pending").isValid());
-    QVERIFY(!mainWindow.property("reader_sleep_clean_pending").isValid());
+    QVERIFY(kobalt::platform::handoffRefresh(reader).sleepCleanAssigned);
+    QVERIFY(!kobalt::platform::handoffRefresh(&mainWindow).sleepCleanAssigned);
 
     // Wake shows the page again, at the window's size.
     reader->prepareWake();
     reader->wakeReader();
     QVERIFY(reader->isVisible());
-    QTRY_VERIFY(!reader->property("reader_preparing_wake").toBool());
+    QTRY_VERIFY(!kobalt::platform::handoffRefresh(reader).preparingWake);
     QCOMPARE(stack->currentWidget(), reader);
     QTRY_COMPARE(reader->size(), screenSize);
     QCOMPARE(position(), turned);

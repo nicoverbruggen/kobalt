@@ -56,8 +56,7 @@ public:
                 accepted = queue.present(submitActive);
                 return;
             }
-            auto *page = static_cast<ReadingPage *>(content->findChild<QWidget *>("readingPage"));
-            policy.prepare(content, this->canvas->viewport(), page, region,
+            policy.prepare(content, this->canvas->viewport(), readerPage, region,
                            [this, &submitActive](RefreshFrame frame) {
                                frame.clean = frame.clean || cleanPending;
                                accepted = queue.prepare(frame, submitActive);
@@ -68,6 +67,8 @@ public:
         };
         canvas->framePainted = [this](const QRegion &) { schedule(); };
     }
+
+    void setReaderPage(ReaderRefreshPage *page) { readerPage = page; }
 
     void requestClean() { cleanPending = true; }
 
@@ -99,6 +100,7 @@ private:
     standalone::WidgetCanvas *canvas;
     std::function<bool()> available;
     std::function<bool(const RefreshFrame &)> submit;
+    QPointer<ReaderRefreshPage> readerPage;
     BooxRefreshPolicy policy;
     BooxFrameQueue queue;
     QTimer timer;

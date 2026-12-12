@@ -26,6 +26,8 @@ endif()
 set(problems)
 kobalt_list_sources("${ROOT}" "src/app;src/ui" interface_sources)
 kobalt_list_sources("${ROOT}" "src;tools;platforms;cmake" product_sources)
+kobalt_list_sources("${ROOT}" "tests/integration/kindle" kindle_tests)
+set(host_and_product_sources ${product_sources} ${kindle_tests})
 kobalt_list_sources("${ROOT}" "src;tools;platforms;cmake;tests" all_sources)
 
 # Storage writes belong behind the storage helpers, which report themselves to
@@ -42,7 +44,7 @@ kobalt_check_sites("writes storage in app or UI code" "${hits}" "${LISTS}/storag
 # Each AllowBlocking scope names why the main thread may wait. A literal reason
 # must be listed. A scope that takes its reason from a caller must be listed as
 # a forwarder, and the reasons its callers pass must be listed too.
-kobalt_scan("${ROOT}" "${product_sources}"
+kobalt_scan("${ROOT}" "${host_and_product_sources}"
     "AllowBlocking[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*[({][ \t]*([^)}]*[^ \t)}])" hits)
 set(literal_hits)
 set(forwarding_hits)
@@ -80,6 +82,14 @@ endforeach()
 # and fails silently, so every name must be listed.
 kobalt_scan("${ROOT}" "${all_sources}" "\"(reader_[A-Za-z0-9_]+)\"" hits)
 kobalt_check_names("unlisted reader_ name" "${hits}" "${LISTS}/reader-properties.allow" problems MEANINGS)
+# Check separately because the name scan captures only the first name on a line.
+kobalt_scan("${ROOT}" "${all_sources}" "\"(reader_dark|reader_native_colors)\"" theme_hits)
+foreach(hit IN LISTS theme_hits)
+    string(REGEX MATCH "^([^|]+)\\|[^|]+\\|([0-9]+)\\|(.*)$" ignored "${hit}")
+    if(NOT CMAKE_MATCH_1 STREQUAL "src/ui/style/widget_theme.h")
+        list(APPEND problems "use WidgetTheme for ${CMAKE_MATCH_3} at ${CMAKE_MATCH_1}:${CMAKE_MATCH_2}")
+    endif()
+endforeach()
 
 # Timers shorter than 100 ms wake the device often. 0 ms, which defers work
 # to the next event loop pass, is allowed.
@@ -100,6 +110,13 @@ kobalt_check_names("includes an unlisted reading/ header below reading/" "${hits
 # modules independent even when another target supplies that search path.
 set(model_paths "model|QtCore")
 set(support_paths "support|QtCore|sys")
+# Existing Qt Core includes can keep their short names. Require QtCore/ for
+# new ones so the check can identify the module without an installed Qt SDK.
+set(bare_qt_core_headers
+    QByteArray QChar QCoreApplication QDateTime QDir QElapsedTimer QFile QFileInfo
+    QJsonArray QJsonDocument QJsonObject QLocale QMutex QMutexLocker QObject QPair
+    QPointer QRegularExpression QSaveFile QSet QSize QString QStringList QThread
+    QTimer QVector QWaitCondition QtGlobal)
 foreach(module IN ITEMS model support)
     kobalt_list_sources("${ROOT}" "src/${module}" module_sources)
     kobalt_scan("${ROOT}" "${module_sources}" "#[ \t]*include[ \t]*[<\"]([^\">]+)[\">]" hits)
@@ -111,6 +128,10 @@ foreach(module IN ITEMS model support)
         if(header MATCHES "(^|/)[.][.](/|$)" OR
                 (header MATCHES "/" AND NOT header MATCHES "^(${${module}_paths})/"))
             list(APPEND problems "${module} includes external path ${header} at ${source}:${line}")
+        elseif(header MATCHES "^(Q[^/]*|q[a-z0-9]+(_p)?[.]h)$"
+                AND NOT header IN_LIST bare_qt_core_headers)
+            list(APPEND problems
+                "${module} uses bare Qt header ${header} at ${source}:${line}. Use QtCore/ for new Qt Core includes.")
         endif()
     endforeach()
 endforeach()
@@ -126,7 +147,7 @@ foreach(hit IN LISTS hits)
 endforeach()
 
 include("${CMAKE_CURRENT_LIST_DIR}/modules.cmake")
-kobalt_check_modules("${ROOT}" "${product_sources}" problems)
+kobalt_check_modules("${ROOT}" "${host_and_product_sources}" problems)
 
 if(problems)
     list(REMOVE_DUPLICATES problems)

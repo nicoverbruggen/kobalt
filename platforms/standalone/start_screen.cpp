@@ -81,6 +81,9 @@ void StartScreen::buildLibrary()
     view->settingsChanged = [this](const library::Settings &settings) {
         store.setSettings(settings);
     };
+    store.coverAdded = [this](const library::Book &book, const QImage &image) {
+        view->cacheCover(book, image);
+    };
     store.changed = [this] {
         view->setScanning(store.scanning(), store.found());
         view->refresh();
@@ -390,6 +393,7 @@ bool StartScreen::eventFilter(QObject *object, QEvent *event)
 StartScreen::~StartScreen()
 {
     qApp->removeEventFilter(this);
+    store.coverAdded = {};
     store.changed = {};
 }
 
@@ -407,24 +411,17 @@ QWidget *openingContent(bool dark, const QVariant &palette)
 }
 } // namespace
 
-void StartScreen::showOpening(const QString &bookKey, bool showCover)
+void StartScreen::showOpening(const QString &bookKey)
 {
     releaseOpening();
     auto *content = openingContent(dark, property("kobalt_palette"));
-    auto view = createEmbeddedOpening(content, presentation, showCover);
-    const auto coverPath = store.coverPath(store.index().books.value(bookKey).cover);
-    // Read later, the cover replaces the logo and moves the text, which an
-    // e-ink screen shows as a second redraw. The Library's cover files are
-    // small thumbnails.
-    QImage cover;
-    if (coverBeforeFirstPaint && showCover && !coverPath.isEmpty())
-        cover.load(coverPath);
-    if (!cover.isNull())
-        view->setCover(std::move(cover));
-    else
-        view->loadCover(coverPath);
-    connect(view->window(), &QDialog::rejected, this, &StartScreen::exitRequested);
-    showOpeningView(std::move(view), content);
+    auto loading = createEmbeddedOpening(content, presentation);
+    const bool showCover = view->readerPreferences().value("show_opening_cover").toBool(true);
+    thumbnail = view->cachedCover(bookKey, showCover);
+    if (!thumbnail.isNull() && showCover)
+        loading->setCover(thumbnail);
+    connect(loading->window(), &QDialog::rejected, this, &StartScreen::exitRequested);
+    showOpeningView(std::move(loading), content);
 }
 
 void StartScreen::showOpeningView(std::unique_ptr<ReaderOpeningView> view, QWidget *content)
@@ -452,14 +449,15 @@ void StartScreen::releaseOpening()
         return;
     removeWidget(openingSurface);
     opening.reset();
+    thumbnail = {};
     delete openingSurface;
     openingSurface = nullptr;
 }
 
-void StartScreen::setCover(QImage cover)
+void StartScreen::setCover(QImage image)
 {
-    if (opening && currentWidget() == openingSurface)
-        opening->setCover(std::move(cover));
+    if (opening && currentWidget() == openingSurface && thumbnail.isNull())
+        opening->setCover(image);
 }
 
 void StartScreen::setReopening()

@@ -192,14 +192,15 @@ bool Store::addBook(const QString &path)
         editedBooks.insert(key);
     retireCover(book.cover);
     {
-        // Hosts add a book as they open it, and the opening screen shows the
-        // cover that this writes.
+        // Save the thumbnail for the Library entry when a host adds a book.
         mainthread::AllowBlocking allow("library opening");
         mainthread::BlockingOperation write("library-add-cover");
         QDir().mkpath(coverDirectory);
         book.cover = saveCover(coverDirectory, metadata.cover);
     }
     data.books.insert(key, book);
+    if (coverAdded && !book.cover.isEmpty())
+        coverAdded(book, metadata.cover);
     touchBook(key);
     return true;
 }

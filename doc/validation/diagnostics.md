@@ -66,7 +66,7 @@ Native position export and save events include a safe `error_code`; native saves
 - Opening spans separate setup, waiting and first paint.
   - Opening diagnostics split synchronous presentation setup (`reader-presentation-setup`) from its total asynchronous wait (`reader-presentation-wait`).
   - A nested span, `reader-annotation-presentation`, covers annotation preparation.
-  - After the wait, `reader-show` covers the first show with its polish and layout, and `reader-first-paints` the deferred paints before the opening view goes. Where Nickel shows the reader as a page, the page is pushed empty before the reader window is built (`nickel-page-opened`), and the reader is built as its child: a reader that moved into the page after it was built had every widget polished again at each move. That push is part of `window_ms`. `reader-presentation-wait` ends after the annotations are prepared.
+  - After the wait, `reader-show` covers the first show with its polish and layout, and `reader-first-paints` covers the deferred paints just before the opening view closes. Where Nickel shows the reader as a page, the page is pushed empty before the reader window is built (`nickel-page-opened`), and the reader is built as its child: a reader that moved into the page after it was built had every widget polished again at each move. That push is part of `window_ms`. `reader-presentation-wait` ends after the annotations are prepared.
   - `page-estimate-words` and `page-estimate-chapters` separate word counting and chapter-page publication from the estimate steps.
   - These spans use the existing detailed `operation-start` and `operation-end` records. Their durations can overlap; do not add nested durations together.
 
@@ -225,19 +225,9 @@ Include one deliberate sleep/wake check and a later quiet reading interval in th
 
 ## Native tile cover capture
 
-- Tile cover capture depends on the native capture and invalidation hooks.
-  - Native tile cover reuse is enabled at startup when all required capture and invalidation hooks are available. No profile marker is required.
-  - The optional hooks retain one shared image reference per native tile.
-  - Content changes, image invalidation and generated default covers discard that reference. Nested image assignments keep the newest image, and guarded widget references handle deletion during native callbacks.
-  - The opening uses a cover only when exactly one visible tile matches the book and image identities. Capture performs no cover-file reads on the interface thread.
+The integrated Kobo reader skips the cover lookup for a book already prepared in memory. For other books it can share an image that Nickel has already decoded for a visible tile. All capture and invalidation hooks must be available. The image can have any aspect ratio, up to 786,432 pixels. The book and image identities must match exactly one visible tile. With no match, a generated placeholder, missing hooks or an ambiguous match, Kobalt tries the book’s `N3_LIBRARY_GRID` file. It rejects files over 128 KiB and images wider or taller than 512 pixels before decoding. A missing, invalid or oversized thumbnail leaves the logo in place. The loading screen never requests `N3_FULL`.
 
-- Tile cover events trace the image through the first paint.
-  - `tile-cover-probe-ready` reports the installed hooks. `tile-cover-probe-assigned`, `tile-cover-probe-snapshot`, `tile-cover-probe-seeded` and `tile-cover-probe-first-paint` report dimensions and process-local image keys without book identifiers.
-  - Matching nonzero keys show that the assigned image reached the first loading paint.
-  - An empty or ambiguous snapshot uses the existing loading path.
-  - Larger covers from the disk worker or publication can replace the initial thumbnail. Images with fewer source pixels per painted pixel do not replace sharper covers.
-  - The cover surface compares its fitted pixels and skips unchanged images. Changed images damage only the old and new cover bounds and request a partial refresh.
-  - Run `ui.openingCoverLayout`, `ui.openingCoverUpgrade`, `ui.openingCoverDamage` and both Kobo SDK adapter checks after changing this path.
+`tile-cover-probe-ready` reports the available hooks. Compare the dimensions and process-local image keys in `tile-cover-probe-assigned` and `tile-cover-probe-snapshot` to check reuse. Neither event identifies the book. A snapshot does not measure a physical refresh.
 
 ## Desktop engine monitor
 

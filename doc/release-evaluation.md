@@ -112,7 +112,7 @@ The opt-in `panel.percentage-format`, `panel.stats`, `panel.appearance.text.prep
 - `engine_ms`: until the reading engine has laid out the book. On Kobo, `prepare_ms` gives the part before the engine started.
 - `window_ms`: creating and sizing the reader window.
   - `build_ms` is the window's own construction, with one `build_<part>_ms` per part, such as `build_menu_ms`.
-  - Reader panels use upfront preparation by default. To compare the two-second idle preload on Kobo, create the empty file `.adds/kobalt/idle-reader-panels` and restart Nickel. Remove the file and restart to select upfront preparation. Other hosts accept `KOBALT_READER_PANELS=idle` at process startup. The `reader-shown` event records the active mode in `panel_preparation`.
+  - The reader prepares panels before showing the first page. The `reader-shown` event reports `upfront` in `panel_preparation`.
   - `reader-controls-prepare` includes applying the prepared theme and constructing the toolbar, scrubber, Text and Layout controls, hidden panels, and the Display and Zen pages of Settings. The host prepares them when Nickel starts, when the standalone Library loads, or during a direct book opening.
   - During opening the reader attaches the prepared controls and binds them to the book. The `reader-panel-<name>` operations time panel attachment. `build_panels_ms` includes panel attachment, appearance and Settings binding. `panels_built` counts attached overlay panels at first paint. `widgets` counts widgets in the reader.
 - `wait_ms`: waiting until the window may be shown, for example for a pending sync.
@@ -189,7 +189,7 @@ An older revision runs its own scenario file and its own player. The player unde
 
 Some events measure less on newer revisions:
 
-- `book.open` and `window_ms` include attaching hidden panels to the book. A standalone Library or Nickel startup can construct the controls before the book opens. On revisions with idle preparation, an early panel tap can include the cost of building the panel.
+- `book.open` and `window_ms` include attaching hidden panels to the book. A standalone Library or Nickel startup can construct the controls before the book opens.
 - `panel.dictionary.short` closes the dictionary by tapping the page on newer revisions, so its steps differ from older ones.
 - `settings.text-size` needs the Text size dialog, and `book.close.library` the `library-page-paint` operation. On a revision without them, leave the two scenarios out of the patch.
 

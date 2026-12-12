@@ -27,7 +27,7 @@ public:
     ~ReaderController() override;
     // An opening may show a saved passage when the book becomes ready.
     void open(const QString &path, QSize pixels, QString sourceKey = {},
-              bool restartAtStart = false, QString position = {});
+              bool restartAtStart = false, QString position = {}, QImage thumbnail = {});
 
     void setHostProgress(PositionCodec positions, ReadingProgress progress)
     {
@@ -81,6 +81,7 @@ public:
 signals:
     void opened();
     void openingProgress(int percent);
+    void openingCover(QImage image);
     void reopeningBook();
     // A reload is about to close the window. The host can keep its last
     // frame on screen until the new window has opened.
@@ -88,7 +89,6 @@ signals:
     // The reload's close needs the screen again, or was abandoned. Remove
     // anything that covers the reader.
     void reloadInterrupted();
-    void openingCover(QImage cover);
     void failed(QString error);
     // Emitted before shutdown can remove the reader from its canvas.
     void retiring();
@@ -108,6 +108,7 @@ private:
         QString path, sourceKey, position;
         QSize pixels;
         bool restartAtStart = false;
+        QImage thumbnail;
     } pending;
 
     std::shared_ptr<ReadingHistory::Profile> historyProfile;

@@ -103,7 +103,7 @@ bool nativeReaderSleepScreenAvailable()
     return currentDevice && currentDevice();
 }
 
-QString nativeReaderCoverPath(const void *volume)
+QString nativeReaderCoverPath(const void *volume, NativeCoverSize size)
 {
     const auto currentDevice = symbol<const void *(*)()>("_ZN6Device16getCurrentDeviceEv");
     const auto imageId = symbol<QString (*)(const void *)>("_ZNK7Content10getImageIdEv");
@@ -121,8 +121,9 @@ QString nativeReaderCoverPath(const void *volume)
         return {};
     }
     // Nickel resolves internal and removable-storage caches for this volume.
-    // N3_FULL is its full-screen image type; do not substitute a library thumbnail.
-    return fileName(device, volume, QStringLiteral("N3_FULL"));
+    return fileName(device, volume,
+                    size == NativeCoverSize::Grid ? QStringLiteral("N3_LIBRARY_GRID")
+                                                  : QStringLiteral("N3_FULL"));
 }
 
 QString nativeReaderClock()

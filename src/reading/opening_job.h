@@ -20,7 +20,8 @@ struct OpeningJob
     std::shared_ptr<SourceLease> lease;
     ResourceFactory factory;
     PositionCodec positions;
-    QString systemFont, documentCachePath, userStyleSheetPath, coverPath;
+    QString systemFont, documentCachePath, userStyleSheetPath;
+    bool captureThumbnail = false;
     QString customPinsPath, dictionariesPath;
     QJsonObject pinnedAppearance, appearanceDefaults;
     bool restartAtStart = false, keepPosition = false;
@@ -35,7 +36,7 @@ struct OpeningJob
     QJsonObject retainedSettings;
 
     // Each callback queues its work on the GUI thread and drops it there
-    // when the session has moved on. `coverReady` is empty when nobody wants the cover.
+    // when the session has moved on.
     OpeningProgress progress;
     std::function<void()> notifyReuse;
     std::function<void(QImage)> coverReady;
@@ -80,7 +81,7 @@ struct OpeningState
     std::shared_ptr<std::atomic_bool> contentRejected = std::make_shared<std::atomic_bool>(false);
     // The first readable text resource. Reading it checks that the host still serves the book.
     QString probe;
-    bool coverPublished = false;
+    QImage thumbnail;
     bool retainedHit = false;
     qint64 directoryMs = 0, hashMs = 0, modelMs = 0;
 };

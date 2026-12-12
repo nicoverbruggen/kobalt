@@ -43,6 +43,8 @@ public:
     // once a second, which keeps e-paper refreshes down.
     void refresh();
     void setScanning(bool scanning, int found);
+    void cacheCover(const Book &book, const QImage &image);
+    QImage cachedCover(const QString &key, bool readFile = false) const;
 
     bool isScanning() const { return scanning; }
 

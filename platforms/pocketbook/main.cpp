@@ -271,6 +271,7 @@ public:
                         opened.clear();
                         external = true;
                         finishOpening();
+                        start->library()->setReaderPreferences(controller.preferences());
                         openBook(std::exchange(nextHomeBook, {}));
                         return;
                     }
@@ -370,8 +371,7 @@ public:
             store.addBook(absolute);
         failed = false;
         setCurrentWidget(start);
-        start->showOpening(absolute,
-                           controller.preferences().value("show_opening_cover").toBool(true));
+        start->showOpening(absolute);
         // Queue the read behind the previous book's close, even when the user
         // immediately reopens it from Kobalt's Library.
         ++pendingHomeWrites;
@@ -404,7 +404,8 @@ public:
                                         [this, snapshot, absolute, restart, position] {
                                             if (!closing && homeProgress == snapshot)
                                                 controller.open(absolute, contentsRect().size(), {},
-                                                                restart, position);
+                                                                restart, position,
+                                                                start->openingThumbnail());
                                         });
                             },
                             Qt::QueuedConnection);

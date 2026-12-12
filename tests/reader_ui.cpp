@@ -4515,26 +4515,12 @@ private slots:
         QCOMPARE(hiddenPaints.count, 0);
     }
 
-    // Checks cover placement, immediate branding, cached covers and covers retained or delivered during handoff.
-    void openingCoverLayout()
+    // The logo and every thumbnail share the same progress and status anchors.
+    void openingLogoLayout()
     {
         for (const QSize screen : { QSize(1072, 1448), QSize(1448, 1072), QSize(600, 800) }) {
             QWidget owner;
             owner.resize(screen);
-            {
-                auto seeded = createEmbeddedOpening(&owner, test::makeHostPresentation);
-                auto *view = seeded->window();
-                view->setGeometry(owner.rect());
-                QImage seed(80, 120, QImage::Format_RGB32);
-                seed.fill(Qt::blue);
-                view->setProperty("kobalt_tile_cover_probe", true);
-                seeded->setCover(seed);
-                owner.show();
-                view->show();
-                QTRY_COMPARE(view->property("kobalt_first_cover_key").toString(),
-                             QString::number(seed.cacheKey()));
-                QVERIFY(!view->findChild<QLabel *>("openingBrand")->isVisible());
-            }
             auto opening = createEmbeddedOpening(&owner, test::makeHostPresentation);
             auto *view = opening->window();
             view->setGeometry(owner.rect());
@@ -4542,7 +4528,6 @@ private slots:
             view->show();
             QVERIFY(view->findChild<QLabel *>("openingBrand")->isVisible());
             {
-                // Without a cover, the group runs from the logo's top to the hint.
                 namespace opening = ui::metrics::opening;
                 const qreal scale = qMin(screen.width() / opening::referenceWidth,
                                          screen.height() / opening::referenceHeight);
@@ -4559,123 +4544,61 @@ private slots:
                                             .arg(baseline)
                                             .arg(screen.height())));
             }
-            for (const QSize size : { QSize(200, 300), QSize(300, 100), QSize(100, 400) }) {
-                // Each shape is a separate opening, not a lower-quality replacement.
-                opening = createEmbeddedOpening(&owner, test::makeHostPresentation);
-                view = opening->window();
-                view->setGeometry(owner.rect());
-                view->show();
-                QImage cover(size, QImage::Format_RGB32);
-                cover.fill(Qt::red);
-                opening->setCover(cover);
-                opening->setProgress(45);
-                QCoreApplication::processEvents();
-                QVERIFY(!view->findChild<QLabel *>("openingBrand")->isVisible());
-                auto *progress = view->findChild<QProgressBar *>("openingProgress");
-                auto *label = view->findChild<QLabel *>("openingLabel");
-                auto *hint = view->findChild<QLabel *>("openingHint");
-                QVERIFY(progress->isVisible());
-                QCOMPARE(progress->value(), 45);
-                QVERIFY(label->isVisible());
-                QVERIFY(label->geometry().bottom() < progress->geometry().top());
-                QVERIFY(progress->geometry().bottom() < hint->geometry().top());
-                const qreal scale = qMin(screen.width() / ui::metrics::opening::referenceWidth,
-                                         screen.height() / ui::metrics::opening::referenceHeight);
-                const auto area = ui::metrics::opening::cover;
-                const auto fit = QSizeF(size).scaled(area.size(), Qt::KeepAspectRatio) * scale;
-                const auto surface = view->findChild<QWidget *>("openingCover")->geometry();
-                QVERIFY(qAbs(surface.height() - fit.height()) <= 1);
-                const QRectF bounds(surface.center().x() + 0.5 - fit.width() / 2, surface.y(),
-                                    fit.width(), fit.height());
-                const auto pixels = view->grab().toImage();
-                QCOMPARE(pixels.pixelColor(bounds.center().toPoint()), QColor(Qt::red));
-                // The text keeps its distance from the cover's bottom edge,
-                // whatever the cover's shape.
-                const qreal gap =
-                        (ui::metrics::opening::label.center().y() - area.bottom()) * scale;
-                QVERIFY2(qAbs(label->geometry().center().y() + 0.5 - (bounds.bottom() + gap)) <= 3,
-                         qPrintable(QString("Label centre %1, cover bottom %2, gap %3 on %4x%5")
-                                            .arg(label->geometry().center().y())
-                                            .arg(bounds.bottom())
-                                            .arg(gap)
-                                            .arg(screen.width())
-                                            .arg(screen.height())));
-                // From the cover's top to the baseline of the hint's capitals,
-                // the group is centred on the screen.
-                const QFontMetricsF metrics(hint->font());
-                const qreal baseline = hint->geometry().center().y() + 0.5
-                        + (metrics.ascent() - metrics.descent()) / 2;
-                QVERIFY2(qAbs((bounds.top() + baseline) / 2 - screen.height() / 2.0) <= 1.5,
-                         qPrintable(QString("Group %1..%2 on %3")
-                                            .arg(bounds.top())
-                                            .arg(baseline)
-                                            .arg(screen.height())));
-                QCOMPARE(pixels.pixelColor(
-                                 QPoint(qRound(bounds.left()) - 2, qRound(bounds.center().y()))),
-                         view->palette().color(QPalette::Window));
+            auto *bar = view->findChild<QProgressBar *>("openingProgress");
+            QVERIFY(bar && bar->isVisible());
+            const auto track = bar->geometry();
+            opening->showProgress(45);
+            opening->setReopening();
+            QCoreApplication::processEvents();
+            QCOMPARE(bar->geometry(), track);
+            QCOMPARE(bar->value(), 45);
+            auto *hint = view->findChild<QLabel *>("openingHint");
+            for (const QSize size : { QSize(240, 360), QSize(240, 100), QSize(90, 360) }) {
+                auto illustrated = createEmbeddedOpening(&owner, test::makeHostPresentation);
+                auto *dialog = illustrated->window();
+                dialog->setGeometry(owner.rect());
+                QImage thumbnail(size, QImage::Format_RGB32);
+                thumbnail.fill(Qt::red);
+                illustrated->setCover(thumbnail);
+                dialog->show();
+                auto *progress = dialog->findChild<QProgressBar *>("openingProgress");
+                auto *status = dialog->findChild<QLabel *>("openingHint");
+                QVERIFY(dialog->findChild<QLabel *>("openingBrand")->isHidden());
+                QCOMPARE(progress->geometry(), track);
+                QCOMPARE(status->geometry(), hint->geometry());
+                const auto pixels = dialog->grab().toImage();
+                namespace layout = ui::metrics::opening;
+                const auto factor = qMin(screen.width() / layout::referenceWidth,
+                                         screen.height() / layout::referenceHeight);
+                const auto y = screen.height() / 2.0
+                        + (layout::cover.center().y() - layout::referenceHeight / 2) * factor;
+                QCOMPARE(pixels.pixelColor(pixels.width() / 2,
+                                           qRound(y * pixels.devicePixelRatio())),
+                         QColor(Qt::red));
+                illustrated->showFallback(OpeningFallback::Protected, {});
+                QCOMPARE(progress->geometry(), track);
+                QCOMPARE(status->geometry(), hint->geometry());
+                QVERIFY(dialog->findChild<QLabel *>("openingBrand")->isHidden());
             }
-            opening->setCover({});
-            QVERIFY(!view->findChild<QLabel *>("openingBrand")->isVisible());
-            opening->showFallback(OpeningFallback::Protected);
-            QImage late(200, 300, QImage::Format_RGB32);
-            late.fill(Qt::red);
-            opening->setCover(late);
-            QVERIFY(!view->findChild<QLabel *>("openingBrand")->isVisible());
-            QVERIFY(view->findChild<QProgressBar *>("openingProgress")->isVisible());
-            QCOMPARE(view->findChild<QProgressBar *>("openingProgress")->value(), 100);
-
-            // A cached cover can arrive after the routing decision, without a session.
-            QTemporaryDir directory;
-            QVERIFY(directory.isValid());
-            const auto path = directory.filePath("cover.png");
-            QVERIFY(late.save(path));
-            auto cached = createEmbeddedOpening(&owner, test::makeHostPresentation);
-            cached->window()->setGeometry(owner.rect());
-            cached->window()->show();
-            cached->showFallback(OpeningFallback::Remembered);
-            cached->loadCover(path);
-            const qreal scale = qMin(screen.width() / ui::metrics::opening::referenceWidth,
-                                     screen.height() / ui::metrics::opening::referenceHeight);
-            const QPoint center(
-                    screen.width() / 2,
-                    qRound((screen.height() - ui::metrics::opening::referenceHeight * scale) / 2
-                           + ui::metrics::opening::cover.center().y() * scale));
-            QTRY_COMPARE(cached->window()->grab().toImage().pixelColor(center), QColor(Qt::red));
-            QVERIFY(!cached->window()->findChild<QLabel *>("openingBrand")->isVisible());
-
-            auto unavailable = createEmbeddedOpening(&owner, test::makeHostPresentation);
-            unavailable->window()->setGeometry(owner.rect());
-            unavailable->window()->show();
-            unavailable->setCover({});
-            QVERIFY(unavailable->window()->findChild<QLabel *>("openingBrand")->isVisible());
-            unavailable->showFallback(OpeningFallback::Protected);
-            unavailable->setCover(late);
-            QCOMPARE(unavailable->window()->grab().toImage().pixelColor(center), QColor(Qt::red));
-            QVERIFY(!unavailable->window()->findChild<QLabel *>("openingBrand")->isVisible());
         }
     }
 
     void openingHandoffLayout_data()
     {
         QTest::addColumn<bool>("dark");
-        QTest::addColumn<bool>("hasCover");
         QTest::addColumn<bool>("protectedBook");
         for (bool dark : { false, true })
-            for (bool cover : { false, true })
-                for (bool protectedBook : { false, true })
-                    QTest::newRow(
-                            qPrintable(QString("%1-%2-%3")
-                                               .arg(dark ? "dark" : "light")
-                                               .arg(cover ? "cover" : "logo")
-                                               .arg(protectedBook ? "protected" : "remembered")))
-                            << dark << cover << protectedBook;
+            for (bool protectedBook : { false, true })
+                QTest::newRow(qPrintable(QString("%1-%2")
+                                                 .arg(dark ? "dark" : "light")
+                                                 .arg(protectedBook ? "protected" : "remembered")))
+                        << dark << protectedBook;
     }
 
-    // Native handoff keeps the normal cover, completed bar and status anchors in both themes.
+    // Native handoff keeps the logo, completed bar and status anchors in both themes.
     void openingHandoffLayout()
     {
         QFETCH(bool, dark);
-        QFETCH(bool, hasCover);
         QFETCH(bool, protectedBook);
         for (const auto screen : { QSize(1072, 1448), QSize(1448, 1072), QSize(720, 1600),
                                    QSize(1480, 720), QSize(320, 480) }) {
@@ -4684,45 +4607,25 @@ private slots:
                     createOpening(&owner, { { "dark_mode", dark } }, test::makeHostPresentation);
             auto *view = opening->window();
             view->resize(screen);
-            if (hasCover) {
-                QImage image(200, 300, QImage::Format_RGB32);
-                image.fill(Qt::red);
-                opening->setCover(image);
-            }
             opening->setProgress(45);
             view->show();
             QCoreApplication::processEvents();
-            auto *cover = view->findChild<QWidget *>("openingCover");
             auto *bar = view->findChild<QProgressBar *>("openingProgress");
             auto *label = view->findChild<QLabel *>("openingLabel");
             auto *hint = view->findChild<QLabel *>("openingHint");
             auto *redirect = view->findChild<QWidget *>("openingRedirect");
             QVERIFY(redirect && !redirect->isVisible());
-            const auto coverRect = cover->geometry(), barRect = bar->geometry(),
-                       hintRect = hint->geometry();
+            const auto barRect = bar->geometry(), hintRect = hint->geometry();
             const int labelCenter = label->geometry().center().y();
             // Deliver deferred show and resize work before measuring the handoff.
             QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateLater);
             QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
             QCoreApplication::processEvents();
-            auto *cancel = view->findChild<QWidget *>("openingCancel");
-            const QRegion exposedCover = cancel->isVisible()
-                    ? QRegion(cancel->geometry().intersected(coverRect).translated(
-                              -coverRect.topLeft()))
-                    : QRegion();
-            PaintRegions coverPaints;
-            cover->installEventFilter(&coverPaints);
             const auto brand = protectedBook ? QString() : QStringLiteral("Tolino");
             opening->showFallback(protectedBook ? OpeningFallback::Protected
                                                 : OpeningFallback::Remembered,
                                   brand);
             QCoreApplication::processEvents();
-            QCOMPARE(cover->geometry(), coverRect);
-            // Removing an overlapping cancel button may expose part of the cover.
-            QVERIFY2(coverPaints.painted.subtracted(exposedCover).isEmpty(),
-                     qPrintable(QString("Unexpected cover damage on %1x%2")
-                                        .arg(screen.width())
-                                        .arg(screen.height())));
             QCOMPARE(bar->geometry(), barRect);
             QCOMPARE(hint->geometry(), hintRect);
             QCOMPARE(label->geometry().center().y(), labelCenter);
@@ -4745,7 +4648,7 @@ private slots:
             QVERIFY(label->geometry().bottom() < bar->geometry().top());
             const auto row = redirect->geometry().united(label->geometry());
             QVERIFY(qAbs(row.center().x() - view->rect().center().x()) <= 1);
-            QCOMPARE(view->findChild<QLabel *>("openingBrand")->isVisible(), !hasCover);
+            QVERIFY(view->findChild<QLabel *>("openingBrand")->isVisible());
             opening->showFallback(OpeningFallback::Failure, brand);
             QVERIFY(!redirect->isVisible() && !bar->isVisible() && !hint->isVisible());
             auto *failure =
@@ -4755,158 +4658,6 @@ private slots:
                      protectedBook ? strings::get("opening.failed_detail")
                                    : strings::get("opening.failed_detail_brand").arg("Tolino"));
         }
-    }
-
-    // Disabling the cover keeps the logo through cached and late images, progress and handoff.
-    void openingCoverDisabled()
-    {
-        for (bool embedded : { false, true }) {
-            QWidget owner;
-            owner.resize(600, 800);
-            auto opening = embedded
-                    ? createEmbeddedOpening(&owner, test::makeHostPresentation, false)
-                    : createOpening(&owner, { { "show_opening_cover", false } },
-                                    test::makeHostPresentation);
-            auto *view = opening->window();
-            view->setGeometry(owner.rect());
-            QImage cover(100, 150, QImage::Format_RGB32);
-            cover.fill(Qt::red);
-            QTemporaryDir directory;
-            QVERIFY(directory.isValid());
-            const auto path = directory.filePath("cover.png");
-            QVERIFY(cover.save(path));
-            opening->loadCover(path);
-            opening->setCover(cover);
-            owner.show();
-            view->show();
-            QCoreApplication::processEvents();
-            auto *brand = view->findChild<QLabel *>("openingBrand");
-            auto *surface = view->findChild<QWidget *>("openingCover");
-            auto *bar = view->findChild<QProgressBar *>("openingProgress");
-            auto *hint = view->findChild<QLabel *>("openingHint");
-            QVERIFY(brand->isVisible());
-            QVERIFY(surface->isHidden());
-            const auto before = view->grab().toImage();
-            PaintRegions paints;
-            view->installEventFilter(&paints);
-            opening->setCover(cover);
-            opening->setCover({});
-            QCoreApplication::processEvents();
-            QCOMPARE(paints.count, 0);
-            QCOMPARE(view->grab().toImage(), before);
-            opening->setProgress(45);
-            opening->setReopening();
-            QCOMPARE(bar->value(), 45);
-            QCOMPARE(hint->text(), QLocale().toUpper(strings::get("opening.reopening")));
-            for (auto fallback : { OpeningFallback::Protected, OpeningFallback::Remembered }) {
-                opening->showFallback(fallback);
-                opening->setCover(cover);
-                QVERIFY(brand->isVisible());
-                QVERIFY(surface->isHidden());
-                QCOMPARE(bar->value(), 100);
-                QVERIFY(bar->isVisible());
-            }
-        }
-    }
-
-    void openingCoverUpgrade()
-    {
-        QWidget owner;
-        owner.resize(600, 800);
-        const qreal scale = qMin(owner.width() / ui::metrics::opening::referenceWidth,
-                                 owner.height() / ui::metrics::opening::referenceHeight);
-        const QPoint center(
-                owner.width() / 2,
-                qRound((owner.height() - ui::metrics::opening::referenceHeight * scale) / 2
-                       + ui::metrics::opening::cover.center().y() * scale));
-        QImage thumbnail(100, 150, QImage::Format_RGB32);
-        thumbnail.fill(Qt::blue);
-        QImage full(400, 600, QImage::Format_RGB32);
-        full.fill(Qt::red);
-        auto opening = createEmbeddedOpening(&owner, test::makeHostPresentation);
-        opening->window()->setGeometry(owner.rect());
-        opening->setCover(thumbnail);
-        opening->setCover(full);
-        owner.show();
-        opening->window()->show();
-        opening->setCover(thumbnail);
-        QCOMPARE(opening->window()->grab().toImage().pixelColor(center), QColor(Qt::red));
-
-        QTemporaryDir directory;
-        QVERIFY(directory.isValid());
-        const auto path = directory.filePath("full.png");
-        QVERIFY(full.save(path));
-        auto cached = createEmbeddedOpening(&owner, test::makeHostPresentation);
-        cached->window()->setGeometry(owner.rect());
-        cached->setCover(thumbnail);
-        cached->window()->show();
-        QCOMPARE(cached->window()->grab().toImage().pixelColor(center), QColor(Qt::blue));
-        cached->loadCover(path);
-        QTRY_COMPARE(cached->window()->grab().toImage().pixelColor(center), QColor(Qt::red));
-    }
-
-    void openingCoverDamage_data()
-    {
-        QTest::addColumn<bool>("seeded");
-        QTest::addColumn<bool>("dark");
-        QTest::newRow("seeded-light") << true << false;
-        QTest::newRow("seeded-dark") << true << true;
-        QTest::newRow("late-light") << false << false;
-        QTest::newRow("late-dark") << false << true;
-    }
-
-    // Identical visible pixels cause no paint; sharper changed covers damage only their own area.
-    void openingCoverDamage()
-    {
-        QFETCH(bool, seeded);
-        QFETCH(bool, dark);
-        QWidget owner;
-        auto opening = createOpening(&owner, { { "dark_mode", dark } }, test::makeHostPresentation);
-        auto *view = opening->window();
-        view->resize(600, 800);
-        auto *surface = view->findChild<QWidget *>("openingCover");
-        QVERIFY(surface);
-        QImage thumbnail(100, 200, QImage::Format_RGB32);
-        thumbnail.fill(Qt::blue);
-        QImage full(400, 800, QImage::Format_RGB32);
-        full.fill(Qt::blue);
-        if (seeded)
-            opening->setCover(thumbnail);
-        PaintRegions parentPaints, coverPaints;
-        view->installEventFilter(&parentPaints);
-        surface->installEventFilter(&coverPaints);
-        view->show();
-        QCoreApplication::processEvents();
-        if (!seeded)
-            opening->setCover(thumbnail);
-        QTRY_VERIFY(coverPaints.count > 0);
-        QCoreApplication::processEvents();
-        for (const auto &image : { thumbnail, thumbnail.copy(), full, QImage() }) {
-            parentPaints.painted = coverPaints.painted = {};
-            parentPaints.count = coverPaints.count = 0;
-            opening->setCover(image);
-            QCoreApplication::processEvents();
-            QCOMPARE(coverPaints.count, 0);
-            QVERIFY(parentPaints.painted.isEmpty());
-        }
-        full.fill(Qt::red);
-        opening->setCover(full);
-        QTRY_COMPARE(coverPaints.count, 1);
-        const auto fitted =
-                QSizeF(full.size()).scaled(QSizeF(surface->size()), Qt::KeepAspectRatio);
-        const QRect expected =
-                QRectF((surface->width() - fitted.width()) / 2,
-                       (surface->height() - fitted.height()) / 2, fitted.width(), fitted.height())
-                        .toAlignedRect();
-        QCOMPARE(coverPaints.painted.boundingRect(), expected);
-        QVERIFY(parentPaints.painted.isEmpty());
-        QCOMPARE(surface->grab().toImage().pixelColor(surface->rect().center()), QColor(Qt::red));
-        parentPaints.painted = coverPaints.painted = {};
-        coverPaints.count = 0;
-        opening->setProgress(40);
-        QTRY_VERIFY(!parentPaints.painted.isEmpty());
-        QVERIFY(parentPaints.painted.intersected(surface->geometry()).isEmpty());
-        QCOMPARE(coverPaints.count, 0);
     }
 
     void openingMessages_data()
@@ -4925,20 +4676,12 @@ private slots:
         auto opening = createEmbeddedOpening(&owner, test::makeHostPresentation);
         auto *view = opening->window();
         view->setGeometry(owner.rect());
-        QImage image(100, 150, QImage::Format_RGB32);
-        image.fill(Qt::white);
-        QPainter ink(&image);
-        ink.fillRect(QRect(20, 20, 60, 100), Qt::black);
-        ink.end();
-        opening->setCover(image);
         owner.show();
         view->show();
         auto *hint = view->findChild<QLabel *>("openingHint");
-        auto *surface = view->findChild<QWidget *>("openingCover");
-        const auto coverPixels = surface->grab().toImage();
         QCoreApplication::processEvents();
-        PaintRegions coverPaints;
-        surface->installEventFilter(&coverPaints);
+        auto *bar = view->findChild<QProgressBar *>("openingProgress");
+        const auto track = bar->geometry();
         QVERIFY(hint->isVisible());
         QCOMPARE(hint->text(), QLocale().toUpper(strings::get("opening.preparing")));
         if (reopening) {
@@ -4946,20 +4689,38 @@ private slots:
             QCOMPARE(hint->text(), QLocale().toUpper(strings::get("opening.reopening")));
         }
         const auto bounds = hint->geometry();
-        const auto group = surface->geometry().united(bounds);
-        QVERIFY(qAbs(group.center().x() - view->rect().center().x()) <= 1);
-        // From the cover's top to the baseline of the hint's capitals.
-        const QFontMetricsF metrics(hint->font());
-        const qreal baseline =
-                bounds.center().y() + 0.5 + (metrics.ascent() - metrics.descent()) / 2;
-        QVERIFY(qAbs((surface->y() + baseline) / 2 - view->height() / 2.0) <= 1.5);
         QTRY_COMPARE_WITH_TIMEOUT(
                 hint->text(), QLocale().toUpper(strings::get("opening.may_take_a_while")), 5000);
         QCOMPARE(hint->geometry(), bounds);
-        QCOMPARE(coverPaints.count, 0);
-        QCOMPARE(surface->grab().toImage(), coverPixels);
+        QCOMPARE(bar->geometry(), track);
         opening->setReopening();
         QCOMPARE(hint->text(), QLocale().toUpper(strings::get("opening.may_take_a_while")));
+    }
+
+    void openingCoverFirstFrame()
+    {
+        QWidget owner;
+        auto opening = createOpeningSurface(&owner, false, test::makeHostPresentation);
+        auto *view = opening->window();
+        view->resize(1072, 1448);
+        QImage thumbnail(355, 503, QImage::Format_RGB32);
+        thumbnail.fill(Qt::red);
+        opening->setCover(thumbnail);
+        opening->prepareControls({});
+        int frames = 0;
+        opening->afterFirstPaint([&] {
+            ++frames;
+            const auto first = view->grab().toImage();
+            QCOMPARE(first.pixelColor(first.width() / 2, first.height() / 2), QColor(Qt::red));
+            QVERIFY(view->findChild<QLabel *>("openingBrand")->isHidden());
+            QVERIFY(view->findChild<QLabel *>("openingLabel")->isVisible());
+            QVERIFY(view->findChild<QLabel *>("openingHint")->isVisible());
+            auto *bar = view->findChild<QProgressBar *>("openingProgress");
+            QVERIFY(bar && bar->isVisible());
+            QCOMPARE(bar->value(), 0);
+        });
+        view->show();
+        QTRY_COMPARE(frames, 1);
     }
 
     void openingLogoSplash()
@@ -5011,16 +4772,13 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY(!prepared);
 
-        // A prepared book keeps the logo: progress, cover and status calls
+        // A prepared book keeps the logo: progress and status calls
         // before the controls exist change nothing, and a fallback still
         // gets its controls.
         auto logoOnly = createOpeningSurface(&owner, false, test::makeHostPresentation);
         logoOnly->window()->show();
         logoOnly->setProgress(60);
         logoOnly->setReopening();
-        QImage cover(120, 180, QImage::Format_RGB32);
-        cover.fill(Qt::gray);
-        logoOnly->setCover(cover);
         QVERIFY(!logoOnly->window()->findChild<QProgressBar *>("openingProgress"));
         logoOnly->showFallback(OpeningFallback::Protected);
         QVERIFY(logoOnly->window()->findChild<QProgressBar *>("openingProgress"));

@@ -134,8 +134,7 @@ ReaderHostServices ReaderController::windowServices(QSize pixels) const
 
 void ReaderController::prepareReaderControls(QSize pixels)
 {
-    if (!reader::prepareControlsUpfront() || window_
-        || (phase != Phase::Idle && phase != Phase::Opening))
+    if (window_ || (phase != Phase::Idle && phase != Phase::Opening))
         return;
     auto host = windowServices(pixels);
     const auto theme = preferences();
@@ -143,11 +142,12 @@ void ReaderController::prepareReaderControls(QSize pixels)
 }
 
 void ReaderController::open(const QString &path, QSize pixels, QString sourceKey,
-                            bool restartAtStart, QString position)
+                            bool restartAtStart, QString position, QImage thumbnail)
 {
     if (phase == Phase::Reading && path == current)
         return;
-    BookOpen request{ path, std::move(sourceKey), std::move(position), pixels, restartAtStart };
+    BookOpen request{ path,   std::move(sourceKey), std::move(position),
+                      pixels, restartAtStart,       std::move(thumbnail) };
     if (!idle()) {
         pending = std::move(request);
         retire();
@@ -305,8 +305,11 @@ void ReaderController::begin(BookOpen book)
 #endif
     request.appearanceDefaults = appearance::bookDefaults(settings);
     opening->setPublisherPageNumbers(settings.value("publisher_page_numbers").toBool());
+    // Only ask the engine for the last-book image on a Library cache miss.
+    request.captureThumbnail = book.thumbnail.isNull();
     std::function<void(QImage)> openingCover;
-    if (settings.value("show_opening_cover").toBool(true)) {
+    if (!reload && book.thumbnail.isNull() && host.brand != ReaderBrand::Kobo
+        && host.brand != ReaderBrand::Tolino && settings.value("show_opening_cover").toBool(true)) {
         openingCover = [guard](QImage cover) {
             if (guard && guard->phase == Phase::Opening)
                 emit guard->openingCover(std::move(cover));
@@ -314,7 +317,8 @@ void ReaderController::begin(BookOpen book)
     }
     opening->open(
             std::move(request),
-            [guard, identity, statePath, pixels, observed, previous](const OpeningResult &result) {
+            [guard, identity, statePath, pixels, observed, previous,
+             thumbnail = std::move(book.thumbnail)](const OpeningResult &result) {
                 if (!guard || guard->phase != Phase::Opening)
                     return;
                 mainthread::AllowBlocking allow("library opening");
@@ -333,8 +337,10 @@ void ReaderController::begin(BookOpen book)
                 QByteArray cover;
                 QBuffer buffer(&cover);
                 buffer.open(QIODevice::WriteOnly);
-                if (guard->opening->coverThumbnail().save(&buffer, "PNG")
-                    && cover.size() <= 128 * 1024)
+                auto recent = thumbnail.isNull() ? guard->opening->coverThumbnail() : thumbnail;
+                if (recent.width() > 120 || recent.height() > 180)
+                    recent = recent.scaled(120, 180, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                if (recent.save(&buffer, "PNG") && cover.size() <= 128 * 1024)
                     last["cover"] = QString::fromLatin1(cover.toBase64());
                 storage::writeRecord(guard->paths.directory, "last-book",
                                      guard->paths.directory + "/last-book.json", last, 256 * 1024);
@@ -455,7 +461,7 @@ void ReaderController::begin(BookOpen book)
             });
     // The engine has its request. A cold external launch has no Library
     // interval in which to build the controls.
-    if (guard && guard->phase == Phase::Opening && reader::prepareControlsUpfront())
+    if (guard && guard->phase == Phase::Opening)
         reader::prepareControls(guard->preparedControls, guard->windowServices(pixels),
                                 guard->orientation.automaticAvailable(), &settings);
 }
@@ -466,7 +472,7 @@ bool ReaderController::reload(QSize pixels)
         return false;
     // The host captures the frame before the close changes it.
     emit reloadStarted();
-    pending = { current, currentSourceKey, {}, pixels, false };
+    pending = { current, currentSourceKey, {}, pixels, false, {} };
     if (window_->closeForReload())
         return true;
     // The window has reported the interruption already.

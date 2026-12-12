@@ -90,21 +90,9 @@ The reader's return control combines the arrow and optically centered title in o
 
 ## Loading screen
 
-- On Kobo, an accepted book opening shows the loading screen at 0% before inspecting the EPUB or validating the whole asset bundle.
-  - The screen draws in Kobalt's interface fonts from its first frame. When Kobalt starts, a worker thread reads only those font files and checks them against the asset manifest.
-  - The first opening then only registers them, and waits if the reading is still running. Later openings reuse the registered fonts. The opening failure dialog is built only when an opening fails. The remaining opening work starts after that screen paints.
-  - Progress updates change the bar without repainting the full loading screen.
+- On Kobo and Tolino, Kobalt shows the cached cover or logo, caption, progress bar and status together before it checks the EPUB. Only a prepared book starts with a centered logo drawn without fonts.
 
-- The loading screen reads an existing cover on a worker as soon as opening begins.
-  - Kobo uses Nickel’s cached cover; Android and desktop use the Library cover. This does not wait for the reader session or the decision to open in Nickel. The cover remains visible during that handoff, including when it arrives after the decision.
-  - The publication cover replaces the cached thumbnail when available. Kobalt’s logo is visible immediately while no cover is available. The cover replaces it as soon as it arrives. A failed cover extraction never clears a cover already shown.
-
-- The loading screen centres its visible group on the screen: from the top of the drawn cover, or of the logo when there is no cover, to the baseline of the status caption.
-  - The cover keeps its own shape. The label, progress bar and caption keep fixed distances from the cover's bottom edge, so a cover that is not 2:3 moves them.
-  - When a cover replaces the logo, the text moves to centre the new group. The back arrow keeps its place. The opening bar moves in three steps, as [Opening](opening.md) describes. It reaches 100% when the reader window is built, just before the first page shows.
-  - A cached book can skip work and advance more quickly.
-
-- On Kobo, the first loading screen reuses the selected book tile's cover when an unambiguous image is available. Missing or generated tile covers leave the normal loading icon in place. Cover files load on a worker thread. A sharper cover replaces the thumbnail when available, and the image keeps its aspect ratio.
+- The loading screen reserves the same space for a cover or the Kobalt logo. It fits the cover to that area without stretching it. The controls keep their positions when a cover arrives, while the status changes and during a handoff to the built-in reader. Progress updates repaint the bar. The bar reaches 100% after Kobalt builds the reader window, just before the first page appears. See [Opening](opening.md).
 
 ## Screen sizes and orientation
 

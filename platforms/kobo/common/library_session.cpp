@@ -113,7 +113,6 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
         emit booksChanged();
     };
     start->setLibraryExitAction([this] { finish([this] { emit exited(); }); });
-    start->setCoverBeforeFirstPaint(true);
     // The Library is embedded in a graphics proxy. Keep Nickel's keys on the
     // canvas itself so Nickel can paint them and receive touches directly.
     auto *canvas = start->libraryCanvas();
@@ -144,8 +143,6 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
             &standalone::StartScreen::setProgress);
     connect(&controller, &standalone::ReaderController::reopeningBook, start,
             &standalone::StartScreen::setReopening);
-    connect(&controller, &standalone::ReaderController::openingCover, start,
-            &standalone::StartScreen::setCover);
     connect(&controller, &standalone::ReaderController::exitRequested, &controller,
             &standalone::ReaderController::close);
     connect(&controller, &standalone::ReaderController::opened, this, [this] {
@@ -278,10 +275,10 @@ void LibrarySession::openBook(const QString &path, const QString &position)
     if (!store.index().books.contains(absolute))
         store.addBook(absolute);
     failed = false;
-    start->showOpening(absolute, controller.preferences().value("show_opening_cover").toBool(true));
+    start->showOpening(absolute);
     stack->setCurrentWidget(start);
     layout()->activate();
-    controller.open(absolute, stack->size(), {}, false, position);
+    controller.open(absolute, stack->size(), {}, false, position, start->openingThumbnail());
 }
 
 void LibrarySession::recordProgress()

@@ -38,6 +38,7 @@
 #include "native_font_scale.h"
 #include "platform/api/reader_orientation.h"
 #include "platform/api/reader_refresh.h"
+#include "platforms/kobo/display/reader_screen.h"
 #include "orientation.h"
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
@@ -462,11 +463,6 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
     timer.setInterval(65000);
     if (!lifecycle->blocked())
         timer.start();
-    if (!NativeLifecycle::stockStorageBlocked() && available()) {
-        openingDark = storage::readPreferences(environment_.paths.preferences())
-                              .object.value("dark_mode")
-                              .toBool(false);
-    }
 #ifdef KOBALT_SCENARIO_PLAYER
     // A device set up for scenarios must not sync the benchmark book, also
     // not when a person opens it to start the run.
@@ -514,10 +510,11 @@ bool ReaderCoordinator::handleHomeKey(QKeyEvent *event)
         event->accept();
         return true;
     }
-    const bool openingVisible =
-            (run.loading && run.loading->window() && run.loading->window()->isVisible())
+    // Home also cancels a tap that is waiting for fonts before the first paint.
+    const bool opening = (run.loading && run.loading->window()
+                          && (run.loading->window()->isVisible() || (busy && run.opening)))
             || (run.fallbackAlert && run.fallbackAlert->isVisible());
-    if (!homeAfterClose && !readerVisible && !openingVisible) {
+    if (!homeAfterClose && !readerVisible && !opening) {
         return false;
     }
     // Consume both edges. Nickel must navigate only after the normal close
@@ -600,34 +597,87 @@ bool ReaderCoordinator::begin(const RetainOpening &retainOpening)
             break;
         }
     run.interface = environment_.interface();
+    const auto settings = storage::readPreferencesOnly(environment_.paths.preferences());
+    const auto preferences = settings.object;
+    const bool openingDark = preferences.value("dark_mode").toBool(false);
     run.loading = run.interface->createOpeningSurface(background, openingDark,
                                                       readerHostServices().presentation);
-    ignoreNativeFontScale(run.loading->window());
-    connect(run.loading->window(), &QDialog::rejected, this, [this] { cancelOpening(); });
+    const bool showCover = (settings.status == storage::ReadStatus::Ok
+                            || settings.status == storage::ReadStatus::Missing)
+            && preferences.value("show_opening_cover").toBool(true);
+    const auto frame = nativeOpeningFrame(run.opening->volume(),
+                                          run.session ? run.identity : QString(), showCover);
+    run.loading->setCover(frame.cover);
     const auto epoch = generation;
-    run.loading->afterFirstPaint([this, epoch] {
-        if (epoch != generation || !busy || !run.opening || !run.loading)
-            return;
-        const auto elapsed = run.openingTimer.elapsed();
-        run.openingTimings["first_frame_ms"] = double(elapsed);
-        diagnostic("opening-first-frame", { { "elapsed_ms", double(elapsed) } });
-        const QPointer<ReaderCoordinator> guard(this);
-        environment_.whenOpeningFontsReady([guard, epoch] {
-            if (guard && epoch == guard->generation && guard->busy && guard->run.opening
-                && guard->run.loading)
-                guard->prepareOpeningControls();
-        });
+    const QPointer<ReaderCoordinator> guard(this);
+    environment_.whenOpeningFontsReady([guard, epoch, preferences, splash = frame.splash] {
+        if (guard && epoch == guard->generation && guard->busy && guard->run.opening
+            && guard->run.loading && guard->run.loading->window())
+            guard->showLoading(preferences, splash);
     });
-    run.loading->window()->show();
-    run.loading->window()->raise();
     return true;
 }
 
-// A retained book shows only the logo until the loading controls are needed.
+void ReaderCoordinator::openingStep(const char *name)
+{
+    diagnostic("opening-step",
+               { { "step", QString::fromLatin1(name) },
+                 { "elapsed_ms", double(run.openingTimer.elapsed()) } });
+}
+
+bool ReaderCoordinator::configureLoading(QJsonObject &preferences)
+{
+    kobalt::markMemoryBase();
+    if (!kobalt::ui::initializeOpeningFonts(environment_.assets)) {
+        missingAssets(environment_.assetsAvailable());
+        return false;
+    }
+    openingStep("fonts");
+    run.interface->setDensity(currentScreenDensity());
+    run.interface->setLargeText(nativeFontScale());
+    // The reader saves the migration when it opens.
+    appearance::migrateSlightlyLargerText(preferences, ui::platformTextScale());
+    ui::setInterfaceTextSize(appearance::interfaceTextSize(preferences));
+    openingStep("screen");
+    ui::setInterfaceWeight(ui::heavierTextSteps);
+    return true;
+}
+
+void ReaderCoordinator::showLoading(QJsonObject preferences, bool splash)
+{
+    ignoreNativeFontScale(run.loading->window());
+    if (!splash) {
+        if (!configureLoading(preferences))
+            return;
+        NativeFontScaleScope building;
+        run.loading->prepareControls(preferences);
+    }
+    run.openingStage = OpeningStage::Content;
+    run.openingPercent = -1;
+    run.progressPainted = -1000;
+    updateOpening(OpeningStage::Content, 0);
+    openingStep("controls");
+    connect(run.loading->window(), &QDialog::rejected, this, [this] { cancelOpening(); });
+    const auto epoch = generation;
+    run.loading->afterFirstPaint([this, epoch, preferences, splash] {
+        if (epoch == generation && busy && run.opening && run.loading)
+            afterLoadingPaint(preferences, splash);
+    });
+    run.loading->window()->show();
+    run.loading->window()->raise();
+}
+
+// Keep the first frame in place on a retained book until controls are needed.
 static constexpr int preparedLoadingDelay = 600;
 
-void ReaderCoordinator::prepareOpeningControls()
+void ReaderCoordinator::afterLoadingPaint(QJsonObject preferences, bool splash)
 {
+    const auto elapsed = double(run.openingTimer.elapsed());
+    run.openingTimings["first_frame_ms"] = elapsed;
+    run.openingTimings["loading_frame_ms"] = elapsed;
+    diagnostic("opening-first-frame", { { "elapsed_ms", elapsed } });
+    openingStep("after-paint");
+    // Keep Nickel's database checks and session writes behind the first paint.
     QString nextIdentity, nextPath;
     const auto route = readerBookCandidateRoute(run.opening->volume(), &nextIdentity, &nextPath);
     run.openingTimings["candidate_ms"] = double(run.openingTimer.elapsed());
@@ -645,22 +695,8 @@ void ReaderCoordinator::prepareOpeningControls()
     const auto values = symbol<QVariantMap (*)(const void *)>("_ZNK6Volume11getDbValuesEv");
     homeSleep->setOpeningBook(nextIdentity, values ? values(run.opening->volume()) : QVariantMap());
     run.filePath = nextPath;
-    // The logo splash has reached Qt's backing store. No font registration,
-    // storage commit or live widget layout can hold up that first feedback.
-    kobalt::markMemoryBase();
-    if (!kobalt::ui::initializeOpeningFonts(environment_.assets)) {
-        missingAssets(environment_.assetsAvailable());
-        return;
-    }
-    // Each step until the book work starts, to find time spent outside Kobalt.
-    const auto step = [this](const char *name) {
-        diagnostic("opening-step",
-                   { { "step", QString::fromLatin1(name) },
-                     { "elapsed_ms", double(run.openingTimer.elapsed()) } });
-    };
-    step("fonts");
     const bool armed = writeJson(activePath, kobalt::qt::object({ { "book", run.identity } }));
-    step("armed");
+    openingStep("armed");
     if (!armed || !authorization->begin(run.identity)) {
         if (!armed)
             diagnostic("session-arm-failed", {}, DiagnosticSeverity::Error);
@@ -671,76 +707,34 @@ void ReaderCoordinator::prepareOpeningControls()
             fallback->openStock();
         return;
     }
-    step("authorized");
-    auto preferences = storage::readPreferences(environment_.paths.preferences()).object;
-    openingDark = preferences.value("dark_mode").toBool(false);
-    run.interface->setDensity(currentScreenDensity());
-    run.interface->setLargeText(nativeFontScale());
-    // The reader saves the migration when it opens.
-    appearance::migrateSlightlyLargerText(preferences, ui::platformTextScale());
-    ui::setInterfaceTextSize(appearance::interfaceTextSize(preferences));
-    step("screen");
-    if (prepared) {
+    openingStep("authorized");
+    if (splash) {
+        // Keep font registration and text layout off the fast logo path.
+        if (!configureLoading(preferences))
+            return;
         const auto epoch = generation;
-        const auto coverPath = nativeReaderCoverPath(run.opening->volume());
-        kobalt::qt::later(preparedLoadingDelay, this, [this, epoch, preferences, coverPath] {
+        const auto showProgress = [this, epoch, preferences] {
             if (epoch != generation || !busy || !run.loading || run.reader)
                 return;
             diagnostic("opening-controls-late");
-            {
-                NativeFontScaleScope building;
-                run.loading->prepareControls(preferences);
-            }
-            run.loading->loadCover(coverPath);
+            NativeFontScaleScope building;
+            run.loading->prepareControls(preferences);
             run.loading->setProgress(kobalt::openingProgressPercent(
                     run.openingStage, run.openingPercent, run.openingTimer.elapsed()));
-        });
-        ui::setInterfaceWeight(ui::heavierTextSteps);
-    } else {
-        NativeFontScaleScope building;
-        ui::setInterfaceWeight(ui::heavierTextSteps);
-        run.loading->prepareControls(preferences);
+        };
+        // A matching book ID can refer to a different file after a move.
+        if (prepared)
+            kobalt::qt::later(preparedLoadingDelay, this, showProgress);
+        else
+            showProgress();
     }
-    if (!prepared && nativeTileCoverProbeEnabled()) {
-        const auto image = nativeTileCoverProbeImage(run.opening->volume());
-        run.loading->window()->setProperty("kobalt_tile_cover_probe", true);
-        run.loading->setCover(image);
-        diagnostic("tile-cover-probe-seeded",
-                   qt::object({ { "generation", double(generation) },
-                                { "width", image.width() },
-                                { "height", image.height() },
-                                { "image_key", QString::number(image.cacheKey()) } }));
+    if (discardRetained) {
+        if (run.sourceLease)
+            run.sourceLease->cancel();
+        run.session.reset();
+        run.sourceLease.reset();
     }
-    if (!prepared)
-        run.loading->loadCover(nativeReaderCoverPath(run.opening->volume()));
-    run.openingStage = OpeningStage::Content;
-    run.openingPercent = -1;
-    run.progressPainted = -1000;
-    updateOpening(OpeningStage::Content, 0);
-    const auto epoch = generation;
-    step("controls");
-    const auto continueOpening = [this, epoch, route, discardRetained, preferences] {
-        if (epoch != generation || !busy || !run.opening || !run.loading)
-            return;
-        run.openingTimings["loading_frame_ms"] = double(run.openingTimer.elapsed());
-        diagnostic("opening-step",
-                   { { "step", QStringLiteral("after-paint") },
-                     { "elapsed_ms", run.openingTimings.value("loading_frame_ms").toDouble() } });
-        if (discardRetained) {
-            if (run.sourceLease)
-                run.sourceLease->cancel();
-            run.session.reset();
-            run.sourceLease.reset();
-        }
-        prepareOpening(route, preferences);
-    };
-    // The wait lets the loading controls paint before the work starts. A
-    // prepared book shows only the logo, which has painted already, and on a
-    // Kobo the wait for the next event pass took about 0.4 s.
-    if (prepared)
-        continueOpening();
-    else
-        run.loading->afterFirstPaint(continueOpening);
+    prepareOpening(route, preferences);
 }
 
 void ReaderCoordinator::missingAssets(bool assetsReady)
@@ -1252,13 +1246,6 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences)
     const auto bookDefaults = kobalt::appearance::bookDefaults(preferences);
     const bool restart = run.diskBaseline.valid && run.diskBaseline.status == 2;
     run.session->setPublisherPageNumbers(preferences.value("publisher_page_numbers").toBool());
-    std::function<void(QImage)> openingCover;
-    if (preferences.value("show_opening_cover").toBool(true)) {
-        openingCover = [this](QImage cover) {
-            if (run.loading)
-                run.loading->setCover(std::move(cover));
-        };
-    }
     run.session->open(
             { run.identity,
               run.filePath,
@@ -1276,7 +1263,6 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences)
               bookDefaults,
               {},
               restart,
-              run.nativePublication->coverPath(),
               environment_.paths.customPins(),
               QStringLiteral(KOBALT_CONFIG_DIR "/dictionaries"),
               true,
@@ -1300,8 +1286,7 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences)
                 run.openingTimings["resource_cache"] = run.session->resourceStats();
                 showReader();
             },
-            [this](kobalt::OpeningStage stage, int percent) { updateOpening(stage, percent); },
-            std::move(openingCover),
+            [this](kobalt::OpeningStage stage, int percent) { updateOpening(stage, percent); }, {},
             [this] {
                 if (run.loading)
                     run.loading->setReopening();
@@ -1572,8 +1557,6 @@ void ReaderCoordinator::showReader()
     run.reader->finished = [this](std::unique_ptr<kobalt::ReaderSession> retained) {
         homeSleep->setOpeningBook({}, {});
         auto closing = run.reader ? run.reader->closingTiming() : kobalt::ActionTiming{};
-        if (run.reader)
-            openingDark = run.reader->property("reader_dark").toBool();
         // closeEvent has accepted this close. Do not let the visibility
         // poll show the reader again before Qt processes deleteLater().
         run.reader.clear();
@@ -1662,7 +1645,10 @@ void ReaderCoordinator::showReader()
             guard->presentReader(reader);
         }
         {
-            // Finish deferred widget paints before removing the opening view.
+            // Nickel refreshes the exposed window when the dialog hides. Paint
+            // the page behind it first, using the pending book-open cleanup.
+            if (guard->run.loading && guard->run.loading->window())
+                platform::revealReader(guard->run.loading->window(), reader);
             DiagnosticOperation painting("reader-first-paints");
             for (auto *widget : reader->findChildren<QWidget *>()) {
                 QCoreApplication::sendPostedEvents(widget, QEvent::UpdateLater);
@@ -1728,8 +1714,6 @@ void ReaderCoordinator::rememberLastBook()
 
 void ReaderCoordinator::prepareReaderControls()
 {
-    if (!reader::prepareControlsUpfront())
-        return;
     if (standalone::requested() || standalone::enabled() || updating || busy || run.reader
         || lifecycle->blocked() || lifecycle->draining || NativeLifecycle::suspended()
         || !environment_.assetsAvailable() || !loadInterfaceFonts())
@@ -1828,7 +1812,6 @@ void ReaderCoordinator::startPreload(const QString &identity, const QString &pat
                     appearance::bookDefaults(preferences),
                     {},
                     false,
-                    QString(),
                     environment_.paths.customPins(),
                     QStringLiteral(KOBALT_CONFIG_DIR "/dictionaries"),
                     true },

@@ -35,6 +35,13 @@ inline bool nickelOverPage(const QWidget *reader)
     return coveredInWindow(reader);
 }
 
+// The last paint under the opening dialog belongs to the reader it reveals.
+// Other modal dialogs still block the page's refresh policy.
+inline void revealReader(QWidget *opening, QWidget *reader)
+{
+    opening->setProperty("kobalt_revealing_reader", QVariant::fromValue(reader));
+}
+
 // Whether the reader's refresh rules apply to the screen now.
 // As its own window: while it is the active modal window.
 // As a page of Nickel's window: while Nickel shows the page, and no window
@@ -48,7 +55,8 @@ inline bool readerOwnsScreen(const QWidget *reader)
     const auto *modal = QApplication::activeModalWidget();
     if (reader->isWindow())
         return modal == reader;
-    if (modal && !detail::partOf(reader, modal))
+    if (modal && !detail::partOf(reader, modal)
+        && modal->property("kobalt_revealing_reader").value<QWidget *>() != reader)
         return false;
     if (const auto *popup = QApplication::activePopupWidget();
         popup && !detail::partOf(reader, popup))

@@ -4,7 +4,7 @@ Label `settings`. Build `mac-tests`, then run `ctest --preset mac -L settings` f
 
 These checks cover Settings drafts, apply and persistence, appearance previews, the Light shortcut for dark mode, shared controls, borders, themes and the acknowledgment and license pages.
 
-- The upfront mode prepares Display and Zen before the first reading page. The idle mode can open Settings while either page is still unbuilt. A section receives the reader's settings once its controls are complete, including when a second request arrives during construction.
+- The reader prepares Display and Zen before the first reading page. A section receives the reader's settings once its controls are complete, including when a second request arrives during construction.
   - The lazy-page checks use e-reader and phone layouts and cover first-visit state, reuse and closing with an unvisited section. Zen can show account actions and change dark mode before the corresponding full pages exist.
   - Deferred pages receive the reader theme after construction. Prepared controls keep their theme when the book uses the same palette.
 - Appearance changes use separate contracts.
@@ -23,8 +23,7 @@ These checks cover Settings drafts, apply and persistence, appearance previews, 
   - Evict book cache asks before acting and closes the book on confirmation. The desktop app has no parsed-book cache, so `engine.large-toc` checks eviction itself.
   - The Debug settings gallery uses a temporary diagnostic log. Its size includes a rotated log and updates when the reader clears the log. The gallery captures System and Debug pages, the standby warning and the eviction confirmation.
   - Standby checks cover supported and unsupported hosts, the default, persistence, re-enabling, and confirmation, cancellation and unanswered-warning dismissal.
-- Headless opening-cover checks cover the cover preference, reopening and cached or late cover delivery. Progress, reopening status and native-reader handoff remain available when the logo replaces the cover.
-  - The loading gallery includes logo and logo-reopening screens. Physical e-ink refresh remains unverified.
+- `desktop.settingsOpeningCover` checks the saved cover preference when switching directly between books and when opening from the Library. The gallery shows both the cached thumbnail and the logo.
 - Themes and shared controls use pixel checks.
   - `component.ui` renders both themes at 212 and 300 PPI. Border checks include fractional scales and pixel offsets. An option row measured before polish uses its look's font. Measuring with Nickel's application font on Kobo can leave a row too short and clip its dialog.
   - Theme comparisons include views built before and after the change. The Stats comparison waits for the visible Activity summary. Light captions and notes use plain ink, dark ones use secondary ink, and disabled rows paint solid in the theme's disabled label color.

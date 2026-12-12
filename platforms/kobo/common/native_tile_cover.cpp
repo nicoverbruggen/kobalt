@@ -1,8 +1,11 @@
 #include "native_tile_cover.h"
+#include "native_ui.h"
 #include "platforms/kobo/common/native_symbol.h"
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
 #include <QApplication>
+#include <QFile>
+#include <QImageReader>
 #include <QPointer>
 #include <QThread>
 #include <QVariant>
@@ -87,11 +90,11 @@ bool nativeTileCoverProbeEnabled()
     return enabled();
 }
 
-QImage nativeTileCoverProbeImage(const void *volume)
+static QImage visibleTile(const void *volume, const QString &book)
 {
-    if (!enabled() || !guiThread() || !volume)
+    if (!enabled())
         return {};
-    const auto book = identity(volume), imageId = imageIdentity(volume);
+    const auto imageId = imageIdentity(volume);
     QImage result;
     int matches = 0;
     for (auto *widget : QApplication::allWidgets()) {
@@ -119,10 +122,44 @@ QImage nativeTileCoverProbeImage(const void *volume)
     return result;
 }
 
+static QImage openingCover(const void *volume, const QString &book)
+{
+    const auto tile = visibleTile(volume, book);
+    if (!tile.isNull())
+        return tile;
+
+    // My Books list rows need not have a tile widget. Use only Nickel's
+    // small grid file and check both limits before decoding on the UI thread.
+    const auto path = nativeReaderCoverPath(volume, NativeCoverSize::Grid);
+    if (path.isEmpty())
+        return {};
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > 128 * 1024)
+        return {};
+    QImageReader reader(&file);
+    const auto size = reader.size();
+    if (size.isEmpty() || size.width() > 512 || size.height() > 512)
+        return {};
+    return reader.read();
+}
+
+NativeOpeningFrame nativeOpeningFrame(const void *volume, const QString &preparedBook,
+                                      bool showCover)
+{
+    if (!guiThread() || !volume)
+        return {};
+    const auto book = identity(volume);
+    if (book.isEmpty())
+        return {};
+    if (book == preparedBook)
+        return { true, {} };
+    return { false, showCover ? openingCover(volume, book) : QImage() };
+}
+
 extern "C" __attribute__((visibility("default"))) void
 kobalt_tile_set_image(QWidget *widget, const QImage &image, const QString &tag)
 {
-    if (!enabled() || !guiThread()) {
+    if (!enabled() || !guiThread() || !widget->inherits("VolumePixmapView")) {
         nativeTileSetImage(widget, image, tag);
         return;
     }
@@ -139,7 +176,9 @@ kobalt_tile_set_image(QWidget *widget, const QImage &image, const QString &tag)
     const auto book = identity(volume), imageId = imageIdentity(volume);
     static const auto isDefault =
             symbol<bool (*)(const QString &)>("_ZN5Image19isDefaultCoverImageERK7QString");
-    const bool usable = !image.isNull() && !book.isEmpty() && !imageId.isEmpty() && isDefault
+    // Do not keep full-size artwork alive just to show a loading screen.
+    const bool thumbnail = !image.isNull() && qint64(image.width()) * image.height() <= 768 * 1024;
+    const bool usable = thumbnail && !book.isEmpty() && !imageId.isEmpty() && isDefault
             && !isDefault(imageId) && !widget->property("_kobaltTileDefault").toBool();
     if (usable) {
         widget->setProperty("_kobaltTileBook", book);

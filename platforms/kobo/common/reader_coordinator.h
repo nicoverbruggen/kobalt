@@ -213,8 +213,10 @@ private:
     void checkProgressSoon();
     void watch();
     void prepareOpening(kobalt::ReaderBookRoute candidate, QJsonObject preferences);
-    void prepareOpeningControls();
-    bool openingDark = false;
+    bool configureLoading(QJsonObject &preferences);
+    void showLoading(QJsonObject preferences, bool splash);
+    void afterLoadingPaint(QJsonObject preferences, bool splash);
+    void openingStep(const char *name);
     void missingAssets(bool assetsReady);
     void load(const QJsonObject &globalPreferences);
 

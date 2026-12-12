@@ -214,7 +214,7 @@ cmake -DPRESET=mac -P platforms/validation-record.cmake
   - Normal allowed-wait events report operations lasting at least 50 ms, with their reason and duration. Detailed mode reports all measured waits.
 
 - Known waits and reads marked with `AllowBlocking`.
-  - The Android and desktop Library still reads book progress and prepares an opening on the main thread, also while a book is open. A book added as it opens writes its cover there too, because the opening screen shows it. Its save timer queues the index on the profile writer. An explicit save or closing the Library waits for the write to finish.
+  - The Android and desktop Library still reads book progress and prepares an opening on the main thread, also while a book is open. Adding a book also writes its Library thumbnail on the main thread. Its save timer queues the index on the profile writer. An explicit save or closing the Library waits for the write to finish.
   - On Android and desktop, the host checkpoint after a book opens waits on the main thread.
   - On Kobo, opening attempts only a native status update under the loading view, before input is enabled. It does not save or read back position, percentage or estimates, and it does not retry. Firmware 4.46.23836 and 6.0.279225 status-update disassembly leaves `DateLastRead` untouched. Full native progress writes remain at lifecycle boundaries.
   - KOSync sign-in and account settings wait for their write, so the caller can undo the change when the write fails.

@@ -2120,10 +2120,6 @@ void Reader::rebuildOverlay(bool reopenSettings)
     // again, so that its next frame is complete and no second frame follows.
     settleWidgets();
     setUpdatesEnabled(updates);
-    if (!prepareControlsUpfront()) {
-        panelsPrepared = false;
-        preparePanels();
-    }
 }
 
 void Reader::settleWidgets()

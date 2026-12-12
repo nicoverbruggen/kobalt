@@ -40,17 +40,15 @@ public:
                 QString fixedBookFolder = {},
                 QGraphicsItem::CacheMode proxyCache = QGraphicsItem::DeviceCoordinateCache);
     ~StartScreen() override;
-    void showOpening(const QString &bookKey = {}, bool showCover = true);
+    void showOpening(const QString &bookKey = {});
 
-    // Gives the opening its cover before it first paints, reading the cover
-    // file on the GUI thread, for an e-ink host. Off by default.
-    void setCoverBeforeFirstPaint(bool on) { coverBeforeFirstPaint = on; }
+    QImage openingThumbnail() const { return thumbnail; }
 
     void afterOpeningPaint(std::function<void()> callback);
     void releaseOpening();
     void setProgress(int percent);
+    void setCover(QImage image);
     void setReopening();
-    void setCover(QImage cover);
     // Closes the library's topmost layer. False at the root library.
     bool dismissModal();
     void showLibrary();
@@ -112,6 +110,7 @@ private:
     // Shows an opening view on its own canvas, replacing any earlier one.
     void showOpeningView(std::unique_ptr<ReaderOpeningView> view, QWidget *content);
     std::unique_ptr<ReaderOpeningView> opening;
+    QImage thumbnail;
     PresentationFactory presentation;
     library::Store &store;
     WidgetCanvas *canvas = nullptr, *openingSurface = nullptr;
@@ -132,7 +131,6 @@ private:
     QJsonObject textSizePreferences;
     bool libraryRepairPending = false;
     bool dark = false, hostScaled = false, singleBooksAreCopies = false;
-    bool coverBeforeFirstPaint = false;
 
     struct Scale
     {

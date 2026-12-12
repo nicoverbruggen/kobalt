@@ -46,6 +46,8 @@ public:
     void setSettings(const Settings &settings);
     void save();
     std::function<void()> changed;
+    // Share a new book's decoded shelf thumbnail before the host opens it.
+    std::function<void(const Book &, const QImage &)> coverAdded;
 
 private:
     QString directory, coverDirectory;

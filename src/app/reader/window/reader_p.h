@@ -283,7 +283,6 @@ public:
     }
 
     void setOpeningTiming(const QElapsedTimer &started, const QJsonObject &stages) override;
-    void preparePanelsNow() override;
 
     kobalt::ActionTiming closingTiming() const override { return closingTimes; }
 
@@ -591,12 +590,7 @@ private:
     void checkForAutomaticUpdate();
     void showUpdateOffer(const QString &version, std::function<void()> install);
     void connectSettingsPage(SettingsPage section);
-    void preparePanels();
-    bool prepareNextPiece();
-    QElapsedTimer inputQuiet;
-    bool panelsWaiting = false;
-    bool panelsPrepared = false;
-    bool builtPanelNow = false;
+    void attachPanels();
     void prepareNewWidgets(QWidget *root);
     void showZenSettings();
     void showSettingsPage(SettingsPage section);

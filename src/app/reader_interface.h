@@ -20,12 +20,11 @@ public:
     // Sets the bar and paints it at once, for an opening step.
     virtual void showProgress(int percent) = 0;
     virtual void setReopening() = 0;
-    virtual void setCover(QImage cover) = 0;
-    // Decode an existing host cover without waiting for publication opening.
-    virtual void loadCover(const QString &path) = 0;
+    // An already decoded thumbnail, supplied before the controls first paint.
+    virtual void setCover(const QImage &thumbnail) = 0;
     // Run after the first visible frame, before expensive opening work starts.
     virtual void afterFirstPaint(std::function<void()> callback) = 0;
-    // Replace the logo splash with live controls in the same window.
+    // Build the loading screen before showing it, or after a slow reopen.
     virtual void prepareControls(const QJsonObject &preferences) = 0;
     // Replace temporary system faces after the bundled interface fonts load.
     virtual void refreshFonts() = 0;

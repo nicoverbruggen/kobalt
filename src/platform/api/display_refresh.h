@@ -4,7 +4,6 @@ class QWidget;
 namespace kobalt::platform {
 enum class RefreshIntent {
     UiText,
-    Cover,
     ReadingPage,
     ReadingText,
     CleanPage,
@@ -20,10 +19,5 @@ QWidget *readerRefreshWindow();
 inline void textRefresh(QWidget *widget)
 {
     requestRefresh(widget, RefreshIntent::UiText);
-}
-
-inline void coverRefresh(QWidget *widget)
-{
-    requestRefresh(widget, RefreshIntent::Cover);
 }
 } // namespace kobalt::platform

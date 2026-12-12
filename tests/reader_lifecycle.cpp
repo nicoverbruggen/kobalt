@@ -5553,7 +5553,7 @@ private slots:
             QCOMPARE(cover.pixel(40, 80), qRgb(255, 0, 0));
         } else if (hasCover) {
             QCOMPARE(cover.size(), QSize(128, 64));
-            QCOMPARE(host.session()->coverThumbnail().size(), QSize(120, 60));
+            QVERIFY(host.session()->coverThumbnail().isNull());
         }
         const bool useCover = sleep::mode(preferences) == sleep::Mode::Cover && !cover.isNull();
         const auto background = useCover ? reader::sleepCoverBackground(cover, page->size())
@@ -10772,31 +10772,28 @@ private slots:
         QCOMPARE(bound, QList<SettingsPage>({ SettingsPage::Display, SettingsPage::Zen }));
     }
 
-    // Open Settings immediately, before the idle preload has a chance to run.
-    // The upfront and idle cases exercise the same reader entry point.
+    // The first Settings visit reuses the panel built before the reader is shown.
     void preparedSettings()
     {
-        const bool upfront = qgetenv("KOBALT_READER_PANELS") != "idle";
         auto paths = testPaths();
         ReaderFixture host(paths, testFonts, testPlaceholder);
         CloseHost cleanup{ host };
         QSignalSpy opened(&host, &ReaderFixture::opened);
         host.open(textBook, nativeSize);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
-        QCOMPARE(bool(host.window()->findChild<QWidget *>("appearanceFont")), upfront);
-        auto *prepared = host.window()->findChild<QWidget *>("settingsPanel");
-        QCOMPARE(bool(prepared), upfront);
-        if (prepared)
-            QVERIFY(prepared->isHidden());
+        QVERIFY(host.window()->findChild<QWidget *>("appearanceFont"));
+        auto *prepared = dynamic_cast<reader::SettingsPanel *>(
+                host.window()->findChild<QWidget *>("settingsPanel"));
+        QVERIFY(prepared);
+        QVERIFY(prepared->isHidden());
+        QVERIFY(prepared->pageIsBuilt(reader::SettingsPage::Display));
+        QVERIFY(prepared->pageIsBuilt(reader::SettingsPage::Zen));
         host.window()->show();
         QVERIFY(QTest::qWaitForWindowExposed(host.window()));
         auto *settings = dynamic_cast<reader::SettingsPanel *>(openSettings(host));
         QVERIFY(settings);
-        if (upfront)
-            QCOMPARE(settings, prepared);
+        QCOMPARE(settings, prepared);
         QCOMPARE(settings->parentWidget(), static_cast<QWidget *>(host.window()));
-        QCOMPARE(settings->pageIsBuilt(reader::SettingsPage::Zen), upfront);
-        settings->ensurePage(reader::SettingsPage::Zen);
         QVERIFY(settings->findChild<QWidget *>("settingsZenLight"));
     }
 

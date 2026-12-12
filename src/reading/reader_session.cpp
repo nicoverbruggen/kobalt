@@ -409,18 +409,6 @@ ReaderMarkupFrame captureFrameMarkup(Engine &engine, const ReaderMarkupRequest &
 
 } // namespace
 
-void ReaderSession::notifySettled(QPointer<ReaderSession> guard,
-                                  const std::shared_ptr<SourceLease> &lease)
-{
-    kobalt::qt::invoke(
-            qApp,
-            [guard, lease] {
-                if (guard && guard->lease_ == lease && lease && !lease->revoked() && guard->settled)
-                    guard->settled();
-            },
-            Qt::QueuedConnection);
-}
-
 // Capture the chapter and book labels on the engine worker. The GUI can apply
 // them without changing the displayed page.
 bool ReaderSession::publishPageEstimate(Engine &engine, const std::function<bool()> &wanted,
@@ -570,10 +558,8 @@ void ReaderSession::refinePageEstimate(std::shared_ptr<Engine> engine,
         static constexpr int cacheStepMilliseconds = 20;
         while (wanted()) {
             engineActivity().checkpoint();
-            if (engine->saveDocumentCacheStep(cacheStepMilliseconds)) {
-                notifySettled(guard, lease);
+            if (engine->saveDocumentCacheStep(cacheStepMilliseconds))
                 return;
-            }
         }
         if (current())
             resumeAfterWork();
@@ -736,8 +722,6 @@ void ReaderSession::refinePageEstimate(std::shared_ptr<Engine> engine,
                 },
                 Qt::QueuedConnection);
     }
-    if (!more && !wait)
-        notifySettled(guard, lease);
     if (more) {
         const quint64 queued = engineWorkRequests();
         kobalt::qt::invoke(
@@ -1037,7 +1021,6 @@ void ReaderSession::open(OpenRequest request, std::function<void(OpeningResult)>
     const auto nativeLocation = std::move(request.platformLocation);
     const auto documentCachePath = std::move(request.documentCachePath);
     const auto userStyleSheetPath = std::move(request.userStyleSheetPath);
-    const auto coverPath = std::move(request.coverImagePath);
     const auto factory = std::move(request.resources);
     running = true;
     retiring = false;
@@ -1106,7 +1089,7 @@ void ReaderSession::open(OpenRequest request, std::function<void(OpeningResult)>
     opening.userStyleSheetPath = userStyleSheetPath;
     opening.customPinsPath = request.customPinsPath;
     opening.dictionariesPath = request.dictionariesPath;
-    opening.coverPath = coverPath;
+    opening.captureThumbnail = request.captureThumbnail;
     opening.pinnedAppearance = pinnedAppearance;
     opening.appearanceDefaults = appearanceDefaults;
     opening.restartAtStart = restartAtStart;

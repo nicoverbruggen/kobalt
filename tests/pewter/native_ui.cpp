@@ -9,6 +9,7 @@
 #include "platform/api/display_refresh.h"
 #include "platform/api/reader_refresh.h"
 #include "platforms/kobo/display/page_animation.h"
+#include "platforms/kobo/display/reader_screen.h"
 #include "platforms/kobo/display/sleep_refresh.h"
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 #  include "platforms/kobo/nickel-qt5/refresh.h"
@@ -336,6 +337,31 @@ void checkReaderRefresh()
         require(submitted == QRegion(damage) && submittedFlags == ordinary,
                 "Explicit cleanup or turn intent repeated on a later flush");
     }
+    reader.hide();
+    QWidget embedded(&stock);
+    embedded.setGeometry(stock.rect());
+    embedded.setProperty("reader_refresh_backend", "hwtcon");
+    embedded.show();
+    QDialog opening(&stock);
+    opening.setModal(true);
+    opening.show();
+    QApplication::processEvents();
+    setReaderRefreshWindow(&embedded);
+    requestScreenCleanup(&embedded);
+    const auto paint = [&] {
+        flushReader(&stockStore, damage, stockStore.window(), {}, { { damage, text | partial } });
+    };
+    paint();
+    require(screenCleanupPending(&embedded), "A modal dialog consumed the reader cleanup");
+    revealReader(&opening, &embedded);
+    paint();
+    require(!screenCleanupPending(&embedded) && submitted == QRegion(embedded.rect())
+                    && submittedFlags == (image | full),
+            "The first page did not consume the cleanup under the opening dialog");
+    opening.hide();
+    paint();
+    require(submitted == QRegion(damage) && submittedFlags == (text | partial),
+            "A footer update repeated the book-open cleanup");
     kobalt::nextAnimationIoctl = nullptr;
     setReaderRefreshWindow(nullptr);
     nativeFlush = nullptr;
@@ -399,7 +425,8 @@ static void checkUpdateChannels()
                 return item;
         return static_cast<QPushButton *>(nullptr);
     };
-    require(button->height() == scheduleRow->height(), "all update actions have the same row height");
+    require(button->height() == scheduleRow->height(),
+            "all update actions have the same row height");
     button->click();
     require(pending && action("cancelUpdateCheck") && !button->isVisible(),
             "checking opens a cancellable modal");
@@ -423,7 +450,8 @@ static void checkUpdateChannels()
     require(!installed && checked == UpdateChannel::Nightly && saved == checked,
             "changing channel discards the earlier offer and checks the selected channel");
     pending("v1.0-beta.12", [&] { installed = true; });
-    require(action("updateNotNow") && action("updateNow"), "manual and automatic offers use the same actions");
+    require(action("updateNotNow") && action("updateNow"),
+            "manual and automatic offers use the same actions");
     action("updateNotNow")->click();
     require(!installed && button->isVisible(), "Not Now returns without installing");
     button->click();
@@ -480,30 +508,6 @@ int main(int argc, char **argv)
     pewter::options().claraBW = true;
     require(kobalt::nativeLandscapeBezelOnLeft(), "Clara BW reverses landscape");
     pewter::options().claraBW = false;
-    QWidget opening;
-    QWidget cover(&opening);
-    for (bool dark : { false, true }) {
-        opening.setProperty("reader_dark", dark);
-        requestRefresh(&cover, RefreshIntent::CleanPage);
-        requestRefresh(&cover, RefreshIntent::Cover);
-        require(cover.testAttribute(Qt::WA_KoboEpdUpdateModePartial),
-                "Cover replacement did not request partial mode");
-        require(!cover.testAttribute(Qt::WA_KoboEpdUpdateModeFull)
-                        && !cover.testAttribute(Qt::WA_KoboEpdUpdateModeHeuristic)
-                        && !cover.testAttribute(Qt::WA_KoboEpdWfModeGC16),
-                "Cover replacement retained a full refresh or cleanup policy");
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-        require(cover.testAttribute(static_cast<Qt::WidgetAttribute>(dark ? 141 : 137))
-                        && !cover.testAttribute(static_cast<Qt::WidgetAttribute>(140)),
-                "Qt5 cover replacement did not request its non-cleanup waveform");
-#else
-        require(cover.testAttribute(Qt::WA_KoboEpdWfModeAutoText)
-                        && !cover.testAttribute(Qt::WA_KoboEpdWfModeAutoImage)
-                        && !cover.testAttribute(Qt::WA_KoboEpdWfModeGCK16)
-                        && cover.testAttribute(Qt::WA_KoboEpdFlagDarkMode) == dark,
-                "Qt6 cover replacement lost its text waveform or dark flag");
-#endif
-    }
     for (bool cover : { false, true }) {
         for (bool full : { false, true }) {
             for (bool info : { false, true }) {
@@ -541,6 +545,12 @@ int main(int argc, char **argv)
                     "both brands use the full-size native cover");
         requireSame(pewter::find("Image::getFileName")->arguments.value("type"),
                     QStringLiteral("N3_FULL"), "cover lookup requests the full-size image");
+        pewter::clearCalls();
+        requireSame(kobalt::nativeReaderCoverPath(&volume, kobalt::NativeCoverSize::Grid),
+                    QStringLiteral("/covers/book-N3_LIBRARY_GRID"),
+                    "both brands use the grid thumbnail for opening");
+        requireSame(pewter::find("Image::getFileName")->arguments.value("type"),
+                    QStringLiteral("N3_LIBRARY_GRID"), "opening never requests sleep artwork");
         volume.data->values.clear();
     }
     {

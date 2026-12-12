@@ -536,13 +536,6 @@ void applyTextPolicy(QWidget *widget)
                          platform::readerRoot(widget)->property("reader_dark").toBool());
 }
 
-void applyCoverPolicy(QWidget *widget)
-{
-    applyTextPolicy(widget);
-    widget->setAttribute(Qt::WA_KoboEpdUpdateModeHeuristic, false);
-    widget->setAttribute(Qt::WA_KoboEpdUpdateModePartial);
-}
-
 void applyPagePolicy(QWidget *widget, bool clean)
 {
     const bool dark = platform::readerRoot(widget)->property("reader_dark").toBool();
@@ -565,9 +558,6 @@ void requestRefresh(QWidget *widget, RefreshIntent intent)
     switch (intent) {
     case RefreshIntent::UiText:
         applyTextPolicy(widget);
-        break;
-    case RefreshIntent::Cover:
-        applyCoverPolicy(widget);
         break;
     case RefreshIntent::ReadingPage:
     case RefreshIntent::ReadingText:

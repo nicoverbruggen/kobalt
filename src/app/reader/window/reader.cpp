@@ -120,8 +120,7 @@ Reader::~Reader()
     lightPopup->changed = {};
     // Only reusable controls with no remaining book callbacks go back to
     // the host. The rest leave with this window.
-    if (prepareControlsUpfront() && services.preparedControls
-        && !services.preparedControls->toolbar.panel) {
+    if (services.preparedControls && !services.preparedControls->toolbar.panel) {
         auto &prepared = *services.preparedControls;
         navigation.reset();
         topControls->hide();
@@ -1355,11 +1354,8 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
         break;
     }
     if (type == QEvent::TouchBegin || type == QEvent::TouchUpdate
-        || type == QEvent::MouseButtonPress || type == QEvent::KeyPress) {
+        || type == QEvent::MouseButtonPress || type == QEvent::KeyPress)
         kobalt::diagnosticInput();
-        if (!prepareControlsUpfront())
-            inputQuiet.start();
-    }
     // Check the cheap event type before the diagnostics state; this filter
     // sees every event in the application.
     if ((type == QEvent::TouchBegin || type == QEvent::TouchEnd || type == QEvent::TouchCancel
@@ -1618,8 +1614,7 @@ void Reader::reportShown()
     auto fields = openingStages;
     fields["show_ms"] = showing.nsecsElapsed() / 1e6;
     // Count panels already attached when the first reading page paints.
-    fields["panel_preparation"] =
-            prepareControlsUpfront() ? QStringLiteral("upfront") : QStringLiteral("idle");
+    fields["panel_preparation"] = QStringLiteral("upfront");
     fields["panels_built"] = builtPieces();
     fields["widgets"] = findChildren<QWidget *>().size();
     if (openingStarted.isValid())
@@ -1713,14 +1708,12 @@ void Reader::showEvent(QShowEvent *event)
     // The first show ends the opening once the page has painted.
     if (!shownOnce) {
         shownOnce = true;
-        // Clear the opening cover with the first page flush.
+        // Clear the loading screen with the first page flush.
         requestFlash("book-open");
         if (!showing.isValid())
             showing.start();
         kobalt::ui::afterNextPaint(page, [this] {
             pagePainted = true;
-            if (!prepareControlsUpfront())
-                inputQuiet.start();
             reportShown();
             if (!recordedOpening)
                 recordOpening();

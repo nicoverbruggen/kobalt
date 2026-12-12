@@ -1663,9 +1663,12 @@ void Window::openBook(const QString &path, const QString &position)
     setPreviewControlsEnabled(false);
     deviceFrame->previous->setEnabled(false);
     deviceFrame->next->setEnabled(false);
-    start->showOpening(absolute, controller.preferences().value("show_opening_cover").toBool(true));
+    // A direct switch skips the return to the Library that refreshes its settings.
+    if (!controller.idle())
+        start->library()->setReaderPreferences(controller.preferences());
+    start->showOpening(absolute);
     stack->setCurrentWidget(start);
-    controller.open(absolute, pixels(), {}, restart, position);
+    controller.open(absolute, pixels(), {}, restart, position, start->openingThumbnail());
 }
 
 void Window::turnPage(int direction, bool hardware)

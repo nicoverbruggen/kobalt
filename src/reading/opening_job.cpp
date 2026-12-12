@@ -33,11 +33,14 @@ QByteArray readUserStyleSheet(const QString &path)
 
 void publishCover(const OpeningJob &job, OpeningState &state)
 {
-    if (state.coverPublished || !job.coverReady || job.cancelled())
+    if (!job.coverReady || !state.thumbnail.isNull() || job.cancelled())
         return;
-    auto image = job.engine->coverImage({ 2048, 2048 }, job.coverPath);
-    state.coverPublished = !image.isNull();
-    job.coverReady(std::move(image));
+    auto image = job.engine->coverImage({ 2048, 2048 });
+    if (image.isNull())
+        return;
+    job.coverReady(image);
+    // Keep the small copy for the last-book record without decoding twice.
+    state.thumbnail = image.scaled(120, 180, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 }
 
 void restartBook(const OpeningJob &job, OpeningState &state)
@@ -269,7 +272,9 @@ void openRetained(OpeningJob &job, OpeningState &state)
         state.frame = capture(*engine, job.positions, false, job.markup, job.markupGeneration,
                               job.printed);
         state.frame.author = engine->author();
-        state.frame.cover = engine->coverImage({ 120, 180 });
+        if (job.captureThumbnail)
+            state.frame.cover =
+                    state.thumbnail.isNull() ? engine->coverImage({ 120, 180 }) : state.thumbnail;
         job.report(OpeningStage::Ready, 100);
     }
     state.modelMs = state.timer.elapsed() - modelStart;
@@ -307,7 +312,9 @@ void openCold(OpeningJob &job, OpeningState &state)
             state.frame = capture(*engine, job.positions, false, job.markup, job.markupGeneration,
                                   job.printed);
             state.frame.author = engine->author();
-            state.frame.cover = engine->coverImage({ 120, 180 });
+            if (job.captureThumbnail)
+                state.frame.cover = state.thumbnail.isNull() ? engine->coverImage({ 120, 180 })
+                                                             : state.thumbnail;
             job.report(OpeningStage::Ready, 100);
         }
     }
@@ -336,8 +343,6 @@ OpeningOutput runOpening(OpeningJob &job)
 {
     OpeningState state;
     auto &outcome = state.outcome;
-    if (!job.coverPath.isEmpty())
-        publishCover(job, state);
     state.timer.start();
     diagnostic("open-start");
     inspectSource(job, state);

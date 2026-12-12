@@ -424,8 +424,6 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
         if (choices.shown())
             choices->refreshPageLabels();
     };
-    if (!prepareControlsUpfront())
-        this->session->settled = [this] { preparePanels(); };
     // Kobo's Qt 5 does not resize a full-screen window when the screen
     // turns. A reader inside another window follows that window's layout.
     connect(QGuiApplication::primaryScreen(), &QScreen::geometryChanged, this,
@@ -555,12 +553,10 @@ void Reader::buildOverlay(const std::function<void(const char *)> &built)
     updateKosyncToolbar();
     configureNavigation();
     // Bind the book while the loading screen still covers the reader.
-    if (prepareControlsUpfront()) {
-        preparePanelsNow();
-        ensureAppearance();
-        ensureSettings();
-        step("panels");
-    }
+    attachPanels();
+    ensureAppearance();
+    ensureSettings();
+    step("panels");
     menu->hide();
     topControls->hide();
     bottomControls->hide();
@@ -1298,17 +1294,6 @@ static void prepareBookmarkWords(PreparedControls &c, BookmarkList *marks)
     marks->addCoveringPanel(c.wordPage);
 }
 
-bool prepareControlsUpfront()
-{
-    // Keep the mode fixed while a host owns prepared widgets or a book is open.
-    static const bool upfront = qgetenv("KOBALT_READER_PANELS") != "idle"
-#ifdef KOBALT_CONFIG_DIR
-            && !QFile::exists(QStringLiteral(KOBALT_CONFIG_DIR "/idle-reader-panels"))
-#endif
-            ;
-    return upfront;
-}
-
 void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderHostServices &host,
                      bool automaticRotation, const QJsonObject *themePreferences)
 {
@@ -1359,15 +1344,11 @@ void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderHo
     if (!c.menu) {
         c.menu = new AppearanceSheet(parent);
         c.headerFooter = new HeaderFooterView(parent);
-        if (prepareControlsUpfront()) {
-            auto layout = c.menu->controls();
-            layout.headerFooter = c.headerFooter->body();
-            layout.headerFooterRows = c.headerFooter->rows();
-            c.appearance = makeAppearance(c.menu, layout, appearance);
-        }
+        auto layout = c.menu->controls();
+        layout.headerFooter = c.headerFooter->body();
+        layout.headerFooterRows = c.headerFooter->rows();
+        c.appearance = makeAppearance(c.menu, layout, appearance);
     }
-    if (!prepareControlsUpfront())
-        return;
     if (!c.dictionary)
         c.dictionary = new DictionaryPanel(parent, host.keyboard);
     if (!c.link)
@@ -1680,8 +1661,6 @@ QWidget *Reader::buildBookmarkList()
         marks->parentWidget()->removeEventFilter(marks);
     bookmarkList.adopt(takeControl(marks, this, services.keyboard));
     installEventFilter(bookmarkList.built());
-    if (!prepareControlsUpfront())
-        prepareBookmarkWords(*services.preparedControls, bookmarkList.built());
     bookmarkList->setCustomPins(session->customPins());
     bookmarkList->setCustomPinDirectory(book->paths().customPins());
     bookmarkList->pinRequested = [this](const QString &position, const QString &name,
@@ -2098,79 +2077,6 @@ kobalt::reader::FieldChooser *Reader::ensureFieldChooser()
     return fieldChooser;
 }
 
-void Reader::preparePanels()
-{
-    // Long enough that a reader who just turned a page is reading it.
-    static constexpr qint64 quietMilliseconds = 2000;
-    if (panelsPrepared || panelsWaiting || closing || exitPending || lifecycleHidden
-        || services.suspended())
-        return;
-    // The quiet time starts when the first page paints; see showEvent().
-    // Until then the reader waits.
-    const qint64 quiet = pagePainted && inputQuiet.isValid() ? inputQuiet.elapsed() : 0;
-    // One panel per turn of the event loop. A tap that arrives meanwhile
-    // waits for the build of that turn at most, and starts the quiet time
-    // again before the next build.
-    if (quiet < quietMilliseconds || session->busy() || builtPanelNow) {
-        // One timer at a time, and only while a book is being read: a hidden
-        // reader builds the panels when they first open.
-        panelsWaiting = true;
-        const qint64 wait = quiet < quietMilliseconds ? quietMilliseconds - quiet
-                : builtPanelNow && !session->busy()   ? 0
-                                                      : quietMilliseconds;
-        builtPanelNow = false;
-        qt::later(int(wait), this, [this] {
-            panelsWaiting = false;
-            preparePanels();
-        });
-        return;
-    }
-    {
-        DiagnosticOperation prepare("reader-panels-prepare");
-        panelsPrepared = !prepareNextPiece();
-    }
-    builtPanelNow = true;
-    preparePanels();
-}
-
-bool Reader::prepareNextPiece()
-{
-    // The panels a reader is likely to need first come first: a held word
-    // opens the dictionary or the selection menu, then the menu's Contents
-    // and Bookmarks, Text and Layout, Search, Stats, a link, an image and
-    // Settings. The small panels come before Text and Layout, which take
-    // longer to build.
-    if (!dictionaryPanel.built())
-        dictionaryPanel.get();
-    else if (!annotationPopover.built())
-        annotationPopover.get();
-    else if (!choices.built())
-        choices.get();
-    else if (!bookmarkList.built())
-        bookmarkList.get();
-    else if (!appearanceBuilt)
-        ensureAppearance();
-    else if (!searchPanel.built())
-        searchPanel.get();
-    else if (!chapterGraph.built())
-        chapterGraph.get();
-    else if (!linkPanel.built())
-        linkPanel.get();
-    else if (!imageViewer.built())
-        imageViewer.get();
-    else if (!general)
-        ensureSettings();
-    // Both layouts that Zen Mode switches between, so a switch only shows
-    // the other one.
-    else if (!general->pageIsBuilt(SettingsPage::Display))
-        general->ensurePage(SettingsPage::Display);
-    else if (!general->pageIsBuilt(SettingsPage::Zen))
-        general->ensurePage(SettingsPage::Zen);
-    else
-        return false;
-    return true;
-}
-
 int Reader::builtPieces() const
 {
     int built = 0;
@@ -2182,7 +2088,7 @@ int Reader::builtPieces() const
     return built;
 }
 
-void Reader::preparePanelsNow()
+void Reader::attachPanels()
 {
     dictionaryPanel.get();
     linkPanel.get();

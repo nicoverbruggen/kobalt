@@ -14,6 +14,7 @@
 #include "app/reader/panels/word_list.h"
 #include "app/reader/panels/word_page.h"
 #include "library/arrangement.h"
+#include "library/book_metadata.h"
 #include "publication/publication.h"
 #include "storage/annotation_database.h"
 #include "reading/features.h"
@@ -396,12 +397,17 @@ private:
         rowStep = height + gap + spare;
     }
 
+    static QString coverKey(const Book &book)
+    {
+        // Older catalogues reused cover file names when a book changed.
+        return book.cover + QLatin1Char(':') + QString::number(book.modified);
+    }
+
     const QImage *cover(const Book &book)
     {
         if (book.cover.isEmpty())
             return nullptr;
-        // Older catalogues reused cover file names when a book changed.
-        const auto key = book.cover + QLatin1Char(':') + QString::number(book.modified);
+        const auto key = coverKey(book);
         if (auto *image = covers.object(key))
             return image->isNull() ? nullptr : image;
         // Missing or damaged files are cached as null images, so they are
@@ -1129,6 +1135,23 @@ void LibraryView::setScanning(bool value, int count)
         rebuild(true);
     } else if (!throttle->isActive())
         throttle->start();
+}
+
+void LibraryView::cacheCover(const Book &book, const QImage &image)
+{
+    pages->covers.insert(BookPages::coverKey(book), new QImage(image));
+}
+
+QImage LibraryView::cachedCover(const QString &key, bool readFile) const
+{
+    const auto book = index.books.constFind(key);
+    if (book == index.books.constEnd() || book->cover.isEmpty())
+        return {};
+    const auto *image = readFile ? pages->cover(book.value())
+                                 : pages->covers.object(BookPages::coverKey(book.value()));
+    if (!image || image->width() > coverSize.width() || image->height() > coverSize.height())
+        return {};
+    return *image;
 }
 
 void LibraryView::setDark(bool value)

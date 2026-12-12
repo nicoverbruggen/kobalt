@@ -478,9 +478,12 @@ private:
 
     android::LibraryOpen libraryOpen;
 
-    void showOpening(const QString &key = {})
+    void showOpening(const QString &key)
     {
-        start->showOpening(key, controller.preferences().value("show_opening_cover").toBool(true));
+        // A direct switch skips the return to the Library that refreshes its settings.
+        if (!controller.idle())
+            start->library()->setReaderPreferences(controller.preferences());
+        start->showOpening(key);
         new android::CanvasRefresh(start->openingCanvas(), android::refreshAvailable,
                                    submitRefresh);
     }
@@ -514,7 +517,7 @@ private:
         android::setPageButtonsAvailable(false);
         openingHandoff.stop();
         libraryHandoff.stop();
-        // Keep the cached cover already shown while the Library copy was prepared.
+        // Reuse the loading screen shown while the Library prepared its copy.
         if (!openingPrepared)
             showOpening(openedKey);
         layout->setCurrentWidget(start);
@@ -524,7 +527,8 @@ private:
         layout->activate();
         auto open = [this, path, key = openedKey, restart, selection] {
             if (!closing && openedPath == path)
-                controller.open(path, pixels(), key, restart, selection.position);
+                controller.open(path, pixels(), key, restart, selection.position,
+                                start->openingThumbnail());
         };
         // Replace an active request before its completion can dismiss this loader.
         if (controller.idle())

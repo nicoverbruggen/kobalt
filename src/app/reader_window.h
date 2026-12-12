@@ -14,7 +14,6 @@ struct ReaderNotice;
 
 namespace reader {
 struct PreparedControls;
-bool prepareControlsUpfront();
 // Builds hidden reader widgets on the GUI thread. Unclaimed panels can serve
 // the next book. Hosts supply their theme. A window that needs to build its
 // own controls themes them on first show.
@@ -148,9 +147,6 @@ public:
     // For the scenario player: what the state report would hold now, built in
     // memory, so a check can read it without waiting for a file.
     virtual QJsonObject inspect() { return {}; }
-
-    // Attach the prepared reader panels and bind their book callbacks.
-    virtual void preparePanelsNow() { }
 
     // When the opening began and the host's stages before and around the
     // window's construction. The window adds its own build, theme and show

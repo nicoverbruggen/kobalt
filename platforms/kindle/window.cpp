@@ -248,8 +248,10 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             close();
     });
     connect(device.get(), &Device::initializedChanged, this, [this] {
-        if (!pendingOpen.isEmpty())
-            openBook(std::exchange(pendingOpen, {}), std::exchange(pendingPosition, {}));
+        if (device->initialized() && !pendingOpen.isEmpty()) {
+            const auto path = pendingOpen;
+            openBook(path, std::exchange(pendingPosition, {}));
+        }
         if (device->initialized()) {
             platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
             update();
@@ -415,18 +417,29 @@ void Window::openBook(const QString &path, const QString &position)
     if (!device->initialized()) {
         pendingOpen = path;
         pendingPosition = position;
-        start->showOpening();
+        start->showOpening(QFileInfo(path).absoluteFilePath());
         return;
     }
+    const bool resuming = std::exchange(pendingOpen, {}) == path;
     const auto absolute = QFileInfo(path).absoluteFilePath();
     if (!store.index().books.contains(absolute))
         store.addBook(absolute);
     failed = false;
-    start->showOpening(absolute, controller.preferences().value("show_opening_cover").toBool(true));
+    if (!resuming)
+        start->showOpening(absolute);
     stack->setCurrentWidget(start);
     // Use the allocated reading area before the hidden canvas is first shown.
     layout()->activate();
-    controller.open(absolute, readerPixels(), {}, false, position);
+    auto thumbnail = start->openingThumbnail();
+    if (resuming && thumbnail.isNull()) {
+        // Startup can finish indexing the book after the first paint.
+        const bool showCover =
+                start->library()->readerPreferences().value("show_opening_cover").toBool(true);
+        thumbnail = start->library()->cachedCover(absolute, showCover);
+        if (showCover && !thumbnail.isNull())
+            start->setCover(thumbnail);
+    }
+    controller.open(absolute, readerPixels(), {}, false, position, thumbnail);
 }
 
 void Window::closeBook()

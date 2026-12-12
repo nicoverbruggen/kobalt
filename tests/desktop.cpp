@@ -17319,7 +17319,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTest::newRow("logo-cold-open") << false;
     }
 
-    // Checks both cold-opening modes and saving a different choice for each reopening.
+    // Switch books directly, then open from the Library with the new cover setting.
     void settingsOpeningCover()
     {
         QFETCH(bool, initialCover);
@@ -17331,10 +17331,14 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
         }
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
-        // No cached cover on the first opening. Later ones can use the library cache.
+        const auto other = fixture.paths.directory + "/other.epub";
+        QVERIFY(QFile::copy(book, other));
+        // The host normally supplies this snapshot when constructing the Library.
+        auto *library = fixture.window.findChild<standalone::StartScreen *>()->library();
+        library->setReaderPreferences(storage::readJson(fixture.paths.preferences()));
         for (int pass = 0; pass < 3; ++pass) {
             const bool showCover = pass == 1 ? !initialCover : initialCover;
-            fixture.window.openBook(book);
+            fixture.window.openBook(pass == 1 ? other : book);
             auto *start = fixture.window.findChild<standalone::StartScreen *>();
             QPointer<QWidget> surface(start->openingCanvas());
             QVERIFY(surface);
@@ -17342,12 +17346,8 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                     start->openingCanvas()->content->findChild<QDialog *>("opening");
             QVERIFY(opening);
             auto *brand = opening->findChild<QLabel *>("openingBrand");
-            auto *cover = opening->findChild<QWidget *>("openingCover");
-            QImage sample(32, 32, QImage::Format_RGB32);
-            sample.fill(Qt::black);
-            start->setCover(sample);
+            QVERIFY(brand);
             QCOMPARE(brand->isHidden(), showCover);
-            QCOMPARE(cover->isHidden(), !showCover);
             QTRY_COMPARE_WITH_TIMEOUT(opened.count(), pass + 1, 30000);
             QTRY_VERIFY(!fixture.state().value("busy").toBool());
             QVERIFY(!start->openingCanvas() && !surface && !opening);
@@ -17363,8 +17363,12 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(fixture.press("settingsClose"));
             QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("show_opening_cover"),
                          QJsonValue(pass < 2 ? !showCover : showCover));
+            if (pass == 0)
+                continue;
             fixture.window.readerWindow()->close();
-            QTRY_VERIFY(!fixture.window.readerWindow());
+            // The Library receives the saved cover preference after the reader drains.
+            QTRY_VERIFY(!fixture.window.readerWindow() && start->isVisible()
+                        && start->libraryShown());
         }
     }
 
@@ -22371,7 +22375,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         };
         for (int preset : { 1, 3 }) {
             fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(preset);
-            start->showOpening({}, false);
+            start->showOpening();
             QTRY_VERIFY(matches());
             // A new preview size reaches the opening screen too.
             fixture.window.findChild<QSlider *>("desktopZoomSlider")->setValue(60);
@@ -24150,12 +24154,20 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                                       [] { return 1; });
         start.resize(640, 800);
         int opens = 0;
-        start.showOpening({});
+        const auto key = QFileInfo(book).absoluteFilePath();
+        QVERIFY(store.addBook(key));
+        start.showOpening(key);
+        QVERIFY(!start.openingThumbnail().isNull());
+        const auto entry = store.index().books.value(key);
+        start.library()->cacheCover(entry, QImage(1024, 1024, QImage::Format_RGB32));
+        start.showOpening(key);
+        QVERIFY(start.openingThumbnail().isNull());
         start.afterOpeningPaint([&] { ++opens; });
         QCoreApplication::processEvents();
         QCOMPARE(opens, 0);
         // Replacing a pending launch drops the callback with the old splash.
-        start.showOpening({});
+        start.showOpening(key + ".unknown");
+        QVERIFY(start.openingThumbnail().isNull());
         start.afterOpeningPaint([&] { ++opens; });
         start.show();
         QTRY_COMPARE(opens, 1);
@@ -24166,20 +24178,16 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
 
     void openingProgressStages_data()
     {
-        QTest::addColumn<bool>("showOpeningCover");
-        QTest::newRow("default-cover") << true;
-        QTest::newRow("cover-disabled") << false;
+        QTest::addColumn<bool>("cached");
+        QTest::newRow("engine") << false;
+        QTest::newRow("shelf") << true;
     }
 
     // The opening bar moves in three steps: text, layout and window.
     void openingProgressStages()
     {
-        QFETCH(bool, showOpeningCover);
         QTemporaryDir directory;
         storage::Paths paths{ directory.path() };
-        if (!showOpeningCover)
-            QVERIFY(storage::writePreferences(paths.preferences(),
-                                              { { "show_opening_cover", false } }));
         standalone::ReaderController controller(
                 paths, fixtureFonts(), fixturePlaceholder(),
                 [] {
@@ -24203,17 +24211,29 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
                     if (percent == openingBarWindow)
                         QTimer::singleShot(0, &controller, [&] { windowStepPassed = true; });
                 });
-        QSignalSpy covers(&controller, &standalone::ReaderController::openingCover);
         QSignalSpy opened(&controller, &standalone::ReaderController::opened);
         connect(&controller, &standalone::ReaderController::opened, &controller,
                 [&] { passedBeforeOpened = windowStepPassed; });
-        controller.open(book, QSize(600, 800));
+        QFETCH(bool, cached);
+        QSignalSpy covers(&controller, &standalone::ReaderController::openingCover);
+        QImage thumbnail;
+        if (cached) {
+            thumbnail = QImage(240, 160, QImage::Format_RGB32);
+            thumbnail.fill(Qt::red);
+        }
+        controller.open(book, QSize(600, 800), {}, false, {}, thumbnail);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
-        if (showOpeningCover) {
-            QVERIFY(!covers.isEmpty());
-            QVERIFY(!covers.last().first().value<QImage>().isNull());
-        } else {
-            QCOMPARE(covers.size(), 0);
+        QCOMPARE(covers.size(), cached ? 0 : 1);
+        if (!cached)
+            QVERIFY(!qvariant_cast<QImage>(covers.first().first()).isNull());
+        const auto png =
+                QByteArray::fromBase64(controller.lastBook().value("cover").toString().toLatin1());
+        const auto recent = QImage::fromData(png);
+        QVERIFY(!recent.isNull());
+        QVERIFY(recent.width() <= 120 && recent.height() <= 180);
+        if (cached) {
+            QCOMPARE(recent.size(), QSize(120, 80));
+            QCOMPARE(recent.pixelColor(10, 10), QColor(Qt::red));
         }
         QVERIFY(progress.contains(openingBarEngine) && progress.contains(openingBarWindow));
         QVERIFY(passedBeforeOpened);
@@ -27868,7 +27888,6 @@ private slots:
             QVERIFY(label->height() >= ui::interfaceLineHeight(label->font()));
         }
         QVERIFY(capture(fixture, name + "-loading-cover", view));
-        auto *coverSurface = view->findChild<QWidget *>("openingCover");
         auto *hint = view->findChild<QLabel *>("openingHint");
         opening->setReopening();
         QCOMPARE(hint->text(), QLocale().toUpper(strings::get("opening.reopening")));
@@ -27878,13 +27897,6 @@ private slots:
         if (phonePreset(preset))
             QVERIFY(hint->font().pixelSize() >= int(ui::px(22)));
         QVERIFY(capture(fixture, name + "-loading-cover-slow", view));
-        if (!captureDirectory.isEmpty()) {
-            const auto first = QImage(captureDirectory + '/' + name + "-loading-cover.png")
-                                       .copy(coverSurface->geometry());
-            const auto slow = QImage(captureDirectory + '/' + name + "-loading-cover-slow.png")
-                                      .copy(coverSurface->geometry());
-            QCOMPARE(slow, first);
-        }
         view->hide();
         auto handoff = createEmbeddedOpening(reader, desktop::readerHostServices().presentation);
         handoff->window()->setGeometry(reader->rect());
@@ -27909,10 +27921,8 @@ private slots:
         logo->window()->raise();
         QVERIFY(capture(fixture, name + "-loading-logo-splash", logo->window()));
         logo.reset();
-        auto splash =
-                createEmbeddedOpening(reader, desktop::readerHostServices().presentation, false);
+        auto splash = createEmbeddedOpening(reader, desktop::readerHostServices().presentation);
         splash->window()->setGeometry(reader->rect());
-        splash->setCover(metadata.cover);
         splash->setProgress(45);
         splash->window()->show();
         splash->window()->raise();

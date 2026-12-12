@@ -34,9 +34,10 @@ struct NativeBatteryStatus
     bool fullyCharged = false;
 };
 
-// Uses Nickel's full-screen cover path, excluding its generic cover IDs.
+// Nickel resolves both caches for the same volume, excluding its generic covers.
+enum class NativeCoverSize { Sleep, Grid };
 // The volume is borrowed only for this GUI-thread call.
-QString nativeReaderCoverPath(const void *volume);
+QString nativeReaderCoverPath(const void *volume, NativeCoverSize size = NativeCoverSize::Sleep);
 bool nativeReaderSleepScreenAvailable();
 // GUI thread only, after firmwareSupported() accepts Nickel.
 NativeBatteryStatus nativeReaderBattery();

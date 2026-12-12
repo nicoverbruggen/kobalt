@@ -20,8 +20,7 @@ QWidget *readerRefreshWindow()
 
 void requestRefresh(QWidget *, RefreshIntent intent)
 {
-    if ((intent == RefreshIntent::CleanPage || intent == RefreshIntent::Cover) && root
-        && root->windowHandle()) {
+    if (intent == RefreshIntent::CleanPage && root && root->windowHandle()) {
         root->windowHandle()->setProperty("kobalt.fullRefresh", true);
         root->update();
     }

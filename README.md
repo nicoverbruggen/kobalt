@@ -13,7 +13,7 @@ The reader UI is its own thing, and it comes with a library organization option 
 ### Which platforms are currently experimental?
 
 - **Android** (see also [building for Android](doc/building.md#android))
-- **PocketBook** (32-bit ARM)
+- **PocketBook** (universal ARM)
 - **Kindle** (jailbroken devices only)
 - **macOS and Linux** (for desktop development and testing)
 

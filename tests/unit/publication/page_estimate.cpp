@@ -45,6 +45,15 @@ struct ReaderLocationProbe
         return model.estimateKey(model.settingsState());
     }
 
+    static QString legacyEstimateLayout(const EngineDocument &model)
+    {
+        auto key = model.estimateKeyInput_;
+        key.remove("parser_format");
+        const auto json = QJsonDocument(key).toJson(QJsonDocument::Compact);
+        return QString::fromLatin1(
+                QCryptographicHash::hash(json, QCryptographicHash::Sha1).toHex().left(16));
+    }
+
     // Exercises the nested layout used during reflow and saved-position resolution.
     static bool layoutSliceWithCancelledCaller(EngineDocument &model, bool duringExtension)
     {
@@ -3240,6 +3249,30 @@ void reopenWholeBook()
             "The whole book must save the pages of every spine item");
     saved["koblaze_first_spine_item"] = 3;
     saved["koblaze_last_spine_item"] = 3;
+
+    {
+        // The old parser could count a blank page before a leading illustration.
+        // Its layout key did not include the parser format.
+        auto legacy = saved;
+        record.layout = Probe::legacyEstimateLayout(whole);
+        ++record.read[0];
+        ++record.shown;
+        legacy["page_estimate"] = record.toJson();
+        EngineDocument upgraded(test::readerFonts());
+        upgraded.setChapterSlices(6);
+        openResources(upgraded, files, legacy);
+        require(upgraded.state().value("position") == saved.value("position"),
+                "Discarding old page counts must keep the saved passage");
+        require(upgraded.roughPages().pagesEstimated,
+                "The old parser's page counts must not reopen as exact");
+        require(upgraded.prepareFullDocument({}) == Engine::FullDocument::Ready
+                        && upgraded.setChapterMode(false, appearance::Patch(QJsonObject{}), {}, {},
+                                                   {}),
+                "Hybrid must prepare and adopt the new layout");
+        require(upgraded.page() == whole.page() && upgraded.pages() == whole.pages()
+                        && upgraded.pageStart(upgraded.page()) == middle,
+                "Hybrid must recover the current page numbers at the saved passage");
+    }
 
     EngineDocument model(test::readerFonts());
     model.setChapterSlices(6);

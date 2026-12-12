@@ -19,7 +19,7 @@ Caches hold no reading data. Kobalt can always rebuild them, and rebuilding neve
 
 Two keys decide whether a cache is reused.
 
-The parser format is the `formatVersion` argument of `documentCacheChecksum` in `src/engine/blaze/adapter/document_cache.h`.
+The parsed book and [saved page counts](book-state.md#page-estimate) share the parser format `documentCacheFormat` in `src/engine/blaze/adapter/document_cache.h`.
 
 - The checksum also holds the beta 7 policy token from `cmake/cache-policy.cmake` and the requested DOM version.
 - Dependency revisions, build recipes and patch checksums do not change it.

@@ -1,4 +1,5 @@
 #include "column_view.h"
+#include "document_cache.h"
 #include "stop_point.h"
 #include "engine_document.h"
 #include "reader_locations.h"
@@ -376,6 +377,7 @@ QString EngineDocument::estimateKey(const QJsonObject &settings, int slicePages)
     if (slicePages > 0)
         key["slice_offsets"] = 1;
     key["registered_fonts"] = layoutFontDigest();
+    key["parser_format"] = documentCacheFormat;
     key["rendering_policy"] = QString::fromLatin1(KOBALT_RENDERING_POLICY);
     key["policy"] = QString::fromUtf8(documentCachePolicy());
     // Every turn asks for the key with the same settings. Hash them only

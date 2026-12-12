@@ -56,12 +56,12 @@ inline QString documentCacheName(const QByteArray &fingerprint)
     return QString::fromLatin1(fingerprint);
 }
 
+// Incompatible parser changes can alter both the cached book and its page counts.
+inline constexpr int documentCacheFormat = 25;
+
 inline lUInt32 documentCacheChecksum(const QByteArray &policy, int domVersion,
-                                     int formatVersion = 25)
+                                     int formatVersion = documentCacheFormat)
 {
-    // Bump when the cached book's contents change for a reason the policy
-    // does not cover.
-    // App releases do not change this identity. Incompatible parser changes do.
     const auto digest = QCryptographicHash::hash(policy + '|' + QByteArray::number(formatVersion)
                                                          + '|' + QByteArray::number(domVersion),
                                                  QCryptographicHash::Sha256);

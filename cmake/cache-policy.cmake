@@ -1,6 +1,6 @@
 # Parsed-book compatibility is explicit, not a fingerprint of build inputs.
 # Retain the beta 7 policy token so compatible updates can reuse its caches.
-# Bump documentCacheChecksum's format for incompatible parser/preprocessing changes.
+# Bump documentCacheFormat for incompatible parser/preprocessing changes.
 set(layout_policy "849b421de582bf6b89f84263eab8e27dabd97cc0a8cfc807504f170a6ac35b2a")
 
 # Increment for layout/metrics changes not covered by CREngine's formatting

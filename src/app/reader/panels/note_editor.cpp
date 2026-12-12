@@ -11,10 +11,12 @@
 #include "ui/style/theme.h"
 #include <QDynamicPropertyChangeEvent>
 #include <QFontMetrics>
+#include <QGuiApplication>
+#include <QInputMethod>
+#include <QKeyEvent>
 #include <QTextDocument>
 #include <QPushButton>
 #include <QTextEdit>
-#include <QTimer>
 #include <QVBoxLayout>
 
 namespace kobalt {
@@ -109,8 +111,12 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
     textLayout->setSpacing(ui::px(8));
     auto *noteText = new NoteText(textRow);
     editor = noteText;
+    editor->installEventFilter(this);
     editor->setObjectName("noteText");
     editor->setAcceptRichText(false);
+    // Ask Android for Done. A multiline keyboard inserts a newline directly
+    // instead of sending the editor a Return key press.
+    editor->setInputMethodHints(editor->inputMethodHints() & ~Qt::ImhMultiLine);
     editor->setTabChangesFocus(true);
     editor->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     editor->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -140,17 +146,7 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
     textLayout->addWidget(errorLabel);
     card->rows()->insertWidget(2, textRow);
 
-    connect(dialog->primaryButton(), &QPushButton::clicked, this, [this] {
-        if (!dialog || !dialog->isVisible() || saving_)
-            return;
-        if (saveRequested) {
-            saving_ = true;
-            editor->setReadOnly(true);
-            dialog->primaryButton()->setEnabled(false);
-            dialog->secondaryButton()->setEnabled(false);
-            saveRequested(text());
-        }
-    });
+    connect(dialog->primaryButton(), &QPushButton::clicked, this, &NoteEditor::save);
     connect(dialog->secondaryButton(), &QPushButton::clicked, this, [this] { close(); });
     dialog->dismissed = [this] { close(); };
     dialog->setFocusPolicy(Qt::StrongFocus);
@@ -160,16 +156,7 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
     if (makeKeyboard) {
         keyboard = makeKeyboard(dialog, editor);
         keyboard->setSubmitText(strings::get("keyboard.done"));
-        keyboard->submitted = [this] {
-            // Submission may be inside the keyboard controller's own callback.
-            QTimer::singleShot(0, this, [this] {
-                if (keyboard)
-                    keyboard->hide();
-                if (dialog)
-                    dialog->setFocus();
-                place();
-            });
-        };
+        keyboard->submitted = [this] { save(); };
         keyboard->show();
     } else {
         editor->setFocus();
@@ -193,6 +180,20 @@ NoteEditor::~NoteEditor()
 QString NoteEditor::text() const
 {
     return editor ? editor->toPlainText() : QString();
+}
+
+void NoteEditor::save()
+{
+    if (!dialog || !dialog->isVisible() || saving_ || !saveRequested)
+        return;
+    saving_ = true;
+    // The last word can still be visible only as input method preedit text.
+    // Making the editor read-only first can discard it.
+    QGuiApplication::inputMethod()->commit();
+    editor->setReadOnly(true);
+    dialog->primaryButton()->setEnabled(false);
+    dialog->secondaryButton()->setEnabled(false);
+    saveRequested(text());
 }
 
 void NoteEditor::saved()
@@ -277,6 +278,15 @@ void NoteEditor::place()
 
 bool NoteEditor::eventFilter(QObject *object, QEvent *event)
 {
+    if (object == editor && event->type() == QEvent::KeyPress) {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if ((key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)
+            && !(key->modifiers() & Qt::ShiftModifier)) {
+            if (!key->isAutoRepeat())
+                save();
+            return true;
+        }
+    }
     if (dialog && event->type() == QEvent::DynamicPropertyChange
         && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
                 == "reader_keyboard_bounds")

@@ -48,6 +48,7 @@ protected:
 
 private:
     bool saving_ = false;
+    void save();
     void place();
     void close();
     QPointer<ui::ChoiceModal> dialog;

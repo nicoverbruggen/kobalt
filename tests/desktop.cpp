@@ -12497,6 +12497,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(fixture.stored("highlights.json", "highlights").size(), 1);
         QVERIFY(keyboardShown());
         QVERIFY(editorText()->toPlainText().isEmpty());
+        QVERIFY(!editorText()->inputMethodHints().testFlag(Qt::ImhMultiLine));
         QVERIFY(!qobject_cast<QLabel *>(fixture.widget("noteQuote"))->text().isEmpty());
 
         // Cancel leaves the highlight without a note.
@@ -12528,7 +12529,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(!editorText()->isReadOnly());
         QVERIFY(storedNote().isEmpty());
         QVERIFY(changeSql("DROP TRIGGER refuse_note"));
-        QVERIFY(fixture.press("noteSave"));
+        QTest::keyClick(editorText(), Qt::Key_Return);
         QTRY_VERIFY(!fixture.visible("noteEditor"));
         QTRY_COMPARE(storedNote(), note);
 
@@ -12593,14 +12594,27 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(!fixture.visible("noteEditor"));
         QCOMPARE(storedNote(), note);
 
-        // Edit note opens the saved text. Saving an empty note removes it.
+        // Shift+Return adds a line. Done saves the whole note.
         QVERIFY(fixture.selectWord(page, word));
         QTRY_VERIFY(fixture.visible("annotationEditNote"));
         QVERIFY(fixture.press("annotationEditNote"));
         QTRY_VERIFY(fixture.visible("noteEditor") && editorText());
         QCOMPARE(editorText()->toPlainText(), note);
+        QTest::keyClick(editorText(), Qt::Key_Return, Qt::ShiftModifier);
+        QVERIFY(fixture.visible("noteEditor"));
+        editorText()->insertPlainText(QStringLiteral("Another line"));
+        auto *done = fixture.widget("noteEditor")->findChild<QPushButton *>("widgetKeyboardDone");
+        QVERIFY(done && fixture.click(done));
+        QTRY_VERIFY(!fixture.visible("noteEditor"));
+        QTRY_COMPARE(storedNote(), note + QStringLiteral("\nAnother line"));
+
+        // Keypad Enter saves an empty note to remove it.
+        QVERIFY(fixture.selectWord(page, word));
+        QTRY_VERIFY(fixture.visible("annotationEditNote"));
+        QVERIFY(fixture.press("annotationEditNote"));
+        QTRY_VERIFY(fixture.visible("noteEditor") && editorText());
         editorText()->clear();
-        QVERIFY(fixture.press("noteSave"));
+        QTest::keyClick(editorText(), Qt::Key_Enter, Qt::KeypadModifier);
         QTRY_VERIFY(!fixture.visible("noteEditor"));
         QTRY_VERIFY(storedNote().isEmpty());
         QCOMPARE(fixture.stored("highlights.json", "highlights").size(), 1);

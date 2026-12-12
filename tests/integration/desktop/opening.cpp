@@ -1,6 +1,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include <QTextStream>
 
 using namespace desktop_tests;
 
@@ -170,13 +171,16 @@ void DesktopTests::standaloneReopensParsedBook()
     QVERIFY(!counted);
 }
 
-// Reopen identical checkpoints in Hybrid and stop before or after counting the book.
+// Compare the host opening checkpoint, the first idle page and the completed Hybrid count.
 void DesktopTests::standaloneInterruptedProgress()
 {
+    const QByteArray marker("KOBALT_PROGRESS_CHECKPOINT ");
     const auto run = [&](const storage::Paths &paths, const QString &stage,
                          QJsonObject &reference) {
         const bool seed = stage == "seed";
         const bool restart = stage == "restart";
+        const bool onOpen = stage.startsWith("opened-");
+        const bool counted = stage.startsWith("counted-");
         renderingMode::setOverride(seed || restart ? 0 : 2);
         const auto restore = qScopeGuard([] { renderingMode::setOverride(-1); });
         standalone::ReaderController controller(
@@ -188,26 +192,61 @@ void DesktopTests::standaloneInterruptedProgress()
                     return services;
                 },
                 [](Qt::ScreenOrientation) {});
+        const auto saved = controller.savedState(book);
+        if (restart) {
+            QCOMPARE(saved.value("position"), reference.value("position"));
+            QCOMPARE(library::savedProgress(saved).percent, reference.value("percent").toInt());
+        }
+        const auto checkpoint = [&] {
+            if (QTest::currentTestFailed())
+                return;
+            auto *reader = controller.window();
+            auto *page = static_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
+            QVERIFY(page);
+            const auto state = reader->automation().inspect();
+            QVERIFY(state.contains("book_fraction"));
+            QCOMPARE(state.value("whole_book_ready"), QJsonValue(counted));
+            QCOMPARE(state.value("position"), saved.value("position"));
+            QCOMPARE(state.value("main_percent"), saved.value("percent"));
+            QCOMPARE(page->chrome.slotFields[2], headerfooter::Field::BookPercent);
+            QCOMPARE(page->slotContents[2].text,
+                     strings::percentage(saved.value("percent").toInt()));
+            reader->checkpoint();
+            QVERIFY(page->notice != strings::get("reader.could_not_save_reading_position"));
+
+            // A skipped child can also exit successfully. Report the observed counts
+            // to the parent before exiting without running normal shutdown.
+            QJsonObject observation{ { "stage", stage } };
+            for (const auto *key : { "rough_page", "rough_pages", "rough_pages_estimated",
+                                     "main_first_page", "main_last_page" })
+                observation[key] = state.value(key);
+            QTextStream(stdout) << '\n'
+                                << marker
+                                << QJsonDocument(observation).toJson(QJsonDocument::Compact)
+                                << Qt::endl;
+            if (stage.endsWith("interrupt"))
+                std::_Exit(0);
+        };
         const auto drain = qScopeGuard([&] {
             if (!controller.idle())
                 controller.close();
             if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
                 QTest::qFail("Progress reader did not drain", __FILE__, __LINE__);
         });
-        const auto saved = controller.savedState(book);
-        if (restart) {
-            QCOMPARE(saved.value("position"), reference.value("position"));
-            QCOMPARE(library::savedProgress(saved).percent, reference.value("percent").toInt());
-        }
-        connect(&controller, &standalone::ReaderController::opened, &controller,
-                [&] { controller.window()->show(); });
+        connect(&controller, &standalone::ReaderController::opened, &controller, [&] {
+            controller.window()->show();
+            // The desktop host checkpoints here, before waiting for a settled page.
+            if (onOpen)
+                checkpoint();
+        });
         controller.open(book, QSize(1072, 1448));
         QTRY_VERIFY_WITH_TIMEOUT(
                 controller.reading() && controller.window()->readyForPresentation(), 15000);
         auto *reader = controller.window();
         auto *page = static_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
         QVERIFY(page);
-        // Inspect without requesting a checkpoint. Only the chosen boundary should save.
+        if (QTest::currentTestFailed())
+            return;
         const auto inspect = [&] { return reader->automation().inspect(); };
         QTRY_VERIFY(!inspect().value("busy").toBool());
         if (seed) {
@@ -229,18 +268,14 @@ void DesktopTests::standaloneInterruptedProgress()
             for (const auto *key :
                  { "position", "page", "pages", "main_first_page", "main_last_page", "percent" })
                 QCOMPARE(state.value(key), reference.value(key));
-        } else if (!seed) {
-            QVERIFY(inspect().contains("book_fraction"));
-            if (stage.startsWith("counted")) {
+            QCOMPARE(page->slotContents[2].text,
+                     strings::percentage(reference.value("percent").toInt()));
+        } else if (!seed && !onOpen) {
+            if (counted) {
                 QTest::mouseClick(page, Qt::LeftButton, {}, page->rect().center());
                 QTRY_VERIFY_WITH_TIMEOUT(inspect().value("whole_book_ready").toBool(), 15000);
             }
-            const auto state = inspect();
-            QCOMPARE(state.value("position"), saved.value("position"));
-            QCOMPARE(state.value("main_percent"), saved.value("percent"));
-            reader->checkpoint();
-            if (stage.endsWith("interrupt"))
-                std::_Exit(0); // Keep the committed checkpoint, skip normal shutdown.
+            checkpoint();
         }
         reader->close();
         QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);
@@ -255,12 +290,17 @@ void DesktopTests::standaloneInterruptedProgress()
     QTemporaryDir seed;
     QVERIFY(seed.isValid());
     const storage::Paths original{ seed.path() };
+    auto layout = headerfooter::presetLayout(headerfooter::Preset::Default);
+    layout.slotFields[2] = headerfooter::Field::BookPercent;
+    QVERIFY(storage::writeJson(original.preferences(),
+                               { { headerfooter::presetKey, "custom" },
+                                 { headerfooter::customKey, headerfooter::toJson(layout) } }));
     run(original, "seed", reference);
     if (QTest::currentTestFailed())
         return;
     storage::closeProfile();
-    for (const auto *boundary :
-         { "opening-close", "opening-interrupt", "counted-close", "counted-interrupt" }) {
+    for (const auto *boundary : { "opened-close", "opened-interrupt", "idle-close",
+                                  "idle-interrupt", "counted-close", "counted-interrupt" }) {
         QTemporaryDir copy;
         QVERIFY(copy.isValid());
         const storage::Paths paths{ copy.path() };
@@ -283,6 +323,19 @@ void DesktopTests::standaloneInterruptedProgress()
         const auto output = QByteArray(boundary) + ": " + child.readAll();
         QVERIFY2(finished && child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0,
                  output.constData());
+        QJsonObject observed;
+        for (const auto &line : output.split('\n'))
+            if (line.startsWith(marker))
+                observed = QJsonDocument::fromJson(line.mid(marker.size())).object();
+        QVERIFY2(observed.value("stage").toString() == boundary, output.constData());
+        if (observed.value("stage").toString().startsWith("counted-")) {
+            QCOMPARE(observed.value("rough_pages_estimated"), QJsonValue(false));
+            // Hybrid reports one-based book pages while Accurate uses zero-based pages.
+            QCOMPARE(observed.value("rough_page").toInt(), reference.value("page").toInt() + 1);
+            QCOMPARE(observed.value("rough_pages"), reference.value("pages"));
+            for (const auto *key : { "main_first_page", "main_last_page" })
+                QCOMPARE(observed.value(key), reference.value(key));
+        }
         run(paths, "restart", reference);
         storage::closeProfile();
         if (QTest::currentTestFailed())

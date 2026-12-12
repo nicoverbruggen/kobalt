@@ -36,7 +36,6 @@ int spacingPage(const LVRendPageList &pages, int previous, int y)
 
 BlockSpacing::BlockSpacing(ldomNode *enode, bool vertical)
 {
-    // Page-spacing eligibility is independent of horizontal alignment.
     // Known decorations and captions may move as rigid groups. A
     // floated initial anchors the whole opening prefix instead.
     bool spacing_heading = false, spacing_figure = false, spacing_decoration = false;
@@ -72,6 +71,13 @@ BlockSpacing::BlockSpacing(ldomNode *enode, bool vertical)
     }
     bool justify_prose = enode->getAttributeValue("data-kobalt-prose") == U"1";
     bool justify_fixed = spacing_heading || spacing_figure || spacing_decoration || opening;
+    // Publishers often use a spacer and a centered paragraph for a chapter
+    // title. Keep both fixed without treating reader-centered prose as a title.
+    if (!justify_prose && !justify_fixed && enode->getNodeId() == el_p) {
+        css_style_ref_t style = enode->getStyle();
+        justify_fixed = (!style.isNull() && style->text_align == css_ta_center) ||
+            enode->getText().trim() == U"\u00a0";
+    }
     bool spacing_safe = !vertical && (justify_prose || justify_fixed);
     for (ldomNode *ancestor = enode; spacing_safe && ancestor; ancestor = ancestor->getParentNode()) {
         if (!ancestor->isElement()) continue;

@@ -464,6 +464,46 @@ int main(int argc, char **argv)
                 "Off did not restore the original page");
     }
 
+    // A spacer and a centered title written as paragraphs must leave the prose free to expand.
+    {
+        const auto opening = test::publisherPackage(
+                "en", "Chapter opening",
+                { { "c.xhtml",
+                    test::publisherHtml("<p style='margin:1em 0 4em'>&#160;</p>"
+                                        "<p style='text-align:center;font-size:2em;margin:0 0 2em'>"
+                                        "<a href='#start'>A new chapter</a></p>"
+                                        "<p id='start'>"
+                                        + text.repeated(50) + "</p>") } },
+                "<itemref idref='c.xhtml'/>");
+        require(test::writeBook(directory.path(), "opening.epub", opening),
+                "Write chapter opening fixture");
+        QFile book(directory.path() + "/opening.epub");
+        require(book.open(QIODevice::ReadOnly), "Read chapter opening fixture");
+        EngineDocument model(test::readerFonts());
+        auto settings = typography;
+        settings["columns"] = 2;
+        settings["line_spacing"] = 127;
+        settings["text_alignment"] = "center";
+        settings["widows_orphans"] = "allow";
+        const QSize viewport(1680, 1141);
+        require(model.open(book.readAll(), viewport, settings, &error), qPrintable(error));
+        const QRect left(0, 0, viewport.width() / 2, viewport.height());
+        const auto before = model.image(0).copy(left);
+        const auto hits = model.searchPage("reader", 0).hits;
+        require(!hits.isEmpty(), "Missing opening prose");
+        const auto first = model.rangeRects(hits.first().start, hits.first().end);
+        require(!first.isEmpty() && left.contains(first.first()), "Missing first line on the left");
+        require(model.applyAppearance(
+                        appearance::Patch({ { "vertical_justification", "expand" } })),
+                "Enable expansion on chapter opening");
+        const auto after = model.image(0).copy(left);
+        const QRect prefix(0, 0, left.width(), first.first().bottom() + 1);
+        require(before.copy(prefix) == after.copy(prefix),
+                "Expansion moved the title or first line");
+        require(inkBounds(after).bottom() > inkBounds(before).bottom(),
+                "Paragraph title or spacer prevented expansion of the left column");
+    }
+
     for (const auto *side : { "top", "right", "bottom", "left" }) {
         const auto framed = test::publisherPackage(
                 "en", "Framed prose",

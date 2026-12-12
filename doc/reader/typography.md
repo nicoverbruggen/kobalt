@@ -195,7 +195,7 @@ New books start with the text style of the last book read.
   - It is unavailable while page spacing is Normal. The latter applies only when paragraph protection moves text that would otherwise fit on the page. It has no effect when those rules are disabled or do not affect the page break.
   - Both choices apply to all books when Settings closes.
 - Each column adjusts independently. Expansion keeps chapter endings unchanged and limits added leading to 12.5%. Centering can adjust a nearly full ending page.
-- Recognized decorative images, headings and figure captions keep their internal spacing while surrounding prose can adjust. Expand adds leading only between consecutive prose lines, with at least six prose lines and the existing spare-height limits. Decorations and captions do not count toward that minimum.
+- Recognized decorative images, headings and figure captions keep their internal spacing while surrounding prose can adjust. The same applies to paragraphs the book centers and spacers that contain a single nonbreaking space. Expand adds leading only between consecutive prose lines, with at least six prose lines and the existing spare-height limits. Fixed content does not count toward that minimum.
 - A CSS opening initial keeps the preceding content and its paragraph fixed; Expand and Center can adjust the prose below that prefix. Center requires that prose to fill at least 90% of the remaining height.
 - Unknown media, tables, lists, preformatted or vertical text, unrelated floats, visible borders, backgrounds and footnotes keep their protection. Sparse pages stay unchanged. Text selection, links and highlights follow the displayed text.
 

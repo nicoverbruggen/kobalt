@@ -1389,7 +1389,9 @@ The 4-bit document index wraps after 15 documents, and a new document then share
 
 **Summary:** after page splitting, Blaze can spread the free space of a page over the gaps between its lines.
 
-Each block is classified before its lines are tagged. After page breaks are final, the page splitter records the lines that may move and their gaps. For each line, it checks the previous line’s page and the next page first. It uses binary search when a line goes back to an earlier page or skips ahead. Drawing and hit testing map between displayed and source coordinates. Cached pages store these fields.
+Each block is classified before its lines are tagged. A publisher-centered paragraph or a paragraph containing a single nonbreaking space keeps its internal spacing. This lets the prose below a chapter title expand even when the book uses paragraphs for the title and spacer.
+
+After page breaks are final, the page splitter records the lines that may move and their gaps. For each line, it checks the previous line’s page and the next page first. It uses binary search when a line goes back to an earlier page or skips ahead. Drawing and hit testing map between displayed and source coordinates. Cached pages store these fields.
 
 **Code:** [page_spacing.cpp](extensions/page_spacing.cpp) and the `Blaze:` comments in [lvrend.cpp](crengine/src/lvrend.cpp) and [lvpagesplitter.cpp](crengine/src/lvpagesplitter.cpp).
 

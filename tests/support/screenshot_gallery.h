@@ -215,6 +215,7 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "dictionary-downloading", "Dictionary download in progress" },
         { "dictionary-extracting", "Extracting a dictionary" },
         { "dictionary-indexing", "Indexing a dictionary" },
+        { "dictionary-downloaded-definition", "Downloaded dictionary definition" },
         { "dictionaries", "Manage dictionaries" },
         { "dictionary-choices", "Choose a dictionary" },
         { "dictionary-card", "Dictionary lookup" },

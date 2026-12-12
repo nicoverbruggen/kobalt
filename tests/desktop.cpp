@@ -28324,6 +28324,12 @@ private slots:
         QTRY_VERIFY(fixture.visible("dictionaryChoices"));
         QVERIFY(capture(fixture, name + "-choices"));
         // Reopening through the panel's public API resets transient choice state.
+        result.dictionaryId = "downloaded:en-en";
+        result.html = "<div><i>n.</i> <span style=\"color:#666666\">1.</span> A printed character."
+                      "<br/><i style=\"color:#666666\">The printer set the type by hand.</i></div>";
+        panel->open("type", result, { 100, 100, 50, 40 });
+        QVERIFY(capture(fixture, name + "-downloaded-definition"));
+        result.dictionaryId = "fixture";
         result.html =
                 QString("<p>A long definition uses the production dictionary pager and typography.</p>")
                         .repeated(100);

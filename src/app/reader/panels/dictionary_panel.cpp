@@ -388,6 +388,11 @@ void DictionaryPanel::open(const QString &word, const DictionaryResult &result,
                           .toHtmlEscaped()
                 + "</p>";
     const bool downloaded = dictionaryIds::has(result.dictionaryId, dictionaryIds::downloaded);
+    // The catalog uses a fixed gray for sense numbers, usage notes and examples.
+    if (downloaded)
+        html.replace(QStringLiteral("style=\"color:#666666\""),
+                     ui::darkTheme(this) ? QStringLiteral("style=\"color:#bbbbbb\"")
+                                         : QStringLiteral("style=\"color:#444444\""));
     sourceText = downloaded && !result.source.isEmpty()
             ? QTextDocumentFragment::fromHtml(result.source).toPlainText()
             : QString();

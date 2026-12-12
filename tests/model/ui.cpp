@@ -5309,6 +5309,7 @@ int main(int argc, char **argv)
     for (const bool dark : { false, true }) {
         QWidget host;
         host.resize(600, 800);
+        host.setProperty("reader_dark", dark);
         host.setPalette(kobalt::ui::readerPalette(host.palette(), dark));
         host.show();
         kobalt::DictionaryPanel panel(&host);
@@ -5342,6 +5343,18 @@ int main(int argc, char **argv)
             for (int x = backdrop.left(); x <= backdrop.right(); ++x)
                 ink += image.pixelColor(x, y) == foreground;
         require(ink > 100, "Dictionary definition text is invisible against its background");
+        contrast.dictionaryId = "downloaded:en-en";
+        contrast.html = "<div><span style=\"color:#666666\">1.</span> Main text"
+                        "<br/><i style=\"color:#666666\">Example sentence</i></div>";
+        panel.open("word", contrast, QRect(10, 10, 40, 40));
+        app.processEvents();
+        const auto downloaded = definition->grab().toImage();
+        const QColor secondary(dark ? "#bbbbbb" : "#444444");
+        int secondaryPixels = 0;
+        for (int y = 0; y < downloaded.height(); ++y)
+            for (int x = 0; x < downloaded.width(); ++x)
+                secondaryPixels += downloaded.pixelColor(x, y) == secondary;
+        require(secondaryPixels > 20, "Downloaded examples must contrast with the paper");
     }
     {
         const QRect keyboard(0, 900, 1072, 548), key(927, 1235, 95, 95), query(0, 0, 595, 112);

@@ -9221,6 +9221,36 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QVERIFY(!sheet->isVisible());
     }
 
+    void settingsKeepIndependentMargins()
+    {
+        Fixture fixture(false);
+        QVERIFY(fixture.prepared);
+        const auto path = fixture.paths.preferences();
+        QVERIFY(storage::writeJson(path, { { "schema", 1 } }));
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        QVERIFY(page);
+        QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
+        QTRY_COMPARE(fixture.state().value("bookmark_count").toInt(), 1);
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("readingMenuBookmarks"));
+        QVERIFY(fixture.press("readingMenuBookmarks"));
+        QVERIFY(fixture.press("marksSort"));
+
+        // The reader opened without saved margins. Another writer sets one first.
+        const QJsonObject independent{ { "margin_pixels", 73 }, { "extra", 7 } };
+        const QJsonObject edit{ { appearance::pageMarginsKey, independent } };
+        QVERIFY(storage::updatePreferences(path, {}, edit));
+        QVERIFY(fixture.press("marksSort_newest"));
+        QTRY_COMPARE(storage::readJson(path).value("marks_sort").toString(), QString("newest"));
+        const auto margins = storage::readJson(path).value(appearance::pageMarginsKey).toObject();
+        QCOMPARE(margins.value("margin_pixels").toInt(), 73);
+        QCOMPARE(margins.value("extra").toInt(), 7);
+    }
+
     void settingsKeepPendingLibrarySort()
     {
         Fixture fixture(false, false, true);

@@ -13222,6 +13222,13 @@ private slots:
         QTRY_VERIFY(!host.book()->savesPending());
         QCOMPARE(storage::readPreferences(preferences).object, original);
 
+        // A different writer changed only the side margin during the cooldown.
+        const auto currentSide = host.session()->state().value("margin_pixels").toInt();
+        const int side = currentSide == readingPixels(73) ? 61 : 73;
+        const QJsonObject edit{ { appearance::pageMarginsKey,
+                                  QJsonObject{ { "margin_pixels", side } } } };
+        QVERIFY(storage::updatePreferences(preferences, {}, edit));
+
         // An explicit commit can save during cooldown and clears its failure.
         host.window()->checkpoint();
         QCOMPARE(storage::readPreferences(preferences)
@@ -13238,6 +13245,15 @@ private slots:
                          .toObject()
                          .value("top_margin_pixels"),
                  host.book()->checkpointState().value("top_margin_pixels"));
+
+        QSignalSpy closed(&host, &ReaderFixture::closed);
+        host.window()->close();
+        QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 10000);
+        QVERIFY(host.idle());
+        host.open(fixture(), nativeSize);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
+        QCOMPARE(host.session()->state().value("margin_pixels").toInt(), readingPixels(side));
+        QCOMPARE(host.session()->state().value("top_margin_pixels").toInt(), readingPixels(56));
     }
 
     // Checks that settings that become unusable while a book is open do not fail the close and stay unchanged.

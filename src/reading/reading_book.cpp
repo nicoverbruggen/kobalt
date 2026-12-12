@@ -56,6 +56,14 @@ bool skipsLayoutMemory(storage::ReadStatus status)
     return true;
 }
 
+QJsonObject layoutMemory(const QJsonObject &state)
+{
+    QJsonObject layout;
+    appearance::rememberTextLayout(layout, state);
+    appearance::rememberPageMargins(layout, state);
+    return layout;
+}
+
 // The book record without the layout and margins, which live in the reader
 // preferences instead.
 QJsonObject withoutAppearance(QJsonObject record)
@@ -134,6 +142,10 @@ ReadingBook::ReadingBook(std::unique_ptr<ReaderSession> session, QString statePa
         if (choice != "last" && choice != "book")
             textPreset_ = choice;
     }
+    layoutWriter = std::make_shared<LayoutWriter>();
+    QJsonObject initial;
+    appearance::rememberPageMargins(initial, session_->state());
+    layoutWriter->margins = initial.value(appearance::pageMarginsKey).toObject();
     // Qt 5.2 leaves a default-constructed QElapsedTimer uninitialized, so
     // isValid() is not reliable until the timer is invalidated or started.
     progressPoll.invalidate();
@@ -585,14 +597,37 @@ void ReadingBook::resumeDeferredCheckpoints()
             Qt::QueuedConnection);
 }
 
+bool ReadingBook::LayoutWriter::save(const QString &path, const QJsonObject &layout, Save kind)
+{
+    const auto saved = storage::readPreferences(path);
+    if (saved.status != storage::ReadStatus::Ok && saved.status != storage::ReadStatus::Missing)
+        return kind == Save::Checkpoint && skipsLayoutMemory(saved.status);
+
+    auto next = saved.object;
+    if (layout.contains(appearance::lastTextLayoutKey))
+        next[appearance::lastTextLayoutKey] = layout.value(appearance::lastTextLayoutKey);
+    const auto applied = layout.value(appearance::pageMarginsKey).toObject();
+    if (!applied.isEmpty()) {
+        auto current = next.value(appearance::pageMarginsKey).toObject();
+        for (auto it = applied.begin(); it != applied.end(); ++it) {
+            if (it.value() != margins.value(it.key()) || !current.value(it.key()).isDouble())
+                current[it.key()] = it.value();
+        }
+        next[appearance::pageMarginsKey] = current;
+    }
+    if (next != saved.object && !storage::writePreferences(path, next))
+        return false;
+    // Keep this book's last successful values, including on a retry. The file
+    // can also contain changes made by another writer.
+    margins = applied;
+    return true;
+}
+
 void ReadingBook::rememberAppearance()
 {
     if (session_->temporaryTypography())
         return;
-    const auto state = checkpointState();
-    QJsonObject appearance;
-    appearance::rememberTextLayout(appearance, state);
-    appearance::rememberPageMargins(appearance, state);
+    const auto appearance = layoutMemory(checkpointState());
     if (appearance == rememberedAppearance && !appearanceDirty)
         return;
     rememberedAppearance = appearance;
@@ -618,15 +653,8 @@ void ReadingBook::writeAppearance(int attempt)
         appearanceWriter = std::make_unique<storage::RecordWriter>();
     const std::weak_ptr<ReadingBook *> guard = alive;
     appearanceWriter->post(
-            [path = paths_.preferences(), appearance] {
-                const auto previous = storage::readPreferences(path);
-                if (previous.status != storage::ReadStatus::Ok
-                    && previous.status != storage::ReadStatus::Missing)
-                    return false;
-                auto next = previous.object;
-                for (auto it = appearance.begin(); it != appearance.end(); ++it)
-                    next[it.key()] = it.value();
-                return next == previous.object || storage::writePreferences(path, next);
+            [path = paths_.preferences(), writer = layoutWriter, appearance] {
+                return writer->save(path, appearance, LayoutWriter::Save::Background);
             },
             [guard, appearance, generation, attempt](bool ok) {
                 qt::invoke(
@@ -671,9 +699,7 @@ void ReadingBook::appearanceCheckpointSaved(const QJsonObject &state)
 {
     if (session_->temporaryTypography())
         return;
-    rememberedAppearance = {};
-    appearance::rememberTextLayout(rememberedAppearance, state);
-    appearance::rememberPageMargins(rememberedAppearance, state);
+    rememberedAppearance = layoutMemory(state);
     appearanceDirty = false;
     appearanceFailed.invalidate();
 }
@@ -1190,7 +1216,8 @@ bool ReadingBook::checkpoint(QJsonObject *snapshot, bool background, quint64 epo
     const auto speedState = speed && speed->dirty() ? speed->state() : QJsonObject();
     const bool saved =
             writer->writeNow([paths = paths_, identity = identity_, persisted, path = statePath,
-                              state, rememberAppearance = !session_->temporaryTypography(),
+                              layout = layoutMemory(state), memory = layoutWriter,
+                              rememberAppearance = !session_->temporaryTypography(),
                               historySnapshot, speedState, &layoutSaved] {
                 const bool ok = storage::writeReadingActivity(
                         paths, identity, persisted, speedState, historySnapshot.write, path);
@@ -1200,17 +1227,8 @@ bool ReadingBook::checkpoint(QJsonObject *snapshot, bool background, quint64 epo
                     return false;
                 if (!rememberAppearance)
                     return true;
-                const auto settings = storage::readPreferences(paths.preferences());
-                if (settings.status != storage::ReadStatus::Ok
-                    && settings.status != storage::ReadStatus::Missing) {
-                    layoutSaved = skipsLayoutMemory(settings.status);
-                    return true;
-                }
-                auto next = settings.object;
-                appearance::rememberTextLayout(next, state);
-                appearance::rememberPageMargins(next, state);
-                layoutSaved = next == settings.object
-                        || storage::writePreferences(paths.preferences(), next);
+                layoutSaved =
+                        memory->save(paths.preferences(), layout, LayoutWriter::Save::Checkpoint);
                 return true;
             });
     if (!saved) {
@@ -1273,25 +1291,16 @@ void ReadingBook::checkpointForClose(std::function<void(bool)> done, quint64 epo
         writer = std::make_unique<storage::RecordWriter>();
     const std::weak_ptr<ReadingBook *> guard = alive;
     writer->post(
-            [paths = paths_, identity = identity_, persisted, path = statePath, state,
-             rememberAppearance, historySnapshot, speedState] {
+            [paths = paths_, identity = identity_, persisted, path = statePath,
+             layout = layoutMemory(state), memory = layoutWriter, rememberAppearance,
+             historySnapshot, speedState] {
                 bool ok = storage::writeReadingActivity(paths, identity, persisted, speedState,
                                                         historySnapshot.write, path);
                 if (historySnapshot.complete)
                     historySnapshot.complete(ok);
-                if (rememberAppearance) {
-                    const auto settings = storage::readPreferences(paths.preferences());
-                    if (settings.status == storage::ReadStatus::Ok
-                        || settings.status == storage::ReadStatus::Missing) {
-                        auto next = settings.object;
-                        appearance::rememberTextLayout(next, state);
-                        appearance::rememberPageMargins(next, state);
-                        if (next != settings.object)
-                            ok = storage::writePreferences(paths.preferences(), next) && ok;
-                    } else if (!skipsLayoutMemory(settings.status)) {
-                        ok = false;
-                    }
-                }
+                if (rememberAppearance)
+                    ok = memory->save(paths.preferences(), layout, LayoutWriter::Save::Checkpoint)
+                            && ok;
                 // An unchanged book record can leave an earlier routine save in
                 // WAL. Complete its sync before declaring the close saved.
                 if (storage::profileHasUnsyncedWrites())

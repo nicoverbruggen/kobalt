@@ -229,6 +229,17 @@ private:
     QVector<std::function<void(bool)>> deferredCloses;
     quint64 activityGeneration = 0;
     std::unique_ptr<storage::RecordWriter> activityWriter, appearanceWriter;
+
+    // After construction only the profile writer updates this baseline. Its next
+    // job can start before the GUI receives the previous save's completion.
+    struct LayoutWriter
+    {
+        enum class Save { Background, Checkpoint };
+        QJsonObject margins;
+        bool save(const QString &path, const QJsonObject &layout, Save kind);
+    };
+
+    std::shared_ptr<LayoutWriter> layoutWriter;
     QJsonObject rememberedAppearance;
     bool appearanceDirty = false, appearancePending = false;
     QElapsedTimer appearanceFailed;

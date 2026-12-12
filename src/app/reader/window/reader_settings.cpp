@@ -1057,8 +1057,8 @@ storage::RecordWriter::Write Reader::preferenceWrite(const QJsonObject &next) co
 {
     const auto before = appearance::globalPreferences(preferences);
     auto global = appearance::globalPreferences(next);
+    // ReadingBook saves margin edits. Other settings can still have the opening values.
     appearance::rememberTextLayout(global, session->state());
-    appearance::rememberPageMargins(global, session->state());
     if (global == before)
         return {};
     return [path = book->paths().preferences(), before, global] {

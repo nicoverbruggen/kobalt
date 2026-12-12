@@ -1802,6 +1802,26 @@ int main(int argc, char **argv)
         tick(); // Deliver the failure, then repair storage before the next attempt.
         require(QDir().rmdir(preferences) && QFile::rename(backup, preferences),
                 "Restore appearance file");
+        // A second writer changes the side margin while this book retries a vertical edit.
+        const int side = book.session()->state().value("margin_pixels").toInt() == readingPixels(73)
+                ? 61
+                : 73;
+        const auto independent = qt::object({ { "margin_pixels", side }, { "extra", 7 } });
+        const auto edit = qt::object(
+                { { "separate_setting", true }, { appearance::pageMarginsKey, independent } });
+        require(storage::updatePreferences(preferences, {}, edit),
+                "Edit preferences during the appearance retry");
+        const auto checkMargins = [&] {
+            const auto saved = storage::readPreferences(preferences).object;
+            const auto margins = saved.value(appearance::pageMarginsKey).toObject();
+            require(saved.value("separate_setting").toBool() && margins.value("extra").toInt() == 7,
+                    "Appearance save lost independent preference fields");
+            require(margins.value("margin_pixels").toInt() == side,
+                    "Vertical edit overwrote another writer's side margin");
+            require(appearance::bookDefaults(saved).value("margin_pixels").toInt()
+                            == readingPixels(side),
+                    "The next book lost the independent side margin");
+        };
         require(book.session()->setVerticalMargins(readingPixels(48)),
                 "Change model after failed appearance snapshot");
         waitUntil([&] { return !book.session()->busy(); });
@@ -1813,6 +1833,7 @@ int main(int argc, char **argv)
                                 .toInt()
                         == 40,
                 "Appearance retry rebuilt or lost the failed snapshot");
+        checkMargins();
         book.rememberAppearance();
         waitUntil([&] { return !book.savesPending(); });
         require(storage::readJson(preferences)
@@ -1822,6 +1843,7 @@ int main(int argc, char **argv)
                                 .toInt()
                         == 48,
                 "New appearance did not replace the retried snapshot");
+        checkMargins();
 
         require(QFile::rename(preferences, backup) && QDir().mkpath(preferences),
                 "Obstruct appearance before checkpoint");
@@ -1846,6 +1868,7 @@ int main(int argc, char **argv)
                                 .toInt()
                         == 64,
                 "Cancelled appearance retry overwrote checkpoint");
+        checkMargins();
 
         require(QFile::rename(preferences, backup) && QDir().mkpath(preferences),
                 "Obstruct appearance before close");

@@ -24,6 +24,32 @@ QByteArray readFile(const QString &path)
     return file.readAll();
 }
 
+// InkView reads 127 bytes at a time and splits at the first four colons.
+// The icon can spill into another read. Moving a chunk with four more
+// colons could change which other file types the firmware recognizes.
+bool editableEntry(QByteArrayView line)
+{
+    constexpr int chunk = 127;
+    return line.left(chunk).count(':') >= 4
+            && (line.size() <= chunk || line.sliced(chunk).count(':') < 4) && !line.contains('\0');
+}
+
+// InkView returns the program field verbatim. Finish must still rewrite
+// a padded name or a leading comma before reporting Kobalt as the default.
+bool kobaltFirst(const QByteArray &field)
+{
+    return field == "kobalt.app" || field.startsWith("kobalt.app,");
+}
+
+QList<QByteArray> programs(const QByteArray &field)
+{
+    auto readers = field.split(',');
+    for (auto &reader : readers)
+        reader = reader.trimmed();
+    readers.removeAll(QByteArray());
+    return readers;
+}
+
 struct Handlers
 {
     QList<QByteArray> lines;
@@ -41,11 +67,14 @@ struct Handlers
             return false;
         for (int i = 0; i < lines.size(); ++i) {
             const auto &line = lines[i];
-            if (!line.startsWith("epub:") && !line.startsWith("epub3:"))
+            const auto extension = line.left(line.indexOf(':')).toLower();
+            if (extension != "epub" && extension != "epub3")
                 continue;
+            int &index = extension == "epub" ? epub : epub3;
+            if (index >= 0 || !editableEntry(line))
+                return false;
             const auto fields = line.split(':');
-            int &index = line.startsWith("epub:") ? epub : epub3;
-            if (index >= 0 || fields.size() != 5 || fields[2] != "1" || fields[3].isEmpty())
+            if (fields[2].toInt() != 1 || programs(fields[3]).isEmpty())
                 return false;
             index = i;
         }
@@ -70,11 +99,11 @@ bool defaultForEpub(const QString &extensionsPath, const QString &firmwarePath)
     Handlers handlers;
     if (!handlers.load(extensionsPath) || handlers.epub < 0)
         return false;
-    if (handlers.lines[handlers.epub].split(':')[3].split(',').first() != "kobalt.app")
+    if (!kobaltFirst(handlers.lines[handlers.epub].split(':')[3]))
         return false;
     if (handlers.epub3 < 0 && (!handlers.load(firmwarePath) || handlers.epub3 < 0))
         return true;
-    return handlers.lines[handlers.epub3].split(':')[3].split(',').first() == "kobalt.app";
+    return kobaltFirst(handlers.lines[handlers.epub3].split(':')[3]);
 }
 
 bool setDefaultForEpub(const QString &extensionsPath, const QString &recordPath, bool enabled,
@@ -114,12 +143,10 @@ bool setDefaultForEpub(const QString &extensionsPath, const QString &recordPath,
         if (i < 0)
             continue;
         auto fields = handlers.lines[i].split(':');
-        auto readers = fields[3].split(',');
-        const auto ext = QString::fromLatin1(fields[0]);
-        auto saved = previous.value(ext).toString().toUtf8();
-        if (readers.contains(QByteArray()))
-            return false;
-        const bool current = readers.first() == "kobalt.app";
+        auto readers = programs(fields[3]);
+        const auto ext = QString::fromLatin1(fields[0].toLower());
+        auto saved = previous.value(ext).toString().toUtf8().trimmed();
+        const bool current = kobaltFirst(fields[3]);
         readers.removeAll("kobalt.app");
         if (readers.isEmpty()) {
             // A manually copied override may list only Kobalt.
@@ -128,20 +155,20 @@ bool setDefaultForEpub(const QString &extensionsPath, const QString &recordPath,
             const int index = ext == "epub" ? firmware.epub : firmware.epub3;
             if (index < 0)
                 return false;
-            readers = firmware.lines[index].split(':')[3].split(',');
+            readers = programs(firmware.lines[index].split(':')[3]);
             readers.removeAll("kobalt.app");
-            if (readers.isEmpty() || readers.contains(QByteArray()))
+            if (readers.isEmpty())
                 return false;
         }
-        if (!registered || (enabled && !current && !previous.contains(ext))) {
+        if (previous.contains(ext) && saved.isEmpty())
+            return false;
+        if (!previous.contains(ext) || (enabled && !current)) {
             saved = readers.first();
             previous.insert(ext, QString::fromUtf8(saved));
         }
-        if (saved.isEmpty() || saved == "kobalt.app")
+        if (saved == "kobalt.app")
             return false;
         if (enabled) {
-            if (!current)
-                previous.insert(ext, QString::fromUtf8(readers.first()));
             readers.prepend("kobalt.app");
         } else {
             if (current) {
@@ -152,8 +179,12 @@ bool setDefaultForEpub(const QString &extensionsPath, const QString &recordPath,
             }
             readers.append("kobalt.app");
         }
+        // Leave the entire icon suffix intact. Adding a newline here can
+        // activate a previously ignored reader for a different file type.
         fields[3] = readers.join(',');
         handlers.lines[i] = fields.join(':');
+        if (!editableEntry(handlers.lines[i]))
+            return false;
     }
     if (previous != original.value("previous").toObject()) {
         auto updated = original;

@@ -24,6 +24,8 @@ An extra Applications tile named `@._kobalt` can appear after copying the launch
 
 ## Virtual firmware checks
 
+On emulated InkPad Color 3 firmware 6.10.2854, InkView’s `FileType` used the first matching extension regardless of case. The fourth colon in an `extensions.cfg` entry ends the program list. At byte 127 it worked. At byte 128 InkView used the firmware default. When an EPUB3 entry and a PDF entry shared one line, InkView still read the EPUB3 programs and used the firmware default for PDF. Inserting a newline changed the PDF default. Check each configuration in a fresh process so InkView reloads the file.
+
 On emulated InkPad Color 3 firmware 6.10.2854, Standalone Mode indexed and opened an EPUB in a subfolder of a test filesystem mounted at `/mnt/ext2`. After unmounting it, Rescan books kept the catalog entry. After remounting with an additional EPUB at the root, the Library showed both books. This check covers the mount and scan behavior. Use a Verse with a physical card to check card detection.
 
 The display adapter reads the InkView task framebuffer format and row stride. It supports 8-bit grayscale and packed 24-bit RGB. On color models, check typing and plain text turns with animations off. These use ordinary partial refreshes. Open a color illustration, return to text, then turn again. Drawing and clearing the illustration use HQ refreshes. The next grayscale turn uses an ordinary refresh. A turn that needs HQ updates in one pass even when animations are enabled. Physical color rendering and refresh latency still need hardware tests.

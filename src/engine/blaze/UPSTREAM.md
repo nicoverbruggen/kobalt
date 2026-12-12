@@ -566,6 +566,18 @@ Reproduced in stock KOReader: a minimal EPUB showed plain letters and logged a f
 
 **Upstream:** present upstream.
 
+### EPUB head stylesheets can hide text on screen
+
+**Summary:** Blaze applies each linked or embedded stylesheet in source order when its media conditions match.
+
+Upstream puts linked stylesheets before embedded stylesheets and joins the contents of all `style` elements. This changes which rule wins at equal specificity. A rule in one element also makes a leading `@import` in the next element appear too late. The importer drops the `media` attribute of `style`, so a rule for print can hide a paragraph on screen.
+
+Blaze keeps the first unconditional link on the fragment when it comes first. Each remaining sheet gets its own `stylesheet` child. Blaze checks the media condition before parsing each sheet, including its imports, and shares the same cascade across the fragment. It reads past conditions on a rejected media type to check the next alternative.
+
+**Code:** `ldomDocumentFragmentWriter` in [lvtinydom.h](crengine/include/lvtinydom.h), `forEachHeadSheet` and `applyNodeStylesheet` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp), and `LVMatchesMedia` in [lvstsheet.cpp](crengine/src/lvstsheet.cpp).
+
+**Upstream:** present upstream. We checked the pinned revision and saw all three failures in Kobalt with small EPUBs.
+
 ### External SVG files resolve their own references wrongly
 
 **Summary:** an SVG file referenced from XHTML looks up its images relative to the XHTML file, not to itself.

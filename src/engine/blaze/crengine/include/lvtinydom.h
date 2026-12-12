@@ -3507,8 +3507,14 @@ private:
     lString32 codeBasePrefix;
     lString32 tmpStylesheetLink;
     lString32 tmpStylesheetMediaCondition;
-    lString32Collection stylesheetLinks;
-    lString32Collection stylesheetLinksMediaConditions;
+    // Blaze: each <style> starts a new sheet, including a new @import prefix.
+    // Store it alongside <link> sheets in source order until we open the body.
+    struct HeadSheet {
+        lString32 link;
+        lString32 media;
+        lString32 text;
+    };
+    std::vector<HeadSheet> headSheets;
     bool insideTag;
     bool baseTagMet;
     int styleDetectionState;
@@ -3517,7 +3523,6 @@ private:
     ldomNode * baseElement;
     ldomNode * lastBaseElement;
 
-    lString32 headStyleText;
     int headStyleState;
 
     lString32 htmlDir;
@@ -3560,7 +3565,8 @@ public:
     {
         insideTag = false;
         baseTagMet = false;
-        headStyleText.clear();
+        headSheets.clear();
+        styleDetectionState = 0;
         headStyleState = 0;
         insideHtmlTag = false;
         htmlDir.clear();
@@ -3592,7 +3598,7 @@ public:
     virtual void OnText( const lChar32 * text, int len, lUInt32 flags )
     {
         if (headStyleState == 1) {
-            headStyleText << lString32(text, len);
+            headSheets.back().text << lString32(text, len);
             return;
         }
         if ( insideTag )

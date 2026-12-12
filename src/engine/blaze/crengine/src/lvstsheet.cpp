@@ -2684,10 +2684,11 @@ static bool check_at_media_condition( const char * &str, lxmlDocBase * doc, char
             skip_spaces(str);
         }
         // Then, parse any condition(s) that follows
-        if ( res && *str == '(' ) {
+        // Blaze: consume a rejected type's conditions to reach any comma and next query.
+        if ( *str == '(' ) {
             AtMediaLogicalConditionParser parser(doc, stop_char);
             parser.parse(str);
-            res = parser.getResult();
+            res = res && parser.getResult();
         }
         if ( negated )
             res = !res;
@@ -2700,6 +2701,14 @@ static bool check_at_media_condition( const char * &str, lxmlDocBase * doc, char
         break;
     }
     return final_res;
+}
+
+// Blaze: evaluate the attribute before processing any rules, including @import.
+bool LVMatchesMedia( const lString32 & media, lxmlDocBase * doc )
+{
+    lString8 query = UnicodeToUtf8(media);
+    const char * str = query.c_str();
+    return check_at_media_condition(str, doc, '\0');
 }
 
 enum css_atrule_code {

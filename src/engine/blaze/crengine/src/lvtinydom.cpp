@@ -4799,6 +4799,31 @@ static void writeSVGNode( LVStream * stream, ldomNode * node, bool forward_node_
 
 static void addAtImportCssFiles(ldomDocument * document, lString32 cssFile, lString32Collection & cssFiles); // defined just below writeNodeEx()
 
+// Blaze: an EPUB fragment can have several sheets before its body. Pass a file
+// path for a link, or the base directory and node for an embedded sheet.
+// Plain HTML and FB2 still use their original single <stylesheet> child.
+template <typename Visitor>
+static void forEachHeadSheet(ldomNode * owner, Visitor visit)
+{
+    bool fragment = owner->getNodeId() == el_DocFragment;
+    if (fragment && owner->hasAttribute(attr_StyleSheet))
+        visit(owner->getAttributeValue(attr_StyleSheet), nullptr);
+    for (int i = 0; i < owner->getChildCount(); ++i) {
+        ldomNode * sheet = owner->getChildNode(i);
+        if (!sheet || sheet->getNodeId() != el_stylesheet)
+            break;
+        if (fragment && sheet->hasAttribute(attr_media) &&
+                !LVMatchesMedia(sheet->getAttributeValue(attr_media), owner->getDocument()))
+            continue;
+        if (fragment && sheet->hasAttribute(attr_StyleSheet))
+            visit(sheet->getAttributeValue(attr_StyleSheet), nullptr);
+        else
+            visit(sheet->getAttributeValue(attr_href), sheet);
+        if (!fragment)
+            break;
+    }
+}
+
 static void writeNodeEx( LVStream * stream, ldomNode * node, lString32Collection & cssFiles, LVStream * extra_stream, int wflags=0,
     ldomXPointerEx startXP=ldomXPointerEx(), ldomXPointerEx endXP=ldomXPointerEx(), int indentBaseLevel=-1,
     ldomXPointerEx * currentXP=NULL, const ldomXPointerEx * startNodeXP=NULL, const ldomXPointerEx * endNodeXP=NULL)
@@ -5329,35 +5354,27 @@ static void writeNodeEx( LVStream * stream, ldomNode * node, lString32Collection
             ldomNode *pnode = node->getParentNode();
             for ( ; pnode && !pnode->isNull() && !pnode->isRoot(); pnode = pnode->getParentNode() ) {
                 if ( pnode->getNodeId() == el_DocFragment || pnode->getNodeId() == el_body ) {
-                    // The CSS file in StyleSheet="" attribute was the first one seen by
-                    // crengine, so add it first to cssFiles
-                    if (pnode->hasAttribute(attr_StyleSheet) ) {
-                        lString32 cssFile = pnode->getAttributeValue(attr_StyleSheet);
-                        if (!cssFiles.contains(cssFile)) {
-                            cssFiles.add(cssFile);
-                            addAtImportCssFiles(node->getDocument(), cssFile, cssFiles);
+                    forEachHeadSheet(pnode, [&](lString32 path, ldomNode * sheet) {
+                        if (!sheet) {
+                            if (!cssFiles.contains(path)) {
+                                cssFiles.add(path);
+                                addAtImportCssFiles(node->getDocument(), path, cssFiles);
+                            }
+                            return;
                         }
-                    }
-                    // And then the CSS files in @import in the <stylesheet> element
-                    if ( pnode->getChildCount() > 0 ) {
-                        ldomNode *styleNode = pnode->getFirstChild();
-                        if ( styleNode && styleNode->getNodeId()==el_stylesheet ) {
-                            // Do as done above
-                            lString8 txt = pnode->getText8();
-                            const char * s = txt.c_str();
-                            while (true) {
-                                lString8 import_file;
-                                if ( ! LVProcessStyleSheetImport( s, import_file, node->getDocument() ) ) {
-                                    break;
-                                }
-                                lString32 cssFile = LVCombinePaths( pnode->getAttributeValue(attr_href), Utf8ToUnicode(import_file) );
-                                if ( !cssFile.empty() && !cssFiles.contains(cssFile) ) {
-                                    cssFiles.add(cssFile);
-                                    addAtImportCssFiles(node->getDocument(), cssFile, cssFiles);
-                                }
+                        lString8 txt = sheet->getText8();
+                        const char * s = txt.c_str();
+                        while (true) {
+                            lString8 import_file;
+                            if (!LVProcessStyleSheetImport(s, import_file, node->getDocument()))
+                                break;
+                            lString32 cssFile = LVCombinePaths(path, Utf8ToUnicode(import_file));
+                            if (!cssFile.empty() && !cssFiles.contains(cssFile)) {
+                                cssFiles.add(cssFile);
+                                addAtImportCssFiles(node->getDocument(), cssFile, cssFiles);
                             }
                         }
-                    }
+                    });
                 }
             }
         }
@@ -9669,12 +9686,8 @@ bool ldomNode::applyNodeStylesheet()
     // the <DocFragment> element:
     //     <DocFragment StyleSheet="path to css file">
     //
-    // For epub and html documents, the content of one or more <head><style>
-    // elements, as well as all (only the 2nd++ for epub) linked css files,
-    // with @import url(), have been put into an added child element:
-    //     <DocFragment><stylesheet>css content</stylesheet><body>...</body></DocFragment>
-    //     <body><stylesheet>css content</stylesheet>...</body>
-
+    // Blaze: parse each sheet separately but keep a single scope for the body.
+    bool pushed = false;
     bool stylesheetChanged = false;
 
     // Remember this DocFragment's index for the duration of CSS
@@ -9682,27 +9695,16 @@ bool ldomNode::applyNodeStylesheet()
     if ( getNodeId() == el_DocFragment )
         getDocument()->setParsingDocFragmentIdx((int)getNodeIndex());
 
-    if ( getNodeId() == el_DocFragment && hasAttribute(attr_StyleSheet) ) {
-        getDocument()->_stylesheet.push();
-        stylesheetChanged = getDocument()->parseStyleSheet(getAttributeValue(attr_StyleSheet));
-        if ( !stylesheetChanged )
-            getDocument()->_stylesheet.pop();
-    }
-    if ( getChildCount() > 0 ) {
-        ldomNode *styleNode = getChildNode(0);
-
-        if ( styleNode && styleNode->getNodeId()==el_stylesheet ) {
-            if ( false == stylesheetChanged) {
-                getDocument()->_stylesheet.push();
-            }
-            if ( getDocument()->parseStyleSheet(styleNode->getAttributeValue(attr_href),
-                                                styleNode->getText()) ) {
-                stylesheetChanged = true;
-            } else if (false == stylesheetChanged) {
-                getDocument()->_stylesheet.pop();
-            }
+    forEachHeadSheet(this, [&](lString32 path, ldomNode * sheet) {
+        if (!pushed) {
+            getDocument()->_stylesheet.push();
+            pushed = true;
         }
-    }
+        stylesheetChanged |= sheet ? getDocument()->parseStyleSheet(path, sheet->getText())
+                                   : getDocument()->parseStyleSheet(path);
+    });
+    if (pushed && !stylesheetChanged)
+        getDocument()->_stylesheet.pop();
 
     if ( getNodeId() == el_DocFragment )
         getDocument()->setParsingDocFragmentIdx(-1);
@@ -9720,18 +9722,14 @@ void ldomNode::gatherStylesheetMatchingRulesets(const lString8 & css, bool inclu
         // (This also handles FB2's <FictionBook><stylesheet> as in ldomDocument::applyDocumentStyleSheet().)
         for ( ldomNode * tmp = this; tmp && !tmp->isNull() && !tmp->isRoot(); tmp = tmp->getParentNode() ) {
             lUInt16 nodeId = tmp->getNodeId();
-            if ( nodeId == el_DocFragment && tmp->hasAttribute(attr_StyleSheet) ) {
-                LVImportStylesheetParser parser(getDocument());
-                parser.gatherNodeMatchingRulesets(tmp->getAttributeValue(attr_StyleSheet), this, matches);
-            }
             if ( nodeId == el_DocFragment || nodeId == el_body || nodeId == el_FictionBook) {
-                if ( tmp->getChildCount() > 0 ) {
-                    ldomNode *styleNode = tmp->getChildNode(0);
-                    if ( styleNode && styleNode->getNodeId()==el_stylesheet ) {
-                        LVImportStylesheetParser parser(getDocument());
-                        parser.gatherNodeMatchingRulesets(styleNode->getAttributeValue(attr_href), styleNode->getText(), cs8("head styles"), this, matches);
-                    }
-                }
+                forEachHeadSheet(tmp, [&](lString32 path, ldomNode * sheet) {
+                    LVImportStylesheetParser parser(getDocument());
+                    if (sheet)
+                        parser.gatherNodeMatchingRulesets(path, sheet->getText(), cs8("head styles"), this, matches);
+                    else
+                        parser.gatherNodeMatchingRulesets(path, this, matches);
+                });
             }
         }
     }
@@ -17453,6 +17451,9 @@ void ldomDocumentFragmentWriter::OnAttribute( const lChar32 * nsname, const lCha
             else if ( !lStr_cmp(attrname, "class") )
                 htmlClass = attrvalue;
         }
+        else if (headStyleState && !lStr_cmp(attrname, "media")) {
+            headSheets.back().media = attrvalue;
+        }
         else if ( styleDetectionState ) {
             // We won't include this <link/> element in the DOM, but we'll include the
             // stylesheet href in an inner element. We need to analyze and remember some
@@ -17492,8 +17493,10 @@ ldomNode * ldomDocumentFragmentWriter::OnTagOpen( const lChar32 * nsname, const 
             tmpStylesheetLink.clear();
             tmpStylesheetMediaCondition.clear();
         }
-        else if ( !lStr_cmp(tagname, "style") )
+        else if ( !lStr_cmp(tagname, "style") ) {
+            headSheets.emplace_back();
             headStyleState = 1;
+        }
         else if ( !lStr_cmp(tagname, "html") ) {
             insideHtmlTag = true;
             htmlDir.clear();
@@ -17508,39 +17511,28 @@ ldomNode * ldomDocumentFragmentWriter::OnTagOpen( const lChar32 * nsname, const 
     // document) a <DocFragment> wrapping that <body>. It may end up as:
     //
     //   <DocFragment StyleSheet="OEBPS/Styles/main.css" id="_doc_fragment_2">
-    //     <stylesheet href="OEBPS/Text/">
-    //       @import url("../Styles/other.css");
-    //       @import url(path_to_3rd_css_file) screen and (color);
-    //       here is <HEAD><STYLE> content
-    //     </stylesheet>
+    //     <stylesheet href="OEBPS/Text/">here is <HEAD><STYLE> content</stylesheet>
+    //     <stylesheet StyleSheet="OEBPS/Styles/other.css" media="screen and (color)"/>
     //     <body>
     //       here is original <BODY> content
     //     </body>
     //   </DocFragment>
     //
-    // (Why one css file link in an attribute and others in the tag?
-    // I suppose it's because attribute values are hashed and stored only
-    // once, so it saves space in the DOM/cache for documents with many
-    // fragments and a single CSS link, which is the most usual case.)
 
     if ( !insideTag && baseTag==tagname ) { // with EPUBs: baseTag="body"
+        headStyleState = 0;
         insideTag = true;
         baseTagMet = true;
         if ( !baseTagReplacement.empty() ) { // with EPUBs: baseTagReplacement="DocFragment"
             baseElement = parent->OnTagOpen(U"", baseTagReplacement.c_str()); // start <DocFragment
             lastBaseElement = baseElement;
-            if ( stylesheetLinks.length() > 0 && stylesheetLinksMediaConditions[0].empty() ) {
-                // First <link rel="stylesheet"> has no media= condition: we can add it as an
-                // attribute to our DocFragment, so we may avoid creating a child element
-                // for 2nd++ stylesheets if there aren't any, to save creating a text node
-                // and just use an attribute (but if it has a media=, we'll need to put it
-                // inside the child <stylesheet> element).
-                // Add attribute <DocFragment StyleSheet="path_to_css_1st_file"
-                lString32 stylesheetFile = LVCombinePaths( codeBase, stylesheetLinks[0] );
+            bool firstLink = !headSheets.empty() && !headSheets.front().link.empty() &&
+                             headSheets.front().media.empty();
+            if (firstLink) {
+                // Save a child node in the common case of a single unconditional link.
+                lString32 stylesheetFile = LVCombinePaths(codeBase, headSheets.front().link);
                 parent->OnAttribute(U"", U"StyleSheet", stylesheetFile.c_str() );
                 CRLog::debug("Setting StyleSheet attribute to %s for document fragment", LCSTR(stylesheetFile) );
-                stylesheetLinks.erase(0, 1);
-                stylesheetLinksMediaConditions.erase(0, 1);
             }
             if ( !codeBasePrefix.empty() ) // add attribute <DocFragment id="..html_file_name"
                 parent->OnAttribute(U"", U"id", codeBasePrefix.c_str() );
@@ -17563,38 +17555,26 @@ ldomNode * ldomDocumentFragmentWriter::OnTagOpen( const lChar32 * nsname, const 
                 parent->OnAttribute(U"", U"Source", filePathName.c_str() );
 
             parent->OnTagBody(); // inside <DocFragment>
-            if ( !headStyleText.empty() || stylesheetLinks.length() > 0 ) {
-                // add stylesheet element as child of <DocFragment>: <stylesheet href="...">
+            // Blaze: keep sheet boundaries and media conditions in the DOM.
+            // Parsing one concatenated string loses any @import after a style
+            // rule, and moving links to its start changes the cascade.
+            for (size_t i = firstLink ? 1 : 0; i < headSheets.size(); ++i) {
+                const HeadSheet & sheet = headSheets[i];
+                if (sheet.link.empty() && sheet.text.empty())
+                    continue;
                 parent->OnTagOpen(U"", U"stylesheet");
-                parent->OnAttribute(U"", U"href", codeBase.c_str() );
-                // Add all other <link> stylesheets as @import url() in this element,
-                // before the original <head><style> content.
-                lString32 imports;
-                for (int i = 0; i < stylesheetLinks.length(); i++) {
-                    lString32 import("@import url(\"");
-                    import << stylesheetLinks.at(i);
-                    import << "\")";
-                    if ( !stylesheetLinksMediaConditions.at(i).empty() ) {
-                        import << " ";
-                        import << stylesheetLinksMediaConditions.at(i);
-                    }
-                    import << ";\n";
-                    imports << import;
-                }
-                stylesheetLinks.clear();
-                stylesheetLinksMediaConditions.clear();
-                lString32 styleText = imports + headStyleText;
-                // Add it to <DocFragment><stylesheet>, so it becomes:
-                //   <stylesheet href="...">
-                //     @import url(path_to_css_2nd_file);
-                //     @import url(path_to_css_3rd_file) screen and (color);
-                //     here is <HEAD><STYLE> content
-                //   </stylesheet>
+                if (!sheet.link.empty())
+                    parent->OnAttribute(U"", U"StyleSheet", LVCombinePaths(codeBase, sheet.link).c_str());
+                else
+                    parent->OnAttribute(U"", U"href", codeBase.c_str());
+                if (!sheet.media.empty())
+                    parent->OnAttribute(U"", U"media", sheet.media.c_str());
                 parent->OnTagBody();
-                parent->OnText(styleText.c_str(), styleText.length(), 0);
+                if (!sheet.text.empty())
+                    parent->OnText(sheet.text.c_str(), sheet.text.length(), 0);
                 parent->OnTagClose(U"", U"stylesheet");
-                // done with <DocFragment><stylesheet>...</stylesheet>
             }
+            headSheets.clear();
             // Finally, create <body> and go on.
             // The styles we have just set via <stylesheet> element and
             // StyleSheet= attribute will be applied by this OnTagOpen("body")
@@ -17644,8 +17624,7 @@ void ldomDocumentFragmentWriter::OnTagBody()
     if ( styleDetectionState ) { // <link.../> closing
         // Check we have meet all required attributes, and that nothing made it invalid
         if ( (styleDetectionState & 0x07) && !(styleDetectionState & 0x80) ) {
-            stylesheetLinks.add(tmpStylesheetLink);
-            stylesheetLinksMediaConditions.add(tmpStylesheetMediaCondition);
+            headSheets.push_back({tmpStylesheetLink, tmpStylesheetMediaCondition, lString32()});
         }
         styleDetectionState = 0;
     }

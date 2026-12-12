@@ -57,6 +57,50 @@ std::shared_ptr<ResourceCache> openPublication(EngineDocument &model, const test
     return source;
 }
 
+void checkHeadStylesheets()
+{
+    const auto render = [](const QByteArray &head) {
+        auto chapter =
+                test::publisherHtml("<p class='lead'>Opening line.</p><p>Always visible.</p>");
+        chapter.replace("</head>", head + "</head>");
+        const auto files = test::publisherPackage("en", "Head stylesheets",
+                                                  { { "first.xhtml", chapter },
+                                                    { "show.css", ".lead{display:block}" },
+                                                    { "hide.css", ".lead{display:none}" } },
+                                                  "<itemref idref='first.xhtml'/>");
+        EngineDocument model(test::readerFonts());
+        openPublication(model, files);
+        const auto page = model.image(0);
+        require(!page.isNull(), "Cannot render the head stylesheet fixture");
+        QString error;
+        require(model.showSpineItems(0, 0, &error), qPrintable(error));
+        require(model.image(0) == page, "Chapter and whole-book stylesheets differ");
+        return page;
+    };
+    const QByteArray hide = "<style>.lead{display:none}</style>";
+    const QByteArray show = "<link rel='stylesheet' href='show.css'/>";
+    const auto visible = render({});
+    const auto hidden = render(hide);
+    require(visible != hidden, "The fixture must distinguish visible and hidden text");
+    require(render("<style media='print'>.lead{display:none}</style>") == visible,
+            "A print-only style hid screen text");
+    require(render("<style media='screen'>.lead{display:none}</style>") == hidden,
+            "A screen style was ignored");
+    require(render("<style media='print and (color), screen'>.lead{display:none}</style>")
+                    == hidden,
+            "A print condition hid a matching screen alternative");
+    require(render(hide + show) == visible && render(show + hide) == hidden,
+            "Equal-specificity linked and embedded rules lost their source order");
+    require(render(hide + "<link rel='stylesheet' media='print' href='show.css'/>") == hidden,
+            "A print-only link overrode an embedded style");
+    require(render("<style>.lead{display:block}</style>"
+                   "<style media='screen'>@import url('hide.css');</style>")
+                    == hidden,
+            "An earlier style prevented a later style from importing CSS");
+    require(render("<style media='print'>@import url('hide.css');</style>") == visible,
+            "A print-only style imported CSS for the screen");
+}
+
 void checkChapterImageWrappers()
 {
     auto files = test::engineBook(true, 4, 1);
@@ -1565,6 +1609,7 @@ int main(int argc, char **argv)
     checkEmptySpineRun();
     checkOffsetlessRangeStart();
     checkUtf16SupplementaryCharacters();
+    checkHeadStylesheets();
     checkChapterImageWrappers();
     checkChapterImageReuse();
     checkChapterImageProbeLimit();

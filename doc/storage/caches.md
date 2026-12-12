@@ -54,6 +54,7 @@ Parser format changes:
 | 22 | Markers for opening paragraphs after chapter, section and scene breaks |
 | 23 | The book's computed line height in stored styles, for text inside floats |
 | 24 | Leading image markers that omit body padding before a forced page break |
+| 25 | Separate EPUB head stylesheets in source order, with their media conditions |
 
 Older parsed caches add the optional page-note markers for labeled Gutenberg note paragraphs on opening. Source text, IDs and positions do not change.
 

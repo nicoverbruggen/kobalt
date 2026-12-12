@@ -443,6 +443,8 @@ void update_style_content_property( css_style_rec_t * style, ldomNode * node );
 /// get the computed final text value for a node from its style->content
 lString32 get_applied_content_property( ldomNode * node );
 
+// Blaze: evaluate a stylesheet's media attribute with the current viewport.
+bool LVMatchesMedia( const lString32 & media, lxmlDocBase * doc );
 /// extract @import filename from beginning of CSS
 bool LVProcessStyleSheetImport( const char * &str, lString8 & import_file, lxmlDocBase * doc=NULL );
 /// load stylesheet from file, with processing of first @import only

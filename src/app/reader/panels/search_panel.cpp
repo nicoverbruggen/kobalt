@@ -801,10 +801,17 @@ void SearchPanel::redraw()
     const auto matches =
             strings::get(shownCount == 1 ? "search_panel.match" : "search_panel.matches")
                     .arg(strings::count(shownCount));
-    scopeStatus->setText(searched ? strings::get(complete ? "search_panel.matches_in_scope"
-                                                          : "search_panel.matches_so_far_in_scope")
-                                            .arg(matches, scopeLabel())
-                                  : strings::get("search_panel.now_searching").arg(scopeLabel()));
+    if (!searched) {
+        scopeStatus->setText(strings::get("search_panel.now_searching").arg(scopeLabel()));
+    } else if (searchScope == SearchScope::Before || searchScope == SearchScope::After) {
+        scopeStatus->setText(strings::get(complete ? "search_panel.matches_by_page"
+                                                   : "search_panel.matches_so_far_by_page")
+                                     .arg(matches, scopeLabel().toLower()));
+    } else {
+        scopeStatus->setText(strings::get(complete ? "search_panel.matches_in_scope"
+                                                   : "search_panel.matches_so_far_in_scope")
+                                     .arg(matches, scopeLabel()));
+    }
     scopeStatus->setAccessibleDescription(status->text());
     scopeStatus->setGeometry(chrome::inset, chrome::actionHeight, textWidth, chrome::statusHeight);
     const int listTop = scopeBottom;

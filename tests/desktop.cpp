@@ -11348,9 +11348,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QTRY_VERIFY(status->text() != strings::get("search_panel.searching"));
         QCOMPARE(fixture.state().value("position"), position);
         QCOMPARE(fixture.widget("searchScopeStatus")->property("text").toString(),
-                 strings::get("search_panel.matches_in_scope")
-                         .arg(strings::get("search_panel.matches").arg(10),
-                              strings::get("search_panel.up_to_here")));
+                 QStringLiteral("10 matches up to this page"));
         QVERIFY(fixture.visible("searchResult0"));
         QTRY_VERIFY(fixture.searchResultsReady());
         QVERIFY(fixture.pressSearchResult());

@@ -147,7 +147,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
   - Page turns and typesetting previews clear this temporary highlight. Each result shows its page and chapter, and an excerpt in the font the book is displayed in.
   - With Publisher fonts, the excerpt uses the book's own face when it is a bundled, built-in or sideloaded font, and Libron otherwise.
 
-- The search scope caption shows the match count with the selected scope.
+- The search scope caption combines the count and scope, for example “8 matches up to this page” or “118 matches after this page”.
   - While scanning, counts say “so far” and result-page totals say “at least”. Search keeps the same clock-and-battery strip as Settings, with its toolbar and match-and-scope caption below it. Completion shows exact totals. A stopped search keeps partial totals.
   - The bottom counter shows result pages, not EPUB pages. It shows “Page 1 of 1” for a single page and stays hidden when there are no matches. Counts and page numbers use digits without grouping, for example “1065 matches” and “page 1065”.
   - The match count uses singular or plural text.

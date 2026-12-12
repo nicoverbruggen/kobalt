@@ -2369,6 +2369,9 @@
 "search_panel.match" = "%1 match";
 "search_panel.matches_in_scope" = "%1 in %2";
 "search_panel.matches_so_far_in_scope" = "%1 so far in %2";
+/* Arguments: %1 is the match count, %2 is “up to this page” or “after this page”. */
+"search_panel.matches_by_page" = "%1 %2";
+"search_panel.matches_so_far_by_page" = "%1 %2 so far";
 "search_panel.search_complete" = "Search complete";
 "search_panel.search_stopped" = "Search stopped";
 /* These pages contain search results, not EPUB pages. */

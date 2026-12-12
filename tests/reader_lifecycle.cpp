@@ -4499,10 +4499,7 @@ private slots:
         auto *whole = host.window()->findChild<QAbstractButton *>("searchScope3");
         QVERIFY(whole && whole->isChecked());
         QVERIFY(click(canvas, host.window()->findChild<QAbstractButton *>("searchScope1")));
-        QCOMPARE(scopeStatus->text(),
-                 strings::get("search_panel.matches_so_far_in_scope")
-                         .arg(strings::get("search_panel.matches").arg(0),
-                              strings::get("search_panel.up_to_here")));
+        QCOMPARE(scopeStatus->text(), QStringLiteral("0 matches up to this page so far"));
         QTRY_VERIFY_WITH_TIMEOUT(status->text() != strings::get("search_panel.searching"), 10000);
         query->clear();
         for (int id : { 0, 1, 2, 3 }) {
@@ -4592,12 +4589,13 @@ private slots:
                     sample.hits.append(
                             { QString::number(i), "end", "Before", "match", "after", i });
                 panel->append(sample, 100);
-                QCOMPARE(scopeStatus->text(),
-                         strings::get("search_panel.matches_in_scope")
-                                 .arg(strings::get(count == 1 ? "search_panel.match"
-                                                              : "search_panel.matches")
-                                              .arg(strings::count(count)),
-                                      strings::get(scopeKeys[id])));
+                const auto matches =
+                        strings::get(count == 1 ? "search_panel.match" : "search_panel.matches")
+                                .arg(strings::count(count));
+                const auto label = strings::get(scopeKeys[id]);
+                const auto suffix = id == 1 || id == 2 ? QStringLiteral(" ") + label.toLower()
+                                                       : QStringLiteral(" in ") + label;
+                QCOMPARE(scopeStatus->text(), matches + suffix);
                 QCOMPARE(counter->isVisible(), count > 0);
                 if (count == 1)
                     QCOMPARE(counter->text(),

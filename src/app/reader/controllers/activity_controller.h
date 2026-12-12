@@ -1,4 +1,5 @@
 #pragma once
+#include "overlay_manager.h"
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -57,7 +58,8 @@ public:
               PreferencesStore &preferenceStore);
     bool isOpen() const;
     QWidget *view() const;
-    QWidget *welcome() const;
+    bool ownsPageButtons(const QWidget *target) const;
+    void addOverlays(OverlayManager::Inventory &inventory) const;
 
 private:
     QDate currentDate() const;
@@ -79,7 +81,7 @@ private:
     std::unique_ptr<library::CoverThumbnails> covers;
     QPointer<ChapterGraph> graph;
     QPointer<ActivityView> panel;
-    QPointer<ui::ModalOverlay> welcomeNotice;
+    QPointer<ui::ModalOverlay> welcomeNotice, deleteDialog;
     quint64 visit = 0, bookRequest = 0;
 };
 } // namespace reader

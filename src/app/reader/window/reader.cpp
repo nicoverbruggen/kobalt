@@ -569,8 +569,9 @@ OverlayManager::Inventory Reader::overlayInventory() const
             { formattingWarningDialog, Role::Popup, Removal::Warnings },
             { memoryLimitWarningDialog, Role::Popup, Removal::Warnings },
             { settingsWriteErrorDialog, Role::Popup, Removal::Actions },
-            { activityController.welcome(), Role::Panel, Removal::Warnings },
-            { activityController.view(), Role::Control, Removal::Warnings },
+    });
+    activityController.addOverlays(inventory);
+    inventory.add({
             { general, Role::Control, Removal::Panels },
             { acknowledgments, Role::Panel, Removal::Panels },
             { appearancePreview, Role::Control, Removal::Controls },
@@ -2687,7 +2688,7 @@ bool Reader::pageList(int direction)
             || view == headerFooterView || dictionaryPanel.is(view) || linkPanel.is(view)
             || chapterGraph.is(view) || view == general || view == menu || view == sleepGallery
             || view == sleepEditor || textPresets.ownsPageButtons(view)
-            || view == activityController.view()) {
+            || activityController.ownsPageButtons(view)) {
             return true;
         }
     }

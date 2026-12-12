@@ -396,43 +396,53 @@ void DesktopTests::activityDelete()
     QTRY_VERIFY(fixture.visible("activityWriteError"));
     QVERIFY(fixture.press("activityWriteErrorConfirm"));
     QTRY_VERIFY(fixture.visible("activityBookPage"));
-    // A failed removal that finishes after Activity closed is still reported.
-    {
-        struct Gate
+    // A failed removal must report the error even after closing or reopening Activity.
+    const auto reopen = [&] {
+        QTRY_VERIFY(fixture.visible("graphActivity") || fixture.visible("graphActivityCell"));
+        QVERIFY(fixture.press(fixture.visible("graphActivity") ? "graphActivity"
+                                                               : "graphActivityCell"));
+    };
+    for (bool reopenBeforeResult : { false, true }) {
         {
-            QSemaphore release;
-            std::atomic_bool entered{ false };
-        };
+            struct Gate
+            {
+                QSemaphore release;
+                std::atomic_bool entered{ false };
+            };
 
-        auto gate = std::make_shared<Gate>();
-        storage::RecordWriter blocker;
-        auto unblock = qScopeGuard([gate] { gate->release.release(); });
-        blocker.post(
-                [gate] {
-                    gate->entered.store(true);
-                    return gate->release.tryAcquire(1, 3000);
-                },
-                {});
-        QTRY_VERIFY(gate->entered.load());
-        QVERIFY(fixture.press("activityDeleteBook"));
-        QTRY_VERIFY(fixture.visible("activityDelete"));
-        QVERIFY(fixture.press("activityConfirmDelete"));
-        QVERIFY(fixture.press("activityClose"));
-        QTRY_VERIFY(!fixture.visible("activity"));
-        QVERIFY(!fixture.visible("activityWriteError"));
+            auto gate = std::make_shared<Gate>();
+            storage::RecordWriter blocker;
+            auto unblock = qScopeGuard([gate] { gate->release.release(); });
+            blocker.post(
+                    [gate] {
+                        gate->entered.store(true);
+                        return gate->release.tryAcquire(1, 3000);
+                    },
+                    {});
+            QTRY_VERIFY(gate->entered.load());
+            QVERIFY(fixture.press("activityDeleteBook"));
+            QTRY_VERIFY(fixture.visible("activityDelete"));
+            QVERIFY(fixture.press("activityConfirmDelete"));
+            QVERIFY(fixture.press("activityClose"));
+            QTRY_VERIFY(!fixture.visible("activity"));
+            QVERIFY(!fixture.visible("activityWriteError"));
+            if (reopenBeforeResult) {
+                reopen();
+                QTRY_VERIFY(fixture.visible("activityMessage"));
+            }
+        }
+        QTRY_VERIFY(fixture.visible("activityWriteError"));
+        QVERIFY(fixture.press("activityWriteErrorConfirm"));
+        QTRY_VERIFY(!fixture.visible("activityWriteError"));
+        if (!reopenBeforeResult)
+            reopen();
+        QTRY_VERIFY(fixture.visible("activityOverview"));
+        QVERIFY(fixture.press("activityBooksTab"));
+        QTRY_VERIFY(fixture.visible("activityBooks"));
+        QCOMPARE(fixture.widget("activityBook1")->accessibleName(), QString("War and Peace"));
+        QVERIFY(fixture.press("activityBook1"));
+        QTRY_VERIFY(fixture.visible("activityBookPage"));
     }
-    QTRY_VERIFY(fixture.visible("activityWriteError"));
-    QVERIFY(fixture.press("activityWriteErrorConfirm"));
-    QTRY_VERIFY(!fixture.visible("activityWriteError"));
-    QTRY_VERIFY(fixture.visible("graphActivity") || fixture.visible("graphActivityCell"));
-    QVERIFY(fixture.press(fixture.visible("graphActivity") ? "graphActivity"
-                                                           : "graphActivityCell"));
-    QTRY_VERIFY(fixture.visible("activityOverview"));
-    QVERIFY(fixture.press("activityBooksTab"));
-    QTRY_VERIFY(fixture.visible("activityBooks"));
-    QCOMPARE(fixture.widget("activityBook1")->accessibleName(), QString("War and Peace"));
-    QVERIFY(fixture.press("activityBook1"));
-    QTRY_VERIFY(fixture.visible("activityBookPage"));
     QVERIFY(changeSql("DROP TRIGGER refuse_history"));
     QVERIFY(fixture.press("activityDeleteBook"));
     QTRY_VERIFY(fixture.visible("activityDelete"));

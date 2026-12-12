@@ -86,6 +86,9 @@ void ActivityController::detach()
     }
     if (welcomeNotice)
         welcomeNotice->dismissed = {};
+    if (deleteDialog)
+        deleteDialog->dismissed = {};
+    deleteDialog.clear();
     graph.clear();
     panel.clear();
     welcomeNotice.clear();
@@ -106,9 +109,21 @@ QWidget *ActivityController::view() const
     return panel.data();
 }
 
-QWidget *ActivityController::welcome() const
+bool ActivityController::ownsPageButtons(const QWidget *target) const
 {
-    return welcomeNotice.data();
+    return panel && panel.data() == target;
+}
+
+void ActivityController::addOverlays(OverlayManager::Inventory &inventory) const
+{
+    using Role = OverlayManager::Role;
+    using Removal = OverlayManager::Removal;
+    // Activity raises its own dialogs over the view.
+    inventory.add({
+            { welcomeNotice.data(), Role::Panel, Removal::Warnings },
+            { deleteDialog.data(), Role::Panel, Removal::Warnings },
+            { panel.data(), Role::Control, Removal::Warnings },
+    });
 }
 
 QString ActivityController::currentBookKey() const
@@ -204,7 +219,7 @@ void ActivityController::hideBook(const QString &key, bool hidden)
 
 void ActivityController::deleteBook(const QString &key, const QString &title)
 {
-    if (!isOpen() || !store || key == currentBookKey())
+    if (!isOpen() || !store || deleteDialog || key == currentBookKey())
         return;
     auto *choice = new ui::ChoiceModal(
             panel->parentWidget(),
@@ -213,16 +228,17 @@ void ActivityController::deleteBook(const QString &key, const QString &title)
               {} },
             { strings::get("common.cancel"), "activityKeepBook" },
             { strings::get("activity.delete_confirm"), "activityConfirmDelete" });
+    deleteDialog = choice;
     choice->setObjectName("activityDelete");
     choice->setDimmed(true);
     choice->setGeometry(panel->parentWidget()->rect());
     ui::setTreeLook(choice->descriptionLabel(),
                     ui::looks::font(ui::metrics::chrome::descriptionText).captionInk());
-    QPointer<ui::ChoiceModal> modal(choice);
     QPointer<ActivityController> guard(this);
-    const auto finish = [modal, guard, key, opening = visit](bool remove) {
-        if (!modal)
+    const auto finish = [modal = deleteDialog, guard, key, opening = visit](bool remove) {
+        if (!guard || !modal || guard->deleteDialog != modal)
             return;
+        guard->deleteDialog.clear();
         modal->hide();
         modal->deleteLater();
         if (!remove || !guard || !guard->isOpen() || guard->visit != opening || !guard->store)
@@ -313,8 +329,8 @@ void ActivityController::showWelcome(PreferencesStore &preferenceStore)
     notice->descriptionLabel()->setObjectName("activityWelcomeText");
     notice->setGeometry(panel->parentWidget()->rect());
     QPointer<ActivityController> guard(this);
-    const auto dismiss = [guard, notice] {
-        if (!guard || guard->welcomeNotice.data() != notice)
+    const auto dismiss = [guard, notice = welcomeNotice] {
+        if (!guard || !notice || guard->welcomeNotice != notice)
             return;
         notice->hide();
         notice->deleteLater();

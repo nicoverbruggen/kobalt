@@ -93,16 +93,10 @@ Reader::~Reader()
     progressSync.dismissEditors();
     progressSync.detachSettings();
     book->onEstimatesChanged({});
-    session->cancelPagePreview();
     session->printedLabelsChanged = {};
     if (choices.built())
         choices->printedLabel = {};
-    if (pageScrubber) {
-        pageScrubber->printedLabel = {};
-        pageScrubber->cancel();
-        pageScrubber->cancelled = {};
-        navigationController.detachControls(*pageScrubber);
-    }
+    navigationController.detachControls();
     session->renderProgressChanged = {};
     renderNoticeTimer.stop();
     session->cancelPendingTurn();
@@ -494,8 +488,7 @@ void Reader::overlayStack(OverlayManager::Stack &stack)
     // A late panel goes under the first existing sibling after it. Settings
     // and dialogs sit above this stack. Navigation owns its bottom bar.
     dictionaryWords.stackPanel(stack);
-    stack.panel(linkPanel);
-    stack.panel(searchPanel);
+    navigationController.stackPanels(stack);
     stack.panel(imageViewer);
     stack.anchor(topControls);
     stack.panel(chapterGraph);
@@ -539,8 +532,8 @@ OverlayManager::Inventory Reader::overlayInventory() const
     progressSync.addEditorOverlay(inventory);
     annotationOverlays.addPins(inventory, bookmarkPanel);
     progressSync.addBookPrompt(inventory);
+    navigationController.addLinkOverlay(inventory);
     inventory.add({
-            { linkDialog, Role::Popup, Removal::Dialogs },
             { debugDialog, Role::Popup, Removal::Dialogs },
             { evictionDialog, Role::Control, Removal::Dialogs },
             { syncDialog, Role::BookPrompt, Removal::Retained },
@@ -581,8 +574,9 @@ OverlayManager::Inventory Reader::overlayInventory() const
             { menu, Role::Control, Removal::Controls },
             { topControls, Role::Control, Removal::Controls },
             { bottomControls, Role::Control, Removal::Controls },
-            { pageScrubber, Role::Control, Removal::Controls },
-            { linkReturn, Role::Control, Removal::Controls },
+    });
+    navigationController.addControls(inventory);
+    inventory.add({
             { lightPopup, Role::Panel, Removal::Controls },
             { chapterGraph.built(), Role::Panel, Removal::Controls },
             { choices.built(), Role::Panel, Removal::Controls },
@@ -592,10 +586,7 @@ OverlayManager::Inventory Reader::overlayInventory() const
     dictionaryWords.addFeedback(inventory);
     inventory.add({ { closeSaveError, Role::BookPrompt, Removal::Retained } });
     dictionaryWords.addPanel(inventory);
-    inventory.add({
-            { linkPanel.built(), Role::Panel, Removal::Controls },
-            { searchPanel.built(), Role::Panel, Removal::Controls },
-    });
+    navigationController.addPanels(inventory);
     return inventory;
 }
 
@@ -779,8 +770,8 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
     if (type == QEvent::Show
         && (watched == topControls || watched == general || choices.is(watched)
             || dictionaryPanel.is(watched) || searchPanel.is(watched) || linkPanel.is(watched)
-            || watched == linkDialog || watched == syncDialog || watched == progressSync.dialog()
-            || watched == finishDialog)) {
+            || watched == navigationController.websiteDialog() || watched == syncDialog
+            || watched == progressSync.dialog() || watched == finishDialog)) {
         book->pauseLocalPace();
     }
     // The menu shows a clock and can show time left. Both rest while only the
@@ -1585,7 +1576,7 @@ void Reader::openSearch(const QString &query, bool resume)
 
 bool Reader::linksActive() const
 {
-    return navigationController.linkPending() || bool(linkDialog) || (linkPanel.shown());
+    return navigationController.linksActive();
 }
 
 bool Reader::sheetOpen() const
@@ -1605,27 +1596,12 @@ bool Reader::readingToolOpen() const
             || dictionaryWords.lookupPending();
 }
 
-void Reader::dismissLinkConfirmation()
-{
-    if (linkDialog) {
-        linkDialog->hide();
-        linkDialog->deleteLater();
-        linkDialog.clear();
-    }
-}
-
 void Reader::dismissLinks()
 {
-    navigationController.cancelLink();
-    if (linkPanel.built()) {
-        const bool wasVisible = linkPanel.shown();
-        linkPanel->dismiss();
-        if (wasVisible) {
-            requestFlash("footnote");
-            page->update();
-        }
+    if (navigationController.dismissLinks()) {
+        requestFlash("footnote");
+        page->update();
     }
-    dismissLinkConfirmation();
 }
 
 void Reader::updateLinkReturn()
@@ -1667,19 +1643,12 @@ void Reader::presentLink(const LinkDetails &details, QRect bounds, ui::PanelTimi
     if (details.kind == kobalt::LinkKind::Passage) {
         goToPassage(details.target);
     } else if (details.kind == kobalt::LinkKind::Website) {
-        auto *dialog = new kobalt::WebsiteDialog(this);
-        linkDialog = dialog;
-        dialog->browserAvailable = [this] { return services.integrations.browserAvailable(); };
-        dialog->openBrowser = [this](const QUrl &url) {
-            return !closing && !lifecycleHidden && !services.lifecycle.suspended()
-                    && services.integrations.openBrowser(url, this, BrowserMode::Modal);
-        };
-        dialog->dismissed = [this] {
-            dismissLookup();
-            updateLinkReturn();
-        };
-        dialog->open(details.target);
-        textRefresh(dialog);
+        textRefresh(navigationController.openWebsite(
+                *this, details.target, [this] { return services.integrations.browserAvailable(); },
+                [this](const QUrl &url) {
+                    return !closing && !lifecycleHidden && !services.lifecycle.suspended()
+                            && services.integrations.openBrowser(url, this, BrowserMode::Modal);
+                }));
     } else {
         linkPanel->setCardMode(ReadingCard::availableFor(size(), readingPpi.load()),
                                readingCardsExpanded());

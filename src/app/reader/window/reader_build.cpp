@@ -665,18 +665,10 @@ void Reader::tearDownOverlay()
     // Snapshot the widgets before any controller releases its references.
     auto overlay = overlays.teardown();
     // Stop the work whose results land in overlay widgets.
-    navigationController.stopSearch();
-    if (searchPanel.built()) {
-        searchPanel->detach();
-        searchPanel->stop();
-    }
-    // The results go with the search panel. rebuildOverlay() updates the
-    // Return button, which keeps the passage history.
-    navigationController.clearSearchReturn();
+    navigationController.detachPanels();
     annotationOverlays.detach(annotation->menus);
     cancelStylingSamples();
-    session->cancelPagePreview();
-    pageScrubber->cancel();
+    navigationController.detachControls();
     seekOpen = false;
     ++imageRequest;
     restoringBrowserLookup = false;
@@ -704,9 +696,6 @@ void Reader::tearDownOverlay()
         general->detachDebug();
     }
     lightPopup->changed = {};
-    pageScrubber->printedLabel = {};
-    pageScrubber->cancelled = {};
-    navigationController.detachControls(*pageScrubber);
     // The checkboxes go, their values stay for the next Settings.
     for (auto *check : { &hideTabLabelsOption, &softerDividersOption, &hideNonlinearOption,
                          &inpageFootnotesOption })
@@ -777,8 +766,7 @@ void Reader::tearDownOverlay()
     linkDiscoveryHint = linkDiscoveryExit = nullptr;
     // The views over the page and the notices.
     bookmarkList.reset();
-    linkPanel.reset();
-    searchPanel.reset();
+    navigationController.resetPanels();
     imageViewer.reset();
     busyNotice = nullptr;
     brightnessNotice = nullptr;

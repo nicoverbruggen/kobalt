@@ -1,4 +1,5 @@
 #include "navigation_controller.h"
+#include "app/reader/panels/link_panel.h"
 #include "app/reader/panels/search_panel.h"
 #include "app/reader/views/reading_page.h"
 #include "engine/links.h"
@@ -12,14 +13,119 @@
 #include <utility>
 
 namespace kobalt::reader {
-NavigationController::NavigationController(ReaderSession &session, std::function<bool()> inactive)
-    : session(session), inactive(std::move(inactive))
+NavigationController::NavigationController(ReaderSession &session, std::function<bool()> inactive,
+                                           OverlayPiece<LinkPanel> &linkPanel,
+                                           OverlayPiece<SearchPanel> &searchPanel)
+    : session(session),
+      linkPanel(linkPanel),
+      searchPanel(searchPanel),
+      inactive(std::move(inactive))
 {
 }
 
 NavigationController::~NavigationController()
 {
     cancelLink();
+}
+
+void NavigationController::addLinkOverlay(OverlayManager::Inventory &inventory) const
+{
+    inventory.add(
+            { { website.data(), OverlayManager::Role::Popup, OverlayManager::Removal::Dialogs } });
+}
+
+void NavigationController::addControls(OverlayManager::Inventory &inventory) const
+{
+    inventory.add({
+            { attachedScrubber.data(), OverlayManager::Role::Control,
+              OverlayManager::Removal::Controls },
+            { returnButton.data(), OverlayManager::Role::Control,
+              OverlayManager::Removal::Controls },
+    });
+}
+
+void NavigationController::addPanels(OverlayManager::Inventory &inventory) const
+{
+    inventory.add({
+            { linkPanel.built(), OverlayManager::Role::Panel, OverlayManager::Removal::Controls },
+            { searchPanel.built(), OverlayManager::Role::Panel, OverlayManager::Removal::Controls },
+    });
+}
+
+void NavigationController::stackPanels(OverlayManager::Stack &stack)
+{
+    stack.panel(linkPanel);
+    stack.panel(searchPanel);
+}
+
+void NavigationController::detachPanels()
+{
+    cancelLink();
+    stopSearch();
+    if (auto *panel = searchPanel.built()) {
+        panel->detach();
+        panel->stop();
+    }
+    clearSearchReturn();
+    if (auto *panel = linkPanel.built()) {
+        panel->dismissed = {};
+        panel->cardSizeChanged = {};
+        panel->navigate = {};
+    }
+    if (website) {
+        website->dismissed = {};
+        website->openBrowser = {};
+        website->browserAvailable = {};
+    }
+}
+
+void NavigationController::resetPanels()
+{
+    linkPanel.reset();
+    searchPanel.reset();
+    website.clear();
+}
+
+bool NavigationController::linksActive() const
+{
+    return resolving || website || linkPanel.shown();
+}
+
+QWidget *NavigationController::websiteDialog() const
+{
+    return website.data();
+}
+
+QWidget *NavigationController::openWebsite(QWidget &window, const QString &target,
+                                           std::function<bool()> available,
+                                           std::function<bool(const QUrl &)> open)
+{
+    auto *dialog = new WebsiteDialog(&window);
+    website = dialog;
+    dialog->browserAvailable = std::move(available);
+    dialog->openBrowser = std::move(open);
+    dialog->dismissed = [this, owner = website] {
+        if (!owner || owner.data() != website.data())
+            return;
+        links.dismissLookup();
+        links.updateReturn();
+    };
+    dialog->open(target);
+    return dialog;
+}
+
+bool NavigationController::dismissLinks()
+{
+    cancelLink();
+    const bool visible = linkPanel.shown();
+    if (auto *panel = linkPanel.built())
+        panel->dismiss();
+    if (website) {
+        website->hide();
+        website->deleteLater();
+        website.clear();
+    }
+    return visible;
 }
 
 void NavigationController::cancelLink()
@@ -63,9 +169,9 @@ bool NavigationController::openLink(ReadingPage &page, QPoint point, const QStri
     };
     const bool started = session.linkDetails(
             link.source,
-            [guard, bounds, timing, verifyNote, pagePoint, rectangles = link.rectangles, sourceTime,
-             view = QPointer<ReadingPage>(&page)](const LinkDetails &details) mutable {
-                if (!guard || !view || guard->links.hidden())
+            [guard, epoch, bounds, timing, verifyNote, pagePoint, rectangles = link.rectangles,
+             sourceTime, view = QPointer<ReadingPage>(&page)](const LinkDetails &details) mutable {
+                if (!guard || !view || guard->linkEpoch->load() != epoch || guard->links.hidden())
                     return;
                 timing.stage("details");
                 guard->resolving = false;
@@ -353,6 +459,7 @@ void NavigationController::attachReturn(QPushButton &button, std::function<void(
                                         std::function<void()> dismiss,
                                         std::function<void()> refresh)
 {
+    returnButton = &button;
     returnConnection =
             connect(&button, &QPushButton::clicked, this, [this, openSearch, dismiss, refresh] {
                 if (session.busy() || inactive())
@@ -374,6 +481,7 @@ void NavigationController::attachScrubber(ui::PageScrubber &control, ReadingPage
                                           std::function<QStringList()> bookmarkPositions,
                                           std::function<void(bool)> accepted)
 {
+    attachedScrubber = &control;
     control.previewRequested = [this, &control, &page, bookmarkPositions](int target,
                                                                           QSize bounds) {
         if (inactive())
@@ -443,12 +551,26 @@ void NavigationController::attachScrubber(ui::PageScrubber &control, ReadingPage
     };
 }
 
-void NavigationController::detachControls(ui::PageScrubber &control)
+void NavigationController::detachControls()
 {
+    session.cancelPagePreview();
     disconnect(returnConnection);
+    returnButton.clear();
+    if (!attachedScrubber)
+        return;
+    auto &control = *attachedScrubber;
+    control.printedLabel = {};
+    control.cancel();
+    control.cancelled = {};
     control.previewRequested = {};
     control.chapterRequested = {};
     control.pageRequested = {};
     control.accepted = {};
+    control.linksRequested = {};
+    control.returnRequested = {};
+    control.stayRequested = {};
+    control.imageRequested = {};
+    control.imageDismissed = {};
+    attachedScrubber.clear();
 }
 } // namespace kobalt::reader

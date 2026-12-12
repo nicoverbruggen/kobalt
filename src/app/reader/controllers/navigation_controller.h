@@ -1,4 +1,6 @@
 #pragma once
+#include "overlay_manager.h"
+#include <QPointer>
 #include <QHash>
 #include <QObject>
 #include <QPoint>
@@ -10,9 +12,12 @@
 #include <memory>
 
 class QPushButton;
+class QUrl;
 
 namespace kobalt {
 struct LinkDetails;
+class LinkPanel;
+class WebsiteDialog;
 class ReaderSession;
 class ReadingPage;
 class SearchPanel;
@@ -23,12 +28,14 @@ class PanelTiming;
 } // namespace ui
 
 namespace reader {
-// One controller per open book. The session owns document operations. The
-// window presents popups and can rebuild the controls without losing history.
+// One controller per open book. The lazy slots outlive the controller.
+// Rebuilding the controls drops search results but keeps passage history.
 class NavigationController final : public QObject
 {
 public:
-    NavigationController(ReaderSession &session, std::function<bool()> inactive);
+    NavigationController(ReaderSession &session, std::function<bool()> inactive,
+                         OverlayPiece<LinkPanel> &linkPanel,
+                         OverlayPiece<SearchPanel> &searchPanel);
     ~NavigationController() override;
 
     struct LinkActions
@@ -47,7 +54,22 @@ public:
 
     bool linkPending() const { return resolving; }
 
+    bool linksActive() const;
     void cancelLink();
+    // Only a visible footnote needs a page refresh when dismissed.
+    bool dismissLinks();
+    QWidget *openWebsite(QWidget &window, const QString &target, std::function<bool()> available,
+                         std::function<bool(const QUrl &)> open);
+    QWidget *websiteDialog() const;
+
+    // The website confirmation, footer controls and lazy panels occupy
+    // different positions among the other features' widgets.
+    void addLinkOverlay(OverlayManager::Inventory &inventory) const;
+    void addControls(OverlayManager::Inventory &inventory) const;
+    void addPanels(OverlayManager::Inventory &inventory) const;
+    void stackPanels(OverlayManager::Stack &stack);
+    void detachPanels();
+    void resetPanels();
 
     void attachReturn(QPushButton &button, std::function<void()> openSearch,
                       std::function<void()> dismiss, std::function<void()> refresh);
@@ -56,7 +78,7 @@ public:
                         std::function<void(bool jumped)> accepted);
     // Call before the window discards the return button and scrubber. In-flight
     // previews keep a guarded pointer to the original scrubber only.
-    void detachControls(ui::PageScrubber &scrubber);
+    void detachControls();
 
     bool goToPassage(const QString &target, bool pinnedShortcut);
     bool goToContents(const QString &value, bool auxiliary);
@@ -103,6 +125,11 @@ public:
 
 private:
     ReaderSession &session;
+    OverlayPiece<LinkPanel> &linkPanel;
+    OverlayPiece<SearchPanel> &searchPanel;
+    QPointer<WebsiteDialog> website;
+    QPointer<ui::PageScrubber> attachedScrubber;
+    QPointer<QPushButton> returnButton;
     QMetaObject::Connection returnConnection;
     const std::function<bool()> inactive;
     // The engine worker polls only this token, never the controller or its widgets.

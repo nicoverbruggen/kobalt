@@ -749,7 +749,6 @@ private:
     bool rotationControlsBlocked() const;
     void closeSearch();
     void openSearch(const QString &query = {}, bool resume = false);
-    QPointer<kobalt::ui::ModalOverlay> linkDialog;
     QPointer<kobalt::ui::ModalOverlay> fontDefaultDialog, settingsSheet;
     QJsonObject settingsFontFaces;
     QString settingsDefaultFontFace;
@@ -795,7 +794,8 @@ private:
     void showSettingsFonts(SettingsPage section);
     void openSettingsFont(const QString &key);
     NavigationController navigationController{
-        *session, [this] { return closing || lifecycleHidden || services.lifecycle.suspended(); }
+        *session, [this] { return closing || lifecycleHidden || services.lifecycle.suspended(); },
+        linkPanel, searchPanel
     };
     QPushButton *linkReturn = nullptr;
     bool linkReturnAvailable = false;
@@ -819,7 +819,6 @@ private:
     void showRevealedLinks();
     void leaveRevealedLinks();
     void hideRevealedLinks(bool restoreControls = true);
-    void dismissLinkConfirmation();
     void dismissLinks();
     void updateLinkReturn();
     bool openLink(QPoint point, bool direct = false, quint32 sourceTime = 0);

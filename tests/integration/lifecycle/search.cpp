@@ -72,8 +72,13 @@ void ReaderLifecycleTests::searchPanelReuseDropsOldDetails()
     bool stale = false;
     QVector<SearchHit> current;
     SearchPanel panel(nullptr, {});
-    reader::NavigationController navigation(*host.session(), [] { return false; });
+    reader::OverlayPiece<LinkPanel> linkPanel([] { QFAIL("Navigation built the link panel"); });
+    reader::OverlayPiece<SearchPanel> searchPanel(
+            [] { QFAIL("Navigation built the search panel"); });
+    reader::NavigationController navigation(
+            *host.session(), [] { return false; }, linkPanel, searchPanel);
     const auto attach = [&] {
+        searchPanel.adopt(&panel);
         navigation.attachSearch(panel, [&] { navigation.stopSearch(); }, [] { return false; });
     };
     attach();
@@ -82,6 +87,22 @@ void ReaderLifecycleTests::searchPanelReuseDropsOldDetails()
     navigation.updatePrintedPages({ { origin.position, "vii" } });
     navigation.stopSearch();
     QCOMPARE(navigation.prepareSearch({}).printedPage, QString("vii"));
+
+    // Rebuilding discards the old results without losing the passage. Keep
+    // the same panel alive so its QPointer cannot mask a stale callback.
+    panel.detailsRequested({ matches.first() }, [&](QVector<SearchHit>) { stale = true; });
+    navigation.detachPanels();
+    QVERIFY(!panel.detailsRequested && !panel.requested && !panel.selected);
+    navigation.resetPanels();
+    QVERIFY(!searchPanel.built());
+    reader::OverlayManager::Inventory inventory;
+    navigation.addPanels(inventory);
+    attach();
+    QCOMPARE(navigation.prepareSearch({}).printedPage, QString("vii"));
+    panel.detailsRequested({ matches.first() }, [&](QVector<SearchHit> hits) { current = hits; });
+    QTRY_COMPARE(current.size(), 1);
+    QVERIFY(!stale);
+    current.clear();
 
     // Release and reuse in the same GUI turn, before either excerpt arrives.
     panel.detailsRequested({ matches.first() }, [&](QVector<SearchHit>) { stale = true; });

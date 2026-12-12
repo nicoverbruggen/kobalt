@@ -2766,8 +2766,7 @@ void Reader::connectSettingsPage(SettingsPage section)
                 }
                 dictionarySettings->setStorage(sizes, manager->availableBytes());
                 const auto transfer = manager->transfer();
-                dictionarySettings->setTransfer(transfer.id, transfer.received, transfer.total,
-                                                transfer.installing);
+                dictionarySettings->setTransfer(transfer);
                 dictionarySettings->setState(installed, manager->busy(), transfer.result,
                                              manager->removingIds());
                 if (dictionaryPanel.built())
@@ -2816,6 +2815,10 @@ void Reader::connectSettingsPage(SettingsPage section)
                 manager->cancel();
             };
             // The page's controls go with Settings, and the connection with them.
+            connect(manager, &kobalt::DictionaryManager::progressChanged, dictionarySettings,
+                    [manager, dictionarySettings] {
+                        dictionarySettings->setTransfer(manager->transfer());
+                    });
             connect(manager, &kobalt::DictionaryManager::changed, dictionarySettings,
                     updateDictionaries);
             updateDictionaries();

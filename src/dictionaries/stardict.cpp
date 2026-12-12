@@ -217,7 +217,8 @@ struct Body
 };
 
 bool index(const QString &path, int suffix, quint32 bodyLength, quint32 wordCount, QString *error,
-           const std::function<bool()> &cancelled, quint32 expectedCount)
+           const std::function<bool()> &cancelled, quint32 expectedCount,
+           const std::function<void(quint32)> &progress)
 {
     QFile file(path);
     mainthread::BlockingOperation blockingOperation("dictionary-index-write");
@@ -229,6 +230,8 @@ bool index(const QString &path, int suffix, quint32 bodyLength, quint32 wordCoun
     while (!file.atEnd()) {
         if (cancelled && cancelled())
             return fail(error, strings::get("dictionaries.installation_cancelled"));
+        if (progress && count % 4096 == 0)
+            progress(count);
         const qint64 position = file.pos();
         if (position > 0xffffffffLL)
             return fail(error, strings::get("dictionaries.dictionary_index_is_too_large"));
@@ -314,7 +317,8 @@ StarDict::StarDict() = default;
 StarDict::~StarDict() = default;
 
 bool StarDict::prepare(const QString &directory, const QString &id, QString *error,
-                       const std::function<bool()> &cancelled)
+                       const std::function<bool()> &cancelled,
+                       const std::function<void(qint64, qint64)> &progress)
 {
     const auto prefix = QDir(directory).filePath(id);
     QFile ifo(prefix + ".ifo");
@@ -339,13 +343,22 @@ bool StarDict::prepare(const QString &directory, const QString &id, QString *err
     Body body;
     if (!body.open(prefix + ".dict.dz"))
         return fail(error, strings::get("dictionaries.invalid_dictzip_data"));
-    if (!index(prefix + ".idx", 8, body.length, words, error, cancelled, words))
-        return false;
     const quint32 synonyms = values.value("synwordcount", "0").toUInt(&valid);
-    if (!valid || (synonyms && !QFile::exists(prefix + ".syn")))
+    const bool hasSynonyms = QFile::exists(prefix + ".syn");
+    if (!valid || (synonyms && !hasSynonyms))
         return fail(error, strings::get("dictionaries.missing_stardict_inflection_index"));
-    if (QFile::exists(prefix + ".syn")
-        && !index(prefix + ".syn", 4, body.length, words, error, cancelled, synonyms))
+    const qint64 total = qint64(words) + synonyms;
+    if (!index(prefix + ".idx", 8, body.length, words, error, cancelled, words, [&](quint32 count) {
+            if (progress)
+                progress(count, total);
+        }))
+        return false;
+    if (hasSynonyms
+        && !index(prefix + ".syn", 4, body.length, words, error, cancelled, synonyms,
+                  [&](quint32 count) {
+                      if (progress)
+                          progress(qint64(words) + count, total);
+                  }))
         return false;
     return true;
 }

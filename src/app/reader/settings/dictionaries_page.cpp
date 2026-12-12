@@ -189,19 +189,14 @@ void DictionariesPage::setStorage(const QHash<QString, qint64> &sizes, qint64 av
     refreshStorage();
 }
 
-void DictionariesPage::setTransfer(const QString &id, qint64 received, qint64 total,
-                                   bool installing)
+void DictionariesPage::setTransfer(const DictionaryTransfer &value)
 {
-    const bool same = transferId == id && receivedBytes == qMax<qint64>(0, received)
-            && totalBytes == qMax<qint64>(0, total) && unpacking == installing;
-    if (same)
+    if (transfer.id == value.id && transfer.completed == value.completed
+        && transfer.total == value.total && transfer.phase == value.phase)
         return;
-    if (!transferId.isEmpty() && id.isEmpty())
-        endedId = transferId;
-    transferId = id;
-    receivedBytes = qMax<qint64>(0, received);
-    totalBytes = qMax<qint64>(0, total);
-    unpacking = installing;
+    if (!transfer.id.isEmpty() && value.id.isEmpty())
+        endedId = transfer.id;
+    transfer = value;
     redraw();
 }
 
@@ -492,26 +487,28 @@ void DictionariesPage::redraw()
         }
         row->compact = compact;
         row->setTitle(compact ? QString() : entry.name);
-        const bool active = entry.id == transferId, installed = installedIds.contains(entry.id);
+        const bool active = entry.id == transfer.id, installed = installedIds.contains(entry.id);
         row->setCaption(!compact && entry.id == failedId
                                 ? strings::get("dictionaries.download_failed")
                                 : QString());
-        const int percent =
-                totalBytes > 0 ? qBound(0, int(100.0 * receivedBytes / totalBytes), 100) : 0;
+        const int percent = transfer.total > 0
+                ? qBound(0, int(100.0 * transfer.completed / transfer.total), 100)
+                : 0;
+        const auto detail = !active ? bytes(installed ? installedSizes.value(entry.id) : entry.size)
+                : transfer.phase == DictionaryTransfer::Extracting
+                ? strings::get("dictionaries.extracting")
+                : transfer.phase == DictionaryTransfer::Indexing
+                ? strings::get("dictionaries.indexing")
+                : strings::localizedPercent(percent);
         if (compact)
             row->setAccessory(ui::ListRow::None{});
         else
-            row->setAccessory(ui::ListRow::Caption{
-                    active ? strings::localizedPercent(percent)
-                           : bytes(installed ? installedSizes.value(entry.id) : entry.size),
-                    ui::px(180) });
+            row->setAccessory(ui::ListRow::Caption{ detail, ui::px(180) });
         line->name->setText(entry.name);
         line->name->setObjectName(QString("dictionaryName%1").arg(index));
         line->metadata->setObjectName(QString("dictionaryMetadata%1").arg(index));
-        line->metadata->setText(
-                entry.id == failedId ? strings::get("dictionaries.download_failed")
-                        : active     ? strings::localizedPercent(percent)
-                                 : bytes(installed ? installedSizes.value(entry.id) : entry.size));
+        line->metadata->setText(entry.id == failedId ? strings::get("dictionaries.download_failed")
+                                                     : detail);
         if (compact) {
             line->name->ensurePolished();
             line->metadata->ensurePolished();
@@ -541,7 +538,7 @@ void DictionariesPage::redraw()
         if (created) {
             layout->addWidget(action, 0, Qt::AlignVCenter);
             connect(action, &QPushButton::clicked, this, [this, id = entry.id] {
-                const bool active = id == transferId, installed = installedIds.contains(id);
+                const bool active = id == transfer.id, installed = installedIds.contains(id);
                 failedId.clear();
                 if (active) {
                     if (cancelRequested)
@@ -589,18 +586,24 @@ void DictionariesPage::redraw()
         action->setEnabled(!removingIds.contains(entry.id) && (installed || active || !working));
         layout->activate();
         if (active) {
-            const auto status = unpacking ? strings::get("dictionaries.installing")
-                                          : strings::get("dictionaries.downloading")
-                                                    .arg(bytes(receivedBytes))
-                                                    .arg(bytes(totalBytes));
+            const auto status = transfer.phase == DictionaryTransfer::Downloading
+                    ? strings::get("dictionaries.downloading")
+                              .arg(bytes(transfer.completed))
+                              .arg(bytes(transfer.total))
+                    : detail + " " + strings::localizedPercent(percent);
             action->setToolTip(status);
             action->setAccessibleDescription(status);
             // Use the button's icon slot so progress and Stop share its
             // normal spacing and remain centered together at every text size.
             action->setIcon(
                     transferProgressIcon(percent, action->palette().color(QPalette::WindowText)));
-        } else if (!download) {
-            action->clearIconConfiguration();
+        } else {
+            if (!action->toolTip().isEmpty()) {
+                action->setToolTip({});
+                action->setAccessibleDescription({});
+            }
+            if (!download)
+                action->clearIconConfiguration();
         }
         line->show();
         y += item.height;

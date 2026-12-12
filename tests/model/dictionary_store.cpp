@@ -347,6 +347,7 @@ public:
 class BufferedDownload final : public QNetworkReply
 {
 public:
+    QFile archive;
     qint64 remaining = 0;
     int readsAfterAbort = 0, aborts = 0;
 
@@ -395,7 +396,12 @@ protected:
         if (aborts)
             ++readsAfterAbort;
         const auto size = qMin(maximum, remaining);
-        std::memset(data, 0, size_t(size));
+        if (archive.isOpen()) {
+            const auto count = archive.read(data, size);
+            require(count == size, "Read dictionary download fixture");
+        } else {
+            std::memset(data, 0, size_t(size));
+        }
         remaining -= size;
         return size;
     }
@@ -711,6 +717,24 @@ int main(int argc, char **argv)
     require(!DictionaryManager::installArchive(root, entry, archive, &error, [] { return true; }),
             "cancel rejected");
     require(!QFile::exists(root + "/en-en"), "failed install invisible");
+    const auto staging = [&] {
+        return QDir(root).entryList({ ".install-*" }, QDir::Hidden | QDir::Dirs);
+    };
+    require(!DictionaryManager::installArchive(root, entry, archive, &error,
+                                               [&] { return !staging().isEmpty(); })
+                    && error == strings::get("dictionaries.installation_cancelled")
+                    && staging().isEmpty(),
+            "Cancellation during extraction must discard the staging directory");
+    require(!DictionaryManager::installArchive(
+                    root, entry, archive, &error,
+                    [&] {
+                        const auto dirs = staging();
+                        return !dirs.isEmpty()
+                                && QFile::exists(root + "/" + dirs.first() + "/en-en.idx.kobalt");
+                    })
+                    && error == strings::get("dictionaries.installation_cancelled")
+                    && staging().isEmpty() && !QFile::exists(root + "/en-en"),
+            "Cancellation during inflection indexing must discard the staged dictionary");
     DictionaryManager otherReader(root, std::make_unique<Empty>());
     require(!otherReader.installed(entry.id), "Fresh directory already has the dictionary");
     require(DictionaryManager::installArchive(root, entry, archive, &error), qPrintable(error));
@@ -878,21 +902,70 @@ int main(int argc, char **argv)
     write();
     require(!DictionaryManager::installArchive(root, entry, archive, &error),
             "out of bounds index rejected");
-    require(!QFile::exists(root + "/en-en"), "invalid dictionary invisible");
+    require(!QFile::exists(root + "/en-en") && staging().isEmpty(),
+            "Invalid dictionary left installation files behind");
     if (argc == 2) {
-        for (const auto &real : DictionaryManager::catalog())
-            if (real.id == "ar-ar") {
-                require(DictionaryManager::installArchive(root, real,
-                                                          QString::fromLocal8Bit(argv[1]), &error),
-                        qPrintable(error));
-                StarDict arabic;
-                require(arabic.open(root + "/ar-ar", "ar-ar", &error), qPrintable(error));
-                QFile index(root + "/ar-ar/ar-ar.idx");
-                require(index.open(QIODevice::ReadOnly), "Arabic index");
-                const auto head = index.read(264).split('\0').first();
-                require(!arabic.lookup(QString::fromUtf8(head)).html.isEmpty(),
-                        "real Arabic lookup");
+        const auto path = QString::fromLocal8Bit(argv[1]);
+        const auto id = QFileInfo(path).completeBaseName();
+        const auto directory = temp.path() + "/catalog";
+        DictionaryManager manager(directory, std::make_unique<Empty>(), nullptr, [&] {
+            return std::make_unique<DownloadNetwork>([&](BufferedDownload &reply) {
+                reply.archive.setFileName(path);
+                require(reply.archive.open(QIODevice::ReadOnly), "Open catalog ZIP");
+                reply.deliver(reply.archive.size());
+                reply.complete();
+            });
+        });
+        QEventLoop loop;
+        QElapsedTimer installation;
+        QObject::connect(&manager, &DictionaryManager::changed, &loop, [&] {
+            if (!manager.busy())
+                loop.quit();
+        });
+        DictionaryTransfer previous;
+        QSet<DictionaryTransfer::Phase> partial;
+        QObject::connect(&manager, &DictionaryManager::progressChanged, &loop, [&] {
+            const auto transfer = manager.transfer();
+            require(transfer.completed >= 0 && transfer.completed <= transfer.total
+                            && transfer.total > 0,
+                    "Progress outside current phase");
+            if (previous.phase == transfer.phase) {
+                require(transfer.completed > previous.completed,
+                        "Progress did not advance within the phase");
+            } else {
+                require(transfer.phase == previous.phase + 1 && transfer.completed == 0,
+                        "Each installation step must start with an empty progress circle");
             }
+            if (transfer.phase == DictionaryTransfer::Extracting && !installation.isValid())
+                installation.start();
+            if (transfer.completed > 0 && transfer.completed < transfer.total)
+                partial.insert(transfer.phase);
+            previous = transfer;
+        });
+        manager.download(id);
+        require(manager.busy(), "Use a catalog ZIP named after its dictionary ID");
+        QTimer::singleShot(60000, &loop, &QEventLoop::quit);
+        loop.exec();
+        require(manager.transfer().result == DictionaryDownloadResult::Installed,
+                qPrintable(manager.status()));
+        require(installation.isValid() && previous.phase == DictionaryTransfer::Indexing
+                        && manager.installed(id),
+                "Missing install transition");
+        if (id == "en-en")
+            require(partial.contains(DictionaryTransfer::Extracting)
+                            && partial.contains(DictionaryTransfer::Indexing),
+                    "The English dictionary must show progress during both installation steps");
+        require(QDir(directory).entryList(QDir::Hidden | QDir::AllEntries | QDir::NoDotAndDotDot)
+                        == QStringList{ id },
+                "Successful installation left temporary files behind");
+        qInfo() << id << "installation took" << installation.elapsed() << "ms";
+        const auto installed = directory + "/" + id;
+        StarDict real;
+        require(real.open(installed, id, &error), qPrintable(error));
+        QFile index(installed + "/" + id + ".idx");
+        require(index.open(QIODevice::ReadOnly), "Catalog index");
+        const auto head = index.read(264).split('\0').first();
+        require(!real.lookup(QString::fromUtf8(head)).html.isEmpty(), "Catalog lookup");
     }
     qInfo("PASS: checksums, cancellation, atomic install, compressed lookup, inflections, Unicode, selection, removal, malformed indexes");
 }

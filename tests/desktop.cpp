@@ -27824,8 +27824,8 @@ private slots:
         }
         auto *downloadRow = fixture.widget("dictionaryRow0");
         QVERIFY(downloadRow);
-        dictionaries->setTransfer(downloadRow->property("dictionary_id").toString(), 2000000,
-                                  3500000, false);
+        const auto id = downloadRow->property("dictionary_id").toString();
+        dictionaries->setTransfer({ id, 2000000, 3500000 });
         dictionaries->setState({}, true, {});
         QCoreApplication::processEvents();
         QVERIFY(capture(fixture, name + "-dictionary-downloading"));
@@ -27836,7 +27836,13 @@ private slots:
         QVERIFY(ui::interfaceTextWidth(stopButton->text(), stopButton->font())
                         + stopButton->iconSize().width() + ui::px(12)
                 <= stopButton->width());
-        dictionaries->setTransfer({}, 0, 0, false);
+        dictionaries->setTransfer({ id, 1, 3, DictionaryTransfer::Extracting });
+        QCoreApplication::processEvents();
+        QVERIFY(capture(fixture, name + "-dictionary-extracting"));
+        dictionaries->setTransfer({ id, 3, 4, DictionaryTransfer::Indexing });
+        QCoreApplication::processEvents();
+        QVERIFY(capture(fixture, name + "-dictionary-indexing"));
+        dictionaries->setTransfer({});
         dictionaries->setState({}, false, {});
         QVERIFY(fixture.press("settingsSystem"));
         QVERIFY(!fixture.visible("settingsDictionaryFontSize"));

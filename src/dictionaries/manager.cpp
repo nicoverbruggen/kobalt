@@ -72,6 +72,11 @@ DictionaryChanges &dictionaryChanges()
     return changes;
 }
 
+using Progress = std::function<void(DictionaryTransfer::Phase, qint64, qint64)>;
+bool installVerified(const QString &directory, const DownloadDictionary &entry, QFile &archive,
+                     QString *error, const std::function<bool()> &cancelled,
+                     const Progress &progress);
+
 class InstallJob final : public QThread
 {
 public:
@@ -80,7 +85,7 @@ public:
     DownloadDictionary entry;
     DictionaryManager *owner;
     DictionaryManager::NetworkFactory networkFactory;
-    std::function<void(qint64, bool)> progress;
+    Progress progress;
     bool connectionFailed = false;
     std::atomic_bool stopped{ false };
 
@@ -101,7 +106,6 @@ public:
         QUrl url(entry.url);
         QCryptographicHash hash(QCryptographicHash::Sha256);
         qint64 received = 0;
-        int lastPercent = -1;
         for (int redirects = 0; !stopped; ++redirects) {
             if (url.scheme() != "https" || redirects > 5) {
                 result = strings::get("dictionaries.unsafe_download_redirect");
@@ -146,11 +150,7 @@ public:
                     }
                     received += bytes.size();
                     hash.addData(bytes);
-                    const int percent = int(received * 100 / entry.size);
-                    if (percent != lastPercent) {
-                        lastPercent = percent;
-                        progress(received, false);
-                    }
+                    progress(DictionaryTransfer::Downloading, received, entry.size);
                 }
             };
             connect(reply.get(), &QNetworkReply::readyRead, &loop, drain);
@@ -194,14 +194,14 @@ public:
                 result = strings::get("dictionaries.download_size_or_storage_error");
                 return;
             }
-            file.close();
-            progress(received, true);
-            if (DictionaryManager::installArchive(root, entry, file.fileName(), &result, [this] {
-                    if (!stopped)
-                        return false;
-                    outcome = DictionaryDownloadResult::Cancelled;
-                    return true;
-                })) {
+            // The download already checked the digest. Extract from that same open file.
+            const auto cancelled = [this] {
+                if (!stopped)
+                    return false;
+                outcome = DictionaryDownloadResult::Cancelled;
+                return true;
+            };
+            if (installVerified(root, entry, file, &result, cancelled, progress)) {
                 outcome = DictionaryDownloadResult::Installed;
                 result = strings::get("dictionaries.dictionary_installed");
             }
@@ -231,7 +231,7 @@ public:
 struct DictionaryManager::Data
 {
     QString root, message, activeId, language;
-    DictionaryDownloadResult result = DictionaryDownloadResult::None;
+    DictionaryTransfer transfer;
     std::unique_ptr<DictionaryService> fallback;
     std::unique_ptr<StarDict> active;
     QHash<QString, QString> selected;
@@ -241,9 +241,6 @@ struct DictionaryManager::Data
     QHash<QString, RemoveJob *> removals;
     // A directory change invalidates this id in every reader using the directory.
     mutable QHash<QString, bool> installed;
-    qint64 bytes = 0;
-    bool installing = false;
-    DownloadDictionary entry;
 };
 
 DictionaryManager::DictionaryManager(QString directory, std::unique_ptr<DictionaryService> fallback,
@@ -464,9 +461,7 @@ QString DictionaryManager::status() const
 
 DictionaryTransfer DictionaryManager::transfer() const
 {
-    if (!busy())
-        return { {}, 0, 0, false, data->result };
-    return { data->entry.id, data->bytes, data->entry.size, data->installing };
+    return data->transfer;
 }
 
 QHash<QString, qint64> DictionaryManager::installedSizes() const
@@ -538,32 +533,36 @@ void DictionaryManager::download(const QString &id)
     job->root = data->root;
     job->entry = entry;
     job->networkFactory = data->network;
-    job->progress = [this, job](qint64 bytes, bool installing) {
+    job->progress = [this, job, lastPhase = DictionaryTransfer::Downloading, lastPercent = -1](
+                            DictionaryTransfer::Phase phase, qint64 done, qint64 total) mutable {
+        const int percent = total ? int(done * 100 / total) : 0;
+        // Limit e-ink updates during installation, even for millions of index entries.
+        const int step = phase == DictionaryTransfer::Downloading ? 1 : 5;
+        if (phase == lastPhase && percent < lastPercent + step)
+            return;
+        lastPhase = phase;
+        lastPercent = percent;
         qt::invoke(
                 this,
-                [this, job, bytes, installing] {
+                [this, job, phase, done, total, percent] {
                     if (data->job != job || job->stopped)
                         return;
-                    data->bytes = bytes;
-                    data->installing = installing;
-                    data->message = installing
-                            ? strings::get("dictionaries.installing_name").arg(data->entry.name)
-                            : strings::get("dictionaries.downloading_progress")
-                                      .arg(data->entry.name,
-                                           strings::percentArgument(bytes * 100
-                                                                    / data->entry.size));
-                    emit changed();
+                    data->transfer = { job->entry.id, done, total, phase };
+                    data->message = phase == DictionaryTransfer::Downloading
+                            ? strings::get("dictionaries.downloading_progress")
+                                      .arg(job->entry.name, strings::percentArgument(percent))
+                            : strings::get("dictionaries.installing_name").arg(job->entry.name);
+                    emit progressChanged();
                 },
                 Qt::QueuedConnection);
     };
     data->job = job;
-    data->entry = entry;
-    data->bytes = 0;
-    data->installing = false;
+    data->transfer = { entry.id, 0, entry.size };
     data->message = strings::get("dictionaries.downloading_name").arg(entry.name);
     connect(job, &QThread::finished, this, [this, job] {
         data->message = job->result;
-        data->result = job->outcome;
+        data->transfer = {};
+        data->transfer.result = job->outcome;
         data->job = nullptr;
         const QString offlineId =
                 job->connectionFailed && !job->stopped ? job->entry.id : QString();
@@ -578,7 +577,7 @@ void DictionaryManager::download(const QString &id)
 
 bool DictionaryManager::remove(const QString &id, QString *error)
 {
-    if (busy() && data->entry.id == id)
+    if (busy() && data->transfer.id == id)
         return fail(error, strings::get("dictionaries.wait_for_this_download_to_finish"));
     if (!installed(id))
         return fail(error, strings::get("dictionaries.this_dictionary_is_not_installed"));
@@ -605,9 +604,7 @@ bool DictionaryManager::installArchive(const QString &directory, const DownloadD
                                        const QString &zip, QString *error,
                                        const std::function<bool()> &cancelled)
 {
-    if (!validId(entry.id) || entry.sha256.size() != 32 || QFileInfo(directory).isSymLink()
-        || !QDir().mkpath(directory) || QFileInfo::exists(folder(directory, entry.id)))
-        return fail(error, strings::get("dictionaries.cannot_install_this_dictionary"));
+    mainthread::blocking("dictionary archive installation");
     QFile archive(zip);
     if (!archive.open(QIODevice::ReadOnly) || archive.size() != entry.size)
         return fail(error, strings::get("dictionaries.dictionary_download_is_incomplete"));
@@ -615,28 +612,58 @@ bool DictionaryManager::installArchive(const QString &directory, const DownloadD
     while (!archive.atEnd()) {
         if (cancelled && cancelled())
             return fail(error, strings::get("dictionaries.installation_cancelled"));
-        hash.addData(archive.read(65536));
+        const auto block = archive.read(65536);
+        if (block.isEmpty())
+            return fail(error, strings::get("dictionaries.dictionary_download_is_incomplete"));
+        hash.addData(block);
     }
     if (hash.result() != entry.sha256)
         return fail(error, strings::get("dictionaries.dictionary_checksum_differs"));
+    return installVerified(directory, entry, archive, error, cancelled, {});
+}
+
+namespace {
+bool installVerified(const QString &directory, const DownloadDictionary &entry, QFile &archive,
+                     QString *error, const std::function<bool()> &cancelled,
+                     const Progress &progress)
+{
+    mainthread::blocking("dictionary archive installation");
+    if (!validId(entry.id) || QFileInfo(directory).isSymLink() || !QDir().mkpath(directory)
+        || QFileInfo::exists(folder(directory, entry.id)))
+        return fail(error, strings::get("dictionaries.cannot_install_this_dictionary"));
     QTemporaryDir stage(folder(directory, ".install-XXXXXX"));
     if (!stage.isValid())
         return fail(error, strings::get("dictionaries.cannot_create_dictionary_storage"));
     const auto files = QStringList{ entry.id + ".ifo", entry.id + ".idx", entry.id + ".dict.dz",
                                     entry.id + ".syn", "LICENSE",         "ATTRIBUTION",
                                     "README.txt" };
+    ZipResourceIndex index;
+    const auto open = [&](ZipResource &resource, const QString &name) {
+        const qint64 limit = name.endsWith(".ifo")           ? 65536
+                : name.contains('.') && name != "README.txt" ? 256LL * 1024 * 1024
+                                                             : 1024 * 1024;
+        return resource.open(archive, entry.id + "/" + name, index, limit);
+    };
+    // Count only the members we install. Both passes share the ZIP directory.
+    QStringList members;
+    qint64 total = 0, extracted = 0;
     for (const auto &name : files) {
         ZipResource resource;
-        if (!resource.open(zip, entry.id + "/" + name,
-                           name.endsWith(".ifo") ? 65536
-                                   : name.contains('.') && name != "README.txt"
-                                   ? 256LL * 1024 * 1024
-                                   : 1024 * 1024)) {
+        if (!open(resource, name)) {
             if (name.endsWith(".syn") || name == "README.txt")
                 continue;
             return fail(error,
                         strings::get("dictionaries.dictionary_archive_is_missing_required_files"));
         }
+        members.append(name);
+        total += resource.size();
+    }
+    if (progress)
+        progress(DictionaryTransfer::Extracting, 0, total);
+    for (const auto &name : members) {
+        ZipResource resource;
+        if (!open(resource, name))
+            return fail(error, strings::get("dictionaries.dictionary_archive_is_damaged"));
         mainthread::BlockingOperation blockingOperation("dictionary-install-write");
         QFile output(folder(stage.path(), name));
         if (!output.open(QIODevice::WriteOnly))
@@ -648,11 +675,20 @@ bool DictionaryManager::installArchive(const QString &directory, const DownloadD
             if (output.write(bytes) != bytes.size())
                 return fail(error,
                             strings::get("dictionaries.not_enough_space_for_this_dictionary"));
+            extracted += bytes.size();
+            if (progress)
+                progress(DictionaryTransfer::Extracting, extracted, total);
         }
         if (!resource.valid())
             return fail(error, strings::get("dictionaries.dictionary_archive_is_damaged"));
+        if (!output.flush())
+            return fail(error, strings::get("dictionaries.not_enough_space_for_this_dictionary"));
     }
-    if (!StarDict::prepare(stage.path(), entry.id, error, cancelled))
+    if (!StarDict::prepare(stage.path(), entry.id, error, cancelled,
+                           [&](qint64 done, qint64 count) {
+                               if (progress)
+                                   progress(DictionaryTransfer::Indexing, done, count);
+                           }))
         return false;
     if (!storage::writeJson(
                 folder(stage.path(), "installed.json"),
@@ -668,6 +704,7 @@ bool DictionaryManager::installArchive(const QString &directory, const DownloadD
     emit dictionaryChanges().contentsChanged(QDir(directory).absolutePath(), entry.id, false);
     return true;
 }
+} // namespace
 } // namespace kobalt
 
 #include "manager.moc"

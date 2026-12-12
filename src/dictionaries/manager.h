@@ -23,8 +23,12 @@ enum class DictionaryDownloadResult { None, Installed, Cancelled, Failed };
 struct DictionaryTransfer
 {
     QString id;
-    qint64 received = 0, total = 0;
-    bool installing = false;
+
+    enum Phase { Downloading, Extracting, Indexing };
+
+    // Bytes for download and extraction, entries for indexing.
+    qint64 completed = 0, total = 0;
+    Phase phase = Downloading;
     // The last completed download, or None while a download is running.
     DictionaryDownloadResult result = DictionaryDownloadResult::None;
 };
@@ -68,6 +72,7 @@ public:
                                const std::function<bool()> &cancelled = {});
 signals:
     void changed();
+    void progressChanged();
     void cancelDownload();
     void downloadConnectionFailed(const QString &id);
 

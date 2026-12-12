@@ -213,6 +213,8 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "image-viewer-fit", "Image viewer" },
         { "image-viewer-zoomed", "Image viewer: zoom and pan" },
         { "dictionary-downloading", "Dictionary download in progress" },
+        { "dictionary-extracting", "Extracting a dictionary" },
+        { "dictionary-indexing", "Indexing a dictionary" },
         { "dictionaries", "Manage dictionaries" },
         { "dictionary-choices", "Choose a dictionary" },
         { "dictionary-card", "Dictionary lookup" },

@@ -14,7 +14,8 @@ public:
     bool open(const QString &directory, const QString &id, QString *error);
     DictionaryResult lookup(const QString &word);
     static bool prepare(const QString &directory, const QString &id, QString *error,
-                        const std::function<bool()> &cancelled = {});
+                        const std::function<bool()> &cancelled = {},
+                        const std::function<void(qint64, qint64)> &progress = {});
 
 private:
     struct Data;

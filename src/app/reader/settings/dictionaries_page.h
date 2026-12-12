@@ -28,7 +28,7 @@ public:
                   const QSet<QString> &removing = {});
     void setStorage(const QHash<QString, qint64> &sizes, qint64 freeBytes,
                     const QString &selectedId = {});
-    void setTransfer(const QString &id, qint64 received, qint64 total, bool installing);
+    void setTransfer(const DictionaryTransfer &transfer);
     std::function<void(const QString &)> installRequested, removeRequested;
     std::function<void()> cancelRequested;
 
@@ -48,9 +48,10 @@ private:
     QVector<DownloadDictionary> entries;
     QSet<QString> installedIds, removingIds;
     QHash<QString, qint64> installedSizes;
-    QString language, transferId, endedId, failedId, requestedId;
-    qint64 freeBytes = -1, receivedBytes = 0, totalBytes = 0;
-    bool working = false, unpacking = false, stale = false;
+    QString language, endedId, failedId, requestedId;
+    DictionaryTransfer transfer;
+    qint64 freeBytes = -1;
+    bool working = false, stale = false;
     int page = 0;
     QWidget *list;
     QLabel *storage;

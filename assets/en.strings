@@ -1691,7 +1691,8 @@
 "dictionaries.remove_description" = "%1 will be freed. You can get it again from this list.";
 /* Arguments: %1, %2 */
 "dictionaries.downloading" = "Downloading · %1 of %2";
-"dictionaries.installing" = "Installing";
+"dictionaries.extracting" = "Extracting…";
+"dictionaries.indexing" = "Indexing…";
 "dictionaries.cannot_activate_installed_dictionary" = "Cannot activate installed dictionary.";
 "dictionaries.cannot_create_dictionary_storage" = "Cannot create dictionary storage.";
 "dictionaries.cannot_install_this_dictionary" = "Cannot install this dictionary.";

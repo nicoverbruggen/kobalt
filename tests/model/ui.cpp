@@ -4618,12 +4618,12 @@ int main(int argc, char **argv)
         int starts = 0, stops = 0;
         page.installRequested = [&](const QString &id) {
             ++starts;
-            page.setTransfer(id, 2000000, 3500000, false);
+            page.setTransfer({ id, 2000000, 3500000 });
             page.setState({}, true, {});
         };
         page.cancelRequested = [&] {
             ++stops;
-            page.setTransfer({}, 0, 0, false);
+            page.setTransfer({});
             page.setState({}, false, kobalt::DictionaryDownloadResult::Cancelled);
         };
 
@@ -4698,7 +4698,7 @@ int main(int argc, char **argv)
         owner.findChild<QPushButton *>("dictionaryDownloadConfirm")->click();
         require(starts == 2, "Reused dictionary action retained an outdated click handler");
         page.setState({}, true, {});
-        page.setTransfer("en-en", 2000000, 3500000, false);
+        page.setTransfer({ "en-en", 2000000, 3500000 });
         app.processEvents();
         auto *activeRow = page.findChild<QWidget *>("dictionaryRow0");
         auto *otherRow = page.findChild<QWidget *>("dictionaryRow1");
@@ -4709,7 +4709,7 @@ int main(int argc, char **argv)
             child->installEventFilter(&unrelatedPaints);
         for (int received : { 2100000, 2200000, 2200000 }) {
             page.setStorage({}, 1000000000);
-            page.setTransfer("en-en", received, 3500000, false);
+            page.setTransfer({ "en-en", received, 3500000 });
             page.setState({}, true, {});
             app.processEvents();
             require(page.findChild<QWidget *>("dictionaryRow0") == activeRow
@@ -4725,10 +4725,32 @@ int main(int argc, char **argv)
         require(page.findChild<QWidget *>("dictionaryRow0")->height()
                         == kobalt::ui::metrics::list::oneLine,
                 "Downloading changed the dictionary row height");
-        page.setTransfer({}, 0, 0, false);
+        page.setTransfer({ "en-en", 3500000, 3500000 });
+        const auto full = stopAction->icon().pixmap(stopAction->iconSize()).toImage();
+        using Transfer = kobalt::DictionaryTransfer;
+        for (auto phase : { Transfer::Extracting, Transfer::Indexing }) {
+            page.setTransfer({ "en-en", 1, 4, phase });
+            app.processEvents();
+            const auto label = phase == Transfer::Extracting
+                    ? kobalt::strings::get("dictionaries.extracting")
+                    : kobalt::strings::get("dictionaries.indexing");
+            require(page.findChild<QLabel *>("dictionarySize0")->text() == label,
+                    "Installation still displays the completed download percentage");
+            const auto partial = stopAction->icon().pixmap(stopAction->iconSize()).toImage();
+            page.setTransfer({ "en-en", 3, 4, phase });
+            require(stopAction->isEnabled() && partial != full
+                            && stopAction->icon().pixmap(stopAction->iconSize()).toImage()
+                                    != partial,
+                    "Stop must show progress during extraction and indexing");
+        }
+        page.setTransfer({});
         page.setState({}, false, kobalt::DictionaryDownloadResult::Failed);
         app.processEvents();
         require(failureShown(), "Failed transfer lacks its row error");
+        auto *retryAction = page.findChild<QPushButton *>("dictionaryAction0");
+        require(retryAction && retryAction->toolTip().isEmpty()
+                        && retryAction->accessibleDescription().isEmpty(),
+                "Get retained the previous installation status");
         auto retryWifi = std::make_unique<WifiAttempt>();
         auto *retry = retryWifi.get();
         page.offerWifiDownload("en-en", std::move(retryWifi));
@@ -4736,7 +4758,7 @@ int main(int argc, char **argv)
         auto online = std::move(retry->finish);
         online(true);
         require(starts == 3 && !failureShown(), "A successful Wi-Fi retry must clear the failure");
-        page.setTransfer({}, 0, 0, false);
+        page.setTransfer({});
         page.setState({ "en-en" }, false, kobalt::DictionaryDownloadResult::Installed);
         require(!failureShown(), "An installed dictionary must not retain its Wi-Fi retry error");
 

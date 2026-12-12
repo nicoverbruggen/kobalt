@@ -271,20 +271,29 @@ private:
         // Device checks also cover the light panel. Only they get a front
         // light, so the reader menu of the timed scenarios stays as it was.
         const bool checks = filter.startsWith(QLatin1String("check."));
+        const auto fontDirectory = qEnvironmentVariable("KOBALT_PERF_FONT_DIRECTORY");
+        if (!fontDirectory.isEmpty()) {
+            const QFileInfo directory(fontDirectory);
+            if (!require(directory.isAbsolute() && directory.isDir() && directory.isReadable(),
+                         "KOBALT_PERF_FONT_DIRECTORY must name a readable absolute directory"))
+                return;
+        }
         auto light = std::make_shared<GestureLightState>();
-        Fixture fixture(false, false, false, true, false, false,
-                        [checks, light](ReaderHostServices &services) {
-                            services.downloadableDictionaries = false;
-                            services.dictionary = [] {
-                                return std::unique_ptr<kobalt::DictionaryService>(new Dictionary);
-                            };
-                            if (checks) {
-                                services.lightAvailable = [] { return true; };
-                                services.light = [light](QWidget *) {
-                                    return std::make_unique<GestureLight>(light);
-                                };
-                            }
-                        });
+        Fixture fixture(
+                false, false, false, true, false, false,
+                [checks, light](ReaderHostServices &services) {
+                    services.downloadableDictionaries = false;
+                    services.dictionary = [] {
+                        return std::unique_ptr<kobalt::DictionaryService>(new Dictionary);
+                    };
+                    if (checks) {
+                        services.lightAvailable = [] { return true; };
+                        services.light = [light](QWidget *) {
+                            return std::make_unique<GestureLight>(light);
+                        };
+                    }
+                },
+                fontDirectory);
         const auto books = file.value("books").toObject();
         QMap<QString, QString> generatedBooks;
         kobalt::scenario::Host host;
@@ -359,6 +368,8 @@ private:
                 paths.append(path.toString());
             auto &scenario = add(id, result.value("kind").toString(), paths,
                                  result.value("fixture").toObject());
+            if (!fontDirectory.isEmpty())
+                scenario.fixture["sideloaded_font_directory"] = true;
             scenario.unit = result.value("unit").toString();
             for (const auto &sample : result.value("samples").toArray())
                 scenario.samples.append(sample.toDouble());

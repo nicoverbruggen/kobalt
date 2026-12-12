@@ -18,6 +18,18 @@
   },
   "scenarios": [
     {
+      "id": "loading.first",
+      "kind": "e2e",
+      "opt_in": true,
+      "repeat": 1,
+      "paths": ["src/assets/", "src/reading/", "src/engine/", "src/publication/", "src/app/reader/window/", "dependencies/"],
+      "steps": [
+        {"open": "benchmark"},
+        {"event": "reader-shown"}
+      ],
+      "sample": {"event": "reader-shown", "field": "total_ms", "stages": true}
+    },
+    {
       "id": "loading.large.accurate.cold",
       "kind": "e2e",
       "opt_in": true,

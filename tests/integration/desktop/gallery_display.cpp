@@ -144,7 +144,7 @@ void ScreenshotTests::androidPageAnimations()
     QVERIFY(fixture.press("settingsPageAnimations"));
     QVERIFY(capture(fixture, name + "-page-turn-animation"));
     QVERIFY(fixture.press("settingsClose"));
-    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
     if (fixture.visible("readingMenuControlsTop"))
         QVERIFY(fixture.press("readingPage"));
     auto *animation = fixture.window.readerWindow()->findChild<QTimeLine *>("pageTurn");
@@ -205,6 +205,7 @@ void ScreenshotTests::pressFeedback()
     QVERIFY(revealSettingsOption(fixture, "kosyncLogin"));
     states("kosyncLogin", "kosync-login-feedback");
     QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
     if (!fixture.visible("readingMenuAnnotate"))
         QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("readingMenuAnnotate"));

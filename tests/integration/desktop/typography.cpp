@@ -640,7 +640,7 @@ void DesktopTests::columns()
     QCOMPARE(static_cast<ui::CaptionButton *>(fixture.widget("settingsColumnsSettings"))->caption(),
              strings::get("settings.two_in_landscape").toUpper());
     QVERIFY(fixture.press("settingsClose"));
-    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
     QTRY_COMPARE(fixture.state().value("columns").toInt(), 1);
     QCOMPARE(storage::readJson(fixture.paths.preferences()).value("two_columns_landscape").toBool(),
              true);
@@ -726,7 +726,7 @@ void DesktopTests::columns()
     QVERIFY(!fixture.widget("settingsColumnSpacingSetting")->isEnabled());
     QVERIFY(fixture.press("settingsColumnsDone"));
     QVERIFY(fixture.press("settingsClose"));
-    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
     QTRY_COMPARE(fixture.state().value("columns").toInt(), 1);
     if (!fixture.visible("readingMenuReturn"))
         QVERIFY(fixture.press("readingPage"));

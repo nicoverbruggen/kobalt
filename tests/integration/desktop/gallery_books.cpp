@@ -233,7 +233,7 @@ void ScreenshotTests::paragraphSpacing()
     QVERIFY(fixture.press("settingsBack"));
     QTRY_VERIFY(fixture.visible("settingsBeautifierSettings"));
     QVERIFY(fixture.press("settingsClose"));
-    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
     QTRY_VERIFY(fixture.state().value("beautifier_initials").toBool());
     QVERIFY(fixture.state().value("normalize_text_colors").toBool());
     QVERIFY(fixture.state().value("normalize_light_weights").toBool());
@@ -350,7 +350,7 @@ void ScreenshotTests::paragraphSpacing()
     QCOMPARE(storage::readJson(fixture.paths.preferences()).value("paragraph_spacing").toInt(-2),
              -1);
     QVERIFY(fixture.press("settingsClose"));
-    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
     QCOMPARE(storage::readJson(fixture.paths.preferences()).value("paragraph_spacing").toInt(-2),
              0);
     const auto preferences = storage::readJson(fixture.paths.preferences());
@@ -421,7 +421,7 @@ void ScreenshotTests::typography()
     QVERIFY(fixture.press("settingsBionicReading"));
     QVERIFY(capture(fixture, name + "-bionic-setting"));
     QVERIFY(fixture.press("settingsClose"));
-    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
     if (fixture.visible("readingMenuControlsTop"))
         QVERIFY(fixture.press("readingPage"));
     QVERIFY(capture(fixture, name + "-bionic-reading"));

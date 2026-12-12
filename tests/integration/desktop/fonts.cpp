@@ -152,6 +152,7 @@ void DesktopTests::kfFontVariants()
         QVERIFY(revealNitpick(fixture, "settingsSideloadedFontsFirst"));
         QVERIFY(fixture.press("settingsSideloadedFontsFirst"));
         QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel"));
         QTRY_VERIFY(storage::readJson(fixture.paths.preferences())
                             .value("sideloaded_fonts_first")
                             .toBool());
@@ -286,7 +287,7 @@ void DesktopTests::publisherFontDefault()
     QVERIFY(qobject_cast<QAbstractButton *>(fixture.widget("settingsFontChoice0"))->isChecked());
     QVERIFY(fixture.press("settingsFontChoice0"));
     QVERIFY(fixture.press("settingsClose"));
-    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
     const auto other = fixture.directory.path() + "/publisher-default.epub";
     QVERIFY(QFile::copy(book, other));
     fixture.window.openBook(other);

@@ -657,6 +657,7 @@ void DesktopTests::settingsAutomaticOpening()
     QVERIFY(close);
     close->click();
     QTRY_VERIFY(!fixture.visible("settingsAutomaticBookOpeningConfirmation"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
     QVERIFY(*opening);
     QCOMPARE(*saves, 2);
 

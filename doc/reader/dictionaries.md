@@ -21,7 +21,7 @@
   - Unpack matching `.ifo`, `.idx` and `.dict.dz` files there, with optional `.syn`, `LICENSE` and `ATTRIBUTION` files. Subfolders are supported. The supported format is StarDict 2.4.2 with `sametypesequence=h`. Valid dictionaries appear alongside Nickel dictionaries in the lookup selector.
   - Close and reopen the book after adding, replacing or removing files. Kobalt writes derived indexes beside the dictionary files and refreshes them when file sizes or modification times change. Invalid dictionaries are omitted. No folder setting or download is required.
 
-- Kindle uses the current connection for catalogue downloads, including USB networking. If the download cannot connect or loses its connection while Wi-Fi is offline, choose **Turn on Wi-Fi and download** to retry. Kobalt leaves airplane mode on. If Kobalt turns on Wi-Fi, it leaves it on after the download or cancellation.
+- Kindle uses the current connection for catalogue downloads, including USB networking. If the download cannot connect or loses its connection while Wi-Fi is offline, choose **Turn on Wi-Fi and download** to retry. If you dismiss the Wi-Fi prompt, a late reply cannot start the download or close a new prompt. Kobalt leaves airplane mode on. If Kobalt turns on Wi-Fi, it leaves it on after the download or cancellation.
 
 - PocketBook scans `applications/kobalt/profile/dictionaries/` when a book opens. Use the same StarDict files as on Kobo. Installed dictionaries work offline. For catalogue downloads, PocketBook opens its Wi-Fi prompt when a connection is needed.
 

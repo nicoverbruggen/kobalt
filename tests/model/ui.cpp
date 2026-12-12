@@ -4643,15 +4643,58 @@ int main(int argc, char **argv)
             std::function<void(bool)> finish;
         };
 
+        std::function<void(bool)> late;
+        {
+            kobalt::reader::DictionariesPage transient(&owner);
+            transient.resize(owner.size());
+            transient.show();
+            transient.installRequested = [&](const QString &) { ++starts; };
+            auto waiting = std::make_unique<WifiAttempt>();
+            auto *network = waiting.get();
+            transient.offerWifiDownload("en-en", std::move(waiting));
+            auto *confirm = transient.findChild<QPushButton *>("dictionaryWifiConfirm");
+            require(confirm, "Missing Wi-Fi action before settings teardown");
+            confirm->click();
+            late = std::move(network->finish);
+        }
+        require(bool(late), "Missing pending Wi-Fi completion");
+        late(true);
+        require(starts == 0, "A removed dictionary page started a late download");
+
+        auto firstWifi = std::make_unique<WifiAttempt>();
+        auto *firstAttempt = firstWifi.get();
+        page.offerWifiDownload("en-fr", std::move(firstWifi));
+        auto *stale = dynamic_cast<kobalt::ui::ChoiceModal *>(
+                owner.findChild<QWidget *>("dictionaryWifi"));
+        require(stale, "Missing first Wi-Fi offer");
+        auto *staleConfirm = stale->primaryButton();
+        staleConfirm->click();
+        const auto cancelled = firstAttempt->finish;
+        require(bool(cancelled), "Missing first Wi-Fi completion");
+        stale->secondaryButton()->click();
+
         auto wifi = std::make_unique<WifiAttempt>();
         auto *attempt = wifi.get();
         page.offerWifiDownload("en-en", std::move(wifi));
         auto *offer = dynamic_cast<kobalt::ui::ChoiceModal *>(
                 owner.findChild<QWidget *>("dictionaryWifi"));
         require(offer && !attempt->finish && starts == 0, "Offering Wi-Fi must not start it");
+        // Deliver an old click even though the original button is now disabled.
+        emit staleConfirm->clicked();
+        require(!attempt->finish && offer->primaryButton()->isEnabled(),
+                "A dismissed offer started the replacement Wi-Fi request");
         offer->primaryButton()->click();
         require(attempt->finish && !offer->primaryButton()->isEnabled(),
                 "Wi-Fi preparation must wait before downloading");
+        cancelled(true);
+        require(offer->isVisible() && attempt->finish && starts == 0,
+                "A cancelled Wi-Fi request affected the replacement offer");
+        stale->secondaryButton()->click();
+        require(offer->isVisible() && attempt->finish,
+                "The old Cancel button stopped the replacement Wi-Fi request");
+        stale->dismissed();
+        require(offer->isVisible() && attempt->finish,
+                "Dismissing the old offer stopped the replacement Wi-Fi request");
         auto finish = std::move(attempt->finish);
         finish(false);
         require(offer->primaryButton()->isEnabled() && starts == 0,

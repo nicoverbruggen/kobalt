@@ -287,10 +287,13 @@ QWidget *DictionariesPage::confirmationOwner()
 
 void DictionariesPage::showConfirmation()
 {
-    auto *dialog = confirmation.data();
-    dialog->dismissed = [this] { dismissConfirmation(); };
-    connect(dialog->secondaryButton(), &QPushButton::clicked, this,
-            [this] { dismissConfirmation(); });
+    const auto dialog = confirmation;
+    const auto dismiss = [page = QPointer<DictionariesPage>(this), dialog] {
+        if (page && dialog && page->confirmation == dialog)
+            page->dismissConfirmation();
+    };
+    dialog->dismissed = dismiss;
+    connect(dialog->secondaryButton(), &QPushButton::clicked, this, dismiss);
     dialog->show();
     dialog->raise();
     dialog->setFocus();
@@ -319,19 +322,31 @@ void DictionariesPage::offerWifiDownload(const QString &id, std::unique_ptr<Sync
             { strings::get("common.cancel"), "dictionaryWifiCancel" },
             { strings::get("dictionaries.wifi_download"), "dictionaryWifiConfirm" });
     confirmation->setObjectName("dictionaryWifi");
-    auto *dialog = confirmation.data();
-    connect(dialog->primaryButton(), &QPushButton::clicked, this, [this, dialog, id] {
+    const auto dialog = confirmation;
+    const auto current = [page = QPointer<DictionariesPage>(this), dialog] {
+        return page && dialog && page->confirmation == dialog;
+    };
+    connect(dialog->primaryButton(), &QPushButton::clicked, this, [this, dialog, id, current] {
+        if (!current())
+            return;
         dialog->primaryButton()->setEnabled(false);
+        if (!current())
+            return;
         dialog->descriptionLabel()->setText(strings::get("kosync.connecting"));
-        wifi->prepare(true, [this, dialog, id](bool ready) {
-            if (confirmation != dialog)
+        if (!current())
+            return;
+        wifi->prepare(true, [this, dialog, id, current](bool ready) {
+            if (!current())
                 return;
             if (ready) {
+                QPointer<DictionariesPage> guard(this);
                 dismissConfirmation();
-                startDownload(id);
+                if (guard)
+                    startDownload(id);
             } else {
                 dialog->descriptionLabel()->setText(strings::get("dictionaries.wifi_failed"));
-                dialog->primaryButton()->setEnabled(true);
+                if (current())
+                    dialog->primaryButton()->setEnabled(true);
             }
         });
     });

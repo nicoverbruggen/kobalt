@@ -239,6 +239,10 @@ if(KOBALT_BUILD_TESTS)
     # archive gives each test only the objects it uses.
     add_library(kobalt-test-code STATIC ${kobalt_widget_objects} $<TARGET_OBJECTS:kobalt-code>)
     target_link_libraries(kobalt-test-code PUBLIC kobalt-update)
+    if(KOBALT_EVAL_PACKAGE)
+        # Tests receive ReaderHostServices by value. The scenario player adds a sleep override to it.
+        target_compile_definitions(kobalt-test-code INTERFACE ${kobo_eval_definitions})
+    endif()
     # Pewter, the fake Nickel: the shared functions and those of this SDK's
     # firmware. Nothing calls them directly; the adapter finds them with dlsym,
     # as it finds Nickel's. An object library keeps every one of them linked.

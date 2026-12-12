@@ -331,7 +331,7 @@ public:
     // Explicit cancellation or a new source discards both running and queued searches.
     void search(const QString &query, std::function<void(SearchBatch)> finished,
                 SearchScope scope = SearchScope::Book, const QString &origin = {},
-                bool details = true);
+                bool details = true, SearchOptions options = {});
     void searchDetails(QVector<SearchHit> hits, SearchScope scope, const QString &origin,
                        std::function<void(QVector<SearchHit>)> finished);
     void prepareSearch();
@@ -762,6 +762,7 @@ private:
     QString searchQuery, searchOrigin;
     SearchScope searchScope = SearchScope::Book;
     bool searchWithDetails = true;
+    SearchOptions searchOptions;
     void prepareSearchNext(quint64 job, std::shared_ptr<std::atomic_bool> cancelled);
     std::function<void(SearchBatch)> searchFinished;
     void interruptSearch();

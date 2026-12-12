@@ -175,7 +175,8 @@ enum class ControlIcon {
     Power,
     ExpandPanel,
     CollapsePanel,
-    WikipediaSearch
+    WikipediaSearch,
+    SearchOptions
 };
 enum class IconStyle { Plain, Tiles, Rings, SoftDisc, Keyline, InsetBadge };
 enum class IconColor { Monochrome, Default, Variety, NickelRed, NickelBlue, Sage, Sepia };

@@ -24,6 +24,7 @@ public:
             detailsRequested;
     std::function<void()> dismissed, returnToStart;
 
+    SearchOptions options() const { return searchOptions; }
     SearchScope scope() const { return searchScope; }
 
     // `originalPage` is the zero-based page that Return to original position opens.
@@ -45,7 +46,7 @@ protected:
 private:
     KeyboardFactory keyboardFactory;
     std::unique_ptr<KeyboardController> keyboard;
-    ui::CellButton *back, *submit, *scopeButton;
+    ui::CellButton *back, *submit, *scopeButton, *settingsButton;
     QPushButton *pageJump;
     QPointer<ui::ModalOverlay> popup;
     void closePopup();
@@ -53,12 +54,17 @@ private:
     ui::PagerBar *pager;
     QLineEdit *query;
     ui::CaptionButton *original;
+    ui::InterfaceLabel *originalLocation;
+    int layoutReturnRow();
     QPushButton *clear;
     QLabel *status, *empty, *hint, *scopeStatus;
     SearchScope searchScope = SearchScope::Book;
     bool restartOnOpen = false;
     QString scopeLabel() const;
+    SearchOptions searchOptions;
     void chooseScope();
+    void chooseOptions();
+    void restartSearch();
     QString submittedQuery, excerptFamily;
     QVector<ChapterLink> chapters;
     bool canReturn = false;

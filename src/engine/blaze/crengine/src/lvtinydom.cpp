@@ -14263,13 +14263,13 @@ static bool buildForwardEnhancedSearchBlock(const ldomXPointerEx & start, const 
 
 // Blaze: search preparation for callers outside the engine. It folds the pattern
 // and builds the text blocks the same way as findText().
-lString32 ldomFoldSearchPattern(const lString32 & pattern, lUInt32 flags)
+lString32 ldomFoldSearchPattern(const lString32 & pattern, lUInt32 flags, bool caseInsensitive)
 {
-    return buildFoldedFindTextPattern(pattern, true, flags);
+    return buildFoldedFindTextPattern(pattern, caseInsensitive, flags);
 }
 
 bool ldomPrepareSearchBlock(ldomXPointerEx & next, const ldomXPointerEx & end,
-                           lString32 & text, LVArray<ldomSearchOrigin> & origins, lUInt32 flags)
+                           lString32 & text, LVArray<ldomSearchOrigin> & origins, lUInt32 flags, bool caseInsensitive)
 {
     text.clear();
     origins.clear();
@@ -14278,7 +14278,7 @@ bool ldomPrepareSearchBlock(ldomXPointerEx & next, const ldomXPointerEx & end,
     if (!next.isText() && !next.nextVisibleText())
         return false;
     EnhancedSearchBlockBuffer buffer;
-    if (!buildForwardEnhancedSearchBlock(next, end, true, flags, buffer))
+    if (!buildForwardEnhancedSearchBlock(next, end, caseInsensitive, flags, buffer))
         return false;
     text = buffer.text;
     for (int i = 0; i < buffer.origins.length(); ++i)

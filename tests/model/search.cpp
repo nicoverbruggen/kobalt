@@ -87,6 +87,7 @@ static void reorderedMarks()
     QTemporaryDir root;
     auto files = test::songbook(1);
     files["songs.xhtml"] = "<html xmlns='http://www.w3.org/1999/xhtml'><body>"
+                           "<p>Cat cat scat catfish c<em>at</em>! cat_ cat2 cat&#x0316;</p>"
                            "<p>A&#x0315;<em>&#x0300;</em>B</p><p>"
             + QByteArray(60, 'x') + "&#x1F4D8; needle &#x1F4D8;" + QByteArray(110, 'y')
             + "</p></body></html>";
@@ -97,6 +98,25 @@ static void reorderedMarks()
     EngineDocument model(test::readerFonts());
     QString error;
     require(model.open(file.readAll(), { 360, 700 }, {}, &error), qPrintable(error));
+    const auto countCats = [&](bool whole, bool matchCase) {
+        SearchCursor cursor;
+        cursor.options.wholeWords = whole;
+        cursor.options.matchCase = matchCase;
+        int count = 0;
+        for (int i = 0; i < 100; ++i) {
+            const auto batch = model.searchText("cat", cursor, 1, SearchScope::Book, {}, false);
+            count += batch.hits.size();
+            if (batch.done)
+                return count;
+            cursor = batch.cursor;
+        }
+        return -1;
+    };
+    require(countCats(false, false) == 8, "Default search missed a substring");
+    require(countCats(true, false) == 3, "Whole words lost inline text or matched a word part");
+    require(countCats(true, true) == 2, "Combined options ignored case");
+    require(countCats(false, true) == 7, "Case-sensitive search lost a substring");
+    require(countCats(false, false) == 8, "Case-sensitive index survived a mode change");
     const auto singleMatch = [&](const QString &query) {
         QVector<SearchHit> hits;
         SearchCursor cursor;

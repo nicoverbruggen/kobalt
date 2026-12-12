@@ -114,8 +114,15 @@ struct TextSampleRequest
     QStringList paragraphs;
 };
 
+struct SearchOptions
+{
+    bool matchCase = false;
+    bool wholeWords = false;
+};
+
 struct SearchCursor
 {
+    SearchOptions options;
     int block = 0, offset = 0;
     // In chapter mode, the spine item that the search is in. The block and
     // offset count in the document that has its text.

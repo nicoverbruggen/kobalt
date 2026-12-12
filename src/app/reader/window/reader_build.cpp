@@ -955,7 +955,7 @@ QWidget *Reader::buildSearchPanel()
                         return;
                     guard->searchPanel->append(batch, guard->session->pages());
                 },
-                searchPanel->scope(), searchOriginal, false);
+                searchPanel->scope(), searchOriginal, false, searchPanel->options());
     };
     searchPanel->detailsRequested =
             [this](QVector<kobalt::SearchHit> hits,

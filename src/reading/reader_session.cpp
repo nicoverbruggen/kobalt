@@ -2525,9 +2525,11 @@ void ReaderSession::cancelSearch()
 }
 
 void ReaderSession::search(const QString &query, std::function<void(SearchBatch)> finished,
-                           SearchScope scope, const QString &origin, bool details)
+                           SearchScope scope, const QString &origin, bool details,
+                           SearchOptions options)
 {
     cancelSearch();
+    searchOptions = options;
     searchWithDetails = details;
     if (query.trimmed().isEmpty() || query.size() > 256 || !finished) {
         return;
@@ -2550,6 +2552,7 @@ void ReaderSession::startPendingSearch()
     }
     searchCancelled = std::make_shared<std::atomic_bool>(false);
     SearchCursor cursor;
+    cursor.options = searchOptions;
     cursor.useWholeBook = frame.state.value("whole_book_ready").toBool();
     searchNext(searchQuery, cursor, 0, revision, searchCancelled, searchFinished, true);
 }

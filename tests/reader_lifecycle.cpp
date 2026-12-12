@@ -4365,6 +4365,34 @@ private slots:
                          .arg(strings::get("search_panel.matches")
                                       .arg(strings::count(referenceCount)),
                               strings::get("search_panel.whole_book")));
+        auto *options = panel->findChild<QPushButton *>("searchOptions");
+        auto *original = panel->findChild<QPushButton *>("searchOriginal");
+        QVERIFY(original && original->isVisible() && !original->icon().isNull());
+        QVERIFY(original->y() > firstRow->geometry().bottom());
+        auto *location = original->findChild<QLabel *>("searchOriginalLocation");
+        QVERIFY(location && location->isVisible() && !location->text().isEmpty());
+        QVERIFY(location->x() > original->width() / 2);
+        QCOMPARE(original->height(), int(ui::metrics::list::oneLine));
+        // Even when a full excerpt cannot fit, keep the return action tappable.
+        const auto fullSize = panel->size();
+        const int shortHeight = firstRow->y() + firstRow->height() - 10 + original->height()
+                + ui::metrics::chrome::actionHeight;
+        panel->resize(fullSize.width(), shortHeight);
+        QVERIFY(firstRow->geometry().bottom() < original->y());
+        panel->resize(fullSize);
+        const auto unfiltered = scopeStatus->text();
+        for (bool enabled : { true, false }) {
+            QVERIFY(options && click(canvas, options));
+            QVERIFY(click(canvas, panel->findChild<QAbstractButton *>("searchWholeWords")));
+            QVERIFY(click(canvas, panel->findChild<QAbstractButton *>("searchMatchCase")));
+            QVERIFY(click(canvas, panel->findChild<QPushButton *>("searchOptionsApply")));
+            QCOMPARE(panel->options().wholeWords, enabled);
+            QCOMPARE(panel->options().matchCase, enabled);
+            QCOMPARE(options->isChecked(), enabled);
+            QTRY_VERIFY_WITH_TIMEOUT(status->text() != strings::get("search_panel.searching"),
+                                     15000);
+            QCOMPARE(scopeStatus->text() != unfiltered, enabled);
+        }
         auto *jump = host.window()->findChild<QPushButton *>("searchPageJump");
         QVERIFY(jump && click(canvas, jump));
         auto *number = host.window()->findChild<QLineEdit *>("searchPageNumber");

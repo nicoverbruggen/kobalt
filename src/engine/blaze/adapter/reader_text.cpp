@@ -1981,6 +1981,7 @@ struct EngineDocument::SearchText
     ldomXPointerEx next, end;
     QVector<Block> blocks;
     bool done = false;
+    bool matchCase = false;
     QString query, pattern, origin;
     SearchScope scope = SearchScope::Book;
     SearchBounds bounds;
@@ -2012,7 +2013,8 @@ bool EngineDocument::prepareSearch()
     while (!cache.done && budget.elapsed() < 8) {
         lString32 text;
         LVArray<ldomSearchOrigin> origins;
-        if (!ldomPrepareSearchBlock(cache.next, cache.end, text, origins, searchFlags)) {
+        if (!ldomPrepareSearchBlock(cache.next, cache.end, text, origins, searchFlags,
+                                    !cache.matchCase)) {
             cache.done = true;
             break;
         }
@@ -2190,6 +2192,20 @@ QVector<SearchHit> EngineDocument::searchDetailsLoaded(QVector<SearchHit> hits, 
     return hits;
 }
 
+static bool searchWordCharacter(const QString &text, int index)
+{
+    if (index < 0 || index >= text.size())
+        return false;
+    if (text.at(index).isLowSurrogate() && index && text.at(index - 1).isHighSurrogate())
+        --index;
+    uint ch = text.at(index).unicode();
+    if (text.at(index).isHighSurrogate() && index + 1 < text.size()
+        && text.at(index + 1).isLowSurrogate())
+        ch = QChar::surrogateToUcs4(text.at(index), text.at(index + 1));
+    return QChar::isLetterOrNumber(ch) || QChar::isMark(ch)
+            || QChar::category(ch) == QChar::Punctuation_Connector;
+}
+
 SearchBatch EngineDocument::searchLoaded(const QString &query, SearchCursor cursor, int maximum,
                                          SearchScope scope, bool details,
                                          const std::function<bool()> &current)
@@ -2204,9 +2220,17 @@ SearchBatch EngineDocument::searchLoaded(const QString &query, SearchCursor curs
     }
     ensureSearchText();
     auto &cache = *searchText_;
+    if (cache.matchCase != cursor.options.matchCase) {
+        // Keep the scope bounds, but rebuild the normalized text in worker batches.
+        cache.matchCase = cursor.options.matchCase;
+        cache.blocks.clear();
+        cache.next = ldomXRange(engine_->getDocument()->getRootNode(), true).getStart();
+        cache.done = false;
+        cache.query.clear();
+    }
     if (cache.query != query) {
         cache.query = query;
-        cache.pattern = qstring(ldomFoldSearchPattern(cre(query), searchFlags));
+        cache.pattern = qstring(ldomFoldSearchPattern(cre(query), searchFlags, !cache.matchCase));
     }
 
     if (cache.pattern.isEmpty()) {
@@ -2263,6 +2287,10 @@ SearchBatch EngineDocument::searchLoaded(const QString &query, SearchCursor curs
         }
         // CREngine's literal search includes overlapping matches.
         cursor.offset = found + 1;
+        if (cursor.options.wholeWords
+            && (searchWordCharacter(block.text, found - 1)
+                || searchWordCharacter(block.text, found + cache.pattern.size())))
+            continue;
         auto range = block.sourceRange(found, found + cache.pattern.size() - 1);
         auto &start = range.first;
         auto &end = range.second;
@@ -2535,6 +2563,7 @@ SearchBatch EngineDocument::searchText(const QString &query, SearchCursor cursor
         if (document != this && cursor.item < windowFirst_)
             last = qMin(last, windowFirst_ - 1);
         SearchCursor local;
+        local.options = cursor.options;
         local.block = cursor.block;
         local.offset = cursor.offset;
         local.previousStart = cursor.previousStart;

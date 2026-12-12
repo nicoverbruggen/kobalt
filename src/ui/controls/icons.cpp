@@ -362,6 +362,16 @@ Geometry geometry(ControlIcon icon, bool sideButtons)
             turn.translate(result.canvas, 0);
             path = turn.rotate(90).map(path);
         }
+    } else if (icon == ControlIcon::SearchOptions) {
+        result.stroke = 4;
+        const auto slider = [&](int x, int y) {
+            line(6, y, x - 6, y);
+            path.addEllipse(QPointF(x, y), 6, 6);
+            line(x + 6, y, 58, y);
+        };
+        slider(21, 12);
+        slider(43, 32);
+        slider(21, 52);
     } else if (icon == ControlIcon::FitImage) {
         line(22, 9, 9, 9);
         line(9, 9, 9, 22);
@@ -1260,7 +1270,7 @@ QIcon controlIcon(ControlIcon icon, QColor color, bool sideButtons)
             && icon != ControlIcon::LockOpen && icon != ControlIcon::Camera
             && icon != ControlIcon::Power && icon != ControlIcon::ExpandPanel
             && icon != ControlIcon::CollapsePanel && icon != ControlIcon::WikipediaSearch
-            && icon != ControlIcon::BoldSquare
+            && icon != ControlIcon::BoldSquare && icon != ControlIcon::SearchOptions
             && (icon < ControlIcon::Lotus || icon > ControlIcon::Gauge)
             && (icon < ControlIcon::SearchChapter || icon > ControlIcon::SearchAfter)
             && (icon < ControlIcon::ClockCountdown || icon > ControlIcon::TextTSlash)

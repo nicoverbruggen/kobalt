@@ -2208,9 +2208,9 @@ struct ldomSearchOrigin {
     int offset;
 };
 
-lString32 ldomFoldSearchPattern(const lString32 & pattern, lUInt32 flags);
+lString32 ldomFoldSearchPattern(const lString32 & pattern, lUInt32 flags, bool caseInsensitive = true);
 bool ldomPrepareSearchBlock(ldomXPointerEx & next, const ldomXPointerEx & end,
-                           lString32 & text, LVArray<ldomSearchOrigin> & origins, lUInt32 flags);
+                           lString32 & text, LVArray<ldomSearchOrigin> & origins, lUInt32 flags, bool caseInsensitive = true);
 
 class ldomXRange {
     ldomXPointerEx _start;

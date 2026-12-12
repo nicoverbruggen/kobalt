@@ -1848,8 +1848,9 @@ int main(int argc, char **argv)
         QVector<int> icons;
         for (int id = int(ControlIcon::Search); id <= int(ControlIcon::More); ++id)
             icons.append(id);
-        for (const auto icon : { ControlIcon::SearchChapter, ControlIcon::SearchBefore,
-                                 ControlIcon::SearchAfter, ControlIcon::DeviceRotate })
+        for (const auto icon :
+             { ControlIcon::SearchChapter, ControlIcon::SearchBefore, ControlIcon::SearchAfter,
+               ControlIcon::SearchOptions, ControlIcon::DeviceRotate })
             icons.append(int(icon));
         for (const int id : icons) {
             const auto black = controlIcon(ControlIcon(id))

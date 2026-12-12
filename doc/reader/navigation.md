@@ -130,18 +130,19 @@ In Chapters, tap the three dots beside Close for publisher navigation.
 
 - Search uses Kobalt's keyboard on Kobo and Mac and the system keyboard on Android.
 - Search starts with Whole book. In Hybrid mode you can search while the page count is pending. Search uses the chapter text until a whole-book layout is available for a new query.
-  - The scope button beside Search shows the icon of the selected scope and opens the Search in radio list. Each radio row shows the same icon on the right. It also offers Current chapter, Up to this page and After this page.
+  - The scope button beside the query shows the icon of the selected scope and opens the Search in radio list. Each radio row shows the same icon on the right. It also offers Current chapter, Up to this page and After this page.
   - A section header below the search box shows the selected scope. The current page and chapter are fixed at the original search position, including when returning from a result. Up to this page includes the displayed page and clips excerpts at its end. After this page starts on the following page.
 - Search delivers all matches in background batches and resolves excerpts and page numbers on the worker only for the visible results page. Chapter captions use the existing chapter list. Only the current results page retains resolved details; browsing another page resolves its details on demand.
   - Tap the result-page counter to enter a results page number when there is more than one page. The first result appears immediately.
   - Search updates the list as soon as the first page of matches is available. While scanning the rest of the book, it updates the count and pagination every two seconds. Completion updates the total immediately.
   - After opening a match, open the reading menu and tap Return to search to reopen the same results page. The close button on the row discards the shortcut. If the search was still scanning, it starts again and returns to the saved match as soon as it finds it. After a resize, the results page may fit a different number of rows.
-  - Return to original position appears with the first matches. It closes Search and goes back to where you started. The back arrow closes Search and keeps your current reading position.
+  - Return to original position appears above the page controls with the first matches. The page number sits on the right or below the label if space is limited. It closes Search and goes back to where you started. The back arrow closes Search and keeps your current reading position.
 - The Kobalt keyboard follows the reader's light or dark mode. It takes a third of the screen height, but at least four rows of keys as tall as their labels, so a short screen keeps keys that can be tapped.
 - On Android, Search keeps the capitalization you type.
 - Submitting a query closes the keyboard and stops editing the query. Tap the query to edit it again. If the layout changes while Search is open, Kobalt restarts the query after the new layout is ready and replaces its results, including completed results.
 - Opening Search prepares searchable text on the engine worker while the user types. Queries reuse this in-memory text and its source-position map; they do not scan rendered pages. Preparation and matching yield between worker batches. Layout changes discard the prepared text. Closing Search or submitting another query cancels the previous search.
-- Search ignores case and matches ligatures such as "ﬁ", non-breaking hyphens and zero-width characters as typed.
+- By default, Search ignores case and matches parts of words. Tap the sliders beside Search to turn on Whole words only or Match case. Apply runs the query again. The options reset with the search panel when you close the book or change the interface text size. Changing Match case rebuilds the prepared text on the worker.
+- Search matches ligatures such as "ﬁ", non-breaking hyphens and zero-width characters as typed.
 - Selecting a result highlights the match until the displayed page changes.
   - Page turns and typesetting previews clear this temporary highlight. Each result shows its page and chapter, and an excerpt in the font the book is displayed in.
   - With Publisher fonts, the excerpt uses the book's own face when it is a bundled, built-in or sideloaded font, and Libron otherwise.

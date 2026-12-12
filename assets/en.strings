@@ -1394,7 +1394,10 @@
 "dictionaries.wifi_failed" = "Could not connect to Wi-Fi. Check that airplane mode is off and a saved network is available.";
 "dictionaries.download_description" = "This is a %1 download.\nThis dictionary is licensed under %2.";
 "search_panel.search_this_book" = "Search this book";
-"search_panel.search_hint" = "Search ignores case. Tap Search on the keyboard to start.";
+"search_panel.search_hint" = "Tap Search on the keyboard to start.";
+"search_panel.options" = "Search options";
+"search_panel.whole_words" = "Whole words only";
+"search_panel.match_case" = "Match case";
 "search_panel.no_matches_hint" = "Check the spelling or try a shorter phrase.";
 /* Arguments: %1, %2 */
 "search_panel.page_chapter" = "Page %1 · %2";

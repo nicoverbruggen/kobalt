@@ -248,6 +248,8 @@ It suits static faces only. A face registered this way has no variable axes, mat
 
 ### Folding text for search
 
+Kobalt passes the same case setting to the block and pattern helpers. Both use the existing case handling in findText and ignore case by default.
+
 **Summary:** Blaze reuses the buffer for combining marks and folds printable ASCII directly.
 
 Upstream frees the canonical segment buffer whenever it flushes a segment. In ordinary prose this can allocate and free a buffer for every letter. Blaze resets its length and keeps the allocation until the end of the block. Printable ASCII has no canonical or compatibility decomposition and has combining class zero. Blaze flushes any preceding marks, lowercases ASCII capitals for case-insensitive searches, and appends the character with its original source offset. The same output function still collapses consecutive spaces.

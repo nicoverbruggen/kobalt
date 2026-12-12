@@ -3737,6 +3737,10 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
     QVERIFY(status);
     QTRY_VERIFY_WITH_TIMEOUT(!status->text().contains("Searching", Qt::CaseInsensitive), 30000);
     if (screenshots) {
+        QVERIFY(fixture.press("searchOptions"));
+        QVERIFY(fixture.press("searchWholeWords"));
+        QVERIFY(scene("search-options"));
+        QVERIFY(fixture.press("searchOptionsCancel"));
         capturePages(fixture, name + "-search", "search", 3,
                      [&] { return fixture.searchResultsReady(); });
         query->setText("No matching words in this book xyzzy");
@@ -25918,6 +25922,7 @@ const QSet<QString> primaryScreens{ "navigate",
                                     "settings",
                                     "bookmarks",
                                     "search-empty",
+                                    "search-options",
                                     "search",
                                     "search-match",
                                     "search-return-menu",
@@ -27492,6 +27497,10 @@ private slots:
         QTRY_VERIFY(fixture.searchResultsReady());
         QVERIFY(fixture.widget("searchResult0")->accessibleName().contains("Trevelyan"));
         QVERIFY(capture(fixture, name + "-search"));
+        QVERIFY(fixture.press("searchOptions"));
+        QVERIFY(fixture.press("searchWholeWords"));
+        QVERIFY(capture(fixture, name + "-search-options"));
+        QVERIFY(fixture.press("searchOptionsCancel"));
         QVERIFY(fixture.press("searchNext"));
         QTRY_VERIFY(fixture.searchResultsReady());
         const auto results = fixture.widget("search")->findChildren<QPushButton *>(

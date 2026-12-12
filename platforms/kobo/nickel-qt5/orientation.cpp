@@ -2,6 +2,7 @@
 #include "touch_rotation.h"
 #include "platforms/kobo/common/orientation.h"
 #include "platform/api/display_refresh.h"
+#include "platforms/kobo/display/page_animation.h"
 #include "platforms/kobo/display/reader_screen.h"
 #include <QGuiApplication>
 #include <QPointer>
@@ -66,9 +67,13 @@ void turnReaderScreen(Qt::ScreenOrientation orientation)
             && !reader->property("reader_preparing_wake").toBool();
     if (pause)
         window->setUpdatesEnabled(false);
+    // libkobo queues a black frame after the geometry change. The next Qt
+    // flush ends the gap even if the firmware never sends that frame.
+    const bool quarterTurn = screen->angleBetween(screen->orientation(), orientation) % 180 != 0;
+    pendingRotationSize = pause && quarterTurn ? window->size().transposed() : QSize();
     screen->setOrientationUpdateMask(nickelMask | orientation);
     QWindowSystemInterface::handleScreenOrientationChange(screen, orientation);
-    // Apply the geometry before starting layout, including when waking a
+    // Apply the geometry before resuming paint, including when waking a
     // fullscreen window that Nickel temporarily returned to portrait.
     QWindowSystemInterface::flushWindowSystemEvents(QEventLoop::ExcludeUserInputEvents);
     if (!widened)

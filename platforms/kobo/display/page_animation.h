@@ -64,6 +64,9 @@ bool pageAnimationSucceeded();
 void beginPageRepair();
 bool endPageRepair();
 extern PageAnimation::Ioctl nextAnimationIoctl;
+
+// Expected size of the Qt 5 rotation clear before the next backing store flush.
+extern thread_local QSize pendingRotationSize;
 } // namespace kobalt
 
 extern "C" int kobalt_animation_ioctl(int fd, unsigned long request, void *argument);

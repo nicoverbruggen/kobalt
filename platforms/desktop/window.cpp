@@ -897,7 +897,10 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     view->addAction(rotateAction);
     connect(rotateAction, &QAction::toggled, this, [this, rotate](bool landscape) {
         rotate->setChecked(landscape);
-        sizeCanvas();
+        if (auto *reader = controller.window())
+            reader->prepareRotation(pixels(), [this] { sizeCanvas(); });
+        else
+            sizeCanvas();
     });
     connect(rotateAction, &QAction::changed, rotate,
             [this, rotate] { rotate->setEnabled(rotateAction->isEnabled()); });

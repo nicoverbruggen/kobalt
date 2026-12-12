@@ -90,6 +90,7 @@ Native position export and save events include a safe `error_code`; native saves
   - A transaction span can include a rollback and is not a success report. Existing result events retain save and render failures.
 
 - Display events distinguish flush return from driver completion.
+  - On firmware 4, `rotation-blank-skipped` records when the display hook skips the empty mxcfb v2 frame during a quarter turn. It does not measure the physical panel.
   - Display-flush spans end when the native flush returns. This does not establish universal physical panel completion.
   - A successful supported animation emits `display-complete` after its final driver completion wait. Ordinary and passthrough refreshes keep their native behavior.
   - Input delivery timestamps are not physical sensor timestamps unless the platform supplies them.

@@ -58,6 +58,9 @@ public:
     // Pin the displayed direction without changing the selected rotation mode.
     void toggleLock();
     void setBlocked(bool blocked);
+    // The visible reader can lay out the next page before turning the screen.
+    // Opening, wake and handoff always set the orientation directly.
+    std::function<void(std::function<void()>)> prepareQuarterTurn;
 
     bool automaticAvailable() const { return sensor != nullptr; }
 
@@ -65,6 +68,7 @@ public:
     // sensor devices follow both orientations matching manual(), normalized
     // to an axis. Devices without a sensor keep the exact manual orientation.
     bool automatic() const { return automaticRotation; }
+
     bool locked() const { return lockedOrientation != Qt::PrimaryOrientation; }
 
     Qt::ScreenOrientation manual() const { return manualOrientation; }
@@ -103,6 +107,7 @@ private:
     bool permits(Qt::ScreenOrientation orientation) const;
     void follow();
     void deliver();
+    void requestTurn(Qt::ScreenOrientation value);
 
     void apply(Qt::ScreenOrientation value)
     {

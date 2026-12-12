@@ -8102,9 +8102,18 @@ private slots:
             captureTimer.start(40);
             QTest::qWait(600);
         }
+        const auto portrait = page->snapshot();
+        auto *placeholder = reader->findChild<QTimer *>("rotationPlaceholderTimer");
+        QVERIFY(placeholder);
+        QSignalSpy expired(placeholder, &QTimer::timeout);
         rotate->trigger();
-        QVERIFY(page->viewportTransition());
+        QVERIFY(placeholder->isActive());
+        QVERIFY(!page->viewportTransition());
+        QCOMPARE(page->snapshot(), portrait);
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(!placeholder->isActive());
+        QCOMPARE(expired.count(), 0);
+        QCOMPARE(page->size(), portrait.size().transposed());
         QVERIFY(!page->viewportTransition());
         QCOMPARE(page->image.size(),
                  QSize(page->width(), page->height() - page->topHeight() - page->bottomHeight()));
@@ -8133,6 +8142,20 @@ private slots:
             QTest::qWait(1000);
         captureTimer.stop();
         QVERIFY(saved);
+        // A second turn back to the original size cancels the pending rotation.
+        picker->setCurrentIndex(1);
+        QTRY_VERIFY(reader->readyForPresentation());
+        const auto landscape = page->snapshot();
+        rotate->trigger();
+        QVERIFY(placeholder->isActive());
+        rotate->trigger();
+        QVERIFY(!placeholder->isActive());
+        QCOMPARE(page->snapshot(), landscape);
+        QTRY_VERIFY(reader->readyForPresentation());
+        QCOMPARE(page->size(), landscape.size());
+        QCOMPARE(fixture.state().value("position"), position);
+        picker->setCurrentIndex(0);
+        QTRY_VERIFY(reader->readyForPresentation());
         // A superseded resize must not publish its frame. Hold the engine
         // while the reader receives several sizes, including the original.
         const auto release = std::make_shared<QSemaphore>();
@@ -26733,11 +26756,18 @@ private slots:
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
         auto *page = dynamic_cast<ReadingPage *>(fixture.widget("readingPage"));
         QVERIFY(page);
-        // Hold the replacement layout while capturing the placeholder.
+        // Keep the original frame until the one-second fallback, then capture the bars.
         const auto release = std::make_shared<QSemaphore>();
         const auto unblock = qScopeGuard([release] { release->release(); });
         qt::invoke(engineWorker(), [release] { release->acquire(); }, Qt::QueuedConnection);
+        const auto before = page->snapshot();
         rotate->trigger();
+        QCOMPARE(page->snapshot(), before);
+        auto *timer =
+                fixture.window.readerWindow()->findChild<QTimer *>("rotationPlaceholderTimer");
+        QVERIFY(timer && timer->isActive());
+        QCOMPARE(timer->interval(), 1000);
+        QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
         QVERIFY(page->viewportTransition());
         QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-viewport-transition"));
     }

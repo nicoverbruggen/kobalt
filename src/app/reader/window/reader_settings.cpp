@@ -1661,11 +1661,12 @@ void Reader::registerPickerFonts(const QString &family)
     }
 }
 
-void Reader::resizeText()
+void Reader::resizeText(QSize viewport)
 {
     if (!isVisible() || closing)
         return;
-    const QSize viewport = bodySize();
+    if (viewport.isEmpty())
+        viewport = bodySize();
     kobalt::diagnostic(
             "reader-resize-text",
             { { "viewport_width", viewport.width() },
@@ -1681,7 +1682,8 @@ void Reader::resizeText()
     bool resizedPreview = false;
     if (appearanceEdit.panelOpen()) {
         if (viewport != appearanceViewport) {
-            mutateAppearance([viewport](ReaderSession &preview) { preview.resize(viewport); });
+            mutateAppearance([viewport](ReaderSession &preview) { preview.resize(viewport); },
+                             viewport);
             resizedPreview = true;
         }
     } else
@@ -1794,12 +1796,12 @@ void Reader::schedulePreviewWarm()
     });
 }
 
-void Reader::mutateAppearance(std::function<void(ReaderSession &)> operation)
+void Reader::mutateAppearance(std::function<void(ReaderSession &)> operation, QSize viewport)
 {
     diagnostic("appearance-preview-request", {}, false);
-    appearanceViewport = bodySize();
+    appearanceViewport = viewport.isEmpty() ? bodySize() : viewport;
     appearanceEdit.mutate(
-            *session, bodySize(), [this] { refresh(); },
+            *session, appearanceViewport, [this] { refresh(); },
             [this] {
                 diagnostic("appearance-preview-opened",
                            { { "ready", appearanceEdit.ready() },

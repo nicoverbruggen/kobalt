@@ -249,8 +249,9 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     kobalt::platform::markReaderRoot(this);
     setAttribute(Qt::WA_DeleteOnClose);
     // Member timers belong to the window, so a check of its children finds them.
-    for (auto *timer : { &kosyncOpeningGrace, &renderNoticeTimer, &resizeTimer, &annotationModeHide,
-                         &annotationReopen, &brightnessHide, &lightFeedback, &cachedCountShown })
+    for (auto *timer : { &kosyncOpeningGrace, &renderNoticeTimer, &resizeTimer, &rotationTimer,
+                         &annotationModeHide, &annotationReopen, &brightnessHide, &lightFeedback,
+                         &cachedCountShown })
         timer->setParent(this);
     presentation = services.presentation(this);
     Q_ASSERT(presentation);
@@ -2879,6 +2880,11 @@ void Reader::connectSettingsPage(SettingsPage section)
 
 void Reader::buildNoticeTimers()
 {
+    rotationTimer.setObjectName("rotationPlaceholderTimer");
+    rotationTimer.setSingleShot(true);
+    rotationTimer.setTimerType(Qt::PreciseTimer);
+    rotationTimer.setInterval(1000);
+    connect(&rotationTimer, &QTimer::timeout, this, [this] { presentRotation(); });
     resizeTimer.setObjectName("viewportResizeTimer");
     resizeTimer.setSingleShot(true);
     resizeTimer.setInterval(100);

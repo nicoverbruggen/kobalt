@@ -2969,6 +2969,8 @@ private slots:
         QVERIFY(portrait);
         QVERIFY(landscape);
         QVERIFY(click(canvas, landscape->isChecked() ? portrait : landscape));
+        QTRY_VERIFY(!inspectReader(host)["preview_busy"].toBool());
+        QTRY_VERIFY(host.window()->readyForPresentation());
         const QString path = testPaths().preferences();
         QFile savedFile(path);
         const bool existed = savedFile.exists();
@@ -4874,20 +4876,36 @@ private slots:
                 if (held)
                     release->release();
             });
+            const auto before = page->snapshot();
+            auto *timer = window->findChild<QTimer *>("rotationPlaceholderTimer");
+            QVERIFY(timer);
             factory.backend->sample(outward);
-            QTRY_COMPARE(shown,
-                         outward == QOrientationReading::LeftUp ? Qt::LandscapeOrientation
-                                                                : Qt::InvertedLandscapeOrientation);
             QTRY_VERIFY(host.session()->busy());
+            QVERIFY(timer->isActive());
+            QCOMPARE(timer->interval(), 1000);
+            QCOMPARE(shown, Qt::PortraitOrientation);
+            QVERIFY(!page->viewportTransition());
+            QCOMPARE(page->snapshot(), before);
+            window->pageButton(1);
+            QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, page->rect().center());
+            QVERIFY(!window->findChild<QWidget *>("readingMenuControlsTop")->isVisible());
+            if (outward == QOrientationReading::LeftUp) {
+                QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
+                QCOMPARE(shown, Qt::LandscapeOrientation);
+                QVERIFY(page->viewportTransition());
+            }
             factory.backend->sample(QOrientationReading::TopUp);
             auto *debounce = rotation.findChild<QTimer *>("orientationDebounce");
             QVERIFY(debounce);
             QTRY_VERIFY(!debounce->isActive());
-            QVERIFY(shown != Qt::PortraitOrientation);
+            QCOMPARE(shown,
+                     outward == QOrientationReading::LeftUp ? Qt::LandscapeOrientation
+                                                            : Qt::PortraitOrientation);
             held = false;
             release->release();
-            QTRY_COMPARE(shown, Qt::PortraitOrientation);
+            QTRY_VERIFY(shown == Qt::PortraitOrientation && !host.session()->busy());
             QTRY_VERIFY(window->readyForPresentation());
+            QVERIFY(!timer->isActive());
             QVERIFY(!page->viewportTransition());
             QCOMPARE(host.session()->state().value("position"), position);
         }

@@ -70,7 +70,6 @@ A page turn paints the new page and then lets the rest follow from the event loo
 
 - The reading menu, the Text and Layout panels and Settings are not brought up to date while they are hidden. They are marked stale and sync before they show.
 - The page's image and colour regions are read from the page image once for each page, not for every refresh.
-- The text of the page is not read for the rotation placeholder. A rotation reads it.
 - On Kobo, the page event reuses Nickel's record of the book; see [Progress and statistics](reader/progress.md).
 
 ## Wi-Fi

@@ -10,6 +10,7 @@
 
 namespace kobalt {
 PageAnimation::Ioctl nextAnimationIoctl = nullptr;
+thread_local QSize pendingRotationSize;
 
 namespace {
 thread_local PageAnimation animation;
@@ -236,6 +237,21 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
 
 int submitPageAnimation(int fd, unsigned long request, void *argument)
 {
+    // libkobo sends the empty framebuffer directly during a rotation, before
+    // Qt can paint it. Skip just that full automatic update on mxcfb v2.
+    if (request == PageAnimation::sendImx && argument && !pendingRotationSize.isEmpty()) {
+        const auto size = pendingRotationSize;
+        pendingRotationSize = {};
+        std::array<uint32_t, 6> update{};
+        std::memcpy(update.data(), argument, sizeof(update));
+        constexpr uint32_t automatic = 257, full = 1;
+        if (!update[0] && !update[1] && update[2] == uint32_t(size.width())
+            && update[3] == uint32_t(size.height()) && update[4] == automatic
+            && update[5] == full) {
+            diagnostic("rotation-blank-skipped", {}, false);
+            return 0;
+        }
+    }
     return animation.submit(nextAnimationIoctl, fd, request, argument);
 }
 } // namespace kobalt

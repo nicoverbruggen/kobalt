@@ -31,10 +31,9 @@ New books start with the text style of the last book read.
   - When newer work, such as another preview or a new layout, interrupts the preview before it is drawn, it is drawn again for the current page. This also applies to the Layout preview.
   - On a short text page, such as a title page or the end of a chapter, it continues with the text that follows, so it stays full.
 
-- Appearance and viewport changes keep the current page visible for the first second.
-  - During rotation, the current page continues painting at the new geometry until reflow finishes, so an empty backing store cannot leave the screen black.
+- Appearance changes keep the current page visible for the first second.
   - After one second, a modal and progress bar appear together over the same patterned backdrop as other blocking dialogs. Its single message identifies appearance changes or enabling or disabling Bold Reading.
-  - Rotation and resizing show no modal, because the placeholder text already shows that the page is being laid out again. The bar advances through style recalculation, then uses most of its range for pagination.
+  - The bar advances through style recalculation, then uses most of its range for pagination. [Rotation and resizing](viewport.md#viewport-transitions) show no modal.
   - Progress updates are limited to one per 200 ms, with phase boundaries and completion reported immediately. The modal closes when the latest request finishes, fails or is cancelled. Ordinary page turns do not show it.
 
 - Bold Reading is Bold Mode, in Settings > Display > Modes.

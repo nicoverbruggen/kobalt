@@ -16,7 +16,7 @@ Desktop builds are sensorless by default. Configure with `KOBALT_DESKTOP_SENSORS
 
 ## Focused runs and captures
 
-The transition gallery holds the engine worker while capturing the placeholder.
+The transition gallery holds the engine worker and triggers the one-second timer to capture the slow rotation placeholder. The capture does not measure layout time.
 
 Build `kobalt-alternate-layout-tests`, then run `ctest --preset mac -R '^engine.alternate-layout$'` for the alternate-layout check alone. It also rotates a Hybrid book after the whole book is shown, and checks that the return to each viewport stays in the whole book and lays out nothing. Set `KOBALT_VIEWPORT_VIDEO` to an absolute output directory when you run `desktop.viewportChanges` to capture timestamped PNG frames of the headless desktop window. The recording uses real render timing, and the held-worker check runs after the recording ends.
 

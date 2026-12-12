@@ -35,6 +35,9 @@ public:
     std::function<void()> reloadInterrupted;
     virtual bool readyForPresentation() const = 0;
 
+    // A host that knows the next screen size can wait for the page before rotating.
+    virtual void prepareRotation(QSize, std::function<void()> rotate) { rotate(); }
+
     // Prepare optional page-bound content before the host replaces its opening view.
     // Empty preparation completes synchronously. Cancellation destroys the window.
     virtual void preparePresentation(std::function<void(bool)> finished) { finished(true); }

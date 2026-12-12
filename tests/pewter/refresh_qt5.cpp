@@ -109,6 +109,29 @@ int main(int argc, char **argv)
     using namespace kobalt;
     using namespace kobalt::platform;
     nextAnimationIoctl = ioctl;
+    // Only the first full automatic i.MX update at the new size is the blank frame.
+    {
+        Update blank{ 0, 0, 400, 300, 257, 1, 42 };
+        auto submit = [](Update update, unsigned long request = PageAnimation::sendImx) {
+            require(kobalt_animation_ioctl(1, request, update.data()) == 0,
+                    "Rotation update failed");
+        };
+        submit(blank);
+        pendingRotationSize = QSize(400, 300);
+        submit(blank, PageAnimation::send);
+        submit({ 0, 0, 300, 400, 257, 1 });
+        pendingRotationSize = QSize(400, 300);
+        submit({ 0, 0, 400, 300, 257, 0 });
+        pendingRotationSize = QSize(400, 300);
+        submit({ 0, 0, 400, 300, 2, 1 });
+        require(updates.size() == 5, "Rotation suppressed an unrelated update");
+        pendingRotationSize = QSize(400, 300);
+        submit(blank);
+        require(updates.size() == 5, "Rotation displayed the blank framebuffer");
+        submit(blank);
+        require(updates.size() == 6, "Rotation suppressed a later frame");
+        updates.clear();
+    }
     nativeFlush = flush<FlushFlags>;
     nativeFlush32 = flush<FlushFlags32>;
     QDialog reader;
@@ -140,7 +163,9 @@ int main(int argc, char **argv)
                     flushReader(&store, damage, reader.windowHandle(), {}, { { damage, policy } });
             };
             // Entering dark mode clears the screen before ordinary turns.
+            pendingRotationSize = reader.size();
             submit();
+            require(pendingRotationSize.isEmpty(), "Qt flush left a rotation clear pending");
             for (int direction : { -1, 1 }) {
                 updates.clear();
                 flushes = 0;

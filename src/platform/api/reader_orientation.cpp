@@ -109,9 +109,10 @@ void ReaderOrientation::applyConfiguredOrientation(bool automatic)
         return;
     if (locked()) {
         if (currentOrientation != lockedOrientation)
-            apply(lockedOrientation);
-    } else if (!sensor || (!automatic && orientationAxis(currentOrientation) != manualOrientation)) {
-        apply(manualOrientation);
+            requestTurn(lockedOrientation);
+    } else if (!sensor
+               || (!automatic && orientationAxis(currentOrientation) != manualOrientation)) {
+        requestTurn(manualOrientation);
     }
 }
 
@@ -254,7 +255,7 @@ void ReaderOrientation::rotate()
             ? Qt::PortraitOrientation
             : static_cast<Qt::ScreenOrientation>(int(currentOrientation) * 2);
     if (active && !frozen) {
-        apply(manualOrientation);
+        requestTurn(manualOrientation);
     }
 }
 
@@ -350,7 +351,21 @@ void ReaderOrientation::deliver()
         return;
     const auto orientation = pending;
     pending = Qt::PrimaryOrientation;
-    apply(orientation);
+    requestTurn(orientation);
+}
+
+void ReaderOrientation::requestTurn(Qt::ScreenOrientation value)
+{
+    if (!prepareQuarterTurn || orientationAxis(value) == orientationAxis(currentOrientation)) {
+        apply(value);
+        return;
+    }
+    // Compare new sensor readings with the accepted turn while layout runs.
+    currentOrientation = value;
+    prepareQuarterTurn([guard = QPointer<ReaderOrientation>(this), value] {
+        if (guard && guard->active && !guard->frozen && guard->currentOrientation == value)
+            guard->turn(value);
+    });
 }
 
 QJsonObject ReaderOrientation::settings() const

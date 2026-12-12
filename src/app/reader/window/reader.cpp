@@ -840,6 +840,7 @@ void Reader::sleepReader(bool externalScreenVisible)
 {
     // The device is going to sleep; no tap can turn the page until it wakes.
     mainthread::AllowBlocking allow("sleep");
+    cancelRotation();
     // A close of Settings that waited for a text size rebuild ends before the
     // sleep frame is taken. The rebuild waits for the wake.
     finishDeferredSettingsHide();
@@ -1468,6 +1469,13 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
             || type == QEvent::MouseButtonDblClick || type == QEvent::MouseMove
             || type == QEvent::TouchBegin || type == QEvent::TouchUpdate || type == QEvent::TouchEnd
             || type == QEvent::KeyPress || type == QEvent::KeyRelease || type == QEvent::Shortcut;
+    if (controlInput && !rotationTarget.isEmpty()) {
+        auto *target = qobject_cast<QWidget *>(watched);
+        if (target && (target == this || isAncestorOf(target))) {
+            event->accept();
+            return true;
+        }
+    }
     if (controlInput && imageViewer.shown()) {
         auto *target = qobject_cast<QWidget *>(watched);
         if (target && (target == this || isAncestorOf(target)) && !imageViewer.is(target)
@@ -1735,8 +1743,17 @@ void Reader::showEvent(QShowEvent *event)
     // A modal window still lets Nickel repaint its library behind us.
     // Those background flushes can request GC16 over our reading page.
     presentation->pauseBackground();
-    if (orientation)
+    if (orientation) {
         orientation->start(kobalt::shownOrientation(QGuiApplication::primaryScreen()));
+        if (!services.systemRotation && !services.desktopUi) {
+            orientation->prepareQuarterTurn = [guard = QPointer<Reader>(this)](auto turn) {
+                if (guard)
+                    guard->prepareRotation(guard->size().transposed(), std::move(turn));
+                else
+                    turn();
+            };
+        }
+    }
     QWidget::showEvent(event);
     resizeText();
     observeReading();
@@ -1754,6 +1771,7 @@ void Reader::showEvent(QShowEvent *event)
 
 void Reader::hideEvent(QHideEvent *event)
 {
+    cancelRotation();
     if (imageViewer.shown())
         imageViewer->closeImage();
     if (clockTimer)
@@ -1781,6 +1799,7 @@ void Reader::hideEvent(QHideEvent *event)
     if (light)
         lightPopup->hide();
     if (orientation) {
+        orientation->prepareQuarterTurn = {};
         orientation->stop(property("reader_sleep_handoff").toBool());
     }
     presentation->resumeBackground();
@@ -1791,17 +1810,65 @@ void Reader::hideEvent(QHideEvent *event)
     QWidget::hideEvent(event);
 }
 
-kobalt::SafeArea Reader::safeArea() const
+kobalt::SafeArea Reader::safeArea(QSize screen) const
 {
-    return services.safeArea ? services.safeArea(size()) : kobalt::SafeArea{};
+    return services.safeArea ? services.safeArea(screen.isEmpty() ? size() : screen)
+                             : kobalt::SafeArea{};
 }
 
-QSize Reader::bodySize() const
+QSize Reader::bodySize(QSize screen) const
 {
-    const auto safe = safeArea();
-    return { width(),
-             qMax(1,
-                  height() - safe.top - safe.bottom - page->topHeight() - page->bottomHeight()) };
+    if (screen.isEmpty())
+        screen = size();
+    const auto safe = safeArea(screen);
+    const int strips = page->topHeight() + page->bottomHeight();
+    return { screen.width(), qMax(1, screen.height() - safe.top - safe.bottom - strips) };
+}
+
+void Reader::prepareRotation(QSize target, std::function<void()> rotate)
+{
+    if (!isVisible() || closing || lifecycleHidden || page->image.isNull() || target == size()) {
+        const bool reversed = !rotationTarget.isEmpty();
+        cancelRotation();
+        rotate();
+        if (reversed)
+            resizeText();
+        return;
+    }
+    // Lay out at the destination size before Qt replaces the backing store.
+    // A quarter turn has a known size and need not wait for resize events to settle.
+    resizeTimer.stop();
+    resizePending = true;
+    page->cancelHold();
+    rotationTarget = target;
+    pendingRotation = std::move(rotate);
+    rotationTimer.start();
+    if (orientation)
+        orientation->setBlocked(true);
+    resizeText(bodySize(target));
+}
+
+void Reader::presentRotation()
+{
+    rotationTimer.stop();
+    if (!pendingRotation || lifecycleHidden || closing)
+        return;
+    // Applying the orientation normally delivers resizeEvent before returning.
+    // A host can also decline the turn. Keep input usable at the actual size.
+    QPointer<Reader> guard(this);
+    auto rotate = std::exchange(pendingRotation, {});
+    rotate();
+    if (guard && !rotationTarget.isEmpty()) {
+        cancelRotation();
+        resizeText();
+    }
+}
+
+void Reader::cancelRotation()
+{
+    rotationTimer.stop();
+    pendingRotation = {};
+    rotationTarget = {};
 }
 
 void Reader::paintEvent(QPaintEvent *event)
@@ -1840,6 +1907,8 @@ ReadingPage::ReflowLayout Reader::reflowLayout() const
 
 void Reader::resizeEvent(QResizeEvent *)
 {
+    const bool prepared = rotationTarget == size();
+    cancelRotation();
     // The host can restore portrait before it removes the landscape reader.
     // Cover the whole reader, including its header and footer, for that frame.
     if (closing && (exitPaper || property("reader_preparing_handoff").toBool())) {
@@ -1883,11 +1952,13 @@ void Reader::resizeEvent(QResizeEvent *)
     header->setGeometry(0, 0, width(), page->topHeight());
     header->setVisible(page->topHeight() > 0);
     placeOverlays();
-    if (isVisible() && !page->image.isNull() && bodySize() != page->image.size()) {
+    if (isVisible() && !page->image.isNull() && bodySize() != page->image.size()
+        && (!prepared || rotationControlsBlocked())) {
         resizePending = true;
         page->reflowLayout = reflowLayout();
         page->setViewportTransition(true);
-        resizeTimer.start();
+        if (!prepared)
+            resizeTimer.start();
         page->refreshContent();
     } else {
         resizeTimer.stop();

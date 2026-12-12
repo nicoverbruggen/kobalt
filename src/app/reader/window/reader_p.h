@@ -219,6 +219,7 @@ public:
     void refresh();
     void refreshRenderNotice();
     bool readyForPresentation() const override;
+    void prepareRotation(QSize target, std::function<void()> rotate) override;
     void preparePresentation(std::function<void(bool)> finished) override;
     void checkpoint() override;
     const char *prepareForStandby() override;
@@ -898,7 +899,11 @@ private:
     QLabel *settingsError = nullptr;
     kobalt::ui::ModalOverlay *busyNotice = nullptr;
     QPointer<kobalt::ui::ModalOverlay> shutdownNotice;
-    QTimer renderNoticeTimer, resizeTimer;
+    QTimer renderNoticeTimer, resizeTimer, rotationTimer;
+    std::function<void()> pendingRotation;
+    QSize rotationTarget;
+    void presentRotation();
+    void cancelRotation();
     kobalt::ui::LightSwipeNotice *brightnessNotice = nullptr;
     kobalt::ui::AnnotationModeNotice *annotationModeNotice = nullptr;
     QTimer annotationModeHide;
@@ -1212,11 +1217,11 @@ private:
     void showAllWords();
     void reloadWords();
     void openWord(const kobalt::SavedWord &word);
-    void resizeText();
+    void resizeText(QSize viewport = {});
     // The host's cutout and corner bands for the current size.
-    kobalt::SafeArea safeArea() const;
+    kobalt::SafeArea safeArea(QSize screen = {}) const;
     // The book's text area: the window without the safe area, header and footer.
-    QSize bodySize() const;
+    QSize bodySize(QSize screen = {}) const;
     ReadingPage::ReflowLayout reflowLayout() const;
     void applyTheme(bool dark);
     void registerPickerFonts(const QString &family = {});
@@ -1401,7 +1406,7 @@ private:
     void selectPanel(int index);
     void openPanel(int index);
     void schedulePreviewWarm();
-    void mutateAppearance(std::function<void(ReaderSession &)> operation);
+    void mutateAppearance(std::function<void(ReaderSession &)> operation, QSize viewport = {});
     void finishPreview();
     void resumeAppearanceApply();
     void openImagePreview(QPoint point, const QString &resource = {});

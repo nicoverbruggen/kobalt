@@ -26,8 +26,7 @@ void Reader::refreshRenderNotice()
         return;
     renderNoticeTimer.stop();
     const auto progress = session->renderProgress();
-    // Rotation and resizing show placeholder text while the page lays out
-    // again. The placeholders already say that layout is happening.
+    // Slow rotations use the page placeholder instead of a progress dialog.
     const bool active = progress.active && progress.reason != RenderReason::PageLayout
             && !resizePending && !closing && !lifecycleHidden;
     const bool showNotice = active && progress.elapsedMilliseconds >= 1000;
@@ -60,6 +59,13 @@ void Reader::refresh()
 {
     if (lifecycleHidden || rebuildingOverlay)
         return;
+    // Keep the entire old frame until the host delivers the new geometry.
+    // resizeEvent publishes the prepared page, or the placeholder on timeout.
+    if (!rotationTarget.isEmpty()) {
+        if (!session->busy() && (!appearanceEdit.preview() || !appearanceEdit.preview()->busy()))
+            presentRotation();
+        return;
+    }
     // A text size change that waited for the reader tries again, outside
     // this refresh.
     if (textSizeRebuildPending && !std::exchange(textSizeRebuildQueued, true)) {

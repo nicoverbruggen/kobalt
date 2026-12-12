@@ -138,6 +138,7 @@ QWidget *readerRefreshWindow()
 
 void setReaderRefreshWindow(QWidget *widget)
 {
+    pendingRotationSize = {};
     if (widget)
         installPageAnimationHook();
     cancelPageAnimation();
@@ -155,6 +156,9 @@ static void flushReaderUsing(QBackingStore *store, const QRegion &region, QWindo
                              const QPoint &offset, const FlushFlags &flags, Submit deliver,
                              bool wide = true)
 {
+    // The new backing store now contains painted pixels, even if libkobo
+    // skipped its usual empty frame. Never suppress this flush.
+    pendingRotationSize = {};
     cancelPageAnimation();
     if (qApp && QThread::currentThread() == qApp->thread() && readerWindow
         && ((readerWindow->property("reader_preparing_handoff").toBool()

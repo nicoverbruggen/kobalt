@@ -1167,8 +1167,6 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
         progressSync.disable();
     if (!features::enabled(preferences, features::Words)) {
         dictionaryWords.disableSaving();
-        if (wordNotice)
-            wordNotice->hide();
     }
     if (!features::enabled(preferences, features::Annotations) && annotation->mode())
         leaveAnnotations();

@@ -11,6 +11,7 @@
 #include "reading/reading_progress.h"
 #include "storage/bookmark_store.h"
 #include "support/strings.h"
+#include "ui/dialogs/modals.h"
 #include "ui/panel_timing.h"
 #include <QDateTime>
 #include <QJsonObject>
@@ -19,8 +20,9 @@
 
 namespace kobalt::reader {
 DictionaryWordController::DictionaryWordController(ReadingBook &book,
-                                                   const QJsonObject &preferences)
-    : book(book), preferences(preferences)
+                                                   const QJsonObject &preferences,
+                                                   OverlayPiece<DictionaryPanel> &panel)
+    : book(book), preferences(preferences), dictionaryPanel(panel)
 {
 }
 
@@ -74,7 +76,7 @@ void DictionaryWordController::attachSettings(DictionariesPage &page, const QStr
         dictionarySettings->setTransfer(transfer);
         dictionarySettings->setState(installed, manager->busy(), transfer.result,
                                      manager->removingIds());
-        if (dictionaryPanel)
+        if (dictionaryPanel.built())
             dictionaryPanel->setChoices(manager->choices());
     };
     dictionarySettings->installRequested = [this, manager, network,
@@ -173,14 +175,66 @@ void DictionaryWordController::closeStore()
     savedWords.reset();
 }
 
-void DictionaryWordController::attachDictionary(DictionaryPanel &panel,
-                                                std::function<bool()> canRequest,
-                                                std::function<void(bool)> present,
-                                                std::function<void()> writeError,
-                                                std::function<void(const QString &)> feedback)
+void DictionaryWordController::buildFeedback(QWidget &parent)
 {
-    dictionaryPanel = &panel;
-    showWordNotice = std::move(feedback);
+    if (!savedWords)
+        return;
+    feedback = new ui::ButtonFeedback(&parent);
+    feedback->setObjectName("wordNotice");
+}
+
+void DictionaryWordController::stackPanel(OverlayManager::Stack &stack)
+{
+    stack.panel(dictionaryPanel);
+}
+
+void DictionaryWordController::stackFeedback(OverlayManager::Stack &stack) const
+{
+    stack.anchor(feedback.data());
+}
+
+void DictionaryWordController::addFeedback(OverlayManager::Inventory &inventory) const
+{
+    inventory.add({ { feedback.data(), OverlayManager::Role::Popup,
+                      OverlayManager::Removal::Controls } });
+}
+
+void DictionaryWordController::addPanel(OverlayManager::Inventory &inventory) const
+{
+    inventory.add({ { dictionaryPanel.built(), OverlayManager::Role::Panel,
+                      OverlayManager::Removal::Controls } });
+}
+
+bool DictionaryWordController::isFeedback(const QObject *object) const
+{
+    return feedback && feedback.data() == object;
+}
+
+void DictionaryWordController::placeFeedback(const QRect &area)
+{
+    if (feedback) {
+        feedback->setGeometry(area);
+        feedback->reposition();
+    }
+}
+
+void DictionaryWordController::showWordNotice(const QString &text)
+{
+    if (feedback && feedback->parentWidget()->isVisible() && dictionaryPanel.built()
+        && canShowFeedback())
+        feedback->showFor(dictionaryPanel->saveActionButton(), text);
+}
+
+void DictionaryWordController::attachDictionary(std::function<bool()> available,
+                                                std::function<void(bool)> present,
+                                                std::function<void()> writeError)
+{
+    const auto canRequest = [guard = QPointer<DictionaryWordController>(this),
+                             panel = QPointer<DictionaryPanel>(dictionaryPanel.built()),
+                             available = std::move(available)] {
+        return guard && panel && guard->dictionaryPanel.is(panel.data()) && available();
+    };
+    canShowFeedback = canRequest;
     dictionaryPanel->requested = [this, canRequest, present](const QString &query) {
         if (!canRequest())
             return;
@@ -197,7 +251,7 @@ void DictionaryWordController::attachDictionary(DictionaryPanel &panel,
         present(true);
     };
     dictionaryPanel->backRequested = [this, canRequest, present] {
-        if (dictionaryHistory.isEmpty() || !canRequest())
+        if (!canRequest() || dictionaryHistory.isEmpty())
             return;
         dictionaryVisit = dictionaryHistory.takeLast();
         present(false);
@@ -226,7 +280,7 @@ void DictionaryWordController::attachDictionary(DictionaryPanel &panel,
                         writeError();
                         return;
                     }
-                    if (!dictionaryPanel || !dictionaryPanel->isVisible() || !canRequest())
+                    if (!canRequest() || !dictionaryPanel.shown())
                         return;
                     dictionaryVisit.result = lookup(dictionaryVisit.query);
                     dictionaryVisit.page = 0;
@@ -235,7 +289,10 @@ void DictionaryWordController::attachDictionary(DictionaryPanel &panel,
                 });
     };
     if (savedWords)
-        dictionaryPanel->saveToggled = [this](bool save) { saveLookedUpWord(save); };
+        dictionaryPanel->saveToggled = [this, canRequest](bool save) {
+            if (canRequest())
+                saveLookedUpWord(save);
+        };
 }
 
 DictionaryResult DictionaryWordController::lookup(const QString &query)
@@ -297,6 +354,8 @@ std::function<void()> DictionaryWordController::forCurrentVisit(std::function<vo
 void DictionaryWordController::showVisit(const QRect &bounds, const QRect &area, bool vertical,
                                          bool record)
 {
+    if (feedback)
+        feedback->hide();
     dictionaryPanel->open(dictionaryVisit.query, dictionaryVisit.result, bounds,
                           !dictionaryHistory.isEmpty(), dictionaryVisit.page,
                           dictionaryVisit.definitionWord, area, vertical);
@@ -305,6 +364,8 @@ void DictionaryWordController::showVisit(const QRect &bounds, const QRect &area,
 
 void DictionaryWordController::cancelVisit()
 {
+    if (feedback)
+        feedback->hide();
     ++selectionEpoch;
     pending = false;
     dictionaryVisit = {};
@@ -317,9 +378,11 @@ void DictionaryWordController::cancelVisit()
 
 void DictionaryWordController::disableSaving()
 {
+    if (feedback)
+        feedback->hide();
     ++savedLookupEpoch;
     lookupSnapshot = {};
-    if (dictionaryPanel)
+    if (dictionaryPanel.built())
         dictionaryPanel->setSaved(false, false);
 }
 
@@ -348,12 +411,17 @@ void DictionaryWordController::detach()
     detachSettings();
     cancelVisit();
     ++listRequest;
-    if (dictionaryPanel) {
+    if (dictionaryPanel.built()) {
         dictionaryPanel->requested = {};
         dictionaryPanel->nestedRequested = {};
         dictionaryPanel->backRequested = {};
         dictionaryPanel->chosen = {};
         dictionaryPanel->saveToggled = {};
+        dictionaryPanel->cardSizeChanged = {};
+        dictionaryPanel->dismissed = {};
+        dictionaryPanel->searchRequested = {};
+        dictionaryPanel->webSearchAvailable = {};
+        dictionaryPanel->webSearchRequested = {};
     }
     if (bookmarkList) {
         bookmarkList->wordsRequested = {};
@@ -377,7 +445,9 @@ void DictionaryWordController::detach()
         wordPage->removeRequested = {};
         wordPage->passageRequested = {};
     }
-    dictionaryPanel = nullptr;
+    dictionaryPanel.reset();
+    feedback.clear();
+    canShowFeedback = {};
     bookmarkList = nullptr;
     wordList = nullptr;
     allWords = nullptr;
@@ -442,7 +512,7 @@ void DictionaryWordController::saveLookedUpWord(bool save)
     const auto epoch = ++savedLookupEpoch;
     QPointer<DictionaryWordController> guard(this);
     const auto finished = [guard, epoch, save](bool ok) {
-        if (!guard || guard->savedLookupEpoch != epoch || !guard->dictionaryPanel
+        if (!guard || guard->savedLookupEpoch != epoch || !guard->dictionaryPanel.built()
             || guard->dictionaryPanel->isHidden()
             || !features::enabled(guard->preferences, features::Words))
             return;
@@ -508,7 +578,7 @@ void DictionaryWordController::updateLookupSavedState(bool record)
         dictionaryPanel->setSaved(false, true);
         QPointer<DictionaryWordController> guard(this);
         savedWords->contains(wordsBook(), query, [guard, epoch](bool saved) {
-            if (guard && guard->savedLookupEpoch == epoch && guard->dictionaryPanel
+            if (guard && guard->savedLookupEpoch == epoch && guard->dictionaryPanel.built()
                 && !guard->dictionaryPanel->isHidden())
                 guard->dictionaryPanel->setSaved(saved, true);
         });

@@ -1,6 +1,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "app/reader/panels/dictionary_panel.h"
 
 using namespace desktop_tests;
 
@@ -136,11 +137,18 @@ void DesktopTests::preparedPanelsAfterTextSize()
     QPointer<QWidget> oldChoices = fixture.widget("choices"),
                       oldBookmarks = fixture.widget("bookmarkList"),
                       oldDictionary = fixture.widget("dictionary");
-    QVERIFY(oldChoices && oldBookmarks && oldDictionary);
+    QPointer<QWidget> oldNotice = fixture.widget("wordNotice");
+    QVERIFY(oldChoices && oldBookmarks && oldDictionary && oldNotice);
+    const auto request = static_cast<kobalt::DictionaryPanel *>(oldDictionary.data())->requested;
+    QVERIFY(request);
     QVERIFY(openTextSizeOption(fixture));
     QVERIFY(chooseTextSize(fixture, 115));
     QTRY_COMPARE(ui::textScale(), 1.15);
-    QVERIFY(!oldChoices && !oldBookmarks && !oldDictionary);
+    QVERIFY(!oldChoices && !oldBookmarks && !oldDictionary && !oldNotice);
+    QVERIFY(fixture.widget("wordNotice"));
+    request(QStringLiteral("obsolete"));
+    QVERIFY(!fixture.visible("dictionary"));
+    QVERIFY(!fixture.visible("wordNotice"));
     QTRY_VERIFY(fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());

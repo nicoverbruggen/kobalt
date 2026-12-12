@@ -494,7 +494,7 @@ void Reader::overlayStack(OverlayManager::Stack &stack)
 {
     // A late panel goes under the first existing sibling after it. Settings
     // and dialogs sit above this stack. Navigation owns its bottom bar.
-    stack.panel(dictionaryPanel);
+    dictionaryWords.stackPanel(stack);
     stack.panel(linkPanel);
     stack.panel(searchPanel);
     stack.panel(imageViewer);
@@ -504,7 +504,7 @@ void Reader::overlayStack(OverlayManager::Stack &stack)
     stack.panel(choices);
     stack.anchor(pinnedBookmarks);
     stack.panel(bookmarkList);
-    stack.anchor(wordNotice);
+    dictionaryWords.stackFeedback(stack);
     stack.anchor(busyNotice);
     stack.panel(annotationPopover);
 }
@@ -590,9 +590,11 @@ OverlayManager::Inventory Reader::overlayInventory() const
             { choices.built(), Role::Panel, Removal::Controls },
             { pinnedBookmarks, Role::Control, Removal::Controls },
             { bookmarkPanel, Role::Panel, Removal::Controls },
-            { wordNotice, Role::Popup, Removal::Controls },
-            { closeSaveError, Role::BookPrompt, Removal::Retained },
-            { dictionaryPanel.built(), Role::Panel, Removal::Controls },
+    });
+    dictionaryWords.addFeedback(inventory);
+    inventory.add({ { closeSaveError, Role::BookPrompt, Removal::Retained } });
+    dictionaryWords.addPanel(inventory);
+    inventory.add({
             { linkPanel.built(), Role::Panel, Removal::Controls },
             { searchPanel.built(), Role::Panel, Removal::Controls },
     });
@@ -802,12 +804,13 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
         if (headerFooterView)
             headerFooterView->hide();
     }
-    if ((watched == brightnessNotice || watched == annotationModeNotice || watched == wordNotice)
+    if ((watched == brightnessNotice || watched == annotationModeNotice
+         || dictionaryWords.isFeedback(watched))
         && type == QEvent::Hide && isVisible() && !lifecycleHidden && !closing && !exportRunning
         && !exitPending && !services.lifecycle.suspended()) {
-        requestFlash(watched == brightnessNotice     ? "light-swipe"
-                             : watched == wordNotice ? "word-feedback"
-                                                     : "annotation-mode");
+        requestFlash(watched == brightnessNotice                   ? "light-swipe"
+                             : dictionaryWords.isFeedback(watched) ? "word-feedback"
+                                                                   : "annotation-mode");
         page->update();
     }
     // Kobo screens have no hover. Qt still sends hover events when a touch
@@ -1362,7 +1365,7 @@ void Reader::placeOverlays()
     busyNotice->centerCard();
     brightnessNotice->centerIn(size());
     annotationModeNotice->centerIn(size());
-    placeWordNotice();
+    dictionaryWords.placeFeedback(rect());
     if (syncDialog)
         syncDialog->setGeometry(rect());
     if (progressSync.dialog())
@@ -1709,8 +1712,6 @@ void Reader::goToPassage(const QString &target, bool pinnedShortcut)
 
 void Reader::dismissLookup(bool keepGesture)
 {
-    if (wordNotice)
-        wordNotice->hide();
     annotationModeHide.stop();
     if (annotationModeNotice)
         annotationModeNotice->hide();
@@ -1764,25 +1765,8 @@ void Reader::rememberReadingCardSize(bool expanded)
     requestFlash("reading card resize");
 }
 
-void Reader::showWordNotice(const QString &text)
-{
-    if (!isVisible() || lifecycleHidden || closing || services.lifecycle.suspended() || !wordNotice)
-        return;
-    wordNotice->showFor(dictionaryPanel->saveActionButton(), text);
-}
-
-void Reader::placeWordNotice()
-{
-    if (!wordNotice)
-        return;
-    wordNotice->setGeometry(rect());
-    wordNotice->reposition();
-}
-
 void Reader::showDictionaryVisit(bool record)
 {
-    if (wordNotice)
-        wordNotice->hide();
     dictionaryPanel->setChoices(dictionaryWords.choices());
     dictionaryPanel->setBookFont(bookFace());
     dictionaryPanel->setCardMode(ReadingCard::availableFor(size(), readingPpi.load()),

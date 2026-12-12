@@ -612,9 +612,6 @@ private:
     kobalt::ui::AnnotationModeNotice *annotationModeNotice = nullptr;
     QTimer annotationModeHide;
     void reopenAnnotationActions();
-    kobalt::ui::ButtonFeedback *wordNotice = nullptr;
-    void showWordNotice(const QString &text);
-    void placeWordNotice();
     OverlayManager::Inventory overlayInventory() const;
     void overlayStack(OverlayManager::Stack &stack);
     OverlayManager overlays{ [this] { return overlayInventory(); },
@@ -830,7 +827,7 @@ private:
     bool openLink(QPoint point, bool direct = false, quint32 sourceTime = 0);
     void presentLink(const LinkDetails &details, QRect bounds, ui::PanelTiming &timing);
     void goToPassage(const QString &target, bool pinnedShortcut = false);
-    DictionaryWordController dictionaryWords{ *book, preferences };
+    DictionaryWordController dictionaryWords{ *book, preferences, dictionaryPanel };
 
     QRect lookupBounds;
     bool lookupVertical = false;

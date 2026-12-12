@@ -776,8 +776,6 @@ void Reader::tearDownOverlay()
     linkDiscoveryHint = linkDiscoveryExit = nullptr;
     // The views over the page and the notices.
     bookmarkList.reset();
-    wordNotice = nullptr;
-    dictionaryPanel.reset();
     linkPanel.reset();
     searchPanel.reset();
     imageViewer.reset();
@@ -863,11 +861,9 @@ QWidget *Reader::buildDictionaryPanel()
     dictionaryPanel->setLanguage(session->state().value("language").toString());
     dictionaryPanel->dismissed = [this] { dismissDictionary(); };
     dictionaryWords.attachDictionary(
-            *dictionaryPanel.built(),
             [this] { return !lifecycleHidden && !services.lifecycle.suspended() && !closing; },
             [this](bool record) { showDictionaryVisit(record); },
-            [this] { showSettingsWriteError(); },
-            [this](const QString &text) { showWordNotice(text); });
+            [this] { showSettingsWriteError(); });
     dictionaryPanel->searchRequested = [this](const QString &query) { openSearch(query); };
     dictionaryPanel->webSearchAvailable = [this] {
         return services.integrations.browserAvailable();
@@ -1508,12 +1504,7 @@ void Reader::buildPinnedBookmarks()
                 goToPassage(button->property("bookmark_position").toString(), true);
         });
     }
-    // The saved words notice stacks above Bookmarks, as it did when Bookmarks
-    // was built with the window.
-    if (dictionaryWords.hasStore()) {
-        wordNotice = new ui::ButtonFeedback(this);
-        wordNotice->setObjectName("wordNotice");
-    }
+    dictionaryWords.buildFeedback(*this);
 }
 
 QWidget *Reader::buildBookmarkList()

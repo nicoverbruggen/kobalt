@@ -1,4 +1,5 @@
 #pragma once
+#include "overlay_manager.h"
 #include "platform/api/dictionary_service.h"
 #include "platform/api/sync_network.h"
 #include "storage/saved_words.h"
@@ -22,6 +23,7 @@ struct TextRange;
 
 namespace ui {
 class PanelTiming;
+class ButtonFeedback;
 } // namespace ui
 
 namespace reader {
@@ -32,7 +34,8 @@ class DictionariesPage;
 class DictionaryWordController final : public QObject
 {
 public:
-    DictionaryWordController(ReadingBook &book, const QJsonObject &preferences);
+    DictionaryWordController(ReadingBook &book, const QJsonObject &preferences,
+                             OverlayPiece<DictionaryPanel> &panel);
     ~DictionaryWordController() override;
     void initialize(std::unique_ptr<DictionaryService> service, bool downloadable);
 
@@ -49,9 +52,15 @@ public:
     bool discardQueuedWrites();
     void closeStore();
 
-    void attachDictionary(DictionaryPanel &panel, std::function<bool()> canRequest,
-                          std::function<void(bool)> present, std::function<void()> writeError,
-                          std::function<void(const QString &)> feedback);
+    void buildFeedback(QWidget &parent);
+    void stackPanel(OverlayManager::Stack &stack);
+    void stackFeedback(OverlayManager::Stack &stack) const;
+    void addFeedback(OverlayManager::Inventory &inventory) const;
+    void addPanel(OverlayManager::Inventory &inventory) const;
+    bool isFeedback(const QObject *object) const;
+    void placeFeedback(const QRect &area);
+    void attachDictionary(std::function<bool()> available, std::function<void(bool)> present,
+                          std::function<void()> writeError);
 
     QVector<DictionaryChoice> choices() const { return dictionary->choices(); }
 
@@ -115,8 +124,10 @@ private:
     std::unique_ptr<SyncNetwork> dictionaryNetwork;
     QPointer<DictionariesPage> settingsPage;
     QMetaObject::Connection transferChanged, transferProgress, offerWifi;
-    QPointer<DictionaryPanel> dictionaryPanel;
-    std::function<void(const QString &)> showWordNotice;
+    OverlayPiece<DictionaryPanel> &dictionaryPanel;
+    QPointer<ui::ButtonFeedback> feedback;
+    std::function<bool()> canShowFeedback;
+    void showWordNotice(const QString &text);
     quint64 selectionEpoch = 0;
     bool pending = false;
     DictionaryVisit dictionaryVisit;

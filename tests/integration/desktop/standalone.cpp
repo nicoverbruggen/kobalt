@@ -1,0 +1,135 @@
+#include "suite.h"
+
+#include "fixture.h"
+
+using namespace desktop_tests;
+
+// Cancelling and replacing an opening keeps only the latest request's passage.
+void DesktopTests::standaloneOpeningPassageFollowsRequest()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    storage::Paths paths{ directory.path() };
+    standalone::ReaderController controller(
+            paths, fixtureFonts(), fixturePlaceholder(),
+            [] {
+                auto services = desktop::readerHostServices();
+                services.suspended = [] { return false; };
+                return services;
+            },
+            [](Qt::ScreenOrientation) {});
+    const auto drain = qScopeGuard([&] {
+        controller.close();
+        if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
+            QTest::qFail("Opening controller did not drain", __FILE__, __LINE__);
+    });
+    connect(&controller, &standalone::ReaderController::opened, &controller,
+            [&] { controller.window()->show(); });
+    QSignalSpy opened(&controller, &standalone::ReaderController::opened);
+    const QSize pixels(600, 800);
+    const auto position = [&] {
+        return controller.window()->inspect().value("position").toString();
+    };
+
+    QVERIFY(writeBook(directory.path(), "original.epub", test::songbook(12)));
+    const auto original = directory.filePath("original.epub");
+    controller.open(original, pixels);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!position().isEmpty());
+    const auto beginning = position();
+    controller.window()->scriptedPageButton(1);
+    QTRY_VERIFY(!position().isEmpty() && position() != beginning);
+    const auto abandoned = position();
+    controller.window()->scriptedPageButton(1);
+    QTRY_VERIFY(!position().isEmpty() && position() != abandoned);
+    const auto requested = position();
+    controller.close();
+    QTRY_VERIFY(controller.idle());
+
+    const auto first = directory.filePath("first.epub");
+    const auto skipped = directory.filePath("skipped.epub");
+    const auto replacement = directory.filePath("replacement.epub");
+    QVERIFY(QFile::copy(original, first));
+    QVERIFY(QFile::copy(original, skipped));
+    QVERIFY(QFile::copy(original, replacement));
+    controller.open(first, pixels, {}, false, abandoned);
+    controller.open(skipped, pixels);
+    controller.open(replacement, pixels, {}, false, requested);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);
+    QCOMPARE(controller.path(), replacement);
+    QTRY_COMPARE(position(), requested);
+
+    // Replacing an opening with an ordinary book open must clear its passage.
+    controller.close();
+    QTRY_VERIFY(controller.idle());
+    controller.open(first, pixels, {}, false, abandoned);
+    controller.open(skipped, pixels);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 3, 10000);
+    QCOMPARE(controller.path(), skipped);
+    QTRY_COMPARE(position(), beginning);
+}
+
+// Checks that a controller recovers an interrupted earlier session and records each opened book under its source key.
+void DesktopTests::standaloneHistorySourceKeys()
+{
+
+    QTemporaryDir directory;
+    storage::Paths paths{ directory.path() };
+    {
+        ReadingHistory interrupted(paths.directory, "old-book", {}, {}, "Old", "Author");
+        interrupted.start(0, "/body");
+        interrupted.update(100, "/body/p[2]");
+        QVERIFY(interrupted.save());
+    }
+    const auto value = [&](const QString &statement) {
+        QVariant result;
+        const bool ok = storage::profileTransaction(paths.directory, [&](QSqlDatabase &db) {
+            QSqlQuery query(db);
+            if (!query.exec(statement) || !query.next())
+                return false;
+            result = query.value(0);
+            return true;
+        });
+        if (!ok)
+            QTest::qFail("Cannot inspect controller history", __FILE__, __LINE__);
+        return result;
+    };
+    standalone::ReaderController controller(
+            paths, engineFontInputs(*assets, {}, {}), placeholderFontFamily(*assets, *copies),
+            [] {
+                auto services = desktop::readerHostServices();
+                services.suspended = [] { return false; };
+                return services;
+            },
+            [](Qt::ScreenOrientation) {});
+    const auto drain = qScopeGuard([&] {
+        controller.close();
+        if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
+            QTest::qFail("History controller did not drain", __FILE__, __LINE__);
+    });
+    connect(&controller, &standalone::ReaderController::opened, &controller,
+            [&] { controller.window()->show(); });
+    QSignalSpy opened(&controller, &standalone::ReaderController::opened);
+    controller.open(book, QSize(600, 800), "content://library/first");
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(controller.window()->readyForPresentation());
+    QCOMPARE(value("SELECT COUNT(*) FROM reading_sessions WHERE status='interrupted'").toInt(), 1);
+    QCOMPARE(value("SELECT active_ms FROM reading_sessions WHERE identity='old-book'").toLongLong(),
+             qint64(100));
+    const QString second = directory.path() + "/second.epub";
+    QVERIFY(QFile::copy(book, second));
+    controller.open(second, QSize(600, 800), "content://library/second");
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);
+    QTRY_VERIFY(controller.window()->readyForPresentation());
+    controller.close();
+    QTRY_VERIFY(controller.idle());
+    QCOMPARE(
+            value("SELECT COUNT(*) FROM reading_sessions WHERE source_key='content://library/first' AND status='completed'")
+                    .toInt(),
+            1);
+    QCOMPARE(
+            value("SELECT COUNT(*) FROM reading_sessions WHERE source_key='content://library/second' AND status='completed'")
+                    .toInt(),
+            1);
+    QCOMPARE(value("SELECT COUNT(*) FROM reading_sessions WHERE status='active'").toInt(), 0);
+}

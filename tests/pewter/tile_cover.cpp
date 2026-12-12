@@ -1,5 +1,5 @@
-#include "platforms/kobo/common/native_tile_cover.h"
-#include "platforms/kobo/common/native_ui.h"
+#include "hosts/kobo/common/native_tile_cover.h"
+#include "hosts/kobo/common/native_ui.h"
 #include <QApplication>
 #include <QFile>
 #include <QTemporaryDir>

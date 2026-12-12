@@ -1,0 +1,321 @@
+#include "suite.h"
+
+#include "fixture.h"
+
+using namespace desktop_tests;
+
+void DesktopTests::viewportTransition()
+{
+    ReadingPage page(nullptr, [] { });
+    page.chrome = headerfooter::presetLayout(headerfooter::Preset::Phone);
+    page.resize(800, 600);
+    page.setPalette(ui::readerPalette(page.palette(), false));
+    page.image = QImage(200, 400, QImage::Format_RGB32);
+    page.image.fill(Qt::black);
+    page.refreshContent();
+    const auto original = page.image.cacheKey();
+    page.setViewportTransition(true);
+    const auto preview = page.snapshot();
+    const QRect body(0, page.topHeight(), page.width(),
+                     page.height() - page.topHeight() - page.bottomHeight());
+    const auto ink = ui::themeColors(&page).divider;
+    QCOMPARE(preview.pixelColor(100, body.top() + 30), ink);
+    QCOMPARE(preview.pixelColor(100, body.top() + 90), ink);
+    QCOMPARE(preview.pixelColor(100, body.top() + 60), QColor(Qt::white));
+    QCOMPARE(preview.pixelColor(100, body.top() + 24), ink);
+    QCOMPARE(preview.pixelColor(100, body.top() + 18), QColor(Qt::white));
+    // A larger font and wider spacing move the rows; margins and the
+    // gutter remain paper in a two-column placeholder.
+    page.reflowLayout = { 60, 200, QMargins(40, 20, 40, 20), 2, 80 };
+    const auto columns = page.snapshot();
+    QCOMPARE(columns.pixelColor(150, body.top() + 80), ink);
+    QCOMPARE(columns.pixelColor(150, body.top() + 200), ink);
+    QCOMPARE(columns.pixelColor(150, body.top() + 140), QColor(Qt::white));
+    QCOMPARE(columns.pixelColor(10, body.top() + 80), QColor(Qt::white));
+    QCOMPARE(columns.pixelColor(400, body.top() + 80), QColor(Qt::white));
+    page.reflowLayout = {};
+    // The placeholders are the only sign of the layout: no notice appears.
+    QVERIFY(!page.findChild<QTimer *>("viewportNoticeTimer"));
+    QCoreApplication::processEvents();
+    QCOMPARE(page.snapshot(), preview);
+    QCOMPARE(page.image.cacheKey(), original);
+    int taps = 0;
+    page.tapped = [&](QPoint) { ++taps; };
+    QTest::mouseClick(&page, Qt::LeftButton, Qt::NoModifier, page.rect().center());
+    QCOMPARE(taps, 0);
+    page.setViewportTransition(false);
+    QVERIFY(!page.viewportTransition());
+    QCOMPARE(page.snapshot().pixelColor(1, body.center().y()), QColor(Qt::black));
+}
+
+// Checks that rotation, preset changes and resizing keep the position, a superseded resize shows no frame and taps wait.
+void DesktopTests::viewportChanges()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    openPrologueBody(fixture);
+    auto *reader = fixture.window.readerWindow();
+    auto *page = dynamic_cast<ReadingPage *>(fixture.widget("readingPage"));
+    auto *picker = fixture.window.findChild<QComboBox *>("desktopScreenPicker");
+    auto *rotate = fixture.window.findChild<QAction *>("desktopRotateDevice");
+    QVERIFY(reader && page && picker && rotate);
+    const auto position = fixture.state().value("position");
+    // Optional real-time capture of the production desktop surface. No
+    // worker delay is injected into these rotation, preset or resize steps.
+    const auto output = qEnvironmentVariable("KOBALT_VIEWPORT_VIDEO");
+    QFile timeline(output + "/frames.tsv");
+    QTimer captureTimer;
+    QElapsedTimer clock;
+    int frame = 0;
+    bool saved = true;
+    QString phase = "Rotation";
+    if (!output.isEmpty()) {
+        QVERIFY(QDir().mkpath(output));
+        QVERIFY(timeline.open(QIODevice::WriteOnly));
+        fixture.window.resize(1000, 900);
+        clock.start();
+        connect(&captureTimer, &QTimer::timeout, &captureTimer, [&] {
+            const auto ms = clock.elapsed();
+            auto image = fixture.window.grab().toImage();
+            QImage canvas(1200, 1000, QImage::Format_RGB32);
+            canvas.fill(QColor("#202124"));
+            QPainter painter(&canvas);
+            painter.setPen(Qt::white);
+            painter.setFont(QFont("Helvetica", 20));
+            painter.drawText(QRect(24, 8, 1152, 42), Qt::AlignCenter, phase);
+            painter.drawImage(QPoint((1200 - image.width()) / 2, 60), image);
+            painter.end();
+            const auto name = QString("frame-%1.png").arg(frame++, 5, 10, QLatin1Char('0'));
+            saved = saved && canvas.save(output + '/' + name);
+            timeline.write((QString::number(ms) + '\t' + name + '\n').toUtf8());
+        });
+        captureTimer.start(40);
+        QTest::qWait(600);
+    }
+    const auto portrait = page->snapshot();
+    auto *placeholder = reader->findChild<QTimer *>("rotationPlaceholderTimer");
+    QVERIFY(placeholder);
+    QSignalSpy expired(placeholder, &QTimer::timeout);
+    rotate->trigger();
+    QVERIFY(placeholder->isActive());
+    QVERIFY(!page->viewportTransition());
+    QCOMPARE(page->snapshot(), portrait);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(!placeholder->isActive());
+    QCOMPARE(expired.count(), 0);
+    QCOMPARE(page->size(), portrait.size().transposed());
+    QVERIFY(!page->viewportTransition());
+    QCOMPARE(page->image.size(),
+             QSize(page->width(), page->height() - page->topHeight() - page->bottomHeight()));
+    QCOMPARE(fixture.state().value("position"), position);
+    if (!output.isEmpty())
+        QTest::qWait(800);
+    phase = "Preset change";
+    picker->setCurrentIndex(2);
+    QVERIFY(page->viewportTransition());
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(!page->viewportTransition());
+    if (!output.isEmpty())
+        QTest::qWait(800);
+    phase = "Continuous window resizing";
+    picker->setCurrentIndex(0);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    for (int step = 0; step <= 16; ++step) {
+        fixture.window.resize(1000 - step * 18, 900 - step * 12);
+        QTest::qWait(35);
+    }
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(!page->viewportTransition());
+    QCOMPARE(page->image.size(),
+             QSize(page->width(), page->height() - page->topHeight() - page->bottomHeight()));
+    if (!output.isEmpty())
+        QTest::qWait(1000);
+    captureTimer.stop();
+    QVERIFY(saved);
+    // A second turn back to the original size cancels the pending rotation.
+    picker->setCurrentIndex(1);
+    QTRY_VERIFY(reader->readyForPresentation());
+    const auto landscape = page->snapshot();
+    rotate->trigger();
+    QVERIFY(placeholder->isActive());
+    rotate->trigger();
+    QVERIFY(!placeholder->isActive());
+    QCOMPARE(page->snapshot(), landscape);
+    QTRY_VERIFY(reader->readyForPresentation());
+    QCOMPARE(page->size(), landscape.size());
+    QCOMPARE(fixture.state().value("position"), position);
+    picker->setCurrentIndex(0);
+    QTRY_VERIFY(reader->readyForPresentation());
+    // A superseded resize must not publish its frame. Hold the engine
+    // while the reader receives several sizes, including the original.
+    const auto release = std::make_shared<QSemaphore>();
+    qt::invoke(engineWorker(), [release] { release->acquire(); }, Qt::QueuedConnection);
+    const auto unblock = qScopeGuard([release] { release->release(); });
+    const auto old = page->image.cacheKey();
+    auto *resize = reader->findChild<QTimer *>("viewportResizeTimer");
+    QVERIFY(resize);
+    QSignalSpy dispatched(resize, &QTimer::timeout);
+    fixture.window.resize(900, 700);
+    QTRY_COMPARE(dispatched.count(), 1);
+    fixture.window.resize(850, 750);
+    QTRY_COMPARE(dispatched.count(), 2);
+    QVERIFY(page->viewportTransition());
+    QCOMPARE(page->image.cacheKey(), old);
+    reader->pageButton(1);
+    QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, page->rect().center());
+    QVERIFY(!fixture.visible("readingMenuControlsTop"));
+    release->release();
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(!page->viewportTransition());
+    QCOMPARE(page->image.size(),
+             QSize(page->width(), page->height() - page->topHeight() - page->bottomHeight()));
+    QCOMPARE(fixture.state().value("position"), position);
+}
+
+// Checks the image viewer from Zoom image and a cover hold: zoom, pan, Fit, touch gestures, dismissal and kept zoom and pan.
+void DesktopTests::settingsTextPreviewPages()
+{
+    textPreviewPages();
+}
+
+void DesktopTests::imageViewer_data()
+{
+    screenshotVariants();
+}
+
+void DesktopTests::imageViewer()
+{
+    QFETCH(int, preset);
+    QFETCH(bool, dark);
+    checkImageViewer(preset, dark, false);
+}
+
+// Checks the page-animation setting for each support value: availability, explanation, toggle and typography.
+void DesktopTests::pageAnimationCompatibility_data()
+{
+    screenshotVariants();
+}
+
+void DesktopTests::pageAnimationCompatibility()
+{
+    QFETCH(int, preset);
+    QFETCH(bool, dark);
+    checkPageAnimationCompatibility(preset, dark);
+}
+
+// Checks missing and saved animation preferences through page turns, Settings and Light.
+void DesktopTests::pageAnimationDarkMode_data()
+{
+    QTest::addColumn<bool>("dark");
+    QTest::addColumn<QJsonValue>("preference");
+    for (bool dark : { false, true }) {
+        const char *theme = dark ? "dark" : "light";
+        QTest::addRow("%s-default", theme) << dark << QJsonValue(QJsonValue::Undefined);
+        QTest::addRow("%s-saved-off", theme) << dark << QJsonValue(false);
+        QTest::addRow("%s-saved-on", theme) << dark << QJsonValue(true);
+    }
+}
+
+void DesktopTests::pageAnimationDarkMode()
+{
+    QFETCH(bool, dark);
+    QFETCH(QJsonValue, preference);
+    const bool initiallyEnabled = preference.toBool(false);
+    for (auto support : { PageAnimationSupport::Uncertain, PageAnimationSupport::Supported,
+                          PageAnimationSupport::Unavailable }) {
+        auto light = std::make_shared<GestureLightState>();
+        Fixture fixture(dark, false, false, true, false, false,
+                        [support, light](ReaderHostServices &services) {
+                            services.softwarePageAnimations = false;
+                            services.animationSupport = [support] { return support; };
+                            services.lightAvailable = [] { return true; };
+                            services.light = [light](QWidget *) {
+                                return std::make_unique<GestureLight>(light);
+                            };
+                        });
+        QVERIFY(fixture.prepared);
+        auto saved = storage::readJson(fixture.paths.preferences());
+        saved.insert("page_animations", preference);
+        saved["screen_refresh"] = "manual";
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), saved));
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE(opened.count(), 1);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        openPrologueBody(fixture);
+        auto *reader = fixture.window.readerWindow();
+
+        struct TurnWatch final : QObject
+        {
+            bool animated = false;
+            // A later refresh clears the one-frame marker. Observe it
+            // when published instead of sampling it after paint.
+            bool frame = false;
+
+            bool eventFilter(QObject *object, QEvent *event) override
+            {
+                if (event->type() == QEvent::DynamicPropertyChange
+                    && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
+                            == "reader_page_turn") {
+                    frame = frame || object->property("reader_page_turn").toBool();
+                }
+                if (event->type() == QEvent::DynamicPropertyChange
+                    && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
+                            == "reader_animation_direction"
+                    && object->property("reader_animation_direction").toInt())
+                    animated = true;
+                return false;
+            }
+        } watch;
+
+        reader->installEventFilter(&watch);
+        const auto turn = [&](bool configured, bool theme) {
+            if (fixture.visible("readingMenuControlsTop"))
+                QVERIFY(fixture.press("readingPage"));
+            reader->setProperty("reader_animation_direction", 0);
+            reader->setProperty("reader_page_turn", false);
+            watch.animated = watch.frame = false;
+            QVERIFY(fixture.turnPage(1));
+            QTRY_VERIFY(watch.frame);
+            const bool expected = configured && support != PageAnimationSupport::Unavailable
+                    && !(theme && support == PageAnimationSupport::Uncertain);
+            QCOMPARE(watch.animated, expected);
+            const auto stored =
+                    storage::readJson(fixture.paths.preferences()).value("page_animations");
+            if (preference.isUndefined() && stored.isUndefined())
+                QVERIFY(!configured);
+            else
+                QCOMPARE(stored, QJsonValue(configured));
+        };
+        turn(initiallyEnabled, dark);
+        toggleTheme(fixture);
+        turn(initiallyEnabled, !dark);
+        // The Light shortcut uses a separate save/apply path.
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("navigationLight"));
+        QTRY_VERIFY(fixture.visible("lightDarkMode"));
+        QVERIFY(fixture.press("lightDarkMode"));
+        QTRY_COMPARE(fixture.state().value("dark_mode").toBool(), dark);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(fixture.press("readingPage"));
+        turn(initiallyEnabled, dark);
+        if (support != PageAnimationSupport::Unavailable) {
+            for (bool configured : { !initiallyEnabled, initiallyEnabled }) {
+                QVERIFY(fixture.press("readingPage"));
+                QVERIFY(fixture.press("readingMenuSettings"));
+                QVERIFY(revealSettingsOption(fixture, "settingsPageAnimations"));
+                auto *option = qobject_cast<QCheckBox *>(fixture.widget("settingsPageAnimations"));
+                QVERIFY(option && option->isChecked() == !configured);
+                QVERIFY(fixture.press("settingsPageAnimations"));
+                QVERIFY(fixture.press("settingsClose"));
+                QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
+                turn(configured, dark);
+            }
+        }
+        reader->removeEventFilter(&watch);
+    }
+}

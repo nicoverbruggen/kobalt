@@ -47,7 +47,7 @@ if(result EQUAL 0)
     # and the diagnostics switch go to Kobalt's profile, where the player and
     # the diagnostics log look for them.
     if(EVAL)
-        set(scenarios "${ROOT}/platforms/eval/scenarios.json")
+        set(scenarios "${ROOT}/tools/eval/scenarios.json")
         file(READ "${scenarios}" json)
         string(JSON books GET "${json}" books)
         string(JSON count LENGTH "${books}")

@@ -1,5 +1,5 @@
 # What a Kobo build compiles: source lists, compile options and definitions.
-# platforms/kobo/CMakeLists.txt includes this file for its SDK, and
+# cmake/targets/kobo.cmake includes this file for its SDK, and
 # platforms/kobo/syntax.cmake includes it once for each SDK, so the syntax
 # check reads the same lists as the build.
 #
@@ -8,7 +8,7 @@
 #
 # This file only sets variables, all named kobo_*. It defines no targets and
 # no options, so it also runs in script mode (cmake -P).
-set(kobo_directory "${KOBALT_ROOT}/platforms/kobo")
+set(kobo_directory "${KOBALT_ROOT}/src/hosts/kobo")
 set(kobo_source "${KOBALT_ROOT}/src")
 
 # A build system reruns CMake when a glob finds other files. Script mode has
@@ -21,20 +21,19 @@ endif()
 # Shared application sources and headers. The scenario player is built only
 # into evaluation packages. The Library runs in Standalone Mode.
 file(GLOB_RECURSE kobo_shared_sources ${kobo_glob_options} "${kobo_source}/*.cpp" "${kobo_source}/*.h")
-list(FILTER kobo_shared_sources EXCLUDE REGEX "/src/scenario/")
-list(FILTER kobo_shared_sources EXCLUDE REGEX "/src/engine/blaze/")
+list(FILTER kobo_shared_sources EXCLUDE REGEX "/src/(engine/blaze|hosts)/")
 file(GLOB_RECURSE engine_adapter ${kobo_glob_options} "${kobo_source}/engine/blaze/adapter/*.cpp" "${kobo_source}/engine/blaze/adapter/*.h")
 list(APPEND kobo_shared_sources ${engine_adapter})
 # Standalone Mode hosts the same Library and reader controller as the
 # standalone apps.
 list(APPEND kobo_shared_sources
-    "${KOBALT_ROOT}/platforms/standalone/start_screen.cpp"
-    "${KOBALT_ROOT}/platforms/standalone/start_screen.h"
-    "${KOBALT_ROOT}/platforms/standalone/reader.cpp"
-    "${KOBALT_ROOT}/platforms/standalone/reader.h"
-    "${KOBALT_ROOT}/platforms/standalone/canvas.h"
-    "${KOBALT_ROOT}/platforms/standalone/library_sleep_frame.cpp"
-    "${KOBALT_ROOT}/platforms/standalone/library_sleep_frame.h")
+    "${KOBALT_ROOT}/src/hosts/standalone/start_screen.cpp"
+    "${KOBALT_ROOT}/src/hosts/standalone/start_screen.h"
+    "${KOBALT_ROOT}/src/hosts/standalone/reader.cpp"
+    "${KOBALT_ROOT}/src/hosts/standalone/reader.h"
+    "${KOBALT_ROOT}/src/hosts/standalone/canvas.h"
+    "${KOBALT_ROOT}/src/hosts/standalone/library_sleep_frame.cpp"
+    "${KOBALT_ROOT}/src/hosts/standalone/library_sleep_frame.h")
 # The adapters of this SDK's firmware.
 file(GLOB kobo_adapter_sources ${kobo_glob_options}
     "${kobo_directory}/common/*.cpp" "${kobo_directory}/common/*.h"
@@ -50,12 +49,12 @@ if(KOBALT_QT_MAJOR EQUAL 5)
 endif()
 set(kobo_c_sources "${kobo_directory}/common/install.c" "${kobo_directory}/common/startup_recovery.c")
 # NickelHook's loader, linked into the mod library only.
-set(kobo_hooks "${kobo_directory}/toolchains/nickelhook-qt6")
+set(kobo_hooks "${KOBALT_ROOT}/platforms/kobo/toolchains/nickelhook-qt6")
 set(kobo_hook_sources "${kobo_hooks}/nh.c" "${kobo_hooks}/resources.c")
 # An evaluation package (KOBALT_EVAL_PACKAGE) adds the scenario player and
 # this definition.
-set(kobo_eval_sources "${kobo_source}/scenario/player.cpp"
-    "${kobo_source}/scenario/resources.cpp" "${kobo_source}/scenario/files.cpp")
+set(kobo_eval_sources "${KOBALT_ROOT}/tools/scenario/player.cpp"
+    "${KOBALT_ROOT}/tools/scenario/resources.cpp" "${KOBALT_ROOT}/tools/scenario/files.cpp")
 set(kobo_eval_definitions KOBALT_SCENARIO_PLAYER)
 
 # Options of the application objects and the mod library, on top of the

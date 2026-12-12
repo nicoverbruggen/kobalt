@@ -1,0 +1,62 @@
+# Each test gets one area label on top of its group and lane labels, so that
+# `ctest -L <area>` runs the checks for one feature area. Each area has a
+# file under doc/validation/, except `build`, which Building describes. The
+# first pattern that matches a test name gives its area. `-L` takes a
+# regular expression, so an area name must not contain another label, and
+# `light`, `fast` and `integration` must not appear in one because the lane
+# presets filter on them.
+set(kobalt_test_areas
+    "gallery:^(build\\.screenshotBooks|desktop\\.(gallery.*|phoneFrame|primaryViews))$"
+    "evaluation:^(build\\.(loadLock|eval-device-outcomes)|desktop\\.(scenarioCacheRemoval|scenarioResultFile|timingEvents|fastLocateText|deviceChecks)|platform\\.scenario-sleep|lifecycle\\.(benchmarkNoticeAfterRun|benchmarkChapterNavigation))$"
+    "kosync:^(platform[.](kindle|pocketbook)-network|lifecycle\\.(kosync.*|wifi.*)|desktop\\.(fastKosyncChoice|kosyncChoice|syncChoiceView)|model\\.(kosync|sync-coordinator)|component\\.kosync-ui|platform\\.native-sync-network)$"
+    "keyboard:^ui\\.widgetKeyboard.*$"
+    "brightness:^(desktop\\.(lightGesture.*|lightSwipeLimits)|lifecycle\\.lightReplacesDefaultMenu|model\\.(brightness-gesture|android-light))$"
+    "dictionary:^(desktop\\.(dictionary.*|savedWords(Layout|Rotation)?)|model\\.(dictionary-store|saved-words)|platform\\.nickel-dictionary-selection)$"
+    "images:^(desktop\\.imageViewer|engine\\.(image-proportions|svg-limits|svg-size)|resource\\.image-policy)$"
+    "viewport:^(platform\\.(reader|pocketbook)-orientation|desktop\\.(viewport.*|bookmarkRibbonSafeArea|fullWidthPanels)|engine\\.alternate-layout|lifecycle\\.(rotationOwnership|settingsOrientationHandoff|exactRotationLock|rotationRoundTripKeepsReadingResponsive|sleepRequestFreezesOrientationBeforeHandoff|close.*Orientation.*)|ui\\.libraryCanvasFollowsViewport|model\\.touch-rotation)$"
+    "display:^(platform[.]pocketbook-(color-refresh|frontlight)|platform\\.page-(animation|transition-native)|desktop\\.(pageAnimationCompatibility|pageAnimationDarkMode|softwarePageAnimations|refreshPreview|boox.*)|ui\\.(pageTurnFrames|boox.*|libraryThemeSurface|.*Paints.*|openingFirstPaintCallback|openingProgressStepsPaintAtOnce|openingLogoSplash|openingCoverFirstFrame|openingLogoLayout|openingMessages|openingHandoffLayout|continuationHintClears|hidingSelectionMenuKeepsDamageCompact|keyboardDamageStaysApartFromEditor|landscapeStatsReturnKeepsDestination|landscapeStatsReturnFitsTabLabels|navigationPressKeepsDamageInItsTab|navigationRefreshKeepsOverlayAndPanelPolicies)|model\\.(screen-refresh|page-refresh-regions|image-damage|page-pixels)|lifecycle\\.(appearanceOpeningDoesNotRepaintToolbar|menuOverIllustration|navigationDismissalWaitsForPanel))$"
+    "chrome:^(lifecycle\\.(readingTimeStatsVisibility|layoutTimeEndsWhenWholeBookIsReady|readingTimeStatus|liveBatteryIndicators|headerFooterSlotOptions|clock.*|minuteClock|idleTimers|timeRemainingFormatShared|exit.*|closeGuard.*)|model\\.header-footer|desktop\\.(headerFooter.*|menuBookProgress|menuCountsPagesWithoutTurn|percentageFormat|batteryPercentageOnly|largeInterfaceScale.*|desktopControls|deviceZoom|openingFollowsPreviewScale|liveTextSize|liveTextSizeRepeated|liveTextSizeDeferred|liveTextSizeKeepsTextTabFont|liveTextSizeDropped|liveTextSizeRestoreDefaults|liveTextSizeReplayedState|liveTextSizeOneFrame|liveTextSizeSleepBeforeRebuild|liveTextSizeCancelled|liveTextSizeRows|liveTextSizeStripsFit|liveTextSizeLegacyOption|prepared(ReaderPanels|Panels.*)|readerWindowFlags|abandonedReload)|ui\\.(chapterPageSurvivesLongTitles|batteryTextAlignment|readingStripChangesLeaveBodyUnpainted))$"
+    "library:^(desktop\\.(library.*|resourceFolders|restartFinishedBooks)|ui\\.library.*|model\\.library)$"
+    "input:^(ui\\.(paged.*|pageTurnTapFilter|pageTurnFilterSeparatesInputClocks|hold.*|fontHoldCancellation|canvas.*|cancelledCanvasTouchRestoresSlider|listPressFeedback|optionAndSwatchPressFeedback|buttonFeedbackPointsInsideButton)|desktop\\.(navigation|swipeChoices|pageSwipes|menuGesture|menuGestureTapZones|buttonMapping|buttonMappingActions|buttonMappingFollowsRotation|buttonMappingUnavailable|largeToc|chapterGroups|contentsReturn|mainTextBoundaries|mainTextChapterAnchors|mainTextSplitChapterEnd|illustratedNavigation|printedPageNavigation|hardwarePageButtons\\..*|wordSelection\\..*|touchCursor.*|annotationTwoFingerTapConsumesWholeSequence|annotationRightClickRejectsChords)|lifecycle\\.(pageTurnTimingIgnoresNoopNavigation|pageButtonsAfterTouchUseDeliveryTime|pageFrameDuringHold|pageImageDuringHold|pageGestureBurstIgnoresRapidTurns|cursorArrowsReachReaderEditors|remoteKeyActivityRequiresActiveReading))$"
+    "links:^(desktop\\.(searchScopeAfterNavigation|links|inpageFootnotes|footnote.*|revealedLinkPress|linkDiscoveryStrip|directLinkFeedback|tappableLinks|bookmarkCornerLinks)|engine\\.(links|search|word-selection)|lifecycle\\.(staleSearchReplyIgnored|searchScopesAndPagination|searchSurvivesReflow|searchHighlightClearsOnReflow))$"
+    "annotations:^(desktop\\.(annotation.*|quickAnnotations|bookmark.*|fastSavedLists|pinnedBookmarks|customPinnedBookmarks|coordinateProbeSerialization|selectionCrossPageDrag)|ui\\.(annotation.*|noteEditor.*|marksSortingAndAnnotationRows)|lifecycle\\.(annotation.*|closeWithPendingBookmark)|model\\.(bookmark-store|custom-pins|highlight-store|annotation-database|annotation-draft)|session\\.(bookmark|highlight)-session|engine\\.source-index)$"
+    "fonts:^(desktop\\.(publisherFontDefault|fontPagingClearsCaptions|interfaceFontSizeLimit|kfFontVariants|opticalSize)|ui\\.fontSelectionDoesNotToggle|model\\.font-axes|platform\\.(font-sources|system-fonts)|resource\\.resource-provider)$"
+    "progress:^(platform[.]pocketbook-home-progress|desktop\\.(graphMode|activity.*|mainTextHybridRanges|fastBookEnd|fastFirstNavigateJump|fastProgressSurfaces|hybridCountsPages|hybridColumnPairs|hybridSearchPages|hybridNavigateHandoff|hybridReopensCounted|hybridFooterAfterMarginReflow)|lifecycle\\.(activityCoverReplacement|progress.*|hybridTurnPreparationDuringExit|finish.*|developmentOptions|nativeProgressWaitsForSleep)|model\\.(reading-activity|reading-pace|reading-speed|reading-progress|chapter-progress|logical-word-counter)|engine\\.(document-word-count|large-toc|ncx-time-estimates)|platform\\.(native-progress|nickel-reading-pace-cache))$"
+    "storage:^(model\\.(storage-assets|android-assets|profile-storage|legacy-profiles|record-writer|main-thread|save-wait|reading-history)|session\\.reading-book|lifecycle\\.(closeWaitsFor.*|closeWritesPositionBeforeNativeTime|closeWithoutWaitingForHost|slowCloseSave|sleepCancelsPendingExit|preSleepCloseAcknowledgedAfterWake|retryFailedSaveAfterWake|closeRetriesRequiredNativeSaves|closeRetriesBusyDatabase|closeWithUnusableSettings|sleepWritesPositionBeforeNativeTime|background.*|chargingCableReadingTime|standaloneReadingHistory|revokedNativeDrainRetainsLocalSave|quitAfterFailedLocalSaveRetry|appearanceRetryCooldown|automaticUpdateOnOpen|recoveryNoticeAfterFirstPage|activityBatchesAndLowBattery)|desktop\\.(sameProcessReadersDoNotRecoverEachOther|settingsKeepIndependentMargins|standaloneHistorySourceKeys|desktopProfileReset)|platform\\.nickel-(event|reading)-save)$"
+    "sleep:^(platform[.]pocketbook-sleep-art|lifecycle\\.(sleep.*|readerStandbySetting|readerUsesSelectedSleepScreen|closedReaderDoesNotSaveSleepScreen|usb.*|persistedSleepScreen.*|homeSleepScreen.*|pageTurnsResumeWhenReaderIsShownAfterSleep|shutdownFinalSave.*|teardownRemovesApplicationFilter)|platform\\.(shutdown|sleep-persistence|kobo-power-screen|usb-removal|native-lifecycle)|desktop\\.(deviceEmulation|sleepRandomStatusSelection|standbyWaitsForQueuedWrites)|model\\.engine-activity)$"
+    "diagnostics:^(model\\.(diagnostics|crash-reports)|desktop\\.(engineMonitor|engineMonitorSlowdown|engineMonitorReading|fastConsecutiveChapterJumps|diagnostics|storageDiagnostics|settingChangesLogged)|lifecycle\\.developmentStateReports|platform\\.standby-(input|diagnostics))$"
+    "kobo:^(platform\\.(startup-recovery|native-startup-wait|screensaver-loader|native-dialog-overlay|nickel-.*)|lifecycle\\.nativeOpeningStatus|model\\.qt-compat|ui\\.updateWindow.*)$"
+    "settings:^(platform[.]pocketbook-associations|desktop\\.(settings.*|backgroundStyleSamplesYieldToReader|lightDarkModeShortcut|themeChanges|themeApplyProgress|defaultIconTheme|androidColorSchemes|zenToolbarIconStyle|prototypeThemeKeys)|lifecycle\\.(settingsTeardownReleasesConfirmation|settingsStandaloneModeAsksBeforeRestart|settingsChoiceSheetReusesRows|settingsFontSheetReusesRows|interfaceFontSections|settingsChoiceFitsAfterResize|appearance.*|textPresetsWithoutOpeningWait|preparedSettings|settingsPageBindings|settingsBindingBuildsAnotherPage|uneditedPanelTransitions|overflowClosesCurrentPanel|turnSkipsHiddenControls)|model\\.(appearance-settings|text-presets|style-sample-cache|preview-store)|component\\.(ui|acknowledgments)|ui\\.(regularIconWeight|connectedModalFooter|modalFitsCompletedContentsOnShow|modalListDividers|modalClosesOnBackdropOnly|choiceSheetListFillsCard|paletteSwitchKeepsSheetColors|connectionsBusyState))$"
+    "layout:^(engine\\..*|corpus\\..*|desktop\\.(columns|globalLayout|advancedText|verticalJustification|stylesheet)|model\\.layout-(cache|compatibility))$"
+    "reading:^(desktop\\.(startup|reading|directOpeningWaitsForPaint|openingProgressStages|standaloneReopensParsedBook|standaloneOpeningPassageFollowsRequest|errors|formattingWarning|memoryLimitWarning|features)|lifecycle\\.(preloadedBookOpensWithFreshHost|readerAsPageOfAnotherWindow)|ui\\.openingLogoLayout|session\\.reader-session|model\\.(local-resources|zip-resource|resource-cache|plain-archive))$"
+    "build:^build\\..*$")
+get_property(registered_tests DIRECTORY PROPERTY TESTS)
+foreach(test IN LISTS registered_tests)
+    set(test_area)
+    string(REGEX REPLACE "[.](fast|hybrid)$" "" area_name "${test}")
+    foreach(entry IN LISTS kobalt_test_areas)
+        string(FIND "${entry}" ":" split)
+        string(SUBSTRING "${entry}" 0 ${split} area)
+        math(EXPR pattern_start "${split} + 1")
+        string(SUBSTRING "${entry}" ${pattern_start} -1 pattern)
+        if(area_name MATCHES "${pattern}")
+            set(test_area ${area})
+            break()
+        endif()
+    endforeach()
+    if(NOT test_area)
+        message(FATAL_ERROR "Test ${test} has no area label. Add it to kobalt_test_areas in "
+            "tests/areas.cmake and give its test function a one-line comment that says what it checks.")
+    endif()
+    get_test_property(${test} LABELS labels)
+    if("lifecycle" IN_LIST labels OR (test_area STREQUAL "annotations" AND "desktop" IN_LIST labels)
+        OR test MATCHES "^(desktop[.](startup|reading)|ui[.]openingLogoSplash)$"
+        OR area_name MATCHES "^session[.](highlight|reader)-session$"
+        # These engine checks include cases that only an instrumented engine reports.
+        OR test MATCHES "^engine[.](epub-compatibility|image-proportions|document-cache)$")
+        set_property(TEST ${test} APPEND PROPERTY LABELS sanitize)
+    endif()
+    if(NOT test_area IN_LIST labels)
+        set_property(TEST ${test} APPEND PROPERTY LABELS ${test_area})
+    endif()
+endforeach()

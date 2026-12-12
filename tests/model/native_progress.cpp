@@ -1,5 +1,5 @@
-#include "platforms/kobo/common/native_progress.h"
-#include "platforms/kobo/common/tolino_progress.h"
+#include "hosts/kobo/common/native_progress.h"
+#include "hosts/kobo/common/tolino_progress.h"
 #include "check.h"
 #include <QCoreApplication>
 #include <functional>

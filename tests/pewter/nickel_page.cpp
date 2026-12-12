@@ -1,5 +1,5 @@
-#include "platforms/kobo/common/nickel_controller.h"
-#include "platforms/kobo/common/nickel_page.h"
+#include "hosts/kobo/common/nickel_controller.h"
+#include "hosts/kobo/common/nickel_page.h"
 #include <QApplication>
 #include <QCoreApplication>
 #include <QEvent>

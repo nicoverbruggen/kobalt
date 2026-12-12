@@ -1,4 +1,4 @@
-#include "platforms/kobo/common/native_radios.h"
+#include "hosts/kobo/common/native_radios.h"
 #include "support/main_thread.h"
 #include <QCoreApplication>
 #include <QObject>

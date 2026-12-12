@@ -1,5 +1,5 @@
 #include "tests/pewter/database_formats.h"
-#include "platforms/kobo/nickel-qt5/native_account.h"
+#include "hosts/kobo/nickel-qt5/native_account.h"
 #include "check.h"
 #include <QCoreApplication>
 #include <QTemporaryDir>

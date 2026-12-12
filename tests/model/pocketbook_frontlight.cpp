@@ -1,4 +1,4 @@
-#include "platforms/pocketbook/frontlight.h"
+#include "hosts/pocketbook/frontlight.h"
 #include <inkview.h>
 
 namespace {

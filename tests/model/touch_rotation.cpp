@@ -1,4 +1,4 @@
-#include "platforms/kobo/nickel-qt5/touch_rotation.h"
+#include "hosts/kobo/nickel-qt5/touch_rotation.h"
 
 #include <cstdio>
 #include <cstdlib>

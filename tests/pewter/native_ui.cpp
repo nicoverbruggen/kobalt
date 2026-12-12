@@ -3,19 +3,19 @@
 #include "app/about/about_page.h"
 #include <QCheckBox>
 #include <QPushButton>
-#include "platforms/kobo/common/native_light.h"
-#include "platforms/kobo/common/native_ui.h"
-#include "platforms/kobo/common/browser_handoff.h"
-#include "platforms/kobo/common/reader_host_services.h"
+#include "hosts/kobo/common/native_light.h"
+#include "hosts/kobo/common/native_ui.h"
+#include "hosts/kobo/common/browser_handoff.h"
+#include "hosts/kobo/common/reader_host_services.h"
 #include "platform/api/display_refresh.h"
 #include "platform/api/reader_refresh.h"
-#include "platforms/kobo/display/page_animation.h"
-#include "platforms/kobo/display/reader_screen.h"
-#include "platforms/kobo/display/sleep_refresh.h"
+#include "hosts/kobo/display/page_animation.h"
+#include "hosts/kobo/display/reader_screen.h"
+#include "hosts/kobo/display/sleep_refresh.h"
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-#  include "platforms/kobo/nickel-qt5/refresh.h"
+#  include "hosts/kobo/nickel-qt5/refresh.h"
 #else
-#  include "platforms/kobo/nickel-qt6/refresh.h"
+#  include "hosts/kobo/nickel-qt6/refresh.h"
 #endif
 #include <QApplication>
 #include <QBackingStore>

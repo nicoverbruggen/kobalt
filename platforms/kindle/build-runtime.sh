@@ -32,7 +32,7 @@ own_build_container "$root/build/kindle-run.XXXXXX"
     -e KOBALT_KINDLE_QT=/sdk/qt -e KOBALT_KINDLE_QT_HOST=/sdk/qt-host \
     -e KOBALT_SOURCE_COMMIT="$commit" -e KOBALT_SOURCE_MODIFIED="$modified" -e KOBALT_SDK_ID="$sdk_id" \
     -v "$root:/work" -v "$cache:/dependency-cache" \
-    --workdir /work/platforms/kindle "$image" bash -euc '
+    --workdir /work "$image" bash -euc '
         case "$target:$CROSS_TC" in
             kindle:arm-kindlehf-linux-gnueabihf|kindle-softfp:arm-kindlepw2-linux-gnueabi) ;;
             *) echo "Wrong SDK compiler $CROSS_TC for $target" >&2; exit 1 ;;
@@ -45,7 +45,7 @@ own_build_container "$root/build/kindle-run.XXXXXX"
             -DKOBALT_BUILD_NUMBER="$KOBALT_BUILD_NUMBER" -DKOBALT_COMMIT="$KOBALT_SOURCE_COMMIT" -DKOBALT_COMMIT_MODIFIED="$KOBALT_SOURCE_MODIFIED"
         cmake --build "/work/build/$target" --parallel "$JOBS"
         cmake --install /work/build/$target
-        cmake -DBUILD=/work/build/$target -DSDK=/sdk -P package.cmake
+        cmake -DBUILD=/work/build/$target -DSDK=/sdk -P /work/platforms/kindle/package.cmake
         mkdir -p /work/build/$target/sdk-platforms
         cp /sdk/qt/plugins/platforms/libqoffscreen.so /work/build/$target/sdk-platforms/
     '

@@ -1,6 +1,6 @@
 #include "tests/pewter/database_formats.h"
-#include "platforms/kobo/common/book_menu.h"
-#include "platforms/kobo/common/book_protection.h"
+#include "hosts/kobo/common/book_menu.h"
+#include "hosts/kobo/common/book_protection.h"
 #include "support/strings.h"
 #include "check.h"
 #include <QAction>

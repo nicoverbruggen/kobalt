@@ -1,0 +1,420 @@
+#include "suite.h"
+#include "fixture.h"
+
+using namespace lifecycle;
+
+// Only the opening bars can cross an illustration with a partial refresh.
+void ReaderLifecycleTests::menuOverIllustration()
+{
+    QTemporaryDir directory;
+    QVERIFY(test::writeBook(directory.path(), "illustrated.epub", test::engineBook(true)));
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(directory.filePath("illustrated.epub"), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    auto *reader = host.window();
+    Canvas canvas(reader, nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    QVERIFY(!pageTextOnly(host.session()->image()));
+    QVERIFY(!pageContent(host.session()->image()).images.rectangles.isEmpty());
+    QVERIFY(!reader->property("reader_plain_controls").toBool());
+
+    QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+    QTRY_VERIFY(reader->property("reader_controls_opening").toBool());
+    QTRY_VERIFY(reader->property("reader_plain_controls").toBool());
+    // The Kobo adapter consumes the opening hint on the first flush.
+    reader->setProperty("reader_controls_opening", false);
+    reader->update();
+    QTRY_VERIFY(!reader->property("reader_plain_controls").toBool());
+}
+
+void ReaderLifecycleTests::navigationDismissalWaitsForPanel_data()
+{
+    QTest::addColumn<QString>("tabName");
+    QTest::addColumn<QString>("panelName");
+    QTest::addColumn<bool>("edit");
+    QTest::addColumn<QString>("closeControl");
+    QTest::newRow("chapters-tab") << "navigationChapters" << "choices" << false
+                                  << "navigationChapters";
+    QTest::newRow("chapters-close")
+            << "navigationChapters" << "choices" << false << "contentsClose";
+    QTest::newRow("stats") << "navigationStats" << "chapterGraph" << false << "navigationStats";
+    QTest::newRow("text") << "navigationText" << "readingMenuPanel" << false << "navigationText";
+    QTest::newRow("layout") << "navigationLayout" << "readingMenuPanel" << false
+                            << "navigationLayout";
+    QTest::newRow("edited-text") << "navigationText" << "readingMenuPanel" << true
+                                 << "navigationText";
+}
+
+// Publishes dismissal only after the panel closes, including an applied appearance edit.
+void ReaderLifecycleTests::navigationDismissalWaitsForPanel()
+{
+    QFETCH(QString, tabName);
+    QFETCH(QString, panelName);
+    QFETCH(bool, edit);
+    QFETCH(QString, closeControl);
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(fixture(), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+    auto *tab = host.window()->findChild<QPushButton *>(tabName);
+    auto *panel = host.window()->findChild<QWidget *>(panelName);
+    QVERIFY(tab);
+    QVERIFY(panel);
+    // Switching from another panel must not request a dismissal refresh.
+    auto *other = host.window()->findChild<QPushButton *>(
+            tabName == "navigationStats" ? "navigationChapters" : "navigationStats");
+    QVERIFY(other);
+    QVERIFY(click(canvas, other));
+    QTRY_VERIFY(other->isChecked());
+    QVERIFY(click(canvas, tab));
+    QTRY_VERIFY(panel->isVisible() && tab->isChecked());
+    QVERIFY(!host.window()->property("reader_navigation_dismissal").toBool());
+    if (edit) {
+        auto *larger = sizeStep(host);
+        QVERIFY(larger);
+        QTRY_VERIFY(larger->isVisible() && larger->isEnabled());
+        QVERIFY(click(canvas, larger));
+        QTRY_VERIFY(inspectReader(host)["preview_ready"].toBool()
+                    && !inspectReader(host)["preview_busy"].toBool());
+    }
+
+    struct DismissalProbe : QObject
+    {
+        QWidget *panel = nullptr;
+        QPushButton *tab = nullptr;
+        bool premature = false;
+        int publications = 0;
+
+        bool eventFilter(QObject *object, QEvent *event) override
+        {
+            if (event->type() == QEvent::DynamicPropertyChange
+                && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
+                        == "reader_navigation_dismissal"
+                && object->property("reader_navigation_dismissal").toBool()) {
+                ++publications;
+                premature |= panel->isVisible() || tab->isChecked();
+            }
+            return false;
+        }
+    } probe;
+
+    probe.panel = panel;
+    probe.tab = tab;
+    host.window()->installEventFilter(&probe);
+    auto *close = host.window()->findChild<QPushButton *>(closeControl);
+    QVERIFY(close);
+    QVERIFY(click(canvas, close));
+    QTRY_VERIFY(!panel->isVisible() && !tab->isChecked() && !host.session()->busy());
+    QTRY_COMPARE(probe.publications, 1);
+    QVERIFY(!probe.premature);
+    // The desktop has no Kobo adapter to consume the one-shot property.
+    host.window()->setProperty("reader_navigation_dismissal", false);
+    QEvent update(QEvent::UpdateRequest);
+    QCoreApplication::sendEvent(host.window(), &update);
+    QVERIFY(!host.window()->property("reader_navigation_dismissal").toBool());
+    QCOMPARE(probe.publications, 1);
+}
+
+void ReaderLifecycleTests::uneditedPanelTransitions_data()
+{
+    QTest::addColumn<QString>("start");
+    QTest::newRow("text") << "navigationText";
+    QTest::newRow("layout") << "navigationLayout";
+    QTest::newRow("stats") << "navigationStats";
+    QTest::newRow("chapters") << "navigationChapters";
+}
+
+void ReaderLifecycleTests::uneditedPanelTransitions()
+{
+    QFETCH(QString, start);
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(fixture(), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
+    auto *toolbar = host.window()->findChild<QWidget *>("readingMenuControlsTop");
+    QVERIFY(page);
+    QVERIFY(toolbar);
+    if (start == "navigationStats") {
+        auto *position = host.window()->findChild<QLabel *>("graphChapterPosition");
+        QVERIFY(position);
+        const auto hiddenText = position->text();
+        const auto previousPosition = host.session()->state().value("position");
+        const bool rtl = host.session()->state().value("page_progression_rtl").toBool();
+        QVERIFY(clickAt(canvas,
+                        page->mapTo(canvas.surface(),
+                                    QPoint(rtl ? page->width() / 6 : page->width() * 5 / 6,
+                                           page->height() / 2))));
+        QTRY_VERIFY(!host.session()->busy()
+                    && host.session()->state().value("position") != previousPosition);
+        QCoreApplication::processEvents();
+        QCOMPARE(position->text(), hiddenText);
+    }
+    const auto image = page->image.cacheKey();
+    const auto panelState = [&] {
+        auto state = host.session()->state();
+        // Background estimates update page counts and progress without drawing a page.
+        for (const auto *key :
+             { "cached_pages", "page_estimate", "book_fraction", "main_text_first",
+               "main_text_last", "rough_page", "rough_pages", "rough_item_page", "rough_item_pages",
+               "rough_pages_estimated", "rough_item_pages_estimated", "whole_book_ready",
+               "whole_book_failed", "whole_book_memory_limited" })
+            state.remove(QLatin1String(key));
+        return state;
+    };
+    const auto state = panelState();
+    QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+    QTRY_VERIFY(toolbar->isVisible());
+
+    const QStringList tabs = { "navigationText", "navigationLayout", "navigationLight",
+                               "navigationStats", "navigationChapters" };
+    const QStringList panels = { "readingMenuPanel", "readingMenuPanel", "lightPanel",
+                                 "chapterGraph", "choices" };
+    auto *startButton = host.window()->findChild<QPushButton *>(start);
+    QVERIFY(startButton);
+    QVERIFY(click(canvas, startButton));
+    const int startIndex = tabs.indexOf(start);
+    QVERIFY(startIndex >= 0);
+    auto *startPanel = host.window()->findChild<QWidget *>(panels[startIndex]);
+    QVERIFY(startPanel);
+    QTRY_VERIFY(startPanel->isVisible());
+    for (int index = 0; index < tabs.size(); ++index) {
+        if (tabs[index] == "navigationLight")
+            continue;
+        auto *button = host.window()->findChild<QPushButton *>(tabs[index]);
+        auto *destination = host.window()->findChild<QWidget *>(panels[index]);
+        QVERIFY(button);
+        QVERIFY(destination);
+        QVERIFY2(button->isVisible() && button->isEnabled(), qPrintable(tabs[index]));
+        QVERIFY(click(canvas, button));
+        QVERIFY2(!host.session()->busy(), qPrintable(tabs[index]));
+        if (tabs[index] == start) {
+            QTRY_VERIFY(!startPanel->isVisible());
+        } else {
+            QTRY_VERIFY(destination->isVisible());
+            if (tabs[index] != "navigationText" && tabs[index] != "navigationLayout")
+                QVERIFY(!startPanel->isVisible());
+        }
+        QTRY_VERIFY(!host.session()->busy());
+        QCOMPARE(panelState(), state);
+        QCOMPARE(page->image.cacheKey(), image);
+        QVERIFY(toolbar->isVisible());
+        QVERIFY2(startButton->isVisible() && startButton->isEnabled(), qPrintable(start));
+        QVERIFY(click(canvas, startButton));
+        QVERIFY2(!host.session()->busy(), qPrintable(start));
+        QTRY_VERIFY(startPanel->isVisible());
+        QVERIFY(!host.session()->busy());
+        if (start == "navigationStats") {
+            QTRY_COMPARE(
+                    host.window()->findChild<QLabel *>("graphChapterPosition")->text(),
+                    strings::get("stats.page_of")
+                            .arg(host.session()->chapterPage())
+                            .arg(headerfooter::pageTotal(host.session()->chapterPages(),
+                                                         host.session()->bookPagesEstimated())));
+        }
+        QCOMPARE(page->image.cacheKey(), image);
+        QVERIFY(toolbar->isVisible());
+    }
+    if (start == "navigationText") {
+        auto *font = host.window()->findChild<QPushButton *>("appearanceFont");
+        auto *choices = host.window()->findChild<QWidget *>("choices");
+        QVERIFY(font);
+        QVERIFY(choices);
+        QVERIFY(click(canvas, font));
+        QTRY_VERIFY(choices->isVisible());
+        QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("fontClose")));
+        QTRY_VERIFY(startPanel->isVisible() && !choices->isVisible());
+        QCOMPARE(page->image.cacheKey(), image);
+        QVERIFY(toolbar->isVisible());
+    }
+}
+
+// Checks that Light replaces the default view, its tab restores that view, and outside taps return to reading.
+void ReaderLifecycleTests::lightReplacesDefaultMenu_data()
+{
+    QTest::addColumn<bool>("dark");
+    QTest::addColumn<QString>("menuView");
+    QTest::addColumn<QString>("action");
+    for (bool dark : { false, true })
+        for (const auto *view : { "none", "seek", "stats" })
+            for (const auto *action : { "tab", "outside", "Text", "Layout", "Chapters", "Settings",
+                                        "Seek", "Stats", "dismiss" }) {
+                if ((QString(action) == "Seek" && QString(view) == "seek")
+                    || (QString(action) == "Stats" && QString(view) == "stats"))
+                    continue;
+                QTest::newRow(
+                        qPrintable(QString("%1-%2-%3").arg(view, dark ? "dark" : "light", action)))
+                        << dark << QString::fromLatin1(view) << QString::fromLatin1(action);
+            }
+}
+
+void ReaderLifecycleTests::lightReplacesDefaultMenu()
+{
+    QFETCH(bool, dark);
+    QFETCH(QString, menuView);
+    QFETCH(QString, action);
+
+    class Light final : public LightControls
+    {
+    public:
+        bool initialize() override { return true; }
+
+        bool hasWarmth() const override { return false; }
+
+        int warmth() const override { return 0; }
+
+        int warmthMinimum() const override { return 0; }
+
+        int warmthMaximum() const override { return 0; }
+
+        int warmthStep() const override { return 1; }
+
+        bool automaticWarmth() const override { return false; }
+
+        int setWarmth(int) override { return -1; }
+
+        bool saveWarmth() override { return false; }
+
+        bool setAutomaticWarmth(bool) override { return false; }
+
+        bool beginGesture() override { return false; }
+
+        int setGestureLevel(int) override { return -1; }
+
+        void finishGesture(bool) override { }
+
+        int brightness() const override { return 50; }
+
+        bool gesturing() const override { return false; }
+    };
+
+    const auto paths = testPaths();
+    QVERIFY(storage::writeJson(paths.preferences(),
+                               { { "dark_mode", dark }, { "default_menu_view", menuView } }));
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    host.configureServices = [](ReaderHostServices &services) {
+        services.lightAvailable = [] { return true; };
+        services.light = [](QWidget *) { return std::make_unique<Light>(); };
+    };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(fixture(), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
+    auto *toolbar = host.window()->findChild<QWidget *>("readingMenuControlsTop");
+    auto *stats = host.window()->findChild<QWidget *>("chapterGraph");
+    auto *seek =
+            dynamic_cast<ui::PageScrubber *>(host.window()->findChild<QWidget *>("pageScrubber"));
+    auto *light = host.window()->findChild<QWidget *>("lightPanel");
+    auto *tab = host.window()->findChild<QPushButton *>("navigationLight");
+    QVERIFY(page && toolbar && stats && seek && light && tab);
+    const auto position = host.session()->state().value("position");
+    const auto image = page->image.cacheKey();
+    const QPoint paper(nativeSize.width() / 2, nativeSize.height() / 4);
+    QVERIFY(clickAt(canvas, paper));
+    QTRY_VERIFY(toolbar->isVisible());
+    QCOMPARE(stats->isVisible(), menuView == "stats");
+    if (menuView == "seek")
+        QTRY_VERIFY(seek->previewReady());
+
+    class DefaultShows final : public QObject
+    {
+    public:
+        int count = 0;
+
+        bool eventFilter(QObject *, QEvent *event) override
+        {
+            if (event->type() == QEvent::Show)
+                ++count;
+            return false;
+        }
+    } defaultShows;
+
+    QVERIFY(click(canvas, tab));
+    QTRY_VERIFY(light->isVisible());
+    QVERIFY(!stats->isVisible());
+    QVERIFY(!seek->isVisible());
+    QVERIFY(tab->isChecked());
+    QVERIFY(toolbar->isVisible());
+    if (menuView == "stats")
+        stats->installEventFilter(&defaultShows);
+    else if (menuView == "seek") {
+        // Both the chapter bar and the whole-book slider show this label.
+        auto *range = seek->findChild<QWidget *>("scrubberRange");
+        QVERIFY(range);
+        range->installEventFilter(&defaultShows);
+    }
+    if (action == "tab")
+        QVERIFY(click(canvas, tab));
+    else if (action == "outside")
+        QVERIFY(clickAt(canvas, paper));
+    else if (action == "dismiss") {
+        // Exercise full-menu dismissal directly through the page action,
+        // independently of the outside-Light event filter.
+        QVERIFY(page->tapped);
+        page->tapped(paper);
+    } else {
+        const auto name = action == "Settings" ? QString("readingMenuSettings")
+                                               : QString("navigation%1").arg(action);
+        QVERIFY(click(canvas, host.window()->findChild<QPushButton *>(name)));
+    }
+    QTRY_VERIFY(!light->isVisible());
+    QVERIFY(!tab->isChecked());
+    const bool restoring = action == "tab";
+    if (restoring) {
+        QTRY_COMPARE(stats->isVisible(), menuView == "stats");
+        QTRY_COMPARE(seek->isVisible() && seek->barBounds().height() > 0, menuView == "seek");
+        if (menuView == "seek")
+            QTRY_VERIFY(seek->previewReady());
+        QCOMPARE(defaultShows.count, menuView == "none" ? 0 : 1);
+        QVERIFY(toolbar->isVisible());
+    } else {
+        QCOMPARE(defaultShows.count, 0);
+        QTRY_COMPARE(stats->isVisible(), action == "Stats");
+        QTRY_COMPARE(seek->isVisible() && seek->barBounds().height() > 0, action == "Seek");
+        if (action == "dismiss" || action == "outside") {
+            QVERIFY(!toolbar->isVisible());
+            QVERIFY(!host.window()->findChild<QWidget *>("bottomNavigation")->isVisible());
+            QVERIFY(clickAt(canvas, paper));
+            QTRY_VERIFY(toolbar->isVisible());
+            QTRY_COMPARE(stats->isVisible(), menuView == "stats");
+            QTRY_COMPARE(seek->isVisible() && seek->barBounds().height() > 0, menuView == "seek");
+            QCOMPARE(defaultShows.count, menuView == "none" ? 0 : 1);
+        } else {
+            const auto panel = action == "Chapters" ? "choices"
+                    : action == "Settings"          ? "settingsPanel"
+                                                    : "readingMenuPanel";
+            if (action == "Text" || action == "Layout" || action == "Chapters"
+                || action == "Settings")
+                QTRY_VERIFY(host.window()->findChild<QWidget *>(panel)->isVisible());
+            QVERIFY(toolbar->isVisible());
+        }
+    }
+    QCOMPARE(host.session()->state().value("position"), position);
+    QCOMPARE(page->image.cacheKey(), image);
+    QCOMPARE(storage::readJson(paths.preferences()).value("default_menu_view").toString(),
+             menuView);
+}

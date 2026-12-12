@@ -1,6 +1,6 @@
 #include "plain_archive.h"
 #include "publication/publication.h"
-#include "platforms/kobo/common/local_book_path.h"
+#include "hosts/kobo/common/local_book_path.h"
 #include "check.h"
 #include "support/qt_compat.h"
 #include <QCoreApplication>

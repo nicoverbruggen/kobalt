@@ -4,7 +4,7 @@ The bookmark-session checks also prepare neighboring slices in Fast and Hybrid m
 
 The bookmark-session checks cover title lookup with unresolved, out-of-order and shared-page chapter entries. They compare cached layout keys with the serialized frame after text reflow, viewport changes, a change of slice and revised page counts. With two columns, bookmarks and highlights also update their page labels when Hybrid finishes the whole-book layout, even if the page total stays the same. The bookmark-session check finds a match before whole-book pagination, then requests pagination and checks the Contents and saved labels before another turn. Chapter parity checks that a turn within the same slice reuses the key shared by bookmarks and highlights.
 
-Label `annotations`. Build `mac-tests`, then run `ctest --preset mac -L annotations` from `platforms/desktop/`. `ctest --preset mac -N -L annotations` lists its tests.
+Label `annotations`. Build `mac-tests`, then run `ctest --preset mac -L annotations` from the repository root. `ctest --preset mac -N -L annotations` lists its tests.
 
 These checks cover bookmarks, pinned bookmarks, bookmark returns, highlights, notes, annotation mode, the annotation list, the annotation database and annotation export. The `model` checks hold the stores and the database, the `session` checks run each editing case in separate JSON and SQLite processes, and the `desktop`, `lifecycle` and `ui` checks drive the production reader.
 
@@ -48,8 +48,7 @@ After building `mac-fast-tests`, run from the repository root:
 
 ```sh
 mkdir -p build/annotation-export-preview/search-check
-cd platforms/desktop
-KOBALT_TEST_EXPORT_ARCHIVE="$PWD/../../build/annotation-export-preview/search-check/fixture.zip" ctest --preset mac -R '^model.highlight-store$'
+KOBALT_TEST_EXPORT_ARCHIVE="$PWD/build/annotation-export-preview/search-check/fixture.zip" ctest --preset mac -R '^model.highlight-store$'
 cd ../..
 unzip -p build/annotation-export-preview/search-check/fixture.zip annotations.html > build/annotation-export-preview/search-check/fixture.html
 node tests/support/annotation_export_html.cjs build/annotation-export-preview/search-check/fixture.html

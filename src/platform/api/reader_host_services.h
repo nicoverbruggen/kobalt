@@ -87,6 +87,21 @@ enum class ProgressSimulation { NewPosition, Duplicate, OlderPosition, Finished,
 // simulation disabled; report flags do not affect lifecycle checkpoints.
 struct ReaderDevelopment
 {
+#ifdef KOBALT_SCENARIO_PLAYER
+    // The host can reset the override while a reader is open. It never changes preferences.
+    struct SleepOverride
+    {
+        bool active = false;
+        sleep::Mode mode = sleep::Mode::Stock;
+    };
+
+    std::shared_ptr<const SleepOverride> sleepOverride;
+
+    const sleep::Mode *sleepMode() const
+    {
+        return sleepOverride && sleepOverride->active ? &sleepOverride->mode : nullptr;
+    }
+#endif
     bool continuousStateReports = false, detailedStateReports = false;
     QString progressDescription;
     std::function<bool(const QString &identity)> progressAvailable;

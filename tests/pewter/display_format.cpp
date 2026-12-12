@@ -1,5 +1,5 @@
-#include "platforms/kobo/display/image_format.h"
-#include "platforms/kobo/display/opaque_copy.h"
+#include "hosts/kobo/display/image_format.h"
+#include "hosts/kobo/display/opaque_copy.h"
 #include <cstdio>
 #include <cstdlib>
 

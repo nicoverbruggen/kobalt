@@ -1,4 +1,4 @@
-#include "platforms/kindle/network.h"
+#include "hosts/kindle/network.h"
 #include <QCoreApplication>
 #include <QFile>
 #include <QTemporaryDir>

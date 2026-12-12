@@ -137,9 +137,9 @@ if(NOT info_kindle-armhf STREQUAL info_kindle-softfp OR NOT shared_kindle-armhf 
     message(FATAL_ERROR "Kindle runtime versions or shared file lists differ")
 endif()
 # These files are package inputs and can be updated without rebuilding the ARM app.
-configure_file("${CMAKE_CURRENT_LIST_DIR}/launcher/Kobalt.sh" "${stage}/documents/Kobalt.sh" COPYONLY)
+configure_file("${root}/src/hosts/kindle/launcher/Kobalt.sh" "${stage}/documents/Kobalt.sh" COPYONLY)
 foreach(image kobalt-cover.png kobalt-splash.png)
-    configure_file("${CMAKE_CURRENT_LIST_DIR}/launcher/${image}" "${stage}/kobalt/launcher/${image}" COPYONLY)
+    configure_file("${root}/src/hosts/kindle/launcher/${image}" "${stage}/kobalt/launcher/${image}" COPYONLY)
     list(APPEND members "kobalt/launcher/${image}")
 endforeach()
 file(CHMOD "${stage}/documents/Kobalt.sh" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)

@@ -1,4 +1,4 @@
-#include "platforms/kobo/nickel-qt5/session_calls.h"
+#include "hosts/kobo/nickel-qt5/session_calls.h"
 #include "check.h"
 
 #include <cstring>

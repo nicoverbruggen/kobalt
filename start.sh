@@ -15,8 +15,8 @@ if [[ ${1:-} == --help ]]; then
 fi
 check_only=false
 if [[ ${1:-} == --check ]]; then check_only=true; shift; fi
-bash "$root/platforms/launcher/check-dependencies.sh" "$host"
-cd "$root/platforms/launcher"
+bash "$root/tools/launcher/check-dependencies.sh" "$host"
+cd "$root/tools/launcher"
 if [[ $# -eq 0 && -z ${CMAKE_PREFIX_PATH:-} && -f "$root/build/desktop-$host/CMakeCache.txt" ]]; then
     qt_dir=$(sed -n 's/^Qt6_DIR:PATH=//p' "$root/build/desktop-$host/CMakeCache.txt")
     if [[ -n $qt_dir ]]; then set -- "-DQt6_DIR=$qt_dir" "$@"; fi

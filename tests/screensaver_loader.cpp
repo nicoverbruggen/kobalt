@@ -1,4 +1,4 @@
-#include "platforms/kobo/common/screensaver_compatibility.h"
+#include "hosts/kobo/common/screensaver_compatibility.h"
 #include <QJsonObject>
 #include <cstdio>
 #include <dlfcn.h>

@@ -1,0 +1,667 @@
+#include "suite.h"
+
+#include "fixture.h"
+
+using namespace desktop_tests;
+
+void DesktopTests::startup()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    auto *screens = fixture.window.findChild<QComboBox *>("desktopScreenPicker");
+    QCOMPARE(screens->count(), 4);
+    QCOMPARE(screens->currentIndex(), 1);
+    auto *devices = fixture.window.findChild<QMenu *>("desktopDeviceMenu");
+    QVERIFY(devices);
+    QCOMPARE(devices->actions().size(), screens->count());
+    QCOMPARE(
+            fixture.window.findChild<QComboBox *>("desktopResolutionPicker")->currentData().toInt(),
+            300);
+    QCOMPARE(fixture.window.findChild<QComboBox *>("desktopTextSizePicker")->currentData().toInt(),
+             100);
+    QVERIFY(!fixture.window.readerWindow());
+    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    QVERIFY(start && start->libraryShown());
+    QVERIFY(start->library()->findChild<QPushButton *>("libraryOpenBook")->isVisible());
+    QVERIFY(!start->findChild<QWidget *>("androidIntro"));
+}
+
+// Checks a first start without an index: no intro screen or root Back, the single-book picker and a first-folder scan.
+void DesktopTests::libraryOnboarding()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    library::Store store(directory.path(), std::make_shared<library::LocalSource>());
+    const auto path = storage::Paths{ directory.path() }.preferences();
+    QVERIFY(storage::writePreferences(path, { { "disable_words", true } }));
+    qreal scale = 1;
+    standalone::StartScreen start(desktop::readerHostServices().presentation, store,
+                                  [&] { return scale; });
+    start.resize(640, 800);
+    start.show();
+    QVERIFY(start.libraryShown());
+    QVERIFY(!start.dismissModal());
+    auto *view = start.library();
+    QVERIFY(!view->findChild<QPushButton *>("libraryBack"));
+    QVERIFY(!view->findChild<QWidget *>("librarySort")->isVisible());
+    QVERIFY(!view->findChild<QPushButton *>("libraryViewGrid")->isVisible());
+    QVERIFY(!view->findChild<QPushButton *>("libraryLeave"));
+    QSignalSpy open(&start, &standalone::StartScreen::libraryOpenRequested);
+    view->findChild<QPushButton *>("libraryOpenBook")->click();
+    QTRY_COMPARE(open.count(), 1);
+    QVERIFY(start.libraryShown());
+    QVERIFY(QDir().mkpath(directory.path() + "/books"));
+    QVERIFY(QFile::copy(book, directory.path() + "/books/first.epub"));
+    connect(&start, &standalone::StartScreen::addFolderRequested, &start,
+            [&] { store.addFolder({ directory.path() + "/books", "Books" }); });
+    view->findChild<QPushButton *>("libraryChooseFolder")->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!store.index().folders.isEmpty() && !store.scanning(), 10000);
+    QCOMPARE(store.index().visibleCount(), 1);
+    QVERIFY(!view->findChild<QWidget *>("libraryEmpty")->isVisible());
+    QVERIFY(view->findChild<QPushButton *>("librarySort")->isVisible());
+    QVERIFY(start.libraryShown());
+
+    // Standalone uses its profile until the host supplies settings on return from the reader.
+    view->findChild<QPushButton *>("libraryMore")->click();
+    QVERIFY(!view->findChild<QPushButton *>("libraryMoreWords"));
+    QVERIFY(start.dismissModal());
+    SavedWords words(directory.path());
+    SavedWord word;
+    word.book = word.word = "example";
+    word.context = "An example sentence.";
+    word.definition = "<p><b>Bold</b>, <i>italic</i>, <b><i>both</i></b>.</p>";
+    bool saved = false;
+    words.record(word, [&](bool ok) { saved = ok; });
+    QTRY_VERIFY(saved);
+    const QJsonObject current{ { "default_font_face", "NV Ancizar Serif" },
+                               { "dictionary_font_face", "Amaron" } };
+    start.applyLibraryTheme(current, engineFontInputs(*assets, {}, {}).sources);
+    // Use the private renderer's selected font bytes, not just the QFont family name.
+    for (const auto &entry : { qMakePair(QString("Libron"), QString("Libron")),
+                               qMakePair(QString("NV Ancizar Serif"), QString("NV_Ancizar_Serif")),
+                               qMakePair(QString("Amaron"), QString("Amaron")) }) {
+        for (const auto *style : { "Regular", "Bold", "Italic", "BoldItalic" }) {
+            const QString variant = QString::fromLatin1(style);
+            QFont font(entry.first);
+            font.setBold(variant.contains("Bold"));
+            font.setItalic(variant.contains("Italic"));
+            QFile face(assets->file("fonts/ebook-core/" + entry.second + '-' + variant + ".ttf"));
+            QVERIFY2(face.open(QIODevice::ReadOnly), qPrintable(face.fileName()));
+            QVERIFY2(ui::nativeEditorFontData(font) == face.readAll(), qPrintable(face.fileName()));
+        }
+    }
+    scale = 1.25;
+    start.applyTextSize();
+    view = start.library();
+    view->findChild<QPushButton *>("libraryMore")->click();
+    auto *openWords = view->findChild<QPushButton *>("libraryMoreWords");
+    QVERIFY(openWords && openWords->isVisible());
+    openWords->click();
+    auto *layout = view->findChild<QPushButton *>("myWordsLayout");
+    QVERIFY(layout && layout->isVisible());
+    QCOMPARE(layout->accessibleName(), strings::get("words.show_list"));
+    QTRY_VERIFY(view->findChild<QWidget *>("myLargeWord0"));
+    auto *largeWord = static_cast<ui::ListRow *>(view->findChild<QWidget *>("myLargeWord0"));
+    QVERIFY(largeWord->isVisible());
+    QCOMPARE(largeWord->titleLabel()->font().family(), QString("NV Ancizar Serif"));
+    QCOMPARE(largeWord->accessibleName(), word.word);
+    largeWord->setFocus(Qt::TabFocusReason);
+    QTRY_VERIFY(largeWord->hasFocus());
+    for (int step = 0; step < 32 && !layout->hasFocus(); ++step) {
+        auto *focused = view->focusWidget();
+        QVERIFY(focused && focused->hasFocus());
+        QTest::keyClick(focused, Qt::Key_Tab, Qt::ShiftModifier);
+    }
+    QVERIFY(layout->hasFocus());
+    QTest::keyClick(layout, Qt::Key_Space);
+    QCOMPARE(layout->accessibleName(), strings::get("words.show_grid"));
+    QTest::keyClick(layout, Qt::Key_Space);
+    QCOMPARE(layout->accessibleName(), strings::get("words.show_list"));
+
+    largeWord->setFocus(Qt::TabFocusReason);
+    QVERIFY(largeWord->hasFocus());
+    QTest::keyClick(largeWord, Qt::Key_Space);
+    QTRY_VERIFY(view->findChild<QWidget *>("wordPage")->isVisible());
+    auto *definition =
+            dynamic_cast<ui::PagedText *>(view->findChild<QWidget *>("wordPageDefinition"));
+    QVERIFY(definition && definition->isVisible());
+    QCOMPARE(definition->textFont().family(), QString("Amaron"));
+    auto *remove = view->findChild<QPushButton *>("wordPageRemove");
+    auto *back = view->findChild<QPushButton *>("wordPageBack");
+    QVERIFY(remove && remove->isVisible() && back && back->hasFocus());
+    QTest::keyClick(back, Qt::Key_Tab);
+    QVERIFY(remove->hasFocus());
+    QTest::keyClick(remove, Qt::Key_Space);
+    auto *cancel = view->findChild<QPushButton *>("keepWord");
+    auto *confirm = view->findChild<QPushButton *>("confirmRemoveWord");
+    QVERIFY(cancel && cancel->hasFocus() && confirm);
+    QTest::keyClick(cancel, Qt::Key_Tab);
+    QVERIFY(confirm->hasFocus());
+    QTest::keyClick(confirm, Qt::Key_Tab);
+    QVERIFY(cancel->hasFocus());
+    QTest::keyClick(cancel, Qt::Key_Space);
+    QTRY_VERIFY(!view->findChild<QWidget *>("removeWord"));
+    QVERIFY(remove->hasFocus());
+    QTest::keyClick(remove, Qt::Key_Tab);
+    QVERIFY(back->hasFocus());
+    QTest::keyClick(back, Qt::Key_Space);
+    QVERIFY(largeWord->hasFocus());
+    layout->click();
+    QCOMPARE(layout->accessibleName(), strings::get("words.show_grid"));
+    QTRY_VERIFY(view->findChild<QWidget *>("myWord0"));
+    auto *row = static_cast<ui::ListRow *>(view->findChild<QWidget *>("myWord0"));
+    QCOMPARE(row->detailLabel()->font().family(), QString("NV Ancizar Serif"));
+    QCOMPARE(row->captionLabel()->font().family(), QString("Amaron"));
+    QVERIFY(row->isVisible() && !largeWord->isVisible());
+
+    layout->click();
+    largeWord->setFocus(Qt::TabFocusReason);
+    QTest::keyClick(largeWord, Qt::Key_Space);
+    QTRY_VERIFY(back->hasFocus());
+    QTest::keyClick(back, Qt::Key_Tab);
+    QTest::keyClick(remove, Qt::Key_Space);
+    cancel = view->findChild<QPushButton *>("keepWord");
+    confirm = view->findChild<QPushButton *>("confirmRemoveWord");
+    QVERIFY(cancel && cancel->hasFocus() && confirm);
+    QTest::keyClick(cancel, Qt::Key_Tab);
+    QVERIFY(confirm->hasFocus());
+    QTest::keyClick(confirm, Qt::Key_Space);
+    QTRY_VERIFY(!largeWord->isVisible());
+    scale = 1;
+    start.applyTextSize();
+}
+
+// Checks that opening a book adds it to the Library once, keeps its cover and returns to the Library on close.
+void DesktopTests::library()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    QVERIFY(start);
+    const auto libraryBooks = [&fixture] {
+        library::Index index;
+        QJsonArray books;
+        if (index.loadDatabase(fixture.directory.path()))
+            for (const auto &book : index.books)
+                books.append(book.json());
+        return books;
+    };
+    QVERIFY(start->libraryShown());
+    QTRY_COMPARE(start->library()->size(), QSize(1072, 1448));
+    QVERIFY(start->library()->findChild<QWidget *>("libraryEmpty")->isVisible());
+    // Menu, Finder and dropped paths use this same entry point.
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY_WITH_TIMEOUT(fixture.window.idle(), 30000);
+    QVERIFY(start->libraryShown());
+    QTRY_VERIFY_WITH_TIMEOUT(libraryBooks().size() == 1, 5000);
+    QVERIFY(libraryBooks().first().toObject().value("opened").toDouble() > 0);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY_WITH_TIMEOUT(fixture.window.idle(), 30000);
+    QCOMPARE(libraryBooks().size(), 1);
+    // Its cover is saved and the cover grid draws it. The library itself and
+    // the drawing for a missing cover are gray; the fixture's cover is tan.
+    const auto cover = libraryBooks().first().toObject().value("cover").toString();
+    QVERIFY(!cover.isEmpty());
+    QVERIFY(!QImage(fixture.directory.path() + "/library-covers/" + cover).isNull());
+    const auto pages = start->library()
+                               ->findChild<QWidget *>("libraryPages")
+                               ->grab()
+                               .toImage()
+                               .convertToFormat(QImage::Format_RGB32);
+    int colored = 0;
+    for (int y = 0; y < pages.height(); y += 4)
+        for (int x = 0; x < pages.width(); x += 4) {
+            const QRgb pixel = pages.pixel(x, y);
+            colored += qAbs(qRed(pixel) - qBlue(pixel)) > 12;
+        }
+    QVERIFY2(colored > 200, "The cover grid did not draw the book's cover");
+
+    // Library is the root, not a page above an intro screen.
+    QVERIFY(!start->dismissModal());
+    QVERIFY(start->libraryShown());
+}
+
+// Checks that a new book inherits text settings, and that marking a book unread resets it but keeps its marks.
+void DesktopTests::libraryTextInheritance()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    const auto original = fixture.state();
+    openPrologueBody(fixture);
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("navigationText"));
+    QVERIFY(fixture.press("appearanceFont"));
+    QTRY_VERIFY(fixture.visible("fontChoice0"));
+    QVERIFY(fixture.press("fontChoice0"));
+    QVERIFY(fixture.press("fontClose"));
+    QTRY_VERIFY(fixture.state().value("preview_ready").toBool()
+                && !fixture.state().value("preview_busy").toBool());
+    QVERIFY(fixture.press("appearanceLarger"));
+    QTRY_VERIFY(fixture.state().value("preview_ready").toBool()
+                && !fixture.state().value("preview_busy").toBool());
+    QVERIFY(fixture.press("appearanceLooser"));
+    QTRY_VERIFY(!fixture.state().value("preview_busy").toBool());
+    QVERIFY(fixture.press("alignJustify"));
+    QTRY_VERIFY(!fixture.state().value("preview_busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(!fixture.visible("readingMenuPanel") && !fixture.state().value("busy").toBool());
+    const auto first = fixture.state();
+    QVERIFY(first.value("font_pixels").toInt() > original.value("font_pixels").toInt());
+    const auto other = fixture.directory.path() + "/unopened-book.epub";
+    QVERIFY(QFile::copy(book, other));
+    fixture.window.openBook(other);
+    QTRY_COMPARE(opened.count(), 2);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    const auto inherited = fixture.state();
+    for (const auto *key : { "font_face", "font_pixels", "line_spacing", "text_alignment" })
+        QCOMPARE(inherited.value(key), first.value(key));
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(fixture.window.idle());
+
+    // A previously read book has both a position and a distinct override.
+    const auto identity = first.value("book").toString();
+    auto saved = storage::readBookState(fixture.paths, identity).object;
+    QVERIFY(!saved.value("position").toString().isEmpty());
+    saved["font_pixels"] = first.value("font_pixels").toInt() + 12;
+    QVERIFY(storage::writeBookState(fixture.paths, identity, saved));
+    const auto fingerprint = saved.value("fingerprint").toString().toLatin1();
+    BookmarkStore bookmarks(fixture.paths.annotations(), identity, fingerprint, "Reader fixture",
+                            fixture.paths.database());
+    bookmarks.setBookmarks({ { saved.value("position").toString(), "Prologue", "Saved bookmark",
+                               QDateTime::currentDateTimeUtc() } });
+    QVERIFY(bookmarks.save());
+    HighlightStore highlights(fixture.paths.annotations(), identity, fingerprint, "Reader fixture",
+                              fixture.paths.database());
+    highlights.setHighlights({ { "kept-highlight", original.value("position").toString(),
+                                 saved.value("position").toString(), "Saved highlight", "Prologue",
+                                 QDateTime::currentDateTimeUtc() } });
+    QVERIFY(highlights.save());
+    const auto preferences = storage::readJson(fixture.paths.preferences());
+    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    QVERIFY(start && start->libraryShown());
+    start->library()->markBook(book, library::Book::Mark::Unread);
+    QCOMPARE(storage::readBookState(fixture.paths, identity).object,
+             QJsonObject({ { "book", identity } }));
+    QCOMPARE(storage::readJson(fixture.paths.preferences()), preferences);
+    QVERIFY(bookmarks.load() && bookmarks.bookmarks().size() == 1);
+    QVERIFY(highlights.load() && highlights.highlights().size() == 1);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 3);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    const auto restarted = fixture.state();
+    QCOMPARE(restarted.value("page").toInt(), 0);
+    for (const auto *key : { "font_face", "font_pixels", "line_spacing", "text_alignment" })
+        QCOMPARE(restarted.value(key), first.value(key));
+    // A second preset can have the same typography. Keep the name chosen
+    // for new books when the first book is opened again.
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(fixture.window.idle());
+    auto prefs = storage::readJson(fixture.paths.preferences());
+    auto presets = textpresets::examples();
+    auto duplicate = presets.first();
+    duplicate.id = "preset-duplicate";
+    duplicate.name = "Same text";
+    duplicate.example = false;
+    presets.prepend(duplicate);
+    textpresets::store(prefs, presets);
+    prefs[textpresets::newBookKey] = "kobalt";
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), prefs));
+    const auto fresh = fixture.directory.path() + "/preset-book.epub";
+    QVERIFY(QFile::copy(book, fresh));
+    for (const int opening : { 4, 5 }) {
+        fixture.window.openBook(fresh);
+        QTRY_COMPARE(opened.count(), opening);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("navigationText"));
+        QTRY_VERIFY(fixture.visible("textPresetToggle"));
+        QCOMPARE(fixture.widget("textPresetToggle")->accessibleDescription(),
+                 strings::get("text_presets.example_kobalt"));
+        fixture.window.readerWindow()->close();
+        QTRY_VERIFY(fixture.window.idle());
+        // Once saved, the book keeps its own preset if the default changes.
+        prefs = storage::readJson(fixture.paths.preferences());
+        prefs[textpresets::newBookKey] = duplicate.id;
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), prefs));
+    }
+}
+
+void DesktopTests::libraryGridRows()
+{
+    // 37 books. Medium covers make 4 by 3 on both previews, four pages.
+    // On the 7-inch, Small makes 5 by 4 (two pages) and Large 3 by 2 (seven).
+    Fixture fixture(false, false, true, true);
+    QVERIFY(fixture.prepared);
+    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *picker = fixture.window.findChild<QComboBox *>("desktopScreenPicker");
+    QVERIFY(start && picker);
+    start->showLibrary();
+    auto *view = start->library();
+    auto *canvas = start->libraryCanvas();
+    auto *counter = view->findChild<QLabel *>("libraryPage");
+    QVERIFY(counter);
+    const auto pages = [](int count) {
+        return strings::get("navigation.page_count").arg(1).arg(count);
+    };
+    for (const int preset : { 1, 2 }) {
+        picker->setCurrentIndex(preset);
+        QTRY_VERIFY(view->isVisible() && view->size() == canvas->sceneRect().size().toSize()
+                    && view->width() == (preset == 1 ? 1072 : 1264));
+        QTRY_COMPARE(counter->text(), pages(4));
+    }
+    const auto chooseCover = [view](const char *name) {
+        view->findChild<QPushButton *>("librarySort")->click();
+        auto *choice = view->findChild<QAbstractButton *>(name);
+        QVERIFY(choice && choice->isVisible());
+        choice->click();
+    };
+    chooseCover("libraryCoverSmall");
+    QTRY_COMPARE(counter->text(), pages(2));
+    chooseCover("libraryCoverLarge");
+    QTRY_COMPARE(counter->text(), pages(7));
+}
+
+// At every interface text size, up to 125%, the scan caption fits
+// beside the progress squares at the six-inch width. Where it does not
+// fit, it hides them and shows in full.
+void DesktopTests::libraryScanningCaption()
+{
+    Fixture fixture(false, false, true, true);
+    QVERIFY(fixture.prepared);
+    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    auto *textSize = fixture.window.findChild<QComboBox *>("desktopTextSizePicker");
+    QVERIFY(start && textSize);
+    fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(1);
+    for (const int percent : { 125, 100 }) {
+        textSize->setCurrentIndex(textSize->findData(percent));
+        start->showLibrary();
+        auto *view = start->library();
+        auto *canvas = start->libraryCanvas();
+        QTRY_VERIFY(view->isVisible() && view->size() == canvas->sceneRect().size().toSize()
+                    && view->width() == 1072);
+        view->setScanning(true, 17);
+        auto *progress = dynamic_cast<ui::LoadingIndicator *>(
+                view->findChild<QWidget *>("libraryScanProgress"));
+        auto *sort = view->findChild<QPushButton *>("librarySort");
+        QVERIFY(progress && sort);
+        QTRY_VERIFY(progress->isRunning());
+        QVERIFY(progress->isVisible());
+        QVERIFY(sort->isVisible());
+        if (percent == 100) {
+            view->setScanning(false, 17);
+            continue;
+        }
+        // A view just wide enough for the caption leaves no room for
+        // the squares.
+        const auto caption = strings::get("library.scanning").arg(17).toUpper();
+        const int full = ui::interfaceTextWidth(caption, ui::captionFont());
+        const int inset = ui::metrics::chrome::inset;
+        const int wide = view->width();
+        view->resize(view->width() - sort->width() + full + 2 * inset + ui::px(12), view->height());
+        QVERIFY(sort->width() < wide);
+        QVERIFY(!progress->isVisible());
+        // The caption's ink starts at the inset and spans its full width.
+        const auto image = sort->grab().toImage().convertToFormat(QImage::Format_RGB32);
+        // The sort button is disabled while scanning, but the caption is
+        // a heading and keeps the theme's ink. Ink is any pixel nearer to
+        // that color than to the paper.
+        const auto &colors = ui::themeColors(sort);
+        const int label = qGray(colors.ink.rgb());
+        const int edge = (label + qGray(colors.paper.rgb())) / 2;
+        int first = -1, last = -1, darkest = 255;
+        for (int x = 0; x < image.width(); ++x)
+            for (int y = 0; y < image.height(); ++y) {
+                const int gray = qGray(image.pixel(x, y));
+                darkest = std::min(darkest, gray);
+                if (gray < edge) {
+                    if (first < 0)
+                        first = x;
+                    last = x;
+                }
+            }
+        QVERIFY2(std::abs(darkest - label) <= 8, "the scanning caption must use the theme's ink");
+        QVERIFY2(first >= inset - ui::px(4) && first <= inset + ui::px(8),
+                 "the caption must start at the inset, without progress squares");
+        QVERIFY2(last - first + 1 >= full - ui::px(8), "the scan caption was elided");
+        view->setScanning(false, 17);
+        view->resize(wide, view->height());
+    }
+}
+
+void DesktopTests::libraryHold()
+{
+    // Holding a book opens its menu in every view, through the canvas as
+    // the Mac app delivers the press.
+    Fixture fixture(false, false, true, true);
+    QVERIFY(fixture.prepared);
+    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    QVERIFY(start);
+    start->showLibrary();
+    auto *view = start->library();
+    auto *canvas = start->libraryCanvas();
+    QTRY_VERIFY(view->isVisible()
+                && view->geometry().bottomRight() + QPoint(1, 1)
+                        == canvas->sceneRect().bottomRight().toPoint()
+                && view->width() > 600);
+    auto *pages = view->findChild<QWidget *>("libraryPages");
+    QVERIFY(pages);
+    for (const char *mode : { "libraryViewGrid", "libraryViewList", "libraryViewHome" }) {
+        view->findChild<QPushButton *>(mode)->click();
+        // The first book: the top left of the pages, inside its cover or row.
+        const QPoint inPages(pages->width() / 8, pages->height() / 8);
+        const QPoint point = canvas->mapFromScene(QPointF(pages->mapTo(view, inPages)));
+        QTest::mousePress(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, point);
+        // A resting finger drifts a few points; the hold must survive that.
+        const QPoint drift = point + QPoint(4, 3);
+        QMouseEvent move(QEvent::MouseMove, drift, canvas->viewport()->mapToGlobal(drift),
+                         Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(canvas->viewport(), &move);
+        QTRY_VERIFY_WITH_TIMEOUT(view->findChild<QWidget *>("libraryBookMenu"), 2000);
+        QTest::mouseRelease(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, drift);
+        QVERIFY(view->dismiss());
+        QTRY_VERIFY(!view->findChild<QWidget *>("libraryBookMenu"));
+    }
+    // Switching views closes the sort choices.
+    view->findChild<QPushButton *>("libraryViewGrid")->click();
+    view->findChild<QPushButton *>("librarySort")->click();
+    auto *sheet = view->findChild<QWidget *>("librarySortSheet");
+    QVERIFY(sheet && sheet->isVisible());
+    view->findChild<QPushButton *>("libraryViewList")->click();
+    QVERIFY(!sheet->isVisible());
+}
+
+void DesktopTests::settingsKeepIndependentMargins()
+{
+    Fixture fixture(false);
+    QVERIFY(fixture.prepared);
+    const auto path = fixture.paths.preferences();
+    QVERIFY(storage::writeJson(path, { { "schema", 1 } }));
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QVERIFY(page);
+    QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
+    QTRY_COMPARE(fixture.state().value("bookmark_count").toInt(), 1);
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuBookmarks"));
+    QVERIFY(fixture.press("readingMenuBookmarks"));
+    QVERIFY(fixture.press("marksSort"));
+
+    // The reader opened without saved margins. Another writer sets one first.
+    const QJsonObject independent{ { "margin_pixels", 73 }, { "extra", 7 } };
+    const QJsonObject edit{ { appearance::pageMarginsKey, independent } };
+    QVERIFY(storage::updatePreferences(path, {}, edit));
+    QVERIFY(fixture.press("marksSort_newest"));
+    QTRY_COMPARE(storage::readJson(path).value("marks_sort").toString(), QString("newest"));
+    const auto margins = storage::readJson(path).value(appearance::pageMarginsKey).toObject();
+    QCOMPARE(margins.value("margin_pixels").toInt(), 73);
+    QCOMPARE(margins.value("extra").toInt(), 7);
+}
+
+void DesktopTests::settingsKeepPendingLibrarySort()
+{
+    Fixture fixture(false, false, true);
+    QVERIFY(fixture.prepared);
+    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    QVERIFY(start);
+    start->showLibrary();
+    auto *view = start->library();
+    auto submit = view->settingsChanged;
+    library::Settings pending;
+    bool chosen = false;
+    // Let the Reader load the old settings before the Library saves its choice.
+    view->settingsChanged = [&](const library::Settings &settings) {
+        pending = settings;
+        chosen = true;
+    };
+    auto *sort = view->findChild<QPushButton *>("librarySort");
+    QVERIFY(sort && sort->isVisible());
+    sort->click();
+    auto *author = view->findChild<QAbstractButton *>("librarySortAuthor");
+    QVERIFY(author && author->isVisible());
+    author->click();
+    QVERIFY(chosen && pending.sort == library::Sort::Author);
+    view->settingsChanged = submit;
+
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    submit(pending);
+    const auto savedSort = [&] {
+        return storage::readJson(fixture.paths.preferences())
+                .value("library")
+                .toObject()
+                .value("sort")
+                .toString();
+    };
+    QTRY_COMPARE(savedSort(), QString("author"));
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(revealSettingsOption(fixture, "settingsDarkMode"));
+    QVERIFY(fixture.press("settingsDarkMode"));
+    QTRY_VERIFY(storage::readJson(fixture.paths.preferences()).value("dark_mode").toBool());
+    QCOMPARE(savedSort(), QString("author"));
+}
+
+void DesktopTests::libraryAtStart()
+{
+    // Once there is a library, a fresh start opens on it.
+    Fixture fixture(false, false, true, false);
+    QVERIFY(fixture.prepared);
+    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    QVERIFY(start && start->libraryShown());
+    QVERIFY(!start->dismissModal());
+    QVERIFY(start->libraryShown());
+}
+
+// The Library canvas paints the About credits and routes Back without opening a reader.
+void DesktopTests::libraryAbout()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    QVERIFY(start && start->libraryShown());
+    auto *view = start->library();
+    QTRY_VERIFY(view->isVisible() && view->width() > 600);
+    view->findChild<QPushButton *>("libraryMore")->click();
+    view->findChild<QPushButton *>("libraryMoreAbout")->click();
+    auto *about = view->findChild<QWidget *>("libraryAbout");
+    QTRY_VERIFY(about && about->isVisible());
+    QVERIFY(!fixture.window.readerWindow());
+    QCoreApplication::processEvents();
+    start->libraryCanvas()->viewport()->repaint();
+    about->findChild<QPushButton *>("openAcknowledgments")->click();
+    auto *credits = about->findChild<QWidget *>("acknowledgments");
+    QTRY_VERIFY(credits && credits->isVisible());
+    auto *firstProject = credits->findChild<QPushButton *>("acknowledgment0");
+    QVERIFY(firstProject);
+    QTRY_VERIFY(firstProject->updatesEnabled());
+    QVERIFY(credits->rect().contains(firstProject->geometry()));
+    auto *creditPage = credits->findChild<QLabel *>("acknowledgmentsPage");
+    auto *creditNext = credits->findChild<QPushButton *>("acknowledgmentsNext");
+    QVERIFY(creditPage && creditNext);
+    QSet<QString> seen;
+    while (!seen.contains(creditPage->text())) {
+        seen.insert(creditPage->text());
+        int visibleProjects = 0;
+        for (auto *row : credits->findChildren<QPushButton *>())
+            if (row->isVisible() && row->property("reader_entry").isValid()) {
+                ++visibleProjects;
+                QTRY_VERIFY(row->updatesEnabled());
+                QVERIFY(credits->rect().contains(row->geometry()));
+            }
+        QVERIFY(visibleProjects > 0);
+        if (!creditNext->isVisible() || !creditNext->isEnabled())
+            break;
+        QVERIFY(seen.size() < 30);
+        creditNext->click();
+    }
+    credits->findChild<QPushButton *>("acknowledgment0")->click();
+    auto *license = credits->findChild<QWidget *>("licenseText");
+    QTRY_VERIFY(license->isVisible() && license->updatesEnabled());
+    QVERIFY(start->dismissModal());
+    QVERIFY(credits->isVisible());
+    QVERIFY(!license->isVisible());
+    QVERIFY(start->dismissModal());
+    QVERIFY(!credits->isVisible());
+    QVERIFY(about->isVisible());
+    QVERIFY(start->dismissModal());
+    QVERIFY(!about->isVisible());
+    QVERIFY(start->libraryShown());
+    QVERIFY(!start->dismissModal());
+    QCOMPARE(opened.count(), 0);
+}
+
+// Checks that keys and preview page buttons page the Library grid and list, but not behind its menu or a notice.
+void DesktopTests::libraryPageButtons()
+{
+    Fixture fixture(false, false, true);
+    QVERIFY(fixture.prepared);
+    fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(2);
+    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    QVERIFY(start && start->libraryShown());
+    auto *library = start->library();
+    QTRY_VERIFY(library->isVisible() && library->size() == QSize(1264, 1680));
+    fixture.window.activateWindow();
+    for (const auto *mode : { "libraryViewGrid", "libraryViewList" }) {
+        library->findChild<QPushButton *>(mode)->click();
+        auto *counter = library->findChild<QLabel *>("libraryPage");
+        QVERIFY(counter && counter->isVisible());
+        const auto initial = counter->text();
+        fixture.window.setFocus();
+        QTest::keyClick(&fixture.window, Qt::Key_PageDown);
+        QTRY_VERIFY(counter->text() != initial);
+        QTest::keyClick(&fixture.window, Qt::Key_PageUp);
+        QTRY_COMPARE(counter->text(), initial);
+        auto *next = fixture.window.findChild<QPushButton *>("desktopDeviceNext");
+        auto *previous = fixture.window.findChild<QPushButton *>("desktopDevicePrevious");
+        QVERIFY(next && previous);
+        QTRY_VERIFY(next->isVisible() && previous->isVisible() && next->isEnabled()
+                    && previous->isEnabled());
+        QTest::mouseClick(next, Qt::LeftButton);
+        QTRY_VERIFY(counter->text() != initial);
+        QTest::mouseClick(previous, Qt::LeftButton);
+        QTRY_COMPARE(counter->text(), initial);
+        library->findChild<QPushButton *>("libraryMore")->click();
+        library->pageButton(1);
+        QCOMPARE(counter->text(), initial);
+        QVERIFY(library->dismiss());
+        library->showNotice("Notice", "Hardware buttons must not page behind this notice.");
+        library->pageButton(1);
+        QCOMPARE(counter->text(), initial);
+        QVERIFY(library->dismiss());
+    }
+}

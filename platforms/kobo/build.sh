@@ -67,7 +67,7 @@ fi
     -e KOBALT_CONTAINER_BUILD_ORIGIN -e KOBALT_BUILD_TESTS="$build_tests" \
     --volume "$root:/work" \
     --volume "$cache:/dependency-cache" \
-    --workdir /work/platforms/kobo "$image" bash -euc '
+    --workdir /work "$image" bash -euc '
         started=$SECONDS
         cmake --preset "$1" -DKOBALT_BUILD_TESTS="$KOBALT_BUILD_TESTS" \
             -DKOBALT_SDK_ID="$5" -DKOBALT_DEPENDENCY_JOBS="$2" -DKOBALT_BUILD_NUMBER="$KOBALT_BUILD_NUMBER" -DKOBALT_COMMIT="$3" -DKOBALT_COMMIT_MODIFIED="$4" \

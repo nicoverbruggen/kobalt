@@ -1,5 +1,5 @@
 #include "platform/api/reader_orientation.h"
-#include "platforms/pocketbook/orientation.h"
+#include "hosts/pocketbook/orientation.h"
 #include <QCoreApplication>
 #include <QVariant>
 #include <cstdio>

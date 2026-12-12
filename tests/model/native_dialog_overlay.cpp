@@ -1,6 +1,6 @@
 #ifndef Q_MOC_RUN
-#  include "platforms/kobo/common/window_presentation.h"
-#  include "platforms/kobo/common/native_dialog_overlay.h"
+#  include "hosts/kobo/common/window_presentation.h"
+#  include "hosts/kobo/common/native_dialog_overlay.h"
 #  include "check.h"
 #endif
 #include <QApplication>

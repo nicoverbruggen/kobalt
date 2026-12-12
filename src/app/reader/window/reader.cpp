@@ -1,5 +1,5 @@
 #ifdef KOBALT_POCKETBOOK_TAP_TRACE
-#  include "platforms/pocketbook/tap_trace.h"
+#  include "hosts/pocketbook/tap_trace.h"
 #endif
 #include "ui/dialogs/action_menu.h"
 #include "ui/style/look.h"
@@ -55,9 +55,6 @@
 #include <QTime>
 #include <QTouchEvent>
 #include <utility>
-#ifdef KOBALT_SCENARIO_PLAYER
-#  include "scenario/sleep_persistence.h"
-#endif
 
 namespace kobalt::reader {
 namespace strings = kobalt::strings;
@@ -534,8 +531,8 @@ void Reader::prepareSleepCover()
 #endif
     auto mode = sleep::mode(preferences);
 #ifdef KOBALT_SCENARIO_PLAYER
-    if (scenario::sleepPersistenceOptions().mode >= 0)
-        mode = sleep::Mode(scenario::sleepPersistenceOptions().mode);
+    if (const auto *overrideMode = services.development.sleepMode())
+        mode = *overrideMode;
 #endif
     if (!presentation->supportsSleepScreen()
         || (mode != sleep::Mode::Cover && !sleep::uses(preferences, sleep::Mode::Cover))) {
@@ -793,8 +790,8 @@ sleep::Snapshot Reader::captureSleepScreen(bool poweredOff)
     const bool foreground = !modal || modal == this || isAncestorOf(modal);
     auto look = sleep::look(preferences, poweredOff, sleepStatusPick(poweredOff));
 #ifdef KOBALT_SCENARIO_PLAYER
-    if (scenario::sleepPersistenceOptions().mode >= 0) {
-        look.mode = sleep::Mode(scenario::sleepPersistenceOptions().mode);
+    if (const auto *overrideMode = services.development.sleepMode()) {
+        look.mode = *overrideMode;
         look.design = sleep::legacyDesign(look.mode, look.tile);
     }
 #endif
@@ -2085,8 +2082,7 @@ void Reader::closeEvent(QCloseEvent *event)
         presentation->saveSleepScreen(exitSleepSnapshot);
     }
 #ifdef KOBALT_SCENARIO_PLAYER
-    if (!closeWithoutSaving && !privateSleepScreen()
-        && scenario::sleepPersistenceOptions().mode >= 0) {
+    if (!closeWithoutSaving && !privateSleepScreen() && services.development.sleepMode()) {
         QElapsedTimer sleepDispatch;
         sleepDispatch.start();
         presentation->saveSleepScreen(exitSleepSnapshot);
@@ -3779,7 +3775,7 @@ void Reader::finishExit()
     exportRunning = true;
     dismissProgressChoice();
 #ifdef KOBALT_SCENARIO_PLAYER
-    if (scenario::sleepPersistenceOptions().mode >= 0) {
+    if (services.development.sleepMode()) {
         QElapsedTimer sleepCapture;
         sleepCapture.start();
         exitSleepSnapshot = captureSleepScreen();

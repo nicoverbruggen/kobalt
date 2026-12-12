@@ -1,4 +1,4 @@
-#include "platforms/kobo/common/native_event_history.h"
+#include "hosts/kobo/common/native_event_history.h"
 #include <QCoreApplication>
 #include <QThread>
 #include <cstdio>

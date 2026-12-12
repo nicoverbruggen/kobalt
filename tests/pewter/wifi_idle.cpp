@@ -1,13 +1,13 @@
-#include "platforms/kobo/nickel-fixes/wifi-idle/wifi_idle.h"
-#include "platforms/kobo/nickel-fixes/wifi-idle/nickelfix/connectivity/heartbeat_scope.h"
-#include "platforms/kobo/common/nickelfix.h"
+#include "hosts/kobo/nickel-fixes/wifi-idle/wifi_idle.h"
+#include "hosts/kobo/nickel-fixes/wifi-idle/nickelfix/connectivity/heartbeat_scope.h"
+#include "hosts/kobo/common/nickelfix.h"
 #include <QCoreApplication>
 #include <QTemporaryFile>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <dlfcn.h>
-#include "platforms/kobo/common/native_sync_network.h"
+#include "hosts/kobo/common/native_sync_network.h"
 
 // Dependencies outside this adapter are inert in this focused executable.
 namespace kobalt {

@@ -1,4 +1,4 @@
-#include "platforms/kobo/common/usb_removal.h"
+#include "hosts/kobo/common/usb_removal.h"
 #include <cstdlib>
 
 void check(bool value)

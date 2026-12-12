@@ -1,6 +1,6 @@
 # Settings and controls checks
 
-Label `settings`. Build `mac-tests`, then run `ctest --preset mac -L settings` from `platforms/desktop/`. `ctest --preset mac -N -L settings` lists its tests.
+Label `settings`. Build `mac-tests`, then run `ctest --preset mac -L settings` from the repository root. `ctest --preset mac -N -L settings` lists its tests.
 
 These checks cover Settings drafts, apply and persistence, appearance previews, the Light shortcut for dark mode, shared controls, borders, themes and the acknowledgment and license pages.
 

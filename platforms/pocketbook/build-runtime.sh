@@ -25,7 +25,7 @@ own_build_container "$root/build/pocketbook-run.XXXXXX"
     -e JOBS="$jobs" -e CMAKE_BUILD_PARALLEL_LEVEL="$jobs" -e KOBALT_CONTAINER_BUILD_ORIGIN \
     -e KOBALT_SOURCE_COMMIT -e KOBALT_SOURCE_MODIFIED -e KOBALT_SDK_ID="$sdk_id" \
     -v "$root:/work" -v "$cache:/dependency-cache" \
-    --workdir /work/platforms/pocketbook "$image" bash -euc '
+    --workdir /work "$image" bash -euc '
         target=$1
         build="/work/build/$target"
         cmake --preset "$target" -DKOBALT_DEPENDENCY_JOBS="$JOBS" \
@@ -34,5 +34,5 @@ own_build_container "$root/build/pocketbook-run.XXXXXX"
         cmake --build "$build" --parallel "$JOBS"
         cmake "-DPATHS=$build/package" -P /work/platforms/cleanup.cmake
         cmake --install "$build"
-        cmake -DBUILD="$build" -DTARGET="$target" -P package.cmake
+        cmake -DBUILD="$build" -DTARGET="$target" -P /work/platforms/pocketbook/package.cmake
     ' kobalt-pocketbook "$target"

@@ -1,0 +1,232 @@
+#include "suite.h"
+#include "fixture.h"
+
+using namespace lifecycle;
+
+// A turn across a layout boundary counts once and either page can be restored by anchor.
+void ReaderLifecycleTests::benchmarkChapterNavigation()
+{
+    renderingMode::setOverride(1);
+    const auto restoreMode = qScopeGuard([] { renderingMode::setOverride(-1); });
+    const auto paths = testPaths();
+    QVERIFY(storage::writeJson(paths.preferences(), { { "two_columns_landscape", true } }));
+    const QSize landscape(1024, 758);
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    host.benchmarkTypography = true;
+    host.open(fixture(), landscape);
+    QTRY_VERIFY_WITH_TIMEOUT(host.window(), 30000);
+    auto *reader = host.window();
+    reader->show();
+    const auto state = [&] { return reader->benchmarkState(); };
+    const auto idle = [&] { return !state().value("busy").toBool(true); };
+    const auto anchor = [&] { return state().value("page_start").toString(); };
+    QTRY_VERIFY(idle());
+    // The temporary typography keeps the benchmark in one column, even in landscape.
+    QCOMPARE(host.session()->state().value("columns").toInt(), 1);
+    const auto first = anchor();
+    QVERIFY(!first.isEmpty());
+    QVERIFY(!state().value("continues_before").toBool(true));
+    QVERIFY(state().value("continues_after").toBool());
+    const int last = state().value("pages").toInt() - 1;
+    QVERIFY(reader->benchmarkCommand(3, last));
+    QTRY_VERIFY(idle() && state().value("page").toInt(-1) == last);
+    const auto before = anchor();
+    QVERIFY(reader->benchmarkCommand(1, 0));
+    QTRY_VERIFY(idle() && state().value("forward_turns").toInt() == 1);
+    const auto next = anchor();
+    QVERIFY(!next.isEmpty() && next != before);
+    QVERIFY(state().value("continues_before").toBool());
+    QVERIFY(reader->benchmarkCommand(2, 0));
+    QTRY_VERIFY(idle() && state().value("backward_turns").toInt() == 1);
+    QCOMPARE(anchor(), before);
+    QVERIFY(!reader->benchmarkCommand(5, 0, QString()));
+    QVERIFY(reader->benchmarkCommand(5, 0, next));
+    QTRY_VERIFY(idle() && anchor() == next);
+    QVERIFY(host.session()->goToFraction(1));
+    QTRY_VERIFY(idle() && !state().value("continues_after").toBool(true)
+                && state().value("next_page") == state().value("page"));
+    QVERIFY(reader->benchmarkCommand(4, 0));
+    QTRY_VERIFY(idle() && anchor() == first);
+    QCOMPARE(state().value("forward_turns").toInt(), 1);
+    QCOMPARE(state().value("backward_turns").toInt(), 1);
+
+    host.shutdown();
+    QTRY_VERIFY(host.idle());
+    renderingMode::setOverride(0);
+    host.open(fixture(), landscape);
+    QTRY_VERIFY_WITH_TIMEOUT(host.window(), 30000);
+    reader = host.window();
+    reader->show();
+    QTRY_VERIFY(idle());
+    QVERIFY(!host.session()->state().contains("book_fraction"));
+    QVERIFY(reader->benchmarkCommand(5, 0, next));
+    QTRY_VERIFY(idle() && anchor() == next);
+    QVERIFY(reader->benchmarkCommand(1, 0));
+    QTRY_VERIFY(idle() && state().value("forward_turns").toInt() == 1);
+    const auto wholeBookPage = anchor();
+
+    host.shutdown();
+    QTRY_VERIFY(host.idle());
+    renderingMode::setOverride(2);
+    host.open(fixture(), landscape);
+    QTRY_VERIFY_WITH_TIMEOUT(host.window(), 30000);
+    reader = host.window();
+    reader->show();
+    QTRY_VERIFY(idle());
+    QVERIFY(host.session()->state().contains("book_fraction"));
+    QVERIFY(reader->benchmarkCommand(5, 0, wholeBookPage));
+    QTRY_VERIFY(idle() && anchor() == wholeBookPage);
+    QCOMPARE(state().value("forward_turns").toInt(), 0);
+    QCOMPARE(state().value("backward_turns").toInt(), 0);
+}
+
+void ReaderLifecycleTests::developmentOptions_data()
+{
+    QTest::addColumn<int>("action");
+    QTest::addColumn<bool>("available");
+    QTest::addColumn<bool>("succeeds");
+    QTest::newRow("unsupported") << -1 << false << false;
+    QTest::newRow("unavailable-book") << 0 << false << false;
+    QTest::newRow("failed") << 0 << true << false;
+    QTest::newRow("new-position") << 0 << true << true;
+    QTest::newRow("duplicate") << 1 << true << true;
+    QTest::newRow("older-position") << 2 << true << true;
+    QTest::newRow("finished") << 3 << true << true;
+    QTest::newRow("save-failure") << 4 << true << true;
+}
+
+// Checks host-controlled availability, typed simulation actions and failed results.
+void ReaderLifecycleTests::developmentOptions()
+{
+    QFETCH(int, action);
+    QFETCH(bool, available);
+    QFETCH(bool, succeeds);
+    QString queriedIdentity;
+    ReadingProgress received;
+    int calls = 0;
+    auto selected = ProgressSimulation::NewPosition;
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    host.configureServices = [&](ReaderHostServices &services) {
+        if (action < 0)
+            return;
+        services.development.progressDescription = "Host progress simulation";
+        services.development.progressAvailable = [&](const QString &identity) {
+            queriedIdentity = identity;
+            return available;
+        };
+        services.development.simulateProgress = [&](ProgressSimulation kind,
+                                                    const ReadingProgress &progress) {
+            ++calls;
+            selected = kind;
+            received = progress;
+            return succeeds;
+        };
+    };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(fixture(), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QVERIFY(openSettings(host, "settingsAbout"));
+    auto *entry = host.window()->findChild<QPushButton *>("settingsDebugProgress");
+    if (action < 0) {
+        QVERIFY(!entry);
+        return;
+    }
+    QVERIFY(entry);
+    entry->click();
+    auto *card = host.window()->findChild<QWidget *>("progressDebug");
+    QVERIFY(card);
+    QCOMPARE(queriedIdentity, host.book()->identity());
+    auto hasMessage = [&](const QString &message) {
+        for (auto *label : card->findChildren<QLabel *>())
+            if (label->text() == message)
+                return true;
+        return false;
+    };
+    QVERIFY(hasMessage("Host progress simulation"));
+    const char *names[] = { "debugNewPosition", "debugDuplicate", "debugStale", "debugFinished",
+                            "debugSaveFailure" };
+    const ProgressSimulation kinds[] = { ProgressSimulation::NewPosition,
+                                         ProgressSimulation::Duplicate,
+                                         ProgressSimulation::OlderPosition,
+                                         ProgressSimulation::Finished,
+                                         ProgressSimulation::SaveFailure };
+    for (const auto *name : names) {
+        auto *button = card->findChild<QPushButton *>(name);
+        QVERIFY(button);
+        QCOMPARE(button->isEnabled(), available);
+    }
+    const auto expected = host.book()->readProgress();
+    card->findChild<QPushButton *>(names[action])->click();
+    QCOMPARE(calls, available ? 1 : 0);
+    if (!available)
+        return;
+    QCOMPARE(selected, kinds[action]);
+    QCOMPARE(received.book, expected.book);
+    QCOMPARE(received.location, expected.location);
+    QCOMPARE(received.modified, expected.modified);
+    QCOMPARE(received.status, expected.status);
+    if (succeeds) {
+        QTRY_VERIFY(!host.window()->findChild<QWidget *>("progressDebug"));
+    } else {
+        QVERIFY(hasMessage(
+                strings::get("reader.the_simulation_failed_no_successful_update_was_reported")));
+    }
+}
+
+void ReaderLifecycleTests::developmentStateReports_data()
+{
+    QTest::addColumn<bool>("details");
+    QTest::addColumn<bool>("continuous");
+    QTest::newRow("ordinary") << false << false;
+    QTest::newRow("detailed") << true << false;
+    QTest::newRow("continuous") << false << true;
+    QTest::newRow("continuous-detailed") << true << true;
+}
+
+// Checks opt-in routine and detailed reports without disabling lifecycle snapshots.
+void ReaderLifecycleTests::developmentStateReports()
+{
+    QFETCH(bool, details);
+    QFETCH(bool, continuous);
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    host.configureServices = [&](ReaderHostServices &services) {
+        services.development.detailedStateReports = details;
+        services.development.continuousStateReports = continuous;
+    };
+    const auto identity = QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
+    host.progress = std::make_shared<test::HostProgress>();
+    host.progress->current = { identity, "OEBPS/c1.xhtml", 100, 1, true };
+    host.positions = nickel::positionCodec();
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(textBook, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(host.window()->readyForPresentation());
+    QTRY_VERIFY(!host.session()->busy());
+    // Opening always takes a snapshot. Drain it before checking whether
+    // the later progress choice produces an opt-in routine report.
+    QTRY_VERIFY(QFile::exists(testPaths().stateReport));
+    QTRY_VERIFY(!host.window()->pendingStorageSave());
+    QVERIFY(QFile::remove(testPaths().stateReport));
+    host.progress->publish({ identity, "OEBPS/c3.xhtml#kobo.8.1:7", 200, 1, true });
+    host.window()->progressTick();
+    QPushButton *keep = nullptr;
+    QTRY_VERIFY((keep = host.window()->findChild<QPushButton *>("keepPosition"))
+                && keep->isVisible());
+    QVERIFY(click(canvas, keep));
+    QTRY_VERIFY(!host.window()->pendingStorageSave());
+    QCOMPARE(QFile::exists(testPaths().stateReport), continuous);
+    host.window()->checkpoint();
+    QTRY_VERIFY(!host.window()->pendingStorageSave());
+    const auto report = storage::readJson(testPaths().stateReport);
+    QVERIFY(report.contains("page"));
+    QCOMPARE(report.contains("links"), details);
+    QCOMPARE(report.contains("word_counts"), details);
+    QCOMPARE(report.contains("reading_estimates"), details);
+}

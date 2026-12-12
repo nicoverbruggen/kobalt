@@ -1,6 +1,6 @@
 # Font checks
 
-Label `fonts`. Build `mac-tests`, then run `ctest --preset mac -L fonts` from `platforms/desktop/`. `ctest --preset mac -N -L fonts` lists its tests.
+Label `fonts`. Build `mac-tests`, then run `ctest --preset mac -L fonts` from the repository root. `ctest --preset mac -N -L fonts` lists its tests.
 
 These checks cover font sources, system and embedded fonts, the font pickers, Publisher Fonts as the default, optical size, KF variants and the font memory limits. `resource.resource-provider` and `engine.reader` check embedded publisher fonts. The reader opens two books with different fonts at the same path and byte length, then reopens the first book and compares the rendered pages. `component.ui`, in [Settings and controls](settings.md), checks font previews, their cache and fallback faces.
 

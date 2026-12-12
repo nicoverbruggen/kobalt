@@ -1,6 +1,6 @@
 #include "support/strings.h"
-#include "platforms/kobo/common/kobalt_settings.h"
-#include "platforms/kobo/common/nickel_controller.h"
+#include "hosts/kobo/common/kobalt_settings.h"
+#include "hosts/kobo/common/nickel_controller.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QDialog>

@@ -1,5 +1,5 @@
-#include "platforms/kobo/common/engine_positions.h"
-#include "platforms/pocketbook/positions.h"
+#include "hosts/kobo/common/engine_positions.h"
+#include "hosts/pocketbook/positions.h"
 #include "reader_inputs.h"
 #include "engine_fixtures.h"
 #include "reader_source_index_probe.h"

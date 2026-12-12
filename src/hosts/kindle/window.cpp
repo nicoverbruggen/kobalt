@@ -1,0 +1,542 @@
+#include "window.h"
+#include "services.h"
+#include "device.h"
+#include "pointer_cancellation.h"
+#include "qpa/sleep_frame.h"
+#include "hosts/standalone/canvas.h"
+#include "hosts/standalone/library_sleep_frame.h"
+#include "hosts/standalone/start_screen.h"
+#include "app/library/library_view.h"
+#include "app/reader/views/annotation_exporter.h"
+#include "platform/api/reader_refresh.h"
+#include "support/strings.h"
+#include "ui/controls/panels.h"
+#include "ui/style/fonts.h"
+#include "ui/style/private_text.h"
+#include <QPainter>
+#include <QCloseEvent>
+#include <QDir>
+#include <QFileInfo>
+#include <QLabel>
+#include <QKeyEvent>
+#include <QTime>
+#include <QApplication>
+#include <QWindow>
+#include <QPushButton>
+#include <QStackedWidget>
+#include <QScreen>
+#include <QVBoxLayout>
+#include <utility>
+
+namespace kobalt::kindle {
+namespace {
+class SleepView final : public QLabel
+{
+public:
+    explicit SleepView(QWidget *parent) : QLabel(parent) { }
+
+    void paintEvent(QPaintEvent *event) override
+    {
+        auto *surface = parentWidget()->windowHandle();
+        const auto generation =
+                surface ? surface->property("kobalt.sleepRequested").toULongLong() : 0;
+        QLabel::paintEvent(event);
+        if (surface)
+            ::kindle::sleepFramePainted(*surface, generation);
+    }
+};
+} // namespace
+
+void Splash::paintEvent(QPaintEvent *)
+{
+    namespace opening = ui::metrics::opening;
+    const auto scale = qMin(width() / opening::referenceWidth, height() / opening::referenceHeight);
+    QPainter painter(this);
+    painter.fillRect(rect(), Qt::white);
+    ui::paintBrandSplash(painter, QRectF(rect()).center(), scale, Qt::black);
+
+    // Keep the footer independent of the centered logo, even when Home needs a restart.
+    const int line = qRound(opening::hint.height() * scale);
+    const QRect caption(0, height() - 2 * line - line / 2, width(), line);
+    const int pixels = qMax(1, qRound(opening::hintText * scale));
+    painter.setPen(Qt::black);
+    painter.setFont(ui::captionFont(pixels));
+    ui::drawInterfaceText(painter, caption,
+                          mode == Mode::Starting ? strings::get("kindle.starting_kobalt")
+                                                 : strings::get("kindle.returning_to_home"),
+                          Qt::AlignCenter);
+    if (mode == Mode::Restarting) {
+        painter.setFont(ui::interfaceFont(pixels));
+        ui::drawInterfaceText(painter, caption.translated(0, line),
+                              strings::get("kindle.restarting_home"), Qt::AlignCenter);
+    }
+}
+
+Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder, QString root)
+    : device(makeDevice()),
+      controller(
+              paths, std::move(fonts), std::move(placeholder),
+              [host = readerServices(device),
+               exports = paths.directory + QStringLiteral("/exports")] {
+                  auto services = host;
+                  services.annotationExporter = [exports](QWidget *widget) {
+                      return reader::directoryAnnotationExporter(widget, exports);
+                  };
+                  return services;
+              },
+              [this](Qt::ScreenOrientation orientation) {
+                  if (!stack)
+                      return;
+                  const int angle = screen()->angleBetween(Qt::PortraitOrientation, orientation);
+                  if (readerAngle == angle)
+                      return;
+                  readerAngle = angle;
+                  sizeCanvas();
+                  platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
+              }),
+      store(paths.directory, std::make_shared<library::LocalSource>()),
+      libraryRoot(QFileInfo(root).absoluteFilePath())
+{
+    setWindowTitle(QStringLiteral("Kobalt"));
+    controller.setDocumentCacheDirectory(paths.documentCache());
+    new PointerCancellation(this);
+    setObjectName("kindleWindow");
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    stack = new QStackedWidget(this);
+    layout->addWidget(stack, 1);
+    sleepView = new SleepView(this);
+    sleepView->setObjectName("kindleSleepView");
+    sleepView->setAutoFillBackground(true);
+    auto sleepFont = ui::interfaceFont();
+    sleepFont.setPixelSize(64);
+    sleepView->setFont(sleepFont);
+    sleepView->setAlignment(Qt::AlignCenter);
+    sleepView->hide();
+    retirementView = new QLabel(this);
+    retirementView->setObjectName("kindleRetirementView");
+    retirementView->setScaledContents(true);
+    retirementView->hide();
+    connect(device.get(), &Device::sleepingChanged, this, &Window::sleepingChanged);
+    connect(device.get(), &Device::sleepFrameChanged, this, &Window::updateSleepView);
+    connect(device.get(), &Device::usbRequested, this, &QWidget::close);
+    connect(device.get(), &Device::lifecycleFailed, this, [this](const QString &error) {
+        deviceFailure = true;
+        qCritical().noquote() << error;
+        close();
+    });
+    standby.setInterval(100);
+    connect(&standby, &QTimer::timeout, this, [this] {
+        auto *reader = controller.window();
+        if (!reader || reader->flushBeforeStandby())
+            standby.stop();
+    });
+    qApp->installEventFilter(this);
+    start = new standalone::StartScreen(readerServices(device).presentation, store, {}, stack,
+                                        libraryRoot, QGraphicsItem::NoCache);
+    start->setLibraryExitAction([this] { close(); });
+    start->setKeyboardFactory(readerServices(device).keyboard);
+    start->applyLibraryTheme(controller.preferences(), controller.fontSources());
+    canvas = new standalone::WidgetCanvas(stack, QGraphicsItem::NoCache);
+    canvas->setObjectName("kindleReaderCanvas");
+    stack->addWidget(start);
+    stack->addWidget(canvas);
+    connect(stack, &QStackedWidget::currentChanged, this, [this] {
+        if (auto *surface = windowHandle())
+            surface->setProperty("kobalt.manualReaderRotation", stack->currentWidget() == canvas);
+    });
+    platform::setReaderRefreshWindow(this);
+    canvas->viewportResized = [this] { sizeCanvas(); };
+    canvas->framePainted = [this](const QRegion &) {
+        auto *reader = controller.window();
+        int direction = 0;
+        if (windowHandle()) {
+            // Keep a full refresh pending until the QPA flush accepts it.
+            if (reader) {
+                const auto refresh = platform::takeReaderRefresh(reader);
+                if (refresh.pageTurn)
+                    direction = refresh.animationDirection;
+                if (refresh.clean)
+                    windowHandle()->setProperty("kobalt.fullRefresh", true);
+            }
+            if (closing || device->state().sleeping || stack->currentWidget() != canvas
+                || QApplication::activeModalWidget() || retirementView->isVisible())
+                direction = 0;
+            windowHandle()->setProperty("kobalt.pageTurnDirection", direction);
+            if (direction)
+                windowHandle()->setProperty("kobalt.pageTurnAngle", readerAngle);
+        }
+    };
+    connect(start, &standalone::StartScreen::bookRequested, this,
+            [this](const QString &key) { openBook(key); });
+    connect(start, &standalone::StartScreen::passageRequested, this, &Window::openBook);
+    connect(start, &standalone::StartScreen::exitRequested, this, &Window::closeBook);
+    connect(start, &standalone::StartScreen::removeBookRequested, &store,
+            &library::Store::removeBook);
+    connect(start, &standalone::StartScreen::markUnreadRequested, this, [this](const QString &key) {
+        if (controller.resetBook(key))
+            store.setMark(key, library::Book::Mark::Unread);
+        else
+            start->showLibraryError(
+                    tr("The book's reading settings and position could not be reset."));
+    });
+    connect(&controller, &standalone::ReaderController::openingProgress, start,
+            &standalone::StartScreen::setProgress);
+    connect(&controller, &standalone::ReaderController::reopeningBook, start,
+            &standalone::StartScreen::setReopening);
+    connect(&controller, &standalone::ReaderController::openingCover, start,
+            &standalone::StartScreen::setCover);
+    connect(&controller, &standalone::ReaderController::exitRequested, this, &Window::closeBook);
+    connect(&controller, &standalone::ReaderController::opened, this, [this] {
+        const auto &path = controller.path();
+        if (store.index().books.contains(path)) {
+            openedKey = path;
+            store.setOpened(openedKey);
+        }
+        auto *reader = controller.window();
+        canvas->setContent(reader);
+        stack->setCurrentWidget(canvas);
+        start->releaseOpening();
+        sizeCanvas();
+        reader->show();
+        reader->checkpoint();
+        if (device->state().sleeping) {
+            reader->sleepReader();
+            reader->sleepViewReady();
+            updateSleepView();
+        }
+        platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
+        emit bookOpened();
+    });
+    connect(&controller, &standalone::ReaderController::failed, this, [this](const QString &error) {
+        failed = true;
+        start->showLibraryError(error);
+        stack->setCurrentWidget(start);
+        emit bookFailed(error);
+    });
+    connect(&controller, &standalone::ReaderController::retiring, this, [this] {
+        if (stack->currentWidget() != canvas || !controller.window())
+            return;
+        // Reader destruction precedes asynchronous engine/resource cleanup.
+        // Retain its visible frame until the Library can replace it.
+        retirementView->setPixmap(grab());
+        retirementView->setGeometry(rect());
+        retirementView->show();
+        retirementView->raise();
+        if (device->state().sleeping)
+            sleepView->raise();
+    });
+    connect(&controller, &standalone::ReaderController::closed, this, [this] {
+        recordProgress();
+        start->applyLibraryTheme(controller.preferences(), controller.fontSources());
+        if (!closing)
+            controller.prepareReaderControls(readerPixels());
+        if (!failed)
+            start->showLibrary();
+        stack->setCurrentWidget(start);
+        this->layout()->activate();
+        sizeCanvas();
+        retirementView->hide();
+        retirementView->setPixmap({});
+        if (device->state().sleeping)
+            updateSleepView();
+        platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
+        repaint();
+        emit bookClosed();
+        if (closing)
+            close();
+    });
+    connect(device.get(), &Device::initializedChanged, this, [this] {
+        if (device->initialized() && !pendingOpen.isEmpty()) {
+            const auto path = pendingOpen;
+            openBook(path, std::exchange(pendingPosition, {}));
+        }
+        if (device->initialized()) {
+            platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
+            update();
+        }
+    });
+    QTimer::singleShot(0, this, [this] {
+        controller.prepareReaderControls(readerPixels());
+        if (!QFileInfo(libraryRoot).isDir()) {
+            start->showLibraryError(tr("Library folder %1 does not exist.").arg(libraryRoot));
+            return;
+        }
+        bool known = false;
+        for (const auto &folder : store.index().folders)
+            known = known || folder.key == libraryRoot;
+        if (!known)
+            store.addFolder({ libraryRoot, QFileInfo(libraryRoot).fileName() });
+        else if (store.index().settings.checkAtStart)
+            store.scan();
+    });
+}
+
+void Window::startDeviceLifecycle()
+{
+    device->startLifecycle(qEnvironmentVariable("KOBALT_KINDLE_POWER_BRIDGE",
+                                                QCoreApplication::applicationDirPath()
+                                                        + QStringLiteral("/kobalt-power-bridge")));
+}
+#ifdef KOBALT_KINDLE_NATIVE_TESTING
+void Window::simulatePowerEvent(const QByteArray &event)
+{
+    device->simulatePowerEvent(event);
+}
+
+void Window::simulateBattery(int percent, bool charging)
+{
+    device->simulateBattery(percent, charging);
+}
+#endif
+QImage Window::librarySleepFrame() const
+{
+    return standalone::librarySleepFrame(controller, store, size(), device->state().battery,
+                                         QTime::currentTime().toString("HH:mm"), false);
+}
+
+void Window::updateSleepView()
+{
+    if (!device->state().sleeping)
+        return;
+    if (windowHandle())
+        ::kindle::requestSleepFrame(*windowHandle());
+    sleepView->setGeometry(rect());
+    const auto frame = stack->currentWidget() == start ? librarySleepFrame() : device->sleepFrame();
+    if (frame.isNull()) {
+        sleepView->setPixmap({});
+        sleepView->setText(tr("Kobalt\nSleeping"));
+    } else {
+        sleepView->setPixmap(QPixmap::fromImage(frame).scaled(size(), Qt::KeepAspectRatio,
+                                                              Qt::SmoothTransformation));
+    }
+    sleepView->show();
+    sleepView->raise();
+    platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
+}
+
+void Window::sleepingChanged(bool sleeping)
+{
+    if (windowHandle()) {
+        windowHandle()->setProperty("kobalt.inputBlocked", sleeping);
+        QEvent cancel(QEvent::UngrabMouse);
+        QCoreApplication::sendEvent(windowHandle(), &cancel);
+    }
+    if (sleeping) {
+        if (auto *reader = controller.window()) {
+            reader->sleepReader();
+            reader->sleepViewReady();
+            standby.start();
+        }
+        updateSleepView();
+    } else {
+        standby.stop();
+        if (windowHandle())
+            ::kindle::wakeDisplay(*windowHandle());
+        sleepView->hide();
+        if (auto *reader = controller.window()) {
+            reader->prepareWake();
+            reader->wakeReader();
+        }
+        sizeCanvas();
+        platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
+        update();
+    }
+}
+
+Window::~Window()
+{
+    qApp->removeEventFilter(this);
+    standby.stop();
+    device->stop();
+    platform::setReaderRefreshWindow(nullptr);
+    // The start screen's destructor disconnects Store callbacks.
+    delete stack;
+}
+
+bool Window::libraryContains(const QString &path) const
+{
+    return store.index().books.contains(QFileInfo(path).absoluteFilePath());
+}
+
+void Window::sizeCanvas()
+{
+    const QSize panel = readerPixels();
+    if (panel.isEmpty())
+        return;
+    const qreal scale = preview
+            ? qMin(qreal(width()) / panel.width(), qreal(height()) / panel.height())
+            : 1.0 / canvas->devicePixelRatioF();
+    if (preview)
+        start->setLibraryScale(panel, scale, true, 1);
+    const QSize pixels = readerAngle % 180 ? panel.transposed() : panel;
+    if (canvas->content)
+        canvas->content->resize(pixels);
+    canvas->setSceneRect(QRectF(QPointF(), pixels));
+    canvas->setTransform(QTransform::fromScale(scale, scale).rotate(readerAngle));
+}
+
+void Window::setPreview(bool enabled)
+{
+    preview = enabled;
+    sizeCanvas();
+}
+
+QSize Window::readerPixels() const
+{
+    if (preview)
+        return { 1236, 1648 };
+    // The hidden canvas has not received its first resize yet. Open at the
+    // space allocated to it, rather than paginating at its default size.
+    const auto size = stack->contentsRect().size();
+    const auto dpr = canvas->devicePixelRatioF();
+    return { qRound(size.width() * dpr), qRound(size.height() * dpr) };
+}
+
+void Window::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    retirementView->setGeometry(rect());
+    sizeCanvas();
+    updateSleepView();
+}
+
+void Window::recordProgress()
+{
+    if (openedKey.isEmpty())
+        return;
+    const auto progress = library::savedProgress(controller.savedState(openedKey));
+    store.setProgress(std::exchange(openedKey, {}), progress.percent, progress.finished);
+}
+
+void Window::openBook(const QString &path, const QString &position)
+{
+    if (closing || !controller.idle())
+        return;
+    if (!device->initialized()) {
+        pendingOpen = path;
+        pendingPosition = position;
+        start->showOpening(QFileInfo(path).absoluteFilePath());
+        return;
+    }
+    const bool resuming = std::exchange(pendingOpen, {}) == path;
+    const auto absolute = QFileInfo(path).absoluteFilePath();
+    if (!store.index().books.contains(absolute))
+        store.addBook(absolute);
+    failed = false;
+    if (!resuming)
+        start->showOpening(absolute);
+    stack->setCurrentWidget(start);
+    // Use the allocated reading area before the hidden canvas is first shown.
+    layout()->activate();
+    auto thumbnail = start->openingThumbnail();
+    if (resuming && thumbnail.isNull()) {
+        // Startup can finish indexing the book after the first paint.
+        const bool showCover =
+                start->library()->readerPreferences().value("show_opening_cover").toBool(true);
+        thumbnail = start->library()->cachedCover(absolute, showCover);
+        if (showCover && !thumbnail.isNull())
+            start->setCover(thumbnail);
+    }
+    controller.open(absolute, readerPixels(), {}, false, position, thumbnail);
+}
+
+void Window::closeBook()
+{
+    if (!pendingOpen.isEmpty()) {
+        pendingOpen.clear();
+        pendingPosition.clear();
+        start->showLibrary();
+    }
+    controller.close();
+}
+
+void Window::closeEvent(QCloseEvent *event)
+{
+    if (controller.idle()) {
+        if (QGuiApplication::platformName() == QStringLiteral("kindle") && !deviceFailure
+            && !device->state().sleeping && !exitFrameReady) {
+            event->ignore();
+            if (!std::exchange(exitFramePending, true)) {
+                closing = true;
+                pendingOpen.clear();
+                const auto mode = qgetenv("KOBALT_KINDLE_STOCK_UI_RUNNING") == "0"
+                        ? Splash::Mode::Restarting
+                        : Splash::Mode::Returning;
+                auto *splash = new Splash(mode, this);
+                splash->setGeometry(rect());
+                splash->show();
+                windowHandle()->setProperty("kobalt.inputBlocked", true);
+                windowHandle()->setProperty("kobalt.exitRequested", true);
+                platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
+                repaint();
+                // A failed driver must not prevent saved-state shutdown and
+                // launcher recovery. The kernel's refresh wait is five seconds.
+                QTimer::singleShot(6500, this, [this] {
+                    if (!exitFrameReady) {
+                        qWarning("kindle: exit feedback was not acknowledged before recovery");
+                        exitFrameReady = true;
+                        close();
+                    }
+                });
+            }
+            return;
+        }
+        closing = true;
+        pendingOpen.clear();
+        store.save();
+        event->accept();
+        return;
+    }
+    event->ignore();
+    if (!std::exchange(closing, true))
+        controller.close();
+}
+
+bool Window::eventFilter(QObject *object, QEvent *event)
+{
+    if (object == windowHandle() && event->type() == QEvent::DynamicPropertyChange
+        && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
+                == "kobalt.exitPresented"
+        && object->property("kobalt.exitPresented").toBool() && exitFramePending) {
+        exitFrameReady = true;
+        QTimer::singleShot(0, this, &QWidget::close);
+    }
+    if (object == qApp && event->type() == QEvent::DynamicPropertyChange
+        && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
+                == "kobalt.displayFailure") {
+        deviceFailure = true;
+        close();
+    }
+    if (object == windowHandle()
+        && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        const int direction = pageButtonDirection(key->key());
+        if (direction && stack->currentWidget() == canvas) {
+            // The standalone reader is embedded in a graphics view. Route
+            // device keys from the host window without depending on focus
+            // inside the embedded widget.
+            if (event->type() == QEvent::KeyPress && !key->isAutoRepeat() && !closing
+                && !device->state().sleeping) {
+                if (auto *reader = controller.window()) {
+                    device->activity();
+                    reader->physicalPageButton(key->key(), direction);
+                }
+            }
+            event->accept();
+            return true;
+        }
+    }
+    if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick
+        || event->type() == QEvent::MouseMove || event->type() == QEvent::TouchBegin
+        || event->type() == QEvent::TouchUpdate || event->type() == QEvent::TouchEnd) {
+        if (device->state().sleeping)
+            return true;
+        if (event->type() == QEvent::MouseButtonPress
+            || event->type() == QEvent::MouseButtonDblClick || event->type() == QEvent::TouchBegin)
+            device->activity();
+    }
+    return QWidget::eventFilter(object, event);
+}
+} // namespace kobalt::kindle

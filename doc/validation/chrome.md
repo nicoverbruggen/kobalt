@@ -1,6 +1,6 @@
 # Reader chrome checks
 
-Label `chrome`. Build `mac-tests`, then run `ctest --preset mac -L chrome` from `platforms/desktop/`. `ctest --preset mac -N -L chrome` lists its tests.
+Label `chrome`. Build `mac-tests`, then run `ctest --preset mac -L chrome` from the repository root. `ctest --preset mac -N -L chrome` lists its tests.
 
 These checks cover the header and footer, the reading strips, the status strip, battery and reading-time fields, the clock and its timers, time-remaining text, the 125% interface text layouts and the return header. `model.header-footer` holds the layout model. The `lifecycle` checks drive the production reader with a test clock, and the `desktop` and `ui` checks measure the strips and the return header in pixels.
 

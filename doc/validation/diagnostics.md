@@ -1,6 +1,6 @@
 # Diagnostics checks
 
-Label `diagnostics`. Build `mac-tests`, then run `ctest --preset mac -L diagnostics` from `platforms/desktop/`. `ctest --preset mac -N -L diagnostics` lists its tests.
+Label `diagnostics`. Build `mac-tests`, then run `ctest --preset mac -L diagnostics` from the repository root. `ctest --preset mac -N -L diagnostics` lists its tests.
 
 These checks cover the diagnostic log, its batches and limits, descriptor-exhaustion reports, crash reports, the storage diagnostics in the desktop app and the Kobo standby input guard and diagnostics. `platform.standby-input` and `platform.standby-diagnostics` run the Kobo standby code with injected reads, writes and hooks, in processes with and without verbose diagnostics. [Page-turn diagnostics](#page-turn-diagnostics) describes the events that these checks protect.
 

@@ -1,4 +1,4 @@
-#include "platforms/kobo/update/core_loading.h"
+#include "hosts/kobo/update/core_loading.h"
 #include <QCoreApplication>
 #include <QLibrary>
 #include <cstdio>

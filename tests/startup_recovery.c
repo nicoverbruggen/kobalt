@@ -1,4 +1,4 @@
-#include "platforms/kobo/common/startup_recovery.h"
+#include "hosts/kobo/common/startup_recovery.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

@@ -1,0 +1,562 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 22,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "mac",
+      "displayName": "Mac development app",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/desktop-mac",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "14.0",
+        "KOBALT_TARGET": "desktop"
+      }
+    },
+    {
+      "name": "mac-coverage",
+      "inherits": "mac",
+      "displayName": "Mac test coverage",
+      "binaryDir": "${sourceDir}/build/desktop-mac-coverage",
+      "cacheVariables": {
+        "KOBALT_COVERAGE": "ON"
+      }
+    },
+    {
+      "name": "mac-sanitize",
+      "inherits": "mac",
+      "displayName": "Mac memory and object lifetime checks",
+      "binaryDir": "${sourceDir}/build/desktop-mac-sanitize",
+      "cacheVariables": {
+        "KOBALT_SANITIZE": "ON"
+      }
+    },
+    {
+      "name": "mac-perf",
+      "inherits": "mac",
+      "displayName": "Mac performance measurements",
+      "binaryDir": "${sourceDir}/build/desktop-mac-perf",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
+      "name": "linux",
+      "displayName": "Linux development app",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/desktop-linux",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "KOBALT_TARGET": "desktop"
+      }
+    },
+    {
+      "name": "linux-sanitize",
+      "inherits": "linux",
+      "displayName": "Linux memory and object lifetime checks",
+      "binaryDir": "${sourceDir}/build/desktop-linux-sanitize",
+      "cacheVariables": {
+        "KOBALT_SANITIZE": "ON"
+      }
+    },
+    {
+      "name": "linux-perf",
+      "inherits": "linux",
+      "displayName": "Linux performance measurements",
+      "binaryDir": "${sourceDir}/build/desktop-linux-perf",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
+      "name": "qt5",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/kobo-qt5",
+      "toolchainFile": "${sourceDir}/platforms/kobo/toolchains/qt5.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "KOBALT_QT_MAJOR": "5",
+        "KOBALT_TARGET": "kobo"
+      }
+    },
+    {
+      "name": "qt6",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/kobo-qt6",
+      "toolchainFile": "${sourceDir}/platforms/kobo/toolchains/qt6.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "KOBALT_QT_MAJOR": "6",
+        "KOBALT_TARGET": "kobo"
+      }
+    },
+    {
+      "name": "qt5-diagnostic",
+      "inherits": "qt5",
+      "binaryDir": "${sourceDir}/build/kobo-qt5-diagnostic",
+      "cacheVariables": {
+        "KOBALT_VERBOSE_DIAGNOSTICS": "ON"
+      }
+    },
+    {
+      "name": "qt6-diagnostic",
+      "inherits": "qt6",
+      "binaryDir": "${sourceDir}/build/kobo-qt6-diagnostic",
+      "cacheVariables": {
+        "KOBALT_VERBOSE_DIAGNOSTICS": "ON"
+      }
+    },
+    {
+      "name": "qt5-eval",
+      "inherits": "qt5",
+      "binaryDir": "${sourceDir}/build/kobo-qt5-eval",
+      "cacheVariables": {
+        "KOBALT_EVAL_PACKAGE": "ON"
+      }
+    },
+    {
+      "name": "qt6-eval",
+      "inherits": "qt6",
+      "binaryDir": "${sourceDir}/build/kobo-qt6-eval",
+      "cacheVariables": {
+        "KOBALT_EVAL_PACKAGE": "ON"
+      }
+    },
+    {
+      "name": "android",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/android-$env{KOBALT_ANDROID_HOST_ARCH}",
+      "toolchainFile": "$env{QT_ANDROID_ARM64_PATH}/lib/cmake/Qt6/qt.toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "ANDROID_ABI": "arm64-v8a",
+        "ANDROID_PLATFORM": "android-28",
+        "ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES": "ON",
+        "QT_HOST_PATH": "$env{QT_HOST_PATH}",
+        "ANDROID_SDK_ROOT": "$env{ANDROID_HOME}",
+        "ANDROID_NDK_ROOT": "$env{ANDROID_NDK_ROOT}",
+        "QT_ANDROID_SDK_BUILD_TOOLS_REVISION": "$env{KOBUILD_ANDROID_BUILD_TOOLS}",
+        "KOBALT_TARGET": "android"
+      }
+    },
+    {
+      "name": "kindle",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/kindle",
+      "toolchainFile": "$env{KOBALT_KINDLE_QT}/lib/cmake/Qt6/qt.toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "QT_HOST_PATH": "$env{KOBALT_KINDLE_QT_HOST}",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/build/kindle/package/kobalt",
+        "KOBALT_TARGET": "kindle"
+      }
+    },
+    {
+      "name": "kindle-native",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/kindle-native",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "KOBALT_KINDLE_NATIVE_TESTING": "ON",
+        "KOBALT_TARGET": "kindle"
+      }
+    },
+    {
+      "name": "pocketbook",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/pocketbook",
+      "toolchainFile": "/opt/pocketbook/qt/lib/cmake/Qt6/qt.toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "QT_HOST_PATH": "/sdk/qt-host",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/build/pocketbook/package",
+        "KOBALT_TARGET": "pocketbook"
+      }
+    },
+    {
+      "name": "pocketbook-armhf",
+      "inherits": "pocketbook",
+      "binaryDir": "${sourceDir}/build/pocketbook-armhf",
+      "toolchainFile": "/opt/pocketbook-rk/toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/build/pocketbook-armhf/package",
+        "CMAKE_SKIP_RPATH": "ON",
+        "ZLIB_ROOT": "/sdk/runtime"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "sanitize",
+      "hidden": true,
+      "targets": [
+        "kobalt-desktop-tests",
+        "kobalt-reader-ui-tests",
+        "kobalt-reader-lifecycle-tests",
+        "kobalt-highlight-session-tests",
+        "kobalt-reader-session-tests",
+        "kobalt-epub-compatibility-tests",
+        "kobalt-image-proportions-tests",
+        "kobalt-document-cache-tests"
+      ],
+      "jobs": 2
+    },
+    {
+      "name": "mac-sanitize",
+      "inherits": "sanitize",
+      "configurePreset": "mac-sanitize"
+    },
+    {
+      "name": "mac",
+      "configurePreset": "mac",
+      "targets": [
+        "Kobalt"
+      ],
+      "jobs": 2
+    },
+    {
+      "name": "mac-kobo-checks",
+      "configurePreset": "mac",
+      "targets": [
+        "kobo-checks"
+      ],
+      "jobs": 2
+    },
+    {
+      "name": "mac-coverage",
+      "inherits": "mac-tests",
+      "configurePreset": "mac-coverage"
+    },
+    {
+      "name": "mac-tests",
+      "configurePreset": "mac",
+      "targets": [
+        "kobalt-tests"
+      ],
+      "jobs": 2
+    },
+    {
+      "name": "mac-fast-tests",
+      "configurePreset": "mac",
+      "targets": [
+        "kobalt-fast-tests"
+      ],
+      "jobs": 2
+    },
+    {
+      "name": "mac-light-tests",
+      "configurePreset": "mac",
+      "targets": [
+        "kobalt-desktop-tests"
+      ],
+      "jobs": 2
+    },
+    {
+      "name": "mac-light-screenshots",
+      "configurePreset": "mac",
+      "targets": [
+        "screenshots-light"
+      ],
+      "jobs": 2
+    },
+    {
+      "name": "mac-screenshots",
+      "configurePreset": "mac",
+      "targets": [
+        "screenshots"
+      ],
+      "jobs": 2
+    },
+    {
+      "name": "mac-perf",
+      "configurePreset": "mac-perf",
+      "targets": [
+        "perf"
+      ],
+      "jobs": 2
+    },
+    {
+      "name": "mac-eval",
+      "configurePreset": "mac",
+      "targets": [
+        "kobalt-eval-compare"
+      ],
+      "jobs": 2
+    },
+    {
+      "name": "linux",
+      "configurePreset": "linux",
+      "targets": [
+        "Kobalt"
+      ],
+      "jobs": 2
+    },
+    {
+      "name": "linux-sanitize",
+      "inherits": "sanitize",
+      "configurePreset": "linux-sanitize"
+    },
+    {
+      "name": "linux-tests",
+      "configurePreset": "linux",
+      "targets": [
+        "kobalt-tests"
+      ],
+      "jobs": 2
+    },
+    {
+      "name": "linux-fast-tests",
+      "configurePreset": "linux",
+      "targets": [
+        "kobalt-fast-tests"
+      ],
+      "jobs": 2
+    },
+    {
+      "name": "linux-light-tests",
+      "configurePreset": "linux",
+      "targets": [
+        "kobalt-desktop-tests"
+      ],
+      "jobs": 2
+    },
+    {
+      "name": "linux-light-screenshots",
+      "configurePreset": "linux",
+      "targets": [
+        "screenshots-light"
+      ],
+      "jobs": 2
+    },
+    {
+      "name": "linux-screenshots",
+      "configurePreset": "linux",
+      "targets": [
+        "screenshots"
+      ],
+      "jobs": 2
+    },
+    {
+      "name": "linux-perf",
+      "configurePreset": "linux-perf",
+      "targets": [
+        "perf"
+      ],
+      "jobs": 2
+    },
+    {
+      "name": "linux-eval",
+      "configurePreset": "linux",
+      "targets": [
+        "kobalt-eval-compare"
+      ],
+      "jobs": 2
+    },
+    {
+      "name": "qt5",
+      "configurePreset": "qt5",
+      "jobs": 2,
+      "targets": [
+        "package"
+      ]
+    },
+    {
+      "name": "qt6",
+      "configurePreset": "qt6",
+      "jobs": 2,
+      "targets": [
+        "package"
+      ]
+    },
+    {
+      "name": "qt5-diagnostic",
+      "configurePreset": "qt5-diagnostic",
+      "jobs": 2,
+      "targets": [
+        "package"
+      ]
+    },
+    {
+      "name": "qt6-diagnostic",
+      "configurePreset": "qt6-diagnostic",
+      "jobs": 2,
+      "targets": [
+        "package"
+      ]
+    },
+    {
+      "name": "qt5-eval",
+      "configurePreset": "qt5-eval",
+      "jobs": 2,
+      "targets": [
+        "package"
+      ]
+    },
+    {
+      "name": "qt6-eval",
+      "configurePreset": "qt6-eval",
+      "jobs": 2,
+      "targets": [
+        "package"
+      ]
+    },
+    {
+      "name": "android",
+      "configurePreset": "android",
+      "jobs": 2,
+      "targets": [
+        "apk"
+      ]
+    },
+    {
+      "name": "kindle",
+      "configurePreset": "kindle",
+      "jobs": 2
+    },
+    {
+      "name": "kindle-native",
+      "configurePreset": "kindle-native",
+      "jobs": 2
+    },
+    {
+      "name": "pocketbook",
+      "configurePreset": "pocketbook"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "sanitize",
+      "hidden": true,
+      "filter": {
+        "include": {
+          "label": "^sanitize$"
+        }
+      },
+      "environment": {
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 2,
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "mac-sanitize",
+      "inherits": "sanitize",
+      "configurePreset": "mac-sanitize"
+    },
+    {
+      "name": "linux-sanitize",
+      "inherits": "sanitize",
+      "configurePreset": "linux-sanitize",
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=1"
+      }
+    },
+    {
+      "name": "mac",
+      "configurePreset": "mac",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 6,
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "mac-coverage",
+      "inherits": "mac",
+      "configurePreset": "mac-coverage"
+    },
+    {
+      "name": "mac-light",
+      "inherits": "mac",
+      "filter": {
+        "include": {
+          "label": "light"
+        }
+      }
+    },
+    {
+      "name": "mac-fast",
+      "inherits": "mac",
+      "filter": {
+        "include": {
+          "label": "fast"
+        }
+      }
+    },
+    {
+      "name": "mac-integration",
+      "inherits": "mac",
+      "filter": {
+        "include": {
+          "label": "integration"
+        }
+      }
+    },
+    {
+      "name": "linux",
+      "configurePreset": "linux",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 2,
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "linux-light",
+      "inherits": "linux",
+      "filter": {
+        "include": {
+          "label": "light"
+        }
+      }
+    },
+    {
+      "name": "linux-fast",
+      "inherits": "linux",
+      "filter": {
+        "include": {
+          "label": "fast"
+        }
+      }
+    },
+    {
+      "name": "linux-integration",
+      "inherits": "linux",
+      "filter": {
+        "include": {
+          "label": "integration"
+        }
+      }
+    },
+    {
+      "name": "kindle-native",
+      "configurePreset": "kindle-native",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,229 @@
+#include "suite.h"
+
+#include "fixture.h"
+
+using namespace desktop_tests;
+
+void DesktopTests::reading_data()
+{
+    variants();
+}
+
+void DesktopTests::reading()
+{
+    QFETCH(int, preset);
+    QFETCH(bool, dark);
+    Fixture fixture(dark);
+    QVERIFY(fixture.prepared);
+    selectPreview(fixture, preset);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 30000);
+    auto *reader = fixture.window.readerWindow();
+    QVERIFY(reader);
+    QVERIFY(fixture.clockReads.load() > 0);
+    QVERIFY(reader->benchmarkState().isEmpty());
+    QVERIFY(!reader->benchmarkCommand(1, 0));
+    QVERIFY(!reader->benchmarkCommand(3, 0));
+    QCOMPARE(reader->property("reader_dark").toBool(), dark);
+    const auto bookPages = [&] {
+        const auto state = fixture.state();
+        return state.value(state.contains("book_fraction") ? "rough_pages" : "pages").toInt();
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(bookPages() > 2, 30000);
+    openPrologueBody(fixture);
+    QVERIFY(hasText(reader->findChild<QWidget *>("readingPage")->grab().toImage()));
+    QVERIFY(fixture.turnPage(1));
+    const auto position = fixture.state().value("position").toString();
+    QVERIFY(!position.isEmpty());
+    QVERIFY(fixture.click(reader->findChild<QWidget *>("readingPage")));
+    auto *exit = reader->findChild<QPushButton *>("readingMenuReturn");
+    QTRY_VERIFY(exit->isVisible());
+    QVERIFY(dynamic_cast<ui::Button *>(exit));
+    QCOMPARE(exit->accessibleName(), strings::get("library.exit_to_library"));
+    QVERIFY(exit->width() > int(ui::metrics::chrome::cellWidth));
+    QVERIFY(exit->findChildren<QPushButton *>().isEmpty());
+    auto *returnTitle = reader->findChild<QLabel *>("readingMenuReturnTitle");
+    QVERIFY(returnTitle && returnTitle->isVisible());
+    QCOMPARE(returnTitle->text(), strings::get("library.exit_to_library"));
+    QCOMPARE(returnTitle->parentWidget(), exit);
+    QVERIFY(returnTitle->testAttribute(Qt::WA_TransparentForMouseEvents));
+    QCOMPARE(returnTitle->height(), exit->height());
+    const auto originalCaption = returnTitle->text();
+    for (const auto &caption :
+         { strings::get("reader.exit"), strings::get("library.exit_to_library") }) {
+        returnTitle->setText(caption);
+        const auto image = returnTitle->grab().toImage();
+        int first = image.height(), last = -1;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x) {
+                const auto pixel = image.pixel(x, y);
+                if (qAlpha(pixel) > 128 && (dark ? qGray(pixel) > 128 : qGray(pixel) < 128)) {
+                    first = qMin(first, y);
+                    last = qMax(last, y);
+                }
+            }
+        const auto buttonImage = exit->grab().toImage();
+        const auto arrow =
+                returnInkBounds(buttonImage, QRect(0, 0, returnTitle->x(), exit->height()), dark);
+        const auto textArea = returnTitle->contentsRect().translated(returnTitle->pos());
+        const auto word = returnInkBounds(buttonImage, textArea, dark);
+        const auto firstLetter = returnInkBounds(
+                buttonImage,
+                QRect(textArea.left(), 0,
+                      ui::interfaceTextWidth(caption.left(1), returnTitle->font()), exit->height()),
+                dark);
+        QVERIFY(!arrow.isEmpty() && !word.isEmpty() && !firstLetter.isEmpty());
+        const int expectedGap = qRound(6 * ui::density() / 72.0);
+        QVERIFY(qAbs(word.left() - arrow.right() - 1 - expectedGap) <= 2);
+        QVERIFY(qAbs(firstLetter.top() + firstLetter.bottom()
+                     + 2
+                             * (int(ui::metrics::chrome::returnArrowOffset)
+                                - int(ui::metrics::chrome::returnTitleOffset))
+                     - arrow.top() - arrow.bottom())
+                <= 2);
+        QVERIFY(last >= first);
+        QVERIFY2(qAbs(first + last - (image.height() - 1)
+                      - 2 * int(ui::metrics::chrome::returnTitleOffset))
+                         <= 2,
+                 qPrintable(QString("%1 ink center is %2 px from the toolbar center")
+                                    .arg(caption)
+                                    .arg((first + last - image.height() + 1) / 2.0)));
+    }
+    returnTitle->setText(originalCaption);
+    auto *canvas = fixture.window.findChild<QGraphicsView *>();
+    QVERIFY(canvas);
+    const auto point = preset == 2
+            ? QPoint(int(ui::metrics::chrome::cellWidth) / 2, exit->height() / 2)
+            : returnTitle->mapTo(exit, returnTitle->rect().center());
+    const auto target = canvas->mapFromScene(exit->mapTo(reader, point));
+    const auto normal = exit->grab().toImage();
+    QCOMPARE(normal.pixelColor(5, 5), ui::themeColors(dark).paper);
+    QTest::mousePress(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, target);
+    QTRY_VERIFY(exit->isDown());
+    const auto pressed = exit->grab().toImage();
+    QCOMPARE(pressed.pixelColor(5, 5), ui::themeColors(dark).ink);
+    QCOMPARE(pressed.pixelColor(int(ui::metrics::chrome::cellWidth) + 5, 5),
+             ui::themeColors(dark).ink);
+    QVERIFY(visibleReturnCaption(pressed, returnTitle, ui::themeColors(dark).paper));
+    QCOMPARE(pressed.pixelColor(int(ui::metrics::chrome::cellWidth) - 1, 5),
+             ui::themeColors(dark).ink);
+    QCOMPARE(pressed.pixelColor(pressed.width() - 1, 5), exit->palette().color(QPalette::Mid));
+    QVERIFY(pressed != normal);
+    QTest::mouseRelease(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, target);
+    QTRY_VERIFY_WITH_TIMEOUT(fixture.window.idle(), 30000);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 30000);
+    QCOMPARE(fixture.state().value("position").toString(), position);
+}
+
+// Checks that a book marked finished in the Library reopens at the start and then resumes normally.
+void DesktopTests::restartFinishedBooks()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    openPrologueBody(fixture);
+    QVERIFY(fixture.state().value("page").toInt() > 0);
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(fixture.window.idle());
+    auto *start = fixture.window.findChild<standalone::StartScreen *>();
+    QVERIFY(start && start->library());
+    start->library()->markBook(QFileInfo(book).absoluteFilePath(), library::Book::Mark::Finished);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 2);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(fixture.state().value("page").toInt(), 0);
+    fixture.window.readerWindow()->pageButton(1);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool()
+                && fixture.state().value("page").toInt() > 0);
+    const auto position = fixture.state().value("position").toString();
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(fixture.window.idle());
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 3);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(fixture.state().value("position").toString(), position);
+}
+
+void DesktopTests::formattingWarning()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    formattingWarningTour(fixture);
+}
+
+void DesktopTests::memoryLimitWarning()
+{
+    const int quiet = renderingMode::buildQuietMilliseconds();
+    renderingMode::setOverride(2);
+    renderingMode::setBuildQuietMilliseconds(0);
+    const auto restore = qScopeGuard([quiet] {
+        setMemorySampleProvider({});
+        renderingMode::setOverride(-1);
+        renderingMode::setBuildQuietMilliseconds(quiet);
+    });
+    {
+        setMemorySampleProvider([] { return MemorySample{ 512 * 1024, 250 * 1024, 200 * 1024 }; });
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 10000);
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("navigationChapters"));
+        QVERIFY(!fixture.visible("memoryLimitWarning"));
+    }
+    {
+        Fixture fixture;
+        QVERIFY(fixture.prepared);
+        memoryLimitWarningTour(fixture);
+        // Dismissing the warning persists for this book across reopenings.
+        setMemorySampleProvider([] { return MemorySample{ 512 * 1024, 100 * 1024, 300 * 1024 }; });
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.readerWindow()->close();
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.window.idle(), 10000);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 10000);
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("navigationChapters"));
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.state().value("whole_book_memory_limited").toBool(),
+                                 10000);
+        QVERIFY(!fixture.visible("memoryLimitWarning"));
+    }
+}
+
+void DesktopTests::errors()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy failed(&fixture.window, &desktop::Window::bookFailed);
+    fixture.window.openBook(fixture.directory.path() + "/missing.epub");
+    QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(fixture.window.idle(), 30000);
+    fixture.window.openBook(book);
+    fixture.window.close();
+    QTRY_VERIFY_WITH_TIMEOUT(fixture.window.idle(), 30000);
+    QVERIFY(!fixture.window.isVisible());
+}
+
+void DesktopTests::features()
+{
+    cancelledAppearancePreview();
+    if (QTest::currentTestFailed())
+        return;
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 30000);
+    tour(fixture, {}, false);
+}

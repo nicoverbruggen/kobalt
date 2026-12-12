@@ -1,5 +1,5 @@
-#include "platforms/kobo/common/native_session_volume.h"
-#include "platforms/kobo/nickel-qt5/native_location.h"
+#include "hosts/kobo/common/native_session_volume.h"
+#include "hosts/kobo/nickel-qt5/native_location.h"
 #include "check.h"
 #include <QVariantMap>
 

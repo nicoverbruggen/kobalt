@@ -1,0 +1,881 @@
+#include "suite.h"
+#include "fixture.h"
+
+using namespace lifecycle;
+
+// A turn completed on wake must restart Nickel's reading clock before
+// the reader turns another page. Time spent asleep does not count.
+void ReaderLifecycleTests::sleepDuringTurnResumesReadingClock()
+{
+    qint64 now = 100000;
+    bool suspended = false;
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    host.utc = [&] { return now; };
+    host.readingClock = [&] { return now; };
+    host.configureServices = [&](ReaderHostServices &services) {
+        services.suspended = [&] { return suspended; };
+    };
+    host.progress = std::make_shared<test::HostProgress>();
+    const auto identity =
+            QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
+    host.progress->current = { identity, "OEBPS/c1.xhtml", 100, 1, true };
+    host.positions = nickel::positionCodec();
+    CloseHost cleanup{ host };
+    const auto gate = std::make_shared<QSemaphore>();
+    const auto restore = qScopeGuard([&] {
+        suspended = false;
+        gate->release();
+        engineActivity().pause(false);
+    });
+    host.open(textBook, nativeSize);
+    QTRY_VERIFY_WITH_TIMEOUT(host.window(), 30000);
+    auto *reader = host.window();
+    reader->showFullScreen();
+    QTRY_VERIFY(reader->readyForPresentation() && host.book()->readingActive());
+    const auto initial = host.session()->state().value("position");
+    test::skipPageTurnWindow();
+    reader->pageButton(1);
+    QTRY_VERIFY(reader->readyForPresentation()
+                && host.session()->state().value("position") != initial);
+    QTRY_VERIFY(!reader->pendingStorageSave());
+    now += 9000;
+    const auto before = host.session()->state().value("position");
+    qt::invoke(engineWorker(), [gate] { gate->acquire(); }, Qt::QueuedConnection);
+    test::skipPageTurnWindow();
+    reader->pageButton(1);
+    QVERIFY(host.session()->busy());
+    suspended = true;
+    engineActivity().pause(true);
+    reader->sleepReader();
+    reader->sleepViewReady();
+    gate->release();
+    QTRY_VERIFY(engineActivity().quiescent() && reader->flushBeforeStandby());
+    QCOMPARE(host.book()->readingMilliseconds(), 9000);
+    now += 20 * 60000;
+    reader->prepareWake();
+    suspended = false;
+    engineActivity().pause(false);
+    reader->wakeReader();
+    QTRY_VERIFY(reader->readyForPresentation()
+                && host.session()->state().value("position") != before);
+    QTRY_VERIFY_WITH_TIMEOUT(host.book()->readingActive(), 1000);
+    QCOMPARE(host.book()->sessionReadingMilliseconds(), 0);
+    now += 5000;
+    QCOMPARE(host.book()->sessionReadingMilliseconds(), 5000);
+    QCOMPARE(host.book()->readingMilliseconds(), 14000);
+}
+
+// A thickness drag repaints only its slider row while the finger moves.
+// After release, the new page and the font sample share one paint pass,
+// so the display shows them in one update.
+void ReaderLifecycleTests::pageTurnsResumeWhenReaderIsShownAfterSleep()
+{
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    // wakeReader() shows the reader full screen. Open it at the screen
+    // size so the layout stays the same across wake. The offscreen
+    // plugin resizes a full screen window to the screen; minimal keeps
+    // the current size.
+    const QSize screenSize = QGuiApplication::primaryScreen()->geometry().size();
+    host.open(fixture(), screenSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    host.window()->setWindowFlags(Qt::Window);
+    host.window()->setWindowModality(Qt::ApplicationModal);
+    host.window()->showFullScreen();
+    QTRY_COMPARE(host.window()->size(), screenSize);
+    QTRY_COMPARE(QApplication::activeModalWidget(), host.window());
+    QTRY_VERIFY(!host.session()->busy());
+    host.session()->go(0);
+    QTRY_VERIFY(!host.session()->busy() && host.session()->page() == 0);
+    const auto position = [&] { return host.session()->state().value("position").toString(); };
+    const auto start = position();
+    QVERIFY(!start.isEmpty());
+    host.window()->pageButton(1);
+    QTRY_VERIFY(!host.session()->busy() && !position().isEmpty() && position() != start);
+    const auto beforeSleep = position();
+    host.window()->sleepReader();
+    host.window()->pageButton(1);
+    host.window()->pageButton(-1);
+    QCOMPARE(position(), beforeSleep);
+    host.window()->sleepViewReady();
+    host.window()->wakeReader();
+    QVERIFY(host.window()->isVisible());
+    QTRY_COMPARE(host.window()->size(), screenSize);
+    test::skipPageTurnWindow();
+    host.window()->pageButton(1);
+    QTRY_VERIFY(!host.session()->busy() && !position().isEmpty() && position() != beforeSleep);
+    test::skipPageTurnWindow();
+    host.window()->pageButton(-1);
+    QTRY_VERIFY(!host.session()->busy() && position() == beforeSleep);
+}
+
+// Runs the reader as a page of another window's view stack, as Nickel
+// holds it on Kobo: the window is not modal, and the reader keeps its
+// refresh hints, takes page keys, sleeps, wakes and closes as a page.
+void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
+{
+    // Declared before the fixture, so the fixture deletes the reader
+    // before the window goes away.
+    QWidget mainWindow;
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    const QSize screenSize = QGuiApplication::primaryScreen()->geometry().size();
+    host.open(fixture(), screenSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    auto *reader = host.window();
+    QPointer<QWidget> readerPage = reader;
+
+    mainWindow.setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
+    auto *layout = new QVBoxLayout(&mainWindow);
+    layout->setContentsMargins({});
+    auto *stack = new QStackedWidget(&mainWindow);
+    layout->addWidget(stack);
+    // Stands in for the view under the reader, such as Nickel's library.
+    auto *underneath = new QWidget;
+    stack->addWidget(underneath);
+    reader->setWindowFlags(Qt::Widget);
+    reader->setWindowModality(Qt::NonModal);
+    stack->addWidget(reader);
+    stack->setCurrentWidget(reader);
+    mainWindow.resize(screenSize);
+    mainWindow.showFullScreen();
+    QVERIFY(QTest::qWaitForWindowExposed(&mainWindow));
+    QVERIFY(!reader->isWindow());
+    QCOMPARE(reader->window(), &mainWindow);
+    QVERIFY(!QApplication::activeModalWidget());
+    QTRY_VERIFY(reader->isVisible());
+    QTRY_COMPARE(reader->size(), screenSize);
+    QTRY_VERIFY(!host.session()->busy());
+    host.session()->go(0);
+    QTRY_VERIFY(!host.session()->busy() && host.session()->page() == 0);
+
+    const auto position = [&] { return host.session()->state().value("position").toString(); };
+    // A hardware page key reaches the active window.
+    const auto pressPageKey = [&](int key) {
+        QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+        QCoreApplication::sendEvent(&mainWindow, &press);
+        QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+        QCoreApplication::sendEvent(&mainWindow, &release);
+    };
+
+    // With no modal window open, the page takes the keys.
+    const auto start = position();
+    QVERIFY(!start.isEmpty());
+    test::skipPageTurnWindow();
+    pressPageKey(Qt::Key_PageDown);
+    QTRY_VERIFY(!host.session()->busy() && !position().isEmpty() && position() != start);
+    const auto turned = position();
+    // The refresh hints stay on the reader, which panels and the display
+    // adapters find as the reader's root.
+    QVERIFY(reader->property("reader_page_turn").isValid());
+    QVERIFY(!mainWindow.property("reader_page_turn").isValid());
+    QCOMPARE(platform::readerRoot(reader->findChild<QWidget *>("readingPage")), reader);
+    test::skipPageTurnWindow();
+    pressPageKey(Qt::Key_PageUp);
+    QTRY_VERIFY(!host.session()->busy() && position() == start);
+
+    // A modal window above takes the keys away from the page.
+    {
+        QWidget dialog;
+        dialog.setWindowModality(Qt::ApplicationModal);
+        dialog.show();
+        QTRY_COMPARE(QApplication::activeModalWidget(), &dialog);
+        test::skipPageTurnWindow();
+        pressPageKey(Qt::Key_PageDown);
+        QVERIFY(!host.session()->busy());
+        QCOMPARE(position(), start);
+    }
+    QTRY_VERIFY(!QApplication::activeModalWidget());
+    test::skipPageTurnWindow();
+    pressPageKey(Qt::Key_PageDown);
+    QTRY_VERIFY(!host.session()->busy() && position() == turned);
+
+    // Sleep hides the reader page, never the window that holds it.
+    reader->sleepReader();
+    test::skipPageTurnWindow();
+    pressPageKey(Qt::Key_PageDown);
+    QCOMPARE(position(), turned);
+    reader->sleepViewReady();
+    QVERIFY(!reader->isVisible());
+    QVERIFY(mainWindow.isVisible());
+    QVERIFY(reader->property("reader_sleep_clean_pending").isValid());
+    QVERIFY(!mainWindow.property("reader_sleep_clean_pending").isValid());
+
+    // Wake shows the page again, at the window's size.
+    reader->prepareWake();
+    reader->wakeReader();
+    QVERIFY(reader->isVisible());
+    QTRY_VERIFY(!reader->property("reader_preparing_wake").toBool());
+    QCOMPARE(stack->currentWidget(), reader);
+    QTRY_COMPARE(reader->size(), screenSize);
+    QCOMPARE(position(), turned);
+    test::skipPageTurnWindow();
+    pressPageKey(Qt::Key_PageDown);
+    QTRY_VERIFY(!host.session()->busy() && !position().isEmpty() && position() != turned);
+    test::skipPageTurnWindow();
+    pressPageKey(Qt::Key_PageUp);
+    QTRY_VERIFY(!host.session()->busy() && position() == turned);
+
+    // Closing hides the page. The window stays shown and decides what to
+    // show next.
+    int finishedCalls = 0;
+    bool pageHiddenAtFinish = false;
+    auto fixtureFinished = reader->finished;
+    reader->finished = [&, fixtureFinished](std::unique_ptr<ReaderSession> session) {
+        ++finishedCalls;
+        // Runs after the close event returns and before the fixture
+        // deletes the reader, which it also posts.
+        QTimer::singleShot(0, &mainWindow,
+                           [&] { pageHiddenAtFinish = readerPage && readerPage->isHidden(); });
+        fixtureFinished(std::move(session));
+    };
+    reader->close();
+    QTRY_COMPARE_WITH_TIMEOUT(finishedCalls, 1, 10000);
+    QTRY_VERIFY(host.idle());
+    QVERIFY(pageHiddenAtFinish);
+    QVERIFY(!readerPage);
+    QVERIFY(mainWindow.isVisible());
+}
+
+void ReaderLifecycleTests::closeWithPendingBookmark()
+{
+    // Other tests can leave bookmarks that resolve to this page after reflow.
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+    storage::Paths paths{ root.path() };
+    paths.startup = root.path() + "/startup-session";
+    paths.active = root.path() + "/active-session.json";
+    paths.stateReport = root.path() + "/state.json";
+    paths.sessionReport = root.path() + "/session.json";
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened), closed(&host, &ReaderFixture::closed);
+    host.open(fixture(), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    canvas.setUpdatesEnabled(true);
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    // A page turn resolves the bookmark pages for this layout.
+    QVERIFY(host.session()->turn(1));
+    QTRY_VERIFY(!host.session()->busy());
+    auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
+    QVERIFY(page);
+    QTRY_VERIFY(!page->bookmarked);
+    const auto corner = page->mapTo(canvas.surface(), page->bookmarkCorner().center());
+    // A full add and remove proves that bookmark pages are resolved, so the
+    // next tap is accepted instead of refused.
+    QVERIFY(clickAt(canvas, corner));
+    QTRY_VERIFY(page->bookmarked);
+    QVERIFY(clickAt(canvas, corner));
+    QTRY_VERIFY(!page->bookmarked);
+
+    // Hold the worker so the click cannot finish adding the bookmark before
+    // shutdown. Releasing it after shutdown must drop the reply safely.
+    struct Release
+    {
+        ~Release() { engineActivity().pause(false); }
+    } release;
+
+    engineActivity().pause(true);
+    QVERIFY(clickAt(canvas, corner));
+    QVERIFY(!page->bookmarked);
+    host.shutdown();
+    engineActivity().pause(false);
+    QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 10000);
+    QVERIFY(host.idle());
+    QVERIFY(!host.window());
+    host.open(fixture(), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
+}
+
+void ReaderLifecycleTests::pageTurnTimingIgnoresNoopNavigation()
+{
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(fixture(), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    QVERIFY(host.session()->go(0));
+    QTRY_VERIFY(!host.session()->busy());
+    QTemporaryDir logs;
+    initializeDiagnostics(logs.path());
+    pauseDiagnostics(false);
+    QJsonObject input, painted;
+    setDiagnosticObserver([&](const QJsonObject &event) {
+        if (event.value("event") == "page-turn-input")
+            input = event;
+        if (event.value("event") == "page-turn-painted")
+            painted = event;
+    });
+
+    struct ResetDiagnostics
+    {
+        ~ResetDiagnostics()
+        {
+            setDiagnosticObserver({});
+            pauseDiagnostics(true);
+        }
+    } resetDiagnostics;
+
+    const auto start = host.session()->state().value("position").toString();
+    QVERIFY(!start.isEmpty());
+    host.window()->pageButton(-1);
+    QVERIFY(!host.session()->busy());
+    QCOMPARE(host.session()->state().value("position").toString(), start);
+    // Real idle time before the input that turns: the diagnostics clocks
+    // measure it and the check below must exclude it. 100 ms is well
+    // above the 20 ms tolerance. The skip passes the duplicate-turn filter.
+    test::skipPageTurnWindow();
+    QTest::qWait(100);
+    host.window()->pageButton(1);
+    QTRY_VERIFY(!painted.isEmpty());
+    const auto next = host.session()->state().value("position").toString();
+    QVERIFY(!next.isEmpty() && next != start);
+    // Both values use monotonic clocks. Rendering speed does not affect
+    // this comparison; idle time before the real input must be excluded.
+    const auto inputToPaint =
+            painted.value("monotonic_ms").toDouble() - input.value("monotonic_ms").toDouble();
+    QVERIFY(painted.value("elapsed_ms").toDouble() <= inputToPaint + 20);
+}
+
+void ReaderLifecycleTests::pageButtonsAfterTouchUseDeliveryTime()
+{
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    // Keep the input sequence in one chapter so its local page numbers are consecutive.
+    host.open(textBook, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    QVERIFY(host.session()->go(0));
+    QTRY_VERIFY(!host.session()->busy());
+    QTemporaryDir logs;
+    initializeDiagnostics(logs.path());
+    pauseDiagnostics(false);
+    QJsonObject input;
+    setDiagnosticObserver([&](const QJsonObject &event) {
+        if (event.value("event") == "page-turn-input")
+            input = event;
+    });
+
+    struct ResetDiagnostics
+    {
+        ~ResetDiagnostics()
+        {
+            setDiagnosticObserver({});
+            pauseDiagnostics(true);
+        }
+    } resetDiagnostics;
+
+    auto *page = host.window()->findChild<QWidget *>("readingPage");
+    QVERIFY(page);
+    QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(page->width() * 9 / 10, page->height() / 2));
+    QTRY_VERIFY(!host.session()->busy() && host.session()->page() == 1);
+    QVERIFY(input.value("source_ms").toDouble() > 0);
+    test::skipPageTurnWindow();
+    // Host callbacks, including Android buttons, have no Qt source time.
+    host.window()->pageButton(1);
+    QCOMPARE(input.value("source_ms").toDouble(), 0.0);
+    QTRY_VERIFY(!host.session()->busy() && host.session()->page() == 2);
+    test::skipPageTurnWindow();
+    host.window()->pageButton(1);
+    QTRY_VERIFY(!host.session()->busy() && host.session()->page() == 3);
+}
+
+// Checks both page navigation and reflow while a contact is held.
+void ReaderLifecycleTests::pageFrameDuringHold_data()
+{
+    QTest::addColumn<bool>("reflow");
+    QTest::addColumn<bool>("samePosition");
+    QTest::addColumn<bool>("backward");
+    QTest::addColumn<bool>("touch");
+    for (bool touch : { false, true }) {
+        const QByteArray prefix = touch ? "touch-" : "mouse-";
+        QTest::newRow((prefix + "page").constData()) << false << false << false << touch;
+        QTest::newRow((prefix + "layout").constData()) << true << false << false << touch;
+        QTest::newRow((prefix + "same-position-forward").constData())
+                << false << true << false << touch;
+        QTest::newRow((prefix + "same-position-backward").constData())
+                << false << true << true << touch;
+    }
+}
+
+// Checks that a new page or layout cannot turn an overlapping long hold into another page turn.
+void ReaderLifecycleTests::pageFrameDuringHold()
+{
+    QFETCH(bool, reflow);
+    QFETCH(bool, samePosition);
+    QFETCH(bool, backward);
+    QFETCH(bool, touch);
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    auto files = test::engineBook();
+    const QByteArray paragraphs = samePosition
+            ? "<p>" + QByteArray("alpha ").repeated(20)
+                    + "</p><div style=\"padding-bottom:4000px\">t</div><p>"
+                    + QByteArray("reader ").repeated(60) + "</p>"
+            : QByteArray("<p>Each page must have a distinct text position.</p>").repeated(320);
+    files["OEBPS/c1.xhtml"] = test::publisherHtml(paragraphs);
+    QVERIFY(test::writeBook(directory.path(), "held-frame.epub", files));
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(directory.filePath("held-frame.epub"), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
+    QVERIFY(page);
+    QVERIFY(host.session()->pages() > 4);
+    const int origin = samePosition && !backward ? 1 : 2;
+    QVERIFY(host.session()->go(origin));
+    QTRY_VERIFY(!host.session()->busy());
+    const QPoint point(page->width() * 9 / 10, page->height() / 2);
+    QPointingDevice device("Held page touch", 1, QInputDevice::DeviceType::TouchScreen,
+                           QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position,
+                           2, 0);
+    const auto send = [&](QEvent::Type type, ulong timestamp) {
+        if (touch) {
+            const bool down = type == QEvent::MouseButtonPress;
+            QEventPoint contact(0, down ? QEventPoint::Pressed : QEventPoint::Released, point,
+                                page->mapToGlobal(point));
+            QMutableEventPoint::setPosition(contact, point);
+            QTouchEvent event(down ? QEvent::TouchBegin : QEvent::TouchEnd, &device, Qt::NoModifier,
+                              { contact });
+            event.setTimestamp(timestamp);
+            QApplication::sendEvent(page, &event);
+            return;
+        }
+        QMouseEvent event(type, point, page->mapToGlobal(point), Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+                          Qt::NoModifier);
+        event.setTimestamp(timestamp);
+        QApplication::sendEvent(page, &event);
+    };
+    int imageLookups = 0;
+    const auto imageHeld = page->imageHeld;
+    page->imageHeld = [&](QPoint point) {
+        ++imageLookups;
+        return imageHeld(point);
+    };
+    const auto position = host.session()->state().value("position");
+    const auto image = page->image.cacheKey();
+    const auto layout = host.session()->layoutRevision();
+    const auto previousFrame = host.session()->image().cacheKey();
+    const auto publish = host.session()->updated;
+    const auto restore = qScopeGuard([&] { host.session()->updated = publish; });
+    bool pressed = false;
+    host.session()->updated = [&] {
+        // Deliver the press just before the replacement frame reaches the reader.
+        // Rendering can take longer than the hold timer under instrumentation.
+        if (!pressed && host.session()->image().cacheKey() != previousFrame) {
+            pressed = true;
+            send(QEvent::MouseButtonPress, 1000);
+        }
+        publish();
+    };
+    if (reflow) {
+        auto appearance = host.session()->state();
+        appearance["font_pixels"] = appearance.value("font_pixels").toInt() + 4;
+        host.session()->editAppearance(kobalt::appearance::Patch(appearance));
+    } else {
+        QVERIFY(host.session()->go(samePosition ? (backward ? 1 : 2) : 3));
+    }
+    QTRY_VERIFY(pressed && !host.session()->busy() && page->image.cacheKey() != image);
+    QCOMPARE(host.session()->layoutRevision() != layout, reflow);
+    const auto destination = host.session()->page();
+    if (!reflow)
+        QCOMPARE(destination, samePosition ? (backward ? 1 : 2) : 3);
+    if (samePosition)
+        QCOMPARE(host.session()->state().value("position"), position);
+    send(QEvent::MouseButtonRelease, 1709);
+    QVERIFY(!host.session()->busy());
+    QCOMPARE(imageLookups, 0);
+    QCOMPARE(host.session()->page(), destination);
+    auto *dictionary = host.window()->findChild<QWidget *>("dictionary");
+    QVERIFY(!dictionary || !dictionary->isVisible());
+    // A fresh short tap still turns the page, with no duplicate-filter masking.
+    send(QEvent::MouseButtonPress, 2000);
+    send(QEvent::MouseButtonRelease, 2085);
+    QTRY_VERIFY(!host.session()->busy() && host.session()->page() == destination + 1);
+}
+
+// Checks decoded-image frames both before hold recognition and while the word-selection reply is queued.
+void ReaderLifecycleTests::pageImageDuringHold_data()
+{
+    QTest::addColumn<QString>("stage");
+    for (const auto *stage : { "before-threshold", "token-pending", "geometry-pending",
+                               "dictionary-open", "selection-open", "opening-estimates" })
+        QTest::newRow(stage) << QString(stage);
+}
+
+// Checks that a deferred image keeps the first lookup on unchanged text and never navigates.
+void ReaderLifecycleTests::pageImageDuringHold()
+{
+    QFETCH(QString, stage);
+    const bool openingEstimates = stage == "opening-estimates";
+    if (openingEstimates)
+        renderingMode::setOverride(1);
+    const auto restoreMode = qScopeGuard([] { renderingMode::setOverride(-1); });
+    const bool pendingSelection = stage == "token-pending";
+    const bool delayedPublication =
+            stage == "geometry-pending" || stage == "dictionary-open" || stage == "selection-open";
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    auto files = test::engineBook(true);
+    files["OEBPS/c1.xhtml"] = test::publisherHtml(
+            "<p style=\"margin:0;text-indent:0\">" + QByteArray("reader ").repeated(35)
+            + "</p><p><img src=\"colors.png\" width=\"128\" height=\"64\"/></p>");
+    // Local resources defer images above 256 KiB. Noise keeps this PNG
+    // above that threshold without a network service or a sleep.
+    QImage image(400, 400, QImage::Format_RGB32);
+    quint32 noise = 1;
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x) {
+            noise = noise * 1664525u + 1013904223u;
+            image.setPixel(x, y, 0xff000000u | (noise & 0xffffffu));
+        }
+    files["OEBPS/colors.png"].clear();
+    QBuffer buffer(&files["OEBPS/colors.png"]);
+    QVERIFY(buffer.open(QIODevice::WriteOnly));
+    QVERIFY(image.save(&buffer, "PNG"));
+    QVERIFY(files["OEBPS/colors.png"].size() > 256 * 1024);
+    QVERIFY(test::writeBook(directory.path(), "hold-image.epub", files));
+    const auto paths = testPaths();
+    QVERIFY(storage::writeJson(paths.preferences(), { { "highlight_help_seen", true } }));
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+
+    struct ResumeEngine
+    {
+        ~ResumeEngine() { engineActivity().pause(false); }
+    } resume;
+
+    host.configureServices = [](ReaderHostServices &) { engineActivity().pause(true); };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(directory.filePath("hold-image.epub"), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
+    QVERIFY(page);
+    QVERIFY(!host.session()->busy());
+    QVERIFY(host.session()->resourceStats().value("pending_images").toInt() > 0);
+    if (openingEstimates) {
+        const auto position = host.session()->state().value("position");
+        engineActivity().pause(false);
+        QTRY_VERIFY_WITH_TIMEOUT(
+                host.session()->resourceStats().value("pending_images").toInt() == 0
+                        && host.session()->resourceStats().value("ready_images").toInt() > 0
+                        && host.session()->totalWords() > 0,
+                10000);
+        QCOMPARE(host.session()->state().value("position"), position);
+        return;
+    }
+    const auto imageKey = page->image.cacheKey();
+    const auto sessionImageKey = host.session()->image().cacheKey();
+    const auto layout = host.session()->layoutRevision();
+    const auto position = host.session()->state().value("position");
+    const QPoint point(page->width() / 2, page->topHeight() + 100);
+    const auto send = [&](QEvent::Type type, ulong timestamp) {
+        QMouseEvent event(type, point, page->mapToGlobal(point), Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+                          Qt::NoModifier);
+        event.setTimestamp(timestamp);
+        QApplication::sendEvent(page, &event);
+    };
+    auto *dictionary = host.window()->findChild<QWidget *>("dictionary");
+    QVERIFY(dictionary);
+    bool started = false;
+    const auto drag = page->annotationDragStarted;
+    page->annotationDragStarted = [&](QPoint point, int boundary) {
+        started = true;
+        return drag(point, boundary);
+    };
+    const auto publish = host.session()->updated;
+
+    struct RestoreNotification
+    {
+        ReaderSession *session;
+        std::function<void()> previous;
+
+        ~RestoreNotification() { session->updated = previous; }
+    } restoreNotification{ host.session(), publish };
+
+    bool tokenBoundaryReached = false, imageBeforeToken = false;
+    if (pendingSelection) {
+        host.session()->updated = [&] {
+            if (host.session()->image().cacheKey() != sessionImageKey && !tokenBoundaryReached)
+                imageBeforeToken = true;
+            publish();
+        };
+        // This marker is queued before the held contact requests its token.
+        // Publishing before the marker therefore proves the token is pending.
+        host.session()->annotationTokenAt({},
+                                          [&](AnnotationToken) { tokenBoundaryReached = true; });
+    }
+    QRect sheet, firstHandle, lastHandle;
+    if (delayedPublication) {
+        const auto releaseFrame = [&] {
+            host.session()->updated = publish;
+            publish();
+        };
+        if (stage == "selection-open")
+            page->annotationRequested();
+        // Keep the decoded frame off screen until the chosen input stage.
+        // An estimate update can also publish the frame already in the session.
+        host.session()->updated = [] { };
+        engineActivity().pause(false);
+        QTRY_VERIFY(host.session()->image().cacheKey() != sessionImageKey);
+        QCOMPARE(page->image.cacheKey(), imageKey);
+        engineActivity().pause(true);
+        send(QEvent::MouseButtonPress, 1000);
+        send(QEvent::MouseButtonRelease, 1709);
+        QVERIFY(started);
+        if (stage == "geometry-pending") {
+            // A new draft changes the markup generation before its geometry
+            // reply installs handles. Probe successive worker/GUI boundaries
+            // until that observable state is reached, rather than counting replies.
+            const auto generation = host.session()->markupGeneration();
+            bool probed = false, geometryPending = false;
+            const auto probe = [&](const auto &next, int remaining) -> void {
+                host.session()->annotationTokenAt({}, [&, next, remaining](AnnotationToken) {
+                    if (host.session()->markupGeneration() == generation && remaining > 0) {
+                        next(next, remaining - 1);
+                        return;
+                    }
+                    geometryPending = host.session()->markupGeneration() > generation
+                            && page->annotationHandleRect(true).isEmpty()
+                            && page->annotationHandleRect(false).isEmpty()
+                            && !page->annotationContains(point - QPoint(0, page->topHeight()))
+                            && !dictionary->isVisible();
+                    if (geometryPending)
+                        releaseFrame();
+                    probed = true;
+                });
+            };
+            probe(probe, 8);
+            engineActivity().pause(false);
+            QTRY_VERIFY(probed);
+            QVERIFY2(geometryPending, "Image must arrive after draft creation and before geometry");
+        } else {
+            engineActivity().pause(false);
+            if (stage == "dictionary-open") {
+                QTRY_VERIFY(dictionary->isVisible());
+                sheet = dictionary->geometry();
+            } else {
+                QTRY_VERIFY(!page->annotationHandleRect(true).isEmpty());
+                page->tapped(point);
+                auto *actions = host.window()->findChild<QWidget *>("annotationPopover");
+                QVERIFY(actions);
+                QTRY_VERIFY(actions->isVisible());
+                auto *card = actions->findChild<QWidget *>("modalCard");
+                QVERIFY(card);
+                sheet = card->geometry();
+            }
+            firstHandle = page->annotationHandleRect(true);
+            lastHandle = page->annotationHandleRect(false);
+            QVERIFY(!firstHandle.isEmpty() && !lastHandle.isEmpty());
+            QCOMPARE(page->image.cacheKey(), imageKey);
+            releaseFrame();
+        }
+    } else {
+        send(QEvent::MouseButtonPress, 1000);
+        if (pendingSelection) {
+            QTRY_VERIFY(started);
+            send(QEvent::MouseButtonRelease, 1709);
+        }
+        engineActivity().pause(false);
+    }
+    QTRY_VERIFY(page->image.cacheKey() != imageKey);
+    if (pendingSelection) {
+        QTRY_VERIFY(tokenBoundaryReached);
+        QVERIFY2(imageBeforeToken, "Image must arrive before the queued token boundary");
+    }
+    QCOMPARE(host.session()->layoutRevision(), layout);
+    QCOMPARE(host.session()->state().value("position"), position);
+    if (!delayedPublication && !pendingSelection)
+        send(QEvent::MouseButtonRelease, 1709);
+    if (stage == "selection-open") {
+        auto *actions = host.window()->findChild<QWidget *>("annotationPopover");
+        QVERIFY(actions->isVisible());
+        auto *card = actions->findChild<QWidget *>("modalCard");
+        QVERIFY(card);
+        QCOMPARE(card->geometry(), sheet);
+    } else {
+        QTRY_VERIFY(dictionary->isVisible());
+        QCOMPARE(host.window()->findChild<QLabel *>("dictionaryWord")->text(), QString("reader"));
+        if (stage == "dictionary-open")
+            QCOMPARE(dictionary->geometry(), sheet);
+    }
+    if (!firstHandle.isEmpty()) {
+        QCOMPARE(page->annotationHandleRect(true), firstHandle);
+        QCOMPARE(page->annotationHandleRect(false), lastHandle);
+    }
+    QCOMPARE(host.session()->state().value("position"), position);
+}
+
+void ReaderLifecycleTests::pageGestureBurstIgnoresRapidTurns()
+{
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    // Keep the input sequence in one chapter so its local page numbers are consecutive.
+    host.open(textBook, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    canvas.setUpdatesEnabled(true);
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
+    QVERIFY(page);
+    QVERIFY(host.session()->pages() > 6);
+    QVERIFY(host.session()->go(2));
+    QTRY_VERIFY(!host.session()->busy());
+    const QPoint forward(page->width() * 9 / 10, page->height() / 2);
+    const QPoint center(page->width() / 2, page->height() / 2);
+    // Call completed gestures in one GUI turn. The worker may finish, but
+    // its callback cannot run until every input has reached the reader.
+    page->tapped(forward);
+    QVERIFY(host.session()->busy());
+    for (int i = 0; i < 100; ++i)
+        page->tapped(forward);
+    QTRY_COMPARE(host.session()->page(), 3);
+    QTRY_VERIFY(!host.session()->busy());
+    test::skipPageTurnWindow();
+    page->swiped(1);
+    page->swiped(1);
+    page->swiped(-1);
+    QTRY_VERIFY(!host.session()->busy() && host.session()->page() == 4);
+    test::skipPageTurnWindow();
+    page->tapped(forward);
+    page->tapped(forward);
+    page->tapped(center);
+    QTRY_COMPARE(host.session()->page(), 5);
+    QTRY_VERIFY(!host.session()->busy());
+    QTest::qWait(30);
+    QCOMPARE(host.session()->page(), 5);
+    // The rapid second turn was ignored; the menu tap still works.
+    auto *settings = host.window()->findChild<QPushButton *>("readingMenuSettings");
+    QVERIFY(settings);
+    QTRY_VERIFY(settings->isVisible() && settings->isEnabled());
+}
+
+// Checks that the return header closes the book and that reopening it keeps the saved position.
+void ReaderLifecycleTests::exitThroughReaderAndReopen()
+{
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened), closed(&host, &ReaderFixture::closed);
+    host.open(fixture(), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    canvas.setUpdatesEnabled(true);
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+    auto *exit = host.window()->findChild<QPushButton *>("readingMenuReturn");
+    QVERIFY(exit);
+    QTRY_VERIFY(exit->isVisible() && exit->isEnabled());
+    QCOMPARE(exit->accessibleName(), strings::get("reader.exit"));
+    auto *returnTitle = host.window()->findChild<QLabel *>("readingMenuReturnTitle");
+    QVERIFY(returnTitle);
+    QCOMPARE(returnTitle->text(), strings::get("reader.exit"));
+    QVERIFY(click(canvas, exit));
+    QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 10000);
+    QVERIFY(host.idle());
+    QVERIFY(!host.session());
+    QVERIFY(!host.window());
+    host.open(fixture(), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
+    QVERIFY(host.session()->savedStateMatched());
+    host.shutdown();
+    QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 2, 10000);
+}
+
+// Closing Settings guards the Settings button, which sits under the close
+// cell, against the second half of a double tap. The guard judges a tap by
+// when it was pressed, so a tap that only waited while a slow close held
+// the GUI still opens Settings. QTest gives each event a timestamp and puts
+// a double-click interval between two clicks.
+void ReaderLifecycleTests::closeGuardUsesTapTime()
+{
+    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(fixture(), nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    canvas.setUpdatesEnabled(true);
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+    auto *open = host.window()->findChild<QPushButton *>("readingMenuSettings");
+    QVERIFY(open);
+    // Settings is built when it first opens.
+    const auto settingsVisible = [&] {
+        auto *settings = host.window()->findChild<QWidget *>("settingsPanel");
+        return settings && settings->isVisible();
+    };
+    auto *top = host.window()->findChild<QWidget *>("readingMenuControlsTop");
+    const auto closeSettings = [&] {
+        if (!top->isVisible())
+            QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+        QTRY_VERIFY(open->isVisible() && open->isEnabled());
+        QVERIFY(click(canvas, open));
+        QTRY_VERIFY(settingsVisible());
+        auto *close = host.window()->findChild<QPushButton *>("settingsClose");
+        QVERIFY(close);
+        // The close cell covers the Settings button.
+        const auto closeArea = QRect(close->mapTo(host.window(), QPoint()), close->size());
+        const auto openCenter = open->mapTo(host.window(), open->rect().center());
+        QVERIFY(closeArea.contains(openCenter));
+        QVERIFY(click(canvas, close));
+        QTRY_VERIFY(!settingsVisible() && !top->isVisible());
+    };
+    closeSettings();
+    // Reopen the menu, then give the Settings tap the timestamp of the
+    // second half of a double tap on the close cell.
+    const auto firstCloseTime = QTest::lastMouseTimestamp;
+    QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+    QTRY_VERIFY(top->isVisible());
+    QTest::lastMouseTimestamp = firstCloseTime - QTest::mouseDoubleClickInterval;
+    QVERIFY(click(canvas, open));
+    QTest::qWait(ui::metrics::contents::closeGuardMilliseconds + 100);
+    QVERIFY(!settingsVisible());
+    QVERIFY(top->isVisible());
+    closeSettings();
+    const auto secondCloseTime = QTest::lastMouseTimestamp;
+    QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
+    QTRY_VERIFY(top->isVisible());
+    // Pressed half a second after the close, before the guard timer ends.
+    QTest::lastMouseTimestamp = secondCloseTime;
+    QVERIFY(click(canvas, open));
+    QTRY_VERIFY(settingsVisible());
+}

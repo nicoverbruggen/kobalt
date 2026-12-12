@@ -1,9 +1,9 @@
-#include "platforms/kobo/common/native_keyboard.h"
+#include "hosts/kobo/common/native_keyboard.h"
 #ifndef Q_MOC_RUN
-#  include "platforms/kobo/common/library_session.h"
-#  include "platforms/kobo/common/reader_host_services.h"
-#  include "platforms/standalone/start_screen.h"
-#  include "platforms/standalone/canvas.h"
+#  include "hosts/kobo/common/library_session.h"
+#  include "hosts/kobo/common/reader_host_services.h"
+#  include "hosts/standalone/start_screen.h"
+#  include "hosts/standalone/canvas.h"
 #  include "app/library/library_view.h"
 #endif
 #include <QPushButton>

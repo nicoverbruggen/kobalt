@@ -1,0 +1,795 @@
+#include "suite.h"
+
+#include "fixture.h"
+
+using namespace desktop_tests;
+
+void DesktopTests::inpageFootnotes_data()
+{
+    QTest::addColumn<bool>("dark");
+    QTest::newRow("light") << false;
+    QTest::newRow("dark") << true;
+}
+
+void DesktopTests::inpageFootnotes()
+{
+    QFETCH(bool, dark);
+    Fixture fixture(dark);
+    QVERIFY(fixture.prepared);
+    inpageFootnotesTour(fixture, dark ? "six-inch-dark" : "six-inch-light", false);
+}
+
+// Checks the Page spacing sheet through the reader: every mode and scope, the sample, one and two columns, and saved values.
+void DesktopTests::verticalJustification()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    verticalJustificationTour(fixture, "six-inch-light", false);
+}
+
+void DesktopTests::advancedText_data()
+{
+    QTest::addColumn<int>("dpi");
+    QTest::addColumn<QString>("bookFont");
+    QTest::addColumn<QString>("alignment");
+    QTest::newRow("300dpi") << 300 << QString("NV Literata") << QString("left");
+    QTest::newRow("native") << 0 << QString("NV Literata") << QString("justify");
+    QTest::newRow("publisher-300dpi") << 300 << QString() << QString("publisher");
+    QTest::newRow("publisher-native") << 0 << QString() << QString("right");
+}
+
+// Checks rendered Styling options, drafts until Settings closes, and global persistence.
+void DesktopTests::advancedText()
+{
+    QFETCH(int, dpi);
+    QFETCH(QString, bookFont);
+    QFETCH(QString, alignment);
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    auto preferences = storage::readJson(fixture.paths.preferences());
+    preferences["last_text_layout"] =
+            QJsonObject{ { "font_face", bookFont }, { "text_alignment", alignment } };
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+    auto *resolution = fixture.window.findChild<QComboBox *>("desktopResolutionPicker");
+    QVERIFY(resolution);
+    resolution->setCurrentIndex(resolution->findData(dpi));
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(fixture.state().value("font_face").toString(), bookFont);
+    const auto sampleFace =
+            bookFont.isEmpty() ? fixture.state().value("text_font_face").toString() : bookFont;
+    QVERIFY(!sampleFace.isEmpty());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    // Entering Styling must not request samples. Opening a sheet requests
+    // only that feature, and reopening it reuses the prepared choices.
+    {
+        auto *panel = static_cast<reader::SettingsPanel *>(fixture.widget("settingsPanel"));
+        QVERIFY(panel);
+        const auto prepare = panel->stylingRequested;
+        QVector<reader::SettingsPanel::AdvancedText> requested;
+        panel->stylingRequested = [&](reader::SettingsPanel::AdvancedText feature) {
+            requested.append(feature);
+            prepare(feature);
+        };
+        auto restorePrepare = qScopeGuard([&] { panel->stylingRequested = prepare; });
+
+        struct Gate
+        {
+            QSemaphore release;
+            std::atomic_bool entered{ false };
+        };
+
+        // Let Hybrid finish preparing neighbouring pages before blocking its worker.
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.window.readerWindow()->busy(), 10000);
+        auto gate = std::make_shared<Gate>();
+        auto unblock = qScopeGuard([gate] { gate->release.release(); });
+        qt::invoke(
+                engineWorker(),
+                [gate] {
+                    EngineJob activity;
+                    gate->entered.store(true);
+                    gate->release.acquire();
+                },
+                Qt::QueuedConnection);
+        QTRY_VERIFY(gate->entered.load());
+        QVERIFY(fixture.press("settingsStyling"));
+        QVERIFY(requested.isEmpty());
+        QVERIFY(!fixture.window.readerWindow()->busy());
+        // Opening a page illustration must not wait for the engine.
+        for (const auto *row : { "settingsWidowsOrphans", "settingsVerticalSpacing" }) {
+            for (int page = 0; page < 4
+                 && !fixture.widget(row)->visibleRegion().contains(
+                         fixture.widget(row)->rect().center());
+                 ++page)
+                QVERIFY(fixture.press("settingsOptionsNext"));
+            QVERIFY(fixture.press(row));
+            QCOMPARE(requested.size(), QString(row) == "settingsWidowsOrphans" ? 1 : 2);
+            QVERIFY(fixture.widget("settingsStylingPreview")->property("sample_ready").toBool());
+            const QPointer<QWidget> closedSheet =
+                    fixture.widget(qPrintable(QString(row) + "Popup"));
+            QVERIFY(fixture.press(qPrintable(QString(row) + "Close")));
+            QTRY_VERIFY(closedSheet.isNull());
+            const int prepared = requested.size();
+            QVERIFY(fixture.press(row));
+            QCOMPARE(requested.size(), prepared);
+            QVERIFY(fixture.widget("settingsStylingPreview")->property("sample_ready").toBool());
+            QVERIFY(fixture.press(qPrintable(QString(row) + "Close")));
+        }
+        for (int page = 0; page < 4 && fixture.visible("settingsOptionsPrevious")
+             && fixture.widget("settingsOptionsPrevious")->isEnabled();
+             ++page)
+            QVERIFY(fixture.press("settingsOptionsPrevious"));
+        gate->release.release();
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.window.readerWindow()->busy(), 10000);
+    }
+    QTRY_VERIFY(fixture.visible("settingsClose"));
+    QVERIFY(fixture.visible("settingsTitle"));
+    QCOMPARE(fixture.widget("settingsTitle")->font().family(),
+             ui::brandFont(ui::metrics::chrome::titleText).family());
+    QCOMPARE(fixture.widget("settingsTitle")->font().pixelSize(),
+             int(ui::metrics::chrome::titleText));
+    for (const auto *name : { "readingMenuReturn", "readingMenuSettings", "readingMenuSearchOpen",
+                              "readingMenuBookmarks", "readingMenuAnnotate" })
+        QVERIFY2(!fixture.visible(name), name);
+    auto *continuation = qobject_cast<QLabel *>(fixture.widget("settingsOptionsContinuationHint"));
+    QVERIFY(continuation);
+    QTRY_VERIFY(continuation->isVisible());
+    QVERIFY(continuation->font().italic());
+    QVERIFY(fixture.press("settingsOptionsNext"));
+    QTRY_VERIFY(!continuation->isVisible());
+    QVERIFY(fixture.press("settingsOptionsPrevious"));
+    QTRY_VERIFY(continuation->isVisible());
+    const auto reveal = [&fixture](const char *name) {
+        for (int page = 0; page < 8; ++page) {
+            auto *row = fixture.widget(name);
+            if (row && row->visibleRegion().contains(row->rect().center()))
+                return true;
+            if (!fixture.press("settingsOptionsNext"))
+                return false;
+            QCoreApplication::processEvents();
+        }
+        return false;
+    };
+    QVERIFY(reveal("settingsWordSpacing"));
+    auto *wordSpacing = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsWordSpacing"));
+    QVERIFY(wordSpacing);
+    QCOMPARE(wordSpacing->caption(), strings::percentage(100));
+    QVERIFY(fixture.press("settingsWordSpacing"));
+    QTRY_VERIFY(fixture.visible("settingsWordSpacingSlider"));
+    // The sheet shows CREngine pages of a bundled sample. They arrive from
+    // the engine worker, and every option must look different.
+    const auto preview = [&fixture] {
+        auto *widget = fixture.widget("settingsStylingPreview");
+        return widget ? widget->grab().toImage() : QImage();
+    };
+    // Some options can lay out these lines the same way, for example two
+    // spacings on justified text. At least two options must differ.
+    const auto compareOptions = [&](const char *popup, const QStringList &names) {
+        QVector<QImage> images;
+        int descriptionHeight = -1;
+        for (const auto &name : names) {
+            QVERIFY(fixture.press(qPrintable(name)));
+            QTRY_VERIFY(qobject_cast<QPushButton *>(fixture.widget(qPrintable(name)))->isChecked());
+            // Choosing keeps the sheet open, so the options can be compared.
+            QVERIFY(fixture.visible(popup));
+            // A longer description must not move the controls below it.
+            const int height = fixture.widget("settingsAdvancedTextDescription")->height();
+            QVERIFY2(descriptionHeight < 0 || height == descriptionHeight, qPrintable(name));
+            descriptionHeight = height;
+            QCoreApplication::processEvents();
+            const auto image = preview();
+            QVERIFY(!image.isNull());
+            if (!images.contains(image))
+                images.append(image);
+        }
+        QVERIFY2(images.size() > 1, popup);
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(
+            fixture.widget("settingsStylingPreview")->property("sample_ready").toBool(), 10000);
+    QVERIFY(!fixture.visible("settingsStylingSameNote"));
+    auto *slider = qobject_cast<QSlider *>(fixture.widget("settingsWordSpacingSlider"));
+    auto *value = qobject_cast<QLabel *>(fixture.widget("settingsWordSpacingValue"));
+    QVERIFY(slider && value);
+    QCOMPARE(slider->minimum(), 80);
+    QCOMPARE(slider->maximum(), 120);
+    QCOMPARE(slider->value(), 100);
+    QCOMPARE(value->text(), strings::percentage(100));
+    const auto center = slider->rect().center();
+    QWheelEvent wheel(center, slider->mapToGlobal(center), {}, { 0, 120 }, Qt::NoButton,
+                      Qt::NoModifier, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(slider, &wheel);
+    QCOMPARE(slider->value(), 100);
+    QCOMPARE(value->text(), strings::percentage(100));
+    QCOMPARE(wordSpacing->caption(), strings::percentage(100));
+    const auto normalSpacing = preview();
+    QVERIFY(!normalSpacing.isNull());
+    const int inset = ui::metrics::control::sliderInset;
+    const QPoint target(inset + qRound((slider->width() - 2 * inset) * 7 / 40.0),
+                        slider->height() / 2);
+    QTest::mousePress(slider, Qt::LeftButton, {}, slider->rect().center());
+    QTest::mouseMove(slider, target);
+    QCOMPARE(slider->value(), 87);
+    QCOMPARE(value->text(), strings::percentage(87));
+    QCOMPARE(wordSpacing->caption(), strings::percentage(100));
+    QTest::mouseRelease(slider, Qt::LeftButton, {}, target);
+    QCOMPARE(wordSpacing->caption(), strings::percentage(87));
+    QTRY_VERIFY_WITH_TIMEOUT(
+            fixture.widget("settingsStylingPreview")->property("sample_ready").toBool(), 10000);
+    if (alignment == "left")
+        QVERIFY(preview() != normalSpacing);
+    QVERIFY(fixture.press("settingsWordSpacingMore"));
+    QCOMPARE(slider->value(), 88);
+    QCOMPARE(value->text(), strings::percentage(88));
+    QVERIFY(fixture.press("settingsWordSpacingLess"));
+    QCOMPARE(slider->value(), 87);
+    QVERIFY(fixture.press("settingsWordSpacingClose"));
+    QTRY_VERIFY(!fixture.visible("settingsWordSpacingPopup"));
+    QCOMPARE(wordSpacing->caption(), strings::percentage(87));
+    QVERIFY(!storage::readJson(fixture.paths.preferences()).contains("word_spacing"));
+    QVERIFY(reveal("settingsJustificationTracking"));
+    auto *tracking =
+            dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsJustificationTracking"));
+    auto *widows = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsWidowsOrphans"));
+    QVERIFY(tracking && widows);
+    QCOMPARE(tracking->accessibleDescription(),
+             strings::get("settings.justification_tracking_summary"));
+    QCOMPARE(widows->accessibleDescription(), strings::get("settings.widows_orphans_summary"));
+    QVERIFY(tracking->height() >= tracking->heightForWidth(tracking->width()));
+    const auto *advancedHeading = fixture.widget("settingsStylingAdvancedTextHeading");
+    const auto *breaksHeading = fixture.widget("settingsStylingVerticalSpacingHeading");
+    const auto *normalizationHeading = fixture.widget("settingsStylingNormalizationHeading");
+    const auto *contentHeading = fixture.widget("settingsStylingAdvancedContentHeading");
+    QVERIFY(advancedHeading && breaksHeading && normalizationHeading && contentHeading);
+    QVERIFY(advancedHeading->y() < breaksHeading->y()
+            && breaksHeading->y() < normalizationHeading->y()
+            && normalizationHeading->y() < contentHeading->y());
+    QCOMPARE(tracking->caption(), strings::get("settings.justification_tracking_off").toUpper());
+    QCOMPARE(widows->caption(), strings::get("settings.widows_orphans_publisher").toUpper());
+    QVERIFY(fixture.press("settingsJustificationTracking"));
+    QTRY_VERIFY(fixture.visible("settingsTracking_more"));
+    auto *notice = qobject_cast<QLabel *>(fixture.widget("settingsTrackingAlignmentNotice"));
+    QVERIFY(notice && notice->isVisible());
+    const auto suffix = alignment == "left" ? "left"
+            : alignment == "justify"        ? "justified"
+            : alignment == "publisher"      ? "publisher"
+                                            : "other";
+    QCOMPARE(notice->text(),
+             strings::get((QString("settings.justification_tracking_current_") + suffix)
+                                  .toUtf8()
+                                  .constData()));
+    QVERIFY(notice->visibleRegion().contains(notice->rect()));
+    QTRY_VERIFY_WITH_TIMEOUT(
+            fixture.widget("settingsStylingPreview")->property("sample_ready").toBool(), 10000);
+    compareOptions("settingsTrackingPopup",
+                   { "settingsTracking_off", "settingsTracking_subtle", "settingsTracking_more" });
+    QVERIFY(fixture.press("settingsTrackingClose"));
+    QTRY_VERIFY(!fixture.visible("settingsTrackingPopup"));
+    QCOMPARE(tracking->caption(), strings::get("settings.justification_tracking_more").toUpper());
+    QVERIFY(reveal("settingsHangingPunctuation"));
+    auto *hanging = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsHangingPunctuation"));
+    QVERIFY(hanging);
+    QCOMPARE(hanging->caption(), strings::get("common.off").toUpper());
+    QVERIFY(fixture.press("settingsHangingPunctuation"));
+    QTRY_VERIFY(fixture.visible("settingsHangingPunctuation_on"));
+    QTRY_VERIFY_WITH_TIMEOUT(
+            fixture.widget("settingsStylingPreview")->property("sample_ready").toBool(), 10000);
+    // The paper must keep its logical size on Retina too. Measure the painted
+    // sample rather than accepting a correctly sized but mostly empty widget.
+    const auto sampleImage = preview();
+    const auto background = sampleImage.pixel(0, 0);
+    int sampleLeft = sampleImage.width(), sampleRight = -1;
+    for (int y = 0; y < sampleImage.height(); ++y)
+        for (int x = 0; x < sampleImage.width(); ++x)
+            if (sampleImage.pixel(x, y) != background) {
+                sampleLeft = qMin(sampleLeft, x);
+                sampleRight = qMax(sampleRight, x);
+            }
+    const qreal paintedWidth = (sampleRight - sampleLeft + 1) / sampleImage.devicePixelRatio();
+    QVERIFY(paintedWidth
+            >= qMin(ui::px(600),
+                    fixture.widget("settingsStylingPreview")->width() - 2 * ui::px(48)));
+    compareOptions("settingsHangingPunctuationPopup",
+                   { "settingsHangingPunctuation_off", "settingsHangingPunctuation_on" });
+    QVERIFY(fixture.press("settingsHangingPunctuationClose"));
+    QTRY_VERIFY(!fixture.visible("settingsHangingPunctuationPopup"));
+    QCOMPARE(hanging->caption(), strings::get("common.on").toUpper());
+    QVERIFY(!storage::readJson(fixture.paths.preferences()).contains("hanging_punctuation"));
+    QVERIFY(reveal("settingsWidowsOrphans"));
+    QVERIFY(fixture.press("settingsWidowsOrphans"));
+    QTRY_VERIFY(fixture.visible("settingsWidowsOrphans_avoid"));
+    QTRY_VERIFY_WITH_TIMEOUT(
+            fixture.widget("settingsStylingPreview")->property("sample_ready").toBool(), 10000);
+    auto *sheet = fixture.widget("settingsWidowsOrphansPopup");
+    auto *samplePages = fixture.widget("settingsStylingPreview");
+    QVERIFY(sheet && samplePages && samplePages->visibleRegion().contains(samplePages->rect()));
+    // Keeping lines together changes the native page-break illustration.
+    compareOptions("settingsWidowsOrphansPopup",
+                   { "settingsWidowsOrphans_allow", "settingsWidowsOrphans_avoid" });
+    QVERIFY(!fixture.visible("settingsStylingSameNote"));
+    QVERIFY(fixture.press("settingsWidowsOrphansClose"));
+    QTRY_VERIFY(!fixture.visible("settingsWidowsOrphansPopup"));
+    QVERIFY(!storage::readJson(fixture.paths.preferences()).contains("justification_tracking"));
+    QVERIFY(!storage::readJson(fixture.paths.preferences()).contains("justification_tracking"));
+    // Fallback fonts are font defaults, in the Defaults tab with Default font.
+    QVERIFY(fixture.press("settingsDefaults"));
+    auto *defaultsPage = fixture.widget("settingsDefaultsOptions");
+    QVERIFY(defaultsPage);
+    for (const auto *name : { "settingsDefaultsFontsFamiliesHeading", "settingsSerifFont",
+                              "settingsSansFont", "settingsMonoFont" })
+        QVERIFY2(defaultsPage->isAncestorOf(fixture.widget(name)), name);
+    auto *closeSettings = qobject_cast<QPushButton *>(fixture.widget("settingsClose"));
+    QVERIFY(closeSettings);
+    QCOMPARE(closeSettings->accessibleName(), strings::get("settings.close"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(!fixture.window.idle());
+    QVERIFY(!fixture.visible("readingMenuControlsTop"));
+    QVERIFY(!fixture.visible("readingMenuReturn"));
+    QVERIFY(!fixture.visible("readingMenuSettings"));
+    QVERIFY(!fixture.visible("settingsClose"));
+    // Exit-guard timing has its own lifecycle check. Here the settings
+    // reflow can outlast that guard; close only after layout has settled.
+    QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("word_spacing").toInt(), 87);
+    QCOMPARE(storage::readJson(fixture.paths.preferences()).value("justification_tracking").toInt(),
+             15);
+    QVERIFY(storage::readJson(fixture.paths.preferences()).value("hanging_punctuation").toBool());
+    QCOMPARE(storage::readJson(fixture.paths.preferences()).value("widows_orphans").toString(),
+             "avoid");
+    QTRY_COMPARE(fixture.state().value("word_spacing").toInt(), 87);
+    QTRY_COMPARE(fixture.state().value("justification_tracking").toInt(), 15);
+    QTRY_VERIFY(fixture.state().value("hanging_punctuation").toBool());
+    QTRY_COMPARE(fixture.state().value("widows_orphans").toString(), "avoid");
+    if (!fixture.visible("readingMenuReturn"))
+        QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuReturn"));
+    QVERIFY(fixture.press("readingMenuReturn"));
+    QTRY_VERIFY(fixture.window.idle());
+    opened.clear();
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QTRY_COMPARE(fixture.state().value("word_spacing").toInt(), 87);
+    QTRY_COMPARE(fixture.state().value("justification_tracking").toInt(), 15);
+    QTRY_VERIFY(fixture.state().value("hanging_punctuation").toBool());
+    QTRY_COMPARE(fixture.state().value("widows_orphans").toString(), "avoid");
+
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsStyling"));
+    QVERIFY(revealSettingsOption(fixture, "settingsWordSpacing"));
+    QVERIFY(fixture.press("settingsWordSpacing"));
+    auto *savedWordSpacing = qobject_cast<QSlider *>(fixture.widget("settingsWordSpacingSlider"));
+    QVERIFY(savedWordSpacing);
+    QCOMPARE(savedWordSpacing->value(), 87);
+}
+
+// Checks that panels and toolbars span a wide Mac window, Styling sheets keep their width, and toolbars follow narrower sizes.
+void DesktopTests::fullWidthPanels_data()
+{
+    bookmarks_data();
+}
+
+void DesktopTests::fullWidthPanels()
+{
+    QFETCH(bool, dark);
+    Fixture fixture(dark);
+    QVERIFY(fixture.prepared);
+    fixture.window.resize(2200, 1000);
+    fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(0);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationChapters"));
+    QVERIFY(fixture.press("navigationChapters"));
+    QTRY_VERIFY(fixture.visible("chapter1"));
+    QVERIFY(fixture.press("chapter1"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    const auto checkBounds = [&](QWidget *panel) {
+        const auto *reader = fixture.window.readerWindow();
+        QCOMPARE(panel->width(), reader->width());
+        QCOMPARE(panel->x(), 0);
+    };
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationLayout"));
+    checkBounds(fixture.widget("readingMenuControlsTop"));
+    checkBounds(fixture.widget("bottomNavigation"));
+    QVERIFY(fixture.press("navigationLayout"));
+    QTRY_VERIFY(fixture.visible("appearanceMargins"));
+    checkBounds(fixture.widget("readingMenuPanel"));
+    const auto output = qEnvironmentVariable("KOBALT_TEST_CAPTURE_DIR");
+    if (!output.isEmpty()) {
+        QVERIFY(QDir().mkpath(output));
+        QCoreApplication::processEvents();
+        QVERIFY(fixture.window.grab().save(
+                output + (dark ? "/full-width-layout-dark.png" : "/full-width-layout-light.png")));
+    }
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(!fixture.visible("navigationLayout"));
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QTRY_VERIFY(fixture.visible("settingsPanel"));
+    checkBounds(fixture.widget("settingsPanel"));
+    QVERIFY(fixture.press("settingsStyling"));
+    for (const auto *row :
+         { "settingsParagraphSpacing", "settingsWordSpacing", "settingsJustificationTracking",
+           "settingsHangingPunctuation", "settingsWidowsOrphans", "settingsVerticalSpacing" }) {
+        QVERIFY(revealSettingsOption(fixture, row));
+        QVERIFY(fixture.press(row));
+        const QString prefix =
+                QString(row) == "settingsJustificationTracking" ? "settingsTracking" : row;
+        auto *popup = fixture.widget(qPrintable(prefix + "Popup"));
+        QVERIFY(popup);
+        auto *overlay = dynamic_cast<ui::ModalOverlay *>(popup);
+        QVERIFY(overlay);
+        QCOMPARE(overlay->card()->width(), int(ui::px(1264)));
+        QVERIFY(overlay->rect().contains(overlay->card()->geometry()));
+        QTRY_VERIFY_WITH_TIMEOUT(
+                fixture.widget("settingsStylingPreview")->property("sample_ready").toBool(), 10000);
+        if (QString(row) == "settingsParagraphSpacing")
+            QVERIFY(fixture.widget("settingsStylingPreview")->geometry().bottom()
+                    < fixture.widget("settingsParagraphControls")->geometry().top());
+        if (!output.isEmpty()) {
+            QCoreApplication::processEvents();
+            QVERIFY(fixture.window.readerWindow()->grab().save(
+                    output + "/wide-" + row + (dark ? "-dark.png" : "-light.png")));
+        }
+        QVERIFY(fixture.press(qPrintable(prefix + "Close")));
+    }
+    if (!output.isEmpty()) {
+        QCoreApplication::processEvents();
+        QVERIFY(fixture.window.grab().save(
+                output
+                + (dark ? "/full-width-settings-dark.png" : "/full-width-settings-light.png")));
+    }
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    // A new screen size repaginates the book, which takes longer under load.
+    fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(2);
+    QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 10000);
+    if (!fixture.visible("navigationLayout"))
+        QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationLayout"));
+    auto *reader = fixture.window.readerWindow();
+    QCOMPARE(fixture.widget("readingMenuControlsTop")->width(), reader->width());
+    QCOMPARE(fixture.widget("bottomNavigation")->width(), reader->width());
+    reader->resize(720, 1000);
+    QTRY_COMPARE(fixture.widget("readingMenuControlsTop")->width(), 720);
+    QTRY_COMPARE(fixture.widget("bottomNavigation")->width(), 720);
+}
+
+// Checks that margins, orientation and Beautifier choices are global over another book's saved values, also after a relaunch.
+void DesktopTests::globalLayout()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    auto globalBeautifier = storage::readJson(fixture.paths.preferences());
+    globalBeautifier["beautifier_initials"] = true;
+    globalBeautifier["normalize_text_colors"] = true;
+    globalBeautifier["beautifier_spacing"] = false;
+    globalBeautifier["beautifier_indent"] = false;
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), globalBeautifier));
+    fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(2);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    openPrologueBody(fixture);
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("navigationText"));
+    QTRY_VERIFY(fixture.visible("appearanceLarger"));
+    QVERIFY(fixture.press("appearanceLarger"));
+    QTRY_VERIFY(fixture.state().value("preview_ready").toBool()
+                && !fixture.state().value("preview_busy").toBool());
+    QVERIFY(fixture.press("navigationLayout"));
+    QTRY_VERIFY(fixture.visible("appearanceWider"));
+    QVERIFY(fixture.press("appearanceWider"));
+    QTRY_VERIFY(!fixture.state().value("preview_busy").toBool());
+    QVERIFY(fixture.press("verticalMarginsMore"));
+    QTRY_VERIFY(!fixture.state().value("preview_busy").toBool());
+    QVERIFY(fixture.press("orientation2"));
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool() && !fixture.visible("appearanceMargins"));
+    const auto first = fixture.state();
+    const auto settings = storage::readJson(fixture.paths.preferences());
+    QCOMPARE(settings.value("orientation").toInt(), 2);
+    const auto margins = settings.value("page_margins").toObject();
+    QCOMPARE(margins.value("margin_pixels").toInt(),
+             marginDesign(first.value("margin_pixels").toInt()));
+    QCOMPARE(margins.value("top_margin_pixels").toInt(),
+             marginDesign(first.value("top_margin_pixels").toInt()));
+    QVERIFY(!settings.value("last_text_layout").toObject().contains("margin_pixels"));
+    const auto firstSaved =
+            storage::readBookState(fixture.paths, first.value("book").toString()).object;
+    QVERIFY(!firstSaved.contains("margin_pixels") && !firstSaved.contains("orientation"));
+    const auto other = fixture.directory.path() + "/other-layout.epub";
+    QVERIFY(QFile::copy(book, other));
+    const auto identity = QUrl::fromLocalFile(other).toString();
+    QVERIFY(storage::writeJson(fixture.paths.bookState(identity),
+                               { { "book", identity },
+                                 { "fingerprint", first.value("fingerprint") },
+                                 { "font_pixels", 34 },
+                                 { "margin_pixels", 3 },
+                                 { "top_margin_pixels", 6 },
+                                 { "bottom_margin_pixels", 9 },
+                                 { "orientation", 1 },
+                                 { "book_beautifier", false },
+                                 { "beautifier_spacing", true } }));
+    fixture.window.openBook(other);
+    QTRY_COMPARE(opened.count(), 2);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    const auto second = fixture.state();
+    QVERIFY(!second.contains("book_beautifier"));
+    QVERIFY(second.value("beautifier_initials").toBool());
+    QVERIFY(second.value("normalize_text_colors").toBool());
+    QVERIFY(!second.value("beautifier_spacing").toBool());
+    QVERIFY(!second.value("beautifier_indent").toBool());
+
+    QCOMPARE(second.value("font_pixels").toInt(), 34);
+    QCOMPARE(second.value("margin_pixels"), first.value("margin_pixels"));
+    QCOMPARE(second.value("top_margin_pixels"), first.value("top_margin_pixels"));
+    QCOMPARE(second.value("bottom_margin_pixels"), first.value("bottom_margin_pixels"));
+    QCOMPARE(second.value("orientation").toInt(), 2);
+    fixture.window.close();
+    QTRY_VERIFY(fixture.window.idle());
+    desktop::Window relaunched(fixture.paths, fixture.fontInputs,
+                               placeholderFontFamily(*assets, *copies));
+    relaunched.resize(920, 800);
+    relaunched.show();
+    QSignalSpy reopened(&relaunched, &desktop::Window::bookOpened);
+    relaunched.openBook(book);
+    QTRY_COMPARE(reopened.count(), 1);
+    QTRY_VERIFY(relaunched.readerWindow());
+    const auto state = [&] {
+        relaunched.readerWindow()->checkpoint();
+        return storage::readJson(fixture.paths.stateReport);
+    };
+    QTRY_VERIFY(!state().value("busy").toBool());
+    QCOMPARE(state().value("font_pixels"), first.value("font_pixels"));
+    QCOMPARE(state().value("margin_pixels"), first.value("margin_pixels"));
+    QCOMPARE(state().value("orientation").toInt(), 2);
+    relaunched.close();
+    QTRY_VERIFY(relaunched.idle());
+}
+
+// Checks landscape columns in Settings > Display: the spacing choice, rotation, one global setting and the last-page hint.
+void DesktopTests::columns_data()
+{
+    bookmarks_data();
+}
+
+void DesktopTests::columns()
+{
+    QFETCH(bool, dark);
+    Fixture fixture(dark);
+    QVERIFY(fixture.prepared);
+    fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(2);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    openPrologueBody(fixture);
+    const auto reveal = [&fixture](const char *name) {
+        for (int page = 0; page < 8; ++page) {
+            auto *row = fixture.widget(name);
+            if (row && row->visibleRegion().contains(row->rect().center()))
+                return true;
+            if (!fixture.press("settingsOptionsNext"))
+                return false;
+            QCoreApplication::processEvents();
+        }
+        return false;
+    };
+    const auto capture = [&fixture, dark](const QString &name) {
+        const auto output = qEnvironmentVariable("KOBALT_TEST_CAPTURE_DIR");
+        if (output.isEmpty())
+            return true;
+        QCoreApplication::processEvents();
+        return QDir().mkpath(output)
+                && fixture.window.grab().save(output + "/" + name
+                                              + (dark ? "-dark.png" : "-light.png"));
+    };
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("navigationLayout"));
+    QVERIFY(!fixture.widget("columns1"));
+    QVERIFY(!fixture.widget("columnSpacing"));
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(!fixture.visible("navigationLayout"));
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(reveal("settingsColumnsSettings"));
+    QCOMPARE(static_cast<ui::CaptionButton *>(fixture.widget("settingsColumnsSettings"))->caption(),
+             strings::get("settings.single_column").toUpper());
+    QVERIFY(capture("columns-display-entry"));
+    QVERIFY(fixture.press("settingsColumnsSettings"));
+    QTRY_VERIFY(fixture.visible("settingsColumnsPopup"));
+    QVERIFY(!fixture.widget("settingsColumnSpacingSetting")->isEnabled());
+    QVERIFY(!fixture.widget("settingsChapterStartsSpread")->isEnabled());
+    QVERIFY(capture("columns-disabled"));
+    QVERIFY(fixture.press("settingsLandscapeColumns"));
+    QVERIFY(fixture.press("settingsColumnsCancel"));
+    QTRY_VERIFY(!fixture.visible("settingsColumnsPopup"));
+    QVERIFY(fixture.press("settingsColumnsSettings"));
+    QTRY_VERIFY(fixture.visible("settingsColumnsPopup"));
+    QVERIFY(!fixture.widget("settingsColumnSpacingSetting")->isEnabled());
+    QVERIFY(fixture.press("settingsLandscapeColumns"));
+    QVERIFY(fixture.widget("settingsColumnSpacingSetting")->isEnabled());
+    QVERIFY(fixture.press("settingsChapterStartsSpread"));
+    QCOMPARE(qobject_cast<QLabel *>(fixture.widget("settingsColumnSpacingValue"))->text(),
+             strings::get("settings.column_spacing_default"));
+    QVERIFY(fixture.press("settingsColumnSpacingMore"));
+    QVERIFY(capture("landscape-column-settings"));
+    QVERIFY(fixture.press("settingsColumnsDone"));
+    QTRY_VERIFY(!fixture.visible("settingsColumnsPopup"));
+    QVERIFY(reveal("settingsColumnsSettings"));
+    QCOMPARE(static_cast<ui::CaptionButton *>(fixture.widget("settingsColumnsSettings"))->caption(),
+             strings::get("settings.two_in_landscape").toUpper());
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QTRY_COMPARE(fixture.state().value("columns").toInt(), 1);
+    QCOMPARE(storage::readJson(fixture.paths.preferences()).value("two_columns_landscape").toBool(),
+             true);
+    QCOMPARE(storage::readJson(fixture.paths.preferences()).value("column_spacing_percent").toInt(),
+             200);
+    auto *rotate = fixture.window.findChild<QAction *>("desktopRotateDevice");
+    QVERIFY(rotate);
+    const auto portrait = fixture.window.readerWindow()->size();
+    rotate->trigger();
+    QTRY_COMPARE(fixture.window.readerWindow()->size(), portrait.transposed());
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QTRY_COMPARE(fixture.state().value("columns").toInt(), 2);
+    QVERIFY(storage::readJson(fixture.paths.preferences()).value("chapter_starts_spread").toBool());
+    QVERIFY(fixture.state().value("chapter_starts_spread").toBool());
+    QCOMPARE(fixture.state().value("column_spacing").toInt(),
+             fixture.state().value("font_pixels").toInt() * 2);
+    QTRY_VERIFY(!fixture.visible("navigationLayout"));
+    QVERIFY(capture("columns-landscape"));
+    // A short landscape list can leave enough space for a hint on its
+    // final page. That space must stay empty on both reader sizes. An
+    // earlier page shows the hint only when its rows leave room for it.
+    bool hintShown = false;
+    for (int screen : { 1, 2 }) {
+        fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(screen);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        if (!fixture.visible("readingMenuSettings"))
+            QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        auto *hint = fixture.widget("settingsOptionsContinuationHint");
+        auto *next = fixture.widget("settingsOptionsNext");
+        auto *previous = fixture.widget("settingsOptionsPrevious");
+        QVERIFY(hint && next && previous);
+        for (int page = 0; page < 8 && previous->isEnabled(); ++page)
+            QVERIFY(fixture.press("settingsOptionsPrevious"));
+        bool beforeLast = false;
+        for (int page = 0; page < 8 && next->isEnabled(); ++page) {
+            QCoreApplication::processEvents();
+            beforeLast = hint->isVisible();
+            hintShown = hintShown || beforeLast;
+            QVERIFY(fixture.press("settingsOptionsNext"));
+        }
+        QVERIFY(!next->isEnabled());
+        QTRY_VERIFY(!hint->isVisible());
+        QVERIFY(capture(QString("display-last-landscape-%1").arg(screen)));
+        // Coming back from a page with the hint hides it again.
+        if (beforeLast) {
+            QVERIFY(fixture.press("settingsOptionsPrevious"));
+            QTRY_VERIFY(hint->isVisible());
+            QVERIFY(fixture.press("settingsOptionsNext"));
+            QTRY_VERIFY(!hint->isVisible());
+        }
+        QVERIFY(fixture.press("settingsClose"));
+    }
+    // At least one reader size has room for the hint, so the checks
+    // above saw it shown and hidden.
+    QVERIFY(hintShown);
+    rotate->trigger();
+    QTRY_COMPARE(fixture.window.readerWindow()->size(), portrait);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QTRY_COMPARE(fixture.state().value("columns").toInt(), 1);
+    if (!fixture.visible("readingMenuReturn"))
+        QVERIFY(fixture.press("readingPage"));
+    // Settings guards Exit for the release of its Close tap. The guard
+    // compares press times, and QTest clicks are 500 ms apart.
+    QVERIFY(fixture.press("readingMenuReturn"));
+    QTRY_VERIFY(fixture.window.idle());
+    QVERIFY(createBook(fixture.directory.path(), "other-columns.epub"));
+    fixture.window.openBook(fixture.directory.path() + "/other-columns.epub");
+    QTRY_COMPARE(opened.count(), 2);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(fixture.state().value("columns").toInt(), 1);
+    QCOMPARE(fixture.state().value("column_spacing_percent").toInt(), 200);
+    rotate->trigger();
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QTRY_COMPARE(fixture.state().value("columns").toInt(), 2);
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(reveal("settingsColumnsSettings"));
+    QVERIFY(fixture.press("settingsColumnsSettings"));
+    QTRY_VERIFY(fixture.visible("settingsColumnsPopup"));
+    QVERIFY(qobject_cast<QCheckBox *>(fixture.widget("settingsChapterStartsSpread"))->isChecked());
+    QVERIFY(fixture.press("settingsLandscapeColumns"));
+    QVERIFY(!fixture.widget("settingsColumnSpacingSetting")->isEnabled());
+    QVERIFY(fixture.press("settingsColumnsDone"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QTRY_COMPARE(fixture.state().value("columns").toInt(), 1);
+    if (!fixture.visible("readingMenuReturn"))
+        QVERIFY(fixture.press("readingPage"));
+    // Settings guards Exit for the release of its Close tap. The guard
+    // compares press times, and QTest clicks are 500 ms apart.
+    QVERIFY(fixture.press("readingMenuReturn"));
+    QTRY_VERIFY(fixture.window.idle());
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 3);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(fixture.state().value("columns").toInt(), 1);
+}
+
+void DesktopTests::opticalSize()
+{
+    Fixture fixture(false, true);
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    openPrologueBody(fixture);
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationText"));
+    QVERIFY(fixture.press("navigationText"));
+    QTRY_VERIFY(fixture.visible("appearanceFont"));
+    QVERIFY(fixture.press("appearanceFont"));
+    QWidget *choice = nullptr;
+    for (int page = 0; page < 20 && !choice; ++page) {
+        QCoreApplication::processEvents();
+        for (auto *button : fixture.window.readerWindow()->findChildren<QPushButton *>())
+            if (button->isVisible() && button->objectName().startsWith("fontChoice")
+                && button->accessibleName().contains("Amstelvar", Qt::CaseInsensitive))
+                choice = button;
+        if (!choice) {
+            QVERIFY(fixture.widget("fontPagerNext")->isEnabled());
+            QVERIFY(fixture.press("fontPagerNext"));
+        }
+    }
+    QVERIFY(choice);
+    QVERIFY(fixture.click(choice));
+    QVERIFY(fixture.press("fontClose"));
+    QTRY_VERIFY(fixture.visible("opticalSizeMore"));
+    QTRY_VERIFY(fixture.state().value("preview_ready").toBool());
+    QTRY_VERIFY(fixture.state()
+                        .value("preview_settings")
+                        .toObject()
+                        .value("font_face")
+                        .toString()
+                        .contains("Amstelvar"));
+    QVERIFY(fixture.press("opticalSizeMore"));
+    QTRY_COMPARE(
+            fixture.state().value("preview_settings").toObject().value("font_optical_size").toInt(),
+            15);
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QTRY_VERIFY(fixture.state()
+                        .value("font_face")
+                        .toString()
+                        .contains("Amstelvar", Qt::CaseInsensitive));
+    const auto selected = fixture.state();
+    QCOMPARE(selected.value("font_optical_size").toInt(), 15); // Font declares a 14 pt default.
+    QCOMPARE(selected.value("font_pixels").toInt(), defaultFontPixels());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuReturn"));
+    QVERIFY(fixture.press("readingMenuReturn"));
+    QTRY_VERIFY(fixture.window.idle());
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 2);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(fixture.state().value("font_optical_size"), selected.value("font_optical_size"));
+    QCOMPARE(fixture.state().value("font_face"), selected.value("font_face"));
+}

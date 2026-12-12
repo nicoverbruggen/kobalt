@@ -24,7 +24,7 @@ A revoked source also discards queued illustration frames and neighbour-cache up
 
 A session discards an unfinished frame when the host revokes the source or the reader cancels it. Font and viewport changes must keep the last displayed image and finish their progress indication.
 
-Label `reading`. Build `mac-tests`, then run `ctest --preset mac -L reading` from `platforms/desktop/`. `ctest --preset mac -N -L reading` lists its tests.
+Label `reading`. Build `mac-tests`, then run `ctest --preset mac -L reading` from the repository root. `ctest --preset mac -N -L reading` lists its tests.
 
 These checks cover empty-library startup, opening books, rendered pages, page turns, saved positions, opening failures and cancellation, the feature tour, reader sessions, the loading screen, local resources and archives. [Test groups](../validation.md#test-groups) describes the desktop group.
 

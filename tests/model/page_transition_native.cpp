@@ -1,4 +1,4 @@
-#include "platforms/kobo/display/page_transition.h"
+#include "hosts/kobo/display/page_transition.h"
 #include "check.h"
 #include <QApplication>
 #include <QWindow>

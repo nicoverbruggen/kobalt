@@ -1,5 +1,5 @@
-#include "platforms/kobo/nickel-fixes/wifi-idle/wifi_idle_log.h"
-#include "platforms/kobo/common/native_wifi_power.h"
+#include "hosts/kobo/nickel-fixes/wifi-idle/wifi_idle_log.h"
+#include "hosts/kobo/common/native_wifi_power.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QJsonArray>

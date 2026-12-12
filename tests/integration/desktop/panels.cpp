@@ -1,0 +1,256 @@
+#include "suite.h"
+
+#include "fixture.h"
+
+using namespace desktop_tests;
+
+// The Library prepares the real reader widgets. Search clears its book
+// when the next book takes the same panel and toolbar.
+void DesktopTests::preparedReaderPanels()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QWidget *holder = nullptr;
+    for (auto *window : QApplication::topLevelWidgets())
+        if (window->objectName() == QLatin1String("preparedReaderControls"))
+            holder = window;
+    QVERIFY(holder && !holder->isVisible());
+    const QPointer<QWidget> search = holder->findChild<QWidget *>("search");
+    const QPointer<QWidget> toolbar = holder->findChild<QWidget *>("readingMenuControlsTop");
+    const QPointer<QWidget> choices = holder->findChild<QWidget *>("choices");
+    QVERIFY(search && toolbar && choices);
+    QVERIFY(holder->findChild<QWidget *>("appearanceFont"));
+    QVERIFY(holder->findChild<QWidget *>("settingsZenSettings"));
+
+    const QString second = fixture.paths.directory + "/second.epub";
+    QVERIFY(QFile::copy(book, second));
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    for (const auto &path : { book, second }) {
+        const int before = opened.count();
+        fixture.window.openBook(path);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), before + 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QCOMPARE(fixture.widget("readingMenuControlsTop"), toolbar.data());
+        QCOMPARE(fixture.window.readerWindow()->findChild<QWidget *>("search"), search.data());
+        auto *attachedChoices = fixture.window.readerWindow()->findChild<QWidget *>("choices");
+        QVERIFY(attachedChoices);
+        if (before == 0)
+            QCOMPARE(attachedChoices, choices.data());
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSearchOpen"));
+        QCOMPARE(fixture.widget("search"), search.data());
+        auto *query = qobject_cast<QLineEdit *>(fixture.widget("searchQuery"));
+        QVERIFY(query && query->text().isEmpty());
+        query->setText("Trevelyan");
+        QVERIFY(fixture.press("searchSubmit"));
+        QVERIFY(fixture.pressSearchResult());
+        QTRY_VERIFY(!fixture.visible("search"));
+    }
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    if (!fixture.visible("navigationChapters"))
+        QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationChapters"));
+    QVERIFY(fixture.press("navigationChapters"));
+    QVERIFY(fixture.visible("choices") && fixture.visible("chapter1"));
+}
+
+void DesktopTests::preparedPanelsOpen_data()
+{
+    QTest::addColumn<QString>("panel");
+    for (const char *panel : { "chapters", "bookmarks", "search", "stats", "dictionary" })
+        QTest::newRow(panel) << QString::fromLatin1(panel);
+}
+
+void DesktopTests::preparedPanelsOpen()
+{
+    QFETCH(QString, panel);
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationChapters"));
+    if (panel == "chapters") {
+        QVERIFY(fixture.widget("choices") && !fixture.visible("choices"));
+        QVERIFY(fixture.press("navigationChapters"));
+        QTRY_VERIFY(fixture.visible("choices") && fixture.visible("chapter1"));
+        QVERIFY(fixture.press("chapter1"));
+        QTRY_VERIFY(!fixture.visible("choices"));
+    } else if (panel == "bookmarks") {
+        QVERIFY(fixture.widget("bookmarkList") && !fixture.visible("bookmarkList"));
+        QVERIFY(fixture.press("readingMenuBookmarks"));
+        QTRY_VERIFY(fixture.visible("bookmarkList"));
+        QVERIFY(fixture.press("bookmarkListClose"));
+        QTRY_VERIFY(!fixture.visible("bookmarkList"));
+        // Closing Bookmarks restores the bar directly below Contents.
+        QVERIFY(fixture.widget("choices") && !fixture.visible("choices"));
+        auto *reader = fixture.window.readerWindow();
+        const auto children = reader->children();
+        const auto order = [&](const char *name) {
+            return children.indexOf(reader->findChild<QWidget *>(name, Qt::FindDirectChildrenOnly));
+        };
+        QVERIFY(order("bottomNavigation") >= 0);
+        QCOMPARE(order("bottomNavigation") + 1, order("choices"));
+    } else if (panel == "search") {
+        QVERIFY(fixture.widget("search") && !fixture.visible("search"));
+        QVERIFY(fixture.press("readingMenuSearchOpen"));
+        QTRY_VERIFY(fixture.visible("search") && fixture.visible("searchQuery"));
+        qobject_cast<QLineEdit *>(fixture.widget("searchQuery"))->setText("Trevelyan");
+        QVERIFY(fixture.press("searchSubmit"));
+        QVERIFY(fixture.pressSearchResult());
+        QTRY_VERIFY(!fixture.visible("search"));
+    } else if (panel == "stats") {
+        QVERIFY(fixture.widget("chapterGraph") && !fixture.visible("chapterGraph"));
+        QVERIFY(fixture.press("navigationStats"));
+        QTRY_VERIFY(fixture.visible("chapterGraph"));
+        // Placed above the bottom bar, as Stats built with the window is.
+        auto *graph = fixture.widget("chapterGraph");
+        QVERIFY(graph->height() > 0
+                && graph->geometry().bottom() < fixture.widget("bottomNavigation")->y());
+    } else {
+        openPrologueBody(fixture);
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        const auto point = fixture.wordPoint();
+        QVERIFY(fixture.widget("dictionary") && !fixture.visible("dictionary"));
+        QVERIFY(fixture.selectWord(page, point));
+        QTRY_VERIFY(fixture.visible("dictionary"));
+        QVERIFY(!qobject_cast<QLabel *>(fixture.widget("dictionaryWord"))->text().isEmpty());
+        QVERIFY(fixture.dismissDictionary());
+    }
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+}
+
+// A new interface text size prepares fresh panels at the new
+// size. They open as before.
+void DesktopTests::preparedPanelsAfterTextSize()
+{
+    if (largeTextVariant())
+        QSKIP("This check starts at 100% interface text.");
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QPointer<QWidget> oldChoices = fixture.widget("choices"),
+                      oldBookmarks = fixture.widget("bookmarkList"),
+                      oldDictionary = fixture.widget("dictionary");
+    QVERIFY(oldChoices && oldBookmarks && oldDictionary);
+    QVERIFY(openTextSizeOption(fixture));
+    QVERIFY(chooseTextSize(fixture, 115));
+    QTRY_COMPARE(ui::textScale(), 1.15);
+    QVERIFY(!oldChoices && !oldBookmarks && !oldDictionary);
+    QTRY_VERIFY(fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationChapters"));
+    QVERIFY(fixture.press("navigationChapters"));
+    QTRY_VERIFY(fixture.visible("chapter1"));
+    QVERIFY(fixture.press("chapter1"));
+    QTRY_VERIFY(!fixture.visible("choices") && !fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuBookmarks"));
+    QVERIFY(fixture.press("readingMenuBookmarks"));
+    QTRY_VERIFY(fixture.visible("bookmarkList"));
+    QVERIFY(fixture.press("bookmarkListClose"));
+    QTRY_VERIFY(!fixture.visible("bookmarkList"));
+}
+
+// The rebuilt controls show the state that only the old ones held: the
+// radios, annotation mode, pinned bookmarks and the Navigate bookmark
+// marks. Back to results goes, as the search results went with the old
+// search panel.
+void DesktopTests::liveTextSizeReplayedState()
+{
+    if (largeTextVariant())
+        QSKIP("This check starts at 100% interface text.");
+    std::function<bool(bool)> setBluetooth;
+    Fixture fixture(false, false, false, true, false, false, [&](ReaderHostServices &services) {
+        services.development.simulateRadios(SimulatedRadios::Kobo4);
+        setBluetooth = services.setBluetooth;
+    });
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QPointer<ReaderWindow> reader = fixture.window.readerWindow();
+    const auto wifi = [&] { return dynamic_cast<ui::WifiIndicator *>(fixture.widget("menuWifi")); };
+    const auto bluetooth = [&] {
+        return dynamic_cast<ui::BluetoothIndicator *>(fixture.widget("menuBluetooth"));
+    };
+    QVERIFY(setBluetooth && setBluetooth(true));
+    QTRY_VERIFY(wifi() && wifi()->active() && bluetooth() && bluetooth()->active());
+    const auto openMenu = [&] {
+        if (!fixture.visible("readingMenuSettings") && !fixture.press("readingPage"))
+            return false;
+        return QTest::qWaitFor([&] { return fixture.visible("readingMenuSettings"); });
+    };
+    // A pinned bookmark on this page.
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
+    QTRY_COMPARE(fixture.stored("bookmarks.json", "bookmarks").size(), 1);
+    QVERIFY(openMenu());
+    QVERIFY(fixture.press("readingMenuBookmarks"));
+    QVERIFY(fixture.bookmarkAction("bookmarkPin"));
+    QTRY_VERIFY(fixture.visible("pinEditor"));
+    auto *pinName = qobject_cast<QLineEdit *>(fixture.widget("pinName"));
+    QVERIFY(pinName);
+    pinName->setText("Map");
+    QVERIFY(fixture.press("pinSave"));
+    QTRY_VERIFY(!fixture.visible("pinEditor"));
+    QVERIFY(fixture.press("bookmarkListClose"));
+    QTRY_VERIFY(fixture.visible("pinnedBookmark0"));
+    const auto bookmarkPages = fixture.state().value("bookmark_pages").toArray();
+    QCOMPARE(bookmarkPages.size(), 1);
+    // A search jump offers Back to results.
+    QVERIFY(openMenu());
+    QVERIFY(fixture.press("readingMenuSearchOpen"));
+    QTRY_VERIFY(fixture.visible("searchQuery"));
+    auto *query = reader->findChild<QLineEdit *>("searchQuery");
+    QVERIFY(query);
+    query->setText("Trevelyan");
+    QVERIFY(fixture.press("searchSubmit"));
+    QVERIFY(fixture.pressSearchResult());
+    QTRY_VERIFY(!fixture.visible("search") && !fixture.state().value("busy").toBool());
+    QVERIFY(openMenu());
+    QTRY_VERIFY(fixture.visible("scrubberReturn"));
+    QCOMPARE(fixture.widget("scrubberReturn")->property("text").toString(),
+             strings::get("search_panel.back_to_results"));
+    // Annotation mode, then Settings.
+    QVERIFY(fixture.press("readingMenuAnnotate"));
+    QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
+    QVERIFY(openMenu());
+    QVERIFY(qobject_cast<QAbstractButton *>(fixture.widget("readingMenuAnnotate"))->isChecked());
+    QVERIFY(openTextSizeOption(fixture));
+    QPointer<QWidget> oldWifi = wifi(), oldBluetooth = bluetooth(),
+                      oldPin = fixture.widget("pinnedBookmark0"),
+                      oldAnnotate = fixture.widget("readingMenuAnnotate"),
+                      oldScrubber = fixture.widget("pageScrubber");
+    QVERIFY(chooseTextSize(fixture, 115));
+    QTRY_COMPARE(ui::textScale(), 1.15);
+    QVERIFY(!oldWifi && !oldBluetooth && !oldPin && !oldAnnotate && !oldScrubber);
+    QTRY_VERIFY(fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+    QVERIFY(wifi() && wifi()->active());
+    QVERIFY(bluetooth() && bluetooth()->active());
+    auto *scrubber = dynamic_cast<ui::PageScrubber *>(fixture.widget("pageScrubber"));
+    QVERIFY(scrubber);
+    QCOMPARE(scrubber->markedPages(), QVector<int>{ bookmarkPages.first().toInt() });
+    QVERIFY(openMenu());
+    auto *annotate = qobject_cast<QAbstractButton *>(fixture.widget("readingMenuAnnotate"));
+    QVERIFY(annotate && annotate->isEnabled() && annotate->isChecked());
+    // The pins show outside annotation mode.
+    QVERIFY(fixture.press("readingMenuAnnotate"));
+    QTRY_VERIFY(!annotate->isChecked());
+    QVERIFY(openMenu());
+    QTRY_VERIFY(fixture.visible("pinnedBookmark0"));
+    QVERIFY(!fixture.visible("scrubberReturn"));
+    QVERIFY(!fixture.visible("navigationLinkReturn"));
+    QVERIFY(!fixture.visible("linkReturn"));
+    QCOMPARE(fixture.window.readerWindow(), reader.data());
+    QCOMPARE(opened.count(), 1);
+}

@@ -1,4 +1,4 @@
-#include "platforms/pocketbook/associations.h"
+#include "hosts/pocketbook/associations.h"
 #include <QFile>
 #include <QTemporaryDir>
 #include <QVector>

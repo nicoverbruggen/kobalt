@@ -1,0 +1,288 @@
+#include "suite.h"
+
+#include "fixture.h"
+
+using namespace desktop_tests;
+
+// Checks Settings choices through the canvas: when each is saved, values after reopening, Keep defaults and a failed save.
+void DesktopTests::settings_data()
+{
+    bookmarks_data();
+}
+
+void DesktopTests::settings()
+{
+    QFETCH(bool, dark);
+    Fixture fixture(dark);
+    QVERIFY(fixture.prepared);
+    auto preferences = storage::readJson(fixture.paths.preferences());
+    preferences["native_hide_status_bar"] = false;
+    preferences["show_link_indicator"] = true;
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+    fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(0);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+    QVERIFY(!fixture.visible("menuClock"));
+    QVERIFY(!fixture.visible("menuBattery"));
+    QVERIFY(!storage::readJson(fixture.paths.preferences()).contains("native_hide_status_bar"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(!fixture.widget("settingsUI"));
+    QVERIFY(!fixture.widget("hideStatusBar"));
+    QVERIFY(!fixture.widget("showLinkIndicator"));
+    QVERIFY(!fixture.widget("linkIndicator"));
+    QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(revealSettingsOption(fixture, "settingsSessionTimeout"));
+    auto *timeout = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsSessionTimeout"));
+    QVERIFY(timeout);
+    QCOMPARE(timeout->caption(), strings::get("settings.session_timeout_15").toUpper());
+    for (const int minutes : { 60, 240, 360, 720, 0, 15 }) {
+        QVERIFY(fixture.press("settingsSessionTimeout"));
+        QTRY_VERIFY(fixture.visible("settingsSessionTimeoutPopup"));
+        QVERIFY(fixture.press(qPrintable(QString("settingsSessionTimeout_%1").arg(minutes))));
+        QTRY_VERIFY(!fixture.visible("settingsSessionTimeoutPopup"));
+        QTRY_COMPARE(storage::readJson(fixture.paths.preferences())
+                             .value("session_timeout_minutes")
+                             .toInt(-1),
+                     minutes);
+        QTRY_COMPARE(timeout->caption(),
+                     strings::get(qPrintable(QString("settings.session_timeout_%1").arg(minutes)))
+                             .toUpper());
+    }
+    QVERIFY(fixture.press("settingsDisplay"));
+    QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(revealNitpick(fixture, "settingsTimeRemainingFormat"));
+    auto *timeFormat =
+            dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsTimeRemainingFormat"));
+    QVERIFY(timeFormat);
+    QVERIFY(fixture.press("settingsBack"));
+    QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
+    QVERIFY(fixture.press("settingsTheming"));
+    auto *weight = fixture.widget("settingsHeaderFooterWeight");
+    QVERIFY(weight);
+    QCOMPARE(weight->height(), int(ui::metrics::chrome::themingRowHeight));
+    QCOMPARE(timeFormat->font(), weight->font());
+    QVERIFY(fixture.press("settingsBack"));
+    QVERIFY(revealNitpick(fixture, "settingsTimeRemainingFormat"));
+    QCOMPARE(timeFormat->caption(), strings::get("settings.time_remaining_detailed").toUpper());
+    const auto timeCapture = qEnvironmentVariable("KOBALT_TIME_FORMAT_CAPTURE");
+    if (!timeCapture.isEmpty())
+        QVERIFY(fixture.window.readerWindow()->grab().save(
+                timeCapture + (dark ? "-row-dark.png" : "-row-light.png")));
+    QVERIFY(fixture.press("settingsTimeRemainingFormat"));
+    QTRY_VERIFY(fixture.visible("settingsTimeRemainingFormatPopup"));
+    if (!timeCapture.isEmpty())
+        QVERIFY(fixture.window.readerWindow()->grab().save(
+                timeCapture + (dark ? "-picker-dark.png" : "-picker-light.png")));
+    QVERIFY(fixture.press("settingsTimeRemainingFormat_approximate"));
+    QTRY_VERIFY(!fixture.visible("settingsTimeRemainingFormatPopup"));
+    QCOMPARE(timeFormat->caption(), strings::get("settings.time_remaining_approximate").toUpper());
+    QVERIFY(!storage::readJson(fixture.paths.preferences()).contains("time_remaining_format"));
+
+    // Text for new books saves at once, like the other popup choices,
+    // and keeps the old inheritance switch for older builds.
+    QVERIFY(fixture.press("settingsBack"));
+    QVERIFY(fixture.press("settingsDefaults"));
+    QVERIFY(revealSettingsOption(fixture, "settingsTextForNewBooks"));
+    QVERIFY(fixture.press("settingsTextForNewBooks"));
+    QTRY_VERIFY(fixture.visible("textPresetGallery"));
+    // The first tile is Book default.
+    auto *choices = fixture.widget("textPresetGrid");
+    QVERIFY(fixture.click(choices, QPoint(choices->width() / 4, choices->height() / 6)));
+    QTRY_VERIFY(!fixture.visible("textPresetGallery"));
+    QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("new_book_text"),
+                 QJsonValue("book"));
+    QCOMPARE(
+            dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsTextForNewBooks"))->caption(),
+            strings::get("settings.new_book_book_default"));
+    const QJsonObject expected{ { "time_remaining_format", "approximate" },
+                                { "inherit_text_layout", false } };
+    // Settings are a draft until the panel closes.
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    for (auto it = expected.begin(); it != expected.end(); ++it)
+        QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value(it.key()), it.value());
+    const auto saved = storage::readJson(fixture.paths.preferences());
+    QVERIFY(!fixture.visible("readingMenuControlsTop"));
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(revealNitpick(fixture, "settingsTimeRemainingFormat"));
+    QCOMPARE(timeFormat->caption(), strings::get("settings.time_remaining_approximate").toUpper());
+    QVERIFY(fixture.press("settingsBack"));
+    QVERIFY(fixture.press("settingsDefaults"));
+    QTRY_VERIFY(fixture.visible("settingsRestoreDefaults"));
+    QVERIFY(fixture.press("settingsRestoreDefaults"));
+    QTRY_VERIFY(fixture.visible("settingsRestoreConfirmation"));
+    QVERIFY(fixture.press("settingsKeepDefaults"));
+    QTRY_VERIFY(!fixture.visible("settingsRestoreConfirmation"));
+    QCOMPARE(storage::readJson(fixture.paths.preferences()), saved);
+    QVERIFY(fixture.press("settingsStyling"));
+    QVERIFY(revealSettingsOption(fixture, "settingsHideNonlinearFragments"));
+    auto *nonlinear =
+            fixture.window.readerWindow()->findChild<QCheckBox *>("settingsHideNonlinearFragments");
+    QVERIFY(nonlinear);
+    const bool previous = nonlinear->isChecked();
+    {
+        BlockedFile blocked(fixture.paths.preferences());
+        QVERIFY(blocked.active());
+        QVERIFY(fixture.press("settingsHideNonlinearFragments"));
+        QCOMPARE(nonlinear->isChecked(), !previous);
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(fixture.visible("settingsWriteError"));
+        QVERIFY(blocked.restore());
+    }
+    QCOMPARE(storage::readJson(fixture.paths.preferences()), saved);
+    QVERIFY(fixture.press("settingsWriteErrorConfirm"));
+    QTRY_VERIFY(!fixture.visible("settingsWriteError"));
+    QTRY_VERIFY(fixture.visible("settingsPanel"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QTRY_COMPARE(storage::readJson(fixture.paths.preferences())
+                         .value("hide_nonlinear_fragments")
+                         .toBool(),
+                 !previous);
+}
+
+void DesktopTests::settingsCloseFonts()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    const QJsonObject custom{ { "ui_theme", "custom" },
+                              { "ui_font_face", "NV Jost" },
+                              { "ui_mono_font_face", "NV Bitter" },
+                              { "header_footer_font_face", "Libron" },
+                              { "ui_added_weight", 6 },
+                              { "header_footer_added_weight", 6 } };
+    auto preferences = storage::readJson(fixture.paths.preferences());
+    for (auto it = custom.begin(); it != custom.end(); ++it)
+        preferences[it.key()] = it.value();
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+    const auto checkCustomFonts = [&] {
+        QCOMPARE(ui::interfaceFont().family(), custom.value("ui_font_face").toString());
+        QCOMPARE(ui::chromeFont().family(), custom.value("ui_mono_font_face").toString());
+        QCOMPARE(ui::headerFooterFont().family(),
+                 custom.value("header_footer_font_face").toString());
+        QCOMPARE(ui::headerFooterAddedWeight(), custom.value("header_footer_added_weight").toInt());
+        QCOMPARE(ui::interfaceWeight(),
+                 ui::heavierTextSteps + custom.value("ui_added_weight").toInt());
+    };
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    checkCustomFonts();
+    // Count the times the reader applies its interface fonts again.
+    QTemporaryDir logs;
+    QVERIFY(logs.isValid());
+    initializeDiagnostics(logs.path());
+    pauseDiagnostics(false);
+    std::atomic_int applied{ 0 };
+    setDiagnosticObserver([&](const QJsonObject &event) {
+        if (event.value("event") == QLatin1String("interface-fonts-applied"))
+            ++applied;
+    });
+    const auto resetDiagnostics = qScopeGuard([] {
+        setDiagnosticObserver({});
+        pauseDiagnostics(true);
+    });
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    checkCustomFonts();
+    QCOMPARE(applied.load(), 0);
+    const auto saved = storage::readJson(fixture.paths.preferences());
+    for (auto it = custom.begin(); it != custom.end(); ++it)
+        QCOMPARE(saved.value(it.key()), it.value());
+
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(revealSettingsOption(fixture, "settingsTheming"));
+    QVERIFY(fixture.press("settingsTheming"));
+    auto *mainRow = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsUiWeight"));
+    auto *stripRow =
+            dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsHeaderFooterWeight"));
+    QVERIFY(mainRow && stripRow);
+    auto *mainSample = dynamic_cast<ui::SampleLabel *>(mainRow->sample());
+    auto *stripSample = dynamic_cast<ui::SampleLabel *>(stripRow->sample());
+    QVERIFY(mainSample && stripSample);
+    for (auto *row : { mainRow, stripRow })
+        QCOMPARE(row->text(), strings::get("settings.ui_font_weight"));
+    QCOMPARE(mainSample->text(), strings::get("settings.ui_font_weight_sample"));
+    QCOMPARE(mainSample->font().family(), ui::interfaceFont().family());
+    QCOMPARE(stripSample->text(), strings::get("settings.header_footer_weight_sample"));
+    QCOMPARE(stripSample->font().family(), ui::headerFooterFont().family());
+    QVERIFY(revealSettingsOption(fixture, "settingsHeaderFooterWeight"));
+    QCOMPARE(stripSample->geometry().top(), 0);
+    QCOMPARE(stripSample->height(), stripRow->height());
+    QImage stripPreview(stripRow->size(), QImage::Format_RGB32);
+    stripRow->render(&stripPreview);
+    const auto stripInk = returnInkBounds(stripPreview, stripSample->geometry(), false);
+    QVERIFY(!stripInk.isEmpty());
+    QVERIFY(qAbs(stripInk.center().y() - stripRow->rect().center().y()) <= 1);
+    for (auto *sample : { mainSample, stripSample })
+        QCOMPARE(sample->sampleAppearance().weight, ui::heavierTextSteps + 6);
+    const auto heavyPreview = mainSample->grab().toImage();
+    QVERIFY(!heavyPreview.isNull());
+    for (const int steps : { 0, 6 }) {
+        QVERIFY(revealSettingsOption(fixture, "settingsUiWeight"));
+        QVERIFY(fixture.press("settingsUiWeight"));
+        const auto option = QString("settingsUiWeight%1").arg(steps);
+        QVERIFY(fixture.press(qPrintable(option)));
+        QCOMPARE(ui::interfaceWeight(), ui::heavierTextSteps + steps);
+        QCOMPARE(ui::headerFooterAddedWeight(), 6);
+        QCOMPARE(ui::headerFooterTextWeight(), ui::heavierTextSteps + 6);
+        QCOMPARE(mainSample->sampleAppearance().weight, ui::heavierTextSteps + steps);
+        QCOMPARE(stripSample->sampleAppearance().weight, ui::heavierTextSteps + 6);
+        if (!steps)
+            QVERIFY(mainSample->grab().toImage() != heavyPreview);
+    }
+    for (const int steps : { 4, 6 }) {
+        QVERIFY(revealSettingsOption(fixture, "settingsHeaderFooterWeight"));
+        QVERIFY(fixture.press("settingsHeaderFooterWeight"));
+        const auto option = QString("settingsHeaderFooterWeight%1").arg(steps);
+        QVERIFY(fixture.press(qPrintable(option)));
+        QCOMPARE(stripSample->sampleAppearance().weight, ui::heavierTextSteps + steps);
+        QCOMPARE(mainSample->sampleAppearance().weight, ui::heavierTextSteps + 6);
+    }
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsDefaults"));
+    QVERIFY(revealSettingsOption(fixture, "settingsRestoreDefaults"));
+    QVERIFY(fixture.press("settingsRestoreDefaults"));
+    QVERIFY(fixture.press("settingsConfirmDefaults"));
+    checkCustomFonts();
+    {
+        BlockedFile blocked(fixture.paths.preferences());
+        QVERIFY(blocked.active());
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(fixture.visible("settingsWriteError"));
+        checkCustomFonts();
+        QVERIFY(blocked.restore());
+    }
+    QCOMPARE(storage::readJson(fixture.paths.preferences()), saved);
+    QVERIFY(fixture.press("settingsWriteErrorConfirm"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QVERIFY(applied.load() > 0);
+    QCOMPARE(ui::interfaceFont().family(), QStringLiteral("IBM Plex Sans"));
+    QCOMPARE(ui::chromeFont().family(), QStringLiteral("IBM Plex Mono"));
+    QCOMPARE(ui::headerFooterFont().family(), QStringLiteral("NV Jost"));
+    QCOMPARE(ui::interfaceWeight(), ui::heavierTextSteps);
+    QCOMPARE(ui::headerFooterAddedWeight(), 2);
+    const auto restored = storage::readJson(fixture.paths.preferences());
+    QCOMPARE(restored.value("ui_theme").toString(), QStringLiteral("classic"));
+    for (const char *key : { "ui_font_face", "ui_mono_font_face", "header_footer_font_face" })
+        QVERIFY(restored.value(key).toString().isEmpty());
+    QCOMPARE(restored.value("header_footer_added_weight").toInt(2), 2);
+    QCOMPARE(restored.value("ui_added_weight").toInt(-1), 0);
+}

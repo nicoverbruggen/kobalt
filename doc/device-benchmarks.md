@@ -1,6 +1,6 @@
 # Device benchmarks
 
-`platforms/eval/devices/` keeps benchmark runs from real devices, one folder per model and one `scenarios.jsonl` per run, named after the date and the commit it ran. The files are the unchanged output of the device run. They show what each metric costs on a real device, so you can see how much faster or slower one device is than another. They are not baselines for a candidate: compare a candidate with a baseline run on the same device.
+`tools/eval/devices/` keeps benchmark runs from real devices, one folder per model and one `scenarios.jsonl` per run, named after the date and the commit it ran. The files are the unchanged output of the device run. They show what each metric costs on a real device, so you can see how much faster or slower one device is than another. They are not baselines for a candidate: compare a candidate with a baseline run on the same device.
 
 The table shows, for each device, the median over its runs of each scenario's median. Times are in milliseconds and memory in MiB. Every Kobo run skips `panel.footnote` and `book.open.large`, because the Kobo player can only reopen the book that is already open.
 

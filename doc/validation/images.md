@@ -1,6 +1,6 @@
 # Image checks
 
-Label `images`. Build `mac-tests`, then run `ctest --preset mac -L images` from `platforms/desktop/`. `ctest --preset mac -N -L images` lists its tests.
+Label `images`. Build `mac-tests`, then run `ctest --preset mac -L images` from the repository root. `ctest --preset mac -N -L images` lists its tests.
 
 These checks cover the image viewer, image proportions, SVG limits, SVG sizes read from the root element and the image policy for resources. `desktop.imageViewer` opens the checked-in Type Tester cover in the production reader. `session.reading-book`, in [Storage and history](storage.md), checks the saved image views.
 

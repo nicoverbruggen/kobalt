@@ -1,6 +1,6 @@
 #ifdef KOBALT_POCKETBOOK_CHAPTERS
-#  include "platforms/pocketbook/tap_trace.h"
-#  include "platforms/pocketbook/frame_handoff.h"
+#  include "hosts/pocketbook/tap_trace.h"
+#  include "hosts/pocketbook/frame_handoff.h"
 #  include "platform/api/display_refresh.h"
 #  include <QElapsedTimer>
 #  include <QWindow>

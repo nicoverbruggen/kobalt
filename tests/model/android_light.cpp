@@ -1,4 +1,4 @@
-#include "platforms/android/light.h"
+#include "hosts/android/light.h"
 #include <QCoreApplication>
 
 #define CHECK(value)                                 \

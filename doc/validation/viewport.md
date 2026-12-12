@@ -1,6 +1,6 @@
 # Viewport and orientation checks
 
-Label `viewport`. Build `mac-tests`, then run `ctest --preset mac -L viewport` from `platforms/desktop/`. `ctest --preset mac -N -L viewport` lists its tests.
+Label `viewport`. Build `mac-tests`, then run `ctest --preset mac -L viewport` from the repository root. `ctest --preset mac -N -L viewport` lists its tests.
 
 These checks cover manual and sensor orientation, orientation handoff at sleep and close, viewport changes, alternate layouts when rotating, full-width panels, safe areas and the Kobo touch-rotation guard.
 

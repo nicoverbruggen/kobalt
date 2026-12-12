@@ -1,4 +1,4 @@
-#include "platforms/pocketbook/qpa/color_refresh.h"
+#include "hosts/pocketbook/qpa/color_refresh.h"
 #include <QColor>
 
 int main()

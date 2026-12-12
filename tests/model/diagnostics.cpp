@@ -1,4 +1,4 @@
-#include "platforms/kobo/common/diagnostics.h"
+#include "hosts/kobo/common/diagnostics.h"
 #include "support/qt_compat.h"
 #include "support/diagnostics.h"
 #include "support/crash_context.h"

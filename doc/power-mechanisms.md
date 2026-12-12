@@ -2,7 +2,7 @@
 
 This document describes what Kobalt does on a Kobo that costs power: its timers, how it learns about changes, and when it turns Wi-Fi on or off. It also describes Nickel's own Wi-Fi rules, because Kobalt's choices depend on them. For a plain-language summary, see the [user guide](guide.md). Update this document in the same change as the code it describes.
 
-Firmware 4.x runs the Qt 5 package (`platforms/kobo/nickel-qt5/`). Firmware 5.x and 6.x run the Qt 6 package (`platforms/kobo/nickel-qt6/`). Shared Kobo code is in `platforms/kobo/common/`. Firmware details that come from a specific version name that version.
+Firmware 4.x runs the Qt 5 package (`src/hosts/kobo/nickel-qt5/`). Firmware 5.x and 6.x run the Qt 6 package (`src/hosts/kobo/nickel-qt6/`). Shared Kobo code is in `src/hosts/kobo/common/`. Firmware details that come from a specific version name that version.
 
 ## Principles
 

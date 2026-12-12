@@ -1,7 +1,7 @@
-#include "platforms/kobo/common/native_lifecycle.h"
-#include "platforms/kobo/common/reader_environment.h"
+#include "hosts/kobo/common/native_lifecycle.h"
+#include "hosts/kobo/common/reader_environment.h"
 #include "support/font_fixtures.h"
-#include "platforms/kobo/common/screensaver_compatibility.h"
+#include "hosts/kobo/common/screensaver_compatibility.h"
 #include "storage/profile_database.h"
 #include "storage/record_writer.h"
 #include <QAbstractEventDispatcher>

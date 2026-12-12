@@ -1,4 +1,4 @@
-#include "platforms/pocketbook/sleep_art.h"
+#include "hosts/pocketbook/sleep_art.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>

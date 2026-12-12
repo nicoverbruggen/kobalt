@@ -1,6 +1,6 @@
 #pragma once
 
-#include "platforms/kobo/common/dictionary_selection.h"
+#include "hosts/kobo/common/dictionary_selection.h"
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>

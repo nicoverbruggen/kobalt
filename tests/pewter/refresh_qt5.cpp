@@ -1,5 +1,5 @@
-#include "platforms/kobo/nickel-qt5/refresh.h"
-#include "platforms/kobo/display/page_animation.h"
+#include "hosts/kobo/nickel-qt5/refresh.h"
+#include "hosts/kobo/display/page_animation.h"
 #include "platform/api/display_refresh.h"
 #include "platform/api/reader_refresh.h"
 #include "support/diagnostics.h"

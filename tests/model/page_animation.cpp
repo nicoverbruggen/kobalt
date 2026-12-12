@@ -1,4 +1,4 @@
-#include "platforms/kobo/display/page_animation.h"
+#include "hosts/kobo/display/page_animation.h"
 #include "check.h"
 #include <QCoreApplication>
 #include <QRegion>

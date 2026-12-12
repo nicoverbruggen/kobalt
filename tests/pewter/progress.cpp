@@ -1,5 +1,5 @@
 #include "nickel.h"
-#include "platforms/kobo/common/native_progress.h"
+#include "hosts/kobo/common/native_progress.h"
 #include "reading/reading_bridge.h"
 #include "storage/record_writer.h"
 #include "support/main_thread.h"

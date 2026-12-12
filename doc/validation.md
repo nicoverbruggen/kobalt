@@ -1,6 +1,6 @@
 # Native validation
 
-Use a prepared native Qt 6.11 or newer Qt 6 SDK. Configure once as described in [Building](building.md). The examples below use Mac; Linux has corresponding `linux` presets. Desktop defaults to sensorless orientation. Enable `KOBALT_DESKTOP_SENSORS` for sensor lock/debounce and borrowed-sensor handoff checks; the default suite retains manual rotation and sensorless lifecycle assertions. Run the commands below from `platforms/desktop/`. They use this checkout's code, assets and incremental cache. No device, firmware, Python or private service is required.
+Use a prepared native Qt 6.11 or newer Qt 6 SDK. Configure once as described in [Building](building.md). The examples below use Mac; Linux has corresponding `linux` presets. Desktop defaults to sensorless orientation. Enable `KOBALT_DESKTOP_SENSORS` for sensor lock/debounce and borrowed-sensor handoff checks; the default suite retains manual rotation and sensorless lifecycle assertions. Run the commands below from the repository root. They use this checkout's code, assets and incremental cache. No device, firmware, Python or private service is required.
 
 This file holds the everyday commands, the guards, the test groups, the book fixtures and the feature coverage with its gaps. The detail for each feature area is in its own file under `doc/validation/`, listed in [Area checks](#area-checks).
 
@@ -15,7 +15,7 @@ This file holds the everyday commands, the guards, the test groups, the book fix
 | Integration checks | `cmake --build --preset mac-tests` | `ctest --preset mac-integration` |
 | Screenshot gallery | `cmake --build --preset mac-screenshots` | `build/screenshots/mac/index.html`, relative to the repository root |
 | Interactive app | `cmake --build --preset mac` | Open `build/desktop-mac/Kobalt.app` manually |
-| All native, Linux and Kobo checks | none | `bash platforms/ci/validate.sh` from the repository root; see [Parallel validation](#parallel-validation) |
+| All native, Linux and Kobo checks | none | `bash tools/ci/validate.sh` from the repository root; see [Parallel validation](#parallel-validation) |
 
 - Use the light lane for routine UI changes.
   - It checks startup, opening and paging, saved reading position, error handling, storage diagnostics and gallery integrity.
@@ -27,7 +27,7 @@ Gallery workers, scene filters and their limits are described in [Screenshots an
 
 ### Mac test coverage
 
-The optional `mac-coverage` preset instruments desktop code and tests with Clang. It uses the normal dependency cache and leaves the external engine build unchanged. From `platforms/desktop/`, select the same [Mac SDK](building.md#mac) as the regular build:
+The optional `mac-coverage` preset instruments desktop code and tests with Clang. It uses the normal dependency cache and leaves the external engine build unchanged. From the repository root, select the same [Mac SDK](building.md#mac) as the regular build:
 
 ```sh
 cmake --preset mac-coverage -DCMAKE_PREFIX_PATH="$HOME/Qt/6.11.3/macos"
@@ -38,7 +38,7 @@ ctest --preset mac-coverage
 Each process writes its own profile under the coverage build directory. Start with an empty `profiles/` directory for a fresh measurement. Merge the profiles and select the executables that exercise the code of interest. For example:
 
 ```sh
-build=../../build/desktop-mac-coverage
+build=build/desktop-mac-coverage
 xcrun llvm-profdata merge -sparse "$build/profiles" -o "$build/all.profdata"
 xcrun llvm-cov report -instr-profile="$build/all.profdata" "$build/kobalt-startup-recovery-tests" -object "$build/kobalt-native-startup-wait-tests"
 ```
@@ -60,7 +60,7 @@ Save the failing test name and the first Kobalt stack frame. Fix the cause and r
 
 #### Mac
 
-Run these commands from `platforms/desktop/`. Select the same Qt SDK as the regular Mac build.
+Run these commands from the repository root. Select the same Qt SDK as the regular Mac build.
 
 ```sh
 cmake --preset mac-sanitize -DCMAKE_PREFIX_PATH="$HOME/Qt/6.11.3/macos"
@@ -68,14 +68,14 @@ cmake --build --preset mac-sanitize
 ctest --preset mac-sanitize
 ```
 
-For an individual reader UI or lifecycle case, use `UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ctest --test-dir ../../build/desktop-mac-sanitize -R '<test name>' --output-on-failure`.
+For an individual reader UI or lifecycle case, use `UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ctest --test-dir build/desktop-mac-sanitize -R '<test name>' --output-on-failure`.
 
 Apple Clang's AddressSanitizer on this Mac does not include LeakSanitizer. To inspect the opening test separately, build `kobalt-reader-ui-tests` in the regular Mac Debug build and run it under the macOS leak checker:
 
 ```sh
 QT_QPA_PLATFORM=minimal:enable_fonts:freetype QT_STYLE_OVERRIDE=Fusion \
-  TMPDIR="$PWD/../../build/desktop-mac/test-tmp" \
-  leaks --atExit -- ../../build/desktop-mac/kobalt-reader-ui-tests openingLogoSplash
+  TMPDIR="$PWD/build/desktop-mac/test-tmp" \
+  leaks --atExit -- build/desktop-mac/kobalt-reader-ui-tests openingLogoSplash
 ```
 
 Read the test result and the leak summary. Zero reported leaks describes that process at exit. The tool can report limits on the memory it could inspect.
@@ -85,7 +85,7 @@ Read the test result and the leak summary. Zero reported leaks describes that pr
 Run from the repository root to use the pinned kobuild Linux image:
 
 ```sh
-KOBALT_NATIVE_SANITIZE=1 bash platforms/ci/native-tests.sh
+KOBALT_NATIVE_SANITIZE=1 bash tools/ci/native-tests.sh
 ```
 
 - The Linux preset also enables LeakSanitizer. GCC uses `-O1` in the sanitizer Debug build to inline small helpers during rendering. Debug symbols, assertions and stack-use-after-return checks stay enabled.
@@ -127,7 +127,7 @@ Verify touch, panel refresh, sleep and wake, and return to the stock interface o
 
 ## Parallel validation
 
-`bash platforms/ci/validate.sh` runs the functional checks in lanes: `mac` records the native suite (on a Mac only), `linux` runs the native suite in the pinned Linux image (`platforms/ci/native-tests.sh`), and `kobo` runs the Kobo SDK checks for Qt 5 and Qt 6. Name lanes to run only those, for example `bash platforms/ci/validate.sh linux kobo`. Each lane writes its log to `build/validate/<lane>.log`, and the run fails when a lane fails.
+`bash tools/ci/validate.sh` runs the functional checks in lanes: `mac` records the native suite (on a Mac only), `linux` runs the native suite in the pinned Linux image (`tools/ci/native-tests.sh`), and `kobo` runs the Kobo SDK checks for Qt 5 and Qt 6. Name lanes to run only those, for example `bash tools/ci/validate.sh linux kobo`. Each lane writes its log to `build/validate/<lane>.log`, and the run fails when a lane fails.
 
 - With 10 or more cores, the lanes run at the same time. Each container lane gets about a quarter of the cores, at least two and no more than the container engine has. The `kobo` lane passes its share as `JOBS` and `KOBALT_DOCKER_CPUS`. The `linux` lane passes it as `JOBS` only, which limits its compile and test jobs but not its container. The `mac` lane keeps the settings of its presets.
 - With fewer cores, the lanes run one after another with their usual settings.
@@ -139,7 +139,7 @@ Verify touch, panel refresh, sleep and wake, and return to the stock interface o
 
 ## Area checks
 
-Each test has one area label in addition to its group and lane labels. An area run is the short loop while you work on one feature. Build `mac-tests`, then run `ctest --preset mac -L <area>` from `platforms/desktop/`. `ctest --preset mac -N -L <area>` lists the tests of the area. `-L` takes a regular expression. No area label contains another label, so the plain name selects only its area.
+Each test has one area label in addition to its group and lane labels. An area run is the short loop while you work on one feature. Build `mac-tests`, then run `ctest --preset mac -L <area>` from the repository root. `ctest --preset mac -N -L <area>` lists the tests of the area. `-L` takes a regular expression. No area label contains another label, so the plain name selects only its area.
 
 | Area | Label | Covers |
 | --- | --- | --- |
@@ -170,7 +170,7 @@ Each test has one area label in addition to its group and lane labels. An area r
 `build` is a group label and also the area label for the build tooling checks. [Building](building.md) describes them.
 
 - Register and document a new test.
-  - Configuration fails when a test has no area. `kobalt_test_areas` in `platforms/desktop/CMakeLists.txt` maps test names to areas; the first matching pattern gives the area.
+  - Configuration fails when a test has no area. `kobalt_test_areas` in `tests/areas.cmake` maps test names to areas; the first matching pattern gives the area.
   - Add a new test to that list.
   - Put a one-line comment above its test function, or above `main` for a whole-executable test, that says what it checks.
   - The area file keeps an area summary and the facts that the test code does not show: limits and gaps, environment variables and capture switches, diagnostics, firmware notes and rationale. Do not list each assertion there.
@@ -282,18 +282,19 @@ After building `kobalt-desktop-tests`, run `ctest --test-dir build/desktop-mac -
 
 ## Source checks
 
-`platforms/checks/source-checks.cmake` searches the sources for patterns that caused regressions before. Each check compares its matches with an allowlist in `platforms/checks/`. A new match fails, and so does an allowlist entry that no longer matches, so the lists only change on purpose. A change to an allowlist is a decision for the user.
+`tools/checks/source-checks.cmake` searches the sources for patterns that caused regressions before. Checks with exceptions compare their matches with an allowlist in `tools/checks/`. A new match fails, and so does an allowlist entry that no longer matches, so the lists only change on purpose. A change to an allowlist is a decision for the user.
 
 | Check | Allowlist | What fails |
 | --- | --- | --- |
 | Storage writes in interface code | `storage-io.allow` | `writeJson`, `QSaveFile`, `QSettings`, `QSql*`, `storage::checkpointProfile`, Qt file copy, rename or removal, recursive directory removal, `std::ofstream`, or a file opened for writing with Qt or a literal `fopen` mode in `src/app/` or `src/ui/`, outside a listed function |
-| Blocking reasons | `blocking-reasons.allow` | An `AllowBlocking` scope in `src/` or `platforms/` with a reason that is not listed. Name a new reason in [Main-thread guard](#main-thread-guard) as well. |
+| Blocking reasons | `blocking-reasons.allow` | An `AllowBlocking` scope in `src/`, `platforms/` or `tools/` with a reason that is not listed. Name a new reason in [Main-thread guard](#main-thread-guard) as well. |
 | Forwarded blocking reasons | `blocking-forwarders.allow` | An `AllowBlocking` scope that takes its reason from a caller, outside a listed function |
-| Reader names | `reader-properties.allow` | A `"reader_*"` string in `src/`, `platforms/` or `tests/` that is not listed with its meaning. Most are Qt properties, and a misspelled property reads as empty. |
+| Reader names | `reader-properties.allow` | A `"reader_*"` string in `src/`, `platforms/`, `tools/` or `tests/` that is not listed with its meaning. Most are Qt properties, and a misspelled property reads as empty. |
 | Short timers | `short-timers.allow` | A literal timer from 1 to 99 ms in `src/app/` or `src/ui/`, outside a listed function. 0 ms is allowed. |
+| Publication dependencies | None | A direct include of an engine header from `src/publication/`. |
 | Reading headers below `reading/` | `reading-leaf.allow` | An include of a `reading/` header that is not listed, in `src/engine/`, `src/storage/`, `src/render/`, `src/platform/`, `src/ui/`, `src/publication/` or `src/support/`. These folders sit below `reading/`. List only headers with plain types that need nothing else from `reading/`. |
 
-Run `cmake -P platforms/checks/source-checks.cmake` from the repository root, or `ctest --preset mac -R build.sourceChecks`, which also checks that planted matches and stale entries fail. The checks read source text. They do not follow calls through other functions, so a write that a helper hides is a matter for the [main-thread guard](#main-thread-guard).
+Run `cmake -P tools/checks/source-checks.cmake` from the repository root, or `ctest --preset mac -R build.sourceChecks`, which also checks that planted matches and stale entries fail. The checks read source text. They do not follow calls through other functions, so a write that a helper hides is a matter for the [main-thread guard](#main-thread-guard).
 
 ## Page-turn diagnostics
 
@@ -312,7 +313,7 @@ Each test name starts with its group, for example `session.reader-session`. The 
 | `resource` | The image policy and the local resource server |
 | `desktop` | Real-widget checks in the desktop app |
 | `lifecycle` | The reader lifecycle executable: previews, sleep and wake, orientation handoff, closing, USB and required saves |
-| `ui` | Shared input and paint checks on the production canvas |
+| `ui` | Shared input and paint checks on the production canvas, grouped by feature in [tests/integration/reader_ui](../tests/integration/reader_ui/) |
 | `component` | Production controls, sheets and license paging |
 | `platform` | Portable platform adapters: orientation, font sources, Nickel helpers, native progress, sync network, shutdown and USB |
 | `corpus` | The multilingual literary corpus |
@@ -321,7 +322,8 @@ The lane labels select a run size. `fast` and `integration` are disjoint, and `c
 
 - Model checks use synthetic inputs and have no timed network-stall tests. They run in `fast`. `model.annotation-database` makes hundreds of synced profile writes, so it has the 120-second limit of the integration lane. Resource checks use local controlled servers, with no external service, and do not exercise firmware image plugins.
 - The portable checks link the core objects through one archive. Desktop UI objects stay separate, so UI edits do not relink them. Component checks link the existing UI objects and use Fusion, like the app.
-- CTest sets `QT_QPA_PLATFORM=minimal:enable_fonts:freetype`, `QT_STYLE_OVERRIDE=Fusion` and a private `TMPDIR` for every test. The test executables do not choose the platform themselves, so a test binary started outside CTest opens visible windows. To run one directly, for example under a debugger, set the same environment. No test probes device hardware.
+- Declare reader UI cases and their data slots in `reader_ui.h`. Define them together in the matching feature file. Register the case name in the desktop CMake test list so CTest runs it in isolation. Use `kobalt-reader-ui-tests -functions` to list the cases.
+- CTest sets `QT_QPA_PLATFORM=minimal:enable_fonts:freetype`, `QT_STYLE_OVERRIDE=Fusion` and a private `TMPDIR` for every test. The reader UI executable selects the minimal platform itself. Other executables can open visible windows outside CTest. Set the same environment when running a test directly, for example under a debugger. No test probes device hardware.
 - Test geometry documents share the window's font inputs, because CREngine uses one font manager per process. Their creation, queries and destruction run on the reader's engine worker, so they never touch CREngine's process-wide state at the same time as the reader.
 - Page-tap helpers keep the original pixel center and choose exposed paper when a panel covers it.
 - Lifecycle checks use controlled host services for battery, rotation, progress and presentation callbacks. The public position codec runs natively. The lifecycle executable is built by `mac-tests`, not `mac-fast-tests`. Every case has a 120-second process guard and its own profile.

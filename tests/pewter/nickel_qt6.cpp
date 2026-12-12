@@ -1,5 +1,5 @@
 // The fake Nickel functions of firmware 5 and 6, for the Qt6 adapter in
-// platforms/kobo/nickel-qt6/. See nickel.h.
+// src/hosts/kobo/nickel-qt6/. See nickel.h.
 #include "nickel.h"
 #include <QMetaType>
 

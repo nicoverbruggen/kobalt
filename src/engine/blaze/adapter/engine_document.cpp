@@ -9,6 +9,7 @@
 #include <QDir>
 #include "engine/engine_worker.h"
 #include "reader_source.h"
+#include "publication/font_limits.h"
 #include "publication/image_policy.h"
 #include "publication/resource_cache.h"
 #include "reader_render_callback.h"

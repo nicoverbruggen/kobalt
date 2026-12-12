@@ -1,0 +1,383 @@
+#include "reader_ui.h"
+#include "app/reader/views/opening.h"
+#include "support/strings.h"
+#include "tests/support/host_presentation.h"
+#include "tests/support/paint_regions.h"
+#include "ui/dialogs/modals.h"
+#include "ui/style/metrics.h"
+#include "ui/style/private_text.h"
+#include <QLabel>
+#include <QLocale>
+#include <QProgressBar>
+#include <QTest>
+
+using namespace kobalt;
+using test::PaintRegions;
+
+void ReaderUiTests::openingProgressPaintsAfterTheEventLoop()
+{
+    QWidget owner;
+    owner.resize(600, 800);
+    auto opening = createEmbeddedOpening(&owner, test::makeHostPresentation);
+    opening->window()->setGeometry(owner.rect());
+    owner.show();
+    opening->window()->show();
+    QCoreApplication::processEvents();
+    auto *bar = opening->window()->findChild<QProgressBar *>("openingProgress");
+    QVERIFY(bar);
+    QVERIFY(bar->isVisible());
+    PaintRegions paints;
+    bar->installEventFilter(&paints);
+    opening->setProgress(20);
+    opening->setProgress(40);
+    QCOMPARE(bar->value(), 40);
+    QCOMPARE(paints.count, 0);
+    QCoreApplication::processEvents();
+    QCOMPARE(paints.count, 1);
+    paints.count = 0;
+    opening->setProgress(40);
+    QCoreApplication::processEvents();
+    QCOMPARE(paints.count, 0);
+    opening->setProgress(60);
+    opening->setProgress(100);
+    opening->window()->hide();
+    QCoreApplication::processEvents();
+    QCOMPARE(paints.count, 0);
+}
+
+// An opening step paints at once, without an event-loop pass, so the full
+// bar is on screen before showing the reader keeps the main thread busy.
+void ReaderUiTests::openingProgressStepsPaintAtOnce()
+{
+    QWidget owner;
+    owner.resize(600, 800);
+    auto opening = createEmbeddedOpening(&owner, test::makeHostPresentation);
+    opening->window()->setGeometry(owner.rect());
+    owner.show();
+    opening->window()->show();
+    QCoreApplication::processEvents();
+    auto *bar = opening->window()->findChild<QProgressBar *>("openingProgress");
+    QVERIFY(bar);
+    PaintRegions paints;
+    bar->installEventFilter(&paints);
+    opening->showProgress(33);
+    QCOMPARE(bar->value(), 33);
+    QCOMPARE(paints.count, 1);
+    // The step does not paint again later: each paint is an e-ink refresh.
+    QCoreApplication::processEvents();
+    QCOMPARE(paints.count, 1);
+    opening->showProgress(33);
+    QCOMPARE(paints.count, 1);
+    opening->showProgress(100);
+    QCOMPARE(bar->value(), 100);
+    QCOMPARE(paints.count, 2);
+    QCoreApplication::processEvents();
+    QCOMPARE(paints.count, 2);
+
+    QWidget hiddenOwner;
+    hiddenOwner.resize(600, 800);
+    auto hidden = createEmbeddedOpening(&hiddenOwner, test::makeHostPresentation);
+    auto *hiddenBar = hidden->window()->findChild<QProgressBar *>("openingProgress");
+    QVERIFY(hiddenBar);
+    PaintRegions hiddenPaints;
+    hiddenBar->installEventFilter(&hiddenPaints);
+    hidden->showProgress(67);
+    QCOMPARE(hiddenBar->value(), 67);
+    QCOMPARE(hiddenPaints.count, 0);
+}
+
+// The logo and every thumbnail share the same progress and status anchors.
+void ReaderUiTests::openingLogoLayout()
+{
+    for (const QSize screen : { QSize(1072, 1448), QSize(1448, 1072), QSize(600, 800) }) {
+        QWidget owner;
+        owner.resize(screen);
+        auto opening = createEmbeddedOpening(&owner, test::makeHostPresentation);
+        auto *view = opening->window();
+        view->setGeometry(owner.rect());
+        owner.show();
+        view->show();
+        QVERIFY(view->findChild<QLabel *>("openingBrand")->isVisible());
+        {
+            namespace opening = ui::metrics::opening;
+            const qreal scale = qMin(screen.width() / opening::referenceWidth,
+                                     screen.height() / opening::referenceHeight);
+            auto *brand = view->findChild<QLabel *>("openingBrand");
+            auto *hint = view->findChild<QLabel *>("openingHint");
+            const qreal logoTop =
+                    brand->y() - (opening::brand.top() - opening::icon.top()) * scale;
+            const QFontMetricsF metrics(hint->font());
+            const qreal baseline = hint->geometry().center().y() + 0.5
+                    + (metrics.ascent() - metrics.descent()) / 2;
+            QVERIFY2(qAbs((logoTop + baseline) / 2 - screen.height() / 2.0) <= 1.5,
+                     qPrintable(QString("Logo group %1..%2 on %3")
+                                        .arg(logoTop)
+                                        .arg(baseline)
+                                        .arg(screen.height())));
+        }
+        auto *bar = view->findChild<QProgressBar *>("openingProgress");
+        QVERIFY(bar && bar->isVisible());
+        const auto track = bar->geometry();
+        opening->showProgress(45);
+        opening->setReopening();
+        QCoreApplication::processEvents();
+        QCOMPARE(bar->geometry(), track);
+        QCOMPARE(bar->value(), 45);
+        auto *hint = view->findChild<QLabel *>("openingHint");
+        for (const QSize size : { QSize(240, 360), QSize(240, 100), QSize(90, 360) }) {
+            auto illustrated = createEmbeddedOpening(&owner, test::makeHostPresentation);
+            auto *dialog = illustrated->window();
+            dialog->setGeometry(owner.rect());
+            QImage thumbnail(size, QImage::Format_RGB32);
+            thumbnail.fill(Qt::red);
+            illustrated->setCover(thumbnail);
+            dialog->show();
+            auto *progress = dialog->findChild<QProgressBar *>("openingProgress");
+            auto *status = dialog->findChild<QLabel *>("openingHint");
+            QVERIFY(dialog->findChild<QLabel *>("openingBrand")->isHidden());
+            QCOMPARE(progress->geometry(), track);
+            QCOMPARE(status->geometry(), hint->geometry());
+            const auto pixels = dialog->grab().toImage();
+            namespace layout = ui::metrics::opening;
+            const auto factor = qMin(screen.width() / layout::referenceWidth,
+                                     screen.height() / layout::referenceHeight);
+            const auto y = screen.height() / 2.0
+                    + (layout::cover.center().y() - layout::referenceHeight / 2) * factor;
+            QCOMPARE(pixels.pixelColor(pixels.width() / 2,
+                                       qRound(y * pixels.devicePixelRatio())),
+                     QColor(Qt::red));
+            illustrated->showFallback(OpeningFallback::Protected, {});
+            QCOMPARE(progress->geometry(), track);
+            QCOMPARE(status->geometry(), hint->geometry());
+            QVERIFY(dialog->findChild<QLabel *>("openingBrand")->isHidden());
+        }
+    }
+}
+
+void ReaderUiTests::openingHandoffLayout_data()
+{
+    QTest::addColumn<bool>("dark");
+    QTest::addColumn<bool>("protectedBook");
+    for (bool dark : { false, true })
+        for (bool protectedBook : { false, true })
+            QTest::newRow(qPrintable(QString("%1-%2")
+                                             .arg(dark ? "dark" : "light")
+                                             .arg(protectedBook ? "protected" : "remembered")))
+                    << dark << protectedBook;
+}
+
+// Native handoff keeps the logo, completed bar and status anchors in both themes.
+void ReaderUiTests::openingHandoffLayout()
+{
+    QFETCH(bool, dark);
+    QFETCH(bool, protectedBook);
+    for (const auto screen : { QSize(1072, 1448), QSize(1448, 1072), QSize(720, 1600),
+                               QSize(1480, 720), QSize(320, 480) }) {
+        QWidget owner;
+        auto opening =
+                createOpening(&owner, { { "dark_mode", dark } }, test::makeHostPresentation);
+        auto *view = opening->window();
+        view->resize(screen);
+        opening->setProgress(45);
+        view->show();
+        QCoreApplication::processEvents();
+        auto *bar = view->findChild<QProgressBar *>("openingProgress");
+        auto *label = view->findChild<QLabel *>("openingLabel");
+        auto *hint = view->findChild<QLabel *>("openingHint");
+        auto *redirect = view->findChild<QWidget *>("openingRedirect");
+        QVERIFY(redirect && !redirect->isVisible());
+        const auto barRect = bar->geometry(), hintRect = hint->geometry();
+        const int labelCenter = label->geometry().center().y();
+        // Deliver deferred show and resize work before measuring the handoff.
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateLater);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
+        QCoreApplication::processEvents();
+        const auto brand = protectedBook ? QString() : QStringLiteral("Tolino");
+        opening->showFallback(protectedBook ? OpeningFallback::Protected
+                                            : OpeningFallback::Remembered,
+                              brand);
+        QCoreApplication::processEvents();
+        QCOMPARE(bar->geometry(), barRect);
+        QCOMPARE(hint->geometry(), hintRect);
+        QCOMPARE(label->geometry().center().y(), labelCenter);
+        QVERIFY(bar->isVisible() && hint->isVisible() && redirect->isVisible());
+        QCOMPARE(bar->value(), 100);
+        opening->setProgress(80);
+        QCOMPARE(bar->value(), 100);
+        QCOMPARE(label->text(),
+                 protectedBook ? strings::get("opening.native")
+                               : strings::get("opening.native_brand").arg("Tolino"));
+        QCOMPARE(hint->text(),
+                 QLocale().toUpper(
+                         protectedBook
+                                 ? strings::get("opening.protected")
+                                 : strings::get("opening.remembered_brand").arg("Tolino")));
+        QVERIFY(ui::interfaceTextWidth(hint->text(), hint->font()) <= hint->width());
+        QVERIFY(view->rect().contains(label->geometry()));
+        QVERIFY(view->rect().contains(redirect->geometry()));
+        QVERIFY(redirect->geometry().right() < label->geometry().left());
+        QVERIFY(label->geometry().bottom() < bar->geometry().top());
+        const auto row = redirect->geometry().united(label->geometry());
+        QVERIFY(qAbs(row.center().x() - view->rect().center().x()) <= 1);
+        QVERIFY(view->findChild<QLabel *>("openingBrand")->isVisible());
+        opening->showFallback(OpeningFallback::Failure, brand);
+        QVERIFY(!redirect->isVisible() && !bar->isVisible() && !hint->isVisible());
+        auto *failure =
+                dynamic_cast<ui::ChoiceModal *>(view->findChild<QWidget *>("openingFailure"));
+        QVERIFY(failure && failure->isVisible());
+        QCOMPARE(failure->descriptionLabel()->text(),
+                 protectedBook ? strings::get("opening.failed_detail")
+                               : strings::get("opening.failed_detail_brand").arg("Tolino"));
+    }
+}
+
+void ReaderUiTests::openingMessages_data()
+{
+    QTest::addColumn<bool>("reopening");
+    QTest::newRow("preparing") << false;
+    QTest::newRow("reopening") << true;
+}
+
+// Both opening paths reserve a visible status line and keep it fixed after the delay.
+void ReaderUiTests::openingMessages()
+{
+    QFETCH(bool, reopening);
+    QWidget owner;
+    owner.resize(600, 800);
+    auto opening = createEmbeddedOpening(&owner, test::makeHostPresentation);
+    auto *view = opening->window();
+    view->setGeometry(owner.rect());
+    owner.show();
+    view->show();
+    auto *hint = view->findChild<QLabel *>("openingHint");
+    QCoreApplication::processEvents();
+    auto *bar = view->findChild<QProgressBar *>("openingProgress");
+    const auto track = bar->geometry();
+    QVERIFY(hint->isVisible());
+    QCOMPARE(hint->text(), QLocale().toUpper(strings::get("opening.preparing")));
+    if (reopening) {
+        opening->setReopening();
+        QCOMPARE(hint->text(), QLocale().toUpper(strings::get("opening.reopening")));
+    }
+    const auto bounds = hint->geometry();
+    QTRY_COMPARE_WITH_TIMEOUT(
+            hint->text(), QLocale().toUpper(strings::get("opening.may_take_a_while")), 5000);
+    QCOMPARE(hint->geometry(), bounds);
+    QCOMPARE(bar->geometry(), track);
+    opening->setReopening();
+    QCOMPARE(hint->text(), QLocale().toUpper(strings::get("opening.may_take_a_while")));
+}
+
+void ReaderUiTests::openingCoverFirstFrame()
+{
+    QWidget owner;
+    auto opening = createOpeningSurface(&owner, false, test::makeHostPresentation);
+    auto *view = opening->window();
+    view->resize(1072, 1448);
+    QImage thumbnail(355, 503, QImage::Format_RGB32);
+    thumbnail.fill(Qt::red);
+    opening->setCover(thumbnail);
+    opening->prepareControls({});
+    int frames = 0;
+    opening->afterFirstPaint([&] {
+        ++frames;
+        const auto first = view->grab().toImage();
+        QCOMPARE(first.pixelColor(first.width() / 2, first.height() / 2), QColor(Qt::red));
+        QVERIFY(view->findChild<QLabel *>("openingBrand")->isHidden());
+        QVERIFY(view->findChild<QLabel *>("openingLabel")->isVisible());
+        QVERIFY(view->findChild<QLabel *>("openingHint")->isVisible());
+        auto *bar = view->findChild<QProgressBar *>("openingProgress");
+        QVERIFY(bar && bar->isVisible());
+        QCOMPARE(bar->value(), 0);
+    });
+    view->show();
+    QTRY_COMPARE(frames, 1);
+}
+
+void ReaderUiTests::openingLogoSplash()
+{
+    for (bool dark : { false, true }) {
+        for (const QSize size : { QSize(1072, 1448), QSize(1448, 1072) }) {
+            QWidget owner;
+            auto opening = createOpeningSurface(&owner, dark, test::makeHostPresentation);
+            auto *view = opening->window();
+            view->resize(size);
+            QVERIFY(view->findChildren<QLabel *>().isEmpty());
+            QVERIFY(view->findChildren<QProgressBar *>().isEmpty());
+            bool first = false, controls = false;
+            opening->afterFirstPaint([&] {
+                first = true;
+                const auto pixels = view->grab().toImage();
+                const auto background = dark ? qRgb(0, 0, 0) : qRgb(255, 255, 255);
+                QRect ink;
+                for (int y = 0; y < pixels.height(); ++y)
+                    for (int x = 0; x < pixels.width(); ++x)
+                        if (pixels.pixel(x, y) != background)
+                            ink = ink.united(QRect(x, y, 1, 1));
+                QVERIFY(!ink.isEmpty());
+                QVERIFY(qAbs(ink.center().x() - pixels.rect().center().x()) <= 1);
+                QVERIFY(qAbs(ink.center().y() - pixels.rect().center().y()) <= 1);
+                QVERIFY(ink.width() < size.width() / 2);
+                QVERIFY(ink.height() < size.height() / 2);
+                // The wordmark extends beyond the narrower six-bar symbol.
+                QVERIFY(ink.width() > 80 * qMin(size.width() / 402.0, size.height() / 543.0));
+                QVERIFY(view->findChildren<QProgressBar *>().isEmpty());
+                opening->prepareControls({ { "dark_mode", dark } });
+                opening->afterFirstPaint([&] { controls = true; });
+            });
+            view->show();
+            QTRY_VERIFY(first);
+            QTRY_VERIFY(controls);
+            auto *bar = view->findChild<QProgressBar *>("openingProgress");
+            QVERIFY(bar && bar->isVisible());
+            opening->setProgress(20);
+            QCOMPARE(bar->value(), 20);
+        }
+    }
+    QWidget owner;
+    auto splash = createOpeningSurface(&owner, false, test::makeHostPresentation);
+    bool prepared = false;
+    splash->afterFirstPaint([&] { prepared = true; });
+    splash->window()->show();
+    splash->window()->reject();
+    QCoreApplication::processEvents();
+    QVERIFY(!prepared);
+
+    // A prepared book keeps the logo: progress and status calls
+    // before the controls exist change nothing, and a fallback still
+    // gets its controls.
+    auto logoOnly = createOpeningSurface(&owner, false, test::makeHostPresentation);
+    logoOnly->window()->show();
+    logoOnly->setProgress(60);
+    logoOnly->setReopening();
+    QVERIFY(!logoOnly->window()->findChild<QProgressBar *>("openingProgress"));
+    logoOnly->showFallback(OpeningFallback::Protected);
+    QVERIFY(logoOnly->window()->findChild<QProgressBar *>("openingProgress"));
+}
+
+void ReaderUiTests::openingFirstPaintCallback()
+{
+    QWidget owner;
+    owner.resize(600, 800);
+    auto opening = createEmbeddedOpening(&owner, test::makeHostPresentation);
+    opening->window()->setGeometry(owner.rect());
+    int calls = 0;
+    opening->afterFirstPaint([&] { ++calls; });
+    QCoreApplication::processEvents();
+    QCOMPARE(calls, 0);
+    owner.show();
+    opening->window()->show();
+    QTRY_COMPARE(calls, 1);
+    opening->window()->update();
+    QCoreApplication::processEvents();
+    QCOMPARE(calls, 1);
+
+    QWidget otherOwner;
+    otherOwner.resize(600, 800);
+    auto discarded = createEmbeddedOpening(&otherOwner, test::makeHostPresentation);
+    discarded->afterFirstPaint([&] { ++calls; });
+    discarded.reset();
+    otherOwner.show();
+    QCoreApplication::processEvents();
+    QCOMPARE(calls, 1);
+}

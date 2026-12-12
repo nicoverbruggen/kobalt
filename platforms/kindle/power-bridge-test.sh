@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 [[ $(uname -s) == Linux && $# == 1 ]] || { echo 'Run this check in the Linux verification container with an ignored scratch root.' >&2; exit 2; }
-source_dir=$(cd "$(dirname "$0")" && pwd)
+source_dir=$(cd "$(dirname "$0")/../../src/hosts/kindle" && pwd)
 mkdir -p "$1"
 scratch=$(mktemp -d "$1/power-bridge.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT

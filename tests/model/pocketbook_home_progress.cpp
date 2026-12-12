@@ -1,4 +1,4 @@
-#include "platforms/pocketbook/home_progress.h"
+#include "hosts/pocketbook/home_progress.h"
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QSqlDatabase>

@@ -1,4 +1,4 @@
-#include "platforms/kobo/common/native_font_scale.h"
+#include "hosts/kobo/common/native_font_scale.h"
 #include "check.h"
 #include "ui/style/look.h"
 #include <QApplication>

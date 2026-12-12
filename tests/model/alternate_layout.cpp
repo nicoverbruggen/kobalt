@@ -75,7 +75,7 @@ void compareWithReflow(const kobalt::test::BookFiles &files, const QJsonObject &
 }
 
 // Opt-in engine micro-measurement, with loading, pagination and paint separated.
-// End-to-end performance scenarios remain in platforms/eval/scenarios.json.
+// End-to-end performance scenarios remain in tools/eval/scenarios.json.
 void measureLayouts(EngineDocument &model, double loadMs)
 {
     require(model.go(model.pages() / 2), "Cannot position timing book");

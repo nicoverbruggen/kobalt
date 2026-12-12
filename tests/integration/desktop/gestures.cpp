@@ -1,0 +1,498 @@
+#include "suite.h"
+
+#include "fixture.h"
+
+using namespace desktop_tests;
+
+// Checks that a Settings choice pop-up closes on a backdrop tap and stays open on a tap on its title or padding.
+void DesktopTests::settingsChoicePopupDismissal()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    for (const auto *row :
+         { "settingsScreenRefresh", "settingsPageTurnRefreshStrength", "settingsChapterGroups" }) {
+        const auto popup = QByteArray(row) + "Popup", title = QByteArray(row) + "Title";
+        const bool strength = qstrcmp(row, "settingsPageTurnRefreshStrength") == 0;
+        const char *tab = strength                           ? "settingsSystem"
+                : qstrcmp(row, "settingsChapterGroups") == 0 ? "settingsControls"
+                                                             : "settingsDisplay";
+        QVERIFY(fixture.press(tab));
+        if (strength)
+            QVERIFY(revealNitpick(fixture, row));
+        else
+            QTRY_VERIFY(fixture.reveal(fixture.widget(row)));
+        QVERIFY(fixture.press(row));
+        QTRY_VERIFY(fixture.visible(popup.constData()));
+        auto *overlay = static_cast<ui::ModalOverlay *>(fixture.widget(popup.constData()));
+        auto *card = overlay->card();
+        auto *titleLabel = fixture.widget(title.constData());
+        QVERIFY(titleLabel);
+        QVERIFY(fixture.press(title.constData()));
+        QVERIFY(fixture.visible(popup.constData()));
+        // Tap inside the heading padding so the preview's scaling cannot round outside the card.
+        const QPoint padding(card->rect().center().x(), titleLabel->mapTo(card, QPoint()).y() / 2);
+        QVERIFY(fixture.click(card, padding));
+        QCoreApplication::processEvents();
+        QVERIFY(fixture.visible(popup.constData()));
+        const QPoint backdrop(card->x() / 2, card->y() / 2);
+        QVERIFY(!card->geometry().contains(backdrop));
+        QVERIFY(fixture.click(overlay, backdrop));
+        QTRY_VERIFY(!fixture.widget(popup.constData()));
+        // The row still opens the pop-up after a dismissal.
+        QVERIFY(fixture.press(row));
+        QTRY_VERIFY(fixture.visible(popup.constData()));
+        QVERIFY(fixture.click(static_cast<ui::ModalOverlay *>(fixture.widget(popup.constData())),
+                              backdrop));
+        QTRY_VERIFY(!fixture.widget(popup.constData()));
+        if (strength)
+            QVERIFY(fixture.press("settingsBack"));
+    }
+}
+
+// Checks horizontal swipe reversal, mode changes and restart without changing tap or button direction.
+void DesktopTests::pageSwipes_data()
+{
+    QTest::addColumn<bool>("dark");
+    QTest::addColumn<bool>("rtl");
+    QTest::addColumn<bool>("landscape");
+    QTest::addColumn<bool>("reversed");
+    for (bool dark : { false, true })
+        for (bool rtl : { false, true })
+            for (bool landscape : { false, true })
+                for (bool reversed : { false, true })
+                    QTest::newRow(qPrintable(
+                            QString("%1-%2-%3-%4").arg(dark).arg(rtl).arg(landscape).arg(reversed)))
+                            << dark << rtl << landscape << reversed;
+}
+
+void DesktopTests::pageSwipes()
+{
+    QFETCH(bool, dark);
+    QFETCH(bool, rtl);
+    QFETCH(bool, landscape);
+    QFETCH(bool, reversed);
+    Fixture fixture(dark);
+    QVERIFY(fixture.prepared);
+    selectPreview(fixture, landscape ? 4 : 1);
+    auto preferences = storage::readJson(fixture.paths.preferences());
+    preferences["reverse_page_swipes"] = reversed;
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+    auto files = test::engineBook(false, 3, 60);
+    if (rtl)
+        files["OEBPS/book.opf"].replace("page-progression-direction=\"ltr\"",
+                                        "page-progression-direction=\"rtl\"");
+    QVERIFY(writeBook(fixture.directory.path(), "swipes.epub", files));
+    const auto path = fixture.directory.filePath("swipes.epub");
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(path);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(fixture.state().value("page_progression_rtl").toBool(), rtl);
+    // Logical hardware turns keep their direction, independently of swipes.
+    QVERIFY(fixture.turnPage(1));
+    QVERIFY(fixture.turnPage(1));
+    if (fixture.visible("readingMenuControlsTop"))
+        QVERIFY(fixture.press("readingPage"));
+    auto *page = fixture.widget("readingPage");
+    const auto swipe = [&](bool left, int expected) {
+        const int before = fixture.state().value("page").toInt();
+        const auto center = page->rect().center();
+        const QPoint travel(page->width() / 5, 0);
+        test::skipPageTurnWindow();
+        QVERIFY(fixture.drag(page, center + (left ? travel : -travel),
+                             center + (left ? -travel : travel)));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QTRY_COMPARE(fixture.state().value("page").toInt(), before + expected);
+    };
+    swipe(true, rtl != reversed ? -1 : 1);
+    swipe(false, rtl != reversed ? 1 : -1);
+    // Ordinary tap zones follow the book, regardless of swipe direction.
+    const int beforeTap = fixture.state().value("page").toInt();
+    test::skipPageTurnWindow();
+    QVERIFY(fixture.click(page, QPoint(page->width() * (rtl ? 1 : 5) / 6, page->height() / 2)));
+    QTRY_COMPARE(fixture.state().value("page").toInt(), beforeTap + 1);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    // A vertical reading gesture is not a page turn.
+    const int beforeVertical = fixture.state().value("page").toInt();
+    test::skipPageTurnWindow();
+    QVERIFY(fixture.drag(page, page->rect().center(),
+                         page->rect().center() + QPoint(0, page->height() / 4)));
+    QCOMPARE(fixture.state().value("page").toInt(), beforeVertical);
+    // Change modes without losing the direction, then flip it in the same reader.
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsControls"));
+    QVERIFY(fixture.press("settingsPageNavigation"));
+    QVERIFY(fixture.press("navigation_taps_only"));
+    QTRY_VERIFY(!fixture.widget("settingsPageNavigationPopup"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+    if (fixture.visible("readingMenuControlsTop"))
+        QVERIFY(fixture.press("readingPage"));
+    swipe(true, 0);
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsControls"));
+    QVERIFY(fixture.press("settingsPageNavigation"));
+    QVERIFY(fixture.press("reverseSwipeDirection"));
+    QTRY_VERIFY(fixture.widget("settingsPanel")->isEnabled());
+    QVERIFY(fixture.widget("navigation_taps_only")->property("checked").toBool());
+    QVERIFY(fixture.press("navigation_swipes_only"));
+    QTRY_VERIFY(!fixture.widget("settingsPageNavigationPopup"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+    if (fixture.visible("readingMenuControlsTop"))
+        QVERIFY(fixture.press("readingPage"));
+    swipe(true, rtl != !reversed ? -1 : 1);
+    swipe(false, rtl != !reversed ? 1 : -1);
+    const auto beforeDisabledTap = fixture.state().value("page");
+    test::skipPageTurnWindow();
+    QVERIFY(fixture.click(page, QPoint(page->width() * 5 / 6, page->height() / 2)));
+    QCOMPARE(fixture.state().value("page"), beforeDisabledTap);
+    // Close and reopen through a fresh controller to verify saved settings.
+    fixture.window.close();
+    QTRY_VERIFY(fixture.window.idle());
+    desktop::Window relaunched(fixture.paths, fixture.fontInputs, fixturePlaceholder(), {},
+                               [](ReaderHostServices &services) {
+                                   services.inputMilliseconds = test::inputMilliseconds;
+                               });
+    relaunched.resize(920, 800);
+    relaunched.show();
+    QSignalSpy reopened(&relaunched, &desktop::Window::bookOpened);
+    relaunched.openBook(path);
+    QTRY_COMPARE(reopened.count(), 1);
+    auto *reader = relaunched.readerWindow();
+    QVERIFY(reader);
+    QTRY_VERIFY(!reader->busy());
+    auto *paper = dynamic_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
+    QVERIFY(paper);
+    const int beforeRestartSwipe = reader->inspect().value("page").toInt();
+    test::skipPageTurnWindow();
+    paper->swiped(rtl != !reversed ? -1 : 1);
+    QTRY_COMPARE(reader->inspect().value("page").toInt(), beforeRestartSwipe + 1);
+    QCOMPARE(storage::readJson(fixture.paths.preferences()).value("reverse_page_swipes").toBool(),
+             !reversed);
+    relaunched.close();
+    QTRY_VERIFY(relaunched.idle());
+}
+
+void DesktopTests::menuGesture_data()
+{
+    QTest::addColumn<QString>("choice");
+    QTest::addColumn<QString>("choiceLabel");
+    QTest::addColumn<QString>("hint");
+    QTest::newRow("swipe-up") << QString("swipe_up")
+                              << strings::get("settings.menu_gesture_swipe_up")
+                              << QString("settings.tap_zones_swipe_up_hint");
+    QTest::newRow("swipe-down-from-legacy-off")
+            << QString("swipe_down") << strings::get("settings.menu_gesture_swipe_down")
+            << QString("settings.tap_zones_swipe_down_hint");
+    QTest::newRow("tap-or-swipe") << QString("tap_or_swipe")
+                                  << strings::get("settings.menu_gesture_tap_or_swipe")
+                                  << QString("settings.tap_zones_tap_or_swipe_hint");
+}
+
+// Checks radio choices, preview hints, persistence and competing reader gestures.
+void DesktopTests::menuGesture()
+{
+    QFETCH(QString, choice);
+    QFETCH(QString, choiceLabel);
+    QFETCH(QString, hint);
+    const bool upward = choice == "swipe_up";
+    const bool combined = choice == "tap_or_swipe";
+    const auto choiceRow = ("menuGesture_" + choice).toLatin1();
+    auto light = std::make_shared<GestureLightState>();
+    Fixture fixture(false, false, false, true, false, false, [light](ReaderHostServices &services) {
+        services.lightAvailable = [] { return true; };
+        services.light = [light](QWidget *) { return std::make_unique<GestureLight>(light); };
+    });
+    QVERIFY(fixture.prepared);
+    selectPreview(fixture, 1);
+    if (choice == "swipe_down") {
+        auto preferences = storage::readJson(fixture.paths.preferences());
+        preferences["swipe_up_for_menu"] = false;
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+    }
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    const auto center = page->rect().center();
+    const int fromY = page->height() * 3 / 4;
+    const int toY = page->height() / 8;
+    const QPoint from(center.x(), fromY), to(center.x(), toY);
+    const auto menuVisible = [&] { return fixture.visible("readingMenuControlsTop"); };
+    QVERIFY(fixture.drag(page, from, to));
+    QVERIFY(!menuVisible());
+    QVERIFY(fixture.drag(page, to, from));
+    QVERIFY(!menuVisible());
+    QVERIFY(fixture.click(page, center));
+    QTRY_VERIFY(menuVisible());
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsSystem"));
+    auto *nitpicks = fixture.widget("settingsNitpicks");
+    QVERIFY(nitpicks);
+    QCOMPARE(nitpicks->accessibleDescription(), strings::get("settings.nitpicks_description"));
+    auto *systemRows = nitpicks->parentWidget()->layout();
+    QCOMPARE(systemRows->indexOf(nitpicks),
+             systemRows->indexOf(fixture.widget("settingsTheming")) + 1);
+    QCOMPARE(systemRows->indexOf(fixture.widget("settingsSystemDictionaryHeading")),
+             systemRows->indexOf(fixture.widget("settingsHideBookOnSleepScreen")) + 1);
+    QVERIFY(revealNitpick(fixture, "settingsMenuGesture"));
+    auto *entry = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsMenuGesture"));
+    QVERIFY(entry && entry->isVisible());
+    QCOMPARE(entry->caption(), QString("TAP"));
+    auto *rows = entry->parentWidget()->layout();
+    QStringList rowNames;
+    for (int index = 0; index < rows->count(); ++index)
+        if (auto *row = rows->itemAt(index)->widget())
+            rowNames.append(row->objectName());
+    const QStringList expectedRows{ "settingsNitpicksControlsHeading",
+                                    "settingsMenuGesture",
+                                    "settingsSwipeLimits",
+                                    "settingsDisableWarmthSwipes",
+                                    "settingsImmediatelySaveHighlight",
+                                    "settingsPageTurnRefreshStrength",
+                                    "settingsNitpicksProgressHeading",
+                                    "settingsIgnoreInactiveReadingTime",
+                                    "settingsTimeRemainingFormat",
+                                    "settingsPercentageFormat",
+                                    "settingsNitpicksPageNumbersHeading",
+                                    "settingsSecondaryNumbers",
+                                    "settingsPublisherPageNumbers",
+                                    "settingsNitpicksStartupHeading",
+                                    "settingsHideOpeningCover",
+                                    "settingsNitpicksTypographyHeading",
+                                    "settingsSideloadedFontsFirst" };
+    QCOMPARE(rowNames, expectedRows);
+    auto *ignoreInactive =
+            qobject_cast<QCheckBox *>(fixture.widget("settingsIgnoreInactiveReadingTime"));
+    QVERIFY(ignoreInactive && ignoreInactive->isChecked());
+    ignoreInactive->click();
+    QVERIFY(fixture.press("settingsBack"));
+    QVERIFY(!fixture.visible("settingsNitpicksOptions"));
+    QVERIFY(revealNitpick(fixture, "settingsMenuGesture"));
+    QVERIFY(fixture.press("settingsMenuGesture"));
+    const auto checkChoice = [&](const QString &selected) {
+        for (const auto *name : { "menuGesture_tap", "menuGesture_swipe_up",
+                                  "menuGesture_swipe_down", "menuGesture_tap_or_swipe" }) {
+            const auto *radio = qobject_cast<QCheckBox *>(fixture.widget(name));
+            QVERIFY(radio);
+            QCOMPARE(radio->isChecked(), selected == QLatin1String(name));
+        }
+    };
+    checkChoice("menuGesture_tap");
+    const auto *tap = qobject_cast<QCheckBox *>(fixture.widget("menuGesture_tap"));
+    QVERIFY(tap);
+    QCOMPARE(tap->text(), strings::get("settings.menu_gesture_tap_default"));
+    const auto *selected = qobject_cast<QCheckBox *>(fixture.widget(choiceRow.constData()));
+    QVERIFY(selected);
+    QCOMPARE(selected->text(), choiceLabel);
+    QVERIFY(fixture.press(choiceRow.constData()));
+    QTRY_VERIFY(!fixture.widget("settingsMenuGesturePopup"));
+    QCOMPARE(entry->caption(), choiceLabel.toUpper());
+    QVERIFY(fixture.press("settingsBack"));
+    if (!fixture.visible("settingsControls"))
+        QVERIFY(fixture.press("settingsBack"));
+    QVERIFY(fixture.press("settingsControls"));
+    QVERIFY(revealSettingsOption(fixture, "settingsTapZones"));
+    QVERIFY(fixture.press("settingsTapZones"));
+    auto *previewHint = qobject_cast<QLabel *>(fixture.widget("settingsTapZonesHint"));
+    QVERIFY(previewHint && previewHint->isVisible());
+    QCOMPARE(previewHint->text(), strings::get(qPrintable(hint)));
+    const auto beforeApply = storage::readJson(fixture.paths.preferences());
+    QVERIFY(!beforeApply.contains("swipe_up_for_menu"));
+    QCOMPARE(beforeApply.value("menu_gesture").toString("tap"), QString("tap"));
+    QVERIFY(fixture.click(fixture.widget("settingsTapZonesPopup"), QPoint(2, 2)));
+    QTRY_VERIFY(!fixture.visible("settingsTapZonesPopup"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("menu_gesture"),
+                 QJsonValue(choice));
+    QCOMPARE(storage::readJson(fixture.paths.preferences()).value("ignore_inactive_reading_time"),
+             QJsonValue(false));
+    if (menuVisible())
+        QVERIFY(fixture.click(page, center));
+    QVERIFY(!menuVisible());
+
+    const int before = fixture.state().value("page").toInt();
+    test::skipPageTurnWindow();
+    QVERIFY(fixture.click(page, QPoint(page->width() * 3 / 5, center.y())));
+    const int afterTap = before + (combined ? 0 : 1);
+    QTRY_COMPARE(fixture.state().value("page").toInt(), afterTap);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(menuVisible(), combined);
+    if (combined)
+        QVERIFY(fixture.click(page, center));
+    const auto swipeStart = upward ? from : to;
+    const auto swipeEnd = upward ? to : from;
+    QVERIFY(fixture.drag(page, swipeEnd, swipeStart));
+    QCOMPARE(menuVisible(), combined);
+    if (combined)
+        QVERIFY(fixture.click(page, center));
+    QVERIFY(fixture.drag(page, QPoint(page->width() / 4, swipeStart.y()), swipeEnd));
+    QVERIFY(!menuVisible());
+    QCOMPARE(light->changes, 0);
+    QVERIFY(fixture.drag(page, QPoint(page->width() / 10, fromY), to));
+    QTRY_VERIFY(light->savedBrightness > 40);
+    QVERIFY(!menuVisible());
+    QVERIFY(fixture.drag(page, QPoint(page->width() * 9 / 10, fromY), to));
+    QTRY_VERIFY(light->savedWarmth > 30);
+    QVERIFY(!menuVisible());
+
+    test::skipPageTurnWindow();
+    QVERIFY(fixture.drag(page, QPoint(page->width() * 5 / 6, center.y()),
+                         QPoint(page->width() / 6, center.y())));
+    QTRY_COMPARE(fixture.state().value("page").toInt(), afterTap + 1);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.drag(page, swipeStart, swipeEnd));
+    QTRY_VERIFY(menuVisible());
+    QVERIFY(fixture.click(page, center));
+    QVERIFY(!menuVisible());
+    QCOMPARE(fixture.state().value("page").toInt(), afterTap + 1);
+    QVERIFY(page->topHeight() > 0);
+    QVERIFY(fixture.click(page, QPoint(center.x(), page->topHeight() / 2)));
+    QTRY_VERIFY(menuVisible());
+
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(!fixture.window.readerWindow());
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QVERIFY(page && page->isVisible());
+    QVERIFY(fixture.drag(page, swipeStart, swipeEnd));
+    QTRY_VERIFY(menuVisible());
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(revealNitpick(fixture, "settingsMenuGesture"));
+    QVERIFY(fixture.press("settingsMenuGesture"));
+    checkChoice(QString::fromLatin1(choiceRow));
+    QVERIFY(fixture.press("menuGesture_tap"));
+    QTRY_VERIFY(!fixture.widget("settingsMenuGesturePopup"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("menu_gesture"),
+                 QJsonValue(QString("tap")));
+    if (menuVisible())
+        QVERIFY(fixture.click(page, center));
+    QVERIFY(fixture.click(page, center));
+    QTRY_VERIFY(menuVisible());
+}
+
+void DesktopTests::menuGestureTapZones_data()
+{
+    QTest::addColumn<QString>("layout");
+    QTest::addColumn<bool>("rtl");
+    QTest::addColumn<QString>("navigation");
+    QTest::addColumn<int>("beforeMidpoint");
+    QTest::addColumn<int>("atMidpoint");
+    QTest::addColumn<QString>("gesture");
+    const QString up = "swipe_up", down = "swipe_down";
+    const QString taps = "taps_and_swipes";
+    QTest::newRow("left-right") << QString("left_right") << false << taps << -1 << 1 << QString();
+    QTest::newRow("left-right-rtl") << QString("left_right") << true << taps << 1 << -1 << down;
+    QTest::newRow("reversed") << QString("reversed") << false << taps << 1 << -1 << down;
+    QTest::newRow("reversed-rtl") << QString("reversed") << true << taps << 1 << -1 << down;
+    QTest::newRow("top-bottom") << QString("top_bottom") << false << taps << -1 << 1 << up;
+    QTest::newRow("top-bottom-rtl") << QString("top_bottom") << true << taps << -1 << 1 << down;
+    QTest::newRow("one-handed") << QString("one_handed") << false << taps << 1 << 1 << up;
+    QTest::newRow("one-handed-rtl") << QString("one_handed") << true << taps << 1 << 1 << down;
+    QTest::newRow("taps-only") << QString("left_right") << false << QString("taps_only") << -1 << 1
+                               << up;
+    QTest::newRow("swipes-only") << QString("one_handed") << false << QString("swipes_only") << 0
+                                 << 0 << down;
+    QTest::newRow("buttons-only") << QString("left_right") << false << QString("buttons_only") << 0
+                                  << 0 << down;
+}
+
+// Checks both sides of the former menu zone and opening the menu in each navigation mode.
+void DesktopTests::menuGestureTapZones()
+{
+    QFETCH(QString, layout);
+    QFETCH(bool, rtl);
+    QFETCH(QString, navigation);
+    QFETCH(int, beforeMidpoint);
+    QFETCH(int, atMidpoint);
+    QFETCH(QString, gesture);
+    Fixture fixture(false, false, false, true, false, false, [](ReaderHostServices &services) {
+        services.pageButtons = [] { return true; };
+    });
+    QVERIFY(fixture.prepared);
+    selectPreview(fixture, 1);
+    auto preferences = storage::readJson(fixture.paths.preferences());
+    preferences["tap_zones"] = layout;
+    preferences["page_navigation"] = navigation;
+    if (gesture.isEmpty())
+        preferences["swipe_up_for_menu"] = true;
+    else
+        preferences["menu_gesture"] = gesture;
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+    auto files = test::engineBook(false, 3, 60);
+    if (rtl)
+        files["OEBPS/book.opf"].replace("page-progression-direction=\"ltr\"",
+                                        "page-progression-direction=\"rtl\"");
+    QVERIFY(writeBook(fixture.directory.path(), "tap-zones.epub", files));
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(fixture.directory.filePath("tap-zones.epub"));
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QCOMPARE(fixture.state().value("page_progression_rtl").toBool(), rtl);
+    if (gesture.isEmpty()) {
+        const auto migrated = storage::readJson(fixture.paths.preferences());
+        QCOMPARE(migrated.value("menu_gesture").toString(), QString("swipe_up"));
+        QVERIFY(!migrated.contains("swipe_up_for_menu"));
+    }
+    QVERIFY(fixture.turnPage(1));
+    QVERIFY(fixture.turnPage(1));
+
+    auto *page = fixture.widget("readingPage");
+    QVERIFY(page && page->isVisible());
+    QVERIFY(!fixture.visible("readingMenuControlsTop"));
+    // The scaled desktop canvas can round adjacent points to the same pixel.
+    const QPoint midpoint((page->width() + 1) / 2, (page->height() + 1) / 2);
+    const QPoint before = midpoint - (layout == "top_bottom" ? QPoint(0, 1) : QPoint(1, 0));
+    const int initial = fixture.state().value("page").toInt();
+    test::skipPageTurnWindow();
+    QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, before);
+    QTRY_COMPARE(fixture.state().value("page").toInt(), initial + beforeMidpoint);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(!fixture.visible("readingMenuControlsTop"));
+    test::skipPageTurnWindow();
+    QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, midpoint);
+    QTRY_COMPARE(fixture.state().value("page").toInt(), initial + beforeMidpoint + atMidpoint);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(!fixture.visible("readingMenuControlsTop"));
+
+    const QPoint lower(midpoint.x(), page->height() * 3 / 4);
+    const QPoint upper(midpoint.x(), page->height() / 8);
+    const bool downward = gesture == "swipe_down";
+    QVERIFY(fixture.drag(page, downward ? upper : lower, downward ? lower : upper));
+    QTRY_VERIFY(fixture.visible("readingMenuControlsTop"));
+    QCOMPARE(fixture.state().value("page").toInt(), initial + beforeMidpoint + atMidpoint);
+}
+
+// Checks independent navigation and swipe-direction choices through the production modal.
+void DesktopTests::swipeChoices_data()
+{
+    screenshotVariants();
+}
+
+void DesktopTests::swipeChoices()
+{
+    QFETCH(int, preset);
+    QFETCH(bool, dark);
+    Fixture fixture(dark, false, false, true, false, false, [preset](ReaderHostServices &services) {
+        services.pageButtons = [preset] { return preset == 2; };
+    });
+    QVERIFY(fixture.prepared);
+    selectPreview(fixture, preset);
+    ::swipeChoices(fixture);
+}

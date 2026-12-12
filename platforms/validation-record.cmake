@@ -12,7 +12,7 @@
 #       Prints the tree hash.
 #
 # The screenshots target and platforms/kobo/build.sh call MODE=begin before
-# their work and MODE=record after it. The launcher and platforms/eval/run.cmake
+# their work and MODE=record after it. The launcher and tools/eval/run.cmake
 # run the full suite through PRESET. MODE=hook is the Claude Code PreToolUse
 # hook configured locally in .claude/settings.json. It reads hook input from stdin.
 #
@@ -298,19 +298,15 @@ function(kobalt_resolve_directory out current target)
     endif()
 endfunction()
 
-# Sets out to the worktree whose platforms/desktop/ is directory, or to an
-# empty string. The launcher has presets with the same names; they stay free.
+# The independent launcher uses the same preset names.
 function(kobalt_desktop_root out directory)
     set(${out} "" PARENT_SCOPE)
     if(directory STREQUAL "")
         return()
     endif()
-    get_filename_component(root "${directory}/../.." REALPATH)
-    if(EXISTS "${root}/platforms/desktop/CMakePresets.json")
-        get_filename_component(desktop "${root}/platforms/desktop" REALPATH)
-        if(desktop STREQUAL directory)
-            set(${out} "${root}" PARENT_SCOPE)
-        endif()
+    get_filename_component(root "${directory}" REALPATH)
+    if(EXISTS "${root}/CMakePresets.json" AND EXISTS "${root}/platforms/validation-record.cmake")
+        set(${out} "${root}" PARENT_SCOPE)
     endif()
 endfunction()
 
@@ -418,7 +414,7 @@ macro(kobalt_hook_cmake tokens)
         if(IS_ABSOLUTE "${script}")
             get_filename_component(script "${script}" REALPATH)
             get_filename_component(script_directory "${script}" DIRECTORY)
-            kobalt_desktop_root(root "${script_directory}/desktop")
+            kobalt_desktop_root(root "${script_directory}/..")
             if(NOT root STREQUAL "")
                 kobalt_guard_tests("${root}" "${wrapper_preset}")
             endif()
@@ -604,7 +600,6 @@ macro(kobalt_exit status text)
 endmacro()
 
 get_filename_component(kobalt_root "${CMAKE_CURRENT_LIST_DIR}/.." REALPATH)
-set(kobalt_desktop "${kobalt_root}/platforms/desktop")
 if(NOT DEFINED MODE AND DEFINED PRESET)
     set(MODE ctest)
 endif()
@@ -678,12 +673,12 @@ elseif(MODE STREQUAL "ctest")
     get_filename_component(cmake_directory "${CMAKE_COMMAND}" DIRECTORY)
     kobalt_tree_hash("${kobalt_root}" start)
     execute_process(COMMAND "${CMAKE_COMMAND}" --build --preset "${PRESET}-tests"
-        WORKING_DIRECTORY "${kobalt_desktop}" RESULT_VARIABLE result)
+        WORKING_DIRECTORY "${kobalt_root}" RESULT_VARIABLE result)
     if(NOT result EQUAL 0)
         kobalt_exit(${result} "Building ${PRESET}-tests failed; ${run} not recorded")
     endif()
     execute_process(COMMAND "${cmake_directory}/ctest" --preset "${PRESET}" ${ARGS} ${report}
-        WORKING_DIRECTORY "${kobalt_desktop}" RESULT_VARIABLE result)
+        WORKING_DIRECTORY "${kobalt_root}" RESULT_VARIABLE result)
     if(NOT result EQUAL 0)
         kobalt_exit(${result} "${run} failed; not recorded")
     endif()

@@ -16,6 +16,4 @@ inline constexpr auto mathFontFace = "Noto Sans Math";
 // from the book or element language. Untagged text uses its Japanese forms.
 inline constexpr auto fallbackFontFaces =
         "Noto Serif|Noto Naskh Arabic|Noto Serif Hebrew|Noto Serif Armenian|Noto Serif Georgian|Noto Serif Devanagari|Noto Serif Bengali|Noto Serif Tamil|Noto Serif Thai|Noto Sans Math|Noto Serif CJK JP";
-// The largest embedded font that a publication may give to an engine.
-inline constexpr long long maxEmbeddedFontBytes = 16 * 1024 * 1024;
 } // namespace kobalt

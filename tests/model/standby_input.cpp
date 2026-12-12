@@ -1,5 +1,5 @@
-#include "platforms/kobo/common/standby_input.h"
-#include "platforms/kobo/common/standby_diagnostics.h"
+#include "hosts/kobo/common/standby_input.h"
+#include "hosts/kobo/common/standby_diagnostics.h"
 #include "support/diagnostics.h"
 #include "check.h"
 #include <QGuiApplication>

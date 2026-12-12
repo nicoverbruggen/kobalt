@@ -1,4 +1,4 @@
-#include "platforms/kobo/common/native_save_trace.h"
+#include "hosts/kobo/common/native_save_trace.h"
 #include "check.h"
 #include <QCoreApplication>
 #include <QJsonArray>

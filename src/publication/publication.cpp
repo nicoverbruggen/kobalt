@@ -11,7 +11,7 @@
 #include <QBuffer>
 #include <QUrl>
 #include <QtEndian>
-#include "engine/font_defaults.h"
+#include "font_limits.h"
 #include <zlib.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H

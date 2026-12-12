@@ -1,4 +1,4 @@
-#include "platforms/pocketbook/network.h"
+#include "hosts/pocketbook/network.h"
 #include <inkview.h>
 #include <QCoreApplication>
 #include <QEventLoop>

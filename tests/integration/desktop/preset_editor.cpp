@@ -1,0 +1,254 @@
+#include "suite.h"
+
+#include "fixture.h"
+
+using namespace desktop_tests;
+
+void DesktopTests::settingsTextPresetName()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    selectPreview(fixture, 1);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationText"));
+    QVERIFY(fixture.press("navigationText"));
+    QTRY_VERIFY(fixture.visible("textPresetToggle"));
+    QVERIFY(fixture.press("textPresetToggle"));
+    QTRY_VERIFY(fixture.visible("textPresetAll"));
+    QVERIFY(fixture.press("textPresetAll"));
+    QTRY_VERIFY(fixture.visible("textPresetGallery"));
+    auto *grid = fixture.widget("textPresetGrid");
+    QVERIFY(grid);
+    const auto save = [&] {
+        return fixture.click(grid, QPoint(grid->width() / 4, grid->height() / 6));
+    };
+    QVERIFY(save());
+    QTRY_VERIFY(fixture.visible("textPresetNameInput"));
+    auto *input = fixture.window.readerWindow()->findChild<QLineEdit *>("textPresetNameInput");
+    QVERIFY(input);
+    QTRY_COMPARE(input->selectedText(), input->text());
+    auto *keyboard = fixture.widget("textPresetName")->findChild<QWidget *>("widgetKeyboard");
+    QVERIFY(keyboard);
+    QTRY_VERIFY(keyboard->isVisible());
+    QPushButton *letter = nullptr;
+    for (auto *key : keyboard->findChildren<QPushButton *>())
+        if (key->property("keyboard.character").toString().compare("b", Qt::CaseInsensitive) == 0)
+            letter = key;
+    QVERIFY(letter);
+    QVERIFY(fixture.click(letter));
+    QCOMPARE(input->text().toLower(), QString("b"));
+    // Nickel deselects synchronously before it delivers the key event.
+    input->setProperty("reader_native_keyboard_editor", true);
+    input->setText("Libron 11.5");
+    input->selectAll();
+    input->deselect();
+    QTest::keyClick(input, Qt::Key_Shift);
+    input->deselect();
+    QTest::keyClicks(input, "b");
+    QCOMPARE(input->text(), QString("b"));
+    QTest::keyClicks(input, "c");
+    QCOMPARE(input->text(), QString("bc"));
+    input->selectAll();
+    input->deselect();
+    QTest::keyClick(input, Qt::Key_Backspace);
+    QVERIFY(input->text().isEmpty());
+    // A deliberate deselection in an earlier event must stay deselected.
+    input->setText("name");
+    input->selectAll();
+    input->deselect();
+    QCoreApplication::processEvents();
+    QTest::keyClicks(input, "b");
+    QCOMPARE(input->text(), QString("nameb"));
+    input->setProperty("reader_native_keyboard_editor", false);
+    input->setText("Evening");
+    QVERIFY(fixture.press("textPresetNameSave"));
+    QTRY_VERIFY(!fixture.widget("textPresetName"));
+    const auto saved = [&] {
+        return textpresets::load(storage::readJson(fixture.paths.preferences()));
+    };
+    QTRY_COMPARE(saved().first().name, QString("Evening"));
+    QCOMPARE(saved().size(), textpresets::examples().size() + 1);
+    QTRY_VERIFY(grid->isEnabled());
+    QVERIFY(save());
+    QTRY_VERIFY(fixture.visible("textPresetNameInput"));
+    input = fixture.window.readerWindow()->findChild<QLineEdit *>("textPresetNameInput");
+    QVERIFY(input);
+    input->setText("Morning");
+    QVERIFY(fixture.press("textPresetNameSave"));
+    QTRY_VERIFY(!fixture.widget("textPresetName"));
+    QTRY_COMPARE(saved().first().name, QString("Morning"));
+    QCOMPARE(saved()[1].name, QString("Evening"));
+    QCOMPARE(saved()[2].id, QString("kobalt"));
+    const auto order = saved();
+    QTRY_VERIFY(grid->isEnabled());
+    // Save is first, Morning second, Evening third. Applying Evening keeps the order.
+    QVERIFY(fixture.click(grid, QPoint(grid->width() / 4, grid->height() / 2)));
+    QTRY_VERIFY(!fixture.visible("textPresetGallery"));
+    QTRY_COMPARE(fixture.widget("textPresetToggle")->accessibleDescription(), QString("Evening"));
+    QCOMPARE(saved(), order);
+}
+
+void DesktopTests::settingsTextPresetLandscape_data()
+{
+    screenshotVariants();
+}
+
+void DesktopTests::settingsTextPresetLandscape()
+{
+    QFETCH(int, preset);
+    QFETCH(bool, dark);
+    Fixture fixture(dark);
+    QVERIFY(fixture.prepared);
+    selectPreview(fixture, preset);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationText"));
+    QVERIFY(fixture.press("navigationText"));
+    QTRY_VERIFY(fixture.visible("appearanceFont"));
+    QCOMPARE(fixture.visible("textPresetToggle"), preset != 5);
+    if (preset != 5) {
+        QVERIFY(fixture.press("textPresetToggle"));
+        QTRY_VERIFY(fixture.visible("textPresetAll"));
+        QVERIFY(fixture.press("textPresetAll"));
+        QTRY_VERIFY(fixture.visible("textPresetGallery"));
+        QVERIFY(fixture.press("textPresetGalleryClose"));
+        QTRY_VERIFY(!fixture.visible("textPresetGallery"));
+    }
+}
+
+// At the InkPad Color 3's tile width, keep the complete line and omit the cut line.
+void DesktopTests::settingsTextPresetTileCrop()
+{
+    const auto &colors = ui::themeColors(false);
+    QImage sample(680, 480, QImage::Format_RGB32);
+    sample.fill(Qt::white);
+    QPainter painter(&sample);
+    painter.fillRect(32, 30, 510, 20, Qt::black);
+    painter.fillRect(32, 180, 510, 80, Qt::black);
+    painter.end();
+
+    const auto tile = reader::presetTileImage(sample, QSize(700, 230), colors);
+    QCOMPARE(tile.pixelColor(100, 40), colors.ink);
+    QCOMPARE(tile.pixelColor(100, 200), colors.paper);
+}
+
+// Checks that the All presets gallery renders each tile of its page once, although showing
+// it resizes it and refreshes the reader; that opening it again shows the same tiles at once,
+// without the engine; and that a book opened later prepares them from storage, again without
+// the engine.
+void DesktopTests::settingsTextPresetGallery()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    const auto gallery = [&fixture] {
+        return dynamic_cast<reader::TextPresetGallery *>(fixture.widget("textPresetGallery"));
+    };
+    const auto openAll = [&fixture] {
+        return fixture.press("readingPage")
+                && QTest::qWaitFor([&] { return fixture.visible("navigationText"); })
+                && fixture.press("navigationText")
+                && QTest::qWaitFor([&] { return fixture.visible("textPresetToggle"); })
+                && (fixture.visible("textPresetAll") || fixture.press("textPresetToggle"))
+                && QTest::qWaitFor([&] {
+                       auto *all = fixture.widget("textPresetAll");
+                       return all && all->isVisible() && all->isEnabled();
+                   })
+                && fixture.press("textPresetAll")
+                && QTest::qWaitFor([&] { return fixture.visible("textPresetGallery"); });
+    };
+    const auto closeAll = [&fixture, &gallery] {
+        QPointer<QWidget> open = gallery();
+        return fixture.press("textPresetGalleryClose") && QTest::qWaitFor([&] { return !open; });
+    };
+
+    // The engine is held before the reader prepares the grid, so the tiles render when
+    // All opens, once each.
+    QImage shown;
+    int wanted = 0;
+    {
+        const auto gate = holdEngine();
+        auto unblock = qScopeGuard([gate] { gate->release.release(); });
+        QTRY_VERIFY(gate->entered.load());
+        QVERIFY(openAll());
+        wanted = gallery()->visibleIds().size();
+        QVERIFY(wanted > 0);
+    }
+    QTRY_COMPARE_WITH_TIMEOUT(gallery()->property("previews_shown").toInt(), wanted, 30000);
+    auto *reader = fixture.window.readerWindow();
+    QCOMPARE(gallery()->property("preview_renders").toInt(), wanted);
+    QCOMPARE(gallery()->geometry().bottom(), reader->rect().bottom());
+    auto *tab = fixture.widget("navigationText");
+    QVERIFY(tab);
+    const QPoint tabCenter = tab->mapTo(reader, tab->rect().center());
+    auto *aboveTab = reader->childAt(tabCenter);
+    QVERIFY(aboveTab && gallery()->isAncestorOf(aboveTab));
+    auto *grid = fixture.widget("textPresetGrid");
+    QVERIFY(grid);
+    QVERIFY(fixture.click(grid, QPoint(grid->width() / 4, grid->height() / 6)));
+    QTRY_VERIFY(fixture.visible("textPresetNameInput"));
+    QVERIFY(fixture.press("textPresetNameCancel"));
+    QTRY_VERIFY(!fixture.visible("textPresetName"));
+    shown = gallery()->grab().toImage();
+    QVERIFY(closeAll());
+
+    {
+        const auto gate = holdEngine();
+        const auto unblock = qScopeGuard([gate] { gate->release.release(); });
+        QTRY_VERIFY(gate->entered.load());
+        QVERIFY(fixture.press("textPresetAll"));
+        QTRY_VERIFY(fixture.visible("textPresetGallery"));
+        QCOMPARE(gallery()->property("previews_shown").toInt(), wanted);
+        QCOMPARE(gallery()->property("preview_renders").toInt(), 0);
+        QCOMPARE(gallery()->grab().toImage(), shown);
+    }
+    QVERIFY(closeAll());
+
+    // A new reader has nothing in memory. With the engine held, its tiles can come only
+    // from storage.
+    reader->close();
+    QTRY_VERIFY(fixture.window.idle());
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    const auto gate = holdEngine();
+    const auto unblock = qScopeGuard([gate] { gate->release.release(); });
+    QTRY_VERIFY(gate->entered.load());
+    reader = fixture.window.readerWindow();
+    QVERIFY(openAll());
+    QTRY_COMPARE_WITH_TIMEOUT(gallery()->property("previews_shown").toInt(), wanted, 10000);
+    QCOMPARE(gallery()->property("preview_renders").toInt(), 0);
+    QCOMPARE(gallery()->grab().toImage(), shown);
+    // Galleries use the standard pager route even though they are not one
+    // of the original reader panels. A single page still owns the keys.
+    auto *counter = gallery()->findChild<QLabel *>("textPresetGalleryPage");
+    QVERIFY(counter);
+    const auto firstPage = counter->text();
+    const auto readingPage = fixture.state().value("page");
+    reader->physicalPageButton(Qt::Key_F23, -1);
+    QCOMPARE(counter->text(), firstPage);
+    for (int page = 0; page < 20 && fixture.widget("textPresetGalleryNext")->isEnabled(); ++page) {
+        const auto before = counter->text();
+        reader->physicalPageButton(Qt::Key_F24, 1);
+        QVERIFY(counter->text() != before);
+    }
+    QVERIFY(!fixture.widget("textPresetGalleryNext")->isEnabled());
+    const auto lastPage = counter->text();
+    reader->physicalPageButton(Qt::Key_F24, 1);
+    QCOMPARE(counter->text(), lastPage);
+    for (int page = 0; page < 20 && fixture.widget("textPresetGalleryPrevious")->isEnabled();
+         ++page)
+        reader->physicalPageButton(Qt::Key_F23, -1);
+    QCOMPARE(counter->text(), firstPage);
+    QCOMPARE(fixture.state().value("page"), readingPage);
+}

@@ -1,9 +1,9 @@
 #include "support/qt_compat.h"
 #include "reading/reading_progress.h"
-#include "platforms/kobo/common/progress_policy.h"
-#include "platforms/kobo/common/native_location.h"
-#include "platforms/kobo/common/local_book_path.h"
-#include "platforms/kobo/nickel-qt5/native_location.h"
+#include "hosts/kobo/common/progress_policy.h"
+#include "hosts/kobo/common/native_location.h"
+#include "hosts/kobo/common/local_book_path.h"
+#include "hosts/kobo/nickel-qt5/native_location.h"
 #include <QCoreApplication>
 #include "check.h"
 #include <limits>

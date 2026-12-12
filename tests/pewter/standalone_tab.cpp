@@ -1,5 +1,5 @@
-#include "platforms/kobo/common/nickel_controller.h"
-#include "platforms/kobo/common/standalone_entry.h"
+#include "hosts/kobo/common/nickel_controller.h"
+#include "hosts/kobo/common/standalone_entry.h"
 #include <QApplication>
 #include <QHBoxLayout>
 #include <QLabel>

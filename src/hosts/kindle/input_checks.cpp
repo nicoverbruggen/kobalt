@@ -1,0 +1,563 @@
+#include "input_checks.h"
+#include "window.h"
+#include "hosts/standalone/canvas.h"
+#include "hosts/standalone/start_screen.h"
+#include "app/library/library_view.h"
+#include "app/reader_window.h"
+#include "support/percentage_text.h"
+#include "support/strings.h"
+#include "app/reader/views/reading_page.h"
+#include <QApplication>
+#include <QDebug>
+#include <QMouseEvent>
+#include <QScopedValueRollback>
+#include <QThread>
+#include <QWindow>
+#include <QLineEdit>
+#include <QLabel>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QScreen>
+#include <QSet>
+#include <QElapsedTimer>
+
+namespace kobalt::kindle {
+namespace {
+class Pointer
+{
+public:
+    Pointer(Window &window, standalone::WidgetCanvas &canvas, QWidget &target, QPoint point)
+        : window(window), canvas(canvas)
+    {
+        const auto contentPoint = target.mapTo(canvas.content, point);
+        local = canvas.mapFromScene(
+                canvas.content->graphicsProxyWidget()->mapToScene(contentPoint));
+    }
+
+    void send(QEvent::Type type, ulong timestamp, QPoint offset = {})
+    {
+        const QPoint point = local + offset;
+        const bool release = type == QEvent::MouseButtonRelease;
+        QMouseEvent event(type, point, canvas.viewport()->mapToGlobal(point),
+                          type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          release ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+        event.setTimestamp(timestamp);
+        QApplication::sendEvent(canvas.viewport(), &event);
+    }
+
+    void cancel()
+    {
+        QEvent event(QEvent::UngrabMouse);
+        QApplication::sendEvent(window.windowHandle(), &event);
+        send(QEvent::MouseButtonRelease, 0);
+    }
+
+private:
+    Window &window;
+    standalone::WidgetCanvas &canvas;
+    QPoint local;
+};
+
+bool waitFor(const std::function<bool()> &ready)
+{
+    QElapsedTimer wait;
+    wait.start();
+    while (!ready() && wait.elapsed() < 5000) {
+        QApplication::processEvents();
+        QThread::msleep(1);
+    }
+    return ready();
+}
+
+bool checkSearchResults(ReadingPage &page, standalone::WidgetCanvas &canvas)
+{
+    auto *reader = page.window();
+    const auto click = [reader](const char *name) {
+        auto *button = reader->findChild<QPushButton *>(name);
+        if (!button || !button->isVisible() || !button->isEnabled())
+            return false;
+        button->click();
+        return true;
+    };
+    page.tapped(page.rect().center());
+    if (!click("readingMenuSearchOpen"))
+        return false;
+    auto *query = reader->findChild<QLineEdit *>("searchQuery");
+    if (!query || !query->isVisible())
+        return false;
+    query->setText("the");
+    if (!click("searchSubmit"))
+        return false;
+    QPushButton *row = nullptr;
+    if (!waitFor([&] {
+            row = reader->findChild<QPushButton *>("searchResult0");
+            return row && row->isVisible() && row->isEnabled();
+        })) {
+        qCritical() << "Kindle search did not return a selectable match";
+        return false;
+    }
+    // A blank row can still accept taps. Check the excerpt on the embedded
+    // canvas, away from the caption and the divider at the bottom of the row.
+    for (auto *label : row->findChildren<QLabel *>()) {
+        if (label->textFormat() != Qt::RichText || label->text().isEmpty())
+            continue;
+        const auto rect = QRect(label->mapTo(reader, QPoint()), label->size());
+        const auto scene = reader->graphicsProxyWidget()->mapRectToScene(rect);
+        const auto area = canvas.mapFromScene(scene).boundingRect();
+        if (area.isEmpty() || !canvas.viewport()->rect().contains(area)) {
+            qCritical() << "Kindle search excerpt outside the viewport" << area;
+            return false;
+        }
+        const auto image = canvas.viewport()->grab(area).toImage();
+        int ink = 0;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x)
+                if (qGray(image.pixel(x, y)) < 128 && ++ink >= 10)
+                    return click("searchBack");
+        qCritical() << "Blank Kindle search excerpt" << area << "row updates"
+                    << row->updatesEnabled() << "label updates" << label->updatesEnabled();
+        return false;
+    }
+    qCritical() << "Kindle search result has no excerpt";
+    return false;
+}
+
+bool checkKeyboard(QLineEdit &query)
+{
+    auto *panel = query.parentWidget()->findChild<QWidget *>("widgetKeyboard");
+    if (!panel || !panel->isVisible()) {
+        qCritical() << "Library search did not show its keyboard";
+        return false;
+    }
+    QSignalBlocker blocked(query);
+    query.clear();
+    QString expected;
+    QSet<QChar> characters;
+    auto typePage = [&] {
+        for (auto *key : panel->findChildren<QPushButton *>()) {
+            const auto character = key->property("keyboard.character").toString();
+            if (!key->isVisible() || character.isEmpty())
+                continue;
+            key->click();
+            expected += character;
+            characters.insert(character.front());
+        }
+    };
+    auto click = [&](const char *name) {
+        auto *key = panel->findChild<QPushButton *>(QString::fromLatin1(name));
+        if (!key)
+            return false;
+        key->click();
+        return true;
+    };
+    typePage();
+    // A single Shift press applies to one letter. Double-press it for the
+    // uppercase sweep, as a reader would for a run of capitals.
+    if (!click("widgetKeyboardShift") || !click("widgetKeyboardShift"))
+        return false;
+    typePage();
+    if (!click("widgetKeyboardSymbols"))
+        return false;
+    typePage();
+    if (!click("widgetKeyboardSpace"))
+        return false;
+    expected += ' ';
+    characters.insert(' ');
+    for (ushort character = 32; character < 127; ++character)
+        if (!characters.contains(QChar(character))) {
+            qCritical() << "Kindle keyboard cannot enter ASCII character" << character;
+            return false;
+        }
+    if (query.text() != expected || !click("widgetKeyboardDelete")) {
+        qCritical() << "Keyboard inserted text differs from its keys" << query.text() << expected;
+        return false;
+    }
+    expected.chop(1);
+    if (query.text() != expected || !click("widgetKeyboardDone") || panel->isVisible()) {
+        qCritical() << "Keyboard delete or Done did not complete";
+        return false;
+    }
+    query.clear();
+    return true;
+}
+} // namespace
+
+bool checkLibraryInput(Window &window)
+{
+    auto *start = window.findChild<standalone::StartScreen *>();
+    if (!start || !start->libraryShown())
+        return false;
+    auto *view = start->library();
+    auto *pages = view->findChild<QWidget *>("libraryPages");
+    if (start->libraryCanvas()->transform().isRotating()
+        || window.windowHandle()->property("kobalt.manualReaderRotation").toBool() || !pages
+        || pages->size().isEmpty())
+        return false;
+    int opened = 0;
+    QScopedValueRollback<std::function<void(const QString &)>> restore(view->openBook);
+    view->openBook = [&](const QString &) { ++opened; };
+    Pointer pointer(window, *start->libraryCanvas(), *pages, { 100, 150 });
+    auto menuShown = [&] {
+        auto *menu = view->findChild<QWidget *>("libraryBookMenu");
+        return menu && menu->isVisible();
+    };
+    for (const auto type : { QEvent::MouseButtonPress, QEvent::MouseButtonDblClick }) {
+        pointer.send(type, 0xfffffc18u);
+        pointer.cancel();
+        if (opened || menuShown()) {
+            qCritical() << "Cancelled library contact opened a book or menu";
+            return false;
+        }
+    }
+    auto *search = view->findChild<QWidget *>("librarySearch");
+    auto *closeSearch = view->findChild<QWidget *>("libraryCloseSearch");
+    auto *query = view->findChild<QLineEdit *>("librarySearchQuery");
+    if (!search || !closeSearch || !query)
+        return false;
+    for (const auto type : { QEvent::MouseButtonPress, QEvent::MouseButtonDblClick }) {
+        pointer.send(type, 4000);
+        window.simulatePowerEvent("goingToScreenSaver");
+        pointer.cancel();
+        pointer.send(QEvent::MouseButtonDblClick, 5000);
+        pointer.send(QEvent::MouseButtonRelease, 5050);
+        window.simulatePowerEvent("outOfScreenSaver");
+        Pointer searchPointer(window, *start->libraryCanvas(), *search, search->rect().center());
+        searchPointer.send(QEvent::MouseButtonPress, 6000);
+        searchPointer.send(QEvent::MouseButtonRelease, 6050);
+        if (opened || menuShown() || !query->isVisible()) {
+            qCritical()
+                    << "Sleep cancellation retained the old canvas grab or accepted sleeping input";
+            return false;
+        }
+        if (type == QEvent::MouseButtonPress && !checkKeyboard(*query)) {
+            qCritical() << "Kindle keyboard entry or dismissal failed";
+            return false;
+        }
+        Pointer closePointer(window, *start->libraryCanvas(), *closeSearch,
+                             closeSearch->rect().center());
+        closePointer.send(QEvent::MouseButtonPress, 7000);
+        closePointer.send(QEvent::MouseButtonRelease, 7050);
+    }
+    pointer.send(QEvent::MouseButtonPress, 0);
+    QThread::msleep(650);
+    pointer.send(QEvent::MouseButtonRelease, 85);
+    if (opened != 1 || menuShown()) {
+        qCritical() << "Queued library short tap did not open exactly once";
+        return false;
+    }
+    pointer.send(QEvent::MouseButtonPress, 2000);
+    pointer.send(QEvent::MouseButtonRelease, 3000);
+    if (opened != 1 || !menuShown()) {
+        qCritical() << "Queued library hold did not show its menu";
+        return false;
+    }
+    view->dismiss();
+    return true;
+}
+
+bool checkLibrarySleep(Window &window, const QString &book)
+{
+    auto *start = window.findChild<standalone::StartScreen *>();
+    auto *overlay = window.findChild<QLabel *>("kindleSleepView");
+    if (!start || !start->libraryShown() || !overlay || window.readerWindow())
+        return false;
+
+    window.simulatePowerEvent("goingToScreenSaver");
+    const bool showedCover = overlay->isVisible() && !overlay->pixmap().isNull();
+    window.simulatePowerEvent("outOfScreenSaver");
+    if (!showedCover || overlay->isVisible() || !start->libraryShown()) {
+        qCritical() << "Library sleep did not show the last opened cover or restore the Library";
+        return false;
+    }
+
+    emit start->markUnreadRequested(book);
+    window.simulatePowerEvent("goingToScreenSaver");
+    const bool omittedCover = overlay->isVisible() && overlay->pixmap().isNull();
+    window.simulatePowerEvent("outOfScreenSaver");
+    if (!omittedCover) {
+        qCritical() << "Library sleep showed a cover after the last book was marked unread";
+        return false;
+    }
+    return true;
+}
+
+bool requestLibraryExit(Window &window)
+{
+    auto *start = window.findChild<standalone::StartScreen *>();
+    if (!start || !start->libraryShown())
+        return false;
+    auto *view = start->library();
+    auto *more = view->findChild<QAbstractButton *>("libraryMore");
+    if (!more)
+        return false;
+    int rescans = 0;
+    QScopedValueRollback<std::function<void()>> restoreRescan(view->rescan);
+    view->rescan = [&] { ++rescans; };
+    more->click();
+    auto *rescan = view->findChild<QAbstractButton *>("libraryMoreRescan");
+    if (!rescan || !rescan->isVisible() || view->findChild<QWidget *>("libraryMoreFolders")
+        || view->findChild<QWidget *>("libraryMoreAddFolder")
+        || view->findChild<QWidget *>("libraryMoreOpenBook")) {
+        qCritical() << "Kindle Library must offer a rescan without folder or file pickers";
+        return false;
+    }
+    rescan->click();
+    if (rescans != 1)
+        return false;
+    more->click();
+    auto *exit = view->findChild<QAbstractButton *>("libraryMoreExit");
+    if (!exit || !exit->isVisible())
+        return false;
+    exit->click();
+    return true;
+}
+
+// Exercise the Layout buttons through the same pointer mapping as the device.
+bool checkReaderRotation(Window &window, ReadingPage &page)
+{
+    auto *reader = window.readerWindow();
+    auto *canvas = static_cast<standalone::WidgetCanvas *>(
+            window.findChild<QGraphicsView *>("kindleReaderCanvas"));
+    if (!canvas || canvas->content != reader) {
+        qCritical() << "Missing Kindle reader canvas";
+        return false;
+    }
+    auto tap = [&](QWidget *target, QPoint point) {
+        Pointer pointer(window, *canvas, *target, point);
+        pointer.send(QEvent::MouseButtonPress, 1000);
+        pointer.send(QEvent::MouseButtonRelease, 1050);
+    };
+    const QSize portrait = reader->size();
+    const auto upright = canvas->transform();
+    tap(&page, page.rect().center());
+    auto *layout = reader->findChild<QPushButton *>("navigationLayout");
+    if (!layout || !layout->isVisible()) {
+        qCritical() << "Reader tap did not open Layout navigation" << layout << page.size();
+        return false;
+    }
+    tap(layout, layout->rect().center());
+    for (auto orientation : { Qt::InvertedLandscapeOrientation, Qt::InvertedPortraitOrientation,
+                              Qt::PortraitOrientation, Qt::LandscapeOrientation }) {
+        auto *choice =
+                reader->findChild<QPushButton *>(QString("orientation%1").arg(int(orientation)));
+        if (!choice || !choice->isVisible()) {
+            qCritical() << "Layout did not show orientation" << orientation << choice;
+            return false;
+        }
+        tap(choice, choice->rect().center());
+        const int angle = window.screen()->angleBetween(Qt::PortraitOrientation, orientation);
+        const QSize expected = angle % 180 ? portrait.transposed() : portrait;
+        if (!choice->isChecked() || !waitFor([&] { return reader->readyForPresentation(); })
+            || reader->size() != expected
+            || canvas->transform() != QTransform(upright).rotate(angle)) {
+            qCritical() << "Kindle Layout failed to apply" << orientation << reader->size()
+                        << canvas->transform();
+            return false;
+        }
+    }
+    // Dismiss Layout on exposed paper to save the last choice.
+    for (int y = 16; y < page.height(); y += 16) {
+        const QPoint paper(page.width() / 2, y);
+        if (reader->childAt(page.mapTo(reader, paper)) != &page)
+            continue;
+        tap(&page, paper);
+        if (waitFor([&] { return !layout->isVisible(); }))
+            return true;
+        qCritical() << "Tap on exposed paper did not dismiss Layout" << paper;
+        return false;
+    }
+    qCritical() << "Layout left no exposed paper";
+    return false;
+}
+
+bool checkReaderInput(Window &window, ReadingPage &page)
+{
+    auto *canvas = static_cast<standalone::WidgetCanvas *>(
+            window.findChild<QGraphicsView *>("kindleReaderCanvas"));
+    if (!canvas || canvas->content != page.window())
+        return false;
+    const auto sleep = window.readerWindow()->powerScreenSnapshot();
+    if (sleep.orientation != Qt::LandscapeOrientation
+        || sleep.image.width() <= sleep.image.height()) {
+        qCritical() << "Reopened book lost its landscape sleep orientation";
+        return false;
+    }
+    bool comparedProgress = false;
+    for (int slot = 0; slot < headerfooter::slotCount; ++slot) {
+        if (page.chrome.slotFields[slot] != headerfooter::Field::BookPercent)
+            continue;
+        comparedProgress = true;
+        if (sleep.image.isNull()
+            || page.slotContents[slot].text != QString::number(sleep.percent) + "%") {
+            qCritical() << "Sleep progress differs from the reading strip" << sleep.percent
+                        << page.slotContents[slot].text;
+            return false;
+        }
+    }
+    if (!comparedProgress)
+        return false;
+    {
+        QScopedValueRollback<headerfooter::Layout> restoreChrome(page.chrome);
+        page.chrome.slotFields[2] = headerfooter::Field::BatteryPercent;
+        const auto body = page.image;
+        window.simulateBattery(43, false);
+        if (!page.slotContents[2].text.contains("43")) {
+            qCritical() << "Battery notification did not update the awake header";
+            return false;
+        }
+        window.simulateBattery(-1, false);
+        if (!page.slotContents[2].text.isEmpty() || page.slotContents[2].battery != -1) {
+            qCritical() << "Unknown battery showed a reading header percentage";
+            return false;
+        }
+        window.simulateBattery(0, false);
+        if (!page.slotContents[2].batteryIcon)
+            return false;
+        window.simulateBattery(43, false);
+        page.tapped(page.rect().center());
+        auto *battery = page.window()->findChild<QWidget *>("menuBattery");
+        if (!battery || !battery->isVisible())
+            return false;
+        window.simulateBattery(-1, false);
+        auto *label = qobject_cast<QLabel *>(battery);
+        if (!label || label->text() != strings::get("components.battery_unknown")) {
+            qCritical() << "Unknown battery did not use the reader menu placeholder";
+            return false;
+        }
+        const auto unknownBattery = battery->grab().toImage();
+        window.simulateBattery(0, false);
+        if (label->text() != strings::percentage(0)
+            || battery->grab().toImage() == unknownBattery) {
+            qCritical() << "A valid empty battery must differ from an unknown battery";
+            return false;
+        }
+        window.simulateBattery(43, false);
+        const auto before = battery->grab().toImage();
+        window.simulateBattery(72, true);
+        if (battery->grab().toImage() == before || page.image != body) {
+            qCritical()
+                    << "Battery notification did not update the menu without changing the page body";
+            return false;
+        }
+        // Drain the menu's paint before checking its dismissal. The native
+        // platform leaves the QPA request available for inspection.
+        canvas->viewport()->grab();
+        auto *surface = window.windowHandle();
+        if (!surface)
+            return false;
+        surface->setProperty("kobalt.fullRefresh", false);
+        page.tapped(page.rect().center());
+        canvas->viewport()->grab();
+        if (!surface->property("kobalt.fullRefresh").toBool()
+            || page.window()->property("reader_full_flash").toBool()) {
+            qCritical() << "Menu dismissal did not forward and consume the reader's full refresh";
+            return false;
+        }
+        canvas->viewport()->grab();
+        if (!surface->property("kobalt.fullRefresh").toBool()) {
+            qCritical() << "A later paint cleared the pending full refresh";
+            return false;
+        }
+        surface->setProperty("kobalt.fullRefresh", false);
+        canvas->viewport()->grab();
+        if (surface->property("kobalt.fullRefresh").toBool()) {
+            qCritical() << "An ordinary paint repeated the consumed full refresh";
+            return false;
+        }
+        window.simulateBattery(44, false);
+        if (!page.slotContents[2].text.contains("44"))
+            return false;
+    }
+    auto *start = window.findChild<standalone::StartScreen *>();
+    auto *libraryKeyboard =
+            start ? start->library()->findChild<QWidget *>("widgetKeyboard") : nullptr;
+    if (!libraryKeyboard || !libraryKeyboard->isHidden())
+        return false;
+    {
+        QLineEdit foreign(&window);
+        foreign.setGeometry(20, 20, 200, 40);
+        foreign.show();
+        foreign.setFocus();
+        if (!libraryKeyboard->isHidden()) {
+            qCritical() << "A reader editor opened the library keyboard";
+            return false;
+        }
+    }
+    if (!checkSearchResults(page, *canvas))
+        return false;
+    int tapped = 0, held = 0, swiped = 0;
+    QScopedValueRollback<std::function<void(QPoint)>> restoreTap(page.tapped),
+            restoreHold(page.held);
+    QScopedValueRollback<std::function<void(int)>> restoreSwipe(page.swiped);
+    QScopedValueRollback<std::function<bool(QPoint, int)>> restoreSelection(
+            page.annotationDragStarted);
+    page.tapped = [&](QPoint) { ++tapped; };
+    page.held = [&](QPoint) { ++held; };
+    page.annotationDragStarted = [&](QPoint, int) {
+        ++held;
+        return false;
+    };
+    page.swiped = [&](int) { ++swiped; };
+    Pointer pointer(window, *canvas, page, page.rect().center());
+    pointer.send(QEvent::MouseButtonPress, 1000);
+    window.simulatePowerEvent("goingToScreenSaver");
+    pointer.cancel();
+    auto *sleepView = window.findChild<QWidget *>("kindleSleepView");
+    if (!sleepView || !sleepView->isVisible() || window.readerWindow()->isVisible()) {
+        qCritical() << "Reader did not hand off to its sleep view";
+        return false;
+    }
+    pointer.send(QEvent::MouseButtonDblClick, 2000);
+    pointer.send(QEvent::MouseButtonRelease, 2050);
+    window.simulatePowerEvent("outOfScreenSaver");
+    if (!waitFor([&] { return window.readerWindow()->readyForPresentation(); })
+        || !window.readerWindow()->isVisible() || window.readerWindow()->size() != QSize(1648, 1236)
+        || sleepView->isVisible() || tapped || held || swiped) {
+        qCritical() << "Reader wake did not restore its viewport or canceled input";
+        return false;
+    }
+    // Oasis sends page keys to the focused window. Let Qt deliver the wake's
+    // pending activation before choosing the target, as it would on the device.
+    const auto pageNumber = [&] { return window.readerWindow()->inspect().value("page").toInt(); };
+    const int wakePage = pageNumber();
+    const auto turn = [&](Qt::Key key, int expectedPage) {
+        QApplication::processEvents();
+        auto *target = QApplication::focusWindow();
+        if (!target)
+            return false;
+        QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+        QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+        QApplication::sendEvent(target, &press);
+        QApplication::sendEvent(target, &release);
+        return waitFor([&] { return pageNumber() == expectedPage; });
+    };
+    if (!turn(Qt::Key_PageDown, wakePage + 1)) {
+        qCritical() << "Page Down did not advance the reader after wake";
+        return false;
+    }
+    for (const auto type : { QEvent::MouseButtonPress, QEvent::MouseButtonDblClick }) {
+        pointer.send(type, 0xfffffc18u);
+        pointer.send(QEvent::MouseMove, 0xfffffc30u, { 450, 0 });
+        pointer.cancel();
+        if (tapped || held || swiped) {
+            qCritical() << "Cancelled reader contact completed a gesture";
+            return false;
+        }
+    }
+    pointer.send(QEvent::MouseButtonPress, 0);
+    QThread::msleep(650);
+    pointer.send(QEvent::MouseButtonRelease, 85);
+    pointer.send(QEvent::MouseButtonPress, 2000);
+    pointer.send(QEvent::MouseButtonRelease, 3000);
+    if (tapped != 1 || held != 1 || swiped) {
+        qCritical() << "Reader source-duration checks failed" << tapped << held << swiped;
+        return false;
+    }
+    // The intervening gestures also separate the two physical presses.
+    if (!turn(Qt::Key_PageUp, wakePage)) {
+        qCritical() << "Page Up did not return to the original page after wake";
+        return false;
+    }
+    return true;
+}
+} // namespace kobalt::kindle

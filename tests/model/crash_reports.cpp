@@ -1,4 +1,4 @@
-#include "platforms/kobo/common/crash_reports.h"
+#include "hosts/kobo/common/crash_reports.h"
 #include "support/diagnostics.h"
 #include "support/crash_context.h"
 #include <QDateTime>

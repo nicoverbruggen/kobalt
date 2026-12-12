@@ -1,6 +1,6 @@
 # Typography and page layout checks
 
-Label `layout`. Build `mac-tests`, then run `ctest --preset mac -L layout` from `platforms/desktop/`. `ctest --preset mac -N -L layout` lists its tests.
+Label `layout`. Build `mac-tests`, then run `ctest --preset mac -L layout` from the repository root. `ctest --preset mac -N -L layout` lists its tests.
 
 These checks cover the CREngine layout groups, publisher markup, the document cache, advanced text, columns, page spacing, paragraph adjustments, custom CSS, book normalization and the representative literary corpus. The `engine` checks render through CREngine directly and compare pixels, geometry and source positions. The `desktop` checks apply the same settings through the production reader. `component.ui`, in [Settings and controls](settings.md), checks the paragraph sliders and continuation hints.
 
@@ -66,11 +66,11 @@ Chapter slices also compare every page start and image against the whole book wh
 
 ## Check a folder of EPUBs
 
-From `platforms/desktop/`, configure the [Mac preset](../building.md#mac) if needed, then run:
+From the repository root, configure the [Mac preset](../building.md#mac) if needed, then run:
 
 ```sh
 cmake --build --preset mac --target kobalt-local-reader-tests
-../../build/desktop-mac/kobalt-local-reader-tests --epub-folder "/path/to/books"
+build/desktop-mac/kobalt-local-reader-tests --epub-folder "/path/to/books"
 ```
 
 On Linux, use the `linux` preset and `build/desktop-linux/` output directory.

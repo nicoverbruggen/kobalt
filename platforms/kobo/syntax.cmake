@@ -253,7 +253,7 @@ foreach(candidate desktop-mac desktop-linux)
     endif()
 endforeach()
 if(NOT desktop)
-    message(FATAL_ERROR "No configured desktop build. Run `cmake --preset mac` in platforms/desktop/ first.")
+    message(FATAL_ERROR "No configured desktop build. Run `cmake --preset mac` from the repository root first.")
 endif()
 file(STRINGS "${desktop}/build.ninja" includes REGEX "^  INCLUDES = .*/crengine/include" LIMIT_COUNT 1)
 string(REGEX MATCHALL "-isystem [^ ]+" includes "${includes}")
@@ -412,7 +412,7 @@ foreach(lane qt5 qt6 qt5-eval qt6-eval)
 endforeach()
 
 # Definitions of single sources, with the defaults of the options in
-# platforms/kobo/CMakeLists.txt. The file name selects them below.
+# cmake/targets/kobo.cmake. The file name selects them below.
 get_filename_component(name "${kobalt_annotations_source}" NAME)
 set(defines_${name} "-D${kobalt_annotations_definition}=1")
 get_filename_component(name "${kobalt_custom_pins_source}" NAME)

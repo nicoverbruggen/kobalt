@@ -1,4 +1,4 @@
-#include "platforms/android/assets.h"
+#include "hosts/android/assets.h"
 #include "assets/assets.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>

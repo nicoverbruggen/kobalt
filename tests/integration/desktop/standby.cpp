@@ -1,0 +1,279 @@
+#include "suite.h"
+
+#include "fixture.h"
+
+using namespace desktop_tests;
+
+void DesktopTests::standbyWaitsForQueuedWrites_data()
+{
+    QTest::addColumn<QString>("write");
+    QTest::newRow("setting") << QString("setting");
+    QTest::newRow("word") << QString("word");
+}
+
+// Standby waits while any write is queued on the shared writer thread,
+// such as a settings change or a looked-up word on a slow card.
+void DesktopTests::standbyWaitsForQueuedWrites()
+{
+    QFETCH(QString, write);
+    Fixture fixture(false, false, false, true, false, false,
+                    [](ReaderHostServices &services) { defineEveryWord(services); });
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    openPrologueBody(fixture);
+    auto *reader = fixture.window.readerWindow();
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    // Reading the fixture state saves a checkpoint and waits for the
+    // writer, so everything that needs it happens before the writer is held.
+    const auto point = fixture.wordPoint();
+    if (write == "setting") {
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QTRY_VERIFY(fixture.visible("settingsDisplay"));
+        QVERIFY(fixture.press("settingsDisplay"));
+        QVERIFY(revealSettingsOption(fixture, "settingsDarkMode"));
+    }
+    QTRY_VERIFY(reader->flushBeforeStandby());
+    // Holds the shared writer thread, so the write stays queued.
+    QSemaphore release;
+    storage::RecordWriter blocker;
+    const auto unblock = qScopeGuard([&] { release.release(); });
+    blocker.post(
+            [&] {
+                release.acquire();
+                return true;
+            },
+            {});
+    if (write == "setting") {
+        QVERIFY(fixture.press("settingsDarkMode"));
+        // The cell shows its tick first; the mode and its write follow.
+        QTRY_VERIFY(ui::darkTheme(fixture.widget("settingsDarkMode")));
+    } else {
+        QVERIFY(fixture.selectWord(page, point));
+        QTRY_VERIFY(fixture.visible("dictionary"));
+        auto *save = qobject_cast<QPushButton *>(fixture.widget("dictionarySave"));
+        QVERIFY(save);
+        QTRY_VERIFY(save->isChecked());
+    }
+    QVERIFY2(!reader->flushBeforeStandby(),
+             qPrintable("Standby was allowed while a " + write + " was being written"));
+    release.release();
+    QTRY_VERIFY(reader->flushBeforeStandby());
+    if (write == "setting") {
+        QVERIFY(storage::readJson(fixture.paths.preferences()).value("dark_mode").toBool());
+    } else {
+        bool saved = false;
+        SavedWords words(fixture.paths.directory);
+        words.load({}, [&](bool ok, const QVector<SavedWord> &loaded) {
+            saved = ok && !loaded.isEmpty();
+        });
+        QTRY_VERIFY(saved);
+    }
+}
+
+void DesktopTests::sleepRandomStatusSelection()
+{
+    const auto state = std::make_shared<test::SleepPresentationState>();
+    Fixture fixture(false, false, false, true, false, false, [state](ReaderHostServices &services) {
+        services.presentation = [state](QWidget *) {
+            return std::make_unique<test::HostPresentation>(state);
+        };
+    });
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(revealSettingsOption(fixture, "settingsSleepScreen"));
+    auto *setting = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsSleepScreen"));
+    QVERIFY(setting);
+    QVERIFY(fixture.press("settingsSleepScreen"));
+    QTRY_VERIFY(fixture.visible("sleepGallery"));
+    while (fixture.widget("sleepGalleryPrevious")->isEnabled())
+        QVERIFY(fixture.press("sleepGalleryPrevious"));
+    const auto openCustom = [&fixture] {
+        auto *grid = fixture.widget("sleepGalleryGrid");
+        return grid && fixture.click(grid, QPoint(grid->width() * 3 / 4, grid->height() / 4));
+    };
+    QVERIFY(openCustom());
+    QTRY_VERIFY(fixture.visible("sleepEditorStatus"));
+    QVERIFY(fixture.press("sleepEditorBackdropNext"));
+    QVERIFY(fixture.press("sleepEditorStatusPrevious"));
+    QCOMPARE(labelText(fixture, "sleepEditorStatus"), strings::get("sleep.status_random"));
+    QCOMPARE(labelText(fixture, "sleepEditorBackdrop"), strings::get("sleep.backdrop_page"));
+    QVERIFY(fixture.press("sleepEditorSame"));
+    QVERIFY(fixture.press("sleepEditorBackdropNext"));
+    QVERIFY(fixture.press("sleepEditorBackdropNext"));
+    QCOMPARE(labelText(fixture, "sleepEditorBackdrop"), strings::get("sleep.wallpaper_random"));
+    QCOMPARE(labelText(fixture, "sleepEditorStatus"), strings::get("sleep.status_random"));
+    QVERIFY(fixture.press("sleepEditorStatusNext"));
+    QVERIFY(fixture.press("sleepEditorDone"));
+    QTRY_VERIFY(!fixture.widget("sleepEditor"));
+    QVERIFY(fixture.press("sleepGalleryClose"));
+    QTRY_VERIFY(!fixture.widget("sleepGallery"));
+    QCOMPARE(setting->caption(), strings::get("sleep.design_custom").toUpper());
+    const auto saved = storage::readJson(fixture.paths.preferences());
+    QCOMPARE(sleep::design(saved), sleep::Design::Custom);
+    const auto custom = sleep::custom(saved);
+    QVERIFY(!custom.same);
+    QCOMPARE(custom.sleep.status, sleep::Design::Random);
+    QCOMPARE(custom.sleep.backdrop, sleep::Mode::Page);
+    QCOMPARE(custom.off.status, sleep::Design::Bookmark);
+    QCOMPARE(custom.off.backdrop, sleep::Mode::Wallpaper);
+    QVERIFY(custom.off.wallpaper.isEmpty());
+
+    QVERIFY(fixture.press("settingsSleepScreen"));
+    QTRY_VERIFY(fixture.visible("sleepGallery"));
+    QVERIFY(openCustom());
+    QTRY_VERIFY(fixture.visible("sleepEditorStatus"));
+    QCOMPARE(labelText(fixture, "sleepEditorStatus"), strings::get("sleep.status_random"));
+    QCOMPARE(labelText(fixture, "sleepEditorBackdrop"), strings::get("sleep.backdrop_page"));
+    QVERIFY(fixture.press("sleepEditorPoweredOff"));
+    QCOMPARE(labelText(fixture, "sleepEditorStatus"), strings::get("sleep.design_bookmark"));
+    QCOMPARE(labelText(fixture, "sleepEditorBackdrop"), strings::get("sleep.wallpaper_random"));
+}
+
+void DesktopTests::settingsSleepPrivacy()
+{
+    const auto state = std::make_shared<test::SleepPresentationState>();
+    Fixture fixture(false, false, false, true, false, false, [state](ReaderHostServices &services) {
+        services.presentation = [state](QWidget *) {
+            return std::make_unique<test::HostPresentation>(state);
+        };
+    });
+    QVERIFY(fixture.prepared);
+    selectPreview(fixture, 1);
+    const QString otherBook = fixture.paths.directory + "/other.epub";
+    QVERIFY(QFile::copy(book, otherBook));
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    const auto open = [&](const QString &path) {
+        const int before = opened.count();
+        fixture.window.openBook(path);
+        return QTest::qWaitFor(
+                [&] { return opened.count() > before && !fixture.state().value("busy").toBool(); },
+                10000);
+    };
+    const auto show = [&] {
+        return fixture.press("readingPage") && fixture.press("readingMenuSettings")
+                && fixture.press("settingsSystem")
+                && revealSettingsOption(fixture, "settingsHideBookOnSleepScreen");
+    };
+    const auto checked = [&] {
+        return qobject_cast<QCheckBox *>(fixture.widget("settingsHideBookOnSleepScreen"))
+                ->isChecked();
+    };
+    QVERIFY(open(book));
+    QVERIFY(show());
+    QVERIFY(!checked());
+    QVERIFY(fixture.press("settingsHideBookOnSleepScreen"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(!storage::readPreferences(fixture.paths.preferences())
+                     .object.contains("hide_book_on_sleep_screen"));
+    QVERIFY(open(otherBook));
+    QVERIFY(show());
+    QVERIFY(!checked());
+    QVERIFY(fixture.press("settingsHideBookOnSleepScreen"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(open(book));
+    QVERIFY(show());
+    QVERIFY(checked());
+    QVERIFY(fixture.press("settingsHideBookOnSleepScreen"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(open(otherBook));
+    QVERIFY(show());
+    QVERIFY(checked());
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(open(book));
+    QVERIFY(show());
+    QVERIFY(!checked());
+}
+
+void DesktopTests::settingsStandby_data()
+{
+    QTest::addColumn<bool>("dark");
+    QTest::addColumn<bool>("supported");
+    QTest::newRow("light-supported") << false << true;
+    QTest::newRow("dark-supported") << true << true;
+    QTest::newRow("unsupported") << false << false;
+}
+
+void DesktopTests::settingsStandby()
+{
+    QFETCH(bool, dark);
+    QFETCH(bool, supported);
+    Fixture fixture(dark, false, false, true, false, false,
+                    [supported](ReaderHostServices &services) {
+                        services.readerStandbySupported = supported;
+                    });
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsSystem"));
+    auto *option = qobject_cast<QCheckBox *>(fixture.widget("settingsDisableReaderStandby"));
+    QCOMPARE(bool(option), supported);
+    if (!supported) {
+        QVERIFY(fixture.widget("settingsSystemSleepHeading"));
+        QVERIFY(!fixture.widget("settingsStandbyConfirmation"));
+        return;
+    }
+    QVERIFY(revealSettingsOption(fixture, "settingsDisableReaderStandby"));
+    QVERIFY(!option->isChecked());
+    QVERIFY(fixture.press("settingsDisableReaderStandby"));
+    QTRY_VERIFY(fixture.visible("settingsStandbyConfirmation"));
+    QVERIFY(!option->isChecked());
+    QVERIFY(fixture.press("settingsKeepReaderStandby"));
+    QVERIFY(!fixture.visible("settingsStandbyConfirmation"));
+    QVERIFY(!option->isChecked());
+    QVERIFY(fixture.press("settingsDisableReaderStandby"));
+    QVERIFY(fixture.press("settingsConfirmDisableStandby"));
+    QVERIFY(option->isChecked());
+    QVERIFY(!fixture.visible("settingsStandbyConfirmation"));
+    QVERIFY(!storage::readJson(fixture.paths.preferences())
+                     .value("disable_reader_standby")
+                     .toBool());
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("disable_reader_standby"),
+                 QJsonValue(true));
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(!fixture.window.readerWindow());
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 2);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(revealSettingsOption(fixture, "settingsDisableReaderStandby"));
+    option = qobject_cast<QCheckBox *>(fixture.widget("settingsDisableReaderStandby"));
+    QVERIFY(option && option->isChecked());
+    QVERIFY(!fixture.visible("settingsStandbyConfirmation"));
+    QVERIFY(fixture.press("settingsDisableReaderStandby"));
+    QVERIFY(!option->isChecked());
+    QVERIFY(!fixture.visible("settingsStandbyConfirmation"));
+    // Closing Settings with an unanswered warning must not disable standby.
+    QVERIFY(fixture.press("settingsDisableReaderStandby"));
+    QTRY_VERIFY(fixture.visible("settingsStandbyConfirmation"));
+    auto *close = qobject_cast<QPushButton *>(fixture.widget("settingsClose"));
+    QVERIFY(close);
+    close->click();
+    QTRY_VERIFY(!fixture.visible("settingsStandbyConfirmation"));
+    QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("disable_reader_standby"),
+                 QJsonValue(false));
+}

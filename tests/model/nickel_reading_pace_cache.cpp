@@ -1,4 +1,4 @@
-#include "platforms/kobo/common/reading_pace_cache.h"
+#include "hosts/kobo/common/reading_pace_cache.h"
 #include "check.h"
 
 #include <QCoreApplication>

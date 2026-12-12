@@ -1,4 +1,4 @@
-#include "platforms/android/library_open.h"
+#include "hosts/android/library_open.h"
 #include "library/arrangement.h"
 #include "library/book_metadata.h"
 #include "library/library_index.h"

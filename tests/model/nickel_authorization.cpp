@@ -1,6 +1,6 @@
-#include "platforms/kobo/common/native_authorization.h"
-#include "platforms/kobo/common/publication_source.h"
-#include "platforms/kobo/nickel-qt5/native_types.h"
+#include "hosts/kobo/common/native_authorization.h"
+#include "hosts/kobo/common/publication_source.h"
+#include "hosts/kobo/nickel-qt5/native_types.h"
 #include "tests/pewter/database_formats.h"
 #include "check.h"
 #include <QCoreApplication>

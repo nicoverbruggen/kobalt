@@ -1,4 +1,4 @@
-#include "platforms/kobo/common/progress_policy.h"
+#include "hosts/kobo/common/progress_policy.h"
 #include "reader_inputs.h"
 #include "book_fixtures.h"
 #include "check.h"

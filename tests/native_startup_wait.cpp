@@ -1,4 +1,4 @@
-#include "platforms/kobo/common/native_startup_wait.h"
+#include "hosts/kobo/common/native_startup_wait.h"
 #include <cstdio>
 #include <initializer_list>
 

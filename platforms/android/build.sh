@@ -46,7 +46,7 @@ if [[ -z "${CI:-}" && -e "$root/.git" ]]; then export_mode=export; fi
     --volume "$root:/work" \
     --volume "$root/build/gradle:/gradle" \
     --volume "$cache:/dependency-cache" \
-    --workdir /work/platforms/android "$image" bash -euc '
+    --workdir /work "$image" bash -euc '
         exec 9>"/work/build/android-$KOBALT_ANDROID_HOST_ARCH/build.lock"
         flock -n 9 || { echo "Android output is in use by another build" >&2; exit 1; }
         cmake -DOUTPUT="/work/build/android-$KOBALT_ANDROID_HOST_ARCH/user-folders-tests" -P /work/platforms/android/check-user-folders.cmake

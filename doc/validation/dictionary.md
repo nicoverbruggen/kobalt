@@ -1,6 +1,6 @@
 # Dictionary checks
 
-Label `dictionary`. Build `mac-tests`, then run `ctest --preset mac -L dictionary` from `platforms/desktop/`. `ctest --preset mac -N -L dictionary` lists its tests.
+Label `dictionary`. Build `mac-tests`, then run `ctest --preset mac -L dictionary` from the repository root. `ctest --preset mac -N -L dictionary` lists its tests.
 
 These checks cover word lookup, dictionary editing, dictionary book search, downloaded dictionaries, the dictionary chooser and dictionary rendering. `model.dictionary-store` uses controlled network replies and needs no live download. It checks that a download writes its temporary file off the reader thread while the reader takes input. Cancellation, network errors, redirects and checksum failures must release the transfer and remove the temporary file. `component.ui`, in [Settings and controls](settings.md), checks the dictionary rows, the chooser, the editor, definition rendering and the keyboard refresh policy.
 

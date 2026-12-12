@@ -94,7 +94,7 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
   - If neither folder has a usable PNG, tapping its preview explains where to add one. An existing PNG selection falls back to the dimmed reading page until an image is available.
 
 - Settings > System has a Power management section with Smart Wi-Fi power saving on hosts that can turn Wi-Fi off for it.
-  - Kobo currently hides the section (`wifiPowerSaverReleased` in `platforms/kobo/common/reader_host_services.cpp`). Settings cleanup removes any saved choice, so the saver stays off.
+  - Kobo currently hides the section (`wifiPowerSaverReleased` in `src/hosts/kobo/common/reader_host_services.cpp`). Settings cleanup removes any saved choice, so the saver stays off.
   - When enabled, the saver turns Wi-Fi off when a book opens and when the device sleeps; see [Power mechanisms](../power-mechanisms.md) for the rules at sleep.
   - When a book opens and Wi-Fi is on, Kobalt turns Wi-Fi off through Nickel before the book takes input. The book must be one that Kobalt would sync with KOSync, and automatic KOSync must be off or not set up.
   - Wi-Fi stays on for store books and books from services that sync through Nickel's own sync, because Nickel uploads their position. It also stays on with automatic KOSync, while Bluetooth is on or its state is unknown, and while Nickel syncs.

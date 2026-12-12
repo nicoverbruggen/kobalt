@@ -1,0 +1,68 @@
+#include "reader_ui.h"
+#include "hosts/kobo/common/native_font_scale.h"
+#include "hosts/kobo/common/update_window.h"
+#include "hosts/kobo/nickel-qt5/touch_input.h"
+#include "support/strings.h"
+#include <QApplication>
+#include <QPointer>
+#include <QPushButton>
+#include <QScopeGuard>
+#include <QScreen>
+#include <QTest>
+
+using namespace kobalt;
+
+// Firmware 4's touch input clicks the update window's Retry and Cancel buttons, which get no mouse events of their own.
+void ReaderUiTests::updateWindowTakesTouch()
+{
+    const bool synthesized =
+            QCoreApplication::testAttribute(Qt::AA_SynthesizeMouseForUnhandledTouchEvents);
+    QCoreApplication::setAttribute(Qt::AA_SynthesizeMouseForUnhandledTouchEvents, false);
+    const auto restore = qScopeGuard([synthesized] {
+        QCoreApplication::setAttribute(Qt::AA_SynthesizeMouseForUnhandledTouchEvents, synthesized);
+    });
+    QObject input;
+    nickel_qt5::installTouchInput(&input);
+    QPointer<nickel::UpdateWindow> window = new nickel::UpdateWindow;
+    const auto cleanup = qScopeGuard([&window] { delete window; });
+    window->setFixedWidth(1264 * 4 / 5);
+    int retries = 0;
+    window->retry = [&] { ++retries; };
+    window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    auto *device = QTest::createTouchDevice();
+    const auto tap = [&](const char *name) {
+        auto *button = window->findChild<QPushButton *>(name);
+        QVERIFY2(button && button->isVisible(), name);
+        const QPoint point = button->mapTo(window.data(), button->rect().center());
+        // The headless screen is smaller than a Kobo's. Touch input finds
+        // its target on screen, so bring the button onto it.
+        const QRect screen = window->screen()->geometry();
+        window->move(screen.center() - point);
+        QTRY_COMPARE(QApplication::widgetAt(window->mapToGlobal(point)), button);
+        QTest::touchEvent(window.data(), device).press(0, point);
+        QTest::touchEvent(window.data(), device).release(0, point);
+    };
+    window->finish(strings::get("about.update_failed"), true, true);
+    tap("retryDownload");
+    QCOMPARE(retries, 1);
+    window->finish(strings::get("about.update_failed"), true, true);
+    tap("closeUpdate");
+    QTRY_VERIFY(!window || !window->isVisible());
+}
+
+// The update window keeps Large Print's style sheet scale out while it shows, as the reader does, since it scales its own text.
+void ReaderUiTests::updateWindowKeepsLargePrintOut()
+{
+    qApp->setProperty("fontScale", 1.45f);
+    const auto restore = qScopeGuard([] { qApp->setProperty("fontScale", QVariant()); });
+    QPointer<nickel::UpdateWindow> window = new nickel::UpdateWindow;
+    window->setFixedWidth(1264 * 4 / 5);
+    window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QVERIFY2(!qApp->property("fontScale").isValid(),
+             "Nickel's scale must not reach the update window's fonts");
+    QCOMPARE(nickel::nativeFontScale(), qreal(1.45f));
+    delete window;
+    QCOMPARE(qApp->property("fontScale").toFloat(), 1.45f);
+}

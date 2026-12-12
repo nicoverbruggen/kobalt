@@ -2,38 +2,38 @@
 
 Screen review is a local web page for reviewing UI changes one screen at a time. It shows each phone screen next to the 6-inch e-reader screen with the same orientation. The reviewer moves through screens and pins notes to places in either image. Moving on marks the screen as seen. A seen screen without annotations is approved; notes or pins mean Needs changes. The developer reads the notes, fixes the screens and creates the next round.
 
-Screen review uses the captures of the screenshot gallery. It does not replace the gallery and does not change how the gallery captures screens. The tool is `platforms/review/review.mjs`. It requires Node.js and no packages.
+Screen review uses the captures of the screenshot gallery. It does not replace the gallery and does not change how the gallery captures screens. The tool is `tools/review/review.mjs`. It requires Node.js and no packages.
 
 ## Workflow
 
 Run these commands from the repository root.
 
-1. Capture the screens. Run `cmake --build --preset mac-screenshots` from `platforms/desktop/`. To capture only some screens, set `KOBALT_GALLERY_SCENE` as described in [Building](building.md#headless-tests-and-screenshots).
+1. Capture the screens. Run `cmake --build --preset mac-screenshots` from the repository root. To capture only some screens, set `KOBALT_GALLERY_SCENE` as described in [Building](building.md#headless-tests-and-screenshots).
 2. Create a round from the captures:
 
    ```sh
-   node platforms/review/review.mjs round
+   node tools/review/review.mjs round
    ```
 
    For a scene-filtered capture, add `--source build/screenshots/mac-scenes`.
 3. Start the server and give the reviewer the link:
 
    ```sh
-   node platforms/review/review.mjs serve
+   node tools/review/review.mjs serve
    ```
 
    The page is at `http://localhost:8765/`. Use `--port` to change the port. The server accepts connections from this computer only.
 4. When every screen is seen, the reviewer presses Finish review, the primary button at the right end of the toolbar. Read the feedback:
 
    ```sh
-   node platforms/review/review.mjs notes
+   node tools/review/review.mjs notes
    ```
 
    The command lists each screen that needs changes and each screen with a note. It gives the path of the phone image and of the reference image, the general note and each pin with its target image and position in that image’s pixels. Its second line says whether the reviewer finished the round and when. A change after Finish review reopens the round.
 5. Fix the screens, capture them again and create the next round. A note that needs no change, such as a question, gets a reply instead:
 
    ```sh
-   node platforms/review/review.mjs reply phone/zen-menu/1 "No. The paper covers only the footer strip."
+   node tools/review/review.mjs reply phone/zen-menu/1 "No. The paper covers only the footer strip."
    ```
 
    The reply waits in `build/review/replies.json` for the next round. `notes` lists the screens that have one. The server does not need a restart. The open page notices the new round and offers it. After a change to the review tool itself, restart the server.
@@ -43,7 +43,7 @@ Run these commands from the repository root.
 A round can hold many screens that need no attention. Queue the ones the reviewer should look at, each with an optional question:
 
 ```sh
-node platforms/review/review.mjs ask text-presets "Should the value sit on the heading's baseline?"
+node tools/review/review.mjs ask text-presets "Should the value sit on the heading's baseline?"
 ```
 
 SCREEN is a screen name, which queues all its pages and orientations, or one item id such as `phone/text-presets/1`. Asking again replaces the question. `ask --clear` empties the queue. The queue belongs to the latest round, in `rounds/<round>/queue.json`, and a new round starts without one.
@@ -70,7 +70,7 @@ The round command copies each image once into `build/review/images/`, named by i
 A review can compare each screen with the same screen before the feature, as well as with the previous round. Capture the screens of the unmodified base first, before you change them:
 
 ```sh
-cmake -DCASES="screens;standbySettings" -P platforms/review/baseline.cmake
+cmake -DCASES="screens;standbySettings" -P tools/review/baseline.cmake
 ```
 
 Use `CASES` to capture gallery test functions, as `KOBALT_GALLERY_CASE` does. Use `SCENES` instead to capture individual screens. The first scene request for a baseline generates a full gallery to index its screens. Later scene requests reuse just the manifest. Use cases to skip the full capture.
@@ -79,7 +79,7 @@ The script uses the native `mac` or `linux` preset. It exports the commit where 
 
 Captures use temporary output in the calling worktree and are copied into its review store. Ordinary cleanup protects the shared cache. If a shared entry is obsolete, remove it as a whole only when no baseline command is running. A screen that the feature adds or renames has no base capture under its own name. Use `MATCH` to select its old name, for example `-DMATCH="zen-menu=menu;zen-chapters=chapters"`. A base taken from `develop` records that ref so a rebase onto a newer `develop` can mark the originals stale.
 
-The underlying command takes any capture folder: `node platforms/review/review.mjs baseline --source DIR`, with `--match SCREEN=BEFORE` and `--commit SHA`. Every round then offers Original in Compare with for each screen with a base image. The original images of both devices carry the base commit in their captions.
+The underlying command takes any capture folder: `node tools/review/review.mjs baseline --source DIR`, with `--match SCREEN=BEFORE` and `--commit SHA`. Every round then offers Original in Compare with for each screen with a base image. The original images of both devices carry the base commit in their captions.
 
 ## Pairs and themes
 
@@ -133,4 +133,4 @@ A screen is identified by device, gallery screen and page, for example `phone/li
 
 ## Tool checks
 
-Run `node --test platforms/review/review.test.mjs` from the repository root. The checks use isolated feedback under `build/` and remove it afterward. For browser checks, use a separate test round and server so test notes do not enter the reviewer’s round.
+Run `node --test tools/review/review.test.mjs` from the repository root. The checks use isolated feedback under `build/` and remove it afterward. For browser checks, use a separate test round and server so test notes do not enter the reviewer’s round.

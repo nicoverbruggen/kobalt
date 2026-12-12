@@ -1,4 +1,4 @@
-#include "scenario/player.h"
+#include "tools/scenario/player.h"
 #include "support/diagnostics.h"
 #include <QApplication>
 #include <QCheckBox>

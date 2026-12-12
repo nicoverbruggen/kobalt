@@ -986,6 +986,9 @@ public:
             // coordinate conversion can dispatch per page.
             if ( cur_page_writing_mode >= 0 )
                 page->writing_mode = (lUInt8)cur_page_writing_mode;
+            else if ( page->index > 0 )
+                // Blaze: a page of continued notes has no body line to set its mode.
+                page->writing_mode = (*page_list)[page->index - 1]->writing_mode;
 
             // Add footnotes
 	    if ( cur_page_footnotes.length() > 0 ) {

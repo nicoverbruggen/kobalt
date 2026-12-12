@@ -340,6 +340,8 @@ When the EPUB 3 navigation document supplies the contents but no printed pages, 
 
 Blaze lays out and draws vertical text for Japanese books. This includes upright and rotated glyphs, ruby, emphasis marks (`text-emphasis`), tate-chu-yoko, logical CSS properties, and borders and backgrounds in vertical boxes. A horizontal fragment in a vertical book, such as an author biography, gets horizontal pages. Each page records its writing mode for drawing and hit testing. The layout follows JLReq and the JFM model of LuaTeX-ja. `vertical-lr` and the sideways modes are not supported yet. It is a large change.
 
+In vertical books, page notes and their separator run down the left side of the page. Blaze uses the width of each note fragment to position both the text and its links. Pages that contain only continued notes keep the writing mode of the previous page. Using the bottom of the page hid vertical notes.
+
 Blaze adapted the Japanese vertical writing support from [m-tky/crengine](https://github.com/m-tky/crengine/), a fork of KOReader's CREngine.
 
 Vertical runs use fallback fonts at their nominal size, without x-height matching, and the font manager keeps one such font for each place in the fallback chain. Reusing it cut the paint CPU time of mixed-script vertical text by about a quarter.

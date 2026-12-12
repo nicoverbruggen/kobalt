@@ -78,7 +78,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
 
 ## Links and footnotes
 
-- Settings > Styling > Book Content > Footnotes below the text shows explicit EPUB notes below the reading text.
+- Settings > Styling > Book Content > Footnotes below the text shows explicit EPUB notes below horizontal text or to the left of vertical text.
   - It is off by default. Supported bodies use `epub:type` note, footnote, endnote or rearnote, the corresponding document roles, individual InDesign `._idFootnotes > ._idFootnote` blocks, or labeled Gutenberg note paragraphs inside `.footnotes > .footnote`.
   - Groups and numeric links alone do not become page notes. Kobalt controls page-note margins, padding, borders and paragraph gaps. Emphasis, lists, links and equations retain their content and structure. Publisher note-section boxes are removed while page notes are enabled.
   - Long notes continue across pages. Popup interactions and the Tappable links choice remain available. Turning the option off restores ordinary page layout. The choice applies to all books; Restore appearance defaults turns it off.

@@ -10,6 +10,15 @@
 #include "engine/blaze/extensions/vertical/lvfntman_vert_buffer.h"
 #include "engine/blaze/extensions/vertical/lvtextfm_vert_diag.h"
 
+#include "engine/blaze/adapter/column_view.h"
+
+namespace kobalt {
+struct ReaderFootnoteProbe
+{
+    static ColumnView &view(EngineDocument &document) { return *document.engine_; }
+};
+} // namespace kobalt
+
 using namespace kobalt;
 
 static QRect ink(const QImage &image)
@@ -102,6 +111,54 @@ int main(int argc, char **argv)
         return reader.openResources(kobalt::test::memoryResources(data),
                                     kobalt::test::resourceSizes(data), QSize(600, 800), {}, error);
     };
+    {
+        QImage first;
+        const auto longNote = QByteArray("春夏秋冬").repeated(200);
+        for (const auto &note : { QByteArray("春夏秋冬"), QByteArray("花鳥風月"), longNote }) {
+            auto content = chapter("vertical-rl");
+            content.replace("<html ", "<html xmlns:epub='http://www.idpf.org/2007/ops' ");
+            content.replace("</p></body>",
+                            "<a id='ref' epub:type='noteref' href='#fn'>1</a></p>"
+                            "<aside id='fn' epub:type='footnote'><p>"
+                                    + note + "<a href='#ref'>返</a></p></aside></body>");
+            auto book = data;
+            book["v.xhtml"] = content;
+            EngineDocument reader(test::readerFonts());
+            QString error;
+            require(reader.openResources(test::memoryResources(book), test::resourceSizes(book),
+                                         QSize(600, 800), { { "inpage_footnotes", true } }, &error),
+                    qPrintable(error));
+            if (note == longNote) {
+                auto *pages = ReaderFootnoteProbe::view(reader).getPageList();
+                require(pages->length() > 1 && pages->hasMixedWritingModes(),
+                        "Expected a mixed book with a continued note");
+                const auto &page = *(*pages)[1];
+                require(!page.height && page.footnotes.length()
+                                && css_wm_is_vertical(page.writing_mode)
+                                && !ink(reader.image(1)).isEmpty(),
+                        "A vertical note lost its columns on a note-only page");
+                continue;
+            }
+            const auto image = reader.image(0);
+            const auto left = image.copy(0, 0, image.width() / 2, image.height());
+            if (!first.isNull())
+                require(left != first, "Vertical note text is missing from the left margin");
+            first = left;
+            bool found = false;
+            for (const auto &link : reader.pageLinks()) {
+                if (reader.linkDetails(link.source).label != QString::fromUtf8("返"))
+                    continue;
+                require(!link.rectangles.isEmpty(), "Missing vertical note backlink geometry");
+                const auto point = link.rectangles.first().center();
+                require(left.rect().contains(point)
+                                && !ink(image.copy(link.rectangles.first())).isEmpty()
+                                && reader.annotationTokenAt(point).text == QString::fromUtf8("返"),
+                        "Vertical note backlink does not select the displayed character");
+                found = true;
+            }
+            require(found, "Missing vertical note backlink");
+        }
+    }
     const auto checkLookup = [](EngineDocument &reader, const char *glyph) {
         const auto text = QString::fromUtf8(glyph);
         const auto hits = reader.searchPage(text, 0).hits;

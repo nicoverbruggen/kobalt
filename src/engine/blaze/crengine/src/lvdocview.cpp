@@ -2218,7 +2218,11 @@ void LVDocView::drawPageTo(LVDrawBuf * drawbuf, LVRendPageInfo & page,
 			for (int fn = 0; fn < page.footnotes.length(); fn++) {
 				footnotes_height += page.footnotes[fn].height;
 			}
-			if ( has_footnotes) {
+			// Blaze: vertical pages reserve the footnote widths at the left edge.
+			const int note_right = pageRect->left + m_pageMargins.left + footnotes_height;
+			if ( has_footnotes && is_vert ) {
+				draw_extra_info.content_overflow_clip.left = note_right + footnote_margin/2;
+			} else if ( has_footnotes) {
 				// We'll be drawing a separator at 2/3 in the footnote margin.
 				// Allow over-painting to 1/2 in this footnote margin (so any
 				// drop-cap tail and such may not get clipped out.
@@ -2237,11 +2241,6 @@ void LVDocView::drawPageTo(LVDrawBuf * drawbuf, LVRendPageInfo & page,
 				// starts below the header, and y0 must be 0 so columns are not
 				// shifted left by clip.top pixels (which would hide the last
 				// clip.top-worth of columns on every page).
-				// Blaze: use this page's own mode (matches the
-				// is_vert computed at the top of drawPageTo) so a horizontal page in
-				// a vertical book is drawn with the upstream horizontal origin.
-				bool is_vert = m_pages.hasMixedWritingModes()
-					? css_wm_is_vertical(page.writing_mode) : isVerticalText();
 				int draw_x0 = is_vert ? clip.top                        : pageRect->left + m_pageMargins.left;
 				int draw_y0 = is_vert ? 0                               : clip.top;
 				DrawDocument(*drawbuf, m_doc->getRootNode(),
@@ -2259,61 +2258,56 @@ void LVDocView::drawPageTo(LVDrawBuf * drawbuf, LVRendPageInfo & page,
 				return; // this page may have been deleted/replaced, and footnotes would be invalid
 			}
 
-			// Draw footnotes at the bottom of page (put any remaining blank space above them)
-			int fny = clip.top + (page.height ? page.height + footnote_margin
-					: footnote_margin);
-			if ( has_footnotes) {
-				int h_avail = m_dy - getPageHeaderHeight()
-						   - m_pageMargins.top - m_pageMargins.bottom
-						   - height - footnote_margin;
-				fny += h_avail - footnotes_height; // put empty space before first footnote
+			// Blaze: place notes at the end of the page in its block direction.
+			int edge = is_vert ? note_right : pageRect->bottom - m_pageMargins.bottom - footnotes_height;
+			int separator = edge + (is_vert ? 1 : -1) * (footnote_margin / 3);
+			if ( has_footnotes ) {
 				draw_extra_info.draw_body_background = false;
-				// We'll be drawing a separator at 2/3 in the footnote margin.
-				// Allow over-painting up to it in this footnote margin (so any glyph head
-				// overflowing the line box get less chances to be truncated.
-				draw_extra_info.content_overflow_clip.top = fny - footnote_margin * 1/3 + 1;
-				draw_extra_info.content_overflow_clip.bottom = fullRect.bottom;
+				// Let glyphs overhang their line box up to the separator.
+				if ( is_vert ) {
+					draw_extra_info.content_overflow_clip.left = pageRect->left;
+					draw_extra_info.content_overflow_clip.right = separator - 1;
+				} else {
+					draw_extra_info.content_overflow_clip.top = separator + 1;
+					draw_extra_info.content_overflow_clip.bottom = fullRect.bottom;
+				}
 			}
-			int fy = fny;
 			for (int fn = 0; fn < page.footnotes.length(); fn++) {
 				int fstart = page.footnotes[fn].start;
 				int fheight = page.footnotes[fn].height;
-				clip.top = fy;
-				clip.bottom = fy + fheight;
-				// We keep the original clip.left/right unchanged
+				if ( is_vert ) {
+					clip.right = edge;
+					clip.left = edge - fheight;
+					draw_extra_info.vert_column_clip_right = edge;
+				} else {
+					clip.top = edge;
+					clip.bottom = edge + fheight;
+				}
 				drawbuf->SetClipRect(&clip);
 				DrawDocument(*drawbuf, m_doc->getRootNode(),
-						pageRect->left + m_pageMargins.left, // x0
-						fy,                                  // y0
-						pageRect->width() - m_pageMargins.left - m_pageMargins.right, // dx
+						is_vert ? clip.top : pageRect->left + m_pageMargins.left,
+						is_vert ? 0 : clip.top,
+						is_vert ? clip.height() : pageRect->width() - m_pageMargins.left - m_pageMargins.right,
 						fheight,  // dy
 						0,        // doc_x
 						-fstart,  // doc_y
 						m_dy,     // page_height
 						&m_markRanges);
-				fy += fheight;
+				edge += is_vert ? -fheight : fheight;
 			}
 			if ( has_footnotes) {
-				// Draw a small horizontal line as a separator inside
-				// the margin between text and footnotes
-				fny -= footnote_margin * 1/3;
 				drawbuf->SetClipRect(NULL);
 				lUInt32 cl = drawbuf->GetTextColor();
 				cl = (cl & 0xFFFFFF) | (0x55000000);
-				// The line separator was using the full page width:
-				//   int x1 = pageRect->right - m_pageMargins.right;
-				// but 1/7 of page width looks like what we can see in some books
-				int sep_width = (pageRect->right - pageRect->left) / 7;
-				int x0, x1;
-				if ( page.flags & RN_PAGE_FOOTNOTES_MOSTLY_RTL ) { // draw separator on the right
-					x1 = pageRect->right - m_pageMargins.right;
-					x0 = x1 - sep_width;
+				if ( is_vert ) {
+					drawbuf->FillRect(separator, clip.top, separator+1, clip.top + pageRect->height()/7, cl);
+				} else {
+					int width = pageRect->width() / 7;
+					int x = (page.flags & RN_PAGE_FOOTNOTES_MOSTLY_RTL)
+						? pageRect->right - m_pageMargins.right - width
+						: pageRect->left + m_pageMargins.left;
+					drawbuf->FillRect(x, separator, x+width, separator+1, cl);
 				}
-				else {
-					x0 = pageRect->left + m_pageMargins.left;
-					x1 = x0 + sep_width;
-				}
-				drawbuf->FillRect(x0, fny, x1, fny+1, cl);
 			}
 		}
 	}

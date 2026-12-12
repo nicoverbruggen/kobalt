@@ -210,14 +210,19 @@ public:
             const int right = columns > 1 ? left + width : viewportWidth - margins.right;
             if (point.x < left || point.x >= right)
                 continue;
-            int y = noteTop(page);
+            if (!page.footnotes.length())
+                continue;
+            const bool vertical = verticalPage(page);
+            int edge = noteEdge(page, left, vertical);
             for (int i = 0; i < page.footnotes.length(); ++i) {
                 const auto &note = page.footnotes[i];
-                if (point.y >= y && point.y < y + note.height)
+                const int offset = vertical ? edge - 1 - point.x : point.y - edge;
+                if (offset >= 0 && offset < note.height)
                     return getDocument()->createXPointer(
-                            lvPoint(point.x - left, note.start + point.y - y), PT_DIR_EXACT,
-                            strict);
-                y += note.height;
+                            lvPoint(vertical ? point.y - margins.top : point.x - left,
+                                    note.start + offset),
+                            PT_DIR_EXACT, strict);
+                edge += vertical ? -note.height : note.height;
             }
         }
         if (columns == 1)
@@ -239,23 +244,28 @@ public:
     bool docToWindowPoint(lvPoint &point, bool bottom = false, bool fit = false)
     {
         // Page notes use their source coordinates in the DOM, but the engine
-        // draws their fragments at the bottom of each referencing page.
+        // draws their fragments at the bottom or left of each referencing page.
         const int screen = getCurPage();
         const int first = firstColumn(screen);
         const int count = columnCount(screen);
         for (int column = 0; column < count; ++column) {
             const auto &page = *getPageList()->operator[](first + column);
-            int y = noteTop(page);
+            if (!page.footnotes.length())
+                continue;
+            const int left = columns > 1 ? columnOffset(column) + overflow : margins.left;
+            const bool vertical = verticalPage(page);
+            int edge = noteEdge(page, left, vertical);
             for (int i = 0; i < page.footnotes.length(); ++i) {
                 const auto &note = page.footnotes[i];
                 if (point.y >= note.start
                     && (point.y < note.start + note.height
                         || (bottom && point.y == note.start + note.height))) {
-                    point.y += y - note.start;
-                    point.x += columns > 1 ? columnOffset(column) + overflow : margins.left;
+                    const int offset = point.y - note.start;
+                    point = vertical ? lvPoint(edge - offset, margins.top + point.x)
+                                     : lvPoint(left + point.x, edge + offset);
                     return true;
                 }
-                y += note.height;
+                edge += vertical ? -note.height : note.height;
             }
         }
         if (columns == 1)
@@ -330,12 +340,18 @@ private:
         return starts;
     }
 
-    int noteTop(const LVRendPageInfo &page) const
+    bool verticalPage(const LVRendPageInfo &page)
     {
-        int y = viewportHeight - margins.bottom;
+        return getPageList()->hasMixedWritingModes() ? css_wm_is_vertical(page.writing_mode)
+                                                     : isVerticalText();
+    }
+
+    int noteEdge(const LVRendPageInfo &page, int left, bool vertical) const
+    {
+        int extent = 0;
         for (int i = 0; i < page.footnotes.length(); ++i)
-            y -= page.footnotes[i].height;
-        return y;
+            extent += page.footnotes[i].height;
+        return vertical ? left + extent : viewportHeight - margins.bottom - extent;
     }
 
     bool rightToLeft()

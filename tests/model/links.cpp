@@ -166,11 +166,12 @@ void inpageStyling()
             return document.image(0);
         };
         const QByteArray publisher =
-                ".footnotes,.footnote,.footnote p,.footnote a,.footnote em{"
+                ".footnotes,.footnote,.footnote p,.footnote a,.footnote em,.footnote ul,.footnote li{"
                 "margin:27px!important;padding:13px!important;border:3px dashed!important;"
                 "background-color:#888!important;text-indent:3em!important}";
-        for (bool enabled : { false, true })
-            render({}, enabled, true, true);
+        render({}, false, true, true);
+        require(render(publisher, true, true, true) == render({}, true, true, true),
+                "A Gutenberg list inherited publisher spacing outside the page note");
         const auto clean = render({}, true, true);
         require(render(publisher, true, true) == clean,
                 "Publisher boxes or spacing override Kobalt page-note styling");
@@ -178,6 +179,42 @@ void inpageStyling()
                 "Disabled page notes discarded publisher styling");
         require(render({}, true, false) != clean,
                 "Page-note styling discarded inline content markup");
+    }
+}
+
+// Keep the source on the next page. Only the referenced note can affect page one.
+void gutenbergNoteBlocks()
+{
+    using namespace kobalt;
+    const auto render = [](const QByteArray &first, const QByteArray &second, bool enabled = true) {
+        auto files = test::linkBook();
+        files["OEBPS/first.xhtml"] =
+                "<html xmlns='http://www.w3.org/1999/xhtml'><body>"
+                "<p id='ref'>Text <a href='#one'>1</a>.</p>"
+                "<p style='page-break-before:always'>Next page</p>"
+                "<div class='footnotes'><div class='footnote'>"
+                "<p><a class='label' id='one' href='#ref'>[1]</a> First note.</p>"
+                + first + "<p><a class='label' id='two' href='#ref'>[2]</a> Second note.</p>"
+                + second + "</div></div></body></html>";
+        EngineDocument document(test::readerFonts());
+        QString error;
+        require(document.openResources(test::memoryResources(files), test::resourceSizes(files),
+                                       QSize(800, 900), { { "inpage_footnotes", enabled } },
+                                       &error),
+                qPrintable(error));
+        return document.image(0);
+    };
+    for (const QByteArray &block :
+         { QByteArray("<ul><li>List item.</li></ul>"), QByteArray("<ol><li>List item.</li></ol>"),
+           QByteArray("<blockquote><p>List item.</p></blockquote>") }) {
+        auto changed = block;
+        changed.replace("List", "Test");
+        const auto page = render(block, block);
+        require(page != render(changed, block), "The page note omitted a Gutenberg block");
+        require(page == render(block, changed),
+                "The page note included a block from the next note");
+        require(render(block, {}, false) == render(changed, {}, false),
+                "Disabled page notes copied a Gutenberg block to the reference page");
     }
 }
 
@@ -286,7 +323,7 @@ void inpageFootnotes()
             "<p id='legacy-ref'>Another reference <a href='#legacy-note'>7</a>.</p>"
             "<div class='footnotes'><div class='footnote'><p>"
             "<a id='legacy-note' class='label' href='#legacy-ref'>[7]</a> Cached labeled note."
-            "</p><p>Its continuation.</p></div></div></body>");
+            "</p><p>Its continuation.</p><ul><li>Cached list.</li></ul></div></div></body>");
     // Keep this book small, but long enough to write a real parsed-book cache.
     files["OEBPS/Notes/foot notes.xhtml"].replace(QByteArray("Long note text. ").repeated(10000),
                                                   QByteArray("Hidden text."));
@@ -419,17 +456,17 @@ void inpageFootnotes()
                 for (int page = 0; page < cached.pages(); ++page)
                     require(cached.image(page) == uncached.image(page),
                             "Cached note pixels differ from a fresh parse");
-                if (!cacheWritten) {
-                    // Simulate a parsed cache saved before optional note markers.
+                if (!cacheWritten || (columns == 1 && !dark && enabled)) {
+                    // Simulate caches from before note markers and from the paragraph-only version.
                     auto *dom = ReaderFootnoteProbe::view(cached).getDocument();
-                    dom->getProps()->setInt("kobalt.page-notes.version", 0);
+                    dom->getProps()->setInt("kobalt.page-notes.version", cacheWritten ? 1 : 0);
                     const auto marker = dom->getAttrNameIndex("data-kobalt-page-note");
                     QVector<ldomNode *> pending{ dom->getRootNode() };
                     while (!pending.isEmpty()) {
                         auto *node = pending.takeLast();
                         if (!node->isElement())
                             continue;
-                        if (node->hasAttribute(marker))
+                        if (node->hasAttribute(marker) && (!cacheWritten || node->isNodeName("ul")))
                             node->setAttributeValue(0, marker, U"");
                         for (int i = 0; i < node->getChildCount(); ++i)
                             pending.append(node->getChildNode(i));
@@ -1134,6 +1171,7 @@ int main(int argc, char **argv)
             "Website link changed encoded path or query separators");
     linkDecoration();
     inpageMarkup();
+    gutenbergNoteBlocks();
     inpageStyling();
     inpageFootnotes();
     chapterPageNotes();

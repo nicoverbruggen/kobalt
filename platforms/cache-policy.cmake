@@ -43,7 +43,8 @@ set(layout_policy "849b421de582bf6b89f84263eab8e27dabd97cc0a8cfc807504f170a6ac35
 # Version 36: keep the writing mode on pages of continued footnotes.
 # Version 37: rebuild page spacing maps for centered paragraphs and chapter spacers.
 # Version 38: keep non-linear sections with nested footnote asides in one flow and adjacent non-linear spine items separate.
-set(rendering_version 38)
+# Version 39: include lists and block quotes in Gutenberg page notes.
+set(rendering_version 39)
 file(GLOB cache_patterns CONFIGURE_DEPENDS
     "${KOBALT_ROOT}/assets/hyph/*.pattern" "${KOBALT_ROOT}/assets/hyph/*.khg")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${cache_patterns})

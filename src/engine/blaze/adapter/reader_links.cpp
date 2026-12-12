@@ -813,7 +813,8 @@ EngineDocument::PageNoteLayout EngineDocument::pageNoteLayout()
 void EngineDocument::markPageNotes()
 {
     auto *document = engine_->getDocument();
-    if (document->getProps()->getIntDef("kobalt.page-notes.version", 0) == 1)
+    constexpr int markerVersion = 2;
+    if (document->getProps()->getIntDef("kobalt.page-notes.version", 0) == markerVersion)
         return;
     const auto marker = document->getAttrNameIndex("data-kobalt-page-note");
     bool changed = false;
@@ -838,15 +839,21 @@ void EngineDocument::markPageNotes()
             pending.append(node->getChildNode(i));
     }
     // Gutenberg sometimes puts several notes in one .footnote container.
-    // A labeled backlink starts each note; unlabeled paragraphs continue it.
+    // A labeled paragraph starts each note. Lists and quotes can continue it
+    // but their nested links must not start a new note.
     for (auto *group : groups) {
         bool started = false;
         for (int i = 0; i < group->getChildCount(); ++i) {
-            auto *paragraph = group->getChildNode(i);
-            if (!paragraph->isNodeName("p"))
+            auto *block = group->getChildNode(i);
+            if (!block->isNodeName("p")) {
+                if (started
+                    && (block->isNodeName("ul") || block->isNodeName("ol")
+                        || block->isNodeName("blockquote")))
+                    block->setAttributeValue(0, marker, U"extend");
                 continue;
+            }
             bool label = false;
-            QVector<ldomNode *> children{ paragraph };
+            QVector<ldomNode *> children{ block };
             while (!children.isEmpty()) {
                 engineActivity().checkpoint();
                 auto *child = children.takeLast();
@@ -858,7 +865,7 @@ void EngineDocument::markPageNotes()
                     children.append(child->getChildNode(j));
             }
             if (label || started) {
-                paragraph->setAttributeValue(0, marker, label ? U"start" : U"extend");
+                block->setAttributeValue(0, marker, label ? U"start" : U"extend");
                 changed = true;
                 started = true;
                 group->setAttributeValue(0, marker, U"box");
@@ -866,7 +873,7 @@ void EngineDocument::markPageNotes()
             }
         }
     }
-    document->getProps()->setInt("kobalt.page-notes.version", 1);
+    document->getProps()->setInt("kobalt.page-notes.version", markerVersion);
     document->setCacheFileStale(true);
     if (changed) {
         document->forceReinitStyles();

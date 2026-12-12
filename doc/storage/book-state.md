@@ -65,7 +65,7 @@ All fields keep record format 1, legacy JSON schema 1 and database schema 4. Mis
 `page_estimate` keeps the estimated page numbers of chapter mode stable when the book opens again. It is derived data. Losing it only loses the stable numbers, never reading data. It is saved with the reading position and adds no write. Its `version` is 1.
 
 - `weights`: the ten corrected weights for this book. They apply to every later opening. A missing weight, or one outside -1000 to 1000, means the reference weights are used.
-- `layout`: a digest of the settings, viewport, slice size, rendering policy and registered font contents that decide the pages. Replacing a font file's contents invalidates it, even with the same family name.
+- `layout`: a digest of the settings, viewport, slice size, rendering policy and registered font contents that decide the pages. The engine reuses verified SHA-256 digests for bundled fonts. For other fonts it reads each file and includes its byte count and CRC-32. This detects changes even when the family name and file timestamp stay the same, unless both the size and CRC-32 match.
 - `spine_items`: the number of spine items.
 - `place`: the spine item, slice start character, page in the part and pages in the part at the saved position. `page` and `item_page` are the book page and the spine-item page shown there. An invalid place is dropped.
 - `read`: runs of spine items laid out as a whole: the first item, then the real page count of each. Empty items count 0. At most 500 items.

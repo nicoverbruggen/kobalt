@@ -15,6 +15,7 @@
 #include "support/qt_compat.h"
 #include "support/diagnostics.h"
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -3856,7 +3857,20 @@ int main(int argc, char **argv)
         require(font.open(QIODevice::Append) && font.write("x", 1) == 1,
                 "Cannot change the estimate test font");
         font.close();
-        require(layout() != before, "Replacing a font under the same family kept the layout key");
+        const auto extended = layout();
+        require(extended != before, "Replacing a font under the same family kept the layout key");
+
+        // Change only the last byte, beyond the first read block. Discovery can
+        // reuse the same metadata, but the saved page counts must expire.
+        const auto stamp = fontDiscoveryStamp(inputs.sources);
+        const auto modified = QFileInfo(path).lastModified();
+        require(font.open(QIODevice::ReadWrite) && font.seek(font.size() - 1)
+                        && font.write("y", 1) == 1 && font.flush()
+                        && font.setFileTime(modified, QFileDevice::FileModificationTime),
+                "Cannot replace the estimate font without changing its size or timestamp");
+        font.close();
+        require(fontDiscoveryStamp(inputs.sources) == stamp, "Font metadata changed");
+        require(layout() != extended, "A same-size font edit kept the layout key");
     }
     offscreenRangeEnd();
     splitTextEstimate();

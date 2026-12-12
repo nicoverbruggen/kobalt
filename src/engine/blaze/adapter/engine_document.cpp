@@ -48,6 +48,7 @@
 #include <algorithm>
 #include <functional>
 #include <atomic>
+#include <zlib.h>
 
 namespace kobalt {
 namespace {
@@ -792,6 +793,27 @@ bool EngineDocument::initializeFonts()
     return true;
 }
 
+// A layout key only needs to detect changed font contents. For files outside
+// the verified bundle, include the length and CRC-32 of the entire file.
+static QByteArray layoutFontChecksum(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    QByteArray buffer(64 * 1024, Qt::Uninitialized);
+    uLong crc = crc32(0L, Z_NULL, 0);
+    qint64 size = 0;
+    for (;;) {
+        const auto count = file.read(buffer.data(), buffer.size());
+        if (count < 0)
+            return {};
+        if (!count)
+            return QByteArray::number(size) + ':' + QByteArray::number(quint32(crc), 16);
+        crc = crc32(crc, reinterpret_cast<const Bytef *>(buffer.constData()), uInt(count));
+        size += count;
+    }
+}
+
 // The font manager and its registered files are shared by every live document.
 QString EngineDocument::layoutFontDigest() const
 {
@@ -804,12 +826,8 @@ QString EngineDocument::layoutFontDigest() const
     files.append(activeFonts.fallbackFiles);
     for (const auto &path : files) {
         auto digest = activeFonts.verifiedFontDigests.value(path);
-        if (digest.isEmpty()) {
-            QFile file(path);
-            QCryptographicHash hash(QCryptographicHash::Sha256);
-            if (file.open(QIODevice::ReadOnly) && hash.addData(&file))
-                digest = hash.result().toHex();
-        }
+        if (digest.isEmpty())
+            digest = layoutFontChecksum(path);
         catalog.addData(digest + '\n');
     }
     registeredFontDigest = QString::fromLatin1(catalog.result().toHex());

@@ -1,15 +1,24 @@
 #pragma once
 #include "annotation_drag.h"
+#include "overlay_manager.h"
 #include "platform/api/keyboard_controller.h"
 #include "reading/annotation_draft.h"
 #include <QPointer>
 #include <QTimer>
 #include <functional>
+#include <utility>
 
 namespace kobalt {
+class AnnotationExporter;
+class BookmarkList;
 class HighlightSession;
 class NoteEditor;
 struct NotePassage;
+
+namespace ui {
+class AnnotationModeNotice;
+class ModalOverlay;
+} // namespace ui
 
 namespace reader {
 // One controller per book. The window supplies page events and paints the
@@ -59,10 +68,15 @@ public:
         void scheduleReopen()
         {
             reopenGeneration = draft.generation();
+            reopenPending = true;
             timer.start();
         }
 
-        void cancelReopen() { timer.stop(); }
+        void cancelReopen()
+        {
+            reopenPending = false;
+            timer.stop();
+        }
 
         void detach();
         std::function<void(AnnotationGeometry)> whenLocated(std::function<void(QRect)> present);
@@ -72,6 +86,46 @@ public:
         QTimer timer{ this };
         quint64 overlay = 0;
         quint64 reopenGeneration = 0;
+        bool reopenPending = false;
+    };
+
+    // The feature owns the overlay references. Their positions in the reader
+    // are interleaved with other features, so it contributes each group separately.
+    class Overlays
+    {
+    public:
+        explicit Overlays(std::function<void()> build) : popover(std::move(build)) { }
+
+        OverlayPiece<ui::ModalOverlay> popover;
+        QPointer<ui::ModalOverlay> removeDialog;
+        QTimer noticeTimer;
+
+        void addSelection(OverlayManager::Inventory &inventory) const;
+        void addNotice(OverlayManager::Inventory &inventory) const;
+        void addPins(OverlayManager::Inventory &inventory, const BookmarkList *list) const;
+        void addActions(OverlayManager::Inventory &inventory,
+                        const AnnotationExporter *exporter) const;
+        void detach(MenuRequests &menus);
+        QWidget *buildPopover(QWidget &parent, ui::ModalOverlay *prepared,
+                              std::function<void()> dismissed);
+        void buildNotice(QWidget &parent);
+        bool isNotice(const QObject *object) const;
+
+        bool hasNotice() const { return !notice.isNull(); }
+
+        void showNotice(bool enabled, const QSize &size);
+        void hideNotice();
+        void resize(const QRect &bounds);
+
+        bool actionsOpen() const { return !actions.isNull(); }
+
+        void showActions(ui::ModalOverlay &menu, const QRect &bounds);
+        void closeActions();
+        bool closeRemoval(ui::ModalOverlay *dialog);
+
+    private:
+        QPointer<ui::AnnotationModeNotice> notice;
+        QPointer<ui::ModalOverlay> actions;
     };
 
     AnnotationDraft draft;

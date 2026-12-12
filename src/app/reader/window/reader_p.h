@@ -312,7 +312,7 @@ private:
     OverlayPiece<kobalt::BookmarkList> bookmarkList{ [this] {
         buildPiece("reader-panel-bookmarks", [this] { return buildBookmarkList(); });
     } };
-    OverlayPiece<kobalt::ui::ModalOverlay> annotationPopover{ [this] {
+    AnnotationController::Overlays annotationOverlays{ [this] {
         buildPiece("reader-panel-annotation", [this] { return buildAnnotationPopover(); });
     } };
     // State that the panels show, kept here for a panel built later.
@@ -609,8 +609,6 @@ private:
     void presentRotation();
     void cancelRotation();
     kobalt::ui::LightSwipeNotice *brightnessNotice = nullptr;
-    kobalt::ui::AnnotationModeNotice *annotationModeNotice = nullptr;
-    QTimer annotationModeHide;
     void reopenAnnotationActions();
     OverlayManager::Inventory overlayInventory() const;
     void overlayStack(OverlayManager::Stack &stack);
@@ -1033,10 +1031,7 @@ private:
     std::unique_ptr<AnnotationController> annotation;
     QString layoutKey() const;
     void syncBookmarks();
-    QPointer<kobalt::ui::ModalOverlay> removeDialog;
-    QPointer<kobalt::ui::ModalOverlay> marksActions;
     void openMarksActions();
-    void closeMarksActions();
     void askExportMarks(AnnotationExportFormat format);
     QByteArray marksExportArchive(AnnotationExportFormat format);
     void finishMarksExport(AnnotationExportFormat format, bool saved, const QString &location = {});

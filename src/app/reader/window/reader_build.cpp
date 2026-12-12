@@ -301,8 +301,9 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     kobalt::platform::markReaderRoot(this);
     setAttribute(Qt::WA_DeleteOnClose);
     // Member timers belong to the window, so a check of its children finds them.
-    for (auto *timer : { &renderNoticeTimer, &resizeTimer, &rotationTimer, &annotationModeHide,
-                         &brightnessHide, &lightFeedback, &cachedCountShown })
+    for (auto *timer :
+         { &renderNoticeTimer, &resizeTimer, &rotationTimer, &annotationOverlays.noticeTimer,
+           &brightnessHide, &lightFeedback, &cachedCountShown })
         timer->setParent(this);
     presentation = services.display.presentation(this);
     Q_ASSERT(presentation);
@@ -672,7 +673,7 @@ void Reader::tearDownOverlay()
     // The results go with the search panel. rebuildOverlay() updates the
     // Return button, which keeps the passage history.
     navigationController.clearSearchReturn();
-    annotation->menus.detach();
+    annotationOverlays.detach(annotation->menus);
     cancelStylingSamples();
     session->cancelPagePreview();
     pageScrubber->cancel();
@@ -781,8 +782,6 @@ void Reader::tearDownOverlay()
     imageViewer.reset();
     busyNotice = nullptr;
     brightnessNotice = nullptr;
-    annotationModeNotice = nullptr;
-    annotationPopover.reset();
 
     overlay.destroy();
 }
@@ -1567,7 +1566,7 @@ QWidget *Reader::buildBookmarkList()
         if (!features::enabled(preferences,
                                annotations ? features::Annotations : features::Bookmarks))
             return;
-        annotationPopover.hideIfBuilt();
+        annotationOverlays.popover.hideIfBuilt();
         if (annotations) {
             const bool ready = highlights->resolved() || highlights->sync();
             bookmarkList->showAnnotations(ready ? annotationRows() : QVector<BookmarkRow>(),
@@ -1577,7 +1576,7 @@ QWidget *Reader::buildBookmarkList()
         }
     };
     bookmarkList->back = [this] {
-        annotationPopover.hideIfBuilt();
+        annotationOverlays.popover.hideIfBuilt();
         bookmarkList.hideIfBuilt();
         guardCloseTap();
         showControls();
@@ -1602,7 +1601,7 @@ QWidget *Reader::buildBookmarkList()
                         appearance::dictionaryTextAlignment(settingsDictionaryAlignment)
                     };
                 },
-                [this] { annotationPopover.hideIfBuilt(); },
+                [this] { annotationOverlays.popover.hideIfBuilt(); },
                 [this](const QString &position) { goToPassage(position); });
     }
     syncLocationUnits();
@@ -2262,8 +2261,6 @@ void Reader::buildNoticeTimers()
     brightnessHide.setSingleShot(true);
     brightnessHide.setTimerType(Qt::PreciseTimer);
     brightnessHide.setInterval(metrics::lightSwipe::finalPercentageMilliseconds);
-    annotationModeHide.setSingleShot(true);
-    annotationModeHide.setInterval(metrics::lightSwipe::hideMilliseconds);
 }
 
 void Reader::buildNotices()
@@ -2281,10 +2278,7 @@ void Reader::buildNotices()
     brightnessNotice->hide();
     // The notices take their timers' connections with them.
     connect(&brightnessHide, &QTimer::timeout, brightnessNotice, &QWidget::hide);
-    annotationModeNotice = new ui::AnnotationModeNotice(this);
-    annotationModeNotice->setObjectName("annotationModeNotice");
-    annotationModeNotice->hide();
-    connect(&annotationModeHide, &QTimer::timeout, annotationModeNotice, &QWidget::hide);
+    annotationOverlays.buildNotice(*this);
 }
 
 void Reader::connectLightGestures()

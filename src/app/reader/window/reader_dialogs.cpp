@@ -645,7 +645,7 @@ bool Reader::closeGuardElapsed() const
 
 void Reader::askRemoveBookmark(const QString &position)
 {
-    if (removeDialog || !bookmarks->available())
+    if (annotationOverlays.removeDialog || !bookmarks->available())
         return;
     const auto &list = bookmarks->bookmarks();
     int index = -1;
@@ -685,16 +685,13 @@ void Reader::askRemoveBookmark(const QString &position)
               "removeBookmarkPrompt" },
             { strings::get("common.cancel"), "keepBookmark" },
             { strings::get("bookmarks.remove"), "confirmRemoveBookmark" });
-    removeDialog = choice;
-    removeDialog->setObjectName("removeBookmark");
+    annotationOverlays.removeDialog = choice;
+    annotationOverlays.removeDialog->setObjectName("removeBookmark");
     auto *text = choice->descriptionLabel();
     text->setObjectName("removeBookmarkDetail");
-    auto finish = [this, position](bool remove) {
-        if (!removeDialog)
+    auto finish = [this, position, dialog = annotationOverlays.removeDialog](bool remove) {
+        if (!annotationOverlays.closeRemoval(dialog.data()))
             return;
-        removeDialog->hide();
-        removeDialog->deleteLater();
-        removeDialog.clear();
         if (remove) {
             bookmarks->remove(position);
             page->bookmarked = bookmarks->marked(session->page());
@@ -705,12 +702,12 @@ void Reader::askRemoveBookmark(const QString &position)
     };
     connect(choice->secondaryButton(), &QPushButton::clicked, this, [finish] { finish(false); });
     connect(choice->primaryButton(), &QPushButton::clicked, this, [finish] { finish(true); });
-    for (auto *widget : removeDialog->findChildren<QWidget *>())
+    for (auto *widget : annotationOverlays.removeDialog->findChildren<QWidget *>())
         textRefresh(widget);
-    textRefresh(removeDialog);
-    removeDialog->show();
-    removeDialog->raise();
-    removeDialog->setFocus();
+    textRefresh(annotationOverlays.removeDialog);
+    annotationOverlays.removeDialog->show();
+    annotationOverlays.removeDialog->raise();
+    annotationOverlays.removeDialog->setFocus();
 }
 
 void Reader::openBookmarks()
@@ -721,7 +718,7 @@ void Reader::openBookmarks()
     if (!bookmarksEnabled && !annotationsEnabled && !wordsEnabled)
         return;
     bookmarkList->setFeatures(bookmarksEnabled, annotationsEnabled, wordsEnabled);
-    annotationPopover.hideIfBuilt();
+    annotationOverlays.popover.hideIfBuilt();
     if (!bookmarks->available())
         return;
     if (!bookmarks->writable()) {

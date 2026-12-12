@@ -2,6 +2,7 @@
 #include "ui/style/widget_theme.h"
 #include "app/reader/controllers/annotation_drag.h"
 #include "app/reader/controllers/annotation_controller.h"
+#include "ui/dialogs/modals.h"
 #include "ui/style/metrics.h"
 #include "app/reader/views/reading_page.h"
 #include "engine/types.h"
@@ -275,13 +276,50 @@ void ReaderUiTests::annotationMenuCallbacks()
         QVERIFY(timer->isActive());
         menus.cancelReopen();
         QVERIFY(!timer->isActive());
+        QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
+        QCOMPARE(reopens, 0);
 
         // Replacing an overlay need not change the page or the selection.
         const auto oldMenu = menus.whenLocated(show);
         const auto generation = draft.generation();
+        QWidget window;
+        window.resize(900, 1200);
+        window.show();
+        reader::AnnotationController::Overlays overlays([] { QFAIL("Lookup built a popover"); });
+        reader::OverlayManager manager(
+                [&] {
+                    reader::OverlayManager::Inventory inventory;
+                    overlays.addSelection(inventory);
+                    overlays.addNotice(inventory);
+                    overlays.addPins(inventory, nullptr);
+                    overlays.addActions(inventory, nullptr);
+                    return inventory;
+                },
+                [](reader::OverlayManager::Stack &) {});
+        overlays.buildNotice(window);
+        overlays.showNotice(true, window.size());
+        QVERIFY(manager.popupVisible() && !manager.inputBarrier()
+                && !manager.blocksRebuild(window));
+        QPointer<ui::ModalOverlay> actions = new ui::ModalOverlay(&window);
+        overlays.showActions(*actions, window.rect());
+        QVERIFY(manager.inputBarrier() && manager.blocksRebuild(window));
+        const auto oldDismiss = actions->dismissed;
         menus.scheduleReopen();
-        menus.detach();
+        auto teardown = manager.teardown();
+        overlays.detach(menus);
+        QVERIFY(!overlays.noticeTimer.isActive());
         QVERIFY(!timer->isActive());
+        QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
+        QCOMPARE(reopens, 0);
+        teardown.hideAndDisconnect(&window);
+        teardown.destroy();
+        QVERIFY(!actions && !manager.popupVisible());
+        auto *replacement = new ui::ModalOverlay(&window);
+        overlays.showActions(*replacement, window.rect());
+        oldDismiss();
+        QVERIFY(replacement->isVisible() && manager.inputBarrier());
+        overlays.closeActions();
+        QVERIFY(!manager.inputBarrier());
         QCOMPARE(draft.generation(), generation);
         oldMenu(geometry);
         QVERIFY(opened.isEmpty());

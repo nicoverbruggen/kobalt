@@ -111,8 +111,7 @@ Reader::~Reader()
     page->cancelHold();
     brightnessHide.stop();
     lightFeedback.stop();
-    annotationModeHide.stop();
-    annotation->menus.detach();
+    annotationOverlays.detach(annotation->menus);
     lightPopup->changed = {};
     // Only reusable controls with no remaining book callbacks go back to
     // the host. The rest leave with this window.
@@ -506,7 +505,7 @@ void Reader::overlayStack(OverlayManager::Stack &stack)
     stack.panel(bookmarkList);
     dictionaryWords.stackFeedback(stack);
     stack.anchor(busyNotice);
-    stack.panel(annotationPopover);
+    stack.panel(annotationOverlays.popover);
 }
 
 OverlayManager::Inventory Reader::overlayInventory() const
@@ -520,12 +519,16 @@ OverlayManager::Inventory Reader::overlayInventory() const
     OverlayManager::Inventory inventory;
     inventory.add({
             { imageViewer.built(), Role::Popup, Removal::Reading },
-            { annotationPopover.built(), Role::Popup, Removal::Selection },
+    });
+    annotationOverlays.addSelection(inventory);
+    inventory.add({
             { headerFooterView, Role::Popup, Removal::Controls },
             { fieldChooser, Role::Popup, Removal::Fields },
             { busyNotice, Role::BusyNotice, Removal::Reading },
             { brightnessNotice, Role::PassiveNotice, Removal::Reading },
-            { annotationModeNotice, Role::PassiveNotice, Removal::Reading },
+    });
+    annotationOverlays.addNotice(inventory);
+    inventory.add({
             { fontDefaultDialog, Role::Popup, Removal::Dialogs },
             { textSizeDialog, Role::Popup, Removal::Dialogs },
             { swipeLimitsDialog, Role::Popup, Removal::Dialogs },
@@ -534,11 +537,7 @@ OverlayManager::Inventory Reader::overlayInventory() const
             { settingsSheet, Role::Popup, Removal::Sheet },
     });
     progressSync.addEditorOverlay(inventory);
-    inventory.add({
-            { bookmarkPanel ? bookmarkPanel->pinDialog() : nullptr, Role::Popup, Removal::Editors },
-            { bookmarkPanel ? bookmarkPanel->pinHelpDialog() : nullptr, Role::Popup,
-              Removal::Editors },
-    });
+    annotationOverlays.addPins(inventory, bookmarkPanel);
     progressSync.addBookPrompt(inventory);
     inventory.add({
             { linkDialog, Role::Popup, Removal::Dialogs },
@@ -564,10 +563,9 @@ OverlayManager::Inventory Reader::overlayInventory() const
             { menuViewPopup, Role::Popup, Removal::Dialogs },
             { tappableLinksPopup, Role::Popup, Removal::Dialogs },
             { annotationInteractionPopup, Role::Popup, Removal::Interactions },
-            { marksActions, Role::Popup, Removal::Actions },
-            { removeDialog, Role::Popup, Removal::Actions },
-            { annotationExporter ? annotationExporter->dialog() : nullptr, Role::Popup,
-              Removal::Retained },
+    });
+    annotationOverlays.addActions(inventory, annotationExporter.get());
+    inventory.add({
             { customReplaceDialog, Role::Popup, Removal::Actions },
             { annotationErrorDialog, Role::Popup, Removal::Actions },
             { formattingWarningDialog, Role::Popup, Removal::Warnings },
@@ -765,7 +763,7 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
         || (type == QEvent::Hide && choices.is(watched)))
         ++chapterActionRequest;
     if (bookmarkList.is(watched) && type == QEvent::Hide) {
-        closeMarksActions();
+        annotationOverlays.closeActions();
         // Bookmarks reopen on their list, not on a word.
         dictionaryWords.closeWordPages();
     }
@@ -804,7 +802,7 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
         if (headerFooterView)
             headerFooterView->hide();
     }
-    if ((watched == brightnessNotice || watched == annotationModeNotice
+    if ((watched == brightnessNotice || annotationOverlays.isNotice(watched)
          || dictionaryWords.isFeedback(watched))
         && type == QEvent::Hide && isVisible() && !lifecycleHidden && !closing && !exportRunning
         && !exitPending && !services.lifecycle.suspended()) {
@@ -1295,7 +1293,7 @@ void Reader::resizeEvent(QResizeEvent *)
     if (auto *panel = dictionaryPanel.built())
         panel->setSafeTop(safe.top);
     annotationFrame.clear();
-    annotationPopover.hideIfBuilt();
+    annotationOverlays.popover.hideIfBuilt();
     if (isVisible() && window()->windowHandle() && window()->windowHandle()->isExposed()
         && !page->image.isNull() && updatesEnabled()) {
         // Kobo Qt replaces the backing store when the screen turns. Keep
@@ -1341,10 +1339,7 @@ void Reader::placeOverlays()
         navigation->setSafeArea(safe.top, safe.bottom);
         navigation->setInlineStatus(isShortHeight(height(), ui::density()));
     }
-    if (marksActions) {
-        marksActions->setGeometry(rect());
-        marksActions->fitCard();
-    }
+    annotationOverlays.resize(rect());
     topControls->setGeometry(0, 0, width(),
                              navigation ? navigation->toolbarHeight()
                                         : metrics::panel::toolbarHeight);
@@ -1364,7 +1359,6 @@ void Reader::placeOverlays()
             qMin<int>(metrics::notice::cardWidth, width() - 2 * metrics::notice::sideClearance));
     busyNotice->centerCard();
     brightnessNotice->centerIn(size());
-    annotationModeNotice->centerIn(size());
     dictionaryWords.placeFeedback(rect());
     if (syncDialog)
         syncDialog->setGeometry(rect());
@@ -1712,9 +1706,7 @@ void Reader::goToPassage(const QString &target, bool pinnedShortcut)
 
 void Reader::dismissLookup(bool keepGesture)
 {
-    annotationModeHide.stop();
-    if (annotationModeNotice)
-        annotationModeNotice->hide();
+    annotationOverlays.hideNotice();
     dismissLinks();
     restoringBrowserLookup = false;
     dictionaryWords.cancelVisit();
@@ -2853,7 +2845,7 @@ void Reader::turnPage(int direction, quint32 sourceTime, bool userInput, ui::Inp
         if (annotation->mode()) {
             if (std::exchange(annotationPageActionFailed, false))
                 annotationShowActionsPending = false;
-            annotationPopover.hideIfBuilt();
+            annotationOverlays.popover.hideIfBuilt();
         }
         ++savedHighlightEpoch;
     } else {

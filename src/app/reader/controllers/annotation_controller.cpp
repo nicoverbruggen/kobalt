@@ -1,11 +1,16 @@
 #include "annotation_controller.h"
+#include "app/reader/panels/bookmark_list.h"
 #include "app/reader/panels/note_editor.h"
+#include "platform/api/annotation_export.h"
 #include "reading/highlight_session.h"
 #include "reading/reader_session.h"
 #include "support/qt_compat.h"
 #include "support/save_wait.h"
 #include "support/strings.h"
+#include "ui/controls/panels.h"
+#include "ui/dialogs/modals.h"
 #include "ui/style/metrics.h"
+#include <QVBoxLayout>
 #include <QStringList>
 #include <utility>
 
@@ -18,7 +23,7 @@ AnnotationController::MenuRequests::MenuRequests(const AnnotationDraft &draft,
     timer.setSingleShot(true);
     timer.setInterval(ui::metrics::selection::reopenMilliseconds);
     connect(&timer, &QTimer::timeout, this, [this, reopen = std::move(reopen)] {
-        if (reopenGeneration == this->draft.generation())
+        if (std::exchange(reopenPending, false) && reopenGeneration == this->draft.generation())
             reopen();
     });
 }
@@ -42,6 +47,158 @@ AnnotationController::MenuRequests::whenLocated(std::function<void(QRect)> prese
             bounds = bounds.united(rect);
         present(bounds);
     };
+}
+
+void AnnotationController::Overlays::addSelection(OverlayManager::Inventory &inventory) const
+{
+    inventory.add({ { popover.built(), OverlayManager::Role::Popup,
+                      OverlayManager::Removal::Selection } });
+}
+
+void AnnotationController::Overlays::addNotice(OverlayManager::Inventory &inventory) const
+{
+    inventory.add({ { notice.data(), OverlayManager::Role::PassiveNotice,
+                      OverlayManager::Removal::Reading } });
+}
+
+void AnnotationController::Overlays::addPins(OverlayManager::Inventory &inventory,
+                                             const BookmarkList *list) const
+{
+    if (!list)
+        return;
+    inventory.add({
+            { list->pinDialog(), OverlayManager::Role::Popup, OverlayManager::Removal::Editors },
+            { list->pinHelpDialog(), OverlayManager::Role::Popup,
+              OverlayManager::Removal::Editors },
+    });
+}
+
+void AnnotationController::Overlays::addActions(OverlayManager::Inventory &inventory,
+                                                const AnnotationExporter *exporter) const
+{
+    using Role = OverlayManager::Role;
+    using Removal = OverlayManager::Removal;
+    inventory.add({
+            { actions.data(), Role::Popup, Removal::Actions },
+            { removeDialog.data(), Role::Popup, Removal::Actions },
+            { exporter ? exporter->dialog() : nullptr, Role::Popup, Removal::Retained },
+    });
+}
+
+void AnnotationController::Overlays::detach(MenuRequests &menus)
+{
+    menus.detach();
+    noticeTimer.stop();
+    if (auto *selection = popover.built())
+        selection->dismissed = {};
+    if (actions)
+        actions->dismissed = {};
+    if (removeDialog)
+        removeDialog->dismissed = {};
+    popover.reset();
+    actions.clear();
+    removeDialog.clear();
+    notice.clear();
+}
+
+QWidget *AnnotationController::Overlays::buildPopover(QWidget &parent, ui::ModalOverlay *prepared,
+                                                      std::function<void()> dismissed)
+{
+    if (prepared) {
+        prepared->parentWidget()->removeEventFilter(prepared);
+        prepared->setParent(&parent);
+        parent.installEventFilter(prepared);
+        prepared->setGeometry(parent.rect());
+    } else {
+        prepared = new ui::ModalOverlay(&parent);
+    }
+    popover.adopt(prepared);
+    prepared->setObjectName("annotationPopover");
+    prepared->dismissed = [this, selection = QPointer<ui::ModalOverlay>(prepared),
+                           dismissed = std::move(dismissed)] {
+        if (selection && selection.data() == popover.built())
+            dismissed();
+    };
+    auto *rows = prepared->card()->rows();
+    const int border = ui::metrics::control::border;
+    rows->setContentsMargins(border, border, border, border);
+    rows->setSpacing(0);
+    return prepared;
+}
+
+void AnnotationController::Overlays::buildNotice(QWidget &parent)
+{
+    noticeTimer.setSingleShot(true);
+    noticeTimer.setInterval(ui::metrics::lightSwipe::hideMilliseconds);
+    notice = new ui::AnnotationModeNotice(&parent);
+    notice->setObjectName("annotationModeNotice");
+    notice->hide();
+    QObject::connect(&noticeTimer, &QTimer::timeout, notice.data(), &QWidget::hide);
+}
+
+bool AnnotationController::Overlays::isNotice(const QObject *object) const
+{
+    return notice && notice.data() == object;
+}
+
+void AnnotationController::Overlays::showNotice(bool enabled, const QSize &size)
+{
+    notice->setModeEnabled(enabled);
+    notice->centerIn(size);
+    notice->show();
+    notice->raise();
+    noticeTimer.start();
+}
+
+void AnnotationController::Overlays::hideNotice()
+{
+    noticeTimer.stop();
+    if (notice)
+        notice->hide();
+}
+
+void AnnotationController::Overlays::resize(const QRect &bounds)
+{
+    if (actions) {
+        actions->setGeometry(bounds);
+        actions->fitCard();
+    }
+    if (notice)
+        notice->centerIn(bounds.size());
+}
+
+void AnnotationController::Overlays::showActions(ui::ModalOverlay &menu, const QRect &bounds)
+{
+    actions = &menu;
+    menu.dismissed = [this, current = actions] {
+        if (current && current == actions)
+            closeActions();
+    };
+    menu.setDimmed(true);
+    menu.setGeometry(bounds);
+    menu.fitCard();
+    menu.show();
+    menu.raise();
+    menu.setFocus();
+}
+
+void AnnotationController::Overlays::closeActions()
+{
+    if (!actions)
+        return;
+    actions->hide();
+    actions->deleteLater();
+    actions.clear();
+}
+
+bool AnnotationController::Overlays::closeRemoval(ui::ModalOverlay *dialog)
+{
+    if (!dialog || removeDialog.data() != dialog)
+        return false;
+    dialog->hide();
+    dialog->deleteLater();
+    removeDialog.clear();
+    return true;
 }
 
 AnnotationController::AnnotationController(ReaderSession &session, HighlightSession &highlights,

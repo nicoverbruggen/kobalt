@@ -521,6 +521,12 @@ bool endsNote(ldomNode *node, int &visited, int depth = 0, bool descendants = tr
     return false;
 }
 
+// markPageNotes records Gutenberg boundaries even when page notes are off.
+bool labeledNote(ldomNode *node)
+{
+    return node->isNodeName("p") && node->getAttributeValue("data-kobalt-page-note") == U"start";
+}
+
 QVector<ldomNode *> noteParts(ldomNode *target, bool contained)
 {
     auto *note = target;
@@ -534,6 +540,20 @@ QVector<ldomNode *> noteParts(ldomNode *target, bool contained)
     if (!note->isNodeName("body") && !note->isNodeName("DocFragment")
         && !note->isNodeName("html")) {
         parts.append(note);
+    }
+    if (contained && labeledNote(note)) {
+        auto *group = note->getParentNode();
+        const int start = note->getNodeIndex();
+        for (int i = start + 1; i < group->getChildCount(); ++i) {
+            engineActivity().checkpoint();
+            if (i - start >= noteNodeLimit)
+                return {};
+            auto *next = group->getChildNode(i);
+            if (labeledNote(next))
+                break;
+            parts.append(next);
+        }
+        return parts;
     }
     if (contained || (note->getChildCount() && !ldomXPointerEx(note, 0).isFinalNode())) {
         return parts;
@@ -656,7 +676,9 @@ bool xmlNoteMarker(const QXmlStreamAttribute &attribute, bool popup)
         && name != QLatin1String("class"))
         return false;
     const auto values = attribute.value().toString().simplified().split(' ');
-    for (const auto &value : values) {
+    for (const auto &word : values) {
+        // Popup lookup must agree with noteElement. Page layout uses exact CSS tokens.
+        const auto value = popup ? word.toLower() : word;
         if (name == QLatin1String("type")
             && (value == "note" || value == "footnote" || value == "endnote"
                 || value == "rearnote"))
@@ -667,8 +689,7 @@ bool xmlNoteMarker(const QXmlStreamAttribute &attribute, bool popup)
             return true;
         // A class-only endnote can open a popup without becoming a page note.
         if (name == QLatin1String("class")
-            && (value == "_idFootnote" || value == "footnote"
-                || (popup && value.compare(QLatin1String("endnote"), Qt::CaseInsensitive) == 0)))
+            && (word == "_idFootnote" || value == "footnote" || (popup && value == "endnote")))
             return true;
     }
     return false;
@@ -1081,7 +1102,8 @@ LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
             break;
         }
         const auto style = parent->getStyle();
-        if (noteElement(parent) || (!style.isNull() && STYLE_HAS_CR_HINT(style, FOOTNOTE))) {
+        if (labeledNote(parent) || noteElement(parent)
+            || (!style.isNull() && STYLE_HAS_CR_HINT(style, FOOTNOTE))) {
             note = parent;
             match = NoteMatch::Explicit;
             contained = true;

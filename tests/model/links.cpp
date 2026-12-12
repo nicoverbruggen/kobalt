@@ -117,7 +117,8 @@ void inpageStyling()
 {
     using namespace kobalt;
     for (bool dark : { false, true }) {
-        const auto render = [dark](const QByteArray &css, bool enabled, bool markup) {
+        const auto render = [dark](const QByteArray &css, bool enabled, bool markup,
+                                   bool withList = false) {
             auto files = test::linkBook();
             const QByteArray content = markup
                     ? "A <em>formatted</em> note with <strong>emphasis</strong> and x<sup>2</sup>."
@@ -127,9 +128,9 @@ void inpageStyling()
                     + "</style></head><body><p id='ref'>Text <a href='#note'>1</a> and <a href='#second'>2</a>.</p>"
                       "<div class='footnotes'><h3>FOOTNOTES:</h3><div class='footnote'>"
                       "<p><a class='label' id='note' href='#ref'>[1]</a> "
-                    + content
-                    + "</p><p>Continuation paragraph.</p>"
-                      "<p><a class='label' id='second' href='#ref'>[2]</a> Another note.</p>"
+                    + content + "</p><p>Continuation paragraph.</p>"
+                    + (withList ? "<ul><li>List item.</li></ul>" : "")
+                    + "<p><a class='label' id='second' href='#ref'>[2]</a> Another note.</p>"
                       "</div></div></body></html>";
             const auto sizes = kobalt::test::resourceSizes(files);
             auto resources = kobalt::test::memoryResources(files);
@@ -147,12 +148,29 @@ void inpageStyling()
                                         ->footnotes.length()
                                 == 2,
                         "Labeled Gutenberg notes were merged or their continuation was split");
+            // Gutenberg popups also include list siblings up to the next label.
+            const auto links = document.pageLinks();
+            require(links.size() >= 2, "Missing Gutenberg note references");
+            const auto first = document.linkDetails(links[0].source);
+            const auto second = document.linkDetails(links[1].source);
+            require(first.kind == LinkKind::Footnote && first.html.contains("formatted")
+                            && first.html.contains("Continuation paragraph.")
+                            && first.html.contains("List item.") == withList
+                            && !first.html.contains("Another note."),
+                    "The first Gutenberg preview lost its continuation or included the next note");
+            require(second.kind == LinkKind::Footnote && second.html.contains("Another note.")
+                            && !second.html.contains("formatted")
+                            && !second.html.contains("List item.")
+                            && !second.html.contains("Continuation paragraph."),
+                    "The second Gutenberg preview included the preceding note");
             return document.image(0);
         };
         const QByteArray publisher =
                 ".footnotes,.footnote,.footnote p,.footnote a,.footnote em{"
                 "margin:27px!important;padding:13px!important;border:3px dashed!important;"
                 "background-color:#888!important;text-indent:3em!important}";
+        for (bool enabled : { false, true })
+            render({}, enabled, true, true);
         const auto clean = render({}, true, true);
         require(render(publisher, true, true) == clean,
                 "Publisher boxes or spacing override Kobalt page-note styling");
@@ -748,12 +766,18 @@ void noteOnlyLookup()
                         " of this book.</p>"
                         "<p>A remark has <a href='notes.xhtml#marked'>its own note</a> at the "
                         "end.</p>"
+                        "<p>Read <a href='notes.xhtml#class'>more information</a>, "
+                        "<a href='notes.xhtml#role'>the source</a> and "
+                        "<a href='notes.xhtml#type'>the commentary</a>.</p>"
                         "<p>A claim that needs a source.<sup><a href='notes.xhtml#numbered'>1</a>"
                         "</sup> More text follows it.</p>") },
               { "notes.xhtml",
                 test::publisherHtml(
                         "<h1>Second part</h1><p id='plain'>The second part begins here.</p>"
                         "<aside epub:type='footnote' id='marked'><p>A marked note.</p></aside>"
+                        "<aside class='extra Footnote' id='class'><p>A class note.</p></aside>"
+                        "<aside role='DOC-FOOTNOTE' id='role'><p>A role note.</p></aside>"
+                        "<aside epub:type='EndNote' id='type'><p>A type note.</p></aside>"
                         "<p id='numbered'>1. The source of the claim.</p>") } },
             "<itemref idref='text.xhtml'/><itemref idref='notes.xhtml'/>");
     QTemporaryDir directory;
@@ -769,7 +793,7 @@ void noteOnlyLookup()
     model.setChapterSlices(25);
     require(model.showSpineItems(0, 0, &error) && model.go(0), qPrintable(error));
     const auto links = model.pageLinks();
-    require(links.size() == 3, "The fixture needs three links into the next chapter");
+    require(links.size() == 6, "Missing links into the next chapter");
     for (const auto &link : links)
         require(link.kind == LinkKind::Unresolved, "The fixture needs unmarked links");
     const auto loaded = [&] { return ReaderSourceIndexProbe::lookupIncludes(model, 1); };
@@ -777,17 +801,20 @@ void noteOnlyLookup()
     const auto word = model.linkDetails(links[0].source, true, {}, true);
     require(word.kind == LinkKind::Passage && !loaded(),
             "A tap on a word link loaded its target chapter to rule out a note");
-    const auto marked = model.linkDetails(links[1].source, true, {}, true);
-    require(marked.kind == LinkKind::Footnote && !marked.html.isEmpty() && loaded(),
-            "A tap on a link to a marked note did not open the note");
-    ReaderSourceIndexProbe::discardLookup(model);
-    const auto numbered = model.linkDetails(links[2].source, true, {}, true);
+    QVector<LinkDetails> tapped{ word };
+    for (int i = 1; i < links.size() - 1; ++i) {
+        const auto marked = model.linkDetails(links[i].source, true, {}, true);
+        require(marked.kind == LinkKind::Footnote && !marked.html.isEmpty() && loaded(),
+                "A tap on a link to a marked note did not open the note");
+        tapped.append(marked);
+        ReaderSourceIndexProbe::discardLookup(model);
+    }
+    tapped.append(model.linkDetails(links.last().source, true, {}, true));
     require(loaded(), "A link that looks like a note reference was answered without its target");
     // The answer is the one of the full lookup.
     for (int i = 0; i < links.size(); ++i) {
-        const auto tapped = i == 0 ? word : i == 1 ? marked : numbered;
-        require((tapped.kind == LinkKind::Footnote)
-                        == (model.linkDetails(links[i].source).kind == LinkKind::Footnote),
+        const auto full = model.linkDetails(links[i].source);
+        require(tapped[i].kind == full.kind && tapped[i].html == full.html,
                 "The note-only lookup disagrees with the full lookup");
     }
 }

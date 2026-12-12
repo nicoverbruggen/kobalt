@@ -8445,7 +8445,9 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
     bool has_started_non_linear_sequence = false; // will emit page_break_before if true
     if ( STYLE_HAS_CR_HINT(style, NON_LINEAR) && (m == erm_block || m == erm_final) && flow->isMainFlow() ) {
         // We only handle "-cr-hint: non-linear*" set on block elements in the main flow.
-        bool is_combining = STYLE_HAS_CR_HINT(style, NON_LINEAR_COMBINING);
+        // Blaze: CSS_CR_HINT_NON_LINEAR_COMBINING is a 2-bit flag that includes
+        // CSS_CR_HINT_NON_LINEAR, so require all bits rather than STYLE_HAS_CR_HINT.
+        bool is_combining = ((style->cr_hint.value & CSS_CR_HINT_NON_LINEAR_COMBINING) == CSS_CR_HINT_NON_LINEAR_COMBINING);
         if ( flow->isInNonLinearSequence() ) {
             // Already in a non-linear sequence: don't kill it, don't start a nested one
             if ( is_combining && flow->isInCombiningNonLinearSequence() ) {
@@ -10051,7 +10053,8 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
                     bool close_sequence = true;
                     if ( is_combining_non_linear_sequence ) {
                         ldomNode * sibling = enode->getUnboxedNextSibling(true); // skip text nodes
-                        if ( sibling && !sibling->getStyle().isNull() && STYLE_HAS_CR_HINT(sibling->getStyle(), NON_LINEAR_COMBINING) ) {
+                        // Blaze: require both bits of CSS_CR_HINT_NON_LINEAR_COMBINING.
+                        if ( sibling && !sibling->getStyle().isNull() && ((sibling->getStyle()->cr_hint.value & CSS_CR_HINT_NON_LINEAR_COMBINING) == CSS_CR_HINT_NON_LINEAR_COMBINING) ) {
                             // Next sibling is also "-cr-hint: non-linear-combining", don't close it
                             close_sequence = false;
                         }
@@ -10608,7 +10611,8 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
                     bool close_sequence = true;
                     if ( is_combining_non_linear_sequence ) {
                         ldomNode * sibling = enode->getUnboxedNextSibling(true); // skip text nodes
-                        if ( sibling && !sibling->getStyle().isNull() && STYLE_HAS_CR_HINT(sibling->getStyle(), NON_LINEAR_COMBINING) ) {
+                        // Blaze: require both bits of CSS_CR_HINT_NON_LINEAR_COMBINING.
+                        if ( sibling && !sibling->getStyle().isNull() && ((sibling->getStyle()->cr_hint.value & CSS_CR_HINT_NON_LINEAR_COMBINING) == CSS_CR_HINT_NON_LINEAR_COMBINING) ) {
                             // Next sibling is also "-cr-hint: non-linear-combining", don't close it
                             close_sequence = false;
                         }

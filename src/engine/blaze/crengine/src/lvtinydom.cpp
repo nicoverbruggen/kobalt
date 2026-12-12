@@ -3110,12 +3110,10 @@ bool tinyNodeCollection::loadNodeData(lUInt16 type, ldomNode ** list, int nodeco
                 // list[i] will be freed in the caller method.
                 return false;
             }
-            if ( list[i][j].isElement() ) {
-                // will be set by loadStyles/updateStyles
-                //list[i][j]._data._pelem._styleIndex = 0;
-                setNodeFontIndex( list[i][j]._handle._dataIndex, 0 );
-                //list[i][j]._data._pelem._fontIndex = 0;
-            }
+            // Blaze: do not call setNodeFontIndex(..., 0) here. loadNodeData() runs before
+            // _styleStorage.load(), so writing into _styleStorage allocates zeroed chunks that
+            // compact() can swap into the cache file over saved styles for large documents.
+            // updateLoadedStyles() initializes every element's font index after styles load.
         }
     }
     return true;

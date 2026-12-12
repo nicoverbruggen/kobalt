@@ -3,10 +3,17 @@
 #include "engine_fixtures.h"
 #include "reader_inputs.h"
 #include "engine/blaze/adapter/column_view.h"
+#include "engine/blaze/adapter/document_cache.h"
 #include "engine/blaze/adapter/engine_document.h"
+#include <QElapsedTimer>
+#include <QFile>
 #include <QGuiApplication>
 #include <QTemporaryDir>
 #include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <lvdocview.h>
+#include <lvtinydom.h>
 
 using namespace kobalt;
 
@@ -37,6 +44,77 @@ test::BookFiles largeBook(int chapters)
                 + "</title></head><body>" + body + "</body></html>";
     }
     return files;
+}
+
+bool writeStoredEpub(const QString &path, const test::BookFiles &files)
+{
+    QByteArray out, central;
+    auto put16 = [](QByteArray &b, quint16 v) {
+        b.append(char(v & 0xFF));
+        b.append(char((v >> 8) & 0xFF));
+    };
+    auto put32 = [](QByteArray &b, quint32 v) {
+        b.append(char(v & 0xFF));
+        b.append(char((v >> 8) & 0xFF));
+        b.append(char((v >> 16) & 0xFF));
+        b.append(char((v >> 24) & 0xFF));
+    };
+    QList<QString> keys = files.keys();
+    if (keys.removeOne(QStringLiteral("mimetype")))
+        keys.prepend(QStringLiteral("mimetype"));
+    quint16 count = 0;
+    for (const auto &key : keys) {
+        const QByteArray name = key.toUtf8();
+        const QByteArray &data = files.value(key);
+        const quint32 crc =
+                lStr_crc32(0, reinterpret_cast<const lUInt8 *>(data.constData()), data.size());
+        const quint32 offset = quint32(out.size());
+        put32(out, 0x04034B50U);
+        put16(out, 20);
+        put16(out, 0);
+        put16(out, 0); // stored
+        put16(out, 0);
+        put16(out, 0);
+        put32(out, crc);
+        put32(out, quint32(data.size()));
+        put32(out, quint32(data.size()));
+        put16(out, quint16(name.size()));
+        put16(out, 0);
+        out.append(name);
+        out.append(data);
+
+        put32(central, 0x02014B50U);
+        put16(central, 20);
+        put16(central, 20);
+        put16(central, 0);
+        put16(central, 0);
+        put16(central, 0);
+        put16(central, 0);
+        put32(central, crc);
+        put32(central, quint32(data.size()));
+        put32(central, quint32(data.size()));
+        put16(central, quint16(name.size()));
+        put16(central, 0);
+        put16(central, 0);
+        put16(central, 0);
+        put16(central, 0);
+        put32(central, 0);
+        put32(central, offset);
+        central.append(name);
+        ++count;
+    }
+    const quint32 cdOffset = quint32(out.size());
+    out.append(central);
+    put32(out, 0x06054B50U);
+    put16(out, 0);
+    put16(out, 0);
+    put16(out, count);
+    put16(out, count);
+    put32(out, quint32(central.size()));
+    put32(out, cdOffset);
+    put16(out, 0);
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(out) == out.size();
 }
 } // namespace
 
@@ -271,6 +349,106 @@ int main(int argc, char **argv)
             model.pageLinks();
             require(!document->isCacheFileStale(),
                     "A page turn must not make the saved parsed-book cache stale");
+        }
+    }
+
+    // Reopening a large book from its parsed-book cache when its style storage
+    // exceeds the in-memory compaction threshold must reuse the cached layout
+    // rather than overwriting saved style chunks with zeroed ones and re-laying out.
+    {
+        class RenderContextLogProbe : public CRLog
+        {
+        public:
+            RenderContextLogProbe() : previous_(CRLOG)
+            {
+                curr_level = LL_INFO;
+                CRLOG = this;
+            }
+
+            ~RenderContextLogProbe() override { CRLOG = previous_; }
+
+            int missingRootStyle = 0;
+            int styleHashMismatch = 0;
+
+        private:
+            void log(const char *, const char *message, va_list) override
+            {
+                if (std::strstr(message, "style is not set for root node"))
+                    ++missingRootStyle;
+                if (std::strstr(message, "Style hash doesn't match"))
+                    ++styleHashMismatch;
+            }
+
+            CRLog *previous_;
+        };
+
+        struct FactorGuard
+        {
+            ~FactorGuard() { setStorageMaxUncompressedSizeFactor(4.0f); }
+        } factorGuard;
+
+        // Keep the font manager initialized with reader fonts for direct LVDocView checks.
+        EngineDocument fontHost(test::readerFonts());
+        {
+            QString hostError;
+            const auto tiny = test::engineBook(false, 1, 0);
+            require(fontHost.openResources(test::memoryResources(tiny), test::resourceSizes(tiny),
+                                           { 600, 800 }, {}, &hostError),
+                    qPrintable(hostError));
+        }
+
+        // With factor 0.1, STYLE_CACHE_UNPACKED_SPACE is ~104 KiB (trigger > ~115 KiB,
+        // ~7 chunks = ~28,672 elements). 40 chapters x 1,000 paragraphs = ~40,000+ elements,
+        // so reopening crosses the style storage compaction threshold in loadNodeData().
+        const auto epubPath = directory.filePath("reopen-style-compaction.epub");
+        require(writeStoredEpub(epubPath, largeBook(40)), "Cannot write large reopen EPUB fixture");
+        const auto cacheDir = directory.filePath("reopen-style-compaction");
+        DocumentCacheScope cacheScope(cacheDir);
+        require(cacheScope.enabled(), "Cannot initialize document cache for reopen test");
+        int savedPages = 0;
+        {
+            setStorageMaxUncompressedSizeFactor(0.1f);
+            LVDocView view;
+            view.setViewMode(DVM_PAGES);
+            view.Resize(600, 800);
+            QElapsedTimer timer;
+            timer.start();
+            require(view.LoadDocument(Utf8ToUnicode(epubPath.toUtf8().constData()).c_str()),
+                    "Cannot load large reopen EPUB");
+            view.Render();
+            const qint64 coldMs = timer.elapsed();
+            savedPages = view.getPageCount();
+            require(savedPages > 100, "Reopen fixture must have many pages");
+            require(view.updateCache() == CR_DONE, "Cannot save large reopen EPUB to cache");
+            require(!view.getDocument()->isCacheFileStale(),
+                    "Large reopen EPUB cache was not saved cleanly");
+            std::printf("Large-book cold open (40k elems, factor 0.1): %lld ms, %d pages\n",
+                        static_cast<long long>(coldMs), savedPages);
+        }
+
+        // Reopen with the same low factor: loadNodeData() must not overwrite saved style
+        // chunks in the cache file and force a full re-layout.
+        {
+            setStorageMaxUncompressedSizeFactor(0.1f);
+            RenderContextLogProbe probe;
+            LVDocView reopened;
+            reopened.setViewMode(DVM_PAGES);
+            reopened.Resize(600, 800);
+            QElapsedTimer timer;
+            timer.start();
+            require(reopened.LoadDocument(Utf8ToUnicode(epubPath.toUtf8().constData()).c_str()),
+                    "Cannot reopen large EPUB from cache");
+            const bool fromCache = reopened.getDocument()->isRendered();
+            reopened.Render();
+            const qint64 warmMs = timer.elapsed();
+            std::printf("Large-book warm reopen (40k elems, factor 0.1): %lld ms, fromCache=%d, "
+                        "missingRootStyle=%d, styleHashMismatch=%d\n",
+                        static_cast<long long>(warmMs), fromCache ? 1 : 0, probe.missingRootStyle,
+                        probe.styleHashMismatch);
+            require(fromCache, "Large book did not open from cache");
+            require(probe.missingRootStyle == 0 && probe.styleHashMismatch == 0,
+                    "Cached reopening lost saved styles and forced a full re-layout");
+            require(reopened.getPageCount() == savedPages, "Reopened page count differed");
         }
     }
     return 0;

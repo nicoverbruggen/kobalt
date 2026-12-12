@@ -4,6 +4,7 @@
 #include "check.h"
 #include "epub_fixture.h"
 #include "reader_inputs.h"
+#include <lvdrawbuf.h>
 
 #include <QGuiApplication>
 #include <QTemporaryDir>
@@ -1116,5 +1117,61 @@ int main(int argc, char **argv)
         open(inlineImage, "<p>Before</p>" + svg + "<p>After</p>");
         require(inlineImage.pages() == 1, "Inline SVG became page-height");
         require(ink(inlineImage.image(0), true).top() < 200, "Inline SVG was vertically centred");
+    }
+
+    // Translucent backgrounds must round accurately by 255 rather than truncating by 256:
+    // rgba(255,255,255,0.6) over white paper must stay pure white (255,255,255), not 254.
+    {
+        kobalt::readingPpi.store(96);
+        kobalt::EngineDocument blend(kobalt::test::readerFonts());
+        open(blend,
+             "<div style='height:80px;background-color:rgba(255,255,255,0.6)'></div>"
+             "<div style='height:80px;background-color:rgba(255,255,255,0)'></div>"
+             "<div style='height:80px;background-color:rgba(255,255,255,1)'></div>"
+             "<div style='height:80px;background-color:rgba(100,150,200,0.5)'></div>"
+             "<div style='height:80px;background-color:rgb(200,100,50)'>"
+             "<div style='height:80px;background-color:rgba(200,100,50,0.6)'></div>"
+             "</div>"
+             "<div style='height:80px;background-color:rgb(200,100,50)'>"
+             "<div style='height:80px;background-color:rgba(255,255,255,0.5)'></div>"
+             "</div>",
+             "div{margin:0;padding:0}", {}, QSize(400, 600));
+        require(blend.pages() == 1, "Alpha blending fixture must fit on one page");
+        const auto page = blend.image(0);
+        const auto sample = [&](int band) { return page.pixelColor(200, band * 80 + 40); };
+
+        const auto whiteOverWhite = sample(0);
+        std::printf("rgba(255,255,255,0.6) over white: (%d,%d,%d)\n", whiteOverWhite.red(),
+                    whiteOverWhite.green(), whiteOverWhite.blue());
+        require(whiteOverWhite == QColor(255, 255, 255),
+                "Translucent white over white paper produced a near-white band");
+
+        require(sample(1) == QColor(255, 255, 255),
+                "Fully transparent white over white did not stay white");
+        require(sample(2) == QColor(255, 255, 255),
+                "Fully opaque white over white did not stay white");
+
+        const auto midOverWhite = sample(3);
+        // 0.5 alpha => opaque=128, alpha=127: round((255*127 + c*128)/255)
+        require(qAbs(midOverWhite.red() - 177) <= 1 && qAbs(midOverWhite.green() - 202) <= 1
+                        && qAbs(midOverWhite.blue() - 227) <= 1,
+                "Intermediate translucent color over white was inaccurate");
+
+        const auto selfOverSelf = sample(4);
+        require(selfOverSelf == QColor(200, 100, 50),
+                "Translucent non-white color over identical background shifted");
+
+        const auto whiteOverColor = sample(5);
+        require(qAbs(whiteOverColor.red() - 228) <= 1 && qAbs(whiteOverColor.green() - 178) <= 1
+                        && qAbs(whiteOverColor.blue() - 153) <= 1,
+                "Translucent white over colored background was inaccurate");
+
+        // Also check 8-bit grayscale FillRect (ApplyAlphaGray8).
+        LVGrayDrawBuf gray(16, 16, 8);
+        gray.Clear(0xFFFFFF);
+        // CREngine inverted alpha: 0x66 = 102 (~0.6 opacity)
+        gray.FillRect(0, 0, 16, 16, 0x66FFFFFF);
+        require(gray.GetScanLine(8)[8] == 255,
+                "8-bit grayscale translucent white over white did not stay 255");
     }
 }

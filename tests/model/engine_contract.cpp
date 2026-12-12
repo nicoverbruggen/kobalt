@@ -4,7 +4,9 @@
 #include "reader_inputs.h"
 #include "engine/engine.h"
 #include "engine/blaze/adapter/reader_render_callback.h"
+#include <lvfntman.h>
 #include <QGuiApplication>
+#include <cstdint>
 #include <cstdio>
 #include <thread>
 
@@ -170,6 +172,46 @@ void wholeBookPages()
     require(!engine->pageInfo().bookPages.currentFor(generation),
             "A new layout must have a new generation");
 }
+
+void glyphCacheItemAlignment()
+{
+    static_assert(alignof(LVFontGlyphCacheItem) == 16,
+                  "LVFontGlyphCacheItem must carry its 16-byte alignment requirement");
+    require(offsetof(LVFontGlyphCacheItem, bmp) % 16 == 0,
+            "Glyph bitmap storage must start on a 16-byte boundary");
+
+    struct Shape
+    {
+        int w;
+        int h;
+        int pitch;
+        lUInt8 pixfmt;
+    };
+
+    const Shape shapes[] = {
+        { 0, 0, 0, 1 },   { 1, 1, 0, 1 },   { 3, 5, 0, 1 },
+        { 17, 23, 0, 1 }, { 9, 13, 12, 1 }, { 7, 11, 0, 4 },
+    };
+    for (const auto &shape : shapes) {
+        auto *byChar = LVFontGlyphCacheItem::newItem(nullptr, lChar32('A'), shape.w, shape.h,
+                                                     shape.pitch, shape.pixfmt);
+        require(byChar != nullptr, "Character glyph cache item allocation failed");
+        require(reinterpret_cast<uintptr_t>(byChar) % alignof(LVFontGlyphCacheItem) == 0,
+                "Character glyph cache item is not 16-byte aligned");
+        require(reinterpret_cast<uintptr_t>(byChar->bmp) % 16 == 0,
+                "Character glyph bitmap is not 16-byte aligned");
+        LVFontGlyphCacheItem::freeItem(byChar);
+
+        auto *byGlyph = LVFontGlyphCacheItem::newItem(nullptr, lUInt32(42), shape.w, shape.h,
+                                                      shape.pitch, shape.pixfmt);
+        require(byGlyph != nullptr, "Indexed glyph cache item allocation failed");
+        require(reinterpret_cast<uintptr_t>(byGlyph) % alignof(LVFontGlyphCacheItem) == 0,
+                "Indexed glyph cache item is not 16-byte aligned");
+        require(reinterpret_cast<uintptr_t>(byGlyph->bmp) % 16 == 0,
+                "Indexed glyph bitmap is not 16-byte aligned");
+        LVFontGlyphCacheItem::freeItem(byGlyph);
+    }
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -179,6 +221,7 @@ int main(int argc, char **argv)
     wholeBookPages();
     callbacksFollowViews();
     parkedLayoutCallbacks();
+    glyphCacheItemAlignment();
     std::printf("PASS: query states and exact page values of the whole-book engine\n");
     return 0;
 }

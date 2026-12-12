@@ -1599,11 +1599,6 @@ int EngineDocument::adjacentSpineItem(int direction) const
     if (!hideNonlinearFragments_)
         return item;
     const auto &hidden = nonLinearSpineItems();
-    // Blaze lays out adjacent non-linear spine items as one non-linear flow.
-    // A direct jump into that flow keeps its adjacent pages available.
-    const int from = direction > 0 ? windowLast_ : windowFirst_;
-    if (engine_->getPageFlow(page()) > 0 && hidden.value(from) && hidden.value(item))
-        return item;
     while (item >= 0 && item < spineItemCount_ && hidden.value(item))
         item += direction;
     return item >= 0 && item < spineItemCount_ ? item : -1;

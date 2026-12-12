@@ -136,11 +136,23 @@ struct LVFontGlyphCacheItem
         //       Given the alignment constraints on bmp, the only sane way to compute that is via offsetof.
         return offsetof(LVFontGlyphCacheItem, bmp) + (bmp_pitch * bmp_height);
     }
+    // Blaze: LVFontGlyphCacheItem has alignas(16) on bmp[], so alignof(LVFontGlyphCacheItem) is 16.
+    // On 32-bit ARM, malloc() only guarantees 8-byte alignment, making access UB and risking SIGBUS
+    // on aligned NEON stores. Allocate with 16-byte alignment via posix_memalign.
+    static void * allocItem( size_t size )
+    {
+#if defined(_WIN32)
+        return _aligned_malloc( size, alignof(LVFontGlyphCacheItem) );
+#else
+        void * p = NULL;
+        return posix_memalign( &p, alignof(LVFontGlyphCacheItem), size ) == 0 ? p : NULL;
+#endif
+    }
     static LVFontGlyphCacheItem * newItem( LVFontLocalGlyphCache * local_cache, lChar32 ch, int w, int h, int pitch = 0, lUInt8 pixfmt = 1 )
     {
         if (!pitch) pitch = w * pixfmt;
-        LVFontGlyphCacheItem * item = (LVFontGlyphCacheItem *)malloc( offsetof(LVFontGlyphCacheItem, bmp)
-                                                                        + (pitch * h) );
+        LVFontGlyphCacheItem * item = (LVFontGlyphCacheItem *)allocItem( offsetof(LVFontGlyphCacheItem, bmp)
+                                                                         + (pitch * h) );
 	if (item) {
 	    item->data = ch;
 	    item->bmp_width = (lUInt16)w;
@@ -162,8 +174,8 @@ struct LVFontGlyphCacheItem
     static LVFontGlyphCacheItem *newItem(LVFontLocalGlyphCache* local_cache, lUInt32 glyph_index, int w, int h, int pitch = 0, lUInt8 pixfmt = 1)
     {
         if (!pitch) pitch = w * pixfmt;
-        LVFontGlyphCacheItem * item = (LVFontGlyphCacheItem *)malloc( offsetof(LVFontGlyphCacheItem, bmp)
-                                                                        + (pitch * h) );
+        LVFontGlyphCacheItem * item = (LVFontGlyphCacheItem *)allocItem( offsetof(LVFontGlyphCacheItem, bmp)
+                                                                         + (pitch * h) );
         if (item) {
             item->data = glyph_index;
             item->bmp_width = (lUInt16) w;
@@ -184,8 +196,13 @@ struct LVFontGlyphCacheItem
     #endif
     static void freeItem( LVFontGlyphCacheItem * item )
     {
-        if (item)
+        if (item) {
+#if defined(_WIN32)
+            _aligned_free( item );
+#else
             free( item );
+#endif
+        }
     }
 };
 

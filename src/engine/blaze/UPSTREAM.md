@@ -486,6 +486,54 @@ We did not compare this entry with the recorded upstream revision.
 
 ## Bug fixes
 
+### Glyph cache items are allocated with 16-byte alignment
+
+**Summary:** `LVFontGlyphCacheItem` requires 16-byte alignment, which `malloc` does not guarantee on 32-bit ARM.
+
+`LVFontGlyphCacheItem::bmp` is declared `alignas(16)`, making `alignof(LVFontGlyphCacheItem) == 16`. Both `LVFontGlyphCacheItem::newItem` overloads allocated the struct with `malloc`, which guarantees only 8-byte alignment on 32-bit ARM Linux targets, making access undefined behavior and risking `SIGBUS` when the compiler emits 16-byte aligned NEON stores. Blaze allocates items with `posix_memalign` (and `_aligned_malloc`/`_aligned_free` on Windows) while keeping `free` in `freeItem` on POSIX.
+
+Found by reading and confirmed with `alignof` and allocation checks in the [engine contract test](../../../tests/model/engine_contract.cpp); a 32-bit ARM crash was not reproduced on 64-bit macOS, where `malloc` already returns 16-byte aligned pointers.
+
+**Code:** `LVFontGlyphCacheItem` in [lvfntman.h](crengine/include/lvfntman.h).
+
+**Upstream:** present upstream at `a459d926` by source inspection.
+
+### Non-linear sections with nested footnote asides stay in one flow
+
+**Summary:** `STYLE_HAS_CR_HINT(..., NON_LINEAR_COMBINING)` matched plain `CSS_CR_HINT_NON_LINEAR`, splitting `linear="no"` sections containing footnote asides and headings across flow 0 and merging adjacent `linear="no"` spine items.
+
+`CSS_CR_HINT_NON_LINEAR` is `0x00100000` and `CSS_CR_HINT_NON_LINEAR_COMBINING` is `0x00300000` (a two-bit flag that includes `NON_LINEAR`). Because `STYLE_HAS_CR_HINT` tests whether any bit is set, a plain `non-linear` element such as `DocFragment[NonLinear]` started a combining sequence. Nested `<aside epub:type="footnote">` elements then joined that sequence and closed it at the next non-aside sibling (such as a group heading), dropping subsequent content in the `linear="no"` spine item back into flow 0 and also merging adjacent `linear="no"` spine items into one flow. Blaze checks that both bits of `CSS_CR_HINT_NON_LINEAR_COMBINING` are set at the three sites in `renderBlockElementEnhanced`. Rendering policy version 38 repaginates cached layouts.
+
+Reproduced in Blaze with a synthetic EPUB whose `linear="no"` spine item contains groups of footnote asides under headings, in the [chapter parity test](../../../tests/model/chapter_parity.cpp).
+
+**Code:** `renderBlockElementEnhanced` in [lvrend.cpp](crengine/src/lvrend.cpp).
+
+**Upstream:** present upstream at `a459d926` by source inspection.
+
+### Reopening a large cached book no longer overwrites saved style chunks
+
+**Summary:** `tinyNodeCollection::loadNodeData` wrote to `_styleStorage` before `_styleStorage.load()`, overwriting saved style chunks in the cache file when the document exceeded the style storage memory limit.
+
+During `ldomDocument::loadCacheFileContent`, `loadNodeData` runs before `_styleStorage.load()` and called `setNodeFontIndex(..., 0)` for every element. That allocated zeroed style chunks that `_styleStorage.load()` later replaced; however, once the document exceeded `1.1 * STYLE_CACHE_UNPACKED_SPACE * factor`, `ldomDataStorageManager::compact` swapped those zeroed chunks into the open cache file over the saved style chunks. `checkRenderContext` then found missing root styles and forced a complete re-layout on every open. Blaze removes the early `setNodeFontIndex` call because `updateLoadedStyles` initializes every element's font index after `_styleStorage.load()`.
+
+Reproduced in Blaze with a 40,000-element EPUB under a reduced storage factor (`0.1`) in the [large-book storage test](../../../tests/model/large_book_storage.cpp): warm reopen dropped from 125 ms (with `style is not set for root node` and a full re-layout) to 6 ms with the cached layout reused.
+
+**Code:** `tinyNodeCollection::loadNodeData` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
+
+**Upstream:** present upstream at `a459d926` by source inspection.
+
+### Alpha blending rounds by 255 instead of truncating by 256
+
+**Summary:** blending a translucent color over an identical background (such as `rgba(255,255,255,0.6)` over white) produced 254 instead of 255.
+
+`ApplyAlphaRGB` and `ApplyAlphaGray8` shifted the weighted sum right by 8 bits (`>> 8`), dividing by 256 even though `alpha + (alpha ^ 0xFF) == 255`. Blending any non-zero channel over itself therefore dropped by 1, turning translucent white boxes over white paper into visible near-white bands on e-ink panels. Blaze rounds by 255 with `DIV255` in both helpers.
+
+Reproduced in Blaze with an EPUB paragraph styled with `background-color: rgba(255,255,255,0.6)` over white paper in the [page layout test](../../../tests/model/page_layout.cpp), where rendered pixels changed from `(254,254,254)` to `(255,255,255)`.
+
+**Code:** `ApplyAlphaRGB` and `ApplyAlphaGray8` in [lvdrawbuf.cpp](crengine/src/lvdrawbuf.cpp).
+
+**Upstream:** present upstream at `a459d926` by source inspection.
+
 ### Strict hit testing rejects text down a vertical column
 
 Vertical text lines store the column thickness in `width` and the end of the formatted text in `inline_end`. The point lookup used `width` as the limit for both writing modes, so a press farther down the column could miss the text. Blaze uses the formatted inline extent for vertical lines.

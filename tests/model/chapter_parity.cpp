@@ -456,6 +456,157 @@ void nonLinearTurns(bool hide, int slicePages)
         require(turn(1), "Cannot leave a hidden chapter after reading it");
 }
 
+// A linear="no" spine item with footnote asides grouped under headings must stay
+// in a single non-linear flow rather than dropping back to flow 0 at each heading.
+// Adjacent linear="no" spine items must remain separate flows, while adjacent
+// footnote asides in linear text still combine into one flow.
+void nonLinearGroupedFootnotes()
+{
+    Book book;
+    book.files["ch1.xhtml"] = test::publisherHtml(
+            "<p>Opening chapter text. " + QByteArray("Main prose. ").repeated(20)
+            + "</p>"
+              "<aside id='inline-one' epub:type='footnote'><p style='page-break-before:always'>"
+              "Inline note one.</p></aside>"
+              "<aside id='inline-two' epub:type='footnote'><p style='page-break-before:always'>"
+              "Inline note two.</p></aside>"
+              "<p>After inline notes. "
+            + QByteArray("More main prose. ").repeated(20) + "</p>");
+
+    QByteArray notesBody = "<p>Notes introduction.</p>";
+    for (int g = 1; g <= 3; ++g) {
+        notesBody += "<h5>Group " + QByteArray::number(g) + "</h5>";
+        for (int n = 0; n < 24; ++n) {
+            notesBody += "<aside id='note-g" + QByteArray::number(g) + "-" + QByteArray::number(n)
+                    + "' epub:type='footnote'><p>Group " + QByteArray::number(g) + " note "
+                    + QByteArray::number(n)
+                    + ", long enough to span a line or two on the page.</p></aside>";
+        }
+    }
+    book.files["notes.xhtml"] = test::publisherHtml(notesBody);
+
+    QByteArray otherBody = "<p>Second non-linear appendix.</p>";
+    for (int p = 0; p < 16; ++p)
+        otherBody += "<p>Appendix paragraph " + QByteArray::number(p) + ". "
+                + QByteArray("Separate appendix text. ").repeated(10) + "</p>";
+    book.files["other-notes.xhtml"] = test::publisherHtml(otherBody);
+
+    book.files["ch2.xhtml"] = test::publisherHtml(
+            "<p>Closing chapter text. " + QByteArray("Final prose. ").repeated(20) + "</p>");
+
+    const QByteArray spine = "<itemref idref='ch1.xhtml'/>"
+                             "<itemref idref='notes.xhtml' linear='no'/>"
+                             "<itemref idref='other-notes.xhtml' linear='no'/>"
+                             "<itemref idref='ch2.xhtml'/>";
+    book.files = test::publisherPackage("en", "Grouped non-linear footnotes", book.files, spine);
+
+    for (const bool hide : { true, false }) {
+        auto appearance = settings;
+        appearance["hide_nonlinear_fragments"] = hide;
+        QString error;
+        EngineDocument whole(test::readerFonts()), chapters(test::readerFonts());
+        require(book.open(whole, appearance, &error) && book.open(chapters, appearance, &error),
+                qPrintable(error));
+        chapters.setChapterSlices(2);
+        require(chapters.showSpineItems(0, 0) && chapters.go(0),
+                "Cannot open grouped footnotes fixture in chapter mode");
+
+        // Verify page counts in whole-book layout.
+        int notesPages = 0, otherPages = 0;
+        for (int p = 0; p < whole.pages(); ++p) {
+            const int item = whole.spineItemOf(whole.pageStart(p));
+            if (item == 1)
+                ++notesPages;
+            else if (item == 2)
+                ++otherPages;
+        }
+        require(notesPages >= 3 && otherPages >= 2,
+                "Grouped footnotes fixture must span multiple pages per non-linear spine item");
+
+        if (hide) {
+            // Adjacent footnote asides in ch1.xhtml must combine into one non-linear flow.
+            const auto hits = whole.searchText("Inline note one", {}, 2).hits;
+            require(hits.size() == 1 && whole.goTo(hits.first().start),
+                    "Cannot jump to first inline aside");
+            const int nextInline = whole.turnTarget(whole.page(), 1);
+            require(nextInline != whole.page() && whole.go(nextInline)
+                            && whole.pageExcerpt(whole.page()).contains("Inline note two"),
+                    "Adjacent footnote asides did not combine into one non-linear flow");
+            require(whole.go(0), "Cannot return to start of ch1");
+        }
+
+        const auto turnBoth = [&](int direction) {
+            const int from = whole.page(), target = whole.turnTarget(from, direction);
+            const auto expected = whole.pageStart(target);
+            require(chapters.turnInWindow(direction) == (target != from),
+                    "Grouped footnotes turn differed between chapter and whole-book mode");
+            if (target != from)
+                require(whole.go(target), "Cannot advance reference reader");
+            require(chapters.pageStart(chapters.page()) == expected
+                            && chapters.image(chapters.page()) == whole.image(target),
+                    "Grouped footnotes page differed between chapter and whole-book mode");
+            return target != from;
+        };
+
+        // Forward traversal from ch1.
+        QVector<int> visited;
+        visited.append(whole.spineItemOf(whole.position()));
+        while (turnBoth(1))
+            visited.append(whole.spineItemOf(whole.position()));
+        if (hide) {
+            require(!visited.contains(1) && !visited.contains(2),
+                    "Hidden non-linear footnotes leaked into normal forward page turns");
+            require(visited.first() == 0 && visited.last() == 3,
+                    "Forward turns with hidden non-linear fragments did not go from ch1 to ch2");
+        } else {
+            require(visited.contains(0) && visited.contains(1) && visited.contains(2)
+                            && visited.contains(3),
+                    "Unhidden traversal must visit all linear and non-linear spine items");
+        }
+
+        // Backward traversal from ch2.
+        QVector<int> backVisited;
+        backVisited.append(whole.spineItemOf(whole.position()));
+        while (turnBoth(-1))
+            backVisited.append(whole.spineItemOf(whole.position()));
+        if (hide) {
+            require(!backVisited.contains(1) && !backVisited.contains(2),
+                    "Hidden non-linear footnotes leaked into normal backward page turns");
+            require(backVisited.first() == 3 && backVisited.last() == 0,
+                    "Backward turns with hidden non-linear fragments did not return to ch1");
+        }
+
+        // Explicit jump into notes.xhtml: must read all pages of notes.xhtml, and when hiding
+        // non-linear fragments, turning past notes.xhtml must skip other-notes.xhtml to ch2.
+        Location notesLoc;
+        notesLoc.href = "notes.xhtml";
+        const auto notesStart = whole.positionOf(notesLoc);
+        require(whole.goTo(notesStart) && chapters.goTo(notesStart),
+                "Cannot explicitly navigate to notes.xhtml");
+        int readNotesPages = 1;
+        bool sawOther = false;
+        while (whole.spineItemOf(whole.position()) != 3) {
+            require(turnBoth(1), "Got stuck turning through notes.xhtml");
+            const int cur = whole.spineItemOf(whole.position());
+            if (cur == 1)
+                ++readNotesPages;
+            else if (cur == 2)
+                sawOther = true;
+        }
+        require(readNotesPages == notesPages,
+                qPrintable(QString("Explicit reading of notes.xhtml visited %1 of %2 pages")
+                                   .arg(readNotesPages)
+                                   .arg(notesPages)));
+        if (hide) {
+            require(!sawOther,
+                    "Turning past notes.xhtml with hiding enabled entered adjacent other-notes.xhtml");
+        } else {
+            require(sawOther,
+                    "Turning past notes.xhtml without hiding skipped adjacent other-notes.xhtml");
+        }
+    }
+}
+
 // Each physical column contains one word. Read it from the painted page, so
 // an incorrect page number or source anchor cannot hide a repeated column.
 void nonLinearColumnPairs()
@@ -2301,6 +2452,7 @@ int main(int argc, char **argv)
         nonLinearTurns(true, 2);
         nonLinearTurns(true, 18);
         nonLinearTurns(false, 2);
+        nonLinearGroupedFootnotes();
     }
     if (only.isEmpty() || only == QLatin1String("vertical ornaments"))
         verticalOrnamentTurns();

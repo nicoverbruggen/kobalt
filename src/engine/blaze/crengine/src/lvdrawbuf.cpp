@@ -96,11 +96,13 @@ static inline void ApplyAlphaRGB( lUInt32 &dst, lUInt32 src, lUInt8 alpha )
     if ( alpha == 0 ) {
         dst = src;
     } else if ( alpha < 255 ) {
-        src &= 0xFFFFFF;
         const lUInt8 opaque = alpha ^ 0xFF;
-        const lUInt32 n1 = (((dst & 0xFF00FF) * alpha + (src & 0xFF00FF) * opaque) >> 8) & 0xFF00FF;
-        const lUInt32 n2 = (((dst & 0x00FF00) * alpha + (src & 0x00FF00) * opaque) >> 8) & 0x00FF00;
-        dst = n1 | n2;
+        // Blaze: divide/round by 255 rather than >> 8 so blending a color over itself
+        // (such as rgba(255,255,255,0.6) over white) preserves 255 instead of 254.
+        const lUInt32 r = DIV255(((dst >> 16) & 0xFF) * alpha + ((src >> 16) & 0xFF) * opaque);
+        const lUInt32 g = DIV255(((dst >> 8) & 0xFF) * alpha + ((src >> 8) & 0xFF) * opaque);
+        const lUInt32 b = DIV255((dst & 0xFF) * alpha + (src & 0xFF) * opaque);
+        dst = (r << 16) | (g << 8) | b;
     }
 }
 
@@ -135,7 +137,8 @@ static inline void ApplyAlphaGray8( lUInt8 &dst, lUInt8 src, lUInt8 alpha, lUInt
     if ( alpha==0 ) {
         dst = src;
     } else if ( alpha < 255 ) {
-        const lUInt8 v = ((dst * alpha + src * opaque) >> 8);
+        // Blaze: divide/round by 255 rather than >> 8 (see ApplyAlphaRGB).
+        const lUInt8 v = DIV255(dst * alpha + src * opaque);
         dst = v;
     }
 }

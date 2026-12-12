@@ -1,4 +1,6 @@
 #include "support/diagnostics.h"
+#include "platform/api/reader_root.h"
+#include <QDynamicPropertyChangeEvent>
 #include "support/percentage_text.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/icons.h"
@@ -22,6 +24,7 @@
 #include <QGridLayout>
 #include <QIntValidator>
 #include <algorithm>
+#include <utility>
 
 namespace kobalt {
 namespace metrics = ui::metrics;
@@ -78,8 +81,7 @@ SearchPanel::SearchPanel(QWidget *parent, KeyboardFactory makeKeyboard)
     query->setClearButtonEnabled(false);
     clear = ui::makeButton(query, nullptr, "searchClear", {}, [this] {
         query->clear();
-        query->setFocus();
-        keyboard->show();
+        restartSearch();
     });
     clear->setAccessibleName(strings::get("search_panel.clear_search"));
     ui::buttonIcon(clear, ui::ControlIcon::Close);
@@ -103,6 +105,12 @@ SearchPanel::SearchPanel(QWidget *parent, KeyboardFactory makeKeyboard)
                                       if (returnToStart)
                                           returnToStart();
                                   });
+    previous = ui::makeButton(this, nullptr, "searchPreviousResults",
+                              strings::get("search_panel.show_previous_results"),
+                              [this] { resumeResults(); });
+    ui::setLook(previous, ui::looks::outlined().size(chrome::labelText));
+    ui::buttonIcon(previous, ui::ControlIcon::Undo);
+    previous->setIconSize(QSize(chrome::cellIcon, chrome::cellIcon));
     status = new ui::InterfaceLabel(strings::get("search_panel.search_this_book"), this);
     status->setObjectName("searchStatus");
     ui::captionLabel(status);
@@ -122,11 +130,13 @@ SearchPanel::SearchPanel(QWidget *parent, KeyboardFactory makeKeyboard)
     empty->setObjectName("searchEmpty");
     empty->setTextFormat(Qt::PlainText);
     empty->setWordWrap(true);
+    empty->setAlignment(Qt::AlignCenter);
     ui::setTreeLook(empty, ui::looks::font(chrome::labelText).transparent());
     hint = new ui::InterfaceLabel(this);
     hint->setObjectName("searchHint");
     hint->setTextFormat(Qt::PlainText);
     hint->setWordWrap(true);
+    hint->setAlignment(Qt::AlignCenter);
     ui::setTreeLook(hint, ui::looks::font(chrome::descriptionText).transparent().captionInk());
     original->setRule(Qt::TopEdge);
     original->setChevron(false);
@@ -194,17 +204,11 @@ void SearchPanel::restartSearch()
     if (!query->text().trimmed().isEmpty())
         run();
     else {
-        updates.stop();
-        clearDetails();
-        hits.clear();
-        shownCount = firstResult = 0;
-        restoreStart.clear();
-        submittedQuery.clear();
-        searched = complete = false;
-        scanning = false;
-        status->setText(strings::get("search_panel.search_this_book"));
-        if (requested)
-            requested({});
+        if (!submittedQuery.isEmpty()) {
+            if (requested)
+                requested({}, false);
+            startNewQuery();
+        }
         redraw();
         query->setFocus();
         keyboard->show();
@@ -385,8 +389,53 @@ void SearchPanel::choosePage()
     number->setFocus();
 }
 
-void SearchPanel::open(bool returnAvailable, int originalPage, const QString &initialQuery,
-                       const QString &printedPage)
+void SearchPanel::setOrigin(bool returnAvailable, int originalPage, const QString &printedPage)
+{
+    canReturn = returnAvailable;
+    originalLocation->setText(strings::get(useScreens && printedPage.isEmpty()
+                                                   ? "reader.screen_number"
+                                                   : "search_panel.page_number")
+                                      .arg(locationPageLabel(originalPage, printedPage)));
+}
+
+void SearchPanel::startNewQuery()
+{
+    // Keep the existing hit list and first result until the next submission.
+    // Only the editor and its controls need a separate state.
+    if (!submittedQuery.isEmpty() && !hits.isEmpty())
+        previousQuery = submittedQuery;
+    updates.stop();
+    clearDetails();
+    query->clear();
+    submittedQuery.clear();
+    shownCount = rowHeight = 0;
+    scanning = searched = false;
+    status->setText(strings::get("search_panel.search_this_book"));
+}
+
+void SearchPanel::resumeResults()
+{
+    if (!previousQuery.isEmpty()) {
+        submittedQuery = std::exchange(previousQuery, QString());
+        searchScope = previousScope;
+        searchOptions = previousOptions;
+        settingsButton->setChecked(searchOptions.matchCase || searchOptions.wholeWords);
+        searched = true;
+        shownCount = hits.size();
+        rowHeight = 0;
+        status->setText(strings::get(complete ? "search_panel.search_complete"
+                                              : "search_panel.search_stopped"));
+    }
+    query->setText(submittedQuery);
+    ui::clearQueryFocus(query);
+    keyboard->hide();
+    QGuiApplication::inputMethod()->hide();
+    redraw();
+    if (!complete)
+        run(true);
+}
+
+void SearchPanel::open(const QString &initialQuery, bool resume)
 {
     if (!keyboard) {
         keyboard = keyboardFactory(this, query);
@@ -394,35 +443,23 @@ void SearchPanel::open(bool returnAvailable, int originalPage, const QString &in
         keyboard->setSubmitText(strings::get("search_panel.search"));
         keyboard->submitted = [this] { run(); };
     }
-    if (!initialQuery.isEmpty()) {
-        query->setText(initialQuery);
-        // The dictionary action explicitly asks to search the book.
+    platform::readerRoot(this)->installEventFilter(this);
+    if (!resume) {
+        startNewQuery();
         searchScope = SearchScope::Book;
     }
-    canReturn = returnAvailable;
-    clearDetails();
-    originalLocation->setText(strings::get(useScreens && printedPage.isEmpty()
-                                                   ? "reader.screen_number"
-                                                   : "search_panel.page_number")
-                                      .arg(locationPageLabel(originalPage, printedPage)));
     show();
     raise();
-    redraw();
-    // Returning from a result keeps the list and its return-position control
-    // available. Tapping the query opens the keyboard again for editing.
-    if (query->text().isEmpty()) {
+    if (resume) {
+        resumeResults();
+    } else if (!initialQuery.isEmpty()) {
+        query->setText(initialQuery);
+        run();
+    } else {
+        redraw();
         query->setFocus();
         keyboard->show();
-    } else {
-        ui::clearQueryFocus(query);
-        keyboard->hide();
     }
-    // Closing cancels worker jobs. Reopen an incomplete query with a fresh cursor.
-    if (!initialQuery.isEmpty())
-        run();
-    else if (restartOnOpen && query->text().trimmed() == submittedQuery)
-        run(true);
-    restartOnOpen = false;
 }
 
 void SearchPanel::setExcerptFont(const QString &family)
@@ -519,6 +556,10 @@ void SearchPanel::run(bool restorePage)
     pendingStatus.clear();
     invalidateRows();
     rowHeight = 0;
+    previousQuery.clear();
+    previousScope = searchScope;
+    previousOptions = searchOptions;
+    const bool changed = text != submittedQuery;
     submittedQuery = text;
     clearDetails();
     if (restorePage)
@@ -537,7 +578,7 @@ void SearchPanel::run(bool restorePage)
     status->setText(strings::get("search_panel.searching"));
     redraw();
     if (requested)
-        requested(text);
+        requested(text, changed);
 }
 
 void SearchPanel::append(const SearchBatch &batch, int totalPages)
@@ -599,6 +640,7 @@ void SearchPanel::flush()
 
 void SearchPanel::stop()
 {
+    platform::readerRoot(this)->removeEventFilter(this);
     clearDetails();
     closePopup();
     updates.stop();
@@ -606,7 +648,6 @@ void SearchPanel::stop()
     if (keyboard)
         keyboard->hide();
     QGuiApplication::inputMethod()->hide();
-    restartOnOpen = restartOnOpen || scanning;
     if (scanning)
         status->setText(strings::get("search_panel.search_stopped"));
     scanning = false;
@@ -622,6 +663,7 @@ void SearchPanel::releaseBook()
     returnToStart = {};
     stop();
     keyboard.reset();
+    previousQuery.clear();
     query->setText({});
     searchScope = SearchScope::Book;
     searchOptions = {};
@@ -632,7 +674,7 @@ void SearchPanel::releaseBook()
     excerptFamily.clear();
     chapters.clear();
     hits.clear();
-    searched = complete = canReturn = restartOnOpen = false;
+    searched = complete = canReturn = false;
     shownCount = firstResult = resultPage = rowHeight = 0;
     original->setCaption({});
     originalLocation->clear();
@@ -682,6 +724,56 @@ int SearchPanel::layoutReturnRow()
         originalLocation->setGeometry(right - locationWidth, 0, locationWidth,
                                       metrics::list::oneLine);
     return inlineLocation ? metrics::list::oneLine : metrics::list::twoLines;
+}
+
+bool SearchPanel::eventFilter(QObject *object, QEvent *event)
+{
+    if (event->type() == QEvent::DynamicPropertyChange
+        && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
+                == "reader_keyboard_bounds")
+        layoutEmpty();
+    return Panel::eventFilter(object, event);
+}
+
+void SearchPanel::layoutEmpty()
+{
+    if (shownCount || scanning) {
+        empty->hide();
+        hint->hide();
+        previous->hide();
+        return;
+    }
+    empty->setText(submittedQuery.isEmpty()
+                           ? strings::get("search_panel.find_a_word_or_phrase")
+                           : strings::get("search_panel.empty_query").arg(submittedQuery));
+    hint->setText(submittedQuery.isEmpty() ? strings::get("search_panel.search_hint")
+                                           : strings::get("search_panel.no_matches_hint"));
+    auto *root = platform::readerRoot(this);
+    const auto bounds = root->property("reader_keyboard_bounds").toRect();
+    const int top = chrome::actionHeight + chrome::statusHeight;
+    const int bottom = bounds.isEmpty() ? height() : mapFrom(root, bounds.topLeft()).y();
+    const int room = qMax(0, bottom - top);
+    const int textWidth = qMax(1, width() - 2 * chrome::inset);
+    const int titleHeight = empty->heightForWidth(textWidth);
+    const int hintHeight = hint->heightForWidth(textWidth);
+    const bool offerPrevious = !previousQuery.isEmpty();
+    const int buttonHeight = offerPrevious ? qMin<int>(room, metrics::list::oneLine) : 0;
+    const int gap = offerPrevious ? int(chrome::inset) : 0;
+    const bool showTitle = titleHeight + gap + buttonHeight <= room;
+    const bool showHint = titleHeight + chrome::textGap + hintHeight + gap + buttonHeight <= room;
+    const int textHeight =
+            (showTitle ? titleHeight : 0) + (showHint ? chrome::textGap + hintHeight : 0);
+    const int y = top + (room - textHeight - (showTitle ? gap : 0) - buttonHeight) / 2;
+    empty->setGeometry(chrome::inset, y, textWidth, titleHeight);
+    hint->setGeometry(chrome::inset, y + titleHeight + chrome::textGap, textWidth, hintHeight);
+    empty->setVisible(showTitle);
+    hint->setVisible(showHint);
+    if (offerPrevious) {
+        const int buttonWidth = qMin(textWidth, previous->sizeHint().width() + ui::px(12));
+        previous->setGeometry((width() - buttonWidth) / 2, y + textHeight + (showTitle ? gap : 0),
+                              buttonWidth, buttonHeight);
+    }
+    previous->setVisible(offerPrevious);
 }
 
 void SearchPanel::redraw()
@@ -757,20 +849,7 @@ void SearchPanel::redraw()
     pageJump->setAccessibleName(strings::get("search_panel.go_to_page") + ". " + pageCaption);
     original->setGeometry(0, listBottom, width(), returnHeight);
     original->setVisible(returning);
-    const bool waiting = shownCount == 0 && !scanning;
-    empty->setText(submittedQuery.isEmpty()
-                           ? strings::get("search_panel.find_a_word_or_phrase")
-                           : strings::get("search_panel.empty_query").arg(submittedQuery));
-    hint->setText(submittedQuery.isEmpty() ? strings::get("search_panel.search_hint")
-                                           : strings::get("search_panel.no_matches_hint"));
-    const int emptyHeight = empty->heightForWidth(textWidth),
-              hintHeight = hint->heightForWidth(textWidth);
-    empty->setGeometry(chrome::inset, scopeBottom + metrics::search::emptyTop, textWidth,
-                       emptyHeight);
-    hint->setGeometry(chrome::inset, empty->geometry().bottom() + 1 + chrome::textGap, textWidth,
-                      hintHeight);
-    empty->setVisible(waiting);
-    hint->setVisible(waiting);
+    layoutEmpty();
     const auto excerptLook = ui::Look()
                                      .transparent()
                                      .unedged()

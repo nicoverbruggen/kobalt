@@ -461,7 +461,6 @@ inline constexpr int excerptLines = 2;
 inline constexpr TextPx excerptText{ 32 };
 inline constexpr Px captionTop{ list::lineInset }, excerptTop{ 58 }, rowBottom{ list::lineInset };
 inline constexpr int excerptLineHeight = 130; // Percentage, independent of screen density.
-inline constexpr Px emptyTop{ 48 }, emptyBottom{ 40 };
 } // namespace search
 
 } // namespace kobalt::ui::metrics

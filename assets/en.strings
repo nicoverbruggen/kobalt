@@ -955,6 +955,7 @@
 "search_panel.screen_detail" = "Screen %1: %2";
 "search_panel.chapter_detail" = "%1: %2";
 "search_panel.back_to_results" = "Return to search";
+"search_panel.show_previous_results" = "Show previous search results";
 "search_panel.return_to_original_position" = "Return to original position";
 "search_panel.search" = "Search";
 "search_panel.searching" = "Searching…";

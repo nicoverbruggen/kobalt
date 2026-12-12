@@ -3778,6 +3778,12 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
         QVERIFY(fixture.press("scrubberReturn"));
         QTRY_VERIFY(fixture.visible("searchOriginal") && fixture.searchResultsReady());
         QVERIFY(scene("search-restored"));
+        QVERIFY(fixture.press("searchBack"));
+        if (!fixture.visible("readingMenuSearchOpen"))
+            QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSearchOpen"));
+        QVERIFY(scene("search-previous"));
+        QVERIFY(fixture.press("searchPreviousResults"));
         QVERIFY(fixture.pressSearchResult());
         QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 30000);
         QTRY_VERIFY(!fixture.visible("search"));
@@ -10922,7 +10928,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         } else if (view == "search") {
             auto *search = dynamic_cast<SearchPanel *>(fixture.widget("search"));
             QVERIFY(search);
-            search->open(false, 0);
+            search->open();
             SearchBatch batch;
             batch.done = true;
             for (int i = 0; i < 40; ++i)
@@ -11233,6 +11239,111 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(fixture.state().value("position"), position);
     }
 
+    void searchScopeAfterNavigation_data()
+    {
+        QTest::addColumn<int>("start");
+        QTest::newRow("fresh") << 0;
+        QTest::newRow("closed") << 1;
+        QTest::newRow("followed") << 2;
+        QTest::newRow("edited-after-return") << 3;
+    }
+
+    void searchScopeAfterNavigation()
+    {
+        QFETCH(int, start);
+        Fixture fixture(false);
+        QVERIFY(fixture.prepared);
+        selectPreview(fixture, 1);
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(book);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        const auto openSearch = [&] {
+            if (!fixture.visible("readingMenuSearchOpen"))
+                QVERIFY(fixture.press("readingPage"));
+            QVERIFY(fixture.press("readingMenuSearchOpen"));
+            QTRY_VERIFY(fixture.visible("searchQuery"));
+        };
+        if (start) {
+            openSearch();
+            auto *query = qobject_cast<QLineEdit *>(fixture.widget("searchQuery"));
+            QVERIFY(query);
+            query->setText("the");
+            QVERIFY(fixture.press("searchSubmit"));
+            QTRY_VERIFY(fixture.visible("searchResult0") && fixture.searchResultsReady());
+            QVERIFY(fixture.press(start == 1 ? "searchBack" : "searchResult0"));
+            QTRY_VERIFY(!fixture.visible("search") && !fixture.state().value("busy").toBool());
+        }
+        if (!fixture.visible("navigationChapters"))
+            QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("navigationChapters"));
+        QTRY_VERIFY(fixture.visible("chapter3"));
+        QVERIFY(fixture.press("chapter3"));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QTRY_VERIFY(fixture.state()
+                            .value("chapter_title")
+                            .toString()
+                            .contains("A Question of Direction"));
+        const auto position = fixture.state().value("position");
+        openSearch();
+        auto *query = qobject_cast<QLineEdit *>(fixture.widget("searchQuery"));
+        auto *status = qobject_cast<QLabel *>(fixture.widget("searchStatus"));
+        QVERIFY(query && status);
+        auto *location = fixture.widget("searchOriginalLocation");
+        QVERIFY(location);
+        QVERIFY(query->text().isEmpty());
+        QVERIFY(!fixture.visible("searchResult0") && !fixture.visible("searchOriginal"));
+        QCOMPARE(fixture.visible("searchPreviousResults"), start != 0);
+        if (start == 3) {
+            auto *panel = fixture.widget("search");
+            auto *keyboard = panel->findChild<QWidget *>("widgetKeyboard");
+            auto *previous = fixture.widget("searchPreviousResults");
+            auto *title = fixture.widget("searchEmpty");
+            QVERIFY(keyboard && keyboard->isVisible() && title && previous);
+            const int top = fixture.widget("searchScopeStatus")->geometry().bottom() + 1;
+            const int bottom = keyboard->y();
+            QVERIFY(qAbs(previous->geometry().center().x() - panel->rect().center().x()) <= 1);
+            QVERIFY(qAbs((title->y() - top) - (bottom - previous->geometry().bottom() - 1)) <= 1);
+            QVERIFY(previous->geometry().bottom() < bottom);
+            QVERIFY(fixture.press("searchPreviousResults"));
+            QCOMPARE(query->text(), QString("the"));
+            QTRY_VERIFY(fixture.visible("searchResult0"));
+            QCOMPARE(location->property("text").toString(),
+                     strings::get("search_panel.page_number").arg(1));
+        }
+        query->setText("trevelyan");
+        QVERIFY(fixture.press("searchScope"));
+        QVERIFY(fixture.press("searchScope1"));
+        QTRY_VERIFY(status->text() != strings::get("search_panel.searching"));
+        QCOMPARE(fixture.state().value("position"), position);
+        QCOMPARE(fixture.widget("searchScopeStatus")->property("text").toString(),
+                 strings::get("search_panel.matches_in_scope")
+                         .arg(strings::get("search_panel.matches").arg(10),
+                              strings::get("search_panel.up_to_here")));
+        QVERIFY(fixture.visible("searchResult0"));
+        QTRY_VERIFY(fixture.searchResultsReady());
+        QVERIFY(fixture.pressSearchResult());
+        QTRY_VERIFY(!fixture.state().value("busy").toBool()
+                    && fixture.state().value("position") != position);
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("scrubberReturn"));
+        QVERIFY(fixture.press("scrubberReturn"));
+        QTRY_VERIFY(fixture.visible("searchOriginal"));
+        QVERIFY(fixture.press("searchOriginal"));
+        QTRY_COMPARE(fixture.state().value("position"), position);
+        if (start == 3) {
+            // The previous list still belongs to Chapter Two after leaving it again.
+            QTRY_VERIFY(!fixture.state().value("busy").toBool());
+            QVERIFY(fixture.turnPage(1));
+            QVERIFY(fixture.state().value("position") != position);
+            openSearch();
+            QVERIFY(fixture.press("searchPreviousResults"));
+            QTRY_VERIFY(fixture.visible("searchOriginal"));
+            QVERIFY(fixture.press("searchOriginal"));
+            QTRY_COMPARE(fixture.state().value("position"), position);
+        }
+    }
+
     // Checks the edited lookup, menu return to later results and exact reading-position return.
     void dictionaryBookSearch_data() { screenshotVariants(); }
 
@@ -11381,7 +11492,12 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QVERIFY(fixture.press("readingPage"));
         QTRY_VERIFY(fixture.visible("readingMenuSearchOpen"));
         QVERIFY(fixture.press("readingMenuSearchOpen"));
+        QTRY_VERIFY(fixture.visible("searchPreviousResults"));
+        QVERIFY(query->text().isEmpty());
+        QVERIFY(!fixture.visible("searchOriginal"));
+        QVERIFY(fixture.press("searchPreviousResults"));
         QTRY_VERIFY(fixture.visible("searchOriginal"));
+        QCOMPARE(counter->text(), resultPage);
         QCOMPARE(query->text(), QString("Trevelyan"));
         QVERIFY(fixture.press("searchOriginal"));
         QTRY_VERIFY(!fixture.state().value("busy").toBool());
@@ -25923,6 +26039,7 @@ const QSet<QString> primaryScreens{ "navigate",
                                     "bookmarks",
                                     "search-empty",
                                     "search-options",
+                                    "search-previous",
                                     "search",
                                     "search-match",
                                     "search-return-menu",
@@ -27517,6 +27634,13 @@ private slots:
         QVERIFY(fixture.press("scrubberReturn"));
         QTRY_VERIFY(fixture.visible("searchOriginal") && fixture.searchResultsReady());
         QVERIFY(capture(fixture, name + "-search-restored"));
+        QVERIFY(fixture.press("searchBack"));
+        if (!fixture.visible("readingMenuSearchOpen"))
+            QVERIFY(fixture.press("readingPage"));
+        QVERIFY(scene("readingMenuSearchOpen", "searchPreviousResults", "search-previous"));
+        QVERIFY(fixture.press("searchPreviousResults"));
+        QTRY_VERIFY(fixture.searchResultsReady());
+        QCOMPARE(query->text(), QString("Trevelyan"));
         QVERIFY(fixture.press("searchBack"));
         openPrologueBody(fixture);
         QVERIFY(fixture.press("readingPage"));

@@ -1058,7 +1058,8 @@ private:
     void updateOrientationBlock();
     bool rotationControlsBlocked() const;
     void closeSearch();
-    void openSearch(const QString &query = {});
+    void updateSearchOrigin(bool reset);
+    void openSearch(const QString &query = {}, bool resume = false);
     QPointer<kobalt::ui::ModalOverlay> linkDialog;
     QPointer<kobalt::ui::ModalOverlay> fontDefaultDialog, settingsSheet;
     QJsonObject settingsFontFaces;

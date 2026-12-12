@@ -2128,7 +2128,18 @@ void Reader::openSeek()
     pageScrubber->showCurrentPage();
 }
 
-void Reader::openSearch(const QString &query)
+void Reader::updateSearchOrigin(bool reset)
+{
+    if (reset) {
+        searchOriginal = session->state().value("position").toString();
+        searchOriginalPrintedPage = session->currentPrintedPosition();
+        searchOriginalPage = session->page();
+    }
+    searchPanel->setOrigin(!searchOriginal.isEmpty(), searchOriginalPage,
+                           publisherPagesEnabled() ? searchOriginalPrintedPage : QString());
+}
+
+void Reader::openSearch(const QString &query, bool resume)
 {
     session->cancelPendingTurn();
     if (!isVisible() || lifecycleHidden || closing || services.suspended() || session->busy()
@@ -2141,18 +2152,13 @@ void Reader::openSearch(const QString &query)
     const bool zenMenu = zenMode() && topControls->isVisible();
     returnToSearchResults = false;
     dismissControls(false);
-    if (!query.isEmpty() || searchOriginal.isEmpty()) {
-        searchOriginal = session->state().value("position").toString();
-        searchOriginalPrintedPage = session->currentPrintedPosition();
-        searchOriginalPage = session->page();
-    }
     session->prepareSearch();
     searchPanel->setExcerptFont(bookFace());
     searchPanel->setChapters(session->chapters());
     const auto safe = safeArea();
     searchPanel->setGeometry(rect().adjusted(0, safe.top, 0, -safe.bottom));
-    searchPanel->open(!searchOriginal.isEmpty(), searchOriginalPage, query,
-                      publisherPagesEnabled() ? searchOriginalPrintedPage : QString());
+    updateSearchOrigin(!query.isEmpty() || searchOriginal.isEmpty());
+    searchPanel->open(query, resume);
     topControls->show();
     updateMenuStatus();
     syncNavigation();

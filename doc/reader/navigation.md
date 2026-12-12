@@ -129,9 +129,9 @@ In Chapters, tap the three dots beside Close for publisher navigation.
 ## Search
 
 - Search uses Kobalt's keyboard on Kobo and Mac and the system keyboard on Android.
-- Search starts with Whole book. In Hybrid mode you can search while the page count is pending. Search uses the chapter text until a whole-book layout is available for a new query.
+- Search in the reading menu opens an empty field with Whole book selected. If the last search found matches, Show previous search results restores its query, options, scope and results page. Submitting a new search replaces those results. In Hybrid mode you can search while the page count is pending. Search uses the chapter text until a whole-book layout is available for a new query.
   - The scope button beside the query shows the icon of the selected scope and opens the Search in radio list. Each radio row shows the same icon on the right. It also offers Current chapter, Up to this page and After this page.
-  - A section header below the search box shows the selected scope. The current page and chapter are fixed at the original search position, including when returning from a result. Up to this page includes the displayed page and clips excerpts at its end. After this page starts on the following page.
+  - A section header below the search box shows the selected scope. Reopening results keeps the original page and chapter. Submitting a different query sets the search scope and return position relative to the page you are reading. Up to this page includes the displayed page and clips excerpts at its end. After this page starts on the following page.
 - Search delivers all matches in background batches and resolves excerpts and page numbers on the worker only for the visible results page. Chapter captions use the existing chapter list. Only the current results page retains resolved details; browsing another page resolves its details on demand.
   - Tap the result-page counter to enter a results page number when there is more than one page. The first result appears immediately.
   - Search updates the list as soon as the first page of matches is available. While scanning the rest of the book, it updates the count and pagination every two seconds. Completion updates the total immediately.

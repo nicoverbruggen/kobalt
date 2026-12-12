@@ -18,7 +18,7 @@ class SearchPanel : public ui::Panel
 public:
     bool useScreens = false;
     SearchPanel(QWidget *parent, KeyboardFactory makeKeyboard);
-    std::function<void(QString)> requested;
+    std::function<void(QString, bool)> requested;
     std::function<void(SearchHit)> selected;
     std::function<void(QVector<SearchHit>, std::function<void(QVector<SearchHit>)>)>
             detailsRequested;
@@ -28,9 +28,9 @@ public:
     SearchScope scope() const { return searchScope; }
 
     // `originalPage` is the zero-based page that Return to original position opens.
+    void setOrigin(bool returnAvailable, int originalPage, const QString &printedPage);
     // A supplied lookup query replaces the field and runs the normal search.
-    void open(bool canReturn, int originalPage, const QString &initialQuery = {},
-              const QString &printedPage = {});
+    void open(const QString &initialQuery = {}, bool resume = false);
     // Excerpts are book text, so they use the family the book is displayed in.
     void setExcerptFont(const QString &family);
     void setChapters(const QVector<ChapterLink> &links);
@@ -42,6 +42,7 @@ public:
 protected:
     void paintEvent(QPaintEvent *event) override;
     void resizeEvent(QResizeEvent *) override;
+    bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
     KeyboardFactory keyboardFactory;
@@ -57,9 +58,15 @@ private:
     ui::InterfaceLabel *originalLocation;
     int layoutReturnRow();
     QPushButton *clear;
+    QPushButton *previous;
+    void layoutEmpty();
+    QString previousQuery;
+    SearchScope previousScope = SearchScope::Book;
+    SearchOptions previousOptions;
+    void startNewQuery();
+    void resumeResults();
     QLabel *status, *empty, *hint, *scopeStatus;
     SearchScope searchScope = SearchScope::Book;
-    bool restartOnOpen = false;
     QString scopeLabel() const;
     SearchOptions searchOptions;
     void chooseScope();

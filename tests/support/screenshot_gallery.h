@@ -368,6 +368,7 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "search-return-menu", "Return to search in the reading menu" },
         { "search-restored", "Search results reopened from a passage" },
         { "search-empty", "Search this book" },
+        { "search-previous", "Start a new search or return to results" },
         { "search-options", "Search options" },
         { "search-scopes", "Choose search scope" },
         { "search-last-page", "Last search results page" },

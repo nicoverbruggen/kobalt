@@ -929,7 +929,7 @@ void Reader::buildLinkReturn()
         if (this->session->busy() || lifecycleHidden || closing || services.suspended())
             return;
         if (returnToSearchResults) {
-            openSearch();
+            openSearch({}, true);
             return;
         }
         if (linkHistory.isEmpty())
@@ -945,7 +945,9 @@ void Reader::buildLinkReturn()
 QWidget *Reader::buildSearchPanel()
 {
     searchPanel.adopt(takeControl(services.preparedControls->search, this, services.keyboard));
-    searchPanel->requested = [this](const QString &query) {
+    searchPanel->requested = [this](const QString &query, bool changed) {
+        if (changed)
+            updateSearchOrigin(true);
         const auto epoch = ++searchEpoch;
         QPointer<Reader> guard(this);
         this->session->search(
@@ -975,8 +977,8 @@ QWidget *Reader::buildSearchPanel()
             };
     searchPanel->dismissed = [this] { closeSearch(); };
     searchPanel->returnToStart = [this] {
-        // Returning ends the search trip; the next search starts from here.
-        const auto start = std::exchange(searchOriginal, QString());
+        // The previous results still refer to this position until a new query replaces them.
+        const auto start = searchOriginal;
         closeSearch();
         if (this->session->state().value("position").toString() != start)
             this->session->goTo(start);

@@ -170,6 +170,126 @@ void DesktopTests::standaloneReopensParsedBook()
     QVERIFY(!counted);
 }
 
+// Reopen identical checkpoints in Hybrid and stop before or after counting the book.
+void DesktopTests::standaloneInterruptedProgress()
+{
+    const auto run = [&](const storage::Paths &paths, const QString &stage,
+                         QJsonObject &reference) {
+        const bool seed = stage == "seed";
+        const bool restart = stage == "restart";
+        renderingMode::setOverride(seed || restart ? 0 : 2);
+        const auto restore = qScopeGuard([] { renderingMode::setOverride(-1); });
+        standalone::ReaderController controller(
+                paths, fixtureFonts(), fixturePlaceholder(),
+                [] {
+                    auto services = desktop::readerHostServices();
+                    services.lifecycle.suspended = [] { return false; };
+                    services.diagnostics.detailedStateReports = true;
+                    return services;
+                },
+                [](Qt::ScreenOrientation) {});
+        const auto drain = qScopeGuard([&] {
+            if (!controller.idle())
+                controller.close();
+            if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
+                QTest::qFail("Progress reader did not drain", __FILE__, __LINE__);
+        });
+        const auto saved = controller.savedState(book);
+        if (restart) {
+            QCOMPARE(saved.value("position"), reference.value("position"));
+            QCOMPARE(library::savedProgress(saved).percent, reference.value("percent").toInt());
+        }
+        connect(&controller, &standalone::ReaderController::opened, &controller,
+                [&] { controller.window()->show(); });
+        controller.open(book, QSize(1072, 1448));
+        QTRY_VERIFY_WITH_TIMEOUT(
+                controller.reading() && controller.window()->readyForPresentation(), 15000);
+        auto *reader = controller.window();
+        auto *page = static_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
+        QVERIFY(page);
+        // Inspect without requesting a checkpoint. Only the chosen boundary should save.
+        const auto inspect = [&] { return reader->automation().inspect(); };
+        QTRY_VERIFY(!inspect().value("busy").toBool());
+        if (seed) {
+            // Leave the cover and bookmark an early passage with nonzero progress.
+            for (int turn = 0; turn < 20 && inspect().value("percent").toInt() == 0; ++turn) {
+                const auto before = inspect().value("position");
+                reader->automation().scriptedPageButton(1);
+                QTRY_VERIFY(!inspect().value("busy").toBool()
+                            && inspect().value("position") != before);
+            }
+            reference = inspect();
+            QVERIFY(reference.value("percent").toInt() > 0);
+            QTest::mouseClick(page, Qt::LeftButton, {}, page->bookmarkCorner().center());
+        }
+        QTRY_VERIFY(page->bookmarked);
+        QCOMPARE(inspect().value("bookmark_count").toInt(), 1);
+        if (restart) {
+            const auto state = inspect();
+            for (const auto *key :
+                 { "position", "page", "pages", "main_first_page", "main_last_page", "percent" })
+                QCOMPARE(state.value(key), reference.value(key));
+        } else if (!seed) {
+            QVERIFY(inspect().contains("book_fraction"));
+            if (stage.startsWith("counted")) {
+                QTest::mouseClick(page, Qt::LeftButton, {}, page->rect().center());
+                QTRY_VERIFY_WITH_TIMEOUT(inspect().value("whole_book_ready").toBool(), 15000);
+            }
+            const auto state = inspect();
+            QCOMPARE(state.value("position"), saved.value("position"));
+            QCOMPARE(state.value("main_percent"), saved.value("percent"));
+            reader->checkpoint();
+            if (stage.endsWith("interrupt"))
+                std::_Exit(0); // Keep the committed checkpoint, skip normal shutdown.
+        }
+        reader->close();
+        QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);
+    };
+
+    const auto stage = qEnvironmentVariable("KOBALT_TEST_PROGRESS_STAGE");
+    QJsonObject reference;
+    if (!stage.isEmpty()) {
+        run({ QDir::currentPath() }, stage, reference);
+        return;
+    }
+    QTemporaryDir seed;
+    QVERIFY(seed.isValid());
+    const storage::Paths original{ seed.path() };
+    run(original, "seed", reference);
+    if (QTest::currentTestFailed())
+        return;
+    storage::closeProfile();
+    for (const auto *boundary :
+         { "opening-close", "opening-interrupt", "counted-close", "counted-interrupt" }) {
+        QTemporaryDir copy;
+        QVERIFY(copy.isValid());
+        const storage::Paths paths{ copy.path() };
+        QVERIFY(QFile::copy(original.database(), paths.database()));
+        QVERIFY(QFile::copy(original.preferences(), paths.preferences()));
+        // The parent owns the child's temporary files even on abrupt exit.
+        QProcess child;
+        auto environment = QProcessEnvironment::systemEnvironment();
+        environment.insert("KOBALT_TEST_PROGRESS_STAGE", boundary);
+        environment.insert("TMPDIR", copy.path());
+        child.setProcessEnvironment(environment);
+        child.setWorkingDirectory(copy.path());
+        child.setProcessChannelMode(QProcess::MergedChannels);
+        child.start(QCoreApplication::applicationFilePath(), { "standaloneInterruptedProgress" });
+        const bool finished = child.waitForFinished(45000);
+        if (!finished) {
+            child.kill();
+            child.waitForFinished();
+        }
+        const auto output = QByteArray(boundary) + ": " + child.readAll();
+        QVERIFY2(finished && child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0,
+                 output.constData());
+        run(paths, "restart", reference);
+        storage::closeProfile();
+        if (QTest::currentTestFailed())
+            return;
+    }
+}
+
 // A cold direct launch runs once the current loading screen has painted.
 void DesktopTests::directOpeningWaitsForPaint()
 {

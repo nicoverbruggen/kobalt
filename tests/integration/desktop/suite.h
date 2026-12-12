@@ -320,6 +320,7 @@ private slots:
     void desktopControls();
     void sameProcessReadersDoNotRecoverEachOther();
     void standaloneReopensParsedBook();
+    void standaloneInterruptedProgress();
     void directOpeningWaitsForPaint();
     void openingProgressStages_data();
     void openingProgressStages();

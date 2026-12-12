@@ -4403,6 +4403,14 @@ private slots:
             });
         };
         const auto lastDescription = last->accessibleName();
+        initializeDiagnostics(profile + "/diagnostics", false);
+        pauseDiagnostics(false);
+        QVector<double> timings;
+        const auto resetDiagnostics = qScopeGuard([] {
+            setDiagnosticObserver({});
+            pauseDiagnostics(true);
+        });
+        QVERIFY(!diagnosticsActive());
         QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("searchPrevious")));
         QTRY_COMPARE(replies.size(), 1);
         QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("searchNext")));
@@ -4410,11 +4418,25 @@ private slots:
         last = host.window()->findChild<QPushButton *>(
                 QString("searchResult%1").arg(referenceCount - 1));
         QVERIFY(last && !last->isEnabled());
+        // Enabling diagnostics after dispatch must not time an unstarted request.
+        setDiagnosticObserver([&](const QJsonObject &event) {
+            if (event.value("event") == "search-visible-details")
+                timings.append(event.value("elapsed_ms").toDouble(-1));
+        });
         replies[0]();
         QVERIFY(!last->isEnabled() && last->accessibleName().isEmpty());
         replies[1]();
         QVERIFY(last->isEnabled());
         QCOMPARE(last->accessibleName(), lastDescription);
+        QVERIFY(timings.isEmpty());
+
+        QElapsedTimer request;
+        request.start();
+        QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("searchPrevious")));
+        QTRY_COMPARE(replies.size(), 3);
+        replies[2]();
+        QCOMPARE(timings.size(), 1);
+        QVERIFY(timings.first() >= 0 && timings.first() <= request.nsecsElapsed() / 1e6);
         panel->detailsRequested = resolve;
         QVERIFY(click(canvas, scope));
         auto *whole = host.window()->findChild<QAbstractButton *>("searchScope3");

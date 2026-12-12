@@ -729,6 +729,8 @@ void SearchPanel::redraw()
             QElapsedTimer elapsed;
             if (diagnosticsActive())
                 elapsed.start();
+            else
+                elapsed.invalidate(); // Qt 5.2 leaves a default timer uninitialized.
             detailsRequested(requestedHits, [guard, epoch, elapsed](QVector<SearchHit> resolved) {
                 if (!guard || guard->detailsEpoch != epoch)
                     return;

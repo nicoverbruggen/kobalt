@@ -1088,6 +1088,8 @@ SettingsPanel::~SettingsPanel()
     delete restoreBookDialog;
     delete standbyDialog;
     delete automaticOpeningDialog;
+    delete standaloneOnDialog;
+    delete standaloneOffDialog;
     delete sheet;
     for (const auto &saved : choiceSheets)
         delete saved.overlay;

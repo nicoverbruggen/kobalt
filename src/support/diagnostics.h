@@ -17,6 +17,8 @@ void pauseDiagnostics(bool paused);
 // True only for detailed diagnostics or an evaluation observer. Callers must
 // check before collecting timings, memory statistics or per-page details.
 bool diagnosticsActive();
+// Application destruction drains the queue and stops the writer permanently.
+// Quit handlers can still log events. Later tasks and flushes return false.
 void initializeDiagnostics(const QString &directory, bool detailed = true);
 bool diagnosticsRequested(const QString &profile);
 // Makes detailed logging switchable at runtime: `profile` is the folder whose

@@ -32,6 +32,7 @@
 #include <sys/stat.h>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include <unistd.h>
 
 namespace kobalt {
@@ -86,10 +87,13 @@ struct Entry
     std::function<void()> sample = {};
 };
 
-// The worker lives until process exit. The fatal handler never accesses it.
+// Keep the queue alive even on exit paths that skip Qt application destruction.
+// The fatal handler never accesses it.
 std::deque<Entry> &queue = *new std::deque<Entry>;
 QWaitCondition &wake = *new QWaitCondition, &idle = *new QWaitCondition;
-bool writerStarted = false, writing = false, forceFlush = false;
+std::thread *writer = nullptr;
+thread_local bool onWriter = false;
+bool stopping = false, writing = false, forceFlush = false;
 bool writerStartDeferred = false;
 qint64 firstPending = 0, lastInput = 0;
 void addMemory(QJsonObject &fields);
@@ -204,21 +208,42 @@ bool enqueue(Entry entry)
     return true;
 }
 
+// aboutToQuit handlers still log events. Finish those before Qt tears down
+// the services the writer uses for timestamps and file access.
+void stopWriter()
+{
+    mainthread::blocking("diagnostic-log-flush");
+    QMutexLocker lock(&mutex);
+    stopping = true;
+    forceFlush = true;
+    wake.wakeAll();
+    auto *thread = std::exchange(writer, nullptr);
+    lock.unlock();
+    thread->join();
+    delete thread;
+}
+
 // Called with the mutex held. No formatting, sampling or I/O holds it.
 bool startWriter()
 {
-    if (writerStarted)
+    if (stopping)
+        return false;
+    if (writer)
         return true;
     if (writerStartDeferred)
         return false;
     const auto run = [] {
+        onWriter = true;
         QMutexLocker lock(&mutex);
         qint64 lastMemory = 0;
         QString contextPath;
         QJsonObject context;
         for (;;) {
-            while (queue.empty())
+            while (queue.empty()) {
+                if (stopping)
+                    return;
                 wake.wait(&mutex);
+            }
             const auto now = monotonicMilliseconds();
             const bool urgent =
                     detailed || std::any_of(queue.begin(), queue.end(), [](const Entry &entry) {
@@ -337,14 +362,12 @@ bool startWriter()
             }
         }
     };
-    std::thread worker;
     try {
-        worker = std::thread(run);
+        writer = new std::thread(run);
     } catch (const std::system_error &) {
         return false;
     }
-    worker.detach();
-    writerStarted = true;
+    qAddPostRoutine(stopWriter);
     return true;
 }
 
@@ -519,7 +542,7 @@ void pauseDiagnostics(bool value)
 bool diagnosticsActive()
 {
     QMutexLocker lock(&mutex);
-    return !paused && (detailed || bool(observer)) && !logPath.isEmpty();
+    return !stopping && !paused && (detailed || bool(observer)) && !logPath.isEmpty();
 }
 
 bool diagnosticsRequested(const QString &profile)
@@ -570,7 +593,7 @@ void diagnosticInput()
 void sampleDiagnosticMemory(std::function<void(QJsonObject)> done)
 {
     QMutexLocker lock(&mutex);
-    if (!done)
+    if (stopping || !done)
         return;
     if (queue.size() < queueLimit) {
         if (queue.empty())
@@ -597,7 +620,7 @@ void sampleDiagnosticMemory(std::function<void(QJsonObject)> done)
 bool diagnosticTask(std::function<void()> task)
 {
     QMutexLocker lock(&mutex);
-    if (!task)
+    if (stopping || !task)
         return false;
     const bool queued = enqueue(
             { {},
@@ -712,7 +735,7 @@ QString diagnosticLogPath()
 bool sampleDiagnostics(std::function<void()> sample)
 {
     QMutexLocker lock(&mutex);
-    if (!sample || paused || (!detailed && !observer) || logPath.isEmpty())
+    if (stopping || !sample || paused || (!detailed && !observer) || logPath.isEmpty())
         return false;
     const bool queued = enqueue(
             { {},
@@ -788,7 +811,8 @@ void diagnostic(const char *event, QJsonObject fields, DiagnosticSeverity severi
         QMutexLocker lock(&mutex);
         if (diagnosticSystem.bootMilliseconds)
             entry.boot = diagnosticSystem.bootMilliseconds();
-        if (!paused && !logPath.isEmpty()) {
+        // Samples accepted before shutdown can still produce log entries.
+        if ((!stopping || onWriter) && !paused && !logPath.isEmpty()) {
             entry.path = logPath;
             entry.fileLimit = detailed ? verboseLimit : normalLimit;
             entry.keepContext = detailed;

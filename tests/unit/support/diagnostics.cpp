@@ -11,6 +11,7 @@
 #include <QTemporaryDir>
 #include <QElapsedTimer>
 #include <QThread>
+#include <QTimer>
 #include <vector>
 #include <thread>
 #include <atomic>
@@ -41,9 +42,8 @@ static QByteArray read(const QString &path)
     return file.readAll();
 }
 
-int main(int argc, char **argv)
+static void checkDiagnostics(QCoreApplication &app)
 {
-    QCoreApplication app(argc, argv);
     kobalt::setDiagnosticSystem(kobalt::platform::processDiagnosticSystem());
     const auto device = kobalt::nickel::diagnosticDeviceFields(
             "PRIVATE-SERIAL,4.9.77,4.45.23646,4.9.77,4.9.77,00000000-0000-0000-0000-000000000390\n");
@@ -464,5 +464,41 @@ int main(int argc, char **argv)
     if (!QFile::exists(deadlinePath) || elapsed.elapsed() < 900)
         qFatal("Input did not defer diagnostics or prevented the maximum-delay flush");
     kobalt::pauseDiagnostics(true);
+}
+
+int main(int argc, char **argv)
+{
+    QTemporaryDir logs;
+    {
+        QCoreApplication app(argc, argv);
+        checkDiagnostics(app);
+        kobalt::pauseDiagnostics(false);
+        kobalt::initializeDiagnostics(logs.path(), true);
+        if (!kobalt::flushDiagnostics())
+            qFatal("Could not prepare the exit log");
+        QObject::connect(&app, &QCoreApplication::aboutToQuit, [] {
+            kobalt::diagnosticInput();
+            kobalt::diagnostic("final-quit-event");
+            if (!kobalt::sampleDiagnostics([] {
+                    // Hold an accepted sample until the writer stops taking new tasks.
+                    QElapsedTimer wait;
+                    wait.start();
+                    while (kobalt::diagnosticsActive() && wait.elapsed() < 5000)
+                        QThread::msleep(1);
+                    if (kobalt::diagnosticsActive())
+                        qFatal("Diagnostics did not start shutdown");
+                    kobalt::diagnostic("final-sample-event");
+                }))
+                qFatal("Quit callback could not queue a sample");
+        });
+        QTimer::singleShot(0, &app, &QCoreApplication::quit);
+        app.exec();
+    }
+    const auto events = read(logs.path() + "/events.jsonl");
+    if (!kobalt::diagnosticWriterIdle() || !events.contains("final-quit-event")
+        || !events.contains("final-sample-event"))
+        qFatal("Diagnostics outlived the application or lost a quit event");
+    if (kobalt::diagnosticTask([] { }) || kobalt::flushDiagnostics())
+        qFatal("Diagnostics restarted after application destruction");
     qInfo("PASS: bounded concurrent logs, normal activity, error batches, observers, batching and safe files");
 }

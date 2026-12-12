@@ -81,27 +81,27 @@ void ReaderLifecycleTests::settingsStandaloneModeAsksBeforeRestart()
     inputs.automaticBookOpeningSupported = true;
     inputs.standaloneModeSupported = true;
     window.resize(720, 1440);
-    reader::SettingsPanel settings(&window, inputs);
+    auto settings = std::make_unique<reader::SettingsPanel>(&window, inputs);
     window.show();
-    settings.settingsTabButtons[int(reader::SettingsPage::System)]->click();
+    settings->settingsTabButtons[int(reader::SettingsPage::System)]->click();
     QList<bool> chosen;
-    settings.standaloneModeChosen = [&](bool on) { chosen.append(on); };
-    auto *mode = settings.findChild<QCheckBox *>("settingsStandaloneMode");
+    settings->standaloneModeChosen = [&](bool on) { chosen.append(on); };
+    auto *mode = settings->findChild<QCheckBox *>("settingsStandaloneMode");
     QVERIFY(mode && mode->isEnabled() && !mode->isChecked());
     // It has its own Experimental section, right above Developer.
     auto *rows = mode->parentWidget()->layout();
-    auto *experimental = settings.findChild<QWidget *>("settingsSystemExperimentalHeading");
-    auto *developer = settings.findChild<QWidget *>("settingsSystemDeveloperHeading");
+    auto *experimental = settings->findChild<QWidget *>("settingsSystemExperimentalHeading");
+    auto *developer = settings->findChild<QWidget *>("settingsSystemDeveloperHeading");
     QVERIFY(experimental && developer);
     QCOMPARE(rows->indexOf(mode), rows->indexOf(experimental) + 1);
     QCOMPARE(rows->indexOf(developer), rows->indexOf(mode) + 1);
-    auto *automatic = settings.findChild<QCheckBox *>("settingsAutomaticBookOpening");
+    auto *automatic = settings->findChild<QCheckBox *>("settingsAutomaticBookOpening");
     QVERIFY(automatic && automatic->isEnabled());
 
     // Turning it on asks first, because saving it restarts the device.
     mode->click();
     QVERIFY2(!mode->isChecked(), "The row changed before the confirmation");
-    auto *on = window.findChild<QWidget *>("settingsStandaloneModeOnConfirmation");
+    QPointer<QWidget> on = window.findChild<QWidget *>("settingsStandaloneModeOnConfirmation");
     QVERIFY(on && on->isVisible());
     on->findChild<QPushButton *>("settingsKeepStandaloneMode")->click();
     QVERIFY(!on->isVisible() && !mode->isChecked() && chosen.isEmpty());
@@ -113,10 +113,15 @@ void ReaderLifecycleTests::settingsStandaloneModeAsksBeforeRestart()
     mode->setChecked(true);
     mode->click();
     QVERIFY2(mode->isChecked(), "The row changed before the confirmation");
-    auto *off = window.findChild<QWidget *>("settingsStandaloneModeOffConfirmation");
+    QPointer<QWidget> off = window.findChild<QWidget *>("settingsStandaloneModeOffConfirmation");
     QVERIFY(off && off->isVisible());
     off->findChild<QPushButton *>("settingsConfirmStandaloneMode")->click();
     QCOMPARE(chosen, (QList<bool>{ true, false }));
+
+    // A settings rebuild keeps the window that parents both confirmations.
+    settings.reset();
+    QVERIFY(!on);
+    QVERIFY(!off);
 
     // In Standalone Mode, Nickel always opens its own books.
     QWidget activeWindow;

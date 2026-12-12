@@ -4323,8 +4323,8 @@ private slots:
         QCOMPARE(host.window()->findChild<QWidget *>("searchQuery")->y(), 0);
         QVERIFY(host.window()->findChild<QWidget *>("menuClock")->isVisible());
         QVERIFY(host.window()->findChild<QWidget *>("menuBattery")->isVisible());
-        const auto *searchView = host.window()->findChild<QWidget *>("search");
-        QVERIFY(searchView->y() > 0);
+        auto *panel = dynamic_cast<SearchPanel *>(host.window()->findChild<QWidget *>("search"));
+        QVERIFY(panel && panel->y() > 0);
         // Center the visible caption ink, not the font's ascent/descent box.
         const auto scopeImage = scopeStatus->grab().toImage();
         int inkTop = scopeImage.height(), inkBottom = -1;
@@ -4343,6 +4343,15 @@ private slots:
         QVERIFY(scope && click(canvas, scope));
         auto *defaultScope = host.window()->findChild<QAbstractButton *>("searchScope3");
         QVERIFY(defaultScope && defaultScope->isChecked());
+        // A batch delivered while the picker is open must stay behind it.
+        SearchBatch batch;
+        batch.hits.append({ "1", "2", "Before", "match", "after", 1 });
+        panel->append(batch, 100);
+        auto *picker = panel->findChild<QWidget *>("searchScopes");
+        auto *firstRow = panel->findChild<QWidget *>("searchResult0");
+        QVERIFY(picker && picker->isVisible() && firstRow);
+        auto *target = panel->childAt(firstRow->geometry().center());
+        QVERIFY(target == picker || picker->isAncestorOf(target));
         QVERIFY(click(canvas, host.window()->findChild<QAbstractButton *>("searchScope3")));
         auto *query = host.window()->findChild<QLineEdit *>("searchQuery");
         auto *status = host.window()->findChild<QLabel *>("searchStatus");
@@ -4385,8 +4394,6 @@ private slots:
         QCOMPARE(host.window()->findChild<QLabel *>("searchPage")->text(),
                  strings::get("search_panel.result_pages").arg(lastPage).arg(lastPage));
         // A delayed reply for the previous results page cannot replace the current rows.
-        auto *panel = dynamic_cast<SearchPanel *>(host.window()->findChild<QWidget *>("search"));
-        QVERIFY(panel);
         const auto resolve = panel->detailsRequested;
         QVector<std::function<void()>> replies;
         panel->detailsRequested = [&](QVector<SearchHit> hits,

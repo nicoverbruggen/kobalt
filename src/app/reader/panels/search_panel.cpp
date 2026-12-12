@@ -675,11 +675,17 @@ void SearchPanel::redraw()
                                      .typeface(ui::Face::Named, font.family())
                                      .size(metrics::search::excerptText)
                                      .strong(false);
-    while (buttons.size() < pageSize) {
+    // The initial proxy resize can leave hidden rows with painting disabled.
+    // Create each row when it has a match to show.
+    const int firstVisible = resultPage * pageSize;
+    const int countVisible = qMin(pageSize, shownCount - firstVisible);
+    while (buttons.size() < countVisible) {
         const int row = buttons.size();
         renderedStarts.append(QString());
         renderedSizes.append(QSize());
         auto *button = new ui::Button(this);
+        // Results can arrive while the keyboard or scope picker is open.
+        button->stackUnder(pager);
         buttons.append(button);
         auto *meta = new ui::PrivateTextLabel(button);
         metadata.append(meta);
@@ -709,8 +715,6 @@ void SearchPanel::redraw()
             }
         });
     }
-    const int firstVisible = resultPage * pageSize;
-    const int countVisible = qMin(pageSize, shownCount - firstVisible);
     if (isVisible() && (visibleFirst != firstVisible || visibleCount != countVisible)) {
         clearDetails();
         visibleFirst = firstVisible;

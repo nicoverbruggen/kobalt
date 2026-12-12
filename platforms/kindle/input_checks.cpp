@@ -69,6 +69,59 @@ bool waitFor(const std::function<bool()> &ready)
     return ready();
 }
 
+bool checkSearchResults(ReadingPage &page, standalone::WidgetCanvas &canvas)
+{
+    auto *reader = page.window();
+    const auto click = [reader](const char *name) {
+        auto *button = reader->findChild<QPushButton *>(name);
+        if (!button || !button->isVisible() || !button->isEnabled())
+            return false;
+        button->click();
+        return true;
+    };
+    page.tapped(page.rect().center());
+    if (!click("readingMenuSearchOpen"))
+        return false;
+    auto *query = reader->findChild<QLineEdit *>("searchQuery");
+    if (!query || !query->isVisible())
+        return false;
+    query->setText("the");
+    if (!click("searchSubmit"))
+        return false;
+    QPushButton *row = nullptr;
+    if (!waitFor([&] {
+            row = reader->findChild<QPushButton *>("searchResult0");
+            return row && row->isVisible() && row->isEnabled();
+        })) {
+        qCritical() << "Kindle search did not return a selectable match";
+        return false;
+    }
+    // A blank row can still accept taps. Check the excerpt on the embedded
+    // canvas, away from the caption and the divider at the bottom of the row.
+    for (auto *label : row->findChildren<QLabel *>()) {
+        if (label->textFormat() != Qt::RichText || label->text().isEmpty())
+            continue;
+        const auto rect = QRect(label->mapTo(reader, QPoint()), label->size());
+        const auto scene = reader->graphicsProxyWidget()->mapRectToScene(rect);
+        const auto area = canvas.mapFromScene(scene).boundingRect();
+        if (area.isEmpty() || !canvas.viewport()->rect().contains(area)) {
+            qCritical() << "Kindle search excerpt outside the viewport" << area;
+            return false;
+        }
+        const auto image = canvas.viewport()->grab(area).toImage();
+        int ink = 0;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x)
+                if (qGray(image.pixel(x, y)) < 128 && ++ink >= 10)
+                    return click("searchBack");
+        qCritical() << "Blank Kindle search excerpt" << area << "row updates"
+                    << row->updatesEnabled() << "label updates" << label->updatesEnabled();
+        return false;
+    }
+    qCritical() << "Kindle search result has no excerpt";
+    return false;
+}
+
 bool checkKeyboard(QLineEdit &query)
 {
     auto *panel = query.parentWidget()->findChild<QWidget *>("widgetKeyboard");
@@ -430,6 +483,8 @@ bool checkReaderInput(Window &window, ReadingPage &page)
             return false;
         }
     }
+    if (!checkSearchResults(page, *canvas))
+        return false;
     int tapped = 0, held = 0, swiped = 0;
     QScopedValueRollback<std::function<void(QPoint)>> restoreTap(page.tapped),
             restoreHold(page.held);

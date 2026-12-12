@@ -142,7 +142,7 @@ void DesktopTests::dictionaryNestedLookup()
     NestedDictionary *provider = nullptr;
     Fixture fixture(false, false, false, true, false, false,
                     [&provider](ReaderHostServices &services) {
-                        services.dictionary = [&provider] {
+                        services.integrations.dictionary = [&provider] {
                             auto dictionary = std::make_unique<NestedDictionary>();
                             provider = dictionary.get();
                             return dictionary;
@@ -448,7 +448,7 @@ void DesktopTests::dictionaryBookSearchUnicode()
     QFETCH(bool, dark);
     bool suspended = false;
     Fixture fixture(dark, false, false, true, false, false, [&](ReaderHostServices &services) {
-        services.suspended = [&] { return suspended; };
+        services.lifecycle.suspended = [&] { return suspended; };
     });
     QVERIFY(fixture.prepared);
     const auto longTerm = QString::fromUtf8("é").repeated(140);

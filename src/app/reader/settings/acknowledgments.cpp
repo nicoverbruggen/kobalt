@@ -4,7 +4,7 @@
 #include "ui/controls/rows.h"
 #include "ui/controls/paging.h"
 #include "ui/style/theme.h"
-#include "support/qt_font.h"
+#include "ui/style/qt_font.h"
 #include "support/strings.h"
 #include "ui/style/fonts.h"
 #include "ui/style/look.h"

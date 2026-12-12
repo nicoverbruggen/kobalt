@@ -1,0 +1,66 @@
+# Include after the product selects its SDK. Both setup functions export
+# paths to the caller, including the Android runtime and generated headers.
+include("${KOBALT_ROOT}/dependencies/cache.cmake")
+kobalt_dependencies()
+include("${KOBALT_ROOT}/dependencies/local-engine.cmake")
+kobalt_local_engine()
+
+# Keep static archives in link order between the engine and the system libraries.
+set(kobalt_engine_archives
+    "${prefix}/lib/libharfbuzz.a" "${prefix}/lib/libxxhash.a" "${prefix}/lib/libutf8proc.a"
+    "${prefix}/lib/libjpeg.a" "${prefix}/lib/liblunasvg.a" "${prefix}/lib/libfreetype.a"
+    "${prefix}/lib/libbrotlidec.a" "${prefix}/lib/libbrotlicommon.a"
+    "${prefix}/lib/libwebpdemux.a" "${prefix}/lib/libwebpdecoder.a"
+    "${prefix}/lib/libfribidi.a" "${prefix}/lib/libunibreak.a" "${KOBALT_TEST_PNG}")
+
+# Redirect only the engine's FreeType calls. Qt keeps its own glyph functions.
+function(kobalt_prepare_reader_engine target output)
+    set(archive "${CMAKE_CURRENT_BINARY_DIR}/libcrengine-reader.a")
+    add_custom_command(OUTPUT "${archive}"
+        COMMAND "${CMAKE_OBJCOPY}" --redefine-sym FT_Load_Glyph=kobalt_font_load_glyph
+            --redefine-sym FT_Render_Glyph=kobalt_font_render_glyph "${CRENGINE_BUILD}/libcrengine.a" "${archive}"
+        DEPENDS "${CRENGINE_BUILD}/libcrengine.a" VERBATIM)
+    add_custom_target(${target} DEPENDS "${archive}")
+    set(${output} "${archive}" PARENT_SCOPE)
+endfunction()
+
+function(kobalt_add_core_modules qt)
+    set(qt_core ${qt}::Core)
+    set(qt_gui ${qt}::Gui)
+    set(kobalt_zlib z)
+    if(TARGET ZLIB::ZLIB)
+        set(kobalt_zlib ZLIB::ZLIB)
+    endif()
+    set(kobalt_generated_dir "${CMAKE_CURRENT_BINARY_DIR}")
+    add_subdirectory("${KOBALT_ROOT}/src/model" src/model)
+    add_subdirectory("${KOBALT_ROOT}/src/support" src/support)
+    add_subdirectory("${KOBALT_ROOT}/src/settings" src/settings)
+    add_subdirectory("${KOBALT_ROOT}/src/render" src/render)
+    add_subdirectory("${KOBALT_ROOT}/src/platform" src/platform)
+    add_subdirectory("${KOBALT_ROOT}/src/publication" src/publication)
+    add_subdirectory("${KOBALT_ROOT}/src/storage" src/storage)
+    add_subdirectory("${KOBALT_ROOT}/src/sync" src/sync)
+    add_subdirectory("${KOBALT_ROOT}/src/assets" src/assets)
+    add_subdirectory("${KOBALT_ROOT}/src/library" src/library)
+    add_subdirectory("${KOBALT_ROOT}/src/dictionaries" src/dictionaries)
+    add_subdirectory("${KOBALT_ROOT}/src/engine" src/engine)
+    add_subdirectory("${KOBALT_ROOT}/src/reading" src/reading)
+    add_subdirectory("${KOBALT_ROOT}/src/ui" src/ui)
+    add_subdirectory("${KOBALT_ROOT}/src/app" src/app)
+    set(compiled kobalt_reading kobalt_engine kobalt_dictionaries kobalt_library kobalt_publication kobalt_platform
+        kobalt_assets kobalt_sync kobalt_storage kobalt_render kobalt_settings kobalt_support)
+    # The Kobo syntax check keeps the complete shared source list.
+    set(kobalt_module_sources "/src/(app|ui|assets|dictionaries|engine|library|model|platform/qt|platform/posix|publication|reading|render|settings|storage|support|sync)/" PARENT_SCOPE)
+    set(kobalt_modules ${compiled} kobalt_model PARENT_SCOPE)
+    set(kobalt_compiled_modules ${compiled} kobalt_app kobalt_ui PARENT_SCOPE)
+    # Include the same objects in the host and the Kobo test archive.
+    set(kobalt_widget_objects $<TARGET_OBJECTS:kobalt_app> $<TARGET_OBJECTS:kobalt_ui> PARENT_SCOPE)
+    # Device builds use quoted includes to avoid shadowing SDK headers.
+    foreach(module IN ITEMS kobalt_model kobalt_support)
+        if(KOBALT_TARGET STREQUAL "desktop")
+            target_include_directories(${module} INTERFACE "${KOBALT_ROOT}/src")
+        else()
+            target_compile_options(${module} INTERFACE "-iquote${KOBALT_ROOT}/src")
+        endif()
+    endforeach()
+endfunction()

@@ -1,7 +1,7 @@
 #pragma once
 #include "ui/controls/paging.h"
 #include "ui/controls/panels.h"
-#include "reading/chapter.h"
+#include "model/chapter.h"
 #include <QVector>
 
 namespace kobalt {

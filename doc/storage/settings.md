@@ -186,7 +186,7 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
   - A changed mode reopens the book on the engine worker with fresh source and resource caches. The position and session stay. That opening skips the parsed-book cache but does not delete it.
   - Older builds ignore the key and keep it.
 - `debug_mode` is a Boolean, default false. System > Developer > Debug mode sets it. It shows the Debug tab and lets `rendering_mode` select Fast.
-- `turn_off_wifi_on_open` is a Boolean, default false. It is shown as Smart Wi-Fi power saving. While the feature is disabled, `cleanPreferences` in `src/reading/appearance_settings.cpp` removes the key on every read and write, so the power saver stays off.
+- `turn_off_wifi_on_open` is a Boolean, default false. It is shown as Smart Wi-Fi power saving. While the feature is disabled, `cleanPreferences` in `src/settings/preferences.cpp` removes the key on every read and write, so the power saver stays off.
 
 ## Retired keys
 

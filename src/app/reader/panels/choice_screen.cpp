@@ -3,10 +3,11 @@
 #include "ui/controls/text.h"
 #include "ui/controls/rows.h"
 #include "ui/controls/paging.h"
+#include "ui/controls/widget_traits.h"
 #include "ui/controls/panels.h"
 #include "ui/style/theme.h"
 #include "choice_screen.h"
-#include "reading/reading_density.h"
+#include "support/reading_density.h"
 #include "ui/style/fonts.h"
 #include "ui/style/look.h"
 #include "ui/style/metrics.h"
@@ -31,12 +32,13 @@ using ui::setTreeLook;
 using ui::Tone;
 
 namespace {
-class FontCell final : public ui::Button
+class FontCell final : public ui::Button, public ui::WidgetTraits
 {
 public:
-    explicit FontCell(QWidget *parent) : ui::Button(parent), detail(new ui::InterfaceLabel(this))
+    explicit FontCell(QWidget *parent)
+        : ui::Button(parent), WidgetTraits(this), detail(new ui::InterfaceLabel(this))
     {
-        setProperty("reader_swipe_hold", true);
+        setPreservesHold(true);
         detail->setAttribute(Qt::WA_TransparentForMouseEvents);
         detail->setAlignment(Qt::AlignCenter);
         detail->setWordWrap(true);
@@ -239,7 +241,8 @@ QJsonObject ChoiceScreen::fontSamples() const
     return result;
 }
 
-ChoiceScreen::ChoiceScreen(QWidget *parent) : kobalt::ui::Panel(parent)
+ChoiceScreen::ChoiceScreen(QWidget *parent, const ReaderPanelEvents &events)
+    : kobalt::ui::Panel(parent)
 {
     setObjectName("choices");
     fontHeader = new ui::Panel(this, ui::Edges(Qt::TopEdge));
@@ -274,7 +277,7 @@ ChoiceScreen::ChoiceScreen(QWidget *parent) : kobalt::ui::Panel(parent)
     fontHeader->hide();
     fontPager->hide();
     fontSectionBar->hide();
-    contents = new ChapterContents(this);
+    contents = new ChapterContents(this, events);
     contents->previewImage = [this](const QString &path) {
         if (previewImage)
             previewImage(path);

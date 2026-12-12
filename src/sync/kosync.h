@@ -1,31 +1,18 @@
 #pragma once
-#include "kosync_lookup.h"
+#include "kosync_position.h"
+#include "kosync_progress.h"
 #include "kosync_schedule.h"
-#include <QJsonObject>
+#include "kosync_transport.h"
 #include <QDateTime>
-#include <QElapsedTimer>
-#include <QTimer>
-#include <QNetworkAccessManager>
-#include <QPointer>
-#include <QUrl>
 #include <functional>
 
-class QIODevice;
-class QNetworkReply;
-
 namespace kobalt::kosync {
-// KOReader hashes 1 KiB samples at exponentially spaced offsets, not the whole archive.
-QByteArray documentDigest(QIODevice &file);
-QByteArray filenameDigest(const QString &path);
 QUrl serverUrl(const QString &text);
 QString loginError(const QString &server, const QString &username, const QString &password);
 // Pauses automatic syncs for the whole process, so a performance run never
 // reaches the network. The saved setting and manual syncs are unchanged.
 void pauseAutomatic(bool paused);
 bool automaticPaused();
-// GUI thread only. Includes DNS, retries, transfers and recent completions.
-// Native idle handling must not remove a connection that KOSync is using.
-bool networkInUse(int idleMilliseconds);
 // For the scenario player: clients created afterwards use this account
 // instead of the saved one and never write it. An empty object restores the
 // saved account. Call on the GUI thread.
@@ -34,74 +21,6 @@ void overrideAccount(const QJsonObject &account);
 // shorten it with `interval_ms`, so a check does not wait 30 seconds for each
 // sync; a saved account always uses its schedule.
 int readingIntervalMilliseconds(const Schedule &schedule);
-
-struct Progress
-{
-    QString position, device, deviceId;
-    double percentage = 0;
-    qint64 timestamp = 0;
-    bool found = false;
-};
-
-bool parseProgress(const QJsonObject &object, Progress *progress);
-
-// The position as Kobalt uploads it. Blaze writes /body[1]/DocFragment[N]/body[1]/
-// at the start of every EPUB position, and CrossPoint finds the chapter only in the
-// form /body/DocFragment[N]/body/. A document has one root body and each
-// fragment has one body, so dropping these two [1] does not change the place.
-// Remove this once CrossPoint reads both forms.
-QString uploadPosition(const QString &position);
-
-// True when two positions name the same place. CREngine reads a step without
-// an index as [1], so "p" and "p[1]" are the same element. The server can hold
-// the same place without [1] (uploadPosition, older KOReader books) or with it
-// (other Kobalt builds, newer KOReader books).
-bool samePosition(const QString &a, const QString &b);
-
-// What KOReader's opt-in "Send document metadata" adds to an upload. The
-// official server ignores it; other servers can show the book with it.
-struct Metadata
-{
-    QString filename, title, authors;
-};
-
-// A failed fetch never reaches this reconciler. A remote choice must be
-// acknowledged before any local position can be uploaded.
-class Reconciler
-{
-public:
-    enum class Action { Current, Upload, Choose };
-    Action observe(const Progress &remote, const QString &position, const QString &deviceId);
-
-    bool pending() const { return pending_.found; }
-
-    bool needsSync(const QString &position) const
-    {
-        return !position.isEmpty() && position != uploaded_;
-    }
-
-    Progress candidate() const { return pending_; }
-
-    QJsonObject deferredBaseline() const;
-
-    void keepLocal()
-    {
-        pending_ = {};
-        uploaded_.clear();
-    }
-
-    void acceptRemote(const QString &position)
-    {
-        pending_ = {};
-        uploaded_ = position;
-    }
-
-    void uploaded(const QString &position) { uploaded_ = position; }
-
-private:
-    Progress observed_, pending_;
-    QString uploaded_;
-};
 
 // One reader owns one client. Requests are bounded, cancellable and never redirect credentials.
 class Client : public QObject
@@ -113,11 +32,7 @@ public:
 
     bool signedIn() const { return !key_.isEmpty(); }
 
-    bool busy() const
-    {
-        return !reply_.isNull() || (!probeReply_.isNull() && !checkingSavedServer_)
-                || retryTimer_.isActive() || (lookup_ && lookup_->busy());
-    }
+    bool busy() const { return transport_.busy(); }
 
     bool automatic() const { return automatic_; }
 
@@ -183,30 +98,10 @@ public:
               Done done);
 
 private:
-    using Response = std::function<void(int, QJsonObject, QString)>;
-    void observeNetworkState();
-    using Discovery = std::function<void(const QUrl &, const QString &system)>;
-    void discoverServer(const QUrl &server, Discovery done);
-    void probeServer(const QUrl &page, std::function<void(QByteArray)> done);
-    void cancelProbe();
     void queueServerSystem();
     void loginAt(const QUrl &server, const QString &system, const QString &username,
                  const QString &password, Done done);
     std::function<bool()> syncTimeWrite() const;
-    void request(const QByteArray &method, const QString &path, const QUrl &server,
-                 const QString &username, const QByteArray &key, const QJsonObject &body,
-                 Response done, bool retryTransient = true);
-    void requestAttempt(const QByteArray &method, const QString &path, const QUrl &server,
-                        const QString &username, const QByteArray &key, const QJsonObject &body,
-                        Response done, int attempt, int lookupAttempt = 0);
-    void sendRequest(const QByteArray &method, const QString &path, const QUrl &server,
-                     const QString &username, const QByteArray &key, const QJsonObject &body,
-                     Response done, int attempt);
-    bool retryRequest(const QByteArray &method, const QString &path, const QUrl &server,
-                      const QString &username, const QByteArray &key, const QJsonObject &body,
-                      Response done, int attempt);
-    QTimer retryTimer_;
-    QElapsedTimer requestElapsed_;
     bool save(const QUrl &server, const QString &username, const QByteArray &key, bool automatic,
               const QDateTime &lastSync, const QString &deviceName, bool filenameMatching,
               bool sendMetadata, bool manualExplanation, const Schedule &schedule,
@@ -222,11 +117,6 @@ private:
     bool sendMetadata_ = false;
     bool manualExplanation_ = true;
     Schedule schedule_;
-    QNetworkAccessManager ownedNetwork_;
-    QNetworkAccessManager *network_;
-    QPointer<QNetworkReply> reply_, probeReply_;
-    bool checkingSavedServer_ = false;
-    HostLookup ownedLookup_;
-    HostLookup *lookup_;
+    detail::Transport transport_;
 };
 } // namespace kobalt::kosync

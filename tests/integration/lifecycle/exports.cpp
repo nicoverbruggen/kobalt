@@ -96,7 +96,7 @@ void ReaderLifecycleTests::annotationExportHandoff()
     AnnotationExporter *exporter = nullptr;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&](ReaderHostServices &services) {
-        services.annotationExporter = [&](QWidget *reader) {
+        services.integrations.annotationExporter = [&](QWidget *reader) {
             auto operation = reader::directoryAnnotationExporter(
                     reader, directory,
                     [gate, fail = boundary == "failure"](const QUrl &url, const QByteArray &bytes) {

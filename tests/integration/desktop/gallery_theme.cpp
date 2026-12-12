@@ -94,7 +94,7 @@ void ScreenshotTests::zenBattery()
     QFETCH(bool, dark);
     int percent = 18;
     Fixture fixture(dark, false, false, true, false, false, [&](ReaderHostServices &services) {
-        services.battery = [&] { return BatteryStatus{ percent, false, false }; };
+        services.hardware.battery = [&] { return BatteryStatus{ percent, false, false }; };
     });
     QVERIFY(fixture.prepared);
     auto saved = storage::readJson(fixture.paths.preferences());
@@ -202,8 +202,8 @@ void ScreenshotTests::paletteViews()
         // Color schemes are an Android feature, so the scene runs as an
         // Android host with a color display.
         Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &host) {
-            host.colorDisplay = [] { return true; };
-            host.colorSchemes = true;
+            host.display.colorDisplay = [] { return true; };
+            host.display.colorSchemes = true;
         });
         QVERIFY(fixture.prepared);
         auto saved = storage::readJson(fixture.paths.preferences());
@@ -270,8 +270,10 @@ void ScreenshotTests::standbySettings()
     QFETCH(int, preset);
     QFETCH(bool, dark);
     Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.automaticBookOpening = [] { return true; };
-        services.setAutomaticBookOpening = [](bool, std::function<void(bool)> done) { done(true); };
+        services.integrations.automaticBookOpening = [] { return true; };
+        services.integrations.setAutomaticBookOpening = [](bool, std::function<void(bool)> done) {
+            done(true);
+        };
     });
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);
@@ -357,8 +359,10 @@ void ScreenshotTests::automaticOpeningConfirmation()
     QFETCH(bool, dark);
     // A Kobo host supplies the reader choice. The desktop app has none.
     Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.automaticBookOpening = [] { return true; };
-        services.setAutomaticBookOpening = [](bool, std::function<void(bool)> done) { done(true); };
+        services.integrations.automaticBookOpening = [] { return true; };
+        services.integrations.setAutomaticBookOpening = [](bool, std::function<void(bool)> done) {
+            done(true);
+        };
     });
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);

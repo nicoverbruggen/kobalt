@@ -21,7 +21,7 @@
 #include "ui/style/fonts.h"
 #include "support/diagnostics.h"
 #include "support/strings.h"
-#include "reading/reading_density.h"
+#include "support/reading_density.h"
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QFile>
@@ -58,13 +58,13 @@ public:
                   std::move(fonts), std::move(placeholder),
                   [this] {
                       auto services = android::readerHostServices();
-                      services.annotationExporter = [this](QWidget *reader) {
+                      services.integrations.annotationExporter = [this](QWidget *reader) {
                           return reader::pickerAnnotationExporter(reader, this,
                                                                   android::writeAnnotationExport);
                       };
                       // The cutout and system-bar bands above and below the
                       // reader, while it shows. The sides stay window margins.
-                      services.safeArea = [this](QSize) {
+                      services.display.safeArea = [this](QSize) {
                           if (!readingInsets)
                               return SafeArea{};
                           return SafeArea{ surfaceInsets.top(), surfaceInsets.bottom(),
@@ -95,10 +95,11 @@ public:
         layout = new QStackedLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
         const auto services = android::readerHostServices();
-        colorSchemes = services.colorSchemes;
-        start = new standalone::StartScreen(services.presentation, store, services.textScale,
-                                            nullptr, {}, QGraphicsItem::NoCache);
-        start->setUpdates(services.checkForUpdate);
+        colorSchemes = services.display.colorSchemes;
+        start = new standalone::StartScreen(services.display.presentation, store,
+                                            services.display.textScale, nullptr, {},
+                                            QGraphicsItem::NoCache);
+        start->setUpdates(services.integrations.checkForUpdate);
         start->setLibrarySystemBarBorders(true);
         // A book picked while the library is shown joins it; see openBook.
         connect(start, &standalone::StartScreen::libraryOpenRequested, this,
@@ -260,7 +261,7 @@ public:
         connect(qApp, &QCoreApplication::aboutToQuit, this,
                 [] { android::setPageButtonsAvailable(false); });
         connect(qApp, &QGuiApplication::applicationStateChanged, this,
-                [this, textScale = services.textScale](Qt::ApplicationState state) {
+                [this, textScale = services.display.textScale](Qt::ApplicationState state) {
                     // The system font size can change in Settings while Kobalt is in the background.
                     if (state == Qt::ApplicationActive && layout->currentWidget() == start
                         && start->libraryShown())
@@ -563,27 +564,16 @@ private:
             setPalette(reader->palette());
         if (reader && (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
             auto *widget = qobject_cast<QWidget *>(object);
-            if (widget && (widget == reader || reader->isAncestorOf(widget))
-                && !layoutRepairPending) {
-                layoutRepairPending = true;
-                QTimer::singleShot(0, this, [this] {
-                    layoutRepairPending = false;
+            if (widget && (widget == reader || reader->isAncestorOf(widget))) {
+                standalone::deferChildUpdateRepair(this, layoutRepairPending, [this] {
                     auto *reader = controller.window();
-                    if (!reader)
-                        return;
                     // Qt can deliver a logical screen resize to the embedded
                     // reader after the canvas has fitted its physical pixels.
                     // Reapply the canvas bounds after that queued resize.
-                    if (canvas->isVisible() && canvas->content == reader
+                    if (reader && canvas->isVisible() && canvas->content == reader
                         && reader->size() != canvas->pixelSize())
                         sizeCanvas();
-                    // Proxy resize can leave newly created children with an
-                    // inherited disabled-update flag. Preserve explicit disables.
-                    for (auto *child : reader->findChildren<QWidget *>())
-                        if (!child->updatesEnabled()
-                            && !child->testAttribute(Qt::WA_ForceUpdatesDisabled)
-                            && child->parentWidget() && child->parentWidget()->updatesEnabled())
-                            child->setUpdatesEnabled(true);
+                    return reader;
                 });
             }
         }

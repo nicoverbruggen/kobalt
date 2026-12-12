@@ -4,7 +4,7 @@
 #include "ui/controls/paging.h"
 #include "ui/controls/panels.h"
 #include "ui/style/theme.h"
-#include "support/qt_font.h"
+#include "ui/style/qt_font.h"
 #include "support/percentage_text.h"
 #include "chapter_graph.h"
 #include "stats_cell.h"

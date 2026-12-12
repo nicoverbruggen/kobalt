@@ -172,8 +172,10 @@ void DesktopTests::settingsZenPage()
     QFETCH(bool, shortScreen);
     auto light = std::make_shared<GestureLightState>();
     Fixture fixture(false, false, false, true, false, false, [light](ReaderHostServices &services) {
-        services.lightAvailable = [] { return true; };
-        services.light = [light](QWidget *) { return std::make_unique<GestureLight>(light); };
+        services.hardware.lightAvailable = [] { return true; };
+        services.hardware.light = [light](QWidget *) {
+            return std::make_unique<GestureLight>(light);
+        };
     });
     QVERIFY(fixture.prepared);
     auto saved = storage::readJson(fixture.paths.preferences());
@@ -567,8 +569,8 @@ void DesktopTests::settingsAutomaticOpening()
     auto saves = std::make_shared<int>(0);
     Fixture fixture(false, false, false, true, false, false,
                     [opening, saves](ReaderHostServices &services) {
-                        services.automaticBookOpening = [opening] { return *opening; };
-                        services.setAutomaticBookOpening =
+                        services.integrations.automaticBookOpening = [opening] { return *opening; };
+                        services.integrations.setAutomaticBookOpening =
                                 [opening, saves](bool on, std::function<void(bool)> done) {
                                     *opening = on;
                                     ++*saves;

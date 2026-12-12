@@ -35,6 +35,9 @@ public:
     WordList(QWidget *parent, Scope scope);
     void showLoading();
 
+    // A selected word can still be waiting for its page label.
+    quint64 selectionId() const { return selectionRequest; }
+
     void cancelPendingSelection() { ++selectionRequest; }
 
     // With a source, words are list fields and full records are read one page at a time.

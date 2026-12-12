@@ -1,5 +1,7 @@
 #pragma once
 #include "engine/engine.h"
+#include "model/appearance.h"
+#include "support/reading_density.h"
 #include "open_request.h"
 #include "reading_progress.h"
 #include "highlight_geometry.h"
@@ -242,9 +244,9 @@ public:
                                std::function<void(PositionComparison)> finished);
 
     // Source and pagination generation. Navigation within the same layout keeps it.
-    int layoutProgressPercent() const { return engine_->progress->percent(); }
+    int layoutProgressPercent() const { return scheduler.engine()->progress->percent(); }
 
-    quint64 layoutRevision() const { return newestLayout->load(); }
+    quint64 layoutRevision() const { return scheduler.layouts()->load(); }
 
     // Milliseconds since the opening or the last new layout, which is a new
     // appearance or page size; -1 before the opening. The Book status field
@@ -353,7 +355,7 @@ public:
 
     // Whether the pages beside the current one are queued or being drawn,
     // after the session itself has reported its work done.
-    bool preparingNeighbours() const { return *neighbourJobs > 0; }
+    bool preparingNeighbours() const { return openingPipeline.preparingNeighbours(); }
 
     // Preview and later reading-command errors. Initial opening failures are
     // delivered only through the typed completion result.
@@ -383,7 +385,7 @@ public:
     // Invalid requests leave the prior snapshot and generation unchanged.
     quint64 setMarkup(const ReaderMarkupRequest &request);
 
-    quint64 markupGeneration() const { return markupGeneration_; }
+    quint64 markupGeneration() const { return markupQueries.generation(); }
 
     const ReaderMarkupFrame &markup() const { return frame.markup; }
 
@@ -456,24 +458,9 @@ public:
     // a part of the book gives a rough estimate; otherwise it is the page
     // count of pageProgressPercent().
     // The same as a fraction from 0 to 1, for the progress bar.
-    double progressFraction() const
-    {
-        const auto fraction = frame.state.value("book_fraction");
-        return fraction.isDouble() ? qBound(0.0, fraction.toDouble(), 1.0)
-                                   : pageProgressFraction(page(), pages());
-    }
+    double progressFraction() const { return navigator.progressFraction(); }
 
-    int progressPercent() const
-    {
-        const auto fraction = frame.state.value("book_fraction");
-        if (fraction.isDouble()) {
-            // When the estimate has page counts, keep exact percentages such as 29/50.
-            if (bookPages() > 0 && bookPage() >= 0)
-                return pageProgressPercent(bookPage(), bookPages());
-            return qBound(0, int(fraction.toDouble() * 100), 100);
-        }
-        return pageProgressPercent(page(), pages());
-    }
+    int progressPercent() const { return navigator.progressPercent(); }
 
     // The physical page numbers above also drive sync, completion and navigation.
     int firstMainPage() const;
@@ -496,9 +483,9 @@ public:
 
     bool mainPagesEstimated() const { return frame.mainTextPagesEstimated || bookPagesEstimated(); }
 
-    int mainPages() const { return qMax(0, lastMainPage() - firstMainPage() + 1); }
+    int mainPages() const { return navigator.mainPages(); }
 
-    int mainPage() const { return bookPage() - firstMainPage(); }
+    int mainPage() const { return navigator.mainPage(); }
 
     double mainProgress() const;
     // Where chapters start on the progress bar, on the same scale
@@ -509,19 +496,10 @@ public:
     // statsPercent in tenths of a percent, for one-decimal percentages.
     int statsPercentTenths(bool wholeVolume) const
     {
-        if (!wholeVolume && mainPages() != bookPages())
-            return mainPage() < 0 ? 0 : pageProgressTenths(mainPage(), mainPages());
-        if (bookPages() > 0 && bookPage() >= 0)
-            return pageProgressTenths(bookPage(), bookPages());
-        return qBound(0, int(progressFraction() * 1000), 1000);
+        return navigator.statsPercentTenths(wholeVolume);
     }
 
-    int statsPercent(bool wholeVolume) const
-    {
-        if (!wholeVolume && mainPages() != bookPages())
-            return mainPercent();
-        return bookPages() > 0 ? pageProgressPercent(bookPage(), bookPages()) : progressPercent();
-    }
+    int statsPercent(bool wholeVolume) const { return navigator.statsPercent(wholeVolume); }
 
     bool hasMainTextBoundary() const { return frame.state.value("main_text_bounded").toBool(); }
 
@@ -645,43 +623,221 @@ private:
     // Background pagination only offers a document. A foreground render
     // can adopt it after checking the requested layout and reading position.
     void showFullDocument(quint64 job);
-    bool currentSourceFrame(quint64 job) const;
-    // What a query does with an answer that no longer applies.
-    enum class Stale { Empty, Skip };
-    template <typename Result, typename Work, typename Current, typename Finished>
-    void query(Work work, Current current, Finished finished, Stale stale = Stale::Empty);
-    static bool publishPageEstimate(Engine &engine, const std::function<bool()> &wanted,
-                                    QPointer<ReaderSession> guard, quint64 job,
-                                    const std::shared_ptr<SourceLease> &lease);
-    // `requests` is engineWorkRequests() from when this step was queued:
-    // work that was announced after that is in the queue behind this step,
-    // or will be, and goes first.
-    enum class HybridTurnPreparation { Allowed, Paused, Deferred };
 
-    struct BackgroundWork
+    // The session owns the scheduler on the GUI thread. Engine jobs capture
+    // shared inputs and generation counters, never a reference to the scheduler.
+    class EngineScheduler
     {
-        std::atomic_bool count{ false };
-        std::atomic<quint64> paginationGeneration{ 0 };
-        std::atomic<HybridTurnPreparation> hybridTurn{ HybridTurnPreparation::Allowed };
+    public:
+        EngineScheduler(ReaderSession &owner, const EngineFontInputs &fonts);
+        EngineScheduler(ReaderSession &owner, std::shared_ptr<Engine> retained);
+        void stop();
+        static void drain(std::function<void()> finished);
+
+        const std::shared_ptr<Engine> &engine() const { return engine_; }
+
+        const std::shared_ptr<SourceLease> &lease() const { return lease_; }
+
+        bool active() const { return lease_ && !lease_->revoked(); }
+
+        bool active(const std::shared_ptr<SourceLease> &source) const
+        {
+            return lease_ == source && active();
+        }
+
+        void borrowSource(const EngineScheduler &source);
+        void endSource(SourceLease::End reason);
+
+        quint64 revision() const { return revision_; }
+
+        quint64 advance();
+        void beginOpening(const std::shared_ptr<SourceLease> &source);
+        void beginPreview();
+
+        bool current(quint64 job) const { return revision_ == job && active(); }
+
+        // Opening must deliver a cancellation even when the matching lease has ended.
+        bool matches(quint64 job, const std::shared_ptr<SourceLease> &source) const
+        {
+            return revision_ == job && lease_ == source;
+        }
+
+        // Turns invalidate frame work but keep layout queries valid. Page
+        // previews also have their own cancellation token within a frame.
+        using Generation = std::shared_ptr<std::atomic<quint64>>;
+
+        const Generation &frames() const { return frames_; }
+
+        const Generation &layouts() const { return layouts_; }
+
+        const Generation &previews() const { return previews_; }
+
+        void invalidateLayout() { layouts_->fetch_add(1); }
+
+        void cancelPreview() { previews_->fetch_add(1); }
+
+        bool currentLayout(quint64 job, const std::shared_ptr<SourceLease> &source) const
+        {
+            return layouts_->load() == job && active(source);
+        }
+
+        template <typename Work>
+        static void enqueue(Work &&work, Qt::ConnectionType type = Qt::QueuedConnection);
+        // An idle continuation must not reset the worker's quiet time.
+        template <typename Work>
+        static void enqueueIdle(Work &&work);
+        template <typename Finished>
+        static void deliver(Finished &&finished);
+
+        enum class Stale { Empty, Skip };
+        template <typename Result, typename Work, typename Current, typename Finished>
+        void query(Work work, Current current, Finished finished, Stale stale = Stale::Empty);
+
+    private:
+        void cancelOwnedSource();
+
+        ReaderSession &session;
+        std::shared_ptr<Engine> engine_;
+        std::shared_ptr<SourceLease> lease_;
+        bool ownsLease_ = false;
+        quint64 revision_ = 0;
+        const Generation frames_ = std::make_shared<std::atomic<quint64>>(0);
+        const Generation layouts_ = std::make_shared<std::atomic<quint64>>(0);
+        const Generation previews_ = std::make_shared<std::atomic<quint64>>(0);
     };
 
-    static void refinePageEstimate(std::shared_ptr<Engine> engine,
-                                   const std::function<bool()> &current,
-                                   QPointer<ReaderSession> guard, quint64 job,
-                                   const std::shared_ptr<SourceLease> &lease, quint64 requests,
-                                   const std::shared_ptr<BackgroundWork> &background);
+    using Stale = EngineScheduler::Stale;
+
+    // Opening and idle work share the session's source and frame. Only GUI
+    // callbacks access the session. Worker jobs keep their own inputs alive.
+    class BookOpeningPipeline
+    {
+    public:
+        explicit BookOpeningPipeline(ReaderSession &owner) : session(owner) { }
+
+        void open(OpenRequest request, std::function<void(OpeningResult)> finished,
+                  OpeningProgress progress, std::function<void(QImage)> coverReady,
+                  std::function<void()> reusing);
+        void resumeIdleWork(int direction, quint64 job);
+
+        bool preparingNeighbours() const { return *neighbourJobs > 0; }
+
+        void setBackgroundCounting(bool enabled) { background_->count.store(enabled); }
+
+        bool paginationPending() const;
+        void requestPagination();
+        void pauseHybridTurnPreparation(bool paused);
+
+    private:
+        enum class HybridTurnPreparation { Allowed, Paused, Deferred };
+
+        struct BackgroundWork
+        {
+            std::atomic_bool count{ false };
+            std::atomic<quint64> paginationGeneration{ 0 };
+            std::atomic<HybridTurnPreparation> hybridTurn{ HybridTurnPreparation::Allowed };
+        };
+
+        static bool publishPageEstimate(Engine &engine, const std::function<bool()> &wanted,
+                                        QPointer<ReaderSession> guard, quint64 job,
+                                        const std::shared_ptr<SourceLease> &lease);
+        // `requests` is engineWorkRequests() from when this step was queued:
+        // work that was announced after that is in the queue behind this step,
+        // or will be, and goes first.
+        static void refinePageEstimate(std::shared_ptr<Engine> engine,
+                                       const std::function<bool()> &current,
+                                       QPointer<ReaderSession> guard, quint64 job,
+                                       const std::shared_ptr<SourceLease> &lease, quint64 requests,
+                                       const std::shared_ptr<BackgroundWork> &background);
+
+        ReaderSession &session;
+        // These flags are shared with idle work that can outlive this session.
+        const std::shared_ptr<BackgroundWork> background_ = std::make_shared<BackgroundWork>();
+        std::shared_ptr<std::atomic_int> neighbourJobs = std::make_shared<std::atomic_int>(0);
+    };
+
+    BookOpeningPipeline openingPipeline{ *this };
+
     storage::CustomPins customPins_;
     ReaderSession(std::shared_ptr<Engine> retainedEngine, QString placeholderFamily);
     EngineFontInputs fonts_;
     QString placeholderFamily_;
-    std::shared_ptr<Engine> engine_;
+    EngineScheduler scheduler;
     ReaderFrame frame;
     int benchmarkForwardTurns_ = 0, benchmarkBackwardTurns_ = 0;
     void completeFrameMarkup(ReaderFrame result, quint64 job,
                              const std::shared_ptr<SourceLease> &lease,
                              std::function<void(ReaderFrame)> finished);
-    ReaderMarkupRequest markupRequest_;
-    quint64 markupGeneration_ = 0;
+
+    // The GUI thread owns the requested markup. Workers receive snapshots,
+    // and only the session can publish a result against the current frame.
+    class MarkupQueryService
+    {
+    public:
+        explicit MarkupQueryService(ReaderSession &owner) : session(owner) { }
+
+        const ReaderMarkupRequest &request() const { return request_; }
+
+        quint64 generation() const { return generation_; }
+
+        void copyRequest(const MarkupQueryService &other)
+        {
+            request_ = other.request_;
+            generation_ = other.generation_;
+        }
+
+        void bookmarkPageLabels(QStringList positions,
+                                std::function<void(BookmarkLocations)> finished,
+                                bool rangeEndpoints, bool wantPrinted);
+        void bookmarkLocations(QStringList positions,
+                               std::function<void(BookmarkLocations)> finished, bool rangeEndpoints,
+                               bool sourceOrder, std::shared_ptr<std::atomic_bool> cancelled,
+                               bool wantPrinted);
+        void intersectingRanges(const QString &start, const QString &end,
+                                QVector<QPair<QString, QString>> ranges,
+                                std::function<void(QVector<int>)> finished);
+        void annotationPageEdges(std::function<void(AnnotationPageEdges)> finished);
+        void annotationTokenAt(QPoint point, std::function<void(AnnotationToken)> finished,
+                               const QString &boundary, bool start);
+        void annotationRange(const QString &startTokenStart, const QString &startTokenEnd,
+                             const QString &endTokenStart, const QString &endTokenEnd,
+                             std::function<void(TextRange)> finished, bool endTokenPolicy,
+                             bool startTokenPolicy);
+        void annotationRange(const QString &start, const QString &end,
+                             std::function<void(TextRange)> finished);
+        void textRange(const QString &start, const QString &end,
+                       std::function<void(TextRange)> finished, bool withContext);
+        void wordAt(QPoint point, std::function<void(WordSelection)> finished);
+        void imageAt(QPoint point, std::function<void(QImage)> finished, const QString &resource);
+        bool linkDetails(const QString &source, std::function<void(LinkDetails)> finished,
+                         std::function<bool()> current, bool noteOnly,
+                         std::function<void()> dropped);
+        void completeFrameMarkup(ReaderFrame &&result, quint64 job,
+                                 const std::shared_ptr<SourceLease> &lease,
+                                 std::function<void(ReaderFrame)> finished);
+        quint64 setMarkup(const ReaderMarkupRequest &request);
+        void captureMarkup(std::function<void(bool)> finished);
+        void annotationGeometry(const QString &start, const QString &end,
+                                std::function<void(AnnotationGeometry)> finished);
+        void rangeRects(const QString &start, const QString &end,
+                        std::function<void(QVector<QRect>)> finished);
+        void rangeRects(QVector<QPair<QString, QString>> ranges,
+                        std::function<void(QVector<QRect>)> finished);
+        void rangeRectGroups(QVector<QPair<QString, QString>> ranges,
+                             std::function<void(QVector<QVector<QRect>>)> finished);
+
+    private:
+        template <typename Result, typename Work>
+        void screenQuery(Work work, std::function<void(Result)> finished,
+                         Stale stale = Stale::Empty);
+
+        ReaderSession &session;
+        ReaderMarkupRequest request_;
+        quint64 generation_ = 0;
+    };
+
+    MarkupQueryService markupQueries{ *this };
+
     QString documentAuthor;
     QImage documentCover;
     OpeningResult openingResult_;
@@ -689,12 +845,8 @@ private:
     QByteArray syncDigest_;
     QByteArray syncFilenameDigest_;
     QString syncFilename_;
-    bool importPosition(const QString &location, bool native,
-                        std::function<void(QString)> finished);
     bool savedMatched = false;
     bool reloadOpening = false;
-    std::shared_ptr<SourceLease> lease_;
-    bool ownsLease_ = false;
     QString identity_;
     PositionCodec positions_;
     QJsonObject desired;
@@ -703,22 +855,8 @@ private:
     QJsonObject temporaryAppearance;
     appearance::SavedInput originalAppearance;
     QSize desiredSize;
-    QString destination;
-    bool keepDestinationLayout = false;
-    // Page turns since the book opened or the appearance changed. Hybrid
-    // rendering counts the pages of the book after a few of them.
-    int quietTurns_ = 0;
-    // These flags are shared with idle work that can outlive this session.
-    const std::shared_ptr<BackgroundWork> background_ = std::make_shared<BackgroundWork>();
-    // The entry of chapters() that `destination` is, or -1.
-    int chapterTarget = -1;
-    int pageDelta = 0;
-    int pageTarget = -1;
-    // A part of the whole book to go to, from 0 to 1, or negative.
-    double fractionTarget = -1;
     bool running = false;
     bool turning = false;
-    int pendingTurn = 0;
     bool loadingImage = false;
     bool preview_ = false;
 
@@ -734,9 +872,6 @@ private:
 
     std::shared_ptr<OpeningPreview> openingPreview_;
     bool retiring = false;
-    QHash<int, QString> printedScreenLabels_, printedChapterLabels_;
-    quint64 printedLayout_ = 0;
-    bool printedWindow_ = false;
     bool usePublisherPageNumbers = false;
     bool layoutReady_ = false;
     RenderProgress renderProgress_;
@@ -750,26 +885,113 @@ private:
     void beginRenderProgress(RenderReason reason);
     void clearRenderProgress();
     void loadImages();
-    void resumeIdleWork(int direction, quint64 job);
-    quint64 revision = 0;
-    // The newest request number, readable on the engine worker. Work that only
-    // prepares later page turns stops when it no longer matches its own job.
-    std::shared_ptr<std::atomic<quint64>> newest = std::make_shared<std::atomic<quint64>>(0);
-    std::shared_ptr<std::atomic<quint64>> newestLayout = std::make_shared<std::atomic<quint64>>(0);
-    std::shared_ptr<std::atomic<quint64>> newestPreview = std::make_shared<std::atomic<quint64>>(0);
-    std::shared_ptr<std::atomic_int> neighbourJobs = std::make_shared<std::atomic_int>(0);
-    std::shared_ptr<std::atomic_bool> searchCancelled;
-    QString searchQuery, searchOrigin;
-    SearchScope searchScope = SearchScope::Book;
-    bool searchWithDetails = true;
-    SearchOptions searchOptions;
-    void prepareSearchNext(quint64 job, std::shared_ptr<std::atomic_bool> cancelled);
-    std::function<void(SearchBatch)> searchFinished;
-    void interruptSearch();
-    void startPendingSearch();
-    void searchNext(QString query, SearchCursor cursor, int count, quint64 job,
-                    std::shared_ptr<std::atomic_bool> cancelled,
-                    std::function<void(SearchBatch)> finished, bool reset);
+
+    class DocumentNavigator
+    {
+    public:
+        explicit DocumentNavigator(ReaderSession &owner) : session(owner) { }
+
+        bool canTurn() const;
+        void cancelPendingTurn();
+        bool turn(int direction);
+        bool go(int target);
+        bool goToFraction(double fraction);
+        bool goTo(const QString &anchor, bool keepLayout);
+        bool goToChapter(int index);
+
+        bool importPosition(const QString &location, bool native,
+                            std::function<void(QString)> finished);
+        void describeSyncedPosition(const QString &position,
+                                    std::function<void(SyncedPositionDescription)> finished);
+        void compareNativePosition(const QString &location,
+                                   std::function<void(PositionComparison)> finished);
+        void nativePosition(std::function<void(QString, QString)> finished);
+
+        double progressFraction() const;
+        int progressPercent() const;
+        int firstMainPage() const;
+        int lastMainPage() const;
+        int mainPages() const;
+        int mainPage() const;
+        double mainProgress() const;
+        int mainPercent() const;
+        int statsPercentTenths(bool wholeVolume) const;
+        int statsPercent(bool wholeVolume) const;
+
+        QString navigationPrintedPage(int index, bool chapter);
+        QString displayPageLabel(int absolute, const QString &style) const;
+        QString displayBookPosition(const QString &style) const;
+
+        // Dispatch consumes one destination. A turn buffered during rendering
+        // waits for the event loop to compose the current frame.
+        struct Target
+        {
+            QString anchor;
+            bool keepLayout = false;
+            // The entry of chapters() that anchor names, or -1.
+            int chapter = -1;
+            int delta = 0;
+            int page = -1;
+            // A part of the whole book to go to, from 0 to 1, or negative.
+            double fraction = -1;
+        };
+
+        Target takeTarget();
+
+        void clearTarget() { target_ = {}; }
+
+        bool hasPendingTurn() const { return pendingTurn != 0; }
+
+        int takePendingTurn();
+
+        void resetTurnCount() { quietTurns_ = 0; }
+
+    private:
+        ReaderSession &session;
+        Target target_;
+        int pendingTurn = 0;
+        // Page turns since the book opened or the appearance changed.
+        int quietTurns_ = 0;
+        QHash<int, QString> printedScreenLabels_, printedChapterLabels_;
+        quint64 printedLayout_ = 0;
+        bool printedWindow_ = false;
+    };
+
+    DocumentNavigator navigator{ *this };
+
+    class DocumentSearchService
+    {
+    public:
+        explicit DocumentSearchService(ReaderSession &owner) : session(owner) { }
+
+        void search(const QString &query, std::function<void(SearchBatch)> finished,
+                    SearchScope scope, const QString &origin, bool details, SearchOptions options);
+        void resolveDetails(QVector<SearchHit> hits, SearchScope scope, const QString &origin,
+                            std::function<void(QVector<SearchHit>)> finished);
+        void prepare();
+        void cancel();
+
+        // Interrupt preserves the query so a new layout can restart it.
+        void interrupt();
+        void startPending();
+
+    private:
+        void prepareNext(quint64 job, std::shared_ptr<std::atomic_bool> cancelled);
+        void searchNext(QString query, SearchCursor cursor, int count, quint64 job,
+                        std::shared_ptr<std::atomic_bool> cancelled,
+                        std::function<void(SearchBatch)> finished, bool reset);
+
+        ReaderSession &session;
+        std::shared_ptr<std::atomic_bool> cancelled_;
+        QString query_, origin_;
+        SearchScope scope_ = SearchScope::Book;
+        bool withDetails_ = true;
+        SearchOptions options_;
+        std::function<void(SearchBatch)> finished_;
+    };
+
+    DocumentSearchService searchService{ *this };
+
     void applyChapterMarks(const QJsonObject &marks);
     void request(bool appearanceChange = false, RenderReason reason = RenderReason::Appearance);
     void dispatch(bool pageTurn = false, std::function<void()> afterFrame = {});

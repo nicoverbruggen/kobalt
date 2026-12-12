@@ -7,7 +7,7 @@ if(NOT KOBALT_QT_MAJOR)
     set(KOBALT_QT_MAJOR 6)
 endif()
 get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
-include("${root}/platforms/build-config.cmake")
+include("${root}/cmake/build-config.cmake")
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     kobalt_build_config("${root}" KOBALT_UPDATE_API_URL OFF)
 endif()
@@ -43,14 +43,14 @@ target_link_libraries(kobalt-update-transaction PRIVATE kobalt-update)
 if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     kobalt_update_library(kobalt-update-fixture)
     target_compile_definitions(kobalt-update-fixture PUBLIC KOBALT_OTA_FIXTURE)
-    add_executable(kobalt-update-probe "${root}/tests/kobo_update.cpp")
+    add_executable(kobalt-update-probe "${root}/tests/integration/update/kobo_update.cpp")
     target_include_directories(kobalt-update-probe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(kobalt-update-probe PRIVATE kobalt-update-fixture)
     find_program(node node REQUIRED)
-    add_test(NAME kobo.update-recovery COMMAND "${node}" "${root}/tests/kobo_update_recovery.mjs"
+    add_test(NAME kobo.update-recovery COMMAND "${node}" "${root}/tests/integration/update/kobo_update_recovery.mjs"
         "$<TARGET_FILE:kobalt-update-transaction>" "${CMAKE_CURRENT_BINARY_DIR}" "$<TARGET_FILE:kobalt-update-probe>")
-    add_test(NAME kobo.profile-migration COMMAND "${node}" "${root}/tests/kobo_profile_migration.mjs"
+    add_test(NAME kobo.profile-migration COMMAND "${node}" "${root}/tests/integration/update/kobo_profile_migration.mjs"
         "$<TARGET_FILE:kobalt-update-transaction>" "${CMAKE_CURRENT_BINARY_DIR}")
-    add_test(NAME kobo.manifest-update COMMAND "${node}" "${root}/tests/kobo_update.mjs"
+    add_test(NAME kobo.manifest-update COMMAND "${node}" "${root}/tests/integration/update/kobo_update.mjs"
         "$<TARGET_FILE:kobalt-update-probe>" "${CMAKE_CURRENT_BINARY_DIR}")
 endif()

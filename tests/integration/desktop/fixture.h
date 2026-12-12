@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/image_damage.h"
+#include "platform/api/reader_refresh.h"
 #include "reading/header_footer.h"
 #include "support/host_presentation.h"
 #include "platform/posix/diagnostics.h"
@@ -57,9 +58,9 @@
 #include "app/library/library_view.h"
 #include "library/library_store.h"
 #include "library/book_metadata.h"
-#include "reading/reading_density.h"
+#include "support/reading_density.h"
 #include "reading/appearance_settings.h"
-#include "reading/text_presets.h"
+#include "settings/text_presets.h"
 #include "reading/rendering_mode.h"
 #include "app/reader/settings/text_presets_panel.h"
 #include "storage/profile_database.h"
@@ -364,10 +365,8 @@ protected:
                 ++hides;
                 lastVisibleMilliseconds = visibleTime.isValid() ? visibleTime.elapsed() : 0;
             }
-        } else if (event->type() == QEvent::DynamicPropertyChange
-                   && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
-                           == "reader_full_flash"
-                   && object->property("reader_full_flash").toBool()) {
+        } else if (platform::RefreshHintChange::is(event, platform::RefreshHint::Cleanup)
+                   && platform::screenCleanupPending(static_cast<QWidget *>(object))) {
             ++flashes;
         }
         return false;
@@ -425,7 +424,7 @@ struct Fixture
                   [this, annotationExports, standaloneSettings,
                    configure](ReaderHostServices &services) {
                       if (annotationExports)
-                          services.annotationExporter = [this](QWidget *reader) {
+                          services.integrations.annotationExporter = [this](QWidget *reader) {
                               return reader::directoryAnnotationExporter(
                                       reader, paths.directory + "/Kobalt/Annotations",
                                       platform::writeLocalExport, paths.directory);
@@ -433,10 +432,10 @@ struct Fixture
                       // Dictionary management belongs to standalone hosts. Its
                       // gallery rows use the same reader sizes without Kobo chrome.
                       if (standaloneSettings)
-                          services.devicePreview = [] { return false; };
-                      services.inputMilliseconds = test::inputMilliseconds;
+                          services.display.devicePreview = [] { return false; };
+                      services.lifecycle.inputMilliseconds = test::inputMilliseconds;
                       // Activity's dates stay fixed, so its captures keep their pixels.
-                      services.activityMilliseconds = [] {
+                      services.lifecycle.activityMilliseconds = [] {
                           return QDateTime(activityToday, QTime(9, 41)).toMSecsSinceEpoch();
                       };
                       // Captures date new bookmarks and annotations at the
@@ -444,7 +443,7 @@ struct Fixture
                       // marks made one after another keep their order until
                       // they are saved with whole seconds.
                       if (!captureDirectory.isEmpty())
-                          services.localDateTime = [reads = std::make_shared<qint64>(0)] {
+                          services.lifecycle.localDateTime = [reads = std::make_shared<qint64>(0)] {
                               return QDateTime(activityToday, QTime(9, 0)).addMSecs((*reads)++);
                           };
                       if (configure)

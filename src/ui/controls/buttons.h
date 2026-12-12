@@ -333,6 +333,10 @@ private:
 CaptionButton *makeCaptionButton(QWidget *parent, QBoxLayout *layout, const char *name,
                                  const QString &text, std::function<void()> action);
 
+CaptionButton *listAction(QWidget *parent, QBoxLayout *rows, const char *name, const QString &label,
+                          std::function<void()> action, bool wrap = false,
+                          int rowHeight = metrics::chrome::listActionHeight);
+
 // The hit area follows the widget's bounds. Contents margins position the smaller visible mark.
 class DismissButton : public Button
 {

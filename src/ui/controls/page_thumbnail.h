@@ -1,0 +1,21 @@
+#pragma once
+#include "buttons.h"
+
+namespace kobalt::ui {
+void paintPageThumbnail(QPainter &painter, const QRect &card, const QImage &image, bool bookmarked,
+                        const QColor &paper, const QColor &ink);
+
+class PageThumbnail : public Button
+{
+public:
+    using Button::Button;
+    void setImage(const QImage &source);
+    bool bookmarked = false;
+
+protected:
+    void paintEvent(QPaintEvent *) override;
+
+private:
+    QImage image;
+};
+} // namespace kobalt::ui

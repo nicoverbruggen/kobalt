@@ -1,4 +1,4 @@
-# Checks platforms/load-lock.cmake without Docker, a Kobo SDK or a real
+# Checks cmake/load-lock.cmake without Docker, a Kobo SDK or a real
 # evaluation. The test starts itself again as child processes: an "evaluation"
 # child calls the lock functions in the order of tools/eval/run.cmake, and
 # an "owner" child stands in for the build process that a registration belongs
@@ -86,7 +86,7 @@ function(child_command name role output)
         -P "${CMAKE_SCRIPT_MODE_FILE}" PARENT_SCOPE)
 endfunction()
 
-# Starts the registration helper that platforms/kobo/build.sh starts for a build.
+# Starts the registration helper that cmake/kobo/build.sh starts for a build.
 function(register name owner output)
     start(${name} pid "${CMAKE_COMMAND}" "-DROOT=${TEST_ROOT}" "-DOWNER=${owner}"
         "-DKOBALT_LOAD_DIRECTORY=${locks}" -P "${LOAD_LOCK}")

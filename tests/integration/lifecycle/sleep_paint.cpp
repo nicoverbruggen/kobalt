@@ -1,5 +1,7 @@
 #include "suite.h"
 #include "fixture.h"
+#include "render/sleep_paint.h"
+#include <QPainter>
 
 using namespace lifecycle;
 
@@ -525,7 +527,7 @@ void ReaderLifecycleTests::sleepHandoffKeepsPortraitDirection()
     auto state = std::make_shared<test::SleepPresentationState>();
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [state](ReaderHostServices &services) {
-        services.presentation = [state](QWidget *) {
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };
@@ -597,8 +599,8 @@ void ReaderLifecycleTests::sleepRefreshUsesDisplayedContent()
     auto state = std::make_shared<test::SleepPresentationState>();
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [state](ReaderHostServices &services) {
-        services.colorDisplay = [] { return true; };
-        services.presentation = [state](QWidget *) {
+        services.display.colorDisplay = [] { return true; };
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };

@@ -72,7 +72,7 @@ Firmware light, Bluetooth, native sync and operating-system dialogs and pickers 
 
 ## Browser check
 
-The browser regression check is `node tests/screenshot_gallery.mjs build/screenshots/mac/index.html` from the repository root. It needs an installed Playwright module and headless Chromium. Set `PLAYWRIGHT_MODULE` to an importable module name or file URL and `KOBALT_CHROMIUM` to an executable when they are not available through the normal installation. It does not run a device or open a visible browser.
+The browser regression check is `node tests/integration/desktop/screenshot_gallery.mjs build/screenshots/mac/index.html` from the repository root. It needs an installed Playwright module and headless Chromium. Set `PLAYWRIGHT_MODULE` to an importable module name or file URL and `KOBALT_CHROMIUM` to an executable when they are not available through the normal installation. It does not run a device or open a visible browser.
 
 ## Reproducibility
 

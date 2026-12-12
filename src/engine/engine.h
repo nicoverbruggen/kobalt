@@ -9,8 +9,8 @@
 #include "publication/location.h"
 #include "publication/opening_result.h"
 #include "publication/resource_cache.h"
-#include "reading/appearance_settings.h"
-#include "reading/chapter.h"
+#include "model/appearance.h"
+#include "model/chapter.h"
 #include <QByteArray>
 #include <QImage>
 #include <QJsonObject>

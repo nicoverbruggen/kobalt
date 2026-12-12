@@ -206,10 +206,11 @@ void checkReadingCards(int preset, bool dark, bool vertical, bool customFont)
     bool simulateBrowser = !vertical && captureDirectory.isEmpty();
     bool browserAvailable = true;
     Fixture fixture(dark, false, false, true, false, false, [&](ReaderHostServices &services) {
-        services.downloadableDictionaries = false;
-        services.dictionary = [] { return std::make_unique<SampleDictionary>(); };
-        services.browserAvailable = [&] { return browserAvailable; };
-        services.openBrowser = [&](const QUrl &url, QWidget *reader, BrowserMode mode) {
+        services.integrations.downloadableDictionaries = false;
+        services.integrations.dictionary = [] { return std::make_unique<SampleDictionary>(); };
+        services.integrations.browserAvailable = [&] { return browserAvailable; };
+        services.integrations.openBrowser = [&](const QUrl &url, QWidget *reader,
+                                                BrowserMode mode) {
             searches.append(url);
             browserModes.append(mode);
             if (simulateBrowser) {

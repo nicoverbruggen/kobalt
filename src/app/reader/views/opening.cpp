@@ -23,7 +23,7 @@
 #include <QFontMetricsF>
 #include <QScreen>
 #include <functional>
-#include "reading/reading_density.h"
+#include "support/reading_density.h"
 
 namespace kobalt {
 namespace {

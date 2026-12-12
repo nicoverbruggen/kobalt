@@ -39,7 +39,7 @@ if(NOT PAIRS MATCHES "^([2-9]|[1-9][0-9]+)$" OR NOT REPETITIONS MATCHES "^[1-9][
 endif()
 
 # One evaluation at a time; the run.cmake calls below run under this lock.
-include("${root}/platforms/load-lock.cmake")
+include("${root}/cmake/load-lock.cmake")
 kobalt_lock_evaluation("${root}")
 set(ENV{KOBALT_EVAL_LOCK_HELD} 1)
 set(ENV{KOBALT_PERF_REPETITIONS} ${REPETITIONS})

@@ -8,6 +8,8 @@
 #include "native_ui.h"
 #include "window_presentation.h"
 #include "app/reader/views/sleep_screen.h"
+#include "reading/sleep_status.h"
+#include "render/sleep_paint.h"
 #include "storage/sleep_snapshot.h"
 #include "support/diagnostics.h"
 #include "support/main_thread.h"

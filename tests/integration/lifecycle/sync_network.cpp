@@ -28,8 +28,10 @@ void ReaderLifecycleTests::verifyKosyncManualHandoff(const QString &state)
     bool suspended = false;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&](ReaderHostServices &services) {
-        services.syncNetwork = [network] { return std::make_unique<TestSyncNetwork>(network); };
-        services.suspended = [&] { return suspended; };
+        services.integrations.syncNetwork = [network] {
+            return std::make_unique<TestSyncNetwork>(network);
+        };
+        services.lifecycle.suspended = [&] { return suspended; };
     };
     CloseHost cleanup{ host };
 
@@ -160,8 +162,10 @@ void ReaderLifecycleTests::verifyKosyncNetwork(const QString &scenario)
     qint64 clock = 0;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [network, &clock](ReaderHostServices &services) {
-        services.syncNetwork = [network] { return std::make_unique<TestSyncNetwork>(network); };
-        services.monotonicMilliseconds = [&clock] { return clock; };
+        services.integrations.syncNetwork = [network] {
+            return std::make_unique<TestSyncNetwork>(network);
+        };
+        services.lifecycle.monotonicMilliseconds = [&clock] { return clock; };
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -191,9 +195,9 @@ void ReaderLifecycleTests::verifyKosyncNetwork(const QString &scenario)
         QVERIFY(click(canvas, popup->findChild<QPushButton *>("kosyncCancel")));
     } else if (scenario == "sleep") {
         const auto position = host.session()->state().value("position").toString();
-        host.window()->setProperty("reader_full_flash", false);
+        platform::takeScreenCleanup(host.window());
         host.window()->sleepReader();
-        QVERIFY(!host.window()->property("reader_full_flash").toBool());
+        QVERIFY(!platform::screenCleanupPending(host.window()));
         QTRY_COMPARE(network->cancellations, 1);
         QTRY_VERIFY(!host.window()->pendingNetworkSync());
         QCOMPARE(network->requests, 1);

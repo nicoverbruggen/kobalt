@@ -1,8 +1,8 @@
 #pragma once
-#include "reading/appearance_settings.h"
+#include "settings/typography.h"
 #include "publication/location.h"
 #include "publication/opening_result.h"
-#include "reading/chapter.h"
+#include "model/chapter.h"
 #include "assets/font_catalog.h"
 #include <QByteArray>
 #include <QImage>
@@ -17,7 +17,7 @@
 #include "engine/links.h"
 #include "engine/types.h"
 #include "engine/word_counts.h"
-#include "reading/reading_density.h"
+#include "support/reading_density.h"
 #include <QString>
 #include <QStringList>
 #include <QVector>

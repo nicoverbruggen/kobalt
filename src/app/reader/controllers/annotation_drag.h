@@ -1,0 +1,116 @@
+#pragma once
+#include "engine/types.h"
+#include <utility>
+
+namespace kobalt::reader {
+// One press that selects text or moves a selection handle.
+struct AnnotationDrag
+{
+    // Active: the press moves the selection. AwaitingRelease: the gesture
+    // ended at a page boundary before the finger lifted; the release
+    // finishes it.
+    enum class Phase { Idle, Active, AwaitingRelease };
+    // What the press moves. None: a new selection, before its first word.
+    // Anchored: the press began on blank paper and stays a page gesture.
+    // Start and End: that end of the selection; the page passes them as 0
+    // and 1.
+    enum class Boundary { None = -1, Anchored = -2, Start = 0, End = 1 };
+
+    Phase phase = Phase::Idle;
+    Boundary boundary = Boundary::None;
+    // The press began on a selection handle.
+    bool handle = false;
+    // A hit test, range resolution or page turn for this press is running.
+    bool requestPending = false;
+    // The finger lifted while a request was running.
+    bool released = false;
+    bool loadingEdges = false;
+    // The menu started this adjustment without a pointer drag.
+    bool pageAction = false;
+    // The page turn that this press asked for: -1, 1 or 0 for none.
+    int turn = 0;
+    kobalt::AnnotationPageEdges edges;
+    QPoint point, origin;
+
+    bool active() const { return phase == Phase::Active; }
+
+    // The press moves one end of an existing selection.
+    bool movesEnd() const { return boundary == Boundary::Start || boundary == Boundary::End; }
+
+    void begin(Boundary pressed, QPoint at)
+    {
+        phase = Phase::Active;
+        requestPending = released = loadingEdges = pageAction = false;
+        boundary = pressed;
+        handle = movesEnd();
+        turn = 0;
+        edges = {};
+        origin = point = at;
+    }
+
+    void beginPageAction()
+    {
+        begin(Boundary::End, {});
+        released = pageAction = true;
+    }
+
+    bool canRequest() const
+    {
+        return active() && !requestPending && !turn && (!handle || !edges.first.text.isEmpty());
+    }
+
+    // One query runs at a time. Coalesce movement until the latest point
+    // has resolved, even when release arrived during an earlier query.
+    enum class Next { Wait, Request, Complete };
+
+    Next finishHit(QPoint resolved)
+    {
+        requestPending = false;
+        if (boundary == Boundary::Anchored || resolved != point)
+            return Next::Request;
+        if (!released)
+            return Next::Wait;
+        end();
+        return Next::Complete;
+    }
+
+    int finishLoadingEdges()
+    {
+        loadingEdges = requestPending = false;
+        return std::exchange(turn, 0);
+    }
+
+    void end()
+    {
+        phase = Phase::Idle;
+        requestPending = loadingEdges = false;
+        turn = 0;
+    }
+
+    // The gesture is complete, but the finger may still be down.
+    void endBeforeRelease()
+    {
+        requestPending = false;
+        phase = released ? Phase::Idle : Phase::AwaitingRelease;
+    }
+
+    // True once, when the release that a completed gesture waited for arrives.
+    bool takeAwaitedRelease()
+    {
+        if (phase != Phase::AwaitingRelease)
+            return false;
+        phase = Phase::Idle;
+        return true;
+    }
+
+    void forgetAwaitedRelease() { takeAwaitedRelease(); }
+
+    // A range that resolved in reverse order swaps the end being moved.
+    void swapEnd()
+    {
+        if (movesEnd())
+            boundary = boundary == Boundary::Start ? Boundary::End : Boundary::Start;
+    }
+};
+
+} // namespace kobalt::reader

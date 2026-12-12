@@ -12,7 +12,7 @@ void ReaderLifecycleTests::minuteClock()
     int timeOfDay = 10 * 3600000 + 30000;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&timeOfDay](ReaderHostServices &services) {
-        services.localDateTime = [&timeOfDay] { return testLocalTime(timeOfDay); };
+        services.lifecycle.localDateTime = [&timeOfDay] { return testLocalTime(timeOfDay); };
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -73,7 +73,7 @@ void ReaderLifecycleTests::clockRestsWithoutConsumers()
     int timeOfDay = 10 * 3600000 + 30000;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&timeOfDay](ReaderHostServices &services) {
-        services.localDateTime = [&timeOfDay] { return testLocalTime(timeOfDay); };
+        services.lifecycle.localDateTime = [&timeOfDay] { return testLocalTime(timeOfDay); };
     };
     CloseHost cleanup{ host };
     const auto identity = QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
@@ -141,11 +141,11 @@ void ReaderLifecycleTests::clockAsksPaceForTimeLeft()
     int clockReads = 0;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&](ReaderHostServices &services) {
-        services.clock = [&] {
+        services.lifecycle.clock = [&] {
             ++clockReads;
             return QTime::fromMSecsSinceStartOfDay(timeOfDay).toString("HH:mm");
         };
-        services.localDateTime = [&timeOfDay] { return testLocalTime(timeOfDay); };
+        services.lifecycle.localDateTime = [&timeOfDay] { return testLocalTime(timeOfDay); };
     };
     CloseHost cleanup{ host };
     const auto identity = QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
@@ -200,12 +200,12 @@ void ReaderLifecycleTests::liveBatteryIndicators()
     std::function<void()> changed;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&](ReaderHostServices &services) {
-        services.localDateTime = [] { return testLocalTime(7 * 3600000); };
-        services.battery = [&] {
+        services.lifecycle.localDateTime = [] { return testLocalTime(7 * 3600000); };
+        services.hardware.battery = [&] {
             ++reads;
             return status;
         };
-        services.observeBattery = [&](QObject *, std::function<void()> notify) {
+        services.hardware.observeBattery = [&](QObject *, std::function<void()> notify) {
             changed = std::move(notify);
         };
     };
@@ -525,12 +525,12 @@ void ReaderLifecycleTests::turnSkipsHiddenControls()
     auto local = testLocalTime(7 * 3600000);
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&](ReaderHostServices &services) {
-        services.localDateTime = [&] { return local; };
-        services.clock = [&] {
+        services.lifecycle.localDateTime = [&] { return local; };
+        services.lifecycle.clock = [&] {
             ++clockReads;
             return QStringLiteral("7:01 AM");
         };
-        services.battery = [&] {
+        services.hardware.battery = [&] {
             ++batteryReads;
             return BatteryStatus{ percent, false, false };
         };

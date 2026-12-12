@@ -1,8 +1,15 @@
 #pragma once
-#include <future>
+#include "app/reader/controllers/activity_controller.h"
+#include "app/reader/controllers/annotation_drag.h"
+#include "app/reader/controllers/debug_diagnostics_controller.h"
+#include "app/reader/controllers/dictionary_word_controller.h"
+#include "app/reader/controllers/kosync_controller.h"
+#include "app/reader/controllers/sleep_controller.h"
+#include "app/reader/controllers/text_presets_controller.h"
 #include "app/reader/settings/interface_style.h"
 #include "app/reader/settings/preference_checks.h"
-#include "reading/features.h"
+#include "app/reader/settings/preferences_store.h"
+#include "settings/features.h"
 #include "support/strings.h"
 // Private to the reader window: its declaration and the widgets only it uses.
 // Include it only from the reader's own translation units.
@@ -20,11 +27,8 @@
 #include "reading/reading_book.h"
 #include "reading/appearance_settings.h"
 #include "reading/reader_session.h"
-#include "reading/page_navigation.h"
+#include "settings/page_navigation.h"
 #include "ui/input/tap_filter.h"
-#include "sync/kosync.h"
-#include "sync/sync_coordinator.h"
-#include "app/reader/settings/kosync_page.h"
 #include "app/reader/settings/connections.h"
 #include "reading/bookmark_session.h"
 #include "reading/highlight_session.h"
@@ -35,7 +39,6 @@
 #include "app/reader/views/image_viewer.h"
 #include "app/reader/views/appearance_preview.h"
 #include "app/reader/panels/choice_screen.h"
-#include "app/reader/panels/activity_view.h"
 #include "app/reader/panels/chapter_graph.h"
 #include "app/reader/settings/acknowledgments.h"
 #include "app/reader/panels/light_panel.h"
@@ -48,15 +51,11 @@
 #include "app/reader/settings/text_presets_panel.h"
 #include "app/reader/settings/swipe_limits_dialog.h"
 #include "app/reader/settings/text_size_dialog.h"
-#include "reading/text_presets.h"
+#include "settings/text_presets.h"
 #include "reading/style_sample_cache.h"
-#include "storage/preview_store.h"
 #include "support/save_wait.h"
 #include "app/reader/panels/word_list.h"
 #include "app/reader/panels/word_page.h"
-#include "library/cover_thumbnails.h"
-#include "storage/activity_records.h"
-#include "storage/saved_words.h"
 #include "storage/annotation_database.h"
 #include "ui/style/fonts.h"
 #include "appearance_edit_session.h"
@@ -169,7 +168,7 @@ struct PreparedControls
 {
     std::unique_ptr<QWidget> holder;
     QPalette themeColors;
-    void theme(const ReaderHostServices &host, const QJsonObject &preferences);
+    void theme(const ReaderDisplay &display, ReaderBrand brand, const QJsonObject &preferences);
     bool matchesTheme(const QWidget *reader, const QPalette &colors) const;
     DictionaryPanel *dictionary = nullptr;
     LinkPanel *link = nullptr;
@@ -239,16 +238,12 @@ public:
     void showShutdownNotice(bool restarting) override;
     void prepareShutdown(std::function<void()> finished, bool allowFailedSave = false) override;
     Qt::ScreenOrientation readingOrientation() const;
-    bool privateSleepScreen() const;
     sleep::Snapshot powerScreenSnapshot() override;
     void sleepReader(bool externalScreenVisible) override;
 
     bool asleep() const override { return lifecycleHidden; }
 
-    bool pendingNetworkSync() const override
-    {
-        return syncCoordinator && syncCoordinator->finalPending();
-    }
+    bool pendingNetworkSync() const override { return progressSync.finalPending(); }
 
     void prepareWake() override;
     void cancelWake() override;
@@ -273,14 +268,6 @@ public:
     {
         return resizeTimer.isActive() || session->busy() || session->preparingNeighbours()
                 || stylingSamplesPending > 0;
-    }
-
-    // Automatic syncs follow the account setting, unless a performance run
-    // has paused them for the whole process.
-    bool kosyncAutomatic() const
-    {
-        return features::enabled(preferences, features::Kosync) && kosyncClient->automatic()
-                && !kobalt::kosync::automaticPaused();
     }
 
     void setOpeningTiming(const QElapsedTimer &started, const QJsonObject &stages) override;
@@ -349,8 +336,6 @@ private:
     void placePieces(const QWidget *only = nullptr);
     void buildLinkReturn();
     void buildPinnedBookmarks();
-    void buildWords();
-    void saveLookedUpWord(bool save);
     // How many of the panels above are built.
     int builtPieces() const;
     OverlayPiece<kobalt::DictionaryPanel> dictionaryPanel{ [this] {
@@ -378,8 +363,6 @@ private:
         buildPiece("reader-panel-annotation", [this] { return buildAnnotationPopover(); });
     } };
     // State that the panels show, kept here for a panel built later.
-    QString activityCaption;
-    bool largeWords = true;
     ui::SampleAppearance choicesFontAppearance;
     // Hides and deletes every overlay widget and clears every pointer to one.
     // Callbacks on the book layer reach the overlay only through members.
@@ -399,7 +382,6 @@ private:
     bool toggleAnnotationPageActions();
     void moveAnnotationEndToAdjacentPage(int direction);
     void loadAnnotationDragEdges();
-    int annotationDragPageDirection(QPoint point) const;
     bool turnAnnotationDrag(int direction);
     bool beginAnnotationDrag(QPoint point, int boundary);
     void moveAnnotationDrag(QPoint point);
@@ -455,9 +437,12 @@ private:
                               std::function<void(QString)> styleChanged = {},
                               const QString &note = {});
 
-    bool hasColorDisplay() const { return services.colorDisplay && services.colorDisplay(); }
+    bool hasColorDisplay() const
+    {
+        return services.display.colorDisplay && services.display.colorDisplay();
+    }
 
-    bool hasColorSchemes() const { return services.colorSchemes && hasColorDisplay(); }
+    bool hasColorSchemes() const { return services.display.colorSchemes && hasColorDisplay(); }
 
     QString activePalette() const { return hasColorSchemes() ? themeDraft.palette : QString(); }
 
@@ -482,84 +467,6 @@ private:
     quint64 savedHighlightEpoch = 0;
     QVector<QRect> savedHighlightRects;
 
-    // One press that selects text or moves a selection handle.
-    struct AnnotationDrag
-    {
-        // Active: the press moves the selection. AwaitingRelease: the gesture
-        // ended at a page boundary before the finger lifted; the release
-        // finishes it.
-        enum class Phase { Idle, Active, AwaitingRelease };
-        // What the press moves. None: a new selection, before its first word.
-        // Anchored: the press began on blank paper and stays a page gesture.
-        // Start and End: that end of the selection; the page passes them as 0
-        // and 1.
-        enum class Boundary { None = -1, Anchored = -2, Start = 0, End = 1 };
-
-        Phase phase = Phase::Idle;
-        Boundary boundary = Boundary::None;
-        // The press began on a selection handle.
-        bool handle = false;
-        // A hit test, range resolution or page turn for this press is running.
-        bool requestPending = false;
-        // The finger lifted while a request was running.
-        bool released = false;
-        bool loadingEdges = false;
-        // The menu started this adjustment without a pointer drag.
-        bool pageAction = false;
-        // The page turn that this press asked for: -1, 1 or 0 for none.
-        int turn = 0;
-        kobalt::AnnotationPageEdges edges;
-        QPoint point, origin;
-
-        bool active() const { return phase == Phase::Active; }
-
-        // The press moves one end of an existing selection.
-        bool movesEnd() const { return boundary == Boundary::Start || boundary == Boundary::End; }
-
-        void begin(Boundary pressed, QPoint at)
-        {
-            phase = Phase::Active;
-            requestPending = released = loadingEdges = pageAction = false;
-            boundary = pressed;
-            handle = movesEnd();
-            turn = 0;
-            edges = {};
-            origin = point = at;
-        }
-
-        void end()
-        {
-            phase = Phase::Idle;
-            requestPending = loadingEdges = false;
-            turn = 0;
-        }
-
-        // The gesture is complete, but the finger may still be down.
-        void endBeforeRelease()
-        {
-            requestPending = false;
-            phase = released ? Phase::Idle : Phase::AwaitingRelease;
-        }
-
-        // True once, when the release that a completed gesture waited for arrives.
-        bool takeAwaitedRelease()
-        {
-            if (phase != Phase::AwaitingRelease)
-                return false;
-            phase = Phase::Idle;
-            return true;
-        }
-
-        void forgetAwaitedRelease() { takeAwaitedRelease(); }
-
-        // A range that resolved in reverse order swaps the end being moved.
-        void swapEnd()
-        {
-            if (movesEnd())
-                boundary = boundary == Boundary::Start ? Boundary::End : Boundary::Start;
-        }
-    };
-
     AnnotationDrag annotationDrag;
     ReaderMarkupRequest annotationRequest;
     quint64 savedMarkupGeneration = 0;
@@ -574,8 +481,8 @@ private:
     // The radio switches, made on first use so the observers and Settings
     // share one.
     kobalt::reader::Connections &radioConnections();
-    // The sleep cover, overlay and wallpapers, and today's reading for them.
-    void prepareSleepImages();
+    void buildSleepController();
+    SleepController::State sleepState() const;
     void buildToolbar();
     void buildBottomControls();
     kobalt::reader::AppearanceLayout buildMenu();
@@ -596,10 +503,7 @@ private:
     void showZenSettings();
     void showSettingsPage(SettingsPage section);
     void ensureSettings();
-    // Debug mode: the Developer checkbox and the Debug page (reader_debug.cpp).
-    void buildDebugSettings();
-    void showDebugSettings();
-    void refreshDebugFacts();
+    std::unique_ptr<DebugDiagnosticsController> debugDiagnostics;
     void askCacheEviction(bool allBooks);
     // Set when the reader closes to evict the parsed-book cache: 1 for this
     // book, 2 for every book.
@@ -614,19 +518,8 @@ private:
     QPalette themePalette;
     bool settingsVisible() const;
 
-    // The KOSync client and coordinator. Its page in Settings is wired by
-    // buildKosyncPage() when Settings is built.
     void buildKosync();
-    void buildKosyncPage();
-    void connectKosyncSchedule(SettingsPanel &settings);
-    void refreshKosyncAccount();
-    void dismissKosyncEditors();
-    void requestManualKosync();
     void updateKosyncToolbar();
-    void synchronizeKosync(bool interactive = false);
-    QByteArray kosyncDocument() const;
-    double kosyncPercentage() const;
-    void prepareKosyncPresentation(std::function<void(bool)> finished);
     // The Wi-Fi power saver runs as the last step before the reader takes
     // input, and at sleep after the sleep sync. At opening it applies only
     // when Kobalt would sync this book and automatic KOSync is off.
@@ -635,51 +528,10 @@ private:
     void saveWifiPower(std::function<void()> next);
     void saveWifiPowerAtSleep();
     void cancelWifiPowerAtSleep();
-    void finishKosyncPresentation();
     void prepareAnnotationPresentation(std::function<void(bool)> finished);
-    bool kosyncChoiceReady() const;
-    bool kosyncCanAutoApply() const;
-    void showKosyncChoice();
-    void openKosyncChoice(const kosync::Progress &remote,
-                          const SyncedPositionDescription *description = nullptr);
-    bool applyKosyncPosition(const QString &position);
-    bool kosyncEreaderPreview() const;
-    void updateKosyncFeatures();
-    void syncKosyncWhileReading();
-    qint64 kosyncClock() const;
-    void flushKosync(std::function<void()> finished, bool enabled = true);
-    void finishKosync(const QString &message, bool finishing);
-    void cancelKosync();
-    void restartKosync();
-    void showKosyncOpening();
-    void hideKosyncOpening();
-    void kosyncStatus(const QString &message);
-    // Declared before the client, which uses it until destroyed.
-    std::unique_ptr<QNetworkAccessManager> kosyncHttp;
-    std::unique_ptr<kosync::Client> kosyncClient;
-    // Destroy the attempt owner before its borrowed client and HTTP transport.
-    std::unique_ptr<kosync::SyncCoordinator> syncCoordinator;
-    KosyncPage *kosyncPage = nullptr;
-    QTimer kosyncOpeningGrace;
-    ReadingTimer kosyncIntervalClock;
-    std::function<void(bool)> kosyncPresentationReady;
-    bool kosyncOpening = false;
     // The power saver's request at sleep. Wake deletes it, which drops a
     // Bluetooth answer that arrives after wake.
     QPointer<QObject> wifiSleepRequest;
-    // The next opening-style sync follows a wake, not a book opening.
-    bool kosyncWaking = false;
-    QPointer<ui::ModalOverlay> kosyncDialog;
-    QString kosyncMessage;
-    quint64 kosyncChoiceEpoch = 0;
-    bool kosyncStarted = false;
-    // The position the last check saw, and when a sync last started, an
-    // opening or wake skipped it or a deferred choice came back, from kosyncClock().
-    QString kosyncSeenPosition;
-    qint64 kosyncSubmitted = 0;
-    bool kosyncPositionFailed = false;
-    bool kosyncPromptDeferred = false;
-    bool kosyncComparing = false;
     void showFontPicker();
     void showFontDefaultDialog(const QString &face, bool instructions);
     void buildNotices();
@@ -734,35 +586,7 @@ private:
     bool localStorageSavePending() const;
     bool exitPending = false, exportRunning = false;
     bool lifecycleHidden = false;
-    QImage sleepImage, sleepCover, sleepOverlay;
-    bool sleepOverlayLoading = false;
-    // The wallpapers of a Custom screen while sleeping and when powered off,
-    // and the files the wallpaper folders hold, loaded off the GUI thread.
-    QImage sleepWallpaper, sleepOffWallpaper;
-    QStringList sleepWallpaperNames;
-    quint64 sleepWallpaperRequest = 0;
-    sleep::Tile activeSleepTile = sleep::Tile::Bookmark;
-    // The design and text of the current sleep screen, without its image, and
-    // what lies under its status so a battery change can repaint only that.
-    sleep::Snapshot sleepShot;
-    // Sleep and power-off share one random status until the reader wakes.
-    sleep::Design pickedStatus = sleep::Design::Stock;
-    bool statusPickDue = true;
     ui::Panel *exitPaper = nullptr;
-    QPointer<QLabel> privateSleepFrame;
-    QVector<QImage> sleepUnderlay;
-    // Other openings on this local date, loaded off the GUI thread.
-    // The current opening is counted from memory to avoid checkpoint races.
-    std::future<qint64> todayReading;
-    QString todayReadingDate;
-    qint64 todayReadingFinished = -1;
-    QFileInfo sleepCoverSource;
-    sleep::Snapshot exitSleepSnapshot;
-    QString sleepProgress, sleepRemaining;
-    int sleepPercent = -1;
-    BatteryStatus sleepBattery;
-    quint64 sleepCoverRequest = 0;
-    Qt::ScreenOrientation sleepOrientation = Qt::PrimaryOrientation;
     bool sleepNeedsImageCleanup = true;
     QTimer *clockTimer = nullptr;
     // The local date, minute of the day and UTC offset distinguish repeated
@@ -1154,19 +978,9 @@ private:
     void updateLinkReturn();
     bool openLink(QPoint point, bool direct = false, quint32 sourceTime = 0);
     void goToPassage(const QString &target, bool pinnedShortcut = false);
-    std::unique_ptr<kobalt::DictionaryService> dictionary;
+    DictionaryWordController dictionaryWords{ *book, preferences };
     std::unique_ptr<SyncNetwork> dictionaryNetwork;
 
-    struct DictionaryVisit
-    {
-        QString query;
-        kobalt::DictionaryResult result;
-        int page = 0;
-        QPair<int, int> definitionWord = {};
-    };
-
-    DictionaryVisit dictionaryVisit;
-    QVector<DictionaryVisit> dictionaryHistory;
     QRect lookupBounds;
     bool lookupVertical = false;
     bool restoringBrowserLookup = false;
@@ -1180,46 +994,12 @@ private:
     QRect readingCardArea() const;
     bool readingCardsExpanded() const;
     void rememberReadingCardSize(bool expanded);
-    // My Words. Null with the JSON diagnostic backend, which has no database.
-    std::unique_ptr<kobalt::SavedWords> savedWords;
-    // Activity: the reading history behind Stats. The store reads on the
-    // profile writer thread. Keep the view's widgets across openings.
-    std::unique_ptr<kobalt::ActivityRecordStore> activityRecords;
-    std::unique_ptr<kobalt::library::CoverThumbnails> activityCovers;
-    QPointer<kobalt::ActivityView> activityView;
-
-    bool activityOpen() const { return activityView && !activityView->isHidden(); }
-
-    quint64 activityOpening = 0, activityBookRequest = 0;
-    // Shown the first time Activity opens: the history covers this device only.
-    QPointer<ui::ModalOverlay> activityWelcome;
-    void showActivityWelcome();
-    void hideActivityBook(const QString &book, bool hidden);
-    void deleteActivityBook(const QString &book, const QString &title);
-    QDate activityToday() const;
-    void openActivity();
-    void closeActivity();
-    void loadActivity();
-    void finishActivityEdit(bool ok);
-    void mapActivityBook(const QString &book);
-    void loadActivityCovers(const QVector<kobalt::activity::BookTotal> &books, QSize size);
-    kobalt::WordList *wordList = nullptr, *allWords = nullptr;
-    kobalt::WordPage *wordPage = nullptr;
-    QString lookupContext, lookupPosition;
-    // The latest lookup as the sheet's save cell would save it.
-    kobalt::SavedWord lookupSnapshot;
-    quint64 savedLookupEpoch = 0;
-    // The annotation key that saved words share with bookmarks and highlights.
-    QString wordsBook() const;
-    QString wordsSource() const;
-    // Saves a lookup that found a definition and shows the sheet's save cell.
-    void updateLookupSavedState(bool record);
-    void showWords();
-    void showAllWords();
-    void reloadWords();
-    void openWord(const kobalt::SavedWord &word);
+    ActivityController activityController{
+        *book, services.lifecycle.activityMilliseconds, [this] { refresh(); },
+        [this](const ReaderNotice &notice) { showNotice(notice); }
+    };
     void resizeText(QSize viewport = {});
-    // The host's cutout and corner bands for the current size.
+    // The host's cutout and corner bands for the requested screen size.
     kobalt::SafeArea safeArea(QSize screen = {}) const;
     // The book's text area: the window without the safe area, header and footer.
     QSize bodySize(QSize screen = {}) const;
@@ -1252,88 +1032,18 @@ private:
     void applyEdgeLight();
     void applyDarkMode(bool enabled);
     void applyBoldReading(bool enabled);
-    void prepareSleepCover();
-    void prepareSleepOverlay();
-    void prepareSleepWallpapers();
-    void updateSleepOverlayOption();
-    void updateSleepWallpaperOption();
     // The Custom editor, or the arrange page of a design whose status moves.
     void openSleepEditor(sleep::Design design);
     void closeSleepEditor();
     void showSleepWallpaperHelp();
     // Each status design's place for the open book.
     QHash<int, sleep::Place> sleepPlaces() const;
-    // `poweredOff` selects the power-off look of a Custom screen.
-    sleep::Snapshot captureSleepScreen(bool poweredOff = false);
-    sleep::Design sleepStatusPick(bool poweredOff);
-    // The clean backdrop of `look` at `size` in `shot`: its image, whether the
-    // page is dimmed and where the cover sits. Leaves the image null when the
-    // backdrop has nothing to show, such as a coverless book without a page.
-    void sleepBackdrop(const sleep::Look &look, QSize size, sleep::Snapshot &shot,
-                       bool poweredOff = false);
-    sleep::Snapshot privateSleepSnapshot(bool poweredOff = false);
-    sleep::Details sleepDetails();
-    void loadTodayReading();
-    void updateSleepBattery(const BatteryStatus &battery);
     void showSleepScreen();
     void openSleepScreen();
-    void loadGalleryCover();
     void showSleepOverlayHelp();
     void editSleepGreeting();
-    // Text presets: the bar and cards of the Text panel, All presets, the
-    // save and rename dialog, and their part of Settings > Defaults.
-    void buildTextPresets();
-    void syncTextPresets();
-    ReaderSession *textPresetSettings();
-    kobalt::reader::TextPresetView textPresetView(const kobalt::textpresets::Preset &preset);
-    void applyTextPreset(const QString &id);
-    void saveTextPresets(QJsonObject next, const QVector<kobalt::textpresets::Preset> &presets,
-                         std::function<void()> saved = {});
-    void updateTextPreset(const QString &id);
-    void saveNewTextPreset();
-    void editTextPresetName(const QString &id);
-    // The gallery page whose previews are rendering or shown, as the sample
-    // keys of its previews, and the flag that stops its renders when another
-    // page or a close replaces it.
-    QVector<QByteArray> textPresetPreviewKeys;
-    std::shared_ptr<std::atomic_bool> textPresetPreviewRender;
-    // The preset's sample on the fixed tile canvas. It depends only on the
-    // preset, so its tile is the same on every device and in every book.
-    kobalt::TextSampleRequest textPresetSample(const kobalt::textpresets::Preset &preset);
-
-    struct TextPresetPreview
-    {
-        QString id;
-        kobalt::TextSampleRequest request;
-        // Everything that decides the sample's pixels.
-        QByteArray tile;
-    };
-
-    QVector<TextPresetPreview>
-    textPresetPreviews(const QVector<kobalt::textpresets::Preset> &presets, const QStringList &ids);
-    // Draws the sample on the engine worker, keeps it and calls `finished`
-    // with it, or with a null image when it failed.
-    void drawTextPresetTile(const TextPresetPreview &preview,
-                            std::function<void(const QImage &)> finished);
-    // Draws the missing tiles of the user's presets.
-    void drawTextPresetTiles(const QVector<kobalt::textpresets::Preset> &presets);
-    kobalt::storage::PreviewStore &textPresetTiles();
-    std::unique_ptr<kobalt::storage::PreviewStore> textPresetTileStore;
-    // The presets, the one in force and whether the text differs from it.
-    void textPresetChoice(QVector<kobalt::textpresets::Preset> *presets, QString *selected,
-                          bool *modified);
-    void setTextPresetGalleryPresets(kobalt::reader::TextPresetGallery *gallery,
-                                     const QVector<kobalt::textpresets::Preset> &presets,
-                                     const QString &selected);
-    QRect textPresetGalleryBounds() const;
-    void showTextPresetActions(const QString &id);
-    void confirmDeleteTextPreset(const QString &id);
-    void openTextPresetGallery();
-    void renderTextPresetGallery();
-    void closeTextPresetGallery();
-    void showTextPresetSettings();
-    void openNewBookText();
-    sleep::Snapshot sleepPreviewSample();
+    TextPresetsController textPresets;
+    QRect readingPanelBounds() const;
     void openSessionTimeout();
 
     struct SleepOption
@@ -1389,8 +1099,6 @@ private:
     void applyAutomaticOpening(bool enabled);
     void applyStandaloneMode(bool enabled);
     void applySettings();
-    storage::RecordWriter::Write preferenceWrite(const QJsonObject &next) const;
-    void recordPreferenceChanges(const QJsonObject &next);
     using PreferencesWritten = std::function<void(const QJsonObject &, bool)>;
     void writePreferences(const QJsonObject &next, PreferencesWritten done);
     void finishSettingsWrite(const QJsonObject &next, bool saved);
@@ -1401,8 +1109,6 @@ private:
     // thread. The UI never waits for the write.
     void persistAppliedSetting(const QJsonObject &before, const QJsonObject &next);
     void saveMarksSort(const QString &order);
-    // Writes of settings that already apply, still on the writer thread.
-    int appliedSettingWrites = 0;
     void showSettingsWriteError();
     void selectPanel(int index);
     void openPanel(int index);
@@ -1456,17 +1162,9 @@ private:
     QPointer<kobalt::ui::ModalOverlay> sleepPopup;
     QPointer<kobalt::reader::SleepGallery> sleepGallery;
     QPointer<kobalt::reader::SleepEditor> sleepEditor;
+    std::unique_ptr<SleepController> sleepController;
     QPointer<kobalt::ui::ChoiceModal> greetingEditor;
     std::unique_ptr<kobalt::KeyboardController> greetingKeyboard;
-    kobalt::reader::TextPresetSection *textPresetSection = nullptr;
-    QPointer<kobalt::reader::TextPresetGallery> textPresetGallery;
-    QPointer<kobalt::ui::ChoiceModal> textPresetEditor;
-    QPointer<kobalt::ui::ModalOverlay> textPresetActions;
-    std::unique_ptr<kobalt::KeyboardController> textPresetKeyboard;
-    // The presets the All grid shows: the saved ones, or for Text for new
-    // books also the book defaults and the last book's text.
-    QVector<kobalt::textpresets::Preset> textPresetGalleryEntries;
-    bool textPresetChoosingNewBook = false;
     kobalt::ui::CaptionButton *pageNavigationButton = nullptr, *tapZonesButton = nullptr,
                               *navigationBarButton = nullptr, *chapterGroupsButton = nullptr;
     QPointer<kobalt::ui::ModalOverlay> pageNavigationPopup, tapZonesPopup, longPressPopup,
@@ -1631,7 +1329,13 @@ private:
     QElapsedTimer closeStage, closeBusySince;
     QPointer<kobalt::ui::ChoiceModal> closeSaveError;
     std::unique_ptr<storage::RecordWriter> reportWriter;
-    storage::RecordWriter preferencesWriter{ storage::RecordWriter::Delivery::All };
+    KosyncController progressSync{ *this,
+                                   *book,
+                                   preferences,
+                                   { lifecycleHidden, closing, exportRunning, exitPending,
+                                     services.lifecycle.suspended } };
+    PreferencesStore preferenceStore{ book->paths(), preferences,
+                                      [this] { showSettingsWriteError(); } };
     void saveSoon();
     bool save(bool snapshot = false, bool background = false, bool persist = true);
     void describe(QJsonObject &state);

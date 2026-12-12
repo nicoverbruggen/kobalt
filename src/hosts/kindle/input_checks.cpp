@@ -1,4 +1,5 @@
 #include "input_checks.h"
+#include "platform/api/reader_refresh.h"
 #include "window.h"
 #include "hosts/standalone/canvas.h"
 #include "hosts/standalone/start_screen.h"
@@ -449,7 +450,7 @@ bool checkReaderInput(Window &window, ReadingPage &page)
         page.tapped(page.rect().center());
         canvas->viewport()->grab();
         if (!surface->property("kobalt.fullRefresh").toBool()
-            || page.window()->property("reader_full_flash").toBool()) {
+            || platform::screenCleanupPending(page.window())) {
             qCritical() << "Menu dismissal did not forward and consume the reader's full refresh";
             return false;
         }
@@ -518,7 +519,9 @@ bool checkReaderInput(Window &window, ReadingPage &page)
     }
     // Oasis sends page keys to the focused window. Let Qt deliver the wake's
     // pending activation before choosing the target, as it would on the device.
-    const auto pageNumber = [&] { return window.readerWindow()->inspect().value("page").toInt(); };
+    const auto pageNumber = [&] {
+        return window.readerWindow()->automation().inspect().value("page").toInt();
+    };
     const int wakePage = pageNumber();
     const auto turn = [&](Qt::Key key, int expectedPage) {
         QApplication::processEvents();

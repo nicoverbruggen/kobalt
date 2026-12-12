@@ -699,8 +699,8 @@ void DesktopTests::fastLocateText()
     fixture.window.openBook(fixture.directory.path() + "/mapped.epub");
     QTRY_COMPARE(opened.count(), 1);
     auto result = std::make_shared<QPoint>(-2, -2);
-    fixture.window.readerWindow()->locateText("Cartographer",
-                                              [result](QPoint pos) { *result = pos; });
+    fixture.window.readerWindow()->automation().locateText("Cartographer",
+                                                           [result](QPoint pos) { *result = pos; });
     QTRY_VERIFY_WITH_TIMEOUT(result->x() != -2, 15000);
     QVERIFY2(result->x() >= 0, "The scenario player could not locate a word in a later chapter");
 }
@@ -719,7 +719,9 @@ void DesktopTests::fastKosyncChoice()
     });
     auto body = std::make_shared<QByteArray>("{}");
     Fixture fixture(false, false, false, true, false, false, [body](ReaderHostServices &services) {
-        services.kosyncHttp = [body] { return std::make_unique<ChoiceProgressHttp>(body); };
+        services.integrations.kosyncHttp = [body] {
+            return std::make_unique<ChoiceProgressHttp>(body);
+        };
     });
     QVERIFY(fixture.prepared);
     QVERIFY(storage::writeJson(fixture.paths.syncAccount(),
@@ -783,7 +785,7 @@ void DesktopTests::fastProgressSurfaces()
             qputenv("KOBALT_CHAPTER_PAGES", previousPages);
     });
     Fixture fixture(false, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.development.detailedStateReports = true;
+        services.diagnostics.detailedStateReports = true;
     });
     QVERIFY(fixture.prepared);
     selectPreview(fixture, 1);

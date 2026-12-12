@@ -903,7 +903,7 @@
       "id": "kosync.wifi-off",
       "kind": "e2e",
       "opt_in": true,
-      "paths": ["src/app/reader/window/reader_kosync.cpp","src/sync/kosync.cpp","src/hosts/kobo/common/native_sync_network.cpp"],
+      "paths": ["src/app/reader/window/reader_kosync.cpp","src/sync/kosync.cpp","src/sync/kosync_transport.cpp","src/sync/kosync_position.cpp","src/sync/kosync_progress.cpp","src/hosts/kobo/common/native_sync_network.cpp"],
       "book": "benchmark",
       "needs": ["kosync","wifi-control"],
       "repeat": 5,
@@ -1051,7 +1051,7 @@
       "id": "check.restore.book-defaults",
       "kind": "check",
       "opt_in": true,
-      "paths": ["src/app/reader/settings/", "src/app/reader/window/", "src/reading/appearance_settings.cpp"],
+      "paths": ["src/app/reader/settings/", "src/app/reader/window/", "src/reading/appearance_settings.cpp", "src/settings/", "src/model/appearance.h"],
       "book": "benchmark",
       "setup": [{"close": true}, {"event": "book-close"}, {"open": "benchmark"}, {"settle": true}],
       "steps": [
@@ -1083,7 +1083,7 @@
       "id": "check.restore.appearance-defaults",
       "kind": "check",
       "opt_in": true,
-      "paths": ["src/app/reader/settings/", "src/app/reader/window/reader_settings.cpp", "src/reading/appearance_settings.cpp"],
+      "paths": ["src/app/reader/settings/", "src/app/reader/window/reader_settings.cpp", "src/reading/appearance_settings.cpp", "src/settings/", "src/model/appearance.h"],
       "book": "benchmark",
       "setup": [{"close": true}, {"event": "book-close"}, {"open": "benchmark"}, {"settle": true}],
       "steps": [

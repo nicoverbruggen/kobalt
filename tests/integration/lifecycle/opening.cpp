@@ -18,7 +18,7 @@ void ReaderLifecycleTests::benchmarkChapterNavigation()
     QTRY_VERIFY_WITH_TIMEOUT(host.window(), 30000);
     auto *reader = host.window();
     reader->show();
-    const auto state = [&] { return reader->benchmarkState(); };
+    const auto state = [&] { return reader->automation().benchmarkState(); };
     const auto idle = [&] { return !state().value("busy").toBool(true); };
     const auto anchor = [&] { return state().value("page_start").toString(); };
     QTRY_VERIFY(idle());
@@ -29,24 +29,24 @@ void ReaderLifecycleTests::benchmarkChapterNavigation()
     QVERIFY(!state().value("continues_before").toBool(true));
     QVERIFY(state().value("continues_after").toBool());
     const int last = state().value("pages").toInt() - 1;
-    QVERIFY(reader->benchmarkCommand(3, last));
+    QVERIFY(reader->automation().benchmarkCommand(3, last));
     QTRY_VERIFY(idle() && state().value("page").toInt(-1) == last);
     const auto before = anchor();
-    QVERIFY(reader->benchmarkCommand(1, 0));
+    QVERIFY(reader->automation().benchmarkCommand(1, 0));
     QTRY_VERIFY(idle() && state().value("forward_turns").toInt() == 1);
     const auto next = anchor();
     QVERIFY(!next.isEmpty() && next != before);
     QVERIFY(state().value("continues_before").toBool());
-    QVERIFY(reader->benchmarkCommand(2, 0));
+    QVERIFY(reader->automation().benchmarkCommand(2, 0));
     QTRY_VERIFY(idle() && state().value("backward_turns").toInt() == 1);
     QCOMPARE(anchor(), before);
-    QVERIFY(!reader->benchmarkCommand(5, 0, QString()));
-    QVERIFY(reader->benchmarkCommand(5, 0, next));
+    QVERIFY(!reader->automation().benchmarkCommand(5, 0, QString()));
+    QVERIFY(reader->automation().benchmarkCommand(5, 0, next));
     QTRY_VERIFY(idle() && anchor() == next);
     QVERIFY(host.session()->goToFraction(1));
     QTRY_VERIFY(idle() && !state().value("continues_after").toBool(true)
                 && state().value("next_page") == state().value("page"));
-    QVERIFY(reader->benchmarkCommand(4, 0));
+    QVERIFY(reader->automation().benchmarkCommand(4, 0));
     QTRY_VERIFY(idle() && anchor() == first);
     QCOMPARE(state().value("forward_turns").toInt(), 1);
     QCOMPARE(state().value("backward_turns").toInt(), 1);
@@ -60,9 +60,9 @@ void ReaderLifecycleTests::benchmarkChapterNavigation()
     reader->show();
     QTRY_VERIFY(idle());
     QVERIFY(!host.session()->state().contains("book_fraction"));
-    QVERIFY(reader->benchmarkCommand(5, 0, next));
+    QVERIFY(reader->automation().benchmarkCommand(5, 0, next));
     QTRY_VERIFY(idle() && anchor() == next);
-    QVERIFY(reader->benchmarkCommand(1, 0));
+    QVERIFY(reader->automation().benchmarkCommand(1, 0));
     QTRY_VERIFY(idle() && state().value("forward_turns").toInt() == 1);
     const auto wholeBookPage = anchor();
 
@@ -75,7 +75,7 @@ void ReaderLifecycleTests::benchmarkChapterNavigation()
     reader->show();
     QTRY_VERIFY(idle());
     QVERIFY(host.session()->state().contains("book_fraction"));
-    QVERIFY(reader->benchmarkCommand(5, 0, wholeBookPage));
+    QVERIFY(reader->automation().benchmarkCommand(5, 0, wholeBookPage));
     QTRY_VERIFY(idle() && anchor() == wholeBookPage);
     QCOMPARE(state().value("forward_turns").toInt(), 0);
     QCOMPARE(state().value("backward_turns").toInt(), 0);
@@ -111,12 +111,12 @@ void ReaderLifecycleTests::developmentOptions()
     host.configureServices = [&](ReaderHostServices &services) {
         if (action < 0)
             return;
-        services.development.progressDescription = "Host progress simulation";
-        services.development.progressAvailable = [&](const QString &identity) {
+        services.diagnostics.progressDescription = "Host progress simulation";
+        services.diagnostics.progressAvailable = [&](const QString &identity) {
             queriedIdentity = identity;
             return available;
         };
-        services.development.simulateProgress = [&](ProgressSimulation kind,
+        services.diagnostics.simulateProgress = [&](ProgressSimulation kind,
                                                     const ReadingProgress &progress) {
             ++calls;
             selected = kind;
@@ -193,8 +193,8 @@ void ReaderLifecycleTests::developmentStateReports()
     ReaderFixture host(testPaths(), testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
-        services.development.detailedStateReports = details;
-        services.development.continuousStateReports = continuous;
+        services.diagnostics.detailedStateReports = details;
+        services.diagnostics.continuousStateReports = continuous;
     };
     const auto identity = QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
     host.progress = std::make_shared<test::HostProgress>();

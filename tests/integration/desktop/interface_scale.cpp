@@ -10,8 +10,8 @@ void DesktopTests::largeInterfaceScale()
 {
     // Kobo shows the Light tab and names the exit action Exit Kobalt.
     Fixture fixture(false, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.lightAvailable = [] { return true; };
-        services.backButtonLabel = strings::get("reader.exit");
+        services.hardware.lightAvailable = [] { return true; };
+        services.display.backButtonLabel = strings::get("reader.exit");
     });
     QVERIFY(fixture.prepared);
     fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(1);
@@ -90,7 +90,7 @@ void DesktopTests::largeInterfaceScale()
 void DesktopTests::largeInterfaceScaleLongExit()
 {
     Fixture fixture(false, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.backButtonLabel =
+        services.display.backButtonLabel =
                 QString(QStringLiteral("Return to the library ")).repeated(2).trimmed();
     });
     QVERIFY(fixture.prepared);

@@ -1,5 +1,7 @@
 #include "suite.h"
 #include "fixture.h"
+#include "render/sleep_paint.h"
+#include <QPainter>
 
 using namespace lifecycle;
 
@@ -16,7 +18,7 @@ void ReaderLifecycleTests::sleepWidgetsKeepTimeAcrossSessionTimeout()
     host.utc = [&] { return utc; };
     auto state = std::make_shared<test::SleepPresentationState>();
     host.configureServices = [state](ReaderHostServices &services) {
-        services.presentation = [state](QWidget *) {
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };
@@ -57,7 +59,7 @@ void ReaderLifecycleTests::sleepWidgetsUseSavedDay()
     host.readingClock = [&] { return active; };
     auto state = std::make_shared<test::SleepPresentationState>();
     host.configureServices = [state](ReaderHostServices &services) {
-        services.presentation = [state](QWidget *) {
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };
@@ -105,7 +107,7 @@ void ReaderLifecycleTests::sleepWidgetsUseLocalDay()
     host.readingClock = [&] { return active; };
     auto state = std::make_shared<test::SleepPresentationState>();
     host.configureServices = [state](ReaderHostServices &services) {
-        services.presentation = [state](QWidget *) {
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };
@@ -188,7 +190,7 @@ void ReaderLifecycleTests::sleepPrivateBookCloseSavesAnonymousDesign()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [state](ReaderHostServices &services) {
-        services.presentation = [state](QWidget *) {
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };
@@ -216,7 +218,7 @@ void ReaderLifecycleTests::sleepPrivateBookRetainsNeutralFrameWhenHandoffFails()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [](ReaderHostServices &services) {
-        services.presentation = [](QWidget *) {
+        services.display.presentation = [](QWidget *) {
             return std::make_unique<test::HostPresentation>();
         };
     };
@@ -249,8 +251,8 @@ void ReaderLifecycleTests::sleepPocketBookKeepsFirmwareArtwork()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [](ReaderHostServices &services) {
-        services.brand = ReaderBrand::PocketBook;
-        services.presentation = [](QWidget *) {
+        services.hardware.brand = ReaderBrand::PocketBook;
+        services.display.presentation = [](QWidget *) {
             return std::make_unique<test::HostPresentation>();
         };
     };
@@ -301,7 +303,7 @@ void ReaderLifecycleTests::sleepPrivateBookOverridesEveryDesign()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [state](ReaderHostServices &services) {
-        services.presentation = [state](QWidget *) {
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };
@@ -386,12 +388,12 @@ void ReaderLifecycleTests::sleepRandomStatusUntilWake()
     BatteryStatus battery{ 67, false, false };
     std::function<void()> changed;
     host.configureServices = [&](ReaderHostServices &services) {
-        services.sleepWallpaperDirectories = { wallpapers.path() };
-        services.battery = [&] { return battery; };
-        services.observeBattery = [&](QObject *, std::function<void()> notify) {
+        services.lifecycle.sleepWallpaperDirectories = { wallpapers.path() };
+        services.hardware.battery = [&] { return battery; };
+        services.hardware.observeBattery = [&](QObject *, std::function<void()> notify) {
             changed = std::move(notify);
         };
-        services.presentation = [state](QWidget *) {
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };
@@ -502,8 +504,8 @@ void ReaderLifecycleTests::sleepPowerOffWithoutCoverKeepsDesign()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [state](ReaderHostServices &services) {
-        services.battery = [] { return BatteryStatus{ 67, false, false }; };
-        services.presentation = [state](QWidget *) {
+        services.hardware.battery = [] { return BatteryStatus{ 67, false, false }; };
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };
@@ -605,9 +607,9 @@ void ReaderLifecycleTests::sleepCustomPowerOffUsesItsOwnLook()
     CloseHost cleanup{ host };
     const auto folder = wallpapers.path();
     host.configureServices = [state, folder](ReaderHostServices &services) {
-        services.battery = [] { return BatteryStatus{ 67, false, false }; };
-        services.sleepWallpaperDirectories = { folder };
-        services.presentation = [state](QWidget *) {
+        services.hardware.battery = [] { return BatteryStatus{ 67, false, false }; };
+        services.lifecycle.sleepWallpaperDirectories = { folder };
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };
@@ -680,9 +682,9 @@ void ReaderLifecycleTests::sleepCustomPowerOffRedrawsItsWallpaper()
     CloseHost cleanup{ host };
     const auto folder = wallpapers.path();
     host.configureServices = [state, folder](ReaderHostServices &services) {
-        services.battery = [] { return BatteryStatus{ 67, false, false }; };
-        services.sleepWallpaperDirectories = { folder };
-        services.presentation = [state](QWidget *) {
+        services.hardware.battery = [] { return BatteryStatus{ 67, false, false }; };
+        services.lifecycle.sleepWallpaperDirectories = { folder };
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };

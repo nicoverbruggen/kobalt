@@ -1,5 +1,6 @@
 #include "hosts/kobo/nickel-qt5/refresh.h"
 #include "hosts/kobo/display/page_animation.h"
+#include "hosts/kobo/display/refresh_overrides.h"
 #include "platform/api/display_refresh.h"
 #include "platform/api/reader_refresh.h"
 #include "support/diagnostics.h"
@@ -134,14 +135,28 @@ int main(int argc, char **argv)
     }
     nativeFlush = flush<FlushFlags>;
     nativeFlush32 = flush<FlushFlags32>;
-    QDialog reader;
+
+    struct ReaderDialog final : QDialog, RefreshDriverOverride, ImxCapabilities
+    {
+    } reader;
     reader.setModal(true);
     reader.resize(300, 400);
-    reader.setProperty("reader_refresh_backend", "mxc_epdc_fb");
-    reader.setProperty("reader_regal_supported", true);
-    reader.setProperty("reader_eclipse_supported", true);
+    reader.driver = "mxc_epdc_fb";
     reader.show();
     app.processEvents();
+    {
+        setReaderRefreshWindow(&reader);
+        QWidget probe(&reader);
+        for (bool supported : { false, true }) {
+            reader.regal = reader.eclipse = supported;
+            for (bool dark : { false, true }) {
+                reader.setProperty("reader_dark", dark);
+                requestRefresh(&probe, RefreshIntent::ReadingText);
+                require(probe.testAttribute(Qt::WA_KoboEpdWfModeAutomatic) == !supported,
+                        "Qt5 ignored an explicit i.MX waveform override");
+            }
+        }
+    }
     QBackingStore store(reader.windowHandle());
     store.resize(reader.size());
     store.beginPaint(reader.rect());
@@ -169,7 +184,7 @@ int main(int argc, char **argv)
             for (int direction : { -1, 1 }) {
                 updates.clear();
                 flushes = 0;
-                reader.setProperty("reader_animation_direction", direction);
+                setRefreshAnimation(&reader, direction);
                 submit();
                 require(flushes == 1 && updates.size() == (dark ? 1u : 10u),
                         "Qt5 i.MX must sweep only in light mode");
@@ -188,12 +203,12 @@ int main(int argc, char **argv)
                 updates.clear();
                 flushes = 0;
                 available = excluded != 0;
-                reader.setProperty("reader_animation_direction", excluded == 1 ? 0 : 1);
+                setRefreshAnimation(&reader, excluded == 1 ? 0 : 1);
                 if (excluded == 2)
                     requestScreenCleanup(&reader);
-                reader.setProperty(
-                        "reader_mono_repairs",
-                        QVariant::fromValue(excluded == 3 ? QRegion(damage) : QRegion()));
+                auto content = pageRefreshContent(&reader);
+                content.monoRepairs = excluded == 3 ? QRegion(damage) : QRegion();
+                setPageRefreshContent(&reader, content);
                 submit();
                 require(flushes == 1 && updates.size() == 1,
                         "Excluded Qt5 update submitted animation bands");
@@ -201,13 +216,15 @@ int main(int argc, char **argv)
                     require(updates[0][5] == 1, "Full flash lost its full update mode");
             }
             available = true;
-            reader.setProperty("reader_mono_repairs", QVariant::fromValue(QRegion()));
+            auto content = pageRefreshContent(&reader);
+            content.monoRepairs = {};
+            setPageRefreshContent(&reader, content);
         }
     QWidget navigation(&reader);
     navigation.setProperty("reader_navigation_bar", true);
     navigation.setGeometry(0, 340, 300, 60);
     navigation.show();
-    reader.setProperty("reader_refresh_backend", "hwtcon");
+    reader.driver = "hwtcon";
     const QRect panelAndBar(0, 200, 300, 200);
     for (bool legacy : { true, false }) {
         setReaderRefreshWindow(&reader);
@@ -354,7 +371,7 @@ int main(int argc, char **argv)
     }
     // A selection drag uses the direct waveform in partial mode. The flush
     // after it redraws the dragged area once with the text waveform.
-    reader.setProperty("reader_refresh_backend", "mxc_epdc_fb");
+    reader.driver = "mxc_epdc_fb";
     reader.setProperty("reader_dark", false);
     for (bool legacy : { true, false }) {
         setReaderRefreshWindow(&reader);
@@ -384,7 +401,7 @@ int main(int argc, char **argv)
     }
     panel = AnimationPanel::Color;
     navigation.hide();
-    reader.setProperty("reader_refresh_backend", "hwtcon");
+    reader.driver = "hwtcon";
     reader.setProperty("reader_dark", false);
     for (const bool legacy : { true, false }) {
         setReaderRefreshWindow(&reader);

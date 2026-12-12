@@ -1,5 +1,5 @@
 #include "reading_card.h"
-#include "reading/reading_density.h"
+#include "support/reading_density.h"
 #include "support/strings.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/paged_text.h"

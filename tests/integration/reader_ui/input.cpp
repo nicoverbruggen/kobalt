@@ -3,6 +3,7 @@
 #include "app/reader/panels/choice_screen.h"
 #include "app/reader/views/reading_page.h"
 #include "ui/controls/paging.h"
+#include "ui/controls/widget_traits.h"
 #include "ui/controls/rows.h"
 #include "ui/controls/sliders.h"
 #include "ui/input/hold_timer.h"
@@ -182,7 +183,22 @@ void ReaderUiTests::pagedSwipesRespectControls()
     ui::PagerBar inner(&nested, "inner");
     inner.setGeometry(0, 700, 1000, 100);
     inner.setPage(0, 2);
-    ui::ListRow row(&nested);
+
+    struct SwipeRow final : ui::ListRow, ui::WidgetTraits
+    {
+        explicit SwipeRow(QWidget *parent) : ListRow(parent), WidgetTraits(this) { }
+
+        int changes = 0;
+
+        bool event(QEvent *event) override
+        {
+            if (event->type() == changeEventType())
+                ++changes;
+            return ListRow::event(event);
+        }
+    };
+
+    SwipeRow row(&nested);
     row.setGeometry(0, 0, 1000, 120);
     ui::SettingSlider slider(&nested, 0, 100, 1);
     slider.setGeometry(0, 150, 1000, 100);
@@ -212,17 +228,24 @@ void ReaderUiTests::pagedSwipesRespectControls()
     inner.next->setEnabled(true);
     drag(&row, { -5, 0 });
     drag(&row, { -100, 200 });
-    row.setProperty("reader_swipe_hold", true);
+    // An explicit false differs from an unset trait, but repeating it is a no-op.
+    QCOMPARE(row.changes, 0);
+    row.setPreservesHold(false);
+    QCOMPARE(row.changes, 1);
+    row.setPreservesHold(false);
+    QCOMPARE(row.changes, 1);
+    row.setPreservesHold(true);
     drag(&row, { -300, 0 }, 700);
-    row.setProperty("reader_swipe_hold", false);
+    row.setPreservesHold(false);
+    QCOMPARE(row.changes, 3);
     drag(&slider, { -300, 0 });
     QVERIFY(slider.value() > 0);
     drag(&entry, { -300, 0 });
     QCOMPARE(innerTurns.count(), 1);
-    row.setProperty("reader_owns_swipes", true);
+    row.setOwnsSwipes(true);
     drag(&row, { -300, 0 });
     QCOMPARE(innerTurns.count(), 1);
-    row.setProperty("reader_owns_swipes", false);
+    row.setOwnsSwipes(false);
     pointerEvent(&row, QEvent::MouseButtonPress, 1000, { 700, 50 });
     QEvent cancel(QEvent::TouchCancel);
     QApplication::sendEvent(&row, &cancel);
@@ -231,6 +254,17 @@ void ReaderUiTests::pagedSwipesRespectControls()
     inner.hide();
     drag(&row, { -300, 0 });
     QCOMPARE(outerTurns.count(), 1);
+    // Ownership covers descendants. A hold belongs only to its receiver.
+    QPushButton child(&row);
+    child.setGeometry(row.rect());
+    child.show();
+    row.setOwnsSwipes(true);
+    drag(&child, { -300, 0 });
+    QCOMPARE(outerTurns.count(), 1);
+    row.setOwnsSwipes(false);
+    row.setPreservesHold(true);
+    drag(&child, { -300, 0 }, 700);
+    QCOMPARE(outerTurns.count(), 2);
 }
 
 // Checks font-cell swipes, default-font holds and delayed held drags, without selecting a font during a swipe.

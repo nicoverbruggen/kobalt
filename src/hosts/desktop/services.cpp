@@ -137,36 +137,37 @@ PresentationFactory windowPresentation(std::function<bool(const QImage &)> sleep
 ReaderHostServices readerHostServices()
 {
     ReaderHostServices result;
-    result.annotationExporter = [](QWidget *reader) {
+    result.integrations.annotationExporter = [](QWidget *reader) {
         return reader::pickerAnnotationExporter(reader, reader);
     };
-    result.rightClickAnnotations = true;
+    result.hardware.rightClickAnnotations = true;
 #ifdef Q_OS_MACOS
-    result.deviceName = QStringLiteral("Mac");
+    result.hardware.deviceName = QStringLiteral("Mac");
     char model[256] = {};
     size_t modelSize = sizeof(model);
     if (::sysctlbyname("hw.model", model, &modelSize, nullptr, 0) == 0 && modelSize > 1)
-        result.deviceName = QString::fromLatin1(model, int(qMin(modelSize - 1, sizeof(model) - 1)));
+        result.hardware.deviceName =
+                QString::fromLatin1(model, int(qMin(modelSize - 1, sizeof(model) - 1)));
 #else
-    result.deviceName = QSysInfo::prettyProductName();
+    result.hardware.deviceName = QSysInfo::prettyProductName();
 #endif
     // The desktop app has no update source yet. It shows the update controls
     // and always reports the latest version, so they can be tested and captured.
-    result.checkForUpdate = [](UpdateChannel, UpdateCheckMode, UpdateOffer offer) {
+    result.integrations.checkForUpdate = [](UpdateChannel, UpdateCheckMode, UpdateOffer offer) {
         offer(strings::get("about.update_current"), {});
     };
-    result.colorDisplay = [] { return true; };
-    result.browserAvailable = [] { return true; };
-    result.openBrowser = [](const QUrl &url, QWidget *, BrowserMode) {
+    result.display.colorDisplay = [] { return true; };
+    result.integrations.browserAvailable = [] { return true; };
+    result.integrations.openBrowser = [](const QUrl &url, QWidget *, BrowserMode) {
         return url.isValid() && !url.host().isEmpty()
                 && (url.scheme() == "http" || url.scheme() == "https")
                 && QDesktopServices::openUrl(url);
     };
-    result.clock = [] { return QTime::currentTime().toString("HH:mm"); };
-    result.battery = [] { return BatteryStatus{}; };
-    result.pageButtons = [] { return false; };
-    result.reverseLandscapeButtons = [] { return false; };
-    result.pageButtonDirection = [](QKeyEvent *event) {
+    result.lifecycle.clock = [] { return QTime::currentTime().toString("HH:mm"); };
+    result.hardware.battery = [] { return BatteryStatus{}; };
+    result.hardware.pageButtons = [] { return false; };
+    result.hardware.reverseLandscapeButtons = [] { return false; };
+    result.hardware.pageButtonDirection = [](QKeyEvent *event) {
         switch (event->key()) {
         case Qt::Key_VolumeDown:
         case Qt::Key_PageDown:
@@ -178,21 +179,23 @@ ReaderHostServices readerHostServices()
             return 0;
         }
     };
-    result.fontFamilies = [] { return QStringList{}; };
-    result.uiFont = [] { return ui::interfaceFont(); };
-    result.suspended = [] { return QGuiApplication::applicationState() != Qt::ApplicationActive; };
-    result.lightAvailable = [] { return false; };
-    result.desktopUi = true;
-    result.screenRefreshSupported = [] { return true; };
-    result.strongPageTurnRefreshSupported = [] { return true; };
-    result.softwarePageAnimations = true;
-    result.animationSupport = [] { return PageAnimationSupport::Supported; };
-    result.cancelAnimation = [] { };
-    result.light = [](QWidget *) { return std::make_unique<Light>(); };
-    result.dictionary = [] { return std::make_unique<Dictionary>(); };
-    result.keyboard = ui::makeWidgetKeyboard;
-    result.presentation = windowPresentation();
-    addSimulatedRadios(result);
+    result.display.fontFamilies = [] { return QStringList{}; };
+    result.display.uiFont = [] { return ui::interfaceFont(); };
+    result.lifecycle.suspended = [] {
+        return QGuiApplication::applicationState() != Qt::ApplicationActive;
+    };
+    result.hardware.lightAvailable = [] { return false; };
+    result.display.desktopUi = true;
+    result.display.screenRefreshSupported = [] { return true; };
+    result.display.strongPageTurnRefreshSupported = [] { return true; };
+    result.display.softwarePageAnimations = true;
+    result.display.animationSupport = [] { return PageAnimationSupport::Supported; };
+    result.display.cancelAnimation = [] { };
+    result.hardware.light = [](QWidget *) { return std::make_unique<Light>(); };
+    result.integrations.dictionary = [] { return std::make_unique<Dictionary>(); };
+    result.integrations.keyboard = ui::makeWidgetKeyboard;
+    result.display.presentation = windowPresentation();
+    addSimulatedRadios(result.hardware, result.diagnostics);
     return result;
 }
 } // namespace kobalt::desktop

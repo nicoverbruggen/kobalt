@@ -1,5 +1,5 @@
 #pragma once
-#include "reading/sleep_screen.h"
+#include "model/sleep_settings.h"
 #include <QObject>
 #include <QPointer>
 #include <QWidget>

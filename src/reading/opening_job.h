@@ -106,7 +106,7 @@ void logOpeningPhases(const OpeningJob &job, const OpeningState &state);
 // Runs on the engine worker, inside an EngineJob.
 OpeningOutput runOpening(OpeningJob &job);
 
-// Defined in reader_session.cpp, which uses them for every later frame too.
+// Shared engine-worker queries for opening and subsequent frames.
 void captureChapters(ReaderFrame &result, Engine &engine,
                      const std::function<bool()> &current = {});
 BookmarkLocations captureBookmarkLocations(Engine &engine, const QStringList &positions,

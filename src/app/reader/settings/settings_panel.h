@@ -17,6 +17,7 @@
 #include "kosync_page.h"
 #include "kosync_schedule_sheet.h"
 #include "mode_row.h"
+#include "normalization_page.h"
 #include "assets/font_catalog.h"
 #include "reading/style_sample.h"
 #include <QHash>
@@ -27,8 +28,6 @@
 #include <array>
 #include <memory>
 
-class QButtonGroup;
-
 namespace kobalt {
 class AboutPage;
 }
@@ -37,10 +36,6 @@ namespace kobalt::reader {
 QString fontSectionLabel(FontSection section);
 // The name of a simulated radio host in the Debug tab.
 QString radioHostLabel(SimulatedRadios host);
-
-ui::CaptionButton *listAction(QWidget *parent, QBoxLayout *rows, const char *name,
-                              const QString &label, std::function<void()> action, bool wrap = false,
-                              int rowHeight = ui::metrics::chrome::listActionHeight);
 
 // The brand-face title of a full-screen settings page. It sits where the
 // word "Settings" sits, so every page title shares one baseline.
@@ -105,6 +100,7 @@ struct SettingsPanelInputs
     bool readerStandbySupported = false;
     CheckForUpdate checkForUpdate;
     UpdateChannelPreference updateChannel;
+    std::function<void(QJsonObject)> normalizationChosen;
 };
 
 // Qt parents own every widget. Reader installs policy callbacks after construction.
@@ -179,10 +175,8 @@ public:
     void updateButtonControls(const pageButtons::Buttons &buttons, const QJsonObject &preferences);
     void showButtonControls(const pageButtons::Buttons &buttons, const QJsonObject &current,
                             std::function<void(QJsonObject)> chosen);
-    // Shows these normalization rules on the Normalization page. A change
-    // there calls normalizationChosen with every rule and the preset.
-    void showNormalization(const QJsonObject &current);
-    std::function<void(QJsonObject)> normalizationChosen;
+
+    void showNormalization(const QJsonObject &current) { normalizationPage.setDraft(current); }
     void showPageSpacingChoices(int mode, int scope, std::function<void(int, int)> chosen);
     void showParagraphAdjustments(int spacing, int indent, bool skipOpening,
                                   std::function<void(int, int, bool)> chosen);
@@ -224,7 +218,7 @@ public:
     void showDebug(bool visible);
     // System > Developer.
     ui::DescribedOption *debugModeOption = nullptr;
-    // The Debug page. The reader wires the actions and fills the captions.
+    // DebugDiagnosticsController wires the actions and fills the captions.
     ui::CaptionButton *evictBookCacheButton = nullptr, *clearCachesButton = nullptr,
                       *clearDiagnosticLogButton = nullptr;
     ui::DescribedOption *detailedDiagnosticsOption = nullptr;
@@ -367,11 +361,7 @@ private:
     void buildNitpicks(QWidget *page);
     ui::DescribedOption *addPreferenceCheck(QWidget *page, QBoxLayout *rows, PreferenceCheck id,
                                             const QString &descriptionOverride = {});
-    void buildNormalization(QWidget *page);
-    QWidget *normalizationPresetBox = nullptr;
-    QButtonGroup *normalizationPresets = nullptr;
-    QHash<QString, ui::DescribedOption *> normalizationOptions;
-    QJsonObject normalizationDraft;
+    NormalizationPage normalizationPage;
     void buildAbout();
     void buildDebug(QWidget *debugPage);
     void buildZen();

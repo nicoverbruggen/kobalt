@@ -4,6 +4,7 @@
 #include "settings_panel.h"
 
 #include "app/reader/views/sleep_screen.h"
+#include "render/sleep_paint.h"
 #include "support/strings.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/paging.h"

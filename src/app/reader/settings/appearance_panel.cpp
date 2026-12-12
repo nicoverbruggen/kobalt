@@ -7,8 +7,8 @@
 #include "ui/style/theme.h"
 #include "appearance_panel.h"
 #include "support/strings.h"
-#include "reading/appearance_settings.h"
-#include "reading/reading_density.h"
+#include "model/appearance.h"
+#include "support/reading_density.h"
 #include "ui/style/look.h"
 
 #include <QApplication>

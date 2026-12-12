@@ -2,7 +2,7 @@
 #include "reading/remaining_time.h"
 #include "render/page_content.h"
 #include "reading/rendering_mode.h"
-#include "reading/sleep_screen.h"
+#include "model/sleep_settings.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/icons.h"
 #include "ui/style/theme.h"
@@ -17,13 +17,12 @@
 #include "ui/style/private_text.h"
 #include "platform/api/display_refresh.h"
 #include "reading/appearance_settings.h"
-#include "dictionaries/web_search.h"
-#include "reading/reading_density.h"
-#include "reading/page_navigation.h"
+#include "settings/web_search.h"
+#include "support/reading_density.h"
+#include "settings/page_navigation.h"
 #include "support/diagnostics.h"
 #include "ui/style/metrics.h"
 #include "ui/panel_timing.h"
-#include "storage/reader_storage.h"
 #include "app/reader/settings/settings_panel.h"
 #include "app/reader/settings/sleep_editor.h"
 #include "app/reader/settings/sleep_gallery.h"
@@ -35,7 +34,6 @@
 
 namespace kobalt::reader {
 namespace strings = kobalt::strings;
-using namespace kobalt::storage;
 namespace metrics = kobalt::ui::metrics;
 using kobalt::platform::textRefresh;
 using kobalt::ui::buttonIcon;
@@ -158,7 +156,7 @@ kobalt::headerfooter::Values Reader::chromeValues(ChromeFields fields)
     if (needsClock)
         values.time = clockText();
     if (needsBattery && values.deviceStatus) {
-        const auto battery = services.battery();
+        const auto battery = services.hardware.battery();
         values.battery = battery.percent;
         values.charging = battery.charging;
     }
@@ -250,7 +248,7 @@ qint64 Reader::cachedCountHoldMilliseconds() const
 void Reader::syncStatusTimer()
 {
     const auto needed = [this] {
-        return isVisible() && !lifecycleHidden && !closing && !services.suspended()
+        return isVisible() && !lifecycleHidden && !closing && !services.lifecycle.suspended()
                 && bookStatusShown();
     };
     if (!needed()) {
@@ -284,7 +282,7 @@ void Reader::syncStatusTimer()
 
 void Reader::loadChrome()
 {
-    const auto chrome = kobalt::headerfooter::select(preferences, services.phoneLayout);
+    const auto chrome = kobalt::headerfooter::select(preferences, services.display.phoneLayout);
     chromePreset = chrome.preset;
     const int top = page->topHeight(), bottom = page->bottomHeight();
     page->chrome = chrome.layout;
@@ -356,7 +354,7 @@ void Reader::syncChromeControls()
     using namespace kobalt::headerfooter;
     // A changed field can start or end the need for the minute clock, and a
     // time-left field needs the reading pace.
-    if (clockTimer && isVisible() && !services.suspended()) {
+    if (clockTimer && isVisible() && !services.lifecycle.suspended()) {
         startClock();
         if (paceNeeded())
             book->minuteTick();
@@ -486,10 +484,10 @@ void Reader::closeFieldChooser()
 
 void Reader::refreshHostPresentation()
 {
-    if (services.desktopUi) {
+    if (services.display.desktopUi) {
         const bool phone = isPhoneScreen(size(), readingPpi.load());
-        if (services.phoneLayout != phone) {
-            services.phoneLayout = phone;
+        if (services.display.phoneLayout != phone) {
+            services.display.phoneLayout = phone;
             for (auto *card : presetCards)
                 if (card->preset() == headerfooter::Preset::Phone)
                     card->setVisible(phone);
@@ -502,11 +500,13 @@ void Reader::refreshHostPresentation()
     }
     if (general) {
         auto *settings = general;
-        const bool devicePreview = services.devicePreview && services.devicePreview();
-        settings->showDictionaries(services.downloadableDictionaries && !devicePreview);
+        const bool devicePreview =
+                services.display.devicePreview && services.display.devicePreview();
+        settings->showDictionaries(services.integrations.downloadableDictionaries
+                                   && !devicePreview);
         settings->showPowerManagement(wifiPowerSaverVisible());
     }
-    updateKosyncFeatures();
+    progressSync.updateFeatures();
     updateMenuStatus(topControls->isVisible());
     resizeEvent(nullptr);
     refresh();
@@ -514,7 +514,8 @@ void Reader::refreshHostPresentation()
 
 bool Reader::hideNativeStatus() const
 {
-    return services.desktopUi && !(services.devicePreview && services.devicePreview());
+    return services.display.desktopUi
+            && !(services.display.devicePreview && services.display.devicePreview());
 }
 
 void Reader::openSettings()
@@ -569,9 +570,9 @@ void Reader::openSettings()
     saveWordsOption.set(preferences.value("save_looked_up_words").toBool(true));
     zenModeOption.set(preferences.value("zen_mode").toBool(false));
     hideBookOnSleepOption.set(book->hideBookOnSleepScreen());
-    if (services.turnOffWifi)
+    if (services.hardware.turnOffWifi)
         wifiPowerSaverOption.set(preferences.value(wifiPowerSaverKey).toBool(false));
-    if (services.readerStandbySupported)
+    if (services.lifecycle.readerStandbySupported)
         disableStandbyOption.set(preferences.value(disableReaderStandbyKey).toBool(false));
     for (auto *face : { &themeDraft.mainFace, &settingsMonoFace, &settingsStripFace,
                         &settingsDictionaryFontFace })
@@ -621,17 +622,17 @@ void Reader::openSettings()
     settingsTracking = session->state().value("justification_tracking").toInt(0);
     settingsHangingPunctuation = session->state().value("hanging_punctuation").toBool(false);
     settingsWidowsOrphans = session->state().value("widows_orphans").toString("publisher");
-    animationOption.set(services.softwarePageAnimations
+    animationOption.set(services.display.softwarePageAnimations
                                 ? pageTurn::selected(preferences) == pageTurn::Style::Sweep
                                 : preferences.value("page_animations").toBool(false));
     bionicOption.set(session->state().value("bold_reading").toString("off") == "bold");
     edgeLightOption.set(preferences.value("edge_light_gestures").toBool(true));
     lightGestureFeedbackOption.set(preferences.value("show_light_gesture_feedback").toBool(true));
     minimalAnnotationOption.set(minimalAnnotationMode());
-    if (services.automaticBookOpening)
-        automaticOpeningOption.set(services.automaticBookOpening());
-    if (services.standaloneMode)
-        standaloneModeOption.set(services.standaloneMode());
+    if (services.integrations.automaticBookOpening)
+        automaticOpeningOption.set(services.integrations.automaticBookOpening());
+    if (services.integrations.standaloneMode)
+        standaloneModeOption.set(services.integrations.standaloneMode());
     screenRefreshMode = kobalt::screenRefresh(preferences.value("screen_refresh").toString());
     refreshStrength =
             pageTurnRefreshStrength(preferences.value(pageTurnRefreshStrengthKey).toString());
@@ -695,7 +696,7 @@ void Reader::showSettingsPage(SettingsPage section)
         auto *resetBook = general->resetBook;
         resetBook->setText(strings::get("reader.restore_book_defaults"));
         resetBook->setEnabled(true);
-        showTextPresetSettings();
+        textPresets.showSettings();
         showSettingsFonts(section);
         break;
     }
@@ -721,18 +722,10 @@ void Reader::showSettingsPage(SettingsPage section)
         showTextSizeRows();
         break;
     case SettingsPage::Kosync:
-        kosyncPage->setAccount(kosyncClient->server(), kosyncClient->username(),
-                               kosyncClient->signedIn(), kosyncClient->automatic(),
-                               kosyncClient->serverSystemLabel());
-        kosyncPage->setLastSync(kosyncClient->lastSync());
-        kosyncPage->setFilenameMatching(kosyncClient->filenameMatching());
-        kosyncPage->setSendMetadata(kosyncClient->sendMetadata());
-        kosyncPage->setDeviceName(kosyncClient->customDeviceName(),
-                                  kosyncClient->defaultDeviceName());
-        kosyncPage->setStatus(kosyncMessage, syncCoordinator->busy());
+        progressSync.showSettings();
         break;
     case SettingsPage::Debug:
-        showDebugSettings();
+        debugDiagnostics->show(debugModeOption.checked());
         break;
     case SettingsPage::Zen:
         showZenSettings();
@@ -981,13 +974,14 @@ void Reader::fitAppearance()
 
 pageButtons::Buttons Reader::buttonControls() const
 {
-    auto buttons = services.buttonControls
-            ? pageButtons::held(services.buttonControls(),
-                                services.pageButtonsRotated && services.pageButtonsRotated())
+    auto buttons = services.hardware.buttonControls
+            ? pageButtons::held(services.hardware.buttonControls(),
+                                services.hardware.pageButtonsRotated
+                                        && services.hardware.pageButtonsRotated())
             : pageButtons::Buttons{};
     for (auto &button : buttons) {
         QKeyEvent event(QEvent::KeyPress, button.key, Qt::NoModifier);
-        const int nativeDirection = services.pageButtonDirection(&event);
+        const int nativeDirection = services.hardware.pageButtonDirection(&event);
         if (nativeDirection)
             button.defaultDirection = nativeDirection;
     }
@@ -1007,36 +1001,15 @@ bool Reader::settingsVisible() const
     return general && general->isVisible();
 }
 
-// The change applies before this runs. A failed write is rare: the change
-// stays for this session and Settings shows the error.
 void Reader::persistAppliedSetting(const QJsonObject &before, const QJsonObject &next)
 {
     logSettingChanges(before, next);
-    for (auto it = next.begin(); it != next.end(); ++it)
-        preferences[it.key()] = it.value();
-    ++appliedSettingWrites;
-    QPointer<Reader> guard(this);
-    preferencesWriter.post([path = book->paths().preferences(), before,
-                            next] { return storage::updatePreferences(path, before, next); },
-                           [guard](bool saved) {
-                               qt::invoke(
-                                       QCoreApplication::instance(),
-                                       [guard, saved] {
-                                           if (!guard)
-                                               return;
-                                           --guard->appliedSettingWrites;
-                                           saves::settled();
-                                           if (!saved)
-                                               guard->showSettingsWriteError();
-                                       },
-                                       Qt::QueuedConnection);
-                           });
+    preferenceStore.persistApplied(before, next);
 }
 
 void Reader::saveMarksSort(const QString &order)
 {
-    if (wordList)
-        wordList->setSortOrder(order);
+    dictionaryWords.setSortOrder(order);
     if (preferences.value("marks_sort") == order)
         return;
     auto next = preferences;
@@ -1048,49 +1021,17 @@ void Reader::saveMarksSort(const QString &order)
         const auto restored = preferences.value("marks_sort").toString("position");
         if (bookmarkList.built())
             bookmarkList->setSortOrder(restored);
-        if (wordList)
-            wordList->setSortOrder(restored);
+        dictionaryWords.setSortOrder(restored);
     });
-}
-
-storage::RecordWriter::Write Reader::preferenceWrite(const QJsonObject &next) const
-{
-    const auto before = appearance::globalPreferences(preferences);
-    auto global = appearance::globalPreferences(next);
-    // ReadingBook saves margin edits. Other settings can still have the opening values.
-    appearance::rememberTextLayout(global, session->state());
-    if (global == before)
-        return {};
-    return [path = book->paths().preferences(), before, global] {
-        return storage::updatePreferences(path, before, global);
-    };
-}
-
-void Reader::recordPreferenceChanges(const QJsonObject &next)
-{
-    logSettingChanges(preferences, next, restoringDefaults);
 }
 
 void Reader::writePreferences(const QJsonObject &next, PreferencesWritten done)
 {
-    auto write = preferenceWrite(next);
-    if (!write) {
-        recordPreferenceChanges(next);
-        done(next, true);
-        return;
-    }
-    // Known exception: a settings change waits for its write, so the caller
-    // can undo exactly that change when the write fails, and Settings never
-    // shows a save in progress. It happens on a tap in Settings, not on a
-    // page turn.
-    mainthread::AllowBlocking allow("settings write");
-    if (!preferencesWriter.writeNow(std::move(write))) {
-        showSettingsWriteError();
-        done(next, false);
-        return;
-    }
-    recordPreferenceChanges(next);
-    done(next, true);
+    preferenceStore.saveBeforeApply(next, session->state(), [&](bool saved) {
+        if (saved)
+            logSettingChanges(preferences, next, restoringDefaults);
+        done(next, saved);
+    });
 }
 
 void Reader::applySettings()
@@ -1145,9 +1086,9 @@ void Reader::applySettings()
     next[features::debugModeKey] = debugModeOption.checked();
     next["save_looked_up_words"] = saveWordsOption.checked();
     next["zen_mode"] = zenModeOption.checked();
-    if (services.turnOffWifi)
+    if (services.hardware.turnOffWifi)
         next[wifiPowerSaverKey] = wifiPowerSaverOption.checked();
-    if (services.readerStandbySupported)
+    if (services.lifecycle.readerStandbySupported)
         next[disableReaderStandbyKey] = disableStandbyOption.checked();
     next[remainingTime::preferenceKey] = settingsTimeRemainingFormat;
     next[secondaryNumberKey] = settingsSecondaryNumbers;
@@ -1178,7 +1119,7 @@ void Reader::applySettings()
     next["justification_tracking"] = settingsTracking;
     next["hanging_punctuation"] = settingsHangingPunctuation;
     next["widows_orphans"] = settingsWidowsOrphans;
-    if (services.softwarePageAnimations)
+    if (services.display.softwarePageAnimations)
         next[pageTurn::preferenceKey] = pageTurn::value(
                 animationOption.checked() ? pageTurn::Style::Sweep : pageTurn::Style::Off);
     else
@@ -1188,20 +1129,20 @@ void Reader::applySettings()
     next["show_opening_cover"] = !openingCoverOption.checked();
     next.remove(pageNavigation::barVisibleKey);
     next["minimal_annotation_mode"] = minimalAnnotationOption.checked();
-    if (services.canScheduleScreenRefresh())
+    if (services.display.canScheduleScreenRefresh())
         next["screen_refresh"] = kobalt::screenRefreshValue(screenRefreshMode);
-    if (services.canUseStrongPageTurnRefresh())
+    if (services.display.canUseStrongPageTurnRefresh())
         next[pageTurnRefreshStrengthKey] = pageTurnRefreshStrengthValue(refreshStrength);
     if (restoringPresets)
         textpresets::store(next, textpresets::restoreExamples(textpresets::load(next)));
     if (restoringDefaults) {
         next[kobalt::headerfooter::presetKey] = kobalt::headerfooter::presetValue(
-                services.phoneLayout ? kobalt::headerfooter::Preset::Phone
-                                     : kobalt::headerfooter::Preset::Default);
+                services.display.phoneLayout ? kobalt::headerfooter::Preset::Phone
+                                             : kobalt::headerfooter::Preset::Default);
         next[kobalt::headerfooter::textKey] =
                 kobalt::headerfooter::textSettings(kobalt::headerfooter::presetLayout(
-                        services.phoneLayout ? kobalt::headerfooter::Preset::Phone
-                                             : kobalt::headerfooter::Preset::Default));
+                        services.display.phoneLayout ? kobalt::headerfooter::Preset::Phone
+                                                     : kobalt::headerfooter::Preset::Default));
     }
     const auto rotation = orientation->settings();
     for (auto it = rotation.begin(); it != rotation.end(); ++it)
@@ -1221,8 +1162,7 @@ void Reader::syncLocationUnits()
     if (searchPanel.built())
         searchPanel->useScreens = screens;
     pageScrubber->useScreens = screens;
-    if (wordList)
-        wordList->useScreens = screens;
+    dictionaryWords.setUseScreens(screens);
 }
 
 void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
@@ -1275,22 +1215,15 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     const bool hideBook = hideBookOnSleepOption.checked();
     if (hideBook != book->hideBookOnSleepScreen()) {
         book->setHideBookOnSleepScreen(hideBook);
-        if (services.sleepPrivacyChanged)
-            services.sleepPrivacyChanged(book->identity(), hideBook);
+        if (services.lifecycle.sleepPrivacyChanged)
+            services.lifecycle.sleepPrivacyChanged(book->identity(), hideBook);
         QJsonObject snapshot;
         book->checkpoint(&snapshot, true);
     }
-    if (!features::enabled(preferences, features::Kosync)) {
-        cancelKosync();
-        kosyncClient->cancel();
-        syncCoordinator->resetProgress();
-        hideKosyncOpening();
-    }
+    if (!features::enabled(preferences, features::Kosync))
+        progressSync.disable();
     if (!features::enabled(preferences, features::Words)) {
-        ++savedLookupEpoch;
-        lookupSnapshot = {};
-        if (dictionaryPanel.built())
-            dictionaryPanel->setSaved(false, false);
+        dictionaryWords.disableSaving();
         if (wordNotice)
             wordNotice->hide();
     }
@@ -1306,8 +1239,8 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     if (!ui::interfaceFontsMatch(themeDraft.mainFace, settingsMonoFace, settingsStripFace,
                                  settingsUiWeight, settingsStripWeight)
         || ui::tabIconColor(this)
-                != displayIconColor(themeDraft.iconColor, hasColorDisplay(), services.brand,
-                                    activePalette())
+                != displayIconColor(themeDraft.iconColor, hasColorDisplay(),
+                                    services.hardware.brand, activePalette())
         || property("kobalt_icon_style").toInt() != int(themeDraft.icons)
         || property("kobalt_palette").toString() != activePalette())
         applyInterfaceFonts();
@@ -1318,7 +1251,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
         dictionaryPanel->setWebSearchProvider(settingsWebSearchProvider);
     }
     navigation->setStatusVisible(!hideNativeStatus());
-    const auto chrome = kobalt::headerfooter::select(preferences, services.phoneLayout);
+    const auto chrome = kobalt::headerfooter::select(preferences, services.display.phoneLayout);
     chromePreset = chrome.preset;
     page->chrome = chrome.layout;
     syncChromeControls();
@@ -1465,54 +1398,58 @@ void Reader::applyBoldReading(bool enabled)
 
 void Reader::applyAutomaticOpening(bool enabled)
 {
-    if (!services.automaticBookOpening || !services.setAutomaticBookOpening)
+    if (!services.integrations.automaticBookOpening
+        || !services.integrations.setAutomaticBookOpening)
         return;
     if (automaticOpeningOption.widget)
         automaticOpeningOption.widget->setEnabled(false);
-    services.setAutomaticBookOpening(enabled, [guard = QPointer<Reader>(this)](bool saved) {
-        if (!guard)
-            return;
-        guard->automaticOpeningOption.set(guard->services.automaticBookOpening());
-        if (guard->automaticOpeningOption.widget)
-            guard->automaticOpeningOption.widget->setEnabled(true);
-        // A text size change can rebuild Settings meanwhile.
-        if (!guard->settingsError)
-            return;
-        if (!saved) {
-            guard->settingsError->setText(
-                    strings::get("native_ui.could_not_save_reader_preference"));
-            guard->settingsError->show();
-            return;
-        }
-        guard->settingsError->clear();
-        guard->settingsError->hide();
-    });
+    services.integrations.setAutomaticBookOpening(
+            enabled, [guard = QPointer<Reader>(this)](bool saved) {
+                if (!guard)
+                    return;
+                guard->automaticOpeningOption.set(
+                        guard->services.integrations.automaticBookOpening());
+                if (guard->automaticOpeningOption.widget)
+                    guard->automaticOpeningOption.widget->setEnabled(true);
+                // A text size change can rebuild Settings meanwhile.
+                if (!guard->settingsError)
+                    return;
+                if (!saved) {
+                    guard->settingsError->setText(
+                            strings::get("native_ui.could_not_save_reader_preference"));
+                    guard->settingsError->show();
+                    return;
+                }
+                guard->settingsError->clear();
+                guard->settingsError->hide();
+            });
 }
 
 void Reader::applyStandaloneMode(bool enabled)
 {
-    if (!services.standaloneMode || !services.setStandaloneMode)
+    if (!services.integrations.standaloneMode || !services.integrations.setStandaloneMode)
         return;
     // A saved choice restarts the device, which applies it.
-    services.setStandaloneMode(enabled, [guard = QPointer<Reader>(this), enabled](bool saved) {
-        if (!guard)
-            return;
-        if (!saved) {
-            guard->standaloneModeOption.set(guard->services.standaloneMode());
-            // A text size change can rebuild Settings meanwhile.
-            if (guard->settingsError) {
-                guard->settingsError->setText(
-                        strings::get("native_ui.could_not_save_reader_preference"));
-                guard->settingsError->show();
-            }
-            return;
-        }
-        guard->standaloneModeOption.set(enabled);
-        if (guard->settingsError) {
-            guard->settingsError->setText(strings::get("native_ui.restarting_device"));
-            guard->settingsError->show();
-        }
-    });
+    services.integrations.setStandaloneMode(
+            enabled, [guard = QPointer<Reader>(this), enabled](bool saved) {
+                if (!guard)
+                    return;
+                if (!saved) {
+                    guard->standaloneModeOption.set(guard->services.integrations.standaloneMode());
+                    // A text size change can rebuild Settings meanwhile.
+                    if (guard->settingsError) {
+                        guard->settingsError->setText(
+                                strings::get("native_ui.could_not_save_reader_preference"));
+                        guard->settingsError->show();
+                    }
+                    return;
+                }
+                guard->standaloneModeOption.set(enabled);
+                if (guard->settingsError) {
+                    guard->settingsError->setText(strings::get("native_ui.restarting_device"));
+                    guard->settingsError->show();
+                }
+            });
 }
 
 namespace {
@@ -1532,15 +1469,16 @@ bool applyControlTheme(QWidget *widget, const QPalette &colors, QWidget *root)
 }
 } // namespace
 
-void PreparedControls::theme(const ReaderHostServices &host, const QJsonObject &preferences)
+void PreparedControls::theme(const ReaderDisplay &display, ReaderBrand brand,
+                             const QJsonObject &preferences)
 {
     auto *root = holder.get();
     const auto style = savedInterfaceStyle(preferences);
-    const bool color = host.colorDisplay && host.colorDisplay();
-    const auto paletteId = host.colorSchemes && color ? style.palette : QString();
+    const bool color = display.colorDisplay && display.colorDisplay();
+    const auto paletteId = display.colorSchemes && color ? style.palette : QString();
     const bool dark = preferences.value("dark_mode").toBool();
     const bool softer = preferences.value(appearance::softerDividersKey).toBool();
-    const int iconColor = int(displayIconColor(style.iconColor, color, host.brand, paletteId));
+    const int iconColor = int(displayIconColor(style.iconColor, color, brand, paletteId));
     root->setProperty("kobalt_palette", paletteId);
     root->setProperty("reader_dark", dark);
     root->setProperty(ui::softerDividersProperty, softer);
@@ -1596,7 +1534,7 @@ void Reader::applyTheme(bool dark)
     const auto colors = ui::readerPalette(palette(), dark, paletteId, softer);
     themePalette = colors;
     setProperty("reader_dark", dark);
-    reusePreparedTheme = first && services.preparedControls->matchesTheme(this, colors);
+    reusePreparedTheme = first && services.display.preparedControls->matchesTheme(this, colors);
     ui::applyReaderPalette(this, colors);
     textRefresh(this);
     for (auto *widget : findChildren<QWidget *>())
@@ -1901,8 +1839,8 @@ void Reader::resumeAppearanceApply()
 // The right edge also needs adjustable warmth and can be turned off separately.
 void Reader::applyEdgeLight()
 {
-    page->brightnessEdge =
-            preferences.value("edge_light_gestures").toBool(true) && services.lightAvailable();
+    page->brightnessEdge = preferences.value("edge_light_gestures").toBool(true)
+            && services.hardware.lightAvailable();
     page->warmthEdge = page->brightnessEdge && warmthSupported
             && !preferenceCheckValue(preferences, PreferenceCheck::DisableWarmthSwipes);
     if (lightPopup) {
@@ -1984,11 +1922,12 @@ void Reader::rebuildForTextSize(bool reopenSettings)
 
 bool Reader::overlayRebuildBlocked() const
 {
-    if (!canReload() || closingForReload || !isVisible() || lifecycleHidden || services.suspended()
-        || exportRunning || book->deviceTransition() || session->busy()
-        || session->temporaryTypography() || resizePending || resizeTimer.isActive()
-        || appearanceEdit.applying() || appearanceEdit.queued() || appearanceEdit.finishPending()
-        || appearanceEdit.panelOpen() || stylingSamplesPending > 0)
+    if (!canReload() || closingForReload || !isVisible() || lifecycleHidden
+        || services.lifecycle.suspended() || exportRunning || book->deviceTransition()
+        || session->busy() || session->temporaryTypography() || resizePending
+        || resizeTimer.isActive() || appearanceEdit.applying() || appearanceEdit.queued()
+        || appearanceEdit.finishPending() || appearanceEdit.panelOpen()
+        || stylingSamplesPending > 0)
         return true;
     // Navigate, a scrub of the page bar or a light swipe. The rebuild would
     // cancel the scrub, and a new light panel would reset the brightness.
@@ -1999,7 +1938,7 @@ bool Reader::overlayRebuildBlocked() const
         || annotationSaving || lookupPending || linkPending || revealingLinks)
         return true;
     // Prompts about the book keep their state in their widgets.
-    if (syncDialog || finishDialog || kosyncDialog || closeSaveError || shutdownNotice
+    if (syncDialog || finishDialog || progressSync.dialog() || closeSaveError || shutdownNotice
         || noteEditor)
         return true;
     // Any open dialog, sheet or panel but Settings itself. The passive
@@ -2010,13 +1949,14 @@ bool Reader::overlayRebuildBlocked() const
             && widget != annotationModeNotice && widget->isVisible())
             return true;
     for (const QWidget *widget : std::initializer_list<const QWidget *>{
-                 sleepGallery, sleepEditor, greetingEditor, textPresetGallery, textPresetEditor,
-                 textPresetActions, activityWelcome, acknowledgments, dictionaryPanel.built(),
+                 sleepGallery, sleepEditor, greetingEditor, textPresets.galleryWidget(),
+                 textPresets.editorWidget(), textPresets.actionsWidget(),
+                 activityController.welcome(), acknowledgments, dictionaryPanel.built(),
                  linkPanel.built(), searchPanel.built(), bookmarkList.built(), chapterGraph.built(),
                  lightPopup, choices.built() })
         if (widget && widget->isVisible())
             return true;
-    if (activityOpen())
+    if (activityController.isOpen())
         return true;
     // Also a dialog that no member follows.
     for (const auto *child : findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
@@ -2234,8 +2174,8 @@ void Reader::applyThemeFonts()
 {
     reusePreparedTheme = false;
     setProperty("kobalt_icon_color",
-                int(displayIconColor(themeDraft.iconColor, hasColorDisplay(), services.brand,
-                                     activePalette())));
+                int(displayIconColor(themeDraft.iconColor, hasColorDisplay(),
+                                     services.hardware.brand, activePalette())));
     setProperty("kobalt_icon_style", int(themeDraft.icons));
     ui::setInterfaceFontFamily(themeDraft.mainFace);
     ui::setInterfaceMonoFontFamily(settingsMonoFace);
@@ -2349,8 +2289,9 @@ void Reader::openTextSizeDialog(bool theming)
     // report a larger size, which is their system text size.
     auto note = TextSizeDialog::DefaultNote::None;
     if (platform > 100)
-        note = services.brand == ReaderBrand::Kobo ? TextSizeDialog::DefaultNote::LargePrint
-                                                   : TextSizeDialog::DefaultNote::SystemTextSize;
+        note = services.hardware.brand == ReaderBrand::Kobo
+                ? TextSizeDialog::DefaultNote::LargePrint
+                : TextSizeDialog::DefaultNote::SystemTextSize;
     dialog->open(settingsInterfaceTextSize ? settingsInterfaceTextSize : platform, platform, note);
     raisePopups();
 }
@@ -2474,7 +2415,7 @@ void Reader::openSettingsFont(const QString &key)
             : isDictionary          ? settingsDictionaryFontFace
                                     : settingsFontFaces.value(key).toString();
     auto fonts = session->fontCatalog();
-    const auto nativeFamilies = services.fontFamilies();
+    const auto nativeFamilies = services.display.fontFamilies();
     for (int row = fonts.size() - 1; row >= 0; --row)
         if (fonts[row].origin == FontOrigin::BuiltIn
             && !nativeFamilies.contains(fonts[row].family, Qt::CaseInsensitive))

@@ -3,7 +3,7 @@
 #include "ui/controls/text.h"
 #include "ui/controls/paging.h"
 #include "ui/controls/panels.h"
-#include "reading/chapter.h"
+#include "model/chapter.h"
 #include "reading/search_results.h"
 #include "engine/types.h"
 #include "platform/api/keyboard_controller.h"

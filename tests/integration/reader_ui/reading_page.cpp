@@ -1,4 +1,5 @@
 #include "reader_ui.h"
+#include "platform/api/reader_refresh.h"
 #include "app/reader/settings/header_footer_panel.h"
 #include "app/reader/views/reading_page.h"
 #include "hosts/android/boox_frame_queue.h"
@@ -162,7 +163,7 @@ void ReaderUiTests::readingStripChangesLeaveBodyUnpainted()
                 QRect(0, page.topHeight(), page.width(),
                       page.height() - page.topHeight() - page.bottomHeight())));
     }
-    QVERIFY(!page.property("reader_page_turn").toBool());
+    QVERIFY(!platform::isPageTurnRefresh(&page));
     paints.painted = {};
     page.refreshContent();
     QCoreApplication::processEvents();

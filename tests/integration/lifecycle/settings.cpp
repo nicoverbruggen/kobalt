@@ -26,7 +26,7 @@ void ReaderLifecycleTests::teardownRemovesApplicationFilter()
     ReaderFixture host(testPaths(), testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
-        services.presentation = [&](QWidget *reader) {
+        services.display.presentation = [&](QWidget *reader) {
             auto *probe = new Probe(reader);
             auto presentation = std::make_unique<test::HostPresentation>();
             presentation->resumed = [&, probe] {
@@ -437,6 +437,8 @@ void ReaderLifecycleTests::settingsPageBindings()
     }
     reader::SettingsPanelInputs inputs;
     inputs.warmthSupported = true;
+    QList<QJsonObject> edits;
+    inputs.normalizationChosen = [&](QJsonObject draft) { edits.append(draft); };
     QList<SettingsPage> bound;
     panel.bindReader(inputs, [&](SettingsPage page) {
         QVERIFY(panel.pageIsBuilt(page));
@@ -462,6 +464,27 @@ void ReaderLifecycleTests::settingsPageBindings()
         QCOMPARE(bound.count(page), 1);
     }
     QVERIFY(sawZenConstruction);
+
+    // Reopening the page must not add another callback. Restoring a draft
+    // updates the controls without sending another edit to the reader.
+    auto *full = panel.findChild<QPushButton *>("settingsNormalizationFull");
+    auto *margins = panel.findChild<QCheckBox *>("settingsNormalizationMargins");
+    auto *wrapper = panel.findChild<QCheckBox *>("settingsNormalizationWrapperMargins");
+    QVERIFY(full && margins && wrapper);
+    QVERIFY(edits.isEmpty());
+    full->click();
+    QCOMPARE(edits.size(), 1);
+    QCOMPARE(edits.first().value("book_normalization_preset").toString(), QString("full"));
+    QVERIFY(margins->isChecked() && wrapper->isChecked());
+    margins->click();
+    QCOMPARE(edits.size(), 2);
+    QCOMPARE(edits.last().value("book_normalization_preset").toString(), QString("custom"));
+    QVERIFY(!edits.last().value("normalize_page_margins").toBool());
+    QVERIFY(edits.last().value("normalize_wrapper_margins").toBool());
+    QVERIFY(!wrapper->isEnabled());
+    panel.showNormalization(edits.first());
+    QCOMPARE(edits.size(), 2);
+    QVERIFY(full->isChecked() && margins->isChecked() && wrapper->isEnabled());
 }
 
 // A section built by another section's binding is bound once.
@@ -535,7 +558,7 @@ void ReaderLifecycleTests::idleTimers()
     // Ten o'clock exactly: the clock is armed for a minute and stays out of the window.
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [](ReaderHostServices &services) {
-        services.localDateTime = [] { return testLocalTime(10 * 3600000); };
+        services.lifecycle.localDateTime = [] { return testLocalTime(10 * 3600000); };
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);

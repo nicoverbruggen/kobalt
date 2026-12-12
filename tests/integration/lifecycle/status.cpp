@@ -35,11 +35,12 @@ void ReaderLifecycleTests::wifiStatus()
     std::function<void(WifiStatus)> wifiChanged;
     std::function<void(BluetoothStatus)> bluetoothChanged;
     host.configureServices = [&](ReaderHostServices &services) {
-        services.observeWifi = [&](QObject *, std::function<void(WifiStatus)> changed) {
+        services.hardware.observeWifi = [&](QObject *, std::function<void(WifiStatus)> changed) {
             wifiChanged = changed;
             changed({ true, true, 4 });
         };
-        services.observeBluetooth = [&](QObject *, std::function<void(BluetoothStatus)> changed) {
+        services.hardware.observeBluetooth = [&](QObject *,
+                                                 std::function<void(BluetoothStatus)> changed) {
             bluetoothChanged = changed;
             changed({ true, true });
         };
@@ -327,13 +328,14 @@ void ReaderLifecycleTests::readingTimeStatus()
     QString clockText = "09:00";
     int timeOfDay = 9 * 3600000;
     host.configureServices = [&](ReaderHostServices &services) {
-        services.clock = [&] { return clockText; };
-        services.localDateTime = [&] { return testLocalTime(timeOfDay); };
-        services.observeWifi = [&](QObject *, std::function<void(WifiStatus)> changed) {
+        services.lifecycle.clock = [&] { return clockText; };
+        services.lifecycle.localDateTime = [&] { return testLocalTime(timeOfDay); };
+        services.hardware.observeWifi = [&](QObject *, std::function<void(WifiStatus)> changed) {
             wifiChanged = changed;
             changed({ true, true, 4 });
         };
-        services.observeBluetooth = [&](QObject *, std::function<void(BluetoothStatus)> changed) {
+        services.hardware.observeBluetooth = [&](QObject *,
+                                                 std::function<void(BluetoothStatus)> changed) {
             bluetoothChanged = changed;
             changed({ true, true });
         };
@@ -434,7 +436,7 @@ void ReaderLifecycleTests::cursorArrowsReachReaderEditors()
     ReaderFixture host(testPaths(), testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [](ReaderHostServices &services) {
-        services.pageButtonDirection = [](QKeyEvent *key) {
+        services.hardware.pageButtonDirection = [](QKeyEvent *key) {
             if (key->key() == Qt::Key_Left)
                 return -1;
             return key->key() == Qt::Key_Right ? 1 : 0;
@@ -471,11 +473,11 @@ void ReaderLifecycleTests::remoteKeyActivityRequiresActiveReading()
     ReaderFixture host(testPaths(), testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
-        services.pageButtonDirection = [](QKeyEvent *event) {
+        services.hardware.pageButtonDirection = [](QKeyEvent *event) {
             return event->key() == Qt::Key_Right ? 1 : 0;
         };
-        services.suspended = [&] { return suspended; };
-        services.remoteKeyActivity = [&](QObject *owner, QKeyEvent *event) {
+        services.lifecycle.suspended = [&] { return suspended; };
+        services.hardware.remoteKeyActivity = [&](QObject *owner, QKeyEvent *event) {
             QCOMPARE(owner, static_cast<QObject *>(host.window()));
             QCOMPARE(event->type(), QEvent::KeyPress);
             ++reports;
@@ -554,7 +556,7 @@ void ReaderLifecycleTests::finishChoiceSurvivesSleepAndRequiresActiveReader()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
-        services.suspended = [&] { return suspended; };
+        services.lifecycle.suspended = [&] { return suspended; };
     };
     const auto identity = QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
     host.progress = std::make_shared<test::HostProgress>();

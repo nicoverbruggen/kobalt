@@ -2,6 +2,8 @@
 #include "reader.h"
 #include "library/library_store.h"
 #include "app/reader/views/sleep_screen.h"
+#include "reading/sleep_status.h"
+#include "render/sleep_paint.h"
 #include "support/strings.h"
 #include <QImageReader>
 #include <utility>

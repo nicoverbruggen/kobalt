@@ -10,7 +10,7 @@
 #include "assets/assets.h"
 #include "assets/bundled_fonts.h"
 #include "ui/style/fonts.h"
-#include "reading/reading_density.h"
+#include "support/reading_density.h"
 #include "support/diagnostics.h"
 #include <QApplication>
 #include <QFileOpenEvent>

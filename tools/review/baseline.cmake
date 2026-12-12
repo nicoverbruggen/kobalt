@@ -39,7 +39,7 @@ if(NOT BASE)
 endif()
 read_command(commit git rev-parse --verify --end-of-options "${BASE}^{commit}")
 read_command(manifest git show "${commit}:assets/manifest.json")
-include("${root}/platforms/release-version.cmake")
+include("${root}/cmake/release-version.cmake")
 kobalt_comparison_version(build_version "${root}" "${commit}" "${manifest}")
 kobalt_build_number("${root}" number "${commit}")
 read_command(common git rev-parse --path-format=absolute --git-common-dir)
@@ -218,8 +218,8 @@ else()
         message(FATAL_ERROR "Could not export ${commit}")
     endif()
     file(WRITE "${export}/source-info.json" "{\"commit\":\"${commit}\",\"version\":\"${build_version}\",\"buildNumber\":${number}}\n")
-    if(EXISTS "${export}/platforms/build-config.cmake")
-        include("${root}/platforms/build-config.cmake")
+    if(EXISTS "${export}/cmake/build-config.cmake" OR EXISTS "${export}/platforms/build-config.cmake")
+        include("${root}/cmake/build-config.cmake")
         kobalt_build_config("${root}" "" OFF)
         set(ENV{KOBALT_CONTAINER_BUILD_ORIGIN} "${KOBALT_BUILD_ORIGIN}")
     endif()
@@ -266,8 +266,12 @@ else()
                 endforeach()
             endif()
         endif()
+        set(prepare "${export}/cmake/desktop/prepare-screenshot-books.cmake")
+        if(NOT EXISTS "${prepare}")
+            set(prepare "${export}/platforms/desktop/prepare-screenshot-books.cmake")
+        endif()
         execute_process(COMMAND "${CMAKE_COMMAND}" "-DOUTPUT=${export}/build/screenshot-books"
-            "-DREFERENCES=${references}" -P "${export}/platforms/desktop/prepare-screenshot-books.cmake"
+            "-DREFERENCES=${references}" -P "${prepare}"
             RESULT_VARIABLE result)
     else()
         set(result "build or executable check failed (${result})")
@@ -291,11 +295,17 @@ set(ENV{KOBALT_GALLERY_JOBS} 2)
 unset(ENV{KOBALT_GALLERY_CASE})
 unset(ENV{KOBALT_GALLERY_SCENE})
 
+# Cached exports also need the runner from their own revision.
+set(runner "${export}/cmake/desktop/run-test.cmake")
+if(NOT EXISTS "${runner}")
+    set(runner "${export}/platforms/desktop/run-test.cmake")
+endif()
+
 function(capture result)
     execute_process(COMMAND "${CMAKE_COMMAND}"
         "-DTEST_EXECUTABLE=${export}/build/desktop-${preset}/kobalt-desktop-tests"
         "-DTEST_ARGUMENTS=--screenshots;${gallery}" "-DTEST_TMP_ROOT=${scratch}/tmp" -DTEST_TIMEOUT=600
-        -P "${export}/platforms/desktop/run-test.cmake"
+        -P "${runner}"
         RESULT_VARIABLE status)
     set(${result} "${status}" PARENT_SCOPE)
 endfunction()

@@ -41,12 +41,12 @@ engine_cpus=$("${CONTAINER_ENGINE:-docker}" info --format '{{.NCPU}}' 2> /dev/nu
 logs="$root/build/validate"
 mkdir -p "$logs"
 
-# Hold a build registration for the whole run; see platforms/load-lock.cmake.
+# Hold a build registration for the whole run; see cmake/load-lock.cmake.
 # KOBALT_LOAD_DIRECTORY points a test at a scratch lock folder.
 # The helper ignores Ctrl-C, so it keeps the registration until this run ends.
 exec 3< <(trap '' INT; exec "${CMAKE_COMMAND:-cmake}" "-DROOT=$root" "-DOWNER=$$" \
     "-DLOAD_LOCK_HELD=${KOBALT_LOAD_LOCK_HELD:-}" \
-    ${KOBALT_LOAD_DIRECTORY:+"-DKOBALT_LOAD_DIRECTORY=$KOBALT_LOAD_DIRECTORY"} -P platforms/load-lock.cmake)
+    ${KOBALT_LOAD_DIRECTORY:+"-DKOBALT_LOAD_DIRECTORY=$KOBALT_LOAD_DIRECTORY"} -P cmake/load-lock.cmake)
 read -r registered <&3 && [[ "$registered" == registered ]] || { echo 'Cannot register with the evaluation lock' >&2; exit 1; }
 # The Kobo builds of the lanes must not register again: an evaluation that
 # starts meanwhile waits for this run, and they would wait for it.
@@ -60,7 +60,7 @@ lane_command() {
             if [[ ! -d build/desktop-mac ]]; then
                 cmake --preset mac || return
             fi
-            cmake -DPRESET=mac -P platforms/validation-record.cmake ;;
+            cmake -DPRESET=mac -P cmake/validation-record.cmake ;;
         linux)
             if [[ $parallel == 1 ]]; then JOBS=${JOBS:-$share} bash tools/ci/native-tests.sh
             else bash tools/ci/native-tests.sh; fi ;;
@@ -69,9 +69,9 @@ lane_command() {
             for sdk in qt5 qt6; do
                 if [[ $parallel == 1 ]]; then
                     KOBALT_DOCKER_CPUS=${KOBALT_DOCKER_CPUS:-$share} JOBS=${JOBS:-$share} \
-                        bash platforms/kobo/build.sh "$sdk" --check || return
+                        bash cmake/kobo/build.sh "$sdk" --check || return
                 else
-                    bash platforms/kobo/build.sh "$sdk" --check || return
+                    bash cmake/kobo/build.sh "$sdk" --check || return
                 fi
             done ;;
     esac

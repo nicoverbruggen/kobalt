@@ -6,8 +6,9 @@
 #include "ui/style/private_text.h"
 #include "app/library/library_view.h"
 #include "library/library_store.h"
-#include "reading/appearance_settings.h"
-#include "reading/features.h"
+#include "model/appearance.h"
+#include "settings/preferences.h"
+#include "settings/features.h"
 #include "canvas.h"
 #include "app/reader/views/opening.h"
 #include "ui/style/metrics.h"
@@ -18,7 +19,6 @@
 #include <QApplication>
 #include <QDialog>
 #include <QImage>
-#include <QTimer>
 #include <QResizeEvent>
 #include <QVBoxLayout>
 
@@ -371,21 +371,8 @@ bool StartScreen::eventFilter(QObject *object, QEvent *event)
 {
     if (view && (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
         auto *widget = qobject_cast<QWidget *>(object);
-        if (widget && (widget == view || view->isAncestorOf(widget)) && !libraryRepairPending) {
-            libraryRepairPending = true;
-            QTimer::singleShot(0, this, [this] {
-                libraryRepairPending = false;
-                if (!view)
-                    return;
-                // As in the reader host, proxy resize can disable painting on
-                // newly created children. Preserve deliberate update disables.
-                for (auto *child : view->findChildren<QWidget *>())
-                    if (!child->updatesEnabled()
-                        && !child->testAttribute(Qt::WA_ForceUpdatesDisabled)
-                        && child->parentWidget() && child->parentWidget()->updatesEnabled())
-                        child->setUpdatesEnabled(true);
-            });
-        }
+        if (widget && (widget == view || view->isAncestorOf(widget)))
+            deferChildUpdateRepair(this, libraryRepairPending, [this] { return view; });
     }
     return QStackedWidget::eventFilter(object, event);
 }

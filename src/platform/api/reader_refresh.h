@@ -1,8 +1,10 @@
 #pragma once
 #include "display_refresh.h"
 #include "platform/api/reader_root.h"
+#include <QCoreApplication>
+#include <QEvent>
+#include <QObject>
 #include <QRegion>
-#include <QVariant>
 #include <QWidget>
 
 namespace kobalt::platform {
@@ -21,29 +23,105 @@ struct PageRefreshContent
     }
 };
 
-// Qt may coalesce paints. The latest page supplies the content and animation
-// hints, while a screen cleanup stays pending until the reader flush accepts it.
-// Store the hints on the window so they follow its lifetime.
+enum class PageTurnRefresh { None, Standard, Strong };
+enum class RefreshHint { Animation, Progress, PageTurn, Cleanup };
+
+// Sent synchronously to the reader window. A later paint can replace a hint
+// before the adapter consumes it, so observers must read it on notification.
+class RefreshHintChange final : public QEvent
+{
+public:
+    explicit RefreshHintChange(RefreshHint hint) : QEvent(eventType()), hint(hint) { }
+
+    static bool is(const QEvent *event, RefreshHint hint)
+    {
+        return event->type() == eventType()
+                && static_cast<const RefreshHintChange *>(event)->hint == hint;
+    }
+
+private:
+    RefreshHint hint;
+
+    static QEvent::Type eventType()
+    {
+        static const auto type = static_cast<QEvent::Type>(QEvent::registerEventType());
+        return type;
+    }
+};
+
+namespace detail {
+template <class T, RefreshHint hint>
+struct PendingHint
+{
+    T value{};
+    bool assigned = false;
+
+    T replace(QWidget *window, T next)
+    {
+        // The first assignment of false or zero is observable too.
+        const T previous = value;
+        if (!assigned || previous != next) {
+            value = next;
+            assigned = true;
+            RefreshHintChange event(hint);
+            QCoreApplication::sendEvent(window, &event);
+        }
+        return previous;
+    }
+};
+
+// The reader can be embedded in a host window. Only search direct children
+// so a host never takes the state of a reader inside it. A plain QObject
+// also works in the Qt 5 adapter tests that build without moc.
+class WindowRefreshState final : public QObject
+{
+public:
+    static WindowRefreshState *find(const QWidget *window)
+    {
+        for (auto *child : window->children()) {
+            if (child->isWidgetType())
+                continue;
+            if (auto *state = dynamic_cast<WindowRefreshState *>(child))
+                return state;
+        }
+        return nullptr;
+    }
+
+    static WindowRefreshState &ensure(QWidget *window)
+    {
+        if (auto *state = find(window))
+            return *state;
+        return *new WindowRefreshState(window);
+    }
+
+    PageRefreshContent page;
+    PendingHint<int, RefreshHint::Animation> animation;
+    PendingHint<QRect, RefreshHint::Progress> progress;
+    PendingHint<PageTurnRefresh, RefreshHint::PageTurn> turn;
+    PendingHint<bool, RefreshHint::Cleanup> cleanup;
+
+private:
+    explicit WindowRefreshState(QWidget *window) : QObject(window) { }
+};
+} // namespace detail
+
+// Qt may coalesce paints. The latest page replaces the previous content.
+// Adapters still need it after takeReaderRefresh consumes the turn hints.
 inline void setPageRefreshContent(QWidget *window, const PageRefreshContent &content)
 {
-    window->setProperty("reader_image_repairs", QVariant::fromValue(content.colourRepairs));
-    window->setProperty("reader_mono_repairs", QVariant::fromValue(content.monoRepairs));
-    window->setProperty("reader_colour_regions", content.containsColour);
+    detail::WindowRefreshState::ensure(window).page = content;
 }
 
 inline PageRefreshContent pageRefreshContent(const QWidget *window)
 {
-    return { window->property("reader_image_repairs").value<QRegion>(),
-             window->property("reader_mono_repairs").value<QRegion>(),
-             window->property("reader_colour_regions").toBool() };
+    const auto *state = detail::WindowRefreshState::find(window);
+    return state ? state->page : PageRefreshContent{};
 }
 
 inline void setPageRefreshColour(QWidget *window, bool containsColour)
 {
-    window->setProperty("reader_colour_regions", containsColour);
+    detail::WindowRefreshState::ensure(window).page.containsColour = containsColour;
 }
-
-enum class PageTurnRefresh { None, Standard, Strong };
 
 struct ReadingRefreshRequest
 {
@@ -57,43 +135,66 @@ inline void requestReadingRefresh(QWidget *page, const ReadingRefreshRequest &re
 {
     requestRefresh(page, request.intent);
     auto *window = readerRoot(page);
-    setPageRefreshContent(window, request.content);
-    window->setProperty("reader_page_turn", int(request.pageTurn));
-    window->setProperty("reader_animation_direction", request.animationDirection);
+    auto &state = detail::WindowRefreshState::ensure(window);
+    state.page = request.content;
+    state.turn.replace(window, request.pageTurn);
+    state.animation.replace(window, request.animationDirection);
+}
+
+inline bool hasPageTurnHint(const QWidget *window)
+{
+    const auto *state = detail::WindowRefreshState::find(window);
+    return state && state->turn.assigned;
 }
 
 inline bool isPageTurnRefresh(const QWidget *window)
 {
-    return window->property("reader_page_turn").toBool();
+    const auto *state = detail::WindowRefreshState::find(window);
+    return state && state->turn.value != PageTurnRefresh::None;
+}
+
+inline void setPageTurnHint(QWidget *window, PageTurnRefresh turn)
+{
+    detail::WindowRefreshState::ensure(window).turn.replace(window, turn);
+}
+
+inline int refreshAnimationDirection(const QWidget *window)
+{
+    const auto *state = detail::WindowRefreshState::find(window);
+    return state ? state->animation.value : 0;
+}
+
+inline void setRefreshAnimation(QWidget *window, int direction)
+{
+    detail::WindowRefreshState::ensure(window).animation.replace(window, direction);
 }
 
 inline void cancelRefreshAnimation(QWidget *window)
 {
-    window->setProperty("reader_animation_direction", 0);
+    setRefreshAnimation(window, 0);
 }
 
 inline void setProgressRefresh(QWidget *window, const QRect &damage)
 {
-    window->setProperty("reader_progress_update", damage);
+    detail::WindowRefreshState::ensure(window).progress.replace(window, damage);
 }
 
 // The next eligible reader flush consumes a screen cleanup. The caller
 // schedules the paint.
 inline void requestScreenCleanup(QWidget *window)
 {
-    window->setProperty("reader_full_flash", true);
+    detail::WindowRefreshState::ensure(window).cleanup.replace(window, true);
 }
 
 inline bool screenCleanupPending(const QWidget *window)
 {
-    return window->property("reader_full_flash").toBool();
+    const auto *state = detail::WindowRefreshState::find(window);
+    return state && state->cleanup.value;
 }
 
 inline bool takeScreenCleanup(QWidget *window)
 {
-    const bool clean = screenCleanupPending(window);
-    window->setProperty("reader_full_flash", false);
-    return clean;
+    return detail::WindowRefreshState::ensure(window).cleanup.replace(window, false);
 }
 
 struct ReaderRefresh
@@ -107,13 +208,13 @@ struct ReaderRefresh
 
 inline ReaderRefresh takeReaderRefresh(QWidget *window)
 {
-    const int direction = window->property("reader_animation_direction").toInt();
-    cancelRefreshAnimation(window);
-    const QRect progressDamage = window->property("reader_progress_update").toRect();
-    setProgressRefresh(window, {});
-    const auto pageTurn = PageTurnRefresh(window->property("reader_page_turn").toInt());
-    window->setProperty("reader_page_turn", false);
-    return { direction, progressDamage, pageTurn != PageTurnRefresh::None,
-             takeScreenCleanup(window), pageTurn == PageTurnRefresh::Strong };
+    // Each clear can notify an observer that publishes a later hint.
+    auto &state = detail::WindowRefreshState::ensure(window);
+    const int direction = state.animation.replace(window, 0);
+    const QRect progressDamage = state.progress.replace(window, {});
+    const auto pageTurn = state.turn.replace(window, PageTurnRefresh::None);
+    const bool clean = state.cleanup.replace(window, false);
+    return { direction, progressDamage, pageTurn != PageTurnRefresh::None, clean,
+             pageTurn == PageTurnRefresh::Strong };
 }
 } // namespace kobalt::platform

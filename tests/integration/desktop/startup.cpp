@@ -23,9 +23,9 @@ void DesktopTests::reading()
     auto *reader = fixture.window.readerWindow();
     QVERIFY(reader);
     QVERIFY(fixture.clockReads.load() > 0);
-    QVERIFY(reader->benchmarkState().isEmpty());
-    QVERIFY(!reader->benchmarkCommand(1, 0));
-    QVERIFY(!reader->benchmarkCommand(3, 0));
+    QVERIFY(reader->automation().benchmarkState().isEmpty());
+    QVERIFY(!reader->automation().benchmarkCommand(1, 0));
+    QVERIFY(!reader->automation().benchmarkCommand(3, 0));
     QCOMPARE(reader->property("reader_dark").toBool(), dark);
     const auto bookPages = [&] {
         const auto state = fixture.state();

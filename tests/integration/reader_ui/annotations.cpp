@@ -1,7 +1,9 @@
 #include "reader_ui.h"
+#include "app/reader/controllers/annotation_drag.h"
 #include "app/reader/views/reading_page.h"
 #include "engine/types.h"
 #include "hosts/kobo/display/annotation_damage.h"
+#include "platform/api/reader_refresh.h"
 #include "tests/support/paint_regions.h"
 #include "ui/style/scale.h"
 #include <QApplication>
@@ -100,7 +102,7 @@ void ReaderUiTests::annotationPaintPreservesText()
     const QImage yellow = page.snapshot();
     QCOMPARE(yellow.pixelColor(interior), plain.pixelColor(interior));
     QVERIFY(yellow.pixelColor(x + 10, y + 10) != gray);
-    QVERIFY(page.property("reader_colour_regions").toBool());
+    QVERIFY(platform::pageRefreshContent(&page).containsColour);
     page.setSavedHighlights({ { QVector<QRect>{ passage }, "blue" } });
     const QImage blue = page.snapshot();
     QCOMPARE(blue.pixelColor(interior), plain.pixelColor(interior));
@@ -131,7 +133,7 @@ void ReaderUiTests::annotationPaintPreservesText()
     page.setSavedHighlights(
             { { QVector<QRect>{ passage }, "yellow" }, { QVector<QRect>{ passage }, "gray" } });
     QCOMPARE(page.snapshot(), saved);
-    QVERIFY(!page.property("reader_colour_regions").toBool());
+    QVERIFY(!platform::pageRefreshContent(&page).containsColour);
     QVERIFY(!page.property("reader_annotation_repairs").value<QRegion>().isEmpty());
     page.annotate({}, {});
     QCOMPARE(page.snapshot(), plain);
@@ -143,6 +145,72 @@ void ReaderUiTests::annotationPaintPreservesText()
     QVERIFY(!outgoing.isEmpty());
     consumeAnnotationRepairs(&page, outgoing);
     QVERIFY(repair.damage(&page, wholePage, true).isEmpty());
+}
+
+void ReaderUiTests::annotationHitTargets()
+{
+    AnnotationGeometry geometry;
+    geometry.rectangles = { { 100, 100, 200, 40 } };
+    geometry.end = { { 300, 100 }, { 300, 140 }, { 1, 0 }, true };
+    AnnotationHandles handles;
+    handles.layout(geometry, Qt::RightArrow, QSize(600, 800), true, -1);
+    const QPoint dot = handles[1].center;
+    const int tapRadius = ui::metrics::selection::handlePressedRadius;
+    const int dragRadius = ui::metrics::selection::handleHitRadius;
+    QVERIFY(handles.hit(dot + QPoint(tapRadius, 0)).endTap);
+    const QPoint press = dot + QPoint(dragRadius, 0);
+    const auto hit = handles.hit(press);
+    QCOMPARE(hit.boundary, 1);
+    QVERIFY(!hit.endTap);
+    QCOMPARE(handles.hit(press + QPoint(1, 0)).boundary, -1);
+    AnnotationSelectionGesture gesture;
+    gesture.press(hit);
+    QVERIFY(!gesture.canStartDrag(false, false));
+    QVERIFY(gesture.canStartDrag(true, false));
+    QCOMPARE(gesture.target(press), handles[1].target);
+
+    AnnotationPageEdges edges;
+    edges.columns = 2;
+    edges.first.text = edges.last.text = QStringLiteral("word");
+    edges.last.rectangles = geometry.rectangles;
+    edges.end = geometry.end;
+    const int beyond = geometry.rectangles.first().bottom() + ui::px(8) + 1;
+    QCOMPARE(annotationDragPageDirection(edges, QPoint(200, beyond), 800), 1);
+    QCOMPARE(annotationDragPageDirection(edges, QPoint(600, beyond), 800), 0);
+
+    edges.columns = 1;
+    edges.vertical = true;
+    edges.first.rectangles = { QRect(500, 100, 40, 200) };
+    edges.last.rectangles = { QRect(100, 100, 40, 200) };
+    edges.end = { { 100, 300 }, { 140, 300 }, { 0, 1 }, true };
+    QCOMPARE(annotationDragPageDirection(edges, QPoint(50, 200), 800), 1);
+    QCOMPARE(annotationDragPageDirection(edges, QPoint(200, 200), 800), 0);
+}
+
+void ReaderUiTests::annotationDragRelease()
+{
+    using reader::AnnotationDrag;
+    AnnotationDrag drag;
+    const QPoint first(10, 20);
+    drag.begin(AnnotationDrag::Boundary::None, first);
+    drag.requestPending = true;
+    drag.point = QPoint(50, 20);
+    drag.released = true;
+    QVERIFY(!drag.canRequest());
+    QVERIFY(drag.finishHit(first) == AnnotationDrag::Next::Request);
+    QVERIFY(drag.canRequest());
+    drag.requestPending = true;
+    QVERIFY(drag.finishHit(drag.point) == AnnotationDrag::Next::Complete);
+    QVERIFY(!drag.active());
+
+    drag.begin(AnnotationDrag::Boundary::End, first);
+    QVERIFY(!drag.canRequest());
+    drag.edges.first.text = QStringLiteral("word");
+    QVERIFY(drag.canRequest());
+    drag.endBeforeRelease();
+    QVERIFY(!drag.canRequest());
+    QVERIFY(drag.takeAwaitedRelease());
+    QVERIFY(!drag.takeAwaitedRelease());
 }
 
 void ReaderUiTests::annotationHandlesDragAndCancel()

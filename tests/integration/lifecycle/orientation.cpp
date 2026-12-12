@@ -362,7 +362,7 @@ void ReaderLifecycleTests::closePublishesHeldOrientationBeforeBackgroundPaint()
     ReaderFixture host(storage::Paths{ directory.path() }, testFonts, testPlaceholder);
     host.rotation = &rotation;
     host.configureServices = [&](ReaderHostServices &services) {
-        services.presentation = [&](QWidget *) {
+        services.display.presentation = [&](QWidget *) {
             auto presentation = std::make_unique<test::HostPresentation>();
             presentation->repaint = [&] { painted.append(shown); };
             return presentation;
@@ -404,7 +404,7 @@ void ReaderLifecycleTests::closeRestoresOrientationBeforeBackgroundPaint()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.rotation = &rotation;
     host.configureServices = [&](ReaderHostServices &services) {
-        services.presentation = [&](QWidget *) {
+        services.display.presentation = [&](QWidget *) {
             auto presentation = std::make_unique<test::HostPresentation>();
             presentation->repaint = [&] {
                 painted.append(shown);

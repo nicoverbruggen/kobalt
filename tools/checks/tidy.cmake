@@ -36,8 +36,8 @@ endif()
 foreach(i RANGE ${first} ${last})
     file(REAL_PATH "${CMAKE_ARGV${i}}" path)
     file(RELATIVE_PATH relative "${root}" "${path}")
-    if(NOT EXISTS "${path}" OR NOT relative MATCHES "^(src|tools|platforms|tests)/.*[.]cpp$" OR
-       relative MATCHES "^(src/engine|platforms/kobo/toolchains)/" OR
+    if(NOT EXISTS "${path}" OR NOT relative MATCHES "^(src|tools|platforms|cmake|tests)/.*[.]cpp$" OR
+       relative MATCHES "^(src/engine|cmake/kobo/toolchains)/" OR
        NOT path IN_LIST sources)
         message(STATUS "Unchecked: ${relative}")
         continue()

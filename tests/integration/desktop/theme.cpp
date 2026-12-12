@@ -26,8 +26,8 @@ void DesktopTests::defaultIconTheme()
     QFETCH(int, expected);
     Fixture fixture(false, false, false, true, false, false,
                     [color, brand](ReaderHostServices &host) {
-                        host.brand = static_cast<ReaderBrand>(brand);
-                        host.colorDisplay = [color] { return color; };
+                        host.hardware.brand = static_cast<ReaderBrand>(brand);
+                        host.display.colorDisplay = [color] { return color; };
                     });
     selectPreview(fixture, 1);
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
@@ -156,8 +156,8 @@ void DesktopTests::androidColorSchemes()
     QFETCH(bool, dark);
     Fixture fixture(dark, false, false, true, false, false,
                     [android, color](ReaderHostServices &host) {
-                        host.colorDisplay = [color] { return color; };
-                        host.colorSchemes = android;
+                        host.display.colorDisplay = [color] { return color; };
+                        host.display.colorSchemes = android;
                     });
     auto saved = storage::readJson(fixture.paths.preferences());
     saved["ui_theme"] = QStringLiteral("custom");

@@ -104,8 +104,9 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     stack = new QStackedWidget(this);
     layout->addWidget(stack, 1);
     const auto hostServices = services();
-    start = new standalone::StartScreen(hostServices.presentation, store, hostServices.textScale,
-                                        stack, this->root, QGraphicsItem::NoCache);
+    start = new standalone::StartScreen(hostServices.display.presentation, store,
+                                        hostServices.display.textScale, stack, this->root,
+                                        QGraphicsItem::NoCache);
     const auto updateLibrary = store.changed;
     store.changed = [this, updateLibrary] {
         if (updateLibrary)
@@ -117,7 +118,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     // canvas itself so Nickel can paint them and receive touches directly.
     auto *canvas = start->libraryCanvas();
     start->setKeyboardFactory(
-            [canvas, keyboard = hostServices.keyboard](QWidget *, QWidget *editor) {
+            [canvas, keyboard = hostServices.integrations.keyboard](QWidget *, QWidget *editor) {
                 return keyboard(canvas, editor);
             });
     start->applyLibraryTheme(controller.preferences(), controller.fontSources());

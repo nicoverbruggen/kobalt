@@ -78,7 +78,7 @@ Measured with `kobalt-page-estimate-tests <folder>` on the 22 Standard Ebooks, a
 
 ## Chapter mode survey
 
-`kobalt-page-estimate-tests --chapter <book.epub>` reads one book page by page in chapter mode and compares what the reader shows with a whole-book layout, on a six-inch page. It reads forward from the start with the measuring done at the open (`measured`) or never (`unmeasured`), and opens the book at 5, 20 and 50 percent. It prints one CSV row for each checkpoint. The comment above `chapterSurvey()` in `tests/model/page_estimate.cpp` lists the fields. Run it once per book with `QT_QPA_PLATFORM=offscreen` and collect the rows.
+`kobalt-page-estimate-tests --chapter <book.epub>` reads one book page by page in chapter mode and compares what the reader shows with a whole-book layout, on a six-inch page. It reads forward from the start with the measuring done at the open (`measured`) or never (`unmeasured`), and opens the book at 5, 20 and 50 percent. It prints one CSV row for each checkpoint. The comment above `chapterSurvey()` in `tests/unit/publication/page_estimate.cpp` lists the fields. Run it once per book with `QT_QPA_PLATFORM=offscreen` and collect the rows.
 
 On 203 books of a private library (2026-11-12, before chapter mode kept the first estimate; a spine item with more real pages than its kept estimate now repeats its last number):
 

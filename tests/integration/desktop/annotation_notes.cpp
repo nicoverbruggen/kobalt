@@ -47,9 +47,9 @@ void DesktopTests::annotationNotes()
     QVERIFY(!fixture.visible("annotationPopover"));
     // After a pause the menu reopens, with one full cleanup refresh.
     auto *reader = fixture.window.readerWindow();
-    reader->setProperty("reader_full_flash", false);
+    platform::takeScreenCleanup(reader);
     QTRY_VERIFY_WITH_TIMEOUT(fixture.visible("annotationCancel"), 5000);
-    QVERIFY(reader->property("reader_full_flash").toBool());
+    QVERIFY(platform::screenCleanupPending(reader));
     QVERIFY(fixture.press("annotationCancel"));
     QTRY_VERIFY(page->annotationHandleRect(true).isEmpty());
 

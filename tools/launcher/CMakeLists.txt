@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 project(KobaltLauncher LANGUAGES CXX)
 get_filename_component(KOBALT_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
-include("${KOBALT_ROOT}/platforms/build-config.cmake")
+include("${KOBALT_ROOT}/cmake/build-config.cmake")
 kobalt_build_config("${KOBALT_ROOT}" "" OFF)
 if(NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "The launcher supports macOS and Linux")

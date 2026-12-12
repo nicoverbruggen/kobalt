@@ -1,5 +1,6 @@
 #include "ui/controls/text.h"
 #include "paging.h"
+#include "widget_traits.h"
 #include "ui/style/metrics.h"
 #include "ui/style/look.h"
 #include "ui/style/fonts.h"
@@ -108,7 +109,7 @@ protected:
         // A hold may already have opened a menu. It must not also turn a page,
         // including when queued input arrives before the hold timer fires.
         const quint32 duration = quint32(mouse->timestamp()) - timestamp;
-        const bool held = receiver->property("reader_swipe_hold").toBool()
+        const bool held = WidgetTraits::preservesHold(receiver)
                 && (elapsed.elapsed() >= metrics::input::longPressMilliseconds
                     || (timestamp && duration >= metrics::input::longPressMilliseconds));
         if (mouse->button() != Qt::LeftButton || !swipe || !eligible(receiver))
@@ -133,7 +134,7 @@ private:
         if (!scope || (widget != scope && !scope->isAncestorOf(widget)))
             return false;
         for (auto *ancestor = widget; ancestor; ancestor = ancestor->parentWidget()) {
-            if (ancestor == pager || ancestor->property("reader_owns_swipes").toBool()
+            if (ancestor == pager || WidgetTraits::ownsSwipes(ancestor)
                 || qobject_cast<QAbstractSlider *>(ancestor) || qobject_cast<QLineEdit *>(ancestor)
                 || qobject_cast<QAbstractScrollArea *>(ancestor)
                 || dynamic_cast<RangeOverview *>(ancestor)

@@ -12,9 +12,8 @@ bool turnVisiblePageControl(QWidget *scope, int direction);
 // A full-width bar with a cell at each end and the count between them.
 // It hides itself when there is only one page unless showSinglePage is set.
 // Horizontal swipes in the parent panel use its arrows. Controls with their
-// own gestures can opt out with the reader_owns_swipes property.
-// reader_swipe_hold preserves a row's long-press action
-// (metrics::input::longPressMilliseconds) instead of paging.
+// own gestures can opt out with WidgetTraits::setOwnsSwipes. A row can use
+// WidgetTraits::setPreservesHold to keep its long-press action instead of paging.
 class PagerBar : public QWidget
 {
 public:

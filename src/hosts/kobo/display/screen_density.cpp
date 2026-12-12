@@ -1,6 +1,6 @@
 #include "screen_density.h"
 #include "support/diagnostics.h"
-#include "reading/reading_density.h"
+#include "support/reading_density.h"
 #include <QGuiApplication>
 #include <QScreen>
 #include <utility>

@@ -22,7 +22,7 @@ if(NOT result STREQUAL "0")
     return()
 endif()
 foreach(target qt5 qt6)
-    execute_process(COMMAND sh "${ROOT}/platforms/sdk-image.sh" "${target}"
+    execute_process(COMMAND sh "${ROOT}/cmake/sdk-image.sh" "${target}"
         OUTPUT_VARIABLE image OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
     execute_process(COMMAND "${ENGINE}" image inspect "${image}"
         RESULT_VARIABLE available OUTPUT_QUIET ERROR_QUIET TIMEOUT 5)

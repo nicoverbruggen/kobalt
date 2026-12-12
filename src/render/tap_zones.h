@@ -1,13 +1,10 @@
 #pragma once
+#include "model/tap_layout.h"
 #include <QRectF>
 #include <QVector>
 
 namespace kobalt::tapZones {
-enum class Layout { LeftRight, Reversed, TopBottom, OneHanded };
 enum class Action { Previous, Menu, Next };
-enum class MenuTap { Enabled, Disabled };
-inline constexpr Layout layouts[] = { Layout::LeftRight, Layout::Reversed, Layout::TopBottom,
-                                      Layout::OneHanded };
 
 inline constexpr qreal menuSwipeInset = 1.0 / 3;
 

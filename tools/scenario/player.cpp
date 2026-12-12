@@ -5,7 +5,7 @@
 #include "sync/kosync.h"
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
-#include "support/qt_input.h"
+#include "ui/input/qt_input.h"
 #include "ui/style/metrics.h"
 #include <QAbstractButton>
 #include <QApplication>
@@ -16,6 +16,7 @@
 #include <QMap>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QPointer>
 #include <QSet>
 #include <QTimer>
 #include <QVector>
@@ -373,7 +374,7 @@ public:
             if (!reader || (name != "PageDown" && name != "PageUp"))
                 return "cannot send key " + name;
             events.skip();
-            reader->scriptedPageButton(name == "PageDown" ? 1 : -1);
+            reader->automation().scriptedPageButton(name == "PageDown" ? 1 : -1);
             return {};
         }
         const int timeout = step.value("timeout").toInt(5000);
@@ -535,7 +536,7 @@ public:
         auto *reader = dynamic_cast<ReaderWindow *>(host.reader ? host.reader() : nullptr);
         if (!reader)
             return "no book is open";
-        state = reader->inspect();
+        state = reader->automation().inspect();
         return state.isEmpty() ? QStringLiteral("the reader reported no state") : QString();
     }
 
@@ -791,7 +792,7 @@ public:
     }
 
     // Presses `target` at `at`, a fraction of its size, or at its centre.
-    QString press(QWidget *target, const QString &name, const QJsonValue &at)
+    QString press(QPointer<QWidget> target, const QString &name, const QJsonValue &at)
     {
         if (!target || !target->isVisible() || !target->isEnabled())
             return name + " is not visible";
@@ -800,20 +801,28 @@ public:
             return name + " is covered";
         // Tap no faster than a person after a close, so the close guard
         // does not swallow the press. The wait comes before the sample.
-        auto *reader = dynamic_cast<ReaderWindow *>(host.reader ? host.reader() : nullptr);
-        if (reader
-            && !waitUntil([reader] { return !reader->closeGuardActive(); },
-                          2 * ui::metrics::contents::closeGuardMilliseconds))
-            return name + " stayed behind the close guard";
+        QPointer<ReaderWindow> reader =
+                dynamic_cast<ReaderWindow *>(host.reader ? host.reader() : nullptr);
+        if (reader) {
+            const auto gone = [&] { return !target || !reader || host.reader() != reader.data(); };
+            if (!waitUntil([&] { return gone() || !reader->automation().closeGuardActive(); },
+                           2 * ui::metrics::contents::closeGuardMilliseconds))
+                return name + " stayed behind the close guard";
+            if (gone())
+                return name + " disappeared before the press";
+        }
         events.skip();
-        return click(target, point, 0) ? QString() : name + " has no window";
+        if (click(target, point, 0))
+            return {};
+        return name + (target ? " has no window" : " disappeared before release");
     }
 
     // Holds a word or a link, as a lookup or a link selection starts.
     QString hold(const QJsonObject &target, int milliseconds, int repetition)
     {
-        auto *reader = dynamic_cast<ReaderWindow *>(host.reader ? host.reader() : nullptr);
-        auto *page = find(host, "readingPage");
+        QPointer<ReaderWindow> reader =
+                dynamic_cast<ReaderWindow *>(host.reader ? host.reader() : nullptr);
+        QPointer<QWidget> page = find(host, "readingPage");
         if (!reader || !page)
             return "no reader page";
         // The reply may come after a timeout, so it must not refer to this frame.
@@ -821,36 +830,49 @@ public:
         const auto receive = [located](QPoint point) { *located = point; };
         const auto text = pick(target.value("text"), repetition).toString();
         if (!text.isEmpty())
-            reader->locateText(text, receive);
+            reader->automation().locateText(text, receive);
         else
-            reader->locateLink(target.value("link").toString(), receive);
+            reader->automation().locateLink(target.value("link").toString(), receive);
         const auto name = text.isEmpty() ? target.value("link").toString() : text;
-        if (!waitUntil([&] { return located->x() != -2; }, 10000) || located->x() < 0)
+        const auto gone = [&] { return !page || !reader || host.reader() != reader.data(); };
+        if (!waitUntil([&] { return gone() || located->x() != -2; }, 10000) || located->x() < 0)
             return "could not find " + name;
         // A turn to the word's page finishes before the hold.
-        if (!waitUntil([&] { return !host.busy(); }, 10000))
+        if (!waitUntil([&] { return gone() || !host.busy(); }, 10000))
             return "the reader stayed busy";
+        if (gone())
+            return "the reader page disappeared before the hold";
         events.skip();
-        return click(page, *located, milliseconds) ? QString() : "the page has no window";
+        if (click(page, *located, milliseconds))
+            return {};
+        return page ? "the page has no window" : "the page disappeared before release";
     }
 
     // Presses, holds for `milliseconds` and releases.
-    bool click(QWidget *widget, const QPoint &point, int milliseconds)
+    bool click(QPointer<QWidget> widget, const QPoint &point, int milliseconds)
     {
+        if (!widget)
+            return false;
         if (host.press) {
             host.press(widget, point, true);
             if (milliseconds > 0)
                 WaitLoop().wait(milliseconds);
+            if (!widget)
+                return false;
             host.press(widget, point, false);
             return true;
         }
         const auto input = host.locate(widget, point);
-        if (!input.first)
+        // A press can remove the widget while its window still needs the release.
+        QPointer<QWindow> window = input.first;
+        if (!window)
             return false;
-        qt::sendMouse(input.first, input.second, true);
+        qt::sendMouse(window, input.second, true);
         if (milliseconds > 0)
             WaitLoop().wait(milliseconds);
-        qt::sendMouse(input.first, input.second, false);
+        if (!window)
+            return false;
+        qt::sendMouse(window, input.second, false);
         return true;
     }
 

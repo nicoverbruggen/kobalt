@@ -1,6 +1,7 @@
 #include "ui/controls/text.h"
 #include "rows.h"
-#include "support/qt_font.h"
+#include "widget_traits.h"
+#include "ui/style/qt_font.h"
 #include "ui/style/metrics.h"
 #include "ui/style/look.h"
 #include "ui/style/fonts.h"
@@ -390,7 +391,9 @@ bool ListRow::event(QEvent *event)
         syncLabelStyles();
         arrange();
     }
-    if (title && event->type() == QEvent::DynamicPropertyChange)
+    if (title
+        && (event->type() == QEvent::DynamicPropertyChange
+            || event->type() == WidgetTraits::changeEventType()))
         syncLabelStyles();
     if (title && event->type() == QEvent::ContentsRectChange)
         arrange();
@@ -400,8 +403,8 @@ bool ListRow::event(QEvent *event)
 bool ListRow::eventFilter(QObject *object, QEvent *event)
 {
     if (object == observedParent
-        && (event->type() == QEvent::PaletteChange
-            || event->type() == QEvent::DynamicPropertyChange))
+        && (event->type() == QEvent::PaletteChange || event->type() == QEvent::DynamicPropertyChange
+            || event->type() == WidgetTraits::changeEventType()))
         syncLabelStyles();
     if (!synchronizing
         && (object == title || object == detail || object == caption || object == leading

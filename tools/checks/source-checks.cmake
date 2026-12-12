@@ -25,8 +25,8 @@ if(NOT DEFINED LISTS)
 endif()
 set(problems)
 kobalt_list_sources("${ROOT}" "src/app;src/ui" interface_sources)
-kobalt_list_sources("${ROOT}" "src;tools;platforms" product_sources)
-kobalt_list_sources("${ROOT}" "src;tools;platforms;tests" all_sources)
+kobalt_list_sources("${ROOT}" "src;tools;platforms;cmake" product_sources)
+kobalt_list_sources("${ROOT}" "src;tools;platforms;cmake;tests" all_sources)
 
 # Storage writes belong behind the storage helpers, which report themselves to
 # the main-thread guard and run on a writer thread.
@@ -91,10 +91,29 @@ kobalt_check_sites("timer shorter than 100 ms" "${hits}" "${LISTS}/short-timers.
 # reading/. They may include only the listed reading/ headers, which hold
 # plain types and need nothing else from reading/.
 kobalt_list_sources("${ROOT}"
-    "src/engine;src/storage;src/render;src/platform;src/ui;src/publication;src/support" lower_sources)
+    "src/engine;src/storage;src/render;src/platform;src/ui;src/publication;src/settings;src/support" lower_sources)
 kobalt_scan("${ROOT}" "${lower_sources}" "#[ \t]*include[ \t]*[<\"](reading/[^\">]+)[\">]" hits)
 kobalt_check_names("includes an unlisted reading/ header below reading/" "${hits}"
     "${LISTS}/reading-leaf.allow" problems)
+
+# Consumers still include headers relative to src/. Keep the two Qt Core
+# modules independent even when another target supplies that search path.
+set(model_paths "model|QtCore")
+set(support_paths "support|QtCore|sys")
+foreach(module IN ITEMS model support)
+    kobalt_list_sources("${ROOT}" "src/${module}" module_sources)
+    kobalt_scan("${ROOT}" "${module_sources}" "#[ \t]*include[ \t]*[<\"]([^\">]+)[\">]" hits)
+    foreach(hit IN LISTS hits)
+        string(REPLACE "|" ";" fields "${hit}")
+        list(GET fields 0 source)
+        list(GET fields 2 line)
+        list(GET fields 3 header)
+        if(header MATCHES "(^|/)[.][.](/|$)" OR
+                (header MATCHES "/" AND NOT header MATCHES "^(${${module}_paths})/"))
+            list(APPEND problems "${module} includes external path ${header} at ${source}:${line}")
+        endif()
+    endforeach()
+endforeach()
 
 kobalt_list_sources("${ROOT}" "src/publication" publication_sources)
 kobalt_scan("${ROOT}" "${publication_sources}" "#[ \t]*include[ \t]*[<\"](([^\">]*/)?engine/[^\">]+)[\">]" hits)
@@ -105,6 +124,9 @@ foreach(hit IN LISTS hits)
     list(GET fields 3 header)
     list(APPEND problems "publication includes engine header ${header} at ${source}:${line}")
 endforeach()
+
+include("${CMAKE_CURRENT_LIST_DIR}/modules.cmake")
+kobalt_check_modules("${ROOT}" "${product_sources}" problems)
 
 if(problems)
     list(REMOVE_DUPLICATES problems)

@@ -1,5 +1,5 @@
 #include "reading/appearance_settings.h"
-#include "reading/reading_density.h"
+#include "support/reading_density.h"
 #include "reading/rendering_mode.h"
 #include "support/strings.h"
 #include "support/main_thread.h"
@@ -125,10 +125,10 @@ bool ReaderController::resetBook(const QString &path)
 ReaderHostServices ReaderController::windowServices(QSize pixels) const
 {
     auto host = services();
-    host.phoneLayout = isPhoneScreen(pixels, readingPpi.load());
-    if (host.backButtonLabel.isEmpty())
-        host.backButtonLabel = strings::get("library.exit_to_library");
-    host.preparedControls = preparedControls;
+    host.display.phoneLayout = isPhoneScreen(pixels, readingPpi.load());
+    if (host.display.backButtonLabel.isEmpty())
+        host.display.backButtonLabel = strings::get("library.exit_to_library");
+    host.display.preparedControls = preparedControls;
     return host;
 }
 
@@ -232,12 +232,12 @@ void ReaderController::begin(BookOpen book)
     orientation.configure(settings);
     // The first layout leaves out the cutout bands, as the reader window does.
     const auto host = services();
-    if (host.rotatesReaderCanvas
+    if (host.display.rotatesReaderCanvas
         && (orientation.manual() == Qt::LandscapeOrientation
             || orientation.manual() == Qt::InvertedLandscapeOrientation))
         pixels.transpose();
     QSize body = pixels;
-    if (const auto &safeArea = host.safeArea) {
+    if (const auto &safeArea = host.display.safeArea) {
         const auto safe = safeArea(pixels);
         body.rheight() -= safe.top + safe.bottom;
     }
@@ -308,8 +308,9 @@ void ReaderController::begin(BookOpen book)
     // Only ask the engine for the last-book image on a Library cache miss.
     request.captureThumbnail = book.thumbnail.isNull();
     std::function<void(QImage)> openingCover;
-    if (!reload && book.thumbnail.isNull() && host.brand != ReaderBrand::Kobo
-        && host.brand != ReaderBrand::Tolino && settings.value("show_opening_cover").toBool(true)) {
+    if (!reload && book.thumbnail.isNull() && host.hardware.brand != ReaderBrand::Kobo
+        && host.hardware.brand != ReaderBrand::Tolino
+        && settings.value("show_opening_cover").toBool(true)) {
         openingCover = [guard](QImage cover) {
             if (guard && guard->phase == Phase::Opening)
                 emit guard->openingCover(std::move(cover));
@@ -349,12 +350,14 @@ void ReaderController::begin(BookOpen book)
                         std::move(guard->opening), statePath, guard->paths, identity, hash, nullptr,
                         observed.valid ? observed : previous, observed, guard->currentSourceKey);
                 auto services = guard->windowServices(pixels);
-                services.startupNotice = std::exchange(guard->recoveryNotice, ReaderNotice{});
+                services.lifecycle.startupNotice =
+                        std::exchange(guard->recoveryNotice, ReaderNotice{});
                 // A plain window, as a widget without a parent ends up. Built
                 // with these flags, it is not styled a second time.
-                services.windowFlags = Qt::Window;
+                services.display.windowFlags = Qt::Window;
                 // Read the setting again: it can change while the Library is shown.
-                readerInterface().setLargeText(services.textScale ? services.textScale() : 1);
+                readerInterface().setLargeText(
+                        services.display.textScale ? services.display.textScale() : 1);
                 const double engine = guard->openingStarted.nsecsElapsed() / 1e6;
                 QElapsedTimer creating;
                 creating.start();

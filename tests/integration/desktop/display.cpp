@@ -26,8 +26,8 @@ void DesktopTests::softwarePageAnimations()
     Fixture fixture(dark, false, false, true, false, false,
                     [android](ReaderHostServices &services) {
                         if (android) {
-                            services.screenRefreshSupported = {};
-                            services.strongPageTurnRefreshSupported = {};
+                            services.display.screenRefreshSupported = {};
+                            services.display.strongPageTurnRefreshSupported = {};
                         }
                     });
     QVERIFY(fixture.prepared);
@@ -349,7 +349,7 @@ void DesktopTests::booxMenuDismissalRefresh()
         QCOMPARE(opening.clean, dark);
         QVERIFY(fixture.press("readingPage"));
         QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
-        QTRY_VERIFY(reader->property("reader_full_flash").toBool());
+        QTRY_VERIFY(platform::screenCleanupPending(reader));
         // An unavailable Android surface must retain the cleanup request.
         bool rejectedClean = false;
         QVERIFY(!android::prepareRefreshFrame(reader, canvas->viewport(), damage,
@@ -358,7 +358,7 @@ void DesktopTests::booxMenuDismissalRefresh()
                                                   return false;
                                               }));
         QVERIFY(rejectedClean);
-        QVERIFY(reader->property("reader_full_flash").toBool());
+        QVERIFY(platform::screenCleanupPending(reader));
         android::BooxFrameQueue queue;
         int cleanFrames = 0;
         QVERIFY(android::prepareRefreshFrame(

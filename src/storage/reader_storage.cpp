@@ -5,9 +5,9 @@
 #include "profile_database.h"
 #include "preview_store.h"
 #include "bookmark_store.h"
-#include "reading/appearance_settings.h"
-#include "reading/reading_progress.h"
-#include "reading/sleep_screen.h"
+#include "settings/preferences.h"
+#include "model/native_progress.h"
+#include "model/sleep_settings.h"
 #include "support/diagnostics.h"
 #include <QDir>
 #include <QFileInfo>

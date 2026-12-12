@@ -7,7 +7,7 @@
 #include "reader_p.h"
 #include "app/reader/settings/settings_panel.h"
 #include "reading/appearance_settings.h"
-#include "reading/page_navigation.h"
+#include "settings/page_navigation.h"
 #include "reading/rendering_mode.h"
 #include "support/percentage_text.h"
 #include "support/qt_compat.h"
@@ -87,8 +87,8 @@ void Reader::refresh()
             refreshSearchPagination();
     }
     // Apply a waiting KOSync result once the visible reader has settled.
-    if (syncCoordinator && isVisible() && !services.suspended())
-        syncCoordinator->resume();
+    if (isVisible() && !services.lifecycle.suspended())
+        progressSync.resume();
     const bool darkReady = publishPendingDarkMode();
     // An exact page count can arrive without a turn; draw its ticks then.
     if (auto ticks = session->chapterTicks(); ticks != page->progressTicks) {
@@ -114,10 +114,10 @@ void Reader::refresh()
         settings->zenDarkOption->setChecked(darkOption.checked());
         settings->zenDarkOption->setEnabled(darkEnabled);
     }
-    lightPopup->setDarkModeShortcut(services.lightAvailable(), dark, darkEnabled);
-    if (recordedOpening && !kosyncStarted)
-        synchronizeKosync();
-    showKosyncChoice();
+    lightPopup->setDarkModeShortcut(services.hardware.lightAvailable(), dark, darkEnabled);
+    if (recordedOpening && !progressSync.started())
+        progressSync.synchronize();
+    progressSync.showChoice();
     // Reporting a page to Nickel's reading session asks Nickel for its
     // database, the account and the book. On a page turn that waits until
     // the new page is painted.
@@ -128,7 +128,7 @@ void Reader::refresh()
     // A sync can call into the host's network; on a turn it starts after the
     // new page is painted, in the refresh that paintTurn() requests.
     if (!turnFrame)
-        syncKosyncWhileReading();
+        progressSync.syncWhileReading();
     // The new page's header shows the time of the turn that produced it.
     if (turnFrame && turnStarted.isValid())
         pageTurnMilliseconds = turnStarted.elapsed();
@@ -150,7 +150,7 @@ void Reader::refresh()
         progressTick();
     // The KOsync choice was checked above, before an apply could close
     // Settings. Without this second check it waits for the next refresh.
-    showKosyncChoice();
+    progressSync.showChoice();
     const bool pickingFont = syncFontPicker();
     showChapterText();
     // Publish only the final viewport. A cancelled intermediate layout must
@@ -178,7 +178,7 @@ void Reader::refresh()
     // down, after the control syncs have run.
     const auto pageExposed = [&] {
         return isVisible() && !sheetOpen() && !topControls->isVisible() && !positionPromptOpen()
-                && !services.suspended() && !applyingText
+                && !services.lifecycle.suspended() && !applyingText
                 && nextImage.cacheKey() != previousPageImage;
     };
     const bool readingTurn =
@@ -272,7 +272,8 @@ bool Reader::publishPendingDarkMode()
 void Reader::syncFrameState()
 {
     // Applying Text or Layout can start a new count while the menu stays open.
-    if (topControls->isVisible() && !session->busy() && !closing && !services.suspended()) {
+    if (topControls->isVisible() && !session->busy() && !closing
+        && !services.lifecycle.suspended()) {
         session->requestPagination();
         updateMenuSession();
     }
@@ -390,7 +391,7 @@ void Reader::showChapterText()
     const auto values = chromeValues(ChromeFields::Reading);
     using namespace headerfooter;
     const bool needsChapterCount = values.chapterPagesPending && values.percentTenths < 0
-            && !session->busy() && !closing && !services.suspended();
+            && !session->busy() && !closing && !services.lifecycle.suspended();
     const bool headerShown = page->showHeader();
     const bool footerShown = page->notice.isEmpty() && page->showFooter();
     for (int slot = 0; slot < slotCount; ++slot) {
@@ -554,8 +555,9 @@ void Reader::syncAppearancePreview()
 
 void Reader::showPageImage(const QImage &nextImage)
 {
-    page->setPageAnimationStyle(services.softwarePageAnimations ? pageTurn::selected(preferences)
-                                                                : pageTurn::Style::Off);
+    page->setPageAnimationStyle(services.display.softwarePageAnimations
+                                        ? pageTurn::selected(preferences)
+                                        : pageTurn::Style::Off);
     auto displayedImage = nextImage;
     if (appearanceEdit.edited() && appearanceEdit.ready() && appearanceEdit.preview()) {
         const auto *preview = appearanceEdit.preview();
@@ -573,12 +575,12 @@ void Reader::showPageImage(const QImage &nextImage)
         page->mark({});
         page->animationDirection = isVisible() && !appearanceEdit.panelOpen()
                         && !topControls->isVisible() && !settingsVisible()
-                        && !linkReturn->isVisible() && !syncDialog && !kosyncDialog && !finishDialog
-                        && !services.suspended()
-                        && (services.softwarePageAnimations
+                        && !linkReturn->isVisible() && !syncDialog && !progressSync.dialog()
+                        && !finishDialog && !services.lifecycle.suspended()
+                        && (services.display.softwarePageAnimations
                                     ? pageTurn::selected(preferences) != pageTurn::Style::Off
                                     : preferences.value("page_animations").toBool(false))
-                        && pageAnimationsEnabled(services.animationSupport(),
+                        && pageAnimationsEnabled(services.display.animationSupport(),
                                                  session->state().value("dark_mode").toBool(false))
                 ? session->turnDirection()
                 : 0;
@@ -610,7 +612,7 @@ void Reader::paintTurn()
     // The Refresh the screen setting decides which turns flash.
     const bool chapterStart = session->turnDirection() > 0 && session->chapterPage() == 1;
     const auto mode = kobalt::screenRefresh(preferences.value("screen_refresh").toString());
-    if (services.canScheduleScreenRefresh() && refreshCadence.pageTurn(mode, chapterStart))
+    if (services.display.canScheduleScreenRefresh() && refreshCadence.pageTurn(mode, chapterStart))
         requestFlash(mode == kobalt::ScreenRefresh::Smart || mode == kobalt::ScreenRefresh::Chapter
                              ? "chapter"
                              : "pages");
@@ -619,7 +621,8 @@ void Reader::paintTurn()
                 "page-paint-start",
                 { { "render_id", double(session->renderId()) }, { "page", session->page() } },
                 false);
-    const bool einkPreview = services.einkRefreshPreview && services.einkRefreshPreview();
+    const bool einkPreview =
+            services.display.einkRefreshPreview && services.display.einkRefreshPreview();
     page->refreshContent(
             true, true,
             pageTurnRefreshStrength(preferences.value(pageTurnRefreshStrengthKey).toString()),
@@ -652,7 +655,7 @@ void Reader::syncAppearanceControls(bool pickingFont)
     // The controls are set when they are built; the book's preset follows
     // the text before that too.
     if (!appearanceBuilt) {
-        syncTextPresets();
+        textPresets.sync();
         return;
     }
     if (!sizeSlider->interacting()) {
@@ -694,7 +697,7 @@ void Reader::syncAppearanceControls(bool pickingFont)
     for (auto *control : weightControls)
         control->setEnabled(normalWeight);
     ui::controlRowOf(variableWeightSlider)->setVisible(weightAxis.available());
-    syncTextPresets();
+    textPresets.sync();
     // Navigation places this panel above the bottom bar. Moving it below
     // the toolbar here would invalidate it before navigation moves it back.
     fitAppearance();
@@ -821,7 +824,7 @@ void Reader::syncReadingControls()
     if (!session->busy())
         applyingText = false;
     refreshRenderNotice();
-    toolbarButtons.light->setEnabled(services.lightAvailable() && !session->busy()
+    toolbarButtons.light->setEnabled(services.hardware.lightAvailable() && !session->busy()
                                      && !appearanceEdit.applying());
     toolbarButtons.light->setChecked(lightPopup->isVisible()
                                      || appearanceEdit.destination()
@@ -847,7 +850,7 @@ void Reader::syncReadingControls()
     toolbarComposition.search->setVisible(!settingsOpen && !zen);
     const bool bookmarksShown = features::enabled(preferences, features::Bookmarks);
     const bool annotationsShown = features::enabled(preferences, features::Annotations);
-    const bool wordsShown = savedWords && features::enabled(preferences, features::Words);
+    const bool wordsShown = dictionaryWords.wordsEnabled();
     const auto marksLabel = strings::get(bookmarksShown && annotationsShown ? "reader.bookmarks"
                                                  : bookmarksShown           ? "bookmarks.title"
                                                  : annotationsShown         ? "annotations.tab"
@@ -933,7 +936,7 @@ void Reader::openPendingDestination()
         if (appearanceEdit.externalDestination()) {
             if (!appearanceEdit.panelOpen() && !settingsVisible()) {
                 const auto destination = appearanceEdit.takeDestination();
-                if (!lifecycleHidden && !services.suspended() && !exitPending) {
+                if (!lifecycleHidden && !services.lifecycle.suspended() && !exitPending) {
                     if (destination == AppearanceDestination::Stats)
                         openGraph();
                     else if (destination == AppearanceDestination::Chapters)
@@ -990,7 +993,8 @@ void Reader::updateGraph()
 
 void Reader::updateBatteryIndicators(const BatteryStatus &battery)
 {
-    if (!isVisible() || lifecycleHidden || closing || services.suspended() || hideNativeStatus())
+    if (!isVisible() || lifecycleHidden || closing || services.lifecycle.suspended()
+        || hideNativeStatus())
         return;
     if (topControls->isVisible()) {
         menuBattery->setStatus(battery.percent, battery.charging);
@@ -1042,7 +1046,7 @@ void Reader::updateMenuStatus(bool refreshDevice)
         if (clockChanged)
             menuClock->setText(time);
         // The Zen battery can become visible at 20 percent.
-        const auto battery = services.battery();
+        const auto battery = services.hardware.battery();
         menuBattery->setStatus(battery.percent, battery.charging);
     }
     updateMenuSession();

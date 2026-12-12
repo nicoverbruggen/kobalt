@@ -208,7 +208,7 @@ void ScreenshotTests::dictionary()
     };
 
     Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.dictionary = [] { return std::make_unique<PreviewDictionary>(); };
+        services.integrations.dictionary = [] { return std::make_unique<PreviewDictionary>(); };
     });
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);

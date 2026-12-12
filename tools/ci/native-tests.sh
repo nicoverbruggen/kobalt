@@ -29,7 +29,7 @@ case "$sanitize" in
 esac
 root=$(cd "$(dirname "$0")/../.." && pwd -P)
 cd "$root"
-source "$root/platforms/build-container.sh"
+source "$root/cmake/build-container.sh"
 if [[ "$mode" != test ]]; then
     load_build_config "$root"
 fi
@@ -45,7 +45,7 @@ echo "Native test variants: $([[ $variants == 1 ]] && echo all || echo represent
 engine=${CONTAINER_ENGINE:-docker}
 image=${KOBALT_LINUX_IMAGE:-}
 if [[ -z "$image" ]]; then
-    image=$(sh platforms/sdk-image.sh linux)
+    image=$(sh cmake/sdk-image.sh linux)
     "$engine" pull "$image"
 fi
 sdk_id=$("$engine" image inspect "$image" --format '{{.Id}}')

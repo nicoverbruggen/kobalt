@@ -130,8 +130,19 @@ void DesktopTests::settingsDebugMode()
     QVERIFY(openSettings());
     QVERIFY(fixture.press("settingsDebug"));
     QTRY_VERIFY(fixture.visible("settingsDebugEvictCache"));
+    QVERIFY(fixture.press("settingsDebugClearCaches"));
+    QTRY_VERIFY(fixture.visible("cacheEviction"));
+    auto *allBooks = qobject_cast<QLabel *>(fixture.widget("cacheEvictionPrompt"));
+    QVERIFY(allBooks);
+    QCOMPARE(allBooks->text(), strings::get("debug.clear_caches_title"));
+    QVERIFY(fixture.press("cacheEvictionCancel"));
+    QTRY_VERIFY(!fixture.widget("cacheEviction"));
+    QVERIFY(fixture.window.readerWindow());
     QVERIFY(fixture.press("settingsDebugEvictCache"));
     QTRY_VERIFY(fixture.visible("cacheEviction"));
+    auto *thisBook = qobject_cast<QLabel *>(fixture.widget("cacheEvictionPrompt"));
+    QVERIFY(thisBook);
+    QCOMPARE(thisBook->text(), strings::get("debug.evict_cache_title"));
     QVERIFY(fixture.press("cacheEvictionCancel"));
     QTRY_VERIFY(!fixture.widget("cacheEviction"));
     QVERIFY(fixture.window.readerWindow());
@@ -316,7 +327,7 @@ void DesktopTests::settingsZenMode()
     // Switching modes replaces the whole menu, so the first frame after
     // Settings closes clears the panel.
     auto *reader = fixture.window.readerWindow();
-    reader->setProperty("reader_full_flash", false);
+    platform::takeScreenCleanup(reader);
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel"));
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
@@ -324,7 +335,7 @@ void DesktopTests::settingsZenMode()
     QVERIFY(!fixture.visible("readingMenuControlsTop"));
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("bottomNavigation"));
-    QTRY_VERIFY(reader->property("reader_full_flash").toBool());
+    QTRY_VERIFY(platform::screenCleanupPending(reader));
 
     auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
     // The header and footer hide. The groups lie over the rest of the page,
@@ -463,40 +474,40 @@ void DesktopTests::settingsZenMode()
     QTRY_VERIFY(fixture.visible("navigationChapters"));
     QVERIFY(fixture.press("navigationChapters"));
     QTRY_VERIFY(fixture.visible("chapter1"));
-    reader->setProperty("reader_full_flash", false);
+    platform::takeScreenCleanup(reader);
     QVERIFY(fixture.press("chapter1"));
     QTRY_VERIFY(!fixture.visible("bottomNavigation"));
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
-    QTRY_VERIFY(reader->property("reader_full_flash").toBool());
+    QTRY_VERIFY(platform::screenCleanupPending(reader));
     QVERIFY(!page->stripsHidden());
     // Search covers the page, so the cleanup waits for the page it
     // returns to.
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("navigationSearch"));
-    reader->setProperty("reader_full_flash", false);
+    platform::takeScreenCleanup(reader);
     QVERIFY(fixture.press("navigationSearch"));
     QTRY_VERIFY(fixture.visible("searchQuery"));
-    QVERIFY(!reader->property("reader_full_flash").toBool());
+    QVERIFY(!platform::screenCleanupPending(reader));
     auto *query = reader->findChild<QLineEdit *>("searchQuery");
     QVERIFY(query);
     query->setText("Trevelyan");
     QVERIFY(fixture.press("searchSubmit"));
     QTRY_VERIFY_WITH_TIMEOUT(fixture.visible("searchResult0"), 30000);
-    QVERIFY(!reader->property("reader_full_flash").toBool());
+    QVERIFY(!platform::screenCleanupPending(reader));
     QVERIFY(fixture.pressSearchResult());
     QTRY_VERIFY_WITH_TIMEOUT(!fixture.state().value("busy").toBool(), 30000);
     QTRY_VERIFY(!fixture.visible("search"));
-    QTRY_VERIFY(reader->property("reader_full_flash").toBool());
+    QTRY_VERIFY(platform::screenCleanupPending(reader));
     // Leaving Search without a jump clears the panel too, not on the
     // next page turn.
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("navigationSearch"));
     QVERIFY(fixture.press("navigationSearch"));
     QTRY_VERIFY(fixture.visible("searchBack"));
-    reader->setProperty("reader_full_flash", false);
+    platform::takeScreenCleanup(reader);
     QVERIFY(fixture.press("searchBack"));
     QTRY_VERIFY(!fixture.visible("search"));
-    QTRY_VERIFY(reader->property("reader_full_flash").toBool());
+    QTRY_VERIFY(platform::screenCleanupPending(reader));
 
     // The reading stats count this session's page turns. The stats
     // button is a lasting toggle. The panel opens with the menu until it
@@ -572,7 +583,7 @@ void DesktopTests::settingsZenMode()
     QTRY_VERIFY(fixture.visible("settingsZenMode"));
     QTest::mouseRelease(leave, Qt::LeftButton);
     QVERIFY(!qobject_cast<QCheckBox *>(fixture.widget("settingsZenMode"))->isChecked());
-    reader->setProperty("reader_full_flash", false);
+    platform::takeScreenCleanup(reader);
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel"));
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
@@ -580,7 +591,7 @@ void DesktopTests::settingsZenMode()
     QVERIFY(!fixture.visible("readingMenuControlsTop"));
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("navigationText"));
-    QTRY_VERIFY(reader->property("reader_full_flash").toBool());
+    QTRY_VERIFY(platform::screenCleanupPending(reader));
     for (const char *name :
          { "navigationLayout", "readingMenuSearchOpen", "readingMenuReturnTitle" })
         QVERIFY2(fixture.visible(name), name);

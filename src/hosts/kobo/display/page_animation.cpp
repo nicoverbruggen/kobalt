@@ -1,6 +1,6 @@
 #include "page_animation.h"
 #include "framebuffer_driver.h"
-#include "reading/page_turn_animation.h"
+#include "model/page_turn_animation.h"
 #include "support/diagnostics.h"
 #include <array>
 #include <vector>

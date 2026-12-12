@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/reader/settings/sleep_editor.h"
+#include "platform/api/reader_refresh.h"
 #include "platform/api/reader_root.h"
 #include "library/cover_thumbnails.h"
 #include "app/reader/views/annotation_exporter.h"
@@ -11,7 +12,7 @@
 #include "storage/record_writer.h"
 #include "storage/highlight_store.h"
 #include "storage/sleep_snapshot.h"
-#include "reading/session_timeout.h"
+#include "settings/session_timeout.h"
 #include "hosts/kobo/common/last_read_book.h"
 #include "hosts/kobo/common/reader_coordinator.h"
 #include "hosts/kobo/common/sync_exclusion.h"
@@ -51,8 +52,8 @@
 #include "publication/native_resources.h"
 #include "reading/appearance_settings.h"
 #include "reading/reading_book.h"
-#include "reading/reading_density.h"
-#include "reading/sleep_screen.h"
+#include "support/reading_density.h"
+#include "render/sleep_frame.h"
 #include "reading/reader_session.h"
 #include "reading/rendering_mode.h"
 #include "reading/style_sample.h"
@@ -418,13 +419,13 @@ public:
                             baseline, QString(), utc, readingClock);
                     book_ = book.get();
                     auto services = desktop::readerHostServices();
-                    services.desktopUi = false;
-                    services.suspended = [] { return false; };
-                    services.clock = [] { return QStringLiteral("09:00"); };
-                    services.openBrowser = [](const QUrl &, QWidget *, BrowserMode) {
+                    services.display.desktopUi = false;
+                    services.lifecycle.suspended = [] { return false; };
+                    services.lifecycle.clock = [] { return QStringLiteral("09:00"); };
+                    services.integrations.openBrowser = [](const QUrl &, QWidget *, BrowserMode) {
                         return false;
                     };
-                    services.inputMilliseconds = test::inputMilliseconds;
+                    services.lifecycle.inputMilliseconds = test::inputMilliseconds;
                     if (configureServices)
                         configureServices(services);
                     window_ =

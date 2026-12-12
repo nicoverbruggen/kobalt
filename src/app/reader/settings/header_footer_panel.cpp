@@ -12,7 +12,7 @@
 #include "ui/style/look.h"
 #include "ui/style/theme.h"
 #include "support/percentage_text.h"
-#include "support/qt_font.h"
+#include "ui/style/qt_font.h"
 #include "support/strings.h"
 
 #include <QPainter>

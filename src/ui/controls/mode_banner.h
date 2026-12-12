@@ -2,7 +2,7 @@
 #include "text.h"
 #include "ui/style/fonts.h"
 #include "ui/style/look.h"
-#include "support/qt_font.h"
+#include "ui/style/qt_font.h"
 #include <QEvent>
 #include <QLabel>
 #include <QPainter>

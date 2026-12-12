@@ -20,9 +20,9 @@ void ReaderLifecycleTests::sleepOpeningSaveFailure()
     int completions = 0;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&](ReaderHostServices &services) {
-        services.suspended = [&] { return suspended; };
+        services.lifecycle.suspended = [&] { return suspended; };
         if (handoff == "parked-low-battery")
-            services.battery = [] { return BatteryStatus{ 5, false, false }; };
+            services.hardware.battery = [] { return BatteryStatus{ 5, false, false }; };
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);

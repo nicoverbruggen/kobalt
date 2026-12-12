@@ -75,31 +75,32 @@ int pageButtonDirection(int key)
 ReaderHostServices readerServices(std::shared_ptr<Device> device)
 {
     ReaderHostServices result;
-    result.deviceName = QStringLiteral("Kindle");
-    result.showStockSleepScreen = false;
-    result.colorDisplay = [] {
+    result.hardware.deviceName = QStringLiteral("Kindle");
+    result.lifecycle.showStockSleepScreen = false;
+    result.display.colorDisplay = [] {
         const auto profile = qgetenv("KOBALT_KINDLE_DISPLAY_PROFILE");
         return profile == "colorsoft300" || profile == "scribecolor300";
     };
-    result.browserAvailable = [] { return false; };
-    result.openBrowser = [](const QUrl &url, QWidget *, BrowserMode) {
+    result.integrations.browserAvailable = [] { return false; };
+    result.integrations.openBrowser = [](const QUrl &url, QWidget *, BrowserMode) {
         Q_UNUSED(url);
         return false;
     };
-    result.clock = [] { return QTime::currentTime().toString("HH:mm"); };
-    result.battery = [device] { return device->state().battery; };
-    result.observeBattery = [device](QObject *context, std::function<void()> changed) {
+    result.lifecycle.clock = [] { return QTime::currentTime().toString("HH:mm"); };
+    result.hardware.battery = [device] { return device->state().battery; };
+    result.hardware.observeBattery = [device](QObject *context, std::function<void()> changed) {
         QObject::connect(device.get(), &Device::batteryChanged, context, std::move(changed));
     };
-    result.observeWifi = [device](QObject *context, std::function<void(WifiStatus)> changed) {
+    result.hardware.observeWifi = [device](QObject *context,
+                                           std::function<void(WifiStatus)> changed) {
         changed(device->state().wifi);
         QObject::connect(device.get(), &Device::wifiChanged, context,
                          [device, changed] { changed(device->state().wifi); });
     };
     // The Kindle reports only a connected device, so Bluetooth counts as on
     // while one is connected.
-    result.observeBluetooth = [device](QObject *context,
-                                       std::function<void(BluetoothStatus)> changed) {
+    result.hardware.observeBluetooth = [device](QObject *context,
+                                                std::function<void(BluetoothStatus)> changed) {
         const auto status = [device] {
             const bool connected = device->state().bluetoothConnected;
             return BluetoothStatus{ connected, connected };
@@ -108,28 +109,32 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device)
         QObject::connect(device.get(), &Device::bluetoothChanged, context,
                          [status, changed] { changed(status()); });
     };
-    result.pageButtons = [] { return qApp && qApp->property("kobalt.pageButtons").toBool(); };
-    result.reverseLandscapeButtons = [] { return false; };
-    result.pageButtonDirection = [](QKeyEvent *event) { return pageButtonDirection(event->key()); };
-    result.fontFamilies = [] { return QStringList{}; };
-    result.uiFont = [] { return ui::interfaceFont(); };
-    result.suspended = [device] { return device->state().sleeping; };
-    result.lightAvailable = [device] { return device->state().hasLight(); };
-    result.rotatesReaderCanvas = true;
-    result.readerStandbySupported = true;
-    result.kosyncSleepWake = true;
-    result.kosyncWifiControl = true;
+    result.hardware.pageButtons = [] {
+        return qApp && qApp->property("kobalt.pageButtons").toBool();
+    };
+    result.hardware.reverseLandscapeButtons = [] { return false; };
+    result.hardware.pageButtonDirection = [](QKeyEvent *event) {
+        return pageButtonDirection(event->key());
+    };
+    result.display.fontFamilies = [] { return QStringList{}; };
+    result.display.uiFont = [] { return ui::interfaceFont(); };
+    result.lifecycle.suspended = [device] { return device->state().sleeping; };
+    result.hardware.lightAvailable = [device] { return device->state().hasLight(); };
+    result.display.rotatesReaderCanvas = true;
+    result.lifecycle.readerStandbySupported = true;
+    result.integrations.kosyncSleepWake = true;
+    result.integrations.kosyncWifiControl = true;
     auto networks = networkFactories(deviceCommands());
-    result.syncNetwork = std::move(networks.sync);
-    result.dictionaryWifiFallback = std::move(networks.dictionary);
-    result.screenRefreshSupported = [] { return true; };
-    result.downloadableDictionaries = true;
-    result.animationSupport = [] {
+    result.integrations.syncNetwork = std::move(networks.sync);
+    result.integrations.dictionaryWifiFallback = std::move(networks.dictionary);
+    result.display.screenRefreshSupported = [] { return true; };
+    result.integrations.downloadableDictionaries = true;
+    result.display.animationSupport = [] {
         return qApp && qApp->property("kobalt.swipeAvailable").toBool()
                 ? PageAnimationSupport::Supported
                 : PageAnimationSupport::Unavailable;
     };
-    result.cancelAnimation = [] {
+    result.display.cancelAnimation = [] {
         for (auto *surface : QApplication::topLevelWidgets()) {
             if (surface->objectName() == QStringLiteral("kindleWindow")
                 && surface->windowHandle()) {
@@ -140,15 +145,17 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device)
             }
         }
     };
-    result.light = [device](QWidget *) { return makeLight(device); };
-    result.dictionary = [] {
+    result.hardware.light = [device](QWidget *) { return makeLight(device); };
+    result.integrations.dictionary = [] {
         return installedDictionaries(QStringLiteral("/mnt/us/documents/dictionaries"),
                                      qEnvironmentVariable("KOBALT_KINDLE_HOME")
                                              + "/data/kindle-dictionaries",
                                      qgetenv("KOBALT_KINDLE_DICTIONARY_DEFAULTS"));
     };
-    result.keyboard = ui::makeWidgetKeyboard;
-    result.presentation = [device](QWidget *) { return std::make_unique<Presentation>(device); };
+    result.integrations.keyboard = ui::makeWidgetKeyboard;
+    result.display.presentation = [device](QWidget *) {
+        return std::make_unique<Presentation>(device);
+    };
     return result;
 }
 } // namespace kobalt::kindle

@@ -421,7 +421,7 @@ void ReaderLifecycleTests::progressPercentagesAgree()
         host.positions = nickel::positionCodec();
     }
     host.configureServices = [presentation](ReaderHostServices &services) {
-        services.presentation = [presentation](QWidget *) {
+        services.display.presentation = [presentation](QWidget *) {
             return std::make_unique<test::HostPresentation>(presentation);
         };
     };

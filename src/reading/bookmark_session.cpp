@@ -1,7 +1,7 @@
 #include "bookmark_session.h"
 #include "support/save_wait.h"
 #include "reader_session.h"
-#include "appearance_settings.h"
+#include "model/appearance.h"
 #include "support/diagnostics.h"
 #include "storage/profile_database.h"
 #include "support/qt_compat.h"

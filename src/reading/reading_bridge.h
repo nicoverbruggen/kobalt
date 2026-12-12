@@ -2,7 +2,7 @@
 #include "native_save_result.h"
 #include "native_activity_result.h"
 #include "native_sync_policy.h"
-#include "chapter.h"
+#include "model/chapter.h"
 #include "engine/word_counts.h"
 #include <limits>
 #include <functional>

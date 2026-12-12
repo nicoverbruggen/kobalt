@@ -94,6 +94,8 @@ struct NavigationState
 
 namespace kobalt::reader {
 class MenuProgressStrip;
+class ZenFrame;
+class ZenViewBase;
 
 // Navigation owns its tabs; reader panels retain their existing controls and actions.
 class BottomNavigation : public ui::Panel
@@ -137,13 +139,13 @@ private:
     bool panelOpen = false;
     bool progressAttached = false;
     bool labelsHidden = false;
-    bool zen = false, zenAttached = false;
+    bool zen = false;
     bool zenAnnotating = false, zenBookmarksOpen = false, zenAnnotateAvailable = true,
          zenBookmarksAvailable = true;
     QVector<QPushButton *> tabs;
     QBoxLayout *rows;
     QBoxLayout *tabLayout = nullptr;
-    QWidget *zenFrame = nullptr;
+    ZenFrame *zenFrame = nullptr;
     ui::CaptionButton *returnButton;
     ui::CellButton *stay;
     QWidget *returnRow;
@@ -224,7 +226,10 @@ public:
     bool contains(QPoint global) const;
 
 private:
-    void placeToolbar(QSize size, const QVector<QWidget *> &actions);
+    void buildZenToolbar();
+    void resetZenToolbar();
+    void placeZenBar(QSize size, int height, bool zenView);
+    void placeStandardToolbar(QSize size, const QVector<QWidget *> &actions);
     void placeZenToolbar(QSize size, const QVector<QWidget *> &actions,
                          const NavigationState &state);
 
@@ -248,7 +253,7 @@ private:
     MenuProgressStrip *progressStrip;
     // Paper beside Zen mode's bottom group while Chapters or Bookmarks fills
     // the screen above it.
-    QWidget *zenViewBase;
+    ZenViewBase *zenViewBase;
     QLabel *clock, *session;
     ui::BatteryIndicator *battery;
     ui::BluetoothIndicator *bluetooth;

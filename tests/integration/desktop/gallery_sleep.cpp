@@ -1,6 +1,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "render/sleep_paint.h"
 
 using namespace desktop_tests;
 
@@ -18,9 +19,9 @@ void ScreenshotTests::sleepGallery()
     const auto state = std::make_shared<test::SleepPresentationState>();
     Fixture fixture(dark, false, false, true, false, false,
                     [state, folder = wallpapers.path()](ReaderHostServices &services) {
-                        services.brand = ReaderBrand::Kobo;
-                        services.sleepWallpaperDirectories = { folder };
-                        services.presentation = [state](QWidget *) {
+                        services.hardware.brand = ReaderBrand::Kobo;
+                        services.lifecycle.sleepWallpaperDirectories = { folder };
+                        services.display.presentation = [state](QWidget *) {
                             return std::make_unique<test::HostPresentation>(state);
                         };
                     });

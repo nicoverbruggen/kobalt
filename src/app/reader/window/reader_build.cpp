@@ -14,7 +14,7 @@
 #include "reader_p.h"
 #include "app/about/about_page.h"
 #include "dictionaries/manager.h"
-#include "dictionaries/web_search.h"
+#include "settings/web_search.h"
 #include "support/qt_compat.h"
 #include "support/strings.h"
 #include "ui/style/look.h"
@@ -24,13 +24,13 @@
 #include "support/diagnostics.h"
 #include "ui/style/metrics.h"
 #include "ui/panel_timing.h"
-#include "storage/reader_storage.h"
 #include "app/reader/settings/settings_panel.h"
 #include "app/reader/settings/sleep_editor.h"
 #include "app/reader/settings/sleep_gallery.h"
 #include "render/page_refresh_regions.h"
 #include "reading/appearance_settings.h"
-#include "reading/page_navigation.h"
+#include "settings/page_navigation.h"
+#include "render/tap_zones.h"
 #include <QApplication>
 #include <QGridLayout>
 #include <QPainter>
@@ -43,7 +43,6 @@
 
 namespace kobalt::reader {
 namespace strings = kobalt::strings;
-using namespace kobalt::storage;
 namespace metrics = kobalt::ui::metrics;
 using kobalt::Choice;
 using kobalt::ChoiceScreen;
@@ -225,19 +224,34 @@ ChapterHeader::ChapterHeader(QWidget *parent) : QPushButton(parent)
 
 Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
                kobalt::ReaderOrientation *orientation, kobalt::ReaderHostServices hostServices)
-    : ReaderWindow(hostServices.parent,
-                   hostServices.parent ? Qt::WindowFlags(Qt::Widget) : hostServices.windowFlags),
+    : ReaderWindow(hostServices.display.parent,
+                   hostServices.display.parent ? Qt::WindowFlags(Qt::Widget)
+                                               : hostServices.display.windowFlags),
       services(std::move(hostServices)),
       book(std::move(openedBook)),
       session(book->session()),
-      orientation(orientation)
+      orientation(orientation),
+      textPresets(*this, *book, appearanceEdit, preferences, services.integrations.keyboard,
+                  { [this](const QJsonObject &next, PreferencesWritten done) {
+                       writePreferences(next, std::move(done));
+                   },
+                    [this](std::function<void(ReaderSession &)> operation) {
+                        mutateAppearance(std::move(operation));
+                    },
+                    [this] { refresh(); },
+                    [this] {
+                        if (menu && menu->isVisible())
+                            fitAppearance();
+                    },
+                    [this] { fitSettings(); }, [this] { return readingPanelBounds(); },
+                    [this] { return darkTheme; } })
 {
     Q_ASSERT(services.complete());
     ui::retryFailedPrivateInterfaceFonts();
     annotationDraft = std::make_unique<AnnotationDraft>(
-            *session, [this] { return !lifecycleHidden && !services.suspended(); });
-    if (services.annotationExporter)
-        annotationExporter = services.annotationExporter(this);
+            *session, [this] { return !lifecycleHidden && !services.lifecycle.suspended(); });
+    if (services.integrations.annotationExporter)
+        annotationExporter = services.integrations.annotationExporter(this);
     building.start();
     // Qt 5.2 leaves default-constructed timers looking valid.
     openingStarted.invalidate();
@@ -249,39 +263,21 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     kobalt::platform::markReaderRoot(this);
     setAttribute(Qt::WA_DeleteOnClose);
     // Member timers belong to the window, so a check of its children finds them.
-    for (auto *timer : { &kosyncOpeningGrace, &renderNoticeTimer, &resizeTimer, &rotationTimer,
-                         &annotationModeHide, &annotationReopen, &brightnessHide, &lightFeedback,
-                         &cachedCountShown })
+    for (auto *timer : { &renderNoticeTimer, &resizeTimer, &rotationTimer, &annotationModeHide,
+                         &annotationReopen, &brightnessHide, &lightFeedback, &cachedCountShown })
         timer->setParent(this);
-    presentation = services.presentation(this);
+    presentation = services.display.presentation(this);
     Q_ASSERT(presentation);
-    presentation->inputResumed = [this] {
-        if (syncCoordinator)
-            syncCoordinator->resume();
-    };
-    dictionary = services.dictionary();
-    if (services.downloadableDictionaries)
-        dictionary = std::make_unique<kobalt::DictionaryManager>(
-                book->paths().directory + "/dictionaries", std::move(dictionary));
-    if (!book->dictionaryChoice().isEmpty()) {
-        QString error;
-        dictionary->select(book->identity(), book->dictionaryChoice(), &error);
-    }
+    presentation->inputResumed = [this] { progressSync.resume(); };
+    dictionaryWords.initialize(services.integrations.dictionary(),
+                               services.integrations.downloadableDictionaries);
     setWindowModality(Qt::ApplicationModal);
-    // A damaged settings file still falls back to the defaults, as a
-    // missing one does, but the diagnostics say which it was.
-    const auto savedSettings = kobalt::storage::readPreferences(book->paths().preferences());
-    if (savedSettings.status != kobalt::storage::ReadStatus::Ok
-        && savedSettings.status != kobalt::storage::ReadStatus::Missing)
-        kobalt::diagnostic("settings-unreadable",
-                           { { "status", kobalt::storage::readStatusName(savedSettings.status) } },
-                           false);
-    preferences = appearance::readerPreferences(savedSettings.object, book->layoutPreferences());
+    const auto savedSettings = preferenceStore.load(book->layoutPreferences());
     // Saved with the remembered layout below.
     appearance::migrateSlightlyLargerText(preferences, ui::platformTextScale());
     ui::setInterfaceTextSize(appearance::interfaceTextSize(preferences));
     if (kobalt::annotationDatabaseEnabled())
-        savedWords = std::make_unique<kobalt::SavedWords>(book->paths().directory);
+        dictionaryWords.enableWords();
     session->setPublisherPageNumbers(publisherPagesEnabled());
     const auto markLayout = [this] {
         const auto key = layoutKey();
@@ -380,25 +376,24 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
         part.restart();
     };
     buildReadingPage();
+    buildSleepController();
     built("reading_page");
     startClockTimer();
     // The light belongs to the window. The overlay rebuilds only its panel.
-    light = services.light(this);
+    light = services.hardware.light(this);
     Q_ASSERT(light);
-    warmthSupported = services.lightAvailable() && light->initialize() && light->hasWarmth();
+    warmthSupported =
+            services.hardware.lightAvailable() && light->initialize() && light->hasWarmth();
     buildNoticeTimers();
     // Set up KOSync and the book's dictionary language before binding Settings.
     buildKosync();
-    dictionary->setLanguage(session->state().value("language").toString());
+    dictionaryWords.setLanguage(session->state().value("language").toString());
     built("kosync");
     connectLightGestures();
     // Kobo installs its display hook here. Settings needs the result on the first opening.
     kobalt::platform::setReaderRefreshWindow(this);
     buildOverlay(built);
-    if (savedWords) {
-        savedWords->relocate(wordsBook(), wordsSource(), session->title(), session->author());
-        savedWords->changed = [this] { reloadWords(); };
-    }
+    dictionaryWords.watchWords();
     textRefresh(this);
     for (auto *widget : findChildren<QWidget *>())
         textRefresh(widget);
@@ -433,7 +428,7 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
                     setGeometry(geometry);
             });
     resize(QGuiApplication::primaryScreen()->size());
-    prepareSleepImages();
+    sleepController->prepareImages();
     book->onPositionSaved([this](const QString &position, quint64 epoch) {
         if (sleepSave == SleepSave::Idle || epoch != wakePositionEpoch || lifecycleHidden || closing
             || exitPending || position.isEmpty() || position == sleepSavePosition)
@@ -448,47 +443,53 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     connectPageInput();
     openingStages["build_ms"] = building.nsecsElapsed() / 1e6;
     qApp->installEventFilter(this);
-    // Remember this book's layout as the last layout in the shared profile.
-    if ((savedSettings.status == kobalt::storage::ReadStatus::Ok
-         || savedSettings.status == kobalt::storage::ReadStatus::Missing)
-        && !session->temporaryTypography()) {
-        auto global = appearance::globalPreferences(preferences);
-        appearance::rememberTextLayout(global, session->state());
-        appearance::rememberPageMargins(global, session->state());
-        if (global != savedSettings.object) {
-            // The shared settings must be on disk before the reader uses them.
-            // The window is not shown yet, so no input can arrive.
-            mainthread::AllowBlocking allow("remembered layout before reader input");
-            if (!kobalt::storage::updatePreferences(book->paths().preferences(),
-                                                    savedSettings.object, global))
-                kobalt::diagnostic("last-appearance-unsaved", {},
-                                   kobalt::DiagnosticSeverity::Error);
-        }
-    }
+    if (!session->temporaryTypography())
+        preferenceStore.rememberLayoutBeforeInput(savedSettings, session->state());
     startDeviceObservers();
 }
 
-void Reader::prepareSleepImages()
+void Reader::buildSleepController()
 {
-    prepareSleepCover();
-    loadTodayReading();
-    if (sleep::uses(preferences, sleep::Mode::Overlay))
-        prepareSleepOverlay();
-    prepareSleepWallpapers();
+    SleepController::Sources sources;
+    sources.coverPath = services.lifecycle.coverImagePath;
+    sources.preferEmbedded = services.lifecycle.preferEmbeddedSleepCover;
+    sources.overlays = services.lifecycle.sleepOverlayDirectories;
+    sources.wallpapers = services.lifecycle.sleepWallpaperDirectories;
+    sources.allowPrivate = services.hardware.brand != ReaderBrand::PocketBook;
+    SleepController::Callbacks callbacks;
+    callbacks.clockText = [this] { return clockText(); };
+    callbacks.registerFont = [this](const QString &face) { registerPickerFonts(face); };
+    callbacks.orientation = [this] { return readingOrientation(); };
+    callbacks.readyForCapture = [this] {
+        const auto *modal = QApplication::activeModalWidget();
+        const bool foreground = !modal || modal == this || isAncestorOf(modal);
+        return isVisible() && foreground && readyForPresentation() && !appearanceEdit.panelOpen();
+    };
+    callbacks.wallpaperReady = [this](bool ready) { setProperty("sleepWallpaperReady", ready); };
+#ifdef KOBALT_SCENARIO_PLAYER
+    callbacks.overrideMode = [this] { return services.diagnostics.sleepMode(); };
+    callbacks.coverPending = [this](bool pending) {
+        setProperty("eval_sleep_cover_pending", pending);
+    };
+    callbacks.coverReady = [this](bool ready) { setProperty("eval_sleep_cover_ready", ready); };
+#endif
+    sleepController = std::make_unique<SleepController>(*book, *page, *presentation, preferences,
+                                                        sleepGallery, sleepEditor,
+                                                        std::move(sources), std::move(callbacks));
 }
 
 kobalt::reader::Connections &Reader::radioConnections()
 {
     if (!connections)
-        connections = new kobalt::reader::Connections(this, services);
+        connections = new kobalt::reader::Connections(this, services.hardware.radioControls());
     return *connections;
 }
 
 void Reader::startDeviceObservers()
 {
     startClock();
-    if (services.observeBluetooth)
-        services.observeBluetooth(this, [this](BluetoothStatus state) {
+    if (services.hardware.observeBluetooth)
+        services.hardware.observeBluetooth(this, [this](BluetoothStatus state) {
             radioConnections().bluetoothChanged(state);
             lastBluetooth = state;
             bluetoothReported = true;
@@ -498,10 +499,10 @@ void Reader::startDeviceObservers()
         });
     // With the Wi-Fi power saver, the host's own background requests must not
     // turn Wi-Fi back on while this book is open, for example after a wake.
-    if (services.holdWifiOff)
-        services.holdWifiOff(this, [this] { return !closing && wifiPowerSaverApplies(); });
-    if (services.observeWifi)
-        services.observeWifi(this, [this](WifiStatus state) {
+    if (services.hardware.holdWifiOff)
+        services.hardware.holdWifiOff(this, [this] { return !closing && wifiPowerSaverApplies(); });
+    if (services.hardware.observeWifi)
+        services.hardware.observeWifi(this, [this](WifiStatus state) {
             radioConnections().wifiChanged(state);
             wifiConnected = state.connected;
             lastWifi = state;
@@ -510,22 +511,23 @@ void Reader::startDeviceObservers()
                 && topControls->isVisible() && !lifecycleHidden)
                 syncNavigation();
         });
-    const auto battery = services.battery();
+    const auto battery = services.hardware.battery();
     lowBattery = !battery.charging && !battery.fullyCharged && battery.percent >= 0
             && battery.percent <= 5;
-    if (services.observeBattery) {
-        services.observeBattery(this, [this] {
-            const auto battery = services.battery();
+    if (services.hardware.observeBattery) {
+        services.hardware.observeBattery(this, [this] {
+            const auto battery = services.hardware.battery();
             lowBattery = !battery.charging && !battery.fullyCharged && battery.percent >= 0
                     && battery.percent <= 5;
-            updateSleepBattery(battery);
+            if (lifecycleHidden)
+                sleepController->updateBattery(battery, *this);
             updateBatteryIndicators(battery);
         });
     }
     // Android can suspend the app without hiding the embedded reader widget.
     connect(qApp, &QGuiApplication::applicationStateChanged, this, [this] {
         observeReading();
-        if (services.suspended())
+        if (services.lifecycle.suspended())
             book->checkpointReadingHistory();
     });
 }
@@ -536,7 +538,7 @@ void Reader::buildOverlay(const std::function<void(const char *)> &built)
         if (built)
             built(name);
     };
-    prepareControls(services.preparedControls, services, orientation->automaticAvailable());
+    prepareControls(services.display.preparedControls, services, orientation->automaticAvailable());
     buildLinkReturn();
     buildToolbar();
     step("toolbar");
@@ -577,12 +579,14 @@ void Reader::tearDownOverlay()
     session->cancelPagePreview();
     pageScrubber->cancel();
     seekOpen = false;
-    if (textPresetPreviewRender)
-        textPresetPreviewRender->store(true);
+    textPresets.cancelPreviews();
     ++imageRequest;
-    ++savedLookupEpoch;
+    ++lookupEpoch;
+    lookupPending = false;
+    restoringBrowserLookup = false;
+    dictionaryWords.detach();
     ++chapterActionRequest;
-    dismissKosyncEditors();
+    progressSync.dismissEditors();
     if (connections)
         connections->dismiss();
     // Callbacks that overlay widgets run as they hide or go.
@@ -638,9 +642,9 @@ void Reader::tearDownOverlay()
                  sleepGallery,
                  sleepEditor,
                  greetingEditor,
-                 textPresetGallery,
-                 textPresetEditor,
-                 textPresetActions,
+                 textPresets.galleryWidget(),
+                 textPresets.editorWidget(),
+                 textPresets.actionsWidget(),
                  pageNavigationPopup,
                  tapZonesPopup,
                  longPressPopup,
@@ -657,9 +661,9 @@ void Reader::tearDownOverlay()
                  settingsWriteErrorDialog,
                  formattingWarningDialog,
                  memoryLimitWarningDialog,
-                 activityWelcome,
-                 activityView,
-                 kosyncPage ? kosyncPage->editorDialog.data() : nullptr,
+                 activityController.welcome(),
+                 activityController.view(),
+                 progressSync.editor(),
                  bookmarkList.built() ? bookmarkList->pinDialog() : nullptr,
                  bookmarkList.built() ? bookmarkList->pinHelpDialog() : nullptr,
                  general,
@@ -693,7 +697,7 @@ void Reader::tearDownOverlay()
     // while they are still there.
     navigation.reset();
     greetingKeyboard.reset();
-    textPresetKeyboard.reset();
+    textPresets.detachPanels();
 
     for (const auto &widget : overlay)
         if (widget)
@@ -710,9 +714,10 @@ void Reader::tearDownOverlay()
     }
 
     // Settings and its controls.
+    debugDiagnostics.reset();
     general = nullptr;
     settingsHideForTextSize = false;
-    kosyncPage = nullptr;
+    progressSync.detachSettings();
     settingsPages = nullptr;
     settingsError = nullptr;
     resetDefaults = nullptr;
@@ -725,7 +730,6 @@ void Reader::tearDownOverlay()
     appearanceBuilt = false;
     appearanceLayout = {};
     appearancePreview = nullptr;
-    textPresetSection = nullptr;
     fontButton = nullptr;
     sizeSlider = opticalSizeSlider = weightSlider = variableWeightSlider = nullptr;
     spacingSlider = marginSlider = verticalMarginSlider = bookSlider = nullptr;
@@ -763,6 +767,7 @@ void Reader::tearDownOverlay()
     chapterButton = nullptr;
     linkReturn = nullptr;
     lightPopup = nullptr;
+    activityController.detach();
     chapterGraph.reset();
     choices.reset();
     pinnedBookmarks = nullptr;
@@ -772,8 +777,6 @@ void Reader::tearDownOverlay()
     linkDiscoveryHint = linkDiscoveryExit = nullptr;
     // The views over the page and the notices.
     bookmarkList.reset();
-    wordList = allWords = nullptr;
-    wordPage = nullptr;
     wordNotice = nullptr;
     dictionaryPanel.reset();
     linkPanel.reset();
@@ -793,9 +796,9 @@ void Reader::buildReadingPage()
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    page = new kobalt::ReadingPage(this, services.cancelAnimation);
+    page = new kobalt::ReadingPage(this, services.display.cancelAnimation);
     page->setLongPressDuration(pageNavigation::longPressDuration(preferences));
-    page->rightClickAnnotations = services.rightClickAnnotations;
+    page->rightClickAnnotations = services.hardware.rightClickAnnotations;
     layout->addWidget(page, 1);
     page->setFont(kobalt::ui::headerFooterFont());
     ui::setTreeLook(page, ui::Look().typeface(ui::Face::HeaderFooter));
@@ -805,7 +808,7 @@ void Reader::buildReadingPage()
     };
     page->imageHeld = [this](QPoint point) {
         if (session->busy() || lifecycleHidden || closing || exitPending || exportRunning
-            || annotationSaving || services.suspended() || book->deviceTransition()
+            || annotationSaving || services.lifecycle.suspended() || book->deviceTransition()
             || appearanceEdit.panelOpen() || settingsVisible() || searchPanel.shown()
             || linksActive() || !pageImageAtPoint(page->image, point))
             return false;
@@ -822,15 +825,15 @@ void Reader::buildReadingPage()
         return true;
     };
     header = new ChapterHeader(page);
-    const auto chrome = kobalt::headerfooter::select(preferences, services.phoneLayout);
+    const auto chrome = kobalt::headerfooter::select(preferences, services.display.phoneLayout);
     chromePreset = chrome.preset;
     page->chrome = chrome.layout;
 }
 
 QWidget *Reader::buildDictionaryPanel()
 {
-    dictionaryPanel.adopt(
-            takeControl(services.preparedControls->dictionary, this, services.keyboard));
+    dictionaryPanel.adopt(takeControl(services.display.preparedControls->dictionary, this,
+                                      services.integrations.keyboard));
     dictionaryPanel->cardSizeChanged = [this](bool expanded) { rememberReadingCardSize(expanded); };
     dictionaryPanel->setDefinitionFont(settingsDictionaryFontFace, settingsDictionaryFontSize);
     dictionaryPanel->setDefinitionAlignment(
@@ -838,77 +841,31 @@ QWidget *Reader::buildDictionaryPanel()
     dictionaryPanel->setWebSearchProvider(preferences.value(websearch::preference).toString());
     dictionaryPanel->setLanguage(session->state().value("language").toString());
     dictionaryPanel->dismissed = [this] { dismissDictionary(); };
-    dictionaryPanel->requested = [this](const QString &query) {
-        if (lifecycleHidden || services.suspended() || closing)
-            return;
-        dictionaryVisit = { query, dictionary->lookup(book->identity(), query) };
-        showDictionaryVisit();
-    };
-    dictionaryPanel->nestedRequested = [this](const QString &query) {
-        if (lifecycleHidden || services.suspended() || closing || dictionaryVisit.query.isEmpty()
-            || query == dictionaryVisit.query)
-            return;
-        dictionaryVisit.page = dictionaryPanel->definitionPage();
-        dictionaryVisit.definitionWord = dictionaryPanel->definitionWord();
-        dictionaryHistory.append(std::move(dictionaryVisit));
-        dictionaryVisit = { query, dictionary->lookup(book->identity(), query) };
-        showDictionaryVisit();
-    };
-    dictionaryPanel->backRequested = [this] {
-        if (dictionaryHistory.isEmpty() || lifecycleHidden || services.suspended() || closing)
-            return;
-        dictionaryVisit = dictionaryHistory.takeLast();
-        showDictionaryVisit(false);
-    };
+    dictionaryWords.attachDictionary(
+            *dictionaryPanel.built(),
+            [this] { return !lifecycleHidden && !services.lifecycle.suspended() && !closing; },
+            [this](bool record) { showDictionaryVisit(record); },
+            [this] { showSettingsWriteError(); },
+            [this](const QString &text) { showWordNotice(text); });
     dictionaryPanel->searchRequested = [this](const QString &query) { openSearch(query); };
-    dictionaryPanel->webSearchAvailable = [this] { return services.browserAvailable(); };
+    dictionaryPanel->webSearchAvailable = [this] {
+        return services.integrations.browserAvailable();
+    };
     dictionaryPanel->webSearchRequested = [this](const QUrl &url) {
-        if (closing || lifecycleHidden || services.suspended())
+        if (closing || lifecycleHidden || services.lifecycle.suspended())
             return;
-        if (!services.browserAvailable() || !services.openBrowser(url, this, BrowserMode::Modal))
+        if (!services.integrations.browserAvailable()
+            || !services.integrations.openBrowser(url, this, BrowserMode::Modal))
             showAnnotationError(strings::get("link_panel.browser_unavailable"),
                                 strings::get("dictionary_panel.search_web"),
                                 "dictionaryBrowserError");
     };
-    dictionaryPanel->chosen = [this](const QString &id) {
-        if (lifecycleHidden || services.suspended() || closing)
-            return;
-        const auto previous = dictionaryPanel->shownDictionary();
-        QString error;
-        if (!dictionary->select(book->identity(), id, &error)) {
-            kobalt::DictionaryResult result;
-            result.error = error;
-            dictionaryVisit.result = result;
-            dictionaryVisit.page = 0;
-            dictionaryVisit.definitionWord = {};
-            showDictionaryVisit(false);
-            return;
-        }
-        book->saveDictionaryChoice(id, [this, previous](bool saved) {
-            if (!saved) {
-                if (!previous.isEmpty()) {
-                    QString ignored;
-                    dictionary->select(book->identity(), previous, &ignored);
-                }
-                showSettingsWriteError();
-                return;
-            }
-            if (!dictionaryPanel.shown() || lifecycleHidden || closing)
-                return;
-            dictionaryVisit.result = dictionary->lookup(book->identity(), dictionaryVisit.query);
-            dictionaryVisit.page = 0;
-            dictionaryVisit.definitionWord = {};
-            showDictionaryVisit();
-        });
-    };
-    if (savedWords)
-        dictionaryPanel->saveToggled = [this](bool save) { saveLookedUpWord(save); };
     return dictionaryPanel.built();
 }
 
 QWidget *Reader::buildLinkPanel()
 {
-    linkPanel.adopt(takeControl(services.preparedControls->link, this));
+    linkPanel.adopt(takeControl(services.display.preparedControls->link, this));
     linkPanel->cardSizeChanged = [this](bool expanded) { rememberReadingCardSize(expanded); };
     linkPanel->dismissed = [this] {
         dismissLookup();
@@ -926,7 +883,7 @@ void Reader::buildLinkReturn()
     linkReturn->setFixedSize(metrics::links::returnWidth, metrics::links::returnHeight);
     linkReturn->hide();
     connect(linkReturn, &QPushButton::clicked, this, [this] {
-        if (this->session->busy() || lifecycleHidden || closing || services.suspended())
+        if (this->session->busy() || lifecycleHidden || closing || services.lifecycle.suspended())
             return;
         if (returnToSearchResults) {
             openSearch({}, true);
@@ -944,7 +901,8 @@ void Reader::buildLinkReturn()
 
 QWidget *Reader::buildSearchPanel()
 {
-    searchPanel.adopt(takeControl(services.preparedControls->search, this, services.keyboard));
+    searchPanel.adopt(takeControl(services.display.preparedControls->search, this,
+                                  services.integrations.keyboard));
     searchPanel->requested = [this](const QString &query, bool changed) {
         if (changed)
             updateSearchOrigin(true);
@@ -994,7 +952,7 @@ QWidget *Reader::buildSearchPanel()
 
 QWidget *Reader::buildImageViewer()
 {
-    imageViewer.adopt(takeControl(services.preparedControls->image, this));
+    imageViewer.adopt(takeControl(services.display.preparedControls->image, this));
     imageViewer->rememberView = [this](QString id, QJsonObject view) {
         if (book->rememberImageView(id, view)) {
             QJsonObject snapshot;
@@ -1045,7 +1003,7 @@ void Reader::startClockTimer()
     book->onEstimatesChanged([this] {
         // A pending page already picks up the new pace in its normal paint.
         if (closing || lifecycleHidden || session->busy() || turnPainted || !isVisible()
-            || services.suspended()) {
+            || services.lifecycle.suspended()) {
             return;
         }
         if (chapterGraph.shown()) {
@@ -1070,7 +1028,7 @@ void Reader::startClockTimer()
     // a second early, before the minute changes; that costs a second wakeup.
     clockTimer->setTimerType(Qt::PreciseTimer);
     connect(clockTimer, &QTimer::timeout, this, [this] {
-        if (!isVisible() || services.suspended())
+        if (!isVisible() || services.lifecycle.suspended())
             return;
         // A timer that fires before the minute changes only re-arms, so the
         // minute work runs once a minute.
@@ -1299,13 +1257,13 @@ static void prepareBookmarkWords(PreparedControls &c, BookmarkList *marks)
 void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderHostServices &host,
                      bool automaticRotation, const QJsonObject *themePreferences)
 {
-    const auto returnLabel =
-            host.backButtonLabel.isEmpty() ? strings::get("reader.exit") : host.backButtonLabel;
-    const AppearancePanelInputs appearance{ host.phoneLayout, host.pageButtons(),
-                                            host.reverseLandscapeButtons(), automaticRotation,
-                                            host.systemRotation };
-    const auto animations = host.animationSupport();
-    const bool refresh = bool(host.screenRefreshSupported);
+    const auto returnLabel = host.display.backButtonLabel.isEmpty() ? strings::get("reader.exit")
+                                                                    : host.display.backButtonLabel;
+    const AppearancePanelInputs appearance{ host.display.phoneLayout, host.hardware.pageButtons(),
+                                            host.hardware.reverseLandscapeButtons(),
+                                            automaticRotation, host.display.systemRotation };
+    const auto animations = host.display.animationSupport();
+    const bool refresh = bool(host.display.screenRefreshSupported);
     if (controls) {
         const auto &old = controls->appearanceInputs;
         if (controls->density != ui::density() || controls->scale != ui::textScale()
@@ -1352,26 +1310,26 @@ void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderHo
         c.appearance = makeAppearance(c.menu, layout, appearance);
     }
     if (!c.dictionary)
-        c.dictionary = new DictionaryPanel(parent, host.keyboard);
+        c.dictionary = new DictionaryPanel(parent, host.integrations.keyboard);
     if (!c.link)
         c.link = new LinkPanel(parent);
     if (!c.search)
-        c.search = new SearchPanel(parent, host.keyboard);
+        c.search = new SearchPanel(parent, host.integrations.keyboard);
     if (!c.image)
         c.image = new ImageViewer(parent);
     if (!c.stats)
-        c.stats = new ChapterGraph(parent, host.phoneLayout);
+        c.stats = new ChapterGraph(parent, host.display.phoneLayout);
     if (!c.choices)
-        c.choices = new ChoiceScreen(parent);
+        c.choices = new ChoiceScreen(parent, host.display.panelEvents);
     if (!c.marks) {
-        c.marks = new BookmarkList(parent, host.keyboard);
+        c.marks = new BookmarkList(parent, host.integrations.keyboard);
         prepareBookmarkWords(c, c.marks);
     }
     if (!c.selection)
         c.selection = new ui::ModalOverlay(parent);
     if (!c.settings) {
         SettingsPanelInputs inputs;
-        inputs.downloadableDictionaries = host.downloadableDictionaries;
+        inputs.downloadableDictionaries = host.integrations.downloadableDictionaries;
         inputs.animationSupport = animations;
         inputs.screenRefreshSupported = refresh;
         c.settings = new SettingsPanel(parent, inputs);
@@ -1381,12 +1339,12 @@ void prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderHo
     for (auto *child : parent->findChildren<QWidget *>())
         child->ensurePolished();
     if (themePreferences)
-        c.theme(host, *themePreferences);
+        c.theme(host.display, host.hardware.brand, *themePreferences);
 }
 
 void Reader::buildToolbar()
 {
-    auto &prepared = *services.preparedControls;
+    auto &prepared = *services.display.preparedControls;
     toolbarComposition = std::exchange(prepared.toolbar, ToolbarComposition{});
     topControls = toolbarComposition.panel;
     topControls->setParent(this);
@@ -1403,7 +1361,7 @@ void Reader::buildToolbar()
     updateMenuStatus();
     connect(back, &QPushButton::clicked, this, [this] { close(); });
     connect(lightButton, &QPushButton::clicked, this, [this] { toggleLight(); });
-    lightButton->setEnabled(services.lightAvailable());
+    lightButton->setEnabled(services.hardware.lightAvailable());
     lightPopup = new kobalt::LightPanel(*light, this);
     applyEdgeLight();
     lightPopup->darkModeChanged = [this](bool enabled) { applyDarkMode(enabled); };
@@ -1424,7 +1382,7 @@ void Reader::buildToolbar()
     connect(toolbarComposition.search, &QPushButton::clicked, this,
             [this] { activateNavigation(kobalt::NavigationDestination::Search); });
     connect(toolbarComposition.sync, &QPushButton::clicked, this,
-            [this] { requestManualKosync(); });
+            [this] { progressSync.requestManual(); });
     connect(toolbarComposition.bookmarks, &QPushButton::clicked, this, [this] { openBookmarks(); });
     connect(toolbarComposition.annotate, &QPushButton::clicked, this, [this] {
         if (annotationMode)
@@ -1468,7 +1426,7 @@ void Reader::buildBottomControls()
     bottom->setContentsMargins(metrics::panel::footerMargins);
     bottom->setSpacing(metrics::panel::footerGap);
     bottom->addWidget(linkReturn, 0, Qt::AlignLeft);
-    pageScrubber = takeControl(services.preparedControls->scrubber, this);
+    pageScrubber = takeControl(services.display.preparedControls->scrubber, this);
     pageScrubber->setPreviewDismissible(false);
     bookSlider = pageScrubber->slider();
     pageScrubber->linksRequested = [this] { showRevealedLinks(); };
@@ -1488,7 +1446,7 @@ void Reader::buildBottomControls()
         syncNavigation();
     };
     pageScrubber->previewRequested = [this](int target, QSize bounds) {
-        if (closing || lifecycleHidden || services.suspended())
+        if (closing || lifecycleHidden || services.lifecycle.suspended())
             return;
         if (session->state().contains("book_fraction")) {
             const int current =
@@ -1529,7 +1487,7 @@ void Reader::buildBottomControls()
         seekOpen = false;
     };
     pageScrubber->chapterRequested = [this](int chapter) {
-        if (session->busy() || closing || lifecycleHidden || services.suspended())
+        if (session->busy() || closing || lifecycleHidden || services.lifecycle.suspended())
             return;
         const auto chapters = session->chapters();
         if (chapter < 0 || chapter >= chapters.size())
@@ -1543,7 +1501,7 @@ void Reader::buildBottomControls()
             pageScrubber->showCurrentPage();
     };
     pageScrubber->pageRequested = [this](int direction) {
-        if (session->busy() || closing || lifecycleHidden || services.suspended())
+        if (session->busy() || closing || lifecycleHidden || services.lifecycle.suspended())
             return;
         session->cancelPagePreview();
         pageScrubber->beginNavigation();
@@ -1551,7 +1509,7 @@ void Reader::buildBottomControls()
             pageScrubber->showCurrentPage();
     };
     pageScrubber->accepted = [this](int target) {
-        if (session->busy() || closing || lifecycleHidden || services.suspended())
+        if (session->busy() || closing || lifecycleHidden || services.lifecycle.suspended())
             return;
         if (session->state().contains("book_fraction") || target == session->page()) {
             dismissControls();
@@ -1580,10 +1538,10 @@ void Reader::buildBottomControls()
 
 kobalt::reader::AppearanceLayout Reader::buildMenu()
 {
-    menu = takeControl(services.preparedControls->menu, this);
+    menu = takeControl(services.display.preparedControls->menu, this);
     panels = menu->pages;
     previewLabel = menu->message;
-    headerFooterView = takeControl(services.preparedControls->headerFooter, this);
+    headerFooterView = takeControl(services.display.preparedControls->headerFooter, this);
     auto layout = menu->controls();
     layout.headerFooter = headerFooterView->body();
     layout.headerFooterRows = headerFooterView->rows();
@@ -1592,12 +1550,13 @@ kobalt::reader::AppearanceLayout Reader::buildMenu()
 
 QWidget *Reader::buildChapterGraph()
 {
-    chapterGraph.adopt(takeControl(services.preparedControls->stats, this, services.phoneLayout));
+    chapterGraph.adopt(takeControl(services.display.preparedControls->stats, this,
+                                   services.display.phoneLayout));
     chapterGraph->changed = [this] { saveSoon(); };
     chapterGraph->wordScopeRequested = [this] { openStatsWordScope(); };
     chapterGraph->denseChanged = [this](bool dense) { setDenseGraph(dense); };
     chapterGraph->setDense(preferences.value("dense_stats_chart").toBool(false));
-    chapterGraph->setActivity(activityCaption);
+    activityController.attach(*chapterGraph.built());
     if (navigation) {
         chapterGraph->setTopPadding(navigation->statsTopPadding());
         chapterGraph->setEdges(navigation->panelEdge());
@@ -1607,7 +1566,7 @@ QWidget *Reader::buildChapterGraph()
 
 QWidget *Reader::buildChoices()
 {
-    choices.adopt(takeControl(services.preparedControls->choices, this));
+    choices.adopt(takeControl(services.display.preparedControls->choices, this));
     choices->setFontAppearance(choicesFontAppearance);
     choices->changed = [this] {
         if (choosingTypography && choices.shown())
@@ -1650,7 +1609,7 @@ void Reader::buildPinnedBookmarks()
     }
     // The saved words notice stacks above Bookmarks, as it did when Bookmarks
     // was built with the window.
-    if (savedWords) {
+    if (dictionaryWords.hasStore()) {
         wordNotice = new ui::ButtonFeedback(this);
         wordNotice->setObjectName("wordNotice");
     }
@@ -1658,10 +1617,10 @@ void Reader::buildPinnedBookmarks()
 
 QWidget *Reader::buildBookmarkList()
 {
-    auto &marks = services.preparedControls->marks;
+    auto &marks = services.display.preparedControls->marks;
     if (marks)
         marks->parentWidget()->removeEventFilter(marks);
-    bookmarkList.adopt(takeControl(marks, this, services.keyboard));
+    bookmarkList.adopt(takeControl(marks, this, services.integrations.keyboard));
     installEventFilter(bookmarkList.built());
     bookmarkList->setCustomPins(session->customPins());
     bookmarkList->setCustomPinDirectory(book->paths().customPins());
@@ -1739,7 +1698,21 @@ QWidget *Reader::buildBookmarkList()
             askRemoveBookmark(position);
         }
     };
-    buildWords();
+    if (dictionaryWords.hasStore()) {
+        auto &prepared = *services.display.preparedControls;
+        dictionaryWords.attachWords(
+                *bookmarkList.built(), *std::exchange(prepared.words, nullptr),
+                *std::exchange(prepared.allWords, nullptr),
+                *std::exchange(prepared.wordPage, nullptr),
+                [this] {
+                    return DictionaryWordController::WordStyle{
+                        bookFace(), settingsDictionaryFontFace, settingsDictionaryFontSize,
+                        appearance::dictionaryTextAlignment(settingsDictionaryAlignment)
+                    };
+                },
+                [this] { annotationPopover.hideIfBuilt(); },
+                [this](const QString &position) { goToPassage(position); });
+    }
     syncLocationUnits();
     return bookmarkList.built();
 }
@@ -1747,9 +1720,10 @@ QWidget *Reader::buildBookmarkList()
 void Reader::buildAppearance(const kobalt::reader::AppearanceLayout &layout)
 {
     auto *typeRows = layout.typeRows, *pageRows = layout.pageRows;
-    auto controls = std::move(services.preparedControls->appearance);
+    auto controls = std::move(services.display.preparedControls->appearance);
     if (!controls)
-        controls = makeAppearance(menu, layout, services.preparedControls->appearanceInputs);
+        controls =
+                makeAppearance(menu, layout, services.display.preparedControls->appearanceInputs);
     const auto &appearance = *controls;
     fontButton = appearance.fontButton;
     sizeSlider = appearance.sizeSlider;
@@ -1764,8 +1738,7 @@ void Reader::buildAppearance(const kobalt::reader::AppearanceLayout &layout)
     spacingSlider = appearance.spacingSlider;
     marginSlider = appearance.marginSlider;
     verticalMarginSlider = appearance.verticalMarginSlider;
-    textPresetSection = appearance.presets;
-    buildTextPresets();
+    textPresets.attachSection(*appearance.presets);
     appearancePreview = new kobalt::reader::AppearancePreview(this);
     appearancePreview->followPanel(menu, [this] { syncAppearancePreview(); });
     connect(panels, &QStackedWidget::currentChanged, this, [this] { syncAppearancePreview(); });
@@ -2222,8 +2195,10 @@ UpdateChannel Reader::savedUpdateChannel() const
 
 void Reader::checkForAutomaticUpdate()
 {
-    if (!services.checkForUpdate || !preferences.value("automatic_update_checks").toBool()
-        || !(services.updateWifiConnected ? services.updateWifiConnected() : wifiConnected))
+    if (!services.integrations.checkForUpdate
+        || !preferences.value("automatic_update_checks").toBool()
+        || !(services.integrations.updateWifiConnected ? services.integrations.updateWifiConnected()
+                                                       : wifiConnected))
         return;
     const auto today = localDateTime().date().toString(Qt::ISODate);
     const QString key = QStringLiteral("last_automatic_update_check");
@@ -2232,52 +2207,57 @@ void Reader::checkForAutomaticUpdate()
     persistAppliedSetting(qt::object({ { key, preferences.value(key) } }),
                           qt::object({ { key, today } }));
     const auto channel = savedUpdateChannel();
-    services.checkForUpdate(channel, UpdateCheckMode::Automatic,
-                            [guard = QPointer<Reader>(this),
-                             channel](QString version, std::function<void()> install) {
-                                if (guard && install && guard->savedUpdateChannel() == channel
-                                    && guard->preferences.value("automatic_update_checks").toBool())
-                                    guard->showUpdateOffer(version, std::move(install));
-                            });
+    services.integrations.checkForUpdate(
+            channel, UpdateCheckMode::Automatic,
+            [guard = QPointer<Reader>(this), channel](QString version,
+                                                      std::function<void()> install) {
+                if (guard && install && guard->savedUpdateChannel() == channel
+                    && guard->preferences.value("automatic_update_checks").toBool())
+                    guard->showUpdateOffer(version, std::move(install));
+            });
 }
 
 void Reader::buildSettings(QWidget *parent)
 {
     kobalt::reader::SettingsPanelInputs settingsInputs;
     settingsInputs.window = this;
-    settingsInputs.checkForUpdate = services.checkForUpdate;
+    settingsInputs.checkForUpdate = services.integrations.checkForUpdate;
     settingsInputs.updateChannel = updatePreferencesFor(
             [this] { return preferences; },
             [this](QString key, QJsonValue value) {
                 persistAppliedSetting(qt::object({ { key, preferences.value(key) } }),
                                       qt::object({ { key, value } }));
             });
-    settingsInputs.keyboard = services.keyboard;
-    settingsInputs.downloadableDictionaries = services.downloadableDictionaries;
-    settingsInputs.animationSupport = services.animationSupport();
-    settingsInputs.screenRefreshSupported = bool(services.screenRefreshSupported);
-    settingsInputs.strongPageTurnRefreshSupported = bool(services.strongPageTurnRefreshSupported);
-    settingsInputs.lightSupported = services.lightAvailable();
+    settingsInputs.keyboard = services.integrations.keyboard;
+    settingsInputs.downloadableDictionaries = services.integrations.downloadableDictionaries;
+    settingsInputs.animationSupport = services.display.animationSupport();
+    settingsInputs.screenRefreshSupported = bool(services.display.screenRefreshSupported);
+    settingsInputs.strongPageTurnRefreshSupported =
+            bool(services.display.strongPageTurnRefreshSupported);
+    settingsInputs.lightSupported = services.hardware.lightAvailable();
     settingsInputs.screenBrightness = light->hasSystemBrightness();
-    settingsInputs.showNativeReaderOptions = services.showNativeReaderOptions;
+    settingsInputs.showNativeReaderOptions = services.integrations.showNativeReaderOptions;
     settingsInputs.warmthSupported = warmthSupported;
     settingsInputs.sleepScreenSupported = presentation->supportsSleepScreen();
-    settingsInputs.automaticBookOpeningSupported =
-            services.automaticBookOpening && services.setAutomaticBookOpening;
-    settingsInputs.standaloneModeSupported = services.standaloneMode && services.setStandaloneMode;
-    settingsInputs.standaloneModeActive = services.standaloneModeActive;
-    settingsInputs.wifiPowerSaverSupported = bool(services.turnOffWifi);
+    settingsInputs.automaticBookOpeningSupported = services.integrations.automaticBookOpening
+            && services.integrations.setAutomaticBookOpening;
+    settingsInputs.standaloneModeSupported =
+            services.integrations.standaloneMode && services.integrations.setStandaloneMode;
+    settingsInputs.standaloneModeActive = services.integrations.standaloneModeActive;
+    settingsInputs.wifiPowerSaverSupported = bool(services.hardware.turnOffWifi);
     settingsInputs.colorDisplay = hasColorDisplay();
     settingsInputs.colorSchemes = hasColorSchemes();
-    settingsInputs.brand = services.brand;
-    settingsInputs.readerStandbySupported = services.readerStandbySupported;
-    settingsInputs.debugProgressAvailable = bool(services.development.simulateProgress);
-    settingsInputs.radioSimulation = services.development.simulatedRadios
-            && services.development.simulateRadios && services.development.slowRadioChanges
-            && services.development.setSlowRadioChanges;
-    auto *settings = takeControl(services.preparedControls->settings, parent, settingsInputs);
+    settingsInputs.brand = services.hardware.brand;
+    settingsInputs.readerStandbySupported = services.lifecycle.readerStandbySupported;
+    settingsInputs.debugProgressAvailable = bool(services.diagnostics.simulateProgress);
+    settingsInputs.radioSimulation = services.diagnostics.simulatedRadios
+            && services.diagnostics.simulateRadios && services.diagnostics.slowRadioChanges
+            && services.diagnostics.setSlowRadioChanges;
+    auto *settings =
+            takeControl(services.display.preparedControls->settings, parent, settingsInputs);
     general = settings;
-    connectKosyncSchedule(*settings);
+    textPresets.attachSettings(*settings);
+    progressSync.attachSettings(*settings);
     settingsPages = settings->settingsPages;
     settingsError = settings->settingsError;
     settings->refitRequested = [this] {
@@ -2291,8 +2271,9 @@ void Reader::buildSettings(QWidget *parent)
         appearanceEdit.request(AppearanceDestination::Reading);
         applySettings();
     });
-    settings->showDictionaries(services.downloadableDictionaries
-                               && !(services.devicePreview && services.devicePreview()));
+    settings->showDictionaries(
+            services.integrations.downloadableDictionaries
+            && !(services.display.devicePreview && services.display.devicePreview()));
     settings->showPowerManagement(wifiPowerSaverVisible());
     settings->stylingRequested = [this](SettingsPanel::AdvancedText feature) {
         renderStylingSamples(int(feature));
@@ -2323,21 +2304,9 @@ void Reader::buildSettings(QWidget *parent)
         fitSettings();
         refresh();
     });
-    settings->tabOpened = [this](SettingsPage section) {
-        if (section != SettingsPage::Kosync || !kosyncPage || book->nativeSyncPolicy().enabled
-            || !syncCoordinator->connected())
-            return;
-        kosyncClient->detectSavedServer([this, page = QPointer<KosyncPage>(kosyncPage),
-                                         server = kosyncClient->server()](const QString &system) {
-            if (!page || page->server() != server)
-                return;
-            page->setServerSystem(system);
-            if (settingsVisible() && settingsPages->currentIndex() == int(SettingsPage::Kosync)
-                && !lifecycleHidden && !closing && !exportRunning) {
-                fitSettings();
-                refresh();
-            }
-        });
+    settingsInputs.normalizationChosen = [this](QJsonObject value) {
+        settingsBeautifier = std::move(value);
+        showAdvancedText();
     };
     settings->bindReader(settingsInputs, [this](SettingsPage section) {
         connectSettingsPage(section);
@@ -2434,7 +2403,7 @@ void Reader::connectSettingsPage(SettingsPage section)
     case SettingsPage::Defaults: {
         resetDefaults = settings->resetDefaults;
         connect(settings->textForNewBooksButton, &QPushButton::clicked, this,
-                [this] { openNewBookText(); });
+                [this] { textPresets.openNewBookText(); });
         connect(settings->defaultFontButton, &QPushButton::clicked, this,
                 [this] { openSettingsFont("default_font_face"); });
         int familyIndex = 0;
@@ -2470,7 +2439,7 @@ void Reader::connectSettingsPage(SettingsPage section)
             settingsInterfaceTextSize = 0;
             softerDividersOption.set(false);
             zenModeOption.set(false);
-            if (services.turnOffWifi)
+            if (services.hardware.turnOffWifi)
                 wifiPowerSaverOption.set(false);
             saveWordsOption.set(true);
             for (const auto *key : appearance::fallbackFontKeys)
@@ -2575,7 +2544,7 @@ void Reader::connectSettingsPage(SettingsPage section)
     }
     case SettingsPage::Theming: {
         hideTabLabelsOption.bind(settings->hideTabLabelsOption);
-        hideTabLabelsOption.widget->setVisible(!services.phoneLayout);
+        hideTabLabelsOption.widget->setVisible(!services.display.phoneLayout);
         connect(settings->themingTextSizeButton, &QPushButton::clicked, this,
                 [this] { openTextSizeDialog(true); });
         softerDividersOption.bind(settings->softerDividersOption);
@@ -2682,8 +2651,8 @@ void Reader::connectSettingsPage(SettingsPage section)
         settings->showPowerManagement(wifiPowerSaverVisible());
         saveWordsOption.bind(settings->saveWordsOption);
         // Words are kept in the profile database; the JSON diagnostic backend has none.
-        saveWordsOption.widget->setVisible(bool(savedWords));
-        if (!services.browserAvailable()) {
+        saveWordsOption.widget->setVisible(dictionaryWords.hasStore());
+        if (!services.integrations.browserAvailable()) {
             settings->webSearchProviderButton->setEnabled(false);
             settings->webSearchProviderButton->setDescription(
                     strings::get("link_panel.browser_unavailable"));
@@ -2708,10 +2677,6 @@ void Reader::connectSettingsPage(SettingsPage section)
         break;
     }
     case SettingsPage::Normalization:
-        settings->normalizationChosen = [this](QJsonObject value) {
-            settingsBeautifier = std::move(value);
-            showAdvancedText();
-        };
         break;
     case SettingsPage::Nitpicks: {
         refreshStrengthButton = settings->refreshStrengthButton;
@@ -2749,8 +2714,7 @@ void Reader::connectSettingsPage(SettingsPage section)
         break;
     }
     case SettingsPage::Dictionaries: {
-        if (services.downloadableDictionaries) {
-            auto *manager = static_cast<kobalt::DictionaryManager *>(dictionary.get());
+        if (auto *manager = dictionaryWords.manager()) {
             auto *dictionarySettings = settings->dictionaries;
             dictionarySettings->setLanguage(session->state().value("language").toString());
             const auto catalog = kobalt::DictionaryManager::catalog();
@@ -2775,12 +2739,13 @@ void Reader::connectSettingsPage(SettingsPage section)
                     dictionaryPanel->setChoices(manager->choices());
             };
             dictionarySettings->installRequested = [this, manager](const QString &id) {
-                if (services.dictionaryWifiFallback || !services.syncNetwork) {
+                if (services.integrations.dictionaryWifiFallback
+                    || !services.integrations.syncNetwork) {
                     manager->download(id);
                     return;
                 }
                 if (!dictionaryNetwork)
-                    dictionaryNetwork = services.syncNetwork();
+                    dictionaryNetwork = services.integrations.syncNetwork();
                 if (!dictionaryNetwork) {
                     manager->download(id);
                     return;
@@ -2791,11 +2756,11 @@ void Reader::connectSettingsPage(SettingsPage section)
                                 guard->download(id);
                         });
             };
-            if (services.dictionaryWifiFallback) {
+            if (services.integrations.dictionaryWifiFallback) {
                 connect(manager, &DictionaryManager::downloadConnectionFailed, dictionarySettings,
                         [this, dictionarySettings](const QString &id) {
                             dictionarySettings->offerWifiDownload(
-                                    id, services.dictionaryWifiFallback());
+                                    id, services.integrations.dictionaryWifiFallback());
                         });
             }
             dictionarySettings->removeRequested = [manager, dictionarySettings,
@@ -2828,12 +2793,13 @@ void Reader::connectSettingsPage(SettingsPage section)
         break;
     }
     case SettingsPage::Kosync: {
-        kosyncPage = settings->kosync;
-        buildKosyncPage();
+        progressSync.attachPage(*settings->kosync);
         break;
     }
     case SettingsPage::Debug: {
-        buildDebugSettings();
+        debugDiagnostics = std::make_unique<DebugDiagnosticsController>(
+                *settings, book->paths(), services.diagnostics, radioConnections(),
+                [this](bool allBooks) { askCacheEviction(allBooks); });
         break;
     }
     case SettingsPage::About: {
@@ -2865,7 +2831,7 @@ void Reader::connectSettingsPage(SettingsPage section)
             darkOption.set(on);
             applyDarkMode(on);
         });
-        settings->zenSyncRequested = [this] { synchronizeKosync(true); };
+        settings->zenSyncRequested = [this] { progressSync.synchronize(true); };
         // Zen mode's settings page opens the Light panel as the Light tab would.
         settings->zenLightRequested = [this] { toggleLight(); };
         // Leaving Zen mode replaces the whole Settings layout.
@@ -2889,7 +2855,7 @@ void Reader::buildNoticeTimers()
     resizeTimer.setSingleShot(true);
     resizeTimer.setInterval(100);
     connect(&resizeTimer, &QTimer::timeout, this, [this] {
-        if (!lifecycleHidden && !services.suspended() && !exitPending)
+        if (!lifecycleHidden && !services.lifecycle.suspended() && !exitPending)
             resizeText();
     });
     cachedCountShown.setSingleShot(true);
@@ -2950,11 +2916,12 @@ void Reader::connectLightGestures()
             brightnessHide.start();
     });
     page->lightStarted = [this](bool warmth) {
-        if (annotationMode || !isVisible() || services.suspended() || book->deviceTransition()
-            || this->session->busy() || appearanceEdit.preview() || settingsVisible()
-            || topControls->isVisible() || choices.shown() || dictionaryPanel.shown()
-            || searchPanel.shown() || linksActive() || lookupPending || syncDialog || kosyncDialog
-            || finishDialog || applyingText || lightPopup->isVisible() || exitPending)
+        if (annotationMode || !isVisible() || services.lifecycle.suspended()
+            || book->deviceTransition() || this->session->busy() || appearanceEdit.preview()
+            || settingsVisible() || topControls->isVisible() || choices.shown()
+            || dictionaryPanel.shown() || searchPanel.shown() || linksActive() || lookupPending
+            || syncDialog || progressSync.dialog() || finishDialog || applyingText
+            || lightPopup->isVisible() || exitPending)
             return false;
         if (warmth) {
             if (!light->initialize() || !light->hasWarmth())
@@ -3100,13 +3067,13 @@ void Reader::connectPageInput()
     page->annotationEndHandleTapped = [this] { return toggleAnnotationPageActions(); };
     page->annotationRequested = [this] {
         if (!usesAnnotationToggle() || annotationSaving || !isEnabled() || !isVisible()
-            || lifecycleHidden || closing || exitPending || exportRunning || services.suspended()
-            || book->deviceTransition() || session->busy() || appearanceEdit.panelOpen()
-            || appearanceEdit.applying() || settingsVisible() || choices.shown()
-            || topControls->isVisible() || revealingLinks || dictionaryPanel.shown()
-            || searchPanel.shown() || linksActive() || lookupPending || acknowledgmentsVisible()
-            || bookmarkList.shown() || lightPopup->isVisible() || chapterGraph.shown()
-            || !highlights->writable()) {
+            || lifecycleHidden || closing || exitPending || exportRunning
+            || services.lifecycle.suspended() || book->deviceTransition() || session->busy()
+            || appearanceEdit.panelOpen() || appearanceEdit.applying() || settingsVisible()
+            || choices.shown() || topControls->isVisible() || revealingLinks
+            || dictionaryPanel.shown() || searchPanel.shown() || linksActive() || lookupPending
+            || acknowledgmentsVisible() || bookmarkList.shown() || lightPopup->isVisible()
+            || chapterGraph.shown() || !highlights->writable()) {
             return;
         }
         const auto *modal = QApplication::activeModalWidget();
@@ -3123,7 +3090,8 @@ void Reader::connectPageInput()
     };
     page->swiped = [this](int direction) {
         if (!annotationMode
-            && !pageNavigation::swipes(pageNavigation::mode(preferences, services.pageButtons()))) {
+            && !pageNavigation::swipes(
+                    pageNavigation::mode(preferences, services.hardware.pageButtons()))) {
             return;
         }
         if (dictionaryPanel.shown()) {
@@ -3154,7 +3122,7 @@ void Reader::connectPageInput()
 
 void Reader::tapPage(QPoint point, quint32 sourceTime, bool checkLinks)
 {
-    if (services.einkRefreshPreview && services.einkRefreshPreview()
+    if (services.display.einkRefreshPreview && services.display.einkRefreshPreview()
         && page->deferSweepInput(
                 [this, point, sourceTime, checkLinks] { tapPage(point, sourceTime, checkLinks); }))
         return;
@@ -3188,7 +3156,7 @@ void Reader::tapPage(QPoint point, quint32 sourceTime, bool checkLinks)
         refresh();
         return;
     }
-    const bool devicePreview = services.devicePreview && services.devicePreview();
+    const bool devicePreview = services.display.devicePreview && services.display.devicePreview();
     const qreal y = qreal(point.y()) / qMax(1, page->height());
     const auto layout = pageNavigation::tapLayout(preferences);
     if (topControls->isVisible() || choices.shown()) {
@@ -3227,7 +3195,7 @@ void Reader::tapPage(QPoint point, quint32 sourceTime, bool checkLinks)
         showControls();
         return;
     }
-    if (!pageNavigation::taps(pageNavigation::mode(preferences, services.pageButtons()))) {
+    if (!pageNavigation::taps(pageNavigation::mode(preferences, services.hardware.pageButtons()))) {
         return;
     }
     const int direction = action == tapZones::Action::Previous ? -1 : 1;
@@ -3245,7 +3213,7 @@ void Reader::showFontPicker()
     diagnostic("font-picker-open", {}, false);
     QVector<Choice> items{ { strings::get("reader.publisher_fonts"), QString(), "fontChoice0",
                              strings::get("reader.recommended_fonts") } };
-    pickerNativeFamilies = services.fontFamilies();
+    pickerNativeFamilies = services.display.fontFamilies();
     const auto state = settings->state();
     auto defaultFace = preferences.value("default_font_face").toString(kobalt::defaultFontFace);
     auto fonts = settings->fontCatalog();
@@ -3306,7 +3274,7 @@ void Reader::showFontPicker()
     // The Publisher fonts row samples Libron to fit its two-line caption.
     // Without this registration the sample can measure a fallback face.
     registerPickerFonts(QString::fromLatin1(kobalt::defaultFontFace));
-    if (!services.phoneLayout) {
+    if (!services.display.phoneLayout) {
         // Registration reads only metadata. The slot's Aa loads its face when drawn.
         registerPickerFonts(defaultFace);
         items.append(slot);

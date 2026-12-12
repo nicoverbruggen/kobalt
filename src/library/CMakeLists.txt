@@ -1,0 +1,12 @@
+add_library(kobalt_library STATIC
+    arrangement.cpp
+    book_metadata.cpp
+    cover_thumbnails.cpp
+    library_database.cpp
+    library_index.cpp
+    library_store.cpp
+    scanner.cpp)
+set_target_properties(kobalt_library PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(kobalt_library
+    PUBLIC ${qt_gui} kobalt_storage
+    PRIVATE ${qt}::Sql kobalt_publication kobalt_support)

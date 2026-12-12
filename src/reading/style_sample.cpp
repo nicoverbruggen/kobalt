@@ -2,8 +2,8 @@
 #include "engine/engine.h"
 #include "engine/engine_worker.h"
 #include "engine/engine_activity.h"
-#include "appearance_settings.h"
-#include "reading_density.h"
+#include "model/appearance.h"
+#include "support/reading_density.h"
 #include "support/qt_compat.h"
 #include <QCoreApplication>
 #include <QPointer>

@@ -2,6 +2,7 @@
 #include "app/reader/views/reading_page.h"
 #include "engine/types.h"
 #include "hosts/kobo/display/panel_damage.h"
+#include "platform/api/reader_refresh.h"
 #include "reading/highlight_geometry.h"
 #include "tests/support/paint_regions.h"
 #include "ui/dialogs/modals.h"
@@ -212,7 +213,7 @@ void ReaderUiTests::annotationFrameDamageJoinsRawDamage()
     QVERIFY(paints.painted.contains(lines.first().translated(0, page.topHeight())));
     QVERIFY(paints.painted.contains(lines.last().translated(0, page.topHeight())));
     QVERIFY(page.snapshot() != plain);
-    QVERIFY(page.window()->property("reader_colour_regions").toBool());
+    QVERIFY(platform::pageRefreshContent(page.window()).containsColour);
     QCoreApplication::processEvents();
     QCOMPARE(paints.count, 1);
     paints.count = 0;
@@ -226,7 +227,7 @@ void ReaderUiTests::annotationFrameDamageJoinsRawDamage()
     QCOMPARE(paints.count, 1);
     QVERIFY(paints.painted.contains(QRect(520, 500, 20, 20).translated(0, page.topHeight())));
     QVERIFY(paints.painted.contains(lines.last().translated(0, page.topHeight())));
-    QVERIFY(!page.window()->property("reader_colour_regions").toBool());
+    QVERIFY(!platform::pageRefreshContent(page.window()).containsColour);
     QCoreApplication::processEvents();
     QCOMPARE(paints.count, 1);
     paints.count = 0;

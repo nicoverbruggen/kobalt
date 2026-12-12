@@ -1,5 +1,5 @@
 #pragma once
-#include "reading/page_turn_animation.h"
+#include "model/page_turn_animation.h"
 #include <QRect>
 
 namespace pocketbook {

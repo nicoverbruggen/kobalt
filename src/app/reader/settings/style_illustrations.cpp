@@ -1,6 +1,6 @@
 #include "style_illustrations.h"
 #include "ui/style/private_text.h"
-#include "reading/appearance_settings.h"
+#include "model/appearance.h"
 #include "style_illustration_layouts.h"
 #include <QPainter>
 #include <QtMath>

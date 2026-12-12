@@ -121,10 +121,10 @@ void ScreenshotTests::androidPageAnimations()
     QFETCH(int, preset);
     QFETCH(bool, dark);
     Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.softwarePageAnimations = true;
-        services.animationSupport = [] { return PageAnimationSupport::Supported; };
-        services.screenRefreshSupported = {};
-        services.strongPageTurnRefreshSupported = {};
+        services.display.softwarePageAnimations = true;
+        services.display.animationSupport = [] { return PageAnimationSupport::Supported; };
+        services.display.screenRefreshSupported = {};
+        services.display.strongPageTurnRefreshSupported = {};
     });
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);
@@ -168,7 +168,7 @@ void ScreenshotTests::pressFeedback()
     const auto name = screenshotVariant(preset, dark);
     Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
         // The color palette is available on color readers, independently of theme.
-        services.colorDisplay = [] { return true; };
+        services.display.colorDisplay = [] { return true; };
     });
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);

@@ -13,6 +13,7 @@
 #include <QHBoxLayout>
 #include <QPainter>
 #include <QVBoxLayout>
+#include <utility>
 
 namespace kobalt::reader {
 namespace metrics = ui::metrics;
@@ -116,11 +117,8 @@ void ConnectionsCell::paintEvent(QPaintEvent *)
                          QRectF(left + wifiWidth() + iconGap(), top, icon, icon), color);
 }
 
-Connections::Connections(QObject *parent, const ReaderHostServices &services)
-    : QObject(parent),
-      radios(services.radios),
-      setWifi(services.setWifi),
-      setBluetooth(services.setBluetooth)
+Connections::Connections(QObject *parent, RadioControls controls)
+    : QObject(parent), controls(std::move(controls))
 {
     for (auto *radio : { &wifi, &bluetooth }) {
         radio->deadline.setSingleShot(true);
@@ -140,9 +138,9 @@ Connections::~Connections()
 void Connections::refresh()
 {
     RadioCapabilities next;
-    if (radios && setWifi)
-        next = radios();
-    next.bluetooth = next.bluetooth && next.wifi && bool(setBluetooth);
+    if (controls.capabilities && controls.setWifi)
+        next = controls.capabilities();
+    next.bluetooth = next.bluetooth && next.wifi && bool(controls.setBluetooth);
     const bool changed = next.wifi != capabilities.wifi || next.bluetooth != capabilities.bluetooth
             || next.bluetoothTurnsOnWifi != capabilities.bluetoothTurnsOnWifi;
     capabilities = next;
@@ -255,14 +253,14 @@ void Connections::dismiss()
 
 void Connections::switchWifi(bool on)
 {
-    if (wifi.busy || !setWifi) {
+    if (wifi.busy || !controls.setWifi) {
         present();
         return;
     }
     start(wifi, on);
     present();
     afterBusyShown([this, on] {
-        if (!setWifi(on)) {
+        if (!controls.setWifi(on)) {
             finish(wifi);
             present();
         }
@@ -271,7 +269,7 @@ void Connections::switchWifi(bool on)
 
 void Connections::switchBluetooth(bool on)
 {
-    if (bluetooth.busy || !setBluetooth) {
+    if (bluetooth.busy || !controls.setBluetooth) {
         present();
         return;
     }
@@ -282,7 +280,7 @@ void Connections::switchBluetooth(bool on)
         start(wifi, true);
     present();
     afterBusyShown([this, on, withWifi] {
-        if (!setBluetooth(on)) {
+        if (!controls.setBluetooth(on)) {
             finish(bluetooth);
             if (withWifi)
                 finish(wifi);

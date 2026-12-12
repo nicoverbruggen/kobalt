@@ -1,5 +1,5 @@
 #pragma once
-#include "reading/appearance_settings.h"
+#include "settings/preferences.h"
 #include "support/strings.h"
 #include "ui/controls/icons.h"
 #include <QJsonObject>

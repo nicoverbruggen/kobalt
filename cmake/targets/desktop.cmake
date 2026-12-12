@@ -1,5 +1,5 @@
 set(host_dir "${KOBALT_ROOT}/src/hosts/desktop")
-include("${KOBALT_ROOT}/platforms/build-config.cmake")
+include("${KOBALT_ROOT}/cmake/build-config.cmake")
 kobalt_build_config("${KOBALT_ROOT}" "" OFF)
 
 if(NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -37,8 +37,9 @@ foreach(retired KOBALT_DEPENDENCIES KOBALT_ASSETS)
     unset(${retired} CACHE)
 endforeach()
 
-include("${KOBALT_ROOT}/dependencies/cache.cmake")
-kobalt_dependencies()
+# The engine build reads KOBALT_SANITIZE before desktop instrumentation is added.
+option(KOBALT_SANITIZE "Check desktop memory accesses and C++ object lifetimes" OFF)
+include("${KOBALT_ROOT}/cmake/dependencies.cmake")
 if(BUILD_TESTING)
     # Generated dependency inputs exist on the builder, not in the runtime
     # archive sent to CI test shards. Check them before producing that archive.
@@ -50,10 +51,6 @@ if(BUILD_TESTING)
         endif()
     endforeach()
 endif()
-option(KOBALT_SANITIZE "Check desktop memory accesses and C++ object lifetimes" OFF)
-include("${KOBALT_ROOT}/dependencies/local-engine.cmake")
-# The engine build reads KOBALT_SANITIZE and adds the same address and division checks.
-kobalt_local_engine()
 option(KOBALT_COVERAGE "Collect Clang source coverage for desktop tests" OFF)
 if(KOBALT_COVERAGE)
     if(NOT BUILD_TESTING OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
@@ -78,55 +75,21 @@ if(KOBALT_SANITIZE)
     add_link_options(-fsanitize=address,vptr,integer-divide-by-zero)
 endif()
 add_subdirectory("${KOBALT_ROOT}/assets" "${CMAKE_CURRENT_BINARY_DIR}/assets")
-
-file(READ "${KOBALT_ASSETS}/manifest.json" assets)
-string(JSON KOBALT_VERSION GET "${assets}" version)
-string(JSON count LENGTH "${assets}" files)
-math(EXPR last "${count} - 1")
-foreach(index RANGE ${last})
-    string(JSON name GET "${assets}" files ${index} path)
-    if(IS_ABSOLUTE "${name}" OR name MATCHES "(^|/)\\.\\.(/|$)")
-        message(FATAL_ERROR "Invalid asset path: ${name}")
-    endif()
-    string(JSON expected GET "${assets}" files ${index} sha256)
-    file(SHA256 "${KOBALT_ASSETS}/${name}" actual)
-    if(NOT actual STREQUAL expected)
-        message(FATAL_ERROR "Prepared runtime asset changed: ${name}")
-    endif()
-endforeach()
 string(REGEX REPLACE "^v([0-9]+\\.[0-9]+(\\.[0-9]+)?).*$" "\\1" KOBALT_BUNDLE_VERSION "${KOBALT_VERSION}")
 
 set(source "${KOBALT_ROOT}/src")
 # The generated engine headers, the cache policy, the annotation storage
 # default, kobalt_shared_definitions and kobalt_notice_resources.
-include("${KOBALT_ROOT}/platforms/shared-inputs.cmake")
-include("${KOBALT_ROOT}/platforms/source-info.cmake")
+include("${KOBALT_ROOT}/cmake/shared-inputs.cmake")
+include("${KOBALT_ROOT}/cmake/source-info.cmake")
 kobalt_desktop_build_info("${KOBALT_ROOT}")
+kobalt_add_core_modules(Qt6)
+add_dependencies(kobalt_support kobalt-build-info)
 
-# Keep portable objects separate so UI edits do not relink standalone checks.
-file(GLOB_RECURSE shared CONFIGURE_DEPENDS
-    "${source}/dictionaries/*.cpp" "${source}/engine/*.cpp"
-    "${source}/library/*.cpp" "${source}/render/*.cpp"
-    "${source}/reading/*.cpp" "${source}/storage/*.cpp" "${source}/sync/*.cpp")
-# The rendering library has its own target and compiler options.
-list(FILTER shared EXCLUDE REGEX "/src/engine/blaze/")
-file(GLOB_RECURSE engine_adapter CONFIGURE_DEPENDS "${source}/engine/blaze/adapter/*.cpp")
-list(APPEND shared ${engine_adapter})
-add_library(kobalt-core OBJECT ${shared} "${host_dir}/display.cpp" "${KOBALT_ROOT}/src/hosts/standalone/native_image.cpp"
-    "${source}/platform/qt/export_file.cpp"
-    "${source}/platform/posix/diagnostics.cpp"
-    "${source}/assets/assets.cpp" "${source}/assets/bundled_fonts.cpp" "${source}/assets/font_catalog.cpp"
-    "${source}/assets/system_fonts.cpp"
-    "${source}/support/diagnostics.cpp" "${source}/support/main_thread.cpp"
-    "${source}/publication/publication.cpp" "${source}/publication/zip_resource.cpp"
-    "${source}/publication/zip_resource_file.cpp"
-    "${source}/publication/resource_cache.cpp" "${source}/publication/local_resources.cpp"
-    "${source}/publication/image_policy.cpp"
-    "${source}/publication/native_resources.cpp" "${source}/publication/resource_server.cpp"
-    "${source}/publication/page_estimate.cpp")
-add_dependencies(kobalt-core kobalt-build-info)
-target_include_directories(kobalt-core PUBLIC "${KOBALT_ROOT}" "${source}" "${CMAKE_CURRENT_BINARY_DIR}")
-target_include_directories(kobalt-core SYSTEM PUBLIC
+# Desktop tests and the application use the same headless archives and SDK.
+add_library(kobalt-core INTERFACE)
+target_include_directories(kobalt-core INTERFACE "${KOBALT_ROOT}" "${source}" "${CMAKE_CURRENT_BINARY_DIR}")
+target_include_directories(kobalt-core SYSTEM INTERFACE
     "${CRENGINE_SOURCE}/crengine/include" "${CRENGINE_BUILD}"
     "${KOBALT_TEST_DEPENDENCIES}/include" "${KOBALT_TEST_DEPENDENCIES}/include/harfbuzz"
     "${KOBALT_TEST_DEPENDENCIES}/include/freetype2" "${KOBALT_TEST_DEPENDENCIES}/include/fribidi"
@@ -134,33 +97,26 @@ target_include_directories(kobalt-core SYSTEM PUBLIC
 # Each commit changes the nightly version. Only recompile sources that use it.
 set(desktop_definitions ${kobalt_shared_definitions})
 list(FILTER desktop_definitions EXCLUDE REGEX "^KOBALT_VERSION=")
-target_compile_definitions(kobalt-core PUBLIC ${desktop_definitions})
 set_property(SOURCE "${host_dir}/main.cpp" "${host_dir}/window.cpp"
-    "${source}/app/about/about_page.cpp" "${source}/app/reader/window/reader_debug.cpp"
     APPEND PROPERTY COMPILE_DEFINITIONS KOBALT_VERSION="${KOBALT_VERSION}")
 # The standalone sleep persistence test also compiles diagnostics without a version.
-set_property(SOURCE "${source}/support/diagnostics.cpp" APPEND PROPERTY COMPILE_DEFINITIONS
-    "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,kobalt-core>:KOBALT_VERSION=\"${KOBALT_VERSION}\">")
+set_property(SOURCE "${source}/support/diagnostics.cpp" TARGET_DIRECTORY kobalt_support
+    APPEND PROPERTY COMPILE_DEFINITIONS KOBALT_VERSION="${KOBALT_VERSION}")
 if(APPLE)
-    target_compile_definitions(kobalt-core PUBLIC fdatasync=fsync)
+    list(APPEND desktop_definitions fdatasync=fsync)
 endif()
 if(KOBALT_DESKTOP_SENSORS)
-    target_link_libraries(kobalt-core PUBLIC Qt6::Sensors)
+    target_link_libraries(kobalt-core INTERFACE Qt6::Sensors)
 else()
-    target_compile_definitions(kobalt-core PUBLIC KOBALT_NO_SENSORS)
+    list(APPEND desktop_definitions KOBALT_NO_SENSORS)
 endif()
-target_compile_options(kobalt-core PRIVATE -Wall -Wextra)
-if(TARGET kobalt-local-engine)
-    add_dependencies(kobalt-core kobalt-local-engine)
-endif()
-target_link_libraries(kobalt-core PUBLIC Qt6::Widgets Qt6::Network Qt6::Sql
-    "${CRENGINE_BUILD}/libcrengine.a"
-    "${KOBALT_TEST_DEPENDENCIES}/lib/libharfbuzz.a" "${KOBALT_TEST_DEPENDENCIES}/lib/libxxhash.a"
-    "${KOBALT_TEST_DEPENDENCIES}/lib/libutf8proc.a" "${KOBALT_TEST_DEPENDENCIES}/lib/libjpeg.a"
-    "${KOBALT_TEST_DEPENDENCIES}/lib/liblunasvg.a" "${KOBALT_TEST_DEPENDENCIES}/lib/libfreetype.a"
-    "${KOBALT_TEST_DEPENDENCIES}/lib/libbrotlidec.a" "${KOBALT_TEST_DEPENDENCIES}/lib/libbrotlicommon.a" "${KOBALT_TEST_DEPENDENCIES}/lib/libwebpdemux.a" "${KOBALT_TEST_DEPENDENCIES}/lib/libwebpdecoder.a"
-    "${KOBALT_TEST_DEPENDENCIES}/lib/libfribidi.a" "${KOBALT_TEST_DEPENDENCIES}/lib/libunibreak.a"
-    "${KOBALT_TEST_PNG}" z)
+target_compile_definitions(kobalt-core INTERFACE ${desktop_definitions})
+target_compile_definitions(kobalt_support PRIVATE ${desktop_definitions})
+foreach(module IN LISTS kobalt_compiled_modules)
+    target_compile_options(${module} PRIVATE -Wall -Wextra)
+endforeach()
+target_link_libraries(kobalt-core INTERFACE Qt6::Widgets Qt6::Network Qt6::Sql ${kobalt_modules}
+    "${CRENGINE_BUILD}/libcrengine.a" ${kobalt_engine_archives} z)
 # The engine and Qt must keep separate FreeType glyph implementations.
 if(APPLE)
     target_link_options(kobalt-core INTERFACE "LINKER:-force_load,${KOBALT_TEST_DEPENDENCIES}/lib/libfreetype.a")
@@ -169,11 +125,13 @@ else()
     # so Qt and its plugins resolve their own font and image library symbols.
     target_link_options(kobalt-core INTERFACE "LINKER:--exclude-libs,ALL")
 endif()
-file(GLOB_RECURSE app_sources CONFIGURE_DEPENDS "${source}/app/*.cpp" "${source}/ui/*.cpp")
-add_library(kobalt-desktop OBJECT ${app_sources}
+add_dependencies(kobalt_app kobalt-build-info)
+add_library(kobalt-desktop OBJECT
+    "${host_dir}/device_frame.cpp" "${host_dir}/refresh_simulation.cpp"
     "${host_dir}/window.cpp" "${host_dir}/services.cpp" "${host_dir}/simulated_radios.cpp" "${host_dir}/engine_monitor.cpp"
     "${KOBALT_ROOT}/src/hosts/standalone/library_sleep_frame.cpp" "${KOBALT_ROOT}/src/hosts/standalone/reader.cpp" "${KOBALT_ROOT}/src/hosts/standalone/start_screen.cpp"
     "${source}/platform/api/reader_orientation.cpp")
+target_sources(kobalt-desktop INTERFACE ${kobalt_widget_objects})
 target_link_libraries(kobalt-desktop PUBLIC kobalt-core)
 target_compile_options(kobalt-desktop PRIVATE -Wall -Wextra)
 # A build from a linked Git worktree is a variant named after the worktree's
@@ -266,9 +224,9 @@ endif()
 # Explicit compatibility checks do not run during ordinary desktop builds.
 add_custom_target(kobo-checks
     COMMAND "${CMAKE_COMMAND}" -E env "CMAKE_COMMAND=${CMAKE_COMMAND}" "KOBALT_CHECK_SOURCE_ROOT=${KOBALT_ROOT}"
-        bash "${KOBALT_ROOT}/platforms/kobo/build.sh" qt5 --check
+        bash "${KOBALT_ROOT}/cmake/kobo/build.sh" qt5 --check
     COMMAND "${CMAKE_COMMAND}" -E env "CMAKE_COMMAND=${CMAKE_COMMAND}" "KOBALT_CHECK_SOURCE_ROOT=${KOBALT_ROOT}"
-        bash "${KOBALT_ROOT}/platforms/kobo/build.sh" qt6 --check
+        bash "${KOBALT_ROOT}/cmake/kobo/build.sh" qt6 --check
     WORKING_DIRECTORY "${KOBALT_ROOT}" USES_TERMINAL VERBATIM)
 
 # Compares two release-evaluation runs; see doc/release-evaluation.md.

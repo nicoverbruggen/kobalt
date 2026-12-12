@@ -171,7 +171,7 @@ bool largeTextVariant()
 
 void defineEveryWord(ReaderHostServices &services)
 {
-    services.dictionary = [] { return std::make_unique<DefiningDictionary>(); };
+    services.integrations.dictionary = [] { return std::make_unique<DefiningDictionary>(); };
 }
 
 void variants()

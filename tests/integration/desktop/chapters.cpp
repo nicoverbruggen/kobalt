@@ -92,7 +92,7 @@ void DesktopTests::mainTextBoundaries()
     renderingMode::setOverride(0);
     const auto restore = qScopeGuard([] { renderingMode::setOverride(-1); });
     Fixture fixture(false, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.development.detailedStateReports = true;
+        services.diagnostics.detailedStateReports = true;
     });
     QVERIFY(fixture.prepared);
     selectPreview(fixture, 1);
@@ -303,7 +303,7 @@ void DesktopTests::mainTextChapterAnchors()
     renderingMode::setOverride(1);
     const auto restore = qScopeGuard([] { renderingMode::setOverride(-1); });
     Fixture fixture(false, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.development.detailedStateReports = true;
+        services.diagnostics.detailedStateReports = true;
     });
     QVERIFY(createBook(fixture.directory.path(), "boundary-anchors.epub"));
     selectPreview(fixture, 1);
@@ -410,7 +410,7 @@ void DesktopTests::mainTextHybridRanges()
         renderingMode::setBuildQuietMilliseconds(quiet);
     });
     Fixture fixture(false, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.development.detailedStateReports = true;
+        services.diagnostics.detailedStateReports = true;
     });
     selectPreview(fixture, 4);
     auto preferences = storage::readJson(fixture.paths.preferences());
@@ -444,7 +444,7 @@ void DesktopTests::mainTextHybridRanges()
 void DesktopTests::mainTextSplitChapterEnd()
 {
     Fixture fixture(false, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.development.detailedStateReports = true;
+        services.diagnostics.detailedStateReports = true;
     });
     const auto paragraph = [](int words) {
         QByteArray text = "<p>word";

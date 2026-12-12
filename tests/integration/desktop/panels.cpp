@@ -168,8 +168,8 @@ void DesktopTests::liveTextSizeReplayedState()
         QSKIP("This check starts at 100% interface text.");
     std::function<bool(bool)> setBluetooth;
     Fixture fixture(false, false, false, true, false, false, [&](ReaderHostServices &services) {
-        services.development.simulateRadios(SimulatedRadios::Kobo4);
-        setBluetooth = services.setBluetooth;
+        services.diagnostics.simulateRadios(SimulatedRadios::Kobo4);
+        setBluetooth = services.hardware.setBluetooth;
     });
     QVERIFY(fixture.prepared);
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);

@@ -219,7 +219,7 @@ QJsonObject ReaderCoordinator::benchmarkState(const QString &identity) const
     if (!benchmarkTypographyEnabled || !benchmarkPublication(identity) || identity != run.identity
         || !run.reader)
         return {};
-    auto state = run.reader->benchmarkState();
+    auto state = run.reader->automation().benchmarkState();
     if (!state.isEmpty())
         state["book"] = identity;
     return state;
@@ -229,7 +229,7 @@ bool ReaderCoordinator::benchmarkCommand(const QString &identity, int command, i
                                          const QString &anchor)
 {
     return benchmarkTypographyEnabled && benchmarkPublication(identity) && identity == run.identity
-            && run.reader && run.reader->benchmarkCommand(command, argument, anchor);
+            && run.reader && run.reader->automation().benchmarkCommand(command, argument, anchor);
 }
 
 #endif
@@ -600,7 +600,7 @@ bool ReaderCoordinator::begin(const RetainOpening &retainOpening)
     const auto preferences = settings.object;
     const bool openingDark = preferences.value("dark_mode").toBool(false);
     run.loading = run.interface->createOpeningSurface(background, openingDark,
-                                                      readerHostServices().presentation);
+                                                      readerHostServices().display.presentation);
     const bool showCover = (settings.status == storage::ReadStatus::Ok
                             || settings.status == storage::ReadStatus::Missing)
             && preferences.value("show_opening_cover").toBool(true);
@@ -1311,11 +1311,11 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
             run.baseline, run.diskBaseline, QString(), kobalt::ReadingHistory::UtcClock(),
             nickel::bootTimeClock());
     auto services = readerHostServices();
-    services.preparedControls = preparedControls;
+    services.display.preparedControls = preparedControls;
 #ifdef KOBALT_SCENARIO_PLAYER
-    services.development.sleepOverride = scenarioSleep;
+    services.diagnostics.sleepOverride = scenarioSleep;
 #endif
-    services.sleepPrivacyChanged = [this](const QString &identity, bool hidden) {
+    services.lifecycle.sleepPrivacyChanged = [this](const QString &identity, bool hidden) {
         homeSleep->setPrivacy(identity, hidden);
     };
     // Where Nickel can show the reader as a page, the page goes to Nickel
@@ -1323,12 +1323,12 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
     // page afterwards had its style sheets worked out again at each move.
     auto pageContent = std::make_shared<QPointer<QWidget>>();
     const QPointer<QWidget> host = openPageFor(readerPage, pageContent);
-    services.parent = host;
+    services.display.parent = host;
 #ifdef KOBALT_PACKAGE_READER
-    services.firstPagePainted = firstPageAcceptance([this] { return bool(run.reader); });
+    services.lifecycle.firstPagePainted = firstPageAcceptance([this] { return bool(run.reader); });
     if (update::hasUpdateApi()) {
-        services.checkForUpdate = [this](UpdateChannel channel, UpdateCheckMode mode,
-                                         UpdateOffer offer) {
+        services.integrations.checkForUpdate = [this](UpdateChannel channel, UpdateCheckMode mode,
+                                                      UpdateOffer offer) {
             const auto epoch = generation;
             auto *network = new NativeSyncNetwork;
             network->setParent(run.reader);
@@ -1373,7 +1373,7 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
         };
     }
 #endif
-    services.presentation = [this, identity = run.identity](QWidget *reader) {
+    services.display.presentation = [this, identity = run.identity](QWidget *reader) {
         return makeWindowPresentation(reader, nativeReaderSleepScreenAvailable(),
                                       [this, identity](const sleep::Snapshot &snapshot) {
                                           if (!lifecycle->blocked()
@@ -1382,20 +1382,19 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
                                           }
                                       });
     };
-    services.coverImagePath =
+    services.lifecycle.coverImagePath =
             run.nativePublication ? run.nativePublication->coverPath() : QString();
-    services.startupNotice = std::exchange(pendingNotice, kobalt::ReaderNotice{});
-    services.automaticBookOpening = bindings_.automaticBookOpening;
+    services.lifecycle.startupNotice = std::exchange(pendingNotice, kobalt::ReaderNotice{});
+    services.integrations.automaticBookOpening = bindings_.automaticBookOpening;
     if (bindings_.setAutomaticBookOpening)
-        services.setAutomaticBookOpening = [save = bindings_.setAutomaticBookOpening](
-                                                   bool enabled, std::function<void(bool)> done) {
-            done(save(enabled));
-        };
-    services.standaloneMode = bindings_.standaloneMode;
-    services.setStandaloneMode = bindings_.setStandaloneMode;
-    services.standaloneModeActive = kobalt::standalone::enabled();
-    const auto suspended = services.suspended;
-    services.suspended = [this, suspended] {
+        services.integrations.setAutomaticBookOpening =
+                [save = bindings_.setAutomaticBookOpening](
+                        bool enabled, std::function<void(bool)> done) { done(save(enabled)); };
+    services.integrations.standaloneMode = bindings_.standaloneMode;
+    services.integrations.setStandaloneMode = bindings_.setStandaloneMode;
+    services.integrations.standaloneModeActive = kobalt::standalone::enabled();
+    const auto suspended = services.lifecycle.suspended;
+    services.lifecycle.suspended = [this, suspended] {
         return NativeDialogOverlay::activeFor(run.reader) || suspended();
     };
     NativeFontScaleScope building;
@@ -1910,7 +1909,7 @@ void ReaderCoordinator::runScenarios(const QString &path)
     host.reader = [this]() -> QWidget * { return run.reader.data(); };
     host.busy = [this] {
         return run.reader
-                && (run.reader->busy()
+                && (run.reader->automation().busy()
                     || run.reader->property("eval_sleep_cover_pending").toBool());
     };
     host.idle = [this] { return idleForBenchmark(); };
@@ -2017,12 +2016,13 @@ void ReaderCoordinator::runScenarios(const QString &path)
     };
     host.dictionary = [] {
         const auto services = readerHostServices();
-        const auto dictionary = services.dictionary ? services.dictionary() : nullptr;
+        const auto dictionary =
+                services.integrations.dictionary ? services.integrations.dictionary() : nullptr;
         return dictionary && !dictionary->choices().isEmpty();
     };
     host.light = [] {
         const auto services = readerHostServices();
-        return services.lightAvailable && services.lightAvailable();
+        return services.hardware.lightAvailable && services.hardware.lightAvailable();
     };
     host.rotation = [] { return true; };
     host.locate = [](QWidget *widget, const QPoint &point) -> QPair<QWindow *, QPointF> {
@@ -2214,31 +2214,31 @@ void ReaderCoordinator::openLibrary()
     loadInterfaceFonts();
     auto services = [this] {
         auto services = readerHostServices();
-        services.sleepPrivacyChanged = [this](const QString &identity, bool hidden) {
+        services.lifecycle.sleepPrivacyChanged = [this](const QString &identity, bool hidden) {
             homeSleep->setPrivacy(identity, hidden);
         };
 #ifdef KOBALT_PACKAGE_READER
         // In Standalone Mode only the Library opens books, so its first page
         // accepts a new package and finishes a profile migration.
-        services.firstPagePainted =
+        services.lifecycle.firstPagePainted =
                 firstPageAcceptance([this] { return library && library->reader(); });
 #endif
         // The session holds Nickel's silent Wi-Fi connections off for as long
         // as it exists, so the reader must not replace that hold with its own.
-        services.holdWifiOff = nullptr;
+        services.hardware.holdWifiOff = nullptr;
         // Nickel's sync cannot change a Library book, so closing one does not
         // wait for it.
-        services.nickelSyncing = nullptr;
-        services.standaloneModeActive = true;
-        services.standaloneMode = bindings_.standaloneMode;
-        services.setStandaloneMode = bindings_.setStandaloneMode;
+        services.integrations.nickelSyncing = nullptr;
+        services.integrations.standaloneModeActive = true;
+        services.integrations.standaloneMode = bindings_.standaloneMode;
+        services.integrations.setStandaloneMode = bindings_.setStandaloneMode;
         // As for a Nickel book: a dialog of Nickel's over the book holds it.
-        services.suspended = [this, suspended = services.suspended] {
+        services.lifecycle.suspended = [this, suspended = services.lifecycle.suspended] {
             auto *reader = library ? library->reader() : nullptr;
             return (reader && NativeDialogOverlay::activeFor(reader)) || suspended();
         };
         // As for a Nickel book: the reader's sleep frame goes to the sleep screen.
-        services.presentation = [this](QWidget *reader) {
+        services.display.presentation = [this](QWidget *reader) {
             return makeWindowPresentation(
                     reader, nativeReaderSleepScreenAvailable(),
                     [this](const sleep::Snapshot &snapshot) {

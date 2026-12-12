@@ -1,5 +1,5 @@
 #pragma once
-#include "reading/chapter.h"
+#include "model/chapter.h"
 #include "storage/bookmark_store.h"
 #include "storage/record_writer.h"
 #include <QHash>

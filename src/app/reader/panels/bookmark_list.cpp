@@ -6,7 +6,7 @@
 #include "ui/controls/paging.h"
 #include "ui/controls/panels.h"
 #include "ui/style/theme.h"
-#include "support/qt_font.h"
+#include "ui/style/qt_font.h"
 #include "support/strings.h"
 #include "bookmark_list.h"
 #include "word_list.h"
@@ -28,7 +28,7 @@
 #include "ui/dialogs/action_menu.h"
 #include <QDynamicPropertyChangeEvent>
 #include "storage/bookmark_store.h"
-#include "reading/reading_density.h"
+#include "support/reading_density.h"
 
 namespace kobalt {
 QString elideBookmarkExcerpt(const QString &text, int minimum, int maximum)

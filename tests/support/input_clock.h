@@ -4,7 +4,7 @@
 namespace kobalt::test {
 // The input clock for the reader's duplicate page-turn filter in tests: real
 // time plus the time that tests skipped. Fixtures set it as
-// ReaderHostServices::inputMilliseconds. A test that turns pages on purpose
+// ReaderLifecycle::inputMilliseconds. A test that turns pages on purpose
 // calls skipPageTurnWindow() instead of sleeping through the filter window.
 struct InputClock
 {

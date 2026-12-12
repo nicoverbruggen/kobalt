@@ -1,7 +1,7 @@
 #include "screensaver_compatibility.h"
 #include "native_lifecycle.h"
 #include "support/diagnostics.h"
-#include "platforms/kobo/toolchains/nickelhook-qt6/NickelHook.h"
+#include "cmake/kobo/toolchains/nickelhook-qt6/NickelHook.h"
 #include <cstring>
 #include <dlfcn.h>
 #include <string>

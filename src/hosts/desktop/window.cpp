@@ -1,20 +1,19 @@
 #include "app/reader/views/annotation_exporter.h"
 #include "app/reader/views/sleep_screen.h"
 #include "window.h"
+#include "device_frame.h"
+#include "refresh_simulation.h"
 #include "app/library/library_view.h"
 #include "services.h"
 #include "hosts/standalone/library_sleep_frame.h"
 #include "hosts/standalone/canvas.h"
 #include "hosts/standalone/start_screen.h"
 #include "platform/api/safe_area.h"
-#include "platform/api/reader_refresh.h"
 #include "app/reader/views/reading_page.h"
-#include "reading/reading_density.h"
-#include "render/image_damage.h"
+#include "support/reading_density.h"
 #include "ui/style/scale.h"
 #include "ui/style/metrics.h"
 #include "ui/input/hold_timer.h"
-#include "ui/controls/brand_wordmark.h"
 #include "ui/controls/icons.h"
 #include <QAbstractItemView>
 #include <QActionGroup>
@@ -48,9 +47,6 @@
 #include <QToolBar>
 #include <QToolTip>
 #include <QPainter>
-#include <QGraphicsColorizeEffect>
-#include <QScopedValueRollback>
-#include <QPainterPath>
 #include <QtMath>
 #include <QTime>
 #include <QScreen>
@@ -264,293 +260,6 @@ private:
     std::function<void()> shutDown;
 };
 
-// The silver of the Libra's page buttons and of the wordmark on the bezels.
-const QColor deviceSilver("#8e9095");
-
-class DeviceButton final : public QPushButton
-{
-public:
-    explicit DeviceButton(QWidget *parent) : QPushButton(parent) { }
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        // A press darkens the silver.
-        painter.setPen(QPen(deviceSilver.darker(130), 1));
-        painter.setBrush(isDown() ? deviceSilver.darker(120) : deviceSilver);
-        const qreal radius = qMax(3.0, qMin(width(), height()) * 0.25);
-        painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
-    }
-};
-
-// The phone preview has a camera in a band at the top of its portrait screen
-// and rounded screen corners. In landscape the camera side stays outside the
-// app, as Android letterboxes it; both sides keep that band so the page stays
-// centred. Sizes are device pixels at 300 PPI.
-constexpr int phoneCameraBand = 60, phoneCameraSize = 34, phoneCornerRadius = 80;
-// The phone's front is black glass, so its rounded screen corners have the
-// same colour as the body.
-const QColor phoneGlass("#121213");
-
-// The rounded screen corners and the camera, drawn over the screen. They do
-// not take input, so taps reach the reader below them, as on a phone.
-class PhoneScreenMask final : public QWidget
-{
-public:
-    explicit PhoneScreenMask(QWidget *parent) : QWidget(parent)
-    {
-        setObjectName("desktopPhoneScreenMask");
-        setAttribute(Qt::WA_TransparentForMouseEvents);
-        setAttribute(Qt::WA_NoSystemBackground);
-        hide();
-    }
-
-    void place(QRect screen, qreal scale, bool landscape)
-    {
-        this->scale = scale;
-        this->landscape = landscape;
-        setGeometry(screen);
-        show();
-        raise();
-        update();
-    }
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        QPainterPath corners;
-        corners.addRect(rect());
-        QPainterPath screen;
-        const qreal radius = phoneCornerRadius * scale;
-        screen.addRoundedRect(QRectF(rect()), radius, radius);
-        painter.fillPath(corners.subtracted(screen), phoneGlass);
-        const qreal camera = phoneCameraSize * scale, band = phoneCameraBand * scale;
-        const QPointF centre =
-                landscape ? QPointF(band / 2, height() / 2.0) : QPointF(width() / 2.0, band / 2);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(Qt::black);
-        painter.drawEllipse(centre, camera / 2, camera / 2);
-    }
-
-private:
-    qreal scale = 1;
-    bool landscape = false;
-};
-
-// Dimensions are in device pixels at 300 PPI. The asymmetric grip belongs
-// outside the Libra screen, so its buttons never reduce the reading viewport.
-class DeviceFrame final : public QWidget
-{
-public:
-    explicit DeviceFrame(QWidget *parent) : QWidget(parent)
-    {
-        setObjectName("desktopDeviceFrame");
-        mask = new PhoneScreenMask(parent);
-        previous = new DeviceButton(this);
-        next = new DeviceButton(this);
-        previous->setObjectName("desktopDevicePrevious");
-        next->setObjectName("desktopDeviceNext");
-        previous->setAccessibleName(tr("Previous page"));
-        next->setAccessibleName(tr("Next page"));
-        previous->setToolTip(tr("Previous page"));
-        next->setToolTip(tr("Next page"));
-        for (auto *button : { previous, next })
-            button->setFocusPolicy(Qt::NoFocus);
-    }
-
-    // Returns the reader's part of the screen. Only the phone in landscape
-    // keeps part of its screen outside the reader.
-    // The whole device, in device pixels at 300 PPI.
-    static QSize bodySize(int preset, bool landscape)
-    {
-        const QSize body = preset == 2 ? QSize(1708, 1902)
-                : preset == 3          ? QSize(800, 1680)
-                                       : QSize(1323, 1890);
-        return landscape ? body.transposed() : body;
-    }
-
-    QRect layoutScreen(int preset, bool landscape, QRect bounds)
-    {
-        libra = preset == 2;
-        phone = preset == 3;
-        QSize body = bodySize(preset, false);
-        QRect screen = libra ? QRect(90, 111, 1264, 1680)
-                : phone      ? QRect(40, 40, 720, 1600)
-                             : QRect(126, 150, 1072, 1448);
-        // Long, narrow buttons like the Libra's, centred in the grip.
-        QRect previousBounds(1473, 640, 64, 300), nextBounds(1473, 980, 64, 300);
-        portraitBody = body;
-        portraitScreen = screen;
-        this->landscape = landscape;
-        if (landscape) {
-            // Turn the physical body clockwise; reader content stays upright.
-            const auto rotated = [body](QRect rect) {
-                return QRect(body.height() - rect.y() - rect.height(), rect.x(), rect.height(),
-                             rect.width());
-            };
-            screen = rotated(screen);
-            previousBounds = rotated(previousBounds);
-            nextBounds = rotated(nextBounds);
-            body.transpose();
-        }
-        const auto fitted = body.scaled(bounds.size(), Qt::KeepAspectRatio);
-        setGeometry(
-                QRect(bounds.center() - QPoint(fitted.width() / 2, fitted.height() / 2), fitted));
-        const qreal scale = qMin(qreal(width()) / body.width(), qreal(height()) / body.height());
-        auto scaled = [scale](QRect rect) {
-            return QRect(qRound(rect.x() * scale), qRound(rect.y() * scale),
-                         qRound(rect.width() * scale), qRound(rect.height() * scale));
-        };
-        screenBounds = scaled(screen);
-        screenCornerRadius = phone ? phoneCornerRadius * scale : 0;
-        previous->setGeometry(scaled(previousBounds));
-        next->setGeometry(scaled(nextBounds));
-        for (auto *button : { previous, next })
-            button->setVisible(libra);
-        show();
-        update();
-        if (!phone) {
-            mask->hide();
-            return screenBounds;
-        }
-        mask->place(screenBounds.translated(pos()), scale, landscape);
-        const int band = landscape ? qRound(phoneCameraBand * scale) : 0;
-        return screenBounds.adjusted(band, 0, -band, 0);
-    }
-
-    void hideScreen()
-    {
-        hide();
-        mask->hide();
-    }
-
-    // Keeps the corners and the camera above the reader after it moves.
-    void raiseMask()
-    {
-        if (mask->isVisible())
-            mask->raise();
-    }
-
-    QPushButton *previous, *next;
-    PhoneScreenMask *mask;
-
-protected:
-    // The body is drawn in portrait device pixels and turned with the device,
-    // so the wordmark and the asymmetric corners turn with it.
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.save();
-        const qreal scale =
-                qMin(qreal(width()) / (landscape ? portraitBody.height() : portraitBody.width()),
-                     qreal(height()) / (landscape ? portraitBody.width() : portraitBody.height()));
-        painter.scale(scale, scale);
-        if (landscape) {
-            painter.translate(portraitBody.height(), 0);
-            painter.rotate(90);
-        }
-        const QRectF bodyRect(0, 0, portraitBody.width(), portraitBody.height());
-        const QPainterPath shape = bodyShape(bodyRect);
-        // The e-readers use the website's matte plastic. The phone's glass
-        // catches a little light only at its top edge, above the screen, so
-        // the screen's covered corners match the body.
-        QLinearGradient fill(0, 0, 0, bodyRect.height());
-        if (phone) {
-            fill.setColorAt(0, QColor("#26272a"));
-            fill.setColorAt(0.02, phoneGlass);
-            fill.setColorAt(1, phoneGlass);
-        } else {
-            fill.setColorAt(0, QColor("#37383b"));
-            fill.setColorAt(1, QColor("#2a2b2e"));
-        }
-        painter.fillPath(shape, fill);
-        // A faint light along the top edge, then a thin edge around the body.
-        painter.save();
-        painter.setClipPath(shape);
-        painter.setPen(QPen(QColor(255, 255, 255, 20), 0));
-        painter.drawPath(shape.translated(0, 1.5 / scale));
-        painter.restore();
-        painter.setPen(QPen(QColor("#4a4b4f"), 0));
-        painter.drawPath(shape);
-        if (!phone)
-            paintWordmark(painter);
-        painter.restore();
-        painter.setBrush(phone ? QBrush(Qt::black) : QBrush(Qt::NoBrush));
-        painter.setPen(QPen(Qt::black, 2));
-        const auto border = QRectF(screenBounds).adjusted(-1, -1, 1, 1);
-        if (phone)
-            painter.drawRoundedRect(border, screenCornerRadius + 1, screenCornerRadius + 1);
-        else
-            painter.drawRect(border);
-    }
-
-private:
-    // The Clara follows Kobo's front photo, as on the website: tight top
-    // corners (about 5 mm) and round bottom corners (about 14 mm). The radii
-    // are those of a circle that looks about the same size.
-    QPainterPath bodyShape(const QRectF &body) const
-    {
-        const qreal top = continuousCorner * (phone ? 88 : libra ? 70 : 60);
-        const qreal bottom = continuousCorner * (phone ? 88 : libra ? 70 : 165);
-        QPainterPath path;
-        path.moveTo(body.left() + top, body.top());
-        addCorner(path, QPointF(body.right() - top, body.top() + top), top, 1, -1, true);
-        addCorner(path, QPointF(body.right() - bottom, body.bottom() - bottom), bottom, 1, 1,
-                  false);
-        addCorner(path, QPointF(body.left() + bottom, body.bottom() - bottom), bottom, -1, 1, true);
-        addCorner(path, QPointF(body.left() + top, body.top() + top), top, -1, -1, false);
-        path.closeSubpath();
-        return path;
-    }
-
-    // A continuous corner is a quarter superellipse. Unlike a circular arc,
-    // its curvature eases to zero where it meets the straight edges, so the
-    // corner has no visible seam, as on the real devices. It needs a larger
-    // square than a circle of similar size.
-    static constexpr qreal continuousCorner = 1.5;
-
-    // Adds the corner around `centre` in the square of half-size `size`, as a
-    // line through points of |x|^5 + |y|^5 = 1. `x` and `y` give the corner's
-    // quadrant; `down` walks from the horizontal edge to the vertical one.
-    static void addCorner(QPainterPath &path, QPointF centre, qreal size, int x, int y, bool down)
-    {
-        constexpr int steps = 32;
-        constexpr qreal exponent = 2.0 / 5;
-        for (int step = 0; step <= steps; ++step) {
-            const qreal angle = M_PI_2 * (down ? steps - step : step) / steps;
-            path.lineTo(centre.x() + x * size * qPow(qCos(angle), exponent),
-                        centre.y() + y * size * qPow(qSin(angle), exponent));
-        }
-    }
-
-    // The wordmark sits centred below the screen: on the Clara's chin at the
-    // website's 91.5% of the height, and in the Libra's narrow bottom bezel.
-    void paintWordmark(QPainter &painter) const
-    {
-        static const QPainterPath wordmark = brandWordmark();
-        const QRectF bounds = wordmark.boundingRect();
-        const qreal height = libra ? 40 : 66;
-        const qreal centreY = libra ? (portraitScreen.bottom() + 1 + portraitBody.height()) / 2.0
-                                    : portraitBody.height() * 0.915;
-        const qreal factor = height / bounds.height();
-        QTransform place;
-        place.translate(portraitScreen.center().x() + 0.5 - bounds.center().x() * factor,
-                        centreY - bounds.center().y() * factor);
-        place.scale(factor, factor);
-        painter.fillPath(place.map(wordmark), deviceSilver);
-    }
-
-    bool libra = false, phone = false, landscape = false;
-    QSize portraitBody;
-    QRect portraitScreen, screenBounds;
-    qreal screenCornerRadius = 0;
-};
-
 Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder,
                std::function<QString()> clock,
                std::function<void(ReaderHostServices &)> configureServices)
@@ -563,7 +272,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
 {
     // Desktop offers no color schemes. A test can configure the host as
     // Android to check that path.
-    hostColorSchemes = hostServices().colorSchemes;
+    hostColorSchemes = hostServices().display.colorSchemes;
     setWindowTitle(QStringLiteral(""));
     setMinimumSize(420, 500);
     resize(800, 1136);
@@ -733,10 +442,10 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         renderingDpi = resolutionPicker->currentData().toInt();
         sizeCanvas();
     });
-    start = new standalone::StartScreen(readerHostServices().presentation, store,
+    start = new standalone::StartScreen(readerHostServices().display.presentation, store,
                                         [this] { return textSize / 100.0; });
-    start->setKeyboardFactory(readerHostServices().keyboard);
-    start->setUpdates(readerHostServices().checkForUpdate);
+    start->setKeyboardFactory(readerHostServices().integrations.keyboard);
+    start->setUpdates(readerHostServices().integrations.checkForUpdate);
     connect(textSizePicker, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] {
         textSize = textSizePicker->currentData().toInt();
         // The Library takes the new size at once. An open book gets a new
@@ -786,48 +495,13 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     canvas = new standalone::WidgetCanvas(stack);
     canvas->setMouseTracking(true);
     canvas->viewport()->setMouseTracking(true);
-    refreshFlash = new QLabel(canvas->viewport());
-    refreshFlash->setObjectName("desktopRefreshFlash");
-    refreshFlash->setAttribute(Qt::WA_TransparentForMouseEvents);
-    refreshFlash->setScaledContents(true);
-    refreshFlash->hide();
-    captureRefreshTimer.setSingleShot(true);
-    connect(&captureRefreshTimer, &QTimer::timeout, this, &Window::captureRefreshFrame);
-    refreshTransition.setObjectName("desktopEinkTransition");
-    refreshTransition.setParent(this);
-    refreshTransition.setStartValue(0.0);
-    refreshTransition.setEndValue(1.0);
-    connect(&refreshTransition, &QVariantAnimation::valueChanged, this,
-            [this](const QVariant &progress) { showRefreshStep(progress.toReal()); });
-    connect(&refreshTransition, &QVariantAnimation::finished, this, [this] {
-        activeRefresh = {};
-        refreshSource = refreshTarget = {};
-        startRefresh();
-    });
-    connect(refreshPreviewPicker, &QComboBox::currentIndexChanged, this, [this] {
-        clearRefreshPreview();
-        const int profile = refreshPreviewPicker->currentData().toInt();
-        auto *grayscale = qobject_cast<QGraphicsColorizeEffect *>(stack->graphicsEffect());
-        if (profile == Carta1300 && !grayscale) {
-            grayscale = new QGraphicsColorizeEffect(stack);
-            grayscale->setColor(Qt::black);
-            stack->setGraphicsEffect(grayscale);
-        }
-        if (grayscale)
-            grayscale->setEnabled(profile == Carta1300);
-        if (auto *reader = controller.window()) {
-            platform::takeReaderRefresh(reader);
-            reader->refreshHostPresentation();
-        } else {
-            applyLibraryTheme();
-        }
-        if (profile == NoSimulation)
-            canvas->framePainted = {};
-        else
-            canvas->framePainted = [this](const QRegion &damage) { previewRefresh(damage); };
-        if (refreshPreviewActive())
-            captureRefreshFrame();
-    });
+    refreshSimulation = std::make_unique<RefreshSimulation>(
+            this, controller, canvas, refreshPreviewPicker, [this] {
+                return powerState == PowerState::Awake && !closing
+                        && stack->currentWidget() == canvas;
+            });
+    connect(refreshPreviewPicker, &QComboBox::currentIndexChanged, this,
+            [this] { refreshSimulation->changeProfile(stack, [this] { applyLibraryTheme(); }); });
     stack->addWidget(start);
     stack->addWidget(canvas);
     connect(start, &standalone::StartScreen::exitRequested, this, &QWidget::close);
@@ -981,15 +655,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     connect(&controller, &standalone::ReaderController::opened, this, [this] {
         if (!openedKey.isEmpty())
             store.setOpened(openedKey);
-        clearRefreshPreview();
+        refreshSimulation->readerOpened();
         auto *reader = controller.window();
-        auto *page = static_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
-        if (page) {
-            page->previewDirectDamage = [this](QRegion damage) {
-                if (refreshPreviewPicker->currentData().toInt() != NoSimulation)
-                    pendingDirectRefresh += damage;
-            };
-        }
         canvas->setContent(reader, renderingDpi != 0, renderingDpi ? renderingDpi / 300.0 : 1.0);
         stack->setCurrentWidget(canvas);
         start->releaseOpening();
@@ -997,8 +664,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         reloadFrame->clear();
         sizeCanvas();
         reader->show();
-        if (refreshPreviewActive())
-            captureRefreshFrame();
+        refreshSimulation->capture();
         setUpdatesEnabled(true);
         reader->checkpoint();
         emit bookOpened();
@@ -1068,8 +734,7 @@ QString Window::saveScreenshot(const QString &directory, QString *error)
                 offScreen->render(&painter, offScreen->pos());
             else
                 stack->render(&painter, stack->pos());
-            if (deviceFrame->mask->isVisible())
-                deviceFrame->mask->render(&painter, deviceFrame->mask->pos());
+            deviceFrame->renderMask(painter);
         } else {
             stage->render(&painter);
         }
@@ -1097,39 +762,39 @@ bool Window::phonePreview() const
 ReaderHostServices Window::hostServices()
 {
     auto services = readerHostServices();
-    services.presentation = windowPresentation([this](const QImage &image) {
+    services.display.presentation = windowPresentation([this](const QImage &image) {
         if (powerState != PowerState::Asleep || image.isNull())
             return false;
         showPowerFrame(image, tr("Asleep"));
         return true;
     });
-    services.annotationExporter = [this](QWidget *reader) {
+    services.integrations.annotationExporter = [this](QWidget *reader) {
         return reader::pickerAnnotationExporter(reader, this);
     };
-    services.devicePreview = [this] { return screenPreset != 0; };
-    services.einkRefreshPreview = [this] {
+    services.display.devicePreview = [this] { return screenPreset != 0; };
+    services.display.einkRefreshPreview = [this] {
         return refreshPreviewPicker->currentData().toInt() != NoSimulation;
     };
-    services.colorDisplay = [this] {
+    services.display.colorDisplay = [this] {
         return refreshPreviewPicker->currentData().toInt() != Carta1300;
     };
-    services.readerStandbySupported = true;
+    services.lifecycle.readerStandbySupported = true;
     // An emulated sleep or power-off suspends the reader as on Kobo.
-    services.suspended = [this, host = services.suspended] {
+    services.lifecycle.suspended = [this, host = services.lifecycle.suspended] {
         return powerState != PowerState::Awake || (host && host());
     };
-    services.pageButtons = [this] { return screenPreset == 2; };
-    services.buttonControls = [this] {
+    services.hardware.pageButtons = [this] { return screenPreset == 2; };
+    services.hardware.buttonControls = [this] {
         return screenPreset == 2 ? pageButtons::paging() : pageButtons::Buttons{};
     };
-    services.clock = [this] { return previewClock(); };
-    services.battery = [this] { return previewBattery(); };
-    services.textScale = [this] { return textSize / 100.0; };
+    services.lifecycle.clock = [this] { return previewClock(); };
+    services.hardware.battery = [this] { return previewBattery(); };
+    services.display.textScale = [this] { return textSize / 100.0; };
     // Only the portrait phone has a camera band inside the reader.
-    services.safeArea = [this](QSize size) {
+    services.display.safeArea = [this](QSize size) {
         if (!phonePreview() || size.width() > size.height())
             return SafeArea{};
-        return SafeArea{ phoneCameraBand, 0, phoneCornerRadius };
+        return SafeArea{ DeviceFrame::phoneCameraBand, 0, DeviceFrame::phoneCornerRadius };
     };
     if (configureServices)
         configureServices(services);
@@ -1163,232 +828,6 @@ void Window::showPowerFrame(const QImage &image, const QString &fallback)
         fitPowerFrame();
     offScreen->show();
     offScreen->raise();
-}
-
-bool Window::refreshPreviewActive() const
-{
-    return refreshPreviewPicker->currentData().toInt() != NoSimulation && controller.window()
-            && powerState == PowerState::Awake && !closing && stack->currentWidget() == canvas;
-}
-
-void Window::clearRefreshPreview()
-{
-    captureRefreshTimer.stop();
-    refreshTransition.stop();
-    refreshFlash->hide();
-    refreshFlash->clear();
-    displayedFrame = renderedFrame = refreshSource = refreshTarget = {};
-    submittedRefresh = waitingRefresh = activeRefresh = {};
-    pendingDirectRefresh = dragRefreshArea = {};
-    if (auto *reader = controller.window()) {
-        if (auto *page = static_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage")))
-            page->cancelSweepInput();
-    }
-}
-
-void Window::previewRefresh(const QRegion &damage)
-{
-    if (!refreshPreviewActive() || capturingRefresh || damage.isEmpty())
-        return;
-    auto *reader = controller.window();
-    auto *page = static_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
-    if (!page)
-        return;
-    const auto refresh = platform::takeReaderRefresh(reader);
-    const auto mapRegion = [this](const QRegion &rects) {
-        QRegion mapped;
-        for (const auto &rect : rects)
-            mapped += canvas->viewportTransform().mapRect(QRectF(rect)).toAlignedRect();
-        return mapped;
-    };
-    const auto direct = mapRegion(std::exchange(pendingDirectRefresh, {}));
-    const bool dragging = reader->property("reader_annotation_drag").toBool();
-    Waveform waveform = page->takePreviewSweepFrame() ? Waveform::Immediate : Waveform::Ui;
-    QRegion region;
-    if (refresh.clean) {
-        waveform = Waveform::Cleanup;
-        region = canvas->viewport()->rect();
-        if (!dragging)
-            dragRefreshArea = {};
-    } else if (refresh.pageTurn && !page->sweeping()) {
-        const bool dark = reader->property("reader_dark").toBool();
-        const bool color = refreshPreviewPicker->currentData().toInt() != Carta1300;
-        const bool full =
-                platform::pageRefreshContent(reader).needsFullUpdate(reader->rect(), color);
-        waveform = Waveform::Text;
-        if (refresh.strongPageTurn && !dark && !full) {
-            waveform = Waveform::Strong;
-            const auto changed = page->pendingStrongPageTurnDamage();
-            page->consumeStrongPageTurnDamage(changed);
-            region = mapRegion(changed.translated(page->mapTo(reader, QPoint())));
-        }
-    } else if (dragging && !direct.isEmpty()) {
-        waveform = Waveform::Direct;
-        region = direct;
-        dragRefreshArea += direct;
-    } else if (!dragging && !dragRefreshArea.isEmpty()) {
-        waveform = Waveform::Text;
-        region = std::exchange(dragRefreshArea, {});
-    }
-    if (waveform > submittedRefresh.waveform)
-        submittedRefresh = { waveform, region, {} };
-    else if (waveform == submittedRefresh.waveform)
-        submittedRefresh.region += region;
-    if (!captureRefreshTimer.isActive())
-        captureRefreshTimer.start(0);
-}
-
-void Window::captureRefreshFrame()
-{
-    if (!refreshPreviewActive())
-        return;
-    auto *viewport = canvas->viewport();
-    const qreal dpr = viewport->devicePixelRatioF();
-    QImage frame((QSizeF(viewport->size()) * dpr).toSize(), QImage::Format_RGB32);
-    if (frame.isNull())
-        return;
-    frame.setDevicePixelRatio(dpr);
-    frame.fill(Qt::white);
-    {
-        QScopedValueRollback<bool> capturing(capturingRefresh, true);
-        // The retained screen is a viewport child. Leave it out of the capture.
-        viewport->render(&frame, QPoint(), {}, QWidget::DrawWindowBackground);
-    }
-    auto update = std::exchange(submittedRefresh, {});
-    if (frame.size() != renderedFrame.size() || dpr != renderedFrame.devicePixelRatio()) {
-        clearRefreshPreview();
-        renderedFrame = displayedFrame = frame;
-        refreshFlash->setGeometry(viewport->rect());
-        refreshFlash->setPixmap(QPixmap::fromImage(displayedFrame));
-        refreshFlash->raise();
-        refreshFlash->show();
-        return;
-    }
-    const auto changed = render::imageDamage(renderedFrame, frame);
-    if (!changed.isEmpty()) {
-        update.damage = QRectF(changed.x() / dpr, changed.y() / dpr, changed.width() / dpr,
-                               changed.height() / dpr)
-                                .toAlignedRect();
-        renderedFrame = std::move(frame);
-    }
-    update.region &= viewport->rect();
-    if (update.waveform == Waveform::Immediate || update.waveform == Waveform::Ui)
-        update.damage -= dragRefreshArea;
-    update.damage += update.region;
-    if (update.damage.isEmpty())
-        return;
-    if (update.waveform == Waveform::Ui && activeRefresh.waveform == Waveform::Ui
-        && waitingRefresh.damage.isEmpty()) {
-        // Sample the latest state of a control that changes again before it is displayed.
-        refreshTarget = renderedFrame;
-        activeRefresh.damage += update.damage;
-        return;
-    }
-    if (update.waveform > waitingRefresh.waveform) {
-        waitingRefresh.waveform = update.waveform;
-        waitingRefresh.region = update.region;
-    } else if (update.waveform == waitingRefresh.waveform) {
-        waitingRefresh.region += update.region;
-    }
-    waitingRefresh.damage += update.damage;
-    if (refreshTransition.state() == QAbstractAnimation::Stopped)
-        startRefresh();
-}
-
-void Window::startRefresh()
-{
-    if (waitingRefresh.damage.isEmpty())
-        return;
-    activeRefresh = std::exchange(waitingRefresh, {});
-    if (activeRefresh.waveform == Waveform::Immediate) {
-        presentRefresh(renderedFrame, activeRefresh.damage);
-        activeRefresh = {};
-        return;
-    }
-    refreshSource = displayedFrame;
-    refreshTarget = renderedFrame;
-    refreshStep = 0;
-    const bool carta = refreshPreviewPicker->currentData().toInt() == Carta1300;
-    int duration = carta ? 260 : 350;
-    switch (activeRefresh.waveform) {
-    case Waveform::Ui:
-        duration = carta ? 180 : 240;
-        break;
-    case Waveform::Direct:
-        duration = carta ? 140 : 200;
-        break;
-    case Waveform::Strong:
-        duration = carta ? 240 : 300;
-        break;
-    case Waveform::Cleanup:
-        duration = carta ? 600 : 750;
-        break;
-    case Waveform::Immediate:
-    case Waveform::Text:
-        break;
-    }
-    refreshTransition.setCurrentTime(0);
-    refreshTransition.setDuration(duration);
-    refreshTransition.start();
-}
-
-void Window::showRefreshStep(qreal progress)
-{
-    const auto waveform = activeRefresh.waveform;
-    if (waveform == Waveform::Immediate)
-        return;
-    const bool cleanup = waveform == Waveform::Cleanup;
-    const bool inverting = cleanup || waveform == Waveform::Strong;
-    // Let the new frame settle after a brief paper flash.
-    constexpr qreal paperStart = 0.55;
-    constexpr int paperFlashMilliseconds = 40;
-    const qreal paperEnd =
-            paperStart + qreal(paperFlashMilliseconds) / refreshTransition.duration();
-    const int step = progress >= 1.0 || (cleanup && progress >= paperEnd) ? 3
-            : cleanup && progress >= paperStart                           ? 2
-            : inverting && progress >= 0.20                               ? 1
-                                                                          : 0;
-    if (step == refreshStep)
-        return;
-    refreshStep = step;
-    if (step == 0)
-        return;
-    if (step == 1) {
-        auto inverted = refreshSource;
-        inverted.invertPixels();
-        presentRefresh(inverted, activeRefresh.region);
-    } else if (step == 2) {
-        auto paper = refreshSource;
-        paper.fill(controller.window()->property("reader_dark").toBool() ? Qt::black : Qt::white);
-        presentRefresh(paper, activeRefresh.region);
-    } else if (waveform == Waveform::Direct) {
-        auto threshold = refreshTarget;
-        const qreal dpr = threshold.devicePixelRatio();
-        for (const auto &rect : activeRefresh.region) {
-            const auto pixels =
-                    QRectF(rect.x() * dpr, rect.y() * dpr, rect.width() * dpr, rect.height() * dpr)
-                            .toAlignedRect()
-                    & threshold.rect();
-            for (int y = pixels.top(); y <= pixels.bottom(); ++y) {
-                auto *row = reinterpret_cast<QRgb *>(threshold.scanLine(y));
-                for (int x = pixels.left(); x <= pixels.right(); ++x)
-                    row[x] = qGray(row[x]) < 128 ? qRgb(0, 0, 0) : qRgb(255, 255, 255);
-            }
-        }
-        presentRefresh(threshold, activeRefresh.damage);
-    } else {
-        presentRefresh(refreshTarget, activeRefresh.damage);
-    }
-}
-
-void Window::presentRefresh(const QImage &image, const QRegion &region)
-{
-    {
-        QPainter painter(&displayedFrame);
-        painter.setClipRegion(region);
-        painter.drawImage(QPoint(), image);
-    }
-    refreshFlash->setPixmap(QPixmap::fromImage(displayedFrame));
 }
 
 QString Window::previewClock() const
@@ -1491,17 +930,8 @@ void Window::updateDeviceControls()
 
 QSize Window::pixels() const
 {
-    if (screenPreset) {
-        QSize size = screenPreset == 2 ? QSize(1264, 1680)
-                : phonePreview()       ? QSize(720, 1600)
-                                       : QSize(1072, 1448);
-        if (rotateAction->isChecked()) {
-            size.transpose();
-            if (phonePreview())
-                size.rwidth() -= 2 * phoneCameraBand;
-        }
-        return size;
-    }
+    if (screenPreset)
+        return DeviceFrame::screenSize(screenPreset, rotateAction->isChecked());
     return { qRound(stack->width() * readerPixelsPerPoint),
              qRound(stack->height() * readerPixelsPerPoint) };
 }
@@ -1577,7 +1007,7 @@ void Window::sizeCanvas()
     const bool cameraBand = phonePreview() && pixels().height() > pixels().width();
     start->setLibraryScale(pixels(), scale, renderingDpi != 0,
                            renderingDpi ? renderingDpi / 300.0 : 1.0,
-                           cameraBand ? phoneCameraBand : 0);
+                           cameraBand ? DeviceFrame::phoneCameraBand : 0);
 }
 
 void Window::selectScreen(int index)
@@ -1600,7 +1030,7 @@ void Window::setPreviewControlsEnabled(bool enabled)
 {
     enabled = enabled && powerState == PowerState::Awake;
     if (!enabled)
-        clearRefreshPreview();
+        refreshSimulation->clear();
     updateDeviceControls();
     screenPicker->setEnabled(enabled);
     resolutionPicker->setEnabled(enabled);
@@ -1815,22 +1245,9 @@ bool Window::eventFilter(QObject *object, QEvent *event)
     auto *reader = controller.window();
     if (reader && (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
         auto *widget = qobject_cast<QWidget *>(object);
-        if (widget && (widget == reader || reader->isAncestorOf(widget)) && !repairPending) {
-            repairPending = true;
-            QTimer::singleShot(0, this, [this] {
-                repairPending = false;
-                auto *reader = controller.window();
-                if (!reader)
-                    return;
-                // Qt's proxy can leave newly created children disabled after
-                // a resize. Keep explicit disables made by the reader.
-                for (auto *child : reader->findChildren<QWidget *>())
-                    if (!child->updatesEnabled()
-                        && !child->testAttribute(Qt::WA_ForceUpdatesDisabled)
-                        && child->parentWidget() && child->parentWidget()->updatesEnabled())
-                        child->setUpdatesEnabled(true);
-            });
-        }
+        if (widget && (widget == reader || reader->isAncestorOf(widget)))
+            standalone::deferChildUpdateRepair(this, repairPending,
+                                               [this] { return controller.window(); });
     }
     return QMainWindow::eventFilter(object, event);
 }

@@ -1,6 +1,6 @@
 set(host_dir "${KOBALT_ROOT}/src/hosts/android")
 option(KOBALT_ANDROID_RELEASE "Build an unsigned release APK for external signing" OFF)
-include("${KOBALT_ROOT}/platforms/build-config.cmake")
+include("${KOBALT_ROOT}/cmake/build-config.cmake")
 if(KOBALT_ANDROID_RELEASE)
     kobalt_build_config("${KOBALT_ROOT}" KOBALT_ANDROID_UPDATE_API_URL ON)
     set(android_update_url "${KOBALT_BUILD_OTA_URL}")
@@ -20,68 +20,49 @@ foreach(retired KOBALT_DEPENDENCIES KOBALT_ASSETS)
     unset(${retired} CACHE)
 endforeach()
 set(source "${KOBALT_ROOT}/src")
-include("${KOBALT_ROOT}/dependencies/cache.cmake")
-kobalt_dependencies()
-include("${KOBALT_ROOT}/dependencies/local-engine.cmake")
-kobalt_local_engine()
+include("${KOBALT_ROOT}/cmake/dependencies.cmake")
 add_subdirectory("${KOBALT_ROOT}/assets" "${CMAKE_CURRENT_BINARY_DIR}/assets")
 
-
-file(READ "${KOBALT_ASSETS}/manifest.json" assets)
-string(JSON KOBALT_VERSION GET "${assets}" version)
-file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/asset-manifest.json" CONTENT "${assets}" @ONLY)
-string(JSON count LENGTH "${assets}" files)
-math(EXPR last "${count} - 1")
-set(bundled)
-foreach(index RANGE ${last})
-    string(JSON relative GET "${assets}" files ${index} path)
-    if(IS_ABSOLUTE "${relative}" OR relative MATCHES "(^|/)\\.\\.(/|$)")
-        message(FATAL_ERROR "Invalid runtime asset path: ${relative}")
-    endif()
-    string(JSON expected GET "${assets}" files ${index} sha256)
-    set(asset "${KOBALT_ASSETS}/${relative}")
-    file(SHA256 "${asset}" actual)
-    if(NOT actual STREQUAL expected)
-        message(FATAL_ERROR "Prepared runtime asset changed: ${relative}")
-    endif()
+# The manifest is a separate resource. Keep the staged paths as aliases for
+# the fonts and hyphenation files in the large resource.
+file(COPY_FILE "${KOBALT_ASSETS}/manifest.json" "${CMAKE_CURRENT_BINARY_DIR}/asset-manifest.json" ONLY_IF_DIFFERENT)
+set(bundled "${KOBALT_ASSET_INPUTS}")
+list(REMOVE_ITEM bundled "${KOBALT_ASSETS}/manifest.json")
+foreach(asset IN LISTS bundled)
+    file(RELATIVE_PATH relative "${KOBALT_ASSETS}" "${asset}")
     set_source_files_properties("${asset}" PROPERTIES QT_RESOURCE_ALIAS "${relative}")
-    list(APPEND bundled "${asset}")
 endforeach()
 
 # The generated engine headers, the cache policy, the annotation storage
 # default, kobalt_shared_definitions and kobalt_notice_resources.
-include("${KOBALT_ROOT}/platforms/shared-inputs.cmake")
+include("${KOBALT_ROOT}/cmake/shared-inputs.cmake")
 set(KOBALT_COMMIT "" CACHE STRING "Source commit, passed by the container launcher")
 option(KOBALT_COMMIT_MODIFIED "Source has uncommitted changes" OFF)
 configure_file("${source}/support/build_info.h.in" build_info.h @ONLY)
+kobalt_add_core_modules(Qt6)
 
 file(GLOB_RECURSE shared CONFIGURE_DEPENDS "${source}/*.cpp" "${source}/*.h")
-list(FILTER shared EXCLUDE REGEX "/src/(engine/blaze|hosts)/")
-file(GLOB_RECURSE engine_adapter CONFIGURE_DEPENDS "${source}/engine/blaze/adapter/*.cpp" "${source}/engine/blaze/adapter/*.h")
-list(APPEND shared ${engine_adapter})
-list(REMOVE_ITEM shared "${source}/assets/system_fonts.cpp")
+list(FILTER shared EXCLUDE REGEX "/src/hosts/")
+list(FILTER shared EXCLUDE REGEX "${kobalt_module_sources}")
 file(GLOB adapters CONFIGURE_DEPENDS "${host_dir}/*.cpp" "${host_dir}/*.h"
     "${KOBALT_ROOT}/src/hosts/standalone/*.cpp" "${KOBALT_ROOT}/src/hosts/standalone/*.h")
-qt_add_executable(kobalt_android ${shared} ${adapters})
+list(REMOVE_ITEM adapters "${source}/hosts/standalone/device-loopback.cpp" "${source}/hosts/standalone/native_image.cpp")
+qt_add_executable(kobalt_android ${kobalt_widget_objects} ${shared} ${adapters})
 target_include_directories(kobalt_android PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_include_directories(kobalt_android SYSTEM PRIVATE "${CRENGINE_SOURCE}/crengine/include" "${CRENGINE_BUILD}"
     "${prefix}/include" "${prefix}/include/harfbuzz" "${prefix}/include/freetype2" "${prefix}/include/fribidi")
 target_compile_options(kobalt_android PRIVATE -Wall -Wextra "-iquote${KOBALT_ROOT}" "-iquote${source}")
 target_compile_definitions(kobalt_android PRIVATE ${kobalt_shared_definitions})
-set(engine "${CMAKE_CURRENT_BINARY_DIR}/libcrengine-reader.a")
-add_custom_command(OUTPUT "${engine}"
-    COMMAND "${CMAKE_OBJCOPY}" --redefine-sym FT_Load_Glyph=kobalt_font_load_glyph
-        --redefine-sym FT_Render_Glyph=kobalt_font_render_glyph "${CRENGINE_BUILD}/libcrengine.a" "${engine}"
-    DEPENDS "${CRENGINE_BUILD}/libcrengine.a" VERBATIM)
-add_custom_target(reader-engine DEPENDS "${engine}")
+foreach(module IN LISTS kobalt_compiled_modules)
+    target_compile_options(${module} PRIVATE -Wall -Wextra)
+endforeach()
+target_compile_definitions(kobalt_support PRIVATE ${kobalt_shared_definitions})
+kobalt_prepare_reader_engine(reader-engine engine)
 add_dependencies(reader-engine kobalt-local-engine)
 add_dependencies(kobalt_android kobalt-local-engine)
 add_dependencies(kobalt_android reader-engine)
-target_link_libraries(kobalt_android PRIVATE Qt6::Widgets Qt6::Network Qt6::Sensors Qt6::Sql "${engine}"
-    "${prefix}/lib/libharfbuzz.a" "${prefix}/lib/libxxhash.a" "${prefix}/lib/libutf8proc.a"
-    "${prefix}/lib/libjpeg.a" "${prefix}/lib/liblunasvg.a" "${prefix}/lib/libfreetype.a"
-    "${prefix}/lib/libbrotlidec.a" "${prefix}/lib/libbrotlicommon.a" "${prefix}/lib/libwebpdemux.a" "${prefix}/lib/libwebpdecoder.a"
-    "${prefix}/lib/libfribidi.a" "${prefix}/lib/libunibreak.a" "${prefix}/lib/libpng16.a" z)
+target_link_libraries(kobalt_android PRIVATE Qt6::Widgets Qt6::Network Qt6::Sensors Qt6::Sql
+    ${kobalt_modules} "${engine}" ${kobalt_engine_archives} z)
 target_link_options(kobalt_android PRIVATE -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)
 set_target_properties(kobalt_android PROPERTIES QT_ANDROID_EXTRA_LIBS "${openssl}/libcrypto_3.so;${openssl}/libssl_3.so")
 qt_add_resources(kobalt_android android_assets BIG_RESOURCES PREFIX "/android-assets" FILES ${bundled})

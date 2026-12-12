@@ -50,19 +50,10 @@ constexpr quint64 heuristic = bit(129), partialMode = bit(130), full = bit(131),
                   autoImage = bit(165), autoText = bit(166);
 QPointer<QWidget> readerWindow, pageWidget;
 
-struct ImxCapabilities
-{
-    bool regal = false, eclipse = false;
-};
-
 ImxCapabilities imxCapabilities()
 {
-    if (readerWindow
-        && (readerWindow->property("reader_regal_supported").isValid()
-            || readerWindow->property("reader_eclipse_supported").isValid())) {
-        return { readerWindow->property("reader_regal_supported").toBool(),
-                 readerWindow->property("reader_eclipse_supported").toBool() };
-    }
+    if (const auto *selected = dynamic_cast<const ImxCapabilities *>(readerWindow.data()))
+        return *selected;
     static const ImxCapabilities capabilities = [] {
         ImxCapabilities result;
         using Instance = QObject *(*)();

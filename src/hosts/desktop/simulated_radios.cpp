@@ -83,27 +83,27 @@ struct Radios
 };
 } // namespace
 
-void addSimulatedRadios(ReaderHostServices &services)
+void addSimulatedRadios(ReaderHardware &hardware, ReaderDevelopment &diagnostics)
 {
     auto radios = std::make_shared<Radios>();
-    services.observeWifi = [radios](QObject *context, std::function<void(WifiStatus)> changed) {
+    hardware.observeWifi = [radios](QObject *context, std::function<void(WifiStatus)> changed) {
         changed(radios->wifiStatus());
         radios->wifiListeners.append({ context, std::move(changed) });
     };
-    services.observeBluetooth = [radios](QObject *context,
+    hardware.observeBluetooth = [radios](QObject *context,
                                          std::function<void(BluetoothStatus)> changed) {
         changed(radios->bluetoothStatus());
         radios->bluetoothListeners.append({ context, std::move(changed) });
     };
-    services.radios = [radios] { return radios->capabilities(); };
-    services.setWifi = [radios](bool on) {
+    hardware.radios = [radios] { return radios->capabilities(); };
+    hardware.setWifi = [radios](bool on) {
         if (radios->host == SimulatedRadios::None)
             return false;
         radios->later(1, [radios, on] { radios->wifi = on; });
         return true;
     };
     // Kobo firmware 4 turns Wi-Fi on first, then Bluetooth.
-    services.setBluetooth = [radios](bool on) {
+    hardware.setBluetooth = [radios](bool on) {
         if (!radios->hasBluetooth())
             return false;
         if (on && !radios->wifi && radios->host == SimulatedRadios::Kobo4) {
@@ -114,15 +114,15 @@ void addSimulatedRadios(ReaderHostServices &services)
         radios->later(1, [radios, on] { radios->bluetooth = on; });
         return true;
     };
-    services.development.simulatedRadios = [radios] { return radios->host; };
-    services.development.simulateRadios = [radios](SimulatedRadios host) {
+    diagnostics.simulatedRadios = [radios] { return radios->host; };
+    diagnostics.simulateRadios = [radios](SimulatedRadios host) {
         if (radios->host == host)
             return;
         radios->host = host;
         radios->pending = std::make_unique<QObject>();
         radios->publish();
     };
-    services.development.slowRadioChanges = [radios] { return radios->slow; };
-    services.development.setSlowRadioChanges = [radios](bool slow) { radios->slow = slow; };
+    diagnostics.slowRadioChanges = [radios] { return radios->slow; };
+    diagnostics.setSlowRadioChanges = [radios](bool slow) { radios->slow = slow; };
 }
 } // namespace kobalt

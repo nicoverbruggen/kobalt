@@ -5,7 +5,7 @@
 #include <QVariantMap>
 #include "storage/record_writer.h"
 #include "storage/reader_storage.h"
-#include "reading/sleep_screen.h"
+#include "render/sleep_frame.h"
 #include "platform/api/window_presentation.h"
 #include <QObject>
 #include <functional>

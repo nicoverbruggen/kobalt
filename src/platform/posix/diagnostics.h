@@ -1,5 +1,5 @@
 #pragma once
-#include "platform/api/diagnostic_system.h"
+#include "support/diagnostic_system.h"
 #include <QString>
 
 namespace kobalt::platform {

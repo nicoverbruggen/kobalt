@@ -11,7 +11,7 @@ void DesktopTests::sameProcessReadersDoNotRecoverEachOther()
     storage::Paths paths{ directory.path() };
     const auto services = [] {
         auto result = desktop::readerHostServices();
-        result.suspended = [] { return false; };
+        result.lifecycle.suspended = [] { return false; };
         return result;
     };
     standalone::ReaderController first(paths, engineFontInputs(*assets, {}, {}),
@@ -94,9 +94,9 @@ void DesktopTests::standaloneReopensParsedBook()
     });
     const auto services = [] {
         auto result = desktop::readerHostServices();
-        result.suspended = [] { return false; };
+        result.lifecycle.suspended = [] { return false; };
         // The device status row, where the hourglass shows.
-        result.devicePreview = [] { return true; };
+        result.display.devicePreview = [] { return true; };
         return result;
     };
     // Opens the book and the menu, waits for the whole book, shows it and
@@ -174,7 +174,7 @@ void DesktopTests::directOpeningWaitsForPaint()
 {
     QTemporaryDir directory;
     library::Store store(directory.path(), std::make_shared<library::LocalSource>());
-    standalone::StartScreen start(desktop::readerHostServices().presentation, store,
+    standalone::StartScreen start(desktop::readerHostServices().display.presentation, store,
                                   [] { return 1; });
     start.resize(640, 800);
     int opens = 0;
@@ -216,7 +216,7 @@ void DesktopTests::openingProgressStages()
             paths, fixtureFonts(), fixturePlaceholder(),
             [] {
                 auto services = desktop::readerHostServices();
-                services.suspended = [] { return false; };
+                services.lifecycle.suspended = [] { return false; };
                 return services;
             },
             [](Qt::ScreenOrientation) {});
@@ -280,9 +280,9 @@ void DesktopTests::openingProgressStages()
     auto *reader = controller.window();
     QVERIFY(reader);
     reader->show();
-    QVERIFY(reader->property("reader_full_flash").toBool());
-    reader->setProperty("reader_full_flash", false);
+    QVERIFY(platform::screenCleanupPending(reader));
+    platform::takeScreenCleanup(reader);
     reader->hide();
     reader->show();
-    QVERIFY(!reader->property("reader_full_flash").toBool());
+    QVERIFY(!platform::screenCleanupPending(reader));
 }

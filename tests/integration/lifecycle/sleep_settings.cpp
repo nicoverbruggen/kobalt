@@ -1,5 +1,7 @@
 #include "suite.h"
 #include "fixture.h"
+#include "render/sleep_paint.h"
+#include <QPainter>
 
 using namespace lifecycle;
 
@@ -37,7 +39,7 @@ void ReaderLifecycleTests::timeRemainingFormatShared()
     host.progress->hasEstimates = true;
     host.progress->remaining = { 18 * 60000, 83 * 60000 };
     host.configureServices = [state](ReaderHostServices &services) {
-        services.presentation = [state](QWidget *) {
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };
@@ -210,8 +212,8 @@ void ReaderLifecycleTests::sleepSettingsShowWhereToAddPngs()
     const auto paths = testPaths();
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&](ReaderHostServices &services) {
-        services.sleepOverlayDirectories = { directory.path() };
-        services.presentation = [state](QWidget *) {
+        services.lifecycle.sleepOverlayDirectories = { directory.path() };
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };
@@ -373,11 +375,11 @@ void ReaderLifecycleTests::sleepCustomEditorShowsTheCover()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     const auto state = std::make_shared<test::SleepPresentationState>();
     host.configureServices = [&](ReaderHostServices &services) {
-        services.showStockSleepScreen = nativeScreen;
-        services.brand = nativeScreen ? ReaderBrand::Tolino : ReaderBrand::Other;
+        services.lifecycle.showStockSleepScreen = nativeScreen;
+        services.hardware.brand = nativeScreen ? ReaderBrand::Tolino : ReaderBrand::Other;
         if (nativeScreen)
-            services.sleepWallpaperDirectories = { wallpapers.path() };
-        services.presentation = [state](QWidget *) {
+            services.lifecycle.sleepWallpaperDirectories = { wallpapers.path() };
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };
@@ -531,7 +533,7 @@ void ReaderLifecycleTests::sleepGreetingEditor()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     const auto state = std::make_shared<test::SleepPresentationState>();
     host.configureServices = [state](ReaderHostServices &services) {
-        services.presentation = [state](QWidget *) {
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };
@@ -635,8 +637,8 @@ void ReaderLifecycleTests::sleepOverlayUsesTheDimmedPage()
     auto state = std::make_shared<test::SleepPresentationState>();
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&](ReaderHostServices &services) {
-        services.sleepOverlayDirectories = { directory.path() };
-        services.presentation = [state](QWidget *) {
+        services.lifecycle.sleepOverlayDirectories = { directory.path() };
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };

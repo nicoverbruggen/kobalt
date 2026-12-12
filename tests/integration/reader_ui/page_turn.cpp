@@ -1,4 +1,5 @@
 #include "reader_ui.h"
+#include "platform/api/reader_refresh.h"
 #include "app/reader/views/reading_page.h"
 #include "reading/header_footer.h"
 #include "render/page_turn_paint.h"
@@ -131,7 +132,7 @@ void ReaderUiTests::pageTurnFrames()
     QCOMPARE(animation->easingCurve().type(), QEasingCurve::InOutSine);
     QVERIFY(animation->updateInterval() > 0 && animation->updateInterval() <= 17);
     QCOMPARE(animation->state(), QTimeLine::Running);
-    QCOMPARE(host.property("reader_animation_direction").toInt(), 0);
+    QCOMPARE(platform::refreshAnimationDirection(&host), 0);
     animation->setCurrentTime(animation->duration() / 2);
     QVERIFY(page.grab().toImage().convertToFormat(QImage::Format_RGB32) != page.snapshot());
     // Sleep snapshots must contain the destination, not a partial sweep.

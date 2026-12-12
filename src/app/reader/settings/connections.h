@@ -1,5 +1,5 @@
 #pragma once
-#include "platform/api/reader_host_services.h"
+#include "platform/api/radio_controls.h"
 #include "ui/controls/buttons.h"
 #include <QObject>
 #include <QPointer>
@@ -51,7 +51,7 @@ private:
 class Connections final : public QObject
 {
 public:
-    Connections(QObject *parent, const ReaderHostServices &services);
+    Connections(QObject *parent, RadioControls controls);
     ~Connections() override;
     // Asks the host again which radios it can switch, for example when
     // Settings opens or the desktop simulator changes host.
@@ -84,8 +84,7 @@ private:
     void present();
     QString wifiCaption() const;
     QString bluetoothCaption() const;
-    std::function<RadioCapabilities()> radios;
-    std::function<bool(bool)> setWifi, setBluetooth;
+    RadioControls controls;
     RadioCapabilities capabilities;
     WifiStatus wifiStatus;
     BluetoothStatus bluetoothStatus;

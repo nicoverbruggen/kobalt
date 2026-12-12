@@ -1,7 +1,8 @@
 function(kobalt_regressions group)
-    foreach(check IN LISTS ARGN)
+    foreach(path IN LISTS ARGN)
+        get_filename_component(check "${path}" NAME)
         string(REPLACE "_" "-" name "${check}")
-        add_executable(kobalt-${name}-tests "${KOBALT_ROOT}/tests/model/${check}.cpp")
+        add_executable(kobalt-${name}-tests "${KOBALT_ROOT}/tests/unit/${path}.cpp")
         set_target_properties(kobalt-${name}-tests PROPERTIES AUTOMOC OFF)
         target_include_directories(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}/tests/support")
         target_compile_options(kobalt-${name}-tests PRIVATE -Wall -Wextra -Werror)
@@ -115,6 +116,10 @@ function(kobalt_regressions group)
             target_include_directories(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}" "${source}" "${KOBALT_ROOT}/tests/support/pocketbook")
             target_link_libraries(kobalt-${name}-tests PRIVATE Qt6::Gui Qt6::Sensors)
             set_target_properties(kobalt-${name}-tests PROPERTIES AUTOMOC ON)
+        elseif(check STREQUAL "logical_word_counter")
+            target_link_libraries(kobalt-${name}-tests PRIVATE kobalt_model)
+        elseif(check STREQUAL "qt_compat")
+            target_link_libraries(kobalt-${name}-tests PRIVATE kobalt_support)
         elseif(group STREQUAL "component" OR check STREQUAL "reader_orientation")
             target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-desktop kobalt-core)
         else()
@@ -212,20 +217,70 @@ function(kobalt_regressions group)
         kobalt_add_regression(${group}.${name} "${executable}" "${arguments}" ${test_timeout} "${group};${lane}")
     endforeach()
 endfunction()
-kobalt_regressions(model storage_assets android_assets android_light profile_storage legacy_profiles record_writer main_thread reading_history bookmark_store custom_pins highlight_store annotation_database appearance_settings text_presets header_footer
-    resource_cache reading_pace reading_speed engine_activity
-    local_resources zip_resource diagnostics crash_reports dictionary_store image_damage page_pixels
-    logical_word_counter brightness_gesture qt_compat page_refresh_regions screen_refresh plain_archive reading_progress
-    library kosync sync_coordinator annotation_draft chapter_progress style_sample_cache preview_store save_wait saved_words reading_activity)
-kobalt_regressions(model font_axes touch_rotation)
+kobalt_regressions(model
+    assets/storage_assets
+    hosts/android/android_assets hosts/android/android_light
+    storage/profile_storage storage/legacy_profiles storage/record_writer
+    support/main_thread
+    storage/reading_history storage/bookmark_store storage/custom_pins storage/highlight_store
+    storage/annotation_database
+    reading/appearance_settings reading/text_presets reading/header_footer
+    publication/resource_cache
+    reading/reading_pace reading/reading_speed
+    engine/engine_activity
+    publication/local_resources publication/zip_resource
+    support/diagnostics
+    hosts/kobo/crash_reports
+    dictionaries/dictionary_store
+    render/image_damage
+    engine/page_pixels
+    model/logical_word_counter
+    reading/brightness_gesture
+    support/qt_compat
+    render/page_refresh_regions render/screen_refresh
+    publication/plain_archive
+    reading/reading_progress
+    library/library
+    sync/kosync sync/sync_coordinator
+    reading/annotation_draft reading/chapter_progress reading/style_sample_cache
+    storage/preview_store
+    support/save_wait
+    storage/saved_words
+    reading/reading_activity)
+kobalt_regressions(model
+    assets/font_axes
+    hosts/kobo/touch_rotation)
 if(KOBALT_DESKTOP_SENSORS)
-    kobalt_regressions(platform pocketbook_orientation)
+    kobalt_regressions(platform
+    hosts/pocketbook/pocketbook_orientation)
 endif()
-kobalt_regressions(platform kindle_network pocketbook_associations pocketbook_color_refresh pocketbook_frontlight pocketbook_home_progress pocketbook_network pocketbook_sleep_art reader_orientation font_sources system_fonts nickel_dictionary_selection
-    nickel_reading_pace_cache nickel_save_trace nickel_account nickel_authorization nickel_session_calls nickel_session_volume nickel_book_menu nickel_font_scale native_progress native_sync_network native_dialog_overlay native_lifecycle standby_input standby_diagnostics usb_removal page_transition_native page_animation)
-kobalt_regressions(engine epub_compatibility large_toc ncx_time_estimates vertical_spacing source_index location_round_trip engine_contract text_sample page_estimate layout_interrupt spine_window chapter_slices chapter_parity fast_surfaces fast_shaping columns advanced_text paragraph_spacing beautifier alignment indentation page_layout vertical_writing mathml line_breaking
-    css_class_index compiled_hyphenation fallback_styles svg_limits svg_size image_proportions figure_layout whitespace links search word_selection reader publisher_markup local_reader document_word_count document_cache large_book_storage image_decode_cache spine_item_rows alternate_layout)
-kobalt_regressions(component ui acknowledgments kosync_ui)
+kobalt_regressions(platform
+    hosts/kindle/kindle_network
+    hosts/pocketbook/pocketbook_associations hosts/pocketbook/pocketbook_color_refresh
+    hosts/pocketbook/pocketbook_frontlight hosts/pocketbook/pocketbook_home_progress
+    hosts/pocketbook/pocketbook_network hosts/pocketbook/pocketbook_sleep_art
+    platform/reader_orientation
+    assets/font_sources assets/system_fonts
+    hosts/kobo/nickel_dictionary_selection hosts/kobo/nickel_reading_pace_cache hosts/kobo/nickel_save_trace
+    hosts/kobo/nickel_account hosts/kobo/nickel_authorization hosts/kobo/nickel_session_calls
+    hosts/kobo/nickel_session_volume hosts/kobo/nickel_book_menu hosts/kobo/nickel_font_scale
+    hosts/kobo/native_progress hosts/kobo/native_sync_network hosts/kobo/native_dialog_overlay
+    hosts/kobo/native_lifecycle hosts/kobo/standby_input hosts/kobo/standby_diagnostics
+    hosts/kobo/usb_removal hosts/kobo/page_transition_native hosts/kobo/page_animation)
+kobalt_regressions(engine
+    engine/epub_compatibility engine/large_toc engine/ncx_time_estimates engine/vertical_spacing
+    engine/source_index engine/location_round_trip engine/engine_contract engine/text_sample
+    publication/page_estimate
+    engine/layout_interrupt engine/spine_window engine/chapter_slices engine/chapter_parity
+    engine/fast_surfaces engine/fast_shaping engine/columns engine/advanced_text engine/paragraph_spacing
+    engine/beautifier engine/alignment engine/indentation engine/page_layout engine/vertical_writing
+    engine/mathml engine/line_breaking engine/css_class_index engine/compiled_hyphenation
+    engine/fallback_styles engine/svg_limits engine/svg_size engine/image_proportions engine/figure_layout
+    engine/whitespace engine/links engine/search engine/word_selection engine/reader engine/publisher_markup
+    engine/local_reader engine/document_word_count engine/document_cache engine/large_book_storage
+    engine/image_decode_cache engine/spine_item_rows engine/alternate_layout)
+kobalt_regressions(component
+    ui/ui ui/acknowledgments ui/kosync_ui)
 target_sources(kobalt-page-animation-tests PRIVATE "${KOBALT_ROOT}/src/hosts/kobo/display/page_animation.cpp")
 target_include_directories(kobalt-page-animation-tests PRIVATE "${KOBALT_ROOT}" "${source}")
 foreach(target kobalt-reader-ui-tests kobalt-reader-lifecycle-tests kobalt-ui-tests
@@ -234,9 +289,12 @@ foreach(target kobalt-reader-ui-tests kobalt-reader-lifecycle-tests kobalt-ui-te
 endforeach()
 target_link_libraries(kobalt-ui-tests PRIVATE Qt6::GuiPrivate)
 target_link_libraries(kobalt-kosync-ui-tests PRIVATE Qt6::Test)
-kobalt_regressions(session reading_book bookmark_session highlight_session reader_session)
-kobalt_regressions(resource image_policy resource_provider)
-kobalt_regressions(corpus multilingual)
+kobalt_regressions(session
+    reading/reading_book reading/bookmark_session reading/highlight_session reading/reader_session)
+kobalt_regressions(resource
+    publication/image_policy publication/resource_provider)
+kobalt_regressions(corpus
+    engine/multilingual)
 foreach(check location-round-trip page-estimate chapter-parity fast-surfaces reader-session)
     target_compile_definitions(kobalt-${check}-tests PRIVATE
         KOBALT_TEST_FIXTURES="${KOBALT_ROOT}/tests/fixtures")

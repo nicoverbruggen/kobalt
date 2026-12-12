@@ -1,4 +1,5 @@
 #pragma once
+#include "platform/api/reader_panel_events.h"
 #include "ui/controls/buttons.h"
 #include "ui/controls/text.h"
 #include "ui/controls/rows.h"
@@ -36,7 +37,7 @@ enum class ChapterGroups { Current, All, Off };
 class ChapterContents : public ui::Panel
 {
 public:
-    explicit ChapterContents(QWidget *parent);
+    explicit ChapterContents(QWidget *parent, const ReaderPanelEvents &events = {});
     void showChapters(const QString &title, QVector<Choice> choices, const QString &current,
                       ChapterGroups groups = ChapterGroups::Current);
     bool useScreens = false;
@@ -64,7 +65,7 @@ protected:
     void resizeEvent(QResizeEvent *) override;
 
 private:
-    quint64 chapterFrameTicket = 0;
+    ReaderPanelEvents panelEvents;
     void showEvent(QShowEvent *event) override;
     void hideEvent(QHideEvent *event) override;
     void openListMenu();
@@ -110,7 +111,7 @@ public:
     std::function<void(const QString &, bool instructions)> defaultRequested;
     QJsonObject fontSamples() const;
     void setFontAppearance(const ui::SampleAppearance &appearance);
-    explicit ChoiceScreen(QWidget *parent);
+    explicit ChoiceScreen(QWidget *parent, const ReaderPanelEvents &events = {});
     ~ChoiceScreen() override;
     void showChoices(const QString &heading, QVector<Choice> choices, const QString &current = {},
                      Mode presentation = Mode::Chapters,

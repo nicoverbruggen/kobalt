@@ -29,7 +29,7 @@ One other timer can repeat:
 | --- | --- | --- | --- |
 | Reader check fallback | 65 s, pushed back by every minute tick | Only fires when the minute tick is not running: the reader is hidden or asleep but awake enough for timers. Stops when no book is open | `ReaderCoordinator` timer |
 
-KOSync while reading has no timer. When the reader shows a new position, after a page turn, a jump or a link, it syncs if the chosen interval has passed since the last sync. On Kobo the interval counts real time, also while Nickel keeps the device in standby between page turns (`CLOCK_BOOTTIME`, the same clock as the reading duration): 30 seconds for every page, or 1, 5, 15 (default), 30 or 60 minutes. A book left open wakes nothing for KOSync; its last position goes up at the next page or, if those syncs are on, at sleep or close. It needs a signed-in account with automatic sync on, a book that Nickel's sync does not carry, and an interval other than never (`Reader::syncKosyncWhileReading` in `src/app/reader/window/reader_kosync.cpp`).
+KOSync while reading has no timer. When the reader shows a new position, after a page turn, a jump or a link, it syncs if the chosen interval has passed since the last sync. On Kobo the interval counts real time, also while Nickel keeps the device in standby between page turns (`CLOCK_BOOTTIME`, the same clock as the reading duration): 30 seconds for every page, or 1, 5, 15 (default), 30 or 60 minutes. A book left open wakes nothing for KOSync; its last position goes up at the next page or, if those syncs are on, at sleep or close. It needs a signed-in account with automatic sync on, a book that Nickel's sync does not carry, and an interval other than never (`KosyncController::syncWhileReading` in `src/app/reader/controllers/kosync_controller.cpp`).
 
 ## Timers that run only for a short time
 
@@ -113,7 +113,7 @@ The sleep sync uses only a connection that is already up. If a sync that turned 
 
 #### The Wi-Fi power saver (rules 2 and 3)
 
-`Reader::saveWifiPower` runs as the last step of `preparePresentation`, before the book takes input. At sleep, `Reader::saveWifiPowerAtSleep` runs when `flushKosync` finishes, which is after the sleep sync or at once when there is none. Both ask the host (`ReaderHostServices::turnOffWifi`; on Kobo `saveNativeWifiPower` in `common/native_wifi_power.cpp`). While the feature is disabled, Kobo provides neither this service nor `holdWifiOff`, so rules 2, 3 and 5 do not apply there and only KOSync turns Wi-Fi off. Wi-Fi goes off only when all of these hold:
+`Reader::saveWifiPower` runs as the last step of `preparePresentation`, before the book takes input. At sleep, `Reader::saveWifiPowerAtSleep` runs when `flushKosync` finishes, which is after the sleep sync or at once when there is none. Both ask the host (`ReaderHardware::turnOffWifi`; on Kobo `saveNativeWifiPower` in `common/native_wifi_power.cpp`). While the feature is disabled, Kobo provides neither this service nor `holdWifiOff`, so rules 2, 3 and 5 do not apply there and only KOSync turns Wi-Fi off. Wi-Fi goes off only when all of these hold:
 
 - The setting `turn_off_wifi_on_open` is on (Settings → System → Power management; default off). The current settings cleanup removes this key, so the saver stays off.
 - Kobalt's Bluetooth indicator is off, and a fresh D-Bus query answers that the adapter is off. A stopped Bluetooth stack counts as off. No answer within 1 s counts as unknown and keeps Wi-Fi on.
@@ -127,7 +127,7 @@ It then calls Nickel's `WirelessWorkflowManager::turnWifiOff()`, which also resp
 
 A few seconds after every wake, Nickel's wake routine in `Nickel3Application` calls `WirelessWorkflowManager::connectWirelessSilently()` and then reconnects Bluetooth devices. It does this whether or not Wi-Fi was on before sleep, also after the power saver turned it off, and it starts no sync. Firmware 4.46.23852 and 6.0.279225 both do this. Nickel also calls `connectWirelessSilently()` for image downloads, its browser and store, and after USB. Its store sync connects through `connectWireless` instead.
 
-Kobalt hooks `connectWirelessSilently()` for calls from libnickel (`kobalt_connect_wireless_silently` in `common/native_wifi_power.cpp`, registered in `nickel-qt5/hooks.cpp` and `nickel-qt6/hooks.cpp`). The hook is optional; without it, Nickel connects as before. The reader registers a hold through `ReaderHostServices::holdWifiOff` when it builds. The hook skips Nickel's call and logs `wifi-power-saver` with `moment` `nickel-connection` when all of these hold:
+Kobalt hooks `connectWirelessSilently()` for calls from libnickel (`kobalt_connect_wireless_silently` in `common/native_wifi_power.cpp`, registered in `nickel-qt5/hooks.cpp` and `nickel-qt6/hooks.cpp`). The hook is optional; without it, Nickel connects as before. The reader registers a hold through `ReaderHardware::holdWifiOff` when it builds. The hook skips Nickel's call and logs `wifi-power-saver` with `moment` `nickel-connection` when all of these hold:
 
 - The call comes on the GUI thread.
 - The reader is still open and not closing, and `Reader::wifiPowerSaverApplies` answers yes: the setting is on, Kobalt's Bluetooth indicator is off, the book is not one that Nickel's sync carries, and KOSync is signed out or automatic sync is off.

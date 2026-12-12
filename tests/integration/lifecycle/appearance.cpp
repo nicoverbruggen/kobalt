@@ -24,7 +24,7 @@ void ReaderLifecycleTests::appearanceTeardownStopsPanelCallbacks()
     ReaderFixture host(testPaths(), testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
-        services.presentation = [&](QWidget *) {
+        services.display.presentation = [&](QWidget *) {
             auto presentation = std::make_unique<test::HostPresentation>();
             presentation->resumed = [&] { destroying = true; };
             return presentation;

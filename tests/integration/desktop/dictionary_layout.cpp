@@ -8,7 +8,7 @@ void DesktopTests::dictionarySafeArea()
 {
     SafeArea safe;
     Fixture fixture(false, false, false, true, false, false, [&](ReaderHostServices &services) {
-        services.safeArea = [&safe](QSize) { return safe; };
+        services.display.safeArea = [&safe](QSize) { return safe; };
     });
     QVERIFY(fixture.prepared);
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);

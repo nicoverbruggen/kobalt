@@ -1,6 +1,5 @@
 #include "about_page.h"
 #include <QJsonObject>
-#include "app/reader/settings/settings_panel.h"
 #include "ui/controls/icons.h"
 #include "ui/dialogs/choice_sheet.h"
 #include "ui/controls/buttons.h"
@@ -14,11 +13,14 @@
 #include "ui/style/look.h"
 #include "support/strings.h"
 #include "build_info.h"
+#include <QFrame>
 #include <QGridLayout>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
+#include <QStringList>
 #include <QVBoxLayout>
+#include <utility>
 
 namespace kobalt {
 namespace metrics = ui::metrics;
@@ -274,7 +276,7 @@ UpdateSettingsModal::UpdateSettingsModal(QWidget *parent, CheckForUpdate check,
     const auto addPickerRow = [this, panel](ui::ChoiceSheet picker, const char *name,
                                             const QString &title, ui::ControlIcon icon) {
         picker.overlay->setDimmed(false);
-        auto *row = reader::listAction(panel, panel->rows(), name, title, [this, picker] {
+        auto *row = ui::listAction(panel, panel->rows(), name, title, [this, picker] {
             card()->hide();
             ui::presentChoiceSheet(picker.overlay, picker.list);
             picker.overlay->setFocus();
@@ -311,8 +313,8 @@ UpdateSettingsModal::UpdateSettingsModal(QWidget *parent, CheckForUpdate check,
     const auto picker = ui::makeChoiceSheet(this, "updateChannel", channelTitle);
     auto *channelRow =
             addPickerRow(picker, "updateChannels", channelTitle, ui::ControlIcon::Download);
-    auto *button = reader::listAction(panel, panel->rows(), "checkForUpdate",
-                                      strings::get("about.check_update_now"), [] { });
+    auto *button = ui::listAction(panel, panel->rows(), "checkForUpdate",
+                                  strings::get("about.check_update_now"), [] { });
     button->setIconVisible(true);
     ui::buttonIcon(button, ui::ControlIcon::Refresh);
     button->setChevron(false);

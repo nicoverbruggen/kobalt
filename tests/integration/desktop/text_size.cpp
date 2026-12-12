@@ -130,8 +130,10 @@ void DesktopTests::liveTextSizeRepeated()
         QSKIP("This check starts at 100% interface text.");
     auto light = std::make_shared<GestureLightState>();
     Fixture fixture(dark, false, false, true, false, false, [light](ReaderHostServices &services) {
-        services.lightAvailable = [] { return true; };
-        services.light = [light](QWidget *) { return std::make_unique<GestureLight>(light); };
+        services.hardware.lightAvailable = [] { return true; };
+        services.hardware.light = [light](QWidget *) {
+            return std::make_unique<GestureLight>(light);
+        };
     });
     QVERIFY(fixture.prepared);
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);

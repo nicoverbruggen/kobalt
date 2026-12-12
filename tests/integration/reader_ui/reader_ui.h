@@ -65,6 +65,7 @@ private slots:
     void libraryListFillsPage();
     void libraryThemeSurface_data();
     void libraryThemeSurface();
+    void libraryCanvasChildUpdates();
     void libraryCanvasFollowsViewport_data();
     void libraryCanvasFollowsViewport();
     void booxAppCanvases_data();
@@ -135,6 +136,8 @@ private slots:
     void annotationDamageBatchesLogicalUpdate();
     void annotationFrameDamageJoinsRawDamage_data();
     void annotationFrameDamageJoinsRawDamage();
+    void annotationHitTargets();
+    void annotationDragRelease();
     void annotationHandlesDragAndCancel();
     void annotationContourKeepsParagraphGaps();
 };

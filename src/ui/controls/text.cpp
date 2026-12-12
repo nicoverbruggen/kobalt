@@ -1,11 +1,11 @@
 #include "text.h"
 #include "ui/style/rich_text.h"
-#include "support/qt_font.h"
+#include "ui/style/qt_font.h"
 #include "ui/style/fonts.h"
 #include "ui/style/font_data.h"
 #include "ui/style/look.h"
 #include "ui/style/theme.h"
-#include "reading/header_footer.h"
+#include "model/header_footer_content.h"
 #include "support/strings.h"
 #include <QAbstractTextDocumentLayout>
 #include <QCache>

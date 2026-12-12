@@ -75,15 +75,20 @@ void ReaderLifecycleTests::automaticUpdateOnOpen()
     int checks = 0;
     bool installed = false;
     host.configureServices = [&](ReaderHostServices &services) {
-        services.firstPagePainted = [&](std::function<void()> done) { acceptTrial = done; };
+        services.lifecycle.firstPagePainted = [&](std::function<void()> done) {
+            acceptTrial = done;
+        };
         if (!requests)
-            services.startupNotice = { "Reader opened", "First page painted", "firstPagePainted" };
-        services.localDateTime = [] { return QDateTime(QDate(2026, 11, 24), QTime(10, 0)); };
-        services.observeWifi = [&](QObject *, std::function<void(WifiStatus)> changed) {
+            services.lifecycle.startupNotice = { "Reader opened", "First page painted",
+                                                 "firstPagePainted" };
+        services.lifecycle.localDateTime = [] {
+            return QDateTime(QDate(2026, 11, 24), QTime(10, 0));
+        };
+        services.hardware.observeWifi = [&](QObject *, std::function<void(WifiStatus)> changed) {
             changed({ connected, connected, -1 });
         };
-        services.checkForUpdate = [&](UpdateChannel channel, UpdateCheckMode mode,
-                                      UpdateOffer offer) {
+        services.integrations.checkForUpdate = [&](UpdateChannel channel, UpdateCheckMode mode,
+                                                   UpdateOffer offer) {
             ++checks;
             QCOMPARE(channel, UpdateChannel::Nightly);
             QCOMPARE(mode, UpdateCheckMode::Automatic);
@@ -138,7 +143,7 @@ void ReaderLifecycleTests::recoveryNoticeAfterFirstPage()
     const auto startup = profileRecoveryNotice(recovery, ".adds/kobalt/backups");
     const auto message = startup.message;
     host.configureServices = [startup](ReaderHostServices &services) {
-        services.startupNotice = startup;
+        services.lifecycle.startupNotice = startup;
     };
     QSignalSpy opened(&host, &ReaderFixture::opened);
     host.open(textBook, nativeSize);
@@ -223,8 +228,8 @@ void ReaderLifecycleTests::activityBatchesAndLowBattery()
     BatteryStatus battery{ 50, false, false };
     std::function<void()> batteryChanged;
     host.configureServices = [&](ReaderHostServices &services) {
-        services.battery = [&] { return battery; };
-        services.observeBattery = [&](QObject *, std::function<void()> changed) {
+        services.hardware.battery = [&] { return battery; };
+        services.hardware.observeBattery = [&](QObject *, std::function<void()> changed) {
             batteryChanged = changed;
         };
     };

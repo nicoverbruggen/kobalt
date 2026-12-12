@@ -1,6 +1,6 @@
 // A separately loaded old-style NickelHook plugin. Its call-through storage
 // is deliberately hidden; compatibility must find it through the descriptor.
-#include "platforms/kobo/toolchains/nickelhook-qt6/NickelHook.h"
+#include "cmake/kobo/toolchains/nickelhook-qt6/NickelHook.h"
 
 namespace {
 void (*next)(void *, bool) = nullptr;

@@ -251,7 +251,7 @@ void ReaderLifecycleTests::hybridTurnPreparationDuringExit()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
-        services.nickelSyncing = [&] { return syncing; };
+        services.integrations.nickelSyncing = [&] { return syncing; };
     };
     if (exit == "failed") {
         host.progress = std::make_shared<test::HostProgress>();

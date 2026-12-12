@@ -71,7 +71,7 @@ On macOS each performance process launched by the preset runs under `taskpolicy 
 
 Only one evaluation runs at a time. `run.cmake` takes the lock `kobalt-load/evaluation.lock` in the Git common directory, so all worktrees of the repository share it. When another evaluation holds the lock, the run prints `Waiting for another evaluation to finish` and continues when the other run ends.
 
-Each Kobo build holds its own lock file in `kobalt-load/builds/` while it runs. This applies to `platforms/kobo/build.sh`, the `mac-kobo-checks` target and the whole of `tools/ci/validate.sh`. After its own build step, the evaluation waits until these builds end and prints `Waiting for a Kobo build to finish before the measured steps`. A Kobo build that starts while an evaluation runs prints a message and waits until the evaluation ends. The device builds of an evaluation do not wait, because the evaluation started them. To stop a wait, stop the build or the other evaluation.
+Each Kobo build holds its own lock file in `kobalt-load/builds/` while it runs. This applies to `cmake/kobo/build.sh`, the `mac-kobo-checks` target and the whole of `tools/ci/validate.sh`. After its own build step, the evaluation waits until these builds end and prints `Waiting for a Kobo build to finish before the measured steps`. A Kobo build that starts while an evaluation runs prints a message and waits until the evaluation ends. The device builds of an evaluation do not wait, because the evaluation started them. To stop a wait, stop the build or the other evaluation.
 
 The operating system releases each lock when its process ends, so a crashed run or build leaves no lock behind. A lock file that stays on disk without an owner has no effect. The fast check `build.loadLock` covers the evaluation lock, the wait for a registered build and a stale registration in a scratch lock folder, without Docker or a real evaluation.
 
@@ -263,7 +263,7 @@ Limits of the measurement:
 
 ## Device scenarios
 
-A Kobo runs the same scenario file through the same built-in player. `bash platforms/kobo/build.sh qt5-eval` (or `qt6-eval`) builds an evaluation package, `build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip`. It is the normal package plus:
+A Kobo runs the same scenario file through the same built-in player. `bash cmake/kobo/build.sh qt5-eval` (or `qt6-eval`) builds an evaluation package, `build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip`. It is the normal package plus:
 
 - the scenario player, compiled in;
 - the benchmark book in `kobalt-eval/`, a folder that the library lists;
@@ -279,9 +279,9 @@ On a Kobo, books open from the library. The player can close the first book and 
 To measure a Kobo connected over USB:
 
 ```sh
-bash platforms/kobo/build.sh qt5-eval
-cmake -DPACKAGE=build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip -DDEVICE=/Volumes/KOBOeReader -P platforms/kobo/install-eval.cmake
-cmake -DDEVICE=/Volumes/KOBOeReader -DOUTPUT=<run>/device-qt5 -P platforms/kobo/collect-eval.cmake
+bash cmake/kobo/build.sh qt5-eval
+cmake -DPACKAGE=build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip -DDEVICE=/Volumes/KOBOeReader -P cmake/kobo/install-eval.cmake
+cmake -DDEVICE=/Volumes/KOBOeReader -DOUTPUT=<run>/device-qt5 -P cmake/kobo/collect-eval.cmake
 ```
 
 The install script warns when the Kobo has no dictionary. Between the two commands, eject the Kobo, let it restart, open ★ Kobalt Benchmark in Kobalt and wait for the run to end. KOSync stays paused while the scenario file is on the Kobo, so the run does not read or send the reading position. Only a scenario with its own `kosync` account syncs, and only with that account. The collect script copies `scenarios.jsonl` and the event log into a run's `device-qt5` folder. `compare.cmake` then reports the device timings like the Mac ones. Device timings compare only with runs on the same model, storage and firmware.
@@ -317,14 +317,14 @@ The opt-in `check.` scenarios test what the reader does, not how long it takes. 
 For firmware 4:
 
 ```sh
-bash platforms/kobo/build.sh qt5-eval
-cmake -DPACKAGE=build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip -DDEVICE=/Volumes/KOBOeReader -DSCENARIO_FILTER=check. -P platforms/kobo/install-eval.cmake
+bash cmake/kobo/build.sh qt5-eval
+cmake -DPACKAGE=build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip -DDEVICE=/Volumes/KOBOeReader -DSCENARIO_FILTER=check. -P cmake/kobo/install-eval.cmake
 ```
 
 For firmware 5 and 6, use `qt6-eval` and `Kobalt-nickel-qt6-eval.zip`. Eject the Kobo, let it restart, open ★ Kobalt Benchmark in Kobalt and wait for the "Benchmark finished" or "Benchmark failed" notice. Then collect the results:
 
 ```sh
-cmake -DDEVICE=/Volumes/KOBOeReader -DOUTPUT=build/device-checks/qt5 -P platforms/kobo/collect-eval.cmake
+cmake -DDEVICE=/Volumes/KOBOeReader -DOUTPUT=build/device-checks/qt5 -P cmake/kobo/collect-eval.cmake
 ```
 
 The collect script prints one line for each check scenario, with `pass`, `FAIL` or `skip` and the reason, and then the two manual checks below. In `scenarios.jsonl`, a check scenario has `"kind": "check"` and a `checks` list. Each entry has the name of the check, `pass`, and the `actual` and `expected` values. A check fails when its value does not match within its time limit, when a step fails, or when the main thread is blocked during the check (a `main-thread-blocked` event). After a failure, the scenario still runs its `teardown` to undo its changes. When that fails too, the result has a `cleanup` field with the reason.
@@ -378,7 +378,7 @@ Any step runs only `if` a control shows, or `unless` it shows. `needs` can also 
 The opt-in `reading.` scenarios measure reading on a book of your choice, not on the benchmark book. They use the book entry `opened` in the scenario file, which is marked `"current": true`: it stands for whichever book is open when the run starts. Copy a book to the Kobo, install the package with the filter, restart, and open that book in Kobalt:
 
 ```sh
-cmake -DPACKAGE=build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip -DDEVICE=/Volumes/KOBOeReader -DSCENARIO_FILTER=reading. -DCHAPTER_VARIANTS=ON -P platforms/kobo/install-eval.cmake
+cmake -DPACKAGE=build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip -DDEVICE=/Volumes/KOBOeReader -DSCENARIO_FILTER=reading. -DCHAPTER_VARIANTS=ON -P cmake/kobo/install-eval.cmake
 ```
 
 The run then needs no further input. It ends with the usual notice.
@@ -405,15 +405,15 @@ Add `-DREPEAT_SCALE=0.2` to the install command for one sample instead of five, 
 For firmware 4:
 
 ```sh
-bash platforms/kobo/build.sh qt5-eval
-cmake -DPACKAGE=build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip -DDEVICE=/Volumes/KOBOeReader -DSCENARIO_FILTER=kosync.wifi-off -P platforms/kobo/install-eval.cmake
+bash cmake/kobo/build.sh qt5-eval
+cmake -DPACKAGE=build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip -DDEVICE=/Volumes/KOBOeReader -DSCENARIO_FILTER=kosync.wifi-off -P cmake/kobo/install-eval.cmake
 ```
 
 For firmware 5 and 6:
 
 ```sh
-bash platforms/kobo/build.sh qt6-eval
-cmake -DPACKAGE=build/kobo-qt6-eval/Kobalt-nickel-qt6-eval.zip -DDEVICE=/Volumes/KOBOeReader -DSCENARIO_FILTER=kosync.wifi-off -P platforms/kobo/install-eval.cmake
+bash cmake/kobo/build.sh qt6-eval
+cmake -DPACKAGE=build/kobo-qt6-eval/Kobalt-nickel-qt6-eval.zip -DDEVICE=/Volumes/KOBOeReader -DSCENARIO_FILTER=kosync.wifi-off -P cmake/kobo/install-eval.cmake
 ```
 
 Then:
@@ -437,8 +437,8 @@ The scenario contacts the store, so it needs a Kobo that is signed in to a Kobo 
 For firmware 4:
 
 ```sh
-bash platforms/kobo/build.sh qt5-eval
-cmake -DPACKAGE=build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip -DDEVICE=/Volumes/KOBOeReader -DSCENARIO_FILTER=native-sync.page-turn -P platforms/kobo/install-eval.cmake
+bash cmake/kobo/build.sh qt5-eval
+cmake -DPACKAGE=build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip -DDEVICE=/Volumes/KOBOeReader -DSCENARIO_FILTER=native-sync.page-turn -P cmake/kobo/install-eval.cmake
 ```
 
 For firmware 5 and 6, use `qt6-eval` and `Kobalt-nickel-qt6-eval.zip`. Then eject the Kobo, let it restart, open ★ Kobalt Benchmark in Kobalt and wait for the run to end. Collect the results with `collect-eval.cmake`.
@@ -456,8 +456,8 @@ The optional `sleep.close` scenarios compare book exit with the stock screen, th
 Build and install the firmware 4 evaluation package with the filter:
 
 ```sh
-bash platforms/kobo/build.sh qt5-eval
-cmake -DPACKAGE=build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip -DDEVICE=/Volumes/KOBOeReader -DSCENARIO_FILTER=sleep.close -P platforms/kobo/install-eval.cmake
+bash cmake/kobo/build.sh qt5-eval
+cmake -DPACKAGE=build/kobo-qt5-eval/Kobalt-nickel-qt5-eval.zip -DDEVICE=/Volumes/KOBOeReader -DSCENARIO_FILTER=sleep.close -P cmake/kobo/install-eval.cmake
 ```
 
 Use the actual device mount path. Eject, restart and open ★ Kobalt Benchmark as described above. Collect results with the normal `collect-eval.cmake` command. These scenarios do not run without a filter. The desktop player skips them because it has no Nickel sleep persistence path.

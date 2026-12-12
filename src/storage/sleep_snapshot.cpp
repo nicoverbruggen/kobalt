@@ -1,4 +1,5 @@
 #include "sleep_snapshot.h"
+#include "render/sleep_paint.h"
 #include "support/main_thread.h"
 #include "support/qt_compat.h"
 #include <QCoreApplication>

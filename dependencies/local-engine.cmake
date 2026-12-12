@@ -15,7 +15,7 @@ function(kobalt_local_engine)
 
     find_program(KOBALT_HOST_PKG_CONFIG pkg-config NO_CMAKE_FIND_ROOT_PATH REQUIRED)
     # Keep the generated-header directory in sync with the include-path filter
-    # in platforms/kobo/syntax.cmake.
+    # in cmake/kobo/syntax.cmake.
     set(build "${CMAKE_CURRENT_BINARY_DIR}/blaze")
     set(pkgconfig "${prefix}/lib/pkgconfig")
     # The same search paths as dependencies/CMakeLists.txt uses for a Kobo SDK.

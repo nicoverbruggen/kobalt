@@ -1,5 +1,10 @@
 #include "network.h"
 #include "services.h"
+#include "frame_handoff.h"
+#include "tap_trace.h"
+#include "platform/api/display_refresh.h"
+#include "ui/panel_timing.h"
+#include <QWindow>
 #include "associations.h"
 #include "storage/record_writer.h"
 #include "support/qt_compat.h"
@@ -69,13 +74,14 @@ QString userDictionaries(const QString &profile)
     return QDir::cleanPath(QDir(profile).absoluteFilePath("../dictionaries"));
 }
 
-static void configureBookOpening(ReaderHostServices &host)
+static void configureBookOpening(ReaderIntegrations &integrations)
 {
     const QString record = associationRecord();
-    host.showNativeReaderOptions = true;
+    integrations.showNativeReaderOptions = true;
     auto current = std::make_shared<bool>(defaultForEpub(userExtensions));
-    host.automaticBookOpening = [current] { return *current; };
-    host.setAutomaticBookOpening = [current, record](bool enabled, std::function<void(bool)> done) {
+    integrations.automaticBookOpening = [current] { return *current; };
+    integrations.setAutomaticBookOpening = [current, record](bool enabled,
+                                                             std::function<void(bool)> done) {
         static storage::RecordWriter writer(storage::RecordWriter::Delivery::All);
         writer.post(
                 [record, enabled] { return setDefaultForEpub(userExtensions, record, enabled); },
@@ -92,21 +98,52 @@ static void configureBookOpening(ReaderHostServices &host)
     };
 }
 
+static ReaderPanelEvents panelEvents()
+{
+    ReaderPanelEvents events;
+    // The QPA plugin releases the hold only after submitting this opening's
+    // painted frame. An older panel must not cancel or paint a newer ticket.
+    events.chapterFrame = [ticket = quint64(0)](ChapterFrame frame) mutable {
+        auto *root = platform::readerRefreshWindow();
+        auto *handle = root ? root->windowHandle() : nullptr;
+        if (!handle)
+            return;
+        if (frame == ChapterFrame::Opening) {
+            static quint64 nextTicket = 0;
+            ticket = ++nextTicket;
+            handle->setProperty(handoff::requested, ticket);
+        } else if (ticket && handle->property(handoff::requested).toULongLong() == ticket) {
+            if (frame == ChapterFrame::Painting)
+                handle->setProperty(handoff::painted, ticket);
+            else
+                handle->setProperty(handoff::requested, {});
+        }
+    };
+    events.trace = [](const char *stage, int detail) { pbtrace::mark(stage, detail); };
+    events.measureChapterRows = pbtrace::tracing;
+    events.watchMenuPaint = [](QWidget *controls) {
+        if (qEnvironmentVariableIsSet("KOBALT_PB_TAP_TRACE"))
+            ui::afterNextPaint(controls, [] { pbtrace::mark("menu-painted"); });
+    };
+    return events;
+}
+
 ReaderHostServices services(const QString &profile)
 {
     ReaderHostServices host;
-    host.deviceName = QString::fromUtf8(GetDeviceModel());
-    host.brand = ReaderBrand::PocketBook;
-    configureBookOpening(host);
-    host.syncNetwork = network;
-    host.kosyncSleepWake = true;
-    host.kosyncWifiControl = true;
-    host.colorDisplay = [] { return qApp->property("kobalt.colorDisplay").toBool(); };
-    host.colorSchemes = host.colorDisplay();
-    host.clock = [] { return QTime::currentTime().toString("HH:mm"); };
-    host.battery = [] { return BatteryStatus{ GetBatteryPower(), IsCharging() > 0 }; };
-    host.pageButtons = [] { return pageKeys() != PageKeys::None; };
-    host.buttonControls = []() -> pageButtons::Buttons {
+    host.hardware.deviceName = QString::fromUtf8(GetDeviceModel());
+    host.hardware.brand = ReaderBrand::PocketBook;
+    configureBookOpening(host.integrations);
+    host.integrations.syncNetwork = network;
+    host.integrations.kosyncSleepWake = true;
+    host.integrations.kosyncWifiControl = true;
+    host.display.panelEvents = panelEvents();
+    host.display.colorDisplay = [] { return qApp->property("kobalt.colorDisplay").toBool(); };
+    host.display.colorSchemes = host.display.colorDisplay();
+    host.lifecycle.clock = [] { return QTime::currentTime().toString("HH:mm"); };
+    host.hardware.battery = [] { return BatteryStatus{ GetBatteryPower(), IsCharging() > 0 }; };
+    host.hardware.pageButtons = [] { return pageKeys() != PageKeys::None; };
+    host.hardware.buttonControls = []() -> pageButtons::Buttons {
         switch (pageKeys()) {
         case PageKeys::Side:
             return { { "page_upper", "buttons.upper_page", Qt::Key_F23, 1 },
@@ -118,8 +155,8 @@ ReaderHostServices services(const QString &profile)
             return {};
         }
     };
-    host.reverseLandscapeButtons = [] { return false; };
-    host.pageButtonsRotated = [] {
+    host.hardware.reverseLandscapeButtons = [] { return false; };
+    host.hardware.pageButtonsRotated = [] {
         const auto *screen = QGuiApplication::primaryScreen();
         const int angle = screen->angleBetween(Qt::PortraitOrientation, screen->orientation());
         // When turned sideways, the upper/lower pair becomes left/right and
@@ -127,7 +164,7 @@ ReaderHostServices services(const QString &profile)
         // opposite quarter turns.
         return angle == 180 || (pageKeys() == PageKeys::Side ? angle == 270 : angle == 90);
     };
-    host.pageButtonDirection = [](QKeyEvent *key) {
+    host.hardware.pageButtonDirection = [](QKeyEvent *key) {
         switch (key->key()) {
         case Qt::Key_PageDown:
             return 1;
@@ -140,22 +177,24 @@ ReaderHostServices services(const QString &profile)
             return 0;
         }
     };
-    host.fontFamilies = [] { return QStringList{}; };
-    host.uiFont = [] { return ui::interfaceFont(); };
-    host.suspended = [] { return QGuiApplication::applicationState() == Qt::ApplicationHidden; };
-    host.lightAvailable = [] { return GetFrontlightState() >= 0; };
-    host.light = [](QWidget *) { return frontlight(); };
-    host.screenRefreshSupported = [] { return true; };
-    host.animationSupport = [] { return PageAnimationSupport::Uncertain; };
-    host.cancelAnimation = [] { };
-    host.browserAvailable = [] { return false; };
-    host.openBrowser = [](const QUrl &, QWidget *, BrowserMode) { return false; };
-    host.keyboard = ui::makeWidgetKeyboard;
-    host.presentation = [](QWidget *) { return std::make_unique<Presentation>(); };
-    host.dictionary = [path = userDictionaries(profile)] {
+    host.display.fontFamilies = [] { return QStringList{}; };
+    host.display.uiFont = [] { return ui::interfaceFont(); };
+    host.lifecycle.suspended = [] {
+        return QGuiApplication::applicationState() == Qt::ApplicationHidden;
+    };
+    host.hardware.lightAvailable = [] { return GetFrontlightState() >= 0; };
+    host.hardware.light = [](QWidget *) { return frontlight(); };
+    host.display.screenRefreshSupported = [] { return true; };
+    host.display.animationSupport = [] { return PageAnimationSupport::Uncertain; };
+    host.display.cancelAnimation = [] { };
+    host.integrations.browserAvailable = [] { return false; };
+    host.integrations.openBrowser = [](const QUrl &, QWidget *, BrowserMode) { return false; };
+    host.integrations.keyboard = ui::makeWidgetKeyboard;
+    host.display.presentation = [](QWidget *) { return std::make_unique<Presentation>(); };
+    host.integrations.dictionary = [path = userDictionaries(profile)] {
         return std::make_unique<FolderDictionaries>(path);
     };
-    host.annotationExporter =
+    host.integrations.annotationExporter =
             [path = QDir::cleanPath(QDir(profile).absoluteFilePath("../../exports"))](
                     QWidget *widget) { return reader::directoryAnnotationExporter(widget, path); };
     return host;

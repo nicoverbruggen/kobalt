@@ -121,7 +121,7 @@ See [PocketBook validation](validation/pocketbook.md) for per-model firmware res
 - On Oasis 3 firmware 5.14.2, restarting the framework grants group access to directories under `/var/tmp`. Cool Reader rejects that change to `qtembedded-0-0`. To verify recovery, open and close Cool Reader first, then exit Kobalt after a framework stop. Wait for Home and open Cool Reader again without rebooting. The same directory should retain its original private mode.
 - Package verification runs the ARM application against stock PW5 libraries for hard-float or PW3 libraries for soft-float through QEMU userspace. It uses an offscreen Qt plugin and does not exercise the real Kindle QPA or a firmware kernel.
 
-To independently recheck the ABI fixture, download the [pinned KOReader declaration](https://raw.githubusercontent.com/koreader/koreader-base/43c2e1c4c29f8b6caa95d1a0996cc2b55fc682ed/ffi/mxcfb_kindle_h.lua) into `build/kindle-abi/mxcfb.lua`, then run `cmake -DBUILD="$PWD/build/kindle-abi" -DHEADER="$PWD/build/kindle-abi/mxcfb.lua" -P platforms/kindle/compare-abi.cmake` from the root. The script verifies its checksum, compiles its C declarations with a host compiler, and checks the constants and offsets against the fixture. It also reports the legacy, Rex, Zelda and MTK structure sizes. This check does not download dependencies or run firmware.
+To independently recheck the ABI fixture, download the [pinned KOReader declaration](https://raw.githubusercontent.com/koreader/koreader-base/43c2e1c4c29f8b6caa95d1a0996cc2b55fc682ed/ffi/mxcfb_kindle_h.lua) into `build/kindle-abi/mxcfb.lua`, then run `cmake -DBUILD="$PWD/build/kindle-abi" -DHEADER="$PWD/build/kindle-abi/mxcfb.lua" -P cmake/kindle/compare-abi.cmake` from the root. The script verifies its checksum, compiles its C declarations with a host compiler, and checks the constants and offsets against the fixture. It also reports the legacy, Rex, Zelda and MTK structure sizes. This check does not download dependencies or run firmware.
 
 Verify touch, panel refresh, sleep and wake, and return to the stock interface on physical hardware. USB transfer and standby power also require physical checks.
 
@@ -177,12 +177,12 @@ Each test has one area label in addition to its group and lane labels. An area r
 
 ## Validation guard
 
-The full native suite, the full gallery and Kobo packages take minutes. A pass stays valid until a build-relevant file changes. `platforms/validation-record.cmake` records passes and reports them.
+The full native suite, the full gallery and Kobo packages take minutes. A pass stays valid until a build-relevant file changes. `cmake/validation-record.cmake` records passes and reports them.
 
 To run the full native suite and record a pass, run this from the repository root:
 
 ```sh
-cmake -DPRESET=mac -P platforms/validation-record.cmake
+cmake -DPRESET=mac -P cmake/validation-record.cmake
 ```
 
 - The command builds `mac-tests`, runs `ctest --preset mac` and records the result if it passes. It exits with the status of the step that failed.
@@ -193,7 +193,7 @@ cmake -DPRESET=mac -P platforms/validation-record.cmake
   - The launcher's full-suite action and the release profile of [Release evaluation](release-evaluation.md) run the full suite through this command, so their passes count.
 - The full `screenshots` target records itself when a complete capture finishes.
   - Captures filtered with `KOBALT_GALLERY_SCENE` or `KOBALT_GALLERY_CASE` are not recorded.
-- `platforms/kobo/build.sh` records each package with its target, logging choice, source identity, resolved version, OTA URL hash and ZIP checksum. The launcher holds the target's output lock through recording. The guard checks the current ZIP before it reuses a record.
+- `cmake/kobo/build.sh` records each package with its target, logging choice, source identity, resolved version, OTA URL hash and ZIP checksum. The launcher holds the target's output lock through recording. The guard checks the current ZIP before it reuses a record.
   - `--check` builds are not recorded.
 
 - A record contains the run, its options, a tree hash and the time.
@@ -207,12 +207,12 @@ cmake -DPRESET=mac -P platforms/validation-record.cmake
   - If a file changes while the run is in progress, the run is not recorded.
 - Records stay in `build/validation/` of the worktree that ran.
 
-- Check whether the current tree passed with `cmake -DMODE=check -DRUN=ctest:mac -P platforms/validation-record.cmake`.
+- Check whether the current tree passed with `cmake -DMODE=check -DRUN=ctest:mac -P cmake/validation-record.cmake`.
   - Prefix that command with `KOBALT_TEST_ALL_VARIANTS=1` to check release coverage.
   - Other run names are `gallery:mac`, `kobo:qt5` and the other Kobo targets.
   - `-DMODE=hash` prints the tree hash.
 
-- The optional local Claude Code hook can call `cmake -DMODE=hook -P platforms/validation-record.cmake` before each Bash command.
+- The optional local Claude Code hook can call `cmake -DMODE=hook -P cmake/validation-record.cmake` before each Bash command.
   - Keep its configuration in the ignored `.claude/` directory; the repository does not install the hook.
   - It refuses a full `ctest --preset mac` or `linux`, the recording command above, a full gallery build and a Kobo package build when the record shows that this tree already passed. Its message names focused label runs instead.
   - To run one anyway, put `KOBALT_REVALIDATE=1` before the command.
@@ -265,10 +265,10 @@ The reader also names these lifecycle scopes explicitly:
 
 These scopes permit waits only at their lifecycle boundaries. They do not permit storage waits during reading. The opening status scope replaces the old native opening-progress write and its retries while reading.
 
-- The native tests, the screenshot gallery and the timings run with `KOBALT_CHAPTER_MODE=0`, also set by `platforms/desktop/run-test.cmake`, so books open as Accurate whatever the Rendering preference says. A test that needs Fast calls `renderingMode::setOverride(1)`, and `KOBALT_CHAPTER_MODE=1` in the environment runs a whole suite as Fast.
+- The native tests, the screenshot gallery and the timings run with `KOBALT_CHAPTER_MODE=0`, also set by `cmake/desktop/run-test.cmake`, so books open as Accurate whatever the Rendering preference says. A test that needs Fast calls `renderingMode::setOverride(1)`, and `KOBALT_CHAPTER_MODE=1` in the environment runs a whole suite as Fast.
 
 - Native tests and Kobo report main-thread violations differently.
-  - The native tests run with `KOBALT_STRICT_MAIN_THREAD=1`, set by `platforms/desktop/run-test.cmake`. A violation aborts the test and names the operation.
+  - The native tests run with `KOBALT_STRICT_MAIN_THREAD=1`, set by `cmake/desktop/run-test.cmake`. A violation aborts the test and names the operation.
   - To list every violation with its call stack, run the tests with `KOBALT_STRICT_MAIN_THREAD=trace`, for example `KOBALT_STRICT_MAIN_THREAD=trace ctest --preset mac -R lifecycle --output-on-failure -V`. Trace mode logs each distinct stack once and lets the test continue.
   - On Kobo, a violation adds one `main-thread-blocked` event per operation to the event log. `model.main-thread` checks the guard itself.
 
@@ -287,12 +287,15 @@ After building `kobalt-desktop-tests`, run `ctest --test-dir build/desktop-mac -
 | Check | Allowlist | What fails |
 | --- | --- | --- |
 | Storage writes in interface code | `storage-io.allow` | `writeJson`, `QSaveFile`, `QSettings`, `QSql*`, `storage::checkpointProfile`, Qt file copy, rename or removal, recursive directory removal, `std::ofstream`, or a file opened for writing with Qt or a literal `fopen` mode in `src/app/` or `src/ui/`, outside a listed function |
-| Blocking reasons | `blocking-reasons.allow` | An `AllowBlocking` scope in `src/`, `platforms/` or `tools/` with a reason that is not listed. Name a new reason in [Main-thread guard](#main-thread-guard) as well. |
+| Blocking reasons | `blocking-reasons.allow` | An `AllowBlocking` scope in `src/`, `cmake/`, `platforms/` or `tools/` with a reason that is not listed. Name a new reason in [Main-thread guard](#main-thread-guard) as well. |
 | Forwarded blocking reasons | `blocking-forwarders.allow` | An `AllowBlocking` scope that takes its reason from a caller, outside a listed function |
-| Reader names | `reader-properties.allow` | A `"reader_*"` string in `src/`, `platforms/`, `tools/` or `tests/` that is not listed with its meaning. Most are Qt properties, and a misspelled property reads as empty. |
+| Reader names | `reader-properties.allow` | A `"reader_*"` string in `src/`, `cmake/`, `platforms/`, `tools/` or `tests/` that is not listed with its meaning. Most are Qt properties, and a misspelled property reads as empty. |
 | Short timers | `short-timers.allow` | A literal timer from 1 to 99 ms in `src/app/` or `src/ui/`, outside a listed function. 0 ms is allowed. |
+| Module dependencies | None | A source under `src/` includes a Kobalt module outside the direct dependencies in `tools/checks/modules.cmake`. List dependencies before their consumers. The check covers the Blaze adapter and leaves the upstream library to its own build. |
+| Model dependencies | None | An include in `src/model/` that uses `..` or a directory other than `model/` or `QtCore/`. The check permits bare header names. |
+| Support dependencies | None | An include in `src/support/` that uses `..` or a directory other than `support/`, `QtCore/` or `sys/`. The check permits bare header names. |
 | Publication dependencies | None | A direct include of an engine header from `src/publication/`. |
-| Reading headers below `reading/` | `reading-leaf.allow` | An include of a `reading/` header that is not listed, in `src/engine/`, `src/storage/`, `src/render/`, `src/platform/`, `src/ui/`, `src/publication/` or `src/support/`. These folders sit below `reading/`. List only headers with plain types that need nothing else from `reading/`. |
+| Reading headers below `reading/` | `reading-leaf.allow` | An include of a `reading/` header that is not listed, in `src/engine/`, `src/storage/`, `src/render/`, `src/platform/`, `src/ui/`, `src/publication/`, `src/settings/` or `src/support/`. These folders sit below `reading/`. The list is empty. The module check also rejects these dependencies. |
 
 Run `cmake -P tools/checks/source-checks.cmake` from the repository root, or `ctest --preset mac -R build.sourceChecks`, which also checks that planted matches and stale entries fail. The checks read source text. They do not follow calls through other functions, so a write that a helper hides is a matter for the [main-thread guard](#main-thread-guard).
 

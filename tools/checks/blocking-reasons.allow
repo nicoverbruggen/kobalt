@@ -1,4 +1,4 @@
-# Reasons that mainthread::AllowBlocking scopes in src/, platforms/ and tools/ may
+# Reasons that mainthread::AllowBlocking scopes in src/, cmake/, platforms/ and tools/ may
 # name, checked by source-checks.cmake. Each scope lets the main thread wait
 # where no input can arrive before the wait ends. A new reason is a decision
 # for the user: name it in doc/validation.md#main-thread-guard as well, or

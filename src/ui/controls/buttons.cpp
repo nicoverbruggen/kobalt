@@ -5,7 +5,7 @@
 #include "assets/font_catalog.h"
 #include "ui/style/fonts.h"
 #include "ui/style/look.h"
-#include "support/qt_font.h"
+#include "ui/style/qt_font.h"
 #include <QFontInfo>
 #include <QMouseEvent>
 #include <QPainter>
@@ -643,6 +643,28 @@ CaptionButton *makeCaptionButton(QWidget *parent, QBoxLayout *layout, const char
     if (layout)
         layout->addWidget(button);
     QObject::connect(button, &QPushButton::clicked, parent, std::move(action));
+    return button;
+}
+
+CaptionButton *listAction(QWidget *parent, QBoxLayout *rows, const char *name, const QString &label,
+                          std::function<void()> action, bool wrap, int rowHeight)
+{
+    auto *button = makeCaptionButton(parent, rows, name, label, std::move(action));
+    button->setRule(Qt::BottomEdge);
+    auto look = looks::font(metrics::chrome::labelText)
+                        .unedged()
+                        .leftAligned()
+                        .filled(Tone::Paper)
+                        .inked(Tone::Ink);
+    if (wrap) {
+        setLook(button, look.padded(0));
+        button->setMinimumHeight(rowHeight);
+    } else {
+        look.fixedHeight(rowHeight).padded(0, metrics::chrome::inset);
+        look.pressed.fill = Tone::Pressed;
+        setLook(button, look);
+        button->setFixedHeight(rowHeight);
+    }
     return button;
 }
 

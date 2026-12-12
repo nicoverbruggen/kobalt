@@ -71,11 +71,11 @@ void ReaderLifecycleTests::clockUpdatesOnlyReadingStrips()
     ReaderFixture host(testPaths(), testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
-        services.clock = [&] {
+        services.lifecycle.clock = [&] {
             ++reads;
             return time;
         };
-        services.localDateTime = [&] { return local; };
+        services.lifecycle.localDateTime = [&] { return local; };
     };
     QSignalSpy opened(&host, &ReaderFixture::opened);
     host.open(fixture(), nativeSize);
@@ -96,7 +96,7 @@ void ReaderLifecycleTests::clockUpdatesOnlyReadingStrips()
     reads = 0;
     local = testLocalTime(9 * 3600000 + 60050);
     QVERIFY(QMetaObject::invokeMethod(clock, "timeout", Qt::DirectConnection));
-    QVERIFY(!host.window()->property("reader_page_turn").toBool());
+    QVERIFY(!platform::isPageTurnRefresh(host.window()));
     QCOMPARE(reads, header ? 1 : 0);
     if (header) {
         QVERIFY(page->headerText().contains(time));
@@ -150,8 +150,8 @@ void ReaderLifecycleTests::preloadedBookOpensWithFreshHost()
         ReaderFixture previous(paths, testFonts, testPlaceholder);
         CloseHost cleanup{ previous };
         previous.configureServices = [](ReaderHostServices &services) {
-            services.clock = [] { return QStringLiteral("09:00"); };
-            services.localDateTime = [] { return testLocalTime(9 * 3600000); };
+            services.lifecycle.clock = [] { return QStringLiteral("09:00"); };
+            services.lifecycle.localDateTime = [] { return testLocalTime(9 * 3600000); };
         };
         QSignalSpy opened(&previous, &ReaderFixture::opened);
         previous.open(path);
@@ -203,10 +203,10 @@ void ReaderLifecycleTests::preloadedBookOpensWithFreshHost()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
-        services.clock = [] { return QStringLiteral("9:00 AM"); };
-        services.localDateTime = [] { return testLocalTime(9 * 3600000); };
-        services.observeBattery = [&](QObject *, std::function<void()>) { ++observers; };
-        services.holdWifiOff = [&](QObject *, std::function<bool()>) { ++observers; };
+        services.lifecycle.clock = [] { return QStringLiteral("9:00 AM"); };
+        services.lifecycle.localDateTime = [] { return testLocalTime(9 * 3600000); };
+        services.hardware.observeBattery = [&](QObject *, std::function<void()>) { ++observers; };
+        services.hardware.holdWifiOff = [&](QObject *, std::function<bool()>) { ++observers; };
     };
     QSignalSpy reused(&host, &ReaderFixture::reused);
     QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -309,7 +309,7 @@ void ReaderLifecycleTests::backgroundCheckpointStopsBeforeOtherCallbacks()
     ReaderFixture host(testPaths(), testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
-        services.suspended = [&] { return suspended; };
+        services.lifecycle.suspended = [&] { return suspended; };
     };
     // Android registers its checkpoint callback before constructing the
     // reader. It can be the last callback to finish before process death.
@@ -363,7 +363,7 @@ void ReaderLifecycleTests::backgroundWriteFailureRetriesWithoutCountingPause()
     ReaderFixture host(testPaths(), testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
-        services.suspended = [&] { return suspended; };
+        services.lifecycle.suspended = [&] { return suspended; };
     };
     const auto value = [&](const QString &statement) {
         QVariant result;
@@ -493,7 +493,7 @@ void ReaderLifecycleTests::standaloneReadingHistory()
     host.utc = [&] { return utc; };
     host.readingClock = [&] { return utc; };
     host.configureServices = [&](ReaderHostServices &services) {
-        services.suspended = [&] { return suspended; };
+        services.lifecycle.suspended = [&] { return suspended; };
     };
     const auto value = [&](const QString &statement) {
         QVariant result;

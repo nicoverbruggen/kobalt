@@ -2,7 +2,7 @@
 #include "icons.h"
 #include "ui/style/metrics.h"
 #include "ui/style/fonts.h"
-#include "support/qt_font.h"
+#include "ui/style/qt_font.h"
 #include "support/strings.h"
 #include "ui/style/private_text.h"
 #include "panels.h"

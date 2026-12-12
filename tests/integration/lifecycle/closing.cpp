@@ -77,7 +77,7 @@ void ReaderLifecycleTests::kosyncFinal()
     qint64 clock = 0;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&clock](ReaderHostServices &services) {
-        services.monotonicMilliseconds = [&clock] { return clock; };
+        services.lifecycle.monotonicMilliseconds = [&clock] { return clock; };
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -444,7 +444,7 @@ void ReaderLifecycleTests::quitAfterFailedLocalSaveRetry()
     CloseHost cleanup{ host };
     if (localOnly)
         host.configureServices = [](ReaderHostServices &services) {
-            services.nickelSyncing = [] { return true; };
+            services.integrations.nickelSyncing = [] { return true; };
         };
     const auto identity = QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
     QSignalSpy opened(&host, &ReaderFixture::opened), closed(&host, &ReaderFixture::closed);
@@ -520,7 +520,7 @@ void ReaderLifecycleTests::progressExitDuringSync()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
-        services.nickelSyncing = [&] { return syncing; };
+        services.integrations.nickelSyncing = [&] { return syncing; };
     };
     host.progress = std::make_shared<test::HostProgress>();
     const auto identity = QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();

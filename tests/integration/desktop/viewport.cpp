@@ -230,10 +230,10 @@ void DesktopTests::pageAnimationDarkMode()
         auto light = std::make_shared<GestureLightState>();
         Fixture fixture(dark, false, false, true, false, false,
                         [support, light](ReaderHostServices &services) {
-                            services.softwarePageAnimations = false;
-                            services.animationSupport = [support] { return support; };
-                            services.lightAvailable = [] { return true; };
-                            services.light = [light](QWidget *) {
+                            services.display.softwarePageAnimations = false;
+                            services.display.animationSupport = [support] { return support; };
+                            services.hardware.lightAvailable = [] { return true; };
+                            services.hardware.light = [light](QWidget *) {
                                 return std::make_unique<GestureLight>(light);
                             };
                         });
@@ -258,15 +258,11 @@ void DesktopTests::pageAnimationDarkMode()
 
             bool eventFilter(QObject *object, QEvent *event) override
             {
-                if (event->type() == QEvent::DynamicPropertyChange
-                    && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
-                            == "reader_page_turn") {
-                    frame = frame || object->property("reader_page_turn").toBool();
-                }
-                if (event->type() == QEvent::DynamicPropertyChange
-                    && static_cast<QDynamicPropertyChangeEvent *>(event)->propertyName()
-                            == "reader_animation_direction"
-                    && object->property("reader_animation_direction").toInt())
+                auto *window = static_cast<QWidget *>(object);
+                if (platform::RefreshHintChange::is(event, platform::RefreshHint::PageTurn))
+                    frame = frame || platform::isPageTurnRefresh(window);
+                if (platform::RefreshHintChange::is(event, platform::RefreshHint::Animation)
+                    && platform::refreshAnimationDirection(window))
                     animated = true;
                 return false;
             }
@@ -276,8 +272,8 @@ void DesktopTests::pageAnimationDarkMode()
         const auto turn = [&](bool configured, bool theme) {
             if (fixture.visible("readingMenuControlsTop"))
                 QVERIFY(fixture.press("readingPage"));
-            reader->setProperty("reader_animation_direction", 0);
-            reader->setProperty("reader_page_turn", false);
+            platform::cancelRefreshAnimation(reader);
+            platform::setPageTurnHint(reader, platform::PageTurnRefresh::None);
             watch.animated = watch.frame = false;
             QVERIFY(fixture.turnPage(1));
             QTRY_VERIFY(watch.frame);

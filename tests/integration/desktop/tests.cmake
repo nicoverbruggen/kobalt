@@ -54,7 +54,7 @@ foreach(check illustratedNavigation printedPageNavigation viewportTransition vie
             "-DTEST_EXECUTABLE=$<TARGET_FILE:kobalt-desktop-tests>" "-DTEST_ARGUMENTS=${check}"
             "-DTEST_TIMEOUT=${test_timeout}"
             "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-tmp"
-            -P "${KOBALT_ROOT}/platforms/desktop/run-test.cmake")
+            -P "${KOBALT_ROOT}/cmake/desktop/run-test.cmake")
         set_tests_properties(${name} PROPERTIES ENVIRONMENT "${environment}"
             LABELS "desktop;${lane}" TIMEOUT ${ctest_timeout})
     endforeach()
@@ -62,19 +62,19 @@ endforeach()
 add_test(NAME desktop.primaryViews COMMAND "${CMAKE_COMMAND}"
     "-DTEST_EXECUTABLE=$<TARGET_FILE:kobalt-desktop-tests>" "-DTEST_ARGUMENTS=--light-tests"
     "-DTEST_TIMEOUT=300" "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-tmp"
-    -P "${KOBALT_ROOT}/platforms/desktop/run-test.cmake")
+    -P "${KOBALT_ROOT}/cmake/desktop/run-test.cmake")
 set_tests_properties(desktop.primaryViews PROPERTIES ENVIRONMENT "${headless_environment}"
     LABELS "desktop;light" TIMEOUT 305)
 add_test(NAME desktop.syncChoiceView COMMAND "${CMAKE_COMMAND}"
     "-DTEST_EXECUTABLE=$<TARGET_FILE:kobalt-desktop-tests>" "-DTEST_ARGUMENTS=--screen-tests;syncChoiceView"
     "-DTEST_TIMEOUT=30" "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-tmp"
-    -P "${KOBALT_ROOT}/platforms/desktop/run-test.cmake")
+    -P "${KOBALT_ROOT}/cmake/desktop/run-test.cmake")
 set_tests_properties(desktop.syncChoiceView PROPERTIES ENVIRONMENT "${headless_environment}"
     LABELS "desktop;fast" TIMEOUT 35)
 add_test(NAME desktop.kosyncChoice COMMAND "${CMAKE_COMMAND}"
     "-DTEST_EXECUTABLE=$<TARGET_FILE:kobalt-desktop-tests>" "-DTEST_ARGUMENTS=--screen-tests;kosyncChoice"
     "-DTEST_TIMEOUT=120" "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-tmp"
-    -P "${KOBALT_ROOT}/platforms/desktop/run-test.cmake")
+    -P "${KOBALT_ROOT}/cmake/desktop/run-test.cmake")
 set_tests_properties(desktop.kosyncChoice PROPERTIES ENVIRONMENT "${headless_environment}"
     LABELS "desktop;integration" TIMEOUT 125)
 # The device checks of the scenario file, through the same player that
@@ -83,7 +83,7 @@ add_test(NAME desktop.deviceChecks COMMAND "${CMAKE_COMMAND}"
     "-DTEST_EXECUTABLE=$<TARGET_FILE:kobalt-desktop-tests>"
     "-DTEST_ARGUMENTS=--perf;${CMAKE_CURRENT_BINARY_DIR}/test-tmp/device-checks.json"
     "-DTEST_TIMEOUT=300" "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-tmp"
-    -P "${KOBALT_ROOT}/platforms/desktop/run-test.cmake")
+    -P "${KOBALT_ROOT}/cmake/desktop/run-test.cmake")
 set_tests_properties(desktop.deviceChecks PROPERTIES
     ENVIRONMENT "${headless_environment};KOBALT_PERF_FILTER=check.;KOBALT_PERF_REPETITIONS=5"
     LABELS "desktop;integration" TIMEOUT 305)
@@ -94,14 +94,14 @@ foreach(profile 300-light 300-dark 0-light 0-dark)
     add_test(NAME desktop.wordSelection.${profile} COMMAND "${CMAKE_COMMAND}"
         "-DTEST_EXECUTABLE=$<TARGET_FILE:kobalt-desktop-tests>" "-DTEST_ARGUMENTS=wordSelection:${profile}"
         "-DTEST_TIMEOUT=120" "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-tmp"
-        -P "${KOBALT_ROOT}/platforms/desktop/run-test.cmake")
+        -P "${KOBALT_ROOT}/cmake/desktop/run-test.cmake")
     set_tests_properties(desktop.wordSelection.${profile} PROPERTIES ENVIRONMENT "${headless_environment}"
         LABELS "desktop;integration" TIMEOUT 125)
 endforeach()
 add_test(NAME desktop.libraryPageButtons COMMAND "${CMAKE_COMMAND}"
     "-DTEST_EXECUTABLE=$<TARGET_FILE:kobalt-desktop-tests>" "-DTEST_ARGUMENTS=libraryPageButtons"
     "-DTEST_TIMEOUT=120" "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-tmp"
-    -P "${KOBALT_ROOT}/platforms/desktop/run-test.cmake")
+    -P "${KOBALT_ROOT}/cmake/desktop/run-test.cmake")
 set_tests_properties(desktop.libraryPageButtons PROPERTIES ENVIRONMENT "${headless_environment}"
     LABELS "desktop;integration" TIMEOUT 125)
 foreach(view dictionary dictionary-choices footnote settings settings-fonts reading-fonts stats fields chapters
@@ -109,7 +109,7 @@ foreach(view dictionary dictionary-choices footnote settings settings-fonts read
     add_test(NAME desktop.hardwarePageButtons.${view} COMMAND "${CMAKE_COMMAND}"
         "-DTEST_EXECUTABLE=$<TARGET_FILE:kobalt-desktop-tests>" "-DTEST_ARGUMENTS=hardwarePageButtons:${view}"
         "-DTEST_TIMEOUT=120" "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-tmp"
-        -P "${KOBALT_ROOT}/platforms/desktop/run-test.cmake")
+        -P "${KOBALT_ROOT}/cmake/desktop/run-test.cmake")
     set_tests_properties(desktop.hardwarePageButtons.${view} PROPERTIES ENVIRONMENT "${headless_environment}"
         LABELS "desktop;integration" TIMEOUT 125)
 endforeach()

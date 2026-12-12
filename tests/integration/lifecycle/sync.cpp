@@ -50,13 +50,15 @@ void ReaderLifecycleTests::kosyncAccountGating()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
-        services.syncNetwork = [&] {
+        services.integrations.syncNetwork = [&] {
             ++factories;
             return std::make_unique<TestSyncNetwork>(network);
         };
-        services.monotonicMilliseconds = [&] { return clock; };
+        services.lifecycle.monotonicMilliseconds = [&] { return clock; };
         if (account == "logout")
-            services.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
+            services.integrations.kosyncHttp = [http] {
+                return std::make_unique<KosyncHttp>(http);
+            };
     };
     QSignalSpy opened(&host, &ReaderFixture::opened);
     host.open(textBook, nativeSize);
@@ -159,7 +161,7 @@ void ReaderLifecycleTests::kosyncSignInValidation()
     http->readStatus = 401;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&](ReaderHostServices &services) {
-        services.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
+        services.integrations.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -282,10 +284,12 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
     bool suspended = false;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [network, http, &suspended](ReaderHostServices &services) {
-        services.syncNetwork = [network] { return std::make_unique<TestSyncNetwork>(network); };
-        services.kosyncWifiControl = true;
-        services.suspended = [&suspended] { return suspended; };
-        services.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
+        services.integrations.syncNetwork = [network] {
+            return std::make_unique<TestSyncNetwork>(network);
+        };
+        services.integrations.kosyncWifiControl = true;
+        services.lifecycle.suspended = [&suspended] { return suspended; };
+        services.integrations.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -452,7 +456,7 @@ void ReaderLifecycleTests::kosyncOpening()
     QCoreApplication::processEvents();
     PaintRegions paints;
     paper->installEventFilter(&paints);
-    host.window()->setProperty("reader_full_flash", false);
+    platform::takeScreenCleanup(host.window());
     if (outcome == "cancel") {
         QVERIFY(click(canvas, button));
         QTRY_VERIFY(!popup || !popup->isVisible());
@@ -474,7 +478,7 @@ void ReaderLifecycleTests::kosyncOpening()
         QVERIFY(runKosyncDeadline(host.window()));
         QTRY_VERIFY(!popup || !popup->isVisible());
     }
-    QVERIFY(host.window()->property("reader_full_flash").toBool());
+    QVERIFY(platform::screenCleanupPending(host.window()));
     QTRY_COMPARE(paints.painted, QRegion(paper->rect()));
     QCOMPARE(host.session()->state().value("position").toString(), before);
     host.window()->pageButton(1);
@@ -555,8 +559,8 @@ void ReaderLifecycleTests::kosyncPause()
     QString persisted;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&](ReaderHostServices &services) {
-        services.suspended = [&] { return suspended; };
-        services.deferKosync = [&](const QJsonObject &job) {
+        services.lifecycle.suspended = [&] { return suspended; };
+        services.integrations.deferKosync = [&](const QJsonObject &job) {
             queued = job;
             persisted = storage::readBookState(paths, host.book()->identity())
                                 .object.value("position")
@@ -627,8 +631,8 @@ void ReaderLifecycleTests::kosyncSleepSavesSyncTime()
     auto http = std::make_shared<KosyncHttpState>();
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [http](ReaderHostServices &services) {
-        services.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
-        services.kosyncSleepWake = true;
+        services.integrations.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
+        services.integrations.kosyncSleepWake = true;
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -693,7 +697,9 @@ void ReaderLifecycleTests::kosyncManualToolbar()
     auto network = std::make_shared<SyncNetworkState>();
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [network](ReaderHostServices &services) {
-        services.syncNetwork = [network] { return std::make_unique<TestSyncNetwork>(network); };
+        services.integrations.syncNetwork = [network] {
+            return std::make_unique<TestSyncNetwork>(network);
+        };
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -753,7 +759,7 @@ void ReaderLifecycleTests::kosyncMetadata()
     auto http = std::make_shared<KosyncHttpState>();
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [http](ReaderHostServices &services) {
-        services.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
+        services.integrations.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -829,7 +835,7 @@ void ReaderLifecycleTests::kosyncMissingProgress()
     http->uploadBody = R"({"status":"progress updated"})";
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [http](ReaderHostServices &services) {
-        services.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
+        services.integrations.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -887,7 +893,7 @@ void ReaderLifecycleTests::kosyncInvalidPosition()
             R"({"progress":"/not/a/real/position","percentage":0.7,"device":"Other","device_id":"remote","timestamp":1})";
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [http](ReaderHostServices &services) {
-        services.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
+        services.integrations.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -939,7 +945,7 @@ void ReaderLifecycleTests::kosyncFailure()
     http->uploadStatus = 401;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [http](ReaderHostServices &services) {
-        services.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
+        services.integrations.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -988,9 +994,9 @@ void ReaderLifecycleTests::kosyncDialogResume()
     WindowPresentation *presentation = nullptr;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&](ReaderHostServices &services) {
-        services.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
-        services.suspended = [&] { return suspended; };
-        services.presentation = [&](QWidget *) {
+        services.integrations.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
+        services.lifecycle.suspended = [&] { return suspended; };
+        services.display.presentation = [&](QWidget *) {
             auto result = std::make_unique<test::HostPresentation>();
             presentation = result.get();
             return result;
@@ -1055,7 +1061,9 @@ void ReaderLifecycleTests::kosyncManualConnection()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     if (connection != "desktop")
         host.configureServices = [network](ReaderHostServices &services) {
-            services.syncNetwork = [network] { return std::make_unique<TestSyncNetwork>(network); };
+            services.integrations.syncNetwork = [network] {
+                return std::make_unique<TestSyncNetwork>(network);
+            };
         };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -1182,9 +1190,11 @@ void ReaderLifecycleTests::kosyncMoments()
     qint64 clock = 2 * 60 * 60000;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [network, &clock](ReaderHostServices &services) {
-        services.syncNetwork = [network] { return std::make_unique<TestSyncNetwork>(network); };
-        services.kosyncSleepWake = services.kosyncWifiControl = true;
-        services.monotonicMilliseconds = [&clock] { return clock; };
+        services.integrations.syncNetwork = [network] {
+            return std::make_unique<TestSyncNetwork>(network);
+        };
+        services.integrations.kosyncSleepWake = services.integrations.kosyncWifiControl = true;
+        services.lifecycle.monotonicMilliseconds = [&clock] { return clock; };
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);

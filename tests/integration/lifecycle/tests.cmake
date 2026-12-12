@@ -59,7 +59,7 @@ function(kobalt_add_regression name executable arguments timeout labels)
         add_test(NAME ${test} COMMAND "${CMAKE_COMMAND}"
             "-DTEST_EXECUTABLE=${executable}" "-DTEST_ARGUMENTS=${arguments}"
             "-DTEST_TIMEOUT=${timeout}" "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-tmp"
-            -P "${KOBALT_ROOT}/platforms/desktop/run-test.cmake")
+            -P "${KOBALT_ROOT}/cmake/desktop/run-test.cmake")
         set_tests_properties(${test} PROPERTIES ENVIRONMENT "${headless_environment}"
             LABELS "${labels}" TIMEOUT ${ctest_timeout})
         if(test MATCHES "[.]hybrid$")

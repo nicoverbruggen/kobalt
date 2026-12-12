@@ -169,8 +169,8 @@ void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
     const auto turned = position();
     // The refresh hints stay on the reader, which panels and the display
     // adapters find as the reader's root.
-    QVERIFY(reader->property("reader_page_turn").isValid());
-    QVERIFY(!mainWindow.property("reader_page_turn").isValid());
+    QVERIFY(platform::hasPageTurnHint(reader));
+    QVERIFY(!platform::hasPageTurnHint(&mainWindow));
     QCOMPARE(platform::readerRoot(reader->findChild<QWidget *>("readingPage")), reader);
     test::skipPageTurnWindow();
     pressPageKey(Qt::Key_PageUp);

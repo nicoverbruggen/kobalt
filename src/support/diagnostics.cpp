@@ -1,7 +1,7 @@
 #include "build_info.h"
 #include "qt_compat.h"
 #include "diagnostics.h"
-#include "platform/api/diagnostic_system.h"
+#include "diagnostic_system.h"
 #include "crash_context.h"
 #include "main_thread.h"
 #include "strings.h"

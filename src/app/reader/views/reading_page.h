@@ -1,27 +1,24 @@
 #pragma once
 #include <utility>
-#include <QLine>
+#include "annotation_gestures.h"
 #include <QPainterPath>
 #include "ui/style/metrics.h"
 #include "reading/header_footer.h"
 #include "render/page_refresh_regions.h"
 #include "render/screen_refresh.h"
-#include "reading/page_turn_animation.h"
+#include "model/page_turn_animation.h"
 #include "reading/highlight_geometry.h"
 #include "ui/input/brightness_gesture.h"
 #include <QWidget>
 #include <QImage>
 #include "ui/input/hold_timer.h"
 #include <QRegion>
-#include <QElapsedTimer>
 #include <QTimeLine>
 #include <QTimer>
-#include <QHash>
 #include <array>
 #include <functional>
 #include <tuple>
 class QPainter;
-class QTouchEvent;
 
 namespace kobalt {
 struct AnnotationGeometry;
@@ -295,26 +292,13 @@ private:
     QRegion draftContour, annotationColorRegion;
     QPainterPath draftOutline, candidateOutline;
 
-    struct AnnotationHandle
-    {
-        QPoint center, target;
-        QLine bar;
-        bool visible = false;
-        Qt::ArrowType arrow = Qt::NoArrow;
-        int radiusReduction = 0;
-    };
-
-    std::array<AnnotationHandle, 2> annotationHandles;
-    int annotationHandleRadius(int index) const;
-    QRect annotationHandlePaintRect(int index) const;
-    QRegion annotationHandleRegion(int radius) const;
+    AnnotationHandles annotationHandles;
     // The handle under the finger, drawn larger until the press ends; -1 for none.
     int pressedHandle = -1;
     void setPressedHandle(int handle);
-    bool annotationInputEnabled = false, annotationDragging = false;
-    bool annotationEndHandlePressed = false;
-    QPoint annotationDragOffset;
-    int annotationPointerBoundary = -1;
+    bool annotationInputEnabled = false;
+    AnnotationSelectionGesture annotationGesture;
+    AnnotationToggleGesture annotationToggle;
     void beginPointer(QPointF point, const QInputEvent *event);
     void triggerHold();
     bool annotationVertical = false, installingAnnotationFrame = false;
@@ -335,11 +319,6 @@ private:
     void pressRevealedLink(QPoint point);
     void clearRevealedPress();
     bool tracking = false, moved = false, consumed = false;
-    QElapsedTimer touchClock;
-    QHash<int, QPointF> touchOrigins;
-    bool multipleTouch = false, annotationTouch = false, rightPressed = false, rightMoved = false;
-    bool annotationCenter(QPointF point) const;
-    bool annotationTouchEvent(QTouchEvent *event);
     QPointF origin, latest;
     kobalt::ui::BrightnessGesture brightnessGesture;
     void updatePointer();

@@ -232,7 +232,7 @@ private:
             if (!require(book.open(QIODevice::ReadOnly), "songbook bytes"))
                 return;
             const auto bytes = book.readAll();
-            const QStringList paths{ "src/engine/blaze/adapter/", "src/reading/chapter.h" };
+            const QStringList paths{ "src/engine/blaze/adapter/", "src/model/chapter.h" };
             auto &index = add(prefix + "index", "micro", paths);
             auto &lookup = add(prefix + "lookup", "micro", paths);
             for (int sample = 0; sample < repetitions; ++sample) {
@@ -282,13 +282,13 @@ private:
         Fixture fixture(
                 false, false, false, true, false, false,
                 [checks, light](ReaderHostServices &services) {
-                    services.downloadableDictionaries = false;
-                    services.dictionary = [] {
+                    services.integrations.downloadableDictionaries = false;
+                    services.integrations.dictionary = [] {
                         return std::unique_ptr<kobalt::DictionaryService>(new Dictionary);
                     };
                     if (checks) {
-                        services.lightAvailable = [] { return true; };
-                        services.light = [light](QWidget *) {
+                        services.hardware.lightAvailable = [] { return true; };
+                        services.hardware.light = [light](QWidget *) {
                             return std::make_unique<GestureLight>(light);
                         };
                     }
@@ -320,7 +320,7 @@ private:
         };
         host.busy = [&] {
             auto *reader = fixture.window.readerWindow();
-            return reader && reader->busy();
+            return reader && reader->automation().busy();
         };
         host.idle = [&] { return fixture.window.idle(); };
         host.light = [checks] { return checks; };

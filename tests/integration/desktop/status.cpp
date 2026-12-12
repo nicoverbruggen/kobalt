@@ -328,7 +328,7 @@ void DesktopTests::batteryPercentageOnly()
     QFETCH(bool, dark);
     int percent = 37;
     Fixture fixture(dark, false, false, true, false, false, [&](ReaderHostServices &services) {
-        services.battery = [&] { return BatteryStatus{ percent, false, false }; };
+        services.hardware.battery = [&] { return BatteryStatus{ percent, false, false }; };
     });
     QVERIFY(fixture.prepared);
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);

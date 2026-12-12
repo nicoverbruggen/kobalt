@@ -5,6 +5,7 @@
 #include "app/reader/settings/acknowledgments.h"
 #include "library/arrangement.h"
 #include "library/library_store.h"
+#include "hosts/standalone/canvas.h"
 #include "hosts/standalone/start_screen.h"
 #include "hosts/standalone/window_geometry.h"
 #include "support/strings.h"
@@ -617,6 +618,42 @@ void ReaderUiTests::libraryThemeSurface()
         QCOMPARE(host.grab().toImage().pixelColor(2, 2), paper);
         QCOMPARE(host.grab().toImage().pixelColor(2, host.height() - 2), paper);
     }
+}
+
+// A resize burst repairs the current canvas once and keeps explicit disables.
+void ReaderUiTests::libraryCanvasChildUpdates()
+{
+    QWidget host, original, replacement;
+    QWidget inherited(&replacement), disabled(&replacement), nested(&disabled);
+    // Reproduce an inherited disable left over after the parent resumed.
+    inherited.setAttribute(Qt::WA_UpdatesDisabled);
+    disabled.setUpdatesEnabled(false);
+    QVERIFY(!inherited.updatesEnabled() && !nested.updatesEnabled());
+
+    bool pending = false;
+    bool pendingAtLookup = true;
+    int calls = 0;
+    QWidget *current = &original;
+    const auto resolve = [&] {
+        pendingAtLookup = pending;
+        ++calls;
+        return current;
+    };
+    standalone::deferChildUpdateRepair(&host, pending, resolve);
+    standalone::deferChildUpdateRepair(&host, pending, resolve);
+    QVERIFY(pending);
+    QCOMPARE(calls, 0);
+    current = &replacement;
+    QTRY_VERIFY(inherited.updatesEnabled());
+    QCOMPARE(calls, 1);
+    QVERIFY(!pendingAtLookup);
+    QVERIFY(!pending);
+    QVERIFY(!disabled.updatesEnabled() && !nested.updatesEnabled());
+
+    current = nullptr;
+    standalone::deferChildUpdateRepair(&host, pending, resolve);
+    QTRY_VERIFY(!pending);
+    QCOMPARE(calls, 2);
 }
 
 // Checks that window size, safe-area margins, the Library canvas and its system-bar rules follow portrait, landscape and cutout surfaces.

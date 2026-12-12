@@ -9,7 +9,7 @@ export KOBALT_RELEASE_VERSION=$version
 export JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
 [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { echo 'JOBS must be positive' >&2; exit 2; }
 echo "CI compiler jobs: $JOBS"
-image=$(sh platforms/sdk-image.sh "$1")
+image=$(sh cmake/sdk-image.sh "$1")
 case "$1" in
     kindle|pocketbook) docker pull --platform linux/amd64 "$image" ;;
     qt5|qt6|android) docker pull "$image" ;;
@@ -20,25 +20,25 @@ softfp_image=
 armhf_image=
 if [[ $1 == android ]]; then
     export KOBALT_ANDROID_RELEASE=1
-    bash platforms/android/build.sh
+    bash cmake/android/build.sh
     arch=$(docker image inspect "$image" --format '{{.Architecture}}')
     package="build/android-$arch/Kobalt-android-arm64.apk"
-    bash platforms/android/check-notices.sh "$package"
+    bash cmake/android/check-notices.sh "$package"
     docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --volume "$root:/work" --workdir /work "$image" \
-        bash platforms/android/test-signing.sh "build/android-$arch/android-build/build/outputs/apk/release/android-build-release-unsigned.apk"
+        bash cmake/android/test-signing.sh "build/android-$arch/android-build/build/outputs/apk/release/android-build-release-unsigned.apk"
     cp "$package" "$package.signing.txt" build/release/
 elif [[ $1 == kindle ]]; then
-    softfp_image=$(sh platforms/sdk-image.sh kindle-softfp)
+    softfp_image=$(sh cmake/sdk-image.sh kindle-softfp)
     docker pull --platform linux/amd64 "$softfp_image"
-    bash platforms/kindle/build.sh
+    bash cmake/kindle/build.sh
     package=build/kindle/Kobalt-kindle-universal.zip
     (cd build/kindle && shasum -a 256 -c Kobalt-kindle-universal.zip.sha256)
     cp "$package" "$package.sha256" build/release/
 elif [[ $1 == pocketbook ]]; then
-    armhf_image=$(sh platforms/sdk-image.sh pocketbook-armhf)
+    armhf_image=$(sh cmake/sdk-image.sh pocketbook-armhf)
     export KOBALT_POCKETBOOK_SDK_IMAGE="$image" KOBALT_POCKETBOOK_ARMHF_SDK_IMAGE="$armhf_image"
     docker pull --platform linux/amd64 "$armhf_image"
-    bash platforms/pocketbook/build.sh
+    bash cmake/pocketbook/build.sh
     package=build/pocketbook/Kobalt-pocketbook-universal.zip
     cp "$package" build/release/
 else
@@ -46,8 +46,8 @@ else
     verbose=$(bash tools/ci/diagnostics.sh "$version")
     # The adapter tests run first, with the package's logging, so the package
     # build reuses their objects.
-    KOBALT_VERBOSE_DIAGNOSTICS=$verbose bash platforms/kobo/build.sh "$1" --check
-    KOBALT_VERBOSE_DIAGNOSTICS=$verbose bash platforms/kobo/build.sh "$1"
+    KOBALT_VERBOSE_DIAGNOSTICS=$verbose bash cmake/kobo/build.sh "$1" --check
+    KOBALT_VERBOSE_DIAGNOSTICS=$verbose bash cmake/kobo/build.sh "$1"
     suffix=
     [[ $verbose != ON ]] || suffix=-diagnostic
     package="build/kobo-$1/Kobalt-nickel-$1$suffix.zip"

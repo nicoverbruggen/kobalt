@@ -281,7 +281,7 @@ void DesktopTests::savedWords()
     Fixture fixture(dark, false, false, true, false, false,
                     [switchDictionary, &provider](ReaderHostServices &services) {
                         if (switchDictionary) {
-                            services.dictionary = [&provider] {
+                            services.integrations.dictionary = [&provider] {
                                 auto result = std::make_unique<SwitchingDictionary>();
                                 provider = result.get();
                                 return result;

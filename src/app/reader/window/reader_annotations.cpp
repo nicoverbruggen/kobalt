@@ -5,11 +5,12 @@
 #include <QLabel>
 #include <QSet>
 #include "reader_p.h"
+#include "app/reader/views/annotation_hit_test.h"
 
 #include "ui/style/look.h"
 #include "ui/dialogs/action_menu.h"
 #include "platform/api/display_refresh.h"
-#include "support/qt_font.h"
+#include "ui/style/qt_font.h"
 #include "support/strings.h"
 #include "support/diagnostics.h"
 #include "storage/annotation_export.h"
@@ -58,7 +59,7 @@ void Reader::closeMarksActions()
 void Reader::openMarksActions()
 {
     if (marksActions || removeDialog || (annotationExporter && annotationExporter->active())
-        || session->busy() || closing || lifecycleHidden || services.suspended()
+        || session->busy() || closing || lifecycleHidden || services.lifecycle.suspended()
         || book->deviceTransition())
         return;
     ui::ActionMenu *menu;
@@ -125,7 +126,7 @@ QByteArray Reader::marksExportArchive(AnnotationExportFormat format)
 void Reader::askExportMarks(AnnotationExportFormat format)
 {
     if (removeDialog || (annotationExporter && annotationExporter->active()) || session->busy()
-        || closing || lifecycleHidden || services.suspended() || book->deviceTransition())
+        || closing || lifecycleHidden || services.lifecycle.suspended() || book->deviceTransition())
         return;
     if (!highlights->writable() || !highlights->resolved() || highlights->highlights().isEmpty())
         return;
@@ -138,8 +139,8 @@ void Reader::askExportMarks(AnnotationExportFormat format)
               session->title(), QString::fromLatin1(exportFormatName(format)),
               [this, format] { return marksExportArchive(format); },
               [this] {
-                  return !session->busy() && !closing && !lifecycleHidden && !services.suspended()
-                          && !book->deviceTransition();
+                  return !session->busy() && !closing && !lifecycleHidden
+                          && !services.lifecycle.suspended() && !book->deviceTransition();
               },
               [this] { return !closing && !book->deviceTransition(); } },
             [this, format](AnnotationExportResult result) {
@@ -199,7 +200,7 @@ void Reader::syncPopoverExclusions()
 
 QWidget *Reader::buildAnnotationPopover()
 {
-    auto *popover = std::exchange(services.preparedControls->selection, nullptr);
+    auto *popover = std::exchange(services.display.preparedControls->selection, nullptr);
     if (popover) {
         popover->parentWidget()->removeEventFilter(popover);
         popover->setParent(this);
@@ -306,7 +307,8 @@ void Reader::settleQuickAnnotations()
 
 void Reader::showAnnotationModeNotice()
 {
-    if (!isVisible() || lifecycleHidden || closing || services.suspended() || !annotationModeNotice)
+    if (!isVisible() || lifecycleHidden || closing || services.lifecycle.suspended()
+        || !annotationModeNotice)
         return;
     brightnessHide.stop();
     brightnessNotice->hide();
@@ -540,7 +542,7 @@ void Reader::clearAnnotationDraft()
 
 void Reader::annotationTap(QPoint point)
 {
-    if (annotationSaving || session->busy() || lifecycleHidden || services.suspended()
+    if (annotationSaving || session->busy() || lifecycleHidden || services.lifecycle.suspended()
         || annotationDraft->range().start.isEmpty() || !page->annotationContains(point))
         return;
     dismissLookup(true);
@@ -550,9 +552,9 @@ void Reader::annotationTap(QPoint point)
 void Reader::requestAnnotationPageEdges()
 {
     const auto &viewport = annotationDraft->viewport();
-    if (!annotationMode || session->busy() || lifecycleHidden || closing || services.suspended()
-        || !annotationDraft->geometry().end.visible || viewport.isEmpty()
-        || annotationPageEdgesFrame == viewport)
+    if (!annotationMode || session->busy() || lifecycleHidden || closing
+        || services.lifecycle.suspended() || !annotationDraft->geometry().end.visible
+        || viewport.isEmpty() || annotationPageEdgesFrame == viewport)
         return;
     annotationPageEdgesFrame = viewport;
     annotationPageEdges = {};
@@ -575,7 +577,7 @@ void Reader::requestAnnotationPageEdges()
 bool Reader::annotationPageActionsAvailable() const
 {
     return annotationMode && !annotationSaving && !session->busy() && !lifecycleHidden && !closing
-            && !services.suspended() && annotationDraft->geometry().end.visible
+            && !services.lifecycle.suspended() && annotationDraft->geometry().end.visible
             && annotationPageEdgesFrame == annotationDraft->viewport();
 }
 
@@ -642,9 +644,7 @@ void Reader::moveAnnotationEndToAdjacentPage(int direction)
         return;
     annotationPopover.hideIfBuilt();
     annotationDraft->invalidate();
-    annotationDrag.begin(AnnotationDrag::Boundary::End, {});
-    annotationDrag.released = true;
-    annotationDrag.pageAction = true;
+    annotationDrag.beginPageAction();
     if (!turnAnnotationDrag(direction)) {
         annotationDrag.end();
         showAnnotationActions();
@@ -653,7 +653,8 @@ void Reader::moveAnnotationEndToAdjacentPage(int direction)
 
 bool Reader::beginAnnotationDrag(QPoint point, int boundary)
 {
-    if (annotationSaving || session->busy() || lifecycleHidden || closing || services.suspended()
+    if (annotationSaving || session->busy() || lifecycleHidden || closing
+        || services.lifecycle.suspended()
         || (boundary >= 0 && !annotationMode
             && (annotationDraft->range().start.isEmpty() || annotationDraft->range().end.isEmpty()))
         || (topControls->isVisible() && !annotationMenuSelectionEnabled()))
@@ -688,9 +689,7 @@ void Reader::loadAnnotationDragEdges()
         if (!guard || guard->annotationDraft->generation() != epoch
             || !guard->annotationDrag.active())
             return;
-        guard->annotationDrag.loadingEdges = false;
-        const int direction = std::exchange(guard->annotationDrag.turn, 0);
-        guard->annotationDrag.requestPending = false;
+        const int direction = guard->annotationDrag.finishLoadingEdges();
         if (edges.first.text.isEmpty() || edges.last.text.isEmpty()) {
             guard->annotationDrag.end();
             return;
@@ -738,45 +737,6 @@ void Reader::loadAnnotationDragEdges()
     });
 }
 
-int Reader::annotationDragPageDirection(QPoint point) const
-{
-    const auto &edges = annotationDrag.edges;
-    if (edges.first.text.isEmpty() || edges.last.text.isEmpty())
-        return 0;
-    const auto before = [&](const SelectionEndpoint &edge, const AnnotationToken &token,
-                            bool start) {
-        if (!edge.visible || token.rectangles.isEmpty())
-            return false;
-        const auto rect = start ? token.rectangles.first() : token.rectangles.last();
-        const int tolerance = ui::px(8);
-        if (edges.columns > 1
-            && ((point.x() < page->width() / 2) != (rect.center().x() < page->width() / 2)))
-            return false;
-        if (edges.vertical) {
-            // Vertical lines progress in the direction between the terminal words.
-            const int flow = edges.last.rectangles.last().center().x()
-                            >= edges.first.rectangles.first().center().x()
-                    ? 1
-                    : -1;
-            if ((point.x() - rect.center().x()) * flow * (start ? -1 : 1)
-                > rect.width() / 2 + tolerance)
-                return true;
-        } else if (start ? point.y() < rect.top() - tolerance
-                         : point.y() > rect.bottom() + tolerance) {
-            return true;
-        }
-        const QPoint middle = (edge.first + edge.last) / 2;
-        const bool onLine = edges.vertical ? point.x() >= rect.left() && point.x() <= rect.right()
-                                           : point.y() >= rect.top() && point.y() <= rect.bottom();
-        return onLine && QPoint::dotProduct(point - middle, edge.outward) > tolerance;
-    };
-    if (before(edges.start, edges.first, true))
-        return -1;
-    if (before(edges.end, edges.last, false))
-        return 1;
-    return 0;
-}
-
 void Reader::moveAnnotationDrag(QPoint point)
 {
     // The initial lookup hold keeps its word. Lookup handles can adjust the
@@ -792,8 +752,8 @@ void Reader::reopenAnnotationActions()
 {
     if (!annotationMode || annotationSaving || annotationDrag.active()
         || annotationDraft->range().start.isEmpty() || annotationPopover.shown() || noteEditor
-        || removeDialog || lifecycleHidden || closing || services.suspended() || session->busy()
-        || topControls->isVisible())
+        || removeDialog || lifecycleHidden || closing || services.lifecycle.suspended()
+        || session->busy() || topControls->isVisible())
         return;
     // One full cleanup refresh replaces the fast drawing of the drag with the
     // reading waveform, then the menu returns over a clean selection.
@@ -843,13 +803,12 @@ bool Reader::turnAnnotationDrag(int direction)
 
 void Reader::requestAnnotationDrag()
 {
-    if (!annotationDrag.active() || annotationDrag.requestPending || session->busy()
-        || lifecycleHidden || services.suspended())
-        return;
-    if (annotationDrag.turn || (annotationDrag.handle && annotationDrag.edges.first.text.isEmpty()))
+    if (!annotationDrag.canRequest() || session->busy() || lifecycleHidden
+        || services.lifecycle.suspended())
         return;
     if (annotationDrag.handle) {
-        const int direction = annotationDragPageDirection(annotationDrag.point);
+        const int direction = annotationDragPageDirection(annotationDrag.edges,
+                                                          annotationDrag.point, page->width());
         if (direction != 0) {
             if (!annotationMode
                 || !(direction > 0 ? annotationDrag.edges.continuesAfter
@@ -894,28 +853,21 @@ void Reader::requestAnnotationDrag()
     const auto epoch = annotationDraft->generation();
     const QPoint point = annotationDrag.point;
     QPointer<Reader> guard(this);
-    // At most one hit test and range resolution are in flight. Intermediate
-    // pointer positions are replaced by the latest point, including release.
     session->annotationTokenAt(
             point,
             [guard, epoch, point](AnnotationToken token) {
                 if (!guard || !guard->annotationDrag.active()
                     || guard->annotationDraft->generation() != epoch || guard->lifecycleHidden
-                    || guard->services.suspended())
+                    || guard->services.lifecycle.suspended())
                     return;
                 auto finish = [guard, epoch, point](bool allowImmediateSave) {
                     if (!guard || guard->annotationDraft->generation() != epoch
                         || !guard->annotationDrag.active())
                         return;
-                    guard->annotationDrag.requestPending = false;
-                    if (guard->annotationDrag.boundary == AnnotationDrag::Boundary::Anchored) {
+                    const auto next = guard->annotationDrag.finishHit(point);
+                    if (next == AnnotationDrag::Next::Request) {
                         guard->requestAnnotationDrag();
-                        return;
-                    }
-                    if (point != guard->annotationDrag.point) {
-                        guard->requestAnnotationDrag();
-                    } else if (guard->annotationDrag.released) {
-                        guard->annotationDrag.end();
+                    } else if (next == AnnotationDrag::Next::Complete) {
                         if (!guard->annotationMode
                             && !guard->annotationDraft->range().start.isEmpty()) {
                             if (!guard->annotationDrag.handle
@@ -1230,7 +1182,7 @@ void Reader::saveAnnotation(bool leave, std::function<void()> after)
                 guard->syncMarkupRequest();
                 guard->annotationFrame.clear();
                 if (after && guard->isVisible() && !guard->lifecycleHidden
-                    && !guard->services.suspended()) {
+                    && !guard->services.lifecycle.suspended()) {
                     after();
                 } else if (leave) {
                     guard->leaveAnnotations();
@@ -1334,7 +1286,7 @@ void Reader::preparePresentation(std::function<void(bool)> finished)
     DiagnosticOperation setup("reader-presentation-setup");
     auto waiting = std::make_shared<DiagnosticOperation>("reader-presentation-wait");
     finished = [waiting, finished = std::move(finished)](bool ready) { finished(ready); };
-    prepareKosyncPresentation([this, finished = std::move(finished)](bool ready) mutable {
+    progressSync.preparePresentation([this, finished = std::move(finished)](bool ready) mutable {
         if (!ready) {
             finished(false);
             return;
@@ -1464,7 +1416,7 @@ void Reader::syncAnnotations()
     }
     const auto &markup = displayed->markup();
     const bool canShowActions =
-            annotationMode && isVisible() && !lifecycleHidden && !services.suspended();
+            annotationMode && isVisible() && !lifecycleHidden && !services.lifecycle.suspended();
     const bool showActions = canShowActions && annotationShowActionsPending;
     const bool unchangedMarkup =
             annotationFrame != tintFrame && markup.request == annotationRequest;
@@ -1641,7 +1593,7 @@ void Reader::showSavedAnnotation(const QString &id, QRect anchor, bool navigate)
                 item.start, item.end,
                 [guard, epoch, id, anchor, navigate](AnnotationGeometry geometry) {
                     if (!guard || guard->annotationDraft->generation() != epoch
-                        || guard->lifecycleHidden || guard->services.suspended())
+                        || guard->lifecycleHidden || guard->services.lifecycle.suspended())
                         return;
                     QRect bounds;
                     for (const auto &rect : geometry.rectangles)
@@ -1786,7 +1738,7 @@ void Reader::openNoteEditor(const QString &id)
                                hasColorDisplay() ? highlightDisplayColor(detail.color)
                                                  : QStringLiteral("gray"),
                                kobalt::BookmarkList::excerptFontFor(bookFace()) };
-    noteEditor = new NoteEditor(this, services.keyboard,
+    noteEditor = new NoteEditor(this, services.integrations.keyboard,
                                 strings::get(detail.note.isEmpty() ? "annotations.add_note_title"
                                                                    : "annotations.edit_note_title"),
                                 passage, detail.note);

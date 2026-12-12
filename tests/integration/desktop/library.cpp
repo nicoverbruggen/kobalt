@@ -35,7 +35,7 @@ void DesktopTests::libraryOnboarding()
     const auto path = storage::Paths{ directory.path() }.preferences();
     QVERIFY(storage::writePreferences(path, { { "disable_words", true } }));
     qreal scale = 1;
-    standalone::StartScreen start(desktop::readerHostServices().presentation, store,
+    standalone::StartScreen start(desktop::readerHostServices().display.presentation, store,
                                   [&] { return scale; });
     start.resize(640, 800);
     start.show();
@@ -550,9 +550,64 @@ void DesktopTests::settingsKeepPendingLibrarySort()
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("readingMenuSettings"));
     QVERIFY(revealSettingsOption(fixture, "settingsDarkMode"));
+
+    // Delay an independent edit until the reader has queued its change.
+    // The new Library field is absent from both snapshots held by the reader.
+    QSemaphore entered, release;
+    storage::RecordWriter other;
+    auto unblock = qScopeGuard([&] { release.release(); });
+    const auto path = fixture.paths.preferences();
+    other.post(
+            [&entered, &release, path] {
+                entered.release();
+                if (!release.tryAcquire(1, 5000))
+                    return false;
+                return storage::updatePreferences(
+                        path, {}, { { "library", QJsonObject{ { "extra", 42 } } } });
+            },
+            {});
+    QTRY_VERIFY(entered.available() > 0);
     QVERIFY(fixture.press("settingsDarkMode"));
-    QTRY_VERIFY(storage::readJson(fixture.paths.preferences()).value("dark_mode").toBool());
+    QTRY_VERIFY(ui::darkTheme(fixture.window.readerWindow()));
+    QVERIFY(!storage::readJson(path).value("dark_mode").toBool());
+    release.release();
+    QTRY_VERIFY(storage::readJson(path).value("dark_mode").toBool());
     QCOMPARE(savedSort(), QString("author"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(fixture.window.idle());
+    QVERIFY(storage::updatePreferences(path, {}, { { "zen_mode", true } }));
+    fixture.window.openBook(book);
+    QTRY_COMPARE(opened.count(), 2);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QTRY_VERIFY(fixture.state().value("dark_mode").toBool());
+    QCOMPARE(savedSort(), QString("author"));
+    QCOMPARE(storage::readJson(path).value("library").toObject().value("extra").toInt(), 42);
+
+    // Use a menu change so closing does not also save a Settings draft.
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("zenStats"));
+    other.post(
+            [&entered, &release] {
+                entered.release();
+                return release.tryAcquire(1, 5000);
+            },
+            {});
+    QTRY_VERIFY(entered.available() == 2);
+    QVERIFY(fixture.press("zenStats"));
+    QTRY_VERIFY(fixture.visible("zenStatsPanel"));
+    auto *reader = fixture.window.readerWindow();
+    QVERIFY(reader && reader->pendingStorageSave());
+    reader->close();
+    QTRY_VERIFY(!fixture.visible("zenStatsPanel"));
+    QCOMPARE(fixture.window.readerWindow(), reader);
+    QVERIFY(reader->pendingStorageSave());
+    QVERIFY(!storage::readJson(path).value("zen_stats").toBool());
+    release.release();
+    QTRY_VERIFY(fixture.window.idle());
+    QVERIFY(storage::readJson(path).value("zen_stats").toBool());
 }
 
 void DesktopTests::libraryAtStart()

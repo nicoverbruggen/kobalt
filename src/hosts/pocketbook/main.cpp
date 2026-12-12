@@ -2,6 +2,7 @@
 #include "tap_trace.h"
 #include <time.h>
 #include "home_progress.h"
+#include "instance_lock.h"
 #include "integration.h"
 #include "associations.h"
 #include "network.h"
@@ -22,7 +23,7 @@
 #include "engine/engine_worker.h"
 #include "library/library_store.h"
 #include "library/scanner.h"
-#include "reading/reading_density.h"
+#include "support/reading_density.h"
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
 #include "support/strings.h"
@@ -34,6 +35,7 @@
 #include "ui/style/theme.h"
 #include <QApplication>
 #include <QCloseEvent>
+#include <QDebug>
 #include <QDir>
 #include <QFileInfo>
 #include <QFile>
@@ -41,11 +43,8 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QTextEdit>
-#include <QLocalServer>
-#include <QLocalSocket>
-#include <QDeadlineTimer>
-#include <sys/socket.h>
-#include <unistd.h>
+#include <QElapsedTimer>
+#include <QUrl>
 #include <QScreen>
 #include <QSaveFile>
 #include <QTimer>
@@ -53,48 +52,6 @@
 #include <utility>
 
 namespace kobalt::pocketbook {
-// A Home launch forwards its book to the task that owns the profile.
-enum class ProfileClaim { Owner, Forwarded, Failed };
-
-ProfileClaim claimProfile(QLocalServer &owner, const QString &book)
-{
-    const QString name = QStringLiteral("kobalt-pocketbook-%1").arg(geteuid());
-    owner.setSocketOptions(QLocalServer::AbstractNamespaceOption);
-    QDeadlineTimer deadline(10000);
-    while (!deadline.hasExpired()) {
-        if (owner.listen(name))
-            return ProfileClaim::Owner;
-        if (owner.serverError() != QAbstractSocket::AddressInUseError)
-            return ProfileClaim::Failed;
-        QLocalSocket previous;
-        previous.setSocketOptions(QLocalSocket::AbstractNamespaceOption);
-        previous.connectToServer(name);
-        if (!previous.waitForConnected(deadline.remainingTime())) {
-            // The previous reader may have finished between listen and connect.
-            if (previous.error() == QLocalSocket::ServerNotFoundError
-                || previous.error() == QLocalSocket::ConnectionRefusedError)
-                continue;
-            return ProfileClaim::Failed;
-        }
-        if (!book.isEmpty()) {
-            previous.write("open " + book.toUtf8().toBase64() + '\n');
-            while (!previous.canReadLine()) {
-                if (!previous.waitForReadyRead(deadline.remainingTime()))
-                    return ProfileClaim::Failed;
-            }
-            return previous.readLine() == "accepted\n" ? ProfileClaim::Forwarded
-                                                       : ProfileClaim::Failed;
-        }
-        previous.write("close\n");
-        if (!previous.waitForBytesWritten(deadline.remainingTime()))
-            return ProfileClaim::Failed;
-        if (previous.state() != QLocalSocket::UnconnectedState
-            && !previous.waitForDisconnected(deadline.remainingTime()))
-            return ProfileClaim::Failed;
-    }
-    return ProfileClaim::Failed;
-}
-
 class Window final : public QStackedWidget
 {
     Q_OBJECT
@@ -110,9 +67,9 @@ public:
                   [this, profile = paths.directory] {
                       auto host = services(profile);
                       if (external)
-                          host.backButtonLabel = strings::get("reader.exit");
-                      host.bookClosed = [this](int page, int pages, bool finished,
-                                               const QString &position) {
+                          host.display.backButtonLabel = strings::get("reader.exit");
+                      host.lifecycle.bookClosed = [this](int page, int pages, bool finished,
+                                                         const QString &position) {
                           saveHomeProgress(page, pages, finished, position);
                       };
                       return host;
@@ -181,12 +138,12 @@ public:
                     }
                 });
         auto host = services(paths.directory);
-        start = new standalone::StartScreen(host.presentation, store, {}, this, bookFolder,
+        start = new standalone::StartScreen(host.display.presentation, store, {}, this, bookFolder,
                                             QGraphicsItem::NoCache);
         start->setLibraryExitAction([this] { close(); }, [this] { showIntegration(true); });
-        start->setKeyboardFactory(host.keyboard);
+        start->setKeyboardFactory(host.integrations.keyboard);
         start->applyLibraryTheme(controller.preferences(), controller.fontSources(),
-                                 host.colorSchemes);
+                                 host.display.colorSchemes);
         canvas = new standalone::WidgetCanvas(this, QGraphicsItem::NoCache);
         addWidget(start);
         addWidget(canvas);
@@ -261,7 +218,7 @@ public:
             finishOpening();
         });
         connect(&controller, &standalone::ReaderController::closed, this,
-                [this, color = host.colorSchemes] {
+                [this, color = host.display.colorSchemes] {
                     if (!closing && !nextHomeBook.isEmpty()) {
                         if (!external && !opened.isEmpty()) {
                             const auto progress =
@@ -419,20 +376,9 @@ protected:
             && (event->type() == QEvent::Show || event->type() == QEvent::Resize)) {
             auto *widget = qobject_cast<QWidget *>(object);
             auto *reader = controller.window();
-            if (widget && reader && (widget == reader || reader->isAncestorOf(widget))) {
-                layoutRepairPending = true;
-                QTimer::singleShot(0, this, [this] {
-                    layoutRepairPending = false;
-                    if (auto *reader = controller.window()) {
-                        // Proxy layout can leave result rows with inherited updates disabled.
-                        for (auto *child : reader->findChildren<QWidget *>())
-                            if (!child->updatesEnabled()
-                                && !child->testAttribute(Qt::WA_ForceUpdatesDisabled)
-                                && child->parentWidget() && child->parentWidget()->updatesEnabled())
-                                child->setUpdatesEnabled(true);
-                    }
-                });
-            }
+            if (widget && reader && (widget == reader || reader->isAncestorOf(widget)))
+                standalone::deferChildUpdateRepair(this, layoutRepairPending,
+                                                   [this] { return controller.window(); });
         }
         if (menuComparison && object == trialMenu && !closing) {
             if (event->type() == QEvent::Show && !menuTrialActive) {
@@ -902,9 +848,9 @@ int main(int argc, char **argv)
     }
     const bool external =
             !arguments.isEmpty() || qEnvironmentVariableIsSet("KOBALT_POCKETBOOK_BOOK_LAUNCH");
-    QLocalServer owner;
-    const auto claim = pocketbook::claimProfile(
-            owner, book.isEmpty() ? QString() : QFileInfo(book).absoluteFilePath());
+    pocketbook::InstanceLock instance;
+    const auto claim =
+            instance.claimProfile(book.isEmpty() ? QString() : QFileInfo(book).absoluteFilePath());
     if (claim == pocketbook::ProfileClaim::Forwarded)
         return 0;
     if (claim == pocketbook::ProfileClaim::Failed) {
@@ -930,40 +876,9 @@ int main(int argc, char **argv)
     fonts.sources.sideloadDirectories.append(QStringLiteral("/mnt/ext1/system/fonts"));
     pocketbook::Window window(paths, std::move(fonts), placeholderFontFamily(assets, copies), books,
                               external);
-    QObject::connect(&owner, &QLocalServer::newConnection, &window, [&] {
-        while (auto *peer = owner.nextPendingConnection()) {
-            ucred credentials{};
-            socklen_t length = sizeof(credentials);
-            if (getsockopt(peer->socketDescriptor(), SOL_SOCKET, SO_PEERCRED, &credentials, &length)
-                        != 0
-                || credentials.uid != geteuid()) {
-                peer->deleteLater();
-                continue;
-            }
-            constexpr int requestLimit = 8192;
-            peer->setReadBufferSize(requestLimit);
-            QObject::connect(peer, &QLocalSocket::disconnected, peer, &QObject::deleteLater);
-            const auto request = [peer, &window] {
-                if (!peer->canReadLine()) {
-                    if (peer->bytesAvailable() >= requestLimit)
-                        peer->abort();
-                    return;
-                }
-                const auto line = peer->readLine();
-                if (line == "close\n") {
-                    window.close();
-                } else {
-                    const bool accepted = line.startsWith("open ")
-                            && window.openFromHome(QString::fromUtf8(
-                                    QByteArray::fromBase64(line.mid(5).trimmed())));
-                    peer->write(accepted ? "accepted\n" : "failed\n");
-                    peer->disconnectFromServer();
-                }
-            };
-            QObject::connect(peer, &QLocalSocket::readyRead, &window, request);
-            request();
-        }
-    });
+    instance.handleRequests(
+            window, [&window](const QString &path) { return window.openFromHome(path); },
+            [&window] { window.close(); });
     window.resize(app.primaryScreen()->size());
     if (!book.isEmpty())
         window.openBook(book);

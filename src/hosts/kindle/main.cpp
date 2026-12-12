@@ -6,7 +6,7 @@
 #include "ui/style/fonts.h"
 #include "ui/style/scale.h"
 #include "app/reader/views/reading_page.h"
-#include "reading/reading_density.h"
+#include "support/reading_density.h"
 #include "reading/header_footer.h"
 #include "support/diagnostics.h"
 #include "support/strings.h"
@@ -253,8 +253,9 @@ int main(int argc, char **argv)
     if (smoke) {
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
         const auto host = kindle::readerServices(kindle::makeDevice());
-        if (!host.kosyncSleepWake || !host.kosyncWifiControl || !host.syncNetwork
-            || !host.syncNetwork() || !host.dictionaryWifiFallback) {
+        if (!host.integrations.kosyncSleepWake || !host.integrations.kosyncWifiControl
+            || !host.integrations.syncNetwork || !host.integrations.syncNetwork()
+            || !host.integrations.dictionaryWifiFallback) {
             qCritical() << "Kindle KOSync schedule or network service is missing";
             return 1;
         }

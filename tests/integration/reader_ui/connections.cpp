@@ -21,12 +21,12 @@ void ReaderUiTests::connectionsBusyState()
     bool accept = true;
     RadioCapabilities capabilities{ true, true, true };
     ReaderHostServices services;
-    services.radios = [&] { return capabilities; };
-    services.setWifi = [&](bool on) {
+    services.hardware.radios = [&] { return capabilities; };
+    services.hardware.setWifi = [&](bool on) {
         switches.append({ "wifi", on });
         return accept;
     };
-    services.setBluetooth = [&](bool on) {
+    services.hardware.setBluetooth = [&](bool on) {
         bluetoothPaintFinishedAtSwitch = bluetoothPaintFinished;
         switches.append({ "bluetooth", on });
         return accept;
@@ -35,7 +35,7 @@ void ReaderUiTests::connectionsBusyState()
     window.resize(ui::px(1072), ui::px(1448));
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    reader::Connections connections(&window, services);
+    reader::Connections connections(&window, services.hardware.radioControls());
     connections.deadlineMs = 100;
     WifiStatus wifiOn;
     wifiOn.enabled = true;
@@ -156,6 +156,26 @@ void ReaderUiTests::connectionsBusyState()
     QTRY_VERIFY(!findSheet());
     connections.open(&window);
     auto *sheet = findSheet();
+    QVERIFY(sheet && findRow(sheet, "connectionsWifi"));
+    QVERIFY(!findRow(sheet, "connectionsBluetooth"));
+    connections.dismiss();
+    QTRY_VERIFY(!findSheet());
+
+    // A host may advertise both radios but lack a switch for one of them.
+    capabilities = { true, true, false };
+    auto noWifi = services.hardware.radioControls();
+    noWifi.setWifi = {};
+    reader::Connections unavailable(&window, noWifi);
+    QVERIFY(!unavailable.available());
+    unavailable.open(&window);
+    QVERIFY(!findSheet());
+
+    auto noBluetooth = services.hardware.radioControls();
+    noBluetooth.setBluetooth = {};
+    reader::Connections wifiOnly(&window, noBluetooth);
+    QVERIFY(wifiOnly.available());
+    wifiOnly.open(&window);
+    sheet = findSheet();
     QVERIFY(sheet && findRow(sheet, "connectionsWifi"));
     QVERIFY(!findRow(sheet, "connectionsBluetooth"));
 }

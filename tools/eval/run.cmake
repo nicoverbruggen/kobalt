@@ -138,7 +138,7 @@ if(NOT EXISTS "${QT_PREFIX}/lib/cmake/Qt6" AND NOT EXISTS "${QT_PREFIX}/Qt6Confi
     message(FATAL_ERROR "Configure the ${desktop_platform} preset first, or pass QT_PREFIX")
 endif()
 # One evaluation at a time in all worktrees. Kobo builds wait while it runs.
-include("${root}/platforms/load-lock.cmake")
+include("${root}/cmake/load-lock.cmake")
 
 # A nested call from quick.cmake runs under its caller's lock.
 if(NOT "$ENV{KOBALT_EVAL_LOCK_HELD}" STREQUAL "1")
@@ -267,6 +267,11 @@ file(MAKE_DIRECTORY "${partial}")
 if(SUBJECT STREQUAL "worktree")
     file(WRITE "${partial}/worktree-files.txt" "${worktree_files}")
 endif()
+# A subject can have root presets while its build scripts still live under platforms/.
+set(subject_scripts "${source}/cmake")
+if(NOT EXISTS "${subject_scripts}/source-info.cmake")
+    set(subject_scripts "${source}/platforms")
+endif()
 set(desktop "${source}")
 if(NOT EXISTS "${desktop}/CMakePresets.json")
     set(desktop "${source}/platforms/desktop")
@@ -278,15 +283,15 @@ if(presets MATCHES "\"${desktop_platform}-perf\"")
 endif()
 # An exported revision uses its own dependency cache; see the export above.
 if(NOT source STREQUAL root)
-    include("${root}/platforms/release-version.cmake")
+    include("${root}/cmake/release-version.cmake")
     git(manifest show "${sha}:assets/manifest.json")
     kobalt_comparison_version(version "${root}" "${sha}" "${manifest}")
     kobalt_build_number("${root}" number "${sha}")
     file(CONFIGURE OUTPUT "${source}/source-info.json"
         CONTENT "{\"commit\":\"${sha}\",\"version\":\"${version}\",\"buildNumber\":${number}}\n" @ONLY)
     set(ENV{KOBALT_DEPENDENCY_CACHE} "${source}/build/dependency-cache")
-    if(EXISTS "${source}/platforms/build-config.cmake")
-        include("${root}/platforms/build-config.cmake")
+    if(EXISTS "${subject_scripts}/build-config.cmake")
+        include("${root}/cmake/build-config.cmake")
         if("device" IN_LIST PARTS)
             kobalt_build_config("${root}" KOBALT_UPDATE_API_URL ON)
             set(ENV{KOBALT_UPDATE_API_URL} "${KOBALT_BUILD_OTA_URL}")
@@ -355,7 +360,7 @@ if("device" IN_LIST PARTS)
     foreach(target IN LISTS DEVICE_TARGETS)
         # The export copied the checkout's verified archives, which keeps the
         # evaluation build offline.
-        execute_process(COMMAND bash platforms/kobo/build.sh ${target}-eval WORKING_DIRECTORY "${source}"
+        execute_process(COMMAND bash "${subject_scripts}/kobo/build.sh" ${target}-eval WORKING_DIRECTORY "${source}"
             COMMAND_ERROR_IS_FATAL ANY)
     endforeach()
 endif()
@@ -418,9 +423,9 @@ if("tests" IN_LIST PARTS)
     # The full suite runs through the subject's validation record, so a pass
     # counts for the validation guard. An older subject without it runs CTest.
     set(tests_command ctest --preset ${test_preset} --output-junit "${partial}/tests.xml")
-    if(test_preset STREQUAL desktop_platform AND EXISTS "${source}/platforms/validation-record.cmake")
+    if(test_preset STREQUAL desktop_platform AND EXISTS "${subject_scripts}/validation-record.cmake")
         set(tests_command "${CMAKE_COMMAND}" -DPRESET=${test_preset} "-DJUNIT=${partial}/tests.xml"
-            -P "${source}/platforms/validation-record.cmake")
+            -P "${subject_scripts}/validation-record.cmake")
     endif()
     execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${test_environment} ${tests_command}
         WORKING_DIRECTORY "${desktop}" RESULT_VARIABLE tests_exit OUTPUT_FILE "${partial}/tests.log"

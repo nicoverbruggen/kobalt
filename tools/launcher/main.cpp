@@ -51,10 +51,10 @@ QString output(const QString &platform)
 
 QVector<Step> plan(Action action, const QString &platform)
 {
-    const auto desktop = root + "/platforms/desktop";
+    const auto desktop = root + "/cmake/desktop";
     if (action == Kobo5 || action == Kobo6)
         return { { "bash",
-                   { root + "/platforms/kobo/build.sh", action == Kobo5 ? "qt5" : "qt6" },
+                   { root + "/cmake/kobo/build.sh", action == Kobo5 ? "qt5" : "qt6" },
                    root,
                    true } };
     QStringList configure{ "--preset", platform };
@@ -67,10 +67,9 @@ QVector<Step> plan(Action action, const QString &platform)
         steps.append({ "cmake", { "--build", "--preset", platform }, root });
     } else if (action == Headless) {
         // Builds the tests, runs the full suite and records a pass for the validation guard.
-        steps.append(
-                { "cmake",
-                  { "-DPRESET=" + platform, "-P", root + "/platforms/validation-record.cmake" },
-                  root });
+        steps.append({ "cmake",
+                       { "-DPRESET=" + platform, "-P", root + "/cmake/validation-record.cmake" },
+                       root });
     } else {
         steps.append({ "cmake", { "--build", "--preset", platform + "-light-tests" }, root });
         steps.append(
@@ -375,7 +374,7 @@ int selfTest(Launcher &launcher)
         if (plan(Desktop, platform).last().arguments.last() != platform
             || plan(Headless, platform).last().arguments
                     != QStringList{ "-DPRESET=" + platform, "-P",
-                                    root + "/platforms/validation-record.cmake" }
+                                    root + "/cmake/validation-record.cmake" }
             || !plan(Visible, platform).last().arguments.contains("-DTEST_ARGUMENTS=--watch")
             || plan(Kobo5, platform).last().arguments.last() != "qt5"
             || plan(Kobo6, platform).last().arguments.last() != "qt6")
@@ -431,7 +430,7 @@ int selfTest(Launcher &launcher)
         touch "$fixture/ready"
         while :; do sleep 0.05; done
     )",
-                        "fixture", root + "/platforms/build-container.sh", fixture.path() };
+                        "fixture", root + "/cmake/build-container.sh", fixture.path() };
     QTimer ready;
     QObject::connect(&ready, &QTimer::timeout, &launcher, [&] {
         if (QFile::exists(fixture.filePath("ready"))) {

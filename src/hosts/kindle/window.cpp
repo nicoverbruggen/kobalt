@@ -79,7 +79,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
               [host = readerServices(device),
                exports = paths.directory + QStringLiteral("/exports")] {
                   auto services = host;
-                  services.annotationExporter = [exports](QWidget *widget) {
+                  services.integrations.annotationExporter = [exports](QWidget *widget) {
                       return reader::directoryAnnotationExporter(widget, exports);
                   };
                   return services;
@@ -133,10 +133,10 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             standby.stop();
     });
     qApp->installEventFilter(this);
-    start = new standalone::StartScreen(readerServices(device).presentation, store, {}, stack,
-                                        libraryRoot, QGraphicsItem::NoCache);
+    start = new standalone::StartScreen(readerServices(device).display.presentation, store, {},
+                                        stack, libraryRoot, QGraphicsItem::NoCache);
     start->setLibraryExitAction([this] { close(); });
-    start->setKeyboardFactory(readerServices(device).keyboard);
+    start->setKeyboardFactory(readerServices(device).integrations.keyboard);
     start->applyLibraryTheme(controller.preferences(), controller.fontSources());
     canvas = new standalone::WidgetCanvas(stack, QGraphicsItem::NoCache);
     canvas->setObjectName("kindleReaderCanvas");

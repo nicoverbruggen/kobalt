@@ -1,5 +1,5 @@
 #pragma once
-#include "reading/chapter.h"
+#include "model/chapter.h"
 #include <QDateTime>
 #include <QVector>
 #include <QWidget>

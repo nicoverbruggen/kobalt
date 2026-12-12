@@ -22,6 +22,28 @@
 #include "support/qt_compat.h"
 
 namespace kobalt::standalone {
+// A graphics proxy can leave new children with updates disabled after layout.
+// The pending flag belongs to the host. Clear it before resolving the current
+// widget, since fitting the canvas can queue another resize during the repair.
+template <class CurrentWidget>
+void deferChildUpdateRepair(QObject *host, bool &pending, CurrentWidget currentWidget)
+{
+    if (pending)
+        return;
+    pending = true;
+    qt::later(0, host, [&pending, currentWidget] {
+        pending = false;
+        QWidget *root = currentWidget();
+        if (!root)
+            return;
+        // Only undo inherited disables whose parent can paint again.
+        for (auto *child : root->findChildren<QWidget *>())
+            if (!child->updatesEnabled() && !child->testAttribute(Qt::WA_ForceUpdatesDisabled)
+                && child->parentWidget() && child->parentWidget()->updatesEnabled())
+                child->setUpdatesEnabled(true);
+    });
+}
+
 // Pass the painter's clip region to QWidget so separate damaged rectangles stay separate.
 class RegionProxy final : public QGraphicsProxyWidget
 {

@@ -15,8 +15,8 @@ void DesktopTests::buttonMapping()
     QFETCH(bool, dark);
     const bool volume = preset == 3 || preset == 5;
     Fixture fixture(dark, false, false, true, false, false, [volume](ReaderHostServices &services) {
-        services.pageButtons = [] { return true; };
-        services.buttonControls = [volume] {
+        services.hardware.pageButtons = [] { return true; };
+        services.hardware.buttonControls = [volume] {
             return volume ? pageButtons::volume(3) : pageButtons::paging();
         };
     });
@@ -77,8 +77,8 @@ void DesktopTests::buttonMappingActions()
     QFETCH(int, nativeDirection);
     QFETCH(int, expectedDirection);
     Fixture fixture(false, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.pageButtons = [] { return true; };
-        services.buttonControls = [] { return pageButtons::paging(); };
+        services.hardware.pageButtons = [] { return true; };
+        services.hardware.buttonControls = [] { return pageButtons::paging(); };
     });
     auto preferences = storage::readJson(fixture.paths.preferences());
     QJsonObject actions{ { "page_lower", "next" } };
@@ -131,11 +131,11 @@ void DesktopTests::buttonMappingFollowsRotation()
     QFETCH(bool, available);
     Fixture fixture(false, false, false, true, false, false,
                     [rotated, available](ReaderHostServices &services) {
-                        services.pageButtons = [available] { return available; };
-                        services.buttonControls = [available] {
+                        services.hardware.pageButtons = [available] { return available; };
+                        services.hardware.buttonControls = [available] {
                             return available ? pageButtons::paging() : pageButtons::Buttons{};
                         };
-                        services.pageButtonsRotated = [rotated] { return rotated; };
+                        services.hardware.pageButtonsRotated = [rotated] { return rotated; };
                     });
     selectPreview(fixture, landscape ? 4 : 1);
     auto preferences = storage::readJson(fixture.paths.preferences());
@@ -165,8 +165,8 @@ void DesktopTests::buttonMappingFollowsRotation()
 void DesktopTests::buttonMappingUnavailable()
 {
     Fixture fixture(false, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.pageButtons = [] { return false; };
-        services.buttonControls = [] { return pageButtons::Buttons{}; };
+        services.hardware.pageButtons = [] { return false; };
+        services.hardware.buttonControls = [] { return pageButtons::Buttons{}; };
     });
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
     fixture.window.openBook(book);

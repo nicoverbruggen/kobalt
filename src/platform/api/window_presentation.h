@@ -2,7 +2,7 @@
 #include <functional>
 #include <memory>
 #include <QImage>
-#include "reading/sleep_screen.h"
+#include "render/sleep_frame.h"
 #include <QRect>
 #include <QWidget>
 class QDialog;

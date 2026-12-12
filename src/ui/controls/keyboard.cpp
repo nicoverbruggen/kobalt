@@ -6,7 +6,7 @@
 #include "ui/style/theme.h"
 #include "ui/style/scale.h"
 #include "platform/api/display_refresh.h"
-#include "reading/reading_density.h"
+#include "support/reading_density.h"
 #include "support/strings.h"
 #include "ui/input/hold_timer.h"
 #include "ui/input/input.h"

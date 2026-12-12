@@ -84,7 +84,7 @@ void DesktopTests::advancedText()
         };
 
         // Let Hybrid finish preparing neighbouring pages before blocking its worker.
-        QTRY_VERIFY_WITH_TIMEOUT(!fixture.window.readerWindow()->busy(), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.window.readerWindow()->automation().busy(), 10000);
         auto gate = std::make_shared<Gate>();
         auto unblock = qScopeGuard([gate] { gate->release.release(); });
         qt::invoke(
@@ -98,7 +98,7 @@ void DesktopTests::advancedText()
         QTRY_VERIFY(gate->entered.load());
         QVERIFY(fixture.press("settingsStyling"));
         QVERIFY(requested.isEmpty());
-        QVERIFY(!fixture.window.readerWindow()->busy());
+        QVERIFY(!fixture.window.readerWindow()->automation().busy());
         // Opening a page illustration must not wait for the engine.
         for (const auto *row : { "settingsWidowsOrphans", "settingsVerticalSpacing" }) {
             for (int page = 0; page < 4
@@ -124,7 +124,7 @@ void DesktopTests::advancedText()
              ++page)
             QVERIFY(fixture.press("settingsOptionsPrevious"));
         gate->release.release();
-        QTRY_VERIFY_WITH_TIMEOUT(!fixture.window.readerWindow()->busy(), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.window.readerWindow()->automation().busy(), 10000);
     }
     QTRY_VERIFY(fixture.visible("settingsClose"));
     QVERIFY(fixture.visible("settingsTitle"));

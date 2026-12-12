@@ -1,6 +1,7 @@
 #pragma once
 #include <QWidget>
-#include "reading/sleep_screen.h"
+#include "render/sleep_frame.h"
+#include "reader_automation.h"
 #include "reader_timing.h"
 #include <functional>
 #include <memory>
@@ -24,7 +25,7 @@ enum class OpeningSaveState { Inactive, Sleeping, Awake, Required, LowBatteryShu
 
 // The firmware controller owns opening, authorization and publication lifetime.
 // The window returns a retained engine session only after a normal close.
-class ReaderWindow : public QWidget
+class ReaderWindow : public QWidget, private ReaderAutomation
 {
 public:
     using QWidget::QWidget;
@@ -128,29 +129,6 @@ public:
         Q_UNUSED(key);
     }
 
-    // For the scenario player: a page key that skips the filter for rapid
-    // duplicate input, so a sample measures the turn and not the filter.
-    virtual void scriptedPageButton(int direction) { pageButton(direction); }
-
-    // For the scenario player: a panel or pop-up closed so recently that the
-    // reader ignores a tap where its close cell was. A person cannot tap again
-    // that fast, so the player waits until this ends before its next press.
-    virtual bool closeGuardActive() const { return false; }
-
-    // Whether the reading engine has work in flight, such as a layout, a render
-    // or drawing the pages beside the current one.
-    virtual bool busy() const { return false; }
-
-    // Optional in-memory driver for a temporary benchmark session. Commands
-    // use normal reader operations: 1 forward, 2 backward, 3 local page, 4 book start, 5 page anchor.
-    virtual QJsonObject benchmarkState() const { return {}; }
-
-    virtual bool benchmarkCommand(int, int, const QString & = {}) { return false; }
-
-    // For the scenario player: what the state report would hold now, built in
-    // memory, so a check can read it without waiting for a file.
-    virtual QJsonObject inspect() { return {}; }
-
     // When the opening began and the host's stages before and around the
     // window's construction. The window adds its own build, theme and show
     // stages and writes "reader-shown" once its page has painted.
@@ -160,19 +138,10 @@ public:
     // can add its own and write "book-close".
     virtual ActionTiming closingTiming() const { return {}; }
 
-    // For the scenario player: finds `text` as a whole word, turns to the page
-    // of its first occurrence and reports its centre in the page widget.
-    virtual void locateText(const QString &, std::function<void(QPoint)> found)
-    {
-        found({ -1, -1 });
-    }
+    ReaderAutomation &automation() { return *this; }
 
-    // For the scenario player: the centre of the link with this label on the
-    // current page, in the page widget.
-    virtual void locateLink(const QString &, std::function<void(QPoint)> found)
-    {
-        found({ -1, -1 });
-    }
+private:
+    void scriptedPageButton(int direction) override { pageButton(direction); }
 };
 
 ReaderWindow *createReaderWindow(std::unique_ptr<ReadingBook> book, ReaderOrientation *orientation,

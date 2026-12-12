@@ -10,20 +10,20 @@ void checkPageAnimationCompatibility(int preset, bool dark)
         Fixture fixture(
                 dark, false, false, false, false, false,
                 [support, &refreshAvailable](ReaderHostServices &services) {
-                    services.softwarePageAnimations = false;
+                    services.display.softwarePageAnimations = false;
                     // Kobo installs the hook on first window registration.
-                    services.animationSupport = [support] {
+                    services.display.animationSupport = [support] {
                         return platform::readerRefreshWindow() ? support
                                                                : PageAnimationSupport::Unavailable;
                     };
                     if (support == PageAnimationSupport::Supported) {
                         const auto available = [&refreshAvailable] { return refreshAvailable; };
-                        services.screenRefreshSupported = available;
-                        services.strongPageTurnRefreshSupported = available;
+                        services.display.screenRefreshSupported = available;
+                        services.display.strongPageTurnRefreshSupported = available;
                     } else {
-                        services.strongPageTurnRefreshSupported = {};
+                        services.display.strongPageTurnRefreshSupported = {};
                         if (support == PageAnimationSupport::Unavailable)
-                            services.screenRefreshSupported = {};
+                            services.display.screenRefreshSupported = {};
                     }
                 });
         QVERIFY(fixture.prepared);
@@ -607,9 +607,9 @@ void checkAndroidBrightness(int preset, bool dark, bool supportsWarmth, bool scr
 
     auto state = std::make_shared<State>();
     Fixture fixture(dark, false, false, true, false, false, [=](ReaderHostServices &services) {
-        services.showNativeReaderOptions = false;
-        services.lightAvailable = [] { return true; };
-        services.light = [=](QWidget *) {
+        services.integrations.showNativeReaderOptions = false;
+        services.hardware.lightAvailable = [] { return true; };
+        services.hardware.light = [=](QWidget *) {
             return std::make_unique<android::Light>([=](int op, int type, int value) {
                 if (type == 6 && supportsWarmth) {
                     switch (op) {

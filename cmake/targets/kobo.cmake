@@ -1,4 +1,4 @@
-set(kobo_build_dir "${KOBALT_ROOT}/platforms/kobo")
+set(kobo_build_dir "${KOBALT_ROOT}/cmake/kobo")
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -6,7 +6,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 option(KOBALT_BUILD_TESTS "Build the Kobo adapter tests" OFF)
 set(kobo_ota_required OFF)
 if(PROJECT_IS_TOP_LEVEL)
-    include("${KOBALT_ROOT}/platforms/build-config.cmake")
+    include("${KOBALT_ROOT}/cmake/build-config.cmake")
     kobalt_build_config("${KOBALT_ROOT}" KOBALT_UPDATE_API_URL OFF)
     if(KOBALT_BUILD_ORIGIN STREQUAL "official")
         set(kobo_ota_required ON)
@@ -30,34 +30,13 @@ if(KOBALT_QT_MAJOR EQUAL 5)
         INTERFACE_LINK_LIBRARIES Qt5::Gui)
 endif()
 
-include("${KOBALT_ROOT}/dependencies/cache.cmake")
-kobalt_dependencies()
-include("${KOBALT_ROOT}/dependencies/local-engine.cmake")
-kobalt_local_engine()
+include("${KOBALT_ROOT}/cmake/dependencies.cmake")
 add_subdirectory("${KOBALT_ROOT}/assets" "${CMAKE_CURRENT_BINARY_DIR}/assets")
 set(source "${KOBALT_ROOT}/src")
 
-file(READ "${KOBALT_ASSETS}/manifest.json" assets)
-set(asset_inputs "${KOBALT_ASSETS}/manifest.json")
-string(JSON KOBALT_VERSION GET "${assets}" version)
-string(JSON count LENGTH "${assets}" files)
-math(EXPR last "${count} - 1")
-foreach(index RANGE ${last})
-    string(JSON name GET "${assets}" files ${index} path)
-    if(IS_ABSOLUTE "${name}" OR name MATCHES "(^|/)\\.\\.(/|$)")
-        message(FATAL_ERROR "Invalid runtime asset path: ${name}")
-    endif()
-    string(JSON expected GET "${assets}" files ${index} sha256)
-    list(APPEND asset_inputs "${KOBALT_ASSETS}/${name}")
-    file(SHA256 "${KOBALT_ASSETS}/${name}" actual)
-    if(NOT actual STREQUAL expected)
-        message(FATAL_ERROR "Prepared runtime asset changed: ${name}")
-    endif()
-endforeach()
-
 # The generated engine headers, the cache policy, the annotation storage
 # default, kobalt_shared_definitions and kobalt_notice_resources.
-include("${KOBALT_ROOT}/platforms/shared-inputs.cmake")
+include("${KOBALT_ROOT}/cmake/shared-inputs.cmake")
 set(KOBALT_COMMIT "" CACHE STRING "Source commit, passed by the container launcher")
 option(KOBALT_COMMIT_MODIFIED "Source has uncommitted changes" OFF)
 configure_file("${source}/support/build_info.h.in" build_info.h @ONLY)
@@ -65,6 +44,10 @@ configure_file("${source}/support/build_info.h.in" build_info.h @ONLY)
 # The source lists, compile options and definitions, which the syntax check
 # also reads. They use kobalt_shared_definitions.
 include("${kobo_build_dir}/sources.cmake")
+kobalt_add_core_modules(Qt${KOBALT_QT_MAJOR})
+# Keep the syntax lanes on the complete list. Only the product splits out these modules.
+list(FILTER kobo_shared_sources EXCLUDE REGEX "${kobalt_module_sources}")
+list(REMOVE_ITEM kobo_adapter_sources "${kobo_directory}/common/loopback.cpp" "${kobo_directory}/common/native_image.cpp")
 set(hooks "${kobo_hooks}")
 configure_file("${hooks}/nhplugin.h" nhplugin.h COPYONLY)
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/nhplugin.json" CONTENT "{\"Keys\":[\"nh.kobalt\"]}\n" @ONLY)
@@ -97,7 +80,7 @@ target_include_directories(kobalt-bootstrap PRIVATE "${CMAKE_CURRENT_BINARY_DIR}
 target_compile_definitions(kobalt-bootstrap PRIVATE ${kobo_definitions})
 target_link_libraries(kobalt-bootstrap PRIVATE kobalt-update Qt${KOBALT_QT_MAJOR}::Gui)
 add_library(kobalt-code OBJECT ${kobo_shared_sources} ${kobo_adapter_sources} ${kobo_c_sources})
-add_library(kobalt MODULE ${kobo_hook_sources} "${CMAKE_CURRENT_BINARY_DIR}/nhplugin.h")
+add_library(kobalt MODULE ${kobalt_widget_objects} ${kobo_hook_sources} "${CMAKE_CURRENT_BINARY_DIR}/nhplugin.h")
 option(KOBALT_WIFI_IDLE_DIAGNOSTICS "Record physical Wi-Fi state for an A/B test" OFF)
 option(KOBALT_WIFI_IDLE_FIX "Apply the verified firmware 4 idle correction" ON)
 option(KOBALT_PAGE_ANIMATIONS "Enable page animations on compatible display backends" ON)
@@ -105,8 +88,12 @@ foreach(target IN LISTS kobo_targets)
     target_include_directories(${target} PRIVATE "${hooks}" "${CMAKE_CURRENT_BINARY_DIR}")
     target_include_directories(${target} SYSTEM PRIVATE "${CRENGINE_SOURCE}/crengine/include" "${CRENGINE_BUILD}"
         "${prefix}/include" "${prefix}/include/harfbuzz" "${prefix}/include/freetype2" "${prefix}/include/fribidi")
-    target_compile_options(${target} PRIVATE ${kobo_warning_options} ${kobo_code_options}
-        "-iquote${KOBALT_ROOT}" "-iquote${source}")
+endforeach()
+foreach(target IN LISTS kobo_targets kobalt_compiled_modules)
+    target_compile_options(${target} PRIVATE ${kobo_warning_options} ${kobo_code_options})
+    if(target IN_LIST kobo_targets)
+        target_compile_options(${target} PRIVATE "-iquote${KOBALT_ROOT}" "-iquote${source}")
+    endif()
     if(KOBALT_QT_MAJOR EQUAL 5)
         if(KOBALT_WIFI_IDLE_DIAGNOSTICS)
             target_compile_definitions(${target} PRIVATE KOBALT_WIFI_IDLE_DIAGNOSTICS)
@@ -119,6 +106,7 @@ endforeach()
 set_target_properties(kobalt PROPERTIES PREFIX "" OUTPUT_NAME kobalt)
 target_compile_definitions(kobalt PRIVATE KOBALT_RELEASE_MARKER)
 target_compile_definitions(kobalt-code PRIVATE KOBALT_PACKAGE_READER KOBALT_RELEASE_MARKER)
+target_compile_definitions(kobalt_support PRIVATE KOBALT_PACKAGE_READER KOBALT_RELEASE_MARKER)
 target_link_libraries(kobalt PRIVATE kobalt-update)
 
 if(KOBALT_QT_MAJOR EQUAL 5 AND NOT KOBALT_WIFI_IDLE_FIX)
@@ -129,12 +117,7 @@ if(KOBALT_QT_MAJOR EQUAL 5 AND NOT KOBALT_WIFI_IDLE_FIX)
         APPEND PROPERTY COMPILE_DEFINITIONS KOBALT_WIFI_IDLE_FIX_DISABLED)
 endif()
 
-set(engine "${CMAKE_CURRENT_BINARY_DIR}/libcrengine-reader.a")
-add_custom_command(OUTPUT "${engine}"
-    COMMAND "${CMAKE_OBJCOPY}" --redefine-sym FT_Load_Glyph=kobalt_font_load_glyph
-        --redefine-sym FT_Render_Glyph=kobalt_font_render_glyph "${CRENGINE_BUILD}/libcrengine.a" "${engine}"
-    DEPENDS "${CRENGINE_BUILD}/libcrengine.a" VERBATIM)
-add_custom_target(reader-engine DEPENDS "${engine}")
+kobalt_prepare_reader_engine(reader-engine engine)
 add_dependencies(kobalt reader-engine)
 if(TARGET kobalt-local-engine)
     add_dependencies(reader-engine kobalt-local-engine)
@@ -143,30 +126,30 @@ if(TARGET kobalt-local-engine)
 endif()
 set(qt_libraries Qt${KOBALT_QT_MAJOR}::Widgets Qt${KOBALT_QT_MAJOR}::GuiPrivate
     Qt${KOBALT_QT_MAJOR}::Network Qt${KOBALT_QT_MAJOR}::Sensors Qt${KOBALT_QT_MAJOR}::Sql Qt${KOBALT_QT_MAJOR}::DBus)
-set(kobalt_libraries ${qt_libraries}
-    "${engine}" "${prefix}/lib/libharfbuzz.a" "${prefix}/lib/libxxhash.a" "${prefix}/lib/libutf8proc.a"
-    "${prefix}/lib/libjpeg.a" "${prefix}/lib/liblunasvg.a" "${prefix}/lib/libfreetype.a"
-    "${prefix}/lib/libbrotlidec.a" "${prefix}/lib/libbrotlicommon.a" "${prefix}/lib/libwebpdemux.a" "${prefix}/lib/libwebpdecoder.a"
-    "${prefix}/lib/libfribidi.a" "${prefix}/lib/libunibreak.a" "${KOBALT_TEST_PNG}" z dl pthread)
-target_link_libraries(kobalt-code PRIVATE ${qt_libraries})
-target_link_libraries(kobalt PRIVATE kobalt-code ${kobalt_libraries})
+set(kobalt_libraries ${qt_libraries} "${engine}" ${kobalt_engine_archives} z dl pthread)
+target_link_libraries(kobalt-code PRIVATE ${qt_libraries} ${kobalt_modules})
+target_link_libraries(kobalt PRIVATE kobalt-code ${kobalt_modules} ${kobalt_libraries})
 # An evaluation package adds the scenario player, its scenario file, the test
 # books and the diagnostics switch. Release packages never contain them.
 option(KOBALT_VERBOSE_DIAGNOSTICS "Enable verbose diagnostics without a profile marker" ON)
 if(KOBALT_VERBOSE_DIAGNOSTICS)
-    set_property(SOURCE "${kobo_diagnostics_source}" APPEND PROPERTY
+    set_property(SOURCE "${kobo_diagnostics_source}" TARGET_DIRECTORY kobalt_support APPEND PROPERTY
         COMPILE_DEFINITIONS ${kobo_diagnostics_definitions})
     set(package_suffix "-diagnostic")
 endif()
 option(KOBALT_BENCHMARK_API "Enable the in-memory battery benchmark API" OFF)
 if(KOBALT_BENCHMARK_API)
     target_compile_definitions(kobalt-code PRIVATE KOBALT_BENCHMARK_API)
+    target_compile_definitions(kobalt_support PRIVATE KOBALT_BENCHMARK_API)
     target_compile_definitions(kobalt PRIVATE KOBALT_BENCHMARK_API)
 endif()
 option(KOBALT_EVAL_PACKAGE "Build the evaluation package" OFF)
 if(KOBALT_EVAL_PACKAGE)
     target_sources(kobalt-code PRIVATE ${kobo_eval_sources})
     target_compile_definitions(kobalt-code PRIVATE ${kobo_eval_definitions})
+    target_compile_definitions(kobalt_app PRIVATE ${kobo_eval_definitions})
+    target_compile_definitions(kobalt_support PRIVATE ${kobo_eval_definitions})
+    target_compile_definitions(kobalt_storage PRIVATE ${kobo_eval_definitions})
     target_compile_definitions(kobalt PRIVATE ${kobo_eval_definitions})
     set(package_suffix "-eval")
 endif()
@@ -195,7 +178,7 @@ add_custom_command(OUTPUT "${package_file}"
         "-DEVAL=${KOBALT_EVAL_PACKAGE}" "-DROOT=${KOBALT_ROOT}"
         "-DOTA_REQUIRED=${kobo_ota_required}" "-DOTA_CONFIGURED=${kobo_update_configured}"
         -P "${kobo_build_dir}/package.cmake"
-    DEPENDS kobalt-bootstrap ${kobo_targets} ${asset_inputs} "${kobo_build_dir}/package.cmake"
+    DEPENDS kobalt-bootstrap ${kobo_targets} ${KOBALT_ASSET_INPUTS} "${kobo_build_dir}/package.cmake"
         "${KOBALT_ROOT}/tools/eval/scenarios.json" VERBATIM)
 add_custom_target(package DEPENDS "${package_file}")
 
@@ -204,7 +187,7 @@ add_custom_target(check-package
     DEPENDS package VERBATIM)
 
 # The Kobo adapter tests build with this SDK and run under qemu-arm against its
-# Qt libraries. `bash platforms/kobo/build.sh qt5 --check` builds and runs them.
+# Qt libraries. `bash cmake/kobo/build.sh qt5 --check` builds and runs them.
 if(KOBALT_BUILD_TESTS)
     enable_testing()
     find_program(KOBALT_QEMU qemu-arm REQUIRED)
@@ -224,8 +207,8 @@ if(KOBALT_BUILD_TESTS)
 
     # The tests link the same application objects as the mod library. The
     # archive gives each test only the objects it uses.
-    add_library(kobalt-test-code STATIC $<TARGET_OBJECTS:kobalt-code>)
-    target_link_libraries(kobalt-test-code PUBLIC kobalt-update)
+    add_library(kobalt-test-code STATIC ${kobalt_widget_objects} $<TARGET_OBJECTS:kobalt-code>)
+    target_link_libraries(kobalt-test-code PUBLIC kobalt-update ${kobalt_modules})
     # Pewter, the fake Nickel: the shared functions and those of this SDK's
     # firmware. Nothing calls them directly; the adapter finds them with dlsym,
     # as it finds Nickel's. An object library keeps every one of them linked.
@@ -396,11 +379,11 @@ if(KOBALT_BUILD_TESTS)
     list(APPEND tests kobalt-native-ui-tests)
     # The bootstrap's core loading must not change which `NickelHook` a later mod reads.
     foreach(module core mod)
-        add_library(kobalt-core-loading-${module} MODULE "${KOBALT_ROOT}/tests/kobo_core_loading_module.c")
+        add_library(kobalt-core-loading-${module} MODULE "${KOBALT_ROOT}/tests/integration/kobo/kobo_core_loading_module.c")
         target_compile_definitions(kobalt-core-loading-${module} PRIVATE
             MODULE_DESCRIPTOR=$<IF:$<STREQUAL:${module},core>,1,2>)
     endforeach()
-    add_executable(kobalt-core-loading-tests "${KOBALT_ROOT}/tests/kobo_core_loading.cpp")
+    add_executable(kobalt-core-loading-tests "${KOBALT_ROOT}/tests/integration/kobo/kobo_core_loading.cpp")
     set_target_properties(kobalt-core-loading-tests PROPERTIES AUTOMOC OFF)
     target_include_directories(kobalt-core-loading-tests PRIVATE "${source}")
     target_compile_options(kobalt-core-loading-tests PRIVATE ${kobo_warning_options})

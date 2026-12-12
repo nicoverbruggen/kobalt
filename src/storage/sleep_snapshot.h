@@ -1,5 +1,5 @@
 #pragma once
-#include "reading/sleep_screen.h"
+#include "render/sleep_frame.h"
 #include <QStringList>
 #include <functional>
 class QImageWriter;

@@ -185,7 +185,7 @@ A book whose Nickel content ID is not a `file:///` path came through Nickel's sy
 - `platform.native-progress` and `model.reading-progress`: progress signals and position rules.
 - `lifecycle.closeWritesPositionBeforeNativeTime` and `lifecycle.sleepWritesPositionBeforeNativeTime`: the progress write comes before the reading-time finish at close and sleep, and the failure handling of both. The Kobo session itself runs only on Nickel; check it on Kobo devices running firmware 4 and 6.
 - `pewter.event-history`, in both Kobo SDKs: the 10,000 trigger, whole-session retention, malformed histories, preserved fields and event-thread guard.
-- `pewter.progress`, in both Kobo SDKs: the status at opening, the position and progress write, the recent book at close, and their failure paths, as described above. It runs the firmware adapters against [pewter](validation/kobo.md#pewter-the-fake-nickel), a fake Nickel, with `bash platforms/kobo/build.sh qt5 --check` and `qt6 --check`.
+- `pewter.progress`, in both Kobo SDKs: the status at opening, the position and progress write, the recent book at close, and their failure paths, as described above. It runs the firmware adapters against [pewter](validation/kobo.md#pewter-the-fake-nickel), a fake Nickel, with `bash cmake/kobo/build.sh qt5 --check` and `qt6 --check`.
 - Firmware behavior, such as the upload format and the analytics conditions, cannot be checked by the native tests or pewter. Check it on a device or an emulated Nickel after a firmware or code change, against a local sync server: the stored row after sleep and close, the `PUT .../state` body, and the `AnalyticsEvents` rows and their upload.
 
 When a Nickel symbol that Kobalt resolves at run time is missing on a new firmware, the matching write is skipped or refused. The required ones are listed in each `Api::ready()` in the native files. Optional ones, such as `Volume::setCurrentChapterProgress`, are checked where they are used.
@@ -209,8 +209,11 @@ Kobalt talks to the KOSync server over HTTPS with the standard KOSync protocol:
 
 ### Where it lives in the code
 
-- `src/sync/kosync.*`: the account, the requests and the conflict rules.
-- `src/app/reader/window/reader_kosync.cpp`: when the reader syncs.
+- `src/sync/kosync.*` manages the account and decides which requests to send.
+- `src/sync/kosync_transport.*` handles server discovery, requests, retries and cancellation.
+- `src/sync/kosync_position.*` normalizes positions for upload and comparison.
+- `src/sync/kosync_progress.*` identifies documents, encodes and reads progress, and resolves conflicts.
+- `src/app/reader/controllers/kosync_controller.cpp`: when the reader syncs.
 - `src/hosts/kobo/common/native_sync_network.*`: on Kobo, how the connection is made through Nickel's Wi-Fi.
 - `src/hosts/kindle/network.cpp`: how Kindle checks for a Wi-Fi connection and restores the radio after a silent sync.
 - `kosync.json`: the saved account and its settings. See [Storage compatibility](storage.md).

@@ -74,8 +74,8 @@ void ScreenshotTests::buttonMappingUnavailable()
     QFETCH(int, preset);
     QFETCH(bool, dark);
     Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.pageButtons = [] { return false; };
-        services.buttonControls = [] { return pageButtons::Buttons{}; };
+        services.hardware.pageButtons = [] { return false; };
+        services.hardware.buttonControls = [] { return pageButtons::Buttons{}; };
     });
     selectPreview(fixture, preset);
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
@@ -101,8 +101,8 @@ void ScreenshotTests::buttonMapping()
     QFETCH(bool, dark);
     const bool volume = preset == 3 || preset == 5;
     Fixture fixture(dark, false, false, true, false, false, [volume](ReaderHostServices &services) {
-        services.pageButtons = [] { return true; };
-        services.buttonControls = [volume] {
+        services.hardware.pageButtons = [] { return true; };
+        services.hardware.buttonControls = [volume] {
             return volume ? pageButtons::volume(3) : pageButtons::paging();
         };
     });
@@ -127,8 +127,8 @@ void ScreenshotTests::swipeLimitsDialog()
         light->warmthSupported = warmth;
         Fixture fixture(dark, false, false, true, false, false,
                         [light](ReaderHostServices &services) {
-                            services.lightAvailable = [] { return true; };
-                            services.light = [light](QWidget *) {
+                            services.hardware.lightAvailable = [] { return true; };
+                            services.hardware.light = [light](QWidget *) {
                                 return std::make_unique<GestureLight>(light);
                             };
                         });
@@ -227,8 +227,10 @@ void ScreenshotTests::nitpicksMenuSwipe()
     QFETCH(int, preset);
     QFETCH(bool, dark);
     Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.automaticBookOpening = [] { return true; };
-        services.setAutomaticBookOpening = [](bool, std::function<void(bool)> done) { done(true); };
+        services.integrations.automaticBookOpening = [] { return true; };
+        services.integrations.setAutomaticBookOpening = [](bool, std::function<void(bool)> done) {
+            done(true);
+        };
     });
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);
@@ -269,7 +271,7 @@ void ScreenshotTests::swipeChoices()
     QFETCH(int, preset);
     QFETCH(bool, dark);
     Fixture fixture(dark, false, false, true, false, false, [preset](ReaderHostServices &services) {
-        services.pageButtons = [preset] { return preset == 2; };
+        services.hardware.pageButtons = [preset] { return preset == 2; };
     });
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);

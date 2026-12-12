@@ -1,7 +1,7 @@
 #include "text_presets_panel.h"
 #include "settings_panel.h"
 
-#include "reading/reading_density.h"
+#include "support/reading_density.h"
 #include "support/strings.h"
 #include "ui/controls/icons.h"
 #include "ui/controls/paging.h"

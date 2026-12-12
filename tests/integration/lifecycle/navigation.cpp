@@ -312,8 +312,8 @@ void ReaderLifecycleTests::lightReplacesDefaultMenu()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [](ReaderHostServices &services) {
-        services.lightAvailable = [] { return true; };
-        services.light = [](QWidget *) { return std::make_unique<Light>(); };
+        services.hardware.lightAvailable = [] { return true; };
+        services.hardware.light = [](QWidget *) { return std::make_unique<Light>(); };
     };
     QSignalSpy opened(&host, &ReaderFixture::opened);
     host.open(fixture(), nativeSize);

@@ -79,7 +79,7 @@ void DesktopTests::sleepRandomStatusSelection()
 {
     const auto state = std::make_shared<test::SleepPresentationState>();
     Fixture fixture(false, false, false, true, false, false, [state](ReaderHostServices &services) {
-        services.presentation = [state](QWidget *) {
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     });
@@ -144,7 +144,7 @@ void DesktopTests::settingsSleepPrivacy()
 {
     const auto state = std::make_shared<test::SleepPresentationState>();
     Fixture fixture(false, false, false, true, false, false, [state](ReaderHostServices &services) {
-        services.presentation = [state](QWidget *) {
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     });
@@ -218,7 +218,7 @@ void DesktopTests::settingsStandby()
     QFETCH(bool, supported);
     Fixture fixture(dark, false, false, true, false, false,
                     [supported](ReaderHostServices &services) {
-                        services.readerStandbySupported = supported;
+                        services.lifecycle.readerStandbySupported = supported;
                     });
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
     fixture.window.openBook(book);

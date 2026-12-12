@@ -22,7 +22,7 @@ void ReaderLifecycleTests::closedReaderDoesNotSaveSleepScreen()
     auto state = std::make_shared<test::SleepPresentationState>();
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [state](ReaderHostServices &services) {
-        services.presentation = [state](QWidget *) {
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };
@@ -61,7 +61,7 @@ void ReaderLifecycleTests::usbDoesNotSaveSleepScreen()
     auto state = std::make_shared<test::SleepPresentationState>();
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [state](ReaderHostServices &services) {
-        services.presentation = [state](QWidget *) {
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };
@@ -110,7 +110,7 @@ void ReaderLifecycleTests::sleepScreenFollowsDecimalPercentages()
     auto state = std::make_shared<test::SleepPresentationState>();
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [state](ReaderHostServices &services) {
-        services.presentation = [state](QWidget *) {
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };
@@ -348,13 +348,13 @@ void ReaderLifecycleTests::readerUsesSelectedSleepScreen()
     };
     host.configureServices = [sleep, supported, chargeState, hasCover,
                               coverPath](ReaderHostServices &services) {
-        services.coverImagePath = coverPath;
+        services.lifecycle.coverImagePath = coverPath;
         // Exercise the host fallback when the publication has no artwork.
-        services.preferEmbeddedSleepCover = !hasCover;
-        services.battery = [chargeState] {
+        services.lifecycle.preferEmbeddedSleepCover = !hasCover;
+        services.hardware.battery = [chargeState] {
             return BatteryStatus{ 67, chargeState > 0, chargeState == 2 };
         };
-        services.presentation = [sleep, supported](QWidget *) {
+        services.display.presentation = [sleep, supported](QWidget *) {
             return std::make_unique<test::HostPresentation>(supported ? sleep : nullptr);
         };
     };
@@ -451,11 +451,11 @@ void ReaderLifecycleTests::sleepScreenUpdatesWhilePluggedIn()
     std::function<void()> changed;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&](ReaderHostServices &services) {
-        services.battery = [&] { return battery; };
-        services.observeBattery = [&](QObject *, std::function<void()> callback) {
+        services.hardware.battery = [&] { return battery; };
+        services.hardware.observeBattery = [&](QObject *, std::function<void()> callback) {
             changed = std::move(callback);
         };
-        services.presentation = [state](QWidget *) {
+        services.display.presentation = [state](QWidget *) {
             return std::make_unique<test::HostPresentation>(state);
         };
     };

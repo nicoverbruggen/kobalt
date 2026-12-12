@@ -260,106 +260,106 @@ ReaderBrand readerBrand()
 ReaderHostServices readerHostServices()
 {
     ReaderHostServices result;
-    result.readerStandbySupported = true;
-    result.annotationExporter = [](QWidget *reader) {
+    result.lifecycle.readerStandbySupported = true;
+    result.integrations.annotationExporter = [](QWidget *reader) {
         return reader::directoryAnnotationExporter(
                 reader, QStringLiteral("/mnt/onboard/Kobalt/Annotations"),
                 platform::writeLocalExport, QStringLiteral("/mnt/onboard"));
     };
 
-    result.sleepOverlayDirectories = QStringList{
+    result.lifecycle.sleepOverlayDirectories = QStringList{
         QStringLiteral(KOBALT_CONFIG_DIR "/screensaver"),
         QStringLiteral("/mnt/onboard/.adds/screensaver"),
     };
-    result.sleepWallpaperDirectories =
+    result.lifecycle.sleepWallpaperDirectories =
             QStringList{ QStringLiteral(KOBALT_CONFIG_DIR "/wallpapers") };
-    result.nativeSleepPreview = nativeSleepPreview;
+    result.lifecycle.nativeSleepPreview = nativeSleepPreview;
     const auto *device = currentDevice();
     const auto *model = deviceModel(device);
-    result.deviceName = model ? QString::fromLatin1(model->name) : QStringLiteral("Kobo");
-    result.brand = deviceBrand(device, model);
+    result.hardware.deviceName = model ? QString::fromLatin1(model->name) : QStringLiteral("Kobo");
+    result.hardware.brand = deviceBrand(device, model);
     // Tolino can cache the first reading page as the full-size book cover.
-    result.preferEmbeddedSleepCover = result.brand == ReaderBrand::Tolino;
-    result.colorDisplay = [] { return pageAnimationPanel() == AnimationPanel::Color; };
-    result.downloadableDictionaries = false;
-    result.browserAvailable = nativeReaderBrowserAvailable;
-    result.openBrowser = nativeReaderOpenBrowser;
-    result.clock = nativeReaderClock;
+    result.lifecycle.preferEmbeddedSleepCover = result.hardware.brand == ReaderBrand::Tolino;
+    result.display.colorDisplay = [] { return pageAnimationPanel() == AnimationPanel::Color; };
+    result.integrations.downloadableDictionaries = false;
+    result.integrations.browserAvailable = nativeReaderBrowserAvailable;
+    result.integrations.openBrowser = nativeReaderOpenBrowser;
+    result.lifecycle.clock = nativeReaderClock;
     // Nickel suspends the device between interactions. Count KOSync's
     // intervals in real time, including that standby, as the reading
     // duration does.
-    result.monotonicMilliseconds = nickel::bootTimeClock();
-    result.battery = [] {
+    result.lifecycle.monotonicMilliseconds = nickel::bootTimeClock();
+    result.hardware.battery = [] {
         const auto status = nativeReaderBattery();
         return BatteryStatus{ status.percent, status.charging, status.fullyCharged };
     };
-    result.observeBattery = observeNativeBattery;
-    result.observeBluetooth = observeNativeBluetooth;
-    result.observeWifi = observeNativeWifi;
-    result.remoteKeyActivity = reportNativeBluetoothActivity;
-    result.pageButtons = nativeReaderHasPageButtons;
-    result.buttonControls = [] {
+    result.hardware.observeBattery = observeNativeBattery;
+    result.hardware.observeBluetooth = observeNativeBluetooth;
+    result.hardware.observeWifi = observeNativeWifi;
+    result.hardware.remoteKeyActivity = reportNativeBluetoothActivity;
+    result.hardware.pageButtons = nativeReaderHasPageButtons;
+    result.hardware.buttonControls = [] {
         if (!nativeReaderHasPageButtons())
             return pageButtons::Buttons{};
         return pageButtons::paging();
     };
-    result.reverseLandscapeButtons = nativeReaderReverseLandscapeButtons;
-    result.pageButtonDirection = nativePageButtonDirection;
-    result.pageButtonsRotated = nativePageButtonsRotated;
-    result.fontFamilies = nativeReaderFontFamilies;
-    result.uiFont = nativeReaderUiFont;
+    result.hardware.reverseLandscapeButtons = nativeReaderReverseLandscapeButtons;
+    result.hardware.pageButtonDirection = nativePageButtonDirection;
+    result.hardware.pageButtonsRotated = nativePageButtonsRotated;
+    result.display.fontFamilies = nativeReaderFontFamilies;
+    result.display.uiFont = nativeReaderUiFont;
     // Large Print Mode. A book opened from Nickel gets it from the
     // coordinator; the Library and its books read it here.
-    result.textScale = nativeFontScale;
-    result.suspended = NativeLifecycle::suspended;
-    result.lightAvailable = NativeLight::available;
-    result.animationSupport = pageAnimationSupport;
+    result.display.textScale = nativeFontScale;
+    result.lifecycle.suspended = NativeLifecycle::suspended;
+    result.hardware.lightAvailable = NativeLight::available;
+    result.display.animationSupport = pageAnimationSupport;
     if (platform::nativeFlush
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
         || platform::nativeFlush32
 #endif
     ) {
-        result.screenRefreshSupported = [] { return true; };
-        result.strongPageTurnRefreshSupported = strongPageTurnRefreshSupported;
+        result.display.screenRefreshSupported = [] { return true; };
+        result.display.strongPageTurnRefreshSupported = strongPageTurnRefreshSupported;
     }
-    result.cancelAnimation = cancelPageAnimation;
-    result.light = [](QWidget *anchor) { return std::make_unique<Light>(anchor); };
-    result.dictionary = [] {
+    result.display.cancelAnimation = cancelPageAnimation;
+    result.hardware.light = [](QWidget *anchor) { return std::make_unique<Light>(anchor); };
+    result.integrations.dictionary = [] {
         return std::make_unique<FolderDictionaries>(
                 QStringLiteral(KOBALT_CONFIG_DIR "/dictionaries"), std::make_unique<Dictionary>());
     };
-    result.keyboard = [](QWidget *parent, QWidget *editor) {
+    result.integrations.keyboard = [](QWidget *parent, QWidget *editor) {
         return std::make_unique<Keyboard>(parent, editor);
     };
-    result.syncNetwork = [] { return std::make_unique<NativeSyncNetwork>(); };
-    result.kosyncSleepWake = result.kosyncWifiControl = true;
+    result.integrations.syncNetwork = [] { return std::make_unique<NativeSyncNetwork>(); };
+    result.integrations.kosyncSleepWake = result.integrations.kosyncWifiControl = true;
     // The hook is optional. Without it Nickel's background requests pass.
     if (wifiPowerSaverReleased && nativeConnectWirelessSilently)
-        result.holdWifiOff = holdNativeWifiOff;
-    result.nickelSyncing = NativeProgress::syncQuery();
-    if (auto radios = nativeRadios(result.nickelSyncing); radios.capabilities.wifi) {
-        result.radios = [capabilities = radios.capabilities] { return capabilities; };
-        result.setWifi = std::move(radios.setWifi);
-        result.setBluetooth = std::move(radios.setBluetooth);
+        result.hardware.holdWifiOff = holdNativeWifiOff;
+    result.integrations.nickelSyncing = NativeProgress::syncQuery();
+    if (auto radios = nativeRadios(result.integrations.nickelSyncing); radios.capabilities.wifi) {
+        result.hardware.radios = [capabilities = radios.capabilities] { return capabilities; };
+        result.hardware.setWifi = std::move(radios.setWifi);
+        result.hardware.setBluetooth = std::move(radios.setBluetooth);
     }
-    if (const auto bindings = wifiPowerBindings(result.nickelSyncing);
+    if (const auto bindings = wifiPowerBindings(result.integrations.nickelSyncing);
         wifiPowerSaverReleased && bindings.valid())
-        result.turnOffWifi = [bindings](QObject *context, const char *reason,
-                                        std::function<void(bool)> done) {
+        result.hardware.turnOffWifi = [bindings](QObject *context, const char *reason,
+                                                 std::function<void(bool)> done) {
             saveNativeWifiPower(context, bindings, reason, std::move(done));
         };
-    result.presentation = [](QWidget *reader) {
+    result.display.presentation = [](QWidget *reader) {
         return makeWindowPresentation(reader, nativeReaderSleepScreenAvailable());
     };
 #ifndef KOBALT_READER_HARDWARE
-    result.development.continuousStateReports = true;
-    result.development.detailedStateReports = true;
-    result.development.progressDescription = strings::get(
+    result.diagnostics.continuousStateReports = true;
+    result.diagnostics.detailedStateReports = true;
+    result.diagnostics.progressDescription = strings::get(
             "reader.simulate_nickel_progress_these_controls_change_only_the_synthetic");
-    result.development.progressAvailable = [](const QString &identity) {
+    result.diagnostics.progressAvailable = [](const QString &identity) {
         return identity == QStringLiteral("file:///mnt/onboard/progress-integration.kepub.epub");
     };
-    result.development.simulateProgress = [](ProgressSimulation kind,
+    result.diagnostics.simulateProgress = [](ProgressSimulation kind,
                                              const ReadingProgress &current) {
         QJsonObject command =
                 qt::object({ { "book", current.book }, { "action", "fail-next-save" } });

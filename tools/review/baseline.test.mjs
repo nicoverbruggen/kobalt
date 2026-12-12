@@ -37,11 +37,11 @@ test('baseline worktrees share the build and record their own captures', async t
     await mkdir(qtDir, { recursive: true });
     await writeFile(path.join(qtDir, 'Qt6Config.cmake'), '');
     await writeFile(path.join(qtDir, 'Qt6ConfigVersion.cmake'), 'fake package');
-    for (const dir of ['platforms/desktop', 'tools/review', 'tests/fixtures', 'assets'])
+    for (const dir of ['platforms/desktop', 'cmake', 'tools/review', 'tests/fixtures', 'assets'])
         await mkdir(path.join(root, dir), { recursive: true });
     await copyFile(script, path.join(root, 'tools/review/baseline.cmake'));
     for (const helper of ['release-version.cmake', 'source-info.cmake'])
-        await copyFile(path.resolve(path.dirname(script), '../../platforms', helper), path.join(root, 'platforms', helper));
+        await copyFile(path.resolve(path.dirname(script), '../../cmake', helper), path.join(root, 'cmake', helper));
     await writeFile(path.join(root, 'assets/manifest.json'), '{"version":"v1.0"}');
     await writeFile(path.join(root, 'platforms/desktop/CMakePresets.json'), JSON.stringify(presets));
     await writeFile(path.join(root, 'platforms/desktop/CMakeLists.txt'), [
@@ -179,4 +179,10 @@ test('baseline worktrees share the build and record their own captures', async t
     git('tag', 'v1.0-beta.2');
     assert.match((await runBaseline(root, undefined, { BASELINE_FIXTURE_VERSION: 'v1.0-beta.2' })).stdout,
         /Building screenshot baseline/);
+
+    git('mv', 'platforms/desktop', 'cmake/desktop');
+    git('-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'move build helpers');
+    const current = { BASELINE_FIXTURE_VERSION: 'v1.0-nightly.3' };
+    assert.match((await runBaseline(root, undefined, current)).stdout, /Building screenshot baseline/);
+    assert.match((await runBaseline(root, undefined, current)).stdout, /Reusing screenshot baseline/);
 });

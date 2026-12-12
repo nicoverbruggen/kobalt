@@ -177,11 +177,11 @@ void ReaderLifecycleTests::annotationFramesKeepFirstPaintComplete()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     if (markup == "grayscale") {
         host.configureServices = [](ReaderHostServices &services) {
-            services.colorDisplay = [] { return false; };
+            services.display.colorDisplay = [] { return false; };
         };
     } else if (markup == "elsewhere-256") {
         host.configureServices = [&](ReaderHostServices &services) {
-            services.colorDisplay = [&] {
+            services.display.colorDisplay = [&] {
                 ++colorQueries;
                 return inColor;
             };

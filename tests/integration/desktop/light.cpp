@@ -24,8 +24,10 @@ void DesktopTests::lightGestureFeedback()
     QFETCH(bool, save);
     auto light = std::make_shared<GestureLightState>();
     Fixture fixture(false, false, false, true, false, false, [light](ReaderHostServices &services) {
-        services.lightAvailable = [] { return true; };
-        services.light = [light](QWidget *) { return std::make_unique<GestureLight>(light); };
+        services.hardware.lightAvailable = [] { return true; };
+        services.hardware.light = [light](QWidget *) {
+            return std::make_unique<GestureLight>(light);
+        };
     });
     QVERIFY(fixture.prepared);
     auto preferences = storage::readJson(fixture.paths.preferences());
@@ -43,7 +45,7 @@ void DesktopTests::lightGestureFeedback()
     auto *feedbackTimer = reader->findChild<QTimer *>("lightFeedbackTimer");
     QVERIFY(feedbackTimer && feedbackTimer->isSingleShot());
     QCOMPARE(feedbackTimer->interval(), 150);
-    reader->setProperty("reader_full_flash", false);
+    platform::takeScreenCleanup(reader);
     LightFeedbackEvents events(reader, notice);
     QVERIFY(page->lightStarted(warmth));
     page->lightChanged(.1);
@@ -80,7 +82,7 @@ void DesktopTests::lightGestureFeedback()
     const int adjusted = warmth ? 90 : 100;
     if (warmth)
         QVERIFY(!light->automatic);
-    reader->setProperty("reader_full_flash", false);
+    platform::takeScreenCleanup(reader);
     page->lightFinished(save);
     QCOMPARE(warmth ? light->warmth : light->brightness, save ? adjusted : (warmth ? 30 : 40));
     QCOMPARE(warmth ? light->savedWarmth : light->savedBrightness, save ? adjusted : -1);
@@ -89,12 +91,12 @@ void DesktopTests::lightGestureFeedback()
     if (save && feedback != 0)
         QTRY_COMPARE(value->text(), QString::number(adjusted) + '%');
     if (!save)
-        QCOMPARE(reader->property("reader_full_flash").toBool(), feedback != 0);
+        QCOMPARE(platform::screenCleanupPending(reader), feedback != 0);
     QTRY_VERIFY(!notice->isVisible());
     // With no pop-up, neither release nor its delayed timer requests cleanup.
     if (feedback == 0) {
         QVERIFY(runLightTimers(reader));
-        QVERIFY(!reader->property("reader_full_flash").toBool());
+        QVERIFY(!platform::screenCleanupPending(reader));
     }
     QCOMPARE(events.shows, feedback != 0 ? 1 : 0);
     QCOMPARE(events.hides, feedback != 0 ? 1 : 0);
@@ -127,8 +129,10 @@ void DesktopTests::lightSwipeLimits()
 {
     auto light = std::make_shared<GestureLightState>();
     Fixture fixture(false, false, false, true, false, false, [light](ReaderHostServices &services) {
-        services.lightAvailable = [] { return true; };
-        services.light = [light](QWidget *) { return std::make_unique<GestureLight>(light); };
+        services.hardware.lightAvailable = [] { return true; };
+        services.hardware.light = [light](QWidget *) {
+            return std::make_unique<GestureLight>(light);
+        };
     });
     QVERIFY(fixture.prepared);
     auto preferences = storage::readJson(fixture.paths.preferences());
@@ -254,8 +258,8 @@ void DesktopTests::lightGestureUnavailable()
     light->failChanges = failure.endsWith("-write");
     Fixture fixture(false, false, false, true, false, false,
                     [light, failure](ReaderHostServices &services) {
-                        services.lightAvailable = [failure] { return failure != "host"; };
-                        services.light = [light](QWidget *) {
+                        services.hardware.lightAvailable = [failure] { return failure != "host"; };
+                        services.hardware.light = [light](QWidget *) {
                             return std::make_unique<GestureLight>(light);
                         };
                     });
@@ -315,8 +319,8 @@ void DesktopTests::lightDarkModeShortcut()
     auto light = std::make_shared<GestureLightState>();
     Fixture fixture(false, false, false, true, false, false,
                     [light, available](ReaderHostServices &services) {
-                        services.lightAvailable = [available] { return available; };
-                        services.light = [light](QWidget *) {
+                        services.hardware.lightAvailable = [available] { return available; };
+                        services.hardware.light = [light](QWidget *) {
                             return std::make_unique<GestureLight>(light);
                         };
                     });
@@ -451,8 +455,10 @@ void DesktopTests::settingsDisableWarmthSwipes()
     light->warmthScheduleSupported = scheduleSupported;
     light->automatic = scheduleEnabled;
     Fixture fixture(false, false, false, true, false, false, [light](ReaderHostServices &services) {
-        services.lightAvailable = [] { return true; };
-        services.light = [light](QWidget *) { return std::make_unique<GestureLight>(light); };
+        services.hardware.lightAvailable = [] { return true; };
+        services.hardware.light = [light](QWidget *) {
+            return std::make_unique<GestureLight>(light);
+        };
     });
     QVERIFY(fixture.prepared);
     for (bool disableSwipes : { true, false }) {
@@ -519,8 +525,10 @@ void DesktopTests::lightGestureFeedbackPersistence()
 {
     auto light = std::make_shared<GestureLightState>();
     Fixture fixture(false, false, false, true, false, false, [light](ReaderHostServices &services) {
-        services.lightAvailable = [] { return true; };
-        services.light = [light](QWidget *) { return std::make_unique<GestureLight>(light); };
+        services.hardware.lightAvailable = [] { return true; };
+        services.hardware.light = [light](QWidget *) {
+            return std::make_unique<GestureLight>(light);
+        };
     });
     QVERIFY(fixture.prepared);
     for (bool feedback : { false, true }) {

@@ -14,7 +14,7 @@ void DesktopTests::standaloneOpeningPassageFollowsRequest()
             paths, fixtureFonts(), fixturePlaceholder(),
             [] {
                 auto services = desktop::readerHostServices();
-                services.suspended = [] { return false; };
+                services.lifecycle.suspended = [] { return false; };
                 return services;
             },
             [](Qt::ScreenOrientation) {});
@@ -28,7 +28,7 @@ void DesktopTests::standaloneOpeningPassageFollowsRequest()
     QSignalSpy opened(&controller, &standalone::ReaderController::opened);
     const QSize pixels(600, 800);
     const auto position = [&] {
-        return controller.window()->inspect().value("position").toString();
+        return controller.window()->automation().inspect().value("position").toString();
     };
 
     QVERIFY(writeBook(directory.path(), "original.epub", test::songbook(12)));
@@ -37,10 +37,10 @@ void DesktopTests::standaloneOpeningPassageFollowsRequest()
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
     QTRY_VERIFY(!position().isEmpty());
     const auto beginning = position();
-    controller.window()->scriptedPageButton(1);
+    controller.window()->automation().scriptedPageButton(1);
     QTRY_VERIFY(!position().isEmpty() && position() != beginning);
     const auto abandoned = position();
-    controller.window()->scriptedPageButton(1);
+    controller.window()->automation().scriptedPageButton(1);
     QTRY_VERIFY(!position().isEmpty() && position() != abandoned);
     const auto requested = position();
     controller.close();
@@ -98,7 +98,7 @@ void DesktopTests::standaloneHistorySourceKeys()
             paths, engineFontInputs(*assets, {}, {}), placeholderFontFamily(*assets, *copies),
             [] {
                 auto services = desktop::readerHostServices();
-                services.suspended = [] { return false; };
+                services.lifecycle.suspended = [] { return false; };
                 return services;
             },
             [](Qt::ScreenOrientation) {});

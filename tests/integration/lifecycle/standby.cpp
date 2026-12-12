@@ -19,7 +19,7 @@ void ReaderLifecycleTests::sleepFinishesHighlightSave()
     bool suspended = false;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&](ReaderHostServices &services) {
-        services.suspended = [&] { return suspended; };
+        services.lifecycle.suspended = [&] { return suspended; };
     };
     CloseHost cleanup{ host };
     const auto release = std::make_shared<QSemaphore>();
@@ -142,8 +142,8 @@ void ReaderLifecycleTests::readerStandbySetting()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
-        services.readerStandbySupported = supported;
-        services.suspended = [&] { return suspended; };
+        services.lifecycle.readerStandbySupported = supported;
+        services.lifecycle.suspended = [&] { return suspended; };
     };
     QSignalSpy opened(&host, &ReaderFixture::opened);
     host.open(fixture(), nativeSize);
@@ -226,19 +226,22 @@ void ReaderLifecycleTests::wifiPowerSaver()
     std::function<bool()> holding;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&](ReaderHostServices &services) {
-        services.syncNetwork = [network] { return std::make_unique<TestSyncNetwork>(network); };
-        services.kosyncSleepWake = services.kosyncWifiControl = true;
-        services.observeBluetooth = [bluetooth](QObject *,
-                                                std::function<void(BluetoothStatus)> changed) {
-            if (bluetooth)
-                changed({ true, false });
+        services.integrations.syncNetwork = [network] {
+            return std::make_unique<TestSyncNetwork>(network);
         };
-        services.turnOffWifi = [&](QObject *, const char *why, std::function<void(bool)> done) {
+        services.integrations.kosyncSleepWake = services.integrations.kosyncWifiControl = true;
+        services.hardware.observeBluetooth =
+                [bluetooth](QObject *, std::function<void(BluetoothStatus)> changed) {
+                    if (bluetooth)
+                        changed({ true, false });
+                };
+        services.hardware.turnOffWifi = [&](QObject *, const char *why,
+                                            std::function<void(bool)> done) {
             ++requests;
             reason = why;
             answer = std::move(done);
         };
-        services.holdWifiOff = [&](QObject *owner, std::function<bool()> decision) {
+        services.hardware.holdWifiOff = [&](QObject *owner, std::function<bool()> decision) {
             holdOwner = owner;
             holding = std::move(decision);
         };
@@ -291,9 +294,11 @@ void ReaderLifecycleTests::kosyncBackgroundWifi()
     qint64 clock = 0;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [network, &clock](ReaderHostServices &services) {
-        services.syncNetwork = [network] { return std::make_unique<TestSyncNetwork>(network); };
-        services.kosyncSleepWake = services.kosyncWifiControl = true;
-        services.monotonicMilliseconds = [&clock] { return clock; };
+        services.integrations.syncNetwork = [network] {
+            return std::make_unique<TestSyncNetwork>(network);
+        };
+        services.integrations.kosyncSleepWake = services.integrations.kosyncWifiControl = true;
+        services.lifecycle.monotonicMilliseconds = [&clock] { return clock; };
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -447,9 +452,11 @@ void ReaderLifecycleTests::kosyncWifiRelease()
     qint64 clock = 0;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [network, &clock](ReaderHostServices &services) {
-        services.syncNetwork = [network] { return std::make_unique<TestSyncNetwork>(network); };
-        services.kosyncSleepWake = services.kosyncWifiControl = true;
-        services.monotonicMilliseconds = [&clock] { return clock; };
+        services.integrations.syncNetwork = [network] {
+            return std::make_unique<TestSyncNetwork>(network);
+        };
+        services.integrations.kosyncSleepWake = services.integrations.kosyncWifiControl = true;
+        services.lifecycle.monotonicMilliseconds = [&clock] { return clock; };
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -585,9 +592,12 @@ void ReaderLifecycleTests::wifiPowerSaverAtSleep()
     QPointer<QObject> context;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [&](ReaderHostServices &services) {
-        services.syncNetwork = [network] { return std::make_unique<TestSyncNetwork>(network); };
-        services.kosyncSleepWake = services.kosyncWifiControl = true;
-        services.turnOffWifi = [&](QObject *request, const char *why, std::function<void(bool)>) {
+        services.integrations.syncNetwork = [network] {
+            return std::make_unique<TestSyncNetwork>(network);
+        };
+        services.integrations.kosyncSleepWake = services.integrations.kosyncWifiControl = true;
+        services.hardware.turnOffWifi = [&](QObject *request, const char *why,
+                                            std::function<void(bool)>) {
             ++requests;
             reason = why;
             context = request;

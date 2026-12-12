@@ -4,7 +4,7 @@
 #include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
 #include "reading/header_footer.h"
-#include "reading/reading_density.h"
+#include "support/reading_density.h"
 
 namespace kobalt {
 namespace {

@@ -92,13 +92,13 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build/dependency-cache
-          key: deps-v2-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/targets/desktop.cmake', 'platforms/sdk-image.sh', 'dependencies/**/*', 'platforms/shared-inputs.cmake', 'tests/**/CMakeLists.txt', 'tests/**/*.cmake', 'tools/ci/native-tests.sh') }}
+          key: deps-v2-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/dependencies.cmake', 'src/model/CMakeLists.txt', 'src/support/CMakeLists.txt', 'src/settings/CMakeLists.txt', 'cmake/targets/desktop.cmake', 'cmake/sdk-image.sh', 'dependencies/**/*', 'cmake/shared-inputs.cmake', 'tests/**/CMakeLists.txt', 'tests/**/*.cmake', 'tools/ci/native-tests.sh') }}
       - name: Cache native compilation
         uses: actions/cache@v5
         with:
           path: build/ccache
-          key: objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('platforms/sdk-image.sh') }}-${{ github.sha }}
-          restore-keys: objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('platforms/sdk-image.sh') }}-
+          key: objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/sdk-image.sh') }}-${{ github.sha }}
+          restore-keys: objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/sdk-image.sh') }}-
       - name: Build native tests
         env:
           KOBALT_COMPILER_CACHE: '1'
@@ -164,7 +164,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build/dependency-cache
-          key: deps-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/targets/kobo.cmake', 'cmake/targets/kindle.cmake', 'cmake/targets/pocketbook.cmake', 'cmake/standalone.cmake', 'platforms/sdk-image.sh', 'dependencies/**/*', 'platforms/shared-inputs.cmake', 'tools/ci/build.sh', 'platforms/kobo/**/*.cmake', 'platforms/kobo/CMake*', 'platforms/kobo/build.sh', 'platforms/kindle/**/*.cmake', 'platforms/kindle/build*.sh', 'platforms/pocketbook/**/*.cmake', 'platforms/pocketbook/build*.sh') }}
+          key: deps-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/dependencies.cmake', 'src/model/CMakeLists.txt', 'src/support/CMakeLists.txt', 'src/settings/CMakeLists.txt', 'cmake/targets/kobo.cmake', 'cmake/targets/kindle.cmake', 'cmake/targets/pocketbook.cmake', 'cmake/standalone.cmake', 'cmake/sdk-image.sh', 'dependencies/**/*', 'cmake/shared-inputs.cmake', 'tools/ci/build.sh', 'cmake/kobo/**/*.cmake', 'platforms/kobo/**/*.cmake', 'platforms/kobo/CMake*', 'cmake/kobo/build.sh', 'cmake/kindle/**/*.cmake', 'cmake/kindle/build*.sh', 'cmake/pocketbook/**/*.cmake', 'cmake/pocketbook/build*.sh') }}
       - name: Build and verify reader package
         env:
           TARGET: ${{ matrix.target }}
@@ -191,14 +191,14 @@ jobs:
         uses: actions/cache@v5
         with:
           path: build/dependency-cache
-          key: deps-v2-${{ runner.os }}-${{ runner.arch }}-android-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/targets/android.cmake', 'platforms/sdk-image.sh', 'dependencies/**/*', 'platforms/shared-inputs.cmake', 'tools/ci/build.sh', 'platforms/android/build.sh') }}
+          key: deps-v2-${{ runner.os }}-${{ runner.arch }}-android-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/dependencies.cmake', 'src/model/CMakeLists.txt', 'src/support/CMakeLists.txt', 'src/settings/CMakeLists.txt', 'cmake/targets/android.cmake', 'cmake/sdk-image.sh', 'dependencies/**/*', 'cmake/shared-inputs.cmake', 'tools/ci/build.sh', 'cmake/android/build.sh') }}
       - name: Cache Gradle packages
         uses: actions/cache@v5
         with:
           path: |
             build/gradle/caches
             build/gradle/wrapper
-          key: gradle-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/targets/android.cmake', 'platforms/sdk-image.sh', 'src/hosts/android/**/*.gradle*', 'src/hosts/android/**/gradle.properties*') }}
+          key: gradle-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/targets/android.cmake', 'cmake/sdk-image.sh', 'src/hosts/android/**/*.gradle*', 'src/hosts/android/**/gradle.properties*') }}
           restore-keys: gradle-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Decode release keystore
         env:
@@ -249,7 +249,7 @@ jobs:
         run: bash tools/ci/source-archive.sh
       - name: Verify extracted source configuration offline
         run: |
-          docker pull "$(sh platforms/sdk-image.sh qt6)"
+          docker pull "$(sh cmake/sdk-image.sh qt6)"
           bash tools/ci/check-source-archive.sh
       - uses: actions/upload-artifact@v7
         with:

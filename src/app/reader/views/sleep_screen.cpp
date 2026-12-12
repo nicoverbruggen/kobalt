@@ -1,4 +1,5 @@
 #include "sleep_screen.h"
+#include "render/sleep_paint.h"
 #include "reading/remaining_time.h"
 
 #include "ui/controls/panels.h"

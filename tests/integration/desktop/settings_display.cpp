@@ -169,7 +169,7 @@ void DesktopTests::settingsModesFeedback()
         painted += region.translated(widget == reader ? QPoint() : widget->mapTo(reader, QPoint()));
         painters.append(widget->objectName());
         if (widget == dark && dark->isChecked() && darkTickPaints++ == 0)
-            atDarkTick = reader->inspect();
+            atDarkTick = reader->automation().inspect();
     });
     qApp->installEventFilter(&paints);
     // As in settingsTextSizeDialog: the desktop canvas repaints the whole
@@ -472,7 +472,7 @@ void DesktopTests::settingsSectionCaptions()
     // The desktop preview has a sleep screen. A presentation without one
     // disables the Sleep screen row, so the test can check disabled ink.
     Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.presentation = desktop::windowPresentation();
+        services.display.presentation = desktop::windowPresentation();
     });
     QVERIFY(fixture.prepared);
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);

@@ -10,6 +10,7 @@
 #include "platform/api/display_refresh.h"
 #include "platform/api/reader_refresh.h"
 #include "hosts/kobo/display/page_animation.h"
+#include "hosts/kobo/display/refresh_overrides.h"
 #include "hosts/kobo/display/reader_screen.h"
 #include "hosts/kobo/display/sleep_refresh.h"
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
@@ -261,10 +262,13 @@ void checkReaderRefresh()
     QWidget stock;
     stock.resize(300, 400);
     stock.show();
-    QDialog reader;
+
+    struct ReaderDialog final : QDialog, kobalt::RefreshDriverOverride
+    {
+    } reader;
     reader.setModal(true);
     reader.resize(stock.size());
-    reader.setProperty("reader_refresh_backend", "hwtcon");
+    reader.driver = "hwtcon";
     QWidget page(&reader);
     page.setGeometry(reader.rect());
     reader.show();
@@ -339,9 +343,15 @@ void checkReaderRefresh()
                 "Explicit cleanup or turn intent repeated on a later flush");
     }
     reader.hide();
-    QWidget embedded(&stock);
+
+    struct EmbeddedReader final : QWidget, kobalt::RefreshDriverOverride
+    {
+        using QWidget::QWidget;
+    };
+
+    EmbeddedReader embedded(&stock);
     embedded.setGeometry(stock.rect());
-    embedded.setProperty("reader_refresh_backend", "hwtcon");
+    embedded.driver = "hwtcon";
     embedded.show();
     QDialog opening(&stock);
     opening.setModal(true);
@@ -532,10 +542,10 @@ int main(int argc, char **argv)
         pewter::options().tolino = tolino;
         require(kobalt::nativeReaderSleepScreenAvailable(), "sleep screens support both brands");
         const auto services = kobalt::nickel::readerHostServices();
-        require(services.brand
+        require(services.hardware.brand
                         == (tolino ? kobalt::ReaderBrand::Tolino : kobalt::ReaderBrand::Kobo),
                 "host reports the active Nickel brand");
-        require(services.preferEmbeddedSleepCover == tolino,
+        require(services.lifecycle.preferEmbeddedSleepCover == tolino,
                 "Tolino prefers the embedded sleep cover");
         require(kobalt::nativeReaderCoverPath(nullptr).isEmpty(), "missing volume has no cover");
         require(kobalt::nativeReaderCoverPath(&volume).isEmpty(), "empty image ID has no cover");
@@ -559,11 +569,11 @@ int main(int argc, char **argv)
         // The Library and the books it opens read Large Print Mode from the
         // host; only books opened from Nickel get it from the coordinator.
         const auto services = kobalt::nickel::readerHostServices();
-        require(bool(services.textScale), "host reports Nickel's Large Print scale");
+        require(bool(services.display.textScale), "host reports Nickel's Large Print scale");
         application.setProperty("fontScale", 1.5);
-        requireSame(services.textScale(), 1.5, "Large Print reaches the Library");
+        requireSame(services.display.textScale(), 1.5, "Large Print reaches the Library");
         application.setProperty("fontScale", QVariant());
-        requireSame(services.textScale(), 1.0, "no Large Print leaves the standard size");
+        requireSame(services.display.textScale(), 1.0, "no Large Print leaves the standard size");
     }
     std::puts("PASS native UI sleep, covers and battery");
     return 0;

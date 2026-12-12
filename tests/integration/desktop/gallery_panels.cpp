@@ -123,8 +123,10 @@ void ScreenshotTests::lightDarkModeShortcut()
     QFETCH(bool, dark);
     auto light = std::make_shared<GestureLightState>();
     Fixture fixture(dark, false, false, true, false, false, [light](ReaderHostServices &services) {
-        services.lightAvailable = [] { return true; };
-        services.light = [light](QWidget *) { return std::make_unique<GestureLight>(light); };
+        services.hardware.lightAvailable = [] { return true; };
+        services.hardware.light = [light](QWidget *) {
+            return std::make_unique<GestureLight>(light);
+        };
     });
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);
@@ -198,8 +200,10 @@ void ScreenshotTests::lightGestureFeedback()
     QFETCH(bool, dark);
     auto light = std::make_shared<GestureLightState>();
     Fixture fixture(dark, false, false, true, false, false, [light](ReaderHostServices &services) {
-        services.lightAvailable = [] { return true; };
-        services.light = [light](QWidget *) { return std::make_unique<GestureLight>(light); };
+        services.hardware.lightAvailable = [] { return true; };
+        services.hardware.light = [light](QWidget *) {
+            return std::make_unique<GestureLight>(light);
+        };
     });
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);
@@ -375,7 +379,8 @@ void ScreenshotTests::loadingScreens()
     QVERIFY(source.open(QIODevice::ReadOnly));
     const auto metadata = library::readBookMetadata(source);
     QVERIFY(!metadata.cover.isNull());
-    auto opening = createEmbeddedOpening(reader, desktop::readerHostServices().presentation);
+    auto opening =
+            createEmbeddedOpening(reader, desktop::readerHostServices().display.presentation);
     opening->setCover(metadata.cover);
     auto *view = opening->window();
     view->setGeometry(reader->rect());
@@ -400,7 +405,8 @@ void ScreenshotTests::loadingScreens()
         QVERIFY(hint->font().pixelSize() >= int(ui::px(22)));
     QVERIFY(capture(fixture, name + "-loading-cover-slow", view));
     view->hide();
-    auto handoff = createEmbeddedOpening(reader, desktop::readerHostServices().presentation);
+    auto handoff =
+            createEmbeddedOpening(reader, desktop::readerHostServices().display.presentation);
     handoff->window()->setGeometry(reader->rect());
     handoff->setCover(metadata.cover);
     handoff->showFallback(OpeningFallback::Protected);
@@ -408,7 +414,8 @@ void ScreenshotTests::loadingScreens()
     handoff->window()->raise();
     QVERIFY(capture(fixture, name + "-loading-handoff-cover", handoff->window()));
     handoff.reset();
-    auto baseline = createEmbeddedOpening(reader, desktop::readerHostServices().presentation);
+    auto baseline =
+            createEmbeddedOpening(reader, desktop::readerHostServices().display.presentation);
     baseline->window()->setGeometry(reader->rect());
     baseline->setCover({});
     baseline->setProgress(45);
@@ -417,13 +424,14 @@ void ScreenshotTests::loadingScreens()
     QVERIFY(baseline->window()->findChild<QLabel *>("openingBrand")->isVisible());
     QVERIFY(capture(fixture, name + "-loading-no-cover", baseline->window()));
     baseline.reset();
-    auto logo = createOpeningSurface(reader, dark, desktop::readerHostServices().presentation);
+    auto logo =
+            createOpeningSurface(reader, dark, desktop::readerHostServices().display.presentation);
     logo->window()->setGeometry(reader->rect());
     logo->window()->show();
     logo->window()->raise();
     QVERIFY(capture(fixture, name + "-loading-logo-splash", logo->window()));
     logo.reset();
-    auto splash = createEmbeddedOpening(reader, desktop::readerHostServices().presentation);
+    auto splash = createEmbeddedOpening(reader, desktop::readerHostServices().display.presentation);
     splash->window()->setGeometry(reader->rect());
     splash->setProgress(45);
     splash->window()->show();
@@ -451,7 +459,7 @@ void ScreenshotTests::saving()
     QFETCH(int, preset);
     QFETCH(bool, dark);
     Fixture fixture(dark, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.nickelSyncing = [] { return true; };
+        services.integrations.nickelSyncing = [] { return true; };
     });
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);

@@ -3,9 +3,9 @@
 #include "library/library_store.h"
 #include <QMainWindow>
 #include <QTimer>
-#include <QVariantAnimation>
 
 #include <functional>
+#include <memory>
 
 class QStackedWidget;
 class QComboBox;
@@ -25,6 +25,7 @@ class StartScreen;
 
 namespace kobalt::desktop {
 class DeviceFrame;
+class RefreshSimulation;
 
 class Window final : public QMainWindow
 {
@@ -100,33 +101,9 @@ private:
     // The old page, shown while a text size change builds a new reader window.
     QLabel *reloadFrame;
 
-    enum PanelPreview { NoSimulation, Kaleido, Carta1300 };
-
     QComboBox *refreshPreviewPicker;
-    QLabel *refreshFlash;
-    enum class Waveform { Immediate, Ui, Direct, Text, Strong, Cleanup };
+    std::unique_ptr<RefreshSimulation> refreshSimulation;
 
-    struct RefreshUpdate
-    {
-        Waveform waveform = Waveform::Immediate;
-        QRegion region;
-        QRegion damage;
-    };
-
-    QVariantAnimation refreshTransition;
-    RefreshUpdate submittedRefresh, waitingRefresh, activeRefresh;
-    QImage displayedFrame, renderedFrame, refreshSource, refreshTarget;
-    QRegion pendingDirectRefresh, dragRefreshArea;
-    QTimer captureRefreshTimer;
-    bool capturingRefresh = false;
-    int refreshStep = -1;
-    bool refreshPreviewActive() const;
-    void clearRefreshPreview();
-    void previewRefresh(const QRegion &damage);
-    void captureRefreshFrame();
-    void startRefresh();
-    void showRefreshStep(qreal progress);
-    void presentRefresh(const QImage &image, const QRegion &region);
     enum class PowerState { Awake, Asleep, Locked, Off };
     PowerState powerState = PowerState::Awake;
     QAction *sleepAction, *shutdownAction, *lockOnWake;

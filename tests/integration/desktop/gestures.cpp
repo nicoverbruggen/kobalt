@@ -160,7 +160,7 @@ void DesktopTests::pageSwipes()
     QTRY_VERIFY(fixture.window.idle());
     desktop::Window relaunched(fixture.paths, fixture.fontInputs, fixturePlaceholder(), {},
                                [](ReaderHostServices &services) {
-                                   services.inputMilliseconds = test::inputMilliseconds;
+                                   services.lifecycle.inputMilliseconds = test::inputMilliseconds;
                                });
     relaunched.resize(920, 800);
     relaunched.show();
@@ -169,13 +169,13 @@ void DesktopTests::pageSwipes()
     QTRY_COMPARE(reopened.count(), 1);
     auto *reader = relaunched.readerWindow();
     QVERIFY(reader);
-    QTRY_VERIFY(!reader->busy());
+    QTRY_VERIFY(!reader->automation().busy());
     auto *paper = dynamic_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
     QVERIFY(paper);
-    const int beforeRestartSwipe = reader->inspect().value("page").toInt();
+    const int beforeRestartSwipe = reader->automation().inspect().value("page").toInt();
     test::skipPageTurnWindow();
     paper->swiped(rtl != !reversed ? -1 : 1);
-    QTRY_COMPARE(reader->inspect().value("page").toInt(), beforeRestartSwipe + 1);
+    QTRY_COMPARE(reader->automation().inspect().value("page").toInt(), beforeRestartSwipe + 1);
     QCOMPARE(storage::readJson(fixture.paths.preferences()).value("reverse_page_swipes").toBool(),
              !reversed);
     relaunched.close();
@@ -209,8 +209,10 @@ void DesktopTests::menuGesture()
     const auto choiceRow = ("menuGesture_" + choice).toLatin1();
     auto light = std::make_shared<GestureLightState>();
     Fixture fixture(false, false, false, true, false, false, [light](ReaderHostServices &services) {
-        services.lightAvailable = [] { return true; };
-        services.light = [light](QWidget *) { return std::make_unique<GestureLight>(light); };
+        services.hardware.lightAvailable = [] { return true; };
+        services.hardware.light = [light](QWidget *) {
+            return std::make_unique<GestureLight>(light);
+        };
     });
     QVERIFY(fixture.prepared);
     selectPreview(fixture, 1);
@@ -423,7 +425,7 @@ void DesktopTests::menuGestureTapZones()
     QFETCH(int, atMidpoint);
     QFETCH(QString, gesture);
     Fixture fixture(false, false, false, true, false, false, [](ReaderHostServices &services) {
-        services.pageButtons = [] { return true; };
+        services.hardware.pageButtons = [] { return true; };
     });
     QVERIFY(fixture.prepared);
     selectPreview(fixture, 1);
@@ -490,7 +492,7 @@ void DesktopTests::swipeChoices()
     QFETCH(int, preset);
     QFETCH(bool, dark);
     Fixture fixture(dark, false, false, true, false, false, [preset](ReaderHostServices &services) {
-        services.pageButtons = [preset] { return preset == 2; };
+        services.hardware.pageButtons = [preset] { return preset == 2; };
     });
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);

@@ -3,7 +3,7 @@
 #include "reader_source.h"
 
 #include "engine/engine_activity.h"
-#include "reading/logical_word_counter.h"
+#include "model/logical_word_counter.h"
 #include "support/qt_compat.h"
 
 #include <QHash>

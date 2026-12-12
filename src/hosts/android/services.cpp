@@ -57,7 +57,7 @@ public:
 ReaderHostServices readerHostServices()
 {
     ReaderHostServices result;
-    result.annotationExporter = [](QWidget *reader) {
+    result.integrations.annotationExporter = [](QWidget *reader) {
         return reader::pickerAnnotationExporter(reader, reader, writeAnnotationExport);
     };
     const auto model =
@@ -68,38 +68,38 @@ ReaderHostServices readerHostServices()
                                                         "Ljava/lang/String;")
                                .toString()
                                .trimmed();
-    result.deviceName =
+    result.hardware.deviceName =
             model.startsWith(maker, Qt::CaseInsensitive) ? model : (maker + " " + model).trimmed();
-    if (result.deviceName.isEmpty())
-        result.deviceName = QStringLiteral("Android");
+    if (result.hardware.deviceName.isEmpty())
+        result.hardware.deviceName = QStringLiteral("Android");
     if (nightlyBaseUrl[0]) {
-        result.checkForUpdate = checkAndroidUpdate;
-        result.updateWifiConnected = [] {
+        result.integrations.checkForUpdate = checkAndroidUpdate;
+        result.integrations.updateWifiConnected = [] {
             return bool(QNativeInterface::QAndroidApplication::context().callMethod<jboolean>(
                     "updateWifiConnected"));
         };
     }
-    result.systemRotation = true;
-    result.showNativeReaderOptions = false;
-    result.browserAvailable = [] { return true; };
-    result.openBrowser = [](const QUrl &url, QWidget *, BrowserMode) {
+    result.display.systemRotation = true;
+    result.integrations.showNativeReaderOptions = false;
+    result.integrations.browserAvailable = [] { return true; };
+    result.integrations.openBrowser = [](const QUrl &url, QWidget *, BrowserMode) {
         return url.isValid() && !url.host().isEmpty()
                 && (url.scheme() == "http" || url.scheme() == "https")
                 && QDesktopServices::openUrl(url);
     };
-    result.clock = [] {
+    result.lifecycle.clock = [] {
         const QJniObject context = QNativeInterface::QAndroidApplication::context();
         return context.callMethod<QString>("clockText");
     };
-    result.battery = [] {
+    result.hardware.battery = [] {
         const auto value = battery();
         return BatteryStatus{ value.percent, value.charging };
     };
     const int buttons = volumeButtons();
-    result.pageButtons = [buttons] { return buttons != 0; };
-    result.buttonControls = [buttons] { return pageButtons::volume(buttons); };
-    result.reverseLandscapeButtons = [] { return false; };
-    result.pageButtonDirection = [](QKeyEvent *event) {
+    result.hardware.pageButtons = [buttons] { return buttons != 0; };
+    result.hardware.buttonControls = [buttons] { return pageButtons::volume(buttons); };
+    result.hardware.reverseLandscapeButtons = [] { return false; };
+    result.hardware.pageButtonDirection = [](QKeyEvent *event) {
         switch (event->key()) {
         case Qt::Key_VolumeDown:
         case Qt::Key_PageDown:
@@ -111,9 +111,9 @@ ReaderHostServices readerHostServices()
             return 0;
         }
     };
-    result.fontFamilies = [] { return QStringList{}; };
-    result.uiFont = [] { return ui::interfaceFont(); };
-    result.deferKosync = [](const QJsonObject &job) {
+    result.display.fontFamilies = [] { return QStringList{}; };
+    result.display.uiFont = [] { return ui::interfaceFont(); };
+    result.integrations.deferKosync = [](const QJsonObject &job) {
         const auto text = QString::fromUtf8(QJsonDocument(job).toJson(QJsonDocument::Compact));
         QJniObject::callStaticMethod<void>(
                 "org/kobalt/android/KosyncWork", "enqueue",
@@ -121,9 +121,11 @@ ReaderHostServices readerHostServices()
                 QNativeInterface::QAndroidApplication::context().object(),
                 QJniObject::fromString(text).object<jstring>());
     };
-    result.suspended = [] { return QGuiApplication::applicationState() != Qt::ApplicationActive; };
-    result.lightAvailable = [] { return lightAvailable(); };
-    result.textScale = [] {
+    result.lifecycle.suspended = [] {
+        return QGuiApplication::applicationState() != Qt::ApplicationActive;
+    };
+    result.hardware.lightAvailable = [] { return lightAvailable(); };
+    result.display.textScale = [] {
         // The system font size from Settings, read when the Library shows and when each book opens.
         const QJniObject context = QNativeInterface::QAndroidApplication::context();
         const auto configuration =
@@ -154,25 +156,27 @@ ReaderHostServices readerHostServices()
                                      .toString();
         colorDisplay = colorPanel(model) || colorPanel(product);
     }
-    result.colorDisplay = [colorDisplay] { return colorDisplay; };
-    result.colorSchemes = colorDisplay;
+    result.display.colorDisplay = [colorDisplay] { return colorDisplay; };
+    result.display.colorSchemes = colorDisplay;
     if (boox) {
-        result.screenRefreshSupported = refreshAvailable;
-        result.strongPageTurnRefreshSupported = refreshAvailable;
+        result.display.screenRefreshSupported = refreshAvailable;
+        result.display.strongPageTurnRefreshSupported = refreshAvailable;
     }
-    result.softwarePageAnimations = !boox;
-    result.animationSupport = [curl = result.softwarePageAnimations] {
+    result.display.softwarePageAnimations = !boox;
+    result.display.animationSupport = [curl = result.display.softwarePageAnimations] {
         return curl ? PageAnimationSupport::Supported : PageAnimationSupport::Unavailable;
     };
-    result.cancelAnimation = [] { };
-    result.light = [](QWidget *) { return std::make_unique<Light>(lightValue); };
-    result.dictionary = [] {
+    result.display.cancelAnimation = [] { };
+    result.hardware.light = [](QWidget *) { return std::make_unique<Light>(lightValue); };
+    result.integrations.dictionary = [] {
         return std::make_unique<FolderDictionaries>(
                 QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
                 + "/user-folders/dictionaries");
     };
-    result.keyboard = [](QWidget *, QWidget *editor) { return std::make_unique<Keyboard>(editor); };
-    result.presentation = [](QWidget *) { return std::make_unique<Presentation>(); };
+    result.integrations.keyboard = [](QWidget *, QWidget *editor) {
+        return std::make_unique<Keyboard>(editor);
+    };
+    result.display.presentation = [](QWidget *) { return std::make_unique<Presentation>(); };
     return result;
 }
 } // namespace kobalt::android

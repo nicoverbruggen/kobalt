@@ -48,6 +48,7 @@ foreach(check widgetKeyboardEntry widgetKeyboardAccents widgetKeyboardLayouts wi
         libraryFolderPicker
         libraryScanCaption
         libraryThemeSurface
+        libraryCanvasChildUpdates
         libraryCanvasFollowsViewport
         booxAppCanvases
         booxLibraryHandoff
@@ -89,11 +90,12 @@ foreach(check widgetKeyboardEntry widgetKeyboardAccents widgetKeyboardLayouts wi
         annotationDamageBatchesLogicalUpdate
         annotationFrameDamageJoinsRawDamage
         annotationContourKeepsParagraphGaps annotationHandlesDragAndCancel
+        annotationHitTargets annotationDragRelease
         connectionsBusyState)
     add_test(NAME ui.${check} COMMAND "${CMAKE_COMMAND}"
         "-DTEST_EXECUTABLE=$<TARGET_FILE:kobalt-reader-ui-tests>" "-DTEST_ARGUMENTS=${check}"
         "-DTEST_TIMEOUT=120" "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-tmp"
-        -P "${KOBALT_ROOT}/platforms/desktop/run-test.cmake")
+        -P "${KOBALT_ROOT}/cmake/desktop/run-test.cmake")
     set_tests_properties(ui.${check} PROPERTIES ENVIRONMENT "${headless_environment}"
         LABELS "ui;integration" TIMEOUT 125)
 endforeach()

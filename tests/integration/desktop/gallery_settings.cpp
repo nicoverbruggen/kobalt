@@ -274,7 +274,9 @@ void ScreenshotTests::kosyncChoice()
     QFETCH(bool, dark);
     auto body = std::make_shared<QByteArray>("{}");
     Fixture fixture(dark, false, false, true, false, false, [body](ReaderHostServices &services) {
-        services.kosyncHttp = [body] { return std::make_unique<ChoiceProgressHttp>(body); };
+        services.integrations.kosyncHttp = [body] {
+            return std::make_unique<ChoiceProgressHttp>(body);
+        };
     });
     QVERIFY(fixture.prepared);
     QVERIFY(storage::writeJson(fixture.paths.syncAccount(),
@@ -391,7 +393,7 @@ void ScreenshotTests::connectionsSheet()
     QFETCH(bool, dark);
     std::function<void(SimulatedRadios)> simulate;
     Fixture fixture(dark, false, false, true, false, false, [&](ReaderHostServices &services) {
-        simulate = services.development.simulateRadios;
+        simulate = services.diagnostics.simulateRadios;
         simulate(SimulatedRadios::Kobo4);
     });
     QVERIFY(fixture.prepared);

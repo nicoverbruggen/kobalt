@@ -8,7 +8,7 @@
 #include "ui/style/private_text.h"
 #include "ui/style/look.h"
 #include "ui/style/theme.h"
-#include "reading/reading_density.h"
+#include "support/reading_density.h"
 #include "support/strings.h"
 #include <QDateTime>
 #include <QLocale>

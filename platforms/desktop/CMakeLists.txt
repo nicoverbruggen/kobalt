@@ -123,7 +123,16 @@ target_include_directories(kobalt-core SYSTEM PUBLIC
     "${KOBALT_TEST_DEPENDENCIES}/include" "${KOBALT_TEST_DEPENDENCIES}/include/harfbuzz"
     "${KOBALT_TEST_DEPENDENCIES}/include/freetype2" "${KOBALT_TEST_DEPENDENCIES}/include/fribidi"
     "${KOBALT_TEST_PNG_INCLUDE}")
-target_compile_definitions(kobalt-core PUBLIC ${kobalt_shared_definitions})
+# Each commit changes the nightly version. Only recompile sources that use it.
+set(desktop_definitions ${kobalt_shared_definitions})
+list(FILTER desktop_definitions EXCLUDE REGEX "^KOBALT_VERSION=")
+target_compile_definitions(kobalt-core PUBLIC ${desktop_definitions})
+set_property(SOURCE main.cpp window.cpp
+    "${source}/app/about/about_page.cpp" "${source}/app/reader/window/reader_debug.cpp"
+    APPEND PROPERTY COMPILE_DEFINITIONS KOBALT_VERSION="${KOBALT_VERSION}")
+# The standalone sleep persistence test also compiles diagnostics without a version.
+set_property(SOURCE "${source}/support/diagnostics.cpp" APPEND PROPERTY COMPILE_DEFINITIONS
+    "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,kobalt-core>:KOBALT_VERSION=\"${KOBALT_VERSION}\">")
 if(APPLE)
     target_compile_definitions(kobalt-core PUBLIC fdatasync=fsync)
 endif()
@@ -309,6 +318,15 @@ if(BUILD_TESTING)
         message(FATAL_ERROR "Variable-font fixture does not match its pinned source")
     endif()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${test_variable_font}")
+    # The Kobo tests also use the version through reader_environment.h.
+    set_property(SOURCE
+        "${KOBALT_ROOT}/platforms/android/assets.cpp"
+        "${KOBALT_ROOT}/platforms/kobo/common/crash_reports.cpp"
+        "${KOBALT_ROOT}/platforms/kobo/common/home_sleep_screen.cpp"
+        "${KOBALT_ROOT}/platforms/kobo/common/native_lifecycle.cpp"
+        "${KOBALT_ROOT}/tests/desktop.cpp" "${KOBALT_ROOT}/tests/model/ui.cpp"
+        "${KOBALT_ROOT}/tests/kobo_power_screen.cpp" "${KOBALT_ROOT}/tests/kobo_shutdown.cpp"
+        APPEND PROPERTY COMPILE_DEFINITIONS KOBALT_VERSION="${KOBALT_VERSION}")
     # The hostile-host gallery holds Kobo's Large Print scale out as Kobo does.
     add_executable(kobalt-desktop-tests "${KOBALT_ROOT}/tests/desktop.cpp" "${source}/scenario/player.cpp"
         "${source}/scenario/resources.cpp" "${source}/scenario/files.cpp"
@@ -422,11 +440,17 @@ if(BUILD_TESTING)
         set_tests_properties(desktop.hardwarePageButtons.${view} PROPERTIES ENVIRONMENT "${headless_environment}"
             LABELS "desktop;integration" TIMEOUT 125)
     endforeach()
+    add_library(kobalt-reader-inputs OBJECT "${KOBALT_ROOT}/tests/support/reader_inputs.cpp")
+    set_target_properties(kobalt-reader-inputs PROPERTIES AUTOMOC OFF)
+    target_compile_options(kobalt-reader-inputs PRIVATE -Wall -Wextra -Werror)
+    target_compile_definitions(kobalt-reader-inputs PRIVATE
+        KOBALT_TEST_ASSET_ROOT="${KOBALT_ASSETS}" KOBALT_VERSION="${KOBALT_VERSION}")
+    target_link_libraries(kobalt-reader-inputs PRIVATE kobalt-core)
     # Archive the existing objects so each standalone check links only the
     # production objects it uses, without compiling another implementation.
     add_library(kobalt-regression-runtime STATIC "${KOBALT_ROOT}/platforms/kobo/common/standby_diagnostics.cpp")
     set_target_properties(kobalt-regression-runtime PROPERTIES AUTOMOC OFF)
-    target_link_libraries(kobalt-regression-runtime PUBLIC kobalt-core)
+    target_link_libraries(kobalt-regression-runtime PUBLIC kobalt-core PRIVATE kobalt-reader-inputs)
     add_custom_target(kobalt-tests DEPENDS kobalt-desktop-tests kobalt-eval-compare)
     add_executable(kobalt-startup-recovery-tests "${KOBALT_ROOT}/tests/startup_recovery.c"
         "${KOBALT_ROOT}/platforms/kobo/common/startup_recovery.c")
@@ -461,7 +485,8 @@ if(BUILD_TESTING)
     add_executable(kobalt-reader-lifecycle-tests "${KOBALT_ROOT}/tests/reader_lifecycle.cpp"
         "${KOBALT_ROOT}/platforms/kobo/common/sync_exclusion.cpp"
         "${KOBALT_ROOT}/platforms/kobo/common/engine_positions.cpp")
-    target_link_libraries(kobalt-reader-lifecycle-tests PRIVATE kobalt-desktop kobalt-core Qt6::Test Qt6::GuiPrivate)
+    target_link_libraries(kobalt-reader-lifecycle-tests PRIVATE kobalt-desktop kobalt-core kobalt-reader-inputs
+        Qt6::Test Qt6::GuiPrivate)
     target_include_directories(kobalt-reader-lifecycle-tests PRIVATE "${KOBALT_ROOT}/tests")
     target_compile_options(kobalt-reader-lifecycle-tests PRIVATE -Wall -Wextra -Werror)
     target_compile_definitions(kobalt-reader-lifecycle-tests PRIVATE
@@ -615,7 +640,8 @@ if(BUILD_TESTING)
     # The firmware 4 adapter uses Qt 5's touch point API, which Qt 6 deprecates.
     set_source_files_properties("${KOBALT_ROOT}/platforms/kobo/nickel-qt5/touch_input.cpp"
         PROPERTIES COMPILE_OPTIONS "-Wno-deprecated-declarations")
-    target_link_libraries(kobalt-reader-ui-tests PRIVATE kobalt-desktop kobalt-core Qt6::Test Qt6::GuiPrivate)
+    target_link_libraries(kobalt-reader-ui-tests PRIVATE kobalt-desktop kobalt-core kobalt-reader-inputs
+        Qt6::Test Qt6::GuiPrivate)
     target_compile_options(kobalt-reader-ui-tests PRIVATE -Wall -Wextra -Werror)
     target_compile_definitions(kobalt-reader-ui-tests PRIVATE KOBALT_TEST_ASSET_ROOT="${KOBALT_ASSETS}")
     add_dependencies(kobalt-tests kobalt-reader-ui-tests)
@@ -804,7 +830,9 @@ if(BUILD_TESTING)
                 target_include_directories(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}" "${source}" "${KOBALT_ROOT}/tests/support/pocketbook")
                 target_link_libraries(kobalt-${name}-tests PRIVATE Qt6::Gui Qt6::Sensors)
                 set_target_properties(kobalt-${name}-tests PROPERTIES AUTOMOC ON)
-            elseif(group STREQUAL "component" OR check STREQUAL "reader_orientation")
+            elseif(group STREQUAL "component")
+                target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-desktop kobalt-core kobalt-reader-inputs)
+            elseif(check STREQUAL "reader_orientation")
                 target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-desktop kobalt-core)
             else()
                 target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-regression-runtime)

@@ -3,12 +3,7 @@
 #include "assets/bundled_fonts.h"
 
 namespace kobalt::test {
-inline AssetBundle &readerAssets()
-{
-    static AssetBundle assets(QStringLiteral(KOBALT_TEST_ASSET_ROOT),
-                              QStringLiteral(KOBALT_VERSION));
-    return assets;
-}
+AssetBundle &readerAssets();
 
 inline QString alternateReadingFace()
 {

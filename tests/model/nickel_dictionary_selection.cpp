@@ -1,5 +1,6 @@
 #include "platforms/kobo/common/dictionary_selection.h"
 #include "check.h"
+#include "tests/pewter/dictionary.h"
 
 #include <QVector>
 
@@ -32,6 +33,7 @@ struct Api
 
 int main()
 {
+    pewter::dictionary::check();
     const Api api;
     const Dictionary standard{ "-es-en", "/dict/dicthtml-es-en.zip", "Spanish - English", true,
                                false };

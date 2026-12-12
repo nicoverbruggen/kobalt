@@ -190,6 +190,8 @@ class Dictionary final : public DictionaryService
 public:
     QVector<DictionaryChoice> choices() const override { return adapter.choices(); }
 
+    void setLanguage(const QString &language) override { adapter.setLanguage(language); }
+
     bool select(const QString &book, const QString &id, QString *error) override
     {
         return adapter.select(book, id, error);

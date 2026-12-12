@@ -3,6 +3,7 @@
 #include "support/strings.h"
 #include "platforms/kobo/common/native_dictionary.h"
 #include "platforms/kobo/common/dictionary_selection.h"
+#include "platforms/kobo/common/standalone_entry.h"
 #include "support/diagnostics.h"
 #include <QCoreApplication>
 #include <QApplication>
@@ -166,7 +167,8 @@ bool NativeDictionary::select(const QString &book, const QString &id, QString *e
     const auto database = a.dbName(a.device());
     const auto volume = a.volume(book, database);
     const auto values = a.values(&volume);
-    if (values.value("ContentID").toString() != book) {
+    if (nickel::dictionaryBook(book, values, standalone::enabled())
+        == nickel::DictionaryBook::Missing) {
         *error = strings::get("error.the_book_is_no_longer_available");
         return false;
     }
@@ -211,28 +213,21 @@ DictionaryResult NativeDictionary::lookup(const QString &book, const QString &wo
     }
     const auto volume = a.volume(book, a.dbName(a.device()));
     const auto values = a.values(&volume);
-    if (values.value("ContentID").toString() != book) {
+    const auto kind = nickel::dictionaryBook(book, values, standalone::enabled());
+    if (kind == nickel::DictionaryBook::Missing) {
         result.error = strings::get("error.the_book_is_no_longer_available");
         return result;
     }
-    const int contentType = values.value("ContentType").toInt();
-    auto settings = a.settings(book, contentType, a.dbName(a.device()));
-    // Override only this lookup value; Nickel's saved content settings stay unchanged.
-    if (data->selected.contains(book) && !data->selected.value(book).startsWith("custom:")) {
-        a.select(&settings, QVariant(data->selected.value(book)));
-    }
-    const auto automatic = a.choose(volume, settings);
-    auto id = data->selected.value(book);
-    if (id.isEmpty() && a.valid(&automatic)) {
-        id = a.suffix(&automatic);
-    }
     const auto dictionaries = a.all(a.device());
-    const auto *installed = nickel::installedDictionary(dictionaries, id, a);
-    const auto &dictionary = installed ? *installed : automatic;
-    if (!a.valid(&dictionary)) {
+    std::unique_ptr<Dictionary> automatic;
+    const auto *selected =
+            nickel::lookupDictionary(kind, book, volume, values, data->selected.value(book),
+                                     bookLanguage, dictionaries, automatic, a);
+    if (!selected || !a.valid(selected)) {
         result.error = strings::get("error.no_dictionary_is_available_for_this_book");
         return result;
     }
+    const auto &dictionary = *selected;
     result.language = a.language(&dictionary);
     result.dictionary = a.name(&dictionary);
     result.dictionaryId = nickel::dictionaryId(dictionary, a);

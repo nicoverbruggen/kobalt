@@ -33,6 +33,12 @@ public:
 
     QVector<DictionaryChoice> choices() const override;
 
+    void setLanguage(const QString &language) override
+    {
+        if (fallback)
+            fallback->setLanguage(language);
+    }
+
     bool select(const QString &book, const QString &id, QString *error) override;
     DictionaryResult lookup(const QString &book, const QString &word) override;
 

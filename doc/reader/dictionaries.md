@@ -12,6 +12,8 @@
 
 - Dictionary downloads are disabled on Kobo, and its settings omit the Lookup tab.
   - Kobo lookup uses Nickel's installed dictionaries, including dictionaries in `.kobo/custom-dict`. Standard and custom dictionaries remain separate choices when they share a language suffix.
+  - For books in Nickel's library, Nickel chooses the default dictionary. For an EPUB that only the Standalone Library knows about, Kobalt uses the first installed dictionary that matches the book language, or the first installed dictionary if none matches. This also works for books in `.adds/kobalt/books`.
+  - A dictionary you select for the book takes precedence. Kobalt does not add the book to Nickel or change Nickel's settings.
   - Custom choices keep Nickel's custom label and are saved by file path, so installing or removing the standard dictionary does not change the selected custom dictionary.
   - Lookup uses the installed entry shown in the selector even when Nickel lists an uninstalled standard dictionary with the same language suffix. The Kobo reader does not start the download manager.
 

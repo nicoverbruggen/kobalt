@@ -330,6 +330,10 @@ public:
 class NativeChoice final : public Empty
 {
 public:
+    QString language;
+
+    void setLanguage(const QString &value) override { language = value; }
+
     QVector<DictionaryChoice> choices() const override { return { { "native", "Native" } }; }
 
     bool select(const QString &, const QString &id, QString *) override { return id == "native"; }
@@ -339,6 +343,7 @@ public:
         DictionaryResult result;
         result.word = word;
         result.dictionaryId = "native";
+        result.language = language;
         result.html = "Native definition";
         return result;
     }
@@ -625,6 +630,9 @@ int main(int argc, char **argv)
         require(combined.lookup("another-book", "ice cream").dictionaryId == "folder:phrase",
                 "Folder dictionary not available beside downloads");
         FolderDictionaries mixed(folder, std::make_unique<NativeChoice>());
+        mixed.setLanguage("en-GB");
+        require(mixed.lookup("native-book", "ice cream").language == "en-GB",
+                "Folder dictionaries forward the book language to Nickel");
         require(mixed.choices().size() == 2, "Folder and Nickel choices are both available");
         require(mixed.lookup("native-book", "ice cream").dictionaryId == "native",
                 "Nickel remains the default before a folder dictionary is selected");

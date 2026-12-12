@@ -59,7 +59,7 @@ public:
     QHash<QString, qint64> installedSizes() const;
     qint64 availableBytes() const;
     QString selectedDictionary(const QString &book) const;
-    void setLanguage(const QString &language);
+    void setLanguage(const QString &language) override;
     void download(const QString &id);
     void cancel();
     // Starts deleting an installed dictionary on a worker thread. It stops

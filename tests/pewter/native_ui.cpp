@@ -1,4 +1,5 @@
 #include "nickel.h"
+#include "dictionary.h"
 #include "app/about/about_page.h"
 #include <QCheckBox>
 #include <QPushButton>
@@ -472,6 +473,7 @@ static void checkUpdateChannels()
 int main(int argc, char **argv)
 {
     QApplication application(argc, argv);
+    pewter::dictionary::check();
     {
         kobalt::BrowserHandoff handoff;
         QWidget reader, mainWindow;

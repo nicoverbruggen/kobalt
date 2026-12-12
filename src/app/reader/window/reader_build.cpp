@@ -388,9 +388,7 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     buildNoticeTimers();
     // Set up KOSync and the book's dictionary language before binding Settings.
     buildKosync();
-    if (services.downloadableDictionaries)
-        static_cast<kobalt::DictionaryManager *>(dictionary.get())
-                ->setLanguage(session->state().value("language").toString());
+    dictionary->setLanguage(session->state().value("language").toString());
     built("kosync");
     connectLightGestures();
     buildOverlay(built);

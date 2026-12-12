@@ -19,6 +19,9 @@ public:
     ~NativeDictionary() override;
     static bool available();
     QVector<DictionaryChoice> choices() const;
+
+    void setLanguage(const QString &language) { bookLanguage = language; }
+
     bool select(const QString &book, const QString &id, QString *error);
     DictionaryResult lookup(const QString &book, const QString &word);
 #ifndef KOBALT_READER_HARDWARE
@@ -28,6 +31,7 @@ private slots:
     void definition(const QString &word, const QString &html, const QUrl &url);
 
 private:
+    QString bookLanguage;
     struct Data;
     std::unique_ptr<Data> data;
     DictionaryResult *pending = nullptr;

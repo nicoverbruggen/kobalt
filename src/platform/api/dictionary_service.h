@@ -45,6 +45,8 @@ public:
     virtual ~DictionaryService() = default;
     virtual QVector<DictionaryChoice> choices() const = 0;
 
+    virtual void setLanguage(const QString &) { }
+
     virtual QString preferredDictionary(const QString &) const { return {}; }
 
     virtual bool select(const QString &book, const QString &id, QString *error) = 0;

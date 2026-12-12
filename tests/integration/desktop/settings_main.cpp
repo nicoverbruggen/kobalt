@@ -265,6 +265,102 @@ void DesktopTests::settingsWriterResponsive()
     QCOMPARE(fixture.state().value("hide_nonlinear_fragments"), QJsonValue(!expected));
 }
 
+void DesktopTests::settingsWriterPrivacy_data()
+{
+    QTest::addColumn<bool>("usb");
+    QTest::addColumn<bool>("initiallyHidden");
+    QTest::newRow("sleep") << false << false;
+    QTest::newRow("reveal") << false << true;
+    QTest::newRow("saving-usb") << true << false;
+}
+
+// The book must stay private if sleep or a saving USB handoff races the global Settings write.
+void DesktopTests::settingsWriterPrivacy()
+{
+    QFETCH(bool, usb);
+    const auto state = std::make_shared<test::SleepPresentationState>();
+    Fixture fixture(false, false, false, true, false, false, [state](ReaderHostServices &services) {
+        services.display.presentation = [state](QWidget *) {
+            return std::make_unique<test::HostPresentation>(state);
+        };
+    });
+    QVERIFY(fixture.prepared);
+    selectPreview(fixture, 1);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    auto *reader = fixture.window.readerWindow();
+    const auto identity = fixture.state().value("book").toString();
+    QVERIFY(!identity.isEmpty());
+    QFETCH(bool, initiallyHidden);
+    if (initiallyHidden) {
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(revealSettingsOption(fixture, "settingsHideBookOnSleepScreen"));
+        QVERIFY(fixture.press("settingsHideBookOnSleepScreen"));
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel") && !reader->pendingStorageSave());
+    }
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsStyling"));
+    QVERIFY(revealSettingsOption(fixture, "settingsHideNonlinearFragments"));
+    auto *option = reader->findChild<QCheckBox *>("settingsHideNonlinearFragments");
+    QVERIFY(option);
+    const bool expected = !option->isChecked();
+    QVERIFY(fixture.press("settingsHideNonlinearFragments"));
+    QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(revealSettingsOption(fixture, "settingsHideBookOnSleepScreen"));
+    QVERIFY(fixture.press("settingsHideBookOnSleepScreen"));
+    QTRY_VERIFY(reader->flushBeforeStandby());
+
+    QSemaphore release;
+    std::atomic_bool entered{ false }, timedOut{ false };
+    storage::RecordWriter blocker;
+    const auto unblock = qScopeGuard([&] { release.release(); });
+    blocker.post(
+            [&] {
+                entered.store(true);
+                if (!release.tryAcquire(1, 5000))
+                    timedOut.store(true);
+                return true;
+            },
+            {});
+    QTRY_VERIFY(entered.load());
+    QVERIFY(fixture.press("settingsClose"));
+    QVERIFY(fixture.visible("settingsPanel"));
+    QVERIFY(reader->pendingStorageSave());
+
+    if (usb) {
+        const auto released = std::make_shared<bool>(false);
+        reader->prepareUsb([released] { *released = true; }, true);
+        release.release();
+        QTRY_VERIFY_WITH_TIMEOUT(*released, 10000);
+    } else {
+        const auto power = reader->powerScreenSnapshot();
+        // Let the sleep checkpoint write, but do not dispatch the Settings completion first.
+        release.release();
+        reader->sleepReader();
+        auto *mask = reader->findChild<QLabel *>("privateSleepFrame");
+        const bool covered = mask && mask->isVisible();
+        reader->prepareWake();
+        reader->wakeReader();
+        QVERIFY(covered);
+        QVERIFY(power.privateBook);
+        QTRY_VERIFY(!reader->pendingStorageSave());
+    }
+    QVERIFY(!timedOut.load());
+    QCOMPARE(storage::readPreferences(fixture.paths.preferences())
+                     .object.value("hide_nonlinear_fragments"),
+             QJsonValue(expected));
+    QCOMPARE(storage::readBookState(fixture.paths, identity)
+                     .object.value("hide_book_on_sleep_screen"),
+             QJsonValue(!initiallyHidden));
+}
+
 void DesktopTests::settingsCloseFonts()
 {
     Fixture fixture;

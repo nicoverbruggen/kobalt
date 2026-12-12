@@ -72,6 +72,10 @@ public:
                                  QSize bound);
     sleep::Snapshot previewSample(State state);
 
+    // A submitted hide takes effect before the next sleep or power capture.
+    // A reveal must wait until storage confirms the draft.
+    void setPendingHide(bool hide) { pendingHide = hide; }
+
     bool privateScreen() const;
     sleep::Snapshot powerSnapshot(State state, bool exporting);
     void captureExit(State state, bool poweredOff);
@@ -121,6 +125,7 @@ private:
     // Sleep and power-off share one random status until the reader wakes.
     sleep::Design pickedStatus = sleep::Design::Stock;
     bool statusPickDue = true;
+    bool pendingHide = false;
     QPointer<QLabel> privateSleepFrame;
     QFileInfo sleepCoverSource;
     BatteryStatus sleepBattery;

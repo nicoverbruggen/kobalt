@@ -31,6 +31,7 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
   - If wake or USB cancellation arrives while the previous operation is still releasing resources, Kobalt completes that release before checking authorization again.
 
 - Settings > System > Hide this book while asleep saves a privacy choice for the open book.
+  - When Settings closes, a request to hide the book takes effect on sleep and power-off screens while the save is pending. A request to show the book takes effect only after the save succeeds.
   - It keeps the selected Kobalt design, progress and status while hiding the cover and identifying text. Reading page uses a blank background, and PNG over text keeps its artwork over that blank background. Kobo’s screen uses a safe Kobalt status card.
   - No cover, title, author, chapter or reading-page text is used. Cover-based designs retain their status elements over black. Cover shows a question mark in place of its hidden cover. Widgets omits the book tile. Framed leaves the artwork area empty.
   - Night and Letter use anonymous progress text. Other books retain their own choices. The choice survives reopening and Mark as unread. When Kobo's last-read book has this choice, Kobalt also covers the native sleep and power-off screen after the reader closes.

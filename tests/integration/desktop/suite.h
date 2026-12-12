@@ -259,6 +259,8 @@ private slots:
     void settings();
     void settingsCloseFonts();
     void settingsWriterResponsive();
+    void settingsWriterPrivacy_data();
+    void settingsWriterPrivacy();
     void inpageFootnotes_data();
     void inpageFootnotes();
     void verticalJustification();

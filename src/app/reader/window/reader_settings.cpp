@@ -1098,11 +1098,24 @@ void Reader::applySettings()
         next[it.key()] = it.value();
     next = appearance::cleanPreferences(next);
     appearanceEdit.beginSettingsSave();
-    const auto finish = [this, panel = QPointer<SettingsPanel>(general)](const QJsonObject &applied,
-                                                                         bool saved) {
+    const bool hideBook = general->systemPage.draft().hideBookOnSleep;
+    sleepController->setPendingHide(hideBook);
+    const auto finish = [this, hideBook, panel = QPointer<SettingsPanel>(general)](
+                                const QJsonObject &applied, bool saved) {
+        sleepController->setPendingHide(false);
         if (!appearanceEdit.savingSettings())
             return;
-        // USB handoff can retire the reader while a write is already running.
+        // A saving transition waits for this acknowledgement before its final
+        // book checkpoint. A USB handoff that discards writes drops this callback.
+        if (saved && hideBook != book->hideBookOnSleepScreen()) {
+            book->setHideBookOnSleepScreen(hideBook);
+            if (services.lifecycle.sleepPrivacyChanged)
+                services.lifecycle.sleepPrivacyChanged(book->identity(), hideBook);
+            if (!closing) {
+                QJsonObject snapshot;
+                book->checkpoint(&snapshot, true);
+            }
+        }
         if (closing || !panel || panel != general) {
             appearanceEdit.cancelSettingsSave();
             return;
@@ -1174,19 +1187,10 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
         }
     }
     const auto systemDraft = general ? general->systemPage.draft() : systemBeforeRebuild;
-    const bool hideBook = systemDraft.hideBookOnSleep;
-    if (hideBook != book->hideBookOnSleepScreen()) {
-        book->setHideBookOnSleepScreen(hideBook);
-        if (services.lifecycle.sleepPrivacyChanged)
-            services.lifecycle.sleepPrivacyChanged(book->identity(), hideBook);
-        QJsonObject snapshot;
-        book->checkpoint(&snapshot, true);
-    }
     if (!features::enabled(preferences, features::Kosync))
         progressSync.disable();
-    if (!features::enabled(preferences, features::Words)) {
+    if (!features::enabled(preferences, features::Words))
         dictionaryWords.disableSaving();
-    }
     if (!features::enabled(preferences, features::Annotations) && annotation->mode())
         leaveAnnotations();
     // Panels that are not built yet read these settings when they are.

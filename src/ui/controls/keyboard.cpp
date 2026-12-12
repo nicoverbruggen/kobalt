@@ -164,10 +164,7 @@ public:
                  ++column) {
                 auto *key = new Button(panel);
                 key->setObjectName(QStringLiteral("widgetKey%1_%2").arg(row).arg(column));
-                key->setFocusPolicy(Qt::NoFocus);
-                key->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-                key->installEventFilter(this);
-                platform::textRefresh(key);
+                prepareKey(key);
                 line->addWidget(key, 1);
                 keys[row].append(key);
                 QObject::connect(key, &QPushButton::clicked, this, [this, key] {
@@ -186,7 +183,6 @@ public:
         symbols->setObjectName("widgetKeyboardSymbols");
         shift->setCheckable(true);
         symbols->setCheckable(true);
-        symbols->setProperty("reader_invert_pressed", true);
         QObject::connect(shift, &QPushButton::clicked, this, [this] {
             const auto interval = quint32(QApplication::doubleClickInterval());
             const bool doubleTap = shift->pointerRelease && pointerShift
@@ -224,21 +220,13 @@ public:
         done->setAccessibleName(strings::get("keyboard.done"));
         space->setObjectName("widgetKeyboardSpace");
         erase->setObjectName("widgetKeyboardDelete");
-        // Keyboard keys invert their background and icon while pressed.
-        erase->setProperty("reader_invert_pressed", true);
         done->setObjectName("widgetKeyboardDone");
         auto doneLook = Look().filled(Tone::Ink).inked(Tone::Paper);
         doneLook.border = Tone::Ink;
         doneLook.pressed = { Tone::Paper, Tone::Ink, Tone::Inherit };
         setLook(done, doneLook);
-        done->setProperty("reader_primary_action", true);
-        for (auto *key :
-             std::array<QPushButton *, 5>{ shift, symbols, space, erase, done.data() }) {
-            key->installEventFilter(this);
-            key->setFocusPolicy(Qt::NoFocus);
-            key->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-            platform::textRefresh(key);
-        }
+        for (auto *key : std::array<QPushButton *, 5>{ shift, symbols, space, erase, done.data() })
+            prepareKey(key);
         lastRow->insertWidget(1, shift);
         lastRow->insertWidget(lastRow->count() - 1, erase);
         actions->addWidget(symbols, 1);
@@ -346,6 +334,19 @@ public:
     }
 
 private:
+    void prepareKey(QPushButton *key)
+    {
+        // Match the label and icon to the pressed fill. Done starts inverted.
+        if (key == done.data())
+            key->setProperty("reader_primary_action", true);
+        else
+            key->setProperty("reader_invert_pressed", true);
+        key->setFocusPolicy(Qt::NoFocus);
+        key->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        key->installEventFilter(this);
+        platform::textRefresh(key);
+    }
+
     bool eventFilter(QObject *object, QEvent *event) override
     {
         QPointer<WidgetKeyboard> guard(this);
@@ -463,11 +464,8 @@ private:
             choice->setObjectName(QStringLiteral("widgetAccent%1")
                                           .arg(uint(choices[index].unicode()), 4, 16, QChar('0')));
             choice->setProperty("keyboard.accent", value);
-            choice->setFocusPolicy(Qt::NoFocus);
+            prepareKey(choice);
             characterFont(choice);
-            choice->installEventFilter(this);
-            choice->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-            platform::textRefresh(choice);
             grid->addWidget(choice, index / columns, index % columns);
             QObject::connect(choice, &QPushButton::clicked, this, [this, value] {
                 closeAccents();

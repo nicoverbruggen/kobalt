@@ -143,6 +143,18 @@ void pointerEvent(QWidget *widget, QEvent::Type type, ulong timestamp, QPoint po
     QApplication::sendEvent(widget, &event);
 }
 
+void checkKeyInversion(QPushButton *key)
+{
+    // Exclude the rounded border, which keeps its color on press.
+    const auto area = key->rect().adjusted(6, 6, -6, -6);
+    auto expected = key->grab(area).toImage();
+    expected.invertPixels();
+    key->setDown(true);
+    const auto pressed = key->grab(area).toImage();
+    key->setDown(false);
+    QVERIFY2(pressed == expected, qPrintable(key->objectName()));
+}
+
 void variants()
 {
     QTest::addColumn<bool>("dark");
@@ -915,7 +927,7 @@ private slots:
         QCOMPARE(widget->released, ulong(2000));
     }
 
-    // Checks the widget keyboard: key fonts and layout, typing, symbols, selection replacement, deletion, submission and placement.
+    // Checks key fonts, layout, press feedback, typing, symbols, selection replacement, deletion, submission and placement.
     void widgetKeyboardEntry_data() { variants(); }
 
     void widgetKeyboardEntry()
@@ -945,6 +957,9 @@ private slots:
         QCOMPARE(firstKey->font().pixelSize(), ui::px(48));
         QCOMPARE(panel->findChild<QPushButton *>("widgetKeyboardSymbols")->text(), QString("123"));
         QCOMPARE(firstKey->grab().toImage().pixelColor(5, 5), ui::themeColors(dark).paper);
+        auto *space = panel->findChild<QPushButton *>("widgetKeyboardSpace");
+        QVERIFY(space);
+        checkKeyInversion(space);
         for (const auto *name :
              { "widgetKeyboardShift", "widgetKeyboardDelete", "widgetKeyboardDone" }) {
             auto *key = panel->findChild<QPushButton *>(name);
@@ -1005,6 +1020,7 @@ private slots:
                 const auto character = key->property("keyboard.character").toString();
                 if (!key->isVisible() || character.isEmpty())
                     continue;
+                checkKeyInversion(key);
                 key->click();
                 expected += character;
                 characters.insert(character.front());
@@ -1121,6 +1137,7 @@ private slots:
         QCOMPARE(editor.text(), QString());
         auto *acute = popup->findChild<QPushButton *>("widgetAccent00e9");
         QVERIFY(acute);
+        checkKeyInversion(acute);
         acute->click();
         QCOMPARE(editor.text(), QString::fromUtf8("é"));
         QVERIFY(!panel->findChild<QWidget *>("widgetKeyboardAccents"));

@@ -17,6 +17,7 @@
 #include "publication/image_policy.h"
 #include "publication/local_resources.h"
 #include "publication/zip_resource.h"
+#include "render/page_content.h"
 #include <lvstream.h>
 #include <lvstring.h>
 #include <lvimg.h>
@@ -2446,9 +2447,31 @@ int main(int argc, char **argv)
             colorRepairs += QRect(rectangle[0].toInt(), rectangle[1].toInt(), rectangle[2].toInt(),
                                   rectangle[3].toInt());
         }
-        int red = 0, green = 0, blue = 0, yellow = 0, blended = 0, magenta = 0, teal = 0,
-            orange = 0;
-        int svgGreen = 0, svgBlue = 0;
+        // The direct PNG's blended edge can match the opaque colors of the PNG inside the SVG.
+        // Count each image separately, in the order they appear in engineBook.
+        const auto checkPngColors = [](const QImage &page) {
+            const auto images = kobalt::pageContent(page).images.rectangles;
+            require(images.size() >= 2, "Missing direct PNG or SVG region");
+            const auto count = [&](const QRect &area, QRgb color) {
+                int pixels = 0;
+                for (int y = area.top(); y <= area.bottom(); ++y)
+                    for (int x = area.left(); x <= area.right(); ++x)
+                        pixels += page.pixel(x, y) == color;
+                return pixels;
+            };
+            // CSS pixels scale at the device density. The wider SVG also fits to the page.
+            const auto &png = images[0];
+            require(count(png, qRgb(0, 192, 0)) == 198 * 98
+                            && count(png, qRgb(0, 0, 255)) == 198 * 98,
+                    "Direct PNG colors or intrinsic dimensions were lost");
+            // SVG premultiplied-alpha conversion rounds opaque channels down by one.
+            const auto &svg = images[1];
+            require(count(svg, qRgb(0, 191, 0)) == 164 * 82
+                            && count(svg, qRgb(0, 0, 254)) == 165 * 82,
+                    "SVG-relative PNG colors or dimensions were lost");
+        };
+        checkPngColors(colorPage);
+        int red = 0, yellow = 0, blended = 0, magenta = 0, teal = 0, orange = 0;
         QRect highlight;
         for (int y = 0; y < colorPage.height(); ++y) {
             for (int x = 0; x < colorPage.width(); ++x) {
@@ -2458,11 +2481,6 @@ int main(int argc, char **argv)
                     require(colorRepairs.contains(QPoint(x, y)),
                             "Colour repair omitted a faint edge pixel");
                 red += pixel == qRgb(255, 0, 0);
-                green += pixel == qRgb(0, 192, 0);
-                blue += pixel == qRgb(0, 0, 255);
-                // SVG premultiplied-alpha conversion rounds opaque channels down by one.
-                svgGreen += pixel == qRgb(0, 191, 0);
-                svgBlue += pixel == qRgb(0, 0, 254);
                 magenta += pixel == qRgb(255, 0, 255);
                 teal += pixel == qRgb(0, 128, 128);
                 orange += pixel == qRgb(255, 128, 0);
@@ -2474,11 +2492,6 @@ int main(int argc, char **argv)
             }
         }
         require(red > 50 && yellow > 200, "Publisher text or background colors were lost");
-        // CSS pixels scale at the device density; the wider SVG also fits to the page.
-        require(green == 19404 && blue == 19404,
-                "Direct PNG colors or intrinsic dimensions were lost");
-        require(svgGreen == 13646 && svgBlue == 13728,
-                "SVG-relative PNG colors or dimensions were lost");
         require(magenta > 3000 && teal > 50 && orange > 1000,
                 "SVG shape, text or inline SVG colors were lost");
         require(blended > 1000, "PNG transparency was not composited onto the page");
@@ -2491,19 +2504,15 @@ int main(int argc, char **argv)
         color.setDarkMode(true);
         require(color.cachedPages() == 0, "Dark mode kept stale day pages");
         const auto night = color.image(0);
-        int black = 0, nightRed = 0, nightGreen = 0, nightBlue = 0, nightBlend = 0,
-            nightMagenta = 0, nightTeal = 0, nightOrange = 0;
-        int nightSvgGreen = 0, nightSvgBlue = 0;
+        checkPngColors(night);
+        int black = 0, nightRed = 0, nightBlend = 0, nightMagenta = 0, nightTeal = 0,
+            nightOrange = 0;
         for (int y = 0; y < night.height(); ++y)
             for (int x = 0; x < night.width(); ++x) {
                 const auto pixel = night.pixel(x, y);
                 require(qAlpha(pixel) == 255, "Dark page has invalid opaque alpha");
                 black += pixel == qRgb(0, 0, 0);
                 nightRed += pixel == qRgb(255, 0, 0);
-                nightGreen += pixel == qRgb(0, 192, 0);
-                nightBlue += pixel == qRgb(0, 0, 255);
-                nightSvgGreen += pixel == qRgb(0, 191, 0);
-                nightSvgBlue += pixel == qRgb(0, 0, 254);
                 nightMagenta += pixel == qRgb(255, 0, 255);
                 nightTeal += pixel == qRgb(0, 128, 128);
                 nightOrange += pixel == qRgb(255, 128, 0);
@@ -2512,10 +2521,7 @@ int main(int argc, char **argv)
             }
         require(black > night.width() * night.height() / 2,
                 "Dark mode did not change the paper to black");
-        require(nightRed == red && nightGreen == green && nightBlue == blue,
-                "Dark mode changed publisher or image colors");
-        require(nightSvgGreen == 13448 && nightSvgBlue == 13530,
-                "Dark-mode SVG image colors or dimensions changed");
+        require(nightRed == red, "Dark mode changed publisher text color");
         require(nightMagenta == magenta && nightTeal == teal && nightOrange == orange,
                 "Dark mode changed SVG colors");
         require(nightBlend > 1000, "Transparent image did not composite onto black paper");

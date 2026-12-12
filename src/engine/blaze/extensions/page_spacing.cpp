@@ -53,7 +53,18 @@ BlockSpacing::BlockSpacing(ldomNode *enode, bool vertical)
         }
         spacing_decoration |= ancestor->getAttributeValue(attr_aria_hidden) == U"true" &&
             ancestor->getText().trim().empty();
-        if (ancestor_id == el_p && ancestor->hasAttribute(attr_HasFirstLetter)) {
+        if (ancestor_id == el_p) {
+            // The reader marks text initials even when normalization removes
+            // their float. Only a floated opening letter needs a fixed prefix.
+            ldomNode *first = ancestor->getUnboxedFirstChild();
+            if (first && first->getNodeId() == el_span &&
+                first->getAttributeValue("data-kobalt-initial") == U"1") {
+                css_style_ref_t initial = first->getStyle();
+                if (!initial.isNull() && initial->display != css_d_none && initial->float_ == css_f_left)
+                    opening = first;
+            }
+        }
+        if (!opening && ancestor_id == el_p && ancestor->hasAttribute(attr_HasFirstLetter)) {
             // Color, font and other inline first-letter styles need
             // no anchored prefix. Only an actual initial exclusion does.
             LVArray<ldomNode *> initials;
@@ -63,7 +74,7 @@ BlockSpacing::BlockSpacing(ldomNode *enode, bool vertical)
                 if (node->getEffectiveNodeId() == el_pseudoElem && node->hasEffectiveAttribute(attr_FirstLetter)) {
                     css_style_ref_t initial = node->getStyle();
                     if (!initial.isNull() && initial->display != css_d_none &&
-                        (initial->float_ != css_f_none || hasAppliedInitialLetter(initial.get()))) opening = ancestor;
+                        (initial->float_ != css_f_none || hasAppliedInitialLetter(initial.get()))) opening = node;
                 }
                 for (int c=0; c<node->getChildCount(); ++c) initials.add(node->getChildNode(c));
             }
@@ -104,7 +115,10 @@ BlockSpacing::BlockSpacing(ldomNode *enode, bool vertical)
     for (int n=0; spacing_safe && n<spacing_nodes.length(); ++n) {
         ldomNode *node=spacing_nodes[n];
         lUInt16 node_id = node->getNodeId(); // 0 for text
-        if (node_id == el_br || node_id == el_code || node_id == el_math || node_id == el_ruby) {
+        // Anchored lines skip the running-float check. Only the opening
+        // letter's own float may share that exemption.
+        if (node_id == el_br || node_id == el_code || node_id == el_math || node_id == el_ruby ||
+            (opening && node_id == el_floatBox && node->getFirstChild() != opening && node->isFloatingBox())) {
             spacing_safe = false;
             break;
         }

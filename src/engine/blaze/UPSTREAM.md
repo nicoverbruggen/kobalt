@@ -1439,6 +1439,8 @@ The 4-bit document index wraps after 15 documents, and a new document then share
 
 Each block is classified before its lines are tagged. A publisher-centered paragraph or a paragraph containing a single nonbreaking space keeps its internal spacing. This lets the prose below a chapter title expand even when the book uses paragraphs for the title and spacer.
 
+A floated CSS first letter anchors the opening paragraph and all earlier lines on the page. A leading `span` marked `data-kobalt-initial="1"` by the reader uses the same rule while it floats to the left. Normalizing the letter removes the float and lets the paragraph adjust with the rest of the prose.
+
 After page breaks are final, the page splitter records the lines that may move and their gaps. For each line, it checks the previous line’s page and the next page first. It uses binary search when a line goes back to an earlier page or skips ahead. Drawing and hit testing map between displayed and source coordinates. Cached pages store these fields.
 
 **Code:** [page_spacing.cpp](extensions/page_spacing.cpp) and the `Blaze:` comments in [lvrend.cpp](crengine/src/lvrend.cpp) and [lvpagesplitter.cpp](crengine/src/lvpagesplitter.cpp).

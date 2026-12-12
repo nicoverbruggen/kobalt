@@ -464,17 +464,22 @@ int main(int argc, char **argv)
                 "Off did not restore the original page");
     }
 
-    // A spacer and a centered title written as paragraphs must leave the prose free to expand.
-    {
-        const auto opening = test::publisherPackage(
-                "en", "Chapter opening",
-                { { "c.xhtml",
-                    test::publisherHtml("<p style='margin:1em 0 4em'>&#160;</p>"
-                                        "<p style='text-align:center;font-size:2em;margin:0 0 2em'>"
-                                        "<a href='#start'>A new chapter</a></p>"
-                                        "<p id='start'>"
-                                        + text.repeated(50) + "</p>") } },
-                "<itemref idref='c.xhtml'/>");
+    // Keep the chapter opening fixed and expand the prose below it.
+    for (const auto &kind : { QByteArray("title"), QByteArray("drop-cap"), QByteArray("mixed") }) {
+        const bool dropCap = kind != "title";
+        const QByteArray prefixHtml = dropCap
+                ? "<h2>Chapter opening</h2><p><span style='float:left;font-size:2.4em;line-height:.83'>T</span>"
+                        + QByteArray(kind == "mixed" ? "<span style='float:right'>99</span>" : "")
+                        + "he chapter begins here. Its opening paragraph stays beside the large letter.</p>"
+                : "<p style='margin:1em 0 4em'>&#160;</p>"
+                  "<p style='text-align:center;font-size:2em;margin:0 0 2em'>"
+                  "<a href='#start'>A new chapter</a></p>";
+        const auto opening =
+                test::publisherPackage("en", "Chapter opening",
+                                       { { "c.xhtml",
+                                           test::publisherHtml(prefixHtml + "<p id='start'>"
+                                                               + text.repeated(50) + "</p>") } },
+                                       "<itemref idref='c.xhtml'/>");
         require(test::writeBook(directory.path(), "opening.epub", opening),
                 "Write chapter opening fixture");
         QFile book(directory.path() + "/opening.epub");
@@ -483,7 +488,7 @@ int main(int argc, char **argv)
         auto settings = typography;
         settings["columns"] = 2;
         settings["line_spacing"] = 127;
-        settings["text_alignment"] = "center";
+        settings["text_alignment"] = dropCap ? "justify" : "center";
         settings["widows_orphans"] = "allow";
         const QSize viewport(1680, 1141);
         require(model.open(book.readAll(), viewport, settings, &error), qPrintable(error));
@@ -500,8 +505,11 @@ int main(int argc, char **argv)
         const QRect prefix(0, 0, left.width(), first.first().bottom() + 1);
         require(before.copy(prefix) == after.copy(prefix),
                 "Expansion moved the title or first line");
-        require(inkBounds(after).bottom() > inkBounds(before).bottom(),
-                "Paragraph title or spacer prevented expansion of the left column");
+        if (kind == "mixed")
+            require(before == after, "Drop cap allowed expansion beside an unrelated float");
+        else
+            require(inkBounds(after).bottom() > inkBounds(before).bottom(),
+                    "Chapter opening prevented expansion of the left column");
     }
 
     for (const auto *side : { "top", "right", "bottom", "left" }) {

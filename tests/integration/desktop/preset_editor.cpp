@@ -93,6 +93,71 @@ void DesktopTests::settingsTextPresetName()
     QCOMPARE(saved(), order);
 }
 
+// An old editor's deferred close must spare its replacement, even after a text size change.
+void DesktopTests::settingsTextPresetRebuild()
+{
+    if (largeTextVariant())
+        QSKIP("This check starts at 100% interface text.");
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    selectPreview(fixture, 1);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    const auto openGallery = [&] {
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("navigationText"));
+        QVERIFY(fixture.press("navigationText"));
+        QTRY_VERIFY(fixture.visible("textPresetToggle"));
+        if (!fixture.visible("textPresetAll"))
+            QVERIFY(fixture.press("textPresetToggle"));
+        QTRY_VERIFY(fixture.visible("textPresetAll"));
+        QVERIFY(fixture.press("textPresetAll"));
+        QTRY_VERIFY(fixture.visible("textPresetGallery"));
+    };
+    const auto openEditor = [&] {
+        auto *grid = fixture.widget("textPresetGrid");
+        QVERIFY(grid && fixture.click(grid, QPoint(grid->width() / 4, grid->height() / 6)));
+        QTRY_VERIFY(fixture.visible("textPresetNameInput"));
+    };
+
+    openGallery();
+    openEditor();
+    auto *dialog = dynamic_cast<ui::ModalOverlay *>(fixture.widget("textPresetName"));
+    QVERIFY(dialog && dialog->dismissed);
+    // Submission can defer this close until the keyboard has returned.
+    const auto lateClose = dialog->dismissed;
+    QVERIFY(fixture.press("textPresetNameCancel"));
+    QTRY_VERIFY(!fixture.widget("textPresetName"));
+    openEditor();
+    lateClose();
+    QVERIFY(fixture.visible("textPresetNameInput"));
+    QVERIFY(fixture.press("textPresetNameCancel"));
+    QTRY_VERIFY(!fixture.widget("textPresetName"));
+    QVERIFY(fixture.press("textPresetGalleryClose"));
+    QTRY_VERIFY(!fixture.visible("textPresetGallery"));
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(!fixture.visible("appearanceFont") && !fixture.state().value("busy").toBool());
+
+    QVERIFY(fixture.press("readingPage") && fixture.press("readingMenuSettings")
+            && fixture.press("settingsSystem") && revealSettingsOption(fixture, "settingsTheming")
+            && fixture.press("settingsTheming")
+            && revealSettingsOption(fixture, "settingsThemingTextSize"));
+    QPointer<QWidget> oldSettings = fixture.widget("settingsPanel");
+    QVERIFY(oldSettings && chooseTextSize(fixture, 115));
+    QTRY_VERIFY(!oldSettings && fixture.visible("settingsPanel"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel") && !fixture.state().value("busy").toBool());
+    openGallery();
+    openEditor();
+    lateClose();
+    QVERIFY(fixture.visible("textPresetNameInput"));
+    QVERIFY(fixture.press("textPresetNameCancel"));
+    QTRY_VERIFY(!fixture.widget("textPresetName"));
+    QCOMPARE(opened.count(), 1);
+}
+
 void DesktopTests::settingsTextPresetLandscape_data()
 {
     screenshotVariants();

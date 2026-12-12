@@ -1,4 +1,5 @@
 #pragma once
+#include "overlay_manager.h"
 #include "app/reader/settings/text_presets_panel.h"
 #include "platform/api/keyboard_controller.h"
 #include "reading/style_sample.h"
@@ -48,14 +49,11 @@ public:
     void sync();
     void showSettings();
     void openNewBookText();
-    void cancelPreviews();
+    void addOverlays(OverlayManager::Inventory &inventory) const;
+
+    bool ownsPageButtons(const QWidget *view) const { return view == textPresetGallery.data(); }
+
     void detachPanels();
-
-    QWidget *galleryWidget() const { return textPresetGallery.data(); }
-
-    QWidget *editorWidget() const { return textPresetEditor.data(); }
-
-    QWidget *actionsWidget() const { return textPresetActions.data(); }
 
 private:
     QWidget &surface;
@@ -70,6 +68,8 @@ private:
     QPointer<TextPresetGallery> textPresetGallery;
     QPointer<ui::ChoiceModal> textPresetEditor;
     QPointer<ui::ModalOverlay> textPresetActions;
+    QPointer<ui::ChoiceModal> deleteDialog;
+    QPointer<ui::NoticeModal> limitNotice;
     std::unique_ptr<KeyboardController> presetKeyboard;
     // The presets the All grid shows: the saved ones, or for Text for new
     // books also the book defaults and the last book's text.
@@ -118,6 +118,7 @@ private:
     void confirmDelete(const QString &id);
     void openGallery();
     void renderGallery();
+    void cancelPreviews();
     void closeGallery();
 };
 } // namespace reader

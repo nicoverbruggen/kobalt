@@ -3,6 +3,7 @@
 #include <QVarLengthArray>
 #include <QVector>
 #include <functional>
+#include <initializer_list>
 #include <utility>
 
 class QWidget;
@@ -89,7 +90,21 @@ public:
         bool popup() const { return role != Role::Panel && role != Role::Control; }
     };
 
-    using Inventory = QVector<Entry>;
+    // Each feature contributes its current widgets in place, in raising order.
+    // Keep the common case inline so input checks need no heap allocation.
+    struct Inventory
+    {
+        void add(std::initializer_list<Entry> group)
+        {
+            for (const auto &entry : group)
+                if (entry.widget)
+                    entries.append(entry);
+        }
+
+    private:
+        friend class OverlayManager;
+        QVarLengthArray<Entry, 64> entries;
+    };
 
     // Visit panels and fixed anchors from bottom to top. This order differs
     // from popup raising and teardown. Only attachPanels() calls get().

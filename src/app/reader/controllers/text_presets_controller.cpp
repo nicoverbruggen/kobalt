@@ -187,8 +187,22 @@ TextPresetsController::TextPresetsController(QWidget &surface, ReadingBook &book
 
 TextPresetsController::~TextPresetsController()
 {
-    cancelPreviews();
     detachPanels();
+}
+
+void TextPresetsController::addOverlays(OverlayManager::Inventory &inventory) const
+{
+    using Role = OverlayManager::Role;
+    using Removal = OverlayManager::Removal;
+    // The feature raises its own dialogs over the gallery. The window must
+    // not raise them over another popup when it restacks the reader.
+    inventory.add({
+            { textPresetGallery.data(), Role::Panel, Removal::Dialogs },
+            { textPresetEditor.data(), Role::Panel, Removal::Dialogs },
+            { textPresetActions.data(), Role::Panel, Removal::Dialogs },
+            { deleteDialog.data(), Role::Panel, Removal::Dialogs },
+            { limitNotice.data(), Role::Panel, Removal::Dialogs },
+    });
 }
 
 void TextPresetsController::cancelPreviews()
@@ -201,6 +215,7 @@ void TextPresetsController::cancelPreviews()
 
 void TextPresetsController::detachPanels()
 {
+    cancelPreviews();
     // The window can still deliver widget events as it hides its children.
     if (presetSection) {
         presetSection->toggled = {};
@@ -217,11 +232,23 @@ void TextPresetsController::detachPanels()
         textPresetGallery->held = {};
         textPresetGallery->saveRequested = {};
         textPresetGallery->pageChanged = {};
+        textPresetGallery.clear();
     }
-    if (textPresetEditor)
-        textPresetEditor->dismissed = {};
-    if (textPresetActions)
-        textPresetActions->dismissed = {};
+    const auto detach = [this](ui::ModalOverlay *dialog) {
+        if (!dialog)
+            return;
+        dialog->dismissed = {};
+        for (auto *child : dialog->findChildren<QObject *>())
+            QObject::disconnect(child, nullptr, this, nullptr);
+    };
+    detach(textPresetEditor);
+    detach(textPresetActions);
+    detach(deleteDialog);
+    detach(limitNotice);
+    textPresetEditor.clear();
+    textPresetActions.clear();
+    deleteDialog.clear();
+    limitNotice.clear();
     if (presetKeyboard)
         presetKeyboard->submitted = {};
     presetKeyboard.reset();
@@ -419,6 +446,7 @@ void TextPresetsController::saveNewPreset()
                   strings::get("text_presets.save_title"),
                   {} },
                 { strings::get("common.ok"), "textPresetLimitOk" });
+        limitNotice = notice;
         notice->setObjectName("textPresetLimit");
         notice->setDimmed(true);
         notice->setGeometry(surface.rect());
@@ -499,8 +527,8 @@ void TextPresetsController::editName(const QString &id)
     inputLayout->addSpacing(metrics::notice::headingGap);
     inputLayout->addWidget(note);
     card->rows()->insertWidget(1, inputRow);
-    const auto close = [this] {
-        if (!textPresetEditor)
+    const auto close = [this, editorDialog = textPresetEditor] {
+        if (!editorDialog || editorDialog.data() != textPresetEditor.data())
             return;
         if (presetKeyboard) {
             presetKeyboard->hide();
@@ -660,6 +688,7 @@ void TextPresetsController::confirmDelete(const QString &id)
                                   {} },
                                 { strings::get("common.cancel"), "textPresetDeleteCancel" },
                                 { strings::get("text_presets.delete"), "textPresetDeleteConfirm" });
+    deleteDialog = dialog;
     dialog->setObjectName("textPresetDeleteDialog");
     dialog->setDimmed(true);
     dialog->setGeometry(surface.rect());

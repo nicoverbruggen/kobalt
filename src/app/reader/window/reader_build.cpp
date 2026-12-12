@@ -675,7 +675,6 @@ void Reader::tearDownOverlay()
     session->cancelPagePreview();
     pageScrubber->cancel();
     seekOpen = false;
-    textPresets.cancelPreviews();
     ++imageRequest;
     restoringBrowserLookup = false;
     dictionaryWords.detach();

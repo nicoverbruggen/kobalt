@@ -53,6 +53,7 @@ Parser format changes:
 | 21 | Supplementary characters decoded from UTF-16 XHTML, and both values of computed corner radii |
 | 22 | Markers for opening paragraphs after chapter, section and scene breaks |
 | 23 | The book's computed line height in stored styles, for text inside floats |
+| 24 | Leading image markers that omit body padding before a forced page break |
 
 Older parsed caches add the optional page-note markers for labeled Gutenberg note paragraphs on opening. Source text, IDs and positions do not change.
 

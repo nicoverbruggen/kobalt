@@ -161,6 +161,14 @@ int main(int argc, char **argv)
                     "Independent spacing rules removed a chapter-opening illustration's margin");
         }
     }
+    // A forced break before the first figure must not strand the body padding on page one.
+    const auto frontispiece = marginImage(
+            "<section><figure style='margin-top:1em;break-before:page;page-break-before:always;"
+            "break-after:page;page-break-after:always'><img src='art.svg' style='display:block'/>"
+            "</figure></section>",
+            0);
+    require(!bounds(frontispiece, 0).isEmpty(), "A blank page precedes the frontispiece");
+
     const auto bare212 = marginImage(barePicture, 0, 212);
     const auto parent212 = marginImage(
             QByteArray(picture).replace("margin-top:40px!important", "margin-top:0"), 0, 212);

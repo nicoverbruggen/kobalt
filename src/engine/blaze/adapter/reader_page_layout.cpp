@@ -114,10 +114,15 @@ void mark(ldomNode *root, lUInt16 attribute)
     for (auto *node = image; node && leadingImage(node) == image; node = node->getParentNode()) {
         if (!node->isElement() || node->isNodeName("DocFragment"))
             break;
-        hasTopMargin |= node->getStyle()->margin[2].value > 0;
+        const auto style = node->getStyle();
+        hasTopMargin |= style->margin[2].value > 0;
         if (!node->isNodeName("body") || hasTopMargin)
             node->setAttributeValue(0, attribute, U"1");
         if (node->isNodeName("body"))
+            break;
+        // A forced break inside the body would leave its padding on a page of its own.
+        const auto before = style->page_break_before;
+        if (style->display == css_d_block && before >= css_pb_always && before <= css_pb_verso)
             break;
     }
 }

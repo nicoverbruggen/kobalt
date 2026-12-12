@@ -639,7 +639,10 @@ int main(int argc, char **argv)
                         != kobalt::documentCacheChecksum(policy, 1, 22),
                 "A format 22 cache can be loaded without the book line-height cascade");
         require(kobalt::documentCacheChecksum(policy, 1)
-                        == kobalt::documentCacheChecksum(policy, 1, 23),
+                        != kobalt::documentCacheChecksum(policy, 1, 23),
+                "A cache with stale leading image markers still matches");
+        require(kobalt::documentCacheChecksum(policy, 1)
+                        == kobalt::documentCacheChecksum(policy, 1, 24),
                 "The document cache did not use its declared format version");
         require(kobalt::documentCacheChecksum(policy, 1, 16)
                         != kobalt::documentCacheChecksum(policy, 1, 15),

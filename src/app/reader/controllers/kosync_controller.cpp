@@ -17,6 +17,17 @@
 #include <utility>
 
 namespace kobalt::reader {
+namespace {
+// A dismissed prompt can still deliver a callback while another owns the book.
+auto promptIsCurrent(KosyncController &controller)
+{
+    return [owner = QPointer<KosyncController>(&controller),
+            prompt = QPointer<ui::ModalOverlay>(controller.dialog())] {
+        return owner && prompt && owner->dialog() == prompt.data();
+    };
+}
+} // namespace
+
 KosyncController::KosyncController(QWidget &surface, ReadingBook &book,
                                    const QJsonObject &preferences, Lifecycle lifecycle)
     : surface(surface),
@@ -139,9 +150,18 @@ void KosyncController::flushForClose(std::function<void()> finished)
     flush(std::move(finished), client->schedule().onClose);
 }
 
-ui::ModalOverlay *KosyncController::editor() const
+void KosyncController::addEditorOverlay(OverlayManager::Inventory &inventory) const
 {
-    return settingsPage ? settingsPage->editorDialog.data() : nullptr;
+    if (settingsPage)
+        inventory.add({ { settingsPage->editorDialog.data(), OverlayManager::Role::Popup,
+                          OverlayManager::Removal::Editors } });
+}
+
+// Pin dialogs sit above the editor but below a pending sync choice.
+void KosyncController::addBookPrompt(OverlayManager::Inventory &inventory) const
+{
+    inventory.add({ { activeDialog.data(), OverlayManager::Role::BookPrompt,
+                      OverlayManager::Removal::Retained } });
 }
 
 ui::ModalOverlay *KosyncController::dialog() const
@@ -533,7 +553,10 @@ void KosyncController::requestManual()
                                        { strings::get("kosync.sync_now"), "kosyncManualConfirm" });
     dialog->setObjectName("kosyncManualPrompt");
     activeDialog = dialog;
-    const auto dismiss = [this, dialog] {
+    const auto current = promptIsCurrent(*this);
+    const auto dismiss = [this, dialog, current] {
+        if (!current())
+            return;
         dialog->hide();
         dialog->deleteLater();
         activeDialog = nullptr;
@@ -541,7 +564,9 @@ void KosyncController::requestManual()
     };
     connect(dialog->secondaryButton(), &QPushButton::clicked, this, dismiss);
     dialog->dismissed = dismiss;
-    connect(dialog->primaryButton(), &QPushButton::clicked, this, [this, dismiss] {
+    connect(dialog->primaryButton(), &QPushButton::clicked, this, [this, dismiss, current] {
+        if (!current())
+            return;
         dismiss();
         const bool saved = client->setManualExplanation(false);
         if (!saved) {
@@ -673,15 +698,18 @@ void KosyncController::showOpening()
     openingNotice = true;
     activeDialog = dialog;
     dialog->setObjectName("kosyncOpening");
-    const auto skip = [this] {
+    const auto current = promptIsCurrent(*this);
+    const auto skip = [this, current] {
+        if (!current())
+            return;
         cancel();
         setStatus(strings::get("kosync.skipped"));
         callbacks.refresh();
     };
     connect(dialog->primaryButton(), &QPushButton::clicked, this, skip);
     dialog->dismissed = skip;
-    dialog->completed = [this, dialog] {
-        if (activeDialog != dialog)
+    dialog->completed = [this, current] {
+        if (!current())
             return;
         hideOpening();
         callbacks.refresh();
@@ -817,12 +845,15 @@ void KosyncController::openChoice(const kosync::Progress &remote,
     activeDialog = dialog;
     dialog->setObjectName("kosyncChoice");
     dialog->setDimmed(true);
+    const auto current = promptIsCurrent(*this);
     const auto dismiss = [this, dialog] {
         dialog->hide();
         dialog->deleteLater();
         activeDialog = nullptr;
     };
-    const auto keep = [this, dismiss] {
+    const auto keep = [this, dismiss, current] {
+        if (!current())
+            return;
         coordinator->keepLocal();
         positionFailed = false;
         dismiss();
@@ -830,12 +861,15 @@ void KosyncController::openChoice(const kosync::Progress &remote,
     };
     connect(dialog->secondaryButton(), &QPushButton::clicked, this, keep);
     // Closing the choice does not authorize a write over the remote position.
-    dialog->dismissed = [this, dismiss] {
+    dialog->dismissed = [this, dismiss, current] {
+        if (!current())
+            return;
         promptDeferred = true;
         dismiss();
     };
-    connect(dialog->primaryButton(), &QPushButton::clicked, this, [this, remote, dismiss] {
-        if (session->busy() || lifecycle.closing || lifecycle.hidden || lifecycle.suspended())
+    connect(dialog->primaryButton(), &QPushButton::clicked, this, [this, remote, dismiss, current] {
+        if (!current() || session->busy() || lifecycle.closing || lifecycle.hidden
+            || lifecycle.suspended())
             return;
         dismiss();
         if (!applyPosition(remote.position))

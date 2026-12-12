@@ -661,6 +661,8 @@ void Reader::buildOverlay(const std::function<void(const char *)> &built)
 
 void Reader::tearDownOverlay()
 {
+    // Snapshot the widgets before any controller releases its references.
+    auto overlay = overlays.teardown();
     // Stop the work whose results land in overlay widgets.
     navigationController.stopSearch();
     if (searchPanel.built()) {
@@ -708,7 +710,6 @@ void Reader::tearDownOverlay()
     for (auto *check : { &hideTabLabelsOption, &softerDividersOption, &hideNonlinearOption,
                          &inpageFootnotesOption })
         check->unbind();
-    auto overlay = overlays.teardown();
     // ~Navigation restores the toolbar buttons that it restyled, so it goes
     // while they are still there.
     navigation.reset();

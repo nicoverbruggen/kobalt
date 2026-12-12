@@ -1,4 +1,5 @@
 #pragma once
+#include "overlay_manager.h"
 #include "platform/api/reader_brand.h"
 #include "reading/reading_timer.h"
 #include "sync/sync_coordinator.h"
@@ -63,7 +64,8 @@ public:
     void showZenSync(SettingsPanel &panel);
     void updateFeatures();
     void dismissEditors();
-    ui::ModalOverlay *editor() const;
+    void addEditorOverlay(OverlayManager::Inventory &inventory) const;
+    void addBookPrompt(OverlayManager::Inventory &inventory) const;
     ui::ModalOverlay *dialog() const;
     bool completingNotice() const;
     bool manualAvailable() const;

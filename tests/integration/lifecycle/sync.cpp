@@ -715,6 +715,9 @@ void ReaderLifecycleTests::kosyncManualToolbar()
     manual->click();
     QPointer<QWidget> prompt = window->findChild<QWidget *>("kosyncManualPrompt");
     QVERIFY(prompt && prompt->isVisible());
+    auto *dialog = dynamic_cast<ui::ModalOverlay *>(prompt.data());
+    QVERIFY(dialog && dialog->dismissed);
+    const auto lateDismiss = dialog->dismissed;
     QCOMPARE(network->requests, 0);
     prompt->findChild<QPushButton *>("kosyncManualCancel")->click();
     QVERIFY(!prompt || !prompt->isVisible());
@@ -723,6 +726,9 @@ void ReaderLifecycleTests::kosyncManualToolbar()
     manual->click();
     prompt = window->findChild<QWidget *>("kosyncManualPrompt");
     QVERIFY(prompt && prompt->isVisible());
+    lateDismiss();
+    QVERIFY(prompt && prompt->isVisible());
+    QCOMPARE(network->requests, 0);
     prompt->findChild<QPushButton *>("kosyncManualConfirm")->click();
     QCOMPARE(network->requests, 1);
     QVERIFY(network->interactive);

@@ -532,11 +532,15 @@ OverlayManager::Inventory Reader::overlayInventory() const
             { swipeLimitsDialog ? swipeLimitsDialog->keypadDialog() : nullptr, Role::Popup,
               Removal::Retained },
             { settingsSheet, Role::Popup, Removal::Sheet },
-            { progressSync.editor(), Role::Popup, Removal::Editors },
+    });
+    progressSync.addEditorOverlay(inventory);
+    inventory.add({
             { bookmarkPanel ? bookmarkPanel->pinDialog() : nullptr, Role::Popup, Removal::Editors },
             { bookmarkPanel ? bookmarkPanel->pinHelpDialog() : nullptr, Role::Popup,
               Removal::Editors },
-            { progressSync.dialog(), Role::BookPrompt, Removal::Retained },
+    });
+    progressSync.addBookPrompt(inventory);
+    inventory.add({
             { linkDialog, Role::Popup, Removal::Dialogs },
             { debugDialog, Role::Popup, Removal::Dialogs },
             { evictionDialog, Role::Control, Removal::Dialogs },

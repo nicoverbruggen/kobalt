@@ -23,8 +23,6 @@ class DictionaryWordController;
 class KosyncController;
 class PreferencesStore;
 
-inline constexpr const char *disableReaderStandbyKey = "disable_reader_standby";
-
 // One per open book, on the GUI thread. Window events and dialogs share
 // these flags with the close sequence and can interrupt it between saves.
 class HostLifecycleController final : public QObject

@@ -96,8 +96,6 @@ enum class SettingsPage;
 class SettingsPanel;
 class SleepGallery;
 class SleepEditor;
-// Global preference for the Wi-Fi power saver. Missing means on.
-inline constexpr const char *wifiPowerSaverKey = "turn_off_wifi_on_open";
 
 // Input and accessibility target only. The cached header image supplies its
 // pixels and invalidates only the part whose text changed.
@@ -567,6 +565,7 @@ private:
     SettingsPanel *general = nullptr;
     SystemPage::Draft systemBeforeRebuild;
     ControlsPage::Draft controlsBeforeRebuild;
+    StylingPage::Draft stylingBeforeRebuild;
     ControlsPage *builtControls() const;
     void openControl(ControlsPage::Row row);
     std::unique_ptr<kobalt::LightControls> light;
@@ -1012,13 +1011,11 @@ private:
     pageNavigation::MenuGesture settingsMenuGesture = pageNavigation::MenuGesture::Tap;
     bool settingsLandscapeColumns = false, settingsChapterSpread = false;
     int settingsColumnSpacing = defaultColumnSpacingPercent;
-    StylingPage::Draft stylingDraft;
     // `changed` is the styling setting that just changed, as a
     // SettingsPanel::AdvancedText value, or -1. Its samples already show
     // every option, so only the others are drawn again.
     void showAdvancedText(int changed = -1);
     void renderStylingSamples(int requested);
-    void openStylingChoice(StylingPage::Feature feature);
     // The latest sample render of each setting. Setting one stops its render.
     std::array<std::shared_ptr<std::atomic_bool>, 6> stylingSampleRenders;
     // Includes queued renders until their results reach the GUI thread.

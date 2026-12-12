@@ -78,7 +78,7 @@ QJsonObject cleanPreferences(QJsonObject preferences)
     preferences.remove("kobalt_sleep_screen");
     // Smart Wi-Fi power saving is not final yet. Until beta 7 its setting is
     // never saved, and a saved one is removed, so the saver stays off.
-    preferences.remove("turn_off_wifi_on_open");
+    preferences.remove(wifiPowerSaverKey);
     preferences.remove("highlight_help_seen");
     bool oldChrome = false;
     for (const auto *key : { "show_header", "show_footer", "show_clock", "show_progress_bar",
@@ -112,7 +112,7 @@ QJsonObject cleanPreferences(QJsonObject preferences)
                              "sideloaded_fonts_first",
                              "playful_theme",
                              "save_looked_up_words",
-                             "disable_reader_standby",
+                             disableReaderStandbyKey,
                              "inherit_text_layout",
                              "two_columns_landscape",
                              "chapter_starts_spread",
@@ -134,7 +134,7 @@ QJsonObject cleanPreferences(QJsonObject preferences)
                              "show_footer",
                              "show_clock",
                              "auto_rotate",
-                             "turn_off_wifi_on_open",
+                             wifiPowerSaverKey,
                              "reverse_page_swipes" })
         if (preferences.contains(key) && !preferences.value(key).isBool())
             preferences.remove(key);

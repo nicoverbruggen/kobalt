@@ -694,6 +694,7 @@ void Reader::tearDownOverlay()
         general->detachThemingPage();
         general->detachControlsPage();
         general->detachDisplay();
+        stylingBeforeRebuild = general->stylingPage.draft();
         general->detachStylingPage();
         nitpicksBeforeRebuild = general->nitpicksPage.draft();
         general->detachNitpicks();
@@ -2082,6 +2083,7 @@ void Reader::buildSettings(QWidget *parent)
             takeControl(services.display.preparedControls->settings, parent, settingsInputs);
     general = settings;
     settings->controlsPage.setDraft(controlsBeforeRebuild);
+    settings->stylingPage.setDraft(stylingBeforeRebuild);
     settings->systemPage.setDraft(systemBeforeRebuild);
     textPresets.attachSettings(*settings);
     progressSync.attachSettings(*settings);
@@ -2149,13 +2151,12 @@ void Reader::buildSettings(QWidget *parent)
         controls.requested = [this](ControlsPage::Row row) { openControl(row); };
         controls.updateButtonControls(buttonControls(), preferences);
     };
-    settingsInputs.bindStyling = [this](StylingPage &page) {
+    settingsInputs.bindStyling = [this, settings](StylingPage &page) {
         page.bindContent(hideNonlinearOption, inpageFootnotesOption);
-        page.requested = [this](StylingPage::Feature feature) { openStylingChoice(feature); };
-    };
-    settingsInputs.normalizationChosen = [this](QJsonObject value) {
-        stylingDraft.normalization = std::move(value);
-        showAdvancedText();
+        page.requested = [this, settings](StylingPage::Feature feature) {
+            settings->stylingPage.openChoice(*settings, feature, session->alignment());
+        };
+        page.changed = [this](int unchanged) { showAdvancedText(unchanged); };
     };
     settingsInputs.bindDisplay = [this, settings](DisplayPage &page) {
         DisplayPage::Actions actions;

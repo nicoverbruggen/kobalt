@@ -648,7 +648,9 @@ void SettingsPanel::pageReady(SettingsPage page)
     if (page == SettingsPage::Nitpicks)
         nitpicksPage.bind(inputs.nitpicks, *this);
     if (page == SettingsPage::Normalization)
-        normalizationPage.chosen = inputs.normalizationChosen;
+        normalizationPage.chosen = [this](QJsonObject value) {
+            stylingPage.chooseNormalization(std::move(value));
+        };
     if (page == SettingsPage::Theming && inputs.bindTheming)
         inputs.bindTheming(themingPage);
     if (page == SettingsPage::Zen)

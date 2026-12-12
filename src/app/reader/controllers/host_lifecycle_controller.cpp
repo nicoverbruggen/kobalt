@@ -10,6 +10,7 @@
 #include "reading/reading_book.h"
 #include "storage/profile_database.h"
 #include "storage/record_writer.h"
+#include "settings/preferences.h"
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
 #include "support/qt_compat.h"
@@ -822,8 +823,9 @@ const char *HostLifecycleController::prepareForStandby()
     // Refuse only reader standby. Sleep, USB export and closing must still
     // drain their saves and let the host suspend or release the reader.
     if (host.lifecycle.readerStandbySupported
-        && state.preferences.value(disableReaderStandbyKey).toBool(false) && window.isVisible()
-        && !state.hidden && !state.closing && !state.exportRunning && !host.lifecycle.suspended())
+        && state.preferences.value(appearance::disableReaderStandbyKey).toBool(false)
+        && window.isVisible() && !state.hidden && !state.closing && !state.exportRunning
+        && !host.lifecycle.suspended())
         return "reader-standby-disabled";
     // Standby pauses Qt timers, including the check that resumes a waiting exit.
     if (state.exitProgress == ExitProgress::WaitingForSync && state.exitPending && !state.hidden)

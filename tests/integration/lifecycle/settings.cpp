@@ -678,6 +678,23 @@ void ReaderLifecycleTests::settingsPageBindings()
     QVERIFY(systemPage.draft().saveWords && !systemPage.draft().wifiPowerSaver);
     QVERIFY(systemPage.draft().disableStandby && systemPage.draft().hideBookOnSleep);
     systemPage.setDraft(systemDraft);
+    // Unsupported power options must leave stored values alone. Host and book
+    // choices never enter the global preferences.
+    QJsonObject globals;
+    systemPage.draft().applyToPreferences(globals, panel.powerSupport());
+    const QJsonObject expectedSystem{
+        { "turn_off_wifi_on_open", true }, { "disable_reader_standby", true },
+        { "save_looked_up_words", false }, { "debug_mode", true },
+        { "rendering_mode", "fast" },      { "web_search_provider", "google" }
+    };
+    QCOMPARE(globals, expectedSystem);
+    reader::SystemPage::Draft unsupported;
+    unsupported.automaticOpening = unsupported.standaloneMode = true;
+    unsupported.loadPreferences(globals, { false, false });
+    QVERIFY(!unsupported.wifiPowerSaver && !unsupported.disableStandby);
+    QVERIFY(unsupported.automaticOpening && unsupported.standaloneMode);
+    unsupported.applyToPreferences(globals, { false, false });
+    QCOMPARE(globals, expectedSystem);
     QCOMPARE(panel.pageIsBuilt(SettingsPage::System), otherPagesPrepared);
     int timeouts = 0, renderers = 0;
     QList<bool> debugChanges;
@@ -689,11 +706,16 @@ void ReaderLifecycleTests::settingsPageBindings()
     using Control = reader::ControlsPage::Row;
     using Feature = reader::StylingPage::Feature;
     QList<Feature> stylingRequests;
+    QList<QJsonObject> edits;
     reader::SettingsCheck hideNonlinear, inpageFootnotes;
     hideNonlinear.set(true);
     inputs.bindStyling = [&](reader::StylingPage &page) {
         page.bindContent(hideNonlinear, inpageFootnotes);
         page.requested = [&](Feature feature) { stylingRequests.append(feature); };
+        page.changed = [&](int unchanged) {
+            QCOMPARE(unchanged, -1);
+            edits.append(panel.stylingPage.draft().normalization);
+        };
     };
     QList<Control> controlRequests;
     panel.controlsPage.setDraft({ true, false, true });
@@ -719,8 +741,6 @@ void ReaderLifecycleTests::settingsPageBindings()
     inputs.defaults.newBookTextRequested = [&] { ++textRequests; };
     inputs.defaults.fontRequested = [&](const QString &key) { fontKeys.append(key); };
     inputs.defaults.restoreConfirmed = [&](Restore which) { restores.append(which); };
-    QList<QJsonObject> edits;
-    inputs.normalizationChosen = [&](QJsonObject draft) { edits.append(draft); };
     int gestures = 0;
     inputs.nitpicks.menuGesture = [&] { ++gestures; };
     auto &nitpicks = panel.nitpicksPage;
@@ -975,6 +995,12 @@ void ReaderLifecycleTests::settingsPageBindings()
     beautifier->click();
     QCOMPARE(panel.settingsPages->currentIndex(), int(SettingsPage::Normalization));
     panel.detachStylingPage();
+    const auto retired = panel.stylingPage.draft().normalization;
+    auto *recommended = panel.findChild<QPushButton *>("settingsNormalizationRecommended");
+    QVERIFY(recommended);
+    recommended->click();
+    QCOMPARE(edits.size(), 2);
+    QCOMPARE(panel.stylingPage.draft().normalization, retired);
     paragraph->click();
     QCOMPARE(stylingRequests, expectedFeatures);
     auto *menu = panel.findChild<QPushButton *>("settingsMenuGesture");

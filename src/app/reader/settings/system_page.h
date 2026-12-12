@@ -1,4 +1,5 @@
 #pragma once
+#include <QJsonObject>
 #include <QStringList>
 #include <functional>
 
@@ -34,11 +35,21 @@ public:
 
     Actions actions;
 
+    struct PowerSupport
+    {
+        bool wifiPowerSaver;
+        bool readerStandby;
+    };
+
     struct Draft
     {
         bool automaticOpening = false, standaloneMode = false, saveWords = false;
         bool hideBookOnSleep = false, wifiPowerSaver = false, disableStandby = false, debug = false;
         QString webSearchProvider, rendering;
+
+        // The host owns opening and standalone mode. Sleep privacy belongs to the book.
+        void loadPreferences(const QJsonObject &preferences, PowerSupport power);
+        void applyToPreferences(QJsonObject &next, PowerSupport power) const;
     };
 
     void build(QWidget *page, const SettingsPanelInputs &inputs, const Router &router);

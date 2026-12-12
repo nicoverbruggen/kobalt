@@ -23,6 +23,11 @@ void DesktopTests::settingsLazyPages()
     selectPreview(fixture, phone ? 3 : 1);
     auto settings = storage::readJson(fixture.paths.preferences());
     settings["edge_light_gestures"] = false;
+    settings["show_light_gesture_feedback"] = false;
+    settings["minimal_annotation_mode"] = true;
+    settings["save_looked_up_words"] = false;
+    settings["disable_reader_standby"] = true;
+    settings["paragraph_spacing"] = 50;
     settings["default_font_face"] = "NV Bitter";
     QVERIFY(storage::writeJson(fixture.paths.preferences(), settings));
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
@@ -58,6 +63,10 @@ void DesktopTests::settingsLazyPages()
     const auto saved = storage::readJson(fixture.paths.preferences());
     QCOMPARE(saved.value("default_font_face").toString(), QString("NV Bitter"));
     QCOMPARE(saved.value("edge_light_gestures"), QJsonValue(false));
+    for (const auto *key :
+         { "show_light_gesture_feedback", "minimal_annotation_mode", "save_looked_up_words",
+           "disable_reader_standby", "paragraph_spacing" })
+        QCOMPARE(saved.value(key), settings.value(key));
 }
 
 // Closing Settings without visiting Nitpicks preserves stored values and
@@ -84,6 +93,11 @@ void DesktopTests::settingsPlainChecks()
         QVERIFY(fixture.press("settingsClose"));
         QTRY_VERIFY(!fixture.visible("settingsPanel"));
         const auto saved = storage::readJson(fixture.paths.preferences());
+        QCOMPARE(saved.value("edge_light_gestures"), QJsonValue(true));
+        QCOMPARE(saved.value("show_light_gesture_feedback"), QJsonValue(true));
+        QCOMPARE(saved.value("minimal_annotation_mode"), QJsonValue(false));
+        QCOMPARE(saved.value("save_looked_up_words"), QJsonValue(true));
+        QVERIFY(!saved.contains("turn_off_wifi_on_open"));
         QCOMPARE(saved.value(appearance::disableWarmthSwipesKey), QJsonValue(false));
         QCOMPARE(saved.value(appearance::immediatelySaveHighlightKey), QJsonValue(false));
         QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(true));

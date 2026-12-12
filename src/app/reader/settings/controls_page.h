@@ -44,6 +44,9 @@ public:
     struct Draft
     {
         bool edgeLight = false, lightFeedback = false, minimalAnnotation = false;
+
+        static Draft load(const QJsonObject &preferences);
+        void applyToPreferences(QJsonObject &next) const;
     };
 
     void build(QWidget *page, bool lightSupported, bool screenBrightness, bool warmthSupported);

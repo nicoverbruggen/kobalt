@@ -122,11 +122,18 @@ void DesktopTests::settings()
     QTRY_VERIFY(!fixture.visible("settingsRestoreConfirmation"));
     QCOMPARE(storage::readJson(fixture.paths.preferences()), saved);
     QVERIFY(fixture.press("settingsStyling"));
+    QVERIFY(revealSettingsOption(fixture, "settingsWordSpacing"));
+    QVERIFY(fixture.press("settingsWordSpacing"));
+    QTRY_VERIFY(fixture.visible("settingsWordSpacingMore"));
+    QVERIFY(fixture.press("settingsWordSpacingMore"));
+    QVERIFY(fixture.press("settingsWordSpacingClose"));
+    QTRY_VERIFY(!fixture.visible("settingsWordSpacingPopup"));
     QVERIFY(revealSettingsOption(fixture, "settingsHideNonlinearFragments"));
     auto *nonlinear =
             fixture.window.readerWindow()->findChild<QCheckBox *>("settingsHideNonlinearFragments");
     QVERIFY(nonlinear);
     const bool previous = nonlinear->isChecked();
+    const int spacing = saved.value("word_spacing").toInt(100) + 1;
     {
         BlockedFile blocked(fixture.paths.preferences());
         QVERIFY(blocked.active());
@@ -142,10 +149,24 @@ void DesktopTests::settings()
     QTRY_VERIFY(fixture.visible("settingsPanel"));
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("word_spacing").toInt(),
+                 spacing);
     QTRY_COMPARE(storage::readJson(fixture.paths.preferences())
                          .value("hide_nonlinear_fragments")
                          .toBool(),
                  !previous);
+
+    // Reopen the book so the retry has to restore the saved draft from disk.
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuReturn"));
+    QVERIFY(fixture.press("readingMenuReturn"));
+    QTRY_VERIFY(fixture.window.idle());
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QTRY_COMPARE(fixture.state().value("word_spacing").toInt(), spacing);
+    QTRY_COMPARE(fixture.state().value("hide_nonlinear_fragments"), QJsonValue(!previous));
 }
 
 void DesktopTests::settingsCloseFonts()

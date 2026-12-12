@@ -1,5 +1,6 @@
 #include "styling_page.h"
 #include "settings_check.h"
+#include "settings_panel.h"
 #include "settings_rows.h"
 #include "settings/typography.h"
 #include "support/percentage_text.h"
@@ -107,6 +108,68 @@ void StylingPage::Draft::applyToBook(QJsonObject &settings, const QJsonObject &s
     settings["paragraph_indent_skip_opening"] = skipOpeningIndent;
     settings["vertical_justification"] = saved.value("vertical_justification");
     settings["vertical_spacing_scope"] = saved.value("vertical_spacing_scope");
+}
+
+void StylingPage::chooseNormalization(QJsonObject value)
+{
+    current.normalization = std::move(value);
+    refreshSamples();
+}
+
+void StylingPage::openChoice(SettingsPanel &panel, Feature feature, const QString &alignment)
+{
+    switch (feature) {
+    case Feature::WordSpacing:
+        panel.showAdvancedTextChoices(feature, current.wordSpacing, [this](int percent) {
+            if (current.wordSpacing == percent)
+                return;
+            current.wordSpacing = percent;
+            refreshSamples();
+        });
+        break;
+    case Feature::ParagraphSpacing:
+        panel.showParagraphAdjustments(current.paragraphSpacing, current.paragraphIndent,
+                                       current.skipOpeningIndent,
+                                       [this](int percent, int indent, bool skipOpening) {
+                                           current.paragraphSpacing = percent;
+                                           current.paragraphIndent = indent;
+                                           current.skipOpeningIndent = skipOpening;
+                                           refreshSamples();
+                                       });
+        break;
+    case Feature::Tracking:
+        panel.showAdvancedTextChoices(
+                feature, current.choice(feature),
+                [this](int index) {
+                    current.tracking = index == 2 ? 15 : index == 1 ? 5 : 0;
+                    refreshSamples(int(Feature::Tracking));
+                },
+                alignment);
+        break;
+    case Feature::HangingPunctuation:
+        panel.showAdvancedTextChoices(feature, current.choice(feature), [this](int index) {
+            current.hangingPunctuation = index != 0;
+            refreshSamples(int(Feature::HangingPunctuation));
+        });
+        break;
+    case Feature::Pagination:
+        panel.showAdvancedTextChoices(feature, current.choice(feature), [this](int index) {
+            current.widowsOrphans = index == 2 ? "allow" : index == 1 ? "avoid" : "publisher";
+            refreshSamples(int(Feature::Pagination));
+        });
+        break;
+    case Feature::VerticalSpacing:
+        panel.showPageSpacingChoices(
+                current.choice(feature), current.verticalSpacingScope == "protection" ? 1 : 0,
+                [this](int mode, int scope) {
+                    const QString nextScope = scope ? "protection" : "all";
+                    const bool scopeChanged = current.verticalSpacingScope != nextScope;
+                    current.verticalSpacing = QStringList{ "off", "center", "expand" }.at(mode);
+                    current.verticalSpacingScope = nextScope;
+                    refreshSamples(scopeChanged ? -1 : int(Feature::VerticalSpacing));
+                });
+        break;
+    }
 }
 
 void StylingPage::build(QWidget *content, std::function<void()> openNormalization)

@@ -1,6 +1,8 @@
 #include "system_page.h"
 #include "settings_panel.h"
 #include "settings_rows.h"
+#include "settings/features.h"
+#include "settings/preferences.h"
 #include "settings/rendering_preference.h"
 #include "settings/web_search.h"
 #include "support/strings.h"
@@ -15,6 +17,31 @@ namespace kobalt::reader {
 using settingsRows::section;
 using settingsRows::settingsOption;
 using ui::listAction;
+
+void SystemPage::Draft::loadPreferences(const QJsonObject &preferences, PowerSupport power)
+{
+    webSearchProvider = QLatin1String(
+            websearch::provider(preferences.value(websearch::preference).toString()).id);
+    rendering = renderingMode::value(renderingMode::fromPreferences(preferences));
+    saveWords = preferences.value("save_looked_up_words").toBool(true);
+    debug = features::debugMode(preferences);
+    if (power.wifiPowerSaver)
+        wifiPowerSaver = preferences.value(appearance::wifiPowerSaverKey).toBool(false);
+    if (power.readerStandby)
+        disableStandby = preferences.value(appearance::disableReaderStandbyKey).toBool(false);
+}
+
+void SystemPage::Draft::applyToPreferences(QJsonObject &next, PowerSupport power) const
+{
+    next[websearch::preference] = webSearchProvider;
+    next[renderingMode::preferenceKey] = rendering;
+    next["save_looked_up_words"] = saveWords;
+    next[features::debugModeKey] = debug;
+    if (power.wifiPowerSaver)
+        next[appearance::wifiPowerSaverKey] = wifiPowerSaver;
+    if (power.readerStandby)
+        next[appearance::disableReaderStandbyKey] = disableStandby;
+}
 
 void SystemPage::setDraft(Draft value)
 {

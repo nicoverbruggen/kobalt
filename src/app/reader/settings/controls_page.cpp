@@ -11,6 +11,21 @@ namespace kobalt::reader {
 using settingsRows::section;
 using settingsRows::settingsOption;
 
+ControlsPage::Draft ControlsPage::Draft::load(const QJsonObject &preferences)
+{
+    return { preferences.value("edge_light_gestures").toBool(true),
+             preferences.value("show_light_gesture_feedback").toBool(true),
+             preferences.value("minimal_annotation_mode").toBool(false) };
+}
+
+void ControlsPage::Draft::applyToPreferences(QJsonObject &next) const
+{
+    next["edge_light_gestures"] = edgeLight;
+    next["show_light_gesture_feedback"] = lightFeedback;
+    next["minimal_annotation_mode"] = minimalAnnotation;
+    next.remove(pageNavigation::barVisibleKey);
+}
+
 void ControlsPage::build(QWidget *controlsPage, bool lightSupported, bool screenBrightness,
                          bool warmthSupported)
 {

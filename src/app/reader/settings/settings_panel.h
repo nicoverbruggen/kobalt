@@ -97,7 +97,6 @@ struct SettingsPanelInputs
     std::function<void(StylingPage &)> bindStyling;
     std::function<void()> acknowledgmentsRequested, debugProgressRequested;
     std::function<void(KosyncPage &)> bindKosync;
-    std::function<void(QJsonObject)> normalizationChosen;
     std::function<void(ControlsPage &)> bindControls;
     DefaultsPage::Actions defaults;
     std::function<void(DictionariesPage &)> bindDictionaries;
@@ -173,6 +172,8 @@ public:
     {
         inputs.bindStyling = {};
         stylingPage.requested = {};
+        stylingPage.changed = {};
+        normalizationPage.chosen = {};
     }
 
     ControlsPage controlsPage;
@@ -229,6 +230,11 @@ public:
     void showDebug(bool visible);
 
     SystemPage systemPage;
+
+    SystemPage::PowerSupport powerSupport() const
+    {
+        return { inputs.wifiPowerSaverSupported, inputs.readerStandbySupported };
+    }
 
     void detachSystemPage()
     {

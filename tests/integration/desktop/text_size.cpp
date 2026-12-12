@@ -142,9 +142,15 @@ void DesktopTests::liveTextSizeRepeated()
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QPointer<ReaderWindow> reader = fixture.window.readerWindow();
     const auto position = fixture.state().value("position");
-    QVERIFY(fixture.press("readingPage") && fixture.press("readingMenuSettings")
-            && fixture.press("settingsSystem") && revealSettingsOption(fixture, "settingsTheming")
-            && fixture.press("settingsTheming")
+    QVERIFY(fixture.press("readingPage") && fixture.press("readingMenuSettings"));
+    // The text size change saves the other pages before rebuilding the controls.
+    QVERIFY(fixture.press("settingsControls"));
+    QVERIFY(revealSettingsOption(fixture, "settingsLightGestureFeedback"));
+    QVERIFY(fixture.press("settingsLightGestureFeedback"));
+    QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(revealSettingsOption(fixture, "settingsDebugMode"));
+    QVERIFY(fixture.press("settingsDebugMode"));
+    QVERIFY(revealSettingsOption(fixture, "settingsTheming") && fixture.press("settingsTheming")
             && revealSettingsOption(fixture, "settingsThemingTextSize"));
     for (const qreal scale : { 1.15, 1.0 }) {
         QVERIFY(revealSettingsOption(fixture, "settingsThemingTextSize"));
@@ -169,6 +175,9 @@ void DesktopTests::liveTextSizeRepeated()
             return false;
         return QTest::qWaitFor([&] { return fixture.visible("readingMenuSettings"); });
     };
+    const auto saved = storage::readJson(fixture.paths.preferences());
+    QCOMPARE(saved.value("show_light_gesture_feedback"), QJsonValue(false));
+    QCOMPARE(saved.value("debug_mode"), QJsonValue(true));
     QVERIFY(openMenu());
     const auto paper = fixture.window.readerWindow()->palette().color(QPalette::Window);
     QCOMPARE(paper.lightness() < 128, dark);

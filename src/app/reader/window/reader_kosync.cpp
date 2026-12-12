@@ -1,5 +1,6 @@
 #include "reader_p.h"
 #include "app/reader/settings/settings_panel.h"
+#include "settings/preferences.h"
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
 #include <utility>
@@ -57,7 +58,8 @@ bool Reader::wifiPowerSaverVisible() const
 
 bool Reader::wifiPowerSaverApplies(bool sleeping) const
 {
-    if (!services.hardware.turnOffWifi || !preferences.value(wifiPowerSaverKey).toBool(false)
+    if (!services.hardware.turnOffWifi
+        || !preferences.value(appearance::wifiPowerSaverKey).toBool(false)
         || menuBluetooth->active())
         return false;
     // Nickel's own sync carries store books and books from services that

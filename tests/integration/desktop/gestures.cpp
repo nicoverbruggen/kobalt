@@ -276,6 +276,7 @@ void DesktopTests::menuGesture()
                                     "settingsPageTurnRefreshStrength",
                                     "settingsNitpicksProgressHeading",
                                     "settingsIgnoreInactiveReadingTime",
+                                    "settingsMenuReadingTime",
                                     "settingsTimeRemainingFormat",
                                     "settingsPercentageFormat",
                                     "settingsNitpicksPageNumbersHeading",

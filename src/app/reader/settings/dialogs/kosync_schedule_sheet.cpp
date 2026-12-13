@@ -1,4 +1,5 @@
 #include "ui/dialogs/modal_overlay.h"
+#include "ui/dialogs/modal_action.h"
 #include "ui/controls/panel.h"
 #include "kosync_schedule_sheet.h"
 #include "ui/controls/buttons/button.h"
@@ -8,7 +9,6 @@
 #include "ui/controls/options/described_option.h"
 #include "ui/controls/options/radio_list.h"
 #include "ui/controls/paging.h"
-#include "ui/controls/rows/segmented_row.h"
 #include "ui/controls/labels/interface_label.h"
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
@@ -268,7 +268,6 @@ protected:
     }
 };
 
-// Gray when the sheet's details are disabled, as disabled buttons are.
 QLabel *sheetLabel(QWidget *parent, const QString &text, const char *name, int size, bool secondary)
 {
     auto *label = new ui::InterfaceLabel(text, parent);
@@ -292,6 +291,37 @@ QWidget *padded(QWidget *parent, QVBoxLayout *rows, const QMargins &margins, QVB
     return area;
 }
 
+void sheetHeader(ui::ModalOverlay *sheet, const QString &caption, const QString &prefix)
+{
+    auto *card = sheet->card();
+    auto *rows = card->rows();
+    rows->setContentsMargins(metrics::control::border, metrics::control::border,
+                             metrics::control::border, metrics::control::border);
+    rows->setSpacing(0);
+
+    // The same header as the styling sheets: a bold title and a close cell.
+    auto *header = new ui::Panel(card, Qt::BottomEdge);
+    header->setFixedHeight(chrome::actionHeight);
+    auto *headerRow = new QHBoxLayout(header);
+    // Children stop above the header's bottom rule, so the close cell's
+    // divider meets it.
+    headerRow->setContentsMargins(0, 0, 0, metrics::control::border);
+    headerRow->setSpacing(0);
+    auto *title = new ui::InterfaceLabel(caption, header);
+    title->setObjectName(prefix + "Title");
+    title->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
+    ui::setTreeLook(title, ui::looks::font(chrome::labelText, true));
+    headerRow->addWidget(title, 1);
+    auto *close = new ui::CellButton(ui::ControlIcon::Close, header);
+    close->setObjectName(prefix + "Close");
+    close->setAccessibleName(strings::get("settings.close"));
+    close->setRule(Qt::LeftEdge);
+    close->setFixedSize(chrome::cellWidth, chrome::actionHeight - metrics::control::border);
+    headerRow->addWidget(close);
+    QObject::connect(close, &QPushButton::clicked, sheet, [sheet] { sheet->dismissed(); });
+    rows->addWidget(header);
+}
+
 int sheetWidth(const QWidget *parent)
 {
     return qMax(1, qMin(int(px(1264)), parent->width() - 2 * int(metrics::notice::sideClearance)));
@@ -309,9 +339,9 @@ QString KosyncScheduleSheet::intervalLabel(int minutes)
     return strings::get(("kosync.interval_" + intervalKey(minutes)).toLatin1().constData());
 }
 
-KosyncScheduleSheet::KosyncScheduleSheet(QWidget *parent, bool automatic,
+KosyncScheduleSheet::KosyncScheduleSheet(QWidget *parent, kosync::Mode mode,
                                          const kosync::Schedule &schedule, Features features)
-    : ui::ModalOverlay(parent), automatic_(automatic), schedule_(schedule)
+    : ui::ModalOverlay(parent), mode_(mode), schedule_(schedule)
 {
     setObjectName("kosyncAutomaticPopup");
     setDimmed(true);
@@ -321,78 +351,56 @@ KosyncScheduleSheet::KosyncScheduleSheet(QWidget *parent, bool automatic,
             closed();
     };
     auto *card = this->card();
+    sheetHeader(this, strings::get("kosync.mode"), "kosyncAutomatic");
+    modes_ = new ui::RadioList(card);
+    modes_->setObjectName("kosyncModes");
+    modes_->setUniformRows(false);
+    modes_->setMinimumRowHeight(chrome::listActionHeight);
+    modes_->add("kosyncAutomaticOn", strings::get("kosync.automatic"),
+                strings::get("kosync.automatic_description"));
+    modes_->add("kosyncManual", strings::get("kosync.manual"),
+                strings::get("kosync.manual_description"));
+    modes_->add("kosyncManualSmartSync", strings::get("kosync.manual_smart_sync"),
+                strings::get("kosync.manual_smart_sync_description"));
+    modes_->chosen = [this](int index) {
+        const auto choice = static_cast<kosync::Mode>(index);
+        if (mode_ == choice)
+            return;
+        mode_ = choice;
+        present();
+        if (modeChanged)
+            modeChanged(mode_);
+    };
+    card->rows()->addWidget(modes_);
+    settings_ = ui::makeModalButton(card, { strings::get("kosync.when_heading"), "kosyncSchedule" },
+                                    false);
+    card->adaptiveActions({ settings_ });
+    connect(settings_, &QPushButton::clicked, this, [this, features] {
+        if (mode_ != kosync::Mode::Automatic)
+            return;
+        if (!scheduleSheet_)
+            buildSchedule(features);
+        this->card()->hide();
+        scheduleSheet_->show();
+        scheduleSheet_->raise();
+        present();
+    });
+    present();
+}
+
+void KosyncScheduleSheet::buildSchedule(Features features)
+{
+    scheduleSheet_ = new ui::ModalOverlay(this);
+    scheduleSheet_->setObjectName("kosyncSchedulePopup");
+    scheduleSheet_->setGeometry(rect());
+    scheduleSheet_->dismissed = [this] {
+        scheduleSheet_->hide();
+        this->card()->show();
+        fit();
+    };
+    sheetHeader(scheduleSheet_, strings::get("kosync.when_heading"), "kosyncSchedule");
+    auto *card = scheduleSheet_->card();
     auto *rows = card->rows();
-    rows->setContentsMargins(metrics::control::border, metrics::control::border,
-                             metrics::control::border, metrics::control::border);
-    rows->setSpacing(0);
-
-    // The same header as the styling sheets: a bold title and a close cell.
-    auto *header = new ui::Panel(card, Qt::BottomEdge);
-    header->setFixedHeight(chrome::actionHeight);
-    auto *headerRow = new QHBoxLayout(header);
-    // Children stop above the header's bottom rule, so the close cell's
-    // divider meets it.
-    headerRow->setContentsMargins(0, 0, 0, metrics::control::border);
-    headerRow->setSpacing(0);
-    auto *title = new ui::InterfaceLabel(strings::get("kosync.automatic"), header);
-    title->setObjectName("kosyncAutomaticTitle");
-    title->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
-    ui::setTreeLook(title, ui::looks::font(chrome::labelText, true));
-    headerRow->addWidget(title, 1);
-    auto *close = new ui::CellButton(ui::ControlIcon::Close, header);
-    close->setObjectName("kosyncAutomaticClose");
-    close->setAccessibleName(strings::get("settings.close"));
-    close->setRule(Qt::LeftEdge);
-    close->setFixedSize(chrome::cellWidth, chrome::actionHeight - metrics::control::border);
-    headerRow->addWidget(close);
-    connect(close, &QPushButton::clicked, this, [this] {
-        if (closed)
-            closed();
-    });
-    rows->addWidget(header);
-
-    // Every block below the header is its own card row, so a short screen
-    // can page between them.
-    QVBoxLayout *modeRows = nullptr;
-    auto *mode = padded(card, rows, { 0, px(24), 0, 0 }, &modeRows);
-    mode->setObjectName("kosyncAutomaticModeRow");
-    // The segmented row keeps the sheet's side inset; the rule below spans the card.
-    auto *choiceArea = new QWidget(mode);
-    auto *choiceRows = new QVBoxLayout(choiceArea);
-    choiceRows->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
-    choiceRows->setSpacing(0);
-    modeRows->addWidget(choiceArea);
-    ui::SegmentedRow modeChoice(choiceArea, choiceRows, "kosyncAutomaticMode",
-                                strings::get("kosync.automatic"));
-    off_ = modeChoice.add("kosyncAutomaticOff", strings::get("common.off"));
-    on_ = modeChoice.add("kosyncAutomaticOn", strings::get("common.on"));
-    connect(off_, &QPushButton::clicked, this, [this] {
-        if (!automatic_)
-            return;
-        automatic_ = false;
-        present();
-        if (automaticChanged)
-            automaticChanged(false);
-    });
-    connect(on_, &QPushButton::clicked, this, [this] {
-        if (automatic_)
-            return;
-        automatic_ = true;
-        present();
-        if (automaticChanged)
-            automaticChanged(true);
-    });
-    auto *modeRule = new ui::Panel(mode);
-    modeRule->setDividers(Qt::BottomEdge);
-    modeRule->setFixedHeight(metrics::control::border);
-    modeRows->addSpacing(px(24));
-    modeRows->addWidget(modeRule);
-
-    QVBoxLayout *headingRows = nullptr;
-    details_.append(
-            padded(card, rows, { chrome::inset, px(32), chrome::inset, px(8) }, &headingRows));
-    headingRows->addWidget(sheetLabel(details_.last(), strings::get("kosync.when_heading"),
-                                      "kosyncWhenHeading", chrome::labelText, false));
     // Each moment: an icon, what happens, and for reading its interval.
     const auto moment = [&](ui::ControlIcon icon, const char *name, const char *titleKey,
                             const char *descriptionKey, QWidget *trailing) {
@@ -417,7 +425,7 @@ KosyncScheduleSheet::KosyncScheduleSheet(QWidget *parent, bool automatic,
         if (trailing) {
             trailing->setParent(row);
             row->trailing = trailing;
-            row->stacked = trailing == interval_ && sheetWidth(parent) < px(900);
+            row->stacked = trailing == interval_ && sheetWidth(parentWidget()) < px(900);
             if (row->stacked) {
                 texts->addSpacing(px(10));
                 texts->addWidget(trailing, 0, Qt::AlignLeft);
@@ -426,7 +434,6 @@ KosyncScheduleSheet::KosyncScheduleSheet(QWidget *parent, bool automatic,
             }
         }
         rows->addWidget(row);
-        details_.append(row);
         return row;
     };
     // Tapping anywhere on a checkbox row toggles it.
@@ -444,6 +451,7 @@ KosyncScheduleSheet::KosyncScheduleSheet(QWidget *parent, bool automatic,
                 scheduleChanged(schedule_);
         });
         checks_.append({ check, field });
+        return row;
     };
     // While you read comes first: its interval is the choice on this list.
     interval_ = new ui::DropdownButton(card);
@@ -462,28 +470,30 @@ KosyncScheduleSheet::KosyncScheduleSheet(QWidget *parent, bool automatic,
     // DropdownButton keeps fontButtonWidthReserve for its padding and arrow.
     interval_->setFixedWidth(intervalWidth + int(metrics::choices::fontButtonWidthReserve) + px(8));
     connect(interval_, &QPushButton::clicked, this, [this] { showIntervals(); });
-    moment(ui::ControlIcon::Clock, "kosyncWhenReading", "kosync.when_reading",
-           "kosync.when_reading_description", interval_);
+    auto *reading = moment(ui::ControlIcon::Clock, "kosyncWhenReading", "kosync.when_reading",
+                           "kosync.when_reading_description", interval_);
+    reading->layout()->setContentsMargins(chrome::inset, px(32), chrome::inset, px(16));
     switchable(ui::ControlIcon::Dictionary, "kosyncOnOpen", "kosync.when_open",
                "kosync.when_open_description", &kosync::Schedule::onOpen);
     // Only a device with a sleep and wake lifecycle offers this moment.
     if (features.sleepWake)
         switchable(ui::ControlIcon::Moon, "kosyncOnSleepWake", "kosync.when_sleep_wake",
                    "kosync.when_sleep_wake_description", &kosync::Schedule::onSleepWake);
-    switchable(ui::ControlIcon::Door, "kosyncOnClose", "kosync.when_close",
-               "kosync.when_close_description", &kosync::Schedule::onClose);
-    details_.last()->layout()->setContentsMargins(chrome::inset, px(16), chrome::inset, px(32));
+    auto *closing = switchable(ui::ControlIcon::Door, "kosyncOnClose", "kosync.when_close",
+                               "kosync.when_close_description", &kosync::Schedule::onClose);
+    closing->layout()->setContentsMargins(chrome::inset, px(16), chrome::inset, px(32));
     auto *positionRule = new ui::Panel(card);
     positionRule->setDividers(Qt::TopEdge);
     positionRule->setFixedHeight(metrics::control::border);
     positionRule->setProperty("keepWithNext", true);
     rows->addWidget(positionRule);
-    switchable(ui::ControlIcon::NextChapter, "kosyncAutoApplyForward", "kosync.auto_apply_forward",
-               "kosync.auto_apply_forward_description", &kosync::Schedule::autoApplyForward);
+    auto *jump = switchable(ui::ControlIcon::NextChapter, "kosyncAutoApplyForward",
+                            "kosync.auto_apply_forward", "kosync.auto_apply_forward_description",
+                            &kosync::Schedule::autoApplyForward);
     // The gap before the Wi-Fi divider belongs to the list, so a page that
     // starts with the Wi-Fi section has its divider right under the header.
-    details_.last()->layout()->setContentsMargins(chrome::inset, px(24), chrome::inset,
-                                                  features.wifi ? px(24) : px(32));
+    jump->layout()->setContentsMargins(chrome::inset, px(24), chrome::inset,
+                                       features.wifi ? px(24) : px(32));
 
     // Only a host that can turn on Wi-Fi for a sync offers the Wi-Fi choice.
     if (features.wifi) {
@@ -493,7 +503,6 @@ KosyncScheduleSheet::KosyncScheduleSheet(QWidget *parent, bool automatic,
         wifiBlock->setContentsMargins(0, 0, 0, 0);
         wifiBlock->setSpacing(0);
         rows->addWidget(wifi_);
-        details_.append(wifi_);
         auto *divider = new ui::Panel(wifi_);
         divider->setDividers(Qt::TopEdge);
         divider->setFixedHeight(metrics::control::border);
@@ -532,7 +541,6 @@ KosyncScheduleSheet::KosyncScheduleSheet(QWidget *parent, bool automatic,
         connect(wait_, &QPushButton::clicked, this, [chooseWifi] { chooseWifi(false); });
         connect(wake_, &QPushButton::clicked, this, [chooseWifi] { chooseWifi(true); });
     }
-    present();
 }
 
 KosyncScheduleSheet::~KosyncScheduleSheet()
@@ -540,27 +548,33 @@ KosyncScheduleSheet::~KosyncScheduleSheet()
     dismissIntervals();
 }
 
-void KosyncScheduleSheet::setChoices(bool automatic, const kosync::Schedule &schedule)
+void KosyncScheduleSheet::setChoices(kosync::Mode mode, const kosync::Schedule &schedule)
 {
-    automatic_ = automatic;
+    mode_ = mode;
     schedule_ = schedule;
     present();
 }
 
 void KosyncScheduleSheet::present()
 {
-    off_->setChecked(!automatic_);
-    on_->setChecked(automatic_);
-    for (auto *row : details_)
-        row->setEnabled(automatic_);
-    interval_->setText(intervalLabel(schedule_.minutes));
-    for (const auto &check : checks_)
-        check.first->setChecked(schedule_.*check.second);
-    if (wifi_) {
-        // The Wi-Fi choice applies only to syncs while reading.
-        wifi_->setEnabled(automatic_ && kosync::syncsWhileReading(schedule_));
-        wait_->setChecked(!schedule_.wakeWifi);
-        wake_->setChecked(schedule_.wakeWifi);
+    modes_->setCurrent(static_cast<int>(mode_));
+    const bool automatic = mode_ == kosync::Mode::Automatic;
+    settings_->setVisible(automatic);
+    if (scheduleSheet_ && !scheduleSheet_->isHidden()) {
+        if (!automatic) {
+            dismissIntervals();
+            scheduleSheet_->dismissed();
+            return;
+        }
+        interval_->setText(intervalLabel(schedule_.minutes));
+        for (const auto &check : checks_)
+            check.first->setChecked(schedule_.*check.second);
+        if (wifi_) {
+            // The Wi-Fi choice applies only to syncs while reading.
+            wifi_->setEnabled(kosync::syncsWhileReading(schedule_));
+            wait_->setChecked(!schedule_.wakeWifi);
+            wake_->setChecked(schedule_.wakeWifi);
+        }
     }
     if (isVisible())
         fit();
@@ -568,15 +582,16 @@ void KosyncScheduleSheet::present()
 
 void KosyncScheduleSheet::fit()
 {
-    auto *card = this->card();
+    ui::ModalOverlay *sheet = scheduleSheet_ && !scheduleSheet_->isHidden() ? scheduleSheet_ : this;
+    auto *card = sheet->card();
     card->fitToWidth(sheetWidth(parentWidget()));
     card->fitToHeight(parentWidget()->height() - 2 * int(metrics::notice::sideClearance));
-    centerCard();
+    sheet->centerCard();
 }
 
 void KosyncScheduleSheet::showIntervals()
 {
-    if (intervals_ || !automatic_)
+    if (intervals_ || mode_ != kosync::Mode::Automatic)
         return;
     // The list opens over the sheet, like the other Settings lists. Choosing
     // closes it and returns to the sheet.

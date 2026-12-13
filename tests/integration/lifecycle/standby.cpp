@@ -376,7 +376,9 @@ void ReaderLifecycleTests::kosyncBackgroundWifi()
     host.window()->findChild<QPushButton *>("kosyncAutomatic")->click();
     auto *sheet = host.window()->findChild<QWidget *>("kosyncAutomaticPopup");
     QVERIFY(sheet);
+    sheet->findChild<QPushButton *>("kosyncSchedule")->click();
     sheet->findChild<QPushButton *>("kosyncWifiWait")->click();
+    sheet->findChild<QPushButton *>("kosyncScheduleClose")->click();
     sheet->findChild<QPushButton *>("kosyncAutomaticClose")->click();
     QCOMPARE(kosync::Client(paths.syncAccount()).schedule().wakeWifi, false);
     const auto requests = network->requests;
@@ -397,10 +399,12 @@ void ReaderLifecycleTests::kosyncBackgroundWifi()
     host.window()->findChild<QPushButton *>("kosyncAutomatic")->click();
     sheet = host.window()->findChild<QWidget *>("kosyncAutomaticPopup");
     QVERIFY(sheet);
+    sheet->findChild<QPushButton *>("kosyncSchedule")->click();
     sheet->findChild<QPushButton *>("kosyncInterval")->click();
     auto *intervals = host.window()->findChild<QWidget *>("kosyncIntervalPopup");
     QVERIFY(intervals);
     intervals->findChild<QAbstractButton *>("kosyncInterval_0")->click();
+    sheet->findChild<QPushButton *>("kosyncScheduleClose")->click();
     sheet->findChild<QPushButton *>("kosyncAutomaticClose")->click();
     QCOMPARE(kosync::Client(paths.syncAccount()).schedule().minutes, 0);
     readOn(1);

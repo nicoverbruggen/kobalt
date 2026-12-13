@@ -35,6 +35,7 @@ class Http final : public QNetworkAccessManager
 public:
     QVector<QPointer<test::KosyncReply>> replies;
     QVector<QJsonObject> uploads;
+    QByteArray readBody = "{}";
 
     void finish(int request)
     {
@@ -49,7 +50,7 @@ protected:
     {
         QByteArray response = request.url().path().endsWith("/users/auth")
                 ? QByteArray(R"({"authorized":"OK"})")
-                : QByteArray("{}");
+                : readBody;
         if (operation == PutOperation) {
             const auto upload = QJsonDocument::fromJson(data->readAll()).object();
             uploads.append(upload);
@@ -122,6 +123,66 @@ void discoveryKeepsAuthenticationBudget(const QString &path)
             "authentication gets its complete budget after discovery");
     http.finish(2);
     require(signedIn && !owner.busy(), "authentication completes after discovery");
+}
+
+void smartSync(const QString &path, QJsonObject account)
+{
+    account["automatic"] = false;
+    account["manual_smart_sync"] = true;
+    kosync::overrideAccount(account);
+    Http http;
+    http.readBody =
+            R"({"progress":"another-place","percentage":0.1,"device":"Other","device_id":"other","timestamp":1})";
+    kosync::Client client(path, nullptr, &http);
+    auto current = context();
+    Coordinator owner(client, {}, [&] { return current; }, {}, false);
+    Coordinator::Compared finish;
+    owner.comparePositions = [&](const QString &, Coordinator::Compared done) {
+        finish = std::move(done);
+    };
+    const auto start = [&] {
+        finish = {};
+        const int request = http.replies.size();
+        require(owner.start(Coordinator::Connection::Interactive, false), "smart sync starts");
+        http.finish(request);
+        require(owner.busy() && finish && http.uploads.isEmpty(),
+                "the request stays active during comparison");
+    };
+    start();
+    auto cancelled = finish;
+    owner.cancel();
+    start();
+    cancelled(Coordinator::Order::LocalAhead);
+    require(owner.busy() && http.uploads.isEmpty(), "a late comparison cannot upload");
+    current.local.position = "another-chapter";
+    finish(Coordinator::Order::LocalAhead);
+    require(!owner.busy() && !owner.pendingProgress() && http.uploads.isEmpty(),
+            "a position change invalidates the comparison");
+    start();
+    finish(Coordinator::Order::Same);
+    require(!owner.busy() && !owner.pendingProgress() && http.uploads.isEmpty()
+                    && !owner.needsSync(current.local.position),
+            "different paths to the same position do not trigger a write or a jump");
+
+    // Pick up where another reader stopped, read on, then tap sync again.
+    current.local.position = "chapter-3";
+    http.readBody =
+            R"({"progress":"chapter-5","percentage":0.5,"device":"Other","device_id":"other","timestamp":2})";
+    start();
+    finish(Coordinator::Order::RemoteAhead);
+    require(owner.smartJumpFrom("chapter-3") && !owner.smartJumpFrom("chapter-6")
+                    && owner.candidate().position == "chapter-5" && http.uploads.isEmpty(),
+            "a smart jump is valid only from the position compared");
+    current.local.position = owner.candidate().position;
+    owner.acceptRemote(current.local.position);
+    current.local.position = "chapter-6";
+    start();
+    finish(Coordinator::Order::LocalAhead);
+    require(http.uploads.size() == 1 && http.uploads.first().value("progress") == "chapter-6",
+            "the next tap sends the later chapter in the same exchange");
+    http.finish(http.replies.size() - 1);
+    require(!owner.busy() && !owner.pendingProgress() && !owner.needsSync("chapter-6"),
+            "the completed upload becomes the new baseline");
 }
 
 void lateConnection(const QString &path)
@@ -352,8 +413,8 @@ void finalDuringRead(const QString &path)
     auto current = context();
     const auto radio = std::make_shared<RadioState>();
     Coordinator owner(
-            client, [radio] { return std::make_unique<Radio>(radio); }, [&] { return current; },
-            {}, true);
+            client, [radio] { return std::make_unique<Radio>(radio); }, [&] { return current; }, {},
+            true);
     owner.start(Coordinator::Connection::Background, true);
     radio->connected = true;
     radio->answer(true);
@@ -398,6 +459,7 @@ int main(int argc, char **argv)
     finalUpload(path, false);
     finalUpload(path, true);
     finalDuringRead(path);
+    smartSync(path, account);
     kosync::overrideAccount({});
     discoveryKeepsAuthenticationBudget(directory.filePath("discovery.json"));
     std::puts(

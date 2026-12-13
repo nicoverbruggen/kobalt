@@ -18,8 +18,8 @@ System > Hidden features > KOSync hides the Sync page and manual button and stop
 - Sign in checks the server URL, username and password before connecting. It identifies the first field that needs attention. After a failed attempt, correct the fields and tap Sign in again. Kobalt keeps the password in memory for this retry. Successful sign-in, sign-out, sleep and leaving Sync clear the password field.
 
 - Without a successfully authenticated account, KOSync does not start periodic checks, prepare a network connection, delay opening or show a sync prompt.
-  - Confirm Sign out to disconnect the account on this device. Local reading progress stays available. Signing out or disabling automatic sync stops periodic syncs. With automatic sync disabled, eligible books show a manual sync button beside Search in the top toolbar. The button is hidden when signed out or when automatic sync is enabled.
-  - The first tap explains manual sync and offers Sync now or Cancel. Confirming remembers the explanation; later taps sync immediately. Cancel keeps the explanation for the next tap. Manual mode does not sync on open, close, sleep, wake or Android pause.
+  - Confirm Sign out to disconnect the account on this device. Local reading progress stays available. Signing out or choosing either manual mode stops periodic syncs. In both manual modes, eligible books show a manual sync button beside Search in the top toolbar. The button is hidden when signed out or when automatic sync is enabled.
+  - The first tap explains manual sync and offers Sync now or Cancel. Confirming remembers the explanation; later taps sync immediately. Cancel keeps the explanation for the next tap. Neither manual mode syncs on open, close, sleep, wake or Android pause.
   - Signing in prepares a connection only after the user requests it.
 
 - Account editors keep focus on the text field when tapping the keyboard. Key presses do not move focus to the modal backdrop or refresh the whole screen.
@@ -32,9 +32,14 @@ System > Hidden features > KOSync hides the Sync page and manual button and stop
 
 ## Automatic and manual sync
 
-- Automatic sync is enabled after a successful sign-in.
-  - The Automatic sync row on the Sync page names the current schedule and opens the Automatic sync sheet. The sheet has an Off and On choice and lists when Kobalt syncs.
-  - With automatic sync off, the rest of the sheet stays visible in gray and the toolbar has a manual sync button.
+The Sync mode row on the Sync page shows the current schedule or manual mode. It opens a sheet with three choices.
+
+- Automatic sync is selected after a successful sign-in. It uses the schedule below.
+- Fully manual syncs only when you tap the toolbar button or Sync now. Kobalt asks before moving to a different position.
+- Manual with smart sync uses the same buttons. It follows [CrossPoint's Smart sync rule](https://github.com/crosspoint-reader/crosspoint-reader/blob/develop/USER_GUIDE.md). Kobalt jumps to a later server position or uploads a later local position in the same sync. It uploads if the server has no position. Matching positions need no change. If the engine cannot compare the positions, Kobalt asks you to choose.
+
+The Automatic sync settings button appears only when Automatic sync is selected. It opens a separate sheet. Closing it returns to the mode choices. Both manual modes keep the saved schedule.
+
 - While you read comes first.
   - It syncs a changed position at the chosen interval: every page (at most every 30 seconds), every minute, every 5, 15 or 30 minutes, every hour, or never. The default is every 15 minutes.
   - There is no timer: when the reader shows a new position, it syncs if the interval has passed since the last sync. A book left open does not sync until the next page or, if those syncs are on, sleep or close.
@@ -68,8 +73,10 @@ System > Hidden features > KOSync hides the Sync page and manual button and stop
 
 ## Choosing a synced position
 
-- A different position from another device asks before moving by default. Turn on Jump ahead automatically in the Automatic sync sheet to apply a later position during automatic sync, including when it connects to Wi-Fi as you open a book. Earlier positions and positions Kobalt cannot compare still ask. Sync now continues to ask before moving.
+- A different position from another device asks before moving by default. Turn on Jump ahead automatically in Automatic sync settings to apply a later position during automatic sync, including when it connects to Wi-Fi as you open a book. In Automatic sync mode, Sync now still asks before moving. Fully manual and Automatic sync ask about earlier positions. All modes ask if Kobalt cannot compare the positions.
 - Kobalt resolves the remote chapter, its page in this device's layout and the source order on its engine worker, without moving the reader. The title says what happened: "You read further on another device" or "The synced position is behind you". The reported percentage does not decide direction.
+
+- Smart sync compares different positions even when this reader saved the server position or has already seen it. The comparison shares the sync request's deadline. A cancelled or stale comparison cannot cause a write. If the reader moves before a pending jump can run, Kobalt asks before moving.
 
 - A graph under the title shows where you are, where the sync would take you and which way.
   - A jump of 12 pages or fewer shows a row of pages: the current page has a thick outline, the synced page is filled and the pages between are gray.
@@ -87,9 +94,9 @@ System > Hidden features > KOSync hides the Sync page and manual button and stop
 
 - Forward, Jump ahead is the bold action. Backward, Stay here is bold and focused, and Go back is the other action. Unresolvable positions show no graph, an unavailable chapter and the title Resume synced reading?, with Stay here and Use synced position. Missing device names or timestamps are stated as unavailable.
 
-- Stay here sends the local position on the next sync. Jump ahead, Go back and Use synced position open the received CREngine position and save it locally. The choice waits while Settings or another reading tool is open.
+- Stay here keeps your place. The next sync sends your local position if the server still has the same update. A new update from another device is checked again. Jump ahead, Go back and Use synced position open the received CREngine position and save it locally. The choice waits while Settings or another reading tool is open.
 
-- An invalid position leaves the book readable and blocks automatic uploads for that position. Kobalt also turns off automatic sync. If it cannot save the setting, it shows an account storage error and keeps the previous setting. Use Sync now to revisit the choice. Exact position compatibility with KOReader depends on both readers producing compatible document structures.
+- An invalid position leaves the book readable and blocks automatic uploads for that position. In Automatic sync mode, Kobalt switches to Fully manual. If it cannot save the setting, it shows an account storage error and keeps the previous setting. Use Sync now to revisit the choice. Exact position compatibility with KOReader depends on both readers producing compatible document structures.
 
 ## Document matching and metadata
 

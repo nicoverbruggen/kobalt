@@ -74,7 +74,7 @@ bool parseProgress(const QJsonObject &object, Progress *progress)
 }
 
 Reconciler::Action Reconciler::observe(const Progress &remote, const QString &position,
-                                       const QString &deviceId)
+                                       const QString &deviceId, bool smartSync)
 {
     if (pending())
         return Action::Choose;
@@ -82,14 +82,20 @@ Reconciler::Action Reconciler::observe(const Progress &remote, const QString &po
             && (!observed_.found || remote.position != observed_.position
                 || remote.deviceId != observed_.deviceId
                 || remote.timestamp != observed_.timestamp);
-    observed_ = remote;
-    if (changed && remote.deviceId != deviceId && !samePosition(remote.position, position)) {
-        pending_ = remote;
+    const bool same = remote.found && samePosition(remote.position, position);
+    // Smart sync also compares a position saved by this reader or seen on
+    // the previous tap. Respect an explicit Stay here for that exact update.
+    if (smartSync && remote.found && !same && (changed || !keptLocal_))
+        return Action::Compare;
+    if (changed && remote.deviceId != deviceId && !same) {
+        offer(remote);
         return Action::Choose;
     }
+    observed_ = remote;
+    keptLocal_ = false;
     if (!remote.found)
         uploaded_.clear();
-    else if (samePosition(remote.position, position))
+    else if (same)
         uploaded_ = position;
     return position.isEmpty() || position == uploaded_ ? Action::Current : Action::Upload;
 }

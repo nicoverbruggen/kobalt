@@ -818,7 +818,7 @@ void detectServerAndAuthenticate()
                     "known Calibre-Web deployments use Basic alone");
             kosync::Client restored(filepath, nullptr, &network);
             require(restored.signedIn() && restored.serverSystemLabel() == strings::get(setup.label)
-                            && restored.setAutomatic(false),
+                            && restored.setMode(kosync::Mode::Manual),
                     "Basic sign-in and product survive reopening and preference saves");
             network.response = "{}";
             const QByteArray digest(32, '1');
@@ -937,6 +937,17 @@ int main(int argc, char **argv)
         sync.uploaded("remote");
         require(sync.observe(remote, "later-local", "this-device") == Action::Upload,
                 "a completed older upload does not hide a later page turn");
+        require(sync.observe(remote, "earlier-local", "this-device", true) == Action::Compare,
+                "smart sync checks the order again even for a previously accepted position");
+        sync.offer(remote);
+        sync.keepLocal();
+        auto later = remote;
+        ++later.timestamp;
+        auto newUpdate = sync;
+        require(newUpdate.observe(later, "local", "this-device", true) == Action::Compare,
+                "a later write requires a fresh comparison");
+        require(sync.observe(remote, "local", "this-device", true) == Action::Upload,
+                "an explicit choice resolves an unknown order on the next tap");
     }
     {
         // CrossPoint finds the chapter only after /body/DocFragment[N]/body/.
@@ -1156,7 +1167,7 @@ int main(int argc, char **argv)
         require(scenario.signedIn() && scenario.username() == "eval"
                         && scenario.schedule().minutes == 0 && scenario.schedule().wakeWifi,
                 "a scenario account is used instead of the saved one");
-        require(!scenario.setAutomatic(false), "a scenario account is never saved");
+        require(!scenario.setMode(kosync::Mode::Manual), "a scenario account is never saved");
         require(kosync::readingIntervalMilliseconds(scenario.schedule()) == 30000,
                 "a scenario account without interval_ms keeps the 30-second check for every page");
         kosync::overrideAccount(QJsonObject{ { "schema", 1 },
@@ -1186,23 +1197,26 @@ int main(int argc, char **argv)
     kosync::Client reopened(path, nullptr, &network);
     require(reopened.signedIn() && reopened.deviceId() == client.deviceId(),
             "account and device ID survive restart");
-    require(reopened.setAutomatic(false) && !reopened.automatic(),
+    require(reopened.setMode(kosync::Mode::Manual) && !reopened.automatic(),
             "automatic sync can be disabled");
-    require(reopened.setAutomatic(true) && !kosync::automaticPaused(),
+    require(reopened.setMode(kosync::Mode::Automatic) && !kosync::automaticPaused(),
             "automatic sync is not paused by default");
     kosync::pauseAutomatic(true);
     require(kosync::automaticPaused() && reopened.automatic(),
             "a paused run keeps the saved automatic setting");
     kosync::pauseAutomatic(false);
     require(!kosync::automaticPaused(), "automatic sync resumes after a paused run");
-    require(reopened.setAutomatic(false) && !reopened.automatic(),
+    require(reopened.setMode(kosync::Mode::Manual) && !reopened.automatic(),
             "automatic sync can be disabled again");
+    require(reopened.mode() == kosync::Mode::Manual, "manual sync asks before moving by default");
+    require(reopened.setMode(kosync::Mode::ManualSmartSync), "manual smart sync can be saved");
     require(reopened.manualExplanation(), "older accounts explain manual sync on first use");
     require(reopened.setManualExplanation(false), "manual sync explanation can be acknowledged");
     kosync::Client explained(path);
-    require(!explained.manualExplanation() && !explained.automatic() && explained.signedIn(),
+    require(!explained.manualExplanation() && explained.mode() == kosync::Mode::ManualSmartSync
+                    && explained.signedIn(),
             "manual sync acknowledgment survives restart without changing sync mode or account");
-    require(explained.setDeviceName("Manual reader") && explained.setAutomatic(true),
+    require(explained.setDeviceName("Manual reader") && explained.setMode(kosync::Mode::Automatic),
             "other account edits succeed");
     require(!kosync::Client(path).manualExplanation(),
             "account edits preserve the manual sync preference");
@@ -1230,13 +1244,16 @@ int main(int argc, char **argv)
         object["sync_interval_minutes"] = 7;
         object["wake_wifi"] = "yes";
         object["auto_apply_forward"] = "yes";
+        object["automatic"] = false;
+        object["manual_smart_sync"] = "yes";
         require(stored.open(QIODevice::WriteOnly | QIODevice::Truncate)
                         && stored.write(QJsonDocument(object).toJson()) > 0,
                 "fixture writes invalid schedule values");
         stored.close();
         kosync::Client invalid(path);
-        require(invalid.schedule() == kosync::Schedule{} && invalid.storageError().isEmpty()
-                        && invalid.setAutomatic(true),
+        require(invalid.mode() == kosync::Mode::Manual && invalid.schedule() == kosync::Schedule{}
+                        && invalid.storageError().isEmpty()
+                        && invalid.setMode(kosync::Mode::Automatic),
                 "invalid schedule values use the defaults and keep the account writable");
         require(invalid.setSchedule({ 15, false })
                         && kosync::Client(path).schedule() == kosync::Schedule{},
@@ -1254,7 +1271,7 @@ int main(int argc, char **argv)
     require(synced.isValid()
                     && syncedReload.lastSync().toSecsSinceEpoch() == synced.toSecsSinceEpoch(),
             "last successful sync survives restart");
-    require(client.setAutomatic(true) && client.lastSync() == synced,
+    require(client.setMode(kosync::Mode::Automatic) && client.lastSync() == synced,
             "preference changes retain last sync");
     client.setDefaultDeviceName("Kobo Clara BW (Kobalt)");
     require(client.deviceName() == "Kobo Clara BW (Kobalt)",
@@ -1498,7 +1515,7 @@ int main(int argc, char **argv)
         save(invalidPath, QJsonDocument(invalid).toJson());
         kosync::Client fallback(invalidPath, nullptr, &network);
         require(!fallback.sendMetadata() && fallback.storageError().isEmpty()
-                        && fallback.setAutomatic(fallback.automatic()),
+                        && fallback.setMode(fallback.mode()),
                 "an invalid metadata choice reads as off and does not block writes");
     }
     for (const auto &body :
@@ -1566,7 +1583,7 @@ int main(int argc, char **argv)
         require(matching.recordSyncSuccess() && matching.setFilenameMatching(true)
                         && matching.filenameMatching() && !matching.lastSync().isValid(),
                 "switching matching method clears the old document's last-sync timestamp");
-        require(matching.setDeviceName("Matching reader") && matching.setAutomatic(false),
+        require(matching.setDeviceName("Matching reader") && matching.setMode(kosync::Mode::Manual),
                 "edit filename-mode preferences");
         kosync::Client restored(matchingPath, nullptr, &network);
         require(restored.filenameMatching() && restored.signedIn()
@@ -1597,7 +1614,7 @@ int main(int argc, char **argv)
         unsupported["match_method"] = "future";
         const auto futureBytes = QJsonDocument(unsupported).toJson();
         save(matchingPath, futureBytes);
-        require(!matching.setAutomatic(true),
+        require(!matching.setMode(kosync::Mode::Automatic),
                 "a matching method changed externally also blocks existing clients from overwriting it");
         kosync::Client invalid(matchingPath);
         require(!invalid.storageError().isEmpty() && !invalid.setFilenameMatching(true),
@@ -1681,7 +1698,7 @@ int main(int argc, char **argv)
         require(replies == 1, "a later sync finishes exactly once");
     }
     save(path, R"({"schema":99,"private":"preserve"})");
-    require(!reopened.setAutomatic(true),
+    require(!reopened.setMode(kosync::Mode::Automatic),
             "newer account schema blocks writes even after client construction");
     const bool explanation = reopened.manualExplanation();
     require(!reopened.setManualExplanation(!explanation)

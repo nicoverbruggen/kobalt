@@ -53,6 +53,10 @@ public:
 
     void resetBackgroundFailures() { backgroundFailures_ = 0; }
 
+    enum class Order { LocalAhead, RemoteAhead, Same, Unknown, Stale };
+    using Compared = std::function<void(Order)>;
+    std::function<void(const QString &, Compared)> comparePositions;
+
     // False means another attempt still owns the request or connection.
     bool start(Connection connection, bool retryRead);
     bool login(const QString &server, const QString &username, const QString &password,
@@ -74,7 +78,16 @@ public:
 
     bool automaticCandidate() const { return progress_.pending() && automaticCandidate_; }
 
-    void requireProgressChoice() { automaticCandidate_ = false; }
+    bool smartJumpFrom(const QString &position) const
+    {
+        return progress_.pending() && !position.isEmpty() && smartJumpFrom_ == position;
+    }
+
+    void requireProgressChoice()
+    {
+        automaticCandidate_ = false;
+        smartJumpFrom_.clear();
+    }
 
     QJsonObject deferredBaseline() const { return progress_.deferredBaseline(); }
 
@@ -98,7 +111,8 @@ private:
     quint64 epoch_ = 0;
     bool connecting_ = false, authenticating_ = false, uploading_ = false, finishing_ = false;
     bool flushWaiting_ = false, releaseWifi_ = false, retryRead_ = false;
-    bool automaticCandidate_ = false;
+    bool automaticCandidate_ = false, comparing_ = false;
+    QString smartJumpFrom_;
     int backgroundFailures_ = 0;
 
     Context context() const;
@@ -106,6 +120,10 @@ private:
                 bool interactiveConnectionFailed = false);
     void prepareNetwork(bool interactive, Done ready);
     void exchange(bool finalUpload, bool interactive = false);
+    void compare(const QByteArray &document, const Metadata &metadata, const Progress &local,
+                 const Progress &remote);
+    void upload(const QByteArray &document, const Metadata &metadata, const Progress &local);
+    void synced();
     void whenReady(Done ready);
     void complete(const QString &message, bool interactiveConnectionFailed = false);
     void cancel(bool keepConnection);

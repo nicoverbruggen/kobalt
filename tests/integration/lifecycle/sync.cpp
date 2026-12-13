@@ -6,7 +6,7 @@
 
 using namespace lifecycle;
 
-// Checks that missing, unusable and manual-only accounts never sync while reading, the toolbar Sync button and the Automatic sync sheet.
+// Checks that missing, unusable and manual-only accounts never sync while reading, the toolbar Sync button and the Sync mode sheet.
 void ReaderLifecycleTests::kosyncAccountGating_data()
 {
     QTest::addColumn<QString>("account");
@@ -83,18 +83,25 @@ void ReaderLifecycleTests::kosyncAccountGating()
         automatic->click();
         auto *sheet = host.window()->findChild<QWidget *>("kosyncAutomaticPopup");
         QVERIFY(sheet);
-        auto *off = sheet->findChild<QPushButton *>("kosyncAutomaticOff");
-        auto *on = sheet->findChild<QPushButton *>("kosyncAutomaticOn");
-        QVERIFY(off && on && on->isChecked());
-        off->click();
+        auto *fullyManual = sheet->findChild<QAbstractButton *>("kosyncManual");
+        auto *smart = sheet->findChild<QAbstractButton *>("kosyncManualSmartSync");
+        auto *on = sheet->findChild<QAbstractButton *>("kosyncAutomaticOn");
+        QVERIFY(fullyManual && smart && on && on->isChecked());
+        smart->click();
         QVERIFY(!manual->isHidden());
+        QCOMPARE(kosync::Client(paths.syncAccount()).mode(), kosync::Mode::ManualSmartSync);
+        fullyManual->click();
+        QVERIFY(!manual->isHidden());
+        QCOMPARE(kosync::Client(paths.syncAccount()).mode(), kosync::Mode::Manual);
         on->click();
         QVERIFY(manual->isHidden());
         // The interval list saves the new period for the next check.
+        sheet->findChild<QPushButton *>("kosyncSchedule")->click();
         sheet->findChild<QPushButton *>("kosyncInterval")->click();
         auto *intervals = host.window()->findChild<QWidget *>("kosyncIntervalPopup");
         QVERIFY(intervals);
         intervals->findChild<QAbstractButton *>("kosyncInterval_30")->click();
+        sheet->findChild<QPushButton *>("kosyncScheduleClose")->click();
         QCOMPARE(kosync::Client(paths.syncAccount()).schedule().minutes, 30);
         sheet->findChild<QPushButton *>("kosyncAutomaticClose")->click();
         auto *logout = host.window()->findChild<QPushButton *>("kosyncLogout");
@@ -248,38 +255,60 @@ void ReaderLifecycleTests::kosyncSignInValidation()
     QCOMPARE(http->requests, 2);
 }
 
-// Uses silent opening Wi-Fi and Sync now with remote progress on both sides of the local position.
+// Check the source order even when the reported percentage points the other way.
 void ReaderLifecycleTests::kosyncAutoApplyForward_data()
 {
     QTest::addColumn<QString>("scenario");
-    QTest::newRow("forward") << QString("forward");
-    QTest::newRow("forward-after-sleep") << QString("forward-after-sleep");
-    QTest::newRow("backward") << QString("backward");
-    QTest::newRow("equal") << QString("equal");
-    QTest::newRow("disabled") << QString("disabled");
-    QTest::newRow("default") << QString("default");
-    QTest::newRow("manual") << QString("manual");
-    QTest::newRow("unresolvable") << QString("unresolvable");
+    QTest::addColumn<kosync::Mode>("mode");
+    QTest::addColumn<bool>("expectChoice");
+    using Mode = kosync::Mode;
+    QTest::newRow("forward") << QString("forward") << Mode::Automatic << false;
+    QTest::newRow("forward-after-sleep")
+            << QString("forward-after-sleep") << Mode::Automatic << false;
+    QTest::newRow("backward") << QString("backward") << Mode::Automatic << true;
+    QTest::newRow("equal") << QString("equal") << Mode::Automatic << false;
+    QTest::newRow("disabled") << QString("disabled") << Mode::Automatic << true;
+    QTest::newRow("default") << QString("default") << Mode::Automatic << true;
+    QTest::newRow("manual") << QString("sync-now") << Mode::Automatic << true;
+    QTest::newRow("unresolvable") << QString("unresolvable") << Mode::Automatic << true;
+    QTest::newRow("fully-manual") << QString("forward") << Mode::Manual << true;
+    QTest::newRow("tap-forward") << QString("forward") << Mode::ManualSmartSync << false;
+    QTest::newRow("fully-manual-behind") << QString("backward") << Mode::Manual << true;
+    QTest::newRow("tap-upload") << QString("backward") << Mode::ManualSmartSync << false;
+    QTest::newRow("toolbar-upload") << QString("toolbar-upload") << Mode::ManualSmartSync << false;
+    QTest::newRow("tap-same-device") << QString("same-device") << Mode::ManualSmartSync << false;
+    QTest::newRow("tap-missing") << QString("missing") << Mode::ManualSmartSync << false;
+    QTest::newRow("tap-equal") << QString("equal") << Mode::ManualSmartSync << false;
+    QTest::newRow("tap-unresolvable") << QString("unresolvable") << Mode::ManualSmartSync << true;
+    QTest::newRow("toolbar-forward") << QString("toolbar") << Mode::ManualSmartSync << false;
 }
 
 void ReaderLifecycleTests::kosyncAutoApplyForward()
 {
     QFETCH(QString, scenario);
-    const bool manual = scenario == "manual";
-    const bool backward = scenario == "backward";
+    QFETCH(kosync::Mode, mode);
+    QFETCH(bool, expectChoice);
+    const bool manual = mode != kosync::Mode::Automatic || scenario == "sync-now";
+    const bool backward = scenario == "backward" || scenario == "toolbar-upload";
+    const bool upload =
+            mode == kosync::Mode::ManualSmartSync && (backward || scenario == "missing");
     const bool equal = scenario == "equal";
     const bool unresolvable = scenario == "unresolvable";
     const bool sleepBetween = scenario == "forward-after-sleep";
+    const bool settingsOpen = mode == kosync::Mode::ManualSmartSync && scenario == "forward";
     const auto paths = testPaths();
     QJsonObject account{ { "schema", 1 },
                          { "server", "https://fixture.invalid" },
                          { "username", "reader" },
                          { "key", QString(32, 'a') },
                          { "device_id", "local" },
-                         { "automatic", true },
-                         { "sync_on_open", !manual },
+                         { "automatic", mode == kosync::Mode::Automatic },
+                         { "manual_explanation", false },
+                         { "sync_on_open", scenario != "sync-now" },
                          { "sync_on_close", false } };
-    if (scenario != "default")
+    if (mode == kosync::Mode::ManualSmartSync)
+        account["manual_smart_sync"] = true;
+    else if (scenario != "default")
         account["auto_apply_forward"] = scenario != "disabled";
     QVERIFY(storage::writeJson(paths.syncAccount(), account));
     auto network = std::make_shared<SyncNetworkState>();
@@ -315,9 +344,12 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
     http->readBody = QJsonDocument(QJsonObject{ { "progress", remote },
                                                 { "percentage", backward ? 0.99 : 0.01 },
                                                 { "device", "Other" },
-                                                { "device_id", "remote" },
+                                                { "device_id",
+                                                  scenario == "same-device" ? "local" : "remote" },
                                                 { "timestamp", 1 } })
                              .toJson(QJsonDocument::Compact);
+    if (scenario == "missing")
+        http->readBody = "{}";
     const auto connectWifi = [&] {
         QVERIFY(bool(network->completed));
         network->connected = true;
@@ -348,18 +380,41 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
         host.window()->wakeReader();
     }
     if (manual) {
-        QVERIFY(buildKosyncPage(host));
-        host.window()->findChild<QPushButton *>("kosyncNow")->click();
+        if (scenario == "toolbar" || scenario == "toolbar-upload") {
+            auto *button = host.window()->findChild<QPushButton *>("readingMenuKosyncManual");
+            QVERIFY(button && !button->isHidden());
+            button->click();
+        } else {
+            if (settingsOpen)
+                QVERIFY(openSettings(host, "settingsKosync"));
+            else
+                QVERIFY(buildKosyncPage(host));
+            host.window()->findChild<QPushButton *>("kosyncNow")->click();
+        }
         QCOMPARE(network->requests, 1);
         QVERIFY(network->interactive);
         connectWifi();
     }
 
-    if (scenario == "forward" || sleepBetween || equal) {
-        QTRY_COMPARE(session->state().value("position").toString(), remote);
-        QVERIFY(!host.window()->findChild<QWidget *>("kosyncChoice"));
-        QVERIFY(buildKosyncPage(host));
+    if (settingsOpen) {
+        auto *sync = host.window()->findChild<QPushButton *>("kosyncNow");
+        auto *status = host.window()->findChild<QLabel *>("kosyncStatus");
+        QTRY_COMPARE(status->text(), strings::get("kosync.jump_pending"));
+        QVERIFY(sync->isEnabled());
+        QCOMPARE(session->state().value("position").toString(), local);
+        sync->click();
+        QCOMPARE(network->requests, 1);
+        QCOMPARE(status->text(), strings::get("kosync.jump_pending"));
+        host.window()->findChild<QPushButton *>("settingsClose")->click();
+    }
+    const auto expected = upload ? local : remote;
+    if (!expectChoice) {
+        QTRY_COMPARE(session->state().value("position").toString(), expected);
+        // Sync now already built the page. Its status updates even while the notice is visible.
+        if (!host.window()->findChild<QLabel *>("kosyncLastSync"))
+            QVERIFY(buildKosyncPage(host));
         QTRY_VERIFY(showsSyncTime(host.window()));
+        QVERIFY(!host.window()->findChild<QWidget *>("kosyncChoice"));
     } else {
         ui::ChoiceModal *choice = nullptr;
         QTRY_VERIFY((choice = dynamic_cast<ui::ChoiceModal *>(
@@ -371,16 +426,18 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
                                                      : "kosync.ahead_title"));
         QCOMPARE(session->state().value("position").toString(), local);
     }
-    QCOMPARE(http->requests, 1);
-    QCOMPARE(http->uploads, 0);
+    QCOMPARE(http->requests, upload ? 2 : 1);
+    QCOMPARE(http->uploads, upload ? 1 : 0);
+    if (upload)
+        QCOMPARE(http->lastUpload.value("progress").toString(), kosync::uploadPosition(local));
     QCOMPARE(network->releases, manual ? 0 : 1);
-    if (scenario == "forward") {
+    if (!expectChoice && !equal && !sleepBetween) {
         host.shutdown();
         QTRY_VERIFY(host.idle());
         const auto identity =
                 QUrl::fromLocalFile(QFileInfo(bookPath).absoluteFilePath()).toString();
         QCOMPARE(storage::readBookState(paths, identity).object.value("position").toString(),
-                 remote);
+                 expected);
     }
 }
 
@@ -880,13 +937,16 @@ void ReaderLifecycleTests::kosyncMissingProgress()
 void ReaderLifecycleTests::kosyncInvalidPosition_data()
 {
     QTest::addColumn<bool>("saveFails");
-    QTest::newRow("saved") << false;
-    QTest::newRow("save-failed") << true;
+    QTest::addColumn<bool>("smartSync");
+    QTest::newRow("saved") << false << false;
+    QTest::newRow("save-failed") << true << false;
+    QTest::newRow("manual-smart-sync") << false << true;
 }
 
 void ReaderLifecycleTests::kosyncInvalidPosition()
 {
     QFETCH(bool, saveFails);
+    QFETCH(bool, smartSync);
     const auto paths = testPaths();
     const auto account = paths.syncAccount();
     QVERIFY(storage::writeJson(account,
@@ -895,7 +955,8 @@ void ReaderLifecycleTests::kosyncInvalidPosition()
                                  { "username", "reader" },
                                  { "key", QString(32, 'a') },
                                  { "device_id", "local" },
-                                 { "automatic", true },
+                                 { "automatic", !smartSync },
+                                 { "manual_smart_sync", smartSync },
                                  { "sync_on_open", false } }));
     auto http = std::make_shared<KosyncHttpState>();
     http->readBody =
@@ -926,7 +987,9 @@ void ReaderLifecycleTests::kosyncInvalidPosition()
     QTRY_COMPARE(status->text(),
                  strings::get(saveFails ? "kosync.storage_error" : "kosync.position_error"));
     QCOMPARE(host.session()->state().value("position"), position);
-    QCOMPARE(storage::readJson(account).value("automatic").toBool(), saveFails);
+    const auto saved = storage::readJson(account);
+    QCOMPARE(saved.value("automatic").toBool(), saveFails);
+    QCOMPARE(saved.value("manual_smart_sync").toBool(), smartSync);
     QCOMPARE(http->uploads, 0);
 }
 
@@ -1230,7 +1293,7 @@ void ReaderLifecycleTests::kosyncMoments()
         host.window()->findChild<QPushButton *>("kosyncAutomatic")->click();
         auto *sheet = host.window()->findChild<QWidget *>("kosyncAutomaticPopup");
         QVERIFY(sheet);
-        sheet->findChild<QPushButton *>("kosyncAutomaticOn")->click();
+        sheet->findChild<QAbstractButton *>("kosyncAutomaticOn")->click();
         sheet->findChild<QPushButton *>("kosyncAutomaticClose")->click();
         QVERIFY(kosync::Client(paths.syncAccount()).automatic());
         // The next page starts an opening sync, which follows the opening

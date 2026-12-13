@@ -132,6 +132,7 @@ private:
     void detectServer();
     void finishPresentation();
     bool choiceReady() const;
+    bool smartJumpPending() const;
     bool canAutoApply() const;
     void openChoice(const kosync::Progress &remote,
                     const SyncedPositionDescription *description = nullptr);

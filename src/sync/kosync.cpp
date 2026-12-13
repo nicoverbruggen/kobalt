@@ -192,7 +192,7 @@ QJsonObject Client::deferredAccount() const
               { "key_sha256",
                 QString::fromLatin1(
                         QCryptographicHash::hash(key_, QCryptographicHash::Sha256).toHex()) },
-              { "automatic", automatic_ },
+              { "automatic", automatic() },
               { "match_method", filenameMatching_ ? "filename" : "binary" },
               { "send_metadata", sendMetadata_ } });
     return qt::object({ { "account_path", accountPath_ }, { "account", account } });
@@ -226,7 +226,9 @@ Client::Client(QString accountPath, QObject *parent, QNetworkAccessManager *netw
     key_ = key;
     serverSystem_ = object.value("server_system").toString();
     deviceId_ = object.value("device_id").toString();
-    automatic_ = object.value("automatic").toBool();
+    if (!object.value("automatic").toBool())
+        mode_ = object.value("manual_smart_sync").toBool(false) ? Mode::ManualSmartSync
+                                                                : Mode::Manual;
     manualExplanation_ = object.value("manual_explanation").toBool(true);
     lastSync_ = QDateTime::fromString(object.value("last_sync").toString(), Qt::ISODate);
     deviceName_ = object.value("device_name").toString().trimmed();
@@ -267,7 +269,8 @@ struct Account
     QUrl server;
     QString username, deviceId, deviceName;
     QByteArray key;
-    bool automatic, filenameMatching, sendMetadata, manualExplanation;
+    Mode mode;
+    bool filenameMatching, sendMetadata, manualExplanation;
     QDateTime lastSync;
     Schedule schedule;
     QString system;
@@ -293,7 +296,8 @@ bool writeAccount(const QString &path, const Account &account)
     else
         object["server_system"] = account.system;
     object["device_id"] = account.deviceId;
-    object["automatic"] = account.automatic;
+    object["automatic"] = account.mode == Mode::Automatic;
+    object["manual_smart_sync"] = account.mode == Mode::ManualSmartSync;
     object["manual_explanation"] = account.manualExplanation;
     object["match_method"] =
             account.filenameMatching ? QStringLiteral("filename") : QStringLiteral("binary");
@@ -316,10 +320,10 @@ bool writeAccount(const QString &path, const Account &account)
 }
 } // namespace
 
-bool Client::save(const QUrl &server, const QString &username, const QByteArray &key,
-                  bool automatic, const QDateTime &lastSync, const QString &deviceName,
-                  bool filenameMatching, bool sendMetadata, bool manualExplanation,
-                  const Schedule &schedule, const QString &system)
+bool Client::save(const QUrl &server, const QString &username, const QByteArray &key, Mode mode,
+                  const QDateTime &lastSync, const QString &deviceName, bool filenameMatching,
+                  bool sendMetadata, bool manualExplanation, const Schedule &schedule,
+                  const QString &system)
 {
     if (!writable_)
         return false;
@@ -327,7 +331,7 @@ bool Client::save(const QUrl &server, const QString &username, const QByteArray 
     // the page can show a storage error and keep the previous values.
     mainthread::AllowBlocking allow("kosync account settings");
     const Account account{ server,           username,     deviceId_,
-                           deviceName,       key,          automatic,
+                           deviceName,       key,          mode,
                            filenameMatching, sendMetadata, manualExplanation,
                            lastSync,         schedule,     system };
     if (!accountWriter().writeNow(
@@ -339,7 +343,7 @@ bool Client::save(const QUrl &server, const QString &username, const QByteArray 
     username_ = username;
     key_ = key;
     serverSystem_ = system;
-    automatic_ = automatic;
+    mode_ = mode;
     manualExplanation_ = manualExplanation;
     lastSync_ = lastSync;
     syncTimeDirty_ = false;
@@ -362,7 +366,7 @@ bool Client::setDeviceName(const QString &name)
 {
     if (!validDeviceName(name))
         return false;
-    return save(server_, username_, key_, automatic_, lastSync_, name.trimmed(), filenameMatching_,
+    return save(server_, username_, key_, mode_, lastSync_, name.trimmed(), filenameMatching_,
                 sendMetadata_, manualExplanation_, schedule_, serverSystem_);
 }
 
@@ -372,7 +376,7 @@ bool Client::setFilenameMatching(bool enabled)
         return false;
     if (enabled == filenameMatching_)
         return true;
-    return save(server_, username_, key_, automatic_, {}, deviceName_, enabled, sendMetadata_,
+    return save(server_, username_, key_, mode_, {}, deviceName_, enabled, sendMetadata_,
                 manualExplanation_, schedule_, serverSystem_);
 }
 
@@ -380,13 +384,13 @@ bool Client::setSendMetadata(bool enabled)
 {
     if (enabled == sendMetadata_)
         return true;
-    return save(server_, username_, key_, automatic_, lastSync_, deviceName_, filenameMatching_,
-                enabled, manualExplanation_, schedule_, serverSystem_);
+    return save(server_, username_, key_, mode_, lastSync_, deviceName_, filenameMatching_, enabled,
+                manualExplanation_, schedule_, serverSystem_);
 }
 
-bool Client::setAutomatic(bool enabled)
+bool Client::setMode(Mode mode)
 {
-    return save(server_, username_, key_, enabled, lastSync_, deviceName_, filenameMatching_,
+    return save(server_, username_, key_, mode, lastSync_, deviceName_, filenameMatching_,
                 sendMetadata_, manualExplanation_, schedule_, serverSystem_);
 }
 
@@ -394,20 +398,20 @@ bool Client::setSchedule(const Schedule &schedule)
 {
     if (!validScheduleMinutes(schedule.minutes))
         return false;
-    return save(server_, username_, key_, automatic_, lastSync_, deviceName_, filenameMatching_,
+    return save(server_, username_, key_, mode_, lastSync_, deviceName_, filenameMatching_,
                 sendMetadata_, manualExplanation_, schedule, serverSystem_);
 }
 
 bool Client::setManualExplanation(bool enabled)
 {
-    return save(server_, username_, key_, automatic_, lastSync_, deviceName_, filenameMatching_,
+    return save(server_, username_, key_, mode_, lastSync_, deviceName_, filenameMatching_,
                 sendMetadata_, enabled, schedule_, serverSystem_);
 }
 
 bool Client::logout()
 {
     cancel();
-    return save(server_, username_, {}, false, lastSync_, deviceName_, filenameMatching_,
+    return save(server_, username_, {}, Mode::Manual, lastSync_, deviceName_, filenameMatching_,
                 sendMetadata_, manualExplanation_, schedule_, serverSystem_);
 }
 
@@ -578,7 +582,7 @@ void Client::loginAt(const QUrl &url, const QString &system, const QString &user
                                             qt::object({ { "stage", "authorization" },
                                                          { "http_status", status } }));
                 if (error.isEmpty()
-                    && !save(url, username, key, true,
+                    && !save(url, username, key, Mode::Automatic,
                              url == server_ && username == username_ ? lastSync_ : QDateTime{},
                              deviceName_, filenameMatching_, sendMetadata_, manualExplanation_,
                              schedule_, system))

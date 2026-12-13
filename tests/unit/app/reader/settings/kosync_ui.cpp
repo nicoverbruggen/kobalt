@@ -84,7 +84,7 @@ void checkKeyboardInputStaysInEditor()
             QApplication::processEvents();
             for (const char *name : { "kosyncLogin", "kosyncNow", "kosyncLogout" }) {
                 page.setAccount("https://sync.example", "reader", QString(name) != "kosyncLogin",
-                                true);
+                                kosync::Mode::Automatic);
                 auto *action = page.findChild<QPushButton *>(name);
                 require(action && action->isVisible() && action->isEnabled(),
                         "Sync action is available for contrast check");
@@ -104,7 +104,7 @@ void checkKeyboardInputStaysInEditor()
                 require(action->grab().toImage() == normal,
                         "Cancelled Sync action restores its appearance");
             }
-            page.setAccount({}, {}, false, true);
+            page.setAccount({}, {}, false, kosync::Mode::Automatic);
             for (const auto *field : { "kosyncServer", "kosyncUsername", "kosyncPassword" }) {
                 page.findChild<QPushButton *>(field)->click();
                 QApplication::processEvents();
@@ -308,8 +308,8 @@ void checkPhoneSettings()
                             "the server URL row has no system detail before classification");
                     const int initialHeight = serverField->height();
                     const auto system = strings::get("kosync.system_cwng");
-                    page->setAccount("https://books.example.com/kosync", "reader", true, true,
-                                     system);
+                    page->setAccount("https://books.example.com/kosync", "reader", true,
+                                     kosync::Mode::Automatic, system);
                     panel.fitContent(host.size());
                     require(serverField->accessibleDescription() == system
                                     && serverField->height() > initialHeight
@@ -326,7 +326,7 @@ void checkPhoneSettings()
                                         out
                                         + (dark ? "-detected-dark.png" : "-detected-light.png")),
                                 "save detected server row");
-                    page->setAccount({}, {}, false, true);
+                    page->setAccount({}, {}, false, kosync::Mode::Automatic);
                     panel.fitContent(host.size());
                     require(serverField->accessibleDescription().isEmpty()
                                     && serverField->height() == initialHeight,
@@ -345,7 +345,7 @@ void checkPhoneSettings()
 }
 } // namespace
 
-// Checks the KOSync Settings tab: account editors and keyboard, matching, Kobo-managed books, the Automatic sync sheet and the sync notice.
+// Checks the KOSync Settings tab: account editors and keyboard, matching, Kobo-managed books, the Sync mode sheet and the sync notice.
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
@@ -705,7 +705,7 @@ int main(int argc, char **argv)
     require(submitted == "private-test-password" && page->password() == submitted,
             "sign-in reads the exact password and leaves the draft for a retry");
     page->clearPassword();
-    page->setAccount("https://sync.example/prefix", "reader", true, true);
+    page->setAccount("https://sync.example/prefix", "reader", true, kosync::Mode::Automatic);
     require(automatic->isEnabled() && sync->isEnabled() && logout->isEnabled(),
             "signed-in account enables sync controls");
     auto *lastSync = page->findChild<QLabel *>("kosyncLastSync");
@@ -852,7 +852,7 @@ int main(int argc, char **argv)
         require(window.grab().save(QString::fromLocal8Bit(argv[1])),
                 "save account settings capture");
     page->setNativeCloudSync({ true, QStringLiteral("kosync.native_sync") }, ReaderBrand::Kobo);
-    page->setAccount("https://sync.example/prefix", "reader", true, true);
+    page->setAccount("https://sync.example/prefix", "reader", true, kosync::Mode::Automatic);
     page->setStatus("Reading progress is up to date.", false);
     panel.fitContent(window.size());
     QApplication::processEvents();
@@ -880,7 +880,7 @@ int main(int argc, char **argv)
     require(!metadata->isVisible(), "Kobo-managed books hide the document metadata choice");
     require(!automatic->isVisible() && !lastSync->isVisible()
                     && !page->findChild<QLabel *>("kosyncStatus")->isVisible(),
-            "Kobo-managed books hide automatic sync and account status");
+            "Kobo-managed books hide the sync mode and account status");
     const auto visible = [](QLabel *label) {
         return label->visibleRegion().boundingRect() == label->rect();
     };
@@ -924,14 +924,14 @@ int main(int argc, char **argv)
                     && nativeDetail->text().endsWith(strings::get("kosync.native_local_data")),
             "Tolino uses the device's sync description and explains which data stays local");
     page->setNativeCloudSync({}, ReaderBrand::Kobo);
-    page->setAccount("https://sync.example/prefix", "reader", true, true);
+    page->setAccount("https://sync.example/prefix", "reader", true, kosync::Mode::Automatic);
     require(server->isVisible() && sync->isVisible() && automatic->isVisible()
                     && description->isVisible() && !nativeTitle->isVisible(),
             "sideloaded books retain normal KOsync controls");
-    bool autoChanged = false;
+    auto chosenMode = kosync::Mode::Automatic;
     kosync::Schedule chosenSchedule;
     int scheduleChanges = 0;
-    panel.kosyncSchedule.automaticChanged = [&](bool value) { autoChanged = !value; };
+    panel.kosyncSchedule.modeChanged = [&](kosync::Mode mode) { chosenMode = mode; };
     panel.kosyncSchedule.scheduleChanged = [&](const kosync::Schedule &schedule) {
         chosenSchedule = schedule;
         ++scheduleChanges;
@@ -941,19 +941,27 @@ int main(int argc, char **argv)
     require(automatic->caption()
                     == strings::get("kosync.automatic_caption_wait")
                                .arg(strings::get("kosync.interval_15")),
-            "the automatic row names the interval and the Wi-Fi choice");
+            "the Sync mode row names the interval and the Wi-Fi choice");
     automatic->click();
     QApplication::processEvents();
     auto *sheet = window.findChild<QWidget *>("kosyncAutomaticPopup");
-    require(sheet && sheet->isVisible(), "the automatic row opens the Automatic sync sheet");
+    require(sheet && sheet->isVisible(), "the Sync mode row opens the Sync mode sheet");
+    auto *settings = sheet->findChild<QPushButton *>("kosyncSchedule");
+    require(settings && settings->isVisible() && !sheet->findChild<QWidget *>("kosyncWhenReading"),
+            "the picker defers automatic settings until requested");
+    settings->click();
+    auto *back = sheet->findChild<QPushButton *>("kosyncScheduleClose");
     auto *details = sheet->findChild<QWidget *>("kosyncWhenReading");
-    auto *on = sheet->findChild<QPushButton *>("kosyncAutomaticOn");
-    auto *off = sheet->findChild<QPushButton *>("kosyncAutomaticOff");
+    require(back && back->isVisible() && !settings->isVisible(),
+            "the schedule replaces the picker");
+    auto *on = sheet->findChild<QAbstractButton *>("kosyncAutomaticOn");
+    auto *manual = sheet->findChild<QAbstractButton *>("kosyncManual");
+    auto *smart = sheet->findChild<QAbstractButton *>("kosyncManualSmartSync");
     auto *interval = sheet->findChild<QPushButton *>("kosyncInterval");
     auto *wait = sheet->findChild<QPushButton *>("kosyncWifiWait");
     auto *wake = sheet->findChild<QPushButton *>("kosyncWifiWake");
     auto *autoApply = sheet->findChild<QAbstractButton *>("kosyncAutoApplyForward");
-    require(details && on && off && interval && wait && wake && autoApply,
+    require(details && on && manual && smart && interval && wait && wake && autoApply,
             "the sheet has its mode, interval and Wi-Fi controls");
     require(on->isChecked() && details->isEnabled() && wait->isChecked() && !wake->isChecked()
                     && interval->text() == strings::get("kosync.interval_15"),
@@ -1025,17 +1033,34 @@ int main(int argc, char **argv)
             "Never turns off periodic syncs and grays the Wi-Fi choice");
     page->setSchedule(chosenSchedule);
     require(automatic->caption() == strings::get("kosync.automatic_caption_never"),
-            "the automatic row names Never");
+            "the Sync mode row names Never");
     chosenSchedule.minutes = 30;
     page->setSchedule(chosenSchedule);
-    off->click();
-    require(autoChanged && !details->isEnabled() && off->isChecked() && !autoApply->isEnabled()
-                    && autoApply->isChecked(),
-            "Off disables the checkbox and keeps the saved opt-in");
+    back->click();
+    require(settings->isVisible() && !back->isVisible(),
+            "closing the schedule returns to the picker");
+    manual->click();
+    require(chosenMode == kosync::Mode::Manual && manual->isChecked() && !settings->isVisible()
+                    && !details->isVisible() && autoApply->isChecked(),
+            "Fully manual hides the schedule and keeps the saved opt-in");
     page->setSchedule(chosenSchedule);
-    page->setAccount("https://sync.example/prefix", "reader", true, false);
-    require(automatic->caption() == strings::get("kosync.automatic_off_caption"),
-            "manual mode names the toolbar button in the automatic row");
+    page->setAccount("https://sync.example/prefix", "reader", true, kosync::Mode::Manual);
+    require(automatic->caption() == strings::get("kosync.manual"),
+            "the row shows fully manual sync");
+    smart->click();
+    require(chosenMode == kosync::Mode::ManualSmartSync && smart->isChecked() && !on->isChecked()
+                    && !manual->isChecked() && !settings->isVisible(),
+            "smart sync is a separate manual mode with no automatic syncs");
+    page->setAccount("https://sync.example/prefix", "reader", true, kosync::Mode::ManualSmartSync);
+    require(automatic->caption() == strings::get("kosync.manual_smart_sync"),
+            "the row shows manual smart sync");
+    on->click();
+    require(settings->isVisible(), "choosing automatic makes its settings available again");
+    settings->click();
+    require(back->isVisible() && autoApply->isChecked() && wake->isChecked()
+                    && interval->text() == strings::get("kosync.interval_30"),
+            "returning from manual mode keeps the automatic schedule");
+    back->click();
     auto *close = sheet->findChild<QPushButton *>("kosyncAutomaticClose");
     require(close, "the sheet has a close cell");
     close->click();
@@ -1043,11 +1068,11 @@ int main(int argc, char **argv)
     require(!window.findChild<QWidget *>("kosyncAutomaticPopup")
                     || !window.findChild<QWidget *>("kosyncAutomaticPopup")->isVisible(),
             "Close dismisses the sheet");
-    page->setAccount("https://sync.example/prefix", "reader", true, true);
+    page->setAccount("https://sync.example/prefix", "reader", true, kosync::Mode::Automatic);
     require(automatic->caption()
                     == strings::get("kosync.automatic_caption_wake")
                                .arg(strings::get("kosync.interval_30")),
-            "the automatic row follows the saved schedule");
+            "the Sync mode row follows the saved schedule");
     // Desktop and Android have no device sleep and cannot turn on Wi-Fi.
     page->setScheduleFeatures(false, false);
     require(automatic->caption() == strings::get("kosync.interval_30"),
@@ -1058,21 +1083,24 @@ int main(int argc, char **argv)
     for (auto *candidate : window.findChildren<QWidget *>("kosyncAutomaticPopup"))
         if (candidate->isVisible())
             plain = candidate;
-    require(plain && plain->isVisible() && plain->findChild<QWidget *>("kosyncOnOpenRow")
+    require(plain && plain->isVisible(), "the desktop picker opens");
+    plain->findChild<QPushButton *>("kosyncSchedule")->click();
+    require(plain->findChild<QWidget *>("kosyncOnOpenRow")
                     && plain->findChild<QWidget *>("kosyncOnCloseRow")
                     && !plain->findChild<QWidget *>("kosyncOnSleepWakeRow")
                     && !plain->findChild<QWidget *>("kosyncWifiRow"),
             "a host without sleep or Wi-Fi control leaves those choices out");
+    plain->findChild<QPushButton *>("kosyncScheduleClose")->click();
     plain->findChild<QPushButton *>("kosyncAutomaticClose")->click();
     QApplication::processEvents();
-    page->setAccount("https://sync.example/prefix", "reader", true, false);
+    page->setAccount("https://sync.example/prefix", "reader", true, kosync::Mode::Manual);
     page->setStatus({}, true);
     require(!automatic->isEnabled() && !sync->isEnabled(), "busy sync blocks manual controls");
     page->setNativeCloudSync({ true, {} }, ReaderBrand::Kobo);
     require(!automatic->isVisible() && !sync->isVisible(),
             "Kobo-managed books hide manual sync controls");
     page->setNativeCloudSync({}, ReaderBrand::Kobo);
-    page->setAccount({}, {}, false, false);
+    page->setAccount({}, {}, false, kosync::Mode::Manual);
     panel.fitContent(window.size());
     QApplication::processEvents();
     password->click();

@@ -6,21 +6,19 @@
 #include <QVector>
 #include <functional>
 
-class QLabel;
 class QPushButton;
 
 namespace kobalt::ui {
 class DropdownButton;
-}
+class RadioList;
+} // namespace kobalt::ui
 
 namespace kobalt::reader {
 class KosyncWifiTile;
 class MomentCheck;
 
-// The automatic sync schedule, progress choice and Wi-Fi setting.
-// Choices apply at once.
-// Close or a tap outside dismisses it. With automatic sync off, the rest
-// stays visible in gray, so the reader still sees what it would do.
+// The mode picker opens the schedule only for automatic sync.
+// Both sheets apply choices immediately.
 class KosyncScheduleSheet final : public ui::ModalOverlay
 {
 public:
@@ -31,14 +29,14 @@ public:
         bool wifi = false;
     };
 
-    KosyncScheduleSheet(QWidget *parent, bool automatic, const kosync::Schedule &schedule,
+    KosyncScheduleSheet(QWidget *parent, kosync::Mode mode, const kosync::Schedule &schedule,
                         Features features);
     ~KosyncScheduleSheet() override;
-    void setChoices(bool automatic, const kosync::Schedule &schedule);
+    void setChoices(kosync::Mode mode, const kosync::Schedule &schedule);
     // Sizes the card for the parent. A short screen pages the rows.
     void fit();
     void dismissIntervals();
-    std::function<void(bool)> automaticChanged;
+    std::function<void(kosync::Mode)> modeChanged;
     std::function<void(const kosync::Schedule &)> scheduleChanged;
     std::function<void()> closed;
     static QString intervalLabel(int minutes);
@@ -48,12 +46,13 @@ public:
 private:
     void showIntervals();
     void present();
-    bool automatic_;
+    void buildSchedule(Features features);
+    kosync::Mode mode_;
     kosync::Schedule schedule_;
-    QPushButton *off_, *on_;
-    // Rows that gray out while automatic sync is off.
-    QVector<QWidget *> details_;
-    ui::DropdownButton *interval_;
+    ui::RadioList *modes_;
+    ui::ActionButton *settings_;
+    ui::ModalOverlay *scheduleSheet_ = nullptr;
+    ui::DropdownButton *interval_ = nullptr;
     QVector<QPair<MomentCheck *, bool kosync::Schedule::*>> checks_;
     QWidget *wifi_ = nullptr;
     KosyncWifiTile *wait_ = nullptr, *wake_ = nullptr;

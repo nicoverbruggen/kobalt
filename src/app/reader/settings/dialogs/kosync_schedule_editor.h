@@ -21,12 +21,12 @@ class KosyncScheduleEditor final : public QObject
 {
 public:
     ~KosyncScheduleEditor() override;
-    void open(QWidget *parent, bool automatic, const kosync::Schedule &schedule,
+    void open(QWidget *parent, kosync::Mode mode, const kosync::Schedule &schedule,
               KosyncScheduleSheet::Features features);
-    void setChoices(bool automatic, const kosync::Schedule &schedule);
+    void setChoices(kosync::Mode mode, const kosync::Schedule &schedule);
     void setFeatures(KosyncScheduleSheet::Features features);
     void dismiss();
-    std::function<void(bool)> automaticChanged;
+    std::function<void(kosync::Mode)> modeChanged;
     std::function<void(const kosync::Schedule &)> scheduleChanged;
 
 private:

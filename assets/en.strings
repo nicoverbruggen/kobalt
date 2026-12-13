@@ -103,12 +103,17 @@
 "kosync.logout" = "Sign out";
 "kosync.logout_title" = "Sign out of KOSync?";
 "kosync.logout_description" = "Kobalt will stop syncing on this device, but your local reading progress won't be deleted.";
+"kosync.mode" = "Sync mode";
 "kosync.automatic" = "Automatic sync";
+"kosync.automatic_description" = "Choose when Kobalt syncs and whether it jumps ahead.";
+"kosync.manual" = "Fully manual";
+"kosync.manual_description" = "Tap to sync. Kobalt asks before moving you forward or back.";
+"kosync.manual_smart_sync" = "Manual with smart sync";
+"kosync.manual_smart_sync_description" = "Tap to keep the furthest position, like CrossPoint.";
 "kosync.automatic_caption_wait" = "%1, when Wi-Fi is on";
 "kosync.automatic_caption_wake" = "%1, turns on Wi-Fi";
-"kosync.automatic_off_caption" = "Off, sync button in the toolbar";
 "kosync.automatic_caption_never" = "Not while reading";
-"kosync.when_heading" = "When Kobalt syncs your progress";
+"kosync.when_heading" = "Automatic sync settings";
 "kosync.when_open" = "When you open a book";
 "kosync.when_open_description" = "Gets your latest progress from other devices.";
 "kosync.when_reading" = "While you read";
@@ -118,7 +123,7 @@
 "kosync.when_close" = "When you close the book";
 "kosync.when_close_description" = "Syncs your progress if you're online.";
 "kosync.auto_apply_forward" = "Jump ahead automatically";
-"kosync.auto_apply_forward_description" = "Kobalt asks you to resolve a conflict before moving you backwards.";
+"kosync.auto_apply_forward_description" = "During automatic sync, Kobalt still asks before moving you back.";
 "kosync.interval_description" = "Choose how often Kobalt syncs your progress while a book is open. Syncing more often uses more battery.";
 "kosync.interval_0" = "Every page";
 "kosync.interval_1" = "Every minute";
@@ -153,6 +158,7 @@
 "kosync.saved_locally" = "Could not sync. Your position is saved locally.";
 "kosync.syncing" = "Syncing progress…";
 "kosync.up_to_date" = "Reading progress is up to date.";
+"kosync.jump_pending" = "Return to your book to jump ahead.";
 "kosync.pending" = "Return to reading to choose which position to keep.";
 "kosync.retry_later" = "The reader is busy. Sync will retry later.";
 "kosync.busy" = "A sync request is already running.";
@@ -187,7 +193,7 @@
 "kosync.kobo_local_data" = "Your annotations, bookmarks and saved words are stored only on this device because their format isn't compatible with Kobo's database.";
 "kosync.native_local_data" = "Your annotations, bookmarks and saved words are only stored on this device.";
 "kosync.unavailable" = "Sync is unavailable for this book or account.";
-"kosync.position_error" = "Couldn't jump to the synced position, so you're still on your current page and automatic sync has been turned off.";
+"kosync.position_error" = "Couldn't jump to the synced position. You're still on your current page and automatic sync is off.";
 "kosync.resume_title" = "Resume synced reading?";
 /* Arguments: %1 percentage read; %2 device name. */
 "kosync.resume_description" = "Another device saved a position at %1 (%2). Choose which position to keep.";

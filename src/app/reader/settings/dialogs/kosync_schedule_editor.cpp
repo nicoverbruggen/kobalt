@@ -31,26 +31,27 @@ KosyncScheduleEditor::~KosyncScheduleEditor()
     dismiss();
 }
 
-void KosyncScheduleEditor::open(QWidget *parent, bool automatic, const kosync::Schedule &schedule,
+void KosyncScheduleEditor::open(QWidget *parent, kosync::Mode mode,
+                                const kosync::Schedule &schedule,
                                 KosyncScheduleSheet::Features features)
 {
     if (sheet_)
         return;
-    auto *sheet = new KosyncScheduleSheet(parent, automatic, schedule, features);
+    auto *sheet = new KosyncScheduleSheet(parent, mode, schedule, features);
     sheet_ = sheet;
     features_ = features;
     sheet->closed = [this] { dismiss(); };
-    sheet->automaticChanged = automaticChanged;
+    sheet->modeChanged = modeChanged;
     sheet->scheduleChanged = scheduleChanged;
     sheet->show();
     sheet->raise();
     sheet->fit();
 }
 
-void KosyncScheduleEditor::setChoices(bool automatic, const kosync::Schedule &schedule)
+void KosyncScheduleEditor::setChoices(kosync::Mode mode, const kosync::Schedule &schedule)
 {
     if (sheet_)
-        sheet_->setChoices(automatic, schedule);
+        sheet_->setChoices(mode, schedule);
 }
 
 void KosyncScheduleEditor::setFeatures(KosyncScheduleSheet::Features features)

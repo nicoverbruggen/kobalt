@@ -536,16 +536,23 @@ void ScreenshotTests::kosyncManual()
     QVERIFY(reveal("settingsOptions", "kosyncAutomatic"));
     QVERIFY(fixture.press("kosyncAutomatic"));
     QTRY_VERIFY(fixture.visible("kosyncAutomaticPopup"));
-    QVERIFY(!fixture.widget("kosyncWhenReading")->isEnabled());
+    QVERIFY(!fixture.visible("kosyncSchedule"));
+    capturePages(fixture, name + "-kosync-automatic-off", "kosyncAutomaticPopup");
+    QVERIFY(reveal("kosyncAutomaticPopup", "kosyncManualSmartSync"));
+    QVERIFY(fixture.press("kosyncManualSmartSync"));
+    QVERIFY(!fixture.visible("kosyncSchedule"));
+    capturePages(fixture, name + "-kosync-manual-smart-sync", "kosyncAutomaticPopup");
+    QVERIFY(reveal("kosyncAutomaticPopup", "kosyncAutomaticOn"));
+    QVERIFY(fixture.press("kosyncAutomaticOn"));
+    QTRY_VERIFY(fixture.visible("kosyncSchedule"));
+    capturePages(fixture, name + "-kosync-automatic", "kosyncAutomaticPopup");
+    QVERIFY(fixture.press("kosyncSchedule"));
+    QTRY_VERIFY(fixture.visible("kosyncSchedulePopup"));
     // E-reader previews offer the Kobo moments; phone layouts do not.
     QCOMPARE(bool(fixture.widget("kosyncOnSleepWakeRow")), !phonePreset(preset));
     QCOMPARE(bool(fixture.widget("kosyncWifiRow")), !phonePreset(preset));
-    capturePages(fixture, name + "-kosync-automatic-off", "kosyncAutomaticPopup");
-    QVERIFY(reveal("kosyncAutomaticPopup", "kosyncAutomaticOn"));
-    QVERIFY(fixture.press("kosyncAutomaticOn"));
-    QTRY_VERIFY(fixture.widget("kosyncWhenReading")->isEnabled());
-    capturePages(fixture, name + "-kosync-automatic", "kosyncAutomaticPopup");
-    QVERIFY(reveal("kosyncAutomaticPopup", "kosyncInterval"));
+    capturePages(fixture, name + "-kosync-schedule", "kosyncSchedulePopup");
+    QVERIFY(reveal("kosyncSchedulePopup", "kosyncInterval"));
     QVERIFY(fixture.press("kosyncInterval"));
     QTRY_VERIFY(fixture.visible("kosyncIntervalPopup"));
     // The list opens on the page with the current choice. Capture from its first page.
@@ -554,6 +561,8 @@ void ScreenshotTests::kosyncManual()
     QVERIFY(reveal("kosyncIntervalPopup", "kosyncInterval_5"));
     QVERIFY(fixture.press("kosyncInterval_5"));
     QTRY_VERIFY(!fixture.visible("kosyncIntervalPopup"));
+    QVERIFY(fixture.press("kosyncScheduleClose"));
+    QTRY_VERIFY(fixture.visible("kosyncSchedule"));
     QVERIFY(fixture.press("kosyncAutomaticClose"));
     QTRY_VERIFY(!fixture.visible("kosyncAutomaticPopup"));
     auto *notice = new reader::KosyncNotice(fixture.window.readerWindow());

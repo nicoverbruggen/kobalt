@@ -53,7 +53,17 @@ Kobalt can sync in two ways:
 
 - To set it up, open **Settings → Sync** and sign in with your KOSync server, user name and password. Create the account on your server first; Kobalt does not create accounts. Kobalt does not store your password, only a key made from it.
 
-Open **Automatic sync** on the Sync page to choose when Kobalt syncs.
+Open **Settings → Sync → Sync mode** to choose how to sync.
+
+- **Automatic sync** follows your schedule.
+- **Fully manual** syncs when you tap the toolbar button or **Sync now**. Kobalt asks before moving you.
+- **Manual with smart sync** uses the same buttons. Like CrossPoint, Kobalt keeps the furthest position. It asks you to choose if it can't tell which position is further along.
+
+For example, you sync chapter 3 in Kobalt, then read to chapter 5 on another device and sync there. Tap **Sync now** in Kobalt and smart sync takes you to chapter 5. Read on to chapter 6 and tap again to send chapter 6 to the server.
+
+If you go back to reread chapter 3 and want to sync that earlier position, choose **Fully manual**. Smart sync would take you back to chapter 6.
+
+Select **Automatic sync**, then tap **Automatic sync settings** to change the schedule and choose whether Kobalt jumps ahead.
 
 - **While you read** sets how often Kobalt sends your progress as you read.
   - Choose every page, every minute, every 5, 15 or 30 minutes, every hour, or never. The default is every 15 minutes. Kobalt checks when you turn a page, so a book you leave open does not sync until you read on.
@@ -70,7 +80,7 @@ On a Kobo you also choose what happens while you read and Wi-Fi is off:
 
 - The sync when you open a book and the sync after you wake the device can also turn Wi-Fi on. See [Battery and Wi-Fi](#battery-and-wi-fi) for when Kobalt turns it off again.
 
-- If Kobalt cannot connect three times in a row, it stops trying until you wake the device or tap **Sync now**. If you turn automatic sync off, a sync button appears in the reading toolbar, and Kobalt syncs only when you tap it.
+- If Kobalt cannot connect three times in a row, it stops trying until you wake the device or tap **Sync now**.
 
 - KOSync receives only what it needs to find your place: an identifier for the book, your position, the percentage, and your device's name and identifier. It does not receive highlights, notes or reading time.
 

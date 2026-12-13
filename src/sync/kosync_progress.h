@@ -32,8 +32,17 @@ struct Metadata
 class Reconciler
 {
 public:
-    enum class Action { Current, Upload, Choose };
-    Action observe(const Progress &remote, const QString &position, const QString &deviceId);
+    enum class Action { Current, Upload, Choose, Compare };
+    Action observe(const Progress &remote, const QString &position, const QString &deviceId,
+                   bool smartSync = false);
+
+    // Record a comparison only once the reader has finished it. A cancelled
+    // comparison must not change the baseline for the next sync.
+    void offer(const Progress &remote)
+    {
+        observed_ = pending_ = remote;
+        keptLocal_ = false;
+    }
 
     bool pending() const { return pending_.found; }
 
@@ -50,6 +59,7 @@ public:
     {
         pending_ = {};
         uploaded_.clear();
+        keptLocal_ = true;
     }
 
     void acceptRemote(const QString &position)
@@ -63,6 +73,7 @@ public:
 private:
     Progress observed_, pending_;
     QString uploaded_;
+    bool keptLocal_ = false;
 };
 
 namespace detail {

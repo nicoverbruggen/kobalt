@@ -1,6 +1,6 @@
 # KOSync checks
 
-`desktop.settingsZenPage` opens Automatic sync from Zen before the Sync settings page has been visited. A signed-in account can enable automatic sync and change its schedule. It forces a schedule save to fail, checks that the switch returns to its saved position, and retries. It reads back the stored choices and verifies that the account controls stay unbuilt.
+`desktop.settingsZenPage` opens Sync mode from Zen before the Sync settings page has been visited. A signed-in account can enable automatic sync and open Automatic sync settings to change its schedule. It forces a schedule save to fail, checks that the switch returns to its saved position, and retries. It reads back the stored choices and verifies that the account controls stay unbuilt.
 
 `desktop.fastKosyncChoice` opens a synced passage choice for another chapter while reading in Fast mode. It checks the direction, chapter name and whole-book page graph, and that the current position stays on screen.
 
@@ -11,12 +11,13 @@ These checks cover KOSync accounts, automatic and manual sync, sync moments and 
 | Test | Checks |
 | --- | --- |
 | `model.kosync` | The sync client: document identity, accounts, schedule, the opt-in document metadata, responses, retries and hostname lookups |
-| `model.sync-coordinator` | Book-scoped attempts, late connection answers, hidden readiness, final-upload handoffs and the reader's document metadata in uploads, without a reader window |
+| `model.sync-coordinator` | Book-scoped attempts, cancelled and stale smart sync comparisons, equivalent positions, late connection answers, hidden readiness, final-upload handoffs and the reader's document metadata in uploads, without a reader window |
 | `desktop.syncChoiceView` | The choice's scales and their thresholds, the jump label, chapter starts and parents in nested contents, and the sync time text, with a long synthetic book |
 | `desktop.kosyncChoice` | The real asynchronous forward, backward and longer forward choice: titles, actions and focus, the scale, view height, visible bounds and card fit across gallery viewports and text scales |
-| `component.kosync-ui` | The KOSync Settings tab with the Send document metadata checkbox, the Automatic sync sheet, the password editor, late editor callbacks and the sync notice |
+| `component.kosync-ui` | The KOSync Settings tab with the Send document metadata checkbox, the Sync mode picker, the separate automatic settings sheet, the password editor, late editor callbacks and the sync notice |
 | `platform.native-sync-network` | The Kobo connection controller, Wi-Fi release, the Kobo side of the Wi-Fi power saver and the hold on Nickel's background connections |
 | `lifecycle.kosyncAccountGating` | No sync work without a usable account, and the toolbar sync button |
+| `lifecycle.kosyncAutoApplyForward` | Automatic jumps, fully manual choices and smart sync from the toolbar and Sync now. Checks repeated taps while Settings is open, upload contents, missing and matching positions, the same device, misleading percentages and unknown order. |
 | `lifecycle.kosyncSignInValidation` | Missing password, retries with retained drafts after a failed sign-in, unchanged account edits, and clearing the draft on sign-in and sign-out |
 | `lifecycle.kosyncPasswordSleep` | Sleep dismisses the editor and clears its draft before wake |
 | `lifecycle.kosyncBackgroundWifi` | Periodic syncs and their silent Wi-Fi connection |

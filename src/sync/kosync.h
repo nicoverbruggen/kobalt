@@ -34,7 +34,9 @@ public:
 
     bool busy() const { return transport_.busy(); }
 
-    bool automatic() const { return automatic_; }
+    Mode mode() const { return mode_; }
+
+    bool automatic() const { return mode_ == Mode::Automatic; }
 
     QString server() const { return server_.toString(); }
 
@@ -69,7 +71,7 @@ public:
     void login(const QString &server, const QString &username, const QString &password, Done done,
                ServerDetected detected = {});
     void detectSavedServer(ServerDetected detected);
-    bool setAutomatic(bool enabled);
+    bool setMode(Mode mode);
 
     Schedule schedule() const { return schedule_; }
 
@@ -102,7 +104,7 @@ private:
     void loginAt(const QUrl &server, const QString &system, const QString &username,
                  const QString &password, Done done);
     std::function<bool()> syncTimeWrite() const;
-    bool save(const QUrl &server, const QString &username, const QByteArray &key, bool automatic,
+    bool save(const QUrl &server, const QString &username, const QByteArray &key, Mode mode,
               const QDateTime &lastSync, const QString &deviceName, bool filenameMatching,
               bool sendMetadata, bool manualExplanation, const Schedule &schedule,
               const QString &system);
@@ -112,7 +114,8 @@ private:
     QDateTime lastSync_;
     bool syncTimeDirty_ = false;
     QByteArray key_;
-    bool automatic_ = true, writable_ = true;
+    Mode mode_ = Mode::Automatic;
+    bool writable_ = true;
     bool filenameMatching_ = false;
     bool sendMetadata_ = false;
     bool manualExplanation_ = true;

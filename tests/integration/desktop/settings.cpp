@@ -298,13 +298,20 @@ void DesktopTests::settingsZenPage()
         const auto backup = account + ".saved";
         QVERIFY(QFile::rename(account, backup));
         QVERIFY(QDir().mkdir(account));
+        QVERIFY(fixture.press("kosyncManualSmartSync"));
+        QVERIFY(qobject_cast<QAbstractButton *>(fixture.widget("kosyncAutomaticOn"))->isChecked());
+        QVERIFY(!qobject_cast<QAbstractButton *>(fixture.widget("kosyncManualSmartSync"))
+                         ->isChecked());
+        QVERIFY(fixture.press("kosyncSchedule"));
         QVERIFY(fixture.press("kosyncOnClose"));
         QVERIFY(!qobject_cast<QAbstractButton *>(fixture.widget("kosyncOnClose"))->isChecked());
         QVERIFY(QDir().rmdir(account));
         QVERIFY(QFile::rename(backup, account));
         QVERIFY(fixture.press("kosyncOnClose"));
         QVERIFY(storage::readJson(fixture.paths.syncAccount()).value("sync_on_close").toBool());
-        QVERIFY(fixture.press("kosyncAutomaticOff"));
+        QVERIFY(fixture.press("kosyncScheduleClose"));
+        QVERIFY(fixture.press("kosyncManual"));
+        QVERIFY(!fixture.visible("kosyncSchedule"));
         QVERIFY(fixture.press("kosyncAutomaticClose"));
         QTRY_VERIFY(!fixture.visible("kosyncAutomaticPopup"));
         QVERIFY(!fixture.widget("kosyncLogin"));

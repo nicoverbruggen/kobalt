@@ -266,11 +266,11 @@ void ZenPage::build(QWidget *content, QWidget *column, QBoxLayout *heading, QWid
                     syncRequested();
             },
             true);
-    automaticButton = listAction(page, rows, "settingsZenAutomaticSync",
-                                 strings::get("kosync.automatic"), [this] {
-                                     if (scheduleRequested)
-                                         scheduleRequested();
-                                 });
+    automaticButton =
+            listAction(page, rows, "settingsZenAutomaticSync", strings::get("kosync.mode"), [this] {
+                if (scheduleRequested)
+                    scheduleRequested();
+            });
     section(page, rows, "settingsZenAboutHeading", strings::get("settings.about"));
     auto *aboutButton = listAction(
             page, rows, "settingsZenAbout", strings::get("settings.zen_about"),

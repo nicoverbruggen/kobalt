@@ -184,7 +184,7 @@ void KosyncController::detachSettings()
         settingsPage = nullptr;
     }
     if (general) {
-        general->kosyncSchedule.automaticChanged = {};
+        general->kosyncSchedule.modeChanged = {};
         general->kosyncSchedule.scheduleChanged = {};
         general->zenPage.scheduleRequested = {};
         general->zenPage.syncRequested = {};
@@ -213,7 +213,7 @@ void KosyncController::detectServer()
 void KosyncController::showSettings()
 {
     settingsPage->setAccount(client->server(), client->username(), client->signedIn(),
-                             client->automatic(), client->serverSystemLabel());
+                             client->mode(), client->serverSystemLabel());
     settingsPage->setLastSync(client->lastSync());
     settingsPage->setFilenameMatching(client->filenameMatching());
     settingsPage->setSendMetadata(client->sendMetadata());
@@ -332,6 +332,20 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
             features::enabled(preferences, features::Kosync) && client->signedIn()
                     && !book.usesNativeCloudSync(),
             &surface);
+    coordinator->comparePositions = [this](const QString &position, Coordinator::Compared done) {
+        session->describeSyncedPosition(position, [done](SyncedPositionDescription info) {
+            using Order = Coordinator::Order;
+            const auto &result = info.comparison;
+            if (result.status == PositionComparison::Status::Stale)
+                done(Order::Stale);
+            else if (result.status != PositionComparison::Status::Compared)
+                done(Order::Unknown);
+            else
+                done(result.direction > 0           ? Order::RemoteAhead
+                             : result.direction < 0 ? Order::LocalAhead
+                                                    : Order::Same);
+        });
+    };
     client->setDefaultDeviceName(deviceName.isEmpty() ? QStringLiteral("Kobalt")
                                                       : deviceName + QStringLiteral(" (Kobalt)"));
     const auto status = book.usesNativeCloudSync()
@@ -350,12 +364,19 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
 void KosyncController::attachSettings(SettingsPanel &settings)
 {
     general = &settings;
-    settings.kosyncSchedule.automaticChanged = [this](bool enabled) {
-        if (!client->setAutomatic(enabled))
+    settings.kosyncSchedule.modeChanged = [this](kosync::Mode mode) {
+        const bool hadJump = smartJumpPending();
+        if (!client->setMode(mode))
             setStatus(strings::get("kosync.storage_error"));
+        else {
+            if (mode == kosync::Mode::Automatic)
+                restart();
+            if (hadJump && mode != kosync::Mode::ManualSmartSync) {
+                coordinator->requireProgressChoice();
+                lastMessage = strings::get("kosync.pending");
+            }
+        }
         refreshAccount();
-        if (enabled)
-            restart();
         setStatus(lastMessage);
     };
     settings.kosyncSchedule.scheduleChanged = [this](const kosync::Schedule &schedule) {
@@ -371,7 +392,7 @@ void KosyncController::attachSettings(SettingsPanel &settings)
             return;
         const bool preview = callbacks.ereaderPreview();
         settings.kosyncSchedule.open(
-                &surface, client->automatic(), client->schedule(),
+                &surface, client->mode(), client->schedule(),
                 { sleepWakeSupported || preview, wifiControlSupported || preview });
     };
 }
@@ -383,12 +404,12 @@ void KosyncController::refreshAccount()
         settingsPage->setSendMetadata(client->sendMetadata());
         settingsPage->setDeviceName(client->customDeviceName(), client->defaultDeviceName());
         settingsPage->setAccount(client->server(), client->username(), client->signedIn(),
-                                 client->automatic(), client->serverSystemLabel());
+                                 client->mode(), client->serverSystemLabel());
         settingsPage->setSchedule(client->schedule());
     } else if (general) {
         auto &schedule = general->kosyncSchedule;
         if (client->signedIn())
-            schedule.setChoices(client->automatic(), client->schedule());
+            schedule.setChoices(client->mode(), client->schedule());
         else
             schedule.dismiss();
     }
@@ -528,13 +549,13 @@ void KosyncController::showZenSync(SettingsPanel &settings)
 {
     if (settingsPage) {
         settings.setZenSync(settingsPage->syncReady(), settingsPage->syncEnabled(),
-                            settingsPage->lastSyncText(), settingsPage->automaticCaption());
+                            settingsPage->lastSyncText(), settingsPage->modeCaption());
     } else {
         const bool ready = client->signedIn() && !book.nativeSyncPolicy().enabled;
         settings.setZenSync(
                 ready, ready && !coordinator->busy(), KosyncPage::lastSyncText(client->lastSync()),
-                KosyncPage::automaticCaption(client->automatic(), client->schedule(),
-                                             wifiControlSupported || callbacks.ereaderPreview()));
+                KosyncPage::modeCaption(client->mode(), client->schedule(),
+                                        wifiControlSupported || callbacks.ereaderPreview()));
     }
 }
 
@@ -626,13 +647,13 @@ void KosyncController::synchronize(bool interactive)
     if (coordinator->pendingProgress()) {
         if (!interactive && !automatic())
             return;
-        if (interactive) {
+        if (!interactive) {
+            // A deferred choice comes back once per interval, not on every page.
+            submitted = intervalClock.elapsed();
+        } else if (!smartJumpPending()) {
             coordinator->requireProgressChoice();
             positionFailed = false;
             setStatus(strings::get("kosync.pending"));
-        } else {
-            // A deferred choice comes back once per interval, not on every page.
-            submitted = intervalClock.elapsed();
         }
         promptDeferred = false;
         showChoice();
@@ -748,9 +769,11 @@ void KosyncController::finish(const QString &message, bool finishing)
         notice->complete();
     else
         hideOpening();
-    lastMessage = message;
+    lastMessage = message == strings::get("kosync.pending") && smartJumpPending()
+            ? strings::get("kosync.jump_pending")
+            : message;
     if (settingsPage)
-        settingsPage->setStatus(message, false);
+        settingsPage->setStatus(lastMessage, false);
     callbacks.showZenSettings();
     callbacks.updateToolbar();
     if (!finishing && !lifecycle.closing && !lifecycle.hidden && !lifecycle.exporting) {
@@ -786,6 +809,12 @@ bool KosyncController::choiceReady() const
             && !callbacks.settingsVisible() && !callbacks.choiceBlocked();
 }
 
+bool KosyncController::smartJumpPending() const
+{
+    return client->mode() == kosync::Mode::ManualSmartSync
+            && coordinator->smartJumpFrom(session->state().value("position").toString());
+}
+
 bool KosyncController::canAutoApply() const
 {
     return coordinator->automaticCandidate() && automatic() && client->schedule().autoApplyForward;
@@ -796,14 +825,22 @@ void KosyncController::showChoice()
     if (comparing || !choiceReady())
         return;
     const auto remote = coordinator->candidate();
-    if (!canAutoApply()) {
-        openChoice(remote);
-        return;
-    }
     const auto blocked = [this] {
         return callbacks.progressBlocked() || session->temporaryTypography() || lifecycle.exporting
                 || lifecycle.exiting;
     };
+    // A settings page or a native dialog can delay the jump after comparison.
+    if (smartJumpPending()) {
+        if (blocked())
+            return;
+        coordinator->requireProgressChoice();
+        if (applyPosition(remote.position))
+            return;
+    }
+    if (!canAutoApply()) {
+        openChoice(remote);
+        return;
+    }
     if (blocked())
         return;
 
@@ -987,12 +1024,12 @@ bool KosyncController::applyPosition(const QString &position)
                     // Do not offer the same invalid position indefinitely. Keep
                     // writes blocked until the user explicitly keeps local progress.
                     positionFailed = true;
-                    if (!client->setAutomatic(false))
+                    if (client->automatic() && !client->setMode(kosync::Mode::Manual))
                         notice = strings::get("kosync.storage_error");
                     callbacks.updateToolbar();
                     if (settingsPage)
                         settingsPage->setAccount(client->server(), client->username(), true,
-                                                 client->automatic(), client->serverSystemLabel());
+                                                 client->mode(), client->serverSystemLabel());
                 }
                 page->notice = notice;
                 setStatus(page->notice);

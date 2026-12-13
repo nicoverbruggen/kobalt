@@ -4,7 +4,7 @@
 
 `kosync.json` holds the optional KOSync account, apart from book data and caches. Standard KOSync uses schema 1. Basic accounts use schema 2.
 
-- It holds the server URL (HTTP or HTTPS), the username, a reusable authentication key, a persistent device ID and the automatic-sync preference.
+- It holds the server URL (HTTP or HTTPS), the username, a reusable authentication key, a persistent device ID and the sync mode.
 - For standard KOSync, the key is the MD5 derived from the password. For Calibre-Web Basic authentication, the key is the Base64-encoded username and password after a `Basic ` prefix. Base64 is reversible. Where supported, use a revocable app password. Basic credentials require an HTTPS URL.
 - Successful Basic sign-in upgrades the account to schema 2 and keeps its device ID and settings. Signing out removes the credential and writes schema 1 again. An older Kobalt build moves a schema 2 account into profile backups.
 - A missing file means signed out. An empty server URL is valid only when signed out. Signing out clears the key.
@@ -21,6 +21,7 @@ Optional fields survive account edits in both schemas.
 | `device_name` | text, at most 128 UTF-16 code units, no control characters | platform name | Renaming keeps the device ID and `last_sync`. |
 | `match_method` | `binary`, `filename` | `binary` | An unsupported value blocks writes. A change clears `last_sync` and keeps the account and device ID. |
 | `send_metadata` | Boolean | `false` | Adds the file name, title and authors to progress uploads. |
+| `manual_smart_sync` | Boolean | `false` | With `automatic` off, a manual sync keeps the furthest position and asks if the order is unknown. Missing or invalid values select Fully manual. |
 | `manual_explanation` | Boolean | `true` | Set to false after the user confirms the toolbar explanation. |
 | `sync_interval_minutes` | `0`, `1`, `5`, `15`, `30`, `60`, `-1` | `15` | How often an open book syncs a changed position. `0` is every page. `-1` is never. |
 | `wake_wifi` | Boolean | `false` | Lets periodic syncs turn on Wi-Fi. |

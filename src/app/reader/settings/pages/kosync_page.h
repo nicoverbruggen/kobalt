@@ -21,11 +21,11 @@ public:
                KosyncScheduleEditor &scheduleEditor);
     ~KosyncPage() override;
     void detach();
-    void setAccount(const QString &server, const QString &username, bool signedIn, bool automatic,
-                    const QString &system = {});
+    void setAccount(const QString &server, const QString &username, bool signedIn,
+                    kosync::Mode mode, const QString &system = {});
     void setServerSystem(const QString &system);
     void setSchedule(const kosync::Schedule &schedule);
-    // Which platform moments the Automatic sync sheet offers.
+    // Which platform moments the Sync mode sheet offers.
     void setScheduleFeatures(bool sleepWake, bool wifi);
     void setNativeCloudSync(const NativeSyncPolicy &policy, ReaderBrand brand);
     void setLastSync(const QDateTime &time);
@@ -49,15 +49,15 @@ public:
     std::function<void()> tabOpened;
     std::function<void()> loginRequested, logoutRequested, syncRequested;
 
-    // Zen mode's settings page offers Sync now and Automatic sync on their
+    // Zen mode's settings page offers Sync now and Sync mode on their
     // own, only while this page could offer them.
     bool syncReady() const { return signedIn_ && !nativeCloudSync_ && !accountEdited_; }
 
     bool syncEnabled() const;
     static QString lastSyncText(const QDateTime &time);
     QString lastSyncText() const;
-    static QString automaticCaption(bool automatic, const kosync::Schedule &schedule, bool wifi);
-    QString automaticCaption() const;
+    static QString modeCaption(kosync::Mode mode, const kosync::Schedule &schedule, bool wifi);
+    QString modeCaption() const;
     void syncNow();
 
     // Called after the account, schedule, last sync or status changes.
@@ -81,7 +81,7 @@ private:
     void dismissLogoutConfirmation();
     void showSchedule();
     QPointer<ui::ChoiceModal> logoutDialog_;
-    void updateAutomaticCaption();
+    void updateModeCaption();
     QPointer<ui::NoticeModal> matchingDialog_;
     QPointer<KosyncScheduleEditor> scheduleEditor_;
     QWidget *overlayParent_;
@@ -93,14 +93,14 @@ private:
     bool accountEdited_ = false;
     bool nativeCloudSync_ = false;
     bool filenameMatching_ = false;
-    bool automatic_ = true;
+    kosync::Mode mode_ = kosync::Mode::Automatic;
     kosync::Schedule schedule_;
     bool sleepWake_ = false, wifi_ = false;
     ui::CaptionButton *serverButton_, *usernameButton_, *passwordButton_, *deviceNameButton_,
             *matchingButton_;
     ui::DescribedOption *metadataOption_;
     QPushButton *login_, *logout_, *sync_;
-    ui::CaptionButton *automaticButton_;
+    ui::CaptionButton *modeButton_;
     QLabel *description_, *status_, *lastSync_;
     QWidget *syncInformation_, *nativeSyncNotice_;
     QLabel *nativeSyncTitle_, *nativeSyncStatus_, *nativeSyncDetail_;

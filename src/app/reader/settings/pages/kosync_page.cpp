@@ -148,9 +148,8 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
         if (loginRequested)
             loginRequested();
     });
-    automaticButton_ =
-            ui::makeCaptionButton(this, rows, "kosyncAutomatic", strings::get("kosync.automatic"),
-                                  [this] { showSchedule(); });
+    modeButton_ = ui::makeCaptionButton(this, rows, "kosyncAutomatic", strings::get("kosync.mode"),
+                                        [this] { showSchedule(); });
     sync_ = ui::makeButton(this, rows, "kosyncNow", strings::get("kosync.sync_now"),
                            [this] { syncNow(); });
     logout_ = ui::makeButton(this, rows, "kosyncLogout", strings::get("kosync.logout"),
@@ -170,7 +169,7 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
                            .inked(ui::Tone::Ink);
     rowLook.pressed.fill = ui::Tone::Pressed;
     for (auto *field : { serverButton_, usernameButton_, passwordButton_, deviceNameButton_,
-                         matchingButton_, automaticButton_ }) {
+                         matchingButton_, modeButton_ }) {
         // Override Nickel's button limits and let the server row fit its description.
         const int height = metrics::chrome::actionHeight;
         const int maximumHeight = field == serverButton_ ? QWIDGETSIZE_MAX : height;
@@ -220,7 +219,7 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
                 if (state != Qt::ApplicationActive)
                     maskPassword();
             });
-    setAccount({}, {}, false, true);
+    setAccount({}, {}, false, kosync::Mode::Automatic);
 }
 
 KosyncPage::~KosyncPage()
@@ -258,20 +257,20 @@ void KosyncPage::setNativeCloudSync(const NativeSyncPolicy &policy, ReaderBrand 
 }
 
 void KosyncPage::setAccount(const QString &server, const QString &username, bool signedIn,
-                            bool automatic, const QString &system)
+                            kosync::Mode mode, const QString &system)
 {
     server_ = server;
     setServerSystem(system);
     username_ = username;
     signedIn_ = signedIn;
     accountEdited_ = false;
-    automatic_ = automatic;
-    automaticButton_->setEnabled(signedIn);
+    mode_ = mode;
+    modeButton_->setEnabled(signedIn);
     if (!signedIn)
         scheduleEditor_->dismiss();
     else
-        scheduleEditor_->setChoices(automatic_, schedule_);
-    updateAutomaticCaption();
+        scheduleEditor_->setChoices(mode_, schedule_);
+    updateModeCaption();
     sync_->setEnabled(signedIn);
     logout_->setEnabled(signedIn);
     setStatus({}, false);
@@ -281,8 +280,8 @@ void KosyncPage::setAccount(const QString &server, const QString &username, bool
 void KosyncPage::setSchedule(const kosync::Schedule &schedule)
 {
     schedule_ = schedule;
-    scheduleEditor_->setChoices(automatic_, schedule_);
-    updateAutomaticCaption();
+    scheduleEditor_->setChoices(mode_, schedule_);
+    updateModeCaption();
 }
 
 void KosyncPage::setScheduleFeatures(bool sleepWake, bool wifi)
@@ -292,14 +291,16 @@ void KosyncPage::setScheduleFeatures(bool sleepWake, bool wifi)
     sleepWake_ = sleepWake;
     wifi_ = wifi;
     scheduleEditor_->setFeatures({ sleepWake_, wifi_ });
-    updateAutomaticCaption();
+    updateModeCaption();
 }
 
-QString KosyncPage::automaticCaption(bool automatic, const kosync::Schedule &schedule, bool wifi)
+QString KosyncPage::modeCaption(kosync::Mode mode, const kosync::Schedule &schedule, bool wifi)
 {
     QString caption;
-    if (!automatic)
-        caption = strings::get("kosync.automatic_off_caption");
+    if (mode == kosync::Mode::Manual)
+        caption = strings::get("kosync.manual");
+    else if (mode == kosync::Mode::ManualSmartSync)
+        caption = strings::get("kosync.manual_smart_sync");
     else if (!kosync::syncsWhileReading(schedule))
         caption = strings::get("kosync.automatic_caption_never");
     else if (!wifi)
@@ -311,9 +312,9 @@ QString KosyncPage::automaticCaption(bool automatic, const kosync::Schedule &sch
     return caption;
 }
 
-void KosyncPage::updateAutomaticCaption()
+void KosyncPage::updateModeCaption()
 {
-    automaticButton_->setCaption(automaticCaption(automatic_, schedule_, wifi_));
+    modeButton_->setCaption(modeCaption(mode_, schedule_, wifi_));
     if (stateChanged)
         stateChanged();
 }
@@ -328,7 +329,7 @@ void KosyncPage::setServerSystem(const QString &system)
 void KosyncPage::showSchedule()
 {
     if (signedIn_)
-        scheduleEditor_->open(overlayParent_, automatic_, schedule_, { sleepWake_, wifi_ });
+        scheduleEditor_->open(overlayParent_, mode_, schedule_, { sleepWake_, wifi_ });
 }
 
 void KosyncPage::updateCaptions()
@@ -391,9 +392,9 @@ QString KosyncPage::lastSyncText() const
     return lastSync_->text();
 }
 
-QString KosyncPage::automaticCaption() const
+QString KosyncPage::modeCaption() const
 {
-    return automaticButton_->caption();
+    return modeButton_->caption();
 }
 
 void KosyncPage::syncNow()
@@ -418,7 +419,7 @@ void KosyncPage::setStatus(const QString &status, bool busy)
     const bool authenticating = !nativeCloudSync_ && (!signedIn_ || accountEdited_);
     passwordButton_->setVisible(authenticating);
     login_->setVisible(authenticating);
-    automaticButton_->setVisible(!nativeCloudSync_ && signedIn_ && !accountEdited_);
+    modeButton_->setVisible(!nativeCloudSync_ && signedIn_ && !accountEdited_);
     sync_->setVisible(!nativeCloudSync_ && signedIn_ && !accountEdited_);
     logout_->setVisible(!nativeCloudSync_ && signedIn_);
     lastSync_->setVisible(signedIn_ && !accountEdited_);
@@ -428,7 +429,7 @@ void KosyncPage::setStatus(const QString &status, bool busy)
            static_cast<QPushButton *>(deviceNameButton_),
            static_cast<QPushButton *>(matchingButton_), login_ })
         button->setEnabled(!busy);
-    automaticButton_->setEnabled(!busy && signedIn_ && !accountEdited_);
+    modeButton_->setEnabled(!busy && signedIn_ && !accountEdited_);
     sync_->setEnabled(!busy && signedIn_ && !accountEdited_);
     logout_->setEnabled(!busy && signedIn_);
     if (!logout_->isEnabled() || nativeCloudSync_)

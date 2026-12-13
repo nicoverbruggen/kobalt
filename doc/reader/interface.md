@@ -184,7 +184,7 @@ The reader's return control combines the arrow and optically centered title in o
 - Zen settings use the full width. On short screens, Previous and Next page through the options.
   - A ZEN caption sits at the right of the Settings heading. Dark Mode has the same label, description and moon icon as on the Display tab. It applies at once.
   - On a device with a frontlight, Light appears when the edge swipes for light are off, because Zen Mode has no other light control. Light closes Settings and opens the Light panel.
-  - Sync holds Sync now, with the last sync time as its description, and Automatic sync with its schedule. It appears only when a KOSync account is signed in, KOSync is not hidden and the open book can use KOSync.
+  - Sync holds Sync now, with the last sync time as its description, and Sync mode with its schedule or manual mode. It appears only when a KOSync account is signed in, KOSync is not hidden and the open book can use KOSync.
   - About Kobalt shows the version as its description and opens the About page. Back returns to the Zen settings page where you opened About. All other settings stay hidden until you leave Zen Mode. Turning Zen Mode on stays on the Display tab.
 
 - To leave Zen Mode, hold Hold to leave Zen Mode.

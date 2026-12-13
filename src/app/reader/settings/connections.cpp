@@ -125,7 +125,7 @@ void Connections::open(QWidget *window)
                              metrics::control::border, metrics::control::border);
     rows->setSpacing(0);
 
-    // The same header as the Automatic sync sheet: a bold title and a close cell.
+    // The same header as the Sync mode sheet, with a bold title and a close cell.
     auto *header = new ui::Panel(card, Qt::BottomEdge);
     header->setFixedHeight(chrome::actionHeight);
     auto *headerRow = new QHBoxLayout(header);

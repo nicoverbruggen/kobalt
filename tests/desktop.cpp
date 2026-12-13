@@ -14368,6 +14368,101 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         }
     }
 
+    // Search stays open while Hybrid replaces estimated book pages with exact ones.
+    void hybridSearchPages_data()
+    {
+        QTest::addColumn<int>("columns");
+        QTest::addColumn<int>("before");
+        QTest::addColumn<bool>("visitBeforeCount");
+        QTest::newRow("portrait") << 1 << 4 << false;
+        QTest::newRow("odd") << 2 << 3 << false;
+        QTest::newRow("even") << 2 << 4 << false;
+        QTest::newRow("visiting-hit") << 1 << 4 << true;
+    }
+
+    void hybridSearchPages()
+    {
+        QFETCH(int, columns);
+        QFETCH(int, before);
+        QFETCH(bool, visitBeforeCount);
+        const int quiet = renderingMode::buildQuietMilliseconds();
+        renderingMode::setOverride(2);
+        renderingMode::setBuildQuietMilliseconds(2500);
+        const auto restore = qScopeGuard([quiet] {
+            renderingMode::setOverride(-1);
+            renderingMode::setBuildQuietMilliseconds(quiet);
+        });
+        Fixture fixture(false);
+        QVERIFY(fixture.prepared);
+        QVERIFY(writeBook(fixture.directory.path(), "pairs.epub", columnPairsBook(before)));
+        if (columns == 2) {
+            auto prefs = storage::readJson(fixture.paths.preferences());
+            prefs["two_columns_landscape"] = true;
+            QVERIFY(storage::writeJson(fixture.paths.preferences(), prefs));
+            fixture.window.findChild<QComboBox *>("desktopScreenPicker")->setCurrentIndex(2);
+            fixture.window.findChild<QAction *>("desktopRotateDevice")->trigger();
+        }
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(fixture.directory.filePath("pairs.epub"));
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QCOMPARE(fixture.state().value("columns").toInt(), columns);
+        const auto position = [&] { return fixture.state().value("position").toString(); };
+        const QRegularExpression third("DocFragment\\[2\\]/body(?:\\[1\\])?/p\\[3\\]");
+        for (int i = 0; i < 9 && !third.match(position()).hasMatch(); ++i) {
+            const auto prior = position();
+            test::skipPageTurnWindow();
+            fixture.window.readerWindow()->pageButton(1);
+            QTRY_VERIFY(!fixture.state().value("busy").toBool() && position() != prior);
+        }
+        QVERIFY(third.match(position()).hasMatch());
+        const auto start = position();
+        if (!fixture.visible("readingMenuControlsTop"))
+            QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("readingMenuSearchOpen"));
+        QVERIFY(fixture.press("readingMenuSearchOpen"));
+        QTRY_VERIFY(fixture.visible("searchQuery"));
+        auto *query = qobject_cast<QLineEdit *>(fixture.widget("searchQuery"));
+        QVERIFY(query);
+        query->setText("Second 6.");
+        QVERIFY(fixture.press("searchSubmit"));
+        QTRY_VERIFY(fixture.visible("searchResult0") && fixture.searchResultsReady());
+        QVERIFY(!fixture.state().value("whole_book_ready").toBool());
+        auto visitHit = [&] {
+            QVERIFY(fixture.pressSearchResult());
+            QTRY_VERIFY(!fixture.state().value("busy").toBool() && position() != start);
+        };
+        if (visitBeforeCount)
+            visitHit();
+        renderingMode::setBuildQuietMilliseconds(0);
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.state().value("whole_book_ready").toBool(), 15000);
+        const auto origin = [&] {
+            return fixture.widget("searchOriginalLocation")->property("text").toString();
+        };
+        const auto result = [&] { return fixture.widget("searchResult0")->accessibleName(); };
+        const auto expectedOrigin = QString("Page %1").arg((before + 2) / columns + 1);
+        const auto expectedHit = QString("Page %1: Second 6.").arg((before + 6) / columns + 1);
+        if (!visitBeforeCount) {
+            QTRY_COMPARE(origin(), expectedOrigin);
+            QTRY_COMPARE(result(), expectedHit);
+            QCOMPARE(query->text(), QString("Second 6."));
+            QCOMPARE(position(), start);
+            visitHit();
+        }
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("scrubberReturn"));
+        QVERIFY(fixture.press("scrubberReturn"));
+        QTRY_VERIFY(fixture.visible("searchOriginal") && fixture.searchResultsReady());
+        QTRY_COMPARE(origin(), expectedOrigin);
+        QTRY_COMPARE(result(), expectedHit);
+        QVERIFY(fixture.press("searchOriginal"));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool() && !fixture.visible("search"));
+        QCOMPARE(fixture.state()
+                         .value("rough_page")
+                         .toInt(fixture.state().value("page").toInt() + 1),
+                 (before + 2) / columns + 1);
+    }
+
     // Checks that every two-column turn in Hybrid shows the next two columns,
     // also where the whole book pairs the columns otherwise than the chapter.
     void hybridColumnPairs_data()

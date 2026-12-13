@@ -482,6 +482,13 @@ void SearchPanel::setChapters(const QVector<ChapterLink> &links)
     invalidateRows();
 }
 
+void SearchPanel::refreshPagination(const QVector<ChapterLink> &links)
+{
+    setChapters(links);
+    if (isVisible())
+        redraw(true);
+}
+
 void SearchPanel::clearDetails()
 {
     ++detailsEpoch;
@@ -776,7 +783,7 @@ void SearchPanel::layoutEmpty()
     previous->setVisible(offerPrevious);
 }
 
-void SearchPanel::redraw()
+void SearchPanel::redraw(bool refreshDetails)
 {
     const int textWidth = qMax(1, width() - 2 * chrome::inset);
     const auto font = excerptFont();
@@ -903,8 +910,12 @@ void SearchPanel::redraw()
             }
         });
     }
-    if (isVisible() && (visibleFirst != firstVisible || visibleCount != countVisible)) {
-        clearDetails();
+    const bool pageChanged = visibleFirst != firstVisible || visibleCount != countVisible;
+    if (isVisible() && (pageChanged || refreshDetails)) {
+        if (pageChanged)
+            clearDetails();
+        else
+            ++detailsEpoch; // Keep the visible excerpts until the exact labels arrive.
         visibleFirst = firstVisible;
         visibleCount = countVisible;
         const auto requestedHits = hits.page(firstVisible, countVisible);

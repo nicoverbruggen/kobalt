@@ -2208,10 +2208,32 @@ void Reader::updateSearchOrigin(bool reset)
     if (reset) {
         searchOriginal = session->state().value("position").toString();
         searchOriginalPrintedPage = session->currentPrintedPosition();
-        searchOriginalPage = session->page();
+        searchOriginalPage = session->bookPage();
     }
     searchPanel->setOrigin(!searchOriginal.isEmpty(), searchOriginalPage,
                            publisherPagesEnabled() ? searchOriginalPrintedPage : QString());
+}
+
+void Reader::refreshSearchPagination()
+{
+    if (!searchPanel.built() || searchOriginal.isEmpty())
+        return;
+    // The reader may already be visiting a hit when the whole book is ready.
+    if (searchOriginal == session->state().value("position").toString()) {
+        searchOriginalPage = session->bookPage();
+        updateSearchOrigin(false);
+    } else {
+        const auto origin = searchOriginal;
+        session->bookmarkPages({ origin },
+                               [guard = QPointer<Reader>(this), origin](QVector<int> pages) {
+                                   if (!guard || !guard->searchPanel.built()
+                                       || guard->searchOriginal != origin || pages.value(0, -1) < 0)
+                                       return;
+                                   guard->searchOriginalPage = pages.first();
+                                   guard->updateSearchOrigin(false);
+                               });
+    }
+    searchPanel->refreshPagination(session->chapters());
 }
 
 void Reader::openSearch(const QString &query, bool resume)

@@ -80,8 +80,12 @@ void Reader::refresh()
     recoverSleepSave();
     // Each count starts its own clock; see cachedCountHoldMilliseconds().
     if (const bool pending = session->paginationPending();
-        std::exchange(paginationSeen, pending) != pending && pending)
-        paginationClock.start();
+        std::exchange(paginationSeen, pending) != pending) {
+        if (pending)
+            paginationClock.start();
+        else
+            refreshSearchPagination();
+    }
     // Apply a waiting KOSync result once the visible reader has settled.
     if (syncCoordinator && isVisible() && !services.suspended())
         syncCoordinator->resume();

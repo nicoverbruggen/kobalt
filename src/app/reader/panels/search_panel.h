@@ -25,6 +25,7 @@ public:
     std::function<void()> dismissed, returnToStart;
 
     SearchOptions options() const { return searchOptions; }
+
     SearchScope scope() const { return searchScope; }
 
     // `originalPage` is the zero-based page that Return to original position opens.
@@ -34,6 +35,7 @@ public:
     // Excerpts are book text, so they use the family the book is displayed in.
     void setExcerptFont(const QString &family);
     void setChapters(const QVector<ChapterLink> &links);
+    void refreshPagination(const QVector<ChapterLink> &links);
     void append(const SearchBatch &batch, int totalPages);
     void stop();
     // Discard the query, excerpts and editor before returning the panel to the host.
@@ -102,6 +104,6 @@ private:
     void visitPage(int page);
     void rememberFirstResult();
     void run(bool restorePage = false);
-    void redraw();
+    void redraw(bool refreshDetails = false);
 };
 } // namespace kobalt

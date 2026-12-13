@@ -1064,6 +1064,7 @@ private:
     bool rotationControlsBlocked() const;
     void closeSearch();
     void updateSearchOrigin(bool reset);
+    void refreshSearchPagination();
     void openSearch(const QString &query = {}, bool resume = false);
     QPointer<kobalt::ui::ModalOverlay> linkDialog;
     QPointer<kobalt::ui::ModalOverlay> fontDefaultDialog, settingsSheet;

@@ -51,7 +51,9 @@ public:
                   const QString &author);
     // An empty book lists every book's words, newest lookup first.
     enum class Fields { All, List };
-    void load(const QString &book, Loaded loaded, Fields fields = Fields::All);
+    // A folder limits the results to source paths below it, including subfolders.
+    void load(const QString &book, Loaded loaded, Fields fields = Fields::All,
+              const QString &sourceFolder = {});
     // Fetches the full rows in the requested order. A deleted row leaves an empty slot.
     void loadDetails(QVector<SavedWord> words, Loaded loaded);
     void removeKey(const QString &book, const QString &key,

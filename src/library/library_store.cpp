@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QPointer>
+#include <utility>
 
 namespace kobalt::library {
 namespace {
@@ -30,11 +31,23 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
     saving.setSingleShot(true);
     saving.setInterval(500);
     connect(&saving, &QTimer::timeout, this, &Store::queueSave);
+    scanner.selected = [this](const QString &scope) {
+        fixed->restrictedFolder = scope;
+        fixed->books.clear();
+        const auto &books = data.books;
+        for (const auto &book : books)
+            if (!book.hidden && inScope(book.key))
+                fixed->books.insert(book.key, book);
+        if (changed)
+            changed();
+    };
     scanner.listed = [this](const QString &folder, const QStringList &removed) {
         if (removedFolders.contains(folder))
             return;
         for (const auto &key : removed) {
             if (!editedBooks.contains(key)) {
+                if (fixed)
+                    fixed->books.remove(key);
                 dirtyBooks.insert(key, ++revision);
                 retireCover(data.removeBook(key));
             }
@@ -95,7 +108,28 @@ bool Store::scanning() const
     return scanner.running();
 }
 
-void Store::scan()
+void Store::setFixedFolder(const Folder &root, const QString &preferred)
+{
+    fixed = std::make_unique<Index>();
+    fixed->folders = { root };
+    fixed->settings = data.settings;
+    // Start empty, even with a cached global catalogue. The worker must
+    // decide which books can be shown before the first frame lists any.
+    preferredFolder = QDir::cleanPath(preferred);
+    fixed->restrictedFolder = preferredFolder;
+}
+
+bool Store::inScope(const QString &key) const
+{
+    if (!fixed)
+        return true;
+    if (!fixed->restrictedFolder.isEmpty())
+        return key.startsWith(fixed->restrictedFolder + '/');
+    return key.startsWith(fixed->folders.first().key + '/')
+            && !key.startsWith(preferredFolder + '/');
+}
+
+void Store::scan(bool onOpen)
 {
     if (!ready)
         return;
@@ -107,6 +141,26 @@ void Store::scan()
     editedBooks.clear();
     removedFolders.clear();
     readCount = 0;
+    if (fixed) {
+        const auto &root = fixed->folders.first();
+        const bool known = data.hasFolder(root.key);
+        if (fixed->restrictedFolder.isEmpty()) {
+            // A rescan can switch to a private collection. Retire global
+            // rows and actions while the worker checks the preferred folder.
+            fixed->books.clear();
+            fixed->restrictedFolder = preferredFolder;
+        }
+        if (!known) {
+            data.addFolder(root);
+            folderRevision = ++revision;
+            saving.start();
+        }
+        scanner.start(data, fixed->folders, {}, preferredFolder,
+                      onOpen && known && !data.settings.checkAtStart);
+        if (changed)
+            changed();
+        return;
+    }
     bool removed = false;
     QStringList outdated;
     for (auto it = data.books.begin(); it != data.books.end();) {
@@ -167,6 +221,8 @@ bool Store::addBook(const QString &path)
         return false;
     const QFileInfo info(path);
     const auto key = info.absoluteFilePath();
+    if (!inScope(key))
+        return false;
     QFile file(key);
     if (!file.open(QIODevice::ReadOnly))
         return false;
@@ -253,6 +309,8 @@ void Store::setProgress(const QString &key, int percent, bool finished)
 void Store::setSettings(const Settings &settings)
 {
     data.settings = settings;
+    if (fixed)
+        fixed->settings = settings;
     settingsRevision = ++revision;
     touch();
 }
@@ -344,6 +402,13 @@ void Store::queueSave()
 
 void Store::touchBook(const QString &key)
 {
+    if (fixed) {
+        const auto book = data.books.constFind(key);
+        if (book != data.books.constEnd() && !book->hidden && inScope(key))
+            fixed->books.insert(key, *book);
+        else
+            fixed->books.remove(key);
+    }
     dirtyBooks.insert(key, ++revision);
     touch();
 }

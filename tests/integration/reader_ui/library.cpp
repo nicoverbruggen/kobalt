@@ -138,6 +138,15 @@ void ReaderUiTests::libraryPressKeepsBookIdentity()
     pages->grab();
     QTest::mouseRelease(pages, Qt::LeftButton, Qt::NoModifier, row);
     QCOMPARE(opened, (QStringList{ first.key, second.key }));
+
+    // Changing the active folder replaces the old rows immediately, even mid-scan.
+    index.restrictedFolder = "/books";
+    index.books.clear();
+    first.key = "/books/series/one.epub";
+    index.books.insert(first.key, first);
+    view.refresh();
+    QTest::mouseClick(pages, Qt::LeftButton, Qt::NoModifier, row);
+    QCOMPARE(opened.last(), first.key);
 }
 
 // Checks the Library action buttons and More menu: frames, labels in each state, icons, accessible names, dismissal and callbacks.

@@ -79,6 +79,9 @@ struct CatalogueChanges
 class Index
 {
 public:
+    // The active Library can show only a subtree of a device. This is
+    // resolved on each scan and is never part of the stored catalogue.
+    QString restrictedFolder;
     QVector<Folder> folders;
     QMap<QString, Book> books;
     Settings settings;
@@ -108,6 +111,7 @@ public:
         QStringList removed;
     };
 
-    Plan plan(const QString &folder, const QVector<Entry> &files) const;
+    Plan plan(const QString &folder, const QVector<Entry> &files,
+              const QString &subtree = {}) const;
 };
 } // namespace kobalt::library

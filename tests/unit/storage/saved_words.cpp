@@ -217,6 +217,22 @@ void survivesBookMoves()
                     && words[0].title == "Type Tester, 2nd ed.",
             "A moved book's words lost their new path");
     require(words[0].fingerprint == QString(64, 'a'), "Relocation changed the content fingerprint");
+
+    // The Library follows the current source, not the identity at first lookup.
+    auto other = lookup("file-b", "outside", 2000);
+    other.sourceKey = "/moved-back/other.epub";
+    reopened.record(other);
+    bool done = false;
+    reopened.load(
+            {},
+            [&](bool ok, QVector<SavedWord> list) {
+                require(ok && list.size() == 1 && list[0].word == "quoin",
+                        "A restricted word list lost the moved book or included a sibling folder");
+                done = true;
+            },
+            SavedWords::Fields::List, "/moved");
+    wait([&] { return done; });
+    require(load(reopened).size() == 2, "Restricting the Library removed saved words");
 }
 
 void boundsAndText()

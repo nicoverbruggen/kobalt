@@ -31,10 +31,6 @@ class LocalSource final : public Source
 public:
     struct Options
     {
-        // Absolute hidden folders to walk anyway, with everything inside
-        // them, such as Kobalt's .adds/kobalt/books on Kobo. Other hidden
-        // folders hold application data or deleted files, so they are left out.
-        QStringList kept;
         // Leaves out a file. Runs on the scan thread, so it may read storage.
         std::function<bool(const QString &path)> excluded;
         // An empty mount point must not count as an empty collection.
@@ -52,7 +48,6 @@ public:
 
 private:
     Options options;
-    bool skippedFolder(const QString &directory) const;
 };
 
 bool isBookName(const QString &name);
@@ -67,7 +62,11 @@ public:
     Scanner(std::shared_ptr<Source> source, QString coverDirectory, QObject *parent = nullptr);
     ~Scanner() override;
     // `index` is a snapshot: it only decides which files need reading.
-    void start(const Index &index, QVector<Folder> folders, QStringList singles = {});
+    void start(const Index &index, QVector<Folder> folders, QStringList singles = {},
+               QString preferred = {}, bool useCache = false);
+    // For a fixed local Library, choose its visible folder before reporting
+    // removals or new books. An empty path means the normal root.
+    std::function<void(const QString &)> selected;
     // Stops the worker and delivers completed reads before the owner saves on close.
     void finish();
 

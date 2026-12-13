@@ -97,7 +97,7 @@ public:
                   sensor),
           store(paths.directory,
                 std::make_shared<library::LocalSource>(
-                        library::LocalSource::Options{ {}, {}, QStringLiteral(SDCARDDIR) }))
+                        library::LocalSource::Options{ {}, QStringLiteral(SDCARDDIR) }))
     {
         interactionTimer.setSingleShot(true);
         interactionTimer.setInterval(2000);

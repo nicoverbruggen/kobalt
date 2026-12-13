@@ -233,7 +233,8 @@ int Index::folderBooks(const QString &folder) const
     return count;
 }
 
-Index::Plan Index::plan(const QString &folder, const QVector<Entry> &files) const
+Index::Plan Index::plan(const QString &folder, const QVector<Entry> &files,
+                        const QString &subtree) const
 {
     Plan result;
     QSet<QString> present;
@@ -245,7 +246,8 @@ Index::Plan Index::plan(const QString &folder, const QVector<Entry> &files) cons
             result.read.append(file);
     }
     for (const auto &book : books)
-        if (book.folder == folder && !present.contains(book.key))
+        if (book.folder == folder && (subtree.isEmpty() || book.key.startsWith(subtree + '/'))
+            && !present.contains(book.key))
             result.removed.append(book.key);
     return result;
 }

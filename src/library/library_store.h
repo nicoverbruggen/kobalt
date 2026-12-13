@@ -14,7 +14,11 @@ public:
     Store(QString directory, std::shared_ptr<Source> source, QObject *parent = nullptr);
     ~Store() override;
 
-    const Index &index() const { return data; }
+    // Configure before a view takes its index reference. The scan chooses
+    // the preferred subfolder if it contains at least one readable book.
+    void setFixedFolder(const Folder &root, const QString &preferred);
+
+    const Index &index() const { return fixed ? *fixed : data; }
 
     QString coverPath(const QString &name) const;
 
@@ -29,7 +33,7 @@ public:
     int found() const { return readCount; }
 
     // Lists every folder and reads new and changed books.
-    void scan();
+    void scan(bool onOpen = false);
     // Stops a running scan and keeps the books it already read. Waits for
     // the scan thread, so call it only where no input can arrive.
     void finishScan();
@@ -52,6 +56,11 @@ public:
 private:
     QString directory, coverDirectory;
     Index data;
+    // Keep out-of-scope books in the catalogue with their original marks,
+    // progress and covers. Only the active shelf is exposed to the UI.
+    std::unique_ptr<Index> fixed;
+    QString preferredFolder;
+    bool inScope(const QString &key) const;
     QSet<QString> editedBooks, removedFolders;
     QHash<QString, quint64> obsoleteCovers;
     // A replacement write includes every edit since the last successful commit.

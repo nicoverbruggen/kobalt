@@ -244,19 +244,31 @@ void SavedWords::relocate(const QString &book, const QString &sourceKey, const Q
             {});
 }
 
-void SavedWords::load(const QString &book, Loaded loaded, Fields fields)
+void SavedWords::load(const QString &book, Loaded loaded, Fields fields,
+                      const QString &sourceFolder)
 {
     auto result = std::make_shared<QVector<SavedWord>>();
     enqueue(
-            [book, result, fields](QSqlDatabase &db) {
+            [book, result, fields, sourceFolder](QSqlDatabase &db) {
                 QSqlQuery query(db);
                 query.setForwardOnly(true);
-                query.prepare(
-                        QString("SELECT %1 FROM saved_words %2 ORDER BY looked_up DESC,word_key")
-                                .arg(fields == Fields::List ? listColumns : columns,
-                                     book.isEmpty() ? "" : "WHERE book=CAST(? AS TEXT)"));
+                QString sql = QString("SELECT %1 FROM saved_words")
+                                      .arg(fields == Fields::List ? listColumns : columns);
+                if (!book.isEmpty())
+                    sql += " WHERE book=CAST(? AS TEXT)";
+                if (!sourceFolder.isEmpty()) {
+                    // Match a literal path prefix without loading paths into every list row.
+                    sql += book.isEmpty() ? " WHERE " : " AND ";
+                    sql += "substr(CAST(source_key AS BLOB),1,?)=?";
+                }
+                query.prepare(sql + " ORDER BY looked_up DESC,word_key");
                 if (!book.isEmpty())
                     query.addBindValue(profileBytes(book));
+                if (!sourceFolder.isEmpty()) {
+                    const auto prefix = profileBytes(sourceFolder + '/');
+                    query.addBindValue(int(prefix.size()));
+                    query.addBindValue(prefix);
+                }
                 if (!query.exec())
                     return false;
                 while (query.next())

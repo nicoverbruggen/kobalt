@@ -172,6 +172,139 @@ QStringList titles(const QVector<const Book *> &books)
         result.append(item->displayTitle());
     return result;
 }
+
+void checkFixedLibrary(const QTemporaryDir &root)
+{
+    const auto device = root.filePath("onboard");
+    const auto profile = root.filePath("kobo-profile");
+    const auto preferred = device + "/.adds/kobalt/books";
+    const auto outside = device + "/Shelf/one.epub";
+    const auto nested = preferred + "/Series/Vol 1/two.EPUB3";
+    const auto direct = preferred + "/three.epub";
+    const auto sample = epub("One", "", true, { 40, 60 });
+    write(outside, sample);
+    write(device + "/protected.epub", sample);
+    write(device + "/.adds/other/four.epub", sample);
+    write(device + "/.kobo/kepub/store-book.epub", sample);
+    write(device + "/.kobo/images/five.epub", sample);
+    write(device + "/.kobo-images/six.epub", sample);
+    write(device + "/.private/seven.epub", sample);
+    write(device + "/.Trashes/501/deleted.epub", sample);
+
+    std::atomic<bool> checkedOutside{ false }, pauseListing{ false };
+    QSemaphore listing, resume;
+    LocalSource::Options options;
+    options.excluded = [&](const QString &path) {
+        if (path == outside && pauseListing.exchange(false)) {
+            listing.release();
+            require(resume.tryAcquire(1, 4000), "The global scan did not resume");
+        }
+        if (!path.startsWith(preferred + '/'))
+            checkedOutside.store(true);
+        return path.endsWith("/protected.epub");
+    };
+    const auto source = std::make_shared<LocalSource>(options);
+    const auto scan = [&](Store &store, bool onOpen = false) {
+        checkedOutside.store(false);
+        store.scan(onOpen);
+        require(!store.index().books.contains(outside),
+                "The global book remained available while checking the private folder");
+        QElapsedTimer elapsed;
+        elapsed.start();
+        while (store.scanning() && elapsed.elapsed() < 10000)
+            QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+        require(!store.scanning(), "The fixed Library scan did not finish");
+    };
+    const auto checkNested = [&](Store &store) {
+        scan(store);
+        require(!checkedOutside.load(), "A dedicated Library also scanned the rest of the drive");
+        require(store.index().visibleCount() == 1 && store.index().books.contains(nested)
+                        && !store.index().books.contains(outside),
+                "The dedicated Library did not show only its nested EPUB3");
+    };
+
+    {
+        Store store(profile, source);
+        store.setFixedFolder({ device, "Kobo" }, preferred);
+        scan(store);
+        require(checkedOutside.load() && store.index().visibleCount() == 1
+                        && store.index().books.contains(outside),
+                "The full Library missed a book or included a hidden or protected one");
+        store.setOpened(outside);
+        store.setProgress(outside, 38, false);
+        store.setMark(outside, Book::Mark::Finished);
+
+        // A slow Nickel lookup must not keep the cached Library blank once
+        // Kobalt has ruled out a private collection.
+        pauseListing.store(true);
+        store.scan(true);
+        require(listing.tryAcquire(1, 4000), "The global scan did not reach the book");
+        QCoreApplication::processEvents();
+        const bool available = store.index().books.contains(outside);
+        resume.release();
+        store.finishScan();
+        require(available, "Cached books stayed hidden during the global scan");
+
+        write(preferred + "/notes.txt", sample);
+        write(preferred + "/.hidden.epub", sample);
+        write(preferred + "/.Trash/deleted.epub", sample);
+        write(preferred + "/protected.epub", sample);
+        write(preferred + "/broken.epub", "not a zip");
+        write(preferred + "/locked.epub",
+              epub("Locked", "", true, { 10, 10 }, { { "META-INF/license.lcpl", "{}" } }));
+        scan(store);
+        require(checkedOutside.load() && store.index().visibleCount() == 1
+                        && store.index().books.contains(outside),
+                "Hidden, unsupported, protected or unreadable books restricted the Library");
+
+        auto settings = store.index().settings;
+        settings.checkAtStart = false;
+        store.setSettings(settings);
+        write(nested, epub("Two", "", true, { 40, 60 }));
+        checkNested(store);
+    }
+    {
+        Store fresh(root.filePath("fresh-kobo-profile"), source);
+        fresh.setFixedFolder({ device, "Kobo" }, preferred);
+        checkNested(fresh);
+    }
+    {
+        Store reopened(profile, source);
+        reopened.setFixedFolder({ device, "Kobo" }, preferred);
+        require(!reopened.index().settings.checkAtStart && reopened.index().books.isEmpty(),
+                "The old collection was visible before the startup check");
+        checkNested(reopened);
+        write(direct, epub("Three", "", true, { 40, 60 }));
+        scan(reopened, true);
+        require(!checkedOutside.load() && reopened.index().visibleCount() == 2
+                        && reopened.index().books.contains(direct),
+                "The dedicated Library did not combine direct and nested books");
+        require(QFile::remove(direct), "Could not remove the direct book");
+        checkNested(reopened);
+        require(QFile::remove(nested), "Could not remove the last dedicated book");
+        scan(reopened, true);
+        const auto restored = reopened.index().books.value(outside);
+        require(checkedOutside.load() && reopened.index().visibleCount() == 1
+                        && !reopened.index().books.contains(nested)
+                        && restored.mark == Book::Mark::Finished && restored.percent == 38
+                        && restored.opened > 0,
+                "Removing the last dedicated book lost the original Library or its progress");
+        scan(reopened, true);
+        require(!checkedOutside.load() && reopened.index().books.contains(outside),
+                "A startup with checks disabled rescanned the global Library");
+        write(direct, epub("Private", "", true, { 40, 60 }));
+        scan(reopened, true);
+        require(!checkedOutside.load() && reopened.index().visibleCount() == 1
+                        && reopened.index().books.contains(direct),
+                "The global cache hid a new dedicated Library");
+        require(QDir().rename(device, device + "-offline"), "Could not detach the test Library");
+        scan(reopened);
+        require(reopened.index().books.contains(direct)
+                        && !reopened.index().books.contains(outside),
+                "A failed listing exposed cached books outside the dedicated Library");
+        require(QDir().rename(device + "-offline", device), "Could not reattach the test Library");
+    }
+}
 } // namespace
 
 // Checks the Library catalogue: reading books and covers, series, the saved index, folder scans and finished status.
@@ -414,36 +547,7 @@ int main(int argc, char **argv)
         require(!card.list({ folder, "SD" }, cardFiles, cancelled) && cardFiles.isEmpty(),
                 "An unmounted card directory was reported as a successful listing");
 
-        // Kobo's Standalone Mode walks Kobalt's books folder with its
-        // subfolders, but no other hidden folder, such as Nickel's store
-        // books in .kobo/kepub, and leaves out the books that the host
-        // excludes.
-        {
-            const auto device = root.filePath("onboard");
-            write(device + "/one.epub", epub("One", "", true));
-            write(device + "/.adds/kobalt/books/two.epub", epub("Two", "", true));
-            write(device + "/.adds/kobalt/three.epub", epub("Three", "", true));
-            write(device + "/.adds/other/four.epub", epub("Four", "", true));
-            write(device + "/.kobo/kepub/store-book.epub", epub("Store", "", true));
-            write(device + "/protected.epub", epub("Protected", "", true));
-            write(device + "/.kobo/images/five.epub", epub("Five", "", true));
-            write(device + "/.kobo-images/six.epub", epub("Six", "", true));
-            write(device + "/.private/seven.epub", epub("Seven", "", true));
-            write(device + "/.Trashes/501/deleted.epub", epub("Deleted", "", true));
-            write(device + "/.adds/kobalt/books/Series/eight.epub", epub("Eight", "", true));
-            LocalSource::Options options;
-            options.kept = { device + "/.adds/kobalt/books" };
-            options.excluded = [](const QString &path) { return path.endsWith("/protected.epub"); };
-            LocalSource kobo(options);
-            QVector<Entry> found;
-            require(kobo.list({ device, "Kobo" }, found, cancelled), "The device was not listed");
-            QStringList names;
-            for (const auto &entry : found)
-                names << entry.name;
-            names.sort();
-            const QStringList expected{ "eight.epub", "one.epub", "two.epub" };
-            require(names == expected, "Hidden folders or kept folders were listed wrongly");
-        }
+        checkFixedLibrary(root);
 
         Index index;
         index.addFolder({ folder, "Shelf" });

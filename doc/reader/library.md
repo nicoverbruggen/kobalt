@@ -80,9 +80,9 @@ The library is the starting screen on Android and in the desktop app.
 - Open Library shows this library as a page of Nickel's view stack, as Nickel shows its own reader. A book opened from the library replaces it inside that page, so opening and closing a book never shows Nickel in between. Nickel's own dialogs and views, such as the USB question and the sleep view, lie over the page as they lie over Nickel's reader. See [Nickel views and display](../nickel-views.md).
   - A firmware without the functions for that page does not open the library. Firmware 4 and 6 have them.
   - Kobalt uses the screen density of the device for the Library and for the default text size in a new book. It keeps existing text size choices.
-  - It lists the EPUB files in the folders on the Kobo storage, and in `.adds/kobalt/books` with its subfolders. Other hidden folders stay out: they hold Kobalt's data, other modifications, Nickel's caches and store files, or deleted files, such as `.Trashes` on a Mac. Store books and the samples that Kobo preloads in `.kobo/kepub` therefore stay in Nickel.
-  - Books that Nickel's database marks as protected stay out.
-  - `.adds/kobalt/books` holds books that only Kobalt shows. Kobalt keeps `.adds/kobalt` out of Nickel's library scan.
+  - Each time the Library opens or rescans, Kobalt checks `.adds/kobalt/books` first. If it finds at least one readable EPUB or EPUB3 there or in a subfolder, it scans only that folder and its subfolders. My Words in the Library shows words from that folder. There is no setting to turn this on.
+  - Remove the last readable book to return to the usual Library on the next scan. Kobalt keeps the progress, marks and covers of books outside the folder while they are out of view.
+  - Kobalt skips hidden files and subfolders, symbolic links, unreadable books and books that Nickel marks as protected. The usual scan skips hidden folders such as `.kobo/kepub` and `.Trashes`. Kobalt keeps `.adds/kobalt` out of Nickel's library scan.
 
 - Books open straight from their files. The reader's arrow reads Library and returns there. Closing a book shows the library at once, with one clean refresh, while the book finishes saving. A book chosen meanwhile opens when that ends, and the closed book's progress appears on its cover then. Exit Kobalt, in the library's More menu, returns to the Kobalt tab.
 

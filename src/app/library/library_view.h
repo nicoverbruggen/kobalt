@@ -94,6 +94,7 @@ protected:
 private:
     const Index &index;
     const QString fixedBookFolder;
+    QString displayedFolder;
     std::function<QString(const QString &)> coverPath;
     ui::CellButton *search, *more, *closeSearch;
     QVector<ui::CellButton *> modes;
@@ -125,6 +126,9 @@ private:
     void arrange(bool showPager);
     void rebuild(bool keepPage = true);
     void applySettings(const Settings &settings);
+    bool inScope(const QString &key) const;
+    const Book *visibleBook(const QString &key) const;
+    void openListedBook(const QString &key);
     void showBookMenu(const QString &key);
     void showMoreSheet();
     void showMenu(ui::ActionMenu *menu, const char *name);

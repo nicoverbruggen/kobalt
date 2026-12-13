@@ -78,10 +78,6 @@ bool protectedBook(const QString &path)
 std::shared_ptr<library::LocalSource> bookSource()
 {
     library::LocalSource::Options options;
-    // The user's own folders. Hidden folders hold Kobalt's data, other
-    // modifications, Nickel's store files and caches, or deleted files.
-    // Kobalt's own books folder is the one hidden folder that holds books.
-    options.kept = { onboard + "/.adds/kobalt/books" };
     options.excluded = protectedBook;
     return std::make_shared<library::LocalSource>(std::move(options));
 }
@@ -99,6 +95,8 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     // Standalone Mode skips the Nickel book opening that normally sets both
     // the UI and reading density. Set them before building Library controls.
     ui::setDensity(currentScreenDensity());
+    store.setFixedFolder({ this->root, QFileInfo(this->root).fileName() },
+                         this->root + "/.adds/kobalt/books");
     setObjectName("kobaltLibrarySession");
     // Kobalt's Qt 5 touch filter turns taps into clicks in Kobalt's widgets,
     // and the refresh hooks and panels find the Library's hints here.
@@ -206,15 +204,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     });
     connect(&controller, &standalone::ReaderController::closed, this, &LibrarySession::closed);
 
-    QTimer::singleShot(0, this, [this] {
-        bool known = false;
-        for (const auto &folder : store.index().folders)
-            known = known || folder.key == this->root;
-        if (!known)
-            store.addFolder({ this->root, QFileInfo(this->root).fileName() });
-        else if (store.index().settings.checkAtStart)
-            store.scan();
-    });
+    QTimer::singleShot(0, this, [this] { store.scan(true); });
 }
 
 QString LibrarySession::bookIdentity() const
@@ -281,7 +271,7 @@ void LibrarySession::openBook(const QString &path, const QString &position)
         return;
     const auto absolute = QFileInfo(path).absoluteFilePath();
     if (!store.index().books.contains(absolute))
-        store.addBook(absolute);
+        return;
     failed = false;
     start->showOpening(absolute);
     stack->setCurrentWidget(start);

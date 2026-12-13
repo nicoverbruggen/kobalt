@@ -92,6 +92,7 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
     : ui::Panel(parent),
       index(index),
       fixedBookFolder(std::move(fixedBookFolder)),
+      displayedFolder(index.restrictedFolder),
       coverPath(coverPath)
 {
     setObjectName("library");
@@ -180,19 +181,8 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
         pages->setPage(pager->turnTarget(direction));
         rebuild(true);
     });
-    pages->openRequested = [this](const QString &key) {
-        const auto book = this->index.books.constFind(key);
-        if (book == this->index.books.constEnd() || book->hidden)
-            return;
-        closeOverlay();
-        if (openBook)
-            openBook(key);
-    };
-    pages->holdRequested = [this](const QString &key) {
-        const auto book = this->index.books.constFind(key);
-        if (book != this->index.books.constEnd() && !book->hidden)
-            showBookMenu(key);
-    };
+    pages->openRequested = [this](const QString &key) { openListedBook(key); };
+    pages->holdRequested = [this](const QString &key) { showBookMenu(key); };
     pages->turnRequested = [this](int direction) {
         if (pages->pageCount() > 1) {
             pages->setPage(pager->turnTarget(direction));
@@ -302,6 +292,22 @@ void LibraryView::refresh()
     pages->invalidateLayout();
     if (folderPage && folderPage->isVisible())
         folderPage->refresh();
+    // A rescan can change which books the Library is allowed to show.
+    // Discard the old rows and their actions before the next tap.
+    if (displayedFolder != index.restrictedFolder) {
+        displayedFolder = index.restrictedFolder;
+        throttle->stop();
+        closeOverlay();
+        if (wordList) {
+            wordPage->hide();
+            wordList->hide();
+            // A word's removal prompt can still be a child of either panel.
+            std::exchange(wordPage, nullptr)->deleteLater();
+            std::exchange(wordList, nullptr)->deleteLater();
+        }
+        rebuild(false);
+        return;
+    }
     // During a scan, books arrive one by one. Redraw once a second at most.
     if (scanning) {
         if (!throttle->isActive())
@@ -332,10 +338,10 @@ void LibraryView::cacheCover(const Book &book, const QImage &image)
 
 QImage LibraryView::cachedCover(const QString &key, bool readFile) const
 {
-    const auto book = index.books.constFind(key);
-    if (book == index.books.constEnd() || book->cover.isEmpty())
+    const auto *book = visibleBook(key);
+    if (!book || book->cover.isEmpty())
         return {};
-    return pages->cachedCover(book.value(), readFile);
+    return pages->cachedCover(*book, readFile);
 }
 
 void LibraryView::setDark(bool value)
@@ -600,23 +606,43 @@ void LibraryView::paintEvent(QPaintEvent *event)
                 Qt::AlignRight | Qt::AlignVCenter);
 }
 
+bool LibraryView::inScope(const QString &key) const
+{
+    return index.restrictedFolder.isEmpty() || key.startsWith(index.restrictedFolder + '/');
+}
+
+const Book *LibraryView::visibleBook(const QString &key) const
+{
+    const auto found = index.books.constFind(key);
+    if (found == index.books.constEnd() || found->hidden || !inScope(key))
+        return nullptr;
+    return &found.value();
+}
+
+void LibraryView::openListedBook(const QString &key)
+{
+    if (!visibleBook(key))
+        return;
+    closeOverlay();
+    if (openBook)
+        openBook(key);
+}
+
 void LibraryView::showBookMenu(const QString &key)
 {
     closeOverlay();
-    const auto found = index.books.constFind(key);
-    if (found == index.books.constEnd())
+    const auto *found = visibleBook(key);
+    if (!found)
         return;
-    const auto &book = found.value();
+    const auto &book = *found;
     const auto header = BookPages::menuHeader(
             book, book.cover.isEmpty() ? QImage() : QImage(coverPath(book.cover)), this);
     const auto status = book.status();
     QVector<ui::ActionMenuItem> items{ ui::actionItem(
             strings::get(status == Status::New ? "library.start_reading"
                                                : "library.continue_reading"),
-            "libraryBookMenuOpen", ui::ControlIcon::Dictionary, [this, key] {
-                if (openBook)
-                    openBook(key);
-            }) };
+            "libraryBookMenuOpen", ui::ControlIcon::Dictionary,
+            [this, key] { openListedBook(key); }) };
     if (status != Status::Finished)
         items.append(ui::actionItem(strings::get("library.mark_finished"), "libraryBookMenuMark",
                                     ui::ControlIcon::Check, [this, key] {
@@ -917,17 +943,20 @@ void LibraryView::showWords()
     if (wordPage->isVisible())
         wordPage->raise();
     QPointer<LibraryView> guard(this);
+    const auto folder = index.restrictedFolder;
     savedWords->load(
             {},
-            [guard](bool ok, QVector<SavedWord> words) {
-                if (guard && ok && guard->wordList)
+            [guard, folder](bool ok, QVector<SavedWord> words) {
+                if (guard && ok && guard->wordList && guard->index.restrictedFolder == folder)
                     guard->wordList->setWords(std::move(words), guard->savedWords.get());
             },
-            SavedWords::Fields::List);
+            SavedWords::Fields::List, folder);
 }
 
 void LibraryView::openWord(const SavedWord &word)
 {
+    if (!inScope(word.sourceKey))
+        return;
     wordPage->setGeometry(rect());
     wordPage->open(word, bookFor(word).isEmpty() ? QString() : strings::get("words.open_passage"));
     setDark(dark);
@@ -935,6 +964,8 @@ void LibraryView::openWord(const SavedWord &word)
 
 QString LibraryView::bookFor(const SavedWord &word) const
 {
+    if (!inScope(word.sourceKey))
+        return {};
     // A local file is checked by its fingerprint, which reads only the archive's
     // directory. An Android document can only be matched by its key.
     const auto matches = [&word](const QString &key) {
@@ -946,12 +977,13 @@ QString LibraryView::bookFor(const SavedWord &word) const
         return file.open(QIODevice::ReadOnly) && publication.inspect(file, &error)
                 && QString::fromLatin1(publication.fingerprint()) == word.fingerprint;
     };
-    if (index.books.contains(word.sourceKey) && matches(word.sourceKey))
+    if (visibleBook(word.sourceKey) && matches(word.sourceKey))
         return word.sourceKey;
     if (word.fingerprint.isEmpty())
         return {};
     for (auto it = index.books.cbegin(); it != index.books.cend(); ++it)
-        if (it.key() != word.sourceKey && it.key().startsWith('/') && !word.title.isEmpty()
+        if (!it->hidden && inScope(it.key()) && it.key() != word.sourceKey
+            && it.key().startsWith('/') && !word.title.isEmpty()
             && it.value().title.compare(word.title, Qt::CaseInsensitive) == 0 && matches(it.key()))
             return it.key();
     return {};

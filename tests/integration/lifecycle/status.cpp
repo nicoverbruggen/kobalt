@@ -569,15 +569,17 @@ void ReaderLifecycleTests::finishChoiceSurvivesSleepAndRequiresActiveReader_data
     QTest::addColumn<bool>("exitRequested");
     QTest::addColumn<bool>("suppress");
     QTest::addColumn<bool>("closeFirst");
-    QTest::newRow("suppress-still-reading") << false << false << true << false;
-    QTest::newRow("suppress-mark-finished") << true << false << true << false;
-    QTest::newRow("suppress-exit-still-reading") << false << true << true << false;
-    QTest::newRow("suppress-exit-mark-finished") << true << true << true << false;
-    QTest::newRow("still-reading") << false << false << false << false;
-    QTest::newRow("mark-finished") << true << false << false << false;
-    QTest::newRow("exit-still-reading") << false << true << false << false;
-    QTest::newRow("exit-mark-finished") << true << true << false << false;
-    QTest::newRow("exit-opens-prompt") << false << true << false << true;
+    QTest::addColumn<bool>("neverAsk");
+    QTest::newRow("never-ask") << false << true << false << false << true;
+    QTest::newRow("suppress-still-reading") << false << false << true << false << false;
+    QTest::newRow("suppress-mark-finished") << true << false << true << false << false;
+    QTest::newRow("suppress-exit-still-reading") << false << true << true << false << false;
+    QTest::newRow("suppress-exit-mark-finished") << true << true << true << false << false;
+    QTest::newRow("still-reading") << false << false << false << false << false;
+    QTest::newRow("mark-finished") << true << false << false << false << false;
+    QTest::newRow("exit-still-reading") << false << true << false << false << false;
+    QTest::newRow("exit-mark-finished") << true << true << false << false << false;
+    QTest::newRow("exit-opens-prompt") << false << true << false << true << false;
 }
 
 void ReaderLifecycleTests::finishChoiceSurvivesSleepAndRequiresActiveReader()
@@ -586,11 +588,14 @@ void ReaderLifecycleTests::finishChoiceSurvivesSleepAndRequiresActiveReader()
     QFETCH(bool, exitRequested);
     QFETCH(bool, suppress);
     QFETCH(bool, closeFirst);
+    QFETCH(bool, neverAsk);
     QTemporaryDir root;
     QVERIFY(root.isValid());
     auto paths = testPaths();
     paths.directory = root.path();
     bool suspended = false;
+    if (neverAsk)
+        QVERIFY(storage::writeJson(paths.preferences(), { { "never_ask_to_finish", true } }));
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
@@ -612,6 +617,19 @@ void ReaderLifecycleTests::finishChoiceSurvivesSleepAndRequiresActiveReader()
     QTRY_VERIFY(!host.session()->busy());
     QVERIFY(!host.session()->continuesAfter());
     QCOMPARE(host.session()->nextPage(), host.session()->page());
+    if (neverAsk) {
+        const auto position = host.session()->state().value("position");
+        host.window()->pageButton(1);
+        QVERIFY(!host.window()->findChild<QWidget *>("finishBook"));
+        QVERIFY(!host.window()->close());
+        QTRY_VERIFY_WITH_TIMEOUT(host.idle(), 10000);
+        QCOMPARE(host.progress->current.status, 1);
+        const auto saved = storage::readBookState(paths, identity).object;
+        QCOMPARE(saved.value("position"), position);
+        QVERIFY(!saved.value("suppress_finish_prompt").toBool());
+        QVERIFY(saved.value("finished_position").toString().isEmpty());
+        return;
+    }
     if (closeFirst)
         QVERIFY(!host.window()->close());
     else

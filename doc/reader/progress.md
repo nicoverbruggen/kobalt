@@ -60,6 +60,7 @@ Kobo lock screens use the percentage shown in Stats.
 - On exit, Kobalt asks whether to mark the book finished when the zero-based page index is at least 90% of the total page count.
   - A forward turn with no next linear page also asks, including before trailing non-linear sections and in very short books.
   - Kobalt saves your place in its profile before it shows the question. If the reader stops while the question is open, the book remains in progress at that passage.
+  - Turn on Settings > System > Nitpicks > Never ask whether the book is finished to skip both questions for all books. Kobalt does not mark the book finished automatically. Turn the option off to use each book’s own choice again.
   - Select Don’t ask again for this book before choosing Still reading or Mark as finished to stop future finish prompts for this book. The choice survives closing and restarting. Other books keep their prompts.
   - Mark as unread clears this choice with the book’s other settings. Opening a finished book starts it at the beginning and marks it as reading again. This also applies to books marked finished in the host library.
   - Book appearance, dictionary choice, finish-prompt suppression, bookmarks and annotations are preserved. Books still in progress keep their saved position.

@@ -210,6 +210,10 @@ void NitpicksPage::build(QWidget *page, bool lightSupported, bool warmthSupporte
     section(page, rows, "settingsNitpicksProgressHeading",
             strings::get("settings.nitpicks_progress"));
     addPreferenceCheck(page, rows, PreferenceCheck::IgnoreInactiveReadingTime);
+    auto *neverAsk = addPreferenceCheck(page, rows, PreferenceCheck::NeverAskToFinish);
+    auto finishStyle = neverAsk->presentation();
+    finishStyle.wrapLabel = true;
+    neverAsk->setPresentation(finishStyle);
     menuReadingTimeButton = listAction(page, rows, "settingsMenuReadingTime",
                                        strings::get("settings.menu_reading_time"), [this] {
                                            if (actions.menuReadingTime)

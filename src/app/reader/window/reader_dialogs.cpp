@@ -570,7 +570,8 @@ void Reader::showProgressDebug()
 
 bool Reader::requestFinishChoice()
 {
-    if (!book->offerFinish())
+    if (preferenceCheckValue(preferences, PreferenceCheck::NeverAskToFinish)
+        || !book->offerFinish())
         return false;
     session->cancelPendingTurn();
     hostLifecycle->checkpointForFinish([this](bool saved) {

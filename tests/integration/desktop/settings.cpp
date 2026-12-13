@@ -82,6 +82,7 @@ void DesktopTests::settingsPlainChecks()
         QVERIFY(!initial.contains(appearance::disableWarmthSwipesKey));
         QVERIFY(!initial.contains(appearance::immediatelySaveHighlightKey));
         QVERIFY(!initial.contains("ignore_inactive_reading_time"));
+        QVERIFY(!initial.contains("never_ask_to_finish"));
         QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
         fixture.window.openBook(book);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
@@ -103,6 +104,7 @@ void DesktopTests::settingsPlainChecks()
         QCOMPARE(saved.value(appearance::disableWarmthSwipesKey), QJsonValue(false));
         QCOMPARE(saved.value(appearance::immediatelySaveHighlightKey), QJsonValue(false));
         QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(true));
+        QCOMPARE(saved.value("never_ask_to_finish"), QJsonValue(false));
         QCOMPARE(saved.value("time_remaining_format"), QJsonValue("detailed"));
         QCOMPARE(saved.value("header_footer_percentage_format"), QJsonValue("whole"));
         QCOMPARE(saved.value("secondary_page_numbers"), QJsonValue("upper_roman"));
@@ -114,6 +116,7 @@ void DesktopTests::settingsPlainChecks()
     prefs[appearance::disableWarmthSwipesKey] = true;
     prefs[appearance::immediatelySaveHighlightKey] = true;
     prefs["ignore_inactive_reading_time"] = false;
+    prefs["never_ask_to_finish"] = true;
     prefs["time_remaining_format"] = "approximate";
     prefs["menu_reading_time"] = "today";
     prefs["header_footer_percentage_format"] = "decimal";
@@ -137,12 +140,13 @@ void DesktopTests::settingsPlainChecks()
     QCOMPARE(saved.value(appearance::disableWarmthSwipesKey), QJsonValue(true));
     QCOMPARE(saved.value(appearance::immediatelySaveHighlightKey), QJsonValue(true));
     QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(false));
+    QCOMPARE(saved.value("never_ask_to_finish"), QJsonValue(true));
     QCOMPARE(saved.value("time_remaining_format"), QJsonValue("approximate"));
     QCOMPARE(saved.value("menu_reading_time"), QJsonValue("today"));
     QCOMPARE(saved.value("header_footer_percentage_format"), QJsonValue("decimal"));
     QCOMPARE(saved.value("secondary_page_numbers"), QJsonValue("prefixed"));
 
-    // Restore resets inactive reading time and both progress formats, but keeps page numbering.
+    // Restore resets progress options but keeps page numbering.
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("readingMenuSettings"));
     QVERIFY(fixture.press("settingsDefaults"));
@@ -157,6 +161,7 @@ void DesktopTests::settingsPlainChecks()
     QCOMPARE(saved.value(appearance::disableWarmthSwipesKey), QJsonValue(true));
     QCOMPARE(saved.value(appearance::immediatelySaveHighlightKey), QJsonValue(true));
     QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(true));
+    QCOMPARE(saved.value("never_ask_to_finish"), QJsonValue(false));
     QCOMPARE(saved.value("time_remaining_format"), QJsonValue("detailed"));
     QCOMPARE(saved.value("header_footer_percentage_format"), QJsonValue("whole"));
     QCOMPARE(saved.value("secondary_page_numbers"), QJsonValue("prefixed"));
@@ -179,6 +184,11 @@ void DesktopTests::settingsPlainChecks()
     QVERIFY(inactive && inactive->isChecked());
     QVERIFY(fixture.press("settingsIgnoreInactiveReadingTime"));
     QTRY_VERIFY(!inactive->isChecked());
+    QVERIFY(revealNitpick(fixture, "settingsNeverAskToFinish"));
+    auto *neverAsk = qobject_cast<QCheckBox *>(fixture.widget("settingsNeverAskToFinish"));
+    QVERIFY(neverAsk && !neverAsk->isChecked());
+    QVERIFY(fixture.press("settingsNeverAskToFinish"));
+    QTRY_VERIFY(neverAsk->isChecked());
     QVERIFY(revealNitpick(fixture, "settingsMenuReadingTime"));
     QVERIFY(fixture.press("settingsMenuReadingTime"));
     QTRY_VERIFY(fixture.visible("settingsMenuReadingTimePopup"));
@@ -203,6 +213,7 @@ void DesktopTests::settingsPlainChecks()
     QCOMPARE(saved.value(appearance::disableWarmthSwipesKey), QJsonValue(true));
     QCOMPARE(saved.value(appearance::immediatelySaveHighlightKey), QJsonValue(false));
     QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(false));
+    QCOMPARE(saved.value("never_ask_to_finish"), QJsonValue(true));
     QCOMPARE(saved.value("menu_reading_time"), QJsonValue("today"));
 }
 

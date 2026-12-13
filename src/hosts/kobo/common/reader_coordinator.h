@@ -1,6 +1,7 @@
 #pragma once
 #include "app/reader_interface.h"
 #include "platform/api/reader_update.h"
+#include "home_navigation.h"
 #include "native_dialog_overlay.h"
 #include "nickel_page.h"
 #include "engine/blaze/adapter/engine_document.h"
@@ -210,7 +211,7 @@ private:
     // no reader was open to show.
     kobalt::ReaderNotice pendingNotice;
     std::shared_ptr<kobalt::ReadingHistory::Profile> historyProfile;
-    bool homeAfterClose = false;
+    HomeNavigation homeNavigation;
     void finishHomeNavigation();
 
     void status(const QString &value, const QString &reason = {});

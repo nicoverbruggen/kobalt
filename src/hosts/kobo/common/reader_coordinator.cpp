@@ -195,7 +195,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         const QPointer<ReaderWindow> reader = run.reader;
         if (reader)
             reader->revokeNativeReading();
-        homeAfterClose = false;
+        homeNavigation.cancel();
         homeSleep->forget();
         if (run.sourceLease)
             run.sourceLease->revoke();
@@ -238,7 +238,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
             return;
         homeSleep->pauseBookUpdates(true);
         homeSleep->clearFrame();
-        homeAfterClose = false;
+        homeNavigation.cancel();
         authorization->setBlocked(true);
         timer.stop();
         // Hide a retry notice from the previous wake before capturing Home.
@@ -318,7 +318,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
     };
     lifecycle->prepareUsb = [this](std::function<void()> ready) {
         homeSleep->clear();
-        homeAfterClose = false;
+        homeNavigation.cancel();
         authorization->setBlocked(true);
         timer.stop();
         disposeForTransition(std::move(ready), false, true);
@@ -370,7 +370,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
     };
     lifecycle->prepareShutdown = [this](NativeLifecycle::Shutdown mode,
                                         std::function<void()> ready) {
-        homeAfterClose = false;
+        homeNavigation.cancel();
         authorization->setBlocked(true);
         timer.stop();
         // Revocation can dispose the reader while its bookmark is being
@@ -448,8 +448,9 @@ bool ReaderCoordinator::handleHomeKey(QKeyEvent *event)
     }
     const bool readerVisible =
             run.reader && run.reader->isVisible() && !BrowserHandoff::activeFor(run.reader);
-    if (readerVisible && sleepingOpening) {
-        // Only Retry or Quit may resolve the failed opening save.
+    if (readerVisible && lifecycle->draining) {
+        // Disposal owns Retry or Quit. A Home request here would have no
+        // normal window close to finish the request.
         event->accept();
         return true;
     }
@@ -457,13 +458,12 @@ bool ReaderCoordinator::handleHomeKey(QKeyEvent *event)
     const bool opening = (run.loading && run.loading->window()
                           && (run.loading->window()->isVisible() || (busy && run.opening)))
             || (run.fallbackAlert && run.fallbackAlert->isVisible());
-    if (!homeAfterClose && !readerVisible && !opening) {
+    if (!homeNavigation.pending() && !readerVisible && !opening) {
         return false;
     }
     // Consume both edges. Nickel must navigate only after the normal close
     // has saved progress and released the book, including any exit choices.
-    if (event->type() == QEvent::KeyPress && !event->isAutoRepeat() && !homeAfterClose) {
-        homeAfterClose = true;
+    if (homeNavigation.request(*event, bindings_.goHome)) {
         if (readerVisible) {
             run.reader->close();
         } else {
@@ -476,10 +476,8 @@ bool ReaderCoordinator::handleHomeKey(QKeyEvent *event)
 
 void ReaderCoordinator::finishHomeNavigation()
 {
-    if (std::exchange(homeAfterClose, false) && !lifecycle->blocked()
-        && !kobalt::NativeLifecycle::suspended()) {
-        bindings_.goHome();
-    }
+    if (homeNavigation.pending())
+        homeNavigation.finish(lifecycle->blocked() || kobalt::NativeLifecycle::suspended());
 }
 
 bool ReaderCoordinator::idleForBenchmark() const
@@ -619,6 +617,7 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
     auto pageContent = std::make_shared<QPointer<QWidget>>();
     const QPointer<QWidget> host = openPageFor(readerPage, pageContent);
     services.display.parent = host;
+    services.lifecycle.exitCancelled = [this] { homeNavigation.cancel(); };
 #ifdef KOBALT_PACKAGE_READER
     services.lifecycle.firstPagePainted = firstPageAcceptance([this] { return bool(run.reader); });
     services.integrations.checkForUpdate = updateCheck();

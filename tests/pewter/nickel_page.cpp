@@ -1,3 +1,4 @@
+#include "hosts/kobo/common/home_navigation.h"
 #include "hosts/kobo/common/nickel_controller.h"
 #include "hosts/kobo/common/nickel_page.h"
 #include <QApplication>
@@ -402,6 +403,34 @@ void ownerGoneAtExit()
     stack->pages = nullptr;
 }
 
+void homeAfterReaderClose()
+{
+    kobalt::nickel::HomeNavigation home;
+    const auto goHome = [] { MainWindowController::sharedInstance()->clear(); };
+    QKeyEvent press(QEvent::KeyPress, Qt::Key_Home, Qt::NoModifier);
+    QKeyEvent release(QEvent::KeyRelease, Qt::Key_Home, Qt::NoModifier);
+    QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Home, Qt::NoModifier, {}, true);
+    calls.clear();
+    check(home.request(press, goHome), "Home starts a reader close");
+    check(!home.request(press, goHome), "another Home press shares the close");
+    home.cancel();
+    check(!home.request(release, goHome) && !home.request(repeat, goHome),
+          "releasing or holding Home does not restart a cancelled exit");
+    home.finish(false);
+    check(calls.isEmpty(), "after Keep reading, a menu exit preserves the previous page");
+
+    check(home.request(press, goHome), "a new Home press starts another close");
+    check(calls.isEmpty(), "Home waits for the book to close");
+    home.finish(false);
+    home.finish(false);
+    check(calls.count("clear") == 1, "the saved close clears Nickel's stack once");
+    check(home.request(press, goHome), "Home can close another book");
+    home.finish(true);
+    home.finish(false);
+    check(calls.count("clear") == 1, "a blocked handoff cannot go Home later");
+    calls.clear();
+}
+
 void runChecks(int argc, char **argv)
 {
     QApplication app(argc, argv);
@@ -409,6 +438,7 @@ void runChecks(int argc, char **argv)
     pages.addWidget(new QWidget(&pages));
     MainWindowController::sharedInstance()->pages = &pages;
     check(NickelPage::available(), "the controller functions resolve");
+    homeAfterReaderClose();
     pushAndPop();
     clearedByNickel();
     ownerGoneWhileLeaving();

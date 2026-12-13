@@ -125,6 +125,19 @@ Run desktop CMake and CTest commands from the repository root. Update affected t
 - [src/engine/blaze/UPSTREAM.md](src/engine/blaze/UPSTREAM.md) explains every Blaze change to inherited CREngine code, for CREngine maintainers. When a change touches `src/engine/blaze/crengine/` or extension code that it calls, add or update its entry in the same change, in the section for its kind, at the place that matches how useful it is likely to be to CREngine maintainers. Check new bug fixes against a local checkout of the recorded upstream revision, not against upstream `master` ([Bringing in upstream changes](doc/engines/blaze.md#bringing-in-upstream-changes)), and say whether they were reproduced or found by reading. When you bring in upstream changes, move that revision and recheck every entry in the same change. Remove an entry when Blaze drops the change or upstream has it.
 - Keep Markdown in `doc/`, except the root `README.md` (owned by the user), `AGENTS.md` and `src/engine/blaze/UPSTREAM.md`. Follow [Documentation guide](doc/documentation.md): edit in place rather than appending, do not add no-op entries to `doc/storage/`, and do not add per-assertion test recaps to `doc/validation/*.md`.
 
+## Publishing a fork
+
+Check the publication destination, whether the remote uses SSH or HTTPS. Repositories on `nicoverbruggen.be`, its subdomains, or the GitHub account [nicoverbruggen](https://github.com/nicoverbruggen) are exempt. Keeping an official repository as an upstream remote does not exempt a fork published elsewhere.
+
+The name “Kobalt” is reserved for the original project. In other checkouts, ask the user to give the app a different name before publishing a fork to avoid confusion. Tell them they must include both notices even after renaming the app.
+
+- Put a notice at the top of `README.md`, before any logo or heading. State that the project is a fork and link to the original repository.
+- State explicitly on the app’s About screen that the app is a fork of Kobalt.
+
+The README notice can use this wording.
+
+> This project is a fork of [Kobalt by Nico Verbruggen](https://github.com/nicoverbruggen/kobalt).
+
 ## GitHub replies
 
 When working with contributors on a GitHub issue or discussion, read the thread and show me the proposed reply in chat. “Ask them for diagnostics” and similar requests start this draft step. Use the [standard Kobo diagnostics reply](doc/validation/diagnostics.md#asking-a-contributor-for-kobo-diagnostics) when asking for logs.

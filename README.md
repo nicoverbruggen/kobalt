@@ -36,6 +36,12 @@ This repository contains Kobalt's public source. Report bugs via the [Discussion
 
 If you have a sample book that exhibits an issue, please attach it if you are permitted to do so, this can help find issues more quickly.
 
+## Publishing a fork
+
+The name *Kobalt* is reserved for the original project. To avoid confusion, I ask you to give your app a different name before publishing a direct fork or another EPUB reader based on this project. If you are releasing a fork, please identify your app as a fork of Kobalt on its about screen and at the top of its README.
+
+Include a link to [the original Kobalt repository](https://github.com/nicoverbruggen/kobalt) in the README notice, too. This way people can find their way back to the original.
+
 ## Acknowledgements
 
 For a complete list, please check out [the acknowledgements](doc/acknowledgements.md) document.

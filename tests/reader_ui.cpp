@@ -1365,7 +1365,7 @@ private slots:
         QCOMPARE(shift->accessibleName(), strings::get("keyboard.caps_lock"));
     }
 
-    // Checks that the keyboard survives a deleted editor or parent, and destruction from its submit callback or a bounds callback in `show()`.
+    // Checks that the keyboard survives a deleted editor or parent, and destruction from its submit callback or a bounds callback in `show()` or `place()`.
     void widgetKeyboardLifetime()
     {
         QWidget host;
@@ -1438,6 +1438,17 @@ private slots:
         closer.close = [&] { keyboard.reset(); };
         host.installEventFilter(&closer);
         QVERIFY(!keyboard->show());
+        QVERIFY(!keyboard);
+        QVERIFY(host.property("reader_keyboard_bounds").toRect().isEmpty());
+        QVERIFY(host.property("reader_keyboard_editor_bounds").toRect().isEmpty());
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!host.findChild<QWidget *>("widgetKeyboard"));
+
+        keyboard = ui::makeWidgetKeyboard(&host, &submitEditor);
+        QVERIFY(keyboard->show());
+        host.resize(host.width() + 100, host.height());
+        closer.close = [&] { keyboard.reset(); };
+        keyboard->place();
         QVERIFY(!keyboard);
         QVERIFY(host.property("reader_keyboard_bounds").toRect().isEmpty());
         QVERIFY(host.property("reader_keyboard_editor_bounds").toRect().isEmpty());

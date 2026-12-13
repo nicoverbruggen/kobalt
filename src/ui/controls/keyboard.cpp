@@ -328,8 +328,10 @@ public:
         const bool resized = panel->size() != QSize(bounds.width(), height);
         if (resized)
             closeAccents();
+        // Publishing the new bounds can synchronously close the keyboard.
+        QPointer<WidgetKeyboard> guard(this);
         panel->setGeometry(0, bounds.height() - height, bounds.width(), height);
-        if (resized)
+        if (resized && guard && panel)
             render();
     }
 

@@ -119,7 +119,7 @@ public:
     };
 
     ReturnAction returnAction(bool publisherPages, bool compactLabel,
-                              const QString &secondaryStyle) const;
+                              const QString &secondaryStyle);
     QStringList historyPositions() const;
     void updatePrintedPages(const QHash<QString, QString> &labels);
 
@@ -158,10 +158,13 @@ private:
         QString chapter;
         bool pinnedShortcut = false;
         QString printedPage = {};
+        quint64 layout = 0;
+        bool counting = false;
     };
 
     // The page on screen, as a place to return to after a jump.
     LinkVisit currentVisit(bool pinnedShortcut = false) const;
+    void refreshReturnPage();
     QVector<LinkVisit> linkHistory;
     LinkVisit pendingPassage{};
 };

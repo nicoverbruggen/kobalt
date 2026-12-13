@@ -101,7 +101,8 @@ In Chapters, tap the three dots beside Close for publisher navigation.
     - A note without a note container continues in the paragraphs after its first one, up to the next element with an ID or legacy anchor name, a heading, a new section or a forced page break.
   - Other internal links jump after you choose Follow link.
   - Return to passage appears as a footer row only while the reading menu is open.
-    - Closing the menu keeps the saved passage. The row shows an undo icon, Return to page followed by the original page number, and a small uppercase caption naming the original chapter. Its close button discards the return position.
+    - Closing the menu keeps the saved passage. The row shows an undo icon, Return to page followed by the current page number of that passage, and a small uppercase caption naming the original chapter. Its close button discards the return position.
+    - After a layout change or when Hybrid finishes counting pages, the number updates to the page that contains the saved passage. You can still return to the passage while Kobalt looks up its page number.
     - A jump from Chapters, from its landmarks or to a printed page saves the page you left in the same way.
 - For a web link, Kobalt opens a centered confirmation modal with the full URL and asks whether to open it in the browser.
   - Choose Open to open an HTTP or HTTPS link in Kobo's built-in browser or the Android or desktop browser. Choose Cancel to keep reading. If the browser is unavailable, the URL stays visible and Open is disabled.

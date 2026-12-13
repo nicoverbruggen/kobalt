@@ -204,11 +204,15 @@ bool NavigationController::openLink(ReadingPage &page, QPoint point, const QStri
 
 NavigationController::LinkVisit NavigationController::currentVisit(bool pinnedShortcut) const
 {
-    return { session.state().value("position").toString(), session.bookPage(),
+    return { session.state().value("position").toString(),
+             session.bookPage(),
              (session.chapterTitle().isEmpty() ? strings::get("reader.reading")
                                                : session.chapterTitle())
                      .toUpper(),
-             pinnedShortcut, session.currentPrintedPosition() };
+             pinnedShortcut,
+             session.currentPrintedPosition(),
+             session.layoutRevision(),
+             session.paginationPending() };
 }
 
 bool NavigationController::goToPassage(const QString &target, bool pinnedShortcut)
@@ -406,9 +410,35 @@ QString NavigationController::returnCaption() const
                                               : "reader.return_to_passage");
 }
 
-NavigationController::ReturnAction
-NavigationController::returnAction(bool publisherPages, bool compactLabel,
-                                   const QString &secondaryStyle) const
+void NavigationController::refreshReturnPage()
+{
+    auto &visit = linkHistory.last();
+    const auto layout = session.layoutRevision();
+    const bool counting = session.paginationPending();
+    // Hybrid can finish counting before a turn adopts the whole book.
+    if (session.busy() || (visit.layout == layout && visit.counting == counting))
+        return;
+    visit.layout = layout;
+    visit.counting = counting;
+    visit.page = -1;
+    const auto position = visit.position;
+    const auto index = linkHistory.size() - 1;
+    QPointer<NavigationController> guard(this);
+    session.returnPage(position, [guard, position, index, layout, counting](int page) {
+        if (!guard || index >= guard->linkHistory.size() || page < 0)
+            return;
+        auto &target = guard->linkHistory[index];
+        if (target.position != position || target.layout != layout || target.counting != counting)
+            return;
+        target.page = page;
+        if (index == guard->linkHistory.size() - 1 && !guard->inactive())
+            guard->links.updateReturn();
+    });
+}
+
+NavigationController::ReturnAction NavigationController::returnAction(bool publisherPages,
+                                                                      bool compactLabel,
+                                                                      const QString &secondaryStyle)
 {
     ReturnAction result;
     if (returnToSearchResults) {
@@ -416,6 +446,8 @@ NavigationController::returnAction(bool publisherPages, bool compactLabel,
     } else if (!linkHistory.isEmpty()) {
         const auto &visit = linkHistory.last();
         const auto printed = publisherPages ? visit.printedPage : QString();
+        if (printed.isEmpty())
+            refreshReturnPage();
         const auto number =
                 printed.isEmpty() ? session.displayPageLabel(visit.page, secondaryStyle) : printed;
         if (number.isEmpty()) {

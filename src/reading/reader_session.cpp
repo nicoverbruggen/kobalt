@@ -869,6 +869,31 @@ void ReaderSession::sleepWallpapers(const QStringList &directories, const QStrin
             });
 }
 
+void ReaderSession::returnPage(QString position, std::function<void(int)> finished)
+{
+    const auto latest = scheduler.layouts();
+    const auto layout = latest->load();
+    const auto lease = scheduler.lease();
+    scheduler.query<int>(
+            [position, latest, layout, lease](Engine &engine) {
+                const auto current = [&] {
+                    return latest->load() == layout && lease && !lease->revoked();
+                };
+                if (!current())
+                    return -1;
+                // A jump can adopt the prepared book. A chapter's text fraction
+                // can still give a different page even after counting finishes.
+                int page = engine.wholeBookPages({ position }, current).value(0);
+                if (page <= 0 && current())
+                    page = engine.bookPages({ position }, current).value(0);
+                return page > 0 ? page - 1 : -1;
+            },
+            [layout, lease](ReaderSession &owner) {
+                return owner.scheduler.currentLayout(layout, lease);
+            },
+            std::move(finished), Stale::Skip);
+}
+
 void ReaderSession::bookmarkPages(QStringList positions, std::function<void(QVector<int>)> finished,
                                   bool rangeEndpoints)
 {

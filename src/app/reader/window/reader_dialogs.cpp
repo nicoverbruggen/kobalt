@@ -568,11 +568,24 @@ void Reader::showProgressDebug()
     dialog->setFocus();
 }
 
+bool Reader::requestFinishChoice()
+{
+    if (!book->offerFinish())
+        return false;
+    session->cancelPendingTurn();
+    hostLifecycle->checkpointForFinish([this](bool saved) {
+        if (saved) {
+            showFinishChoice();
+        } else {
+            page->notice = strings::get("reader.could_not_save_reading_position");
+            page->refreshContent();
+        }
+    });
+    return true;
+}
+
 void Reader::showFinishChoice()
 {
-    if (finishDialog || !book->offerFinish())
-        return;
-    session->cancelPendingTurn();
     auto *choice =
             new ui::ChoiceModal(this, { {}, strings::get("finish.prompt"), {}, "finishBookPrompt" },
                                 { strings::get("finish.still_reading"), "stillReading" },
@@ -599,6 +612,8 @@ void Reader::showFinishChoice()
             return;
         if (services.lifecycle.suspended() || book->deviceTransition() || session->busy())
             return;
+        diagnostic("finish-choice",
+                   { { "finished", finished }, { "suppress", suppress->isChecked() } });
         if (finished)
             book->markFinished();
         if (suppress->isChecked())

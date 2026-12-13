@@ -1038,6 +1038,7 @@ private:
     void requestFlash(const char *reason);
     bool turnPainted = false;
     bool lowBattery = false;
+    bool requestFinishChoice();
     void showFinishChoice();
     // Record the local opening after the first page paints. Native status is
     // attempted once during preparePresentation, before this window takes input.

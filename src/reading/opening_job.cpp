@@ -60,12 +60,14 @@ void locate(const OpeningJob &job, OpeningState &state, const QString &location)
                                               "opening.platform-position", error);
     } else if (target != Engine::PositionTarget::Exact) {
         state.outcome.nativePositionFallback = true;
+        state.positionSource = target == Engine::PositionTarget::Chapter ? "chapter" : "book";
         diagnostic("native-position-fallback",
-                   { { "target", target == Engine::PositionTarget::Chapter ? "chapter" : "book" },
+                   { { "target", state.positionSource },
                      { "error_code", diagnosticErrorCode(error) },
                      { "chapter", job.positions.chapterStart(location) } });
-        if (state.savedMatches && !job.localFallbackPosition.isEmpty())
-            job.engine->goTo(job.localFallbackPosition);
+        if (state.savedMatches && !job.localFallbackPosition.isEmpty()
+            && job.engine->goTo(job.localFallbackPosition))
+            state.positionSource = "local-fallback";
     }
 }
 
@@ -243,12 +245,19 @@ void mergeSavedState(OpeningJob &job, OpeningState &state)
     state.initial = !state.restart && saved.value("position").toString().isEmpty()
             ? job.nativeLocation
             : QString();
+    if (state.restart)
+        state.positionSource = "restart";
+    else if (!state.initial.isEmpty())
+        state.positionSource = "native";
+    else if (!saved.value("position").toString().isEmpty())
+        state.positionSource = "local";
 }
 
-static void restoreHostPassage(const OpeningJob &job)
+static void restoreHostPassage(const OpeningJob &job, OpeningState &state)
 {
-    if (!job.restartAtStart && !job.exactHostPassage.isEmpty())
-        job.engine->goToPlatform(job.positions, job.exactHostPassage, nullptr);
+    if (!job.restartAtStart && !job.exactHostPassage.isEmpty()
+        && job.engine->goToPlatform(job.positions, job.exactHostPassage, nullptr))
+        state.positionSource = "host-passage";
 }
 
 void openRetained(OpeningJob &job, OpeningState &state)
@@ -268,7 +277,7 @@ void openRetained(OpeningJob &job, OpeningState &state)
     else if (!job.saved.value("position").toString().isEmpty())
         state.outcome = engine->restoreSavedPosition(job.saved.value("position").toString());
     if (state.outcome.ready() && !job.cancelled()) {
-        restoreHostPassage(job);
+        restoreHostPassage(job, state);
         state.frame = capture(*engine, job.positions, false, job.markup, job.markupGeneration,
                               job.printed);
         state.frame.author = engine->author();
@@ -307,7 +316,7 @@ void openCold(OpeningJob &job, OpeningState &state)
         else if (!state.initial.isEmpty())
             locate(job, state, state.initial);
         if (outcome.ready()) {
-            restoreHostPassage(job);
+            restoreHostPassage(job, state);
             job.report(OpeningStage::Ready, 0);
             state.frame = capture(*engine, job.positions, false, job.markup, job.markupGeneration,
                                   job.printed);
@@ -324,6 +333,11 @@ void openCold(OpeningJob &job, OpeningState &state)
 void logOpeningPhases(const OpeningJob &job, const OpeningState &state)
 {
     const auto &outcome = state.outcome;
+    if (outcome.ready())
+        diagnostic("opening-position",
+                   { { "source", state.positionSource },
+                     { "recovered", outcome.recoveredPosition },
+                     { "saved_matches", state.savedMatches } });
     diagnostic("opening-phases",
                { { "directory_ms", double(state.directoryMs) },
                  { "hash_ms", double(state.hashMs) },

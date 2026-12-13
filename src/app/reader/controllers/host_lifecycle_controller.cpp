@@ -373,6 +373,40 @@ void HostLifecycleController::finishWrites()
     writes.words.closeStore();
 }
 
+static constexpr int closeTimeoutMs = 7000;
+
+void HostLifecycleController::checkpointForFinish(std::function<void(bool)> done)
+{
+    // The question may stay open indefinitely. Sync the passage first, but
+    // leave the reading status and native write for the reader's answer.
+    const auto request = ++closeRequest;
+    finishRequest = request;
+    closeCheckpointSaved = false;
+    window.setEnabled(false);
+    diagnostic("finish-checkpoint-start",
+               { { "exit", state.exitPending },
+                 { "book_page", session->bookPage() + 1 },
+                 { "book_pages", session->bookPages() },
+                 { "estimated", session->bookPagesEstimated() } });
+    const QPointer<HostLifecycleController> guard(this);
+    const auto complete = [this, guard, request, done](bool saved, bool timedOut) {
+        if (!guard || request != closeRequest || !savingForFinish())
+            return;
+        finishRequest = 0;
+        diagnostic("finish-checkpoint-end", { { "saved", saved }, { "timed_out", timedOut } },
+                   saved ? DiagnosticSeverity::Activity : DiagnosticSeverity::Warning);
+        if (!saved && state.exitPending) {
+            failExit(request, {},
+                     timedOut ? SaveErrorView::Cause::TimedOut : SaveErrorView::Cause::Failed);
+            return;
+        }
+        window.setEnabled(true);
+        done(saved);
+    };
+    qt::later(closeTimeoutMs, this, [complete] { complete(false, true); });
+    book->checkpointForClose([complete](bool saved) { complete(saved, false); });
+}
+
 void HostLifecycleController::saveAndClose()
 {
     book->stopReading(true);
@@ -383,7 +417,7 @@ void HostLifecycleController::saveAndClose()
     const auto request = ++closeRequest;
     // Invalidate this close attempt on timeout. A native write that has already
     // started still owns its completion and may have committed the reading time.
-    qt::later(7000, this, [this, request] {
+    qt::later(closeTimeoutMs, this, [this, request] {
         if (request != closeRequest || !state.exportRunning || state.closing || state.hidden)
             return;
         diagnostic("exit-save-timeout",

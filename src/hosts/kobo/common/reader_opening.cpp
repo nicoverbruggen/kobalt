@@ -491,9 +491,23 @@ void ReaderCoordinator::load(const QJsonObject &globalPreferences)
     run.diskBaseline = run.nativeProgress->readOpening();
     const auto savedBaseline =
             kobalt::ReadingProgress::fromJson(saved.value("nickel_progress").toObject());
+    const bool hasLocal = !saved.value("position").toString().isEmpty();
     const bool unread = kobalt::resetNativeUnread(saved, run.diskBaseline);
-    const bool useNative = unread || kobalt::preferNativeProgress(run.diskBaseline, savedBaseline)
-            || retryLegacyCfi(run.diskBaseline, savedBaseline, saved);
+    const bool preferNative = kobalt::preferNativeProgress(run.diskBaseline, savedBaseline);
+    const bool retry =
+            !unread && !preferNative && retryLegacyCfi(run.diskBaseline, savedBaseline, saved);
+    const bool useNative = unread || preferNative || retry;
+    kobalt::diagnostic("opening-native-progress",
+                       { { "has_local", hasLocal },
+                         { "native_valid", run.diskBaseline.valid },
+                         { "baseline_valid", savedBaseline.valid },
+                         { "same_position", run.diskBaseline.samePosition(savedBaseline) },
+                         { "newer",
+                           run.diskBaseline.valid && savedBaseline.valid
+                                   && run.diskBaseline.modified > savedBaseline.modified },
+                         { "unread", unread },
+                         { "retry_legacy_cfi", retry },
+                         { "use_native", useNative } });
     run.baseline = run.diskBaseline.valid ? run.diskBaseline : savedBaseline;
     const auto localFallbackPosition =
             useNative && !unread ? saved.value("position").toString() : QString();

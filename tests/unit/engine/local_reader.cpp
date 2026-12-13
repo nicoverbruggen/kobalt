@@ -178,14 +178,19 @@ int main(int argc, char **argv)
             flushDiagnostics();
             QFile log(directory.path() + "/diagnostics/events.jsonl");
             require(log.open(QIODevice::ReadOnly), "Cannot read opening diagnostics");
-            QJsonObject last;
+            QJsonObject last, position;
             while (!log.atEnd()) {
                 const auto entry = QJsonDocument::fromJson(log.readLine()).object();
+                if (entry.value("event").toString() == "opening-position")
+                    position = entry;
                 if (entry.value("event").toString() == "opening-phases") {
                     last = entry;
                 }
             }
             require(!last.isEmpty(), "No opening phases were recorded");
+            require(position.value("source").toString()
+                            == (retainedSettings.isEmpty() ? "start" : "local"),
+                    "Opening log reported the wrong position source");
             return last.value("retained_book_hit").toBool();
         };
         auto release = [&](bool keep = false) {

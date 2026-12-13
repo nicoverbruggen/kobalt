@@ -171,6 +171,9 @@ void DesktopTests::timingEvents()
         fixture.window.openBook(book);
         QTRY_VERIFY_WITH_TIMEOUT(!find("reader-shown").isEmpty(), 30000);
         const auto shown = find("reader-shown");
+        QCOMPARE(shown.value("book_page").toInt(), 1);
+        QVERIFY(shown.value("book_pages").toInt() > 0);
+        QVERIFY(shown.value("estimated").isBool());
         for (const auto *field :
              { "engine_ms", "window_ms", "wait_ms", "build_ms", "build_reading_page_ms",
                "build_kosync_ms", "theme_ms", "show_ms", "total_ms" })

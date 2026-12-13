@@ -7,9 +7,8 @@ Kobo lock screens use the percentage shown in Stats.
   - Firmware 5 and 6 can save that percentage while the book is still marked Reading. Firmware 4 caps the saved percentage at 99% until the book is marked finished.
 
 - Kobalt saves the position in its own profile while you read.
-  - Background saves skip an unchanged position and never run during a page turn. The local position is written on a separate thread after two seconds without input, or after a short pause when 30 seconds have passed without a save.
-  - Kernel standby between page turns does not advance this wait. A failed background save is logged as `local-save-failed` and shows no message. The next save, sleep or close writes the same position again.
-  - Sleep shows a message when its save fails, and closing offers Retry save and close. When Nickel wants to enter standby while a save is waiting, Kobalt keeps the device awake until it has started the save.
+  - After five minutes, the next page turn, jump or layout change queues a [background save](../storage/database.md#write-batching). When the battery is at 5% or less and the device is not charging, Kobalt shortens the interval to one minute and queues pending changes before standby.
+  - Sleep shows a message when its save fails, and closing offers Retry save and close.
 
 - When a book opens, Kobalt attempts to mark it as being read in Nickel once, before the reader takes input.
   - It writes the position and progress to Nickel before sleep, before USB export, at power-off and when the book closes. A busy database or an unresolved change to Nickel progress keeps the local position without overwriting Nickel. See [When Kobalt writes](../sync-data.md#when-kobalt-writes).
@@ -60,6 +59,7 @@ Kobo lock screens use the percentage shown in Stats.
 
 - On exit, Kobalt asks whether to mark the book finished when the zero-based page index is at least 90% of the total page count.
   - A forward turn with no next linear page also asks, including before trailing non-linear sections and in very short books.
+  - Kobalt saves your place in its profile before it shows the question. If the reader stops while the question is open, the book remains in progress at that passage.
   - Select Don’t ask again for this book before choosing Still reading or Mark as finished to stop future finish prompts for this book. The choice survives closing and restarting. Other books keep their prompts.
   - Mark as unread clears this choice with the book’s other settings. Opening a finished book starts it at the beginning and marks it as reading again. This also applies to books marked finished in the host library.
   - Book appearance, dictionary choice, finish-prompt suppression, bookmarks and annotations are preserved. Books still in progress keep their saved position.

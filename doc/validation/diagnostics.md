@@ -40,6 +40,13 @@ Use this reply when a contributor can try to reproduce a problem on their Kobo:
 
 At startup on Kobo, Kobalt checks the top level of `/mnt/onboard` for `FSCKnnnn.REC`, `FSCKnnnn.nnn` and `FILEnnnn.CHK` files. Each `n` is a digit. Matching ignores case, directories and symbolic links. If any match, `fat-recovery-files` logs one warning with the count, even with detailed diagnostics off. Kobalt does not open or change the files. A file can remain from an earlier repair, so the warning alone cannot date the repair or identify an affected book.
 
+## Reading position
+
+- On Kobo, `opening-native-progress` compares Nickel’s bookmark with the native baseline from the last local save. Check `same_position`, `newer`, `unread` and `retry_legacy_cfi` to see why Kobalt set `use_native`.
+- `opening-position` records the source used for the first frame. A native lookup can fall back to a chapter, the start of the book or the saved local passage (`local-fallback`). Check `recovered` and `saved_matches` before assuming the saved passage still exists in this copy.
+- `finish-checkpoint-start` records whether closing the book triggered the question. Compare its one-based `book_page` and `book_pages` with the next `reader-shown`. The latter reports the page on the first paint if the count is available. Both events flag estimated counts. A layout change can move the same passage to another page.
+- `finish-checkpoint-end` reports the result of the local save. Kobalt shows the question only after a successful save. `finish-choice` records the answer and the per-book checkbox. Neither event confirms a write to Nickel.
+
 ## Crash reports
 
 `model.crash-reports` crashes child processes. Register capture and stack scanning for ARM Linux run only on a Kobo, so read a report on a device after a crash to check them. On Linux, software-generated signals record the sender PID and UID, and synchronous faults record the fault address. Reports cannot capture `SIGKILL`.

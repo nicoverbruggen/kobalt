@@ -77,6 +77,7 @@ struct OpeningState
     // Set by mergeSavedState. `initial` is the host position to open at, if any.
     bool restart = false;
     QString initial;
+    const char *positionSource = "start";
     std::shared_ptr<ResourceCache> resources;
     std::shared_ptr<std::atomic_bool> contentRejected = std::make_shared<std::atomic_bool>(false);
     // The first readable text resource. Reading it checks that the host still serves the book.

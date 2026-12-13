@@ -432,13 +432,16 @@ void ReaderLifecycleTests::closeRetriesRequiredNativeSaves()
 void ReaderLifecycleTests::quitAfterFailedLocalSaveRetry_data()
 {
     QTest::addColumn<bool>("localOnly");
-    QTest::newRow("regular-exit") << false;
-    QTest::newRow("exit-during-sync") << true;
+    QTest::addColumn<bool>("atEnd");
+    QTest::newRow("regular-exit") << false << false;
+    QTest::newRow("exit-during-sync") << true << false;
+    QTest::newRow("before-finish-question") << false << true;
 }
 
 void ReaderLifecycleTests::quitAfterFailedLocalSaveRetry()
 {
     QFETCH(bool, localOnly);
+    QFETCH(bool, atEnd);
     const auto paths = testPaths();
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
@@ -475,7 +478,7 @@ void ReaderLifecycleTests::quitAfterFailedLocalSaveRetry()
         ~RemoveFailure() { remove(); }
     } restore{ [&] { changeSql("DROP TRIGGER IF EXISTS refuse_quit_checkpoint"); } };
 
-    QVERIFY(host.session()->go(1));
+    QVERIFY(atEnd ? host.session()->goToFraction(1.0) : host.session()->go(1));
     QTRY_VERIFY(!host.session()->busy());
     QVERIFY(host.session()->state().value("position") != saved.value("position"));
     host.window()->close();
@@ -483,6 +486,17 @@ void ReaderLifecycleTests::quitAfterFailedLocalSaveRetry()
         QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("exitLocalOnly")));
     QTRY_VERIFY(host.window()->findChild<QPushButton *>("closeSaveRetry"));
     QVERIFY(!host.window()->findChild<QPushButton *>("closeSaveQuit"));
+    if (atEnd) {
+        QVERIFY(!host.window()->findChild<QWidget *>("finishBook"));
+        QVERIFY(changeSql("DROP TRIGGER refuse_quit_checkpoint"));
+        QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("closeSaveRetry")));
+        QTRY_VERIFY(host.window()->findChild<QWidget *>("finishBook"));
+        QCOMPARE(storage::readBookState(paths, identity).object.value("position"),
+                 host.session()->state().value("position"));
+        host.window()->findChild<QPushButton *>("stillReading")->click();
+        QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 10000);
+        return;
+    }
     QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("closeSaveRetry")));
     if (localOnly) {
         // A failed local-only exit must keep the book open for another save.

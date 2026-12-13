@@ -99,6 +99,10 @@ public:
     bool discardingSaves() const { return closeWithoutSaving; }
 
     void requestExit();
+    void checkpointForFinish(std::function<void(bool)> done);
+
+    bool savingForFinish() const { return finishRequest != 0 && finishRequest == closeRequest; }
+
     void saveAndClose();
     void handoff();
     // During window destruction, while the book and its writers are still alive.
@@ -152,7 +156,7 @@ private:
     bool localSaveDue = false, standbyFlushQueued = false;
     bool closeCheckpointSaved = false;
     bool closeSaveRetried = false, closeWithoutSaving = false, releasingForUsb = false;
-    quint64 closeRequest = 0;
+    quint64 closeRequest = 0, finishRequest = 0;
     QElapsedTimer closeStage, closeBusySince;
 };
 } // namespace reader

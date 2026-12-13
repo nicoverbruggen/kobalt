@@ -1,5 +1,6 @@
 #include "suite.h"
 #include "fixture.h"
+#include <cstdlib>
 
 using namespace lifecycle;
 
@@ -618,6 +619,14 @@ void ReaderLifecycleTests::finishChoiceSurvivesSleepAndRequiresActiveReader()
     QPointer<QWidget> dialog;
     QTRY_VERIFY((dialog = host.window()->findChild<QWidget *>("finishBook"))
                 && dialog->isVisible());
+    // Losing the process while the prompt is open must leave the current
+    // passage on disk, without answering the question for the reader.
+    const auto saved = storage::readBookState(paths, identity).object;
+    QCOMPARE(saved.value("position"), host.session()->state().value("position"));
+    QVERIFY(!storage::profileHasUnsyncedWrites());
+    QVERIFY(saved.value("finished_position").toString().isEmpty());
+    QVERIFY(!saved.value("suppress_finish_prompt").toBool());
+    QCOMPARE(host.progress->writes, 0);
     auto *choice = dialog->findChild<QPushButton *>(markFinished ? "markFinished" : "stillReading");
     QVERIFY(choice);
     auto *suppression = dialog->findChild<QCheckBox *>("suppressFinishPrompt");
@@ -674,7 +683,8 @@ void ReaderLifecycleTests::finishChoiceSurvivesSleepAndRequiresActiveReader()
     }
 }
 
-// Checks that "Don't ask again" on the finish prompt survives reopening and a fresh process, and that other books still ask.
+// Check the saved passage after an interrupted exit, then check that the
+// per-book choice survives another restart without affecting other books.
 void ReaderLifecycleTests::finishPromptPersistence()
 {
     // A fresh process must restore the choice without any prior Reader state.
@@ -686,7 +696,41 @@ void ReaderLifecycleTests::finishPromptPersistence()
     const auto bookPath =
             inherited.isEmpty() ? textBook : qEnvironmentVariable("KOBALT_TEST_FINISH_BOOK");
     const auto identity = QUrl::fromLocalFile(QFileInfo(bookPath).absoluteFilePath()).toString();
+    const auto interrupt = qEnvironmentVariableIsSet("KOBALT_TEST_INTERRUPT_FINISH");
+    const QByteArray marker("KOBALT_FINISH_POSITION ");
+    QByteArray position;
+    const auto runChild = [&](bool stopAtPrompt) {
+        QProcess child;
+        auto environment = QProcessEnvironment::systemEnvironment();
+        environment.insert("KOBALT_TEST_FINISH_PROFILE", paths.directory);
+        environment.insert("KOBALT_TEST_FINISH_BOOK", bookPath);
+        if (stopAtPrompt)
+            environment.insert("KOBALT_TEST_INTERRUPT_FINISH", "1");
+        environment.insert("TMPDIR", root.path());
+        child.setProcessEnvironment(environment);
+        child.setProcessChannelMode(QProcess::MergedChannels);
+        child.start(QCoreApplication::applicationFilePath(), { "finishPromptPersistence" });
+        QVERIFY(child.waitForFinished(60000));
+        const auto output = child.readAll();
+        QVERIFY2(child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0,
+                 output.constData());
+        if (stopAtPrompt) {
+            for (const auto &line : output.split('\n'))
+                if (line.startsWith(marker))
+                    position = line.mid(marker.size());
+            QVERIFY2(!position.isEmpty(), output.constData());
+        }
+    };
     if (inherited.isEmpty()) {
+        runChild(true);
+        if (QTest::currentTestFailed())
+            return;
+        const auto recovered = storage::readBookState(paths, identity).object;
+        QCOMPARE(recovered.value("position").toString().toUtf8(), position);
+        QVERIFY(recovered.value("finished_position").toString().isEmpty());
+        QVERIFY(!recovered.value("suppress_finish_prompt").toBool());
+    }
+    if (inherited.isEmpty() || interrupt) {
         ReaderFixture host(paths, testFonts, testPlaceholder);
         CloseHost cleanup{ host };
         QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -697,8 +741,27 @@ void ReaderLifecycleTests::finishPromptPersistence()
         canvas.show();
         QVERIFY(QTest::qWaitForWindowExposed(&canvas));
         QTRY_VERIFY(!host.session()->busy());
+        if (!interrupt)
+            QCOMPARE(host.session()->state().value("position").toString().toUtf8(), position);
         QVERIFY(host.session()->goToFraction(1.0));
         QTRY_VERIFY(!host.session()->busy());
+        if (interrupt) {
+            // Save a later passage first, then move back before closing.
+            host.window()->checkpoint();
+            const auto later = host.session()->state().value("position");
+            QCOMPARE(storage::readBookState(paths, identity).object.value("position"), later);
+            host.window()->pageButton(-1);
+            QTRY_VERIFY(!host.session()->busy()
+                        && host.session()->state().value("position") != later);
+            QVERIFY(!host.window()->close());
+            QPointer<QWidget> prompt;
+            QTRY_VERIFY(host.window()
+                        && (prompt = host.window()->findChild<QWidget *>("finishBook"))
+                        && prompt->isVisible());
+            const auto current = host.session()->state().value("position").toString();
+            QTextStream(stdout) << '\n' << marker << current << Qt::endl;
+            std::_Exit(0);
+        }
         host.window()->pageButton(1);
         QPointer<QWidget> dialog;
         QTRY_VERIFY((dialog = host.window()->findChild<QWidget *>("finishBook"))
@@ -749,17 +812,6 @@ void ReaderLifecycleTests::finishPromptPersistence()
         QTRY_VERIFY_WITH_TIMEOUT(host.idle(), 10000);
     }
     storage::closeProfile();
-    if (inherited.isEmpty()) {
-        QProcess child;
-        auto environment = QProcessEnvironment::systemEnvironment();
-        environment.insert("KOBALT_TEST_FINISH_PROFILE", paths.directory);
-        environment.insert("KOBALT_TEST_FINISH_BOOK", bookPath);
-        child.setProcessEnvironment(environment);
-        child.setProcessChannelMode(QProcess::MergedChannels);
-        child.start(QCoreApplication::applicationFilePath(), { "finishPromptPersistence" });
-        QVERIFY(child.waitForFinished(60000));
-        const auto output = child.readAll();
-        QVERIFY2(child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0,
-                 output.constData());
-    }
+    if (inherited.isEmpty())
+        runChild(false);
 }

@@ -984,16 +984,22 @@ void Reader::setOpeningTiming(const QElapsedTimer &started, const QJsonObject &s
 
 void Reader::reportShown()
 {
-    if (!kobalt::diagnosticsActive())
-        return;
-    auto fields = openingStages;
-    fields["show_ms"] = showing.nsecsElapsed() / 1e6;
-    // Count panels already attached when the first reading page paints.
-    fields["panel_preparation"] = QStringLiteral("upfront");
-    fields["panels_built"] = overlays.builtPieces();
-    fields["widgets"] = findChildren<QWidget *>().size();
-    if (openingStarted.isValid())
-        fields["total_ms"] = openingStarted.nsecsElapsed() / 1e6;
+    QJsonObject fields;
+    if (kobalt::diagnosticsActive()) {
+        fields = openingStages;
+        fields["show_ms"] = showing.nsecsElapsed() / 1e6;
+        // Count panels already attached when the first reading page paints.
+        fields["panel_preparation"] = QStringLiteral("upfront");
+        fields["panels_built"] = overlays.builtPieces();
+        fields["widgets"] = findChildren<QWidget *>().size();
+        if (openingStarted.isValid())
+            fields["total_ms"] = openingStarted.nsecsElapsed() / 1e6;
+    }
+    if (session->bookPage() >= 0 && session->bookPages() > 0) {
+        fields["book_page"] = session->bookPage() + 1;
+        fields["book_pages"] = session->bookPages();
+        fields["estimated"] = session->bookPagesEstimated();
+    }
     kobalt::diagnostic("reader-shown", fields, false);
 }
 
@@ -1592,7 +1598,7 @@ bool Reader::sheetOpen() const
 
 bool Reader::positionPromptOpen() const
 {
-    return syncDialog || progressSync.dialog() || finishDialog;
+    return syncDialog || progressSync.dialog() || finishDialog || hostLifecycle->savingForFinish();
 }
 
 bool Reader::readingToolOpen() const
@@ -2805,9 +2811,8 @@ void Reader::turnPage(int direction, quint32 sourceTime, bool userInput, ui::Inp
     if (!turnStarted.isValid())
         turnStarted.start();
     if (!annotation->mode() && !session->busy() && direction > 0 && !session->continuesAfter()
-        && session->nextPage() == session->page() && book->offerFinish()) {
+        && session->nextPage() == session->page() && requestFinishChoice()) {
         turnStarted.invalidate();
-        showFinishChoice();
         return;
     }
     if (session->turn(direction)) {
@@ -2896,7 +2901,8 @@ void Reader::finishExit()
         || appearanceEdit.panelOpen() || appearanceEdit.applying() || appearanceEdit.finishPending()
         || lifecycleHidden || services.lifecycle.suspended())
         return;
-    if (finishDialog || annotationErrorDialog || settingsWriteErrorDialog)
+    if (finishDialog || hostLifecycle->savingForFinish() || annotationErrorDialog
+        || settingsWriteErrorDialog)
         return;
     if (exitProgress != ExitProgress::LocalOnly && services.integrations.nickelSyncing
         && !book->deviceTransition() && services.integrations.nickelSyncing()) {
@@ -2911,10 +2917,8 @@ void Reader::finishExit()
             return;
         }
     }
-    if (exitProgress != ExitProgress::LocalOnly && !finishChoiceResolved && book->offerFinish()) {
-        showFinishChoice();
+    if (exitProgress != ExitProgress::LocalOnly && !finishChoiceResolved && requestFinishChoice())
         return;
-    }
     resumeReloadFreeze();
     if (!closingTimes.started.isValid())
         closingTimes.started.start();

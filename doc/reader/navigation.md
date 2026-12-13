@@ -46,6 +46,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
   - Cancel discards the draft; Done saves it for all books without waiting for storage on the reading thread. Android labels its controls Volume up (+) and Volume down (−). Menus and Navigate previews keep the host's usual directions.
   - Keyboards, Bluetooth arrow keys, touch taps and swipes keep their existing behavior. Missing or invalid saved button actions retain the host's native direction, including Nickel's rotation and inversion policy.
   - On Kobo, the diagram shows which physical key uses the Button 1 or Button 2 assignment in the current orientation. In upright portrait, Button 1 is the upper key and Button 2 is the lower key.
+  - On Kindle Oasis 2 and 3, Button 1 is the upper button in the current grip and goes forward by default. Button 2 is the lower button and goes back. Changing grip swaps the physical buttons. Changing the book orientation in Layout does not change the grip.
   - Invert page buttons in landscape swaps the reading actions in either landscape orientation. This also swaps the native directions for buttons without a custom action. It is off by default.
   - Volume buttons keep their actions in every rotation.
 

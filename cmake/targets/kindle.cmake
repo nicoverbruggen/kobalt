@@ -74,6 +74,7 @@ else()
         add_test(NAME kindle.pointer-delivery COMMAND kindle-pointer-delivery)
         set_tests_properties(kindle.pointer-delivery PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT 10)
         add_executable(kindle-touch-state "${kindle_tests}/qpa/touch_state_test.cpp")
+        target_link_libraries(kindle-touch-state PRIVATE Qt6::Core)
         target_include_directories(kindle-touch-state PRIVATE "${host_dir}/qpa")
         target_compile_options(kindle-touch-state PRIVATE -Wall -Wextra -Werror)
         add_test(NAME kindle.touch-state COMMAND kindle-touch-state)
@@ -95,14 +96,17 @@ else()
         add_test(NAME kindle.standalone COMMAND "${CMAKE_COMMAND}"
             "-DAPP=$<TARGET_FILE:kobalt_kindle>" "-DROOT=${KOBALT_ROOT}" "-DBUILD=${CMAKE_BINARY_DIR}"
             -P "${kindle_build}/run-smoke.cmake")
-        set_tests_properties(kindle.standalone PROPERTIES TIMEOUT 90)
+        set_tests_properties(kindle.standalone PROPERTIES TIMEOUT 90
+            ENVIRONMENT "KOBALT_KINDLE_DISPLAY_PROFILE=zelda300;KOBALT_KINDLE_OASIS_GRIP=D;KOBALT_KINDLE_TEST_BUTTONS=swap")
         add_test(NAME kindle.fresh COMMAND "${CMAKE_COMMAND}"
             "-DAPP=$<TARGET_FILE:kobalt_kindle>" "-DROOT=${KOBALT_ROOT}" "-DBUILD=${CMAKE_BINARY_DIR}" -DFRESH=ON
             -P "${kindle_build}/run-smoke.cmake")
-        set_tests_properties(kindle.fresh PROPERTIES TIMEOUT 90)
+        set_tests_properties(kindle.fresh PROPERTIES TIMEOUT 90
+            ENVIRONMENT "KOBALT_KINDLE_DISPLAY_PROFILE=zelda300;KOBALT_KINDLE_OASIS_GRIP=U;KOBALT_KINDLE_TEST_BUTTONS=native")
         add_test(NAME kindle.preview COMMAND "${CMAKE_COMMAND}"
             "-DAPP=$<TARGET_FILE:kobalt_kindle>" "-DROOT=${KOBALT_ROOT}" "-DBUILD=${CMAKE_BINARY_DIR}" -DPREVIEW=ON
             -P "${kindle_build}/run-smoke.cmake")
-        set_tests_properties(kindle.preview PROPERTIES TIMEOUT 90)
+        set_tests_properties(kindle.preview PROPERTIES TIMEOUT 90
+            ENVIRONMENT "KOBALT_KINDLE_DISPLAY_PROFILE=mtk300")
     endif()
 endif()

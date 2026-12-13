@@ -15,6 +15,11 @@
 
 namespace kobalt::kindle {
 namespace {
+bool hasPageButtons()
+{
+    return qApp && qApp->property("kobalt.pageButtons").toBool();
+}
+
 class Presentation final : public WindowPresentation
 {
 public:
@@ -61,6 +66,11 @@ private:
 int pageButtonDirection(int key)
 {
     switch (key) {
+    case Qt::Key_F23:
+    case Qt::Key_F24:
+        if (!hasPageButtons())
+            return 0;
+        return key == Qt::Key_F23 ? 1 : -1;
     case Qt::Key_VolumeDown:
     case Qt::Key_PageDown:
         return 1;
@@ -109,8 +119,9 @@ ReaderHostServices readerServices(std::shared_ptr<Device> device)
         QObject::connect(device.get(), &Device::bluetoothChanged, context,
                          [status, changed] { changed(status()); });
     };
-    result.hardware.pageButtons = [] {
-        return qApp && qApp->property("kobalt.pageButtons").toBool();
+    result.hardware.pageButtons = hasPageButtons;
+    result.hardware.buttonControls = [] {
+        return hasPageButtons() ? pageButtons::paging() : pageButtons::Buttons{};
     };
     result.hardware.reverseLandscapeButtons = [] { return false; };
     result.hardware.pageButtonDirection = [](QKeyEvent *event) {

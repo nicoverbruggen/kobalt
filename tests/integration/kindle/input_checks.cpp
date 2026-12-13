@@ -1,5 +1,7 @@
 #include "input_checks.h"
 #include "platform/api/reader_refresh.h"
+#include "hosts/kindle/qpa/touch_state.h"
+#include "hosts/kindle/services.h"
 #include "hosts/kindle/window.h"
 #include "hosts/standalone/canvas.h"
 #include "hosts/standalone/start_screen.h"
@@ -334,6 +336,54 @@ bool openReaderSettings(ReaderWindow &reader)
     return true;
 }
 
+// Check the shared Controls entry before rotating and reopening the book.
+static bool checkButtonControls(ReaderWindow &reader)
+{
+    const auto buttons = qgetenv("KOBALT_KINDLE_TEST_BUTTONS");
+    const bool detected = !buttons.isEmpty();
+    const bool oasis = ::kindle::oasisProfile(qgetenv("KOBALT_KINDLE_DISPLAY_PROFILE"));
+    qApp->setProperty("kobalt.pageButtons", oasis && detected);
+    auto click = [&](const char *name) {
+        for (auto *button : reader.findChildren<QAbstractButton *>(name)) {
+            if (button->isVisible() && button->isEnabled()) {
+                button->click();
+                return true;
+            }
+        }
+        qCritical() << "Unavailable Kindle control" << name;
+        return false;
+    };
+    if (!openReaderSettings(reader) || !click("settingsControls"))
+        return false;
+    auto *entry = reader.findChild<QAbstractButton *>("settingsButtonControls");
+    if (!entry || entry->isVisible() != detected)
+        return false;
+    if (detected) {
+        if (!click("settingsButtonControls"))
+            return false;
+        const auto label = [&](const char *name) {
+            auto *value = reader.findChild<QLabel *>(name);
+            return value ? value->text() : QString{};
+        };
+        if (label("buttonPreview_page_upper") != strings::get("buttons.next")
+            || label("buttonPreview_page_lower") != strings::get("buttons.previous"))
+            return false;
+        if (buttons == "swap") {
+            if (!click("buttonDiagram_page_upper") || !click("buttonChoose_previous")
+                || !click("buttonDiagram_page_lower") || !click("buttonChoose_next")
+                || !click("settingsButtonControlsDone"))
+                return false;
+        } else if (!click("settingsButtonControlsCancel")) {
+            return false;
+        }
+    } else if (pageButtonDirection(Qt::Key_F23) || pageButtonDirection(Qt::Key_F24)) {
+        return false;
+    }
+    return click("settingsClose") && waitFor([&] {
+               return !reader.automation().closeGuardActive() && reader.readyForPresentation();
+           });
+}
+
 // Exercise the Layout buttons through the same pointer mapping as the device.
 bool checkReaderRotation(Window &window, ReaderRefreshPage &page)
 {
@@ -341,6 +391,10 @@ bool checkReaderRotation(Window &window, ReaderRefreshPage &page)
     auto *canvas = window.readerCanvas();
     if (!canvas || canvas->content != reader) {
         qCritical() << "Missing Kindle reader canvas";
+        return false;
+    }
+    if (!checkButtonControls(*reader)) {
+        qCritical() << "Kindle hardware button settings failed";
         return false;
     }
     auto tap = [&](QWidget *target, QPoint point) {
@@ -556,6 +610,15 @@ bool checkReaderInput(Window &window)
         auto *target = QApplication::focusWindow();
         if (!target)
             return false;
+        if (qApp->property("kobalt.pageButtons").toBool()) {
+            const bool opposite = qgetenv("KOBALT_KINDLE_OASIS_GRIP") == "D";
+            const bool swapped = qgetenv("KOBALT_KINDLE_TEST_BUTTONS") == "swap";
+            const bool upper = (key == Qt::Key_PageDown) != swapped;
+            const bool reading = target->property("kobalt.manualReaderRotation").toBool();
+            key = ::kindle::oasisPageKey(upper != opposite ? 104 : 109, opposite, reading);
+            if (key != Qt::Key_F23 && key != Qt::Key_F24)
+                return false;
+        }
         QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
         QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
         QApplication::sendEvent(target, &press);
@@ -563,7 +626,7 @@ bool checkReaderInput(Window &window)
         return waitFor([&] { return pageNumber() == expectedPage; });
     };
     if (!turn(Qt::Key_PageDown, wakePage + 1)) {
-        qCritical() << "Page Down did not advance the reader after wake";
+        qCritical() << "Page key did not advance the reader after wake";
         return false;
     }
     for (const auto type : { QEvent::MouseButtonPress, QEvent::MouseButtonDblClick }) {
@@ -586,7 +649,7 @@ bool checkReaderInput(Window &window)
     }
     // The intervening gestures also separate the two physical presses.
     if (!turn(Qt::Key_PageUp, wakePage)) {
-        qCritical() << "Page Up did not return to the original page after wake";
+        qCritical() << "Page key did not return to the original page after wake";
         return false;
     }
     return true;

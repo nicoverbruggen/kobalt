@@ -14,15 +14,24 @@ static void check(bool condition, const char *message)
 
 int main()
 {
+    check(kindle::oasisProfile("zelda300"), "Oasis 2 and 3 must probe for page buttons");
+    for (const auto *profile : { "wario212", "wario300", "rex167", "rex300", "mtk300",
+                                 "colorsoft300", "scribe300", "scribecolor300", "unknown", "" })
+        check(!kindle::oasisProfile(profile), "Only Oasis models should probe for page buttons");
+
     bool oppositeGrip = false;
-    check(kindle::oasisPageDirection(104, oppositeGrip) == 1
-                  && kindle::oasisPageDirection(109, oppositeGrip) == -1,
+    check(kindle::oasisPageKey(104, oppositeGrip, true) == Qt::Key_F23
+                  && kindle::oasisPageKey(109, oppositeGrip, true) == Qt::Key_F24
+                  && kindle::oasisPageKey(104, oppositeGrip, false) == Qt::Key_PageDown
+                  && kindle::oasisPageKey(109, oppositeGrip, false) == Qt::Key_PageUp,
           "The top Oasis button should advance in the upright grip");
     check(kindle::oasisPortraitGrip(16, oppositeGrip) && oppositeGrip,
           "The opposite portrait grip was ignored");
-    check(kindle::oasisPageDirection(109, oppositeGrip) == 1
-                  && kindle::oasisPageDirection(104, oppositeGrip) == -1
-                  && kindle::oasisPageDirection(116, oppositeGrip) == 0,
+    check(kindle::oasisPageKey(109, oppositeGrip, true) == Qt::Key_F23
+                  && kindle::oasisPageKey(104, oppositeGrip, true) == Qt::Key_F24
+                  && kindle::oasisPageKey(109, oppositeGrip, false) == Qt::Key_PageDown
+                  && kindle::oasisPageKey(104, oppositeGrip, false) == Qt::Key_PageUp
+                  && kindle::oasisPageKey(116, oppositeGrip, true) == Qt::Key_unknown,
           "The opposite grip must swap only the two page keys");
     check(!kindle::oasisPortraitGrip(17, oppositeGrip) && oppositeGrip
                   && kindle::oasisPortraitGrip(15, oppositeGrip) && !oppositeGrip,

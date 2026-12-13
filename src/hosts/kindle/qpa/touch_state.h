@@ -1,15 +1,27 @@
 #pragma once
 
+#include <QByteArray>
+#include <Qt>
 #include <algorithm>
 #include <array>
 
 namespace kindle {
 
-// The Oasis 3 sends fixed page codes regardless of which edge is on top.
-inline int oasisPageDirection(unsigned code, bool oppositeGrip)
+inline bool oasisProfile(const QByteArray &profile)
 {
-    const int direction = code == 104 ? 1 : code == 109 ? -1 : 0;
-    return oppositeGrip ? -direction : direction;
+    return profile == "zelda300";
+}
+
+// The Oasis sends fixed codes. Give the reader the held position once, and
+// keep the Library's ordinary page keys.
+inline Qt::Key oasisPageKey(unsigned code, bool oppositeGrip, bool reader)
+{
+    if (code != 104 && code != 109)
+        return Qt::Key_unknown;
+    const bool upper = (code == 104) != oppositeGrip;
+    if (reader)
+        return upper ? Qt::Key_F23 : Qt::Key_F24;
+    return upper ? Qt::Key_PageDown : Qt::Key_PageUp;
 }
 
 // The bma2x2 driver reports portrait orientations on bma_interrupt (ABS_PRESSURE).

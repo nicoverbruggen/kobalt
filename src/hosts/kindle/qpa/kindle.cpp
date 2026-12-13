@@ -342,11 +342,14 @@ private:
         if (event.value != 1)
             return;
         auto *window = QGuiApplication::focusWindow();
-        const int direction = kindle::oasisPageDirection(event.code, screen_->isOppositeGrip());
-        if (!window || !direction || window->property("kobalt.inputBlocked").toBool())
+        if (!window || window->property("kobalt.inputBlocked").toBool())
+            return;
+        const auto key =
+                kindle::oasisPageKey(event.code, screen_->isOppositeGrip(),
+                                     window->property("kobalt.manualReaderRotation").toBool());
+        if (key == Qt::Key_unknown)
             return;
         const auto timestamp = ulong(event.time.tv_sec) * 1000 + ulong(event.time.tv_usec) / 1000;
-        const auto key = direction > 0 ? Qt::Key_PageDown : Qt::Key_PageUp;
         QWindowSystemInterface::handleKeyEvent(window, timestamp, QEvent::KeyPress, key,
                                                Qt::NoModifier);
         QWindowSystemInterface::handleKeyEvent(window, timestamp, QEvent::KeyRelease, key,
@@ -410,7 +413,7 @@ public:
                         consume(events[i]);
                 }
             });
-            if (qgetenv("KOBALT_KINDLE_DISPLAY_PROFILE") == "zelda300")
+            if (kindle::oasisProfile(qgetenv("KOBALT_KINDLE_DISPLAY_PROFILE")))
                 new OasisControls(
                         screen_,
                         [this] {

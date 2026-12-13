@@ -1,5 +1,6 @@
 #include "suite.h"
 #include "fixture.h"
+#include "ui/dialogs/choice_modal.h"
 
 using namespace lifecycle;
 
@@ -208,9 +209,17 @@ void ReaderLifecycleTests::kosyncFinal()
     QCOMPARE(storage::readBookState(paths, identity).object.value("position").toString(), position);
 }
 
+void ReaderLifecycleTests::revokedNativeDrainRetainsLocalSave_data()
+{
+    QTest::addColumn<bool>("failedExit");
+    QTest::newRow("pending-write") << false;
+    QTest::newRow("close-error-visible") << true;
+}
+
 // Checks that revoking native reading fails its pending save once, ignores the late reply and still offers Retry for a failed local save.
 void ReaderLifecycleTests::revokedNativeDrainRetainsLocalSave()
 {
+    QFETCH(bool, failedExit);
     const auto paths = testPaths();
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
@@ -247,6 +256,18 @@ void ReaderLifecycleTests::revokedNativeDrainRetainsLocalSave()
     QVERIFY(host.session()->go(1));
     QTRY_VERIFY(!host.session()->busy());
     const auto position = host.session()->state().value("position").toString();
+    QPointer<ui::ChoiceModal> previousError;
+    std::function<void()> lateDismissal;
+    if (failedExit) {
+        host.window()->close();
+        QTRY_VERIFY(host.window()->findChild<QWidget *>("closeSaveError"));
+        previousError = dynamic_cast<ui::ChoiceModal *>(
+                host.window()->findChild<QWidget *>("closeSaveError"));
+        QVERIFY(previousError && previousError->isVisible());
+        lateDismissal = previousError->dismissed;
+        QVERIFY(lateDismissal);
+        QVERIFY(!host.window()->findChild<QPushButton *>("closeSaveQuit"));
+    }
     host.progress->holdFinish = true;
     int nativeReplies = 0;
     bool nativeSaved = true;
@@ -259,6 +280,11 @@ void ReaderLifecycleTests::revokedNativeDrainRetainsLocalSave()
     const auto lateNativeReply = host.progress->finishDone;
     const int stops = host.progress->stopAttempts;
     host.window()->revokeNativeReading();
+    if (previousError) {
+        QVERIFY(!previousError->isVisible());
+        previousError->primaryButton()->click();
+        QCOMPARE(host.progress->saveRetries, 0);
+    }
     host.window()->hide();
     QCOMPARE(host.progress->destroyed, 1);
     QCOMPARE(host.progress->stopAttempts, stops);
@@ -275,11 +301,18 @@ void ReaderLifecycleTests::revokedNativeDrainRetainsLocalSave()
                 localSaved = saved;
             },
             false);
-    QTRY_VERIFY(host.window()->findChild<QPushButton *>("closeSaveRetry"));
+    // Disposal offers Retry or Quit. An earlier Retry or Keep reading notice
+    // must not prevent this prompt from taking over the local save.
+    QTRY_VERIFY(host.window()->findChild<QPushButton *>("closeSaveQuit"));
+    if (lateDismissal) {
+        QTRY_VERIFY(!previousError);
+        lateDismissal();
+        QVERIFY(panelVisible(host.window(), "closeSaveQuit"));
+    }
     QCOMPARE(localReplies, 0);
     QCOMPARE(host.progress->finishAttempts, 1);
     QVERIFY(changeSql("DROP TRIGGER refuse_revoked_checkpoint"));
-    host.window()->findChild<QPushButton *>("closeSaveRetry")->click();
+    QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("closeSaveRetry")));
     QTRY_COMPARE(localReplies, 1);
     QVERIFY(localSaved);
     bool shutdownReady = false;
@@ -397,14 +430,19 @@ void ReaderLifecycleTests::closeRetriesRequiredNativeSaves()
     host.progress->failWrite = discard && !timeSave;
     host.progress->failFinish = discard && timeSave;
     auto *retry = host.window()->findChild<QPushButton *>("closeSaveRetry");
+    const auto started = host.window()->closingTiming().started;
+    QVERIFY(started.isValid());
     QVERIFY(click(canvas, retry));
     if (discard) {
         QTRY_VERIFY(host.window()->findChild<QPushButton *>("closeSaveQuit"));
         QCOMPARE(closed.count(), 0);
         QCOMPARE(host.progress->finishAttempts, timeSave ? 2 : 0);
+        QVERIFY(host.window()->closingTiming().started == started);
         if (resume) {
             QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("closeSaveReturn")));
             QTRY_VERIFY(!host.window()->findChild<QPushButton *>("closeSaveQuit"));
+            QVERIFY(!host.window()->closingTiming().started.isValid());
+            QVERIFY(host.window()->closingTiming().stages.isEmpty());
             host.window()->close();
             QTRY_VERIFY(host.window()->findChild<QPushButton *>("closeSaveRetry"));
             QVERIFY(!host.window()->findChild<QPushButton *>("closeSaveQuit"));
@@ -522,7 +560,7 @@ void ReaderLifecycleTests::quitAfterFailedLocalSaveRetry()
 void ReaderLifecycleTests::progressExitDuringSync_data()
 {
     QTest::addColumn<QString>("action");
-    for (const auto *action : { "wait", "conflict", "cancel", "local" })
+    for (const auto *action : { "wait", "conflict", "cancel", "local", "cancel-then-close" })
         QTest::newRow(action) << QString::fromLatin1(action);
 }
 
@@ -567,7 +605,20 @@ void ReaderLifecycleTests::progressExitDuringSync()
         QVERIFY(!wait->isEnabled());
         QCOMPARE(wait->text(), strings::get("closing.waiting_for_sync"));
     }
-    if (action == "local") {
+    if (action == "cancel-then-close") {
+        // A button can still emit until the dismissed dialog's deferred deletion.
+        // Its local-only choice must never apply to the next exit.
+        QPointer<QPushButton> oldLocal = host.window()->findChild<QPushButton *>("exitLocalOnly");
+        QVERIFY(oldLocal);
+        QVERIFY(clickAt(canvas, QPoint(12, 12)));
+        QVERIFY(host.window()->canReload());
+        host.window()->close();
+        QVERIFY(oldLocal && !oldLocal->isVisible());
+        oldLocal->click();
+        QCOMPARE(QByteArray(host.window()->prepareForStandby()), QByteArray("exit-sync"));
+        QVERIFY(host.window()->isEnabled());
+        syncing = false;
+    } else if (action == "local") {
         QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("exitLocalOnly")));
     } else if (action == "cancel") {
         QVERIFY(clickAt(canvas, QPoint(12, 12)));

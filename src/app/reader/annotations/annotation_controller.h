@@ -56,8 +56,7 @@ public:
 
     void setMode(bool active) { enabled = active; }
 
-    // The lifecycle controller observes this flag across both save stages.
-    const bool &saving() const { return pending; }
+    bool saving() const { return pending; }
 
     // The draft can survive replacement of the overlay that requested its menu.
     class MenuRequests final : public QObject

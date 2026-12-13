@@ -59,7 +59,7 @@ QByteArray exportFont(const EngineFontInputs &fonts)
 void Reader::openMarksActions()
 {
     if (annotationOverlays.actionsOpen() || annotationOverlays.removeDialog
-        || (annotationExporter && annotationExporter->active()) || session->busy() || closing
+        || (annotationExporter && annotationExporter->active()) || session->busy() || closing()
         || lifecycleHidden || services.lifecycle.suspended() || book->deviceTransition())
         return;
     ui::ActionMenu *menu;
@@ -118,7 +118,7 @@ QByteArray Reader::marksExportArchive(AnnotationExportFormat format)
 void Reader::askExportMarks(AnnotationExportFormat format)
 {
     if (annotationOverlays.removeDialog || (annotationExporter && annotationExporter->active())
-        || session->busy() || closing || lifecycleHidden || services.lifecycle.suspended()
+        || session->busy() || closing() || lifecycleHidden || services.lifecycle.suspended()
         || book->deviceTransition())
         return;
     if (!highlights->writable() || !highlights->resolved() || highlights->highlights().isEmpty())
@@ -132,12 +132,12 @@ void Reader::askExportMarks(AnnotationExportFormat format)
               session->title(), QString::fromLatin1(exportFormatName(format)),
               [this, format] { return marksExportArchive(format); },
               [this] {
-                  return !session->busy() && !closing && !lifecycleHidden
+                  return !session->busy() && !closing() && !lifecycleHidden
                           && !services.lifecycle.suspended() && !book->deviceTransition();
               },
-              [this] { return !closing && !book->deviceTransition(); } },
+              [this] { return !closing() && !book->deviceTransition(); } },
             [this, format](AnnotationExportResult result) {
-                if (closing || lifecycleHidden || book->deviceTransition()
+                if (closing() || lifecycleHidden || book->deviceTransition()
                     || result.status == AnnotationExportStatus::Cancelled)
                     return;
                 finishMarksExport(format, result.status == AnnotationExportStatus::Saved,
@@ -278,7 +278,7 @@ void Reader::settleQuickAnnotations()
 
 void Reader::showAnnotationModeNotice()
 {
-    if (!isVisible() || lifecycleHidden || closing || services.lifecycle.suspended()
+    if (!isVisible() || lifecycleHidden || closing() || services.lifecycle.suspended()
         || !annotationOverlays.hasNotice())
         return;
     lightGestures->hideNotice();
@@ -513,13 +513,13 @@ void Reader::annotationTap(QPoint point)
 
 void Reader::requestAnnotationPageEdges()
 {
-    if (!closing)
+    if (!closing())
         annotation->requestPageEdges();
 }
 
 Qt::ArrowType Reader::annotationPageEndArrow() const
 {
-    const auto *edges = closing ? nullptr : annotation->pageEdges();
+    const auto *edges = closing() ? nullptr : annotation->pageEdges();
     if (!edges || !edges->continuesAfter)
         return Qt::NoArrow;
     const auto &last = edges->last;
@@ -533,7 +533,7 @@ Qt::ArrowType Reader::annotationPageEndArrow() const
 
 bool Reader::canEndAnnotationOnPreviousPage() const
 {
-    const auto *edges = closing ? nullptr : annotation->pageEdges();
+    const auto *edges = closing() ? nullptr : annotation->pageEdges();
     return edges && edges->continuesBefore && !annotation->draft.geometry().start.visible;
 }
 
@@ -585,7 +585,7 @@ void Reader::moveAnnotationEndToAdjacentPage(int direction)
 
 bool Reader::beginAnnotationDrag(QPoint point, int boundary)
 {
-    if (annotation->saving() || session->busy() || lifecycleHidden || closing
+    if (annotation->saving() || session->busy() || lifecycleHidden || closing()
         || services.lifecycle.suspended()
         || (boundary >= 0 && !annotation->mode() && !annotation->canSave())
         || (topControls->isVisible() && !annotationMenuSelectionEnabled()))
@@ -657,7 +657,7 @@ void Reader::reopenAnnotationActions()
 {
     if (!annotation->mode() || annotation->saving() || annotation->dragging()
         || annotation->draft.range().start.isEmpty() || annotationOverlays.popover.shown()
-        || annotation->noteOpen() || annotationOverlays.removeDialog || lifecycleHidden || closing
+        || annotation->noteOpen() || annotationOverlays.removeDialog || lifecycleHidden || closing()
         || services.lifecycle.suspended() || session->busy() || topControls->isVisible())
         return;
     // One full cleanup refresh replaces the fast drawing of the drag with the
@@ -965,7 +965,7 @@ void Reader::preparePresentation(std::function<void(bool)> finished)
             }
             const auto present = [this, finished] {
                 book->markNativeReading();
-                saveWifiPower([this, finished] { finished(!closing && !lifecycleHidden); });
+                saveWifiPower([this, finished] { finished(!closing() && !lifecycleHidden); });
             };
             present();
         });
@@ -989,7 +989,7 @@ void Reader::finishAnnotationPresentation()
     if (!annotationPresentationReady || annotationPresentationCapture) {
         return;
     }
-    if (closing || lifecycleHidden || !session->error().isEmpty()) {
+    if (closing() || lifecycleHidden || !session->error().isEmpty()) {
         auto finished = std::exchange(annotationPresentationReady, {});
         finished(false);
         return;

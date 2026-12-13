@@ -32,7 +32,7 @@ void Reader::refreshRenderNotice()
     const auto progress = session->renderProgress();
     // Slow rotations use the page placeholder instead of a progress dialog.
     const bool active = progress.active && progress.reason != RenderReason::PageLayout
-            && !resizePending && !closing && !lifecycleHidden;
+            && !resizePending && !closing() && !lifecycleHidden;
     const bool showNotice = active && progress.elapsedMilliseconds >= 1000;
     const char *message = strings::key("reader.applying_appearance_changes");
     switch (progress.reason) {
@@ -64,6 +64,8 @@ void Reader::queueTextSizeRebuild()
     // Let the current refresh or dialog teardown finish before replacing widgets.
     if (textSizeRebuildPending && !std::exchange(textSizeRebuildQueued, true)) {
         qt::later(0, this, [this] {
+            if (!readerEventsEnabled)
+                return;
             textSizeRebuildQueued = false;
             // Settings hides in the same call as the rebuild, with no turn of
             // the event loop between them; see dismissAppearance().
@@ -241,8 +243,8 @@ void Reader::refresh()
         resumeAppearanceApply();
         return;
     }
-    if (exitPending) {
-        finishExit();
+    if (exitPending()) {
+        hostLifecycle->finishExit();
         return;
     }
     openPendingDestination();
@@ -276,7 +278,7 @@ bool Reader::publishPendingDarkMode()
 void Reader::syncFrameState()
 {
     // Applying Text or Layout can start a new count while the menu stays open.
-    if (topControls->isVisible() && !session->busy() && !closing
+    if (topControls->isVisible() && !session->busy() && !closing()
         && !services.lifecycle.suspended()) {
         session->requestPagination();
         updateMenuSession();
@@ -353,7 +355,7 @@ void Reader::showChapterText()
     const auto values = chromeValues(ChromeFields::Reading);
     using namespace headerfooter;
     const bool needsChapterCount = values.chapterPagesPending && values.percentTenths < 0
-            && !session->busy() && !closing && !services.lifecycle.suspended();
+            && !session->busy() && !closing() && !services.lifecycle.suspended();
     const bool headerShown = page->showHeader();
     const bool footerShown = page->notice.isEmpty() && page->showFooter();
     for (int slot = 0; slot < slotCount; ++slot) {
@@ -693,7 +695,7 @@ void Reader::openPendingDestination()
         if (appearanceEdit.externalDestination()) {
             if (!appearanceEdit.panelOpen() && !settingsVisible()) {
                 const auto destination = appearanceEdit.takeDestination();
-                if (!lifecycleHidden && !services.lifecycle.suspended() && !exitPending) {
+                if (!lifecycleHidden && !services.lifecycle.suspended() && !exitPending()) {
                     if (destination == AppearanceDestination::Stats)
                         openGraph();
                     else if (destination == AppearanceDestination::Chapters)
@@ -750,7 +752,7 @@ void Reader::updateGraph()
 
 void Reader::updateBatteryIndicators(const BatteryStatus &battery)
 {
-    if (!isVisible() || lifecycleHidden || closing || services.lifecycle.suspended()
+    if (!isVisible() || lifecycleHidden || closing() || services.lifecycle.suspended()
         || hideNativeStatus())
         return;
     if (topControls->isVisible()) {

@@ -1,7 +1,6 @@
 #pragma once
 #include "app/reader/window/save_error_view.h"
 #include "app/reader_window.h"
-#include "platform/api/reader_brand.h"
 #include "support/save_wait.h"
 #include <QPointer>
 #include <functional>
@@ -9,35 +8,35 @@
 
 namespace kobalt {
 class AnnotationExporter;
+struct BatteryStatus;
 class BookmarkSession;
 class HighlightSession;
 struct ReaderLifecycle;
-class WindowPresentation;
 
 namespace storage {
 class RecordWriter;
 }
 
 namespace reader {
+class AnnotationController;
 class DictionaryWordController;
 class KosyncController;
 class PreferencesStore;
 
-// One per open book, on the GUI thread. Window events and dialogs share
-// these flags with the close sequence and can interrupt it between saves.
+// One per open book, on the GUI thread. The window owns the dialogs. Only
+// this controller advances an exit or supersedes its pending saves.
 class HostLifecycleController final : public QObject
 {
 public:
-    enum class ExitProgress { Normal, WaitingForSync, LocalOnly };
+    enum class Cancellation { KeepReading, Sleep };
 
-    struct WindowState
+    struct SaveError
     {
-        bool &hidden, &closing, &exitPending, &exportRunning;
-        const ExitProgress &exitProgress;
-        const bool &lowBattery;
-        const QJsonObject &preferences;
-        QPointer<ui::ChoiceModal> &closeSaveError;
-        ActionTiming &closingTimes;
+        enum class Answer { Retry, KeepReading, Quit };
+        QString detail;
+        SaveErrorView::Cause cause;
+        bool retried, savedLocally;
+        std::function<void(Answer)> answer;
     };
 
     struct Writes
@@ -46,7 +45,7 @@ public:
         HighlightSession &highlights;
         PreferencesStore &preferences;
         DictionaryWordController &words;
-        const bool &annotationSaving;
+        const AnnotationController &annotation;
         const std::unique_ptr<AnnotationExporter> &exporter;
         const std::unique_ptr<storage::RecordWriter> &report;
     };
@@ -54,7 +53,6 @@ public:
     struct Host
     {
         ReaderLifecycle &lifecycle;
-        ReaderBrand brand;
         const std::function<bool()> &nickelSyncing;
         const std::function<void(const QJsonObject &)> &deferKosync;
     };
@@ -62,19 +60,25 @@ public:
     struct Callbacks
     {
         std::function<void()> closeImage, cancelPreviews, stopTimers;
-        std::function<void()> clearExitSyncWait, showExitSyncWait, showProgressChoice;
-        std::function<void()> retryExit, cancelExit, showReloadStep;
+        std::function<void()> hideForTransition, hideReader;
+        std::function<void()> dismissProgressChoice, showExitSyncWait, showProgressChoice;
+        std::function<void(bool)> showFinishChoice;
+        std::function<void()> prepareExit;
+        std::function<void(Cancellation)> exitCancelled;
+        std::function<bool()> exitBlocked, dismissSaveError;
+        std::function<void(SaveError)> showSaveError;
         std::function<bool()> statsUseWholeVolume;
         std::function<void()> saveExitSnapshot;
         std::function<bool()> checkpointSnapshot;
     };
 
-    HostLifecycleController(QWidget &window, WindowPresentation &presentation, ReadingBook &book,
-                            KosyncController &progressSync, WindowState state, Writes writes,
-                            Host host, Callbacks callbacks);
+    HostLifecycleController(ReaderWindow &window, ReadingBook &book, KosyncController &progressSync,
+                            const QJsonObject &preferences, Writes writes, Host host,
+                            Callbacks callbacks);
     void checkpoint();
     const char *prepareForStandby();
     void saveSoon();
+    void updateBattery(const BatteryStatus &battery);
 
     void checkpointFailed() { localSaveDue = true; }
 
@@ -98,27 +102,67 @@ public:
 
     bool discardingSaves() const { return closeWithoutSaving; }
 
+    bool closing() const { return committed; }
+
+    bool exitPending() const { return attempt.phase != Phase::Idle; }
+
+    bool exporting() const { return attempt.phase == Phase::Saving; }
+
+    bool progressBlocked() const { return attempt.progress != ExitProgress::Normal; }
+
+    ActionTiming closingTiming() const { return attempt.timing; }
+
+#ifdef KOBALT_SCENARIO_PLAYER
+    void recordSleepCapture(const QElapsedTimer &timer)
+    {
+        attempt.timing.add("sleep_capture", timer);
+    }
+
+    void recordSleepDispatch(const QElapsedTimer &timer)
+    {
+        attempt.timing.add("sleep_dispatch", timer);
+    }
+#endif
+
     void requestExit();
-    void checkpointForFinish(std::function<void(bool)> done);
+    bool requestFinishChoice();
 
     bool savingForFinish() const { return finishRequest != 0 && finishRequest == closeRequest; }
 
-    void saveAndClose();
+    void finishExit();
+    void chooseLocalOnly();
+    void resolveFinishChoice(bool finished);
+    void cancelExit(Cancellation reason = Cancellation::KeepReading);
     void handoff();
     // During window destruction, while the book and its writers are still alive.
     void finishWrites();
 
     void annotationFailed(const QString &error) { failExit(closeRequest, error); }
 
-    void clearExitError();
-
-    // Sleep and Keep reading supersede outstanding native mapping and save callbacks.
-    quint64 invalidateExit() { return ++closeRequest; }
-
-    bool currentRequest(quint64 request) const { return closeRequest == request; }
-
 private:
-    void dismissSaveError();
+    // An interactive exit stays pending through choices, saving and recovery.
+    // A committed close also covers host handoffs without an interactive exit.
+    enum class Phase { Idle, Pending, Saving, Failed };
+    enum class ExitProgress { Normal, WaitingForSync, LocalOnly };
+
+    struct ExitAttempt
+    {
+        Phase phase = Phase::Idle;
+        ExitProgress progress = ExitProgress::Normal;
+        bool finishResolved = false;
+        bool checkpointSaved = false, retried = false;
+        ActionTiming timing;
+        QElapsedTimer stage, busySince;
+    };
+
+    quint64 beginTransition();
+    void commitTransition();
+    void waitForSync();
+    void clearSyncWait();
+    void saveAndClose(quint64 request);
+    bool savingExit(quint64 request) const;
+    void pauseExit(Phase next);
+    void commitExit();
     void runIdleSave(bool beforeStandby);
     void prepareTransition(std::function<void()> finished, bool usb);
     void releaseUsbWrites(std::function<void()> finished);
@@ -140,12 +184,11 @@ private:
     void failExit(quint64 request, const QString &error = {},
                   SaveErrorView::Cause cause = SaveErrorView::Cause::Failed);
 
-    QWidget &window;
-    WindowPresentation &presentation;
+    ReaderWindow &window;
     ReadingBook *const book;
     ReaderSession *const session;
     KosyncController &progressSync;
-    WindowState state;
+    const QJsonObject &preferences;
     Writes writes;
     Host host;
     Callbacks callbacks;
@@ -154,10 +197,11 @@ private:
     std::function<void(int)> retryDisposal;
     bool allowFailedTransition = false, failedTransitionSave = false;
     bool localSaveDue = false, standbyFlushQueued = false;
-    bool closeCheckpointSaved = false;
-    bool closeSaveRetried = false, closeWithoutSaving = false, releasingForUsb = false;
+    bool lowBattery = false, closeWithoutSaving = false, releasingForUsb = false;
+    // A host handoff can supersede an exit and can also follow its accepted close.
+    bool committed = false;
+    ExitAttempt attempt;
     quint64 closeRequest = 0, finishRequest = 0;
-    QElapsedTimer closeStage, closeBusySince;
 };
 } // namespace reader
 } // namespace kobalt

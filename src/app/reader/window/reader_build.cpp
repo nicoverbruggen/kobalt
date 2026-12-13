@@ -96,7 +96,7 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
               *book, orientation, preferences,
               { [this] { return bodySize(rotationTarget); },
                 [this] { return menu->isVisible() && !settingsVisible() && !lifecycleHidden; },
-                [this] { return exitPending; }, [this] { refresh(); },
+                [this] { return exitPending(); }, [this] { refresh(); },
                 [this] { syncAppearancePreview(); }, [this] { resumeAppearanceApply(); },
                 [this] { updateAppearanceHeader(); },
                 [this](AppearanceController::Dismissal reason, bool returnToReading) {
@@ -173,6 +173,7 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     // Keep the delayed menu timer visible to window timer checks.
     annotation->menus.setParent(this);
     buildHostLifecycleController();
+    readerEventsEnabled = true;
     // New bookmarks and annotations show the time the reader shows.
     const auto utcNow = [this] { return localDateTime().toUTC(); };
     bookmarks->utcNow = utcNow;
@@ -192,10 +193,10 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     highlights->saved = [this] { annotation->finishNote(true); };
     // A highlight save on the writer thread failed and the saved list is back.
     highlights->saveFailed = [this] {
-        if (annotation->finishNote(false) && !exitPending)
+        if (annotation->finishNote(false) && !exitPending())
             return;
         kobalt::qt::later(0, this, [this] {
-            if (exitPending) {
+            if (exitPending()) {
                 hostLifecycle->annotationFailed(strings::get("annotations.change_not_saved"));
                 return;
             }
@@ -222,7 +223,7 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     };
     bookmarks->failed = [this] {
         kobalt::qt::later(0, this, [this] {
-            if (exitPending) {
+            if (exitPending()) {
                 hostLifecycle->annotationFailed(bookmarks->error());
                 return;
             }
@@ -302,14 +303,14 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     // turns. A reader inside another window follows that window's layout.
     connect(QGuiApplication::primaryScreen(), &QScreen::geometryChanged, this,
             [this](const QRect &geometry) {
-                if (isWindow() && isVisible() && !closing)
+                if (isWindow() && isVisible() && !closing())
                     setGeometry(geometry);
             });
     resize(QGuiApplication::primaryScreen()->size());
     sleepController->prepareImages();
     book->onPositionSaved([this](const QString &position, quint64 epoch) {
-        if (sleepSave == SleepSave::Idle || epoch != wakePositionEpoch || lifecycleHidden || closing
-            || exitPending || position.isEmpty() || position == sleepSavePosition)
+        if (sleepSave == SleepSave::Idle || epoch != wakePositionEpoch || lifecycleHidden
+            || closing() || exitPending() || position.isEmpty() || position == sleepSavePosition)
             return;
         // The newer position is on storage. Retire the wake prompt; Nickel still
         // owns any uncommitted time and any write already in flight.
@@ -349,28 +350,36 @@ void Reader::buildHostLifecycleController()
         if (statusTimer)
             statusTimer->stop();
     };
-    callbacks.clearExitSyncWait = [this] { clearExitSyncWait(); };
+    callbacks.hideForTransition = [this] { lifecycleHidden = true; };
+    callbacks.hideReader = [this] { presentation->hideReader(this); };
+    callbacks.dismissProgressChoice = [this] { dismissProgressChoice(); };
     callbacks.showExitSyncWait = [this] { showExitSyncWait(); };
     callbacks.showProgressChoice = [this] { showProgressChoice(); };
-    callbacks.retryExit = [this] { finishExit(); };
-    callbacks.cancelExit = [this] { cancelExit(); };
-    callbacks.showReloadStep = [this] { showReloadStep(); };
+    callbacks.showFinishChoice = [this](bool saved) { showFinishChoice(saved); };
+    callbacks.exitBlocked = [this] {
+        return closeSaveError || appearanceEdit.panelOpen() || appearanceEdit.applying()
+                || appearanceEdit.finishPending() || finishDialog || annotationErrorDialog
+                || settingsWriteErrorDialog;
+    };
+    callbacks.prepareExit = [this] { prepareExit(); };
+    callbacks.exitCancelled = [this](HostLifecycleController::Cancellation reason) {
+        exitCancelled(reason);
+    };
+    callbacks.showSaveError = [this](HostLifecycleController::SaveError error) {
+        showSaveError(std::move(error));
+    };
+    callbacks.dismissSaveError = [this] { return dismissSaveError(); };
     callbacks.statsUseWholeVolume = [this] { return statsUseWholeVolume(); };
     callbacks.saveExitSnapshot = [this] { save(true, true, false); };
     callbacks.checkpointSnapshot = [this] { return save(true); };
 
-    HostLifecycleController::WindowState state{ lifecycleHidden, closing,        exitPending,
-                                                exportRunning,   exitProgress,   lowBattery,
-                                                preferences,     closeSaveError, closingTimes };
-    HostLifecycleController::Writes writes{ *bookmarks,           *highlights,
-                                            preferenceStore,      dictionaryWords,
-                                            annotation->saving(), annotationExporter,
+    HostLifecycleController::Writes writes{ *bookmarks,      *highlights, preferenceStore,
+                                            dictionaryWords, *annotation, annotationExporter,
                                             reportWriter };
-    HostLifecycleController::Host host{ services.lifecycle, services.hardware.brand,
-                                        services.integrations.nickelSyncing,
+    HostLifecycleController::Host host{ services.lifecycle, services.integrations.nickelSyncing,
                                         services.integrations.deferKosync };
     hostLifecycle = std::make_unique<HostLifecycleController>(
-            *this, *presentation, *book, progressSync, state, writes, host, std::move(callbacks));
+            *this, *book, progressSync, preferences, writes, host, std::move(callbacks));
 }
 
 void Reader::buildSleepController()
@@ -425,7 +434,8 @@ void Reader::startDeviceObservers()
     // With the Wi-Fi power saver, the host's own background requests must not
     // turn Wi-Fi back on while this book is open, for example after a wake.
     if (services.hardware.holdWifiOff)
-        services.hardware.holdWifiOff(this, [this] { return !closing && wifiPowerSaverApplies(); });
+        services.hardware.holdWifiOff(this,
+                                      [this] { return !closing() && wifiPowerSaverApplies(); });
     if (services.hardware.observeWifi)
         services.hardware.observeWifi(this, [this](WifiStatus state) {
             radioConnections().wifiChanged(state);
@@ -436,14 +446,11 @@ void Reader::startDeviceObservers()
                 && topControls->isVisible() && !lifecycleHidden)
                 syncNavigation();
         });
-    const auto battery = services.hardware.battery();
-    lowBattery = !battery.charging && !battery.fullyCharged && battery.percent >= 0
-            && battery.percent <= 5;
+    hostLifecycle->updateBattery(services.hardware.battery());
     if (services.hardware.observeBattery) {
         services.hardware.observeBattery(this, [this] {
             const auto battery = services.hardware.battery();
-            lowBattery = !battery.charging && !battery.fullyCharged && battery.percent >= 0
-                    && battery.percent <= 5;
+            hostLifecycle->updateBattery(battery);
             if (lifecycleHidden)
                 sleepController->updateBattery(battery, *this);
             updateBatteryIndicators(battery);
@@ -612,8 +619,8 @@ void Reader::buildReadingPage()
             finishAnnotationDrag(false);
     };
     page->imageHeld = [this](QPoint point) {
-        if (session->busy() || lifecycleHidden || closing || exitPending || exportRunning
-            || annotation->saving() || services.lifecycle.suspended() || book->deviceTransition()
+        if (session->busy() || lifecycleHidden || closing() || exitPending() || annotation->saving()
+            || services.lifecycle.suspended() || book->deviceTransition()
             || appearanceEdit.panelOpen() || settingsVisible() || searchPanel.shown()
             || linksActive() || !pageImageAtPoint(page->image, point))
             return false;
@@ -648,7 +655,7 @@ QWidget *Reader::buildDictionaryPanel()
     dictionaryPanel->setLanguage(session->state().value("language").toString());
     dictionaryPanel->dismissed = [this] { dismissDictionary(); };
     dictionaryWords.attachDictionary(
-            [this] { return !lifecycleHidden && !services.lifecycle.suspended() && !closing; },
+            [this] { return !lifecycleHidden && !services.lifecycle.suspended() && !closing(); },
             [this](bool record) { showDictionaryVisit(record); },
             [this] { showSettingsWriteError(); });
     dictionaryPanel->searchRequested = [this](const QString &query) { openSearch(query); };
@@ -656,7 +663,7 @@ QWidget *Reader::buildDictionaryPanel()
         return services.integrations.browserAvailable();
     };
     dictionaryPanel->webSearchRequested = [this](const QUrl &url) {
-        if (closing || lifecycleHidden || services.lifecycle.suspended())
+        if (closing() || lifecycleHidden || services.lifecycle.suspended())
             return;
         if (!services.integrations.browserAvailable()
             || !services.integrations.openBrowser(url, this, BrowserMode::Modal))
@@ -748,7 +755,7 @@ void Reader::openImagePreview(QPoint point, const QString &resource)
             point,
             [guard, request](QImage image) {
                 if (guard && guard->imageRequest == request && guard->imageViewer.shown()
-                    && !guard->lifecycleHidden && !guard->closing) {
+                    && !guard->lifecycleHidden && !guard->closing()) {
                     const auto id = imageContentId(image);
                     guard->imageViewer->setImage(std::move(image), guard->book->imageView(id));
                 }
@@ -760,7 +767,7 @@ void Reader::startClockTimer()
 {
     book->onEstimatesChanged([this] {
         // A pending page already picks up the new pace in its normal paint.
-        if (closing || lifecycleHidden || session->busy() || turnPainted || !isVisible()
+        if (closing() || lifecycleHidden || session->busy() || turnPainted || !isVisible()
             || services.lifecycle.suspended()) {
             return;
         }
@@ -1869,7 +1876,7 @@ void Reader::buildNoticeTimers()
     resizeTimer.setSingleShot(true);
     resizeTimer.setInterval(100);
     connect(&resizeTimer, &QTimer::timeout, this, [this] {
-        if (!lifecycleHidden && !services.lifecycle.suspended() && !exitPending)
+        if (!lifecycleHidden && !services.lifecycle.suspended() && !exitPending())
             resizeText();
     });
     cachedCountShown.setSingleShot(true);
@@ -1914,7 +1921,7 @@ void Reader::connectLightGestures()
             || dictionaryPanel.shown() || searchPanel.shown() || linksActive()
             || dictionaryWords.lookupPending() || syncDialog || progressSync.dialog()
             || finishDialog || appearanceEdit.applyingText() || lightPopup->isVisible()
-            || exitPending)
+            || exitPending())
             return false;
         return lightGestures->begin(warmth);
     };
@@ -1936,13 +1943,13 @@ void Reader::connectPageInput()
     page->annotationEndHandleTapped = [this] { return toggleAnnotationPageActions(); };
     page->annotationRequested = [this] {
         if (!usesAnnotationToggle() || annotation->saving() || !isEnabled() || !isVisible()
-            || lifecycleHidden || closing || exitPending || exportRunning
-            || services.lifecycle.suspended() || book->deviceTransition() || session->busy()
-            || appearanceEdit.panelOpen() || appearanceEdit.applying() || settingsVisible()
-            || choices.shown() || topControls->isVisible() || revealingLinks
-            || dictionaryPanel.shown() || searchPanel.shown() || linksActive()
-            || dictionaryWords.lookupPending() || acknowledgmentsVisible() || bookmarkList.shown()
-            || lightPopup->isVisible() || chapterGraph.shown() || !highlights->writable()) {
+            || lifecycleHidden || closing() || exitPending() || services.lifecycle.suspended()
+            || book->deviceTransition() || session->busy() || appearanceEdit.panelOpen()
+            || appearanceEdit.applying() || settingsVisible() || choices.shown()
+            || topControls->isVisible() || revealingLinks || dictionaryPanel.shown()
+            || searchPanel.shown() || linksActive() || dictionaryWords.lookupPending()
+            || acknowledgmentsVisible() || bookmarkList.shown() || lightPopup->isVisible()
+            || chapterGraph.shown() || !highlights->writable()) {
             return;
         }
         const auto *modal = QApplication::activeModalWidget();

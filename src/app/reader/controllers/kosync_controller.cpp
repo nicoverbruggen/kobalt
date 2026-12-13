@@ -31,12 +31,8 @@ auto promptIsCurrent(KosyncController &controller)
 } // namespace
 
 KosyncController::KosyncController(QWidget &surface, ReadingBook &book,
-                                   const QJsonObject &preferences, Lifecycle lifecycle)
-    : surface(surface),
-      book(book),
-      session(book.session()),
-      preferences(preferences),
-      lifecycle(lifecycle)
+                                   const QJsonObject &preferences)
+    : surface(surface), book(book), session(book.session()), preferences(preferences)
 {
 }
 
@@ -203,7 +199,7 @@ void KosyncController::detectServer()
                     return;
                 target->setServerSystem(system);
                 if (callbacks.settingsVisible() && general->currentPage() == SettingsPage::Kosync
-                    && !lifecycle.hidden && !lifecycle.closing && !lifecycle.exporting) {
+                    && callbacks.lifecycle().canRefresh()) {
                     callbacks.fitSettings();
                     callbacks.refresh();
                 }
@@ -242,8 +238,7 @@ void KosyncController::setStatus(const QString &message)
     }
     callbacks.showZenSettings();
     callbacks.updateToolbar();
-    if (callbacks.settingsVisible() && !lifecycle.hidden && !lifecycle.closing
-        && !lifecycle.exporting) {
+    if (callbacks.settingsVisible() && callbacks.lifecycle().canRefresh()) {
         callbacks.fitSettings();
         callbacks.refresh();
     }
@@ -276,18 +271,18 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                 state.local.percentage = percentage();
                 state.metadata = { session->syncFilename(), session->title().trimmed(),
                                    session->author().trimmed() };
-                const bool hidden = lifecycle.hidden || lifecycle.suspended()
+                const auto lifecycle = callbacks.lifecycle();
+                state.suspended = callbacks.suspended();
+                const bool hidden = lifecycle.hidden || state.suspended
                         || (!surface.isVisible() && !openingNotice);
                 const bool waiting = book.pendingProgress() || book.deviceTransition()
-                        || lifecycle.closing || lifecycle.hidden || lifecycle.suspended()
-                        || session->busy() || session->temporaryTypography() || lifecycle.exporting
-                        || (!surface.isVisible() && !openingNotice);
+                        || lifecycle.closing || session->busy() || session->temporaryTypography()
+                        || lifecycle.exporting;
                 state.readiness = hidden ? Coordinator::Readiness::Hidden
                         : waiting        ? Coordinator::Readiness::Waiting
                                          : Coordinator::Readiness::Ready;
                 state.finalWriteAllowed = !book.pendingProgress() && !book.deviceTransition();
                 state.queueSyncTime = lifecycle.hidden && !lifecycle.closing;
-                state.suspended = lifecycle.suspended();
                 state.waitEvidence = qt::object({ { "model_busy", session->busy() },
                                                   { "hidden", !surface.isVisible() },
                                                   { "suspended", state.suspended },
@@ -321,7 +316,7 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                     const QPointer<KosyncController> guard(this);
                     finish(event.message, event.finalUpload);
                     if (guard && event.interactiveConnectionFailed && !callbacks.settingsVisible()
-                        && !lifecycle.closing && !lifecycle.hidden) {
+                        && callbacks.lifecycle().active()) {
                         page->notice = event.message;
                         page->update();
                     }
@@ -629,7 +624,7 @@ void KosyncController::finishPresentation()
     openingGrace.stop();
     auto finished = std::exchange(presentationReady, {});
     if (finished)
-        finished(!lifecycle.closing && !lifecycle.hidden);
+        finished(callbacks.lifecycle().active());
 }
 
 void KosyncController::synchronize(bool interactive)
@@ -660,8 +655,8 @@ void KosyncController::synchronize(bool interactive)
         return;
     }
     if (!client->signedIn() || (!interactive && !automatic()) || coordinator->busy() || activeDialog
-        || lifecycle.closing || lifecycle.hidden || lifecycle.exporting || lifecycle.suspended()
-        || book.deviceTransition() || book.pendingProgress() || (!interactive && session->busy())
+        || !callbacks.lifecycle().canRefresh() || callbacks.suspended() || book.deviceTransition()
+        || book.pendingProgress() || (!interactive && session->busy())
         || session->temporaryTypography() || !surface.isVisible() || session->pages() <= 0
         || (!interactive && callbacks.menuVisible()))
         return;
@@ -700,9 +695,9 @@ void KosyncController::hideOpening()
         return;
     openingNotice = false;
     if (activeDialog) {
+        const auto lifecycle = callbacks.lifecycle();
         const bool refreshPage = activeDialog->isVisible() && surface.isVisible()
-                && !lifecycle.hidden && !lifecycle.closing && !lifecycle.exporting
-                && !lifecycle.exiting && !lifecycle.suspended();
+                && lifecycle.canRefresh() && !lifecycle.exiting && !callbacks.suspended();
         activeDialog->hide();
         activeDialog->deleteLater();
         activeDialog = nullptr;
@@ -762,9 +757,8 @@ void KosyncController::finish(const QString &message, bool finishing)
         settingsPage->setLastSync(client->lastSync());
     const bool opening = openingNotice;
     auto *notice = dynamic_cast<KosyncNotice *>(activeDialog.data());
-    const bool showSuccess = !finishing && !lifecycle.closing && !lifecycle.hidden
-            && !lifecycle.exporting && notice && notice->isVisible()
-            && message == strings::get("kosync.up_to_date");
+    const bool showSuccess = !finishing && callbacks.lifecycle().canRefresh() && notice
+            && notice->isVisible() && message == strings::get("kosync.up_to_date");
     if (showSuccess)
         notice->complete();
     else
@@ -776,7 +770,7 @@ void KosyncController::finish(const QString &message, bool finishing)
         settingsPage->setStatus(lastMessage, false);
     callbacks.showZenSettings();
     callbacks.updateToolbar();
-    if (!finishing && !lifecycle.closing && !lifecycle.hidden && !lifecycle.exporting) {
+    if (!finishing && callbacks.lifecycle().canRefresh()) {
         // A failure can need more lines than the preceding Syncing message.
         if (callbacks.settingsVisible())
             callbacks.fitSettings();
@@ -803,8 +797,8 @@ void KosyncController::flush(std::function<void()> finished, bool enabled)
 bool KosyncController::choiceReady() const
 {
     return features::enabled(preferences, features::Kosync) && coordinator->pendingProgress()
-            && !positionFailed && !promptDeferred && !lifecycle.closing && !lifecycle.hidden
-            && surface.isVisible() && !session->busy() && !lifecycle.suspended()
+            && !positionFailed && !promptDeferred && callbacks.lifecycle().active()
+            && surface.isVisible() && !session->busy() && !callbacks.suspended()
             && !book.deviceTransition() && !book.pendingProgress() && !callbacks.menuVisible()
             && !callbacks.settingsVisible() && !callbacks.choiceBlocked();
 }
@@ -826,6 +820,7 @@ void KosyncController::showChoice()
         return;
     const auto remote = coordinator->candidate();
     const auto blocked = [this] {
+        const auto lifecycle = callbacks.lifecycle();
         return callbacks.progressBlocked() || session->temporaryTypography() || lifecycle.exporting
                 || lifecycle.exiting;
     };
@@ -906,8 +901,8 @@ void KosyncController::openChoice(const kosync::Progress &remote,
         dismiss();
     };
     connect(dialog->primaryButton(), &QPushButton::clicked, this, [this, remote, dismiss, current] {
-        if (!current() || session->busy() || lifecycle.closing || lifecycle.hidden
-            || lifecycle.suspended())
+        if (!current() || session->busy() || !callbacks.lifecycle().active()
+            || callbacks.suspended())
             return;
         dismiss();
         if (!applyPosition(remote.position))

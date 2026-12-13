@@ -10,9 +10,18 @@
 
 using namespace lifecycle;
 
+void ReaderLifecycleTests::teardownRemovesApplicationFilter_data()
+{
+    QTest::addColumn<bool>("pendingRebuild");
+    QTest::newRow("hidden") << false;
+    QTest::newRow("visible-pending-rebuild") << true;
+}
+
 // Checks that an event delivered during reader destruction no longer reaches the reader's application filter.
 void ReaderLifecycleTests::teardownRemovesApplicationFilter()
 {
+    QFETCH(bool, pendingRebuild);
+
     class Probe : public QWidget
     {
     public:
@@ -30,7 +39,8 @@ void ReaderLifecycleTests::teardownRemovesApplicationFilter()
     };
 
     bool delivered = false;
-    ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    const auto paths = testPaths();
+    ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
         services.display.presentation = [&](QWidget *reader) {
@@ -47,6 +57,28 @@ void ReaderLifecycleTests::teardownRemovesApplicationFilter()
     QSignalSpy opened(&host, &ReaderFixture::opened);
     host.open(fixture(), nativeSize);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    if (pendingRebuild) {
+        // Keep the new size pending while the visible reader destroys its child timers.
+        host.window()->show();
+        QVERIFY(QTest::qWaitForWindowExposed(host.window()));
+        QTRY_VERIFY(!host.session()->busy());
+        QVERIFY(openSettings(host, "settingsDisplay"));
+        auto *size = host.window()->findChild<QPushButton *>("settingsTextSize");
+        QVERIFY(size);
+        size->click();
+        auto *slider = host.window()->findChild<QSlider *>("uiTextSizeSlider");
+        auto *apply = host.window()->findChild<QPushButton *>("uiTextSizeApply");
+        QVERIFY(slider && apply);
+        auto *blocker = new ui::ModalOverlay(host.window());
+        blocker->show();
+        slider->setValue(115);
+        apply->click();
+        QTRY_COMPARE(storage::readJson(paths.preferences()).value("interface_text_size").toInt(),
+                     115);
+        QTRY_VERIFY(!host.window()->pendingStorageSave() && !host.session()->busy());
+        QVERIFY(host.window()->isVisible() && blocker->isVisible());
+        QVERIFY(ui::textScale() != 1.15);
+    }
     host.shutdown();
     QTRY_VERIFY(host.idle());
     QVERIFY2(delivered, "The reader's application filter still consumed events during teardown");

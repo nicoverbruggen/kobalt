@@ -18,6 +18,7 @@
 #include "ui/style/theme.h"
 #include "assets/font_catalog.h"
 #include "reader_p.h"
+#include "save_error_view.h"
 #include "ui/dialogs/choice_sheet.h"
 #include "app/reader/settings/settings_panel.h"
 #include "support/qt_compat.h"
@@ -44,7 +45,7 @@ using kobalt::ui::makeButton;
 
 void Reader::askCacheEviction(bool allBooks)
 {
-    if (evictionDialog || closing || exitPending)
+    if (evictionDialog || closing() || exitPending())
         return;
     auto *choice = new ui::ChoiceModal(
             this,
@@ -241,7 +242,7 @@ void Reader::showFontDefaultDialog(const QString &face, bool instructions)
 
 void Reader::showFormattingWarning()
 {
-    if (formattingWarningDialog || closing || lifecycleHidden || services.lifecycle.suspended()) {
+    if (formattingWarningDialog || closing() || lifecycleHidden || services.lifecycle.suspended()) {
         return;
     }
     session->cancelPendingTurn();
@@ -273,7 +274,8 @@ void Reader::showFormattingWarning()
 
 void Reader::showMemoryLimitWarning()
 {
-    if (memoryLimitWarningDialog || closing || lifecycleHidden || services.lifecycle.suspended()) {
+    if (memoryLimitWarningDialog || closing() || lifecycleHidden
+        || services.lifecycle.suspended()) {
         return;
     }
     session->cancelPendingTurn();
@@ -317,7 +319,7 @@ bool Reader::progressBlocked() const
 {
     // The sync prompt is the choice itself, so positionPromptOpen() does not
     // apply here.
-    return exitProgress != ExitProgress::Normal || bool(debugDialog) || bool(finishDialog)
+    return hostLifecycle->progressBlocked() || bool(debugDialog) || bool(finishDialog)
             || bool(progressSync.dialog()) || bool(annotationErrorDialog)
             || bool(formattingWarningDialog) || bool(memoryLimitWarningDialog)
             || bool(settingsWriteErrorDialog) || book->deviceTransition()
@@ -326,20 +328,64 @@ bool Reader::progressBlocked() const
             || annotation->mode() || bookmarkList.shown() || topControls->isVisible();
 }
 
-void Reader::clearExitSyncWait()
+bool Reader::dismissSaveError()
 {
-    if (exitProgress == ExitProgress::WaitingForSync) {
-        exitProgress = ExitProgress::Normal;
-        dismissProgressChoice();
+    if (!closeSaveError)
+        return false;
+    const auto notice = closeSaveError;
+    closeSaveError.clear();
+    notice->hide();
+    notice->deleteLater();
+    return true;
+}
+
+void Reader::showSaveError(HostLifecycleController::SaveError error)
+{
+    if (closeSaveError)
+        return;
+    const bool transition = closing();
+    if (transition)
+        setEnabled(true);
+    const auto brand =
+            !transition && book->hasNativeProgress() ? services.hardware.brand : ReaderBrand::Other;
+    auto *notice = new SaveErrorView(this, error.detail, error.retried, error.cause,
+                                     error.savedLocally, brand);
+    closeSaveError = notice;
+    notice->setGeometry(rect());
+    using Answer = HostLifecycleController::SaveError::Answer;
+    const auto respond = [this, guard = QPointer<Reader>(this),
+                          dialog = QPointer<SaveErrorView>(notice), transition,
+                          answer = std::move(error.answer)](Answer choice) {
+        if (!guard || !dialog || closeSaveError.data() != dialog.data())
+            return;
+        dismissSaveError();
+        if (transition)
+            setEnabled(false);
+        answer(choice);
+    };
+    connect(notice->primaryButton(), &QPushButton::clicked, this,
+            [respond] { respond(Answer::Retry); });
+    if (notice->quitButton())
+        connect(notice->quitButton(), &QPushButton::clicked, this,
+                [respond] { respond(Answer::Quit); });
+    if (transition) {
+        notice->secondaryButton()->hide();
+        presentation->showReader(this, false);
+    } else {
+        notice->dismissed = [respond] { respond(Answer::KeepReading); };
+        connect(notice->secondaryButton(), &QPushButton::clicked, this, notice->dismissed);
     }
+    notice->show();
+    notice->raise();
+    notice->primaryButton()->setFocus();
+    for (auto *widget : notice->findChildren<QWidget *>())
+        textRefresh(widget);
+    if (!transition)
+        showReloadStep();
 }
 
 void Reader::showExitSyncWait()
 {
-    if (exitProgress == ExitProgress::WaitingForSync)
-        return;
-    dismissProgressChoice();
-    exitProgress = ExitProgress::WaitingForSync;
     const auto brand = readerBrandName(services.hardware.brand);
     const auto title = brand.isEmpty() ? strings::get("closing.sync_title")
                                        : strings::get("closing.sync_title_brand").arg(brand);
@@ -349,23 +395,25 @@ void Reader::showExitSyncWait()
                                 { strings::get("closing.wait_for_sync"), "exitWaitForSync" });
     syncDialog = choice;
     choice->setGeometry(rect());
-    choice->dismissed = [this] { cancelExit(); };
+    choice->dismissed = [this, dialog = QPointer<ui::ChoiceModal>(choice)] {
+        if (dialog && syncDialog.data() == dialog.data())
+            hostLifecycle->cancelExit();
+    };
     auto *wait = choice->primaryButton();
     connect(wait, &QPushButton::clicked, choice, [choice, wait] {
         wait->setText(strings::get("closing.waiting_for_sync"));
         wait->setEnabled(false);
         choice->setFocus();
     });
-    connect(choice->secondaryButton(), &QPushButton::clicked, this, [this] {
-        clearExitSyncWait();
-        exitProgress = ExitProgress::LocalOnly;
-        finishExit();
+    connect(choice->secondaryButton(), &QPushButton::clicked, this, [this, choice] {
+        if (syncDialog == choice)
+            hostLifecycle->chooseLocalOnly();
     });
     // Some firmware versions do not signal the end of every sync.
     auto *poll = new QTimer(choice);
     connect(poll, &QTimer::timeout, this, [this, choice] {
         if (syncDialog == choice)
-            finishExit();
+            hostLifecycle->finishExit();
     });
     poll->start(1000);
     for (auto *widget : choice->findChildren<QWidget *>())
@@ -568,31 +616,19 @@ void Reader::showProgressDebug()
     dialog->setFocus();
 }
 
-bool Reader::requestFinishChoice()
+void Reader::showFinishChoice(bool saved)
 {
-    if (preferenceCheckValue(preferences, PreferenceCheck::NeverAskToFinish)
-        || !book->offerFinish())
-        return false;
-    session->cancelPendingTurn();
-    hostLifecycle->checkpointForFinish([this](bool saved) {
-        if (saved) {
-            showFinishChoice();
-        } else {
-            page->notice = strings::get("reader.could_not_save_reading_position");
-            page->refreshContent();
-        }
-    });
-    return true;
-}
-
-void Reader::showFinishChoice()
-{
+    if (!saved) {
+        page->notice = strings::get("reader.could_not_save_reading_position");
+        page->refreshContent();
+        return;
+    }
     auto *choice =
             new ui::ChoiceModal(this, { {}, strings::get("finish.prompt"), {}, "finishBookPrompt" },
                                 { strings::get("finish.still_reading"), "stillReading" },
                                 { strings::get("finish.mark_finished"), "markFinished" });
     finishDialog = choice;
-    finishChoiceForExit = exitPending;
+    finishChoiceForExit = exitPending();
     finishDialog->setObjectName("finishBook");
     finishDialog->setGeometry(rect());
     auto *card = finishDialog->card();
@@ -608,8 +644,8 @@ void Reader::showFinishChoice()
     suppress->setPresentation(look);
     // Keep the checkbox above the connected confirmation footer.
     card->rows()->insertWidget(card->rows()->count() - 1, suppress);
-    auto choose = [this, suppress](bool finished) {
-        if (!finishDialog)
+    auto choose = [this, choice, suppress](bool finished) {
+        if (finishDialog != choice)
             return;
         if (services.lifecycle.suspended() || book->deviceTransition() || session->busy())
             return;
@@ -622,10 +658,7 @@ void Reader::showFinishChoice()
         finishDialog->hide();
         finishDialog->deleteLater();
         finishDialog.clear();
-        finishChoiceResolved = exitPending || finished;
-        exitPending = exitPending || finished;
-        if (exitPending)
-            session->pauseHybridTurnPreparation(true);
+        hostLifecycle->resolveFinishChoice(finished);
         updateOrientationBlock();
         save(false, true);
         refresh();
@@ -830,7 +863,7 @@ void Reader::showHighlightError()
 
 bool Reader::showNotice(const ReaderNotice &notice)
 {
-    if (notice.message.isEmpty() || annotationErrorDialog || closing || lifecycleHidden
+    if (notice.message.isEmpty() || annotationErrorDialog || closing() || lifecycleHidden
         || services.lifecycle.suspended() || !isVisible())
         return false;
     showAnnotationError(notice.message, notice.title, notice.name);
@@ -839,7 +872,7 @@ bool Reader::showNotice(const ReaderNotice &notice)
 
 void Reader::showUpdateOffer(const QString &version, std::function<void()> install)
 {
-    if (annotationErrorDialog || closing || lifecycleHidden || services.lifecycle.suspended()
+    if (annotationErrorDialog || closing() || lifecycleHidden || services.lifecycle.suspended()
         || book->deviceTransition() || !isVisible())
         return;
     session->cancelPendingTurn();
@@ -857,7 +890,7 @@ void Reader::showUpdateOffer(const QString &version, std::function<void()> insta
     connect(choice->secondaryButton(), &QPushButton::clicked, choice, dismiss);
     connect(choice->primaryButton(), &QPushButton::clicked, choice,
             [this, choice, dismiss, install] {
-                if (annotationErrorDialog != choice || closing || lifecycleHidden
+                if (annotationErrorDialog != choice || closing() || lifecycleHidden
                     || services.lifecycle.suspended() || book->deviceTransition()
                     || !choice->isVisible())
                     return;
@@ -882,7 +915,7 @@ void Reader::showStartupNotice()
 // `name` names the notice; its message and button add `Message` and `Confirm`.
 void Reader::showAnnotationError(const QString &message, const QString &title, const QString &name)
 {
-    if (annotationErrorDialog || closing || lifecycleHidden || services.lifecycle.suspended()
+    if (annotationErrorDialog || closing() || lifecycleHidden || services.lifecycle.suspended()
         || !isVisible())
         return;
     session->cancelPendingTurn();
@@ -957,7 +990,7 @@ void Reader::syncPinnedBookmarks()
         return (aPage < 0 ? INT_MAX : aPage) < (bPage < 0 ? INT_MAX : bPage);
     });
     const bool visible = features::enabled(preferences, features::Bookmarks) && !pins.isEmpty()
-            && topControls->isVisible() && !session->busy() && !lifecycleHidden && !closing
+            && topControls->isVisible() && !session->busy() && !lifecycleHidden && !closing()
             && !services.lifecycle.suspended() && !annotation->mode() && !seekOpen
             && !appearanceEdit.panelOpen() && !activityController.isOpen() && !settingsVisible()
             && !menu->isVisible() && !choices.shown() && !lightPopup->isVisible()

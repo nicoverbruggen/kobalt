@@ -17,6 +17,7 @@ private slots:
     void developmentOptions();
     void developmentStateReports_data();
     void developmentStateReports();
+    void teardownRemovesApplicationFilter_data();
     void teardownRemovesApplicationFilter();
     void settingsTeardownReleasesConfirmation();
     void settingsStandaloneModeAsksBeforeRestart();
@@ -233,6 +234,7 @@ private slots:
     void wifiPowerSaverAtSleep();
     void kosyncFinal_data();
     void kosyncFinal();
+    void revokedNativeDrainRetainsLocalSave_data();
     void revokedNativeDrainRetainsLocalSave();
     void closeWaitsForLocalSave();
     void closeRetriesRequiredNativeSaves_data();

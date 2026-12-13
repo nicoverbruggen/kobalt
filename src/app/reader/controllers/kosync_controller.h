@@ -25,19 +25,23 @@ namespace reader {
 class KosyncPage;
 class SettingsPanel;
 
-// One controller per open book. The window owns the surface, reading page
-// and lifecycle flags. Settings panels can be replaced during a request.
+// One controller per open book. Settings panels can be replaced during a request.
 class KosyncController final : public QObject
 {
 public:
     struct Lifecycle
     {
-        const bool &hidden, &closing, &exporting, &exiting;
-        const std::function<bool()> &suspended;
+        bool hidden, closing, exporting, exiting;
+
+        bool active() const { return !hidden && !closing; }
+
+        bool canRefresh() const { return active() && !exporting; }
     };
 
     struct Callbacks
     {
+        std::function<Lifecycle()> lifecycle;
+        std::function<bool()> suspended;
         std::function<bool()> ereaderPreview;
         std::function<bool()> menuVisible;
         std::function<bool()> settingsVisible;
@@ -52,8 +56,7 @@ public:
         std::function<void()> savePosition;
     };
 
-    KosyncController(QWidget &surface, ReadingBook &book, const QJsonObject &preferences,
-                     Lifecycle lifecycle);
+    KosyncController(QWidget &surface, ReadingBook &book, const QJsonObject &preferences);
     ~KosyncController() override;
     void initialize(ReadingPage &page, const ReaderIntegrations &integrations, ReaderBrand brand,
                     const QString &deviceName, ReadingTimer::Clock clock, Callbacks callbacks);
@@ -95,7 +98,6 @@ private:
     ReadingBook &book;
     ReaderSession *const session;
     const QJsonObject &preferences;
-    const Lifecycle lifecycle;
     Callbacks callbacks;
     ReadingPage *page = nullptr;
     ReaderBrand brand = ReaderBrand::Other;

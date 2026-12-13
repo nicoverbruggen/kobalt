@@ -247,7 +247,7 @@ qint64 Reader::cachedCountHoldMilliseconds() const
 void Reader::syncStatusTimer()
 {
     const auto needed = [this] {
-        return isVisible() && !lifecycleHidden && !closing && !services.lifecycle.suspended()
+        return isVisible() && !lifecycleHidden && !closing() && !services.lifecycle.suspended()
                 && bookStatusShown();
     };
     if (!needed()) {
@@ -962,7 +962,7 @@ void Reader::writePreferences(const QJsonObject &next, PreferencesWritten done)
 void Reader::applySettings()
 {
     // Settings applies the choices in its own controls.
-    if (closing || !general || session->temporaryTypography() || appearanceEdit.applying())
+    if (closing() || !general || session->temporaryTypography() || appearanceEdit.applying())
         return;
     // Leaving an unanswered confirmation must not select or save defaults.
     general->dismissRestore();
@@ -1058,12 +1058,12 @@ void Reader::applySettings()
             book->setHideBookOnSleepScreen(hideBook);
             if (services.lifecycle.sleepPrivacyChanged)
                 services.lifecycle.sleepPrivacyChanged(book->identity(), hideBook);
-            if (!closing) {
+            if (!closing()) {
                 QJsonObject snapshot;
                 book->checkpoint(&snapshot, true);
             }
         }
-        if (closing || !panel || panel != general) {
+        if (closing() || !panel || panel != general) {
             appearanceEdit.cancelSettingsSave();
             return;
         }
@@ -1101,8 +1101,8 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
         general->controlsPage.setDraft(controls);
         general->showMessage(strings::get("reader.could_not_save_reader_settings"));
         appearanceEdit.cancelSettingsSave();
-        if (exitPending)
-            cancelExit();
+        if (exitPending())
+            hostLifecycle->cancelExit();
         else
             refresh();
         return;
@@ -1499,7 +1499,7 @@ void Reader::registerPickerFonts(const QString &family)
 
 void Reader::resizeText(QSize viewport)
 {
-    if (!isVisible() || closing)
+    if (!isVisible() || closing())
         return;
     if (viewport.isEmpty())
         viewport = bodySize();
@@ -1782,7 +1782,7 @@ void Reader::rebuildForTextSize(bool reopenSettings)
 bool Reader::overlayRebuildBlocked() const
 {
     if (!canReload() || closingForReload || !isVisible() || lifecycleHidden
-        || services.lifecycle.suspended() || exportRunning || book->deviceTransition()
+        || services.lifecycle.suspended() || exporting() || book->deviceTransition()
         || session->busy() || session->temporaryTypography() || resizePending
         || resizeTimer.isActive() || appearanceEdit.applying() || appearanceEdit.queued()
         || appearanceEdit.finishPending() || appearanceEdit.panelOpen()
@@ -1944,7 +1944,7 @@ bool Reader::closeForReload()
     // disabling the controls would otherwise paint.
     setUpdatesEnabled(false);
     close();
-    if (!exitPending && !closing) {
+    if (!exitPending() && !closing()) {
         abandonReload();
         return false;
     }

@@ -61,6 +61,9 @@ using kobalt::ui::makeButton;
 
 Reader::~Reader()
 {
+    // Member timers can send ChildRemoved after the lifecycle controller is gone.
+    readerEventsEnabled = false;
+    textSizeRebuildPending = false;
     mainthread::AllowBlocking allow("closing reader");
     // QWidget hides children after Reader's members are destroyed. Stop child-owned
     // callbacks now; removing this Reader's own event filters does not stop them.
@@ -142,8 +145,8 @@ Reader::~Reader()
 
 bool Reader::takesInput() const
 {
-    return !applicationQuitting && isVisible() && !lifecycleHidden && !closing && !exitPending
-            && !exportRunning && !services.lifecycle.suspended();
+    return !applicationQuitting && isVisible() && !lifecycleHidden && !closing() && !exitPending()
+            && !services.lifecycle.suspended();
 }
 
 void Reader::checkpoint()
@@ -164,13 +167,13 @@ void Reader::updateReadingMenuTime()
 
 void Reader::observeReading()
 {
-    if (closing || exitPending || lifecycleHidden || !isVisible()
+    if (closing() || exitPending() || lifecycleHidden || !isVisible()
         || services.lifecycle.suspended()) {
         nativeReadingDeferred = false;
-        if (!closing && !exitPending && services.lifecycle.suspended())
+        if (!closing() && !exitPending() && services.lifecycle.suspended())
             book->sleepReading(preferences);
         else
-            book->stopReading(exitPending || closing);
+            book->stopReading(exitPending() || closing());
         return;
     }
     // A cable transition can block Nickel while the page remains readable.
@@ -200,7 +203,7 @@ void Reader::prepareUsb(std::function<void()> finished, bool save)
 
 void Reader::showShutdownNotice(bool restarting)
 {
-    if (!isVisible() || lifecycleHidden || closing || services.lifecycle.suspended())
+    if (!isVisible() || lifecycleHidden || closing() || services.lifecycle.suspended())
         return;
     if (shutdownNotice)
         shutdownNotice->deleteLater();
@@ -226,7 +229,7 @@ SleepController::State Reader::sleepState() const
 
 sleep::Snapshot Reader::powerScreenSnapshot()
 {
-    return sleepController->powerSnapshot(sleepState(), exportRunning);
+    return sleepController->powerSnapshot(sleepState(), exporting());
 }
 
 Qt::ScreenOrientation Reader::readingOrientation() const
@@ -254,14 +257,13 @@ void Reader::sleepReader(bool externalScreenVisible)
     }
     if (pageScrubber)
         pageScrubber->cancel();
-    if (lifecycleHidden || closing)
+    if (lifecycleHidden || closing())
         return;
     // Sleep takes over the save. Its eventual reply must not resume the old Exit on wake.
-    const auto sleepRequest = hostLifecycle->invalidateExit();
-    sleepSaveRequest = sleepRequest;
+    const auto sleepRequest = ++sleepSaveRequest;
     sleepSave = SleepSave::Waiting;
     sleepSavePosition = session->state().value("position").toString();
-    clearPendingExit();
+    hostLifecycle->cancelExit(HostLifecycleController::Cancellation::Sleep);
     const bool color = hasColorDisplay();
     if (externalScreenVisible)
         sleepNeedsImageCleanup = true;
@@ -304,7 +306,7 @@ void Reader::sleepReader(bool externalScreenVisible)
                 &QEventLoop::quit);
         connect(this, &QObject::destroyed, &retry, &QEventLoop::quit);
         retry.exec(QEventLoop::ExcludeUserInputEvents);
-        if (!guard || !hostLifecycle->currentRequest(sleepRequest) || !lifecycleHidden)
+        if (!guard || sleepRequest != sleepSaveRequest || closing() || !lifecycleHidden)
             return;
         saveNativeProgress();
     }
@@ -319,7 +321,7 @@ void Reader::sleepReader(bool externalScreenVisible)
             }
         });
     }
-    if (!guard || !hostLifecycle->currentRequest(sleepRequest) || !lifecycleHidden)
+    if (!guard || sleepRequest != sleepSaveRequest || closing() || !lifecycleHidden)
         return;
     checkpoint();
     // A device can stay asleep until its battery runs out, so the last sync
@@ -394,7 +396,7 @@ void Reader::wakeReader()
         wakePositionEpoch = book->advancePositionSaveEpoch();
     }
     lifecycleHidden = false;
-    if (!closing && !exitPending)
+    if (!closing() && !exitPending())
         session->pauseHybridTurnPreparation(false);
     sleepController->prepareWakeImages();
     QTimer::singleShot(0, this, [this] { progressSync.synchronize(); });
@@ -461,7 +463,7 @@ void Reader::saveNativeProgress()
 
 void Reader::progressTick()
 {
-    if (closing || exportRunning || exitProgress != ExitProgress::Normal)
+    if (closing() || exporting() || hostLifecycle->progressBlocked())
         return;
     if (services.lifecycle.suspended() || book->deviceTransition() || !isVisible()) {
         if (syncDialog)
@@ -592,6 +594,8 @@ OverlayManager::Inventory Reader::overlayInventory() const
 
 bool Reader::event(QEvent *event)
 {
+    if (!readerEventsEnabled)
+        return QWidget::event(event);
     // Qt can already be delivering a batch of posted events when input
     // queues a command. Apply it before this window starts a queued paint.
     if (lightGestures && event->type() == LightGestureController::commandEventType()) {
@@ -599,7 +603,7 @@ bool Reader::event(QEvent *event)
         return true;
     }
     // A dialog deleted while visible can go straight to ChildRemoved without Hide.
-    if (event->type() == QEvent::ChildRemoved && isVisible() && textSizeRebuildPending && !closing
+    if (event->type() == QEvent::ChildRemoved && isVisible() && textSizeRebuildPending && !closing()
         && !rebuildingOverlay)
         queueTextSizeRebuild();
     if (event->type() == QEvent::UpdateRequest)
@@ -698,7 +702,7 @@ bool Reader::takesPageKeys() const
 bool Reader::eventFilter(QObject *watched, QEvent *event)
 {
     // The overlay's pointers are being replaced; see rebuildOverlay().
-    if (rebuildingOverlay)
+    if (!readerEventsEnabled || rebuildingOverlay)
         return false;
     const auto type = event->type();
     if (type == QEvent::UpdateRequest && watched != this && watched == window())
@@ -803,8 +807,8 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
     }
     if ((watched == brightnessNotice || annotationOverlays.isNotice(watched)
          || dictionaryWords.isFeedback(watched))
-        && type == QEvent::Hide && isVisible() && !lifecycleHidden && !closing && !exportRunning
-        && !exitPending && !services.lifecycle.suspended()) {
+        && type == QEvent::Hide && isVisible() && !lifecycleHidden && !closing() && !exitPending()
+        && !services.lifecycle.suspended()) {
         requestFlash(watched == brightnessNotice                   ? "light-swipe"
                              : dictionaryWords.isFeedback(watched) ? "word-feedback"
                                                                    : "annotation-mode");
@@ -829,7 +833,7 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
         if (direction) {
             // Consume both events before a sheet's input barrier handles them.
             if (type == QEvent::KeyPress) {
-                if (!closing && !book->deviceTransition() && services.hardware.remoteKeyActivity)
+                if (!closing() && !book->deviceTransition() && services.hardware.remoteKeyActivity)
                     services.hardware.remoteKeyActivity(this, key);
                 if (!key->isAutoRepeat())
                     pageButton(direction, quint32(key->timestamp()), true, key->key());
@@ -1152,7 +1156,7 @@ void Reader::hideEvent(QHideEvent *event)
     renderNoticeTimer.stop();
     busyNotice->setDelayedProgress(false, 0, 0);
     session->cancelPendingTurn();
-    book->stopReading(closing || exitPending || lifecycleHidden);
+    book->stopReading(closing() || exitPending() || lifecycleHidden);
     appearanceEdit.clearContinuation();
     closeSearch();
     services.display.cancelAnimation();
@@ -1169,7 +1173,7 @@ void Reader::hideEvent(QHideEvent *event)
     if (orientation) {
         orientation->prepareQuarterTurn = {};
         // Nickel can hide the parent page outside the explicit sleep handoff.
-        orientation->stop(lifecycleHidden && !closing);
+        orientation->stop(lifecycleHidden && !closing());
     }
     presentation->resumeBackground();
     resizeTimer.stop();
@@ -1196,7 +1200,7 @@ QSize Reader::bodySize(QSize screen) const
 
 void Reader::prepareRotation(QSize target, std::function<void()> rotate)
 {
-    if (!isVisible() || closing || lifecycleHidden || page->image.isNull() || target == size()) {
+    if (!isVisible() || closing() || lifecycleHidden || page->image.isNull() || target == size()) {
         const bool reversed = !rotationTarget.isEmpty();
         cancelRotation();
         rotate();
@@ -1220,7 +1224,7 @@ void Reader::prepareRotation(QSize target, std::function<void()> rotate)
 void Reader::presentRotation()
 {
     rotationTimer.stop();
-    if (!pendingRotation || lifecycleHidden || closing)
+    if (!pendingRotation || lifecycleHidden || closing())
         return;
     // Applying the orientation normally delivers resizeEvent before returning.
     // A host can also decline the turn. Keep input usable at the actual size.
@@ -1280,7 +1284,7 @@ void Reader::resizeEvent(QResizeEvent *)
     cancelRotation();
     // The host can restore portrait before it removes the landscape reader.
     // Cover the whole reader, including its header and footer, for that frame.
-    if (closing && (exitPaper || platform::handoffRefresh(this).preparingHandoff)) {
+    if (closing() && (exitPaper || platform::handoffRefresh(this).preparingHandoff)) {
         if (!exitPaper)
             exitPaper = new ui::Panel(this);
         exitPaper->setGeometry(rect());
@@ -1401,7 +1405,7 @@ void Reader::placePieces(const QWidget *only)
 
 bool Reader::canReload() const
 {
-    return !hostLifecycle->openingSaveActive() && !exitPending && !closeSaveError && !closing;
+    return !hostLifecycle->openingSaveActive() && !exitPending() && !closeSaveError && !closing();
 }
 
 void Reader::closeEvent(QCloseEvent *event)
@@ -1420,14 +1424,14 @@ void Reader::closeEvent(QCloseEvent *event)
     dismissLookup();
     if (light)
         lightPopup->hide();
-    if (!closing) {
+    if (!closing()) {
         event->ignore();
-        if (exitPending || closeSaveError)
+        if (exitPending() || closeSaveError)
             return;
         hostLifecycle->requestExit();
         if (topControls->isVisible() || appearanceEdit.panelOpen() || settingsVisible())
             dismissControls();
-        finishExit();
+        hostLifecycle->finishExit();
         return;
     }
     if (!hostLifecycle->discardingSaves() && sleepController->privateScreen()) {
@@ -1442,7 +1446,7 @@ void Reader::closeEvent(QCloseEvent *event)
         QElapsedTimer sleepDispatch;
         sleepDispatch.start();
         presentation->saveSleepScreen(sleepController->exitSnapshot());
-        closingTimes.add("sleep_dispatch", sleepDispatch);
+        hostLifecycle->recordSleepDispatch(sleepDispatch);
     }
 #endif
     sleepController->releaseExitSnapshot();
@@ -1553,7 +1557,7 @@ void Reader::openSeek()
 void Reader::openSearch(const QString &query, bool resume)
 {
     session->cancelPendingTurn();
-    if (!isVisible() || lifecycleHidden || closing || services.lifecycle.suspended()
+    if (!isVisible() || lifecycleHidden || closing() || services.lifecycle.suspended()
         || session->busy() || appearanceEdit.panelOpen() || appearanceEdit.applying())
         return;
     if (query.isEmpty())
@@ -1624,9 +1628,9 @@ void Reader::updateLinkReturn()
     if (revealingLinks)
         syncLinkDiscovery();
     const bool available = navigationController.hasReturn() && !session->busy() && !lifecycleHidden
-            && !closing && !linksActive() && !dictionaryWords.lookupPending() && !settingsVisible()
-            && !acknowledgmentsVisible() && !bookmarkList.shown() && !lightPopup->isVisible()
-            && !syncDialog && !progressSync.dialog() && !finishDialog
+            && !closing() && !linksActive() && !dictionaryWords.lookupPending()
+            && !settingsVisible() && !acknowledgmentsVisible() && !bookmarkList.shown()
+            && !lightPopup->isVisible() && !syncDialog && !progressSync.dialog() && !finishDialog
             && (bottomControls->isVisible()
                 || (topControls->isVisible() && !menu->isVisible()
                     && (navigation || !chapterGraph.shown())))
@@ -1642,7 +1646,7 @@ void Reader::updateLinkReturn()
 
 bool Reader::openLink(QPoint point, bool direct, quint32 sourceTime)
 {
-    if (session->busy() || closing || lifecycleHidden || services.lifecycle.suspended()
+    if (session->busy() || closing() || lifecycleHidden || services.lifecycle.suspended()
         || syncDialog || progressSync.dialog() || finishDialog)
         return false;
     const auto mode =
@@ -1658,7 +1662,7 @@ void Reader::presentLink(const LinkDetails &details, QRect bounds, ui::PanelTimi
         textRefresh(navigationController.openWebsite(
                 *this, details.target, [this] { return services.integrations.browserAvailable(); },
                 [this](const QUrl &url) {
-                    return !closing && !lifecycleHidden && !services.lifecycle.suspended()
+                    return !closing() && !lifecycleHidden && !services.lifecycle.suspended()
                             && services.integrations.openBrowser(url, this, BrowserMode::Modal);
                 }));
     } else {
@@ -1816,8 +1820,8 @@ QString Reader::clockText()
 
 void Reader::resumeReadingClock()
 {
-    if (!isVisible() || lifecycleHidden || closing || services.lifecycle.suspended() || !clockTimer
-        || !clockTimer->isActive())
+    if (!isVisible() || lifecycleHidden || closing() || services.lifecycle.suspended()
+        || !clockTimer || !clockTimer->isActive())
         return;
 
     using namespace kobalt::headerfooter;
@@ -1989,7 +1993,7 @@ void Reader::hideRevealedLinks(bool restoreControls)
         return;
     if (linkDiscovery)
         linkDiscovery->hide();
-    if (restoreControls && !lifecycleHidden && !closing) {
+    if (restoreControls && !lifecycleHidden && !closing()) {
         topControls->show();
         bottomControls->show();
     }
@@ -2025,7 +2029,7 @@ void Reader::syncLinkDiscovery()
     const auto &links = session->pageLinks();
     const bool available = !links.isEmpty()
             && features::enabled(preferences, features::HighlightLinks) && !annotation->mode()
-            && !session->busy() && !lifecycleHidden && !closing && !services.lifecycle.suspended()
+            && !session->busy() && !lifecycleHidden && !closing() && !services.lifecycle.suspended()
             && !sheetOpen() && !readingToolOpen() && !positionPromptOpen() && !menu->isVisible()
             && !bookmarkList.shown();
     if (revealingLinks
@@ -2165,7 +2169,7 @@ void Reader::syncNavigation()
                     for (const auto &rect : link.rectangles)
                         imageFootnote |= rect.intersects(imageTarget);
         const bool imageSuggestion = !imageSuggestionDismissed && !annotation->mode()
-                && !imageFootnote && !session->busy() && !lifecycleHidden && !closing
+                && !imageFootnote && !session->busy() && !lifecycleHidden && !closing()
                 && !services.lifecycle.suspended() && !dictionaryWords.lookupPending()
                 && !linksActive() && !dictionaryPanel.shown() && !syncDialog
                 && !progressSync.dialog() && !finishDialog && !imageTarget.isEmpty();
@@ -2682,7 +2686,7 @@ void Reader::physicalPageButton(int key, int direction)
 
 QJsonObject Reader::benchmarkState() const
 {
-    if (!session->temporaryTypography() || closing || exportRunning || lifecycleHidden
+    if (!session->temporaryTypography() || closing() || exporting() || lifecycleHidden
         || services.lifecycle.suspended() || !isVisible())
         return {};
     const auto source = session->state();
@@ -2701,7 +2705,7 @@ QJsonObject Reader::benchmarkState() const
 
 bool Reader::benchmarkCommand(int command, int argument, const QString &anchor)
 {
-    if (!session->temporaryTypography() || closing || exportRunning || lifecycleHidden
+    if (!session->temporaryTypography() || closing() || exporting() || lifecycleHidden
         || services.lifecycle.suspended() || !isVisible() || !isEnabled() || busy()
         || appearanceEdit.panelOpen() || appearanceEdit.applying()
         || (QApplication::activeModalWidget() && QApplication::activeModalWidget() != this)
@@ -2739,7 +2743,7 @@ void Reader::pageButton(int direction, quint32 sourceTime, bool userInput, int p
     if (imageViewer.shown())
         return;
     if ((direction != -1 && direction != 1) || !isEnabled() || !isVisible() || lifecycleHidden
-        || services.lifecycle.suspended() || closing || appearanceEdit.applying())
+        || services.lifecycle.suspended() || closing() || appearanceEdit.applying())
         return;
     const auto *modal = QApplication::activeModalWidget();
     if (modal && modal != this)
@@ -2787,8 +2791,8 @@ void Reader::turnPage(int direction, quint32 sourceTime, bool userInput, ui::Inp
         pageScrubber->cancel();
     kobalt::diagnosticInput();
     if (positionPromptOpen() || closeSaveError || annotationErrorDialog || formattingWarningDialog
-        || memoryLimitWarningDialog || settingsWriteErrorDialog || !session->canTurn() || closing
-        || exitPending || lifecycleHidden || services.lifecycle.suspended()
+        || memoryLimitWarningDialog || settingsWriteErrorDialog || !session->canTurn() || closing()
+        || exitPending() || lifecycleHidden || services.lifecycle.suspended()
         || book->deviceTransition() || appearanceEdit.panelOpen() || appearanceEdit.applying())
         return;
     if (!pageTurnClock.isValid())
@@ -2811,7 +2815,7 @@ void Reader::turnPage(int direction, quint32 sourceTime, bool userInput, ui::Inp
     if (!turnStarted.isValid())
         turnStarted.start();
     if (!annotation->mode() && !session->busy() && direction > 0 && !session->continuesAfter()
-        && session->nextPage() == session->page() && requestFinishChoice()) {
+        && session->nextPage() == session->page() && hostLifecycle->requestFinishChoice()) {
         turnStarted.invalidate();
         return;
     }
@@ -2883,7 +2887,7 @@ void Reader::requestFlash(const char *reason)
 
 void Reader::recordOpening()
 {
-    if (closing || exportRunning || lifecycleHidden || !isVisible() || session->busy()
+    if (closing() || exporting() || lifecycleHidden || !isVisible() || session->busy()
         || session->pages() <= 0 || syncDialog || finishDialog || services.lifecycle.suspended()
         || book->deviceTransition())
         return;
@@ -2895,53 +2899,26 @@ void Reader::recordOpening()
     save(true, true);
 }
 
-void Reader::finishExit()
+void Reader::prepareExit()
 {
-    if (!exitPending || closing || exportRunning || closeSaveError || session->busy()
-        || appearanceEdit.panelOpen() || appearanceEdit.applying() || appearanceEdit.finishPending()
-        || lifecycleHidden || services.lifecycle.suspended())
-        return;
-    if (finishDialog || hostLifecycle->savingForFinish() || annotationErrorDialog
-        || settingsWriteErrorDialog)
-        return;
-    if (exitProgress != ExitProgress::LocalOnly && services.integrations.nickelSyncing
-        && !book->deviceTransition() && services.integrations.nickelSyncing()) {
-        showExitSyncWait();
-        return;
-    }
-    clearExitSyncWait();
-    if (exitProgress != ExitProgress::LocalOnly && !book->deviceTransition()) {
-        book->observeProgress();
-        if (book->pendingProgress()) {
-            showProgressChoice();
-            return;
-        }
-    }
-    if (exitProgress != ExitProgress::LocalOnly && !finishChoiceResolved && requestFinishChoice())
-        return;
     resumeReloadFreeze();
-    if (!closingTimes.started.isValid())
-        closingTimes.started.start();
-    diagnostic("exit-save-ready", { { "elapsed_ms", double(closingTimes.started.elapsed()) } });
     if (sleepController->privateScreen())
         sleepController->captureExit(sleepState(), true);
-    exportRunning = true;
     dismissProgressChoice();
 #ifdef KOBALT_SCENARIO_PLAYER
     if (services.diagnostics.sleepMode()) {
         QElapsedTimer sleepCapture;
         sleepCapture.start();
         sleepController->captureExit(sleepState(), false);
-        closingTimes.add("sleep_capture", sleepCapture);
+        hostLifecycle->recordSleepCapture(sleepCapture);
     }
 #endif
-    hostLifecycle->saveAndClose();
 }
 
 void Reader::recoverSleepSave()
 {
     if ((sleepSave != SleepSave::Retry && sleepSave != SleepSave::Failed) || lifecycleHidden
-        || services.lifecycle.suspended() || !isVisible() || closing || exitPending
+        || services.lifecycle.suspended() || !isVisible() || closing() || exitPending()
         || book->deviceTransition() || closeSaveError)
         return;
     if (sleepSave == SleepSave::Retry) {
@@ -2963,14 +2940,16 @@ void Reader::recoverSleepSave()
     closeSaveError = notice;
     notice->setGeometry(rect());
     auto dismiss = [this, notice] {
+        if (closeSaveError != notice)
+            return;
         sleepSave = SleepSave::Idle;
-        notice->hide();
-        notice->deleteLater();
-        closeSaveError.clear();
+        dismissSaveError();
     };
     notice->dismissed = dismiss;
     connect(notice->secondaryButton(), &QPushButton::clicked, this, dismiss);
     connect(notice->primaryButton(), &QPushButton::clicked, this, [this, notice, dismiss] {
+        if (closeSaveError != notice)
+            return;
         notice->primaryButton()->setEnabled(false);
         const QPointer<Reader> guard(this);
         const QPointer<SaveErrorView> dialog(notice);
@@ -2995,11 +2974,9 @@ void Reader::recoverSleepSave()
         textRefresh(widget);
 }
 
-void Reader::clearPendingExit()
+void Reader::exitCancelled(HostLifecycleController::Cancellation reason)
 {
     abandonReload();
-    clearExitSyncWait();
-    exitProgress = ExitProgress::Normal;
     // An abandoned close keeps the cache. The next Return asks nothing.
     cacheEviction = 0;
     if (finishDialog && finishChoiceForExit) {
@@ -3007,20 +2984,13 @@ void Reader::clearPendingExit()
         finishDialog->deleteLater();
         finishDialog.clear();
     }
-    hostLifecycle->clearExitError();
-    exitPending = exportRunning = false;
-    finishChoiceResolved = false;
+    dismissSaveError();
     setEnabled(true);
-    closingTimes = {};
-}
-
-void Reader::cancelExit()
-{
-    hostLifecycle->invalidateExit();
-    clearPendingExit();
-    session->pauseHybridTurnPreparation(false);
-    observeReading();
-    refresh();
+    if (reason == HostLifecycleController::Cancellation::KeepReading) {
+        session->pauseHybridTurnPreparation(false);
+        observeReading();
+        refresh();
+    }
 }
 
 bool Reader::pendingStorageSave() const

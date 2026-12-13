@@ -230,7 +230,7 @@ public:
 
     void setOpeningTiming(const QElapsedTimer &started, const QJsonObject &stages) override;
 
-    kobalt::ActionTiming closingTiming() const override { return closingTimes; }
+    kobalt::ActionTiming closingTiming() const override { return hostLifecycle->closingTiming(); }
 
     void locateText(const QString &text, std::function<void(QPoint)> found) override;
     void locateLink(const QString &label, std::function<void(QPoint)> found) override;
@@ -247,6 +247,8 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 private:
+    // Declared first. Qt sends child events while constructing and destroying members.
+    bool readerEventsEnabled = false;
     void updateReadingMenuTime();
     void observeReading();
     void buildHostLifecycleController();
@@ -504,16 +506,12 @@ private:
     kobalt::ReaderSession *session;
     QPointer<kobalt::ReaderOrientation> orientation;
     QPointer<kobalt::ui::ModalOverlay> syncDialog, finishDialog;
-    bool finishChoiceResolved = false, finishChoiceForExit = false;
+    bool finishChoiceForExit = false;
     bool importingProgress = false, comparingProgress = false;
     bool nativeReadingDeferred = false;
     // A progress check found the reader busy. refresh() repeats it once free.
     bool progressCheckDeferred = false;
-    using ExitProgress = HostLifecycleController::ExitProgress;
-    ExitProgress exitProgress = ExitProgress::Normal;
     void showExitSyncWait();
-    void clearExitSyncWait();
-    bool exitPending = false, exportRunning = false;
     bool lifecycleHidden = false;
     ui::Panel *exitPaper = nullptr;
     bool sleepNeedsImageCleanup = true;
@@ -597,7 +595,6 @@ private:
     std::unique_ptr<LightGestureController> lightGestures;
     bool warmthSupported = false;
     int pendingDarkMode = -1;
-    bool closing = false;
     bool applicationQuitting = false;
     bool seekOpen = false;
 
@@ -734,7 +731,7 @@ private:
     void showSettingsFonts(SettingsPage section);
     void openSettingsFont(const QString &key);
     NavigationController navigationController{
-        *session, [this] { return closing || lifecycleHidden || services.lifecycle.suspended(); },
+        *session, [this] { return closing() || lifecycleHidden || services.lifecycle.suspended(); },
         linkPanel, searchPanel
     };
     QPushButton *linkReturn = nullptr;
@@ -1037,39 +1034,40 @@ private:
     bool navigationPanelPainted = false;
     void requestFlash(const char *reason);
     bool turnPainted = false;
-    bool lowBattery = false;
-    bool requestFinishChoice();
-    void showFinishChoice();
+    void showFinishChoice(bool saved);
     // Record the local opening after the first page paints. Native status is
     // attempted once during preparePresentation, before this window takes input.
     bool recordedOpening = false;
-    // Stages of the opening and of the close, for "reader-shown" and "book-close".
+    // Stages of the opening for "reader-shown".
     QJsonObject openingStages;
     QElapsedTimer openingStarted, building, showing;
     bool shownOnce = false;
     // Local opening saves are queued after the first page paints.
     bool pagePainted = false;
-    kobalt::ActionTiming closingTimes;
     void reportShown();
     void findLink(QVector<kobalt::PageLink> links, int index, QString label,
                   std::function<void(QPoint)> found);
     void locateOnPage(const kobalt::SearchHit &hit, std::function<void(QPoint)> found, int attempt);
     void recordOpening();
-    void finishExit();
+
+    bool closing() const { return hostLifecycle->closing(); }
+
+    bool exitPending() const { return hostLifecycle->exitPending(); }
+
+    bool exporting() const { return hostLifecycle->exporting(); }
+
+    void prepareExit();
+    void showSaveError(HostLifecycleController::SaveError error);
+    bool dismissSaveError();
     enum class SleepSave { Idle, Waiting, Retry, Failed };
     SleepSave sleepSave = SleepSave::Idle;
     quint64 sleepSaveRequest = 0, wakePositionEpoch = 0;
     QString sleepSavePosition;
     void recoverSleepSave();
-    void clearPendingExit();
-    void cancelExit();
+    void exitCancelled(HostLifecycleController::Cancellation reason);
     QPointer<kobalt::ui::ChoiceModal> closeSaveError;
     std::unique_ptr<storage::RecordWriter> reportWriter;
-    KosyncController progressSync{ *this,
-                                   *book,
-                                   preferences,
-                                   { lifecycleHidden, closing, exportRunning, exitPending,
-                                     services.lifecycle.suspended } };
+    KosyncController progressSync{ *this, *book, preferences };
     PreferencesStore preferenceStore{ book->paths(), preferences,
                                       [this] { showSettingsWriteError(); } };
     std::unique_ptr<HostLifecycleController> hostLifecycle;

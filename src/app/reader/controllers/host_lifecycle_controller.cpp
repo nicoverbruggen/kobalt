@@ -1,8 +1,9 @@
 #include "host_lifecycle_controller.h"
+#include "app/reader/annotations/annotation_controller.h"
 #include "app/reader/dictionaries/dictionary_word_controller.h"
 #include "kosync_controller.h"
 #include "app/reader/settings/preferences_store.h"
-#include "platform/api/display_refresh.h"
+#include "app/reader/settings/preference_checks.h"
 #include "platform/api/reader_host_services.h"
 #include "reading/bookmark_session.h"
 #include "reading/highlight_session.h"
@@ -15,24 +16,21 @@
 #include "support/main_thread.h"
 #include "support/qt_compat.h"
 #include "support/strings.h"
-#include <QPushButton>
 #include <QTimer>
 #include <utility>
 
 namespace kobalt::reader {
-using kobalt::platform::textRefresh;
 
-HostLifecycleController::HostLifecycleController(QWidget &window, WindowPresentation &presentation,
-                                                 ReadingBook &book, KosyncController &progressSync,
-                                                 WindowState state, Writes writes, Host host,
-                                                 Callbacks callbacks)
+HostLifecycleController::HostLifecycleController(ReaderWindow &window, ReadingBook &book,
+                                                 KosyncController &progressSync,
+                                                 const QJsonObject &preferences, Writes writes,
+                                                 Host host, Callbacks callbacks)
     : QObject(&window),
       window(window),
-      presentation(presentation),
       book(&book),
       session(book.session()),
       progressSync(progressSync),
-      state(state),
+      preferences(preferences),
       writes(writes),
       host(host),
       callbacks(std::move(callbacks))
@@ -45,14 +43,14 @@ void HostLifecycleController::checkpoint()
     // position on storage when this returns. Android and desktop also ask
     // once a book opens, a known exception while the first page is shown.
     mainthread::AllowBlocking allow("host checkpoint");
-    if (state.exitPending || state.exportRunning || state.closing) {
+    if (exitPending() || committed) {
         book->stopReading(true);
         return;
     }
     // Hosts can checkpoint before our application-state callback. Freeze the
     // clock before any save can block, so background I/O is not reading time.
     if (host.lifecycle.suspended()) {
-        book->sleepReading(state.preferences);
+        book->sleepReading(preferences);
         // A sleep that only checkpoints, such as while Nickel's browser covers
         // the hidden reader, must still end the host's reading session, so the
         // sleep is not counted as reading time. After a full sleep save this
@@ -67,7 +65,7 @@ void HostLifecycleController::checkpoint()
 void HostLifecycleController::publishClosedBook()
 {
     if (!host.lifecycle.bookClosed || closeWithoutSaving
-        || state.exitProgress == ExitProgress::LocalOnly)
+        || attempt.progress == ExitProgress::LocalOnly)
         return;
     auto publish = std::exchange(host.lifecycle.bookClosed, {});
     QString error;
@@ -142,9 +140,27 @@ void HostLifecycleController::releaseForUsb(std::function<void()> finished)
     ++closeRequest;
     releasingForUsb = closeWithoutSaving = true;
     retryDisposal = {};
-    dismissSaveError();
+    callbacks.dismissSaveError();
     book->releaseNative(false);
     releaseUsbWrites(std::move(finished));
+}
+
+quint64 HostLifecycleController::beginTransition()
+{
+    // A close error belongs to the superseded request. Leaving it open would
+    // prevent disposal from offering its own retry if the local save fails.
+    const auto request = ++closeRequest;
+    clearSyncWait();
+    callbacks.dismissSaveError();
+    return request;
+}
+
+void HostLifecycleController::commitTransition()
+{
+    // Keep the accepted close's timing and local-only choice through handoff.
+    attempt.phase = Phase::Idle;
+    committed = true;
+    callbacks.hideForTransition();
 }
 
 void HostLifecycleController::prepareTransition(std::function<void()> finished, bool usb)
@@ -158,19 +174,15 @@ void HostLifecycleController::prepareTransition(std::function<void()> finished, 
         book->retryFailedReadingSave();
     }
     callbacks.closeImage();
-    callbacks.clearExitSyncWait();
-    const auto request = ++closeRequest;
+    const auto request = beginTransition();
     failedTransitionSave = false;
-    dismissSaveError();
     callbacks.cancelPreviews();
     session->cancelPendingTurn();
     if (usb)
         book->releaseNative(false);
     else
         book->stopReading(true);
-    state.hidden = true;
-    state.exitPending = state.exportRunning = false;
-    state.closing = true;
+    commitTransition();
     progressSync.cancel();
     progressSync.dismissEditors();
     callbacks.stopTimers();
@@ -343,15 +355,96 @@ void HostLifecycleController::saveTransition(quint64 request, const QString &loc
 void HostLifecycleController::requestExit()
 {
     kobalt::diagnostic("exit-requested");
-    if (!state.closingTimes.started.isValid())
-        state.closingTimes.started.start();
-    state.exitPending = true;
+    if (!attempt.timing.started.isValid())
+        attempt.timing.started.start();
+    attempt.phase = Phase::Pending;
     session->pauseHybridTurnPreparation(true);
     QElapsedTimer stopping;
     stopping.start();
     book->stopReading(true);
-    state.closingTimes.add("session", stopping);
+    attempt.timing.add("session", stopping);
     diagnostic("exit-session-stopped", { { "elapsed_ms", double(stopping.elapsed()) } });
+}
+
+void HostLifecycleController::resolveFinishChoice(bool finished)
+{
+    // Marking the book finished from a page turn requests its own exit.
+    if (committed || (!exitPending() && !finished))
+        return;
+    if (!exitPending())
+        attempt.phase = Phase::Pending;
+    attempt.finishResolved = true;
+    session->pauseHybridTurnPreparation(true);
+}
+
+void HostLifecycleController::cancelExit(Cancellation reason)
+{
+    if (committed)
+        return;
+    // Invalidate every continuation before dismissing a dialog can send events.
+    ++closeRequest;
+    const bool waiting = attempt.progress == ExitProgress::WaitingForSync;
+    attempt = {};
+    if (waiting)
+        callbacks.dismissProgressChoice();
+    callbacks.exitCancelled(reason);
+}
+
+void HostLifecycleController::waitForSync()
+{
+    if (attempt.progress == ExitProgress::WaitingForSync)
+        return;
+    callbacks.dismissProgressChoice();
+    attempt.progress = ExitProgress::WaitingForSync;
+    callbacks.showExitSyncWait();
+}
+
+void HostLifecycleController::clearSyncWait()
+{
+    if (attempt.progress != ExitProgress::WaitingForSync)
+        return;
+    attempt.progress = ExitProgress::Normal;
+    callbacks.dismissProgressChoice();
+}
+
+void HostLifecycleController::chooseLocalOnly()
+{
+    if (committed || attempt.progress != ExitProgress::WaitingForSync)
+        return;
+    clearSyncWait();
+    attempt.progress = ExitProgress::LocalOnly;
+    finishExit();
+}
+
+void HostLifecycleController::finishExit()
+{
+    if (attempt.phase != Phase::Pending || committed || session->busy() || window.asleep()
+        || host.lifecycle.suspended() || savingForFinish() || callbacks.exitBlocked())
+        return;
+    if (attempt.progress != ExitProgress::LocalOnly) {
+        if (host.nickelSyncing && !book->deviceTransition() && host.nickelSyncing()) {
+            waitForSync();
+            return;
+        }
+        clearSyncWait();
+        if (!book->deviceTransition()) {
+            book->observeProgress();
+            if (book->pendingProgress()) {
+                callbacks.showProgressChoice();
+                return;
+            }
+        }
+        if (!attempt.finishResolved && requestFinishChoice())
+            return;
+    }
+    if (!attempt.timing.started.isValid())
+        attempt.timing.started.start();
+    diagnostic("exit-save-ready", { { "elapsed_ms", double(attempt.timing.started.elapsed()) } });
+    const auto request = ++closeRequest;
+    attempt.phase = Phase::Saving;
+    callbacks.prepareExit();
+    if (savingExit(request))
+        saveAndClose(request);
 }
 
 void HostLifecycleController::handoff()
@@ -359,8 +452,8 @@ void HostLifecycleController::handoff()
     QElapsedTimer step;
     step.start();
     publishClosedBook();
-    book->releaseNative(!closeWithoutSaving && state.exitProgress != ExitProgress::LocalOnly);
-    state.closingTimes.add("session", step);
+    book->releaseNative(!closeWithoutSaving && attempt.progress != ExitProgress::LocalOnly);
+    attempt.timing.add("session", step);
 }
 
 void HostLifecycleController::finishWrites()
@@ -375,50 +468,66 @@ void HostLifecycleController::finishWrites()
 
 static constexpr int closeTimeoutMs = 7000;
 
-void HostLifecycleController::checkpointForFinish(std::function<void(bool)> done)
+bool HostLifecycleController::requestFinishChoice()
 {
+    if (preferenceCheckValue(preferences, PreferenceCheck::NeverAskToFinish)
+        || !book->offerFinish())
+        return false;
+    session->cancelPendingTurn();
     // The question may stay open indefinitely. Sync the passage first, but
     // leave the reading status and native write for the reader's answer.
     const auto request = ++closeRequest;
     finishRequest = request;
-    closeCheckpointSaved = false;
+    attempt.checkpointSaved = false;
     window.setEnabled(false);
     diagnostic("finish-checkpoint-start",
-               { { "exit", state.exitPending },
+               { { "exit", exitPending() },
                  { "book_page", session->bookPage() + 1 },
                  { "book_pages", session->bookPages() },
                  { "estimated", session->bookPagesEstimated() } });
     const QPointer<HostLifecycleController> guard(this);
-    const auto complete = [this, guard, request, done](bool saved, bool timedOut) {
+    const auto complete = [this, guard, request](bool saved, bool timedOut) {
         if (!guard || request != closeRequest || !savingForFinish())
             return;
         finishRequest = 0;
         diagnostic("finish-checkpoint-end", { { "saved", saved }, { "timed_out", timedOut } },
                    saved ? DiagnosticSeverity::Activity : DiagnosticSeverity::Warning);
-        if (!saved && state.exitPending) {
+        if (!saved && exitPending()) {
             failExit(request, {},
                      timedOut ? SaveErrorView::Cause::TimedOut : SaveErrorView::Cause::Failed);
             return;
         }
         window.setEnabled(true);
-        done(saved);
+        callbacks.showFinishChoice(saved);
     };
     qt::later(closeTimeoutMs, this, [complete] { complete(false, true); });
     book->checkpointForClose([complete](bool saved) { complete(saved, false); });
+    return true;
 }
 
-void HostLifecycleController::saveAndClose()
+bool HostLifecycleController::savingExit(quint64 request) const
+{
+    return request == closeRequest && exporting() && !committed && !window.asleep();
+}
+
+void HostLifecycleController::pauseExit(Phase next)
+{
+    ++closeRequest;
+    attempt.phase = next;
+    window.setEnabled(true);
+}
+
+void HostLifecycleController::saveAndClose(quint64 request)
 {
     book->stopReading(true);
     window.setEnabled(false);
-    closeStage.start();
-    closeCheckpointSaved = false;
-    closeBusySince.invalidate();
-    const auto request = ++closeRequest;
+    attempt.stage.start();
+    attempt.checkpointSaved = false;
+    attempt.busySince.invalidate();
     // Invalidate this close attempt on timeout. A native write that has already
     // started still owns its completion and may have committed the reading time.
     qt::later(closeTimeoutMs, this, [this, request] {
-        if (request != closeRequest || !state.exportRunning || state.closing || state.hidden)
+        if (!savingExit(request))
             return;
         diagnostic("exit-save-timeout",
                    { { "request", double(request) },
@@ -432,11 +541,11 @@ void HostLifecycleController::saveAndClose()
 
 void HostLifecycleController::saveExit(quint64 request)
 {
-    if (request != closeRequest || !state.exportRunning || state.hidden)
+    if (!savingExit(request))
         return;
     // Writer completion and GUI acknowledgement are different barriers. Wait
     // for both before allowing destruction or reporting a failed annotation.
-    if (writes.preferences.appliedWritesPending() || writes.annotationSaving
+    if (writes.preferences.appliedWritesPending() || writes.annotation.saving()
         || writes.bookmarks.saving() || writes.highlights.saving() || book->savesPending()
         || (writes.exporter && writes.exporter->writing())) {
         saveWait.after([this, request] { saveExit(request); });
@@ -446,23 +555,23 @@ void HostLifecycleController::saveExit(quint64 request)
         failExit(request, strings::get("annotations.change_not_saved"));
         return;
     }
-    diagnostic("exit-checkpoint-start", { { "pending_wait_ms", double(closeStage.elapsed()) } });
+    diagnostic("exit-checkpoint-start", { { "pending_wait_ms", double(attempt.stage.elapsed()) } });
     QElapsedTimer checkpointTimer;
     checkpointTimer.start();
     const QPointer<HostLifecycleController> guard(this);
     book->checkpointForClose([this, guard, request, checkpointTimer](bool saved) {
-        if (!guard || request != closeRequest || !state.exportRunning || state.hidden)
+        if (!guard || !savingExit(request))
             return;
         diagnostic("exit-checkpoint-end",
                    { { "elapsed_ms", double(checkpointTimer.elapsed()) }, { "saved", saved } });
-        state.closingTimes.add("checkpoint", closeStage);
-        closeStage.restart();
+        attempt.timing.add("checkpoint", attempt.stage);
+        attempt.stage.restart();
         if (!saved) {
             failExit(request);
             return;
         }
-        closeCheckpointSaved = true;
-        if (state.exitProgress == ExitProgress::LocalOnly) {
+        attempt.checkpointSaved = true;
+        if (attempt.progress == ExitProgress::LocalOnly) {
             flushExit(request);
             return;
         }
@@ -477,17 +586,15 @@ void HostLifecycleController::saveExit(quint64 request)
 void HostLifecycleController::finishExitNative(quint64 request, const QString &location,
                                                const QString &error)
 {
-    if (request != closeRequest || !state.exportRunning || state.hidden)
+    if (!savingExit(request))
         return;
     if (host.nickelSyncing && !book->deviceTransition() && host.nickelSyncing()) {
-        ++closeRequest;
-        state.exportRunning = false;
-        window.setEnabled(true);
-        callbacks.showExitSyncWait();
+        pauseExit(Phase::Pending);
+        waitForSync();
         return;
     }
-    state.closingTimes.add("native", closeStage);
-    closeStage.restart();
+    attempt.timing.add("native", attempt.stage);
+    attempt.stage.restart();
     const QPointer<HostLifecycleController> guard(this);
     // As Nickel's reader does, the progress transaction ends the host's
     // reading session and saves its time. finishReading() then saves only
@@ -496,17 +603,17 @@ void HostLifecycleController::finishExitNative(quint64 request, const QString &l
         mainthread::AllowBlocking allow("final native progress before storage handoff");
         return book->writeNative(location, error, callbacks.statsUseWholeVolume());
     }();
-    state.closingTimes.add("native", closeStage);
-    closeStage.restart();
+    attempt.timing.add("native", attempt.stage);
+    attempt.stage.restart();
     // This result means no progress write began. After a book opens, Nickel's
     // idle-priority event thread writes the session's start events and can
     // hold the database for seconds while the device is busy. Retry only that
     // failure, within the sleep budget, before asking the reader, and keep the
     // GUI thread free between attempts.
     if (result.status() == NativeSaveResult::Status::BusyBeforeWrite) {
-        if (!closeBusySince.isValid())
-            closeBusySince.start();
-        if (closeBusySince.elapsed() < 2500) {
+        if (!attempt.busySince.isValid())
+            attempt.busySince.start();
+        if (attempt.busySince.elapsed() < 2500) {
             qt::later(100, this, [this, request, location, error] {
                 finishExitNative(request, location, error);
             });
@@ -514,9 +621,7 @@ void HostLifecycleController::finishExitNative(quint64 request, const QString &l
         }
     }
     if (result.status() == NativeSaveResult::Status::Conflict) {
-        state.exportRunning = false;
-        ++closeRequest;
-        window.setEnabled(true);
+        pauseExit(Phase::Pending);
         callbacks.showProgressChoice();
         return;
     }
@@ -527,10 +632,10 @@ void HostLifecycleController::finishExitNative(quint64 request, const QString &l
     // Without a progress write, this ends the session in a short transaction.
     mainthread::AllowBlocking allow("final native progress before storage handoff");
     book->finishReading([this, guard, request](NativeActivityResult activityResult) {
-        if (!guard || request != closeRequest || !state.exportRunning || state.hidden)
+        if (!guard || !savingExit(request))
             return;
-        state.closingTimes.add("session", closeStage);
-        closeStage.restart();
+        attempt.timing.add("session", attempt.stage);
+        attempt.stage.restart();
         if (!activityCompleted(activityResult)) {
             failExit(request);
             return;
@@ -538,9 +643,9 @@ void HostLifecycleController::finishExitNative(quint64 request, const QString &l
         book->markRecent();
         // Keep the verified native baseline with the final local checkpoint.
         book->checkpointForClose([this, guard, request](bool saved) {
-            if (!guard || request != closeRequest || !state.exportRunning || state.hidden)
+            if (!guard || !savingExit(request))
                 return;
-            state.closingTimes.add("checkpoint", closeStage);
+            attempt.timing.add("checkpoint", attempt.stage);
             if (!saved) {
                 failExit(request);
                 return;
@@ -562,14 +667,19 @@ void HostLifecycleController::flushExit(quint64 request)
 
 void HostLifecycleController::finishExitSaved(quint64 request)
 {
-    if (request != closeRequest || !state.exportRunning || state.hidden)
+    if (!savingExit(request))
         return;
     if (localStorageSavePending()
-        || (state.exitProgress != ExitProgress::LocalOnly && book->readingSavePending())) {
+        || (attempt.progress != ExitProgress::LocalOnly && book->readingSavePending())) {
         saveWait.after([this, request] { finishExitSaved(request); });
         return;
     }
-    state.closing = true;
+    commitExit();
+}
+
+void HostLifecycleController::commitExit()
+{
+    committed = true;
     window.close();
 }
 
@@ -577,120 +687,55 @@ void HostLifecycleController::transitionSaveError(std::function<void()> retry,
                                                   std::function<void()> discard,
                                                   SaveErrorView::Cause cause)
 {
-    if (state.closeSaveError)
-        return;
-    window.setEnabled(true);
-    auto *notice = new SaveErrorView(&window, {}, true, cause);
-    state.closeSaveError = notice;
-    notice->secondaryButton()->hide();
-    notice->setGeometry(window.rect());
-    const auto request = closeRequest;
-    const auto dismiss = [this, notice] {
-        notice->hide();
-        notice->deleteLater();
-        state.closeSaveError.clear();
-        window.setEnabled(false);
+    auto answer = [this, request = closeRequest, retry = std::move(retry),
+                   discard = std::move(discard)](SaveError::Answer choice) {
+        if (request != closeRequest)
+            return;
+        if (choice == SaveError::Answer::Retry) {
+            retry();
+        } else if (choice == SaveError::Answer::Quit) {
+            closeWithoutSaving = true;
+            discard();
+        }
     };
-    connect(notice->primaryButton(), &QPushButton::clicked, this,
-            [this, notice, request, dismiss, retry] {
-                if (request != closeRequest || state.closeSaveError != notice)
-                    return;
-                dismiss();
-                retry();
-            });
-    connect(notice->quitButton(), &QPushButton::clicked, this,
-            [this, notice, request, dismiss, discard] {
-                if (request != closeRequest || state.closeSaveError != notice)
-                    return;
-                closeWithoutSaving = true;
-                dismiss();
-                discard();
-            });
-    presentation.showReader(&window, false);
-    notice->show();
-    notice->raise();
-    notice->primaryButton()->setFocus();
-    for (auto *widget : notice->findChildren<QWidget *>())
-        textRefresh(widget);
+    callbacks.showSaveError({ {}, cause, true, false, std::move(answer) });
 }
 
 void HostLifecycleController::failExit(quint64 request, const QString &error,
                                        SaveErrorView::Cause cause)
 {
-    if (request != closeRequest || state.hidden)
+    if (request != closeRequest || !exitPending() || attempt.phase == Phase::Failed || committed
+        || window.asleep())
         return;
-    callbacks.clearExitSyncWait();
-    ++closeRequest;
-    state.exportRunning = false;
-    window.setEnabled(true);
-    if (state.closeSaveError)
-        return;
-    // The reader can close once Kobalt has saved the place in the book.
-    const bool savedLocally = state.exitProgress != ExitProgress::LocalOnly
-            && cause == SaveErrorView::Cause::TimedOut && closeCheckpointSaved
-            && !localStorageSavePending();
-    const auto nativeBrand = book->hasNativeProgress() ? host.brand : ReaderBrand::Other;
-    auto *notice =
-            new SaveErrorView(&window, error,
-                              state.exitProgress != ExitProgress::LocalOnly && closeSaveRetried
-                                      && cause == SaveErrorView::Cause::Failed,
-                              cause, savedLocally, nativeBrand);
-    state.closeSaveError = notice;
-    notice->setObjectName("closeSaveError");
-    notice->setGeometry(window.rect());
-    const auto dismiss = [this, notice] {
-        notice->hide();
-        notice->deleteLater();
-        state.closeSaveError.clear();
-    };
-    connect(notice->primaryButton(), &QPushButton::clicked, this, [this, dismiss] {
-        dismiss();
-        closeSaveRetried = true;
-        book->retryFailedReadingSave();
-        writes.bookmarks.retryFailedSave();
-        writes.highlights.retryFailedSave();
-        callbacks.retryExit();
-    });
-    connect(notice->secondaryButton(), &QPushButton::clicked, this, [this, dismiss] {
-        dismiss();
-        callbacks.cancelExit();
-    });
-    if (notice->quitButton())
-        connect(notice->quitButton(), &QPushButton::clicked, this, [this, dismiss] {
-            dismiss();
-            ++closeRequest;
-            state.exportRunning = false;
-            closeWithoutSaving = true;
-            state.closing = true;
-            window.close();
-        });
-    notice->dismissed = [guard = QPointer<HostLifecycleController>(this), dismiss] {
-        if (!guard)
+    clearSyncWait();
+    pauseExit(Phase::Failed);
+    // Only the host's records may be skipped after a timeout.
+    const bool native = attempt.progress != ExitProgress::LocalOnly;
+    const bool savedLocally = native && cause == SaveErrorView::Cause::TimedOut
+            && attempt.checkpointSaved && !localStorageSavePending();
+    const bool retried = native && attempt.retried && cause == SaveErrorView::Cause::Failed;
+    auto answer = [this, request = closeRequest](SaveError::Answer choice) {
+        if (request != closeRequest || attempt.phase != Phase::Failed || committed)
             return;
-        dismiss();
-        guard->callbacks.cancelExit();
+        switch (choice) {
+        case SaveError::Answer::Retry:
+            attempt.phase = Phase::Pending;
+            attempt.retried = true;
+            book->retryFailedReadingSave();
+            writes.bookmarks.retryFailedSave();
+            writes.highlights.retryFailedSave();
+            finishExit();
+            break;
+        case SaveError::Answer::KeepReading:
+            cancelExit();
+            break;
+        case SaveError::Answer::Quit:
+            closeWithoutSaving = true;
+            commitExit();
+            break;
+        }
     };
-    notice->show();
-    notice->raise();
-    notice->primaryButton()->setFocus();
-    for (auto *widget : notice->findChildren<QWidget *>())
-        textRefresh(widget);
-    callbacks.showReloadStep();
-}
-
-void HostLifecycleController::dismissSaveError()
-{
-    if (!state.closeSaveError)
-        return;
-    state.closeSaveError->hide();
-    state.closeSaveError->deleteLater();
-    state.closeSaveError.clear();
-}
-
-void HostLifecycleController::clearExitError()
-{
-    dismissSaveError();
-    closeSaveRetried = false;
+    callbacks.showSaveError({ error, cause, retried, savedLocally, std::move(answer) });
 }
 
 bool HostLifecycleController::pendingStorageSave() const
@@ -702,7 +747,7 @@ bool HostLifecycleController::localStorageSavePending() const
 {
     return (writes.exporter && writes.exporter->writing())
             || writes.preferences.appliedWritesPending() || book->savesPending()
-            || writes.bookmarks.saving() || writes.highlights.saving() || writes.annotationSaving
+            || writes.bookmarks.saving() || writes.highlights.saving() || writes.annotation.saving()
             || (writes.report && !writes.report->idle());
 }
 
@@ -711,9 +756,8 @@ void HostLifecycleController::finishStorageSave(std::function<void(bool)> finish
 {
     session->pauseHybridTurnPreparation(true);
     callbacks.closeImage();
-    ++closeRequest;
-    state.exitPending = state.exportRunning = false;
-    state.closing = state.hidden = true;
+    beginTransition();
+    commitTransition();
     if (!closeWithoutSaving)
         writes.preferences.drainDraft();
     if (nativeAllowed)
@@ -730,9 +774,8 @@ void HostLifecycleController::finishStorageSave(std::function<void(bool)> finish
 void HostLifecycleController::revokeNativeReading()
 {
     session->pauseHybridTurnPreparation(true);
-    ++closeRequest;
-    state.exitPending = state.exportRunning = false;
-    state.closing = state.hidden = true;
+    beginTransition();
+    commitTransition();
     book->releaseNative(false);
 }
 
@@ -746,16 +789,15 @@ bool HostLifecycleController::openingSaveParked() const
 void HostLifecycleController::setOpeningSaveState(OpeningSaveState next)
 {
     const auto previous = std::exchange(openingSaveState, next);
-    const bool dismissError = retryDisposal && state.closeSaveError
-            && (next == OpeningSaveState::Sleeping || next == OpeningSaveState::LowBatteryShutdown);
-    if (dismissError) {
-        dismissSaveError();
+    const bool dismissError = retryDisposal
+            && (next == OpeningSaveState::Sleeping || next == OpeningSaveState::LowBatteryShutdown)
+            && callbacks.dismissSaveError();
+    if (dismissError)
         window.setEnabled(false);
-    }
     // Retry dismisses the notice before its write finishes. The disabled
     // reader can still be visible when Nickel begins the next sleep.
     if (next == OpeningSaveState::Sleeping || dismissError)
-        presentation.hideReader(&window);
+        callbacks.hideReader();
     if (previous == next || !retryDisposal)
         return;
     if (previous == OpeningSaveState::Sleeping
@@ -857,24 +899,30 @@ void HostLifecycleController::finishStorageData(std::function<void(bool)> finish
     });
 }
 
+void HostLifecycleController::updateBattery(const BatteryStatus &battery)
+{
+    lowBattery = !battery.charging && !battery.fullyCharged && battery.percent >= 0
+            && battery.percent <= 5;
+}
+
 // Activity triggers a due batch while the device is already awake. No save
 // timer wakes it. A failed batch retains its data through the cooldown.
 void HostLifecycleController::saveSoon()
 {
     localSaveDue = true;
-    if (!state.closing && !state.exportRunning && !state.hidden && !session->busy()
-        && book->activitySaveDue(state.lowBattery ? 60000 : 300000))
+    if (!committed && !exporting() && !window.asleep() && !session->busy()
+        && book->activitySaveDue(lowBattery ? 60000 : 300000))
         runIdleSave(false);
 }
 
 void HostLifecycleController::runIdleSave(bool beforeStandby)
 {
     standbyFlushQueued = false;
-    if (!localSaveDue || state.closing || state.exportRunning || state.hidden || session->busy()
+    if (!localSaveDue || committed || exporting() || window.asleep() || session->busy()
         || book->savesPending())
         return;
     localSaveDue = false;
-    book->saveReadingActivity(state.lowBattery || beforeStandby);
+    book->saveReadingActivity(lowBattery || beforeStandby);
 }
 
 const char *HostLifecycleController::prepareForStandby()
@@ -882,22 +930,22 @@ const char *HostLifecycleController::prepareForStandby()
     // Refuse only reader standby. Sleep, USB export and closing must still
     // drain their saves and let the host suspend or release the reader.
     if (host.lifecycle.readerStandbySupported
-        && state.preferences.value(appearance::disableReaderStandbyKey).toBool(false)
-        && window.isVisible() && !state.hidden && !state.closing && !state.exportRunning
+        && preferences.value(appearance::disableReaderStandbyKey).toBool(false)
+        && window.isVisible() && !window.asleep() && !committed && !exporting()
         && !host.lifecycle.suspended())
         return "reader-standby-disabled";
     // Standby pauses Qt timers, including the check that resumes a waiting exit.
-    if (state.exitProgress == ExitProgress::WaitingForSync && state.exitPending && !state.hidden)
+    if (attempt.progress == ExitProgress::WaitingForSync && exitPending() && !window.asleep())
         return "exit-sync";
-    if (!state.hidden && progressSync.completingNotice())
+    if (!window.asleep() && progressSync.completingNotice())
         return "sync-notice";
     // Let background saves finish their storage syncs before standby.
     if ((writes.exporter && writes.exporter->writing()) || book->savesPending()
         || book->readingSavePending() || writes.bookmarks.saving() || writes.highlights.saving()
         || kobalt::storage::profileCheckpointPending())
         return "reader-save";
-    if (state.lowBattery && localSaveDue && !book->activitySaveCoolingDown() && !state.closing
-        && !state.exportRunning && !state.hidden) {
+    if (lowBattery && localSaveDue && !book->activitySaveCoolingDown() && !committed && !exporting()
+        && !window.asleep()) {
         // Never write from inside Nickel's suspend decision. Queue the save and
         // let Nickel ask again; a busy engine already keeps the device awake.
         if (!std::exchange(standbyFlushQueued, true))
@@ -906,7 +954,7 @@ const char *HostLifecycleController::prepareForStandby()
     }
     // An accepted annotation can finish its engine queries and queue its write
     // after sleepReader's checkpoint. Sync that late write before sleeping too.
-    if ((state.lowBattery || state.hidden) && kobalt::storage::profileCheckpointDue()) {
+    if ((lowBattery || window.asleep()) && kobalt::storage::profileCheckpointDue()) {
         kobalt::storage::requestProfileCheckpoint();
         return "profile-checkpoint";
     }

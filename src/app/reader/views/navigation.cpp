@@ -376,8 +376,9 @@ void BottomNavigation::paintEvent(QPaintEvent *event)
                        toolbarBorder);
         return;
     }
-    // An open panel draws the rule above the bar and leaves this band empty.
-    // Extend the active tab's fill through it, so the fill meets that rule.
+    // Extend the active tab up to the panel rule only when no return row sits between them.
+    if (!returnRow->isHidden() && rows->direction() == QBoxLayout::TopToBottom)
+        return;
     for (auto *tab : tabs)
         if (!tab->isHidden() && (tab->isChecked() || tab->isDown()))
             painter.fillRect(tab->mapTo(this, QPoint()).x(), 0, tab->width(), toolbarBorder,

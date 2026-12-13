@@ -89,6 +89,20 @@ void DesktopTests::searchScopeAfterNavigation()
                 && fixture.state().value("position") != position);
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("scrubberReturn"));
+    if (start == 0) {
+        QVERIFY(fixture.press("navigationStats"));
+        QTRY_VERIFY(fixture.visible("chapterGraph") && fixture.visible("navigationLinkReturn"));
+        // The active tab must not thicken the rule above the stacked return row.
+        auto *bar = fixture.widget("bottomNavigation");
+        auto *stats = fixture.widget("navigationStats");
+        const int x = stats->mapTo(bar, stats->rect().center()).x();
+        const auto image = bar->grab().toImage();
+        const auto scale = image.devicePixelRatio();
+        const int y = qRound(int(ui::metrics::control::border) * scale);
+        QCOMPARE(image.pixelColor(qRound(x * scale), y), image.pixelColor(image.width() / 2, y));
+        QVERIFY(fixture.press("navigationStats"));
+        QTRY_VERIFY(fixture.visible("scrubberReturn"));
+    }
     QVERIFY(fixture.press("scrubberReturn"));
     QTRY_VERIFY(fixture.visible("searchOriginal"));
     QVERIFY(fixture.press("searchOriginal"));

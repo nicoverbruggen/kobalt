@@ -578,6 +578,7 @@ int initialize()
     kobalt::initializeDiagnostics(QString::fromLatin1(configDir) + "/diagnostics",
                                   kobalt::diagnosticsRequested(QString::fromLatin1(configDir)));
     kobalt::setDiagnosticsMarker(QString::fromLatin1(configDir));
+    kobalt::nickel::checkOnboardRecoveryFiles(QStringLiteral("/mnt/onboard"));
     kobalt::initializeStandbyDiagnostics();
     kobalt::diagnostic(
             "startup-hooks",

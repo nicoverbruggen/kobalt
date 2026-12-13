@@ -1,9 +1,32 @@
 #pragma once
 #include "platform/posix/diagnostics.h"
+#include "support/diagnostics.h"
+#include <QDirIterator>
 #include <QFile>
 #include <QRegularExpression>
 
 namespace kobalt::nickel {
+// A repair may have left files on the user partition long before this boot.
+// Check only their names, even when detailed logging is off.
+inline void checkOnboardRecoveryFiles(const QString &root)
+{
+    diagnosticTask([root] {
+        const QRegularExpression recovery(
+                QStringLiteral("^(?:FSCK[0-9]{4}\\.(?:REC|[0-9]{3})|FILE[0-9]{4}\\.CHK)\\z"),
+                QRegularExpression::CaseInsensitiveOption);
+        QDirIterator entries(root, QStringList() << "FSCK*" << "FILE*",
+                             QDir::Files | QDir::Hidden | QDir::NoSymLinks);
+        int count = 0;
+        while (entries.hasNext()) {
+            entries.next();
+            if (recovery.match(entries.fileName()).hasMatch())
+                ++count;
+        }
+        if (count)
+            diagnostic("fat-recovery-files", { { "count", count } }, DiagnosticSeverity::Warning);
+    });
+}
+
 inline QJsonObject diagnosticDeviceFields(const QByteArray &version)
 {
     const auto fields = version.trimmed().split(',');

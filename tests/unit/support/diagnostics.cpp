@@ -4,6 +4,7 @@
 #include "support/crash_context.h"
 #include "support/strings.h"
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -40,6 +41,49 @@ static QByteArray read(const QString &path)
     if (!file.open(QIODevice::ReadOnly))
         qFatal("Cannot read log");
     return file.readAll();
+}
+
+static void checkRecoveryWarning(const QString &log)
+{
+    QTemporaryDir volume;
+    if (!volume.isValid())
+        qFatal("Cannot create test volume");
+    const QDir root(volume.path());
+    const auto write = [&](const QString &name) {
+        QFile file(root.filePath(name));
+        if (!file.open(QIODevice::WriteOnly) || file.write("private data") != 12)
+            qFatal("Cannot create test file");
+    };
+    if (!root.mkdir("books") || !root.mkdir("FSCK0000.REC"))
+        qFatal("Cannot create test folders");
+    write("books/FSCK0001.REC");
+    write("FSCK-not-a-recovery-file");
+    write("FSCK0001.REC.bak");
+    write("FSCK012.REC");
+    write("FILE0000.epub");
+    if (!QFile::link(root.filePath("FILE0000.epub"), root.filePath("FSCK0002.REC")))
+        qFatal("Cannot create test link");
+    kobalt::nickel::checkOnboardRecoveryFiles(volume.path());
+    if (!kobalt::flushDiagnostics() || read(log).contains("fat-recovery-files"))
+        qFatal("Unrelated entries triggered a recovery warning");
+
+    write("fsck0003.rec");
+    write("FsCk1234.000");
+    write("FILE0005.CHK");
+    kobalt::nickel::checkOnboardRecoveryFiles(volume.path());
+    if (!kobalt::flushDiagnostics())
+        qFatal("Cannot flush recovery warning");
+    const auto bytes = read(log);
+    if (bytes.count("fat-recovery-files") != 1 || bytes.contains("fsck0003")
+        || bytes.contains("private data") || bytes.contains(volume.path().toUtf8()))
+        qFatal("Missing, repeated or identifying recovery warning");
+    for (const auto &line : bytes.split('\n')) {
+        const auto entry = QJsonDocument::fromJson(line).object();
+        if (entry.value("event") == "fat-recovery-files"
+            && (entry.value("severity") != "warning" || entry.value("count").toInt() != 3
+                || entry.value("main_thread").toBool(true)))
+            qFatal("Wrong severity, recovery file count or thread");
+    }
 }
 
 static void checkDiagnostics(QCoreApplication &app)
@@ -96,6 +140,7 @@ static void checkDiagnostics(QCoreApplication &app)
     // profile/mode switch. Verbose retention is checked separately below.
     kobalt::initializeDiagnostics(directory.path(), false);
     const auto path = (directory.path() + "/" + "events.jsonl");
+    checkRecoveryWarning(path);
     auto writer = [] {
         for (int i = 0; i < 600; ++i) {
             errno = EDOM;

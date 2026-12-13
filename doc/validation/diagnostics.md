@@ -36,6 +36,10 @@ Use this reply when a contributor can try to reproduce a problem on their Kobo:
 
 `desktop.settingChangesLogged` turns on Zen mode, the Zen reading stats and, after a held press leaves Zen mode, Bold reading, and checks that each one is logged once with its old and new value, that unchanged keys are not logged and that no logged value is free text. The Kobo reader-choice event needs a device.
 
+## Filesystem recovery
+
+At startup on Kobo, Kobalt checks the top level of `/mnt/onboard` for `FSCKnnnn.REC`, `FSCKnnnn.nnn` and `FILEnnnn.CHK` files. Each `n` is a digit. Matching ignores case, directories and symbolic links. If any match, `fat-recovery-files` logs one warning with the count, even with detailed diagnostics off. Kobalt does not open or change the files. A file can remain from an earlier repair, so the warning alone cannot date the repair or identify an affected book.
+
 ## Crash reports
 
 `model.crash-reports` crashes child processes. Register capture and stack scanning for ARM Linux run only on a Kobo, so read a report on a device after a crash to check them. On Linux, software-generated signals record the sender PID and UID, and synchronous faults record the fault address. Reports cannot capture `SIGKILL`.

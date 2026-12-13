@@ -214,7 +214,8 @@
       "book": "benchmark",
       "setup": [
         {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"},
-        {"visible": "settingsSystem"}, {"press": "settingsSystem"}, {"reveal": "settingsPercentageFormat"},
+        {"visible": "settingsSystem"}, {"press": "settingsSystem"},
+        {"reveal": "settingsNitpicks"}, {"press": "settingsNitpicks"}, {"reveal": "settingsPercentageFormat"},
         {"settle": true}
       ],
       "steps": [

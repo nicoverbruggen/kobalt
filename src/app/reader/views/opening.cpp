@@ -638,22 +638,41 @@ QString closeNowDetail(ReaderBrand brand)
         return strings::get("closing.close_now_detail");
     }
 }
+
+ui::ModalContent saveErrorContent(SaveErrorView::Cause cause, const QString &error, bool retried,
+                                  bool savedLocally, ReaderBrand nativeBrand)
+{
+    using Cause = SaveErrorView::Cause;
+    ui::ModalContent content;
+    switch (cause) {
+    case Cause::Settings:
+        content.title = strings::get("reader.settings_write_error");
+        content.description = strings::get("reader.settings_write_error_description");
+        break;
+    case Cause::TimedOut:
+        content.title = strings::get("closing.timeout");
+        content.description = strings::get("closing.timeout_detail");
+        break;
+    case Cause::Failed:
+        content.title = strings::get("closing.failed");
+        content.description = strings::get("closing.failed_detail");
+        break;
+    }
+    if (!error.isEmpty())
+        content.description += "\n\n" + error;
+    if (retried)
+        content.description += "\n\n" + strings::get("closing.quit_warning");
+    else if (savedLocally)
+        content.description += "\n\n" + closeNowDetail(nativeBrand);
+    return content;
+}
 } // namespace
 
 SaveErrorView::SaveErrorView(QWidget *parent, const QString &error, bool retried, Cause cause,
                              bool savedLocally, ReaderBrand nativeBrand)
-    : ui::ChoiceModal(
-              parent,
-              { strings::get(cause == Cause::TimedOut ? "closing.timeout_detail"
-                                                      : "closing.failed_detail")
-                        + (error.isEmpty() ? QString() : "\n\n" + error)
-                        + (retried                ? "\n\n" + strings::get("closing.quit_warning")
-                                   : savedLocally ? "\n\n" + closeNowDetail(nativeBrand)
-                                                  : QString()),
-                strings::get(cause == Cause::TimedOut ? "closing.timeout" : "closing.failed"),
-                {} },
-              { strings::get("closing.return"), "closeSaveReturn" },
-              { strings::get("closing.retry"), "closeSaveRetry" })
+    : ui::ChoiceModal(parent, saveErrorContent(cause, error, retried, savedLocally, nativeBrand),
+                      { strings::get("closing.return"), "closeSaveReturn" },
+                      { strings::get("closing.retry"), "closeSaveRetry" })
 {
     setObjectName("closeSaveError");
     if (retried || savedLocally) {

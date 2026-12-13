@@ -28,16 +28,32 @@ public:
     // Close waits for the GUI acknowledgement, even after the writer is idle.
     bool appliedWritesPending() const { return pending > 0; }
 
+    // A saving handoff can overtake a submitted draft. The panel can no longer offer Retry.
+    void drainDraft() { drainingDraft = true; }
+
+    bool hasFailedDraft() const { return bool(failedDraft); }
+
+    void retryFailedDraft();
+    void abandonFailedDraft();
+
+    bool draftLost() const { return lostDraft; }
+
     bool discardQueued();
 
 private:
-    void postChange(const QJsonObject &before, const QJsonObject &next,
-                    std::function<void(bool)> done = {});
+    void writeChange(const QJsonObject &before, const QJsonObject &next,
+                     std::function<void(bool)> done);
+    void changeSettled();
+    void postDraft(const QJsonObject &before, const QJsonObject &next,
+                   std::function<void(bool)> done, int attempt = 1);
     const QString path;
     QJsonObject &current;
     const std::function<void()> showError;
     int pending = 0;
     bool discarded = false;
+    bool drainingDraft = false;
+    bool lostDraft = false;
+    std::function<void(bool)> failedDraft;
     storage::RecordWriter writer{ storage::RecordWriter::Delivery::All };
 };
 } // namespace kobalt::reader

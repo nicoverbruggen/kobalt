@@ -131,7 +131,8 @@ private:
                            bool retriedAnnotations = false);
     void handleDisposalFailure();
     void resumeDisposalSave(int failures);
-    void transitionSaveError(std::function<void()> retry, std::function<void()> discard);
+    void transitionSaveError(std::function<void()> retry, std::function<void()> discard,
+                             SaveErrorView::Cause cause = SaveErrorView::Cause::Failed);
     void failExit(quint64 request, const QString &error = {},
                   SaveErrorView::Cause cause = SaveErrorView::Cause::Failed);
 

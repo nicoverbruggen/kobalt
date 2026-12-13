@@ -66,15 +66,25 @@ void PreferencesStore::persistApplied(const QJsonObject &before, const QJsonObje
 {
     for (auto it = next.begin(); it != next.end(); ++it)
         current[it.key()] = it.value();
-    postChange(before, next);
-}
-
-void PreferencesStore::postChange(const QJsonObject &before, const QJsonObject &next,
-                                  std::function<void(bool)> done)
-{
     if (discarded)
         return;
     ++pending;
+    writeChange(before, next, [this](bool saved) {
+        changeSettled();
+        if (!saved)
+            showError();
+    });
+}
+
+void PreferencesStore::changeSettled()
+{
+    --pending;
+    saves::settled();
+}
+
+void PreferencesStore::writeChange(const QJsonObject &before, const QJsonObject &next,
+                                   std::function<void(bool)> done)
+{
     QPointer<PreferencesStore> guard(this);
     writer.post(
             [path = path, before, next] { return storage::updatePreferences(path, before, next); },
@@ -82,23 +92,64 @@ void PreferencesStore::postChange(const QJsonObject &before, const QJsonObject &
                 qt::invoke(
                         QCoreApplication::instance(),
                         [guard, saved, done] {
-                            if (!guard || guard->discarded)
-                                return;
-                            --guard->pending;
-                            saves::settled();
-                            if (done)
+                            if (guard && !guard->discarded)
                                 done(saved);
-                            else if (!saved)
-                                guard->showError();
                         },
                         Qt::QueuedConnection);
             });
+}
+
+void PreferencesStore::postDraft(const QJsonObject &before, const QJsonObject &next,
+                                 std::function<void(bool)> done, int attempt)
+{
+    if (discarded)
+        return;
+    if (attempt == 1)
+        ++pending;
+    writeChange(before, next, [this, before, next, done = std::move(done), attempt](bool saved) {
+        // Keep one pending edit across retries. The final book checkpoint needs
+        // the privacy decision from this draft, even if the first write failed.
+        if (!saved && drainingDraft && attempt < 3) {
+            qt::later(100, this, [this, before, next, done, attempt] {
+                postDraft(before, next, done, attempt + 1);
+            });
+            return;
+        }
+        changeSettled();
+        if (saved || !drainingDraft) {
+            done(saved);
+            return;
+        }
+        diagnostic("settings-handoff-save-failed", { { "attempts", attempt } },
+                   DiagnosticSeverity::Error);
+        failedDraft = [this, before, next, done](bool retry) {
+            if (retry)
+                postDraft(before, next, done);
+            else
+                done(false);
+        };
+    });
+}
+
+void PreferencesStore::retryFailedDraft()
+{
+    if (failedDraft)
+        std::exchange(failedDraft, {})(true);
+}
+
+void PreferencesStore::abandonFailedDraft()
+{
+    if (failedDraft) {
+        lostDraft = true;
+        std::exchange(failedDraft, {})(false);
+    }
 }
 
 bool PreferencesStore::discardQueued()
 {
     // USB handoff retires this writer. Dropped jobs have no completion.
     discarded = true;
+    failedDraft = {};
     pending = 0;
     return writer.discardQueued();
 }
@@ -112,7 +163,7 @@ void PreferencesStore::saveDraft(const QJsonObject &next, const QJsonObject &sta
         done(next, true);
         return;
     }
-    postChange(before, global, [this, initial = current, next, done = std::move(done)](bool saved) {
+    postDraft(before, global, [this, initial = current, next, done = std::move(done)](bool saved) {
         // Keep edits already applied in this session while the draft was queued.
         auto applied = next;
         if (saved && initial != current) {

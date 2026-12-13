@@ -267,17 +267,28 @@ void DesktopTests::settingsWriterResponsive()
 
 void DesktopTests::settingsWriterPrivacy_data()
 {
-    QTest::addColumn<bool>("usb");
+    QTest::addColumn<QString>("handoff");
     QTest::addColumn<bool>("initiallyHidden");
-    QTest::newRow("sleep") << false << false;
-    QTest::newRow("reveal") << false << true;
-    QTest::newRow("saving-usb") << true << false;
+    QTest::addColumn<QString>("failure");
+    QTest::newRow("sleep") << QString("sleep") << false << QString();
+    QTest::newRow("reveal") << QString("sleep") << true << QString();
+    QTest::newRow("saving-usb") << QString("usb") << false << QString();
+    QTest::newRow("retry-usb") << QString("usb") << false << QString("once");
+    QTest::newRow("retry-shutdown") << QString("shutdown") << false << QString("once");
+    QTest::newRow("failed-shutdown") << QString("shutdown") << false << QString("persistent");
+    QTest::newRow("failed-usb") << QString("usb") << false << QString("persistent");
+    QTest::newRow("failed-disposal") << QString("disposal") << false << QString("persistent");
+    QTest::newRow("retry-disposal") << QString("disposal") << false << QString("once");
+    QTest::newRow("manual-retry") << QString("shutdown") << false << QString("interactive");
+    QTest::newRow("discard-usb") << QString("discard") << false << QString();
+    QTest::newRow("deadline-usb") << QString("deadline") << false << QString();
 }
 
-// The book must stay private if sleep or a saving USB handoff races the global Settings write.
+// Keep the book private while a submitted Settings edit is in flight.
 void DesktopTests::settingsWriterPrivacy()
 {
-    QFETCH(bool, usb);
+    QFETCH(QString, handoff);
+    QFETCH(QString, failure);
     const auto state = std::make_shared<test::SleepPresentationState>();
     Fixture fixture(false, false, false, true, false, false, [state](ReaderHostServices &services) {
         services.display.presentation = [state](QWidget *) {
@@ -293,6 +304,16 @@ void DesktopTests::settingsWriterPrivacy()
     auto *reader = fixture.window.readerWindow();
     const auto identity = fixture.state().value("book").toString();
     QVERIFY(!identity.isEmpty());
+    const bool persistent = failure == "persistent";
+    QString position;
+    const auto previous = reader->automation().inspect().value("position");
+    if (persistent) {
+        const auto inspect = [&] { return reader->automation().inspect(); };
+        reader->automation().scriptedPageButton(1);
+        QTRY_VERIFY(!inspect().value("busy").toBool() && inspect().value("position") != previous);
+        position = inspect().value("position").toString();
+        QVERIFY(!position.isEmpty());
+    }
     QFETCH(bool, initiallyHidden);
     if (initiallyHidden) {
         QVERIFY(fixture.press("readingPage"));
@@ -317,6 +338,30 @@ void DesktopTests::settingsWriterPrivacy()
     QVERIFY(fixture.press("settingsHideBookOnSleepScreen"));
     QTRY_VERIFY(reader->flushBeforeStandby());
 
+    const auto original = storage::readJson(fixture.paths.preferences());
+    const bool interactive = failure == "interactive";
+    if (persistent) {
+        // A routine save may already have reached the new page. Seed the old
+        // position after draining the writer to make the final checkpoint observable.
+        auto saved = storage::readBookState(fixture.paths, identity).object;
+        saved["position"] = previous;
+        QVERIFY(storage::writeBookState(fixture.paths, identity, saved));
+        QCOMPARE(storage::readBookState(fixture.paths, identity).object.value("position"),
+                 previous);
+    }
+    const bool discard = handoff == "discard" || handoff == "deadline";
+    const QByteArray future = "{\"schema\":2}";
+    std::unique_ptr<BlockedFile> blocked;
+    if (persistent || interactive) {
+        QFile settings(fixture.paths.preferences());
+        QVERIFY(settings.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QCOMPARE(settings.write(future), future.size());
+    } else if (failure == "once") {
+        blocked = std::make_unique<BlockedFile>(fixture.paths.preferences());
+        QVERIFY(blocked->active());
+    }
+    std::atomic_bool restored{ false };
+    storage::RecordWriter restore;
     QSemaphore release;
     std::atomic_bool entered{ false }, timedOut{ false };
     storage::RecordWriter blocker;
@@ -334,11 +379,50 @@ void DesktopTests::settingsWriterPrivacy()
     QVERIFY(fixture.visible("settingsPanel"));
     QVERIFY(reader->pendingStorageSave());
 
-    if (usb) {
-        const auto released = std::make_shared<bool>(false);
-        reader->prepareUsb([released] { *released = true; }, true);
+    if (handoff != "sleep") {
+        // Queue the repair after the first draft write and before any retries.
+        if (blocked)
+            restore.post(
+                    [&] {
+                        restored.store(blocked->restore());
+                        return restored.load();
+                    },
+                    {});
+        const auto completions = std::make_shared<int>(0);
+        const auto done = [completions] { ++*completions; };
+        if (handoff == "disposal")
+            reader->finishStorageSave([done, persistent](bool saved) {
+                done();
+                QCOMPARE(saved, !persistent);
+            });
+        else if (handoff == "shutdown")
+            reader->prepareShutdown(done, !interactive);
+        else
+            reader->prepareUsb(done, handoff != "discard");
+        if (handoff == "deadline") {
+            auto *timer = reader->findChild<QTimer *>("usbSaveDeadline");
+            QVERIFY(timer && timer->isActive());
+            QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
+        }
         release.release();
-        QTRY_VERIFY_WITH_TIMEOUT(*released, 10000);
+        if (interactive) {
+            QTRY_VERIFY(reader->findChild<QPushButton *>("closeSaveRetry"));
+            QCOMPARE(*completions, 0);
+            auto *notice = reader->findChild<QWidget *>("closeSaveError");
+            QVERIFY(notice);
+            auto *description = notice->findChild<QLabel *>("modalDescription");
+            QVERIFY(description);
+            QCOMPARE(description->text(),
+                     strings::get("reader.settings_write_error_description") + "\n\n"
+                             + strings::get("closing.quit_warning"));
+            QVERIFY(storage::writeJson(fixture.paths.preferences(), original));
+            reader->findChild<QPushButton *>("closeSaveRetry")->click();
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(*completions, 1, 10000);
+        QVERIFY(!blocked || restored.load());
+        QVERIFY(!reader->pendingStorageSave());
+        QCOMPARE(reader->automation().transitionSaveFailed(), persistent || interactive);
+        QVERIFY(!fixture.visible("closeSaveRetry"));
     } else {
         const auto power = reader->powerScreenSnapshot();
         // Let the sleep checkpoint write, but do not dispatch the Settings completion first.
@@ -353,6 +437,20 @@ void DesktopTests::settingsWriterPrivacy()
         QTRY_VERIFY(!reader->pendingStorageSave());
     }
     QVERIFY(!timedOut.load());
+    if (persistent || discard) {
+        if (persistent) {
+            QFile settings(fixture.paths.preferences());
+            QVERIFY(settings.open(QIODevice::ReadOnly));
+            QCOMPARE(settings.readAll(), future);
+        } else {
+            QCOMPARE(storage::readJson(fixture.paths.preferences()), original);
+        }
+        const auto saved = storage::readBookState(fixture.paths, identity).object;
+        QVERIFY(!saved.value("hide_book_on_sleep_screen").toBool());
+        if (persistent)
+            QCOMPARE(saved.value("position").toString(), position);
+        return;
+    }
     QCOMPARE(storage::readPreferences(fixture.paths.preferences())
                      .object.value("hide_nonlinear_fragments"),
              QJsonValue(expected));

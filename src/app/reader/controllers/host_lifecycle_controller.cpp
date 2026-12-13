@@ -154,6 +154,7 @@ void HostLifecycleController::prepareTransition(std::function<void()> finished, 
         releasingForUsb = closeWithoutSaving = true;
         retryDisposal = {};
     } else {
+        writes.preferences.drainDraft();
         book->retryFailedReadingSave();
     }
     callbacks.closeImage();
@@ -255,6 +256,24 @@ void HostLifecycleController::saveTransition(quint64 request, const QString &loc
             saveTransition(request, location, error, mapped, finished, failures);
         });
         return;
+    }
+    if (writes.preferences.hasFailedDraft()) {
+        failedTransitionSave = true;
+        if (!allowFailedTransition && !closeWithoutSaving) {
+            transitionSaveError(
+                    [this, again] {
+                        writes.preferences.retryFailedDraft();
+                        again(0);
+                    },
+                    [this, finished] {
+                        writes.preferences.abandonFailedDraft();
+                        finished();
+                    },
+                    SaveErrorView::Cause::Settings);
+            return;
+        }
+        // A failed Settings edit must not skip the book and native checkpoints.
+        writes.preferences.abandonFailedDraft();
     }
     if (failures >= 3) {
         failedTransitionSave = true;
@@ -521,12 +540,13 @@ void HostLifecycleController::finishExitSaved(quint64 request)
 }
 
 void HostLifecycleController::transitionSaveError(std::function<void()> retry,
-                                                  std::function<void()> discard)
+                                                  std::function<void()> discard,
+                                                  SaveErrorView::Cause cause)
 {
     if (state.closeSaveError)
         return;
     window.setEnabled(true);
-    auto *notice = new SaveErrorView(&window, {}, true);
+    auto *notice = new SaveErrorView(&window, {}, true, cause);
     state.closeSaveError = notice;
     notice->secondaryButton()->hide();
     notice->setGeometry(window.rect());
@@ -660,6 +680,8 @@ void HostLifecycleController::finishStorageSave(std::function<void(bool)> finish
     ++closeRequest;
     state.exitPending = state.exportRunning = false;
     state.closing = state.hidden = true;
+    if (!closeWithoutSaving)
+        writes.preferences.drainDraft();
     if (nativeAllowed)
         book->stopReading(true);
     else {
@@ -744,6 +766,9 @@ void HostLifecycleController::finishStorageData(std::function<void(bool)> finish
         finished(false);
         return;
     }
+    writes.preferences.abandonFailedDraft();
+    if (writes.preferences.draftLost())
+        failedTransitionSave = true;
     const bool annotationsFailed =
             writes.bookmarks.hasFailedSave() || writes.highlights.hasFailedSave();
     if (retriedAnnotations && annotationsFailed)
@@ -784,14 +809,14 @@ void HostLifecycleController::finishStorageData(std::function<void(bool)> finish
             return;
         }
         if (!nativeAllowed) {
-            finished(true);
+            finished(!guard->writes.preferences.draftLost());
             return;
         }
         book->finishReading([guard, finished, retry](NativeActivityResult activityResult) {
             if (!guard || guard->releasingForUsb)
                 return;
             if (activityCompleted(activityResult))
-                finished(true);
+                finished(!guard->writes.preferences.draftLost());
             else
                 retry();
         });

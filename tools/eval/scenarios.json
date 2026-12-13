@@ -222,7 +222,7 @@
         {"mark": true}, {"press": "settingsPercentageFormat"}, {"visible": "settingsPercentageFormat_decimal"}, {"mark_end": true}
       ],
       "after": [{"press": "settingsPercentageFormatPopup", "at": [0.01, 0.01]}, {"hidden": "settingsPercentageFormatPopup"}],
-      "teardown": [{"press": "settingsClose"}, {"hidden": "settingsPages"}],
+      "teardown": [{"press": "settingsClose"}, {"hidden": "settingsPanel"}],
       "sample": {"timer": true}
     },
     {
@@ -423,7 +423,7 @@
       ],
       "after": [
         {"press": "settingsClose"},
-        {"hidden": "settingsPages"}
+        {"hidden": "settingsPanel"}
       ],
       "sample": {"event": "panel-open", "panel": "settings", "field": "total_ms", "stages": true}
     },
@@ -460,7 +460,7 @@
       "teardown": [
         {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsClose"},
-        {"hidden": "settingsPages"},
+        {"hidden": "settingsPanel"},
         {"press": "readingPage", "if": "readingMenuControlsTop"},
         {"hidden": "readingMenuControlsTop"},
         {"settle": true}
@@ -507,7 +507,7 @@
       "teardown": [
         {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsClose"},
-        {"hidden": "settingsPages"},
+        {"hidden": "settingsPanel"},
         {"press": "readingPage", "if": "readingMenuControlsTop"},
         {"hidden": "readingMenuControlsTop"},
         {"settle": true}
@@ -531,7 +531,7 @@
         {"press": "settingsWordSpacingClose"},
         {"hidden": "settingsWordSpacingPopup"},
         {"press": "settingsClose"},
-        {"hidden": "settingsPages"},
+        {"hidden": "settingsPanel"},
         {"settle": true}
       ],
       "sample": {"event": "panel-open", "panel": "styling", "field": "total_ms", "stages": true}
@@ -554,7 +554,7 @@
         {"press": "settingsTrackingClose"},
         {"hidden": "settingsTrackingPopup"},
         {"press": "settingsClose"},
-        {"hidden": "settingsPages"},
+        {"hidden": "settingsPanel"},
         {"settle": true}
       ],
       "sample": {"event": "panel-open", "panel": "styling", "field": "total_ms", "stages": true}
@@ -580,7 +580,7 @@
         {"hidden":"settingsWidowsOrphansPopup"},
         {"press":"settingsDisplay"},
         {"press":"settingsClose"},
-        {"hidden":"settingsPages"},
+        {"hidden":"settingsPanel"},
         {"settle":true}
       ],
       "sample": {"timer":true,"stages":{"panel_ms":{"event":"panel-open","panel":"styling","field":"total_ms"},"sample_ms":{"event":"panel-open","panel":"styling","field":"sample_ms"}}}
@@ -614,7 +614,7 @@
       "teardown": [
         {"press":"settingsDisplay"},
         {"press":"settingsClose"},
-        {"hidden":"settingsPages"},
+        {"hidden":"settingsPanel"},
         {"settle":true}
       ],
       "sample": {"event":"panel-open","panel":"styling","field":"total_ms","stages":true}
@@ -640,7 +640,7 @@
         {"hidden":"settingsVerticalSpacingPopup"},
         {"press":"settingsDisplay"},
         {"press":"settingsClose"},
-        {"hidden":"settingsPages"},
+        {"hidden":"settingsPanel"},
         {"settle":true}
       ],
       "sample": {"timer":true,"stages":{"panel_ms":{"event":"panel-open","panel":"styling","field":"total_ms"},"sample_ms":{"event":"panel-open","panel":"styling","field":"sample_ms"}}}
@@ -674,7 +674,7 @@
       "teardown": [
         {"press":"settingsDisplay"},
         {"press":"settingsClose"},
-        {"hidden":"settingsPages"},
+        {"hidden":"settingsPanel"},
         {"settle":true}
       ],
       "sample": {"event":"panel-open","panel":"styling","field":"total_ms","stages":true}
@@ -703,7 +703,7 @@
       "sample": {"event": "panel-open", "panel": "acknowledgments", "field": "total_ms", "stages": true},
       "teardown": [
         {"press": "settingsClose"},
-        {"hidden": "settingsPages"}
+        {"hidden": "settingsPanel"}
       ]
     },
     {
@@ -734,7 +734,7 @@
         {"press": "acknowledgmentsBack"},
         {"visible": "aboutVersion"},
         {"press": "settingsClose"},
-        {"hidden": "settingsPages"}
+        {"hidden": "settingsPanel"}
       ]
     },
     {
@@ -1044,7 +1044,7 @@
         {"widget": "aboutVersion", "property": "visible", "is": true, "check": "About shows the version"}
       ],
       "teardown": [
-        {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsClose", "if": "settingsClose"}, {"hidden": "settingsPages"},
+        {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsClose", "if": "settingsClose"}, {"hidden": "settingsPanel"},
         {"press": "readingPage", "if": "readingMenuControlsTop"}, {"hidden": "readingMenuControlsTop"}, {"settle": true}
       ]
     },
@@ -1068,7 +1068,7 @@
         {"press": "settingsDefaults"}, {"reveal": "settingsRestoreBookDefaults"}, {"press": "settingsRestoreBookDefaults"},
         {"visible": "settingsRestoreBookConfirmation"}, {"press": "settingsConfirmBookDefaults"}, {"hidden": "settingsRestoreBookConfirmation"},
         {"widget": "settingsRestoreBookDefaults", "property": "enabled", "is": false, "check": "Restore book defaults shows the defaults as chosen"},
-        {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsClose"}, {"hidden": "settingsPages"},
+        {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsClose"}, {"hidden": "settingsPanel"},
         {"press": "readingPage", "if": "readingMenuControlsTop"}, {"hidden": "readingMenuControlsTop"}, {"settle": true},
         {"expect": "font_pixels", "same_as": "start", "timeout": 30000, "check": "The text size returns to the default"},
         {"expect": "weight_steps", "same_as": "start", "check": "The weight returns to the default"},
@@ -1077,6 +1077,7 @@
       ],
       "teardown": [
         {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsClose", "if": "settingsClose"},
+        {"hidden": "settingsPanel"},
         {"press": "readingPage", "if": "readingMenuControlsTop"}, {"hidden": "readingMenuControlsTop"}, {"settle": true}
       ]
     },
@@ -1101,7 +1102,7 @@
         {"widget": "settingsInpageFootnotes", "same_as": "changed", "check": "Keep leaves the change"},
         {"press": "settingsRestoreDefaults"}, {"visible": "settingsRestoreConfirmation"}, {"press": "settingsConfirmDefaults"}, {"hidden": "settingsRestoreConfirmation"},
         {"widget": "settingsInpageFootnotes", "same_as": "footnotes", "check": "Restore returns In-page footnotes to the default"},
-        {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsClose"}, {"hidden": "settingsPages"},
+        {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsClose"}, {"hidden": "settingsPanel"},
         {"press": "readingPage", "if": "readingMenuControlsTop"}, {"hidden": "readingMenuControlsTop"}, {"settle": true},
         {"expect": "inpage_footnotes", "same_as": "start", "timeout": 30000, "check": "The book shows the default footnotes"},
         {"close": true}, {"event": "book-close"}, {"open": "benchmark"}, {"settle": true},
@@ -1109,6 +1110,7 @@
       ],
       "teardown": [
         {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsClose", "if": "settingsClose"},
+        {"hidden": "settingsPanel"},
         {"press": "readingPage", "if": "readingMenuControlsTop"}, {"hidden": "readingMenuControlsTop"}, {"settle": true}
       ]
     },
@@ -1137,6 +1139,7 @@
       "teardown": [
         {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsBack", "if": "settingsBack"},
         {"press": "settingsClose", "if": "settingsClose"},
+        {"hidden": "settingsPanel"},
         {"press": "readingPage", "if": "readingMenuControlsTop"}, {"hidden": "readingMenuControlsTop"}, {"settle": true}
       ]
     },
@@ -1189,7 +1192,7 @@
         {"press": "settingsDarkMode"},
         {"widget": "settingsDarkMode", "not_as": "option", "check": "Dark mode turns over in Settings"},
         {"widget": "settingsDarkMode", "property": "enabled", "is": true, "timeout": 30000, "check": "Dark mode finishes applying"},
-        {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsClose"}, {"hidden": "settingsPages", "timeout": 30000},
+        {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsClose"}, {"hidden": "settingsPanel", "timeout": 30000},
         {"press": "readingPage", "if": "readingMenuControlsTop"}, {"hidden": "readingMenuControlsTop"}, {"settle": true},
         {"expect": "dark_mode", "not_as": "start", "timeout": 10000, "check": "The page follows dark mode"},
         {"close": true}, {"event": "book-close"}, {"open": "benchmark"}, {"settle": true},
@@ -1198,12 +1201,13 @@
         {"press": "settingsDisplay"}, {"reveal": "settingsDarkMode"}, {"press": "settingsDarkMode"},
         {"widget": "settingsDarkMode", "same_as": "option", "check": "Dark mode turns back in Settings"},
         {"widget": "settingsDarkMode", "property": "enabled", "is": true, "timeout": 30000, "check": "Dark mode finishes applying again"},
-        {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsClose"}, {"hidden": "settingsPages"},
+        {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsClose"}, {"hidden": "settingsPanel"},
         {"press": "readingPage", "if": "readingMenuControlsTop"}, {"hidden": "readingMenuControlsTop"}, {"settle": true},
         {"expect": "dark_mode", "same_as": "start", "timeout": 10000, "check": "The page returns from dark mode"}
       ],
       "teardown": [
         {"press": "settingsBack", "if": "settingsBack"}, {"press": "settingsClose", "if": "settingsClose"},
+        {"hidden": "settingsPanel"},
         {"press": "readingPage", "if": "readingMenuControlsTop"}, {"hidden": "readingMenuControlsTop"}, {"settle": true}
       ]
     },

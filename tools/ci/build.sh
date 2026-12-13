@@ -5,6 +5,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 version=$(bash tools/ci/version.sh)
+number=$(cmake -DPRINT_BUILD_NUMBER=ON -P cmake/source-info.cmake)
 export KOBALT_RELEASE_VERSION=$version
 export JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
 [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { echo 'JOBS must be positive' >&2; exit 2; }
@@ -53,6 +54,6 @@ else
     package="build/kobo-$1/Kobalt-nickel-$1$suffix.zip"
     cp "$package" "build/release/Kobalt-$1.zip"
 fi
-jq -n --arg version "$version" --arg target "$1" --arg commit "$(git rev-parse HEAD)" \
+jq -n --arg version "$version" --argjson number "$number" --arg target "$1" --arg commit "$(git rev-parse HEAD)" \
     --arg sdk "$image" --arg softfp "$softfp_image" --arg armhf "$armhf_image" --arg sha "$(shasum -a 256 "$package" | awk '{print $1}')" \
-    '{version:$version,target:$target,commit:$commit,sdk:$sdk,sha256:$sha} + (if $softfp == "" then {} else {softfpSdk:$softfp} end) + (if $armhf == "" then {} else {armhfSdk:$armhf} end)' > "build/release/build-$1.json"
+    '{version:$version,buildNumber:$number,target:$target,commit:$commit,sdk:$sdk,sha256:$sha} + (if $softfp == "" then {} else {softfpSdk:$softfp} end) + (if $armhf == "" then {} else {armhfSdk:$armhf} end)' > "build/release/build-$1.json"

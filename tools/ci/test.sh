@@ -42,6 +42,8 @@ done
 # Exercise the real CI wrapper with fixture SDK/package builders.
 mkdir -p "$scratch/ci/tools/ci" "$scratch/ci/cmake/kobo" "$scratch/ci-bin"
 cp tools/ci/{build,diagnostics}.sh "$scratch/ci/tools/ci/"
+cp cmake/source-info.cmake "$scratch/ci/cmake/"
+echo '{"buildNumber":42001}' > "$scratch/ci/source-info.json"
 printf '#!/bin/bash\nprintf "%%s\\n" "$KOBALT_RELEASE_VERSION"\n' > "$scratch/ci/tools/ci/version.sh"
 printf '#!/bin/bash\necho "fixture-$1"\n' > "$scratch/ci/cmake/sdk-image.sh"
 printf '#!/bin/bash\nexit 0\n' > "$scratch/ci-bin/docker"
@@ -63,6 +65,7 @@ for target in qt5 qt6; do
         KOBALT_DOCKER_CPUS=2 JOBS=3 GITHUB_REF=$ref KOBALT_RELEASE_VERSION=v1.0-beta.6 PATH="$scratch/ci-bin:$PATH" \
             bash "$scratch/ci/tools/ci/build.sh" "$target"
         [[ $(cat "$scratch/ci/build/release/Kobalt-$target.zip") == "$expected" ]]
+        jq -e '.buildNumber == 42001' "$scratch/ci/build/release/build-$target.json" >/dev/null
         [[ $(cat "$scratch/ci/build/kobo-$target/jobs") == 3 ]]
         [[ $(cat "$scratch/ci/build/kobo-$target/cpus") == 2 ]]
     done
@@ -83,7 +86,7 @@ SH
     target="$target" name="$name" KOBALT_RELEASE_VERSION=v1.0-beta.6 PATH="$scratch/ci-bin:$PATH" \
         bash "$scratch/ci/tools/ci/build.sh" "$target"
     [[ $(cat "$scratch/ci/build/release/$name") == "$target" ]]
-    jq -e --arg target "$target" '.target == $target and (.sha256 | length == 64)' \
+    jq -e --arg target "$target" '.target == $target and .buildNumber == 42001 and (.sha256 | length == 64)' \
         "$scratch/ci/build/release/build-$target.json" >/dev/null
 done
 jq -e '.armhfSdk == "fixture-pocketbook-armhf" and .sdk == "fixture-pocketbook"' "$scratch/ci/build/release/build-pocketbook.json" >/dev/null

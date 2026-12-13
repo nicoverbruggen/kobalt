@@ -92,7 +92,9 @@ struct ReaderSource
     QHash<QString, qint64> textWordPrefixes;
     // Whether a linked target exists, checked on demand without loading its
     // chapter. Unknown or interrupted checks are not retained.
-    enum class LinkTarget { Unknown, Missing, Passage, Footnote };
+    enum class LinkTarget { Unknown, Missing, Passage, Footnote, Styled };
+    // Whether a publisher sheet might set a note hint. The engine resolves the cascade.
+    QCache<QString, bool> noteStyles{ 64 };
     static constexpr int maxLinkTargets = 4096;
     QHash<QString, LinkTarget> linkTargets;
 

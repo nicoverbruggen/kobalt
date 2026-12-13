@@ -84,6 +84,38 @@ void rememberTarget(ReaderSource &source, const QString &target, Target kind)
     source.linkTargets.insert(target, kind);
 }
 
+// The XML scan can rule out note hints, but only the engine can apply the
+// cascade. Keep this check bounded and let the engine handle imports.
+bool mayStyleNotes(const QString &css)
+{
+    return css.contains("-cr-hint", Qt::CaseInsensitive)
+            || css.contains("@import", Qt::CaseInsensitive);
+}
+
+bool sheetMayStyleNotes(ReaderSource &source, const QString &path, const QString &href)
+{
+    QUrl base;
+    base.setPath(path);
+    const auto url = base.resolved(QUrl(href));
+    if (!url.isRelative() || !url.host().isEmpty() || url.path().isEmpty())
+        return false;
+    const auto name = url.path();
+    if (const auto *known = source.noteStyles.object(name))
+        return *known;
+    stopPoint();
+    auto stream = source.container->OpenStream(domText(name).c_str(), LVOM_READ);
+    if (stream.isNull() || stream->GetSize() > 256 * 1024)
+        return true;
+    QByteArray bytes(int(stream->GetSize()), '\0');
+    lvsize_t count = 0;
+    if (stream->Read(bytes.data(), bytes.size(), &count) != LVERR_OK
+        || count != lvsize_t(bytes.size()))
+        return true;
+    const bool possible = mayStyleNotes(QString::fromUtf8(bytes));
+    source.noteStyles.insert(name, new bool(possible));
+    return possible;
+}
+
 // An interrupted or unavailable source leaves the target unknown.
 // A non-preview lookup can read the target marker without opening a chapter view.
 ReaderSource::LinkTarget linkTargetKind(ReaderSource &source, const QString &path,
@@ -99,7 +131,8 @@ ReaderSource::LinkTarget linkTargetKind(ReaderSource &source, const QString &pat
     if (stream.isNull())
         return Target::Unknown;
     QXmlStreamReader xml;
-    QVector<bool> noteParents;
+    QVector<Target> noteParents;
+    bool inStyle = false, styled = false;
     constexpr int nearbyLimit = 512, maxNearbyIdLength = 128;
     constexpr int chunkSize = 16384;
     const QString prefix = target.left(target.size() - id.size());
@@ -136,20 +169,34 @@ ReaderSource::LinkTarget linkTargetKind(ReaderSource &source, const QString &pat
         while (!xml.atEnd()) {
             stopPoint();
             xml.readNext();
-            if (xml.isEndElement() && !noteParents.isEmpty())
+            if (xml.isEndElement() && !noteParents.isEmpty()) {
                 noteParents.removeLast();
+                if (xml.name() == QLatin1String("style"))
+                    inStyle = false;
+            }
+            if (inStyle && xml.isCharacters() && !styled)
+                styled = mayStyleNotes(xml.text().toString());
             if (!xml.isStartElement())
                 continue;
             const auto attributes = xml.attributes();
-            noteParents.append(
-                    (!noteParents.isEmpty() && noteParents.last())
-                    || std::any_of(attributes.cbegin(), attributes.cend(), popupNoteMarker));
+            if (xml.name() == QLatin1String("style"))
+                inStyle = true;
+            if (!styled && xml.name() == QLatin1String("link")
+                && attributes.value("rel").toString().compare("stylesheet", Qt::CaseInsensitive)
+                        == 0)
+                styled = sheetMayStyleNotes(source, path, attributes.value("href").toString());
+            auto kind = noteParents.isEmpty() ? Target::Passage : noteParents.last();
+            if (std::any_of(attributes.cbegin(), attributes.cend(), popupNoteMarker))
+                kind = Target::Footnote;
+            else if (kind == Target::Passage
+                     && (styled || mayStyleNotes(attributes.value("style").toString())))
+                kind = Target::Styled;
+            noteParents.append(kind);
             for (const auto &attribute : attributes) {
                 if (attribute.name() != QLatin1String("id")
                     && !(xml.name() == QLatin1String("a")
                          && attribute.name() == QLatin1String("name")))
                     continue;
-                const Target kind = noteParents.last() ? Target::Footnote : Target::Passage;
                 if (match == Target::Unknown && attribute.value() == id) {
                     // Early targets cost no extra XML tokens. For a deeper target, finish
                     // this chunk so the next note can reuse its ID without another scan.
@@ -1050,10 +1097,8 @@ LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
             return result;
         // A lookup without a preview needs no side-window layout. A missing target
         // stays unavailable; a note without markup remains a guess.
-        // A tap that only asks for a note needs no layout either when the
-        // link does not look like a note reference: only the markup of its
-        // target can then make it a note, and the source file shows that.
-        // A link that looks like a reference needs its target laid out.
+        // A tap on an ordinary word can skip layout when the target markup
+        // rules out a note. Leave possible CSS hints to the styled document.
         const bool markupDecides =
                 noteOnly && match != NoteMatch::Explicit && !noteLikeReference(node);
         if (!preview || markupDecides) {
@@ -1067,8 +1112,7 @@ LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
                                           interrupt_);
                 }
             }
-            // An unread target file decides nothing: the tap takes the full lookup.
-            const bool decided = !preview || (kind != Target::Unknown && kind != Target::Footnote);
+            const bool decided = !preview || kind == Target::Missing || kind == Target::Passage;
             if (decided) {
                 result.kind = remoteKind(match, kind);
                 if (result.kind == LinkKind::Unavailable)

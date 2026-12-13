@@ -788,6 +788,61 @@ void nearbyNoteTargets()
     require(!known.contains("_doc_fragment_2_ other"), "Malformed source cached an unresolved ID");
 }
 
+// A tap on an ordinary word can still lead to a note marked only by CSS.
+void styledNoteLookup()
+{
+    using namespace kobalt;
+
+    struct Case
+    {
+        QByteArray head, target, css;
+        bool note;
+    };
+
+    const QByteArray sheet = "<link rel='stylesheet' type='text/css' href='notes.css'/>";
+    const QByteArray body = "<div id='note'><p>Text.</p></div>";
+    const Case cases[] = {
+        { {}, "<div id='note' style='-cr-hint: footnote'><p>Direct.</p></div>", {}, true },
+        { {}, "<div style='-cr-hint:footnote'><p id='note'>Nested.</p></div>", {}, true },
+        { "<style>#note { -cr-hint:footnote; }</style>", body, {}, true },
+        { sheet, body, "#note { -cr-hint:footnote; }", true },
+        { sheet, body, "#note { color:black; }", false },
+        { {}, "<p id='note' style='-cr-hint:footnote-ignore'>Passage.</p>", {}, false },
+    };
+    for (const auto &row : cases) {
+        auto notes = test::publisherHtml("<p>Notes</p>" + row.target);
+        notes.replace("</head>", row.head + "</head>");
+        const auto files = test::publisherPackage(
+                "en", "Styled targets",
+                { { "text.xhtml",
+                    test::publisherHtml(
+                            "<p>Read <a href='notes.xhtml#note'>the commentary</a> here.</p>") },
+                  { "notes.xhtml", notes },
+                  { "notes.css", row.css } },
+                "<itemref idref='text.xhtml'/><itemref idref='notes.xhtml'/>");
+        EngineDocument model(test::readerFonts());
+        QString error;
+        require(model.openResources(test::memoryResources(files), test::resourceSizes(files),
+                                    { 900, 900 }, { { "koblaze_first_spine_item", -1 } }, &error),
+                qPrintable(error));
+        model.setChapterSlices(25);
+        require(model.showSpineItems(0, 0, &error) && model.go(0), qPrintable(error));
+        const auto links = model.pageLinks();
+        require(links.size() == 1 && links.first().kind == LinkKind::Unresolved
+                        && !ReaderSourceIndexProbe::lookupIncludes(model, 1),
+                "Listing styled links resolved the destination");
+        const auto source = links.first().source;
+        const auto tap = model.linkDetails(source, true, {}, true);
+        if (!row.note && row.head == sheet)
+            require(!ReaderSourceIndexProbe::lookupIncludes(model, 1),
+                    "Ordinary publisher CSS forced a chapter layout");
+        const auto full = model.linkDetails(source);
+        require(full.kind == (row.note ? LinkKind::Footnote : LinkKind::Passage)
+                        && tap.kind == full.kind && tap.html == full.html,
+                ("CSS lookup mismatch: " + row.head + row.target + row.css).constData());
+    }
+}
+
 // A tap on an unmarked link asks only whether it opens a note. A word that
 // links into a chapter that is not loaded is answered from the link and from
 // the markup of its target. Only a link that looks like a note reference
@@ -1183,6 +1238,7 @@ int main(int argc, char **argv)
     noteMatching();
     remoteNoteSemantics();
     noteOnlyLookup();
+    styledNoteLookup();
     nearbyNoteTargets();
     linksOutsideCurrentLayout();
     const auto origin = model.position();

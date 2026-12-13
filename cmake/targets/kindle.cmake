@@ -96,6 +96,10 @@ else()
             "-DAPP=$<TARGET_FILE:kobalt_kindle>" "-DROOT=${KOBALT_ROOT}" "-DBUILD=${CMAKE_BINARY_DIR}"
             -P "${kindle_build}/run-smoke.cmake")
         set_tests_properties(kindle.standalone PROPERTIES TIMEOUT 90)
+        add_test(NAME kindle.fresh COMMAND "${CMAKE_COMMAND}"
+            "-DAPP=$<TARGET_FILE:kobalt_kindle>" "-DROOT=${KOBALT_ROOT}" "-DBUILD=${CMAKE_BINARY_DIR}" -DFRESH=ON
+            -P "${kindle_build}/run-smoke.cmake")
+        set_tests_properties(kindle.fresh PROPERTIES TIMEOUT 90)
         add_test(NAME kindle.preview COMMAND "${CMAKE_COMMAND}"
             "-DAPP=$<TARGET_FILE:kobalt_kindle>" "-DROOT=${KOBALT_ROOT}" "-DBUILD=${CMAKE_BINARY_DIR}" -DPREVIEW=ON
             -P "${kindle_build}/run-smoke.cmake")

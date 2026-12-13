@@ -265,7 +265,8 @@ bool checkLibrarySleep(Window &window, const QString &book)
         return false;
 
     window.simulatePowerEvent("goingToScreenSaver");
-    const bool showedCover = overlay->isVisible() && !overlay->pixmap().isNull();
+    const auto withBook = overlay->pixmap().toImage();
+    const bool showedCover = overlay->isVisible() && !withBook.isNull();
     window.simulatePowerEvent("outOfScreenSaver");
     if (!showedCover || overlay->isVisible() || !start->libraryShown()) {
         qCritical() << "Library sleep did not show the last opened cover or restore the Library";
@@ -274,7 +275,13 @@ bool checkLibrarySleep(Window &window, const QString &book)
 
     emit start->markUnreadRequested(book);
     window.simulatePowerEvent("goingToScreenSaver");
-    const bool omittedCover = overlay->isVisible() && overlay->pixmap().isNull();
+    // The migration fixture uses Cover alone. A fresh profile still draws
+    // the Bookmark tile on plain paper after the last cover is gone.
+    const auto unread = overlay->pixmap().toImage();
+    const bool omittedCover = overlay->isVisible()
+            && (qEnvironmentVariableIsSet("KOBALT_KINDLE_MIGRATION_CHECK")
+                        ? unread.isNull()
+                        : !unread.isNull() && unread != withBook);
     window.simulatePowerEvent("outOfScreenSaver");
     if (!omittedCover) {
         qCritical() << "Library sleep showed a cover after the last book was marked unread";
@@ -392,6 +399,12 @@ bool checkReaderInput(Window &window)
     if (!view || !canvas || canvas->content != view->window())
         return false;
     auto &page = *view;
+    if (!qEnvironmentVariableIsSet("KOBALT_KINDLE_MIGRATION_CHECK")
+        && page.chrome.slotFields
+                != headerfooter::presetLayout(headerfooter::Preset::Default).slotFields) {
+        qCritical() << "A new Kindle profile did not start with the default header and footer";
+        return false;
+    }
     const auto sleep = reader->powerScreenSnapshot();
     if (sleep.orientation != Qt::LandscapeOrientation
         || sleep.image.width() <= sleep.image.height()) {

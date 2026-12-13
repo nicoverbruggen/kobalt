@@ -7,7 +7,7 @@
 #include "ui/style/scale.h"
 #include "app/reader_refresh_page.h"
 #include "support/reading_density.h"
-#include "reading/header_footer.h"
+#include "model/sleep_settings.h"
 #include "support/diagnostics.h"
 #include "support/strings.h"
 #ifdef KOBALT_KINDLE_NATIVE_TESTING
@@ -203,12 +203,7 @@ int main(int argc, char **argv)
     if (QDir(paths.directory).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).isEmpty()) {
         // Seed only a new profile. Existing reader settings and legacy book
         // preferences keep their current behavior.
-        auto layout = headerfooter::presetLayout(headerfooter::Preset::Default);
-        layout.slotFields[2] = headerfooter::Field::Battery;
-        const QJsonObject defaults{ { headerfooter::presetKey,
-                                      headerfooter::presetValue(headerfooter::Preset::Custom) },
-                                    { headerfooter::customKey, headerfooter::toJson(layout) },
-                                    { sleep::preferenceKey, sleep::value(sleep::Mode::Cover) } };
+        const QJsonObject defaults{ { sleep::preferenceKey, sleep::value(sleep::Mode::Cover) } };
         if (!storage::writePreferences(paths.preferences(), defaults)) {
             qCritical() << "Cannot save initial Kindle settings";
             return 2;

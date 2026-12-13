@@ -733,7 +733,8 @@ void setTreeLook(QWidget *widget, const Look &look)
 
 Look ownLook(const QWidget *widget)
 {
-    return widget->property(lookProperty).value<Look>();
+    const auto value = widget->property(lookProperty);
+    return value.value<Look>();
 }
 
 Look resolvedLook(const QWidget *widget)

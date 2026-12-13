@@ -1319,7 +1319,10 @@ int main(int argc, char **argv)
         host.setProperty("kobalt_palette", QVariant());
         // A look names the interface face, so a restyle follows a new one.
         QLabel sample(&host);
-        setLook(&sample, Look().typeface(Face::Interface));
+        require(ownLook(&sample) == Look(), "An unset widget look has no overrides");
+        const auto sampleLook = Look().typeface(Face::Interface);
+        setLook(&sample, sampleLook);
+        require(ownLook(&sample) == sampleLook, "The widget lost its explicit look");
         for (const auto &family : { QString(), QStringLiteral("Kobalt Test Face"), QString() }) {
             setInterfaceFontFamily(family);
             restyle(&sample);

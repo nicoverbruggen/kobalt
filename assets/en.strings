@@ -2181,7 +2181,7 @@
 "settings.menu_reading_time_description" = "Choose what appears above the reading menu after five minutes of reading.";
 /* Arguments: %1 */
 "settings.menu_reading_time_preview" = "“%1”";
-"settings.menu_reading_time_off" = "Hide reading time without hiding Stats.";
+"settings.menu_reading_time_off" = "Hide reading time in the status bar.";
 "settings.time_remaining_format" = "Time remaining format";
 "settings.time_remaining_format_description" = "Applies to reading-time estimates in the header, footer and sleep screen.";
 "settings.time_remaining_detailed" = "Detailed";

@@ -13,11 +13,20 @@ struct PageLink
     QVector<QRect> rectangles;
     LinkKind kind = LinkKind::None;
 
+    bool possibleFootnote() const
+    {
+        return kind == LinkKind::Footnote || kind == LinkKind::Unresolved;
+    }
+
     bool tappable(const QString &mode) const
     {
-        return mode == "all"
-                || (mode == "footnotes"
-                    && (kind == LinkKind::Footnote || kind == LinkKind::Unresolved));
+        return mode == "all" || (mode == "footnotes" && possibleFootnote());
+    }
+
+    // Keep the same target before and after the reader checks the destination.
+    bool circularTarget(const QRect &rect) const
+    {
+        return possibleFootnote() && rect.width() < rect.height();
     }
 };
 
@@ -26,11 +35,6 @@ struct LinkHit
     int index = -1;
     QRect bounds;
 };
-
-inline bool narrowFootnote(const QRect &rect)
-{
-    return rect.width() < rect.height();
-}
 
 inline QRectF footnoteTarget(const QRect &rect, int highlightPadding)
 {
@@ -42,8 +46,7 @@ inline QRectF footnoteTarget(const QRect &rect, int highlightPadding)
 // Exact text wins over expanded targets, including text of a disabled link.
 // Overlapping footnote circles select the nearest reference rectangle.
 inline LinkHit linkAtPoint(const QVector<PageLink> &links, QPoint point, const QString &mode,
-                           int highlightPadding, int ordinaryPadding = 0,
-                           bool resolveNarrowLinks = false)
+                           int highlightPadding, int ordinaryPadding = 0)
 {
     for (int i = 0; i < links.size(); ++i)
         for (const auto &rect : links[i].rectangles)
@@ -56,9 +59,7 @@ inline LinkHit linkAtPoint(const QVector<PageLink> &links, QPoint point, const Q
         if (!link.tappable(mode))
             continue;
         for (const auto &rect : link.rectangles) {
-            const bool possibleNote = link.kind == LinkKind::Footnote
-                    || (resolveNarrowLinks && link.kind == LinkKind::Unresolved);
-            if (!possibleNote || !narrowFootnote(rect)) {
+            if (!link.circularTarget(rect)) {
                 if (ordinaryPadding > 0
                     && rect.adjusted(-ordinaryPadding, -ordinaryPadding, ordinaryPadding,
                                      ordinaryPadding)

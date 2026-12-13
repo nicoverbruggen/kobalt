@@ -2332,7 +2332,7 @@ bool Reader::openLink(QPoint point, bool direct, quint32 sourceTime)
     const auto mode =
             direct ? preferences.value("tappable_links").toString("footnotes") : QString("all");
     const auto hit = linkAtPoint(links, point, mode, int(metrics::links::revealPadding),
-                                 direct ? 0 : ui::px(6), direct);
+                                 direct ? 0 : ui::px(6));
     if (hit.index >= 0) {
         const auto &link = links[hit.index];
         const auto bounds = hit.bounds;
@@ -2856,15 +2856,15 @@ void Reader::syncLinkDiscovery()
     if (!revealingLinks)
         return;
 
-    QVector<QRect> rectangles, footnotes;
+    QVector<QRect> rectangles, circles;
     for (const auto &link : links) {
-        rectangles += link.rectangles;
-        if (link.kind == LinkKind::Footnote)
-            for (const auto &rect : link.rectangles)
-                if (narrowFootnote(rect))
-                    footnotes += rect;
+        for (const auto &rect : link.rectangles) {
+            rectangles += rect;
+            if (link.circularTarget(rect))
+                circles += rect;
+        }
     }
-    page->revealLinks(rectangles, footnotes);
+    page->revealLinks(rectangles, circles);
 
     // The hint replaces a reading strip that fits its own font. Without
     // one, the highlights and the tap to leave are still available.

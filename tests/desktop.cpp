@@ -16161,6 +16161,49 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         page->chrome = chrome;
     }
 
+    // A reference with note markup only at its destination still needs a round tap target.
+    void footnoteRevealTarget()
+    {
+        Fixture fixture(false);
+        QVERIFY(fixture.prepared);
+        auto files = test::linkBook();
+        auto &first = files["OEBPS/first.xhtml"];
+        first.replace(" ops:type='noteref'", "");
+        first.replace(">short note</a>.", "><sup>1</sup></a>");
+        QVERIFY(writeBook(fixture.directory.path(), "reveal.epub", files));
+        const auto path = fixture.directory.filePath("reveal.epub");
+        QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+        fixture.window.openBook(path);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+        QVERIFY(page);
+        if (fixture.visible("readingMenuControlsTop"))
+            QVERIFY(fixture.press("readingPage"));
+
+        const auto links = fixture.coordinateQuery(
+                path, QVector<PageLink>{}, [](EngineDocument &model) { return model.pageLinks(); });
+        QVERIFY(!links.isEmpty());
+        const auto &link = links.first();
+        QCOMPARE(link.kind, LinkKind::Unresolved);
+        QVERIFY(!link.rectangles.isEmpty());
+        const auto rect = link.rectangles.first();
+        QVERIFY(rect.width() < rect.height());
+        // Tap beside the digit, outside the padded rectangle but inside the circle.
+        const QPoint at(rect.right() + ui::px(6) + 2, rect.center().y() + page->topHeight());
+        QVERIFY(at.x() < footnoteTarget(rect, ui::metrics::links::revealPadding).right());
+        const auto plain = page->snapshot().pixel(at);
+        QVERIFY(fixture.press("readingPage"));
+        QTRY_VERIFY(fixture.visible("scrubberLinks"));
+        QVERIFY(fixture.press("scrubberLinks"));
+        const auto revealed = page->snapshot().pixel(at);
+        QVERIFY(revealed != plain);
+        QTest::mousePress(page, Qt::LeftButton, Qt::NoModifier, at);
+        QVERIFY(page->snapshot().pixel(at) != revealed);
+        QTest::mouseRelease(page, Qt::LeftButton, Qt::NoModifier, at);
+        QTRY_VERIFY(fixture.visible("linkPanel"));
+    }
+
     // Checks the gray press on revealed links, release and cancellation, and holds and swipes in and after reveal mode.
     void revealedLinkPress_data() { bookmarks_data(); }
 
@@ -16240,6 +16283,16 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         QCOMPARE(hit(QPoint(104, 96), "all"), 2);
         QCOMPARE(hit(QPoint(82, 116), "off"), -1);
         QCOMPARE(hit(QPoint(104, 116), "off"), -1);
+        auto pending = links;
+        pending[0].kind = LinkKind::Unresolved;
+        QCOMPARE(linkAtPoint(pending, QPoint(82, 116), "all", 6, 6).index, 0);
+        QCOMPARE(linkAtPoint(pending, QPoint(113, 116), "all", 6, 6).index, 0);
+        QCOMPARE(linkAtPoint(pending, QPoint(115, 116), "all", 6, 6).index, 1);
+        for (auto kind : { LinkKind::Passage, LinkKind::Website }) {
+            pending[0].kind = kind;
+            QCOMPARE(linkAtPoint(pending, QPoint(82, 116), "all", 6, 6).index, -1);
+            QCOMPARE(linkAtPoint(pending, QPoint(94, 116), "all", 6, 6).index, 0);
+        }
         // The wider second reference is closer by its edge, despite its farther center.
         const QVector<PageLink> unequal{
             { "narrow", { QRect(100, 100, 8, 60) }, LinkKind::Footnote },
@@ -16249,7 +16302,7 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
         const QVector<PageLink> wide{
             { "wide note", { QRect(100, 100, 120, 32) }, LinkKind::Footnote }
         };
-        QVERIFY(!narrowFootnote(wide[0].rectangles[0]));
+        QVERIFY(!wide[0].circularTarget(wide[0].rectangles[0]));
         QCOMPARE(linkAtPoint(wide, QPoint(160, 98), "footnotes", 6).index, -1);
         QCOMPARE(linkAtPoint(wide, QPoint(160, 110), "footnotes", 6).index, 0);
     }

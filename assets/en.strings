@@ -922,6 +922,8 @@
 "reader.counting_pages" = "Counting pages";
 "reader.counting_screens" = "Counting screens";
 "reader.session_minutes" = "You've been reading for %1 minutes now";
+/* Arguments: %1 */
+"reader.today_minutes" = "You've read for %1 minutes today";
 "reader.sideloaded_fonts" = "Sideloaded Fonts";
 "reader.simulate_nickel_progress_these_controls_change_only_the_synthetic" = "Simulate Nickel progress. These controls change only the synthetic progress test book. No server sync is performed.";
 "reader.optical_size" = "Optical size";
@@ -2175,6 +2177,11 @@
 "settings.percentage_decimal" = "One decimal place";
 "settings.percentage_whole_description" = "For example, %1";
 "settings.percentage_decimal_description" = "For example, %1";
+"settings.menu_reading_time" = "Reading time in status bar";
+"settings.menu_reading_time_description" = "Choose what appears above the reading menu after five minutes of reading.";
+/* Arguments: %1 */
+"settings.menu_reading_time_preview" = "“%1”";
+"settings.menu_reading_time_off" = "Hide reading time without hiding Stats.";
 "settings.time_remaining_format" = "Time remaining format";
 "settings.time_remaining_format_description" = "Applies to reading-time estimates in the header, footer and sleep screen.";
 "settings.time_remaining_detailed" = "Detailed";

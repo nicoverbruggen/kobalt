@@ -29,7 +29,8 @@ public:
     struct Bindings
     {
         Actions reader;
-        std::function<void()> secondaryNumbers, percentageFormat, timeRemainingFormat;
+        std::function<void()> secondaryNumbers, percentageFormat, timeRemainingFormat,
+                menuReadingTime;
     } actions;
 
     // The owning panel presents the format sheets and clears the bindings on detach.
@@ -38,7 +39,7 @@ public:
     struct Draft
     {
         bool publisherPages = false, sideloadedFirst = false, hideOpeningCover = false;
-        QString timeRemainingFormat, percentageFormat, secondaryNumbers;
+        QString timeRemainingFormat, percentageFormat, secondaryNumbers, menuReadingTime;
         std::array<bool, preferenceCheckCount> checks{};
         void applyToPreferences(QJsonObject &next) const;
     };
@@ -67,6 +68,7 @@ private:
                         *openingCoverOption = nullptr;
     ui::CaptionButton *refreshStrengthButton = nullptr, *menuGestureButton = nullptr,
                       *swipeLimitsButton = nullptr, *timeRemainingFormatButton = nullptr,
-                      *percentageFormatButton = nullptr, *secondaryNumbersButton = nullptr;
+                      *percentageFormatButton = nullptr, *secondaryNumbersButton = nullptr,
+                      *menuReadingTimeButton = nullptr;
 };
 } // namespace kobalt::reader

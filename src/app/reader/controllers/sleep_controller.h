@@ -5,7 +5,6 @@
 #include <QObject>
 #include <QPointer>
 #include <functional>
-#include <future>
 
 class QLabel;
 
@@ -55,7 +54,6 @@ public:
                     const QPointer<SleepEditor> &editor, Sources sources, Callbacks callbacks);
     void prepareImages();
     void prepareWakeImages();
-    void loadTodayReading();
     void prepareCover();
     void prepareOverlay();
     void prepareWallpapers();
@@ -131,11 +129,6 @@ private:
     BatteryStatus sleepBattery;
     quint64 sleepCoverRequest = 0;
     Qt::ScreenOrientation sleepOrientation = Qt::PrimaryOrientation;
-    // Other openings on this local date, loaded off the GUI thread.
-    // The current opening is counted from memory to avoid checkpoint races.
-    std::future<qint64> todayReading;
-    QString todayReadingDate;
-    qint64 todayReadingFinished = -1;
 };
 } // namespace reader
 } // namespace kobalt

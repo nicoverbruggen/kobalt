@@ -138,17 +138,21 @@ void ReaderLifecycleTests::readingTimeStatsVisibility_data()
 {
     QTest::addColumn<bool>("hidden");
     QTest::addColumn<QSize>("size");
+    QTest::addColumn<QString>("mode");
     for (bool hidden : { false, true })
         for (const QSize size : { QSize(1072, 1448), QSize(720, 1600) })
             QTest::newRow(qPrintable(
                     QString("%1-%2").arg(hidden ? "hidden" : "visible").arg(size.width())))
-                    << hidden << size;
+                    << hidden << size << QString();
+    QTest::newRow("today") << false << QSize(1072, 1448) << QString("today");
+    QTest::newRow("off") << false << QSize(720, 1600) << QString("off");
 }
 
 void ReaderLifecycleTests::readingTimeStatsVisibility()
 {
     QFETCH(bool, hidden);
     QFETCH(QSize, size);
+    QFETCH(QString, mode);
     const auto capture = qEnvironmentVariable("KOBALT_STATS_VISIBILITY_CAPTURE_DIR");
     // This case needs a real chapter count, with no substantial layout work.
     // The review captures retain their original book.
@@ -161,10 +165,14 @@ void ReaderLifecycleTests::readingTimeStatsVisibility()
         source = bookDirectory.filePath("reading-clock.epub");
     }
     const auto paths = testPaths();
-    QVERIFY(storage::writeJson(paths.preferences(), { { "disable_stats", hidden } }));
+    QJsonObject preferences{ { "disable_stats", hidden } };
+    if (!mode.isEmpty())
+        preferences["menu_reading_time"] = mode;
+    QVERIFY(storage::writeJson(paths.preferences(), preferences));
     qint64 now = 0;
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.readingClock = [&] { return now; };
+    host.utc = [&] { return QDateTime(QDate(2026, 6, 2), QTime(12, 0)).toMSecsSinceEpoch() + now; };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
     host.open(source, size);
@@ -182,16 +190,20 @@ void ReaderLifecycleTests::readingTimeStatsVisibility()
     auto *battery = host.window()->findChild<QWidget *>("menuBattery");
     auto *timer = host.window()->findChild<QTimer *>("clockTimer");
     QVERIFY(message && clock && battery && timer);
+    const auto expected = [&](int today) {
+        if (hidden || mode == "off")
+            return QString();
+        return mode == "today" ? strings::get("reader.today_minutes").arg(today)
+                               : strings::get("reader.session_minutes").arg(12);
+    };
     const auto check = [&] {
-        return message->isVisible() == !hidden
-                && message->text()
-                == (hidden ? QString() : strings::get("reader.session_minutes").arg(12))
+        return message->isVisible() == !expected(12).isEmpty() && message->text() == expected(12)
                 && clock->isVisible() && battery->isVisible()
                 && host.book()->sessionReadingMilliseconds() == 12 * 60000;
     };
     QTRY_VERIFY_WITH_TIMEOUT(!host.session()->paginationPending(), 30000);
     QVERIFY2(check(), "The settled menu must show reading time only when Stats is visible");
-    if (!capture.isEmpty()) {
+    if (!capture.isEmpty() && mode.isEmpty()) {
         QVERIFY(QDir().mkpath(capture));
         QCoreApplication::processEvents();
         QVERIFY(host.window()->grab().save(
@@ -266,6 +278,12 @@ void ReaderLifecycleTests::readingTimeStatsVisibility()
     QCOMPARE(host.book()->sessionReadingMilliseconds(), qint64(13 * 60000));
     host.shutdown();
     QTRY_VERIFY(host.idle());
+    if (mode == "today") {
+        auto other = test::engineBook(false, 2, 1);
+        other["OEBPS/book.opf"].replace("Native reader fixture", "Second book");
+        QVERIFY(test::writeBook(bookDirectory.path(), "second.epub", other));
+        source = bookDirectory.filePath("second.epub");
+    }
     host.open(source, size);
     QTRY_COMPARE(opened.count(), 2);
     Canvas reopened(host.window(), size);
@@ -280,9 +298,28 @@ void ReaderLifecycleTests::readingTimeStatsVisibility()
     message = host.window()->findChild<QLabel *>("menuSession");
     QVERIFY(message);
     QTRY_VERIFY_WITH_TIMEOUT(!host.session()->paginationPending(), 30000);
-    QCOMPARE(message->text(), hidden ? QString() : strings::get("reader.session_minutes").arg(12));
-    QCOMPARE(message->isVisible(), !hidden);
+    // Today combines the prior 13 minutes and the new session's 12 exactly once.
+    QTRY_COMPARE(message->text(), expected(25));
+    QCOMPARE(message->isVisible(), !expected(25).isEmpty());
     QCOMPARE(host.book()->sessionReadingMilliseconds(), qint64(12 * 60000));
+    if (mode != "today")
+        return;
+
+    // Removing the first book's activity must also remove its 13 minutes from Today.
+    const auto visible = [&](const char *name) {
+        auto *widget = host.window()->findChild<QWidget *>(name);
+        return widget && widget->isVisible();
+    };
+    for (const auto *name :
+         { "navigationStats", "graphActivity", "activityWelcomeClose", "activityBooksTab",
+           "activityBook2", "activityDeleteBook", "activityConfirmDelete" }) {
+        QTRY_VERIFY2(visible(name), name);
+        QVERIFY2(click(reopened, host.window()->findChild<QWidget *>(name)), name);
+    }
+    QTRY_VERIFY(visible("activityBooks"));
+    QVERIFY(click(reopened, host.window()->findChild<QWidget *>("activityClose")));
+    QVERIFY(click(reopened, host.window()->findChild<QWidget *>("navigationStats")));
+    QTRY_COMPARE(message->text(), expected(12));
 }
 
 // Checks that reading-time text fits and centers in the status strip for each minute width and radio icon combination.

@@ -11,6 +11,7 @@
 #include "support/main_thread.h"
 #include "support/qt_compat.h"
 #include <QDateTime>
+#include <chrono>
 #include <cmath>
 
 namespace kobalt {
@@ -377,13 +378,43 @@ QString ReadingBook::readingOpeningId() const
     return history ? history->openingId() : QString();
 }
 
+void ReadingBook::loadTodayReading()
+{
+    const auto day = readingDay();
+    if (todayReading.valid()) {
+        if (todayReading.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            if (todayReadingDate != day)
+                todayReadingFinished = -1;
+            return;
+        }
+        todayReadingFinished = todayReading.get();
+    }
+    if (todayReadingDate == day)
+        return;
+    todayReadingDate = day;
+    todayReadingFinished = -1;
+    const auto directory = paths_.directory;
+    const auto opening = readingOpeningId();
+    todayReading = std::async(std::launch::async, [directory, day, opening] {
+        return ReadingHistory::dayTotal(directory, day, opening);
+    });
+}
+
+void ReadingBook::reloadTodayReading()
+{
+    // Let any in-flight read finish. Its date no longer matches, so its result is discarded.
+    todayReadingDate.clear();
+    todayReadingFinished = -1;
+    loadTodayReading();
+}
+
 qint64 ReadingBook::readingDayMilliseconds()
 {
-    if (!history)
-        return 0;
-    if (activeReading.isValid())
+    loadTodayReading();
+    if (history && activeReading.isValid())
         history->update(readingMilliseconds(), session_->state().value("position").toString());
-    return history->dayMilliseconds(readingDay());
+    return qMax<qint64>(0, todayReadingFinished)
+            + (history ? history->dayMilliseconds(readingDay()) : 0);
 }
 
 QMap<QDate, qint64> ReadingBook::readingDays()

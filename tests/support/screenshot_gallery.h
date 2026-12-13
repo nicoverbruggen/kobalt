@@ -191,6 +191,8 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "settings-sleep-and-wake", "Sleep and wake in System settings" },
         { "settings-system-developer", "Developer in System settings" },
         { "settings-nitpicks-sections", "Nitpicks sections" },
+        { "settings-menu-reading-time", "Reading time in status bar" },
+        { "settings-menu-reading-time-choices", "Reading time choices" },
         { "settings-disable-warmth-swipes", "Disable warmth swipes in Nitpicks" },
         { "settings-menu-swipe", "Open reader menu in Nitpicks" },
         { "settings-swipe-limits-row", "Edge swipe limits in Nitpicks" },

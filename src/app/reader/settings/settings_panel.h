@@ -153,6 +153,8 @@ public:
                                   std::function<void(const QString &)> chosen);
     void showWebSearchProviders(const QString &current,
                                 std::function<void(const QString &)> chosen);
+    void showMenuReadingTime(const QString &current, std::function<void(const QString &)> chosen);
+    static QString menuReadingTimeLabel(const QString &mode);
     void showTimeRemainingFormats(const QString &current,
                                   std::function<void(const QString &)> chosen);
     static QString timeRemainingFormatLabel(const QString &format);

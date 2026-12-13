@@ -1457,6 +1457,35 @@ QString SettingsPanel::timeRemainingFormatLabel(const QString &format)
                                                 : "settings.time_remaining_detailed");
 }
 
+QString SettingsPanel::menuReadingTimeLabel(const QString &mode)
+{
+    if (mode == "today")
+        return strings::get("activity.today");
+    return strings::get(mode == "off" ? "common.off" : "stats.session");
+}
+
+void SettingsPanel::showMenuReadingTime(const QString &current,
+                                        std::function<void(const QString &)> chosen)
+{
+    if (sheet)
+        return;
+    auto *choices =
+            openChoiceSheet("settingsMenuReadingTime", strings::get("settings.menu_reading_time"),
+                            strings::get("settings.menu_reading_time_description"));
+    const auto &modes = appearance::menuReadingTimes();
+    if (choices->options().isEmpty()) {
+        const auto preview = strings::get("settings.menu_reading_time_preview");
+        choices->add("settingsMenuReadingTime_session", menuReadingTimeLabel("session"),
+                     preview.arg(strings::get("reader.session_minutes").arg(12)));
+        choices->add("settingsMenuReadingTime_today", menuReadingTimeLabel("today"),
+                     preview.arg(strings::get("reader.today_minutes").arg(45)));
+        choices->add("settingsMenuReadingTime_off", menuReadingTimeLabel("off"),
+                     strings::get("settings.menu_reading_time_off"));
+    }
+    presentChoices(qMax(0, modes.indexOf(current)),
+                   [chosen](int index) { chosen(appearance::menuReadingTimes()[index]); });
+}
+
 void SettingsPanel::showTimeRemainingFormats(const QString &current,
                                              std::function<void(const QString &)> chosen)
 {

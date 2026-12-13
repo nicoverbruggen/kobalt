@@ -9,6 +9,7 @@
 #include "app/reader/settings/settings_panel.h"
 #include "reading/appearance_settings.h"
 #include "settings/page_navigation.h"
+#include "settings/preferences.h"
 #include "reading/rendering_mode.h"
 #include "support/percentage_text.h"
 #include "support/qt_compat.h"
@@ -935,15 +936,23 @@ void Reader::updateMenuStatus(bool refreshDevice)
 
 void Reader::updateMenuSession()
 {
-    const auto reading = book->sessionReadingMilliseconds();
     QString label;
     const bool counting = menuShowsPagination();
     if (const auto hold = cachedCountHoldMilliseconds();
         hold > 0 && session->paginationPending() && !cachedCountShown.isActive())
         cachedCountShown.start(int(hold));
     menuSession->setCountingPages(counting, publisherPagesEnabled());
-    if (!counting && features::enabled(preferences, features::Stats) && reading > 300000)
-        label = strings::get("reader.session_minutes").arg(reading / 60000);
+    if (!counting && features::enabled(preferences, features::Stats)) {
+        const auto mode = preferences.value(appearance::menuReadingTimeKey).toString();
+        const bool today = mode == "today";
+        if (mode != "off") {
+            const auto reading =
+                    today ? book->readingDayMilliseconds() : book->sessionReadingMilliseconds();
+            if (reading > 300000)
+                label = strings::get(today ? "reader.today_minutes" : "reader.session_minutes")
+                                .arg(reading / 60000);
+        }
+    }
     if (menuSession->text() != label)
         menuSession->setText(label);
     menuSession->setVisible(!hideNativeStatus() && !zenMode() && (counting || !label.isEmpty()));

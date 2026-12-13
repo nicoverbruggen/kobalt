@@ -250,6 +250,14 @@ void ScreenshotTests::nitpicksMenuSwipe()
     QVERIFY(capture(fixture, variant + "-settings-system-developer"));
     QVERIFY(revealNitpick(fixture, "settingsMenuGesture"));
     capturePages(fixture, variant + "-settings-nitpicks-sections", "settingsOptions");
+    QVERIFY(revealNitpick(fixture, "settingsMenuReadingTime"));
+    QVERIFY(capture(fixture, variant + "-settings-menu-reading-time"));
+    QVERIFY(fixture.press("settingsMenuReadingTime"));
+    QTRY_VERIFY(fixture.visible("settingsMenuReadingTimePopup"));
+    capturePages(fixture, variant + "-settings-menu-reading-time-choices",
+                 "settingsMenuReadingTime");
+    QVERIFY(fixture.press("settingsMenuReadingTime_session"));
+    QTRY_VERIFY(!fixture.visible("settingsMenuReadingTimePopup"));
     QVERIFY(revealNitpick(fixture, "settingsMenuGesture"));
     const auto name = variant + "-settings-menu-swipe";
     QVERIFY(capture(fixture, name));

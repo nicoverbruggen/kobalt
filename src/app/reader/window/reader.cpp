@@ -177,7 +177,7 @@ void Reader::observeReading()
     nativeReadingDeferred = book->deviceTransition();
     const bool wasReading = book->readingActive();
     if (!nativeReadingDeferred)
-        sleepController->loadTodayReading();
+        book->loadTodayReading();
     book->observeReading(!topControls->isVisible() && !settingsVisible() && !choices.shown()
                          && !(imageViewer.shown()) && !dictionaryPanel.shown()
                          && !searchPanel.shown() && !linksActive() && !appearanceEdit.panelOpen()

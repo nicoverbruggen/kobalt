@@ -13,6 +13,7 @@
 #include <QElapsedTimer>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <future>
 #include <memory>
 #include <utility>
 
@@ -106,6 +107,9 @@ public:
     qint64 readingMilliseconds() const;
     QString readingDay() const;
     QString readingOpeningId() const;
+    void loadTodayReading();
+    void reloadTodayReading();
+    // All books today, including this opening's unsaved time.
     qint64 readingDayMilliseconds();
     // This opening's reading per local date, including time not saved yet.
     QMap<QDate, qint64> readingDays();
@@ -245,6 +249,11 @@ private:
     ReadingPace pace_;
     std::unique_ptr<ReadingSpeed> speed;
     std::unique_ptr<ReadingHistory> history;
+    // Other openings on this local date, loaded off the GUI thread.
+    // The current opening is counted from memory to avoid checkpoint races.
+    std::future<qint64> todayReading;
+    QString todayReadingDate;
+    qint64 todayReadingFinished = -1;
     NativeSaveResult nativeWriteback;
     QJsonObject nativeFailure;
     QString acceptedFinishedAnchor;

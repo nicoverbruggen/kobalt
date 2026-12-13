@@ -246,9 +246,14 @@ void ActivityController::deleteBook(const QString &key, const QString &title)
         guard->store->remove(key, guard->book.readingOpeningId(), [guard, key, opening](bool ok) {
             if (!guard)
                 return;
-            // Only the visit that asked shows the removed book.
-            if (ok && guard->isOpen() && guard->visit == opening)
-                guard->panel->closeBook(key);
+            if (ok) {
+                guard->book.reloadTodayReading();
+                // Only the visit that asked shows the removed book.
+                if (guard->isOpen() && guard->visit == opening)
+                    guard->panel->closeBook(key);
+                else if (!guard->isOpen())
+                    guard->refresh();
+            }
             guard->finishEdit(ok);
         });
     };

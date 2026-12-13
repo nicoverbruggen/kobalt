@@ -1,5 +1,6 @@
 #pragma once
 #include <QJsonObject>
+#include <QStringList>
 #include <Qt>
 #include <array>
 
@@ -31,6 +32,14 @@ inline int interfaceTextSize(const QJsonObject &preferences)
                     && validInterfaceTextSize(value.toInt())
             ? value.toInt()
             : 0;
+}
+
+inline constexpr auto menuReadingTimeKey = "menu_reading_time";
+
+inline const QStringList &menuReadingTimes()
+{
+    static const QStringList modes{ "session", "today", "off" };
+    return modes;
 }
 
 inline constexpr auto wifiPowerSaverKey = "turn_off_wifi_on_open";

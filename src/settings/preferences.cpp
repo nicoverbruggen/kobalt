@@ -179,6 +179,7 @@ QJsonObject cleanPreferences(QJsonObject preferences)
             || preferences.value(sleep::greetingKey).toString().size() > sleep::greetingLength))
         preferences.remove(sleep::greetingKey);
     textpresets::clean(preferences);
+    choice(menuReadingTimeKey, menuReadingTimes());
     choice("time_remaining_format", { "detailed", "approximate" });
     choice("stats_word_scope", { "main", "volume" });
     choice(secondaryNumberKey, secondaryNumberStyles());

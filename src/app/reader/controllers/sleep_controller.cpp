@@ -11,12 +11,10 @@
 #include "reading/remaining_time.h"
 #include "reading/sleep_status.h"
 #include "render/sleep_paint.h"
-#include "storage/reading_history.h"
 #include "support/strings.h"
 #include <QDateTime>
 #include <QLabel>
 #include <QPixmap>
-#include <chrono>
 #include <utility>
 
 namespace kobalt::reader {
@@ -40,7 +38,7 @@ SleepController::SleepController(ReadingBook &book, ReadingPage &page,
 void SleepController::prepareImages()
 {
     prepareCover();
-    loadTodayReading();
+    book->loadTodayReading();
     if (sleep::uses(preferences, sleep::Mode::Overlay))
         prepareOverlay();
     prepareWallpapers();
@@ -366,34 +364,8 @@ sleep::Details SleepController::details()
     details.greeting = preferences.value(sleep::greetingKey).toString();
     details.left = sleepDuration(book->estimates().bookMilliseconds,
                                  remainingTime::approximate(preferences));
-    loadTodayReading();
-    details.todayMilliseconds =
-            qMax<qint64>(0, todayReadingFinished) + book->readingDayMilliseconds();
+    details.todayMilliseconds = book->readingDayMilliseconds();
     return details;
-}
-
-void SleepController::loadTodayReading()
-{
-    if (!book)
-        return;
-    const auto day = book->readingDay();
-    if (todayReading.valid()) {
-        if (todayReading.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
-            if (todayReadingDate != day)
-                todayReadingFinished = -1;
-            return;
-        }
-        todayReadingFinished = todayReading.get();
-    }
-    if (todayReadingDate == day)
-        return;
-    todayReadingDate = day;
-    todayReadingFinished = -1;
-    const auto directory = book->paths().directory;
-    const auto opening = book->readingOpeningId();
-    todayReading = std::async(std::launch::async, [directory, day, opening] {
-        return ReadingHistory::dayTotal(directory, day, opening);
-    });
 }
 
 sleep::Snapshot SleepController::previewSample(State state)

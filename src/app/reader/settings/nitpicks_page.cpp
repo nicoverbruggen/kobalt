@@ -1,6 +1,7 @@
 #include "nitpicks_page.h"
 #include "reading/remaining_time.h"
 #include "settings/header_footer_layout.h"
+#include "settings/preferences.h"
 #include "settings_panel.h"
 #include "settings_rows.h"
 #include "support/page_labels.h"
@@ -32,6 +33,12 @@ void NitpicksPage::bind(const Actions &reader, SettingsPanel &panel)
             showFormats();
         });
     };
+    actions.menuReadingTime = [this, &panel] {
+        panel.showMenuReadingTime(values.menuReadingTime, [this](const QString &mode) {
+            values.menuReadingTime = mode;
+            showFormats();
+        });
+    };
     actions.timeRemainingFormat = [this, &panel] {
         panel.showTimeRemainingFormats(values.timeRemainingFormat, [this](const QString &format) {
             values.timeRemainingFormat = format;
@@ -46,6 +53,7 @@ void NitpicksPage::load(const QJsonObject &preferences)
     value.publisherPages = preferences.value("publisher_page_numbers").toBool();
     value.sideloadedFirst = preferences.value("sideloaded_fonts_first").toBool();
     value.hideOpeningCover = !preferences.value("show_opening_cover").toBool(true);
+    value.menuReadingTime = preferences.value(appearance::menuReadingTimeKey).toString("session");
     value.timeRemainingFormat =
             remainingTime::approximate(preferences) ? "approximate" : "detailed";
     value.secondaryNumbers =
@@ -96,6 +104,7 @@ void NitpicksPage::Draft::applyToPreferences(QJsonObject &next) const
     next["publisher_page_numbers"] = publisherPages;
     next["sideloaded_fonts_first"] = sideloadedFirst;
     next["show_opening_cover"] = !hideOpeningCover;
+    next[appearance::menuReadingTimeKey] = menuReadingTime;
     next[remainingTime::preferenceKey] = timeRemainingFormat;
     next[secondaryNumberKey] = secondaryNumbers;
     next[headerfooter::percentageFormatKey] = percentageFormat;
@@ -108,6 +117,7 @@ void NitpicksPage::restoreDefaults()
     auto value = draft();
     value.publisherPages = false;
     value.sideloadedFirst = false;
+    value.menuReadingTime = "session";
     value.timeRemainingFormat = "detailed";
     value.percentageFormat = "whole";
     for (const auto &spec : preferenceCheckSpecs)
@@ -127,6 +137,8 @@ void NitpicksPage::showGesture(const QString &label, bool limitsActive)
 
 void NitpicksPage::showFormats()
 {
+    menuReadingTimeButton->setCaption(
+            SettingsPanel::menuReadingTimeLabel(values.menuReadingTime).toUpper());
     secondaryNumbersButton->setCaption(
             SettingsPanel::secondaryNumberLabel(values.secondaryNumbers).toUpper());
     percentageFormatButton->setCaption(
@@ -199,6 +211,11 @@ void NitpicksPage::build(QWidget *page, bool lightSupported, bool warmthSupporte
     section(page, rows, "settingsNitpicksProgressHeading",
             strings::get("settings.nitpicks_progress"));
     addPreferenceCheck(page, rows, PreferenceCheck::IgnoreInactiveReadingTime);
+    menuReadingTimeButton = listAction(page, rows, "settingsMenuReadingTime",
+                                       strings::get("settings.menu_reading_time"), [this] {
+                                           if (actions.menuReadingTime)
+                                               actions.menuReadingTime();
+                                       });
     timeRemainingFormatButton = listAction(page, nullptr, "settingsTimeRemainingFormat",
                                            strings::get("settings.time_remaining_format"), [this] {
                                                if (actions.timeRemainingFormat)
@@ -242,7 +259,8 @@ void NitpicksPage::build(QWidget *page, bool lightSupported, bool warmthSupporte
     sideloadedFontsFirstOption->setLeadingIcon(ui::ControlIcon::Typography);
     rows->addWidget(sideloadedFontsFirstOption);
     for (const auto &[button, icon] :
-         { std::pair{ timeRemainingFormatButton, ui::ControlIcon::Clock },
+         { std::pair{ menuReadingTimeButton, ui::ControlIcon::Clock },
+           std::pair{ timeRemainingFormatButton, ui::ControlIcon::Clock },
            std::pair{ percentageFormatButton, ui::ControlIcon::Percent },
            std::pair{ secondaryNumbersButton, ui::ControlIcon::ChapterTree } }) {
         button->setIconVisible(true);

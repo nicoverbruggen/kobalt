@@ -113,6 +113,7 @@ void DesktopTests::settingsPlainChecks()
     prefs[appearance::immediatelySaveHighlightKey] = true;
     prefs["ignore_inactive_reading_time"] = false;
     prefs["time_remaining_format"] = "approximate";
+    prefs["menu_reading_time"] = "today";
     prefs["header_footer_percentage_format"] = "decimal";
     prefs["secondary_page_numbers"] = "prefixed";
     QVERIFY(storage::writeJson(fixture.paths.preferences(), prefs));
@@ -135,6 +136,7 @@ void DesktopTests::settingsPlainChecks()
     QCOMPARE(saved.value(appearance::immediatelySaveHighlightKey), QJsonValue(true));
     QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(false));
     QCOMPARE(saved.value("time_remaining_format"), QJsonValue("approximate"));
+    QCOMPARE(saved.value("menu_reading_time"), QJsonValue("today"));
     QCOMPARE(saved.value("header_footer_percentage_format"), QJsonValue("decimal"));
     QCOMPARE(saved.value("secondary_page_numbers"), QJsonValue("prefixed"));
 
@@ -156,6 +158,7 @@ void DesktopTests::settingsPlainChecks()
     QCOMPARE(saved.value("time_remaining_format"), QJsonValue("detailed"));
     QCOMPARE(saved.value("header_footer_percentage_format"), QJsonValue("whole"));
     QCOMPARE(saved.value("secondary_page_numbers"), QJsonValue("prefixed"));
+    QCOMPARE(saved.value("menu_reading_time"), QJsonValue("session"));
 
     // Visiting Nitpicks binds the widgets to those values and keeps capability checks.
     QVERIFY(fixture.press("readingPage"));
@@ -174,12 +177,31 @@ void DesktopTests::settingsPlainChecks()
     QVERIFY(inactive && inactive->isChecked());
     QVERIFY(fixture.press("settingsIgnoreInactiveReadingTime"));
     QTRY_VERIFY(!inactive->isChecked());
+    QVERIFY(revealNitpick(fixture, "settingsMenuReadingTime"));
+    QVERIFY(fixture.press("settingsMenuReadingTime"));
+    QTRY_VERIFY(fixture.visible("settingsMenuReadingTimePopup"));
+    auto *session = fixture.widget("settingsMenuReadingTime_session");
+    auto *today = fixture.widget("settingsMenuReadingTime_today");
+    QVERIFY(session && today);
+    QCOMPARE(session->accessibleDescription(),
+             QStringLiteral("“%1”").arg(strings::get("reader.session_minutes").arg(12)));
+    QCOMPARE(today->accessibleDescription(),
+             QStringLiteral("“%1”").arg(strings::get("reader.today_minutes").arg(45)));
+    QVERIFY(fixture.press("settingsMenuReadingTime_today"));
+    QTRY_VERIFY(!fixture.visible("settingsMenuReadingTimePopup"));
+    auto *readingTime =
+            dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsMenuReadingTime"));
+    QVERIFY(readingTime);
+    QCOMPARE(readingTime->caption(), strings::get("activity.today").toUpper());
+    QCOMPARE(storage::readJson(fixture.paths.preferences()).value("menu_reading_time"),
+             QJsonValue("session"));
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel"));
     saved = storage::readJson(fixture.paths.preferences());
     QCOMPARE(saved.value(appearance::disableWarmthSwipesKey), QJsonValue(true));
     QCOMPARE(saved.value(appearance::immediatelySaveHighlightKey), QJsonValue(false));
     QCOMPARE(saved.value("ignore_inactive_reading_time"), QJsonValue(false));
+    QCOMPARE(saved.value("menu_reading_time"), QJsonValue("today"));
 }
 
 void DesktopTests::settingsZenPage_data()

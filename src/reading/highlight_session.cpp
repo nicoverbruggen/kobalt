@@ -377,7 +377,8 @@ void HighlightSession::apply(QVector<Highlight> highlights)
         for (int i = 0; i < previous.size(); ++i)
             oldIndices.insert(previous[i].id, i);
         bool retained = resolved();
-        QVector<int> pages, order;
+        QVector<int> pages, order, bookPages;
+        QStringList printedPages;
         for (const auto &h : current) {
             const int index = oldIndices.value(h.id, -1);
             if (!retained || index < 0 || previous[index].start != h.start
@@ -386,6 +387,11 @@ void HighlightSession::apply(QVector<Highlight> highlights)
                 break;
             }
             pages << pages_.value(index * 2, -1) << pages_.value(index * 2 + 1, -1);
+            if (!bookPages_.isEmpty())
+                bookPages << bookPages_.value(index * 2, -1) << bookPages_.value(index * 2 + 1, -1);
+            if (!printedPages_.isEmpty())
+                printedPages << printedPages_.value(index * 2)
+                             << printedPages_.value(index * 2 + 1);
             order << order_.value(index * 2, -1) << order_.value(index * 2 + 1, -1);
         }
         if (retained) {
@@ -399,10 +405,14 @@ void HighlightSession::apply(QVector<Highlight> highlights)
                 order[indices[rank]] = rank;
             pages_ = std::move(pages);
             order_ = std::move(order);
+            bookPages_ = std::move(bookPages);
+            printedPages_ = std::move(printedPages);
         } else {
             layout_.clear();
             pages_.clear();
             order_.clear();
+            bookPages_.clear();
+            printedPages_.clear();
         }
     }
     if (changed) {

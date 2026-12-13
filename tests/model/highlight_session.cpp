@@ -522,6 +522,8 @@ int main(int argc, char **argv)
                     "Removing a passage discarded remaining endpoint locations");
             const auto afterRemoval = pending.locations();
             require(afterRemoval.pages == beforeRemoval.pages.mid(2)
+                            && afterRemoval.bookPages == beforeRemoval.bookPages.mid(2)
+                            && afterRemoval.printedPages == beforeRemoval.printedPages.mid(2)
                             && afterRemoval.order.size() == 2 && afterRemoval.order[0] == 0
                             && afterRemoval.order[1] == 1,
                     "Removing a passage lost page pairing or left stale relative ranks");

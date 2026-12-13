@@ -7,7 +7,6 @@
 #include "ui/style/theme.h"
 #include "ui/style/scale.h"
 #include "platform/api/display_refresh.h"
-#include "support/reading_density.h"
 #include "support/strings.h"
 #include "ui/input/hold_timer.h"
 #include "ui/input/input.h"
@@ -548,16 +547,9 @@ private:
         shift->setVisible(!symbolPage);
         const int spacing = lastRow->spacing();
         const auto margins = panel->layout()->contentsMargins();
-        const auto widthFor = [&](int columns) {
-            return qMax(
-                    1,
-                    (panel->width() - margins.left() - margins.right() - (columns - 1) * spacing)
-                            / columns);
-        };
-        const int width = widthFor(symbolPage ? 14 : 10);
-        // A narrow screen gives the symbol rows of ten the width of letter
-        // keys. Only the longer punctuation row keeps the narrow keys.
-        const bool narrow = isNarrowWidth(panel->width(), density());
+        const int columns = symbolPage ? 14 : 10;
+        const int available = panel->width() - margins.left() - margins.right();
+        const int width = qMax(1, (available - (columns - 1) * spacing) / columns);
         const int rowCount = symbolPage ? 5 : 4;
         const int height = qMax(1,
                                 (panel->height() - margins.top() - margins.bottom()
@@ -580,8 +572,12 @@ private:
                 key->setText(shown);
                 characterFont(key);
                 key->setVisible(!shown.isEmpty());
-                key->setFixedSize(narrow && rows[row].size() <= 10 ? widthFor(10) : width, height);
+                // Each symbol row shares its width among the visible keys. Fixed
+                // letter widths leave the shorter alphabet rows centered.
+                key->setMinimumSize(symbolPage ? 1 : width, height);
+                key->setMaximumSize(symbolPage ? QWIDGETSIZE_MAX : width, height);
             }
+            rowWidgets[row]->setMinimumHeight(symbolPage ? height : 0);
             rowWidgets[row]->setVisible(!rows[row].isEmpty());
         }
     }

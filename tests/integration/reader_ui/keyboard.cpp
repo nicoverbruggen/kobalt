@@ -156,6 +156,27 @@ void ReaderUiTests::widgetKeyboardEntry()
     typePage();
     QVERIFY(action("widgetKeyboardSymbols"));
     QCOMPARE(symbols->text(), QString("ABC"));
+    // The full width of every symbol row must accept taps, including after a resize.
+    const auto checkSymbolRows = [&] {
+        QCoreApplication::processEvents();
+        auto *punctuation = panel->findChild<QPushButton *>("widgetKey3_0");
+        QVERIFY(punctuation && punctuation->isVisible());
+        for (int row = 0; row < 4; ++row) {
+            auto *first = panel->findChild<QPushButton *>(QString("widgetKey%1_0").arg(row));
+            auto *last = row == 3
+                    ? erase
+                    : panel->findChild<QPushButton *>(QString("widgetKey%1_9").arg(row));
+            QVERIFY(first && last);
+            const int y = first->mapTo(panel, first->rect().center()).y();
+            QCOMPARE(panel->childAt(symbols->x(), y), first);
+            QCOMPARE(panel->childAt(submit->geometry().right(), y), last);
+            QCOMPARE(first->height(), erase->height());
+            QVERIFY(first->parentWidget()->rect().contains(first->geometry()));
+            if (row < 3)
+                QVERIFY(first->width() > punctuation->width());
+        }
+    };
+    checkSymbolRows();
     const auto labelRect = symbols->rect().adjusted(6, 6, -6, -6);
     const auto checkedLabel = symbols->grab(labelRect).toImage();
     symbols->setText({});
@@ -202,6 +223,7 @@ void ReaderUiTests::widgetKeyboardEntry()
     QVERIFY(keyboard->show());
     host.resize(800, 600);
     keyboard->place();
+    checkSymbolRows();
     QVERIFY(host.rect().contains(panel->geometry()));
     QCOMPARE(kobalt::platform::keyboardBounds(&host), panel->geometry());
     host.hide();
@@ -273,6 +295,13 @@ void ReaderUiTests::widgetKeyboardAccents()
     QCOMPARE(editor.text(), QString::fromUtf8("éİ"));
     panel->findChild<QPushButton *>("widgetKeyboardDelete")->click();
     QCOMPARE(editor.text(), QString::fromUtf8("é"));
+    // Return to letters after rotating on the symbol page, then select an accent.
+    auto *symbols = panel->findChild<QPushButton *>("widgetKeyboardSymbols");
+    symbols->click();
+    host.resize(host.size().transposed());
+    keyboard->place();
+    symbols->click();
+    QCoreApplication::processEvents();
     QTest::mousePress(e, Qt::LeftButton);
     QTRY_VERIFY(panel->findChild<QWidget *>("widgetKeyboardAccents"));
     QEvent cancel(QEvent::TouchCancel);
@@ -289,6 +318,7 @@ void ReaderUiTests::widgetKeyboardAccents()
     send(e, QEvent::MouseButtonPress, 4800);
     QTRY_VERIFY(panel->findChild<QWidget *>("widgetKeyboardAccents"));
     popup = panel->findChild<QWidget *>("widgetKeyboardAccents");
+    QVERIFY(panel->rect().contains(popup->geometry()));
     acute = popup->findChild<QPushButton *>("widgetAccent00e9");
     const auto destination = e->mapFromGlobal(acute->mapToGlobal(acute->rect().center()));
     QMouseEvent release(QEvent::MouseButtonRelease, destination, e->mapToGlobal(destination),
@@ -352,9 +382,20 @@ void ReaderUiTests::widgetKeyboardLayouts()
     }
     QCOMPARE(editor.text(), rows.join(""));
     auto *symbols = panel->findChild<QPushButton *>("widgetKeyboardSymbols");
+    QCoreApplication::processEvents();
+    const auto letters = panel->grab().toImage();
     symbols->click();
+    QCoreApplication::processEvents();
+    auto *one = panel->findChild<QPushButton *>("widgetKey0_0");
+    auto *zero = panel->findChild<QPushButton *>("widgetKey0_9");
+    QVERIFY(one && zero);
+    QTest::mouseClick(one, Qt::LeftButton, Qt::NoModifier, QPoint(2, one->height() / 2));
+    QTest::mouseClick(zero, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(zero->width() - 3, zero->height() / 2));
+    QCOMPARE(editor.text(), rows.join("") + "10");
     symbols->click();
     QCOMPARE(panel->findChild<QPushButton *>("widgetKey1_0")->text(), rows[0].left(1));
+    QTRY_COMPARE(panel->grab().toImage(), letters);
 }
 
 // Checks one-shot Shift, double-tap Caps Lock, missing or delayed timestamps, clock wrap and input at the length limit.

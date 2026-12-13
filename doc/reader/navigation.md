@@ -120,7 +120,7 @@ In Chapters, tap the three dots beside Close for publisher navigation.
 
 - Kobalt keeps the book’s link styling.
 - When reading controls are open and Highlight links is not hidden, pages containing links show a compact Highlight links button with the link count above the scrubber or bottom tabs. Tap the button to reveal the links: each link gets a gray background and an outline.
-- Narrow note references and narrow unmarked internal links use circles for both the highlight and the tap target. The reader checks the destination only when you tap. Wide links, explicit passage links and websites keep rectangular highlights. Overlapping circles are clipped where the neighboring link takes priority, using the same nearest-rectangle rule as taps.
+- Narrow note references and narrow unmarked internal links use circles for both the highlight and the tap target. The reader checks the destination only when you tap. Wide links, explicit passage links and websites keep rectangular highlights. Where tap targets overlap, exact link text wins. Otherwise the tap selects the nearest link text.
 - Pressing a revealed link slightly changes its gray highlight until release. Highlight links accepts taps only: holding does not select text, and swipes and annotation shortcuts are inactive. Releasing a stationary press follows the link; dragging cancels it.
 - Tap a link to follow it; the reading controls stay closed.
 - Reveal mode hides the normal toolbars so they cannot cover links. A label replaces the header strip, or the footer strip when the header is too small, in that strip’s face and size: “Tap a highlighted link to follow it” on the left and “Tap elsewhere to exit” on the right.

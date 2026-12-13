@@ -16293,6 +16293,22 @@ printf '[{"file":"%s.png","scene":"%s"}]' "$3" "$KOBALT_GALLERY_CAPTURE" > "$2/p
             QCOMPARE(linkAtPoint(pending, QPoint(82, 116), "all", 6, 6).index, -1);
             QCOMPARE(linkAtPoint(pending, QPoint(94, 116), "all", 6, 6).index, 0);
         }
+        // The clipped outlines touch x=149 and x=155. Padding must not let the
+        // first link in document order steal the other outline's edge.
+        QVector<PageLink> adjacent{ { "left", { QRect(100, 100, 50, 32) }, LinkKind::Passage },
+                                    { "right", { QRect(156, 100, 50, 32) }, LinkKind::Website },
+                                    { "below", { QRect(100, 138, 50, 32) }, LinkKind::Passage } };
+        for (int order = 0; order < 2; ++order) {
+            const auto revealed = [&](QPoint at) {
+                return linkAtPoint(adjacent, at, "all", 6, 6).bounds;
+            };
+            QCOMPARE(revealed(QPoint(155, 116)), QRect(156, 100, 50, 32));
+            QCOMPARE(revealed(QPoint(150, 116)), QRect(100, 100, 50, 32));
+            QCOMPARE(revealed(QPoint(120, 137)), QRect(100, 138, 50, 32));
+            QCOMPARE(revealed(QPoint(120, 132)), QRect(100, 100, 50, 32));
+            QCOMPARE(linkAtPoint(adjacent, QPoint(155, 116), "all", 6).index, -1);
+            std::reverse(adjacent.begin(), adjacent.end());
+        }
         // The wider second reference is closer by its edge, despite its farther center.
         const QVector<PageLink> unequal{
             { "narrow", { QRect(100, 100, 8, 60) }, LinkKind::Footnote },

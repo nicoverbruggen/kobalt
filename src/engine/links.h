@@ -44,7 +44,7 @@ inline QRectF footnoteTarget(const QRect &rect, int highlightPadding)
 }
 
 // Exact text wins over expanded targets, including text of a disabled link.
-// Overlapping footnote circles select the nearest reference rectangle.
+// Overlapping targets select the nearest text rectangle, including padded links.
 inline LinkHit linkAtPoint(const QVector<PageLink> &links, QPoint point, const QString &mode,
                            int highlightPadding, int ordinaryPadding = 0)
 {
@@ -59,19 +59,18 @@ inline LinkHit linkAtPoint(const QVector<PageLink> &links, QPoint point, const Q
         if (!link.tappable(mode))
             continue;
         for (const auto &rect : link.rectangles) {
-            if (!link.circularTarget(rect)) {
-                if (ordinaryPadding > 0
-                    && rect.adjusted(-ordinaryPadding, -ordinaryPadding, ordinaryPadding,
-                                     ordinaryPadding)
-                               .contains(point))
-                    return { i, rect };
+            if (link.circularTarget(rect)) {
+                const auto circle = footnoteTarget(rect, highlightPadding);
+                const auto delta = QPointF(point) - circle.center();
+                const qreal radius = circle.width() / 2;
+                if (delta.x() * delta.x() + delta.y() * delta.y() > radius * radius)
+                    continue;
+            } else if (ordinaryPadding <= 0
+                       || !rect.adjusted(-ordinaryPadding, -ordinaryPadding, ordinaryPadding,
+                                         ordinaryPadding)
+                                   .contains(point)) {
                 continue;
             }
-            const auto circle = footnoteTarget(rect, highlightPadding);
-            const auto delta = QPointF(point) - circle.center();
-            const qreal radius = circle.width() / 2;
-            if (delta.x() * delta.x() + delta.y() * delta.y() > radius * radius)
-                continue;
             const auto bounds = QRectF(rect);
             const qreal dx = point.x() - qBound(bounds.left(), qreal(point.x()), bounds.right());
             const qreal dy = point.y() - qBound(bounds.top(), qreal(point.y()), bounds.bottom());

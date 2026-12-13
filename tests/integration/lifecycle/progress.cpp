@@ -86,7 +86,8 @@ void ReaderLifecycleTests::progressChoiceKeepAndGo()
     QVERIFY(message);
     QCOMPARE(message->text(), strings::get("sync.after"));
     const int before = host.session()->page();
-    auto *choice = card->findChild<QPushButton *>(go ? "goToSyncedPosition" : "keepPosition");
+    QPointer<QPushButton> goButton = card->findChild<QPushButton *>("goToSyncedPosition");
+    auto *choice = go ? goButton.data() : card->findChild<QPushButton *>("keepPosition");
     QVERIFY(choice);
     QVERIFY(click(canvas, choice));
     if (closeBook) {
@@ -94,6 +95,14 @@ void ReaderLifecycleTests::progressChoiceKeepAndGo()
         QCOMPARE(host.progress->writes, 1);
         QCOMPARE(host.progress->current.location, precise);
         return;
+    }
+    if (!go) {
+        // Keep retires the prompt before Qt deletes it. A late Go signal
+        // must not start an import or move the reader to the synced page.
+        QVERIFY(goButton && !goButton->isVisible());
+        QVERIFY(!host.session()->busy());
+        goButton->click();
+        QVERIFY(!host.session()->busy());
     }
     QTRY_VERIFY(!host.window()->findChild<QWidget *>("syncedPosition"));
     QTRY_VERIFY(!host.session()->busy());
@@ -110,17 +119,18 @@ void ReaderLifecycleTests::progressChoiceKeepAndGo()
     QVERIFY(!host.window()->findChild<QWidget *>("syncedPosition"));
 }
 
-// Checks that a newer synced position waits while Settings, the menu or the image viewer covers the page.
+// A newer synced position waits for the current panel or save error to close.
 void ReaderLifecycleTests::progressChoiceWaitsForSettings_data()
 {
-    QTest::addColumn<bool>("image");
-    QTest::newRow("settings") << false;
-    QTest::newRow("image") << true;
+    QTest::addColumn<QString>("panel");
+    QTest::newRow("settings") << QString("settings");
+    QTest::newRow("image") << QString("image");
+    QTest::newRow("save-error") << QString("save-error");
 }
 
 void ReaderLifecycleTests::progressChoiceWaitsForSettings()
 {
-    QFETCH(bool, image);
+    QFETCH(QString, panel);
     ReaderFixture host(testPaths(), testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     const auto identity = QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
@@ -138,7 +148,14 @@ void ReaderLifecycleTests::progressChoiceWaitsForSettings()
     QTRY_VERIFY(!host.session()->busy());
     host.window()->progressTick();
     QPushButton *close = nullptr;
-    if (image) {
+    if (panel == "save-error") {
+        host.progress->failFinish = true;
+        host.window()->close();
+        QTRY_VERIFY(host.window()
+                    && (close = host.window()->findChild<QPushButton *>("closeSaveReturn")));
+        host.progress->failFinish = false;
+        QCOMPARE(host.progress->finishAttempts, 1);
+    } else if (panel == "image") {
         auto *viewer =
                 static_cast<ImageViewer *>(host.window()->findChild<QWidget *>("imageViewer"));
         QVERIFY(viewer);
@@ -156,14 +173,14 @@ void ReaderLifecycleTests::progressChoiceWaitsForSettings()
         close = host.window()->findChild<QPushButton *>("settingsClose");
     }
     QTRY_VERIFY(close && close->isVisible());
-    // The platform reports a newer position while Settings is open.
+    // Leave the platform notification pending until the reader can show the choice.
     host.progress->publish({ identity, "OEBPS/c3.xhtml#kobo.8.1:7", 200, 1, true });
     host.window()->progressTick();
     QVERIFY(host.progress->changed);
     QVERIFY(!host.window()->findChild<QWidget *>("syncedPosition"));
     QVERIFY(click(canvas, close));
     // Settings closes directly to reading.
-    if (!image) {
+    if (panel == "settings") {
         auto *top = host.window()->findChild<QWidget *>("readingMenuControlsTop");
         QTRY_VERIFY(!top->isVisible());
     }

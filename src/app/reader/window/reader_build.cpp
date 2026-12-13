@@ -309,14 +309,9 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     resize(QGuiApplication::primaryScreen()->size());
     sleepController->prepareImages();
     book->onPositionSaved([this](const QString &position, quint64 epoch) {
-        if (sleepSave == SleepSave::Idle || epoch != wakePositionEpoch || lifecycleHidden
-            || closing() || exitPending() || position.isEmpty() || position == sleepSavePosition)
-            return;
-        // The newer position is on storage. Retire the wake prompt; Nickel still
-        // owns any uncommitted time and any write already in flight.
-        if (sleepSave == SleepSave::Failed && closeSaveError)
+        if (!lifecycleHidden && !closing() && !exitPending()
+            && sleepSave.positionSaved(position, epoch) && closeSaveError)
             closeSaveError->dismissed();
-        sleepSave = SleepSave::Idle;
     });
     book->onCheckpointFailed([guard = QPointer<HostLifecycleController>(hostLifecycle.get())] {
         if (guard)
@@ -350,25 +345,8 @@ void Reader::buildHostLifecycleController()
         if (statusTimer)
             statusTimer->stop();
     };
-    callbacks.hideForTransition = [this] { lifecycleHidden = true; };
-    callbacks.hideReader = [this] { presentation->hideReader(this); };
-    callbacks.dismissProgressChoice = [this] { dismissProgressChoice(); };
-    callbacks.showExitSyncWait = [this] { showExitSyncWait(); };
-    callbacks.showProgressChoice = [this] { showProgressChoice(); };
-    callbacks.showFinishChoice = [this](bool saved) { showFinishChoice(saved); };
-    callbacks.exitBlocked = [this] {
-        return closeSaveError || appearanceEdit.panelOpen() || appearanceEdit.applying()
-                || appearanceEdit.finishPending() || finishDialog || annotationErrorDialog
-                || settingsWriteErrorDialog;
-    };
-    callbacks.prepareExit = [this] { prepareExit(); };
-    callbacks.exitCancelled = [this](HostLifecycleController::Cancellation reason) {
-        exitCancelled(reason);
-    };
-    callbacks.showSaveError = [this](HostLifecycleController::SaveError error) {
-        showSaveError(std::move(error));
-    };
-    callbacks.dismissSaveError = [this] { return dismissSaveError(); };
+    callbacks.markLifecycleHidden = [this] { lifecycleHidden = true; };
+    callbacks.hideReaderWindow = [this] { presentation->hideReader(this); };
     callbacks.statsUseWholeVolume = [this] { return statsUseWholeVolume(); };
     callbacks.saveExitSnapshot = [this] { save(true, true, false); };
     callbacks.checkpointSnapshot = [this] { return save(true); };
@@ -378,8 +356,9 @@ void Reader::buildHostLifecycleController()
                                             reportWriter };
     HostLifecycleController::Host host{ services.lifecycle, services.integrations.nickelSyncing,
                                         services.integrations.deferKosync };
+    HostLifecycleController::ExitView &view = *this;
     hostLifecycle = std::make_unique<HostLifecycleController>(
-            *this, *book, progressSync, preferences, writes, host, std::move(callbacks));
+            *this, view, *book, progressSync, preferences, writes, host, std::move(callbacks));
 }
 
 void Reader::buildSleepController()

@@ -211,15 +211,23 @@ void ReaderLifecycleTests::kosyncFinal()
 
 void ReaderLifecycleTests::revokedNativeDrainRetainsLocalSave_data()
 {
-    QTest::addColumn<bool>("failedExit");
-    QTest::newRow("pending-write") << false;
-    QTest::newRow("close-error-visible") << true;
+    QTest::addColumn<QString>("scenario");
+    for (const auto *scenario :
+         { "pending-write", "close-error-visible", "close-during-disposal-retry",
+           "shutdown-during-disposal-retry", "shutdown-with-persistent-failure",
+           "shutdown-during-disposal-write" })
+        QTest::newRow(scenario) << QString::fromLatin1(scenario);
 }
 
 // Checks that revoking native reading fails its pending save once, ignores the late reply and still offers Retry for a failed local save.
 void ReaderLifecycleTests::revokedNativeDrainRetainsLocalSave()
 {
-    QFETCH(bool, failedExit);
+    QFETCH(QString, scenario);
+    const bool shutdown = scenario.startsWith("shutdown-");
+    const bool persistent = scenario == "shutdown-with-persistent-failure";
+    const bool inFlight = scenario == "shutdown-during-disposal-write";
+    int nativeReplies = 0, localReplies = 0, shutdownReplies = 0;
+    bool nativeSaved = true, localSaved = true;
     const auto paths = testPaths();
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
@@ -253,12 +261,17 @@ void ReaderLifecycleTests::revokedNativeDrainRetainsLocalSave()
         ~RemoveFailure() { remove(); }
     } restore{ [&] { changeSql("DROP TRIGGER IF EXISTS refuse_revoked_checkpoint"); } };
 
+    const auto storedPosition = [&] {
+        return storage::readBookState(paths, identity).object.value("position").toString();
+    };
+    const auto before = storedPosition();
     QVERIFY(host.session()->go(1));
     QTRY_VERIFY(!host.session()->busy());
     const auto position = host.session()->state().value("position").toString();
+    QVERIFY(!position.isEmpty() && position != before);
     QPointer<ui::ChoiceModal> previousError;
     std::function<void()> lateDismissal;
-    if (failedExit) {
+    if (scenario == "close-error-visible") {
         host.window()->close();
         QTRY_VERIFY(host.window()->findChild<QWidget *>("closeSaveError"));
         previousError = dynamic_cast<ui::ChoiceModal *>(
@@ -269,8 +282,6 @@ void ReaderLifecycleTests::revokedNativeDrainRetainsLocalSave()
         QVERIFY(!host.window()->findChild<QPushButton *>("closeSaveQuit"));
     }
     host.progress->holdFinish = true;
-    int nativeReplies = 0;
-    bool nativeSaved = true;
     host.book()->finishReading([&](NativeActivityResult result) {
         ++nativeReplies;
         nativeSaved = activityCompleted(result);
@@ -293,32 +304,62 @@ void ReaderLifecycleTests::revokedNativeDrainRetainsLocalSave()
     QVERIFY(!host.book()->hasNativeProgress());
     lateNativeReply(true);
     QCOMPARE(nativeReplies, 1);
-    int localReplies = 0;
-    bool localSaved = true;
+    const int writes = host.progress->writeAttempts;
+    const auto repair = [&] { return changeSql("DROP TRIGGER refuse_revoked_checkpoint"); };
+    if (inFlight)
+        QVERIFY(repair());
     host.window()->finishStorageSave(
             [&](bool saved) {
                 ++localReplies;
                 localSaved = saved;
             },
             false);
-    // Disposal offers Retry or Quit. An earlier Retry or Keep reading notice
-    // must not prevent this prompt from taking over the local save.
-    QTRY_VERIFY(host.window()->findChild<QPushButton *>("closeSaveQuit"));
-    if (lateDismissal) {
-        QTRY_VERIFY(!previousError);
-        lateDismissal();
-        QVERIFY(panelVisible(host.window(), "closeSaveQuit"));
+    if (inFlight) {
+        // The checkpoint acknowledgement is queued. Start shutdown before it can run.
+        QVERIFY(host.window()->pendingStorageSave());
+    } else {
+        // Disposal offers Retry or Quit. An earlier Retry or Keep reading notice
+        // must not prevent this prompt from taking over the local save.
+        QTRY_VERIFY(host.window()->findChild<QPushButton *>("closeSaveQuit"));
+        if (lateDismissal) {
+            QTRY_VERIFY(!previousError);
+            lateDismissal();
+            QVERIFY(panelVisible(host.window(), "closeSaveQuit"));
+        }
+        if (scenario == "close-during-disposal-retry") {
+            // Home must not hand the book back while disposal owns Retry.
+            QSignalSpy closed(&host, &ReaderFixture::closed);
+            QVERIFY(panelVisible(host.window(), "closeSaveQuit"));
+            QVERIFY(!host.window()->close());
+            QCoreApplication::processEvents();
+            QCOMPARE(closed.count(), 0);
+            QVERIFY(host.window() && panelVisible(host.window(), "closeSaveQuit"));
+        }
+        if (!persistent)
+            QVERIFY(repair());
     }
     QCOMPARE(localReplies, 0);
     QCOMPARE(host.progress->finishAttempts, 1);
-    QVERIFY(changeSql("DROP TRIGGER refuse_revoked_checkpoint"));
-    QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("closeSaveRetry")));
-    QTRY_COMPARE(localReplies, 1);
-    QVERIFY(localSaved);
-    bool shutdownReady = false;
-    host.window()->prepareShutdown([&] { shutdownReady = true; });
-    QTRY_VERIFY_WITH_TIMEOUT(shutdownReady, 5000);
-    QCOMPARE(storage::readBookState(paths, identity).object.value("position").toString(), position);
+    if (shutdown && !inFlight) {
+        QVERIFY(panelVisible(host.window(), "closeSaveQuit"));
+        QVERIFY(storedPosition() != position);
+    } else if (!shutdown) {
+        QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("closeSaveRetry")));
+        QTRY_COMPARE(localReplies, 1);
+        QVERIFY(localSaved);
+    }
+    host.window()->prepareShutdown([&] { ++shutdownReplies; }, shutdown);
+    QTRY_COMPARE_WITH_TIMEOUT(shutdownReplies, 1, 5000);
+    QCOMPARE(storedPosition(), persistent ? before : position);
+    // Nickel still needs the original disposal callback to release the reader.
+    QCOMPARE(localReplies, 1);
+    QCOMPARE(localSaved, !persistent);
+    if (persistent)
+        QVERIFY(host.window()->automation().transitionSaveFailed());
+    QVERIFY(!host.window()->pendingStorageSave());
+    QVERIFY(!panelVisible(host.window(), "closeSaveError"));
+    QCOMPARE(nativeReplies, 1);
+    QCOMPARE(host.progress->writeAttempts, writes);
     QCOMPARE(host.progress->finishAttempts, 1);
     QCOMPARE(host.progress->stopAttempts, stops);
 }
@@ -392,7 +433,11 @@ void ReaderLifecycleTests::closeRetriesRequiredNativeSaves()
     QFETCH(bool, timeSave);
     QFETCH(bool, discard);
     QFETCH(bool, resume);
+    int cancellations = 0;
     ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    host.configureServices = [&](ReaderHostServices &services) {
+        services.lifecycle.exitCancelled = [&] { ++cancellations; };
+    };
     CloseHost cleanup{ host };
     const auto identity = QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
     host.progress = std::make_shared<test::HostProgress>();
@@ -438,9 +483,11 @@ void ReaderLifecycleTests::closeRetriesRequiredNativeSaves()
         QCOMPARE(closed.count(), 0);
         QCOMPARE(host.progress->finishAttempts, timeSave ? 2 : 0);
         QVERIFY(host.window()->closingTiming().started == started);
+        QCOMPARE(cancellations, 0);
         if (resume) {
             QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("closeSaveReturn")));
             QTRY_VERIFY(!host.window()->findChild<QPushButton *>("closeSaveQuit"));
+            QCOMPARE(cancellations, 1);
             QVERIFY(!host.window()->closingTiming().started.isValid());
             QVERIFY(host.window()->closingTiming().stages.isEmpty());
             host.window()->close();
@@ -455,6 +502,7 @@ void ReaderLifecycleTests::closeRetriesRequiredNativeSaves()
         const auto saved = host.progress->current;
         QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("closeSaveQuit")));
         QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 10000);
+        QCOMPARE(cancellations, resume ? 1 : 0);
         QCOMPARE(host.progress->finishAttempts, attempts);
         QCOMPARE(host.progress->writeAttempts, writes);
         QCOMPARE(host.progress->stopAttempts, stops);
@@ -462,6 +510,7 @@ void ReaderLifecycleTests::closeRetriesRequiredNativeSaves()
         return;
     }
     QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 10000);
+    QCOMPARE(cancellations, 0);
     QCOMPARE(host.progress->finishAttempts, timeSave ? 2 : 1);
     QCOMPARE(host.progress->writesAtFinish, host.progress->writes);
     QCOMPARE(host.progress->writeAttemptsAtFinish, host.progress->writeAttempts);
@@ -568,11 +617,13 @@ void ReaderLifecycleTests::progressExitDuringSync()
 {
     QFETCH(QString, action);
     bool syncing = true;
+    int cancellations = 0;
     const auto paths = testPaths();
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     host.configureServices = [&](ReaderHostServices &services) {
         services.integrations.nickelSyncing = [&] { return syncing; };
+        services.lifecycle.exitCancelled = [&] { ++cancellations; };
     };
     host.progress = std::make_shared<test::HostProgress>();
     const auto identity = QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
@@ -599,6 +650,7 @@ void ReaderLifecycleTests::progressExitDuringSync()
     QVERIFY(!host.window()->flushBeforeStandby());
     host.window()->close();
     QCOMPARE(host.window()->findChildren<QPushButton *>("exitWaitForSync").size(), 1);
+    QCOMPARE(cancellations, 0);
     const int writes = host.progress->writes;
     if (action != "conflict") {
         QVERIFY(click(canvas, wait));
@@ -612,6 +664,7 @@ void ReaderLifecycleTests::progressExitDuringSync()
         QVERIFY(oldLocal);
         QVERIFY(clickAt(canvas, QPoint(12, 12)));
         QVERIFY(host.window()->canReload());
+        QCOMPARE(cancellations, 1);
         host.window()->close();
         QVERIFY(oldLocal && !oldLocal->isVisible());
         oldLocal->click();
@@ -626,6 +679,7 @@ void ReaderLifecycleTests::progressExitDuringSync()
         host.window()->pageButton(1);
         QTRY_VERIFY(host.session()->state().value("position") != position);
         QCOMPARE(closed.count(), 0);
+        QCOMPARE(cancellations, 1);
         return;
     } else {
         if (action == "conflict")
@@ -640,6 +694,7 @@ void ReaderLifecycleTests::progressExitDuringSync()
         }
     }
     QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 10000);
+    QCOMPARE(cancellations, action == "cancel-then-close" ? 1 : 0);
     QCOMPARE(storage::readBookState(paths, identity).object.value("position"), position);
     QCOMPARE(host.progress->writes, writes + (action == "local" ? 0 : 1));
 }
@@ -647,15 +702,20 @@ void ReaderLifecycleTests::progressExitDuringSync()
 void ReaderLifecycleTests::slowCloseSave_data()
 {
     QTest::addColumn<bool>("keepReading");
-    QTest::newRow("return-after-wake") << true;
-    QTest::newRow("retry-while-writing") << false;
+    QTest::addColumn<bool>("tolino");
+    QTest::newRow("return-after-wake") << true << false;
+    QTest::newRow("retry-while-writing") << false << true;
 }
 
 // A pending close save offers recovery without replaying a native reading interval.
 void ReaderLifecycleTests::slowCloseSave()
 {
     QFETCH(bool, keepReading);
+    QFETCH(bool, tolino);
     ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+    host.configureServices = [tolino](ReaderHostServices &services) {
+        services.hardware.brand = tolino ? ReaderBrand::Tolino : ReaderBrand::Kobo;
+    };
     CloseHost cleanup{ host };
     host.progress = std::make_shared<test::HostProgress>();
     const auto identity = QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
@@ -692,6 +752,14 @@ void ReaderLifecycleTests::slowCloseSave()
     auto *closeNow = host.window()->findChild<QPushButton *>("closeSaveQuit");
     QVERIFY(closeNow);
     QCOMPARE(closeNow->text(), strings::get("closing.close_now"));
+    auto *notice =
+            dynamic_cast<ui::ChoiceModal *>(host.window()->findChild<QWidget *>("closeSaveError"));
+    QVERIFY(notice);
+    QCOMPARE(notice->titleLabel()->text(), strings::get("closing.timeout"));
+    QCOMPARE(notice->descriptionLabel()->text(),
+             strings::get("closing.timeout_detail") + "\n\n"
+                     + strings::get(tolino ? "closing.close_now_detail_tolino"
+                                           : "closing.close_now_detail_kobo"));
     const int page = host.session()->page();
     const int positionWrites = host.progress->writes;
     auto *choice = host.window()->findChild<QPushButton *>(keepReading ? "closeSaveReturn"

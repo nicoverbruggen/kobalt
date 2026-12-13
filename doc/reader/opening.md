@@ -72,7 +72,7 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
 - Reopening an unchanged remembered book shows the handoff screen for three seconds without retrying Kobalt. Changing the book file invalidates its remembered route. “Go back” does not remember a failed opening. An unreadable file alone is not treated as proof of DRM.
 - Previews, PDFs and other unsupported formats open directly in the built-in reader without a Kobalt screen.
 
-- While a book is open, Kobalt checks authorization again after sync, a profile update, a volume change and wake. Removal of the book, sign-out, a change of account, subscription closure and loan denial close the book. Closing for authorization abandons native writes but still waits for local reading data and annotations to save.
+- While a book is open, Kobalt checks authorization again after sync, a profile update, a volume change and wake. Removal of the book, sign-out, a change of account, subscription closure and loan denial close the book. Closing for authorization abandons native writes but still waits for local reading data and annotations to save. If the device shuts down while waiting for a choice, Kobalt tries the local save once more within the shutdown deadline.
 
 - Closing a book waits for local reading data and for Nickel's progress and reading time to finish saving.
   - On Kobo, as in Nickel's own reader, one short transaction on the interface thread ends Nickel's reading session and saves the progress and the reading time together. Nickel's event engine keeps the session's events and saves them on its own schedule.
@@ -82,13 +82,13 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
   - That closes the book at once. Kobo’s reading time and progress or Tolino’s built-in reader progress might still be waiting to update.
 - Nickel's database can stay busy for a while after a restart or a USB connection, which is when this wait is most likely. An outstanding write can still finish.
 - Choosing Keep reading prevents a late reply from closing the book. Going to sleep during an ordinary close also cancels the close request. The pending save can finish in the background, and the reader accepts page turns on wake.
-- If the reading-time save fails, Kobalt makes one background retry once the reader is awake.
+- If the reading-time save fails, Kobalt asks the platform to retry once the reader is awake. On Kobo, Nickel keeps the unsaved time for the next progress write so a database write cannot interrupt a page turn.
   - You can turn pages throughout. If the retry fails, Kobalt offers Retry save and Keep reading on the current page. When Kobalt saves a different position from the resumed reading session, it dismisses the old warning.
   - A save started before wake can finish later without dismissing it. Nickel retains any reading time it still has to write.
 - Closing shows no saving overlay or progress bar.
   - A failed save keeps the book open and offers Retry save and close or Keep reading. If a retry returns a save error, Quit without saving becomes available with a warning that unsaved progress or annotations may be lost.
   - Quitting cancels native save retries and uses the normal teardown to drain work already queued. Keep reading resets the retry choice.
-- Native progress conflicts still ask which position to keep.
+- Native progress conflicts still ask which position to keep. If a new position arrives from Nickel or KOSync while a save error is on screen, choosing Keep reading lets Kobalt show the pending position choice.
 
 - If a saved Kobalt position no longer resolves, Kobalt opens at the start of its chapter.
   - If the chapter cannot be identified, Kobalt opens at the beginning of the book. After a book file changes, an old chapter number cannot identify the same chapter. Kobalt uses the current native position when available, or the book start.

@@ -1782,11 +1782,10 @@ void Reader::rebuildForTextSize(bool reopenSettings)
 bool Reader::overlayRebuildBlocked() const
 {
     if (!canReload() || closingForReload || !isVisible() || lifecycleHidden
-        || services.lifecycle.suspended() || exporting() || book->deviceTransition()
-        || session->busy() || session->temporaryTypography() || resizePending
-        || resizeTimer.isActive() || appearanceEdit.applying() || appearanceEdit.queued()
-        || appearanceEdit.finishPending() || appearanceEdit.panelOpen()
-        || stylingSamplesPending > 0)
+        || services.lifecycle.suspended() || book->deviceTransition() || session->busy()
+        || session->temporaryTypography() || resizePending || resizeTimer.isActive()
+        || appearanceEdit.applying() || appearanceEdit.queued() || appearanceEdit.finishPending()
+        || appearanceEdit.panelOpen() || stylingSamplesPending > 0)
         return true;
     // Navigate, a scrub of the page bar or a light swipe. The rebuild would
     // cancel the scrub, and a new light panel would reset the brightness.

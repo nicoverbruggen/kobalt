@@ -75,6 +75,15 @@ void Reader::queueTextSizeRebuild()
     }
 }
 
+// A completed edit or a dismissed save warning can unblock a position choice
+// without another page turn or network response.
+void Reader::resumeProgressChoices()
+{
+    if (progressCheckDeferred && !progressBlocked())
+        progressTick();
+    progressSync.showChoice();
+}
+
 void Reader::refresh()
 {
     if (lifecycleHidden || rebuildingOverlay)
@@ -151,13 +160,7 @@ void Reader::refresh()
     const bool passageFrame = navigationController.passageFrame();
     syncFrameState();
     appearanceEdit.finishApply();
-    // A synced position waits while a panel or dialog is open. Check again
-    // once the reader is free, including after an apply above closes Settings.
-    if (progressCheckDeferred && !progressBlocked())
-        progressTick();
-    // The KOsync choice was checked above, before an apply could close
-    // Settings. Without this second check it waits for the next refresh.
-    progressSync.showChoice();
+    resumeProgressChoices();
     const bool pickingFont = syncFontPicker();
     showChapterText();
     // Publish only the final viewport. A cancelled intermediate layout must

@@ -277,7 +277,7 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                         || (!surface.isVisible() && !openingNotice);
                 const bool waiting = book.pendingProgress() || book.deviceTransition()
                         || lifecycle.closing || session->busy() || session->temporaryTypography()
-                        || lifecycle.exporting;
+                        || lifecycle.savingExit;
                 state.readiness = hidden ? Coordinator::Readiness::Hidden
                         : waiting        ? Coordinator::Readiness::Waiting
                                          : Coordinator::Readiness::Ready;
@@ -288,8 +288,8 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                                                   { "suspended", state.suspended },
                                                   { "pending_progress", book.pendingProgress() },
                                                   { "device_transition", book.deviceTransition() },
-                                                  { "exporting", lifecycle.exporting } });
-                state.releaseBlockingReason = lifecycle.closing || lifecycle.exporting
+                                                  { "exporting", lifecycle.savingExit } });
+                state.releaseBlockingReason = lifecycle.closing || lifecycle.savingExit
                         ? "wifi-off while closing"
                         : lifecycle.hidden ? "wifi-off at sleep"
                                            : nullptr;
@@ -821,7 +821,7 @@ void KosyncController::showChoice()
     const auto remote = coordinator->candidate();
     const auto blocked = [this] {
         const auto lifecycle = callbacks.lifecycle();
-        return callbacks.progressBlocked() || session->temporaryTypography() || lifecycle.exporting
+        return callbacks.progressBlocked() || session->temporaryTypography() || lifecycle.savingExit
                 || lifecycle.exiting;
     };
     // A settings page or a native dialog can delay the jump after comparison.

@@ -330,11 +330,11 @@ void SleepController::captureExit(State state, bool poweredOff)
     exitShot = capture(state, poweredOff);
 }
 
-sleep::Snapshot SleepController::powerSnapshot(State state, bool exporting)
+sleep::Snapshot SleepController::powerSnapshot(State state, bool savingExit)
 {
     if (privateScreen())
         return privateSnapshot(state, true);
-    if (exporting)
+    if (savingExit)
         return exitShot;
     if (state.hidden && !sleepImage.isNull()) {
         auto shot = sleepShot;

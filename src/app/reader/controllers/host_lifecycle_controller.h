@@ -1,8 +1,8 @@
 #pragma once
-#include "app/reader/window/save_error_view.h"
+#include "app/reader/save_error.h"
 #include "app/reader_window.h"
 #include "support/save_wait.h"
-#include <QPointer>
+#include <QObject>
 #include <functional>
 #include <memory>
 
@@ -34,9 +34,30 @@ public:
     {
         enum class Answer { Retry, KeepReading, Quit };
         QString detail;
-        SaveErrorView::Cause cause;
-        bool retried, savedLocally;
+        SaveErrorOptions options;
         std::function<void(Answer)> answer;
+    };
+
+    // An edit can finish after an exit request. A save error requires a response first.
+    enum class ExitUi { Ready, EditingOrChoosing, SaveError };
+
+    // The window owns these controls for the lifetime of the controller.
+    class ExitView
+    {
+    public:
+        virtual ExitUi exitUi() const = 0;
+        virtual void dismissProgressChoice() = 0;
+        virtual void showExitSyncWait() = 0;
+        virtual void showProgressChoice() = 0;
+        virtual void showFinishChoice(bool saved) = 0;
+        virtual void showSaveError(SaveError error) = 0;
+        virtual bool dismissSaveError() = 0;
+        virtual void prepareExit() = 0;
+        virtual void abandonExitActions() = 0;
+        virtual void resumeReading() = 0;
+
+    protected:
+        ~ExitView() = default;
     };
 
     struct Writes
@@ -60,21 +81,15 @@ public:
     struct Callbacks
     {
         std::function<void()> closeImage, cancelPreviews, stopTimers;
-        std::function<void()> hideForTransition, hideReader;
-        std::function<void()> dismissProgressChoice, showExitSyncWait, showProgressChoice;
-        std::function<void(bool)> showFinishChoice;
-        std::function<void()> prepareExit;
-        std::function<void(Cancellation)> exitCancelled;
-        std::function<bool()> exitBlocked, dismissSaveError;
-        std::function<void(SaveError)> showSaveError;
+        std::function<void()> markLifecycleHidden, hideReaderWindow;
         std::function<bool()> statsUseWholeVolume;
         std::function<void()> saveExitSnapshot;
         std::function<bool()> checkpointSnapshot;
     };
 
-    HostLifecycleController(ReaderWindow &window, ReadingBook &book, KosyncController &progressSync,
-                            const QJsonObject &preferences, Writes writes, Host host,
-                            Callbacks callbacks);
+    HostLifecycleController(ReaderWindow &window, ExitView &view, ReadingBook &book,
+                            KosyncController &progressSync, const QJsonObject &preferences,
+                            Writes writes, Host host, Callbacks callbacks);
     void checkpoint();
     const char *prepareForStandby();
     void saveSoon();
@@ -93,7 +108,10 @@ public:
     void setOpeningSaveState(OpeningSaveState next);
     bool openingSaveParked() const;
 
-    bool openingSaveActive() const { return openingSaveState != OpeningSaveState::Inactive; }
+    bool hostOwnsClose() const
+    {
+        return closeOwner == CloseOwner::Host || openingSaveState != OpeningSaveState::Inactive;
+    }
 
     void prepareShutdown(std::function<void()> finished, bool allowFailedSave);
     void prepareUsb(std::function<void()> finished, bool save);
@@ -102,11 +120,11 @@ public:
 
     bool discardingSaves() const { return closeWithoutSaving; }
 
-    bool closing() const { return committed; }
+    bool closing() const { return closeOwner != CloseOwner::None; }
 
     bool exitPending() const { return attempt.phase != Phase::Idle; }
 
-    bool exporting() const { return attempt.phase == Phase::Saving; }
+    bool savingExit() const { return attempt.phase == Phase::Saving; }
 
     bool progressBlocked() const { return attempt.progress != ExitProgress::Normal; }
 
@@ -124,14 +142,15 @@ public:
     }
 #endif
 
-    void requestExit();
+    bool canRequestExit() const;
+    bool requestExit();
     bool requestFinishChoice();
 
     bool savingForFinish() const { return finishRequest != 0 && finishRequest == closeRequest; }
 
     void finishExit();
     void chooseLocalOnly();
-    void resolveFinishChoice(bool finished);
+    bool resolveFinishChoice(bool finished, bool suppress);
     void cancelExit(Cancellation reason = Cancellation::KeepReading);
     void handoff();
     // During window destruction, while the book and its writers are still alive.
@@ -160,7 +179,7 @@ private:
     void waitForSync();
     void clearSyncWait();
     void saveAndClose(quint64 request);
-    bool savingExit(quint64 request) const;
+    bool currentExitSave(quint64 request) const;
     void pauseExit(Phase next);
     void commitExit();
     void runIdleSave(bool beforeStandby);
@@ -175,16 +194,18 @@ private:
     void finishExitSaved(quint64 request);
     void saveTransition(quint64 request, const QString &location, const QString &error, bool mapped,
                         std::function<void()> finished, int failures = 0);
-    void finishStorageData(std::function<void(bool)> finished, bool nativeAllowed, int failures = 0,
-                           bool retriedAnnotations = false);
+    static constexpr int disposalSaveAttempts = 3;
+    void finishStorageData(int failures = 0, bool retriedAnnotations = false);
+    void completeDisposal(bool saved);
     void handleDisposalFailure();
     void resumeDisposalSave(int failures);
     void transitionSaveError(std::function<void()> retry, std::function<void()> discard,
-                             SaveErrorView::Cause cause = SaveErrorView::Cause::Failed);
+                             SaveErrorOptions::Cause cause = SaveErrorOptions::Cause::Failed);
     void failExit(quint64 request, const QString &error = {},
-                  SaveErrorView::Cause cause = SaveErrorView::Cause::Failed);
+                  SaveErrorOptions::Cause cause = SaveErrorOptions::Cause::Failed);
 
     ReaderWindow &window;
+    ExitView &view;
     ReadingBook *const book;
     ReaderSession *const session;
     KosyncController &progressSync;
@@ -194,12 +215,21 @@ private:
     Callbacks callbacks;
     SaveWait saveWait{ this };
     OpeningSaveState openingSaveState = OpeningSaveState::Inactive;
-    std::function<void(int)> retryDisposal;
+
+    struct Disposal
+    {
+        std::function<void(bool)> release;
+        bool nativeAllowed = false;
+        bool parked = false;
+    };
+
+    Disposal disposal;
     bool allowFailedTransition = false, failedTransitionSave = false;
     bool localSaveDue = false, standbyFlushQueued = false;
     bool lowBattery = false, closeWithoutSaving = false, releasingForUsb = false;
-    // A host handoff can supersede an exit and can also follow its accepted close.
-    bool committed = false;
+    // Only an accepted interactive exit may return a retained session through closeEvent.
+    enum class CloseOwner { None, Window, Host };
+    CloseOwner closeOwner = CloseOwner::None;
     ExitAttempt attempt;
     quint64 closeRequest = 0, finishRequest = 0;
 };

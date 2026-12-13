@@ -31,11 +31,11 @@ class KosyncController final : public QObject
 public:
     struct Lifecycle
     {
-        bool hidden, closing, exporting, exiting;
+        bool hidden, closing, savingExit, exiting;
 
         bool active() const { return !hidden && !closing; }
 
-        bool canRefresh() const { return active() && !exporting; }
+        bool canRefresh() const { return active() && !savingExit; }
     };
 
     struct Callbacks

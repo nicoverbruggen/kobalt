@@ -14,6 +14,7 @@
 #include "app/reader/navigation/navigation_controller.h"
 #include "app/reader/controllers/overlay_manager.h"
 #include "app/reader/sleep/sleep_controller.h"
+#include "app/reader/sleep/sleep_save_recovery.h"
 #include "app/reader/settings/text_presets_controller.h"
 #include "app/reader/settings/interface_style.h"
 #include "app/reader/settings/pages/theming_page.h"
@@ -150,7 +151,7 @@ struct PreparedControls
     bool refreshSupported = false;
 };
 
-class Reader : public kobalt::ReaderWindow
+class Reader : public kobalt::ReaderWindow, private HostLifecycleController::ExitView
 {
 public:
     ~Reader() override;
@@ -511,7 +512,6 @@ private:
     bool nativeReadingDeferred = false;
     // A progress check found the reader busy. refresh() repeats it once free.
     bool progressCheckDeferred = false;
-    void showExitSyncWait();
     bool lifecycleHidden = false;
     ui::Panel *exitPaper = nullptr;
     bool sleepNeedsImageCleanup = true;
@@ -897,8 +897,7 @@ private:
     void openAcknowledgments();
     void showProgressDebug();
     bool progressBlocked() const;
-    void dismissProgressChoice();
-    void showProgressChoice();
+    void resumeProgressChoices();
     void buildProgressChoice(const kobalt::ReadingProgress &shown, int direction, bool located);
     void pageButton(int direction, quint32 sourceTime, bool userInput = true, int physicalKey = 0);
     void turnPage(int direction, quint32 sourceTime = 0, bool userInput = true,
@@ -1034,7 +1033,6 @@ private:
     bool navigationPanelPainted = false;
     void requestFlash(const char *reason);
     bool turnPainted = false;
-    void showFinishChoice(bool saved);
     // Record the local opening after the first page paints. Native status is
     // attempted once during preparePresentation, before this window takes input.
     bool recordedOpening = false;
@@ -1054,17 +1052,22 @@ private:
 
     bool exitPending() const { return hostLifecycle->exitPending(); }
 
-    bool exporting() const { return hostLifecycle->exporting(); }
+    bool savingExit() const { return hostLifecycle->savingExit(); }
 
-    void prepareExit();
-    void showSaveError(HostLifecycleController::SaveError error);
-    bool dismissSaveError();
-    enum class SleepSave { Idle, Waiting, Retry, Failed };
-    SleepSave sleepSave = SleepSave::Idle;
-    quint64 sleepSaveRequest = 0, wakePositionEpoch = 0;
-    QString sleepSavePosition;
+    HostLifecycleController::ExitUi exitUi() const override;
+    void dismissProgressChoice() override;
+    void showExitSyncWait() override;
+    void showProgressChoice() override;
+    void showFinishChoice(bool saved) override;
+    void dismissFinishChoice();
+    void showSaveError(HostLifecycleController::SaveError error) override;
+    bool dismissSaveError() override;
+    void prepareExit() override;
+    void abandonExitActions() override;
+    void resumeReading() override;
+
+    SleepSaveRecovery sleepSave{ *book, [this] { recoverSleepSave(); } };
     void recoverSleepSave();
-    void exitCancelled(HostLifecycleController::Cancellation reason);
     QPointer<kobalt::ui::ChoiceModal> closeSaveError;
     std::unique_ptr<storage::RecordWriter> reportWriter;
     KosyncController progressSync{ *this, *book, preferences };

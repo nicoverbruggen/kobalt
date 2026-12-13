@@ -414,6 +414,11 @@ void DesktopTests::settingsWriterPrivacy()
             QVERIFY(notice);
             auto *description = notice->findChild<QLabel *>("modalDescription");
             QVERIFY(description);
+            auto *keep = notice->findChild<QPushButton *>("closeSaveReturn");
+            auto *quit = notice->findChild<QPushButton *>("closeSaveQuit");
+            QVERIFY(keep && keep->isHidden());
+            QVERIFY(quit && quit->isVisible());
+            QCOMPARE(quit->text(), strings::get("closing.quit"));
             QCOMPARE(description->text(),
                      strings::get("reader.settings_write_error_description") + "\n\n"
                              + strings::get("closing.quit_warning"));

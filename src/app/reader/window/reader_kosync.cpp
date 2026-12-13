@@ -10,7 +10,7 @@ void Reader::buildKosync()
 {
     KosyncController::Callbacks callbacks;
     callbacks.lifecycle = [this] {
-        return KosyncController::Lifecycle{ lifecycleHidden, closing(), exporting(),
+        return KosyncController::Lifecycle{ lifecycleHidden, closing(), savingExit(),
                                             exitPending() };
     };
     callbacks.suspended = services.lifecycle.suspended;
@@ -21,7 +21,7 @@ void Reader::buildKosync()
     callbacks.menuVisible = [this] { return topControls->isVisible(); };
     callbacks.settingsVisible = [this] { return settingsVisible(); };
     callbacks.choiceBlocked = [this] {
-        return positionPromptOpen() || annotation->mode() || searchPanel.shown()
+        return closeSaveError || positionPromptOpen() || annotation->mode() || searchPanel.shown()
                 || dictionaryPanel.shown() || imageViewer.shown() || linksActive()
                 || dictionaryWords.lookupPending() || appearanceEdit.panelOpen();
     };

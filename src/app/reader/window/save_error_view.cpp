@@ -1,34 +1,8 @@
 #include "save_error_view.h"
-#include "ui/controls/buttons/button.h"
-#include "ui/controls/buttons/back_button.h"
-#include "ui/controls/icons.h"
-#include "ui/controls/labels/interface_label.h"
-#include "ui/controls/text.h"
-#include "ui/controls/brand_icon.h"
+#include "support/strings.h"
 #include "ui/dialogs/modal_action.h"
 #include "ui/dialogs/modal_content.h"
-#include "ui/dialogs/choice_modal.h"
-#include "ui/style/theme.h"
-#include "ui/style/widget_theme.h"
-#include "support/strings.h"
-#include "ui/style/fonts.h"
-#include "ui/style/look.h"
-#include <QResizeEvent>
-#include <QShowEvent>
-#include <QHideEvent>
-#include <QLocale>
-#include <QTimer>
 #include "ui/style/metrics.h"
-#include "platform/api/display_refresh.h"
-#include "support/qt_compat.h"
-#include <QApplication>
-#include <QPointer>
-#include <QProgressBar>
-#include <QPainter>
-#include <QFontMetricsF>
-#include <QScreen>
-#include <functional>
-#include "support/reading_density.h"
 
 namespace kobalt {
 SaveErrorView::SaveErrorView(QWidget *parent)
@@ -55,12 +29,12 @@ QString closeNowDetail(ReaderBrand brand)
     }
 }
 
-ui::ModalContent saveErrorContent(SaveErrorView::Cause cause, const QString &error, bool retried,
-                                  bool savedLocally, ReaderBrand nativeBrand)
+ui::ModalContent saveErrorContent(const QString &error, SaveErrorOptions options,
+                                  ReaderBrand nativeBrand)
 {
-    using Cause = SaveErrorView::Cause;
+    using Cause = SaveErrorOptions::Cause;
     ui::ModalContent content;
-    switch (cause) {
+    switch (options.cause) {
     case Cause::Settings:
         content.title = strings::get("reader.settings_write_error");
         content.description = strings::get("reader.settings_write_error_description");
@@ -76,25 +50,26 @@ ui::ModalContent saveErrorContent(SaveErrorView::Cause cause, const QString &err
     }
     if (!error.isEmpty())
         content.description += "\n\n" + error;
-    if (retried)
+    if (options.quit == SaveErrorOptions::Quit::Discard)
         content.description += "\n\n" + strings::get("closing.quit_warning");
-    else if (savedLocally)
+    else if (options.quit == SaveErrorOptions::Quit::CloseNow)
         content.description += "\n\n" + closeNowDetail(nativeBrand);
     return content;
 }
 } // namespace
 
-SaveErrorView::SaveErrorView(QWidget *parent, const QString &error, bool retried, Cause cause,
-                             bool savedLocally, ReaderBrand nativeBrand)
-    : ui::ChoiceModal(parent, saveErrorContent(cause, error, retried, savedLocally, nativeBrand),
+SaveErrorView::SaveErrorView(QWidget *parent, const QString &error, SaveErrorOptions options,
+                             ReaderBrand nativeBrand)
+    : ui::ChoiceModal(parent, saveErrorContent(error, options, nativeBrand),
                       { strings::get("closing.return"), "closeSaveReturn" },
                       { strings::get("closing.retry"), "closeSaveRetry" })
 {
     setObjectName("closeSaveError");
-    if (retried || savedLocally) {
+    if (options.quit != SaveErrorOptions::Quit::Unavailable) {
+        const bool discard = options.quit == SaveErrorOptions::Quit::Discard;
         quit = ui::makeModalButton(
                 card(),
-                { strings::get(retried ? "closing.quit" : "closing.close_now"), "closeSaveQuit" },
+                { strings::get(discard ? "closing.quit" : "closing.close_now"), "closeSaveQuit" },
                 false);
         quit->ensurePolished();
         quit->setFixedHeight(ui::metrics::chrome::actionHeight);

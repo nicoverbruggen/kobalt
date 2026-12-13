@@ -240,6 +240,8 @@ struct ReaderLifecycle
     // replace it so captures keep their dates.
     std::function<qint64()> activityMilliseconds;
     std::function<bool()> suspended;
+    // Forget a pending destination such as Home when the reader stays open.
+    std::function<void()> exitCancelled;
     // Publish a saved close to the firmware Library. The host queues the write.
     std::function<void(int page, int pages, bool finished, const QString &position)> bookClosed;
     // Optional notice the reader shows once its first page has painted, for

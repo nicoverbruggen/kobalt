@@ -319,13 +319,61 @@ bool Reader::progressBlocked() const
 {
     // The sync prompt is the choice itself, so positionPromptOpen() does not
     // apply here.
-    return hostLifecycle->progressBlocked() || bool(debugDialog) || bool(finishDialog)
-            || bool(progressSync.dialog()) || bool(annotationErrorDialog)
-            || bool(formattingWarningDialog) || bool(memoryLimitWarningDialog)
-            || bool(settingsWriteErrorDialog) || book->deviceTransition()
-            || services.lifecycle.suspended() || !isVisible() || session->busy() || sheetOpen()
-            || readingToolOpen() || appearanceEdit.applying() || imageViewer.shown()
-            || annotation->mode() || bookmarkList.shown() || topControls->isVisible();
+    return lifecycleHidden || closeSaveError || hostLifecycle->progressBlocked()
+            || bool(debugDialog) || bool(finishDialog) || bool(progressSync.dialog())
+            || bool(annotationErrorDialog) || bool(formattingWarningDialog)
+            || bool(memoryLimitWarningDialog) || bool(settingsWriteErrorDialog)
+            || book->deviceTransition() || services.lifecycle.suspended() || !isVisible()
+            || session->busy() || sheetOpen() || readingToolOpen() || appearanceEdit.applying()
+            || imageViewer.shown() || annotation->mode() || bookmarkList.shown()
+            || topControls->isVisible();
+}
+
+void Reader::recoverSleepSave()
+{
+    if (!sleepSave.pending() || !readerEventsEnabled || !takesInput() || book->deviceTransition()
+        || closeSaveError)
+        return;
+    if (sleepSave.startBackgroundRetry())
+        return;
+    auto *notice = new SaveErrorView(this);
+    closeSaveError = notice;
+    notice->setGeometry(rect());
+    auto dismiss = [this, guard = QPointer<Reader>(this),
+                    dialog = QPointer<SaveErrorView>(notice)] {
+        if (!guard || !dialog || closeSaveError.data() != dialog.data())
+            return;
+        sleepSave.dismiss();
+        dismissSaveError();
+        resumeProgressChoices();
+    };
+    notice->dismissed = dismiss;
+    connect(notice->secondaryButton(), &QPushButton::clicked, this, dismiss);
+    connect(notice->primaryButton(), &QPushButton::clicked, this, [this, notice, dismiss] {
+        if (closeSaveError != notice)
+            return;
+        notice->primaryButton()->setEnabled(false);
+        const QPointer<Reader> guard(this);
+        const QPointer<SaveErrorView> dialog(notice);
+        sleepSave.retry([guard, dialog, dismiss](bool saved) {
+            if (!guard || !dialog || guard->closeSaveError.data() != dialog.data())
+                return;
+            if (!saved) {
+                dialog->descriptionLabel()->setText(
+                        strings::get("sleep.reading_time_retry_failed"));
+                dialog->fitCard();
+                dialog->primaryButton()->setEnabled(true);
+                dialog->primaryButton()->setFocus();
+            } else {
+                dismiss();
+            }
+        });
+    });
+    notice->show();
+    notice->raise();
+    notice->primaryButton()->setFocus();
+    for (auto *widget : notice->findChildren<QWidget *>())
+        textRefresh(widget);
 }
 
 bool Reader::dismissSaveError()
@@ -348,8 +396,7 @@ void Reader::showSaveError(HostLifecycleController::SaveError error)
         setEnabled(true);
     const auto brand =
             !transition && book->hasNativeProgress() ? services.hardware.brand : ReaderBrand::Other;
-    auto *notice = new SaveErrorView(this, error.detail, error.retried, error.cause,
-                                     error.savedLocally, brand);
+    auto *notice = new SaveErrorView(this, error.detail, error.options, brand);
     closeSaveError = notice;
     notice->setGeometry(rect());
     using Answer = HostLifecycleController::SaveError::Answer;
@@ -426,11 +473,12 @@ void Reader::showExitSyncWait()
 
 void Reader::dismissProgressChoice()
 {
-    if (syncDialog) {
-        syncDialog->hide();
-        syncDialog->deleteLater();
-        syncDialog.clear();
-    }
+    if (!syncDialog)
+        return;
+    const auto dialog = syncDialog;
+    syncDialog.clear();
+    dialog->hide();
+    dialog->deleteLater();
 }
 
 void Reader::showProgressChoice()
@@ -458,9 +506,11 @@ void Reader::showProgressChoice()
                 comparingProgress = false;
                 if (result.status == Status::Stale)
                     return;
-                if (progressBlocked())
+                if (progressBlocked()) {
                     progressCheckDeferred = true;
-                if (!book->pendingProgress() || !(book->candidate() == shown) || progressBlocked()
+                    return;
+                }
+                if (!book->pendingProgress() || !(book->candidate() == shown)
                     || session->state().value("position").toString() != anchor)
                     return;
                 buildProgressChoice(shown, result.direction, result.status == Status::Compared);
@@ -498,8 +548,8 @@ void Reader::buildProgressChoice(const kobalt::ReadingProgress &shown, int direc
     if (shown.location.isEmpty()) {
         keep->setPrimaryAction(true);
     }
-    connect(keep, &QPushButton::clicked, this, [this, shown, located, go] {
-        if (progressBlocked())
+    connect(keep, &QPushButton::clicked, this, [this, choice, shown, located, go] {
+        if (syncDialog != choice || progressBlocked())
             return;
         const bool importFailed = !shown.location.isEmpty() && (!located || go->isHidden());
         book->acknowledge(shown, false, importFailed);
@@ -509,14 +559,17 @@ void Reader::buildProgressChoice(const kobalt::ReadingProgress &shown, int direc
         refresh();
         progressTick();
     });
-    connect(go, &QPushButton::clicked, this, [this, shown, message, go, keep] {
-        if (progressBlocked())
+    connect(go, &QPushButton::clicked, this, [this, choice, shown, message, go, keep] {
+        if (syncDialog != choice || progressBlocked())
             return;
-        importingProgress = true;
-        go->setEnabled(false);
-        keep->setEnabled(false);
-        session->goToNative(shown.location, [this, shown, message, go, keep](const QString &error) {
+        const auto imported = [this, owner = QPointer<Reader>(this),
+                               dialog = QPointer<ui::ChoiceModal>(choice), shown, message, go,
+                               keep](const QString &error) {
+            if (!owner)
+                return;
             importingProgress = false;
+            if (!dialog || syncDialog.data() != dialog.data())
+                return;
             if (!error.isEmpty()) {
                 // Acknowledge the message without replacing the unresolved bookmark.
                 message->setText(strings::get("sync.position_unavailable"));
@@ -524,10 +577,8 @@ void Reader::buildProgressChoice(const kobalt::ReadingProgress &shown, int direc
                 keep->setText(strings::get("common.ok"));
                 keep->setPrimaryAction(true);
                 ui::setLook(keep, ui::looks::primary());
-                if (syncDialog) {
-                    syncDialog->card()->fitToWidth(syncDialog->card()->width());
-                    syncDialog->centerCard();
-                }
+                dialog->card()->fitToWidth(dialog->card()->width());
+                dialog->centerCard();
                 keep->setEnabled(true);
                 return;
             }
@@ -535,7 +586,12 @@ void Reader::buildProgressChoice(const kobalt::ReadingProgress &shown, int direc
             savedNativeAnchor.clear();
             dismissProgressChoice();
             save(false, true);
-        });
+        };
+        if (session->goToNative(shown.location, imported)) {
+            importingProgress = true;
+            go->setEnabled(false);
+            keep->setEnabled(false);
+        }
     });
     for (auto *widget : syncDialog->findChildren<QWidget *>())
         textRefresh(widget);
@@ -645,20 +701,12 @@ void Reader::showFinishChoice(bool saved)
     // Keep the checkbox above the connected confirmation footer.
     card->rows()->insertWidget(card->rows()->count() - 1, suppress);
     auto choose = [this, choice, suppress](bool finished) {
-        if (finishDialog != choice)
-            return;
-        if (services.lifecycle.suspended() || book->deviceTransition() || session->busy())
+        if (finishDialog != choice
+            || !hostLifecycle->resolveFinishChoice(finished, suppress->isChecked()))
             return;
         diagnostic("finish-choice",
                    { { "finished", finished }, { "suppress", suppress->isChecked() } });
-        if (finished)
-            book->markFinished();
-        if (suppress->isChecked())
-            book->suppressFinishPrompt();
-        finishDialog->hide();
-        finishDialog->deleteLater();
-        finishDialog.clear();
-        hostLifecycle->resolveFinishChoice(finished);
+        dismissFinishChoice();
         updateOrientationBlock();
         save(false, true);
         refresh();

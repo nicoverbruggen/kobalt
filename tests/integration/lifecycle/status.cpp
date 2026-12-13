@@ -562,7 +562,7 @@ void ReaderLifecycleTests::remoteKeyActivityRequiresActiveReading()
     QCOMPARE(reports, 2);
 }
 
-// Checks both finish-dialog choices, with and without "Don't ask again": ignored while suspended, kept through sleep and close requests.
+// Sleep preserves a page-turn prompt and cancels an exit prompt, including any late choice.
 void ReaderLifecycleTests::finishChoiceSurvivesSleepAndRequiresActiveReader_data()
 {
     QTest::addColumn<bool>("markFinished");
@@ -580,6 +580,7 @@ void ReaderLifecycleTests::finishChoiceSurvivesSleepAndRequiresActiveReader_data
     QTest::newRow("exit-still-reading") << false << true << false << false << false;
     QTest::newRow("exit-mark-finished") << true << true << false << false << false;
     QTest::newRow("exit-opens-prompt") << false << true << false << true << false;
+    QTest::newRow("retired-exit-prompt") << true << true << true << true << false;
 }
 
 void ReaderLifecycleTests::finishChoiceSurvivesSleepAndRequiresActiveReader()
@@ -668,6 +669,29 @@ void ReaderLifecycleTests::finishChoiceSurvivesSleepAndRequiresActiveReader()
     QVERIFY(!dialog || dialog->isHidden());
     host.window()->sleepViewReady();
     host.window()->wakeReader();
+    if (closeFirst && markFinished) {
+        // Keep the retired prompt alive across the asynchronous checkpoint.
+        QVERIFY(dialog && dialog->isHidden());
+        QCoreApplication::removePostedEvents(dialog.data(), QEvent::DeferredDelete);
+        QVERIFY(!host.window()->close());
+        const auto visibleChoice = [&]() -> QPushButton * {
+            for (auto *button : host.window()->findChildren<QPushButton *>("stillReading"))
+                if (button->isVisible())
+                    return button;
+            return nullptr;
+        };
+        QPointer<QPushButton> replacement;
+        QTRY_VERIFY((replacement = visibleChoice()) && replacement->isEnabled());
+        QVERIFY(dialog && dialog->isHidden() && choice->isEnabled());
+        choice->click();
+        QVERIFY(replacement && replacement->isVisible());
+        QVERIFY(!host.book()->finishedHere());
+        QVERIFY(host.book()->offerFinish());
+        replacement->click();
+        QTRY_VERIFY_WITH_TIMEOUT(host.idle(), 10000);
+        QCOMPARE(host.progress->current.status, 1);
+        return;
+    }
     if (closeFirst) {
         QTRY_VERIFY(host.window()->readyForPresentation());
         // Hybrid can still be counting whole-book pages when the reader wakes.

@@ -486,7 +486,10 @@ void ScreenshotTests::saving()
     QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
     QTRY_VERIFY(!fixture.visible("exitLocalOnly"));
     for (bool retried : { false, true }) {
-        auto failure = std::make_unique<SaveErrorView>(reader, QString(), retried);
+        using Quit = SaveErrorOptions::Quit;
+        const SaveErrorOptions options{ SaveErrorOptions::Cause::Failed,
+                                        retried ? Quit::Discard : Quit::Unavailable };
+        auto failure = std::make_unique<SaveErrorView>(reader, QString(), options);
         failure->setGeometry(reader->rect());
         failure->show();
         failure->raise();

@@ -255,6 +255,30 @@ void ReaderLifecycleTests::kosyncSignInValidation()
     QCOMPARE(http->requests, 2);
 }
 
+// The held reply must not cover the save error. Keep reading releases the pending choice.
+static void deliverSyncDuringSaveError(ReaderFixture &host, Canvas &canvas, KosyncHttpState &http)
+{
+    QTRY_COMPARE(http.held.size(), 1);
+    host.progress->failFinish = true;
+    host.window()->close();
+    QPointer<QPushButton> stay;
+    QTRY_VERIFY(host.window() && (stay = host.window()->findChild<QPushButton *>("closeSaveReturn"))
+                && stay->isVisible());
+    host.progress->failFinish = false;
+    QCOMPARE(host.progress->finishAttempts, 1);
+
+    http.hold = false;
+    const auto reply = http.held.takeFirst();
+    QVERIFY(reply && !reply->isFinished());
+    reply->finish();
+    auto *status = host.window()->findChild<QLabel *>("kosyncStatus");
+    QVERIFY(status);
+    QTRY_COMPARE(status->text(), strings::get("kosync.pending"));
+    auto *choice = host.window()->findChild<QWidget *>("kosyncChoice");
+    QVERIFY(!choice || !choice->isVisible());
+    QVERIFY(stay && click(canvas, stay));
+}
+
 // Check the source order even when the reported percentage points the other way.
 void ReaderLifecycleTests::kosyncAutoApplyForward_data()
 {
@@ -281,6 +305,8 @@ void ReaderLifecycleTests::kosyncAutoApplyForward_data()
     QTest::newRow("tap-equal") << QString("equal") << Mode::ManualSmartSync << false;
     QTest::newRow("tap-unresolvable") << QString("unresolvable") << Mode::ManualSmartSync << true;
     QTest::newRow("toolbar-forward") << QString("toolbar") << Mode::ManualSmartSync << false;
+    QTest::newRow("periodic-during-save-error")
+            << QString("periodic-during-save-error") << Mode::Automatic << true;
 }
 
 void ReaderLifecycleTests::kosyncAutoApplyForward()
@@ -292,6 +318,7 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
     const bool backward = scenario == "backward" || scenario == "toolbar-upload";
     const bool upload =
             mode == kosync::Mode::ManualSmartSync && (backward || scenario == "missing");
+    const bool failedClose = scenario == "periodic-during-save-error";
     const bool equal = scenario == "equal";
     const bool unresolvable = scenario == "unresolvable";
     const bool sleepBetween = scenario == "forward-after-sleep";
@@ -308,24 +335,36 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
                          { "sync_on_close", false } };
     if (mode == kosync::Mode::ManualSmartSync)
         account["manual_smart_sync"] = true;
+    else if (failedClose)
+        account["sync_interval_minutes"] = 15;
     else if (scenario != "default")
         account["auto_apply_forward"] = scenario != "disabled";
     QVERIFY(storage::writeJson(paths.syncAccount(), account));
     auto network = std::make_shared<SyncNetworkState>();
     auto http = std::make_shared<KosyncHttpState>();
-    bool suspended = false;
+    bool suspended = false, prepared = false;
+    qint64 clock = 0;
     ReaderFixture host(paths, testFonts, testPlaceholder);
-    host.configureServices = [network, http, &suspended](ReaderHostServices &services) {
+    host.configureServices = [network, http, &suspended, &clock,
+                              failedClose](ReaderHostServices &services) {
         services.integrations.syncNetwork = [network] {
             return std::make_unique<TestSyncNetwork>(network);
         };
         services.integrations.kosyncWifiControl = true;
         services.lifecycle.suspended = [&suspended] { return suspended; };
+        if (failedClose)
+            services.lifecycle.monotonicMilliseconds = [&clock] { return clock; };
         services.integrations.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
     const auto bookPath = fixture();
+    const auto identity = QUrl::fromLocalFile(QFileInfo(bookPath).absoluteFilePath()).toString();
+    if (failedClose) {
+        host.progress = std::make_shared<test::HostProgress>();
+        host.progress->current = { identity, {}, 100, 1, true };
+        host.positions = nickel::positionCodec();
+    }
     host.open(bookPath, nativeSize);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
 
@@ -337,17 +376,21 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
     const auto other = session->state().value("position").toString();
     QVERIFY(session->go(pages / 2));
     QTRY_VERIFY(!session->busy());
-    const auto local = session->state().value("position").toString();
+    auto local = session->state().value("position").toString();
     QVERIFY(!local.isEmpty() && !other.isEmpty() && local != other);
     const auto remote = equal ? local : unresolvable ? QString("/not/a/real/position") : other;
     // The reported percentage disagrees with the direction in the book.
-    http->readBody = QJsonDocument(QJsonObject{ { "progress", remote },
-                                                { "percentage", backward ? 0.99 : 0.01 },
-                                                { "device", "Other" },
-                                                { "device_id",
-                                                  scenario == "same-device" ? "local" : "remote" },
-                                                { "timestamp", 1 } })
-                             .toJson(QJsonDocument::Compact);
+    const auto setRemote = [&](const QString &position) {
+        http->readBody =
+                QJsonDocument(QJsonObject{ { "progress", position },
+                                           { "percentage", backward ? 0.99 : 0.01 },
+                                           { "device", "Other" },
+                                           { "device_id",
+                                             scenario == "same-device" ? "local" : "remote" },
+                                           { "timestamp", 1 } })
+                        .toJson(QJsonDocument::Compact);
+    };
+    setRemote(failedClose ? local : remote);
     if (scenario == "missing")
         http->readBody = "{}";
     const auto connectWifi = [&] {
@@ -356,7 +399,6 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
         const auto completed = std::exchange(network->completed, {});
         completed(true);
     };
-    bool prepared = false;
     host.window()->preparePresentation([&](bool ready) { prepared = ready; });
     QCOMPARE(network->requests, manual ? 0 : 1);
     if (!manual) {
@@ -394,6 +436,23 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
         QCOMPARE(network->requests, 1);
         QVERIFY(network->interactive);
         connectWifi();
+    } else if (failedClose) {
+        // Establish the interval with a completed opening sync at the local position.
+        // The other reader moves ahead before the next scheduled read.
+        QTRY_COMPARE(network->releases, 1);
+        QCOMPARE(http->requests, 1);
+        QVERIFY(buildKosyncPage(host));
+        QTRY_VERIFY(showsSyncTime(host.window()));
+        setRemote(remote);
+        http->hold = true;
+        clock += 15 * 60000;
+        QVERIFY(session->go(pages / 3));
+        QTRY_VERIFY(!session->busy());
+        local = session->state().value("position").toString();
+        QVERIFY(!local.isEmpty() && local != remote);
+        deliverSyncDuringSaveError(host, canvas, *http);
+        if (QTest::currentTestFailed())
+            return;
     }
 
     if (settingsOpen) {
@@ -426,7 +485,7 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
                                                      : "kosync.ahead_title"));
         QCOMPARE(session->state().value("position").toString(), local);
     }
-    QCOMPARE(http->requests, upload ? 2 : 1);
+    QCOMPARE(http->requests, (upload || failedClose) ? 2 : 1);
     QCOMPARE(http->uploads, upload ? 1 : 0);
     if (upload)
         QCOMPARE(http->lastUpload.value("progress").toString(), kosync::uploadPosition(local));
@@ -434,8 +493,6 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
     if (!expectChoice && !equal && !sleepBetween) {
         host.shutdown();
         QTRY_VERIFY(host.idle());
-        const auto identity =
-                QUrl::fromLocalFile(QFileInfo(bookPath).absoluteFilePath()).toString();
         QCOMPARE(storage::readBookState(paths, identity).object.value("position").toString(),
                  expected);
     }

@@ -75,7 +75,7 @@ public:
     void setPendingHide(bool hide) { pendingHide = hide; }
 
     bool privateScreen() const;
-    sleep::Snapshot powerSnapshot(State state, bool exporting);
+    sleep::Snapshot powerSnapshot(State state, bool savingExit);
     void captureExit(State state, bool poweredOff);
 
     const sleep::Snapshot &exitSnapshot() const { return exitShot; }

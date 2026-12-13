@@ -131,8 +131,9 @@ void checkFontPreview()
             loads = 0;
             QWidget parent;
             parent.resize(1072, 1448);
-            kobalt::SaveErrorView view(&parent, {}, false, kobalt::SaveErrorView::Cause::TimedOut,
-                                       savedLocally);
+            using Options = kobalt::SaveErrorOptions;
+            const auto quit = savedLocally ? Options::Quit::CloseNow : Options::Quit::Unavailable;
+            kobalt::SaveErrorView view(&parent, {}, { Options::Cause::TimedOut, quit });
             view.setGeometry(parent.rect());
             parent.grab();
             return loads;

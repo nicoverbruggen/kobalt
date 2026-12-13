@@ -18,7 +18,6 @@
 #include "ui/input/input.h"
 #include "ui/style/fonts.h"
 #include "app/reader/sleep/sleep_screen.h"
-#include "save_error_view.h"
 #include "app/reader/settings/settings_panel.h"
 #include "platform/api/display_refresh.h"
 #include "platform/api/reader_refresh.h"
@@ -63,6 +62,7 @@ Reader::~Reader()
 {
     // Member timers can send ChildRemoved after the lifecycle controller is gone.
     readerEventsEnabled = false;
+    book->onPositionSaved({});
     textSizeRebuildPending = false;
     mainthread::AllowBlocking allow("closing reader");
     // QWidget hides children after Reader's members are destroyed. Stop child-owned
@@ -229,7 +229,7 @@ SleepController::State Reader::sleepState() const
 
 sleep::Snapshot Reader::powerScreenSnapshot()
 {
-    return sleepController->powerSnapshot(sleepState(), exporting());
+    return sleepController->powerSnapshot(sleepState(), savingExit());
 }
 
 Qt::ScreenOrientation Reader::readingOrientation() const
@@ -260,9 +260,7 @@ void Reader::sleepReader(bool externalScreenVisible)
     if (lifecycleHidden || closing())
         return;
     // Sleep takes over the save. Its eventual reply must not resume the old Exit on wake.
-    const auto sleepRequest = ++sleepSaveRequest;
-    sleepSave = SleepSave::Waiting;
-    sleepSavePosition = session->state().value("position").toString();
+    const auto sleepRequest = sleepSave.begin();
     hostLifecycle->cancelExit(HostLifecycleController::Cancellation::Sleep);
     const bool color = hasColorDisplay();
     if (externalScreenVisible)
@@ -306,22 +304,15 @@ void Reader::sleepReader(bool externalScreenVisible)
                 &QEventLoop::quit);
         connect(this, &QObject::destroyed, &retry, &QEventLoop::quit);
         retry.exec(QEventLoop::ExcludeUserInputEvents);
-        if (!guard || sleepRequest != sleepSaveRequest || closing() || !lifecycleHidden)
+        if (!guard || !sleepSave.current(sleepRequest) || closing() || !lifecycleHidden)
             return;
         saveNativeProgress();
     }
     {
         mainthread::AllowBlocking allow("native progress");
-        book->drainReadingSave([guard, sleepRequest](NativeActivityResult result) {
-            if (guard && guard->sleepSaveRequest == sleepRequest
-                && guard->sleepSave == SleepSave::Waiting) {
-                guard->sleepSave =
-                        result == NativeActivityResult::Failed ? SleepSave::Retry : SleepSave::Idle;
-                guard->recoverSleepSave();
-            }
-        });
+        sleepSave.drain(sleepRequest);
     }
-    if (!guard || sleepRequest != sleepSaveRequest || closing() || !lifecycleHidden)
+    if (!guard || !sleepSave.current(sleepRequest) || closing() || !lifecycleHidden)
         return;
     checkpoint();
     // A device can stay asleep until its battery runs out, so the last sync
@@ -393,7 +384,7 @@ void Reader::wakeReader()
     if (lifecycleHidden) {
         sleepController->resetStatus();
         displayedMinute = {};
-        wakePositionEpoch = book->advancePositionSaveEpoch();
+        sleepSave.wake();
     }
     lifecycleHidden = false;
     if (!closing() && !exitPending())
@@ -463,7 +454,7 @@ void Reader::saveNativeProgress()
 
 void Reader::progressTick()
 {
-    if (closing() || exporting() || hostLifecycle->progressBlocked())
+    if (closing() || savingExit() || hostLifecycle->progressBlocked())
         return;
     if (services.lifecycle.suspended() || book->deviceTransition() || !isVisible()) {
         if (syncDialog)
@@ -1405,14 +1396,14 @@ void Reader::placePieces(const QWidget *only)
 
 bool Reader::canReload() const
 {
-    return !hostLifecycle->openingSaveActive() && !exitPending() && !closeSaveError && !closing();
+    return hostLifecycle->canRequestExit();
 }
 
 void Reader::closeEvent(QCloseEvent *event)
 {
-    // The host disposes this window from the opening save's completion.
-    // A window close during the save or its Retry prompt must not hand off the book.
-    if (hostLifecycle->openingSaveActive()) {
+    // A host-owned save releases the window through its own completion.
+    // A second close here would skip Retry and return the session twice.
+    if (hostLifecycle->hostOwnsClose()) {
         event->ignore();
         return;
     }
@@ -1426,9 +1417,8 @@ void Reader::closeEvent(QCloseEvent *event)
         lightPopup->hide();
     if (!closing()) {
         event->ignore();
-        if (exitPending() || closeSaveError)
+        if (!hostLifecycle->requestExit())
             return;
-        hostLifecycle->requestExit();
         if (topControls->isVisible() || appearanceEdit.panelOpen() || settingsVisible())
             dismissControls();
         hostLifecycle->finishExit();
@@ -2686,7 +2676,7 @@ void Reader::physicalPageButton(int key, int direction)
 
 QJsonObject Reader::benchmarkState() const
 {
-    if (!session->temporaryTypography() || closing() || exporting() || lifecycleHidden
+    if (!session->temporaryTypography() || closing() || savingExit() || lifecycleHidden
         || services.lifecycle.suspended() || !isVisible())
         return {};
     const auto source = session->state();
@@ -2705,7 +2695,7 @@ QJsonObject Reader::benchmarkState() const
 
 bool Reader::benchmarkCommand(int command, int argument, const QString &anchor)
 {
-    if (!session->temporaryTypography() || closing() || exporting() || lifecycleHidden
+    if (!session->temporaryTypography() || closing() || savingExit() || lifecycleHidden
         || services.lifecycle.suspended() || !isVisible() || !isEnabled() || busy()
         || appearanceEdit.panelOpen() || appearanceEdit.applying()
         || (QApplication::activeModalWidget() && QApplication::activeModalWidget() != this)
@@ -2887,7 +2877,7 @@ void Reader::requestFlash(const char *reason)
 
 void Reader::recordOpening()
 {
-    if (closing() || exporting() || lifecycleHidden || !isVisible() || session->busy()
+    if (closing() || savingExit() || lifecycleHidden || !isVisible() || session->busy()
         || session->pages() <= 0 || syncDialog || finishDialog || services.lifecycle.suspended()
         || book->deviceTransition())
         return;
@@ -2915,82 +2905,41 @@ void Reader::prepareExit()
 #endif
 }
 
-void Reader::recoverSleepSave()
+HostLifecycleController::ExitUi Reader::exitUi() const
 {
-    if ((sleepSave != SleepSave::Retry && sleepSave != SleepSave::Failed) || lifecycleHidden
-        || services.lifecycle.suspended() || !isVisible() || closing() || exitPending()
-        || book->deviceTransition() || closeSaveError)
-        return;
-    if (sleepSave == SleepSave::Retry) {
-        sleepSave = SleepSave::Waiting;
-        const QPointer<Reader> guard(this);
-        book->retryFailedReadingSave(
-                [guard, request = sleepSaveRequest](NativeActivityResult result) {
-                    if (!guard || guard->sleepSaveRequest != request
-                        || guard->sleepSave != SleepSave::Waiting)
-                        return;
-                    guard->sleepSave = result == NativeActivityResult::Failed ? SleepSave::Failed
-                                                                              : SleepSave::Idle;
-                    guard->recoverSleepSave();
-                },
-                ReadingSaveRetry::Background);
-        return;
-    }
-    auto *notice = new SaveErrorView(this);
-    closeSaveError = notice;
-    notice->setGeometry(rect());
-    auto dismiss = [this, notice] {
-        if (closeSaveError != notice)
-            return;
-        sleepSave = SleepSave::Idle;
-        dismissSaveError();
-    };
-    notice->dismissed = dismiss;
-    connect(notice->secondaryButton(), &QPushButton::clicked, this, dismiss);
-    connect(notice->primaryButton(), &QPushButton::clicked, this, [this, notice, dismiss] {
-        if (closeSaveError != notice)
-            return;
-        notice->primaryButton()->setEnabled(false);
-        const QPointer<Reader> guard(this);
-        const QPointer<SaveErrorView> dialog(notice);
-        book->retryFailedReadingSave([guard, dialog, dismiss](NativeActivityResult result) {
-            if (!guard || !dialog || guard->closeSaveError.data() != dialog.data())
-                return;
-            if (result == NativeActivityResult::Failed) {
-                dialog->descriptionLabel()->setText(
-                        strings::get("sleep.reading_time_retry_failed"));
-                dialog->fitCard();
-                dialog->primaryButton()->setEnabled(true);
-                dialog->primaryButton()->setFocus();
-            } else {
-                dismiss();
-            }
-        });
-    });
-    notice->show();
-    notice->raise();
-    notice->primaryButton()->setFocus();
-    for (auto *widget : notice->findChildren<QWidget *>())
-        textRefresh(widget);
+    using ExitUi = HostLifecycleController::ExitUi;
+    if (closeSaveError)
+        return ExitUi::SaveError;
+    if (finishDialog || annotationErrorDialog || settingsWriteErrorDialog
+        || appearanceEdit.panelOpen() || appearanceEdit.applying()
+        || appearanceEdit.finishPending())
+        return ExitUi::EditingOrChoosing;
+    return ExitUi::Ready;
 }
 
-void Reader::exitCancelled(HostLifecycleController::Cancellation reason)
+void Reader::abandonExitActions()
 {
     abandonReload();
     // An abandoned close keeps the cache. The next Return asks nothing.
     cacheEviction = 0;
-    if (finishDialog && finishChoiceForExit) {
-        finishDialog->hide();
-        finishDialog->deleteLater();
-        finishDialog.clear();
-    }
+    // A page-turn prompt survives sleep even if Home requested an exit while it was open.
+    if (finishDialog && finishChoiceForExit)
+        dismissFinishChoice();
     dismissSaveError();
-    setEnabled(true);
-    if (reason == HostLifecycleController::Cancellation::KeepReading) {
-        session->pauseHybridTurnPreparation(false);
-        observeReading();
-        refresh();
-    }
+}
+
+void Reader::dismissFinishChoice()
+{
+    const auto dialog = finishDialog;
+    finishDialog.clear();
+    dialog->hide();
+    dialog->deleteLater();
+}
+
+void Reader::resumeReading()
+{
+    observeReading();
+    refresh();
 }
 
 bool Reader::pendingStorageSave() const

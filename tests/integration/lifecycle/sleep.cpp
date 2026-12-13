@@ -147,6 +147,7 @@ void ReaderLifecycleTests::usbSavesBeforeReleaseWithinDeadline_data()
 void ReaderLifecycleTests::usbSavesBeforeReleaseWithinDeadline()
 {
     QFETCH(bool, stalled);
+    int releases = 0;
     QTemporaryDir root;
     auto paths = testPaths();
     paths.directory = root.path();
@@ -166,23 +167,26 @@ void ReaderLifecycleTests::usbSavesBeforeReleaseWithinDeadline()
     host.progress->holdFinish = stalled;
     const auto releaseNative = qScopeGuard([&] { host.progress->completeFinish(true); });
     const int writes = host.progress->writeAttempts;
-    bool released = false;
-    host.window()->prepareUsb([&] { released = true; }, true);
+    host.window()->prepareUsb([&] { ++releases; }, true);
     auto *deadline = host.window()->findChild<QTimer *>("usbSaveDeadline");
     QVERIFY(deadline && deadline->isActive());
     QCOMPARE(deadline->interval(), ReaderWindow::usbSaveMilliseconds);
     if (stalled) {
-        // The native session never ends. The deadline still releases.
-        QTRY_VERIFY(host.progress->writeAttempts > writes);
-        QVERIFY(!released);
+        // Keep the queued reply even after USB destroys the native bridge.
+        QTRY_VERIFY(host.progress->finishDone);
+        QVERIFY(host.progress->writeAttempts > writes);
+        const auto lateReply = host.progress->finishDone;
+        QCOMPARE(releases, 0);
         deadline->start(0);
-        QTRY_VERIFY_WITH_TIMEOUT(released, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(releases, 1, 5000);
+        QCOMPARE(host.progress->destroyed, 1);
         const int afterRelease = host.progress->writeAttempts;
-        host.progress->completeFinish(true);
+        lateReply(true);
         QCoreApplication::processEvents();
+        QCOMPARE(releases, 1);
         QCOMPARE(host.progress->writeAttempts, afterRelease);
     } else {
-        QTRY_VERIFY_WITH_TIMEOUT(released, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(releases, 1, 5000);
         QVERIFY2(host.progress->writeAttempts > writes,
                  "USB released the book without saving native progress");
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);

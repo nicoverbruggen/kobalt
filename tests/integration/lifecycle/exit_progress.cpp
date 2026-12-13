@@ -6,13 +6,17 @@ using namespace lifecycle;
 void ReaderLifecycleTests::sleepCancelsPendingExit_data()
 {
     QTest::addColumn<bool>("waitForCloseNotice");
-    QTest::newRow("save-in-flight") << false;
-    QTest::newRow("timeout-notice-open") << true;
+    QTest::addColumn<bool>("usbAfterWake");
+    QTest::newRow("save-in-flight") << false << false;
+    QTest::newRow("timeout-notice-open") << true << false;
+    QTest::newRow("late-failure-during-usb") << false << true;
 }
 
 void ReaderLifecycleTests::sleepCancelsPendingExit()
 {
     QFETCH(bool, waitForCloseNotice);
+    QFETCH(bool, usbAfterWake);
+    int handoffs = 0;
     ReaderFixture host(testPaths(), testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     const auto identity = QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
@@ -45,6 +49,38 @@ void ReaderLifecycleTests::sleepCancelsPendingExit()
     QVERIFY(!notice || !notice->isVisible());
     QTRY_VERIFY(!host.session()->busy() && host.session()->page() == page + 1);
     QVERIFY(host.progress->finishDone);
+
+    if (usbAfterWake) {
+        // A failed close from before sleep must not complete the new USB save.
+        const auto position = host.session()->state().value("position").toString();
+        QVERIFY(!position.isEmpty());
+        const int writes = host.progress->writes;
+        const int finishes = host.progress->finishAttempts;
+        host.window()->prepareUsb([&] { ++handoffs; }, true);
+        QPointer<QTimer> mapping = transitionMappingDeadline(host.window());
+        QVERIFY(mapping);
+        QTRY_VERIFY(!mapping || !mapping->isActive());
+        QCOMPARE(handoffs, 0);
+        QCOMPARE(host.progress->writes, writes);
+        host.progress->completeFinish(false);
+        QTRY_VERIFY(host.progress->finishDone);
+        QCOMPARE(host.progress->finishAttempts, finishes + 1);
+        QCOMPARE(host.progress->writesAtFinish, writes + 1);
+        QCOMPARE(host.progress->saveRetries, 0);
+        QCOMPARE(handoffs, 0);
+        QVERIFY(!host.window()->findChild<QPushButton *>("closeSaveRetry"));
+        QVERIFY(!host.window()->findChild<QPushButton *>("sleepSaveRetry"));
+        host.progress->holdFinish = false;
+        host.progress->completeFinish(true);
+        QTRY_COMPARE(handoffs, 1);
+        QCoreApplication::processEvents();
+        QCOMPARE(handoffs, 1);
+        QCOMPARE(closed.count(), 0);
+        QCOMPARE(host.progress->writes, writes + 1);
+        QCOMPARE(storage::readBookState(testPaths(), identity).object.value("position").toString(),
+                 position);
+        return;
+    }
 
     host.progress->holdFinish = false;
     host.progress->completeFinish(true);

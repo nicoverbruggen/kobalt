@@ -1,5 +1,5 @@
 #pragma once
-#include "buttons.h"
+#include "ui/controls/buttons/button.h"
 
 namespace kobalt::ui {
 void paintPageThumbnail(QPainter &painter, const QRect &card, const QImage &image, bool bookmarked,

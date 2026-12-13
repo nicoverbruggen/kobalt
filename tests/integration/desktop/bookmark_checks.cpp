@@ -1,3 +1,6 @@
+#include "ui/dialogs/modal_overlay.h"
+#include "ui/controls/rows/list_row.h"
+#include "ui/controls/page_scrubber.h"
 #include "fixture.h"
 
 namespace desktop_tests {

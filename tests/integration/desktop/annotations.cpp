@@ -1,3 +1,6 @@
+#include "ui/dialogs/choice_modal.h"
+#include "ui/dialogs/notice_modal.h"
+#include "ui/controls/page_scrubber.h"
 #include "suite.h"
 
 #include "fixture.h"

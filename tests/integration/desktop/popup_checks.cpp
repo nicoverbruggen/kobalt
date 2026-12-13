@@ -1,3 +1,6 @@
+#include "ui/dialogs/modal_overlay.h"
+#include "ui/controls/paged_text.h"
+#include "ui/controls/options/radio_list.h"
 #include "fixture.h"
 
 namespace desktop_tests {

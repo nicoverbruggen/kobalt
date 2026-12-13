@@ -1,6 +1,7 @@
 #include "keyboard.h"
 #include "platform/api/keyboard_state.h"
-#include "buttons.h"
+#include "ui/controls/buttons/button.h"
+#include "ui/controls/buttons/action_button.h"
 #include "ui/style/fonts.h"
 #include "ui/style/look.h"
 #include "ui/style/metrics.h"

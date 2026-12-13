@@ -4,7 +4,7 @@
 #include "hosts/kobo/common/reader_environment.h"
 #include "support/font_fixtures.h"
 #include "hosts/kobo/common/window_presentation.h"
-#include "app/reader/views/sleep_screen.h"
+#include "app/reader/sleep/sleep_screen.h"
 #include "render/image_damage.h"
 #include "render/sleep_paint.h"
 #include "ui/style/fonts.h"

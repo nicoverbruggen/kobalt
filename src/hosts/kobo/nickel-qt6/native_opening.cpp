@@ -1,5 +1,5 @@
 #include "hosts/kobo/common/native_publication.h"
-#include "hosts/kobo/nickel-qt6/native_types.h"
+#include "native_types.h"
 #include <QMetaType>
 #include <QObject>
 #include <cstring>

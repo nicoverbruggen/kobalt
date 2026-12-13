@@ -1,10 +1,13 @@
 #pragma once
-#include "ui/controls/buttons.h"
-#include "ui/controls/panels.h"
-#include "ui/controls/sliders.h"
-#include "header_footer_panel.h"
-#include "ui/controls/options.h"
-#include "ui/controls/rows.h"
+#include "appearance_preview.h"
+#include <functional>
+#include "ui/controls/buttons/dropdown_button.h"
+#include "app/reader/settings/controls/font_button.h"
+#include "ui/controls/panel.h"
+#include "ui/controls/sliders/setting_slider.h"
+#include "app/reader/settings/controls/slot_map.h"
+#include "app/reader/settings/controls/preset_card.h"
+#include "ui/controls/rows/control_row.h"
 #include "ui/controls/paging.h"
 #include <QStackedWidget>
 #include <QVBoxLayout>
@@ -13,16 +16,16 @@ namespace kobalt::ui {
 class InterfaceLabel;
 }
 
-namespace kobalt::reader {
-// The sheet's pages, in this order. Header and footer is a full-screen view;
-// the reader supplies its rows in AppearanceLayout.
-enum class AppearancePage { Typography, Layout };
+#include "appearance_types.h"
+#include "app/reader/settings/controls/strip_size_control.h"
 
-struct AppearanceLayout
-{
-    QWidget *typography = nullptr, *pageLayout = nullptr, *headerFooter = nullptr;
-    QVBoxLayout *typeRows = nullptr, *pageRows = nullptr, *headerFooterRows = nullptr;
-};
+namespace kobalt {
+class ReaderSession;
+}
+
+namespace kobalt::reader {
+class AppearanceController;
+class AppearanceSheet;
 
 struct AppearancePanelInputs
 {
@@ -32,43 +35,6 @@ struct AppearancePanelInputs
     bool systemRotation = false;
 };
 
-// Measure only the selected page. When it does not fit the available reader
-// area, it pages between complete rows, as the Header and footer sheet does.
-class AppearanceSheet final : public ui::Panel
-{
-public:
-    explicit AppearanceSheet(QWidget *parent);
-    AppearanceLayout controls() const;
-    // A full-width section above the Typography rows, under the sheet's top
-    // rule: the Text presets bar. It stays in place when the rows page.
-    void setTopSection(QWidget *section);
-    int fitHeight(int width, int availableHeight);
-    QStackedWidget *pages;
-    QLabel *message;
-
-private:
-    QWidget *clip;
-    QWidget *topSection = nullptr;
-    ui::PagerBar *pager;
-    // The top and bottom of each page of rows, in the selected page's coordinates.
-    QVector<QPair<int, int>> rowPages;
-    int rowPage = 0, pagedIndex = -1;
-    void showRows(int page);
-};
-
-class StripSizeControl final : public ui::ControlRow
-{
-public:
-    StripSizeControl(QWidget *parent, const QString &name, const QString &title,
-                     const QVector<int> &markers, ui::SettingSlider::MarkerMode mode);
-    void setSize(int pixels, bool shown);
-    ui::SettingSlider *slider;
-
-private:
-    void showValue(int value);
-    QLabel *valueLabel;
-};
-
 class TextPresetSection;
 
 // The existing pages own the controls. Reader keeps preview and apply policy.
@@ -76,6 +42,44 @@ class AppearancePanel
 {
 public:
     AppearancePanel(const AppearanceLayout &layout, const AppearancePanelInputs &inputs);
+    void installPresets(AppearanceSheet &sheet);
+    void showPhonePreset(bool phone);
+    TextPresetSection &presetSection() const;
+    QString fontFamily() const;
+    void onFontRequested(QObject *context, const std::function<void()> &requested);
+    void bindTypography(QObject *context, AppearanceController &appearanceEdit);
+    void syncTypography(ReaderSession &settings,
+                        const std::function<void(const ui::SampleAppearance &)> &updateSample,
+                        const std::function<void()> &fit);
+    void bindMargins(QObject *context,
+                     const std::function<void(AppearancePreview::Axis)> &adjusting,
+                     const std::function<void()> &changed);
+    int horizontalMargin() const;
+    int verticalMargin() const;
+    bool adjustingMargins() const;
+    void bindRotation(QObject *context, const std::function<void(int)> &rotate,
+                      const std::function<void()> &automatic,
+                      const std::function<void()> &toggleLock);
+    bool isRotationControl(QPushButton *button) const;
+    void syncRotation(bool locked, bool automatic, int manual);
+    void onHeaderFooterRequested(QObject *context, const std::function<void()> &requested);
+    void onPresetChosen(QObject *context, const std::function<void(headerfooter::Preset)> &chosen);
+    void onSlotChosen(const std::function<void(int)> &chosen);
+    void bindSizes(const std::function<void(int)> &padding,
+                   const std::function<void(bool, int)> &size);
+    void bindProgress(QObject *context,
+                      const std::function<void(const std::function<void(headerfooter::Layout &)> &)>
+                              &editCustom);
+    void syncHeaderFooter(const headerfooter::Layout &current, const headerfooter::Layout &custom,
+                          headerfooter::Preset chromePreset, bool modified);
+    void syncSlots(const headerfooter::Layout &current, const headerfooter::Values &values,
+                   qreal fraction, const QVector<double> &ticks);
+    bool slotsVisible() const;
+    void setProgress(qreal fraction, const QVector<double> &ticks);
+    void setBodyLayout(const ReadingPage::ReflowLayout &layout);
+    void updateBattery(const headerfooter::Values &values);
+
+private:
     TextPresetSection *presets = nullptr;
     ui::FontButton *fontButton = nullptr;
     ui::SettingSlider *opticalSizeSlider = nullptr, *sizeSlider = nullptr, *weightSlider = nullptr,

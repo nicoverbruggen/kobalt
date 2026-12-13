@@ -1,3 +1,5 @@
+#include "ui/controls/buttons/caption_button.h"
+#include "ui/controls/sliders/range_slider.h"
 #include "suite.h"
 #include "ui/style/widget_theme.h"
 

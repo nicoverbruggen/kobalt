@@ -1,3 +1,5 @@
+#include "ui/controls/buttons/caption_button.h"
+#include "ui/controls/labels/sample_label.h"
 #include "suite.h"
 
 #include "fixture.h"

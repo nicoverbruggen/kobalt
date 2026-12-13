@@ -1,5 +1,5 @@
 #include "support/qt_compat.h"
-#include "hosts/kobo/nickel-qt6/native_types.h"
+#include "native_types.h"
 #include "support/strings.h"
 #include "hosts/kobo/common/native_dictionary.h"
 #include "hosts/kobo/common/dictionary_selection.h"

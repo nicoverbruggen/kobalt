@@ -1,3 +1,6 @@
+#include "app/reader/settings/dialogs/settings_font_sheet.h"
+#include "ui/controls/paged_text.h"
+#include "ui/controls/buttons/caption_button.h"
 #include "suite.h"
 #include "app/reader/settings/settings_panel.h"
 

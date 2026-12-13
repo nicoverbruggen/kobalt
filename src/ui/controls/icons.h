@@ -237,4 +237,5 @@ struct ButtonIcon
     }
 };
 
+QIcon configuredButtonIcon(const ButtonIcon &configuration, QColor ink, QColor paper);
 } // namespace kobalt::ui

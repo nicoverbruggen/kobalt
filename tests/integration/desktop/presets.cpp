@@ -1,3 +1,4 @@
+#include "app/reader/settings/text_preset_section.h"
 #include "suite.h"
 
 #include "fixture.h"

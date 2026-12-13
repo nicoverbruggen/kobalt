@@ -1,6 +1,6 @@
 #pragma once
 #include "app/reader_refresh_page.h"
-#include "hosts/android/refresh.h"
+#include "refresh.h"
 #include "render/image_damage.h"
 
 #include <QPointer>

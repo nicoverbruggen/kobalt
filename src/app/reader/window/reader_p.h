@@ -1,37 +1,49 @@
 #pragma once
-#include "app/reader/controllers/activity_controller.h"
-#include "app/reader/controllers/annotation_controller.h"
-#include "app/reader/controllers/dictionary_word_controller.h"
+#include "app/reader/navigation/chapter_header.h"
+#include "app/reader/navigation/menu_session_label.h"
+
+#include "app/reader/settings/dialogs/field_chooser.h"
+#include "app/reader/settings/header_footer_view.h"
+#include "app/reader/settings/settings_panel.h"
+#include "app/reader/light/light_gesture_controller.h"
+#include "app/reader/activity/activity_controller.h"
+#include "app/reader/annotations/annotation_controller.h"
+#include "app/reader/dictionaries/dictionary_word_controller.h"
 #include "app/reader/controllers/host_lifecycle_controller.h"
 #include "app/reader/controllers/kosync_controller.h"
-#include "app/reader/controllers/navigation_controller.h"
+#include "app/reader/navigation/navigation_controller.h"
 #include "app/reader/controllers/overlay_manager.h"
-#include "app/reader/controllers/sleep_controller.h"
-#include "app/reader/controllers/text_presets_controller.h"
+#include "app/reader/sleep/sleep_controller.h"
+#include "app/reader/settings/text_presets_controller.h"
 #include "app/reader/settings/interface_style.h"
-#include "app/reader/settings/theming_page.h"
-#include "app/reader/settings/controls_page.h"
-#include "app/reader/settings/styling_page.h"
-#include "app/reader/settings/nitpicks_page.h"
+#include "app/reader/settings/pages/theming_page.h"
+#include "app/reader/settings/pages/controls_page.h"
+#include "app/reader/settings/pages/styling_page.h"
+#include "app/reader/settings/pages/nitpicks_page.h"
 #include "app/reader/settings/preference_checks.h"
 #include "app/reader/settings/preferences_store.h"
 #include "app/reader/settings/settings_check.h"
-#include "app/reader/settings/system_page.h"
+#include "app/reader/settings/pages/system_page.h"
 #include "settings/features.h"
 #include "support/strings.h"
 // Private to the reader window: its declaration and the widgets only it uses.
 // Include it only from the reader's own translation units.
-#include "ui/controls/buttons.h"
-#include "ui/controls/options.h"
-#include "ui/controls/sliders.h"
+#include "ui/controls/buttons/dropdown_button.h"
+#include "app/reader/settings/controls/font_button.h"
+#include "ui/controls/buttons/cell_button.h"
+#include "ui/controls/sliders/setting_slider.h"
 #include "ui/controls/page_scrubber.h"
-#include "ui/controls/panels.h"
-#include "ui/dialogs/modals.h"
+#include "ui/controls/panel.h"
+#include "app/reader/light/light_swipe_notice.h"
+#include "ui/controls/indicators/battery_indicator.h"
+#include "ui/controls/indicators/bluetooth_indicator.h"
+#include "ui/controls/indicators/wifi_indicator.h"
+#include "ui/dialogs/modal_overlay.h"
+#include "ui/dialogs/choice_modal.h"
 #include "platform/api/keyboard_controller.h"
 #include "ui/style/theme.h"
 #include "app/reader_window.h"
 #include "app/reader_interface.h"
-#include "app/reader/views/opening.h"
 #include "reading/reading_book.h"
 #include "reading/appearance_settings.h"
 #include "reading/reader_session.h"
@@ -44,28 +56,32 @@
 #include "storage/record_writer.h"
 #include "app/reader/views/reading_page.h"
 #include "app/reader/views/image_viewer.h"
-#include "app/reader/views/appearance_preview.h"
+#include "app/reader/settings/appearance_preview.h"
 #include "app/reader/panels/choice_screen.h"
-#include "app/reader/panels/chapter_graph.h"
+#include "app/reader/navigation/chapter_contents.h"
+#include "app/reader/navigation/chapter_graph.h"
 #include "app/about/acknowledgments.h"
-#include "app/reader/panels/light_panel.h"
-#include "app/reader/panels/bookmark_list.h"
-#include "app/reader/panels/dictionary_panel.h"
-#include "app/reader/panels/link_panel.h"
+#include "app/reader/light/light_panel.h"
+#include "app/reader/annotations/bookmark_list.h"
+#include "app/reader/dictionaries/dictionary_panel.h"
+#include "app/reader/navigation/link_panel.h"
 #include "app/reader/panels/search_panel.h"
 #include "app/reader/settings/appearance_panel.h"
-#include "app/reader/settings/text_presets_panel.h"
-#include "app/reader/settings/swipe_limits_dialog.h"
-#include "app/reader/settings/text_size_dialog.h"
+#include "app/reader/settings/dialogs/appearance_sheet.h"
+#include "app/reader/settings/controls/strip_size_control.h"
+#include "app/reader/settings/appearance_types.h"
+#include "app/reader/settings/dialogs/swipe_limits_dialog.h"
+#include "app/reader/settings/dialogs/text_size_dialog.h"
 #include "settings/text_presets.h"
 #include "reading/style_sample_cache.h"
-#include "app/reader/panels/word_list.h"
-#include "app/reader/panels/word_page.h"
+#include "app/reader/dictionaries/word_list.h"
+#include "app/reader/dictionaries/word_page.h"
 #include "storage/annotation_database.h"
 #include "ui/style/fonts.h"
-#include "app/reader/controllers/appearance_controller.h"
+#include "app/reader/settings/appearance_controller.h"
+#include "ui/controls/labels/interface_label.h"
 #include "ui/controls/text.h"
-#include "app/reader/views/navigation.h"
+#include "app/reader/navigation/navigation.h"
 #include "platform/api/reader_host_services.h"
 #include "platform/api/reader_orientation.h"
 #include "render/screen_refresh.h"
@@ -96,27 +112,6 @@ enum class SettingsPage;
 class SettingsPanel;
 class SleepGallery;
 class SleepEditor;
-
-// Input and accessibility target only. The cached header image supplies its
-// pixels and invalidates only the part whose text changed.
-class ChapterHeader : public QPushButton
-{
-public:
-    explicit ChapterHeader(QWidget *parent);
-};
-
-class MenuSessionLabel final : public ui::InterfaceLabel
-{
-public:
-    using ui::InterfaceLabel::InterfaceLabel;
-    void setCountingPages(bool counting, bool useScreens);
-
-protected:
-    void paintEvent(QPaintEvent *event) override;
-
-private:
-    bool countingPages = false;
-};
 
 // Only the reader and its hosts hold this object. The holder is never shown.
 struct PreparedControls
@@ -430,7 +425,7 @@ private:
     // Bind the prepared Text and Layout controls to the current book.
     void ensureAppearance();
     kobalt::reader::AppearanceLayout appearanceLayout;
-    bool appearanceBuilt = false;
+    std::unique_ptr<AppearancePanel> appearancePanel;
     // Attach the prepared Settings panel and connect its reader actions.
     void buildSettings(QWidget *parent);
     bool wifiConnected = false;
@@ -474,10 +469,7 @@ private:
     void showFontDefaultDialog(const QString &face, bool instructions);
     void buildNotices();
     void connectLightGestures();
-    static QEvent::Type lightCommandEventType();
-    void dispatchLightGesture();
     // A warmth level as a percentage of the light's warmth range.
-    int warmthPercent(int level) const;
     void connectPageInput();
     void tapPage(QPoint point, quint32 sourceTime, bool checkLinks = true);
     // The phases of refresh(), in this order.
@@ -551,30 +543,18 @@ private:
 
     // Toolbar buttons whose state follows the reader. buildToolbar() makes
     // them once; a recomposition moves and hides them and never rebuilds them.
-    struct ToolbarButtons
-    {
-        QPushButton *light = nullptr, *typography = nullptr, *layout = nullptr, *settings = nullptr,
-                    *graph = nullptr;
-    };
-
     ToolbarButtons toolbarButtons;
-    // The weight sliders with their minus and plus buttons.
-    QVector<QWidget *> weightControls;
     std::unique_ptr<kobalt::reader::Navigation> navigation;
     QVector<QWidget *> topActions;
     SettingsPanel *general = nullptr;
-    SystemPage::Draft systemBeforeRebuild;
-    ControlsPage::Draft controlsBeforeRebuild;
-    StylingPage::Draft stylingBeforeRebuild;
+    SettingsPanel::DraftSnapshot settingsDrafts;
     ControlsPage *builtControls() const;
     void openControl(ControlsPage::Row row);
     std::unique_ptr<kobalt::LightControls> light;
     kobalt::LightPanel *lightPopup = nullptr;
 
-    NitpicksPage::Draft nitpicksBeforeRebuild;
     SettingsCheck darkOption, animationOption, hideTabLabelsOption, zenModeOption,
             softerDividersOption, hideNonlinearOption, inpageFootnotesOption, bionicOption;
-    QPushButton *autoRotateOption = nullptr, *lockRotationOption = nullptr;
     bool hideNativeStatus() const;
     // The interface text size in Settings, in percent, or 0 for the
     // platform's size. It is saved with the other settings.
@@ -600,7 +580,6 @@ private:
     void setDenseGraph(bool dense);
 
     QJsonObject preferences;
-    QLabel *settingsError = nullptr;
     kobalt::ui::ModalOverlay *busyNotice = nullptr;
     QPointer<kobalt::ui::ModalOverlay> shutdownNotice;
     QTimer renderNoticeTimer, resizeTimer, rotationTimer;
@@ -615,28 +594,8 @@ private:
     OverlayManager overlays{ [this] { return overlayInventory(); },
                              [this](OverlayManager::Stack &stack) { overlayStack(stack); } };
     QPointer<kobalt::ui::ModalOverlay> debugDialog;
-    QTimer brightnessHide;
-    QTimer lightFeedback;
-    double lightMovement = 0;
-    int lightFeedbackLevel = -1;
-    bool lightCommandPending = false, lightGestureActive = false;
-    int brightnessInitial = 0, warmthInitial = 0;
-    // The saved limits of the light that the current edge swipe changes.
-    kobalt::swipeLimits::Range gestureLimits;
-
-    // Where the last swipe that a limit stopped ended, per light, and that
-    // limit. A light with coarse levels rounds the limit to a level on either
-    // side of it. A swipe that starts on that level counts as starting at the
-    // limit, so it can still go past it.
-    struct LimitStop
-    {
-        int level = -1, limit = -1;
-    };
-
-    LimitStop brightnessStop, warmthStop, gestureStop;
-    // The level the limit rule takes as the start of the current swipe.
-    int gestureStart = 0;
-    bool gestureWarmth = false, warmthAutomatic = false, warmthSupported = false;
+    std::unique_ptr<LightGestureController> lightGestures;
+    bool warmthSupported = false;
     int pendingDarkMode = -1;
     bool closing = false;
     bool applicationQuitting = false;
@@ -655,9 +614,6 @@ private:
     kobalt::reader::AppearancePreview::Axis appearancePreviewAxis =
             kobalt::reader::AppearancePreview::Axis::None;
     kobalt::ui::PageScrubber *pageScrubber = nullptr;
-    QPushButton *chapterButton;
-    QStackedWidget *settingsPages = nullptr;
-    QVector<QPushButton *> rotationButtons;
     bool restoringDefaults = false, themeReady = false, darkTheme = false;
     // Settings > Defaults > Restore default presets was confirmed. It applies
     // when Settings closes.
@@ -665,22 +621,9 @@ private:
     // openSettings() selects the first page itself and fits once at its end,
     // so a page change while it runs needs no fit of its own.
     bool openingSettings = false;
-    // Settings pages that have shown in this window. Their rows measure
-    // correctly before Settings shows again.
-    QSet<const QWidget *> settingsPagesShown;
-    kobalt::ui::FontButton *fontButton = nullptr;
-    QVector<QPushButton *> alignmentButtons, hyphenButtons;
     // Header and footer. The preset is saved per book; the Custom layout is
     // shared by every book that selects it.
     kobalt::headerfooter::Preset chromePreset = kobalt::headerfooter::Preset::Default;
-    kobalt::ui::DropdownButton *headerFooterRow = nullptr;
-    kobalt::reader::SlotMap *slotMap = nullptr;
-    QLabel *slotHint = nullptr;
-    QVector<kobalt::reader::PresetCard *> presetCards;
-    kobalt::reader::StripSizeControl *headerSizeControl = nullptr, *footerSizeControl = nullptr,
-                                     *paddingControl = nullptr;
-    QVector<QPushButton *> progressBarButtons;
-    QPushButton *progressTicksButton = nullptr;
     // Header and footer and the field list fill the reading area like
     // Chapters, over the Layout panel, which stays open beneath them.
     kobalt::reader::HeaderFooterView *headerFooterView = nullptr;
@@ -735,10 +678,7 @@ private:
     qint64 statusWholeBookMilliseconds = -1;
     bool clockNeeded() const;
     bool paceNeeded() const;
-    kobalt::ui::SettingSlider *sizeSlider = nullptr, *opticalSizeSlider = nullptr,
-                              *weightSlider = nullptr, *variableWeightSlider = nullptr,
-                              *spacingSlider = nullptr, *marginSlider = nullptr,
-                              *verticalMarginSlider = nullptr, *bookSlider = nullptr;
+    kobalt::ui::SettingSlider *bookSlider = nullptr;
     kobalt::reader::AppearanceController appearanceEdit;
     using AppearanceDestination = kobalt::reader::AppearanceController::Destination;
     QStringList pickerNativeFamilies;

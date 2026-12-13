@@ -1,5 +1,6 @@
 #pragma once
-#include "sliders.h"
+#include "ui/controls/sliders/setting_slider.h"
+#include "ui/controls/sliders/range_overview.h"
 #include "page_thumbnail_cache.h"
 #include <QImage>
 #include <QPair>
@@ -32,13 +33,16 @@ public:
         syncRange();
         updateCaption();
     }
+
     void setChapterJumps(bool enabled, bool keepNavigation = false);
     void setChapterBar(bool enabled, bool keepNavigation = false);
     void setChapterPosition(int index, int count, QString title, int percent, int bookPage,
                             int bookPages, const QVector<int> &chapterPages,
                             const QString &printed = {});
     void setBookmarkedPages(const QVector<int> &pages);
+
     const QVector<int> &markedPages() const { return bookmarkedPages; }
+
     void setCurrentPageBookmarked(bool marked);
     void setPreview(int page, QImage image, bool bookmarked = false);
     void cancel();

@@ -1,3 +1,4 @@
+#include "ui/dialogs/notice_modal.h"
 #include "kosync_notice.h"
 #include "ui/controls/icons.h"
 #include "ui/style/look.h"

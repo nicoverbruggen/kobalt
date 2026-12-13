@@ -21,7 +21,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
-#include "reading/rendering_mode.h"
+#include "rendering_mode.h"
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QFontInfo>

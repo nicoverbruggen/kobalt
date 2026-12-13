@@ -1,19 +1,30 @@
+#include "app/reader/settings/dialogs/settings_font_sheet.h"
+#include "app/reader/annotations/bookmark_tray.h"
+#include "ui/controls/page_scrubber.h"
 #include <algorithm>
 #include "platform/api/reader_root.h"
 #include "render/page_content.h"
+#include "ui/controls/labels/interface_label.h"
 #include "ui/controls/text.h"
-#include "ui/controls/buttons.h"
+#include "ui/controls/buttons/button.h"
+#include "ui/controls/buttons/back_button.h"
+#include "ui/controls/buttons/eliding_button.h"
+#include "ui/controls/buttons/cell_button.h"
 #include "ui/controls/icons.h"
-#include "ui/controls/sliders.h"
-#include "ui/controls/panels.h"
-#include "ui/dialogs/modals.h"
+#include "ui/controls/sliders/setting_slider.h"
+#include "ui/controls/panel.h"
+#include "app/reader/light/light_swipe_notice.h"
+#include "ui/controls/indicators/battery_indicator.h"
+#include "ui/controls/indicators/bluetooth_indicator.h"
+#include "ui/controls/indicators/wifi_indicator.h"
+#include "ui/dialogs/modal_overlay.h"
 #include "ui/style/theme.h"
 #include "ui/style/widget_theme.h"
 #include "storage/annotation_database.h"
 #include "reading/rendering_mode.h"
 #include "assets/bundled_fonts.h"
 #include "reader_p.h"
-#include "app/about/about_page.h"
+#include "app/about/update_settings_modal.h"
 #include "dictionaries/manager.h"
 #include "settings/web_search.h"
 #include "support/qt_compat.h"
@@ -57,77 +68,6 @@ template <class T, class... Args>
 static T *takeControl(T *&prepared, QWidget *reader, Args &&...args);
 
 namespace {
-class BookmarkTray final : public ui::Panel
-{
-public:
-    explicit BookmarkTray(QWidget *parent) : ui::Panel(parent)
-    {
-        setAttribute(Qt::WA_OpaquePaintEvent, false);
-    }
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        if (testAttribute(Qt::WA_OpaquePaintEvent)) {
-            painter.fillRect(rect(), ui::themeColors(this).paper);
-            ui::paintEdges(painter, rect(), ui::Edges(Qt::LeftEdge),
-                           palette().color(QPalette::WindowText), metrics::control::border);
-        }
-        painter.setRenderHint(QPainter::Antialiasing);
-        const int padding = ui::px(12);
-        QMap<int, QVector<QRect>> columns;
-        for (auto *button : findChildren<QPushButton *>(QString(), Qt::FindDirectChildrenOnly))
-            if (!button->isHidden())
-                columns[button->x()].append(button->geometry());
-        for (const auto &buttons : columns) {
-            QRect content;
-            for (const auto &button : buttons)
-                content |= button;
-            const qreal inset = int(metrics::control::border) / 2.0;
-            const auto bounds =
-                    QRectF(content.adjusted(-padding, -2 * padding, padding, 2 * padding))
-                            .adjusted(inset, inset, -inset, -inset);
-            painter.setPen(QPen(palette().color(QPalette::WindowText), metrics::control::border));
-            painter.setBrush(ui::themeColors(this).paper);
-            painter.drawRoundedRect(bounds, bounds.width() / 2, bounds.width() / 2);
-            painter.setPen(QPen(ui::dividerColor(this), metrics::control::border));
-            const qreal dividerInset = bounds.width() / 4;
-            for (int row = 1; row < buttons.size(); ++row) {
-                const qreal y = (buttons[row - 1].bottom() + 1 + buttons[row].top()) / 2.0;
-                painter.drawLine(QPointF(bounds.left() + dividerInset, y),
-                                 QPointF(bounds.right() - dividerInset, y));
-            }
-        }
-    }
-};
-
-class ReturnTitle final : public ui::InterfaceLabel
-{
-public:
-    using ui::InterfaceLabel::InterfaceLabel;
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        const auto *button = qobject_cast<QPushButton *>(parentWidget());
-        // A large interface scale can leave the button only the arrow's cell.
-        if (button && button->width() <= int(metrics::chrome::cellWidth))
-            return;
-        QPainter painter(this);
-        painter.setFont(font());
-        const bool pressed = button && button->isEnabled() && button->isDown();
-        const auto colors = button ? button->palette() : palette();
-        painter.setPen(!isEnabled()
-                               ? ui::labelInk(this)
-                               : colors.color(pressed ? QPalette::Window : QPalette::WindowText));
-        const auto bounds = contentsRect().adjusted(margin(), margin(), -margin(), -margin());
-        // Font line boxes include padding above and below the visible letters.
-        ui::drawOpticalText(painter, bounds.translated(0, metrics::chrome::returnTitleOffset),
-                            text(), true);
-    }
-};
-
 kobalt::ui::Button *iconButton(QWidget *parent, QBoxLayout *layout, const char *name,
                                const QString &label, ControlIcon icon)
 {
@@ -142,115 +82,6 @@ kobalt::ui::Button *iconButton(QWidget *parent, QBoxLayout *layout, const char *
     return button;
 }
 } // namespace
-
-ReturnButton::ReturnButton(const QString &caption, QWidget *parent) : ui::Button(caption, parent)
-{
-    QImage mask(glyph, glyph, QImage::Format_ARGB32_Premultiplied);
-    mask.fill(Qt::transparent);
-    QPainter painter(&mask);
-    ui::controlIcon(ControlIcon::Back, Qt::black).paint(&painter, mask.rect());
-    painter.end();
-    for (int y = 0; y < mask.height(); ++y)
-        for (int x = 0; x < mask.width(); ++x)
-            if (qAlpha(mask.pixel(x, y)))
-                arrowInk |= QRect(x, y, 1, 1);
-
-    setObjectName("readingMenuReturn");
-    setAccessibleName(caption);
-    setFocusPolicy(Qt::NoFocus);
-    ui::setLook(this, ui::Look().bare().minimumWidth(0).strong());
-    auto *returnRow = new QHBoxLayout(this);
-    returnRow->setContentsMargins(0, 0, 0, 0);
-    returnRow->setSpacing(0);
-
-    title = new ReturnTitle(caption, this);
-    title->setObjectName("readingMenuReturnTitle");
-    title->setAttribute(Qt::WA_TransparentForMouseEvents);
-    title->setAlignment(Qt::AlignCenter);
-    title->setContentsMargins(0, 0, metrics::chrome::inset, 0);
-    ui::setTreeLook(title, ui::looks::brand(metrics::chrome::titleText).transparent());
-    title->ensurePolished();
-    returnRow->addSpacing(labelStart(title->font()));
-    returnRow->addWidget(title, 1);
-    const auto repaintTitle = [title = title] { title->update(); };
-    QObject::connect(this, &QPushButton::pressed, title, repaintTitle);
-    QObject::connect(this, &QPushButton::released, title, repaintTitle);
-}
-
-int ReturnButton::labelStart(const QFont &captionFont) const
-{
-    const int arrowLeft = (int(metrics::chrome::cellWidth) - glyph) / 2;
-    return arrowLeft + arrowInk.right() + 1 + int(metrics::chrome::returnLabelGap)
-            - ui::interfaceInkBounds(text(), captionFont).left();
-}
-
-QSize ReturnButton::sizeHint() const
-{
-    ensurePolished();
-    const auto content = layout() ? layout()->sizeHint() : QSize();
-    return { content.width(), qMax(content.height(), int(metrics::chrome::actionHeight)) };
-}
-
-void ReturnButton::paintEvent(QPaintEvent *)
-{
-    QPainter painter(this);
-    const bool pressed = isEnabled() && isDown();
-    const auto paper = palette().color(QPalette::Window);
-    const auto ink = ui::labelInk(this);
-    painter.fillRect(rect(), pressed ? ink : paper);
-    // Zen mode shows the arrow alone, centered in its cell.
-    const QRect iconCell = arrowOnly ? rect() : QRect(0, 0, metrics::chrome::cellWidth, height());
-    if (divider)
-        ui::paintEdges(painter, rect(), Qt::RightEdge, palette().color(QPalette::Mid));
-    qreal letterOffset = 0;
-    if (!arrowOnly && !title->text().isEmpty()) {
-        const auto word = ui::interfaceInkBounds(title->text(), title->font());
-        const auto first = ui::interfaceInkBounds(title->text().left(1), title->font());
-        letterOffset = (first.top() + first.bottom() - word.top() - word.bottom()) / 2.0;
-    }
-    const int top =
-            qRound((height() - 1) / 2.0 + letterOffset - (arrowInk.top() + arrowInk.bottom()) / 2.0)
-            + int(metrics::chrome::returnArrowOffset);
-    const QRect bounds((iconCell.width() - glyph) / 2, top, glyph, glyph);
-    if (arrowOnly) {
-        const int side = metrics::chrome::cellIcon;
-        ui::paintStyledIcon(painter, ui::widgetIconStyle(this), ControlIcon::Back,
-                            QRect((width() - side) / 2, (height() - side) / 2, side, side),
-                            pressed ? paper : ink);
-    } else {
-        ui::controlIcon(ControlIcon::Back, pressed ? paper : ink).paint(&painter, bounds);
-    }
-}
-
-void ReturnButton::setArrowOnly(bool enabled)
-{
-    if (enabled) {
-        title->hide();
-        arrowOnly = true;
-    } else if (arrowOnly) {
-        arrowOnly = false;
-        title->show();
-        update();
-    }
-}
-
-void ReturnButton::setDivider(bool visible)
-{
-    if (divider == visible)
-        return;
-    divider = visible;
-    update();
-}
-
-ChapterHeader::ChapterHeader(QWidget *parent) : QPushButton(parent)
-{
-    setObjectName("readingMenu");
-    kobalt::ui::setTreeLook(this, kobalt::ui::Look().minimumHeight(0).padded(0));
-    setUpdatesEnabled(false);
-    // The page handles taps on the strip, including the bookmark corner.
-    // On firmware 4 a touch on this button never became a click.
-    setAttribute(Qt::WA_TransparentForMouseEvents);
-}
 
 Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
                kobalt::ReaderOrientation *orientation, kobalt::ReaderHostServices hostServices)
@@ -301,9 +132,8 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     kobalt::platform::markReaderRoot(this);
     setAttribute(Qt::WA_DeleteOnClose);
     // Member timers belong to the window, so a check of its children finds them.
-    for (auto *timer :
-         { &renderNoticeTimer, &resizeTimer, &rotationTimer, &annotationOverlays.noticeTimer,
-           &brightnessHide, &lightFeedback, &cachedCountShown })
+    for (auto *timer : { &renderNoticeTimer, &resizeTimer, &rotationTimer,
+                         &annotationOverlays.noticeTimer, &cachedCountShown })
         timer->setParent(this);
     presentation = services.display.presentation(this);
     Q_ASSERT(presentation);
@@ -664,6 +494,7 @@ void Reader::tearDownOverlay()
 {
     // Snapshot the widgets before any controller releases its references.
     auto overlay = overlays.teardown();
+    lightGestures->detach();
     // Stop the work whose results land in overlay widgets.
     navigationController.detachPanels();
     annotationOverlays.detach(annotation->menus);
@@ -680,21 +511,8 @@ void Reader::tearDownOverlay()
     // Callbacks that overlay widgets run as they hide or go.
     if (appearancePreview)
         appearancePreview->followPanel(nullptr, {});
-    if (general) {
-        general->stylingHidden = {};
-        general->hidden = {};
-        systemBeforeRebuild = general->systemPage.draft();
-        general->detachSystemPage();
-        controlsBeforeRebuild = general->controlsPage.draft();
-        general->detachThemingPage();
-        general->detachControlsPage();
-        general->detachDisplay();
-        stylingBeforeRebuild = general->stylingPage.draft();
-        general->detachStylingPage();
-        nitpicksBeforeRebuild = general->nitpicksPage.draft();
-        general->detachNitpicks();
-        general->detachDebug();
-    }
+    if (general)
+        settingsDrafts = general->detachForRebuild();
     lightPopup->changed = {};
     // The checkboxes go, their values stay for the next Settings.
     for (auto *check : { &hideTabLabelsOption, &softerDividersOption, &hideNonlinearOption,
@@ -712,28 +530,11 @@ void Reader::tearDownOverlay()
     general = nullptr;
     settingsHideForTextSize = false;
     progressSync.detachSettings();
-    settingsPages = nullptr;
-    settingsError = nullptr;
-    settingsPagesShown.clear();
     // Text and Layout, which ensureAppearance() builds again when they open.
-    appearanceBuilt = false;
+    appearancePanel.reset();
     appearanceLayout = {};
     appearancePreview = nullptr;
-    fontButton = nullptr;
-    sizeSlider = opticalSizeSlider = weightSlider = variableWeightSlider = nullptr;
-    spacingSlider = marginSlider = verticalMarginSlider = bookSlider = nullptr;
-    weightControls.clear();
-    alignmentButtons.clear();
-    hyphenButtons.clear();
-    rotationButtons.clear();
-    autoRotateOption = lockRotationOption = nullptr;
-    headerFooterRow = nullptr;
-    slotMap = nullptr;
-    slotHint = nullptr;
-    presetCards.clear();
-    headerSizeControl = footerSizeControl = paddingControl = nullptr;
-    progressBarButtons.clear();
-    progressTicksButton = nullptr;
+    bookSlider = nullptr;
     headerFooterView = nullptr;
     fieldChooser = nullptr;
     fieldChooserEdit = {};
@@ -753,7 +554,6 @@ void Reader::tearDownOverlay()
     menuBluetooth = nullptr;
     menuWifi = nullptr;
     pageScrubber = nullptr;
-    chapterButton = nullptr;
     linkReturn = nullptr;
     lightPopup = nullptr;
     activityController.detach();
@@ -1020,34 +820,6 @@ void Reader::startClockTimer()
     });
 }
 
-void MenuSessionLabel::setCountingPages(bool counting, bool useScreens)
-{
-    const auto name = counting
-            ? strings::get(useScreens ? "reader.counting_screens" : "reader.counting_pages")
-            : QString();
-    if (accessibleName() != name)
-        setAccessibleName(name);
-    if (countingPages != counting) {
-        countingPages = counting;
-        update();
-    }
-}
-
-void MenuSessionLabel::paintEvent(QPaintEvent *event)
-{
-    if (!countingPages) {
-        InterfaceLabel::paintEvent(event);
-        return;
-    }
-    QPainter painter(this);
-    const QRect bounds = contentsRect();
-    const int side = metrics::panel::bluetoothIconSize;
-    // Align the hourglass ink with the clock digits beside it.
-    const qreal top = bounds.top() + (bounds.height() - side) / 2. + ui::px(1);
-    ui::paintOpeningIcon(painter, ControlIcon::Hourglass, QRectF(bounds.left(), top, side, side),
-                         palette().color(QPalette::WindowText));
-}
-
 static void prepareToolbar(PreparedControls &controls)
 {
     auto &toolbarComposition = controls.toolbar;
@@ -1168,8 +940,7 @@ static std::unique_ptr<AppearancePanel> makeAppearance(AppearanceSheet *menu,
                                                        const AppearancePanelInputs &inputs)
 {
     auto panel = std::make_unique<AppearancePanel>(layout, inputs);
-    panel->presets = new TextPresetSection(menu);
-    menu->setTopSection(panel->presets);
+    panel->installPresets(*menu);
     return panel;
 }
 
@@ -1412,8 +1183,8 @@ void Reader::buildBottomControls()
     chapters->setObjectName("readingMenuChapters");
     footer->addWidget(chapters, 1);
     connect(chapters, &QPushButton::clicked, this, [this] { showChapters(); });
-    chapterButton = chapters;
-    chapterButton->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    toolbarButtons.chapter = chapters;
+    chapters->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     ui::setLook(chapters, ui::Look().leftAligned().strong());
     buttonIcon(chapters, ControlIcon::Chapters);
     chapters->setIconSize(
@@ -1603,38 +1374,15 @@ void Reader::buildAppearance(const kobalt::reader::AppearanceLayout &layout)
     if (!controls)
         controls =
                 makeAppearance(menu, layout, services.display.preparedControls->appearanceInputs);
-    const auto &appearance = *controls;
-    fontButton = appearance.fontButton;
-    sizeSlider = appearance.sizeSlider;
-    opticalSizeSlider = appearance.opticalSizeSlider;
-    weightSlider = appearance.weightSlider;
-    variableWeightSlider = appearance.variableWeightSlider;
-    // Bionic reading sets its own weight and disables these.
-    for (auto *slider : { weightSlider, variableWeightSlider }) {
-        weightControls.append(slider);
-        weightControls += slider->stepButtons();
-    }
-    spacingSlider = appearance.spacingSlider;
-    marginSlider = appearance.marginSlider;
-    verticalMarginSlider = appearance.verticalMarginSlider;
-    textPresets.attachSection(*appearance.presets);
+    appearancePanel = std::move(controls);
+    textPresets.attachSection(appearancePanel->presetSection());
     appearancePreview = new kobalt::reader::AppearancePreview(this);
     appearancePreview->followPanel(menu, [this] { syncAppearancePreview(); });
     connect(panels, &QStackedWidget::currentChanged, this, [this] { syncAppearancePreview(); });
-    const auto previewMargins = [this](kobalt::ui::SettingSlider *slider,
-                                       kobalt::reader::AppearancePreview::Axis axis) {
-        // The guides appear with the next page. A drag or a press draws once, when it is ready.
-        slider->adjusting = [this, axis] { appearancePreviewAxis = axis; };
-        connect(slider, &QSlider::valueChanged, this, [this] { syncAppearancePreview(); });
-    };
-    previewMargins(marginSlider, kobalt::reader::AppearancePreview::Axis::Horizontal);
-    previewMargins(verticalMarginSlider, kobalt::reader::AppearancePreview::Axis::Vertical);
-    alignmentButtons = appearance.alignmentButtons;
-    hyphenButtons = appearance.hyphenButtons;
-    rotationButtons = appearance.rotationButtons;
-    autoRotateOption = appearance.autoRotateOption;
-    lockRotationOption = appearance.lockRotationOption;
-    connect(fontButton, &QPushButton::clicked, this, [this] {
+    appearancePanel->bindMargins(
+            this, [this](auto axis) { appearancePreviewAxis = axis; },
+            [this] { syncAppearancePreview(); });
+    appearancePanel->onFontRequested(this, [this] {
         if (choices.shown() && choosingTypography) {
             choices.hideIfBuilt();
             refresh();
@@ -1642,169 +1390,79 @@ void Reader::buildAppearance(const kobalt::reader::AppearanceLayout &layout)
         }
         showFontPicker();
     });
-    sizeSlider->committed = [this](int value) {
-        const int pixels = kobalt::halfPointPixels(value);
-        const auto *settings = appearanceEdit.current();
-        if (appearanceEdit.queued() || pixels != settings->fontSize())
-            appearanceEdit.mutate(
-                    [pixels](ReaderSession &preview) { preview.style(pixels, preview.spacing()); });
-    };
-    connect(sizeSlider, &QSlider::valueChanged, this, [this](int value) {
-        sizeSlider->valueLabel()->setText(
-                strings::get("reader.text_size_value")
-                        .arg(QString::number(value / 2.0, 'f', value % 2)));
-    });
-    opticalSizeSlider->committed = [this](int value) {
-        const auto *settings = appearanceEdit.current();
-        if (appearanceEdit.queued() || value != settings->opticalSize())
-            appearanceEdit.mutate(
-                    [value](ReaderSession &preview) { preview.setOpticalSize(value); });
-    };
-    connect(opticalSizeSlider, &QSlider::valueChanged, this, [this](int value) {
-        opticalSizeSlider->valueLabel()->setText(
-                strings::get("reader.text_size_value").arg(QString::number(value)));
-    });
-    weightSlider->committed = [this](int value) {
-        const auto *settings = appearanceEdit.current();
-        if (appearanceEdit.queued() || value != settings->thickness())
-            appearanceEdit.mutate([value](ReaderSession &preview) { preview.setThickness(value); });
-    };
-    variableWeightSlider->committed = [this](int value) {
-        const auto *settings = appearanceEdit.current();
-        if (appearanceEdit.queued() || value != settings->weight())
-            appearanceEdit.mutate([value](ReaderSession &preview) { preview.setWeight(value); });
-    };
-    connect(variableWeightSlider, &QSlider::valueChanged, this, [this](int value) {
-        variableWeightSlider->valueLabel()->setText(QString::number(value));
-    });
-    spacingSlider->committed = [this](int value) {
-        const auto *settings = appearanceEdit.current();
-        if (appearanceEdit.queued() || value != settings->spacing())
-            appearanceEdit.mutate(
-                    [value](ReaderSession &preview) { preview.style(preview.fontSize(), value); });
-    };
-    marginSlider->committed = [this](int value) {
-        const int pixels = kobalt::readingPixels(value);
-        const auto *settings = appearanceEdit.current();
-        if (appearanceEdit.queued() || pixels != settings->margin())
-            appearanceEdit.mutate([pixels](ReaderSession &preview) {
-                preview.style(preview.fontSize(), preview.spacing(), preview.fontFace(), pixels);
+    appearancePanel->bindTypography(this, appearanceEdit);
+    appearancePanel->bindRotation(
+            this,
+            [this](int value) {
+                if (rotationControlsBlocked()) {
+                    syncReadingControls();
+                    return;
+                }
+                kobalt::diagnostic(
+                        "reader-orientation-request",
+                        { { "target_orientation", value },
+                          { "current_orientation", int(orientation->manual()) },
+                          { "width", width() },
+                          { "height", height() },
+                          { "main_busy", session->busy() },
+                          { "preview_busy",
+                            appearanceEdit.preview() && appearanceEdit.preview()->busy() },
+                          { "updates_enabled", updatesEnabled() },
+                          { "resize_pending", resizePending } },
+                        false);
+                auto settings = orientation->settings();
+                settings["orientation"] = value;
+                settings["auto_rotate"] = false;
+                orientation->configure(settings);
+                kobalt::diagnostic(
+                        "reader-orientation-dispatched",
+                        { { "target_orientation", value },
+                          { "width", width() },
+                          { "height", height() },
+                          { "main_busy", session->busy() },
+                          { "preview_busy",
+                            appearanceEdit.preview() && appearanceEdit.preview()->busy() },
+                          { "updates_enabled", updatesEnabled() },
+                          { "resize_pending", resizePending } },
+                        false);
+                refresh();
+            },
+            [this] {
+                if (rotationControlsBlocked()) {
+                    syncReadingControls();
+                    return;
+                }
+                appearanceEdit.setError(
+                        this->orientation->setAutomatic(true)
+                                ? QString()
+                                : strings::get("reader.the_orientation_sensor_is_unavailable"));
+                refresh();
+            },
+            [this] {
+                if (!rotationControlsBlocked()) {
+                    orientation->toggleLock();
+                    appearanceEdit.clearError();
+                }
+                refresh();
             });
-    };
-    verticalMarginSlider->committed = [this](int value) {
-        const int pixels = kobalt::readingPixels(value);
-        const auto *settings = appearanceEdit.current();
-        if (appearanceEdit.queued() || pixels != settings->topMargin()
-            || pixels != settings->bottomMargin())
-            appearanceEdit.mutate(
-                    [pixels](ReaderSession &preview) { preview.setVerticalMargins(pixels); });
-    };
-    for (auto *button : alignmentButtons) {
-        const QString value = button->property("alignment").toString();
-        connect(button, &QPushButton::clicked, this, [this, value] {
-            const auto *settings = appearanceEdit.current();
-            if (appearanceEdit.queued() || value != settings->alignment())
-                appearanceEdit.mutate([value](ReaderSession &preview) {
-                    preview.style(preview.fontSize(), preview.spacing(), preview.fontFace(),
-                                  preview.margin(), value);
-                });
-        });
-    }
-    for (auto *button : hyphenButtons) {
-        const QString value = button->property("hyphenation").toString();
-        connect(button, &QPushButton::clicked, this, [this, value] {
-            const auto *settings = appearanceEdit.current();
-            if (appearanceEdit.queued() || value != settings->hyphenation())
-                appearanceEdit.mutate(
-                        [value](ReaderSession &preview) { preview.setHyphenation(value); });
-        });
-    }
-    for (auto *button : rotationButtons) {
-        const int value = button->property("orientation").toInt();
-        connect(button, &QPushButton::clicked, this, [this, value] {
-            if (rotationControlsBlocked()) {
-                syncReadingControls();
-                return;
-            }
-            kobalt::diagnostic("reader-orientation-request",
-                               { { "target_orientation", value },
-                                 { "current_orientation", int(orientation->manual()) },
-                                 { "width", width() },
-                                 { "height", height() },
-                                 { "main_busy", session->busy() },
-                                 { "preview_busy",
-                                   appearanceEdit.preview() && appearanceEdit.preview()->busy() },
-                                 { "updates_enabled", updatesEnabled() },
-                                 { "resize_pending", resizePending } },
-                               false);
-            auto settings = orientation->settings();
-            settings["orientation"] = value;
-            settings["auto_rotate"] = false;
-            orientation->configure(settings);
-            kobalt::diagnostic("reader-orientation-dispatched",
-                               { { "target_orientation", value },
-                                 { "width", width() },
-                                 { "height", height() },
-                                 { "main_busy", session->busy() },
-                                 { "preview_busy",
-                                   appearanceEdit.preview() && appearanceEdit.preview()->busy() },
-                                 { "updates_enabled", updatesEnabled() },
-                                 { "resize_pending", resizePending } },
-                               false);
-            refresh();
-        });
-    }
-    if (autoRotateOption)
-        connect(autoRotateOption, &QPushButton::clicked, this, [this] {
-            if (rotationControlsBlocked()) {
-                syncReadingControls();
-                return;
-            }
-            appearanceEdit.setError(
-                    this->orientation->setAutomatic(true)
-                            ? QString()
-                            : strings::get("reader.the_orientation_sensor_is_unavailable"));
-            refresh();
-        });
-    if (lockRotationOption)
-        connect(lockRotationOption, &QPushButton::clicked, this, [this] {
-            if (!rotationControlsBlocked()) {
-                orientation->toggleLock();
-                appearanceEdit.clearError();
-            }
-            refresh();
-        });
-    headerFooterRow = appearance.headerFooterRow;
-    slotMap = appearance.slotMap;
-    slotHint = appearance.slotHint;
-    presetCards = appearance.presetCards;
-    headerSizeControl = appearance.headerSizeControl;
-    footerSizeControl = appearance.footerSizeControl;
-    paddingControl = appearance.paddingControl;
-    progressBarButtons = appearance.progressBarButtons;
-    progressTicksButton = appearance.progressTicksButton;
-    connect(headerFooterRow, &QPushButton::clicked, this, [this] { openHeaderFooterView(); });
+    appearancePanel->onHeaderFooterRequested(this, [this] { openHeaderFooterView(); });
     // Close returns to the Layout panel, which stayed open beneath the view.
     connect(headerFooterView->fontButton, &QPushButton::clicked, this,
             [this] { openSettingsFont("header_footer_font_face"); });
     headerFooterView->closed = [this] { closeChromeViews(); };
-    for (auto *card : presetCards) {
-        const auto preset = card->preset();
-        connect(card, &QPushButton::clicked, this, [this, preset] {
-            if (session->temporaryTypography()) {
-                syncChromeControls();
-                return;
-            }
-            if (preset != chromePreset) {
-                // Custom starts from the preset in force until it has a layout of its own.
-                const auto custom = customChrome();
-                saveChrome(preset,
-                           preset == kobalt::headerfooter::Preset::Custom ? &custom : nullptr);
-            }
-        });
-    }
+    appearancePanel->onPresetChosen(this, [this](auto preset) {
+        if (session->temporaryTypography()) {
+            syncChromeControls();
+            return;
+        }
+        if (preset != chromePreset) {
+            // Custom starts from the preset in force until it has a layout of its own.
+            const auto custom = customChrome();
+            saveChrome(preset, preset == kobalt::headerfooter::Preset::Custom ? &custom : nullptr);
+        }
+    });
     // A slot starts an edit, so a preset in force may replace Custom first.
-    slotMap->chosen = [this](int slot) {
+    appearancePanel->onSlotChosen([this](int slot) {
         confirmCustomReplace(
                 [this, slot] {
                     if (chromePreset != kobalt::headerfooter::Preset::Custom) {
@@ -1817,7 +1475,7 @@ void Reader::buildAppearance(const kobalt::reader::AppearanceLayout &layout)
                     }
                 },
                 [] {});
-    };
+    });
     // An edit starts from the layout in force, so a preset can be adjusted.
     // The result is the shared Custom layout, and the book switches to Custom.
     const auto editCustom =
@@ -1834,41 +1492,21 @@ void Reader::buildAppearance(const kobalt::reader::AppearanceLayout &layout)
                         },
                         [this] { syncChromeControls(); });
             };
-    paddingControl->slider->committed = [this](int padding) {
-        auto text = page->chrome;
-        text.stripPadding = padding;
-        applyStripText(text);
-    };
-    for (auto *control : { headerSizeControl, footerSizeControl }) {
-        const bool footer = control == footerSizeControl;
-        control->slider->committed = [this, footer](int value) {
-            auto text = page->chrome;
-            (footer ? text.footerEnabled : text.headerEnabled) =
-                    value != kobalt::headerfooter::offSize;
-            if (value != kobalt::headerfooter::offSize)
-                (footer ? text.footerSize : text.headerSize) = value;
-            applyStripText(text);
-        };
-    }
-
-    for (auto *button : progressBarButtons) {
-        using kobalt::headerfooter::BarEdge;
-        const auto edge = BarEdge(button->property("bar_edge").toInt());
-        connect(button, &QPushButton::clicked, this, [editCustom, edge] {
-            editCustom([edge](kobalt::headerfooter::Layout &custom) {
-                custom.progressBar = edge != BarEdge::None;
-                // Off keeps the edge, so turning the bar on again restores it.
-                if (edge != BarEdge::None)
-                    custom.progressBarTop = edge == BarEdge::Top;
+    appearancePanel->bindSizes(
+            [this](int padding) {
+                auto text = page->chrome;
+                text.stripPadding = padding;
+                applyStripText(text);
+            },
+            [this](bool footer, int value) {
+                auto text = page->chrome;
+                (footer ? text.footerEnabled : text.headerEnabled) =
+                        value != kobalt::headerfooter::offSize;
+                if (value != kobalt::headerfooter::offSize)
+                    (footer ? text.footerSize : text.headerSize) = value;
+                applyStripText(text);
             });
-        });
-    }
-    if (progressTicksButton)
-        connect(progressTicksButton, &QPushButton::clicked, this, [editCustom](bool checked) {
-            editCustom([checked](kobalt::headerfooter::Layout &custom) {
-                custom.progressTicks = checked;
-            });
-        });
+    appearancePanel->bindProgress(this, editCustom);
     fieldChooserEdit = editCustom;
     // The views belong to the Layout panel and leave with it. The Text tab
     // replaces it with the Text page, which also closes them.
@@ -1939,9 +1577,8 @@ void Reader::buildPiece(const char *operation, const std::function<QWidget *()> 
 
 void Reader::ensureAppearance()
 {
-    if (appearanceBuilt)
+    if (appearancePanel)
         return;
-    appearanceBuilt = true;
     QSet<QWidget *> before;
     for (auto *widget : findChildren<QWidget *>())
         before.insert(widget);
@@ -2061,17 +1698,15 @@ void Reader::buildSettings(QWidget *parent)
     auto *settings =
             takeControl(services.display.preparedControls->settings, parent, settingsInputs);
     general = settings;
-    settings->controlsPage.setDraft(controlsBeforeRebuild);
-    settings->stylingPage.setDraft(stylingBeforeRebuild);
-    settings->systemPage.setDraft(systemBeforeRebuild);
+    settings->controlsPage.setDraft(settingsDrafts.controls);
+    settings->stylingPage.setDraft(settingsDrafts.styling);
+    settings->systemPage.setDraft(settingsDrafts.system);
     textPresets.attachSettings(*settings);
     progressSync.attachSettings(*settings);
-    settings->nitpicksPage.setDraft(nitpicksBeforeRebuild);
+    settings->nitpicksPage.setDraft(settingsDrafts.nitpicks);
     settingsInputs.bindKosync = [this](KosyncPage &page) { progressSync.attachPage(page); };
     settingsInputs.acknowledgmentsRequested = [this] { openAcknowledgments(); };
     settingsInputs.debugProgressRequested = [this] { showProgressDebug(); };
-    settingsPages = settings->settingsPages;
-    settingsError = settings->settingsError;
     settings->refitRequested = [this] {
         fitSettings();
         refresh();
@@ -2110,7 +1745,7 @@ void Reader::buildSettings(QWidget *parent)
     // A dialog that the panel makes later gets the reader's text, as the
     // widgets built with the window did.
     settings->widgetCreated = [this](QWidget *widget) { prepareNewWidgets(widget); };
-    connect(settingsPages, &QStackedWidget::currentChanged, this, [this](int) {
+    settings->onPageChanged(this, [this] {
         if (openingSettings)
             return;
         fitSettings();
@@ -2245,10 +1880,6 @@ void Reader::buildNoticeTimers()
     renderNoticeTimer.setSingleShot(true);
     renderNoticeTimer.setTimerType(Qt::PreciseTimer);
     connect(&renderNoticeTimer, &QTimer::timeout, this, [this] { refreshRenderNotice(); });
-    brightnessHide.setObjectName("brightnessHideTimer");
-    brightnessHide.setSingleShot(true);
-    brightnessHide.setTimerType(Qt::PreciseTimer);
-    brightnessHide.setInterval(metrics::lightSwipe::finalPercentageMilliseconds);
 }
 
 void Reader::buildNotices()
@@ -2264,27 +1895,17 @@ void Reader::buildNotices()
     brightnessNotice->setObjectName("brightnessNotice");
     brightnessNotice->setAttribute(Qt::WA_TransparentForMouseEvents);
     brightnessNotice->hide();
-    // The notices take their timers' connections with them.
-    connect(&brightnessHide, &QTimer::timeout, brightnessNotice, &QWidget::hide);
+    lightGestures->attach(*brightnessNotice);
     annotationOverlays.buildNotice(*this);
 }
 
 void Reader::connectLightGestures()
 {
-    lightFeedback.setObjectName("lightFeedbackTimer");
-    lightFeedback.setSingleShot(true);
-    lightFeedback.setInterval(metrics::lightSwipe::feedbackMilliseconds);
-    connect(&lightFeedback, &QTimer::timeout, this, [this] {
-        if (lightFeedbackLevel < 0 || !takesInput() || book->deviceTransition()
-            || annotation->mode() || session->busy() || sheetOpen() || topControls->isVisible()
-            || dictionaryPanel.shown() || searchPanel.shown() || linksActive()
-            || dictionaryWords.lookupPending() || positionPromptOpen() || lightPopup->isVisible())
-            return;
-        brightnessNotice->setLevel(gestureWarmth, lightFeedbackLevel);
-        brightnessNotice->show();
-        brightnessNotice->raise();
-        if (!lightGestureActive)
-            brightnessHide.start();
+    lightGestures = std::make_unique<LightGestureController>(*this, *light, preferences, [this] {
+        return !(!takesInput() || book->deviceTransition() || annotation->mode() || session->busy()
+                 || sheetOpen() || topControls->isVisible() || dictionaryPanel.shown()
+                 || searchPanel.shown() || linksActive() || dictionaryWords.lookupPending()
+                 || positionPromptOpen() || lightPopup->isVisible());
     });
     page->lightStarted = [this](bool warmth) {
         if (annotation->mode() || !isVisible() || services.lifecycle.suspended()
@@ -2295,138 +1916,14 @@ void Reader::connectLightGestures()
             || finishDialog || appearanceEdit.applyingText() || lightPopup->isVisible()
             || exitPending)
             return false;
-        if (warmth) {
-            if (!light->initialize() || !light->hasWarmth())
-                return false;
-            warmthInitial = light->warmth();
-            warmthAutomatic = light->automaticWarmth();
-        } else {
-            if (!light->beginGesture())
-                return false;
-            brightnessInitial = light->brightness();
-        }
-        const auto limits = swipeLimits::read(preferences);
-        gestureLimits = warmth ? limits.warmth : limits.brightness;
-        gestureStart = warmth ? warmthPercent(warmthInitial) : brightnessInitial;
-        const auto &stop = warmth ? warmthStop : brightnessStop;
-        // A limit changed since then no longer counts.
-        if (stop.level >= 0 && stop.level == gestureStart
-            && (stop.limit == gestureLimits.lowest || stop.limit == gestureLimits.highest))
-            gestureStart = stop.limit;
-        gestureStop = {};
-        gestureWarmth = warmth;
-        lightGestureActive = true;
-        lightFeedback.stop();
-        lightFeedbackLevel = -1;
-        brightnessHide.stop();
-        return true;
+        return lightGestures->begin(warmth);
     };
-    page->lightChanged = [this](double moved) {
-        lightMovement = moved;
-        lightFeedback.stop();
-        // Keep only the latest position. Deliver it before queued paints, on
-        // the GUI thread required by the native light controller. Feedback
-        // waits for a pause instead of requesting an e-ink flush per move.
-        if (!lightCommandPending) {
-            lightCommandPending = true;
-            QCoreApplication::postEvent(this, new QEvent(lightCommandEventType()),
-                                        Qt::HighEventPriority);
-        }
-    };
+    page->lightChanged = [this](double moved) { lightGestures->move(moved); };
     page->lightFinished = [this](bool save) {
-        // Release can arrive before the queued command. Save the final level;
-        // cancellation drops it before restoring the original host state.
-        if (save) {
-            dispatchLightGesture();
-            (gestureWarmth ? warmthStop : brightnessStop) = gestureStop;
-        }
-        lightCommandPending = false;
-        QCoreApplication::removePostedEvents(this, lightCommandEventType());
-        lightGestureActive = false;
-        if (!save) {
-            lightFeedback.stop();
-            lightFeedbackLevel = -1;
-        }
-        if (!gestureWarmth)
-            light->finishGesture(save);
-        else if (save)
-            light->saveWarmth();
-        else {
-            // A cancelled drag restores the warmth and the automatic setting.
-            light->setWarmth(warmthInitial);
-            if (warmthAutomatic)
-                light->setAutomaticWarmth(true);
-        }
-        if (save && brightnessNotice->isVisible())
-            brightnessHide.start();
-        else {
-            brightnessHide.stop();
-            brightnessNotice->hide();
-        }
-        // A text size change that waited for the swipe can apply now.
+        lightGestures->finish(save);
         if (textSizeRebuildPending)
             refresh();
     };
-}
-
-int Reader::warmthPercent(int level) const
-{
-    const int minimum = light->warmthMinimum(), range = light->warmthMaximum() - minimum;
-    return range > 0 ? qRound(100.0 * (level - minimum) / range) : 0;
-}
-
-QEvent::Type Reader::lightCommandEventType()
-{
-    static const auto type = static_cast<QEvent::Type>(QEvent::registerEventType());
-    return type;
-}
-
-void Reader::dispatchLightGesture()
-{
-    if (!lightCommandPending)
-        return;
-    lightCommandPending = false;
-    const double moved = lightMovement;
-    int feedback = -1;
-    if (gestureWarmth) {
-        // Like Nickel's slider, a manual change turns automatic warmth off.
-        const int minimum = light->warmthMinimum(), range = light->warmthMaximum() - minimum;
-        if (range <= 0)
-            return;
-        const double percent = 100.0 * (warmthInitial - minimum) / range
-                + kobalt::ui::BrightnessGesture::change(moved);
-        const int percentStep = light->hasFineWarmthAdjustment() ? 1 : 10;
-        // The limit applies after the steps, so a swipe stops on it even
-        // when the light only has steps of 10%.
-        const int free = qRound(percent / percentStep) * percentStep;
-        const int limited = swipeLimits::limit(gestureStart, free, gestureLimits);
-        const int snapped = qBound(0, limited, 100);
-        const int step = qMax(1, light->warmthStep());
-        const int level = qBound(minimum, minimum + qRound(snapped * range / (100.0 * step)) * step,
-                                 minimum + range);
-        const int value = light->setWarmth(snapped == 100 ? minimum + range : level);
-        if (value < 0)
-            return;
-        feedback = warmthPercent(value);
-        gestureStop = (snapped == gestureLimits.lowest || snapped == gestureLimits.highest)
-                ? LimitStop{ feedback, snapped }
-                : LimitStop{};
-    } else {
-        const int free = brightnessInitial + kobalt::ui::BrightnessGesture::change(moved);
-        const int limited = swipeLimits::limit(gestureStart, free, gestureLimits);
-        const int target = qBound(0, limited, 100);
-        const int value = light->setGestureLevel(target);
-        if (value < 0)
-            return;
-        feedback = value;
-        gestureStop = (target == gestureLimits.lowest || target == gestureLimits.highest)
-                ? LimitStop{ value, target }
-                : LimitStop{};
-    }
-    if (preferences.value("show_light_gesture_feedback").toBool(true)) {
-        lightFeedbackLevel = feedback;
-        lightFeedback.start();
-    }
 }
 
 void Reader::connectPageInput()

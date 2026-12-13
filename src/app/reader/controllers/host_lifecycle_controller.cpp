@@ -1,5 +1,5 @@
 #include "host_lifecycle_controller.h"
-#include "dictionary_word_controller.h"
+#include "app/reader/dictionaries/dictionary_word_controller.h"
 #include "kosync_controller.h"
 #include "app/reader/settings/preferences_store.h"
 #include "platform/api/display_refresh.h"

@@ -1,3 +1,6 @@
+#include "ui/controls/text.h"
+#include "app/reader/panels/choice.h"
+#include "ui/dialogs/modal_overlay.h"
 #include "fixture.h"
 
 namespace desktop_tests {

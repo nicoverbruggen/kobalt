@@ -1,5 +1,5 @@
 #include "theme.h"
-#include "ui/style/widget_theme.h"
+#include "widget_theme.h"
 #include "metrics.h"
 #include "fonts.h"
 #include "look.h"

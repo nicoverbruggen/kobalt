@@ -1,5 +1,5 @@
 #include "native_sync_network.h"
-#include "hosts/kobo/common/native_symbol.h"
+#include "native_symbol.h"
 #include "native_network_state.h"
 #include "native_dialog_overlay.h"
 #include "support/diagnostics.h"

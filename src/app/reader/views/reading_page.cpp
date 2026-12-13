@@ -13,7 +13,7 @@
 #include "render/page_turn_paint.h"
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
-#include "ui/controls/panels.h"
+#include "ui/controls/indicators/battery_indicator.h"
 #include "support/percentage_text.h"
 #include "ui/input/input.h"
 #include "render/image_damage.h"

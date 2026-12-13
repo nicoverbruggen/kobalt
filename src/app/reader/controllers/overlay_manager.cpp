@@ -1,5 +1,5 @@
 #include "overlay_manager.h"
-#include "ui/dialogs/modals.h"
+#include "ui/dialogs/modal_overlay.h"
 #include <QWidget>
 #include <algorithm>
 

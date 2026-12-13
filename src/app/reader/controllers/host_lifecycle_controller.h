@@ -1,5 +1,5 @@
 #pragma once
-#include "app/reader/views/opening.h"
+#include "app/reader/window/save_error_view.h"
 #include "app/reader_window.h"
 #include "platform/api/reader_brand.h"
 #include "support/save_wait.h"

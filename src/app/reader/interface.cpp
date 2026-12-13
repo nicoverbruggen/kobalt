@@ -1,6 +1,6 @@
 #include "app/reader_interface.h"
 #include "app/reader_window.h"
-#include "app/reader/views/opening.h"
+#include "app/reader/window/opening.h"
 #include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
 #include "reading/header_footer.h"

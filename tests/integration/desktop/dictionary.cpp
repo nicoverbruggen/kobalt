@@ -1,3 +1,5 @@
+#include "app/reader/navigation/link_panel.h"
+#include "ui/controls/paged_text.h"
 #include "suite.h"
 
 #include "fixture.h"

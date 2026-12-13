@@ -1,3 +1,4 @@
+#include "ui/controls/rows/list_row.h"
 #include "suite.h"
 #include "fixture.h"
 

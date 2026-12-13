@@ -1,4 +1,4 @@
-#include "app/reader/views/annotation_exporter.h"
+#include "app/reader/annotations/annotation_exporter.h"
 #include "services.h"
 #include "simulated_radios.h"
 #include "storage/profile_database.h"

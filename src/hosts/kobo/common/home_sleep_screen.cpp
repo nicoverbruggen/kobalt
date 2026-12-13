@@ -7,7 +7,7 @@
 #include "reader_environment.h"
 #include "native_ui.h"
 #include "window_presentation.h"
-#include "app/reader/views/sleep_screen.h"
+#include "app/reader/sleep/sleep_screen.h"
 #include "reading/sleep_status.h"
 #include "render/sleep_paint.h"
 #include "storage/sleep_snapshot.h"
@@ -470,7 +470,8 @@ bool HomeSleepScreen::prepareHomeScreen(bool powerOff, const QString &requestedI
         book.author = bookVolume.value("Attribution").toString();
         book.imageId = bookVolume.value("ImageId", bookVolume.value("ImageID")).toString();
         if (identity == nativeIdentity)
-            book.percent = nativeSleepPercent(volume.value("ReadStatus"), volume.value("___PercentRead"));
+            book.percent =
+                    nativeSleepPercent(volume.value("ReadStatus"), volume.value("___PercentRead"));
     }
     if (fromLibrary && library.book) {
         const auto details = library.book(identity);

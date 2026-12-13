@@ -3,31 +3,37 @@
 #include "platform/api/page_animation_support.h"
 #include "platform/api/page_buttons.h"
 #include "platform/api/reader_host_services.h"
+#include "app/reader/settings/controls/connections_cell.h"
 #include "connections.h"
-#include "controls_page.h"
-#include "ui/controls/buttons.h"
-#include "ui/controls/options.h"
-#include "ui/controls/panels.h"
+#include "app/reader/settings/pages/controls_page.h"
+#include "ui/controls/buttons/tab_button.h"
+#include "ui/controls/buttons/cell_button.h"
+#include "ui/controls/options/described_option.h"
+#include "ui/controls/options/radio_list.h"
+#include "ui/controls/panel.h"
 #include "ui/controls/paging.h"
-#include "ui/controls/rows.h"
-#include "ui/dialogs/modals.h"
-#include "debug_page.h"
-#include "defaults_page.h"
-#include "dictionaries_page.h"
-#include "display_page.h"
+#include "ui/dialogs/modal_overlay.h"
+#include "ui/dialogs/modal_action.h"
+#include "ui/dialogs/modal_content.h"
+#include "ui/dialogs/choice_modal.h"
+#include "app/reader/settings/pages/debug_page.h"
+#include "app/reader/settings/pages/defaults_page.h"
+#include "app/reader/settings/pages/dictionaries_page.h"
+#include "app/reader/settings/pages/display_page.h"
 #include "interface_style.h"
-#include "nitpicks_page.h"
-#include "kosync_page.h"
-#include "kosync_schedule_sheet.h"
-#include "normalization_page.h"
-#include "styling_page.h"
-#include "system_page.h"
-#include "theming_page.h"
-#include "zen_page.h"
+#include "app/reader/settings/pages/nitpicks_page.h"
+#include "app/reader/settings/pages/kosync_page.h"
+#include "app/reader/settings/dialogs/kosync_schedule_editor.h"
+#include "app/reader/settings/pages/normalization_page.h"
+#include "app/reader/settings/pages/styling_page.h"
+#include "app/reader/settings/pages/system_page.h"
+#include "app/reader/settings/pages/theming_page.h"
+#include "app/reader/settings/pages/zen_page.h"
 #include "assets/font_catalog.h"
 #include "reading/style_sample.h"
 #include <QHash>
 #include <QStackedWidget>
+#include <QSet>
 #include <QVector>
 #include <QPointer>
 #include <QVariant>
@@ -39,8 +45,8 @@ class AboutPage;
 }
 
 namespace kobalt::reader {
-QString fontSectionLabel(FontSection section);
-QString fontChoiceFamily(const QWidget *option);
+class SettingsFontSheet;
+class StylingSheet;
 
 // A Settings checkbox row: a square box before the label, with dividers.
 ui::DescribedOption *checklistOption(QWidget *parent, const QString &name, const QString &label,
@@ -120,6 +126,23 @@ public:
                     std::function<void(SettingsPage)> bindPage);
 
     void clearDeferredKosyncBinding() { inputs.bindKosync = {}; }
+
+    struct DraftSnapshot
+    {
+        SystemPage::Draft system;
+        ControlsPage::Draft controls;
+        StylingPage::Draft styling;
+        NitpicksPage::Draft nitpicks;
+    };
+
+    DraftSnapshot detachForRebuild();
+    SettingsPage currentPage() const;
+    void selectPage(SettingsPage page);
+    void forEachBuiltPage(const std::function<void(SettingsPage)> &visit) const;
+    void onPageChanged(QObject *context, std::function<void()> changed);
+    bool takeFirstFit();
+    void showMessage(const QString &text);
+    void clearMessage();
 
     bool pageIsBuilt(SettingsPage page) const;
     // Repeated requests for the same section reuse its controls and bindings.
@@ -284,7 +307,6 @@ public:
     using ThemeChoice = ThemingPage::ThemeChoice;
     void showThemeChoices(ThemeChoice kind, const InterfaceStyle &style,
                           std::function<void(const QString &)> chosen);
-    QStackedWidget *settingsPages = nullptr;
     QVector<ui::TabButton *> settingsTabButtons;
     QJsonObject featurePreferences;
     void showDisabledFeatures();
@@ -308,7 +330,6 @@ public:
     void setZenLightAvailable(bool available);
     void setZenSync(bool ready, bool enabled, const QString &last, const QString &automatic);
     KosyncScheduleEditor kosyncSchedule;
-    QLabel *settingsError = nullptr;
 
 protected:
     void hideEvent(QHideEvent *event) override;
@@ -316,6 +337,11 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    QStackedWidget *settingsPages = nullptr;
+    QLabel *settingsError = nullptr;
+    QSet<const QWidget *> fittedPages;
+    QMetaObject::Connection pageConnection;
+    bool detached = false;
     bool connectionsShown = false;
 
     // One small list per built-in chooser. Its inputs describe the rows
@@ -323,7 +349,7 @@ private:
     struct SavedChoiceSheet
     {
         QPointer<ui::ModalOverlay> overlay;
-        ui::RadioList *list = nullptr;
+        QPointer<ui::RadioList> list;
         QVariantList inputs;
     };
 
@@ -394,15 +420,9 @@ private:
     ui::ChoiceModal *automaticOpeningConfirmation();
     ui::ChoiceModal *standaloneModeConfirmation(bool on);
     void dialogCreated(ui::ChoiceModal *dialog);
-    QPointer<ui::ModalOverlay> fontSheet;
+    QPointer<SettingsFontSheet> fontSheet;
     void releaseFontChoice();
     QHash<int, StyleSample> stylingSamples;
-    // The open styling sheet, if any, and the option its preview shows.
-    QPointer<QWidget> stylingPreview;
-    std::function<void()> stylingSampleReady;
-    AdvancedText stylingFeature = AdvancedText::WordSpacing;
-    int stylingChoice = 0;
-    void showStylingPreview();
-    void fitStylingCard();
+    QPointer<StylingSheet> stylingSheet;
 };
 } // namespace kobalt::reader

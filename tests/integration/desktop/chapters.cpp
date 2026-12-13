@@ -1,3 +1,4 @@
+#include "app/reader/panels/choice_screen.h"
 #include "suite.h"
 
 #include "fixture.h"

@@ -3,8 +3,8 @@
 #include "native_font_scale.h"
 #include "support/strings.h"
 #include "ui/style/fonts.h"
-#include "ui/dialogs/modals.h"
-#include "ui/controls/text.h"
+#include "ui/dialogs/modal_action.h"
+#include "ui/controls/labels/interface_label.h"
 #include <QPainterPath>
 #include <QDialog>
 #include <QLabel>

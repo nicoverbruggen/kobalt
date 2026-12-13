@@ -1,5 +1,5 @@
-#include "app/reader/views/annotation_exporter.h"
-#include "app/reader/views/sleep_screen.h"
+#include "app/reader/annotations/annotation_exporter.h"
+#include "app/reader/sleep/sleep_screen.h"
 #include "window.h"
 #include "device_frame.h"
 #include "refresh_simulation.h"

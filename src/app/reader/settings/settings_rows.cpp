@@ -1,7 +1,7 @@
 #include "settings_rows.h"
-#include "ui/controls/buttons.h"
-#include "ui/controls/options.h"
-#include "ui/controls/rows.h"
+#include "ui/controls/buttons/button.h"
+#include "ui/controls/options/described_option.h"
+#include "ui/controls/rows/list_header.h"
 #include "ui/style/look.h"
 #include "ui/style/metrics.h"
 #include <QBoxLayout>

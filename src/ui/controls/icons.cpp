@@ -1,5 +1,5 @@
 #include "icons.h"
-#include "buttons.h"
+#include "ui/controls/buttons/button.h"
 #include "ui/style/metrics.h"
 #include "ui/style/theme.h"
 #include <QIconEngine>
@@ -1281,35 +1281,10 @@ QIcon controlIcon(ControlIcon icon, QColor color, bool sideButtons)
     return QIcon(new VectorIconEngine(icon, color, sideButtons));
 }
 
-void Button::setIconConfiguration(ButtonIcon configuration)
+QIcon configuredButtonIcon(const ButtonIcon &configuration, QColor ink, QColor paper)
 {
-    if (!hasConfiguredIcon || !(configuredIcon == configuration)) {
-        configuredIcon = configuration;
-        hasConfiguredIcon = true;
-        hasIconTheme = false;
-    }
-    refreshIcon();
-}
-
-void Button::clearIconConfiguration()
-{
-    hasConfiguredIcon = hasIconTheme = false;
-    setIcon({});
-}
-
-void Button::refreshIcon()
-{
-    if (!hasConfiguredIcon)
-        return;
-    const auto &colors = themeColors(this);
-    if (hasIconTheme && iconInk == colors.ink)
-        return;
-    const auto &configuration = configuredIcon;
-    setIcon(QIcon(new VectorIconEngine(configuration.glyph, colors.ink,
-                                       configuration.rotationSideButtons, configuration.rendition,
-                                       colors.paper)));
-    iconInk = colors.ink;
-    hasIconTheme = true;
+    return QIcon(new VectorIconEngine(configuration.glyph, ink, configuration.rotationSideButtons,
+                                      configuration.rendition, paper));
 }
 
 void buttonIcon(QPushButton *button, ControlIcon icon)

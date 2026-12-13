@@ -1,5 +1,6 @@
+#include "app/reader/panels/choice.h"
 #include "book_menu.h"
-#include "hosts/kobo/common/native_symbol.h"
+#include "native_symbol.h"
 #include "book_protection.h"
 #include "local_book_path.h"
 #include "publication/publication.h"

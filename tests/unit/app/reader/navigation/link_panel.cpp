@@ -1,0 +1,145 @@
+#include "support/strings.h"
+#include "support/reading_density.h"
+#include "ui/controls/buttons/caption_button.h"
+#include "ui/controls/text.h"
+#include "ui/dialogs/popup_card.h"
+#include "ui/dialogs/modal_overlay.h"
+#include "ui/dialogs/notice_modal.h"
+#include "ui/dialogs/choice_modal.h"
+#include "ui/dialogs/popup_window.h"
+#include "ui/dialogs/action_menu.h"
+#include "ui/style/theme.h"
+#include <QLabel>
+#include "ui/style/metrics.h"
+#include "ui/controls/paged_text.h"
+#include "app/reader/navigation/link_panel.h"
+#include "app/reader/navigation/website_dialog.h"
+#include "hosts/kobo/common/browser_handoff.h"
+#include <QApplication>
+#include <QVariant>
+#include <QtMath>
+#include "check.h"
+
+void checkLinkPanel()
+{
+    {
+        QWidget host;
+        host.resize(1072, 1448);
+        host.show();
+        kobalt::LinkPanel note(&host);
+        kobalt::LinkDetails details;
+        details.kind = kobalt::LinkKind::Footnote;
+        details.target = "passage";
+        details.chapter = "Notes:";
+        details.html = "<p>Short note.</p>";
+        const QRect readingArea(0, 80, 1072, 1288);
+        QString destination;
+        note.navigate = [&](const QString &target) { destination = target; };
+        note.open(details, QRect(80, 100, 150, 40), readingArea);
+        QApplication::processEvents();
+        auto *text = dynamic_cast<kobalt::ui::PagedText *>(note.findChild<QWidget *>("linkText"));
+        auto *open = note.findChild<QPushButton *>("linkOpen");
+        auto *next = note.findChild<QPushButton *>("linkNext");
+        require(readingArea.contains(note.geometry()), "Lower note overlaps the reading footer");
+        require(note.y() > 500 && text->pages() == 1 && !next->isEnabled(),
+                "Short note geometry or paging is incorrect");
+        require(destination.isEmpty(), "Opening a note navigated without choosing Show in book");
+        auto *row = static_cast<kobalt::ui::CaptionButton *>(open);
+        require(row->text() == kobalt::strings::get("link_panel.show_in_book")
+                        && row->caption()
+                                == kobalt::strings::get("link_panel.in_chapter").arg("Notes"),
+                "Show in book does not name the note's chapter");
+        require(open->height() == kobalt::ui::metrics::links::returnHeight,
+                "Show in book is not a return-row height");
+        {
+            // The row closes a lower sheet with a divider where it meets the footer strip.
+            QImage image(note.size(), QImage::Format_ARGB32);
+            note.render(&image);
+            const QColor edge =
+                    QColor::fromRgba(image.pixel(note.width() / 2, open->geometry().bottom()));
+            require(edge == kobalt::ui::dividerColor(&note),
+                    "Show in book lacks its bottom divider");
+        }
+        open->click();
+        require(destination == details.target, "Show in book lost its destination");
+        details.html =
+                QString("<p>A long paragraph with enough text to wrap into several lines at the reader UI size.</p>")
+                        .repeated(80);
+        note.open(details, QRect(80, 1100, 150, 40), readingArea);
+        QApplication::processEvents();
+        require(readingArea.contains(note.geometry()), "Upper note overlaps the reading header");
+        require(note.y() < 120 && text->pages() > 1 && next->isEnabled(),
+                "Long note did not paginate above its reference");
+        next->click();
+        require(text->page() == 1, "Note Next did not advance");
+        note.findChild<QPushButton *>("linkPrevious")->click();
+        require(text->page() == 0, "Note Previous did not return");
+        details.target.clear();
+        details.chapter.clear();
+        details.html = "<p>A hidden note.</p>";
+        note.open(details, {});
+        QApplication::processEvents();
+        require(!open->isVisible() && text->page() == 0 && text->pages() == 1,
+                "Hidden note retained a target or old pagination");
+        host.resize(1480, 720);
+        details.target = "passage";
+        details.html = "<p>First line.<br/>Second line.</p>";
+        note.open(details, QRect(80, 100, 100, 40), host.rect());
+        QApplication::processEvents();
+        require(text->pages() == 1 && open->isVisible(),
+                "A short footnote must fit beside its controls on a landscape phone");
+        QWidget browserHost;
+        browserHost.resize(1264, 1680);
+        browserHost.show();
+        kobalt::WebsiteDialog website(&browserHost);
+        const QString address = "https://example.org/";
+        website.open(address);
+        QApplication::processEvents();
+        auto *confirm = website.findChild<QPushButton *>("linkOpen");
+        require(confirm && !confirm->isEnabled(),
+                "Unavailable browser did not disable confirmation");
+        auto *decline = website.findChild<QPushButton *>("linkNo");
+        require(decline && decline->isVisible(), "External website has no No action");
+        int browserCalls = 0, dismissals = 0;
+        website.browserAvailable = [] { return true; };
+        website.openBrowser = [&](const QUrl &url) {
+            ++browserCalls;
+            return url == QUrl(address);
+        };
+        website.dismissed = [&] { ++dismissals; };
+        website.open(address);
+        QApplication::processEvents();
+        require(confirm->isEnabled() && browserCalls == 0, "Browser opened before confirmation");
+        decline->click();
+        require(browserCalls == 0 && dismissals == 1, "No opened the browser");
+        confirm->click();
+        require(browserCalls == 1 && dismissals == 2, "Yes did not open and dismiss the link");
+        const auto savedScale = kobalt::ui::textScale();
+        kobalt::ui::setLargeText(1.5);
+        {
+            kobalt::WebsiteDialog large(&browserHost);
+            large.browserAvailable = [] { return true; };
+            large.secondaryButton()->setText("Keep reading without opening the browser");
+            large.open(address);
+            QApplication::processEvents();
+            auto *card = large.card();
+            auto *cancel = large.secondaryButton();
+            auto *heading = card->findChild<QLabel *>("browserPrompt");
+            auto *url = card->findChild<QLabel *>("browserUrl");
+            require(url->mapTo(card, QPoint()).y() - heading->mapTo(card, QPoint()).y()
+                                    - heading->height()
+                            == int(kobalt::ui::metrics::notice::headingGap),
+                    "Scrollable browser content changed the shared heading gap");
+            require(large.primaryButton()->y() < cancel->y(),
+                    "Large-text browser prompt did not stack its actions");
+            require(cancel->geometry().bottom() == card->height() - 3,
+                    "Scrollable browser content displaced the modal footer");
+            const auto pixels = card->grab().toImage();
+            const auto ink = card->palette().color(QPalette::WindowText);
+            require(pixels.pixelColor(0, cancel->geometry().center().y()) == ink
+                            && pixels.pixelColor(pixels.width() / 2, pixels.height() - 1) == ink,
+                    "Large-text browser prompt lost its footer frame");
+        }
+        kobalt::ui::setLargeText(savedScale);
+    }
+}

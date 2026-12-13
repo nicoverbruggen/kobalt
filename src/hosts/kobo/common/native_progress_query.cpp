@@ -1,5 +1,5 @@
 #include "native_progress.h"
-#include "hosts/kobo/common/native_lifecycle.h"
+#include "native_lifecycle.h"
 #include "storage/record_writer.h"
 #include "support/main_thread.h"
 #include "support/qt_compat.h"

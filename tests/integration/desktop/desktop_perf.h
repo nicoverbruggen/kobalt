@@ -8,6 +8,7 @@
 // scenario player, as it does on a device. Timings come from the reader's own
 // diagnostics events.
 
+#include "ui/controls/text.h"
 #include "platform/api/dictionary_service.h"
 #include "tools/scenario/player.h"
 #include "support/diagnostics.h"

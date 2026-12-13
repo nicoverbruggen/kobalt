@@ -1,3 +1,7 @@
+#include "app/reader/settings/dialogs/field_chooser.h"
+#include "ui/controls/buttons/caption_button.h"
+#include "ui/controls/sliders/setting_slider.h"
+#include "ui/controls/page_scrubber.h"
 #include "fixture.h"
 
 namespace desktop_tests {

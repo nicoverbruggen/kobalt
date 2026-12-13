@@ -9,7 +9,9 @@
 #include "settings/features.h"
 #include "support/qt_compat.h"
 #include "support/strings.h"
-#include "ui/dialogs/modals.h"
+#include "ui/dialogs/modal_overlay.h"
+#include "ui/dialogs/modal_action.h"
+#include "ui/dialogs/choice_modal.h"
 #include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -200,8 +202,7 @@ void KosyncController::detectServer()
                 if (!target || target.data() != settingsPage.data() || target->server() != server)
                     return;
                 target->setServerSystem(system);
-                if (callbacks.settingsVisible()
-                    && general->settingsPages->currentIndex() == int(SettingsPage::Kosync)
+                if (callbacks.settingsVisible() && general->currentPage() == SettingsPage::Kosync
                     && !lifecycle.hidden && !lifecycle.closing && !lifecycle.exporting) {
                     callbacks.fitSettings();
                     callbacks.refresh();

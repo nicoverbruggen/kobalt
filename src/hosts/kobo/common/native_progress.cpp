@@ -1,5 +1,5 @@
 #include "native_progress.h"
-#include "hosts/kobo/common/native_symbol.h"
+#include "native_symbol.h"
 #include <dlfcn.h>
 #include <utility>
 

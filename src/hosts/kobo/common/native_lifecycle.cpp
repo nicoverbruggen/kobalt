@@ -1,6 +1,6 @@
 #include "uninstall_marker.h"
 #include "support/qt_compat.h"
-#include "hosts/kobo/common/native_symbol.h"
+#include "native_symbol.h"
 #include "native_lifecycle.h"
 #include "screensaver_compatibility.h"
 #include "reader_environment.h"

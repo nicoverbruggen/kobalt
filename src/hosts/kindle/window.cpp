@@ -8,10 +8,10 @@
 #include "hosts/standalone/library_progress.h"
 #include "hosts/standalone/start_screen.h"
 #include "app/library/library_view.h"
-#include "app/reader/views/annotation_exporter.h"
+#include "app/reader/annotations/annotation_exporter.h"
 #include "platform/api/reader_refresh.h"
 #include "support/strings.h"
-#include "ui/controls/panels.h"
+#include "ui/controls/brand_icon.h"
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
 #include <QPainter>

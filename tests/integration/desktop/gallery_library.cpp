@@ -1,3 +1,4 @@
+#include "ui/controls/loading.h"
 #include "suite.h"
 #include "ui/style/widget_theme.h"
 

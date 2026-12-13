@@ -1,8 +1,10 @@
 #pragma once
-#include "ui/controls/buttons.h"
-#include "ui/controls/text.h"
+#include "ui/controls/buttons/caption_button.h"
+#include "ui/controls/buttons/cell_button.h"
+#include "ui/controls/labels/interface_label.h"
+#include "ui/controls/labels/whole_line_label.h"
 #include "ui/controls/paging.h"
-#include "ui/controls/panels.h"
+#include "ui/controls/panel.h"
 #include "model/chapter.h"
 #include "reading/search_results.h"
 #include "engine/types.h"
@@ -10,7 +12,7 @@
 #include <QElapsedTimer>
 #include <QLineEdit>
 #include <QTimer>
-#include "ui/dialogs/modals.h"
+#include "ui/dialogs/modal_overlay.h"
 
 namespace kobalt {
 class SearchPanel : public ui::Panel

@@ -1,0 +1,172 @@
+#pragma once
+#include "app/reader/controllers/overlay_manager.h"
+#include <QPointer>
+#include <QHash>
+#include <QObject>
+#include <QPoint>
+#include <QRect>
+#include <QStringList>
+#include <QVector>
+#include <atomic>
+#include <functional>
+#include <memory>
+
+class QPushButton;
+class QUrl;
+
+namespace kobalt {
+struct LinkDetails;
+class LinkPanel;
+class WebsiteDialog;
+class ReaderSession;
+class ReadingPage;
+class SearchPanel;
+
+namespace ui {
+class PageScrubber;
+class PanelTiming;
+} // namespace ui
+
+namespace reader {
+// One controller per open book. The lazy slots outlive the controller.
+// Rebuilding the controls drops search results but keeps passage history.
+class NavigationController final : public QObject
+{
+public:
+    NavigationController(ReaderSession &session, std::function<bool()> inactive,
+                         OverlayPiece<LinkPanel> &linkPanel,
+                         OverlayPiece<SearchPanel> &searchPanel);
+    ~NavigationController() override;
+
+    struct LinkActions
+    {
+        std::function<void()> dismissLookup, hideReveal, blockRotation;
+        std::function<bool()> hidden;
+        std::function<void(QPoint, quint32)> replayTap;
+        std::function<void(const LinkDetails &, QRect, ui::PanelTiming &)> present;
+        std::function<void()> updateReturn, settled;
+    };
+
+    // Install once, before the reading page accepts input.
+    LinkActions links;
+    bool openLink(ReadingPage &page, QPoint point, const QString &mode, bool direct,
+                  quint32 sourceTime);
+
+    bool linkPending() const { return resolving; }
+
+    bool linksActive() const;
+    void cancelLink();
+    // Only a visible footnote needs a page refresh when dismissed.
+    bool dismissLinks();
+    QWidget *openWebsite(QWidget &window, const QString &target, std::function<bool()> available,
+                         std::function<bool(const QUrl &)> open);
+    QWidget *websiteDialog() const;
+
+    // The website confirmation, footer controls and lazy panels occupy
+    // different positions among the other features' widgets.
+    void addLinkOverlay(OverlayManager::Inventory &inventory) const;
+    void addControls(OverlayManager::Inventory &inventory) const;
+    void addPanels(OverlayManager::Inventory &inventory) const;
+    void stackPanels(OverlayManager::Stack &stack);
+    void detachPanels();
+    void resetPanels();
+
+    void attachReturn(QPushButton &button, std::function<void()> openSearch,
+                      std::function<void()> dismiss, std::function<void()> refresh);
+    void attachScrubber(ui::PageScrubber &scrubber, ReadingPage &page,
+                        std::function<QStringList()> bookmarkPositions,
+                        std::function<void(bool jumped)> accepted);
+    // Call before the window discards the return button and scrubber. In-flight
+    // previews keep a guarded pointer to the original scrubber only.
+    void detachControls();
+
+    bool goToPassage(const QString &target, bool pinnedShortcut);
+    bool goToContents(const QString &value, bool auxiliary);
+    bool passageFrame() const;
+    void finishPassage();
+
+    struct SearchOrigin
+    {
+        QString position, printedPage;
+        int page = 0;
+        void applyTo(SearchPanel &panel) const;
+    };
+
+    // Detach panel callbacks before discarding the overlay. Hiding the
+    // results to visit a match still allows its highlight to arrive.
+    void attachSearch(SearchPanel &panel, std::function<void()> dismiss,
+                      std::function<bool()> readerHidden);
+    // Reopening results keeps the original scope. A dictionary query starts a new trip.
+    const SearchOrigin &prepareSearch(const QString &query);
+    void refreshSearchPagination(SearchPanel &panel);
+    void finishSearchHit(ReadingPage &page);
+    // Stopping the worker leaves the origin and results available for a return.
+    void stopSearch();
+
+    void clearSearchReturn() { returnToSearchResults = false; }
+
+    // The host can reuse this panel for another book after the session has retired.
+    void releaseSearch(SearchPanel &panel);
+
+    bool hasReturn() const { return returnToSearchResults || !linkHistory.isEmpty(); }
+
+    void stay();
+    QString returnCaption() const;
+
+    struct ReturnAction
+    {
+        QString text, note, compact, chapter;
+    };
+
+    ReturnAction returnAction(bool publisherPages, bool compactLabel,
+                              const QString &secondaryStyle);
+    QStringList historyPositions() const;
+    void updatePrintedPages(const QHash<QString, QString> &labels);
+
+private:
+    ReaderSession &session;
+    OverlayPiece<LinkPanel> &linkPanel;
+    OverlayPiece<SearchPanel> &searchPanel;
+    QPointer<WebsiteDialog> website;
+    QPointer<ui::PageScrubber> attachedScrubber;
+    QPointer<QPushButton> returnButton;
+    QMetaObject::Connection returnConnection;
+    const std::function<bool()> inactive;
+    // The engine worker polls only this token, never the controller or its widgets.
+    std::shared_ptr<std::atomic<quint64>> linkEpoch = std::make_shared<std::atomic<quint64>>(0);
+    bool resolving = false;
+    SearchOrigin searchOrigin;
+
+    struct SearchRange
+    {
+        QString start, end;
+    };
+
+    SearchRange pendingSearchHit;
+    quint64 searchEpoch = 0;
+    std::function<bool()> readerHidden;
+    bool currentSearch(quint64 epoch) const;
+    void captureSearchOrigin();
+    void invalidateSearch();
+    bool returnToSearchResults = false;
+    bool returningFromLink = false;
+
+    struct LinkVisit
+    {
+        QString position;
+        int page;
+        QString chapter;
+        bool pinnedShortcut = false;
+        QString printedPage = {};
+        quint64 layout = 0;
+        bool counting = false;
+    };
+
+    // The page on screen, as a place to return to after a jump.
+    LinkVisit currentVisit(bool pinnedShortcut = false) const;
+    void refreshReturnPage();
+    QVector<LinkVisit> linkHistory;
+    LinkVisit pendingPassage{};
+};
+} // namespace reader
+} // namespace kobalt

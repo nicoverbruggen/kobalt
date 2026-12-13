@@ -1,5 +1,5 @@
-#include "hosts/kobo/common/native_ui.h"
-#include "hosts/kobo/common/native_symbol.h"
+#include "native_ui.h"
+#include "native_symbol.h"
 #include <QObject>
 #include <dlfcn.h>
 #include <utility>

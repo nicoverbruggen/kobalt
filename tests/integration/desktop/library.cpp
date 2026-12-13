@@ -1,3 +1,6 @@
+#include "ui/controls/rows/list_row.h"
+#include "ui/controls/paged_text.h"
+#include "ui/controls/loading.h"
 #include "suite.h"
 
 #include "fixture.h"

@@ -282,13 +282,58 @@ kobalt_regressions(engine
     engine/local_reader engine/document_word_count engine/document_cache engine/large_book_storage
     engine/image_decode_cache engine/spine_item_rows engine/alternate_layout)
 kobalt_regressions(component
-    ui/ui ui/acknowledgments ui/kosync_ui)
+    ui/ui app/about/acknowledgments app/reader/settings/kosync_ui)
 target_sources(kobalt-page-animation-tests PRIVATE "${KOBALT_ROOT}/src/hosts/kobo/display/page_animation.cpp")
 target_include_directories(kobalt-page-animation-tests PRIVATE "${KOBALT_ROOT}" "${source}")
 foreach(target kobalt-reader-ui-tests kobalt-reader-lifecycle-tests kobalt-ui-tests
         kobalt-kosync-ui-tests kobalt-acknowledgments-tests)
     target_link_libraries(${target} PRIVATE kobalt-reader-inputs)
 endforeach()
+target_sources(kobalt-ui-tests PRIVATE
+    "${KOBALT_ROOT}/tests/unit/app/reader/light/light_gesture_controller.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/controls/buttons/back_button.cpp"
+    "${KOBALT_ROOT}/tests/unit/app/library/library_view.cpp"
+    "${KOBALT_ROOT}/tests/unit/app/reader/controllers/overlay_manager.cpp"
+    "${KOBALT_ROOT}/tests/unit/app/reader/dictionaries/dictionary_layout.cpp"
+    "${KOBALT_ROOT}/tests/unit/app/reader/dictionaries/dictionary_panel.cpp"
+    "${KOBALT_ROOT}/tests/unit/app/reader/light/light_swipe_notice.cpp"
+    "${KOBALT_ROOT}/tests/unit/app/reader/navigation/chapter_contents.cpp"
+    "${KOBALT_ROOT}/tests/unit/app/reader/navigation/chapter_graph.cpp"
+    "${KOBALT_ROOT}/tests/unit/app/reader/navigation/link_panel.cpp"
+    "${KOBALT_ROOT}/tests/unit/app/reader/panels/choice_screen.cpp"
+    "${KOBALT_ROOT}/tests/unit/app/reader/panels/reading_card.cpp"
+    "${KOBALT_ROOT}/tests/unit/app/reader/settings/controls/font_button.cpp"
+    "${KOBALT_ROOT}/tests/unit/app/reader/settings/pages/dictionaries_page.cpp"
+    "${KOBALT_ROOT}/tests/unit/app/reader/settings/settings_panel.cpp"
+    "${KOBALT_ROOT}/tests/unit/app/reader/window/dismissed_content.cpp"
+    "${KOBALT_ROOT}/tests/unit/app/reader/window/opening.cpp"
+    "${KOBALT_ROOT}/tests/unit/app/reader/window/opening_fonts.cpp"
+    "${KOBALT_ROOT}/tests/unit/hosts/kobo/browser_handoff.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/controls/buttons/button.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/controls/buttons/caption_button.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/controls/buttons/caption_dropdown.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/controls/buttons/step_button.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/controls/icons.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/controls/indicators/battery_indicator.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/controls/labels/interface_label.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/controls/labels/sample_label.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/controls/labels/whole_line_label.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/controls/options/check_box_paint.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/controls/options/described_option.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/controls/page_scrubber.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/controls/paged_text.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/controls/paging.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/controls/panel.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/controls/sliders/setting_slider.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/controls/text.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/dialogs/action_menu.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/dialogs/modal_input.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/dialogs/modal_overlay.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/dialogs/popup_card.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/style/font_preview.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/style/fonts.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/style/private_text.cpp"
+    "${KOBALT_ROOT}/tests/unit/ui/style/widget_theme.cpp")
 target_link_libraries(kobalt-ui-tests PRIVATE Qt6::GuiPrivate)
 target_link_libraries(kobalt-kosync-ui-tests PRIVATE Qt6::Test)
 kobalt_regressions(session

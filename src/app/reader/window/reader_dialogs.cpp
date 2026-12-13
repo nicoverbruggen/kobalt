@@ -1,13 +1,20 @@
-#include "app/about/about_page.h"
+#include "ui/controls/labels/interface_label.h"
+#include <QButtonGroup>
+#include "app/about/update_settings_modal.h"
 #include "platform/api/keyboard_state.h"
 #include "reading/header_footer.h"
 #include "app/reader/settings/sleep_editor.h"
 #include "app/reader/settings/sleep_gallery.h"
 #include <QLineEdit>
-#include "ui/controls/buttons.h"
-#include "ui/controls/options.h"
-#include "ui/controls/rows.h"
-#include "ui/dialogs/modals.h"
+#include "ui/controls/buttons/button.h"
+#include "app/reader/settings/dialogs/tap_zones_dialog.h"
+#include "ui/controls/options/described_option.h"
+#include "ui/controls/rows/list_header.h"
+#include "ui/dialogs/modal_overlay.h"
+#include "ui/dialogs/modal_action.h"
+#include "ui/dialogs/modal_content.h"
+#include "ui/dialogs/notice_modal.h"
+#include "ui/dialogs/choice_modal.h"
 #include "ui/style/theme.h"
 #include "assets/font_catalog.h"
 #include "reader_p.h"
@@ -1083,13 +1090,11 @@ void Reader::savePreferences(const QJsonObject &next, storage::RecordWriter::Don
     writePreferences(next, [this, done = std::move(done)](const QJsonObject &applied, bool saved) {
         if (saved)
             preferences = applied;
-        if (settingsError) {
+        if (general) {
             if (saved) {
-                settingsError->clear();
-                settingsError->hide();
+                general->clearMessage();
             } else {
-                settingsError->setText(strings::get("reader.could_not_save_reader_settings"));
-                settingsError->show();
+                general->showMessage(strings::get("reader.could_not_save_reader_settings"));
             }
         }
         if (done)
@@ -1694,20 +1699,6 @@ QString menuGestureLabel(pageNavigation::MenuGesture gesture)
     return {};
 }
 
-const char *menuGestureTapZonesHint(pageNavigation::MenuGesture gesture)
-{
-    switch (gesture) {
-    case pageNavigation::MenuGesture::Tap:
-        return "settings.tap_zones_hint";
-    case pageNavigation::MenuGesture::SwipeUp:
-        return "settings.tap_zones_swipe_up_hint";
-    case pageNavigation::MenuGesture::SwipeDown:
-        return "settings.tap_zones_swipe_down_hint";
-    case pageNavigation::MenuGesture::TapOrSwipe:
-        return "settings.tap_zones_tap_or_swipe_hint";
-    }
-    return "settings.tap_zones_hint";
-}
 } // namespace
 
 void Reader::showMenuGesture()
@@ -1797,59 +1788,28 @@ void Reader::openTapZones()
 {
     if (tapZonesPopup)
         return;
-    namespace chrome = metrics::chrome;
-    tapZonesPopup = new ui::ModalOverlay(this);
-    tapZonesPopup->setObjectName("settingsTapZonesPopup");
-    tapZonesPopup->setDimmed(true);
-    tapZonesPopup->setGeometry(rect());
-    tapZonesPopup->dismissed = [this] { closePopup(tapZonesPopup); };
-    auto *card = tapZonesPopup->card();
-    const auto menuTap = pageNavigation::menuTap(settingsMenuGesture);
-    card->heading(strings::get("settings.tap_zones"),
-                  strings::get(menuGestureTapZonesHint(settingsMenuGesture)),
-                  "settingsTapZonesTitle", "settingsTapZonesHint");
-    auto *grid = new QGridLayout;
-    grid->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
-    grid->setSpacing(metrics::control::itemGap);
-    card->rows()->addLayout(grid);
-    auto *group = new QButtonGroup(card);
-    const bool rtl = session->state().value("page_progression_rtl").toBool();
-    int index = 0;
-    for (const auto layout : tapZones::layouts) {
-        auto *button = new ui::TapZoneButton(layout, menuTap,
-                                             rtl && layout != tapZones::Layout::Reversed, card);
-        button->setObjectName("settingsTapZones_" + pageNavigation::tapValue(layout));
-        button->setText(controlLabels::tapZone(layout));
-        button->setAccessibleName(button->text());
-        button->setChecked(layout == pageNavigation::tapLayout(preferences));
-        group->addButton(button);
-        grid->addWidget(button, index / 2, index % 2);
-        ++index;
-        connect(button, &QPushButton::clicked, this, [this, layout] {
-            auto next = preferences;
-            next[pageNavigation::tapPreferenceKey] = pageNavigation::tapValue(layout);
-            if (layout == tapZones::Layout::OneHanded)
-                next[pageNavigation::preferenceKey] =
-                        pageNavigation::value(pageNavigation::Mode::TapsAndSwipes);
-            savePreferences(next, [this, popup = tapZonesPopup](bool saved) {
-                if (saved) {
-                    if (auto *controls = builtControls()) {
-                        controls->showTapZones(preferences);
-                        controls->showPageNavigation(preferences, services.hardware.pageButtons());
+    tapZonesPopup = new TapZonesDialog(
+            this, pageNavigation::tapLayout(preferences), settingsMenuGesture,
+            session->state().value("page_progression_rtl").toBool(),
+            [this](tapZones::Layout layout) {
+                auto next = preferences;
+                next[pageNavigation::tapPreferenceKey] = pageNavigation::tapValue(layout);
+                if (layout == tapZones::Layout::OneHanded)
+                    next[pageNavigation::preferenceKey] =
+                            pageNavigation::value(pageNavigation::Mode::TapsAndSwipes);
+                savePreferences(next, [this, popup = tapZonesPopup](bool saved) {
+                    if (saved) {
+                        if (auto *controls = builtControls()) {
+                            controls->showTapZones(preferences);
+                            controls->showPageNavigation(preferences,
+                                                         services.hardware.pageButtons());
+                        }
                     }
-                }
-                if (popup && popup == tapZonesPopup)
-                    closePopup(tapZonesPopup);
+                    if (popup && popup == tapZonesPopup)
+                        closePopup(tapZonesPopup);
+                });
             });
-        });
-    }
-    auto *note = card->message(strings::get("settings.tap_one_handed_hint"),
-                               "settingsTapZonesOneHandedHint");
-    note->setContentsMargins(chrome::inset, metrics::notice::cardGap, chrome::inset,
-                             metrics::notice::cardMargins.bottom());
-    card->fitToWidth(
-            qMin<int>(metrics::notice::cardWidth, width() - 2 * metrics::notice::sideClearance));
-    tapZonesPopup->centerCard();
+    tapZonesPopup->dismissed = [this] { closePopup(tapZonesPopup); };
     for (auto *widget : tapZonesPopup->findChildren<QWidget *>())
         textRefresh(widget);
     textRefresh(tapZonesPopup);

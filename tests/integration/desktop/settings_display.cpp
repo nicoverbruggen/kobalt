@@ -1,5 +1,6 @@
+#include "ui/controls/options/described_option.h"
 #include "suite.h"
-#include "app/reader/settings/zen_page.h"
+#include "app/reader/settings/pages/zen_page.h"
 
 #include "fixture.h"
 

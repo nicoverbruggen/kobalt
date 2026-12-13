@@ -113,7 +113,7 @@
     {
       "id": "page.turn",
       "kind": "e2e",
-      "paths": ["src/reading/", "src/engine/", "src/app/reader/views/", "src/app/reader/window/reader_refresh.cpp"],
+      "paths": ["src/reading/", "src/engine/", "src/app/reader/views/", "src/app/reader/annotations/", "src/app/reader/navigation/", "src/app/reader/sleep/", "src/app/reader/settings/appearance_preview.cpp", "src/app/reader/window/opening.cpp", "src/app/reader/window/reader_refresh.cpp"],
       "book": "benchmark",
       "repeat": 20,
       "setup": [
@@ -142,7 +142,7 @@
     {
       "id": "page.turn.chapter",
       "kind": "e2e",
-      "paths": ["src/reading/", "src/engine/", "src/app/reader/views/", "src/app/reader/window/reader_refresh.cpp"],
+      "paths": ["src/reading/", "src/engine/", "src/app/reader/views/", "src/app/reader/annotations/", "src/app/reader/navigation/", "src/app/reader/sleep/", "src/app/reader/settings/appearance_preview.cpp", "src/app/reader/window/opening.cpp", "src/app/reader/window/reader_refresh.cpp"],
       "book": "benchmark",
       "steps": [
         {"press": "readingPage", "unless": "navigationChapters"},
@@ -162,7 +162,7 @@
     {
       "id": "panel.menu",
       "kind": "e2e",
-      "paths": ["src/app/reader/window/", "src/app/reader/views/", "src/ui/"],
+      "paths": ["src/app/reader/window/", "src/app/reader/views/", "src/app/reader/annotations/", "src/app/reader/navigation/", "src/app/reader/sleep/", "src/app/reader/settings/appearance_preview.cpp", "src/app/reader/window/opening.cpp", "src/ui/"],
       "book": "benchmark",
       "steps": [
         {"press": "readingPage"},
@@ -179,7 +179,7 @@
       "kind": "e2e",
       "opt_in": true,
       "repeat": 1,
-      "paths": ["src/app/reader/panels/chapter_graph.cpp", "src/app/reader/window/", "src/ui/"],
+      "paths": ["src/app/reader/navigation/chapter_graph.cpp", "src/app/reader/window/", "src/ui/"],
       "book": "benchmark",
       "steps": [
         {"press": "readingPage", "unless": "navigationStats"}, {"visible": "navigationStats"}, {"settle": true},
@@ -193,7 +193,7 @@
       "kind": "e2e",
       "opt_in": true,
       "repeat": 1,
-      "paths": ["src/app/reader/settings/appearance_panel.cpp", "src/app/reader/window/", "src/ui/"],
+      "paths": ["src/app/reader/settings/appearance_panel.cpp", "src/app/reader/settings/dialogs/appearance_sheet.cpp", "src/app/reader/settings/controls/", "src/app/reader/window/", "src/ui/"],
       "book": "benchmark",
       "setup": [
         {"widget": "appearanceFont", "property": "objectName", "is": "appearanceFont", "timeout": 15000, "check": "Reader prepared the appearance controls"}
@@ -210,7 +210,7 @@
       "kind": "e2e",
       "opt_in": true,
       "repeat": 1,
-      "paths": ["src/app/reader/settings/", "src/ui/controls/options.cpp", "src/ui/dialogs/choice_sheet.cpp"],
+      "paths": ["src/app/reader/settings/", "src/ui/controls/options/", "src/ui/dialogs/choice_sheet.cpp"],
       "book": "benchmark",
       "setup": [
         {"press": "readingPage", "unless": "readingMenuSettings"}, {"visible": "readingMenuSettings"}, {"press": "readingMenuSettings"},
@@ -266,7 +266,7 @@
     {
       "id": "panel.dictionary.long",
       "kind": "e2e",
-      "paths": ["src/app/reader/panels/dictionary_panel.cpp", "src/ui/", "src/app/reader/window/reader.cpp"],
+      "paths": ["src/app/reader/dictionaries/dictionary_panel.cpp", "src/ui/", "src/app/reader/window/reader.cpp"],
       "book": "benchmark",
       "needs": ["dictionary"],
       "steps": [
@@ -283,7 +283,7 @@
     {
       "id": "panel.dictionary.short",
       "kind": "e2e",
-      "paths": ["src/app/reader/panels/dictionary_panel.cpp", "src/ui/", "src/app/reader/window/reader.cpp"],
+      "paths": ["src/app/reader/dictionaries/dictionary_panel.cpp", "src/ui/", "src/app/reader/window/reader.cpp"],
       "book": "benchmark",
       "needs": ["dictionary"],
       "steps": [
@@ -366,7 +366,7 @@
       "id": "contents.panel",
       "kind": "e2e",
       "opt_in": true,
-      "paths": ["src/app/reader/panels/", "src/app/reader/window/", "src/engine/blaze/adapter/", "src/ui/"],
+      "paths": ["src/app/reader/panels/", "src/app/reader/activity/", "src/app/reader/annotations/", "src/app/reader/dictionaries/", "src/app/reader/navigation/", "src/app/reader/light/", "src/app/reader/window/", "src/engine/blaze/adapter/", "src/ui/"],
       "book": "benchmark",
       "steps": [
         {"press": "readingPage", "unless": "navigationChapters"},
@@ -389,7 +389,7 @@
       "id": "contents.jump",
       "kind": "e2e",
       "opt_in": true,
-      "paths": ["src/app/reader/panels/", "src/app/reader/window/", "src/reading/", "src/engine/"],
+      "paths": ["src/app/reader/panels/", "src/app/reader/activity/", "src/app/reader/annotations/", "src/app/reader/dictionaries/", "src/app/reader/navigation/", "src/app/reader/light/", "src/app/reader/window/", "src/reading/", "src/engine/"],
       "book": "benchmark",
       "steps": [
         {"press": "readingPage", "unless": "navigationChapters"},
@@ -682,7 +682,7 @@
     {
       "id": "panel.acknowledgments",
       "kind": "e2e",
-      "paths": ["src/app/about/acknowledgments.cpp", "src/ui/"],
+      "paths": ["src/app/about/acknowledgments.cpp", "src/app/about/license_text.cpp", "src/app/about/license_text.h", "src/ui/"],
       "book": "benchmark",
       "setup": [
         {"press": "readingPage", "unless": "readingMenuSettings"},
@@ -740,7 +740,7 @@
     {
       "id": "panel.footnote",
       "kind": "e2e",
-      "paths": ["src/app/reader/panels/link_panel.cpp", "src/ui/", "src/app/reader/window/reader.cpp"],
+      "paths": ["src/app/reader/navigation/link_panel.cpp", "src/ui/", "src/app/reader/window/reader.cpp"],
       "book": "notes",
       "steps": [
         {"hold": {"link": "long note"}},
@@ -1148,7 +1148,7 @@
       "kind": "check",
       "opt_in": true,
       "needs": ["light"],
-      "paths": ["src/app/reader/panels/light_panel.cpp", "src/ui/controls/", "src/app/reader/window/"],
+      "paths": ["src/app/reader/light/", "src/ui/controls/", "src/app/reader/window/"],
       "book": "benchmark",
       "setup": [{"close": true}, {"event": "book-close"}, {"open": "benchmark"}, {"settle": true}],
       "steps": [
@@ -1216,7 +1216,7 @@
       "kind": "check",
       "opt_in": true,
       "needs": ["rotation"],
-      "paths": ["src/app/reader/settings/appearance_panel.cpp", "src/app/reader/window/", "src/platform/", "src/hosts/kobo/common/orientation.h", "src/hosts/kobo/nickel-qt5/orientation.cpp", "src/hosts/kobo/nickel-qt6/orientation.cpp"],
+      "paths": ["src/app/reader/settings/appearance_panel.cpp", "src/app/reader/settings/dialogs/appearance_sheet.cpp", "src/app/reader/settings/controls/", "src/app/reader/window/", "src/platform/", "src/hosts/kobo/common/orientation.h", "src/hosts/kobo/nickel-qt5/orientation.cpp", "src/hosts/kobo/nickel-qt6/orientation.cpp"],
       "book": "benchmark",
       "setup": [{"close": true}, {"event": "book-close"}, {"open": "benchmark"}, {"settle": true}],
       "steps": [
@@ -1340,7 +1340,7 @@
       "kind": "check",
       "opt_in": true,
       "needs": ["dictionary"],
-      "paths": ["src/app/reader/panels/dictionary_panel.cpp", "src/dictionaries/", "src/app/reader/window/"],
+      "paths": ["src/app/reader/dictionaries/dictionary_panel.cpp", "src/dictionaries/", "src/app/reader/window/"],
       "book": "benchmark",
       "setup": [{"close": true}, {"event": "book-close"}, {"open": "benchmark"}, {"settle": true}],
       "steps": [

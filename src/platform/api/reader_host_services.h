@@ -1,5 +1,5 @@
 #pragma once
-#include "platform/api/reader_update.h"
+#include "reader_update.h"
 #include "page_animation_support.h"
 #include "reader_panel_events.h"
 #include "reader_brand.h"

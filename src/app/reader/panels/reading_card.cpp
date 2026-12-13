@@ -1,7 +1,8 @@
+#include "ui/controls/panel.h"
 #include "reading_card.h"
 #include "support/reading_density.h"
 #include "support/strings.h"
-#include "ui/controls/buttons.h"
+#include "ui/controls/buttons/cell_button.h"
 #include "ui/controls/paged_text.h"
 #include "ui/style/fonts.h"
 #include <QPainter>

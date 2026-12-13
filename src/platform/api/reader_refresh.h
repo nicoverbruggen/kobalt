@@ -1,6 +1,6 @@
 #pragma once
 #include "display_refresh.h"
-#include "platform/api/reader_root.h"
+#include "reader_root.h"
 #include <QCoreApplication>
 #include <QEvent>
 #include <QObject>

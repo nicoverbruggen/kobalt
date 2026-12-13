@@ -1,5 +1,5 @@
 #include "reader_ui.h"
-#include "app/reader/views/navigation.h"
+#include "app/reader/navigation/navigation.h"
 #include "hosts/kobo/display/navigation_refresh.h"
 #include "platform/api/reader_refresh.h"
 #include "support/strings.h"

@@ -1,3 +1,4 @@
+#include "ui/controls/options/radio_list.h"
 #include "suite.h"
 
 #include "fixture.h"

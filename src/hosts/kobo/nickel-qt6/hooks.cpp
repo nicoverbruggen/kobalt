@@ -13,7 +13,7 @@
 #include "hosts/kobo/common/native_light.h"
 #include "hosts/kobo/common/native_wifi_power.h"
 #include "hosts/kobo/display/page_animation.h"
-#include "hosts/kobo/nickel-qt6/native_types.h"
+#include "native_types.h"
 #include <NickelHook.h>
 #include <QMetaType>
 #include <dlfcn.h>

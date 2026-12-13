@@ -1,9 +1,10 @@
 #include "reader_ui.h"
+#include "app/reader/settings/controls/connections_cell.h"
 #include "app/reader/settings/connections.h"
 #include "platform/api/reader_host_services.h"
 #include "support/strings.h"
-#include "ui/controls/options.h"
-#include "ui/dialogs/modals.h"
+#include "ui/controls/options/described_option.h"
+#include "ui/dialogs/modal_overlay.h"
 #include "ui/panel_timing.h"
 #include "ui/style/scale.h"
 #include <QImage>

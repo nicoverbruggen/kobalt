@@ -1,6 +1,7 @@
+#include "app/reader/navigation/link_panel.h"
 #include "suite.h"
 #include "fixture.h"
-#include "app/reader/controllers/navigation_controller.h"
+#include "app/reader/navigation/navigation_controller.h"
 
 using namespace lifecycle;
 

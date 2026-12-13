@@ -1,3 +1,6 @@
+#include "ui/controls/rows/list_row.h"
+#include "ui/controls/page_scrubber.h"
+#include "ui/dialogs/choice_modal.h"
 #include "suite.h"
 
 #include "fixture.h"

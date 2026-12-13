@@ -1,4 +1,4 @@
-#include "ui/controls/text.h"
+#include "ui/controls/labels/interface_label.h"
 #include "paging.h"
 #include "widget_traits.h"
 #include "ui/style/metrics.h"
@@ -7,7 +7,7 @@
 #include "ui/style/private_text.h"
 #include "support/strings.h"
 #include "ui/input/input.h"
-#include "sliders.h"
+#include "ui/controls/sliders/range_overview.h"
 #include "page_scrubber.h"
 #include <QApplication>
 #include <QAbstractSlider>

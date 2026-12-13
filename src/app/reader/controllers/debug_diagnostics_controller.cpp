@@ -1,5 +1,5 @@
 #include "debug_diagnostics_controller.h"
-#include "app/reader/settings/debug_page.h"
+#include "app/reader/settings/pages/debug_page.h"
 #include "build_info.h"
 #include "storage/reader_storage.h"
 #include "support/diagnostics.h"

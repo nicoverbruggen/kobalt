@@ -1,3 +1,4 @@
+#include "ui/controls/labels/interface_label.h"
 #include "page_heading.h"
 #include "support/strings.h"
 #include "ui/style/private_text.h"

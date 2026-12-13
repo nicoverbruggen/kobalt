@@ -1,6 +1,6 @@
 #pragma once
 #include "render/sleep_frame.h"
-#include "ui/controls/panels.h"
+#include "ui/controls/panel.h"
 
 #include <QCache>
 #include <QHash>

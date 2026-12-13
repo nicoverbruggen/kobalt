@@ -1,3 +1,4 @@
+#include "ui/dialogs/choice_modal.h"
 #include "suite.h"
 #include "fixture.h"
 

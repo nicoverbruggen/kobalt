@@ -1,9 +1,9 @@
 #include "reader_ui.h"
-#include "app/reader/views/opening.h"
+#include "app/reader/window/opening.h"
 #include "support/strings.h"
 #include "tests/support/host_presentation.h"
 #include "tests/support/paint_regions.h"
-#include "ui/dialogs/modals.h"
+#include "ui/dialogs/choice_modal.h"
 #include "ui/style/metrics.h"
 #include "ui/style/private_text.h"
 #include <QLabel>

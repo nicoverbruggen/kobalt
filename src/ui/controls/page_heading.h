@@ -1,5 +1,5 @@
 #pragma once
-#include "text.h"
+#include "ui/controls/labels/interface_label.h"
 
 namespace kobalt::ui {
 // Use the baseline of the Settings title even when the heading has different descenders.

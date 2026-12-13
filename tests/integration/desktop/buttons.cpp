@@ -1,3 +1,12 @@
+#include "app/reader/panels/choice_screen.h"
+#include "app/reader/panels/choice.h"
+#include "app/reader/navigation/link_panel.h"
+#include "app/reader/settings/dialogs/field_chooser.h"
+#include "app/about/acknowledgments.h"
+#include "app/about/license_text.h"
+#include "ui/controls/page_scrubber.h"
+#include "ui/controls/paging.h"
+#include "ui/dialogs/notice_modal.h"
 #include "suite.h"
 
 #include "fixture.h"

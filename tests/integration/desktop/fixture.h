@@ -6,8 +6,8 @@
 #include "support/host_presentation.h"
 #include "platform/posix/diagnostics.h"
 #include "hosts/kobo/common/browser_handoff.h"
-#include "app/reader/views/annotation_exporter.h"
-#include "app/reader/panels/activity_view.h"
+#include "app/reader/annotations/annotation_exporter.h"
+#include "app/reader/activity/activity_view.h"
 #include "storage/record_writer.h"
 #include "tools/scenario/files.h"
 #include <QStatusBar>
@@ -16,8 +16,7 @@
 #include <QScrollBar>
 #include <QScrollArea>
 #include <QtGui/private/qeventpoint_p.h>
-#include "ui/controls/options.h"
-#include "ui/controls/rows.h"
+#include "ui/controls/rows/list_header.h"
 #include <future>
 #include <initializer_list>
 #include "ui/controls/keyboard.h"
@@ -29,7 +28,7 @@
 #include "ui/style/scale.h"
 #include "ui/style/theme.h"
 #include "app/reader/views/reading_page.h"
-#include "app/reader/views/appearance_preview.h"
+#include "app/reader/settings/appearance_preview.h"
 #include "render/page_content.h"
 #include "render/page_refresh_regions.h"
 #include "app/reader/views/kosync_notice.h"
@@ -43,7 +42,6 @@
 #include <QTableWidget>
 #include <QResizeEvent>
 #include "hosts/desktop/services.h"
-#include "app/reader/views/opening.h"
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
 #include "hosts/standalone/start_screen.h"
@@ -62,7 +60,6 @@
 #include "reading/appearance_settings.h"
 #include "settings/text_presets.h"
 #include "reading/rendering_mode.h"
-#include "app/reader/settings/text_presets_panel.h"
 #include "storage/profile_database.h"
 #include "storage/reader_storage.h"
 #include "storage/reading_history.h"
@@ -88,20 +85,14 @@
 #include "support/percentage_text.h"
 #include "engine/blaze/adapter/engine_document.h"
 #include "ui/controls/page_scrubber.h"
-#include "ui/controls/panels.h"
 #include "ui/controls/loading.h"
-#include "app/reader/settings/dictionaries_page.h"
-#include "app/reader/panels/dictionary_panel.h"
-#include "app/reader/panels/link_panel.h"
-#include "app/reader/panels/choice_screen.h"
-#include "app/reader/panels/bookmark_list.h"
+#include "app/reader/settings/pages/dictionaries_page.h"
+#include "app/reader/dictionaries/dictionary_panel.h"
+#include "app/reader/annotations/bookmark_list.h"
 #include "app/reader/panels/search_panel.h"
-#include "app/reader/panels/chapter_graph.h"
-#include "app/reader/settings/header_footer_panel.h"
+#include "app/reader/navigation/chapter_graph.h"
 #include "app/reader/settings/settings_panel.h"
-#include "app/reader/settings/text_size_dialog.h"
-#include "app/reader/settings/mode_row.h"
-#include "app/about/acknowledgments.h"
+#include "app/reader/settings/dialogs/text_size_dialog.h"
 #include "ui/controls/paged_text.h"
 #include <lvtinydom.h>
 
@@ -128,7 +119,7 @@
 #include <QFontInfo>
 #include <QGraphicsView>
 #include <QLabel>
-#include "app/reader/views/sleep_screen.h"
+#include "app/reader/sleep/sleep_screen.h"
 #include <QLineEdit>
 #include <QTextEdit>
 #include <QIntValidator>
@@ -153,7 +144,6 @@
 #include <tuple>
 #include <QTimer>
 
-#include "app/reader/panels/word_list.h"
 #include "storage/saved_words.h"
 #include "engine/engine_activity.h"
 #include "support/qt_compat.h"

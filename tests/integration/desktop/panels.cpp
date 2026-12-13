@@ -1,7 +1,10 @@
+#include "ui/controls/indicators/wifi_indicator.h"
+#include "ui/controls/indicators/bluetooth_indicator.h"
+#include "ui/controls/page_scrubber.h"
 #include "suite.h"
 
 #include "fixture.h"
-#include "app/reader/panels/dictionary_panel.h"
+#include "app/reader/dictionaries/dictionary_panel.h"
 
 using namespace desktop_tests;
 

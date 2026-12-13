@@ -1,3 +1,5 @@
+#include "ui/controls/indicators/battery_indicator.h"
+#include "ui/controls/page_scrubber.h"
 #include "suite.h"
 #include "fixture.h"
 

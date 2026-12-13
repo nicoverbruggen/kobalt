@@ -1,5 +1,5 @@
 #include "annotation_export.h"
-#include "app/reader/views/annotation_exporter.h"
+#include "app/reader/annotations/annotation_exporter.h"
 #include "services.h"
 #include "update_url.h"
 #include "updates.h"

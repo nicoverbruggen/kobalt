@@ -1,7 +1,7 @@
 #include "library_sleep_frame.h"
 #include "reader.h"
 #include "library/library_store.h"
-#include "app/reader/views/sleep_screen.h"
+#include "app/reader/sleep/sleep_screen.h"
 #include "reading/sleep_status.h"
 #include "render/sleep_paint.h"
 #include "support/strings.h"

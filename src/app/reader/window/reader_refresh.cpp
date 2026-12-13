@@ -1,8 +1,10 @@
+#include "ui/controls/sliders/setting_slider.h"
+#include "ui/controls/buttons/button.h"
 #include "reading/header_footer.h"
 #include "ui/style/widget_theme.h"
 #include "render/page_content.h"
 #include "platform/api/reader_refresh.h"
-#include "ui/controls/rows.h"
+#include "ui/controls/rows/control_row.h"
 #include "ui/controls/text.h"
 #include "ui/panel_timing.h"
 #include "reader_p.h"
@@ -100,8 +102,8 @@ void Reader::refresh()
     if (auto ticks = session->chapterTicks(); ticks != page->progressTicks) {
         page->progressTicks = std::move(ticks);
         page->refreshStrips();
-        if (chromeView())
-            slotMap->setProgress(page->progressFraction, page->progressTicks);
+        if (chromeView() && appearancePanel)
+            appearancePanel->setProgress(page->progressFraction, page->progressTicks);
     }
     auto *settings = general;
     if (settingsVisible() && settings->pageIsBuilt(SettingsPage::Controls))
@@ -263,9 +265,8 @@ bool Reader::publishPendingDarkMode()
         || (appearanceEdit.preview()
             && appearanceEdit.preview()->state().value("dark_mode").toBool(false) != target)) {
         // Settings shows the error; it clears the line when it opens.
-        if (settingsError) {
-            settingsError->setText(strings::get("reader.could_not_change_dark_mode"));
-            settingsError->show();
+        if (general) {
+            general->showMessage(strings::get("reader.could_not_change_dark_mode"));
         }
         return false;
     }
@@ -392,8 +393,8 @@ bool Reader::appearancePreviewFits() const
 
 void Reader::syncAppearancePreview()
 {
-    if (slotMap && slotMap->isVisible())
-        slotMap->setBodyLayout(reflowLayout());
+    if (appearancePanel && appearancePanel->slotsVisible())
+        appearancePanel->setBodyLayout(reflowLayout());
     using Axis = kobalt::reader::AppearancePreview::Axis;
     const bool layoutOpen = menu->isVisible()
             && panels->currentIndex() == int(kobalt::reader::AppearancePage::Layout);
@@ -409,8 +410,8 @@ void Reader::syncAppearancePreview()
         appearancePreview->clear();
         return;
     }
-    const int side = kobalt::readingPixels(marginSlider->value());
-    const int vertical = kobalt::readingPixels(verticalMarginSlider->value());
+    const int side = appearancePanel->horizontalMargin();
+    const int vertical = appearancePanel->verticalMargin();
     kobalt::reader::AppearancePreview::Content content;
     content.page = page->size();
     content.bodyTop = page->topHeight();
@@ -425,7 +426,7 @@ void Reader::syncAppearancePreview()
     content.verticalMargin = vertical;
     content.axis = appearancePreviewAxis;
     content.text = textOpen;
-    const bool dragging = marginSlider->interacting() || verticalMarginSlider->interacting();
+    const bool dragging = appearancePanel->adjustingMargins();
     appearanceEdit.showPage(*appearancePreview, *menu, appearancePreviewSpace(), std::move(content),
                             dragging);
 }
@@ -530,94 +531,21 @@ void Reader::syncAppearanceControls(bool pickingFont)
     }
     // The controls are set when they are built; the book's preset follows
     // the text before that too.
-    if (!appearanceBuilt) {
+    if (!appearancePanel) {
         textPresets.sync();
         return;
     }
-    if (!sizeSlider->interacting()) {
-        const int halfPoints = kobalt::pixelHalfPoints(settings->fontSize());
-        sizeSlider->setValue(halfPoints);
-        sizeSlider->valueLabel()->setText(
-                strings::get("reader.text_size_value")
-                        .arg(QString::number(halfPoints / 2.0, 'f', halfPoints % 2)));
-    }
-    const auto optical = settings->opticalSizeAxis();
-    ui::controlRowOf(opticalSizeSlider)->setVisible(optical.available());
-    if (optical.available() && !opticalSizeSlider->interacting()) {
-        opticalSizeSlider->setRange(qCeil(optical.minimum), qFloor(optical.maximum));
-        QVector<int> stops{ opticalSizeSlider->minimum() };
-        for (const int size : { 6, 8, 10, 12, 14, 18, 24, 36, 48, 72, 96, 144 }) {
-            if (size > opticalSizeSlider->minimum() && size < opticalSizeSlider->maximum()) {
-                stops.append(size);
-            }
-        }
-        stops.append(opticalSizeSlider->maximum());
-        opticalSizeSlider->setMarkers(stops, ui::SettingSlider::MarkerMode::Stops);
-        opticalSizeSlider->setValue(qRound(settings->opticalSize()));
-        const auto caption = strings::get("reader.text_size_value")
-                                     .arg(QString::number(opticalSizeSlider->value()));
-        opticalSizeSlider->valueLabel()->setText(caption);
-    }
-    const auto bionic = settings->state().value("bold_reading").toString("off");
-    const bool normalWeight = bionic == "off";
-    const auto weightAxis = settings->weightAxis();
-    // The selected-font button follows the displayed page's appearance.
-    const ui::SampleAppearance sampleAppearance{
-        normalWeight ? settings->state().value("weight_steps").toInt(settings->thickness()) : 0,
-        bionic
-    };
-    choicesFontAppearance = sampleAppearance;
-    if (choices.built())
-        choices->setFontAppearance(sampleAppearance);
-    fontButton->setAppearance(sampleAppearance);
-    for (auto *control : weightControls)
-        control->setEnabled(normalWeight);
-    ui::controlRowOf(variableWeightSlider)->setVisible(weightAxis.available());
-    textPresets.sync();
-    // Navigation places this panel above the bottom bar. Moving it below
-    // the toolbar here would invalidate it before navigation moves it back.
-    fitAppearance();
-    if (!weightSlider->interacting()) {
-        weightSlider->setValue(normalWeight ? settings->thickness() : 0);
-        weightSlider->valueLabel()->setText(
-                normalWeight ? strings::get("reader.weight_value").arg(settings->thickness())
-                             : strings::get("reader.bionic_weight_locked"));
-    }
-    if (weightAxis.available() && !variableWeightSlider->interacting()) {
-        variableWeightSlider->setRange(weightAxis.minimum, weightAxis.maximum);
-        QVector<int> stops{ weightAxis.minimum };
-        for (const int weight : { 100, 200, 300, 400, 450, 500, 600, 700, 800, 900 }) {
-            if (weight > weightAxis.minimum && weight < weightAxis.maximum) {
-                stops.append(weight);
-            }
-        }
-        stops.append(weightAxis.maximum);
-        variableWeightSlider->setMarkers(stops, ui::SettingSlider::MarkerMode::Stops);
-        variableWeightSlider->setPageStep(50);
-        variableWeightSlider->setValue(normalWeight ? settings->weight() : weightAxis.defaultValue);
-        variableWeightSlider->valueLabel()->setText(
-                normalWeight ? QString::number(settings->weight())
-                             : strings::get("reader.bionic_weight_locked"));
-    }
-    if (!spacingSlider->interacting()) {
-        spacingSlider->setValue(settings->spacing());
-        spacingSlider->valueLabel()->setText(strings::percentage(settings->spacing()));
-    }
-    if (!marginSlider->interacting()) {
-        marginSlider->setValue(kobalt::marginDesign(settings->margin()));
-        marginSlider->valueLabel()->setText(
-                QString("%1").arg(kobalt::marginDesign(settings->margin())));
-    }
-    if (!verticalMarginSlider->interacting()) {
-        verticalMarginSlider->setValue(kobalt::marginDesign(settings->topMargin()));
-        verticalMarginSlider->valueLabel()->setText(
-                QString::number(kobalt::marginDesign(settings->topMargin())));
-    }
-    fontButton->setFace(settings->fontFace());
-    for (auto *button : hyphenButtons)
-        button->setChecked(button->property("hyphenation").toString() == settings->hyphenation());
-    for (auto *button : alignmentButtons)
-        button->setChecked(button->property("alignment").toString() == settings->alignment());
+    appearancePanel->syncTypography(
+            *settings,
+            [this](const auto &sample) {
+                choicesFontAppearance = sample;
+                if (choices.built())
+                    choices->setFontAppearance(sample);
+            },
+            [this] {
+                textPresets.sync();
+                fitAppearance();
+            });
 }
 
 bool Reader::controlsHidden() const
@@ -692,36 +620,19 @@ void Reader::syncReadingControls()
     pageScrubber->setEnabled(!session->busy());
     const auto chapter = session->chapterTitle().isEmpty() ? strings::get("reader.contents")
                                                            : session->chapterTitle();
-    chapterButton->setText(chapter);
-    chapterButton->setAccessibleName(strings::get("reader.contents_detail").arg(chapter));
+    toolbarButtons.setChapter(chapter);
     page->progressFraction = session->mainProgress();
     page->progressTicks = session->chapterTicks();
     appearanceEdit.syncLayout();
     refreshRenderNotice();
-    toolbarButtons.light->setEnabled(services.hardware.lightAvailable() && !session->busy()
-                                     && !appearanceEdit.applying());
-    toolbarButtons.light->setChecked(lightPopup->isVisible()
-                                     || appearanceEdit.destination()
-                                             == AppearanceDestination::Light);
-    toolbarButtons.typography->setEnabled(!session->busy());
-    toolbarButtons.layout->setEnabled(!session->busy());
-    // Settings applies the newest draft, or waits for the preview to open.
-    // Its click handler ignores taps while a panel's changes apply.
-    toolbarButtons.settings->setEnabled(!session->busy() || appearanceEdit.applying());
-    toolbarButtons.typography->setChecked(!settingsVisible() && appearanceEdit.panelOpen()
-                                          && panels->currentIndex() == 0);
-    toolbarButtons.layout->setChecked(!settingsVisible() && appearanceEdit.panelOpen()
-                                      && panels->currentIndex()
-                                              != int(kobalt::reader::AppearancePage::Typography));
-    toolbarButtons.settings->setChecked(settingsVisible());
     const bool settingsOpen = settingsVisible();
-    // Zen mode moves Search, Annotate and Bookmarks to the bottom tabs.
-    const bool zen = zenMode();
-    for (auto *action : std::initializer_list<QWidget *>{ toolbarComposition.exitAction,
-                                                          toolbarComposition.settings })
-        if (action)
-            action->setVisible(!settingsOpen);
-    toolbarComposition.search->setVisible(!settingsOpen && !zen);
+    toolbarButtons.setAvailability(session->busy(), appearanceEdit.applying(),
+                                   services.hardware.lightAvailable());
+    toolbarButtons.setSelection(
+            lightPopup->isVisible() || appearanceEdit.destination() == AppearanceDestination::Light,
+            settingsOpen, appearanceEdit.panelOpen(),
+            panels->currentIndex() == int(AppearancePage::Typography),
+            chapterGraph.shown() || appearanceEdit.destination() == AppearanceDestination::Stats);
     const bool bookmarksShown = features::enabled(preferences, features::Bookmarks);
     const bool annotationsShown = features::enabled(preferences, features::Annotations);
     const bool wordsShown = dictionaryWords.wordsEnabled();
@@ -730,48 +641,20 @@ void Reader::syncReadingControls()
                                                  : annotationsShown         ? "annotations.tab"
                                                  : wordsShown               ? "words.title"
                                                                             : "reader.bookmarks");
-    if (toolbarComposition.bookmarks->accessibleName() != marksLabel) {
-        toolbarComposition.bookmarks->setAccessibleName(marksLabel);
-        toolbarComposition.bookmarks->setToolTip(marksLabel);
-        // Change only the icon. ui::iconAction would also reset the toolbar
-        // button to the outlined action style.
-        if (auto *button = dynamic_cast<ui::Button *>(toolbarComposition.bookmarks))
-            button->setIconConfiguration(
-                    { bookmarksShown ? ui::ControlIcon::Bookmark : ui::ControlIcon::Note,
-                      ui::IconRendition::Action });
-    }
-    toolbarComposition.annotate->setVisible(!settingsOpen && !zen && usesAnnotationToggle());
-    toolbarComposition.bookmarks->setVisible(!settingsOpen && !zen
-                                             && (bookmarksShown || annotationsShown || wordsShown));
-    toolbarComposition.formattingWarning->setVisible(!settingsOpen && !zen
-                                                     && session->formattingWarning());
-    toolbarComposition.memoryLimitWarning->setVisible(
-            !settingsOpen && !zen && session->wholeBookMemoryLimited()
+    toolbarComposition.setBookmarks(marksLabel, bookmarksShown);
+    const bool memoryWarning = session->wholeBookMemoryLimited()
             && (!book || !book->memoryLimitWarningDismissed())
             && renderingMode::effective(renderingMode::fromPreferences(preferences))
-                    != renderingMode::Mode::Fast);
-    toolbarButtons.graph->setEnabled(!session->busy() && !appearanceEdit.applying());
-    toolbarButtons.graph->setChecked(
-            chapterGraph.shown() || appearanceEdit.destination() == AppearanceDestination::Stats);
+                    != renderingMode::Mode::Fast;
+    toolbarComposition.showActions(settingsOpen, zenMode(), usesAnnotationToggle(),
+                                   bookmarksShown || annotationsShown || wordsShown,
+                                   session->formattingWarning(), memoryWarning);
     if (chapterGraph.shown())
         updateGraph();
     updateOrientationBlock();
-    const bool locked = orientation->locked();
-    for (auto *button : rotationButtons) {
-        button->setEnabled(!locked);
-        button->setChecked(!orientation->automatic()
-                           && button->property("orientation").toInt()
-                                   == int(orientation->manual()));
-    }
-    if (autoRotateOption) {
-        autoRotateOption->setEnabled(!locked);
-        autoRotateOption->setChecked(orientation->automatic());
-    }
-    if (lockRotationOption) {
-        ui::buttonIcon(lockRotationOption,
-                       locked ? ui::ControlIcon::Lock : ui::ControlIcon::LockOpen);
-        lockRotationOption->setChecked(locked);
-    }
+    if (appearancePanel)
+        appearancePanel->syncRotation(orientation->locked(), orientation->automatic(),
+                                      int(orientation->manual()));
     updateLinkReturn();
 }
 
@@ -883,8 +766,8 @@ void Reader::updateBatteryIndicators(const BatteryStatus &battery)
                 ? page->footerTextPixels()
                 : page->headerTextPixels();
         fieldChooser->updateBattery(values, pixels);
-    } else if (slotMap && slotMap->isVisible()) {
-        slotMap->updateBattery(values);
+    } else if (appearancePanel && appearancePanel->slotsVisible()) {
+        appearancePanel->updateBattery(values);
     }
 
     const bool headerShown = page->showHeader();

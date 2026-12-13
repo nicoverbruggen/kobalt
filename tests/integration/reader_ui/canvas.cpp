@@ -1,9 +1,9 @@
 #include "reader_ui.h"
 #include "ui/style/widget_theme.h"
 #include "input_helpers.h"
-#include "ui/controls/buttons.h"
-#include "ui/controls/sliders.h"
-#include "ui/dialogs/modals.h"
+#include "ui/controls/buttons/button.h"
+#include "ui/controls/sliders/setting_slider.h"
+#include "ui/dialogs/notice_modal.h"
 #include <QApplication>
 #include <QMouseEvent>
 #include <QPointer>

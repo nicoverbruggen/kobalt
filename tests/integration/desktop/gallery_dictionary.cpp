@@ -1,3 +1,6 @@
+#include "ui/dialogs/button_feedback.h"
+#include "ui/controls/rows/list_row.h"
+#include "ui/controls/paged_text.h"
 #include "suite.h"
 
 #include "fixture.h"

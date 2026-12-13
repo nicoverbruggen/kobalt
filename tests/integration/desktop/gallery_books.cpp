@@ -1,3 +1,6 @@
+#include "ui/controls/text.h"
+#include "ui/controls/options/described_option.h"
+#include "ui/controls/sliders/setting_slider.h"
 #include "suite.h"
 
 #include "fixture.h"

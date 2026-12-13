@@ -1,3 +1,6 @@
+#include "app/reader/dictionaries/word_list.h"
+#include "ui/controls/rows/list_row.h"
+#include "ui/dialogs/modal_overlay.h"
 #include "suite.h"
 
 #include "fixture.h"

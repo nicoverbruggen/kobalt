@@ -6,7 +6,7 @@
 #include "platform/api/reader_refresh.h"
 #include "reading/highlight_geometry.h"
 #include "tests/support/paint_regions.h"
-#include "ui/dialogs/modals.h"
+#include "ui/dialogs/modal_overlay.h"
 #include "ui/style/scale.h"
 #include <QRegion>
 #include <QTest>

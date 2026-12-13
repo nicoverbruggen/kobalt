@@ -1,5 +1,5 @@
 #include "support/qt_compat.h"
-#include "hosts/kobo/nickel-qt5/native_types.h"
+#include "native_types.h"
 #include "native_account.h"
 #include "hosts/kobo/common/publication_source.h"
 #include "hosts/kobo/common/native_authorization.h"

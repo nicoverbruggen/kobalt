@@ -1,5 +1,5 @@
 #pragma once
-#include "ui/controls/panels.h"
+#include "ui/controls/panel.h"
 #include "library/library_index.h"
 #include "platform/api/keyboard_controller.h"
 #include "platform/api/reader_update.h"

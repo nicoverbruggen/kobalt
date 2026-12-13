@@ -2,7 +2,7 @@
 #include "fonts.h"
 #include "metrics.h"
 #include "theme.h"
-#include "ui/style/widget_theme.h"
+#include "widget_theme.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QCommonStyle>

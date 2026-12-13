@@ -2,6 +2,7 @@
 #include "ui/style/widget_theme.h"
 #include "dictionary.h"
 #include "app/about/about_page.h"
+#include "app/about/update_settings_modal.h"
 #include <QCheckBox>
 #include <QPushButton>
 #include "hosts/kobo/common/native_light.h"

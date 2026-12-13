@@ -1,0 +1,377 @@
+#include "system_page.h"
+#include "app/reader/settings/settings_panel.h"
+#include "app/reader/settings/settings_rows.h"
+#include "settings/features.h"
+#include "settings/preferences.h"
+#include "settings/rendering_preference.h"
+#include "settings/web_search.h"
+#include "support/strings.h"
+#include "ui/controls/buttons/caption_button.h"
+#include "ui/controls/icons.h"
+#include <QVBoxLayout>
+#include <utility>
+
+namespace kobalt::reader {
+using settingsRows::section;
+using settingsRows::settingsOption;
+using ui::listAction;
+
+void SystemPage::Draft::loadPreferences(const QJsonObject &preferences, PowerSupport power)
+{
+    webSearchProvider = QLatin1String(
+            websearch::provider(preferences.value(websearch::preference).toString()).id);
+    rendering = renderingMode::value(renderingMode::fromPreferences(preferences));
+    saveWords = preferences.value("save_looked_up_words").toBool(true);
+    debug = features::debugMode(preferences);
+    if (power.wifiPowerSaver)
+        wifiPowerSaver = preferences.value(appearance::wifiPowerSaverKey).toBool(false);
+    if (power.readerStandby)
+        disableStandby = preferences.value(appearance::disableReaderStandbyKey).toBool(false);
+}
+
+void SystemPage::Draft::applyToPreferences(QJsonObject &next, PowerSupport power) const
+{
+    next[websearch::preference] = webSearchProvider;
+    next[renderingMode::preferenceKey] = rendering;
+    next["save_looked_up_words"] = saveWords;
+    next[features::debugModeKey] = debug;
+    if (power.wifiPowerSaver)
+        next[appearance::wifiPowerSaverKey] = wifiPowerSaver;
+    if (power.readerStandby)
+        next[appearance::disableReaderStandbyKey] = disableStandby;
+}
+
+void SystemPage::setDraft(Draft value)
+{
+    initial = value;
+    if (!debugModeOption)
+        return;
+    hideBookOnSleepOption->setChecked(value.hideBookOnSleep);
+    automaticOpeningOption->setChecked(value.automaticOpening);
+    if (standaloneModeOption)
+        standaloneModeOption->setChecked(value.standaloneMode);
+    if (wifiPowerSaverOption)
+        wifiPowerSaverOption->setChecked(value.wifiPowerSaver);
+    if (disableStandbyOption)
+        disableStandbyOption->setChecked(value.disableStandby);
+    saveWordsOption->setChecked(value.saveWords);
+    debugModeOption->setChecked(value.debug);
+}
+
+SystemPage::Draft SystemPage::draft() const
+{
+    auto value = initial;
+    if (!debugModeOption)
+        return value;
+    value.debug = debugModeOption->isChecked();
+    value.hideBookOnSleep = hideBookOnSleepOption->isChecked();
+    value.automaticOpening = automaticOpeningOption->isChecked();
+    if (standaloneModeOption)
+        value.standaloneMode = standaloneModeOption->isChecked();
+    if (wifiPowerSaverOption)
+        value.wifiPowerSaver = wifiPowerSaverOption->isChecked();
+    if (disableStandbyOption)
+        value.disableStandby = disableStandbyOption->isChecked();
+    value.saveWords = saveWordsOption->isChecked();
+    return value;
+}
+
+void SystemPage::restoreDefaults(bool wifiSupported)
+{
+    auto value = draft();
+    if (wifiSupported)
+        value.wifiPowerSaver = false;
+    value.saveWords = true;
+    value.rendering = renderingMode::value(renderingMode::Mode::Hybrid);
+    setDraft(value);
+}
+
+bool SystemPage::debugMode() const
+{
+    return debugModeOption ? debugModeOption->isChecked() : initial.debug;
+}
+
+void SystemPage::setAutomaticOpening(bool on)
+{
+    initial.automaticOpening = on;
+    if (automaticOpeningOption)
+        automaticOpeningOption->setChecked(on);
+}
+
+void SystemPage::enableAutomaticOpening(bool enabled)
+{
+    if (automaticOpeningOption)
+        automaticOpeningOption->setEnabled(enabled);
+}
+
+void SystemPage::setStandaloneMode(bool on)
+{
+    initial.standaloneMode = on;
+    if (standaloneModeOption)
+        standaloneModeOption->setChecked(on);
+}
+
+void SystemPage::confirmDisableStandby()
+{
+    disableStandbyOption->setChecked(true);
+}
+
+void SystemPage::focusAutomaticOpening()
+{
+    automaticOpeningOption->setFocus();
+}
+
+void SystemPage::focusStandaloneMode()
+{
+    if (standaloneModeOption)
+        standaloneModeOption->setFocus();
+}
+
+void SystemPage::focusStandby()
+{
+    disableStandbyOption->setFocus();
+}
+
+void SystemPage::showPowerManagement(bool visible)
+{
+    if (wifiPowerSaverOption)
+        wifiPowerSaverOption->setVisible(visible);
+}
+
+void SystemPage::showFeatures(const QStringList &hidden, bool words)
+{
+    if (!disabledFeaturesButton)
+        return;
+    disabledFeaturesButton->setCaption(
+            hidden.isEmpty() ? strings::get("settings.hidden_features_none") : hidden.join(", "));
+    saveWordsOption->setVisible(words);
+}
+
+void SystemPage::showDictionaryOptions(bool hasStore, bool browserAvailable)
+{
+    // Words are kept in the profile database; the JSON diagnostic backend has none.
+    saveWordsOption->setVisible(hasStore);
+    if (!browserAvailable) {
+        webSearchProviderButton->setEnabled(false);
+        webSearchProviderButton->setDescription(strings::get("link_panel.browser_unavailable"));
+    }
+}
+
+void SystemPage::bindChoices(SettingsPanel &panel, const std::function<void()> &changed)
+{
+    actions.debugChanged = [this, changed](bool on) {
+        if (!on && initial.rendering == QLatin1String("fast")) {
+            initial.rendering = renderingMode::value(renderingMode::Mode::Hybrid);
+            changed();
+        }
+    };
+    actions.webSearchProvider = [this, &panel, changed] {
+        panel.showWebSearchProviders(initial.webSearchProvider, [this, changed](const QString &id) {
+            initial.webSearchProvider = id;
+            changed();
+        });
+    };
+    actions.rendering = [this, &panel, changed] {
+        panel.showRenderingModes(initial.rendering, [this, changed](const QString &mode) {
+            initial.rendering = mode;
+            changed();
+        });
+    };
+}
+
+QString SystemPage::renderingModeLabel(const QString &mode)
+{
+    return strings::get(mode == "accurate"       ? "settings.rendering_accurate"
+                                : mode == "fast" ? "settings.rendering_fast"
+                                                 : "settings.rendering_hybrid");
+}
+
+void SystemPage::showChoices()
+{
+    webSearchProviderButton->setCaption(
+            strings::get(websearch::provider(initial.webSearchProvider).label).toUpper());
+    renderingButton->setCaption(renderingModeLabel(initial.rendering).toUpper());
+}
+
+bool SystemPage::sleepScreenEnabled() const
+{
+    return sleepScreenButton->isEnabled();
+}
+
+void SystemPage::showSleep(const QString &timeout, const QString &design)
+{
+    sessionTimeoutButton->setCaption(timeout.toUpper());
+    sleepScreenButton->setCaption(design);
+}
+
+void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, const Router &router)
+{
+    systemPage->setObjectName("settingsSystemOptions");
+    auto *systemRows = new QVBoxLayout(systemPage);
+    systemRows->setContentsMargins(0, 0, 0, 0);
+    systemRows->setSpacing(0);
+    if (inputs.showNativeReaderOptions)
+        section(systemPage, systemRows, "settingsSystemIntegrationHeading",
+                strings::get("settings.section_system_integration"));
+    automaticOpeningOption = settingsOption(
+            systemPage, "settingsAutomaticBookOpening",
+            strings::get(inputs.brand == ReaderBrand::PocketBook
+                                 ? "pocketbook.default_reader"
+                                 : "settings.automatic_book_opening"),
+            inputs.standaloneModeActive ? strings::get("settings.automatic_book_opening_standalone")
+                    : inputs.brand == ReaderBrand::PocketBook
+                    ? strings::get("pocketbook.default_reader_description")
+                    : inputs.automaticBookOpeningSupported
+                    ? strings::get("settings.automatic_book_opening_description")
+                    : strings::get("settings.unsupported_description"));
+    automaticOpeningOption->setEnabled(inputs.automaticBookOpeningSupported
+                                       && !inputs.standaloneModeActive);
+    automaticOpeningOption->setVisible(inputs.showNativeReaderOptions);
+    automaticOpeningOption->setLeadingIcon(ui::ControlIcon::Dictionary);
+    systemRows->addWidget(automaticOpeningOption);
+    if (inputs.automaticBookOpeningSupported) {
+        // Turning automatic opening off sends every later book to Kobo's
+        // reader, so ask first.
+        QObject::connect(automaticOpeningOption, &QCheckBox::clicked, systemPage,
+                         [this, choose = router.automaticOpening](bool checked) {
+                             // An unanswered confirmation must never turn the choice off.
+                             if (!checked)
+                                 automaticOpeningOption->setChecked(true);
+                             choose(checked);
+                         });
+    }
+    section(systemPage, systemRows, "settingsSystemVisibilityHeading",
+            strings::get("settings.section_feature_visibility"));
+    disabledFeaturesButton =
+            listAction(systemPage, systemRows, "settingsDisabledFeatures",
+                       strings::get("settings.hidden_features"), router.hiddenFeatures);
+    section(systemPage, systemRows, "settingsSystemInterfaceHeading",
+            strings::get("settings.section_user_interface"));
+    auto *themingButton = listAction(systemPage, systemRows, "settingsTheming",
+                                     strings::get("settings.theming"), router.theming);
+    themingButton->setDescription(strings::get("settings.theming_description"),
+                                  ui::CaptionButton::DescriptionStyle::Compact);
+    auto *nitpicks = listAction(systemPage, systemRows, "settingsNitpicks",
+                                strings::get("settings.section_nitpicks"), router.nitpicks);
+    nitpicks->setDescription(strings::get("settings.nitpicks_description"),
+                             ui::CaptionButton::DescriptionStyle::Compact);
+    nitpicks->setIconVisible(true);
+    ui::buttonIcon(nitpicks, ui::ControlIcon::Advanced);
+    section(systemPage, systemRows, "settingsSystemSleepHeading",
+            strings::get("settings.section_sleep"));
+    sleepScreenButton = listAction(systemPage, nullptr, "settingsSleepScreen",
+                                   strings::get("settings.sleep_screen"), [this] {
+                                       if (actions.sleepScreen)
+                                           actions.sleepScreen();
+                                   });
+    sleepScreenButton->setEnabled(inputs.sleepScreenSupported);
+    if (!inputs.sleepScreenSupported)
+        sleepScreenButton->setCaption(strings::get("settings.unsupported_caption"));
+    sleepScreenButton->setVisible(inputs.brand != ReaderBrand::PocketBook);
+    systemRows->addWidget(sleepScreenButton);
+    sessionTimeoutButton = listAction(systemPage, nullptr, "settingsSessionTimeout",
+                                      strings::get("settings.session_timeout"), [this] {
+                                          if (actions.sessionTimeout)
+                                              actions.sessionTimeout();
+                                      });
+    systemRows->addWidget(sessionTimeoutButton);
+    if (inputs.wifiPowerSaverSupported) {
+        wifiPowerSaverOption = settingsOption(
+                systemPage, "settingsWifiPowerSaver", strings::get("settings.wifi_power_saver"),
+                strings::get("settings.wifi_power_saver_description"));
+        wifiPowerSaverOption->setLeadingIcon(ui::ControlIcon::WifiHigh);
+        systemRows->addWidget(wifiPowerSaverOption);
+    }
+    hideBookOnSleepOption =
+            settingsOption(systemPage, "settingsHideBookOnSleepScreen",
+                           strings::get("settings.hide_book_on_sleep_screen"),
+                           strings::get("settings.hide_book_on_sleep_screen_description"));
+    hideBookOnSleepOption->setEnabled(inputs.sleepScreenSupported);
+    hideBookOnSleepOption->setLeadingIcon(ui::ControlIcon::EyeClosed);
+    hideBookOnSleepOption->setVisible(inputs.brand != ReaderBrand::PocketBook);
+    systemRows->addWidget(hideBookOnSleepOption);
+    section(systemPage, systemRows, "settingsSystemDictionaryHeading",
+            strings::get("settings.section_dictionary_ui"));
+    webSearchProviderButton = listAction(
+            systemPage, systemRows, "settingsWebSearchProvider",
+            strings::get("settings.web_search_provider"),
+            [this] {
+                if (actions.webSearchProvider)
+                    actions.webSearchProvider();
+            },
+            true);
+    webSearchProviderButton->setDescription(
+            strings::get("settings.web_search_provider_description"));
+    saveWordsOption =
+            settingsOption(systemPage, "settingsSaveWords", strings::get("settings.save_words"),
+                           strings::get("settings.save_words_description"));
+    saveWordsOption->setLeadingIcon(ui::ControlIcon::Bookmark);
+    systemRows->addWidget(saveWordsOption);
+    // Power savings will also hold the Wi-Fi and Bluetooth power savers.
+    if (inputs.readerStandbySupported) {
+        section(systemPage, systemRows, "settingsSystemPowerHeading",
+                strings::get("settings.section_power_savings"));
+        disableStandbyOption =
+                settingsOption(systemPage, "settingsDisableReaderStandby",
+                               strings::get("settings.disable_reader_standby"),
+                               strings::get("settings.disable_reader_standby_description"));
+        disableStandbyOption->setLeadingIcon(ui::ControlIcon::Coffee);
+        systemRows->addWidget(disableStandbyOption);
+        QObject::connect(disableStandbyOption, &QCheckBox::clicked, systemPage,
+                         [this, confirm = router.confirmStandby](bool checked) {
+                             if (!checked)
+                                 return;
+                             // An unanswered confirmation must never enable the preference.
+                             disableStandbyOption->setChecked(false);
+                             confirm();
+                         });
+    }
+    // Only Nickel hosts can run Kobalt on its own, so other platforms omit the row.
+    if (inputs.standaloneModeSupported) {
+        section(systemPage, systemRows, "settingsSystemExperimentalHeading",
+                strings::get("settings.section_experimental"));
+        standaloneModeOption = settingsOption(systemPage, "settingsStandaloneMode",
+                                              strings::get("settings.standalone_mode"),
+                                              strings::get("settings.standalone_mode_description"));
+        standaloneModeOption->setLeadingIcon(ui::ControlIcon::Grid);
+        systemRows->addWidget(standaloneModeOption);
+        QObject::connect(standaloneModeOption, &QCheckBox::clicked, systemPage,
+                         [this, confirm = router.confirmStandalone](bool checked) {
+                             // The saved choice changes only after the confirmation, and then
+                             // the device restarts. Keep the shown state until then.
+                             standaloneModeOption->setChecked(!checked);
+                             confirm(checked);
+                         });
+    }
+    section(systemPage, systemRows, "settingsSystemDeveloperHeading",
+            strings::get("settings.section_developer"));
+    renderingButton = listAction(systemPage, systemRows, "settingsRendering",
+                                 strings::get("settings.rendering"), [this] {
+                                     if (actions.rendering)
+                                         actions.rendering();
+                                 });
+    debugModeOption =
+            settingsOption(systemPage, "settingsDebugMode", strings::get("settings.debug_mode"),
+                           strings::get("settings.debug_mode_description"));
+    debugModeOption->setLeadingIcon(ui::ControlIcon::Debug);
+    systemRows->addWidget(debugModeOption);
+    QObject::connect(debugModeOption, &QCheckBox::toggled, systemPage,
+                     [this, showDebug = router.showDebug](bool on) {
+                         showDebug(on);
+                         if (actions.debugChanged)
+                             actions.debugChanged(on);
+                     });
+    for (const auto &[button, icon] :
+         { std::pair{ disabledFeaturesButton, ui::ControlIcon::Hidden },
+           std::pair{ sleepScreenButton, ui::ControlIcon::MoonStars },
+           std::pair{ sessionTimeoutButton, ui::ControlIcon::ClockCountdown },
+           std::pair{ themingButton, ui::ControlIcon::Palette },
+           std::pair{ webSearchProviderButton, ui::ControlIcon::Globe },
+           std::pair{ renderingButton, ui::ControlIcon::Cpu } }) {
+        button->setIconVisible(true);
+        ui::buttonIcon(button, icon);
+    }
+    systemRows->addStretch(1);
+}
+
+} // namespace kobalt::reader

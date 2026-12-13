@@ -1,5 +1,5 @@
 #include "support/qt_compat.h"
-#include "hosts/kobo/nickel-qt6/native_types.h"
+#include "native_types.h"
 #include "hosts/kobo/common/native_lifecycle.h"
 #include "hosts/kobo/common/native_database_wait.h"
 #include "hosts/kobo/common/native_reading_session.h"

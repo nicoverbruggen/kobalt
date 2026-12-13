@@ -1,22 +1,27 @@
+#include "ui/controls/panel.h"
+#include "ui/controls/buttons/caption_dropdown.h"
 #include "library_view.h"
 #include "ui/style/widget_theme.h"
 #include "about_screen.h"
 #include "book_pages.h"
-#include "library_panels.h"
-#include "ui/controls/buttons.h"
+#include "library_action_button.h"
+#include "sort_sheet.h"
+#include "folder_page.h"
+#include "ui/controls/buttons/cell_button.h"
 #include "ui/controls/icons.h"
 #include "ui/controls/loading.h"
 #include "ui/controls/paging.h"
 #include "ui/controls/query_edit.h"
-#include "ui/controls/rows.h"
-#include "ui/controls/text.h"
+#include "ui/controls/rows/list_row.h"
+#include "ui/controls/labels/interface_label.h"
 #include "ui/dialogs/action_menu.h"
-#include "ui/dialogs/modals.h"
+#include "ui/dialogs/notice_modal.h"
+#include "ui/dialogs/choice_modal.h"
 #include "ui/style/fonts.h"
 #include "ui/style/look.h"
 #include "ui/style/private_text.h"
-#include "app/reader/panels/word_list.h"
-#include "app/reader/panels/word_page.h"
+#include "app/reader/dictionaries/word_list.h"
+#include "app/reader/dictionaries/word_page.h"
 #include "publication/publication.h"
 #include "storage/annotation_database.h"
 #include "settings/features.h"
@@ -132,7 +137,7 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
     }
     sort = new ui::CaptionDropdown(this);
     sort->setObjectName("librarySort");
-    sort->label = strings::get("library.sort_heading");
+    sort->setLabel(strings::get("library.sort_heading"));
     progress = new ui::LoadingIndicator(ui::LoadingIndicator::Style::Squares, this);
     progress->setObjectName("libraryScanProgress");
     progress->hide();
@@ -170,7 +175,6 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
             };
         }
         sortSheet->open();
-        sort->open = true;
     });
     pager->onTurn(this, [this](int direction) {
         pages->setPage(pager->turnTarget(direction));
@@ -410,10 +414,8 @@ bool LibraryView::dismiss()
 
 void LibraryView::closeOverlay()
 {
-    if (sortSheet && sortSheet->isVisible()) {
+    if (sortSheet && sortSheet->isVisible())
         sortSheet->hide();
-        sort->open = false;
-    }
     if (moreSheet)
         moreSheet->hide();
     if (overlay) {
@@ -524,11 +526,9 @@ void LibraryView::arrange(bool showPager)
     sort->setGeometry(0, toolbarTop, qMax(1, width() - modes.size() * metrics::modeWidth),
                       chrome::toolStripHeight - ui::metrics::control::border);
     const auto hint = progress->sizeHint();
-    auto *sortButton = sort;
     // As the reader's tabs drop labels that do not fit, scan progress gives
     // way to a caption that large text makes too wide to sit beside it.
-    const bool squares = sortButton->busy && sortButton->fitsBeside(hint.width());
-    sortButton->progressWidth = squares ? hint.width() : 0;
+    const bool squares = sort->reserveProgress(hint.width());
     progress->setGeometry(chrome::inset, toolbarTop + (chrome::toolStripHeight - hint.height()) / 2,
                           hint.width(), hint.height());
     progress->setVisible(squares);

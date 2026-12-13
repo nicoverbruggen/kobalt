@@ -1,3 +1,4 @@
+#include "ui/dialogs/modal_overlay.h"
 #include "suite.h"
 
 #include "fixture.h"

@@ -1,3 +1,4 @@
+#include "ui/controls/labels/plain_label.h"
 #include "text.h"
 #include "ui/style/rich_text.h"
 #include "ui/style/qt_font.h"
@@ -133,12 +134,6 @@ void paintLabelText(QPainter &painter, const QLabel *label)
                                                              : Qt::TextForceRightToLeft),
                      text);
     painter.setPen(pen);
-}
-
-void PlainLabel::paintEvent(QPaintEvent *)
-{
-    QPainter painter(this);
-    paintLabelText(painter, this);
 }
 
 QString headerFooterText(const headerfooter::Content &content, const QFont &font, int width)
@@ -406,37 +401,6 @@ QString balancedInterfaceText(const QString &text, const QFont &font, int width)
     return paragraphs.join("\n");
 }
 
-void InterfaceLabel::setBalancedWrapping(bool enabled)
-{
-    if (balancedWrapping == enabled)
-        return;
-    balancedWrapping = enabled;
-    updateGeometry();
-    update();
-}
-
-bool InterfaceLabel::usesBalancedWrapping() const
-{
-    return balancedWrapping && wordWrap() && (alignment() & Qt::AlignHCenter)
-            && !(textInteractionFlags()
-                 & (Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard))
-            && textFormat() != Qt::RichText
-            && !(textFormat() == Qt::AutoText && Qt::mightBeRichText(text()));
-}
-
-QString InterfaceLabel::layoutText(int width) const
-{
-    if (!usesBalancedWrapping())
-        return text();
-    if (balancedWidth != width || balancedSource != text() || balancedFont != font()) {
-        balancedWidth = width;
-        balancedSource = text();
-        balancedFont = font();
-        balancedText = balancedInterfaceText(text(), font(), width);
-    }
-    return balancedText;
-}
-
 int wrappedInterfaceTextHeight(const QString &text, const QFont &font, int width, int maximumLines)
 {
     if (!needsPrivateText(text, font))
@@ -549,120 +513,6 @@ void drawWrappedInterfaceText(QPainter &painter, const QRect &bounds, const QStr
     painter.restore();
 }
 
-int InterfaceLabel::heightForWidth(int width) const
-{
-    if (!wordWrap() || (!usesBalancedWrapping() && !needsPrivateText(text(), font())))
-        return QLabel::heightForWidth(width);
-    const auto margins = contentsMargins();
-    const int available = qMax(1, width - margins.left() - margins.right() - 2 * margin());
-    int height;
-    if (textFormat() == Qt::RichText
-        || (textFormat() == Qt::AutoText && Qt::mightBeRichText(text()))) {
-        PrivateRichText document;
-        document.setFont(font());
-        document.setHtml(text());
-        document.layout(available);
-        height = document.height();
-    } else
-        height = wrappedInterfaceTextHeight(layoutText(available), font(), available);
-    return height + margins.top() + margins.bottom() + 2 * margin();
-}
-
-QSize InterfaceLabel::sizeHint() const
-{
-    if (!needsPrivateText(text(), font()))
-        return QLabel::sizeHint();
-    const auto margins = contentsMargins();
-    QSize size;
-    if (textFormat() == Qt::RichText
-        || (textFormat() == Qt::AutoText && Qt::mightBeRichText(text()))) {
-        PrivateRichText document;
-        document.setFont(font());
-        document.setHtml(text());
-        document.layout(32768);
-        size = QSize(document.naturalWidth(), document.height());
-    } else
-        size = measurePrivateTextSize(text(), font());
-    size += QSize(margins.left() + margins.right() + 2 * margin(),
-                  margins.top() + margins.bottom() + 2 * margin());
-    return size;
-}
-
-bool InterfaceLabel::event(QEvent *event)
-{
-    // A new parent or style makes QFrame set its contents margins again from
-    // its contents rectangle. Before the first layout a label keeps Qt's
-    // default size, and margins at a large interface scale can exceed it.
-    // QFrame then finds no valid rectangle and drops them.
-    const auto margins = contentsMargins();
-    const bool exceeded = margins.left() + margins.right() >= width()
-            || margins.top() + margins.bottom() >= height();
-    const bool handled = QLabel::event(event);
-    if (exceeded && contentsMargins() != margins)
-        setContentsMargins(margins);
-    return handled;
-}
-
-void InterfaceLabel::setSecondaryInk(bool enabled)
-{
-    if (secondaryInk == enabled)
-        return;
-    secondaryInk = enabled;
-    update();
-}
-
-void InterfaceLabel::setOpticalCentering(bool enabled)
-{
-    if (opticalCentering == enabled)
-        return;
-    opticalCentering = enabled;
-    update();
-}
-
-void InterfaceLabel::paintEvent(QPaintEvent *event)
-{
-    if ((!usesBalancedWrapping() && !needsPrivateText(text(), font())) || text().isEmpty()) {
-        // Qt paints a pixmap, which takes no text color from a sheet, and the
-        // selection of selectable text. Labels are selectable only on hosts
-        // without an application sheet; see WebsiteDialog.
-        if (text().isEmpty()
-            || textInteractionFlags()
-                    & (Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard)) {
-            QLabel::paintEvent(event);
-            return;
-        }
-        QPainter painter(this);
-        paintLabelText(painter, this);
-        return;
-    }
-    QPainter painter(this);
-    painter.setFont(font());
-    painter.setPen(!isEnabled()           ? labelInk(this)
-                           : secondaryInk ? themeColors(this).secondaryInk
-                                          : palette().color(QPalette::WindowText));
-    const QRect bounds = contentsRect().adjusted(margin(), margin(), -margin(), -margin());
-    if (textFormat() == Qt::RichText
-        || (textFormat() == Qt::AutoText && Qt::mightBeRichText(text()))) {
-        PrivateRichText document;
-        document.setFont(font());
-        document.setHtml(text());
-        document.layout(bounds.width());
-        const int offset =
-                alignment() & Qt::AlignVCenter ? (bounds.height() - document.height()) / 2 : 0;
-        painter.translate(bounds.x(), bounds.y() + offset);
-        document.draw(painter, QRectF(0, -offset, bounds.width(), bounds.height()), palette());
-        return;
-    }
-    if (opticalCentering && !wordWrap()) {
-        drawOpticalPrivateText(painter, bounds, text(), alignment() & Qt::AlignHorizontal_Mask);
-        return;
-    }
-    if (wordWrap())
-        drawWrappedInterfaceText(painter, bounds, layoutText(bounds.width()), alignment());
-    else
-        drawInterfaceText(painter, bounds, text(), alignment());
-}
-
 namespace {
 // Stop once the result exceeds the available height. The complete height is
 // only needed when sizing the rows, before any search hits are displayed.
@@ -773,59 +623,60 @@ QString fitSearchExcerpt(const QString &before, const QString &match, const QStr
     return html();
 }
 
-void WholeLineLabel::paintEvent(QPaintEvent *)
+void paintWholeLines(QLabel *label)
 {
     QTextDocument document;
-    document.setDefaultFont(font());
+    document.setDefaultFont(label->font());
     document.setDocumentMargin(0);
-    document.setHtml(text());
-    if (privateExcerptNeeded(document, font())) {
-        const auto lines = privateExcerptLines(document, font(), width());
+    document.setHtml(label->text());
+    if (privateExcerptNeeded(document, label->font())) {
+        const auto lines = privateExcerptLines(document, label->font(), label->width());
         qreal bottom = 0;
         for (const auto &line : lines) {
-            if (line.top + line.height <= height()) {
+            if (line.top + line.height <= label->height()) {
                 bottom = line.top + line.height;
             }
         }
-        QPainter painter(this);
-        painter.setClipRect(rect());
-        const auto ink = palette().color(QPalette::WindowText);
-        if (alignment() & Qt::AlignVCenter) {
-            painter.translate(0, (height() - bottom) / 2);
+        QPainter painter(label);
+        painter.setClipRect(label->rect());
+        const auto ink = label->palette().color(QPalette::WindowText);
+        if (label->alignment() & Qt::AlignVCenter) {
+            painter.translate(0, (label->height() - bottom) / 2);
         }
         for (const auto &line : lines) {
             if (line.top + line.height > bottom) {
                 break;
             }
-            const auto rendered = renderPrivateText(line.text, font(), 0, line.bold, line.underline,
-                                                    PrivateTextEmphasis::FontFace, line.direction);
+            const auto rendered =
+                    renderPrivateText(line.text, label->font(), 0, line.bold, line.underline,
+                                      PrivateTextEmphasis::FontFace, line.direction);
             if (rendered.image.isNull()) {
                 continue;
             }
-            const int x = line.direction == Qt::RightToLeft ? width() - line.advance : 0;
+            const int x = line.direction == Qt::RightToLeft ? label->width() - line.advance : 0;
             painter.drawImage(
                     QPointF(x + rendered.origin.x(), line.top + line.ascent + rendered.origin.y()),
                     tintedPrivateText(rendered.image, ink));
         }
         return;
     }
-    document.setTextWidth(width());
+    document.setTextWidth(label->width());
     document.documentLayout()->documentSize();
     qreal bottom = 0;
     for (auto block = document.begin(); block.isValid(); block = block.next()) {
         const auto *layout = block.layout();
         for (int i = 0; i < layout->lineCount(); ++i) {
             const auto end = excerptLineBottom(*layout, layout->lineAt(i));
-            if (end <= height()) {
+            if (end <= label->height()) {
                 bottom = qMax(bottom, end);
             }
         }
     }
-    QPainter painter(this);
-    painter.setPen(palette().color(QPalette::WindowText));
-    painter.setClipRect(rect());
-    if (alignment() & Qt::AlignVCenter) {
-        painter.translate(0, (height() - bottom) / 2);
+    QPainter painter(label);
+    painter.setPen(label->palette().color(QPalette::WindowText));
+    painter.setClipRect(label->rect());
+    if (label->alignment() & Qt::AlignVCenter) {
+        painter.translate(0, (label->height() - bottom) / 2);
     }
     // Paint admitted lines only; an ink overhang must not expose the next partial line.
     for (auto block = document.begin(); block.isValid(); block = block.next()) {
@@ -1018,95 +869,6 @@ void drawOpticalText(QPainter &painter, const QRectF &area, const QString &text,
     }
 }
 
-void SampleLabel::paintEvent(QPaintEvent *event)
-{
-    if (!optical) {
-        PrivateTextLabel::paintEvent(event);
-        return;
-    }
-    QPainter painter(this);
-    painter.setFont(font());
-    painter.setPen(palette().color(QPalette::WindowText));
-    if (drawFontPreview(painter, rect(), text(), previewSource, metrics::choices::sampleInkHeight,
-                        appearance.weight, appearance.bionic == "bold",
-                        alignment().testFlag(Qt::AlignHCenter), wordWrap()))
-        return;
-    if (needsPrivateText(text(), font())) {
-        if (wordWrap() && interfaceTextWidth(text(), font()) > width()) {
-            int split = -1, best = -1;
-            for (int i = 1; i < text().size() - 1; ++i) {
-                if (!text().at(i).isSpace()) {
-                    continue;
-                }
-                const auto first = text().left(i).trimmed(), second = text().mid(i + 1).trimmed();
-                const int widest =
-                        qMax(interfaceTextWidth(first, font()), interfaceTextWidth(second, font()));
-                if (best < 0 || widest < best) {
-                    best = widest;
-                    split = i;
-                }
-            }
-            const auto sample = renderPrivateText(text() + QStringLiteral(" Hox"), font(), 0).image;
-            int firstInk = sample.height(), lastInk = -1;
-            for (int y = 0; y < sample.height(); ++y)
-                for (int x = 0; x < sample.width(); ++x)
-                    if (qAlpha(sample.pixel(x, y)) > 128) {
-                        firstInk = qMin(firstInk, y);
-                        lastInk = y;
-                        break;
-                    }
-            const int lineHeight = qMax(1, lastInk - firstInk + 1) + px(5);
-            if (split >= 0 && lineHeight * 2 <= height()) {
-                const int top = (height() - lineHeight * 2) / 2;
-                drawOpticalText(painter, QRectF(0, top, width(), lineHeight),
-                                text().left(split).trimmed(),
-                                alignment().testFlag(Qt::AlignHCenter), appearance);
-                drawOpticalText(painter, QRectF(0, top + lineHeight, width(), lineHeight),
-                                text().mid(split + 1).trimmed(),
-                                alignment().testFlag(Qt::AlignHCenter), appearance);
-                return;
-            }
-        }
-        drawOpticalText(painter, rect(), text(), alignment().testFlag(Qt::AlignHCenter),
-                        appearance);
-        return;
-    }
-    if (wordWrap() && painter.fontMetrics().boundingRect(text()).width() > width()) {
-        // Keep whole words together. Balance two lines before eliding a word
-        // that cannot fit, using the same optical painter for weight previews.
-        const QFontMetricsF metrics(font());
-        int split = -1;
-        qreal best = -1;
-        for (int i = 1; i < text().size() - 1; ++i) {
-            if (!text().at(i).isSpace())
-                continue;
-            const auto first = text().left(i).trimmed(), second = text().mid(i + 1).trimmed();
-            if (first.isEmpty() || second.isEmpty())
-                continue;
-            const qreal widest =
-                    qMax(metrics.boundingRect(first).width(), metrics.boundingRect(second).width());
-            if (best < 0 || widest < best) {
-                best = widest;
-                split = i;
-            }
-        }
-        const qreal lineHeight = qMax(metrics.tightBoundingRect(text()).height(),
-                                      metrics.tightBoundingRect(QStringLiteral("Hox")).height())
-                + px(5);
-        if (split >= 0 && lineHeight * 2 <= height()) {
-            const qreal top = (height() - lineHeight * 2) / 2;
-            drawOpticalText(painter, QRectF(0, top, width(), lineHeight),
-                            text().left(split).trimmed(), alignment().testFlag(Qt::AlignHCenter),
-                            appearance);
-            drawOpticalText(painter, QRectF(0, top + lineHeight, width(), lineHeight),
-                            text().mid(split + 1).trimmed(), alignment().testFlag(Qt::AlignHCenter),
-                            appearance);
-            return;
-        }
-    }
-    drawOpticalText(painter, rect(), text(), alignment().testFlag(Qt::AlignHCenter), appearance);
-}
-
 qreal halfSpacedWidth(const QFont &font, const QString &text, TextDigits digits)
 {
     // Measure each word, as drawHalfSpaced places them. The whole string is
@@ -1224,5 +986,4 @@ void captionLabel(QLabel *label, int pixels)
     label->setTextFormat(Qt::PlainText);
     setLook(label, looks::caption(pixels));
 }
-
 } // namespace kobalt::ui

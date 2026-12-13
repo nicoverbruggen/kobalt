@@ -1,5 +1,5 @@
-#include "hosts/kobo/common/native_ui.h"
-#include "hosts/kobo/common/native_wifi_power.h"
+#include "native_ui.h"
+#include "native_wifi_power.h"
 #include "platform/api/reader_host_services.h"
 #include "support/diagnostics.h"
 #include <QDBusArgument>

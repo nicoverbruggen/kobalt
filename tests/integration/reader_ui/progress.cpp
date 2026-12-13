@@ -1,8 +1,8 @@
 #include "reader_ui.h"
 #include "ui/style/widget_theme.h"
 #include "tests/support/paint_regions.h"
-#include "ui/controls/panels.h"
-#include "ui/dialogs/modals.h"
+#include "ui/controls/progress_bar.h"
+#include "ui/dialogs/modal_overlay.h"
 #include "ui/style/look.h"
 #include "ui/style/metrics.h"
 #include <QDir>

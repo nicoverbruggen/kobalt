@@ -1,3 +1,6 @@
+#include "app/reader/settings/text_presets_controller.h"
+#include "app/reader/settings/text_preset_gallery.h"
+#include "ui/dialogs/modal_overlay.h"
 #include "suite.h"
 #include "platform/api/keyboard_state.h"
 

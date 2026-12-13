@@ -1,5 +1,5 @@
 #pragma once
-#include "buttons.h"
+#include "ui/controls/buttons/cell_button.h"
 #include <QLabel>
 #include <QPointer>
 #include <functional>

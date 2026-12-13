@@ -1,3 +1,7 @@
+#include "ui/controls/options/described_option.h"
+#include "ui/controls/buttons/caption_button.h"
+#include "ui/dialogs/modal_overlay.h"
+#include "ui/controls/options/radio_list.h"
 #include "fixture.h"
 #include "platform/api/display_refresh.h"
 

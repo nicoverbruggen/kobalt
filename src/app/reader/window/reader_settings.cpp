@@ -3,7 +3,7 @@
 #include "render/page_content.h"
 #include "reading/rendering_mode.h"
 #include "model/sleep_settings.h"
-#include "ui/controls/buttons.h"
+#include "ui/controls/buttons/caption_button.h"
 #include "ui/controls/icons.h"
 #include "ui/style/theme.h"
 #include "ui/style/widget_theme.h"
@@ -13,7 +13,6 @@
 #include <QResizeEvent>
 #include "ui/style/look.h"
 #include "support/strings.h"
-#include "support/percentage_text.h"
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
 #include "platform/api/display_refresh.h"
@@ -359,26 +358,15 @@ void Reader::syncChromeControls()
             book->minuteTick();
     }
     // The Header and footer rows follow the layout once they exist.
-    if (!appearanceBuilt)
+    if (!appearancePanel)
         return;
     // The view shows and edits the layout in force.
     const auto &current = page->chrome;
     if (auto *view = chromeView()) {
         const auto values =
                 chromeValues(view == fieldChooser ? ChromeFields::Chooser : ChromeFields::SlotMap);
-        kobalt::reader::SlotContents contents;
-        for (int slot = 0; slot < slotCount; ++slot)
-            contents[slot] = content(current.slotFields[slot], values, current.uppercase[slot]);
-        const char *hint = "header_footer.custom_hint";
-        if (!current.headerEnabled && !current.footerEnabled)
-            hint = "header_footer.both_off_hint";
-        else if (!current.headerEnabled)
-            hint = "header_footer.header_off_hint";
-        else if (!current.footerEnabled)
-            hint = "header_footer.footer_off_hint";
-        slotHint->setText(strings::get(hint));
-        slotMap->setSlots(current, contents);
-        slotMap->setProgress(page->progressFraction, session->chapterTicks());
+        appearancePanel->syncSlots(current, values, page->progressFraction,
+                                   session->chapterTicks());
         if (view == fieldChooser) {
             fieldChooser->debug = features::debugMode(preferences);
             const int slot = fieldChooser->slot();
@@ -387,39 +375,7 @@ void Reader::syncChromeControls()
                                                 : page->headerTextPixels());
         }
     }
-    const auto custom = customChrome();
-    const bool modified = customModified();
-    for (auto *card : presetCards) {
-        auto configuration =
-                card->preset() == Preset::Custom ? custom : presetLayout(card->preset());
-        configuration.headerSize = configuration.footerSize = smallSize;
-        configuration.headerEnabled = configuration.footerEnabled = true;
-        card->setLayout(configuration);
-        card->setModified(card->preset() == Preset::Custom && modified);
-        card->setChecked(card->preset() == chromePreset);
-    }
-    headerSizeControl->setSize(current.headerSize, current.headerEnabled);
-    footerSizeControl->setSize(current.footerSize, current.footerEnabled);
-    paddingControl->setSize(current.stripPadding, true);
-    for (auto *button : progressBarButtons)
-        button->setChecked(button->property("bar_edge").toInt()
-                           == int(kobalt::headerfooter::progressEdge(current)));
-    if (progressTicksButton) {
-        progressTicksButton->setChecked(current.progressTicks);
-        // Ticks need a bar to sit on.
-        progressTicksButton->setEnabled(current.progressBar);
-    }
-    // A modified Custom layout carries a star, as on its card.
-    const bool starred = chromePreset == Preset::Custom && modified;
-    headerFooterRow->setText(
-            starred ? strings::get("header_footer.preset.modified").arg(presetLabel(chromePreset))
-                    : presetLabel(chromePreset));
-    headerFooterRow->setAccessibleName(
-            strings::get("header_footer.slot_value")
-                    .arg(strings::get("header_footer.title"),
-                         starred ? strings::get("header_footer.preset.modified_name")
-                                           .arg(presetLabel(chromePreset))
-                                 : presetLabel(chromePreset)));
+    appearancePanel->syncHeaderFooter(current, customChrome(), chromePreset, customModified());
 }
 
 QWidget *Reader::chromeView() const
@@ -487,9 +443,8 @@ void Reader::refreshHostPresentation()
         const bool phone = isPhoneScreen(size(), readingPpi.load());
         if (services.display.phoneLayout != phone) {
             services.display.phoneLayout = phone;
-            for (auto *card : presetCards)
-                if (card->preset() == headerfooter::Preset::Phone)
-                    card->setVisible(phone);
+            if (appearancePanel)
+                appearancePanel->showPhonePreset(phone);
             if (hideTabLabelsOption.widget)
                 hideTabLabelsOption.widget->setVisible(!phone);
             loadChrome();
@@ -579,8 +534,7 @@ void Reader::openSettings()
         topControls->raise();
     bottomControls->hide();
     choices.hideIfBuilt();
-    settingsError->clear();
-    settingsError->hide();
+    general->clearMessage();
     darkOption.set(session->state().value("dark_mode").toBool(false));
     settingsMenuGesture = pageNavigation::menuGesture(preferences);
     settingsSwipeLimits = swipeLimits::read(preferences);
@@ -606,14 +560,10 @@ void Reader::openSettings()
     screenRefreshMode = kobalt::screenRefresh(preferences.value("screen_refresh").toString());
     refreshStrength =
             pageTurnRefreshStrength(preferences.value(pageTurnRefreshStrengthKey).toString());
-    for (int index = 0; index < settingsPages->count(); ++index) {
-        const auto section = SettingsPage(index);
-        if (panel->pageIsBuilt(section))
-            showSettingsPage(section);
-    }
+    panel->forEachBuiltPage([this](SettingsPage section) { showSettingsPage(section); });
     panel->setZenLayout(zenMode());
     if (!zenMode())
-        settingsPages->setCurrentIndex(int(SettingsPage::Display));
+        panel->selectPage(SettingsPage::Display);
     timing.stage("controls");
     fitSettings(true);
     openingSettings = false;
@@ -622,10 +572,8 @@ void Reader::openSettings()
     // A panel that was never shown measures its word-wrapped rows too tall,
     // so fit it again now that it shows. The first fit chose the list or a
     // section; nothing paints before the event loop runs.
-    if (!settingsPagesShown.contains(settingsPages->currentWidget())) {
-        settingsPagesShown.insert(settingsPages->currentWidget());
+    if (panel->takeFirstFit())
         fitSettings();
-    }
     timing.stage("fit");
     // open_ms, below, is the reader's refresh.
     refresh();
@@ -743,8 +691,7 @@ void Reader::cancelStylingSamples()
 void Reader::renderStylingSamples(int requested)
 {
     auto *panel = general;
-    if (!settingsVisible() || panel->settingsPages->currentIndex() != int(SettingsPage::Styling)
-        || page->image.isNull())
+    if (!settingsVisible() || panel->currentPage() != SettingsPage::Styling || page->image.isNull())
         return;
     using Feature = SettingsPanel::AdvancedText;
     // The sample uses the book's typography with the Styling choices made so
@@ -1152,8 +1099,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
         auto controls = general->controlsPage.draft();
         controls.minimalAnnotation = minimalAnnotationMode();
         general->controlsPage.setDraft(controls);
-        settingsError->setText(strings::get("reader.could_not_save_reader_settings"));
-        settingsError->show();
+        general->showMessage(strings::get("reader.could_not_save_reader_settings"));
         appearanceEdit.cancelSettingsSave();
         if (exitPending)
             cancelExit();
@@ -1186,7 +1132,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
             }
         }
     }
-    const auto systemDraft = general ? general->systemPage.draft() : systemBeforeRebuild;
+    const auto systemDraft = general ? general->systemPage.draft() : settingsDrafts.system;
     if (!features::enabled(preferences, features::Kosync))
         progressSync.disable();
     if (!features::enabled(preferences, features::Words))
@@ -1234,7 +1180,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     settings["dark_mode"] = darkOption.checked();
     settings["hide_nonlinear_fragments"] = hideNonlinearOption.checked();
     settings["inpage_footnotes"] = inpageFootnotesOption.checked();
-    (general ? general->stylingPage.draft() : stylingBeforeRebuild)
+    (general ? general->stylingPage.draft() : settingsDrafts.styling)
             .applyToBook(settings, preferences);
     settings["columns"] = 1;
     settings["two_columns_landscape"] = preferences.value("two_columns_landscape");
@@ -1300,9 +1246,8 @@ void Reader::applyDarkMode(bool enabled)
         refresh();
         return;
     }
-    if (settingsError) {
-        settingsError->clear();
-        settingsError->hide();
+    if (general) {
+        general->clearMessage();
     }
     // Apply at once and save afterwards, so the screen never waits for storage.
     persistAppliedSetting(qt::object({ { "dark_mode", preferences.value("dark_mode") } }),
@@ -1330,9 +1275,8 @@ void Reader::applyBoldReading(bool enabled)
         }
         preferences = applied;
         // The mode can apply after a text size rebuild that left Settings unbuilt.
-        if (settingsError) {
-            settingsError->clear();
-            settingsError->hide();
+        if (general) {
+            general->clearMessage();
         }
         session->editAppearance(appearance::Patch(qt::object({ { "bold_reading", mode } })));
         // Keep a pending typography draft in the same mode, including a preview
@@ -1363,18 +1307,16 @@ void Reader::applyAutomaticOpening(bool enabled)
                     guard->general->systemPage.setAutomaticOpening(on);
                     guard->general->systemPage.enableAutomaticOpening(true);
                 } else {
-                    guard->systemBeforeRebuild.automaticOpening = on;
+                    guard->settingsDrafts.system.automaticOpening = on;
                 }
-                if (!guard->settingsError)
+                if (!guard->general)
                     return;
                 if (!saved) {
-                    guard->settingsError->setText(
+                    guard->general->showMessage(
                             strings::get("native_ui.could_not_save_reader_preference"));
-                    guard->settingsError->show();
                     return;
                 }
-                guard->settingsError->clear();
-                guard->settingsError->hide();
+                guard->general->clearMessage();
             });
 }
 
@@ -1392,18 +1334,16 @@ void Reader::applyStandaloneMode(bool enabled)
                 if (guard->general)
                     guard->general->systemPage.setStandaloneMode(on);
                 else
-                    guard->systemBeforeRebuild.standaloneMode = on;
+                    guard->settingsDrafts.system.standaloneMode = on;
                 if (!saved) {
-                    if (guard->settingsError) {
-                        guard->settingsError->setText(
+                    if (guard->general) {
+                        guard->general->showMessage(
                                 strings::get("native_ui.could_not_save_reader_preference"));
-                        guard->settingsError->show();
                     }
                     return;
                 }
-                if (guard->settingsError) {
-                    guard->settingsError->setText(strings::get("native_ui.restarting_device"));
-                    guard->settingsError->show();
+                if (guard->general) {
+                    guard->general->showMessage(strings::get("native_ui.restarting_device"));
                 }
             });
 }
@@ -1850,7 +1790,7 @@ bool Reader::overlayRebuildBlocked() const
         return true;
     // Navigate, a scrub of the page bar or a light swipe. The rebuild would
     // cancel the scrub, and a new light panel would reset the brightness.
-    if (seekOpen || pageScrubber->selecting() || lightGestureActive)
+    if (seekOpen || pageScrubber->selecting() || lightGestures->active())
         return true;
     // A selection, a lookup or a link that is still on its way.
     if (annotation->blocksRebuild() || dictionaryWords.lookupPending()

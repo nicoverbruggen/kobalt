@@ -1,8 +1,11 @@
+#include "app/reader/settings/dialogs/settings_font_sheet.h"
+#include "ui/controls/rows/list_header.h"
+#include "ui/dialogs/modal_overlay.h"
+#include "ui/controls/buttons/caption_button.h"
 #include "suite.h"
 #include "app/reader/settings/settings_panel.h"
 #include "app/reader/settings/settings_check.h"
 #include "fixture.h"
-#include "app/reader/settings/settings_check.h"
 #include "support/percentage_text.h"
 
 using namespace lifecycle;
@@ -419,6 +422,8 @@ static void checkAboutAndSyncBindings(bool prepared, bool debug)
     inputs.window = &host;
     inputs.debugProgressAvailable = debug;
     reader::SettingsPanel panel(&host, inputs);
+    auto *settingsStack = panel.findChild<QStackedWidget *>("settingsPages");
+    QVERIFY(settingsStack);
     if (prepared) {
         panel.ensurePage(SettingsPage::About);
         panel.ensurePage(SettingsPage::Kosync);
@@ -429,11 +434,10 @@ static void checkAboutAndSyncBindings(bool prepared, bool debug)
     inputs.bindKosync = [&](reader::KosyncPage &page) {
         ++bindings;
         QVERIFY(panel.pageIsBuilt(SettingsPage::Kosync));
-        QCOMPARE(panel.settingsPages->widget(int(SettingsPage::Kosync)),
-                 static_cast<QWidget *>(&page));
+        QCOMPARE(settingsStack->widget(int(SettingsPage::Kosync)), static_cast<QWidget *>(&page));
         page.loginRequested = [&] { ++logins; };
         page.tabOpened = [&] {
-            QCOMPARE(panel.settingsPages->currentIndex(), int(SettingsPage::Kosync));
+            QCOMPARE(int(panel.currentPage()), int(SettingsPage::Kosync));
             ++visits;
         };
     };
@@ -637,6 +641,8 @@ void ReaderLifecycleTests::settingsPageBindings()
     preparedInputs.colorDisplay = true;
     preparedInputs.colorSchemes = true;
     reader::SettingsPanel panel(&parent, preparedInputs);
+    auto *settingsStack = panel.findChild<QStackedWidget *>("settingsPages");
+    QVERIFY(settingsStack);
     bool sawZenConstruction = false;
     panel.widgetCreated = [&](QWidget *widget) {
         if (sawZenConstruction || !widget->findChild<QWidget *>("settingsZenMark"))
@@ -646,7 +652,7 @@ void ReaderLifecycleTests::settingsPageBindings()
         QVERIFY(!panel.pageIsBuilt(SettingsPage::Zen));
     };
     QList<SettingsPage> prepared;
-    for (int index = 0; index < panel.settingsPages->count(); ++index) {
+    for (int index = 0; index < settingsStack->count(); ++index) {
         const auto page = SettingsPage(index);
         if (page == SettingsPage::Zen ? zenPrepared : otherPagesPrepared) {
             panel.ensurePage(page);
@@ -765,7 +771,7 @@ void ReaderLifecycleTests::settingsPageBindings()
     QList<SettingsPage> bound;
     panel.bindReader(inputs, [&](SettingsPage page) {
         QVERIFY(panel.pageIsBuilt(page));
-        const auto *content = panel.settingsPages->widget(int(page));
+        const auto *content = settingsStack->widget(int(page));
         QVERIFY(content && content->layout() && content->layout()->count() > 0);
         if (page == SettingsPage::Zen) {
             auto *light = dynamic_cast<ui::CaptionButton *>(
@@ -778,7 +784,7 @@ void ReaderLifecycleTests::settingsPageBindings()
         bound.append(page);
     });
     QCOMPARE(bound.size(), prepared.size());
-    for (int index = 0; index < panel.settingsPages->count(); ++index) {
+    for (int index = 0; index < settingsStack->count(); ++index) {
         const auto page = SettingsPage(index);
         QCOMPARE(bound.count(page), int(prepared.contains(page)));
         QCOMPARE(panel.pageIsBuilt(page), prepared.contains(page));
@@ -865,7 +871,7 @@ void ReaderLifecycleTests::settingsPageBindings()
         auto *request = panel.findChild<QPushButton *>(choice.request);
         QVERIFY(request && request->isEnabled());
         request->click();
-        QCOMPARE(panel.settingsPages->currentIndex(), int(SettingsPage::Defaults));
+        QCOMPARE(int(panel.currentPage()), int(SettingsPage::Defaults));
         auto *cancel = parent.findChild<QPushButton *>(choice.cancel);
         auto *confirm = parent.findChild<QPushButton *>(choice.confirm);
         QVERIFY(cancel && confirm);
@@ -991,9 +997,9 @@ void ReaderLifecycleTests::settingsPageBindings()
     QCOMPARE(stylingRequests, expectedFeatures);
     auto *beautifier = panel.findChild<QPushButton *>("settingsBeautifierSettings");
     QVERIFY(beautifier);
-    panel.settingsPages->setCurrentIndex(int(SettingsPage::Styling));
+    panel.selectPage(SettingsPage::Styling);
     beautifier->click();
-    QCOMPARE(panel.settingsPages->currentIndex(), int(SettingsPage::Normalization));
+    QCOMPARE(int(panel.currentPage()), int(SettingsPage::Normalization));
     panel.detachStylingPage();
     const auto retired = panel.stylingPage.draft().normalization;
     auto *recommended = panel.findChild<QPushButton *>("settingsNormalizationRecommended");

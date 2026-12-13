@@ -1,3 +1,4 @@
+#include "ui/controls/buttons/caption_button.h"
 #include "suite.h"
 #include "fixture.h"
 #include "render/sleep_paint.h"

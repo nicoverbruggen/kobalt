@@ -1,6 +1,6 @@
 #include "choice_sheet.h"
-#include "modals.h"
-#include "ui/controls/options.h"
+#include "modal_overlay.h"
+#include "ui/controls/options/radio_list.h"
 #include "ui/controls/paging.h"
 #include "ui/style/metrics.h"
 

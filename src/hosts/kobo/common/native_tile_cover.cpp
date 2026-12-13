@@ -1,6 +1,6 @@
 #include "native_tile_cover.h"
 #include "native_ui.h"
-#include "hosts/kobo/common/native_symbol.h"
+#include "native_symbol.h"
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
 #include <QApplication>

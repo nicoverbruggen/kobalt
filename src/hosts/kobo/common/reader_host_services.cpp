@@ -1,4 +1,4 @@
-#include "app/reader/views/annotation_exporter.h"
+#include "app/reader/annotations/annotation_exporter.h"
 #include "clocks.h"
 #include <QKeyEvent>
 #include "reader_host_services.h"

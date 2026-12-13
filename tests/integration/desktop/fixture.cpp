@@ -1,3 +1,5 @@
+#include "ui/dialogs/modal_overlay.h"
+#include "ui/controls/buttons/caption_button.h"
 #include "fixture.h"
 
 namespace desktop_tests {

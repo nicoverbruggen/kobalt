@@ -1,6 +1,7 @@
 #pragma once
-#include "ui/controls/panels.h"
+#include "ui/controls/panel.h"
 #include <QPointer>
+#include <functional>
 
 namespace kobalt {
 namespace ui {

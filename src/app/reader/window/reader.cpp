@@ -4,11 +4,12 @@
 #include "app/reader/settings/sleep_editor.h"
 #include "app/reader/settings/sleep_gallery.h"
 #include "render/page_content.h"
-#include "ui/controls/buttons.h"
-#include "ui/controls/text.h"
+#include "ui/controls/buttons/button.h"
+#include "ui/input/hover.h"
+#include "ui/controls/labels/interface_label.h"
 #include "ui/controls/paging.h"
-#include "ui/controls/panels.h"
-#include "ui/dialogs/modals.h"
+#include "ui/controls/panel.h"
+#include "ui/dialogs/modal_overlay.h"
 #include "ui/style/theme.h"
 #include "ui/style/widget_theme.h"
 #include "reader_p.h"
@@ -16,8 +17,8 @@
 #include "support/percentage_text.h"
 #include "ui/input/input.h"
 #include "ui/style/fonts.h"
-#include "app/reader/views/sleep_screen.h"
-#include "app/reader/views/opening.h"
+#include "app/reader/sleep/sleep_screen.h"
+#include "save_error_view.h"
 #include "app/reader/settings/settings_panel.h"
 #include "platform/api/display_refresh.h"
 #include "platform/api/reader_refresh.h"
@@ -103,8 +104,7 @@ Reader::~Reader()
     session->turnBoundary = {};
     session->idle = {};
     page->cancelHold();
-    brightnessHide.stop();
-    lightFeedback.stop();
+    lightGestures->detach();
     annotationOverlays.detach(annotation->menus);
     lightPopup->changed = {};
     // Only reusable controls with no remaining book callbacks go back to
@@ -594,8 +594,8 @@ bool Reader::event(QEvent *event)
 {
     // Qt can already be delivering a batch of posted events when input
     // queues a command. Apply it before this window starts a queued paint.
-    if (event->type() == lightCommandEventType()) {
-        dispatchLightGesture();
+    if (lightGestures && event->type() == LightGestureController::commandEventType()) {
+        lightGestures->dispatch();
         return true;
     }
     // A dialog deleted while visible can go straight to ChildRemoved without Hide.
@@ -612,7 +612,8 @@ bool Reader::event(QEvent *event)
 // refresh hints for the frame must be set before the window paints.
 void Reader::prepareFrame()
 {
-    dispatchLightGesture();
+    if (lightGestures)
+        lightGestures->dispatch();
     if (isVisible()) {
         platform::setNavigationDismissal(this, false);
         if (flashAfterZenSwitch && !settingsVisible() && !appearanceEdit.applying()) {
@@ -878,10 +879,8 @@ bool Reader::eventFilter(QObject *watched, QEvent *event)
     // Reflow temporarily blocks rotation without repainting its buttons in
     // disabled colors. Keep the selected orientation visible until it changes.
     auto *rotationButton = controlInput ? qobject_cast<QPushButton *>(watched) : nullptr;
-    if (controlInput && rotationButton
-        && (rotationButtons.contains(rotationButton) || rotationButton == autoRotateOption
-            || rotationButton == lockRotationOption)
-        && rotationControlsBlocked()) {
+    if (controlInput && rotationButton && appearancePanel
+        && appearancePanel->isRotationControl(rotationButton) && rotationControlsBlocked()) {
         event->accept();
         return true;
     }
@@ -1690,9 +1689,7 @@ void Reader::dismissLookup(bool keepGesture)
         page->invalidateHoldTarget();
     else
         page->cancelHold();
-    brightnessHide.stop();
-    if (brightnessNotice)
-        brightnessNotice->hide();
+    lightGestures->hideNotice();
     page->mark({});
     if (dictionaryPanel.built()) {
         const bool wasVisible = dictionaryPanel.shown();
@@ -3175,7 +3172,7 @@ void Reader::describe(QJsonObject &state)
     state["contents_page"] = choices.built() ? choices->chapterPage() : 0;
     state["font_samples"] = choices.built() ? choices->fontSamples() : QJsonObject();
     state["native_font_families"] = QJsonArray::fromStringList(pickerNativeFamilies);
-    state["font_button_family"] = fontButton ? fontButton->resolvedFace() : QString();
+    state["font_button_family"] = appearancePanel ? appearancePanel->fontFamily() : QString();
     state["graph_page"] = chapterGraph.built() ? chapterGraph->graphPage() : 0;
     state["graph_pages"] = chapterGraph.built() ? chapterGraph->graphPages() : 0;
     state["active_panel"] =

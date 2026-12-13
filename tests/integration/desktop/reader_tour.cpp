@@ -1,3 +1,5 @@
+#include "ui/controls/page_scrubber.h"
+#include "ui/dialogs/modal_overlay.h"
 #include "fixture.h"
 
 namespace desktop_tests {

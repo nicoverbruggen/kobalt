@@ -1,5 +1,5 @@
-#include "engine/engine_worker.h"
-#include "engine/engine_activity.h"
+#include "engine_worker.h"
+#include "engine_activity.h"
 #include "support/main_thread.h"
 #include "support/diagnostics.h"
 #include <QCoreApplication>

@@ -1,5 +1,5 @@
 #include "support/diagnostics.h"
-#include "hosts/kobo/nickel-qt6/native_types.h"
+#include "native_types.h"
 #include "support/qt_compat.h"
 #include "reading/reading_bridge.h"
 #include "reading/word_estimates.h"

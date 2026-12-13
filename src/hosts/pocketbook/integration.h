@@ -2,9 +2,11 @@
 
 #include "support/strings.h"
 #include "ui/style/widget_theme.h"
-#include "ui/controls/options.h"
+#include "ui/controls/options/described_option.h"
+#include "ui/controls/options/radio_list.h"
 #include "ui/dialogs/choice_sheet.h"
-#include "ui/dialogs/modals.h"
+#include "ui/dialogs/modal_overlay.h"
+#include "ui/dialogs/modal_action.h"
 #include "ui/style/metrics.h"
 #include "ui/style/look.h"
 

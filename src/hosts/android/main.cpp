@@ -1,6 +1,6 @@
 #include "platform/posix/diagnostics.h"
 #include "annotation_export.h"
-#include "app/reader/views/annotation_exporter.h"
+#include "app/reader/annotations/annotation_exporter.h"
 #include "hosts/standalone/reader.h"
 #include "hosts/standalone/library_progress.h"
 #include "hosts/standalone/start_screen.h"
@@ -32,7 +32,6 @@
 #include <QFileInfo>
 #include <QPushButton>
 #include <QSettings>
-#include "app/library/library_view.h"
 #include <QJniObject>
 #include <QScopedValueRollback>
 #include <QStackedLayout>

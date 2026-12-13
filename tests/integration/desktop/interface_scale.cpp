@@ -1,3 +1,4 @@
+#include "ui/controls/options/described_option.h"
 #include "suite.h"
 
 #include "fixture.h"

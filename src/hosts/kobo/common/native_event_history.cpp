@@ -1,5 +1,5 @@
 #include "native_event_history.h"
-#include "hosts/kobo/common/native_symbol.h"
+#include "native_symbol.h"
 #include "support/main_thread.h"
 #include <QCoreApplication>
 #include <QThread>

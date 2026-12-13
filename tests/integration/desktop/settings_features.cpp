@@ -1,5 +1,8 @@
+#include "ui/controls/text.h"
+#include "ui/controls/buttons/caption_button.h"
+#include "ui/controls/buttons/button.h"
 #include "suite.h"
-#include "app/reader/settings/zen_page.h"
+#include "app/reader/settings/pages/zen_page.h"
 
 #include "fixture.h"
 #include "platform/api/reader_refresh.h"

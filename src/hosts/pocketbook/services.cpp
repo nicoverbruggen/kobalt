@@ -8,7 +8,7 @@
 #include "associations.h"
 #include "storage/record_writer.h"
 #include "support/qt_compat.h"
-#include "app/reader/views/annotation_exporter.h"
+#include "app/reader/annotations/annotation_exporter.h"
 #include "dictionaries/stardict.h"
 #include "ui/controls/keyboard.h"
 #include "ui/style/fonts.h"

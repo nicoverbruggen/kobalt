@@ -1,3 +1,6 @@
+#include "ui/controls/buttons/caption_button.h"
+#include "ui/dialogs/choice_modal.h"
+#include "ui/dialogs/modal_overlay.h"
 #include "suite.h"
 #include "fixture.h"
 

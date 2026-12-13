@@ -1,13 +1,20 @@
+#include "ui/dialogs/notice_modal.h"
+#include "ui/controls/panel.h"
+#include "ui/controls/buttons/caption_button.h"
+#include "ui/dialogs/modal_overlay.h"
+#include "ui/dialogs/choice_modal.h"
+#include "ui/controls/labels/private_text_label.h"
 #include "platform/api/reader_refresh.h"
-#include "ui/controls/highlight_palette.h"
+#include "ui/controls/highlights/highlight_palette.h"
+#include "ui/controls/highlights/highlight_style_picker.h"
 #include "ui/controls/icons.h"
 #include "ui/controls/text.h"
 #include "ui/style/private_text.h"
 #include <QLabel>
 #include <QSet>
 #include "reader_p.h"
-#include "app/reader/panels/note_editor.h"
-#include "app/reader/views/annotation_hit_test.h"
+#include "app/reader/annotations/note_editor.h"
+#include "app/reader/annotations/annotation_hit_test.h"
 
 #include "ui/style/look.h"
 #include "ui/dialogs/action_menu.h"
@@ -274,8 +281,7 @@ void Reader::showAnnotationModeNotice()
     if (!isVisible() || lifecycleHidden || closing || services.lifecycle.suspended()
         || !annotationOverlays.hasNotice())
         return;
-    brightnessHide.stop();
-    brightnessNotice->hide();
+    lightGestures->hideNotice();
     annotationOverlays.showNotice(annotation->mode(), size());
 }
 

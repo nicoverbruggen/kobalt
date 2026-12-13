@@ -1,0 +1,47 @@
+#pragma once
+#include <QCheckBox>
+#include <QFont>
+#include <QVector>
+#include <functional>
+
+namespace kobalt::ui {
+enum class ControlIcon;
+}
+
+namespace kobalt::reader {
+// One mode in the Display tab's Modes row, laid out as a Settings row folded
+// into a cell: the mode's icon at the top left and a check box at the top
+// right, then the name and a short subtitle. Only the check box shows the
+// state. A tap anywhere in the cell toggles the mode. It is a check box, so
+// tests and screen readers see on and off, with the name as its text.
+class ModeCell final : public QCheckBox
+{
+public:
+    ModeCell(const QString &name, const QString &subtitle, ui::ControlIcon icon, QWidget *parent);
+    // The room before the icon and the text: the Settings inset in the first
+    // cell, less beside a neighbouring cell.
+    void setLeadingInset(int inset);
+    // Where the check box is drawn.
+    QRect checkBoxBounds() const;
+    // The height the cell's content needs at this width.
+    int heightForWidth(int width) const override;
+
+protected:
+    bool hitButton(const QPoint &position) const override;
+    void paintEvent(QPaintEvent *) override;
+
+private:
+    QString subtitle;
+    int icon;
+    int leadingInset;
+    // Kept between paints: the subtitle's balanced lines at the font and
+    // width they were made for.
+    QString balancedSubtitle;
+    QFont balancedFont;
+    int balancedWidth = -1;
+    QFont nameFont() const;
+    QFont subtitleFont() const;
+    int textWidth(int width) const;
+    int headHeight() const;
+};
+} // namespace kobalt::reader

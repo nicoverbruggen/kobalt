@@ -29,7 +29,7 @@
 #include "support/main_thread.h"
 #include "support/strings.h"
 #include "storage/record_writer.h"
-#include "ui/dialogs/modals.h"
+#include "ui/dialogs/notice_modal.h"
 #include <inkview.h>
 #include "ui/style/fonts.h"
 #include "ui/style/scale.h"

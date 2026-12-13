@@ -1,3 +1,9 @@
+#include "app/reader/settings/dialogs/settings_font_sheet.h"
+#include "app/reader/panels/choice_screen.h"
+#include "app/reader/panels/choice.h"
+#include "ui/controls/options/radio_list.h"
+#include "ui/controls/options/described_option.h"
+#include "ui/controls/buttons/caption_button.h"
 #include "suite.h"
 #include "app/reader/settings/settings_panel.h"
 

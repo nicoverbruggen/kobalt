@@ -1,6 +1,6 @@
 #pragma once
 #include <utility>
-#include "annotation_gestures.h"
+#include "app/reader/annotations/annotation_gestures.h"
 #include "app/reader_refresh_page.h"
 #include "app/reader_refresh_preview.h"
 #include <QPainterPath>

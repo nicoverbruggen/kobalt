@@ -1,3 +1,4 @@
+#include "ui/controls/page_scrubber.h"
 #include "suite.h"
 #include "fixture.h"
 #include "platform/api/reader_refresh.h"

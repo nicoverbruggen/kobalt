@@ -1,3 +1,4 @@
+#include "app/reader/window/opening.h"
 #include "reader_coordinator.h"
 #include "book_menu.h"
 #include "engine_positions.h"

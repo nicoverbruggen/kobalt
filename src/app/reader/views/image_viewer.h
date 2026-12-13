@@ -1,5 +1,5 @@
 #pragma once
-#include "ui/controls/panels.h"
+#include "ui/controls/panel.h"
 #include <QImage>
 #include <QJsonObject>
 #include <functional>

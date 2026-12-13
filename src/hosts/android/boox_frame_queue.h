@@ -1,5 +1,5 @@
 #pragma once
-#include "hosts/android/refresh.h"
+#include "refresh.h"
 
 namespace kobalt::android {
 // This firmware merges all entries with the same mode into one rectangle.

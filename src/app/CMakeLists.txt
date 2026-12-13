@@ -10,7 +10,7 @@ if(KOBALT_TARGET STREQUAL "desktop" AND NOT KOBALT_DESKTOP_SENSORS)
 else()
     target_link_libraries(kobalt_app PRIVATE ${qt}::Sensors)
 endif()
-set_property(SOURCE reader/controllers/activity_controller.cpp APPEND PROPERTY
+set_property(SOURCE reader/activity/activity_controller.cpp APPEND PROPERTY
     COMPILE_DEFINITIONS "KOBALT_ACTIVITY_CALENDAR_COLORS=$<BOOL:${KOBALT_ACTIVITY_CALENDAR_COLORS}>")
-set_property(SOURCE about/about_page.cpp reader/controllers/debug_diagnostics_controller.cpp
+set_property(SOURCE about/about_page.cpp about/update_settings_modal.cpp reader/controllers/debug_diagnostics_controller.cpp
     APPEND PROPERTY COMPILE_DEFINITIONS KOBALT_VERSION="${KOBALT_VERSION}")

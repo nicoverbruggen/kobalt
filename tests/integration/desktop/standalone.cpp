@@ -69,6 +69,57 @@ void DesktopTests::standaloneOpeningPassageFollowsRequest()
     QTRY_COMPARE(position(), beginning);
 }
 
+// Count standby on the page and exclude explicit sleep and time in the menu.
+void DesktopTests::standaloneReadingClock()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    qint64 boot = 100000;
+    standalone::ReaderController controller(
+            storage::Paths{ directory.path() }, fixtureFonts(), fixturePlaceholder(),
+            [] {
+                auto services = desktop::readerHostServices();
+                services.lifecycle.suspended = [] { return false; };
+                services.display.devicePreview = [] { return true; };
+                return services;
+            },
+            [](Qt::ScreenOrientation) {});
+    controller.setReadingClock([&] { return boot; });
+    const auto drain = qScopeGuard([&] {
+        controller.close();
+        if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
+            QTest::qFail("Reading clock controller did not drain", __FILE__, __LINE__);
+    });
+    connect(&controller, &standalone::ReaderController::opened, &controller,
+            [&] { controller.window()->show(); });
+    controller.open(book, QSize(600, 800));
+    QTRY_VERIFY_WITH_TIMEOUT(controller.reading() && controller.window()->readyForPresentation(),
+                             10000);
+    auto *reader = controller.window();
+    const auto elapsed = [&] {
+        return reader->automation().inspect().value("session_reading_ms").toInteger();
+    };
+    boot += 6 * 60000;
+    QCOMPARE(elapsed(), 6 * 60000);
+    reader->sleepReader(true);
+    QVERIFY(reader->asleep());
+    boot += 10 * 60000;
+    reader->prepareWake();
+    reader->wakeReader();
+    QCOMPARE(elapsed(), 6 * 60000);
+    boot += 1000;
+    QCOMPARE(elapsed(), 6 * 60000 + 1000);
+
+    auto *page = reader->findChild<QWidget *>("readingPage");
+    auto *message = reader->findChild<QLabel *>("menuSession");
+    QVERIFY(page && message);
+    QTest::mouseClick(page, Qt::LeftButton, {}, page->rect().center());
+    QTRY_VERIFY(message->isVisible()
+                && message->text() == strings::get("reader.session_minutes").arg(6));
+    boot += 60000;
+    QCOMPARE(elapsed(), 6 * 60000 + 1000);
+}
+
 // Checks that a controller recovers an interrupted earlier session and records each opened book under its source key.
 void DesktopTests::standaloneHistorySourceKeys()
 {

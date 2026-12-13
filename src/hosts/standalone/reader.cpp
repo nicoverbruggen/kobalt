@@ -310,7 +310,8 @@ void ReaderController::begin(BookOpen book)
                 const auto hash = guard->opening->sourceHash();
                 auto book = std::make_unique<ReadingBook>(
                         std::move(guard->opening), statePath, guard->paths, identity, hash, nullptr,
-                        observed.valid ? observed : previous, observed, guard->currentSourceKey);
+                        observed.valid ? observed : previous, observed, guard->currentSourceKey,
+                        ReadingHistory::UtcClock{}, guard->readingClock);
                 auto services = guard->windowServices(pixels);
                 services.lifecycle.startupNotice =
                         std::exchange(guard->recoveryNotice, ReaderNotice{});

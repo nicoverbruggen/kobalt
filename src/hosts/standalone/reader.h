@@ -2,6 +2,7 @@
 #include "platform/api/reader_orientation.h"
 #include "platform/api/reader_host_services.h"
 #include "reading/reader_session.h"
+#include "reading/reading_timer.h"
 #include "app/reader_window.h"
 #include "storage/reader_storage.h"
 #include "storage/reading_history.h"
@@ -36,6 +37,8 @@ public:
     }
 
     void setUserDictionaryDirectory(QString path) { userDictionaryDirectory = std::move(path); }
+
+    void setReadingClock(ReadingTimer::Clock clock) { readingClock = std::move(clock); }
 
     // Called on the GUI thread for each opening. The resource factory it
     // installs runs on the engine worker and must own its inputs.
@@ -122,6 +125,7 @@ private:
     bool restartAtStart = false;
     PositionCodec hostPositions;
     ReadingProgress hostProgress;
+    ReadingTimer::Clock readingClock;
     std::function<ReaderHostServices()> services;
     std::function<void(OpenRequest &)> configureOpeningResources;
     std::function<QString(const QString &path)> identityOf;

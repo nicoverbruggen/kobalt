@@ -52,6 +52,21 @@
 #include <QWindow>
 #include <utility>
 
+namespace {
+// The PocketBook sysroot predates the libc name for Linux CLOCK_BOOTTIME.
+#ifdef CLOCK_BOOTTIME
+constexpr clockid_t bootClock = CLOCK_BOOTTIME;
+#else
+constexpr clockid_t bootClock = 7;
+#endif
+
+double clockMs(clockid_t clock)
+{
+    timespec stamp{};
+    return clock_gettime(clock, &stamp) == 0 ? stamp.tv_sec * 1000.0 + stamp.tv_nsec / 1e6 : -1;
+}
+} // namespace
+
 namespace kobalt::pocketbook {
 class Window final : public QStackedWidget
 {
@@ -111,6 +126,8 @@ public:
         });
         controller.setUserDictionaryDirectory(userDictionaries(paths.directory));
         controller.setDocumentCacheDirectory(paths.documentCache());
+        // The firmware can suspend while the reading page stays visible.
+        controller.setReadingClock([] { return qint64(clockMs(bootClock)); });
         qApp->installEventFilter(this);
         platform::setReaderRefreshWindow(this);
         connect(qApp, &QGuiApplication::applicationStateChanged, this,
@@ -707,19 +724,6 @@ private:
 } // namespace kobalt::pocketbook
 
 namespace {
-// The PocketBook sysroot predates the libc name for Linux CLOCK_BOOTTIME.
-#ifdef CLOCK_BOOTTIME
-constexpr clockid_t bootClock = CLOCK_BOOTTIME;
-#else
-constexpr clockid_t bootClock = 7;
-#endif
-
-double clockMs(clockid_t clock)
-{
-    timespec stamp{};
-    return clock_gettime(clock, &stamp) == 0 ? stamp.tv_sec * 1000.0 + stamp.tv_nsec / 1e6 : -1;
-}
-
 // Read cpu0's kernel counters only at chapter frame boundaries. Continuous
 // polling would itself give the interactive governor more work to do.
 QByteArray cpuPolicyValue(const char *entry)

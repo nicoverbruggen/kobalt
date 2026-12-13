@@ -329,6 +329,7 @@ private slots:
     void openingProgressStages_data();
     void openingProgressStages();
     void standaloneOpeningPassageFollowsRequest();
+    void standaloneReadingClock();
     void standaloneHistorySourceKeys();
     void booxRetirementFrame();
     void booxMenuDismissalRefresh_data();

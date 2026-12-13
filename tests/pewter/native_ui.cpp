@@ -191,7 +191,9 @@ void checkSleepRefresh()
 #endif
     const quint64 clean = (quint64(1) << (Qt::WA_KoboEpdWfModeGC16 - firstAttribute))
             | (quint64(1) << (Qt::WA_KoboEpdUpdateModeFull - firstAttribute));
-    const QRect status(3, 4, 24, 20);
+    const auto rotated = sleepFrameTransform(home.size().transposed(), home.size(), 90);
+    const QRect status = rotated.mapRect(QRect(180, 260, 24, 12));
+    require(status == QRect(28, 180, 12, 24), "Charging damage missed the rotated battery");
     SleepRefresh request;
     for (int abi = 0; abi < abis; ++abi) {
         auto send = [&](QBackingStore &store) {

@@ -4,6 +4,7 @@
 #include "native_ui.h"
 #include "../display/sleep_refresh.h"
 #include "platform/api/reader_refresh.h"
+#include "render/image_damage.h"
 #include "support/qt_compat.h"
 #include <QApplication>
 #include <QDialog>
@@ -62,12 +63,16 @@ public:
 
     void replaceImage(QImage next, const QRect &damage)
     {
-        image = std::move(next);
-        if (!paintAngle()) {
-            update(damage.intersected(rect()));
-        } else {
+        const auto previous = std::exchange(image, std::move(next));
+        const auto transform = imageTransform();
+        if (transform != paintedTransform || image.size() != previous.size()) {
             update();
+            return;
         }
+        // Framed's status spans two full-width rows even when only a digit changed.
+        const auto changed = render::imageDamage(previous, image).intersected(damage);
+        if (!changed.isEmpty())
+            update(transform.mapRect(QRectF(changed)).toAlignedRect().intersected(rect()));
     }
 
     void present(QImage next, Qt::ScreenOrientation nextOrientation)
@@ -75,7 +80,8 @@ public:
         if (next.cacheKey() == image.cacheKey() && orientation == nextOrientation)
             return;
         orientation = nextOrientation;
-        replaceImage(std::move(next), rect());
+        image = std::move(next);
+        update();
     }
 
 protected:
@@ -90,29 +96,26 @@ protected:
     void paintEvent(QPaintEvent *) override
     {
         QPainter painter(this);
-        const int angle = paintAngle();
-        const QSize target = angle % 180 ? QSize(height(), width()) : size();
-        painter.translate(width() / 2.0, height() / 2.0);
-        painter.rotate(angle);
-        painter.drawImage(QRectF(-target.width() / 2.0, -target.height() / 2.0, target.width(),
-                                 target.height()),
-                          image);
+        paintedTransform = imageTransform();
+        painter.setWorldTransform(paintedTransform);
+        painter.drawImage(QRectF(image.rect()), image);
         refresh.painted(this);
     }
 
 private:
-    int paintAngle() const
+    QTransform imageTransform() const
     {
         const auto *screen = QGuiApplication::primaryScreen();
         const int angle = screen ? screen->angleBetween(orientation, screen->orientation()) : 0;
         // Nickel's power view can return to portrait after the capture. On
         // Clara Colour and BW the panel turns the opposite way for landscape.
-        return bezelOnLeft ? -angle : angle;
+        return platform::sleepFrameTransform(image.size(), size(), bezelOnLeft ? -angle : angle);
     }
 
     // One opaque screen-sized image, released with the native view or on wake,
     // USB, reader closure or destruction. No file reads or timers during sleep.
     QImage image;
+    QTransform paintedTransform;
     Qt::ScreenOrientation orientation;
     platform::SleepRefresh &refresh;
     const bool bezelOnLeft = nativeLandscapeBezelOnLeft();

@@ -25,7 +25,9 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
   - The page stays on screen until Nickel's sleep screen is ready.
   - When Kobalt shows its own sleep screen, it requests a full flashing refresh with the first cover frame if the outgoing page had a large illustration, visible color on a color panel, or an open image.
   - A plain text page in Kobalt needs no extra flash. When returning from Nickel Home, My Books, the browser or a native dialog to a Kobalt sleep cover, Kobalt always requests a full flash.
-  - If Kobalt cannot identify the outgoing screen, it requests the full refresh. Battery and clock updates do not request this cleanup again. While Kobo's awake PIN screen is visible, Kobalt lets Kobo receive orientation sensor readings so the PIN screen can rotate.
+  - If Kobalt cannot identify the outgoing screen, it requests the full refresh. Battery and clock updates do not request this cleanup again.
+  - On Kobo, a change in charging percentage repaints the area around the changed digits and battery icon, even when Nickel displays the sleep image rotated.
+  - While Kobo's awake PIN screen is visible, Kobalt lets Kobo receive orientation sensor readings so the PIN screen can rotate.
   - Kobalt keeps the saved reading orientation and stays hidden. Returning to sleep blocks those readings again. After wake, Kobalt waits for Nickel's sleep or PIN view to close and for USB storage to finish remounting.
   - It then checks authorization and restores page-turn input before it shows the book again. The frontlight can finish fading in while the page is already visible.
   - If wake or USB cancellation arrives while the previous operation is still releasing resources, Kobalt completes that release before checking authorization again.

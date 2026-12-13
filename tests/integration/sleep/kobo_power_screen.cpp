@@ -5,6 +5,7 @@
 #include "support/font_fixtures.h"
 #include "hosts/kobo/common/window_presentation.h"
 #include "app/reader/views/sleep_screen.h"
+#include "render/image_damage.h"
 #include "render/sleep_paint.h"
 #include "ui/style/fonts.h"
 #include "assets/assets.h"
@@ -17,6 +18,7 @@
 #include <QTemporaryDir>
 #include <QPointer>
 #include <QPainter>
+#include <QPaintEvent>
 #include <QGraphicsProxyWidget>
 #include <QGraphicsScene>
 #include <QGraphicsView>
@@ -101,12 +103,15 @@ class PaintCounter : public QObject
 {
 public:
     int count = 0;
+    QRegion damage;
 
 protected:
     bool eventFilter(QObject *, QEvent *event) override
     {
-        if (event->type() == QEvent::Paint)
+        if (event->type() == QEvent::Paint) {
             ++count;
+            damage += static_cast<QPaintEvent *>(event)->region();
+        }
         return false;
     }
 };
@@ -1513,6 +1518,60 @@ private slots:
         QCOMPARE(frame->grab().toImage().convertToFormat(QImage::Format_RGB32),
                  kobalt::reader::sleepDesignImage(snapshot.image, snapshot, 67,
                                                   kobalt::reader::SleepStatus::PoweredOff));
+    }
+
+    // A one-point change on Framed repaints just the changed battery pixels in panel coordinates.
+    void framedChargingDamage()
+    {
+        using namespace kobalt;
+        auto *screen = QGuiApplication::primaryScreen();
+        const auto original = screen->orientation();
+        const auto turn = [screen](Qt::ScreenOrientation orientation) {
+            QWindowSystemInterface::handleScreenOrientationChange(screen, orientation);
+            QWindowSystemInterface::flushWindowSystemEvents();
+        };
+        const auto restore = qScopeGuard([&] { turn(original); });
+        turn(Qt::PortraitOrientation);
+        MainWindowView window;
+        window.resize(1072, 1448);
+        AbstractPowerView power(&window);
+        power.setGeometry(window.rect());
+        window.show();
+        power.show();
+        for (auto orientation :
+             { Qt::PortraitOrientation, Qt::LandscapeOrientation, Qt::InvertedPortraitOrientation,
+               Qt::InvertedLandscapeOrientation }) {
+            auto presentation = nickel::makeWindowPresentation(nullptr, true);
+            sleep::Snapshot shot;
+            shot.design = sleep::Design::Framed;
+            shot.mode = sleep::Mode::Cover;
+            const bool sideways = screen->isLandscape(orientation);
+            QImage backdrop(sideways ? window.size().transposed() : window.size(),
+                            QImage::Format_RGB32);
+            backdrop.fill(Qt::gray);
+            shot.coverArea = QRect(60, 40, 400, 600);
+            QVector<QImage> underlay;
+            auto image = reader::sleepDesignImage(backdrop, shot, 67, reader::SleepStatus::Charging,
+                                                  &underlay);
+            QVERIFY(presentation->presentSleepScreen(image, orientation, true));
+            auto *frame = power.findChild<QWidget *>("sleepFrame");
+            QVERIFY(frame);
+            QCoreApplication::processEvents();
+            const auto before = frame->grab().toImage();
+            QVERIFY(platform::SleepRefresh::take(window.windowHandle()));
+            PaintCounter paints;
+            frame->installEventFilter(&paints);
+            const auto area = reader::repaintSleepStatus(image, underlay, shot, 68,
+                                                         reader::SleepStatus::Charging);
+            QVERIFY(presentation->updateSleepScreen(image, area));
+            QTRY_VERIFY(paints.count > 0);
+            frame->removeEventFilter(&paints);
+            const auto changed = render::imageDamage(before, frame->grab().toImage());
+            QVERIFY(!changed.isEmpty());
+            QVERIFY(changed.width() < frame->width() / 4 && changed.height() < frame->height() / 4);
+            QCOMPARE(paints.damage, QRegion(changed));
+            QVERIFY(!platform::SleepRefresh::take(window.windowHandle()));
+        }
     }
 
     void nativeViewOwnsTheFrameAndInput()

@@ -1,10 +1,23 @@
 #pragma once
 #include <QApplication>
 #include <QPointer>
+#include <QTransform>
 #include <QWidget>
 #include <QWindow>
 
 namespace kobalt::platform {
+// The sleep image can keep the reading orientation after Nickel returns to portrait.
+inline QTransform sleepFrameTransform(QSize image, QSize screen, int angle)
+{
+    const auto target = angle % 180 ? screen.transposed() : screen;
+    QTransform transform;
+    transform.translate(screen.width() / 2.0, screen.height() / 2.0);
+    transform.rotate(angle);
+    transform.scale(qreal(target.width()) / image.width(), qreal(target.height()) / image.height());
+    transform.translate(-image.width() / 2.0, -image.height() / 2.0);
+    return transform;
+}
+
 // One cleanup belongs to the first painted frame of a sleep or power-off presentation.
 // The two firmware adapters consume it on the GUI thread, at the native submission.
 class SleepRefresh

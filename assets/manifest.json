@@ -1182,5 +1182,6 @@
     }
   ],
   "schema": 1,
-  "targetVersion": "1.0"
+  "targetVersion": "1.0",
+  "version": "v1.0-RC.1"
 }

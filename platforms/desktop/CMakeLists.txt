@@ -502,7 +502,7 @@ if(BUILD_TESTING)
             OR name STREQUAL "lifecycle.lightReplacesDefaultMenu"
             OR name STREQUAL "lifecycle.annotationFramesKeepFirstPaintComplete"
             OR name MATCHES "^lifecycle[.](pageButtonsAfterTouchUseDeliveryTime|pageFrameDuringHold|pageImageDuringHold|pageGestureBurstIgnoresRapidTurns|pageTurnTimingIgnoresNoopNavigation)$"
-            OR name MATCHES "^lifecycle[.](closeWithPendingBookmark|pageTurnsResumeWhenReaderIsShownAfterSleep)$"
+            OR name MATCHES "^lifecycle[.](closeWithPendingBookmark|sleepDuringTurnResumesReadingClock|pageTurnsResumeWhenReaderIsShownAfterSleep)$"
             OR name MATCHES "^lifecycle[.](readerUsesSelectedSleepScreen|sleepPrivateBookOverridesEveryDesign)$"
             OR name MATCHES "^lifecycle[.](finishChoiceSurvivesSleepAndRequiresActiveReader|finishPromptPersistence|progressPercentagesAgree)$"
             OR name MATCHES "^lifecycle[.](turnSkipsHiddenControls|uneditedPanelTransitions)$"
@@ -528,7 +528,7 @@ if(BUILD_TESTING)
             overflowClosesCurrentPanel appearanceSettingsRetainsDraft appearanceWriteFailureRetainsDraft
             appearanceSleepRetainsDraft appearanceFailedPreviewDismisses appearanceApplyFailureCanExit
             appearanceCloseDuringPreview appearanceSleepDuringFirstEdit appearanceDragsDuringPreview
-            pageTurnsResumeWhenReaderIsShownAfterSleep readerAsPageOfAnotherWindow sleepFinishesHighlightSave clockUpdatesOnlyReadingStrips clockStopsWhileReaderIsHidden preloadedBookOpensWithFreshHost closeWithPendingBookmark
+            sleepDuringTurnResumesReadingClock pageTurnsResumeWhenReaderIsShownAfterSleep readerAsPageOfAnotherWindow sleepFinishesHighlightSave clockUpdatesOnlyReadingStrips clockStopsWhileReaderIsHidden preloadedBookOpensWithFreshHost closeWithPendingBookmark
             progressExitDuringSync slowCloseSave sleepCancelsPendingExit sleepOpeningSaveFailure preSleepCloseAcknowledgedAfterWake retryFailedSaveAfterWake hybridTurnPreparationDuringExit layoutTimeEndsWhenWholeBookIsReady closeWaitsForLocalSave closeRetriesRequiredNativeSaves closeRetriesBusyDatabase quitAfterFailedLocalSaveRetry closeWritesPositionBeforeNativeTime sleepWritesPositionBeforeNativeTime revokedNativeDrainRetainsLocalSave
             pageTurnTimingIgnoresNoopNavigation pageButtonsAfterTouchUseDeliveryTime pageFrameDuringHold pageImageDuringHold pageGestureBurstIgnoresRapidTurns exitThroughReaderAndReopen closeGuardUsesTapTime staleSearchReplyIgnored searchScopesAndPagination searchSurvivesReflow
             searchHighlightClearsOnReflow

@@ -187,9 +187,13 @@ void Reader::refresh()
         paintTurn();
         return;
     }
-    // A turn that a panel covers is not painted as a turn.
-    if (turnFrame)
+    if (turnFrame) {
         turnStarted.invalidate();
+        // A covered turn or one completed on wake skips paintTurn() and
+        // its follow-up refresh. Resume the deferred native clock here.
+        if (!book->usesLocalPace())
+            observeReading();
+    }
     if ((afterTurn || controlsStale) && controlsHidden()) {
         // A page turn changes only what the hidden menu and panels show.
         // Later frame updates keep them stale until they open.

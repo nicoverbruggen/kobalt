@@ -3371,6 +3371,68 @@ private slots:
         QVERIFY(host.session()->state()["font_pixels"] != original["font_pixels"]);
     }
 
+    // A turn completed on wake must restart Nickel's reading clock before
+    // the reader turns another page. Time spent asleep does not count.
+    void sleepDuringTurnResumesReadingClock()
+    {
+        qint64 now = 100000;
+        bool suspended = false;
+        ReaderFixture host(testPaths(), testFonts, testPlaceholder);
+        host.utc = [&] { return now; };
+        host.readingClock = [&] { return now; };
+        host.configureServices = [&](ReaderHostServices &services) {
+            services.suspended = [&] { return suspended; };
+        };
+        host.progress = std::make_shared<test::HostProgress>();
+        const auto identity =
+                QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
+        host.progress->current = { identity, "OEBPS/c1.xhtml", 100, 1, true };
+        host.positions = nickel::positionCodec();
+        CloseHost cleanup{ host };
+        const auto gate = std::make_shared<QSemaphore>();
+        const auto restore = qScopeGuard([&] {
+            suspended = false;
+            gate->release();
+            engineActivity().pause(false);
+        });
+        host.open(textBook, nativeSize);
+        QTRY_VERIFY_WITH_TIMEOUT(host.window(), 30000);
+        auto *reader = host.window();
+        reader->showFullScreen();
+        QTRY_VERIFY(reader->readyForPresentation() && host.book()->readingActive());
+        const auto initial = host.session()->state().value("position");
+        test::skipPageTurnWindow();
+        reader->pageButton(1);
+        QTRY_VERIFY(reader->readyForPresentation()
+                    && host.session()->state().value("position") != initial);
+        QTRY_VERIFY(!reader->pendingStorageSave());
+        now += 9000;
+        const auto before = host.session()->state().value("position");
+        qt::invoke(engineWorker(), [gate] { gate->acquire(); }, Qt::QueuedConnection);
+        test::skipPageTurnWindow();
+        reader->pageButton(1);
+        QVERIFY(host.session()->busy());
+        suspended = true;
+        engineActivity().pause(true);
+        reader->sleepReader();
+        reader->sleepViewReady();
+        gate->release();
+        QTRY_VERIFY(engineActivity().quiescent() && reader->flushBeforeStandby());
+        QCOMPARE(host.book()->readingMilliseconds(), 9000);
+        now += 20 * 60000;
+        reader->prepareWake();
+        suspended = false;
+        engineActivity().pause(false);
+        reader->wakeReader();
+        QTRY_VERIFY(reader->readyForPresentation()
+                    && host.session()->state().value("position") != before);
+        QTRY_VERIFY_WITH_TIMEOUT(host.book()->readingActive(), 1000);
+        QCOMPARE(host.book()->sessionReadingMilliseconds(), 0);
+        now += 5000;
+        QCOMPARE(host.book()->sessionReadingMilliseconds(), 5000);
+        QCOMPARE(host.book()->readingMilliseconds(), 14000);
+    }
+
     // A thickness drag repaints only its slider row while the finger moves.
     // After release, the new page and the font sample share one paint pass,
     // so the display shows them in one update.

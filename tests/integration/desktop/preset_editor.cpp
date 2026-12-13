@@ -170,6 +170,19 @@ void DesktopTests::settingsTextPresetLandscape()
     Fixture fixture(dark);
     QVERIFY(fixture.prepared);
     selectPreview(fixture, preset);
+    auto presets = textpresets::examples();
+    if (preset == 5 && !dark) {
+        // On the phone, page two now has the same samples as page one
+        // under different names. Each page still needs both previews.
+        auto copy = presets.first();
+        copy.id = "preset-copy";
+        copy.name = "My Kobalt";
+        copy.example = false;
+        presets.prepend(copy);
+        auto preferences = storage::readJson(fixture.paths.preferences());
+        textpresets::store(preferences, presets);
+        QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+    }
     QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
     fixture.window.openBook(book);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
@@ -179,14 +192,59 @@ void DesktopTests::settingsTextPresetLandscape()
     QVERIFY(fixture.press("navigationText"));
     QTRY_VERIFY(fixture.visible("appearanceFont"));
     QCOMPARE(fixture.visible("textPresetToggle"), preset != 5);
+    const auto gallery = [&fixture] {
+        return dynamic_cast<reader::TextPresetGallery *>(fixture.widget("textPresetGallery"));
+    };
     if (preset != 5) {
         QVERIFY(fixture.press("textPresetToggle"));
         QTRY_VERIFY(fixture.visible("textPresetAll"));
         QVERIFY(fixture.press("textPresetAll"));
         QTRY_VERIFY(fixture.visible("textPresetGallery"));
+        if (preset == 4) {
+            // Save current text occupies the first of four tiles.
+            QVERIFY(gallery());
+            QCOMPARE(gallery()->visibleIds().size(), 3);
+        }
         QVERIFY(fixture.press("textPresetGalleryClose"));
         QTRY_VERIFY(!fixture.visible("textPresetGallery"));
     }
+    if (preset != 4 && preset != 5)
+        return;
+
+    // Both landscape layouts offer Text for new books through Settings.
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(!fixture.visible("appearanceFont"));
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuSettings"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QTRY_VERIFY(fixture.visible("settingsDefaults"));
+    QVERIFY(fixture.press("settingsDefaults"));
+    QVERIFY(revealSettingsOption(fixture, "settingsTextForNewBooks"));
+    QVERIFY(fixture.press("settingsTextForNewBooks"));
+    QTRY_VERIFY(fixture.visible("textPresetGallery"));
+    auto *grid = fixture.widget("textPresetGrid");
+    QVERIFY(gallery() && grid);
+    QStringList expected{ "book", "last" };
+    for (const auto &entry : presets)
+        expected.append(entry.id);
+    const int perPage = preset == 4 ? 4 : 2;
+    for (int start = 0; start < expected.size(); start += perPage) {
+        if (start)
+            QVERIFY(fixture.press("textPresetGalleryNext"));
+        const auto ids = gallery()->visibleIds();
+        QCOMPARE(ids, expected.mid(start, perPage));
+        // Check the painted paragraph below the first line. A completed
+        // render can still show a blank tile or just a heading after cropping.
+        const int inset = ui::px(10);
+        for (int i = 0; i < ids.size(); ++i) {
+            const QPoint origin(i % 2 * grid->width() / 2, i / 2 * grid->height() / 2);
+            const QRect preview(origin, gallery()->previewSize());
+            const auto body = preview.adjusted(inset, preview.height() / 3, -inset, -inset);
+            QTRY_VERIFY2_WITH_TIMEOUT(hasText(grid->grab(body).toImage()), qPrintable(ids.at(i)),
+                                      30000);
+        }
+    }
+    QVERIFY(!fixture.widget("textPresetGalleryNext")->isEnabled());
 }
 
 // At the InkPad Color 3's tile width, keep the complete line and omit the cut line.

@@ -611,8 +611,6 @@ void TextPresetsController::editName(const QString &id)
 
 TextSampleRequest TextPresetsController::sampleRequest(const Preset &preset)
 {
-    // Only the preset decides the sample, not the book or the device, so a
-    // tile is drawn once and kept.
     TextSampleRequest request;
     request.face =
             preset.fontFace.isEmpty() ? QString::fromLatin1(defaultFontFace) : preset.fontFace;
@@ -755,10 +753,14 @@ TextPresetsController::previewsFor(const QVector<Preset> &presets, const QString
 {
     const auto fonts = session->fontInputs();
     const auto catalog = session->fontCatalog();
+    // Landscape tiles use the available lines to show the preset's body text.
+    const bool bodyOnly = surface.width() > surface.height();
     QVector<Preview> previews;
     for (const auto &id : ids)
         if (const auto *preset = textpresets::find(presets, id)) {
             Preview preview{ preset->id, sampleRequest(*preset), {} };
+            if (bodyOnly)
+                preview.request.heading.clear();
             preview.tile = textSampleKey(fonts, preview.request, catalog);
             previews.append(preview);
         }
@@ -819,8 +821,12 @@ void TextPresetsController::renderGallery()
     QVector<QByteArray> keys{ QByteArray::number(size.width()) + 'x'
                               + QByteArray::number(size.height())
                               + (callbacks.darkTheme() ? 'd' : 'l') };
-    for (const auto &preview : wanted)
+    // The grid looks up images by preset ID. Two pages can show identical
+    // samples under different IDs and still need separate handovers.
+    for (const auto &preview : wanted) {
+        keys.append(preview.id.toUtf8());
         keys.append(preview.tile);
+    }
     if (keys == previewKeys)
         return;
     // A newer page replaces an unfinished one.

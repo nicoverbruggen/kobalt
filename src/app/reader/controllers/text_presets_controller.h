@@ -84,13 +84,10 @@ private:
     void updatePreset(const QString &id);
     void saveNewPreset();
     void editName(const QString &id);
-    // The gallery page whose previews are rendering or shown, as the sample
-    // keys of its previews, and the flag that stops its renders when another
-    // page or a close replaces it.
+    // Size, theme, preset IDs and sample keys for the current page.
     QVector<QByteArray> previewKeys;
     std::shared_ptr<std::atomic_bool> previewRender;
-    // The preset's sample on the fixed tile canvas. It depends only on the
-    // preset, so its tile is the same on every device and in every book.
+    // previewsFor chooses whether to keep the heading before computing the cache key.
     TextSampleRequest sampleRequest(const textpresets::Preset &preset);
 
     struct Preview

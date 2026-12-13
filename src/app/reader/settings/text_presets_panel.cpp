@@ -26,7 +26,6 @@ namespace chrome = metrics::chrome;
 
 namespace {
 constexpr int holdMilliseconds = 600;
-constexpr int galleryRows = 3;
 
 int cardHeight()
 {
@@ -529,10 +528,10 @@ public:
 
     QRect cell(int slot) const
     {
-        const int columns = gallery->columns();
+        const int columns = gallery->columns(), rows = gallery->rows();
         const int column = slot % columns, row = slot / columns;
         const int left = width() * column / columns, right = width() * (column + 1) / columns;
-        const int top = height() * row / galleryRows, bottom = height() * (row + 1) / galleryRows;
+        const int top = height() * row / rows, bottom = height() * (row + 1) / rows;
         return { left, top, right - left, bottom - top };
     }
 
@@ -774,9 +773,21 @@ int TextPresetGallery::columns() const
     return isNarrowWidth(width(), ui::density()) ? 1 : 2;
 }
 
+int TextPresetGallery::rows() const
+{
+    // Measure the screen before the status bar takes its share.
+    const auto screen = parentWidget() ? parentWidget()->size() : size();
+    if (screen.width() <= screen.height())
+        return 3;
+    if (isShortHeight(screen.height(), ui::density()))
+        return 1;
+    // Below four inches of height, use two rows to show the line spacing.
+    return screen.height() < 4 * ui::density() ? 2 : 3;
+}
+
 int TextPresetGallery::perPage() const
 {
-    return columns() * galleryRows;
+    return columns() * rows();
 }
 
 int TextPresetGallery::selectedPage() const
@@ -846,7 +857,7 @@ void TextPresetGallery::showPage(int target)
 void TextPresetGallery::resizeEvent(QResizeEvent *event)
 {
     ui::Panel::resizeEvent(event);
-    // Keep All on its current page when the columns change. The new-book
+    // Keep All on its current page when the grid changes. The new-book
     // chooser follows the selected preset instead.
     if (perPage() != arrangedPerPage) {
         arrangedPerPage = perPage();

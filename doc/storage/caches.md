@@ -113,7 +113,7 @@ Both forms:
 
 - Each tile is PNG data in a `.preview` file. Kobo does not import that extension.
 - The file name is a SHA-256 of the store version `kobalt-preview-1` and everything that decides the pixels: the text sample request and the font inputs, which include the rendering policy.
-- A tile is drawn once at 600 by 480 pixels at 300 PPI, without a book. The grid scales and colors it.
+- The reader draws each tile at 680 by 480 pixels at 300 PPI, without a book. The grid scales and colors it. The sample text is part of the key, so the grid caches previews with and without a heading separately.
 - A saved preset's tile is drawn when it is saved. An example's tile is drawn the first time a grid needs it.
 - Grey tiles are 8-bit palette PNG. Other tiles are RGBA PNG. Both use zlib level 1.
 - Files are replaced atomically. Each is at most 1 MiB and 2,097,152 pixels. The folder is at most 4 MiB. The oldest files go first, never the file just written.

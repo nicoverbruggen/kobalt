@@ -171,9 +171,8 @@ protected:
 private:
     friend class TextPresetGrid;
     void showPage(int page);
-    // Two tiles side by side, or one on a narrow screen such as a phone in
-    // portrait. Three rows either way.
     int columns() const;
+    int rows() const;
     int perPage() const;
     // The page of the preset in force, or the current page without one.
     int selectedPage() const;

@@ -244,7 +244,7 @@ void ZenPage::build(QWidget *content, QWidget *column, QBoxLayout *heading, QWid
     section(page, rows, "settingsZenDisplayHeading", strings::get("settings.display"));
     darkOption = settingsRows::settingsOption(page, "settingsZenDarkMode",
                                               strings::get("settings.dark_mode"),
-                                              strings::get("settings.night_mode_description"));
+                                              strings::get("settings.dark_mode_subtitle"));
     darkOption->setLeadingIcon(ui::ControlIcon::Moon);
     rows->addWidget(darkOption);
     QObject::connect(darkOption, &QCheckBox::clicked, darkOption, [this](bool on) {

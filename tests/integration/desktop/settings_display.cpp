@@ -72,6 +72,11 @@ void DesktopTests::settingsModesRow()
 
     const char *const modes[] = { "settingsZenMode", "settingsDarkMode", "settingsBionicReading" };
 
+    auto *darkMode = qobject_cast<QCheckBox *>(fixture.widget("settingsDarkMode"));
+    QVERIFY(darkMode);
+    QCOMPARE(darkMode->text(), strings::get("settings.dark_mode"));
+    QCOMPARE(darkMode->accessibleDescription(), strings::get("settings.dark_mode_subtitle"));
+
     auto *row = fixture.widget("settingsModes");
     QVERIFY(row);
     QCOMPARE(row->isVisible(), cells);

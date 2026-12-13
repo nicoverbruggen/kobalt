@@ -245,13 +245,15 @@ void DesktopTests::settingsZenPage()
     QVERIFY(!fixture.visible("settingsDarkMode"));
     for (const char *row : { "kosyncLogin", "settingsEdgeLight", "aboutVersion" })
         QVERIFY2(!fixture.widget(row), row);
+    auto *darkRow = dynamic_cast<ui::DescribedOption *>(fixture.widget("settingsZenDarkMode"));
+    QVERIFY(darkRow);
+    QCOMPARE(darkRow->text(), strings::get("settings.dark_mode"));
+    QCOMPARE(darkRow->accessibleDescription(), strings::get("settings.dark_mode_subtitle"));
     if (shortScreen) {
-        auto *row = dynamic_cast<ui::DescribedOption *>(fixture.widget("settingsZenDarkMode"));
-        QVERIFY(row);
         auto *clip = fixture.widget("settingsPageClip");
         QVERIFY(clip);
-        QVERIFY(clip->rect().contains(QRect(row->mapTo(clip, QPoint()), row->size())));
-        QVERIFY(row->height() >= row->heightForWidth(row->width()));
+        QVERIFY(clip->rect().contains(QRect(darkRow->mapTo(clip, QPoint()), darkRow->size())));
+        QVERIFY(darkRow->height() >= darkRow->heightForWidth(darkRow->width()));
         const auto firstPage = labelText(fixture, "settingsOptionsPage");
         QVERIFY(revealSettingsOption(fixture, "settingsZenAbout"));
         const auto aboutPage = labelText(fixture, "settingsOptionsPage");
@@ -261,10 +263,6 @@ void DesktopTests::settingsZenPage()
         QCOMPARE(labelText(fixture, "settingsOptionsPage"), aboutPage);
         return;
     }
-    auto *darkRow = qobject_cast<QCheckBox *>(fixture.widget("settingsZenDarkMode"));
-    QVERIFY(darkRow);
-    QCOMPARE(darkRow->text(), strings::get("settings.dark_mode"));
-    QCOMPARE(darkRow->accessibleDescription(), strings::get("settings.night_mode_description"));
     if (signedIn) {
         QVERIFY(fixture.press("settingsZenAutomaticSync"));
         QTRY_VERIFY(fixture.visible("kosyncAutomaticPopup"));

@@ -1,5 +1,7 @@
 #include "library_session.h"
 #include "ui/style/widget_theme.h"
+#include "ui/style/scale.h"
+#include "hosts/kobo/display/screen_density.h"
 #include "hosts/standalone/library_progress.h"
 #include "hosts/standalone/start_screen.h"
 #include "hosts/standalone/canvas.h"
@@ -94,6 +96,9 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
       store(paths.directory, bookSource()),
       root(QFileInfo(root).absoluteFilePath())
 {
+    // Standalone Mode skips the Nickel book opening that normally sets both
+    // the UI and reading density. Set them before building Library controls.
+    ui::setDensity(currentScreenDensity());
     setObjectName("kobaltLibrarySession");
     // Kobalt's Qt 5 touch filter turns taps into clicks in Kobalt's widgets,
     // and the refresh hooks and panels find the Library's hints here.

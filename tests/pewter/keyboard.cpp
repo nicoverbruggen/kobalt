@@ -1,6 +1,7 @@
 #include "hosts/kobo/common/native_keyboard.h"
 #ifndef Q_MOC_RUN
 #  include "platform/api/keyboard_state.h"
+#  include "support/reading_density.h"
 #  include "hosts/kobo/common/library_session.h"
 #  include "hosts/kobo/common/reader_host_services.h"
 #  include "hosts/standalone/start_screen.h"
@@ -218,15 +219,23 @@ int main(int argc, char **argv)
         require(directory.isValid(), "temporary Library profile");
         kobalt::storage::Paths paths;
         paths.directory = directory.path();
+        // A Touch opens the Library before any Nickel book has set the density.
+        qputenv("PRODUCT", "trilogy");
         kobalt::nickel::LibrarySession session(paths, {}, {}, kobalt::nickel::readerHostServices,
                                                directory.path());
         auto *start = session.findChild<kobalt::standalone::StartScreen *>();
         auto *view = start->library();
         auto *query = view->findChild<QLineEdit *>("librarySearchQuery");
+        session.resize(600, 800);
         session.show();
         session.activateWindow();
         QCoreApplication::processEvents();
-        view->findChild<QPushButton *>("librarySearch")->click();
+        auto *search = view->findChild<QPushButton *>("librarySearch");
+        auto *grid = view->findChild<QPushButton *>("libraryViewGrid");
+        require(grid && grid->width() == 58 && search && search->width() == 66,
+                "Touch Library controls must use 167 ppi before the first book opens");
+        require(kobalt::readingPpi.load() == 167, "Touch book layout must use the panel density");
+        search->click();
         auto *frame = start->libraryCanvas()->findChild<KeyboardFrame *>(
                 "searchKeyboard", Qt::FindDirectChildrenOnly);
         require(frame && frame->isVisible(), "Library keyboard must be on the canvas");

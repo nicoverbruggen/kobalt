@@ -1800,7 +1800,8 @@ void Reader::hideEvent(QHideEvent *event)
         lightPopup->hide();
     if (orientation) {
         orientation->prepareQuarterTurn = {};
-        orientation->stop(property("reader_sleep_handoff").toBool());
+        // Nickel can hide the parent page outside the explicit sleep handoff.
+        orientation->stop(lifecycleHidden && !closing);
     }
     presentation->resumeBackground();
     resizeTimer.stop();

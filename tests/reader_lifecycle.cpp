@@ -5090,13 +5090,16 @@ private slots:
     void sleepRequestFreezesOrientationBeforeHandoff_data()
     {
         QTest::addColumn<bool>("handoff");
-        QTest::newRow("completed-sleep") << true;
-        QTest::newRow("wake-before-handoff") << false;
+        QTest::addColumn<bool>("embedded");
+        QTest::newRow("completed-sleep") << true << false;
+        QTest::newRow("wake-before-handoff") << false << false;
+        QTest::newRow("nickel-stack") << true << true;
     }
 
     void sleepRequestFreezesOrientationBeforeHandoff()
     {
         QFETCH(bool, handoff);
+        QFETCH(bool, embedded);
         test::Factory factory;
         test::SensorRegistration registration("kobalt-sleep-test", &factory);
         QOrientationSensor sensor;
@@ -5105,12 +5108,22 @@ private slots:
         factory.backend->sample(QOrientationReading::TopUp);
         auto shown = Qt::PortraitOrientation;
         ReaderOrientation rotation(&sensor, [&](Qt::ScreenOrientation value) { shown = value; });
+        QStackedWidget stack;
+        QWidget bookPage, sleepPage;
+        if (embedded) {
+            stack.addWidget(&bookPage);
+            stack.addWidget(&sleepPage);
+            stack.resize(nativeSize);
+            stack.show();
+        }
         ReaderFixture host(testPaths(), testFonts, testPlaceholder);
         host.rotation = &rotation;
         CloseHost cleanup{ host };
         QSignalSpy opened(&host, &ReaderFixture::opened);
         host.open(fixture(), nativeSize);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+        if (embedded)
+            host.window()->setParent(&bookPage);
         rotation.start(Qt::PortraitOrientation);
         host.window()->show();
         QTRY_VERIFY(host.window()->readyForPresentation());
@@ -5132,9 +5145,16 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(shown, Qt::PortraitOrientation);
         if (handoff) {
+            // Nickel can switch the parent page before Kobalt hands off the view.
+            if (embedded)
+                stack.setCurrentWidget(&sleepPage);
             host.window()->sleepViewReady();
             factory.backend->sample(QOrientationReading::TopDown);
             QCOMPARE(sensor.reading()->orientation(), QOrientationReading::TopUp);
+        }
+        if (embedded) {
+            host.window()->prepareWake();
+            stack.setCurrentWidget(&bookPage);
         }
         host.window()->wakeReader();
         QTRY_VERIFY(host.window()->readyForPresentation());

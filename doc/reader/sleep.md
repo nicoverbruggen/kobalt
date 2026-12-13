@@ -118,9 +118,10 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
   - Nickel's browser lies over the page, or covers it, as Nickel's own views do. A reader that is its own window hides while the browser shows and returns when it closes.
 
 - A confirmed USB connection first saves the open book: the position, reading time, Nickel's progress and queued bookmarks and highlights.
+  - In Standalone Mode the Library saves only Kobalt’s records. USB can replace an open Retry prompt with a new save. If power-off starts during the USB save, it waits for the same save.
   - Kobalt gives this save at most three seconds. A save that fails gets the usual attempts and no Retry dialog. When the save ends or the time is up, Kobalt drops the saves that have not started.
   - A write or annotation export already using storage must finish and its files must close before Nickel can export storage. If the three seconds pass, recent changes can be lost.
-  - A book that is still opening, or one that is already closing, releases at once without the final save. This also applies when Nickel starts USB without asking. Reopen the book from the library afterwards.
+  - A book that is still opening releases without the final save. For books opened through Nickel, Kobalt also skips the final save if it is already releasing the book or if Nickel starts USB without asking. Reopen the book from the library afterwards.
 
 - Power-off, low-battery power-off and reboot first save the open book, as USB does.
   - While the reader is visible, a Shutting down or Restarting notice covers the page during the save. Kobalt gives the save at most ten seconds. A failed save gets the usual attempts and no Retry dialog.

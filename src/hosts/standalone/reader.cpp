@@ -451,15 +451,15 @@ bool ReaderController::reload(QSize pixels)
 
 void ReaderController::close()
 {
-    requestClose(false);
+    requestClose(CloseReason::Interactive);
 }
 
 void ReaderController::closeForShutdown()
 {
-    requestClose(true);
+    requestClose(CloseReason::Shutdown);
 }
 
-void ReaderController::requestClose(bool allowFailedSave)
+void ReaderController::requestClose(CloseReason reason)
 {
     pending = {};
     kept.reset();
@@ -467,7 +467,7 @@ void ReaderController::requestClose(bool allowFailedSave)
     if (idle())
         emit closed();
     else
-        retire(allowFailedSave);
+        retire(reason);
 }
 
 void ReaderController::notifyRetirement()
@@ -477,25 +477,32 @@ void ReaderController::notifyRetirement()
     emit retiring();
 }
 
-void ReaderController::retire(bool allowFailedSave)
+void ReaderController::retire(CloseReason reason)
 {
-    // A mandatory shutdown can supersede an interactive save-error prompt.
-    const bool supersede = phase == Phase::Closing && allowFailedSave && window_;
-    if (phase == Phase::Closing && !supersede)
+    // USB and shutdown can replace an interactive Retry prompt. Once the
+    // firmware owns the close, later requests share its original deadline.
+    const bool forced = reason != CloseReason::Interactive;
+    if (phase == Phase::Releasing || (phase == Phase::Closing && (!forced || !window_)))
         return;
-    const bool reading = phase == Phase::Reading || supersede;
-    phase = Phase::Closing;
-    notifyRetirement();
+    const bool save = phase == Phase::Reading || phase == Phase::Closing;
+    const auto next = forced ? Phase::Releasing : Phase::Closing;
+    phase = next;
     QPointer<ReaderController> guard(this);
-    if (reading && window_)
-        window_->prepareShutdown(
-                [guard] {
-                    if (guard && guard->window_)
-                        guard->release();
-                },
-                allowFailedSave);
-    else
+    notifyRetirement();
+    if (!guard || phase != next)
+        return;
+    if (!save || !window_) {
         release();
+        return;
+    }
+    const auto done = [guard] {
+        if (guard && guard->window_)
+            guard->release();
+    };
+    if (reason == CloseReason::Usb)
+        window_->prepareUsb(done, true);
+    else
+        window_->prepareShutdown(done, forced);
 }
 
 void ReaderController::release()

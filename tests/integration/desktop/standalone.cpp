@@ -69,6 +69,129 @@ void DesktopTests::standaloneOpeningPassageFollowsRequest()
     QTRY_COMPARE(position(), beginning);
 }
 
+void DesktopTests::standaloneCloseDuringSaveFailure_data()
+{
+    QTest::addColumn<QString>("action");
+    for (const auto *name :
+         { "retry", "shutdown", "usb", "usb-deadline", "usb-then-shutdown", "usb-after-error",
+           "shutdown-after-error", "usb-saved", "usb-after-quit" })
+        QTest::newRow(name) << QString::fromLatin1(name);
+}
+
+// Only an ordinary Library close may wait for Retry when the final checkpoint fails.
+void DesktopTests::standaloneCloseDuringSaveFailure()
+{
+    QFETCH(QString, action);
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    storage::Paths paths{ directory.path() };
+    standalone::ReaderController controller(
+            paths, fixtureFonts(), fixturePlaceholder(),
+            [] {
+                auto services = desktop::readerHostServices();
+                services.lifecycle.suspended = [] { return false; };
+                return services;
+            },
+            [](Qt::ScreenOrientation) {});
+    const auto sql = [&](const QString &statement) {
+        return storage::profileTransaction(
+                paths.directory, [&](QSqlDatabase &db) { return QSqlQuery(db).exec(statement); });
+    };
+    const auto drain = qScopeGuard([&] {
+        if (!controller.idle()) {
+            sql("DROP TRIGGER IF EXISTS refuse_library_checkpoint");
+            controller.closeForShutdown();
+            if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
+                QTest::qFail("Library controller did not drain", __FILE__, __LINE__);
+        }
+    });
+    connect(&controller, &standalone::ReaderController::opened, &controller,
+            [&] { controller.window()->show(); });
+    QSignalSpy closed(&controller, &standalone::ReaderController::closed);
+    controller.open(book, QSize(600, 800));
+    QTRY_VERIFY_WITH_TIMEOUT(controller.reading() && controller.window()->readyForPresentation(),
+                             10000);
+    QPointer<ReaderWindow> reader = controller.window();
+    reader->checkpoint();
+    const auto before = controller.savedState(book).value("position").toString();
+    QVERIFY(!before.isEmpty());
+    QVERIFY(sql("CREATE TRIGGER refuse_library_checkpoint BEFORE UPDATE ON book_state "
+                "BEGIN SELECT RAISE(ABORT,'test'); END"));
+    reader->automation().scriptedPageButton(1);
+    const auto position = [&] {
+        return reader->automation().inspect().value("position").toString();
+    };
+    QTRY_VERIFY(!position().isEmpty() && position() != before && reader->readyForPresentation());
+    const auto after = position();
+    const auto retry = [&] {
+        return reader ? reader->findChild<QPushButton *>("closeSaveRetry") : nullptr;
+    };
+    if (action == "usb-after-quit") {
+        reader->close();
+        QTRY_VERIFY(retry() && retry()->isVisible());
+        retry()->click();
+        QTRY_VERIFY(reader->findChild<QPushButton *>("closeSaveQuit"));
+        QVERIFY(sql("DROP TRIGGER refuse_library_checkpoint"));
+        // Simulate USB arriving as the accepted Quit returns the book to the host.
+        connect(&controller, &standalone::ReaderController::retiring, &controller, [&] {
+            controller.requestClose(standalone::ReaderController::CloseReason::Usb);
+            QVERIFY(controller.window());
+        });
+        reader->findChild<QPushButton *>("closeSaveQuit")->click();
+        QTRY_COMPARE(closed.count(), 1);
+        QVERIFY(!reader);
+        QCOMPARE(controller.savedState(book).value("position").toString(), before);
+        return;
+    }
+    if (action.endsWith("-after-error")) {
+        controller.close();
+        QTRY_VERIFY(retry() && retry()->isVisible());
+        QCOMPARE(closed.count(), 0);
+    }
+    if (action == "usb-saved" || action == "usb-deadline") {
+        QTRY_VERIFY(!reader->pendingStorageSave());
+        QCOMPARE(controller.savedState(book).value("position").toString(), before);
+        QVERIFY(sql("DROP TRIGGER refuse_library_checkpoint"));
+    }
+    if (action.startsWith("shutdown"))
+        controller.closeForShutdown();
+    else if (action.startsWith("usb"))
+        controller.requestClose(standalone::ReaderController::CloseReason::Usb);
+    else
+        controller.close();
+
+    auto *deadline = reader ? reader->findChild<QTimer *>("usbSaveDeadline") : nullptr;
+    const bool bounded = deadline && deadline->isActive()
+            && deadline->interval() == ReaderWindow::usbSaveMilliseconds;
+    if (action == "usb-then-shutdown") {
+        QVERIFY(bounded);
+        controller.closeForShutdown();
+        QCOMPARE(reader->findChildren<QTimer *>("transitionMappingDeadline").size(), 1);
+        QVERIFY(deadline->isActive());
+    }
+    if (action == "usb-deadline") {
+        // Storage works again. Expire the deadline before the queued position
+        // reply, so only the deadline can prevent a successful checkpoint.
+        QVERIFY(bounded);
+        QVERIFY(QMetaObject::invokeMethod(deadline, "timeout", Qt::DirectConnection));
+    }
+    QTRY_VERIFY(controller.idle() || (retry() && retry()->isVisible()));
+    if (action == "retry") {
+        QCOMPARE(closed.count(), 0);
+        QVERIFY(retry() && retry()->isVisible());
+        QVERIFY(sql("DROP TRIGGER refuse_library_checkpoint"));
+        retry()->click();
+        QTRY_VERIFY(controller.idle());
+    }
+    QVERIFY(controller.idle());
+    QCOMPARE(bounded, action.startsWith("usb"));
+    QCoreApplication::processEvents();
+    QCOMPARE(closed.count(), 1);
+    QVERIFY(!reader);
+    QCOMPARE(controller.savedState(book).value("position").toString(),
+             action == "retry" || action == "usb-saved" ? after : before);
+}
+
 // Count standby on the page and exclude explicit sleep and time in the menu.
 void DesktopTests::standaloneReadingClock()
 {

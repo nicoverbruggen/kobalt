@@ -56,7 +56,8 @@ public:
     void wake();
     // Closes an open book and saves the library, then runs `done`. Used for
     // Exit Kobalt, USB and shutdown.
-    void finish(std::function<void()> done);
+    using CloseReason = standalone::ReaderController::CloseReason;
+    void finish(std::function<void()> done, CloseReason reason = CloseReason::Interactive);
 
 signals:
     // The session finished and can be deleted.

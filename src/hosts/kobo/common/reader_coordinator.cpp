@@ -1267,10 +1267,12 @@ void ReaderCoordinator::routeLifecycleToLibrary()
                     original(std::move(ready));
                     return;
                 }
-                library->finish([this, original, ready = std::move(ready)]() mutable {
-                    closeLibrary();
-                    original(std::move(ready));
-                });
+                library->finish(
+                        [this, original, ready = std::move(ready)]() mutable {
+                            closeLibrary();
+                            original(std::move(ready));
+                        },
+                        LibrarySession::CloseReason::Usb);
             };
     lifecycle->prepareShutdown =
             [this, original = std::move(lifecycle->prepareShutdown)](NativeLifecycle::Shutdown mode,
@@ -1279,10 +1281,12 @@ void ReaderCoordinator::routeLifecycleToLibrary()
                     original(mode, std::move(ready));
                     return;
                 }
-                library->finish([this, original, mode, ready = std::move(ready)]() mutable {
-                    closeLibrary();
-                    original(mode, std::move(ready));
-                });
+                library->finish(
+                        [this, original, mode, ready = std::move(ready)]() mutable {
+                            closeLibrary();
+                            original(mode, std::move(ready));
+                        },
+                        LibrarySession::CloseReason::Shutdown);
             };
 }
 } // namespace kobalt::nickel

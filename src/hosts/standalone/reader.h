@@ -54,6 +54,8 @@ public:
     // Called at Library startup and on return. A direct book launch prepares
     // the same controls while the engine is opening the book.
     void prepareReaderControls(QSize pixels);
+    enum class CloseReason { Interactive, Usb, Shutdown };
+    void requestClose(CloseReason reason);
     void close();
     // Firmware has withdrawn input, so a failed final save cannot ask for a retry.
     void closeForShutdown();
@@ -106,7 +108,7 @@ signals:
     void exitRequested();
 
 private:
-    enum class Phase { Idle, Opening, Reading, Closing };
+    enum class Phase { Idle, Opening, Reading, Closing, Releasing };
     Phase phase = Phase::Idle;
     storage::Paths paths;
     EngineFontInputs fonts;
@@ -151,8 +153,7 @@ private:
     QElapsedTimer openingStarted;
     ActionTiming closing;
     void notifyRetirement();
-    void requestClose(bool allowFailedSave);
-    void retire(bool allowFailedSave = false);
+    void retire(CloseReason reason = CloseReason::Interactive);
     void release();
 };
 } // namespace standalone

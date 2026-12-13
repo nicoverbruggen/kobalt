@@ -343,7 +343,7 @@ void LibrarySession::claimRefresh()
         platform::setReaderRefreshWindow(this);
 }
 
-void LibrarySession::finish(std::function<void()> done)
+void LibrarySession::finish(std::function<void()> done, CloseReason reason)
 {
     if (afterClose) {
         // A second request joins the first: both finish when the book closes.
@@ -351,6 +351,8 @@ void LibrarySession::finish(std::function<void()> done)
             first();
             done();
         };
+        if (reason != CloseReason::Interactive)
+            controller.requestClose(reason);
         return;
     }
     if (controller.idle()) {
@@ -366,7 +368,7 @@ void LibrarySession::finish(std::function<void()> done)
         return;
     }
     afterClose = std::move(done);
-    controller.close();
+    controller.requestClose(reason);
 }
 
 void LibrarySession::showEvent(QShowEvent *event)

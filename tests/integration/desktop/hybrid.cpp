@@ -282,9 +282,7 @@ void DesktopTests::hybridSearchPages()
     QTRY_COMPARE(result(), expectedHit);
     QVERIFY(fixture.press("searchOriginal"));
     QTRY_VERIFY(!fixture.state().value("busy").toBool() && !fixture.visible("search"));
-    QCOMPARE(fixture.state()
-                     .value("rough_page")
-                     .toInt(fixture.state().value("page").toInt() + 1),
+    QCOMPARE(fixture.state().value("rough_page").toInt(fixture.state().value("page").toInt() + 1),
              (before + 2) / columns + 1);
 }
 

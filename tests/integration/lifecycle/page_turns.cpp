@@ -17,8 +17,7 @@ void ReaderLifecycleTests::sleepDuringTurnResumesReadingClock()
         services.lifecycle.suspended = [&] { return suspended; };
     };
     host.progress = std::make_shared<test::HostProgress>();
-    const auto identity =
-            QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
+    const auto identity = QUrl::fromLocalFile(QFileInfo(textBook).absoluteFilePath()).toString();
     host.progress->current = { identity, "OEBPS/c1.xhtml", 100, 1, true };
     host.positions = nickel::positionCodec();
     CloseHost cleanup{ host };

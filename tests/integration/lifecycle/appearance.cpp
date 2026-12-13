@@ -118,9 +118,11 @@ void ReaderLifecycleTests::appearanceApplyOnNavigation()
     QVERIFY(larger);
     QTRY_VERIFY(larger->isVisible() && larger->isEnabled());
     QVERIFY(click(canvas, larger));
-    QTRY_VERIFY(inspectReader(host)["preview_ready"].toBool()
-                && !inspectReader(host)["preview_busy"].toBool());
-    const auto textDraft = inspectReader(host)["preview_settings"].toObject();
+    // A checkpoint queues the report file on the storage writer. Read the
+    // live preview here and check persistence separately after reopening.
+    const auto inspect = [&] { return host.window()->automation().inspect(); };
+    QTRY_VERIFY(inspect()["preview_ready"].toBool() && !inspect()["preview_busy"].toBool());
+    const auto textDraft = inspect()["preview_settings"].toObject();
     QVERIFY(textDraft["font_pixels"] != original["font_pixels"]);
     QCOMPARE(host.session()->state()["font_pixels"], original["font_pixels"]);
     auto *layout = host.window()->findChild<QPushButton *>("navigationLayout");
@@ -136,15 +138,14 @@ void ReaderLifecycleTests::appearanceApplyOnNavigation()
         QCOMPARE(slider->maximum(), 120);
         QCOMPARE(slider->singleStep(), 3);
     }
-    QCOMPARE(inspectReader(host)["preview_settings"].toObject()["font_pixels"],
-             textDraft["font_pixels"]);
+    QCOMPARE(inspect()["preview_settings"].toObject()["font_pixels"], textDraft["font_pixels"]);
     QVERIFY(click(canvas, wider));
-    QTRY_VERIFY(!inspectReader(host)["preview_busy"].toBool());
+    QTRY_VERIFY(!inspect()["preview_busy"].toBool());
     auto *verticalMarginsMore = host.window()->findChild<QPushButton *>("verticalMarginsMore");
     QVERIFY(verticalMarginsMore);
     QVERIFY(click(canvas, verticalMarginsMore));
-    QTRY_VERIFY(!inspectReader(host)["preview_busy"].toBool());
-    const auto draft = inspectReader(host)["preview_settings"].toObject();
+    QTRY_VERIFY(!inspect()["preview_busy"].toBool());
+    const auto draft = inspect()["preview_settings"].toObject();
     QVERIFY(draft["margin_pixels"] != original["margin_pixels"]);
     QVERIFY(draft["top_margin_pixels"] != original["top_margin_pixels"]);
     QVERIFY(draft["bottom_margin_pixels"] != original["bottom_margin_pixels"]);
@@ -162,7 +163,7 @@ void ReaderLifecycleTests::appearanceApplyOnNavigation()
     QCOMPARE(host.session()->state()["margin_pixels"], draft["margin_pixels"]);
     QCOMPARE(host.session()->state()["top_margin_pixels"], draft["top_margin_pixels"]);
     QCOMPARE(host.session()->state()["bottom_margin_pixels"], draft["bottom_margin_pixels"]);
-    QTRY_VERIFY(!inspectReader(host)["preview_ready"].toBool());
+    QTRY_VERIFY(!inspect()["preview_ready"].toBool());
     host.shutdown();
     QTRY_VERIFY(host.idle());
     host.open(fixture(), nativeSize);

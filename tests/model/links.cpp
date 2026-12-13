@@ -1002,6 +1002,10 @@ void noteMatching()
         { "vertical alignment", reference("annotation", "style='vertical-align:super'"), note },
         { "mixed vertical alignment", reference("<sup>annotation</sup> text"), note,
           LinkKind::Passage },
+        { "paragraph image link",
+          "<p>Before</p><p><a href='#note'><sup><img src='pixel.png' width='12' height='12'/>"
+          "</sup></a></p><p>After</p>",
+          note, LinkKind::Passage },
         { "paragraph link", "<p><a href='#note'>1</a></p>", note, LinkKind::Passage },
         { "heading target", reference("1"), "<h2 id='note'>Chapter two</h2>", LinkKind::Passage },
         { "target inside heading", reference("1"), "<h2><span id='note'>Chapter two</span></h2>",

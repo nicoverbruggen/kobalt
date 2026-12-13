@@ -445,7 +445,7 @@ bool noteLikeReference(ldomNode *source)
     auto *block = reference.getFinalNode();
     if (block) {
         visited = 0;
-        const bool complete = plainText(block, paragraph, label.length(), visited);
+        const bool complete = plainText(block, paragraph, label.length(), visited, 0, !hasText);
         if (visited > noteNodeLimit || (complete && paragraph == label)) {
             return false;
         }

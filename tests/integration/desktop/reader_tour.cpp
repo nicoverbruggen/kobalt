@@ -346,7 +346,6 @@ void tour(Fixture &fixture, const QString &name, bool screenshots)
     QVERIFY(fixture.press("readingMenuSettings"));
     // A narrow screen opens Settings on its section list.
     QTRY_VERIFY(fixture.visible("settingsPages") || fixture.visible("settingsRail"));
-    QVERIFY(scene("settings"));
     if (screenshots) {
         for (const auto *tab : { "Display", "Controls", "Defaults", "Styling", "Kosync" }) {
             QVERIFY(fixture.press(qPrintable(QString("settings") + tab)));

@@ -205,6 +205,8 @@ private slots:
     void settingsSleepPrivacy();
     void settingsStandby_data();
     void settingsStandby();
+    void settingsSearch_data();
+    void settingsSearch();
     void settingsLazyPages_data();
     void settingsLazyPages();
     void settingsPlainChecks();
@@ -362,6 +364,8 @@ class ScreenshotTests final : public QObject
 {
     Q_OBJECT
 private slots:
+    void settingsSearch_data();
+    void settingsSearch();
     void annotationPageEnd_data();
     void annotationPageEnd();
     void annotationPageEndVertical_data();

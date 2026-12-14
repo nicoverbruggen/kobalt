@@ -18,6 +18,9 @@ System starts with System Integration, which contains Open books automatically i
 
 - Settings uses section headings within Display, Controls, Defaults, Styling and System. Defaults contains new-book choices, fallback fonts and Restore defaults. Styling contains text spacing, page breaks, book normalization and Book Content. Dictionaries keeps its existing installed and available groups; About keeps its identity and version block.
 - Settings fills the screen below the top toolbar and covers the reading tab bar while open.
+- Search settings opens from the magnifying glass in the Settings header outside Zen mode. Type one or more words in any order. Results update as you type. Search ignores case. In titles and descriptions, Kobalt accepts one mistyped, missing, extra or transposed letter in a search word of four letters or more. You can also use part of a section name if you spell it correctly.
+  - Tap a result to show its tab and page. A vertical line marks the row. The Dictionaries result opens the whole tab and has no row to mark. The setting does not open or change. Back from search returns to the previous page.
+  - Search skips hidden rows and tabs, current values and individual dictionary downloads. It does not open dialogs to search their choices.
 - Long settings pages use the shared Previous and Next pager below the list, with a page count. The pager has the same width as the list. The tab rail keeps the full panel height and does not shrink when the pager appears.
 - A window narrower than 3.4 inches shows the sections as a list instead, each row with its icon beside its name.
   - Choosing one opens its page at full width, with the section name as the title and a back cell in place of the close cell; back returns to the list.

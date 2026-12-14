@@ -7,6 +7,101 @@
 
 using namespace desktop_tests;
 
+void DesktopTests::settingsSearch_data()
+{
+    QTest::addColumn<int>("preset");
+    QTest::newRow("reader") << 1;
+    QTest::newRow("phone") << 3;
+    QTest::newRow("landscape") << 5;
+}
+
+// A result navigates to the matching row without pressing it or changing its value.
+void DesktopTests::settingsSearch()
+{
+    QFETCH(int, preset);
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    selectPreview(fixture, preset);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QTRY_VERIFY(fixture.visible("settingsSearch"));
+    QVERIFY(!fixture.widget("settingsSearchQuery"));
+    QVERIFY(fixture.press("settingsSearch"));
+    QTRY_VERIFY(fixture.visible("settingsSearchQuery"));
+    auto *query = qobject_cast<QLineEdit *>(fixture.widget("settingsSearchQuery"));
+    QVERIFY(query);
+    QVERIFY(!fixture.widget("settingsDebugClearCaches"));
+    query->setText("clear all caches");
+    QVERIFY(!fixture.visible("settingsSearchResult0"));
+    QVERIFY(fixture.visible("settingsSearchMessage"));
+    QVERIFY(fixture.press("settingsSearchClear"));
+    QVERIFY(query->text().isEmpty());
+    query->setText("page");
+    QTRY_VERIFY(fixture.visible("settingsSearchNext"));
+    QVERIFY(fixture.press("settingsSearchSubmit"));
+    QTRY_VERIFY(fixture.visible("settingsSearchNext"));
+    QVERIFY(fixture.press("settingsSearchNext"));
+    QVERIFY(fixture.widget("settingsSearchPrevious")->isEnabled());
+    query->setText("   KOBALT  lgoo ");
+    QVERIFY(!fixture.visible("settingsSearchNext"));
+    auto *first = qobject_cast<QPushButton *>(fixture.widget("settingsSearchResult0"));
+    QVERIFY(first && first->isVisible());
+    QCOMPARE(first->text(), strings::get("settings.opening_cover"));
+    QVERIFY(first->accessibleDescription().contains(strings::get("settings.section_nitpicks")));
+    const auto onPage = [&](const char *name) {
+        auto *row = fixture.widget(name);
+        auto *clip = fixture.widget("settingsPageClip");
+        return row && row->isVisible() && clip->isAncestorOf(row)
+                && clip->rect().contains(QRect(row->mapTo(clip, QPoint()), row->size()));
+    };
+    auto *cover = qobject_cast<QCheckBox *>(fixture.widget("settingsHideOpeningCover"));
+    QVERIFY(cover && !cover->isChecked());
+    QVERIFY(fixture.press("settingsSearchResult0"));
+    QTRY_VERIFY(onPage("settingsHideOpeningCover"));
+    QCOMPARE(fixture.widget("settingsSearchMark")->parentWidget(), cover);
+    QVERIFY(!cover->isChecked());
+    QVERIFY(fixture.press("settingsBack"));
+    QTRY_VERIFY(onPage("settingsNitpicks"));
+    QVERIFY(!fixture.visible("settingsSearchMark"));
+    QVERIFY(fixture.press("settingsSearch"));
+    QVERIFY(query->text().isEmpty());
+    query->setText("letter spacng");
+    QCOMPARE(first->text(), strings::get("settings.justification_tracking"));
+    query->setText("wraper margins");
+    QVERIFY(fixture.press("settingsSearchResult0"));
+    QTRY_VERIFY(onPage("settingsNormalizationWrapperMargins"));
+    QVERIFY(fixture.press("settingsBack"));
+    QTRY_VERIFY(onPage("settingsBeautifierSettings"));
+    QVERIFY(fixture.press("settingsSearch"));
+    query->setText("footer font weight");
+    QVERIFY(fixture.press("settingsSearchResult0"));
+    QTRY_VERIFY(onPage("settingsHeaderFooterWeight"));
+    QCOMPARE(fixture.widget("settingsSearchMark")->parentWidget(),
+             fixture.widget("settingsHeaderFooterWeight"));
+    QVERIFY(fixture.press("settingsSearch"));
+    query->setText("dakr mode");
+    QCOMPARE(first->text(), strings::get("settings.dark_mode"));
+    QVERIFY(fixture.press("settingsSearchResult0"));
+    QTRY_VERIFY(onPage("settingsDarkMode"));
+    auto *dark = qobject_cast<QCheckBox *>(fixture.widget("settingsDarkMode"));
+    QVERIFY(dark && !dark->isChecked());
+    QVERIFY(fixture.press("settingsSearch"));
+    query->setText("font");
+    QVERIFY(fixture.press("settingsSearchBack"));
+    QTRY_VERIFY(onPage("settingsDarkMode"));
+    QVERIFY(fixture.press("settingsSearch"));
+    query->setText(strings::get("text_presets.restore"));
+    QVERIFY(fixture.press("settingsSearchResult0"));
+    QTRY_VERIFY(onPage("settingsRestorePresets"));
+    QVERIFY(!fixture.visible("settingsRestorePresetsConfirmation"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+}
+
 void DesktopTests::settingsLazyPages_data()
 {
     QTest::addColumn<bool>("dark");

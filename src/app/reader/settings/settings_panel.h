@@ -46,6 +46,7 @@ class AboutPage;
 
 namespace kobalt::reader {
 class SettingsFontSheet;
+class SettingsSearch;
 class StylingSheet;
 
 // A Settings checkbox row: a square box before the label, with dividers.
@@ -376,6 +377,14 @@ private:
     DebugPage debugPage;
     void showRadioHosts(SimulatedRadios current, DebugPage::RadioChosen chosen);
     bool zen = false;
+    ui::Panel *heading = nullptr;
+    QWidget *sections = nullptr;
+    ui::CellButton *searchButton = nullptr;
+    SettingsSearch *search = nullptr;
+    QPointer<QWidget> searchMark;
+    void openSearch();
+    void revealSetting(SettingsPage page, const QString &name);
+    void clearSearchMark();
     QBoxLayout *headingLayout = nullptr;
     QLabel *settingsTitle = nullptr;
     ui::CellButton *backButton = nullptr;

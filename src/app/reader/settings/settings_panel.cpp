@@ -25,6 +25,7 @@
 #include "ui/panel_timing.h"
 #include "settings_panel.h"
 #include "settings_rows.h"
+#include "settings_search.h"
 #include "ui/dialogs/choice_sheet.h"
 #include "support/qt_compat.h"
 #include "settings/text_presets.h"
@@ -66,6 +67,18 @@ using settingsRows::settingsOption;
 using ui::listAction;
 
 namespace {
+
+struct Subpage
+{
+    SettingsPage page, parent;
+    const char *button;
+};
+
+constexpr Subpage subpages[] = {
+    { SettingsPage::Theming, SettingsPage::System, "settingsTheming" },
+    { SettingsPage::Nitpicks, SettingsPage::System, "settingsNitpicks" },
+    { SettingsPage::Normalization, SettingsPage::Styling, "settingsBeautifierSettings" },
+};
 
 struct FeatureOption
 {
@@ -174,7 +187,7 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     generalRows->setSizeConstraint(QLayout::SetNoConstraint);
     generalRows->setContentsMargins(0, 0, 0, 0);
     generalRows->setSpacing(0);
-    auto *heading = new ui::Panel(this, Qt::BottomEdge);
+    heading = new ui::Panel(this, Qt::BottomEdge);
     heading->setObjectName("settingsHeader");
     heading->setEdgeWidth(chrome::heavyRule);
     heading->setFixedHeight(chrome::actionHeight);
@@ -210,6 +223,13 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     settingsTitle->setContentsMargins(chrome::inset, 0, chrome::inset, 0);
     ui::setTreeLook(settingsTitle, ui::looks::brand(chrome::titleText).transparent());
     headingRows->addWidget(settingsTitle, 1);
+    searchButton = new ui::CellButton(ui::ControlIcon::Search, heading);
+    searchButton->setObjectName("settingsSearch");
+    searchButton->setAccessibleName(strings::get("settings.search"));
+    searchButton->setRule(Qt::LeftEdge);
+    searchButton->setFixedWidth(chrome::cellWidth);
+    headingRows->addWidget(searchButton);
+    connect(searchButton, &QPushButton::clicked, this, &SettingsPanel::openSearch);
     connectionsButton = new ConnectionsCell(heading);
     headingRows->addWidget(connectionsButton);
     // The close cell sits on the right, as in Text Presets. An open section
@@ -221,7 +241,7 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     closeButton->setFixedWidth(chrome::cellWidth);
     headingRows->addWidget(closeButton);
     generalRows->addWidget(heading);
-    auto *sections = new QWidget(this);
+    sections = new QWidget(this);
     generalRows->addWidget(sections, 1);
     auto *sectionRows = new QBoxLayout(QBoxLayout::LeftToRight, sections);
     sectionRows->setSizeConstraint(QLayout::SetNoConstraint);
@@ -792,6 +812,7 @@ int SettingsPanel::fitContent(QSize availableSize)
     optionsColumn->setVisible(!showList);
     backButton->setVisible(sectionShown || subpage);
     closeButton->setVisible(!sectionShown || subpage);
+    searchButton->setVisible(!zen && bool(inputs.keyboard));
     connectionsButton->setVisible(connectionsShown && !sectionShown && !subpage);
     settingsTitle->setText(theming                 ? strings::get("settings.theming")
                                    : nitpicks      ? strings::get("settings.section_nitpicks")
@@ -906,6 +927,12 @@ QVector<QRect> SettingsPanel::pageRows() const
 
 bool SettingsPanel::eventFilter(QObject *watched, QEvent *event)
 {
+    if (searchMark && watched == searchMark->parentWidget()) {
+        if (event->type() == QEvent::Hide || event->type() == QEvent::MouseButtonPress)
+            clearSearchMark();
+        else if (event->type() == QEvent::Resize)
+            searchMark->resize(searchMark->width(), searchMark->parentWidget()->height());
+    }
     // This slider commits on drag release or a step button press.
     if (event->type() == QEvent::Wheel && watched->objectName() == "settingsWordSpacingSlider") {
         event->ignore();
@@ -951,6 +978,106 @@ void SettingsPanel::setZenSync(bool ready, bool enabled, const QString &last,
         refitRequested();
 }
 
+void SettingsPanel::openSearch()
+{
+    if (!search) {
+        search = new SettingsSearch(this, inputs.keyboard, [this](QWidget *row) {
+            if (widgetCreated)
+                widgetCreated(row);
+        });
+        search->closed = [this] {
+            heading->show();
+            sections->show();
+        };
+        search->selected = [this](SettingsPage page, const QString &name) {
+            revealSetting(page, name);
+        };
+        if (widgetCreated)
+            widgetCreated(search);
+    }
+    // Build deferred sections on the first search, never on a normal Settings
+    // opening. Read the rows again each time since feature visibility can change.
+    for (int i = 0; i < settingsTabButtons.size(); ++i) {
+        auto *tab = settingsTabButtons[i];
+        const auto page = SettingsPage(i);
+        if (tab->isHidden())
+            continue;
+        // The catalog and About have no list of setting rows. Leave their
+        // contents deferred until the reader chooses one of these destinations.
+        if (page == SettingsPage::Dictionaries) {
+            search->addEntry(page, tab->label, {}, tab->accessibleName());
+            continue;
+        }
+        if (page == SettingsPage::About) {
+            if (inputs.checkForUpdate)
+                search->addEntry(page, tab->label, "manageUpdates",
+                                 strings::get("about.manage_updates_button"));
+            continue;
+        }
+        ensurePage(page);
+        search->addPage(page, tab->label, settingsPages->widget(i));
+    }
+    for (const auto &subpage : subpages) {
+        ensurePage(subpage.page);
+        auto *parent = settingsPages->widget(int(subpage.parent));
+        auto *button = parent->findChild<QAbstractButton *>(subpage.button);
+        if (!button || button->isHidden())
+            continue;
+        const auto path = settingsTabButtons[int(subpage.parent)]->label + QStringLiteral(" › ")
+                + button->text();
+        if (subpage.page == SettingsPage::Normalization)
+            search->addEntry(subpage.page, path, "settingsNormalizationPresetHeading",
+                             strings::get("settings.normalization_preset"),
+                             strings::get("settings.beautifier_description"));
+        search->addPage(subpage.page, path, settingsPages->widget(int(subpage.page)));
+    }
+    heading->hide();
+    sections->hide();
+    search->setGeometry(rect());
+    search->open();
+}
+
+void SettingsPanel::revealSetting(SettingsPage page, const QString &name)
+{
+    sectionOpen = listMode;
+    // Visit the parent first so Back returns to the row that opens the subpage.
+    for (const auto &subpage : subpages) {
+        if (subpage.page != page)
+            continue;
+        selectPage(subpage.parent);
+        showOptionsPageWith(settingsPages->currentWidget()->findChild<QWidget *>(subpage.button));
+        returnOptionPage = optionPage;
+    }
+    const bool same = currentPage() == page;
+    selectPage(page);
+    if (same && refitRequested)
+        refitRequested();
+    // Display can swap cells for full-width rows during the fit. The visible
+    // control keeps its name, so resolve it only after the new page is laid out.
+    if (name.isEmpty())
+        return;
+    auto *row = optionsViewport->findChild<QWidget *>(name);
+    if (!row || !row->isVisibleTo(optionsViewport))
+        return;
+    showOptionsPageWith(row);
+    auto *mark = new ui::Panel(row);
+    mark->setObjectName("settingsSearchMark");
+    mark->setFill(QPalette::WindowText);
+    mark->setAttribute(Qt::WA_TransparentForMouseEvents);
+    mark->setGeometry(0, 0, ui::px(8), row->height());
+    mark->show();
+    searchMark = mark;
+    row->installEventFilter(this);
+}
+
+void SettingsPanel::clearSearchMark()
+{
+    if (!searchMark)
+        return;
+    searchMark->parentWidget()->removeEventFilter(this);
+    delete searchMark;
+}
+
 void SettingsPanel::openTheming()
 {
     sectionOpen = listMode;
@@ -985,6 +1112,8 @@ void SettingsPanel::showOptionsPage(int page)
 {
     if (optionPages.isEmpty())
         return;
+    if (optionPage != page)
+        clearSearchMark();
     optionPage = qBound(0, page, int(optionPages.size()) - 1);
     const auto range = optionPages[optionPage];
     optionsClip->resize(settingsPages->width(), qMin(pageHeight, range.second - range.first));
@@ -1769,6 +1898,9 @@ void SettingsPanel::dismissStandbyConfirmation()
 
 void SettingsPanel::hideEvent(QHideEvent *event)
 {
+    if (search && !search->isHidden())
+        search->dismiss();
+    clearSearchMark();
     kosyncSchedule.dismiss();
     // The next opening starts on the section list.
     sectionOpen = false;
@@ -1790,6 +1922,8 @@ void SettingsPanel::resizeEvent(QResizeEvent *event)
     // can arrive during painting even when the header and footer editor opened it.
     if (sheet.data() != fontSheet.data())
         dismissSheet();
+    if (search && !search->isHidden())
+        search->setGeometry(rect());
     ui::Panel::resizeEvent(event);
 }
 

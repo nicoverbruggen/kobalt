@@ -10,6 +10,8 @@ This guide explains how Kobalt works, what it does with your reading data, how i
 
 - In Standalone Mode, Kobalt works on its own, as KOReader does. A Kobalt tab at the bottom of the screen opens Kobalt's own library, and Kobo's software opens your books in My Books itself. Kobalt then keeps your progress to itself and does not tell Kobo's software where you are. Turn on Standalone Mode in Kobalt's Settings > System. Your Kobo restarts to apply it. To give Kobalt its own collection, put at least one readable EPUB in `.adds/kobalt/books`. Kobalt then shows only books in that folder and its subfolders. Remove the last book to bring back the usual library on the next scan.
 
+- To find a setting, open **Settings** and tap the magnifying glass. Type a word from the name or description, such as `spacing`. Tap a result to go to its page. A line marks the setting so you can find it before you make a change.
+
 - Kobalt keeps its reader settings, bookmarks, highlights and notes in `.adds/kobalt/userdata/` on your Kobo. In integrated mode, it also tells Kobo's software where you are in each book, so the Home screen, your library and Kobo's sync show the right progress.
 
 ## What Kobalt cannot do

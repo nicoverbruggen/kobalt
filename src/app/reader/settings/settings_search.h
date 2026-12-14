@@ -1,0 +1,60 @@
+#pragma once
+#include "platform/api/keyboard_controller.h"
+#include "ui/controls/panel.h"
+#include <QStringList>
+#include <QVector>
+
+class QLineEdit;
+
+namespace kobalt::ui {
+class CaptionButton;
+class CellButton;
+class PagerBar;
+} // namespace kobalt::ui
+
+namespace kobalt::reader {
+enum class SettingsPage;
+
+class SettingsSearch final : public ui::Panel
+{
+public:
+    SettingsSearch(QWidget *parent, const KeyboardFactory &keyboard,
+                   const std::function<void(QWidget *)> &prepare);
+
+    void addEntry(SettingsPage page, const QString &path, const QString &name, const QString &title,
+                  const QString &description = {});
+    void addPage(SettingsPage page, const QString &path, QWidget *content);
+    void open();
+    void dismiss();
+    std::function<void()> closed;
+    std::function<void(SettingsPage, const QString &)> selected;
+
+protected:
+    void resizeEvent(QResizeEvent *) override;
+    bool eventFilter(QObject *, QEvent *) override;
+
+private:
+    struct Entry
+    {
+        SettingsPage page;
+        QString name, title, path;
+        QStringList titleWords, descriptionWords, pathWords;
+    };
+
+    QVector<Entry> entries;
+    QVector<int> matches;
+    int first = 0, perPage = 1;
+    ui::Panel *heading;
+    QLineEdit *query;
+    ui::CellButton *clear;
+    QLabel *message;
+    ui::PagerBar *pager;
+    QVector<ui::CaptionButton *> rows;
+    std::unique_ptr<KeyboardController> keyboard;
+    std::function<void(QWidget *)> prepare;
+
+    void filter();
+    void arrange();
+    void endEditing();
+};
+} // namespace kobalt::reader

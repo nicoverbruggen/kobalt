@@ -10,6 +10,44 @@
 
 using namespace desktop_tests;
 
+void ScreenshotTests::settingsSearch_data()
+{
+    screenshotVariants();
+}
+
+// Show the entry point, typing, live results and the destination on its own page.
+void ScreenshotTests::settingsSearch()
+{
+    QFETCH(int, preset);
+    QFETCH(bool, dark);
+    Fixture fixture(dark);
+    QVERIFY(fixture.prepared);
+    selectPreview(fixture, preset);
+    const auto name = screenshotVariant(preset, dark);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QTRY_VERIFY(fixture.visible("settingsSearch"));
+    QVERIFY(capture(fixture, name + "-settings"));
+    QVERIFY(fixture.press("settingsSearch"));
+    QTRY_VERIFY(fixture.visible("settingsSearchQuery"));
+    QVERIFY(capture(fixture, name + "-settings-search"));
+    auto *query = qobject_cast<QLineEdit *>(fixture.widget("settingsSearchQuery"));
+    QVERIFY(query);
+    query->setText("spacing");
+    QTRY_VERIFY(fixture.visible("settingsSearchResult0"));
+    QVERIFY(capture(fixture, name + "-settings-search-results"));
+    query->setText("publisher page");
+    QVERIFY(fixture.press("settingsSearchResult0"));
+    QTRY_VERIFY(fixture.visible("settingsSearchMark"));
+    QCOMPARE(fixture.widget("settingsSearchMark")->parentWidget(),
+             fixture.widget("settingsPublisherPageNumbers"));
+    QVERIFY(capture(fixture, name + "-settings-search-match"));
+}
+
 void ScreenshotTests::publisherFontDefault_data()
 {
     screenshotVariants();

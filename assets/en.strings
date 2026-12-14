@@ -2007,6 +2007,8 @@
 "settings.space_width" = "Space width";
 "settings.close" = "Close settings";
 "settings.title" = "Settings";
+"settings.search" = "Search settings";
+"settings.search_hint" = "Type a word from a setting's name or description.";
 "common.more_next_page" = "More on the next page";
 "annotations.style_shaded" = "Shaded";
 "annotations.style_underline" = "Solid";

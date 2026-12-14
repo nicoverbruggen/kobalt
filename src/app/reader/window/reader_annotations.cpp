@@ -584,7 +584,9 @@ bool Reader::beginAnnotationDrag(QPoint point, int boundary)
     if (boundary < 0)
         clearAnnotationDraft();
     annotationOverlays.popover.hideIfBuilt();
-    annotation->beginDrag(point, AnnotationDrag::Boundary(boundary));
+    const bool saveOnRelease = boundary < 0 && annotation->mode()
+            && preferenceCheckValue(preferences, PreferenceCheck::ImmediatelySaveHighlight);
+    annotation->beginDrag(point, AnnotationDrag::Boundary(boundary), saveOnRelease);
     return true;
 }
 
@@ -604,9 +606,7 @@ AnnotationController::DragActions Reader::annotationDragActions()
         if (!annotation->mode() && selectionLinkPoint().x() < 0) {
             lookupSelection();
         } else if (annotation->mode() && allowImmediateSave
-                   && annotation->draft.editingId().isEmpty()
-                   && preferenceCheckValue(preferences,
-                                           PreferenceCheck::ImmediatelySaveHighlight)) {
+                   && annotation->draft.editingId().isEmpty()) {
             saveAnnotation();
         } else {
             showAnnotationActions();

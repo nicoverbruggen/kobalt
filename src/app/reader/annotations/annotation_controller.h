@@ -152,7 +152,7 @@ public:
 
     bool canMoveDrag() const { return drag.active() && (enabled || drag.handle); }
 
-    void beginDrag(QPoint point, AnnotationDrag::Boundary boundary);
+    void beginDrag(QPoint point, AnnotationDrag::Boundary boundary, bool saveOnRelease);
     void moveDrag(QPoint point);
     void finishDrag(bool cancelled);
     void moveEndToAdjacentPage(int direction);
@@ -214,6 +214,9 @@ private:
     bool savedMarkupReady = false;
     bool savedMarkupInColor = false;
     AnnotationDrag drag;
+    QTimer pageEndHold;
+    bool pastPageEnd() const;
+    bool armPageEndHold(QPoint resolved);
     bool turnDrag(int direction);
     void loadDragEdges();
     void finishEdge(bool turned);

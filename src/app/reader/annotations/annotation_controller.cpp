@@ -209,6 +209,12 @@ AnnotationController::AnnotationController(ReaderSession &session, HighlightSess
       highlights(highlights),
       callbacks(std::move(callbacks))
 {
+    pageEndHold.setSingleShot(true);
+    pageEndHold.setInterval(ui::metrics::lookup::holdMilliseconds);
+    connect(&pageEndHold, &QTimer::timeout, this, [this] {
+        if (pastPageEnd())
+            moveEndToAdjacentPage(1);
+    });
 }
 
 namespace {
@@ -322,6 +328,7 @@ bool AnnotationController::blocksRebuild() const
 
 void AnnotationController::clearSelection()
 {
+    pageEndHold.stop();
     menus.cancelReopen();
     drag.end();
     draft.clear();
@@ -366,6 +373,7 @@ void AnnotationController::requestPageEdges()
             return;
         }
         guard->edges = std::move(result);
+        guard->armPageEndHold(guard->drag.point);
         guard->callbacks.pageEdgesReady();
     });
 }
@@ -378,10 +386,33 @@ const AnnotationPageEdges *AnnotationController::pageEdges() const
             : nullptr;
 }
 
-void AnnotationController::beginDrag(QPoint point, AnnotationDrag::Boundary boundary)
+bool AnnotationController::pastPageEnd() const
 {
+    if (!drag.saveOnRelease || !drag.canRequest() || drag.released
+        || drag.boundary != AnnotationDrag::Boundary::End || drag.point == drag.origin)
+        return false;
+    const auto *bounds = pageEdges();
+    return bounds && bounds->continuesAfter
+            && callbacks.drag.pageDirection(*bounds, drag.point) > 0;
+}
+
+bool AnnotationController::armPageEndHold(QPoint resolved)
+{
+    // The pointer can move within the margin while the worker resolves a hit.
+    // A hit inside the text still needs a fresh query at the new point.
+    if (!pastPageEnd()
+        || (resolved != drag.point && callbacks.drag.pageDirection(edges, resolved) <= 0))
+        return false;
+    pageEndHold.start();
+    return true;
+}
+
+void AnnotationController::beginDrag(QPoint point, AnnotationDrag::Boundary boundary,
+                                     bool saveOnRelease)
+{
+    pageEndHold.stop();
     draft.invalidate();
-    drag.begin(boundary, point);
+    drag.begin(boundary, point, saveOnRelease);
     if (drag.handle)
         loadDragEdges();
     else
@@ -391,14 +422,25 @@ void AnnotationController::beginDrag(QPoint point, AnnotationDrag::Boundary boun
 void AnnotationController::moveDrag(QPoint point)
 {
     drag.point = point;
+    if (pageEndHold.isActive()) {
+        // Small movements in the margin belong to the same hold.
+        if (pastPageEnd())
+            return;
+        pageEndHold.stop();
+    }
     requestDrag();
 }
 
 void AnnotationController::finishDrag(bool cancelled)
 {
+    pageEndHold.stop();
     if (!drag.active()) {
-        if (drag.takeAwaitedRelease() && !cancelled && !enabled)
-            callbacks.drag.lookup();
+        if (drag.takeAwaitedRelease() && !cancelled) {
+            if (!enabled)
+                callbacks.drag.lookup();
+            else if (drag.pageAction)
+                menus.scheduleReopen();
+        }
         return;
     }
     if (cancelled) {
@@ -534,6 +576,8 @@ void AnnotationController::requestDrag()
 void AnnotationController::finishHit(QPoint point, bool allowImmediateSave)
 {
     const auto next = drag.finishHit(point);
+    if (allowImmediateSave && armPageEndHold(point))
+        return;
     if (next == AnnotationDrag::Next::Request) {
         requestDrag();
         return;
@@ -541,7 +585,7 @@ void AnnotationController::finishHit(QPoint point, bool allowImmediateSave)
     if (next != AnnotationDrag::Next::Complete || draft.range().start.isEmpty())
         return;
     if (!drag.handle)
-        callbacks.drag.selected(allowImmediateSave);
+        callbacks.drag.selected(allowImmediateSave && drag.saveOnRelease);
     else if (enabled)
         menus.scheduleReopen();
     else

@@ -20,13 +20,14 @@ struct AnnotationDrag
     Boundary boundary = Boundary::None;
     // The press began on a selection handle.
     bool handle = false;
+    bool saveOnRelease = false;
     // A hit test, range resolution or page turn for this press is running.
     bool requestPending = false;
     // The finger lifted while a request was running.
     bool released = false;
     bool loadingEdges = false;
     quint64 edgeGeneration = 0;
-    // The menu started this adjustment without a pointer drag.
+    // The page menu or a hold past the last word requested this adjustment.
     bool pageAction = false;
     // The page turn that this press asked for: -1, 1 or 0 for none.
     int turn = 0;
@@ -38,12 +39,13 @@ struct AnnotationDrag
     // The press moves one end of an existing selection.
     bool movesEnd() const { return boundary == Boundary::Start || boundary == Boundary::End; }
 
-    void begin(Boundary pressed, QPoint at)
+    void begin(Boundary pressed, QPoint at, bool immediate = false)
     {
         phase = Phase::Active;
         requestPending = released = loadingEdges = pageAction = false;
         boundary = pressed;
         handle = movesEnd();
+        saveOnRelease = immediate;
         turn = 0;
         edges = {};
         origin = point = at;
@@ -51,8 +53,10 @@ struct AnnotationDrag
 
     void beginPageAction()
     {
+        const bool held = active() && !released;
         begin(Boundary::End, {});
-        released = pageAction = true;
+        released = !held;
+        pageAction = true;
     }
 
     bool canRequest() const

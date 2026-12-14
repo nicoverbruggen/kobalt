@@ -358,6 +358,77 @@ void DesktopTests::quickAnnotations()
     }
 }
 
+// Holding the initial drag past the last word keeps one editable selection.
+static void checkImmediateHighlightPageTurn(Fixture &fixture, ReadingPage *page, bool quick)
+{
+    const auto highlights = [&] { return fixture.stored("highlights.json", "highlights"); };
+    const auto before = highlights();
+    for (int i = 0; i < 3; ++i) {
+        QVERIFY(fixture.turnPage(1));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    }
+    const int origin = fixture.state().value("page").toInt();
+    const auto edges = fixture.pageEdges();
+    QVERIFY(edges.continuesAfter && edges.end.visible);
+    const auto start = fixture.wordPoint();
+    const auto pastEnd = [&](const AnnotationPageEdges &bounds) {
+        return (bounds.end.first + bounds.end.last) / 2 + bounds.end.outward * ui::px(20)
+                + QPoint(0, page->topHeight());
+    };
+    // Try both the end of the last line and the bottom corner below it.
+    const auto beyond = quick
+            ? QPoint(page->width() - ui::px(10), page->height() - page->bottomHeight() - ui::px(10))
+            : pastEnd(edges);
+    auto *canvas = fixture.window.findChild<QGraphicsView *>();
+    auto *reader = fixture.window.readerWindow();
+    const auto map = [&](QPoint point) { return canvas->mapFromScene(page->mapTo(reader, point)); };
+    QTest::mousePress(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, map(start));
+    QTRY_VERIFY(!page->annotationHandleRect(false).isEmpty());
+    // Move within the corner before the worker can resolve the first point.
+    const auto gate = holdEngine();
+    if (quick)
+        QTest::mouseMove(canvas->viewport(), map(beyond) - QPoint(2, 0));
+    QTest::mouseMove(canvas->viewport(), map(beyond));
+    gate->release.release();
+    const bool turned = QTest::qWaitFor([&] {
+        return fixture.state().value("page").toInt() == origin + 1
+                && !fixture.state().value("busy").toBool()
+                && !fixture.state().value("annotation_dragging").toBool();
+    });
+    QTest::mouseRelease(canvas->viewport(), Qt::LeftButton, Qt::NoModifier, map(beyond));
+    QVERIFY(turned);
+    QCOMPARE(highlights(), before);
+    const auto destination = fixture.pageEdges();
+    QVERIFY(!destination.first.rectangles.isEmpty());
+    const auto firstWord = destination.first.rectangles.first().center();
+    QTRY_VERIFY(page->annotationContains(firstWord));
+    QTRY_VERIFY(!page->annotationHandleRect(false).isEmpty());
+    if (quick)
+        QTRY_VERIFY(fixture.visible("annotationSave"));
+    const auto grip = page->annotationHandleRect(false).center();
+    const auto offset =
+            grip - fixture.selectionHandleTarget(firstWord + QPoint(0, page->topHeight()), false);
+    const auto laterWord = fixture.wordPoint(1) - QPoint(0, page->topHeight());
+    QVERIFY(fixture.drag(page, grip, fixture.wordPoint(3) + offset));
+    QTRY_VERIFY(page->annotationContains(laterWord));
+    QTRY_VERIFY(fixture.visible("annotationSave"));
+    QVERIFY(fixture.press("annotationSave"));
+    QTRY_COMPARE(highlights().size(), before.size() + 1);
+    const auto passage = highlights().last().toObject().value("text").toString();
+    QVERIFY(passage.contains(edges.last.text));
+    QVERIFY(passage.contains(destination.first.text));
+    QTRY_VERIFY(page->annotationHandleRect(false).isEmpty());
+
+    // A quick release in the same margin still saves through the last word.
+    QVERIFY(destination.continuesAfter && destination.end.visible);
+    QVERIFY(fixture.drag(page, fixture.wordPoint(12), pastEnd(destination), true));
+    QTRY_COMPARE(highlights().size(), before.size() + 2);
+    QCOMPARE(fixture.state().value("page").toInt(), origin + 1);
+    QVERIFY(highlights().last().toObject().value("text").toString().contains(
+            destination.last.text));
+    QVERIFY(!fixture.visible("annotationPopover"));
+}
+
 void DesktopTests::annotationImmediatelySaveHighlight_data()
 {
     QTest::addColumn<bool>("quick");
@@ -482,6 +553,9 @@ void DesktopTests::annotationImmediatelySaveHighlight()
              words.last().toObject().value("text").toString());
     QVERIFY(fixture.dismissDictionary());
     QCOMPARE(highlights(), words);
+
+    checkImmediateHighlightPageTurn(fixture, page, quick);
+    QTRY_COMPARE(annotate->isChecked(), !quick);
 }
 
 void DesktopTests::annotationSelection_data()

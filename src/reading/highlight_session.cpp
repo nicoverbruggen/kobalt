@@ -486,16 +486,13 @@ void HighlightSession::savePrepared(const TextRange &range, quint64 revision, qu
     auto list = highlights();
     const int index = indexOf(id);
     if (!id.isEmpty() && index < 0) {
-        if (finished) {
-            finished({});
-        }
+        finished({});
         return;
     }
     // An adjusted passage must preserve a note that was
     // deliberately left out of the rendering metadata.
     if (index >= 0 && !list[index].detailsLoaded && !detail(id, &list[index])) {
-        if (finished)
-            finished({});
+        finished({});
         return;
     }
     Highlight h{ id.isEmpty() ? QUuid::createUuid().toString().mid(1, 36) : id,
@@ -529,8 +526,7 @@ void HighlightSession::savePrepared(const TextRange &range, quint64 revision, qu
                         if (guard->failed)
                             guard->failed();
                     }
-                    if (finished)
-                        finished({});
+                    finished({});
                     return;
                 }
                 // Chapter lookup follows the start endpoint, even after a cross-page selection.
@@ -545,9 +541,7 @@ void HighlightSession::savePrepared(const TextRange &range, quint64 revision, qu
                             }
                             if (pages.size() != 1 || guard->generation_ != generation
                                 || !guard->session_.canReadLayout(revision)) {
-                                if (finished) {
-                                    finished({});
-                                }
+                                finished({});
                                 return;
                             }
                             const auto chapter = locations.chapters.value(0);
@@ -560,9 +554,7 @@ void HighlightSession::savePrepared(const TextRange &range, quint64 revision, qu
                                 list[index] = h;
                             }
                             const bool saved = guard->persist(std::move(list));
-                            if (finished) {
-                                finished(saved ? h.id : QString());
-                            }
+                            finished(saved ? h.id : QString());
                         },
                         false, false);
             });

@@ -38,6 +38,7 @@ public:
     const QVector<Highlight> &highlights() const;
 
     int indexOf(const QString &id) const { return indices_.value(id, -1); }
+
     const Highlight *find(const QString &id) const;
     // Ordinary reading fetches payloads only for visible rows or an edited passage.
     bool excerpts(const QStringList &ids, QVector<HighlightExcerpt> *rows);

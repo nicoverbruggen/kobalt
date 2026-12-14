@@ -7,6 +7,7 @@
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
 #include <QTemporaryDir>
+#include <QProcess>
 #include <QCoreApplication>
 #include <QJsonObject>
 #include <QStringList>
@@ -37,6 +38,26 @@ static void checkEngineWorkerStack()
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    if (app.arguments().contains("--violate")) {
+        mainthread::Interaction screen([] { return true; });
+        mainthread::blocking("test-wait");
+        return 0;
+    }
+    for (const auto *mode : { "0", "trace", "1" }) {
+        QProcess child;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("KOBALT_GUARD_EVIDENCE", "1");
+        env.insert("KOBALT_STRICT_MAIN_THREAD", mode);
+        child.setProcessEnvironment(env);
+        child.start(app.applicationFilePath(), { "--violate" });
+        require(child.waitForFinished(10000), "Guard child did not finish");
+        const auto output = child.readAllStandardError();
+        require(output.contains("KOBALT-GUARD-v1 ready")
+                        && output.contains("KOBALT-GUARD-v1 violation test-wait"),
+                "Enforcement suppressed guard evidence");
+        const bool passed = child.exitStatus() == QProcess::NormalExit && !child.exitCode();
+        require(passed == (QByteArray(mode) != "1"), "Live enforcement used the wrong policy");
+    }
     checkEngineWorkerStack();
     QTemporaryDir logs;
     initializeDiagnostics(logs.path(), false);

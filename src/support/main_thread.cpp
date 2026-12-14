@@ -7,6 +7,8 @@
 #include <QVector>
 #include <QtGlobal>
 #include <utility>
+#include <cstdio>
+
 #if defined(__APPLE__) || defined(__GLIBC__)
 #  include <cstdlib>
 #  include <execinfo.h>
@@ -30,6 +32,15 @@ bool mainThread()
     const auto *app = QCoreApplication::instance();
     return app && QThread::currentThread() == app->thread();
 }
+
+// The native test harness captures stderr before CTest can truncate it.
+// Leave the application's logging and storage threads out of the audit.
+const bool recording = [] {
+    if (qgetenv("KOBALT_GUARD_EVIDENCE") != "1")
+        return false;
+    std::fprintf(stderr, "KOBALT-GUARD-v1 ready\n");
+    return true;
+}();
 
 QByteArray mode()
 {
@@ -115,6 +126,10 @@ void blocking(const char *operation)
     if (handler) {
         handler(operation);
         return;
+    }
+    if (recording) {
+        std::fprintf(stderr, "KOBALT-GUARD-v1 violation %s\n", operation);
+        std::fflush(stderr);
     }
     if (mode() == "1")
         qFatal("The main thread blocked while a screen takes input: %s", operation);

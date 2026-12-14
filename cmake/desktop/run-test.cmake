@@ -32,13 +32,40 @@ set(chapter_mode "$ENV{KOBALT_CHAPTER_MODE}")
 if(chapter_mode STREQUAL "")
     set(chapter_mode 0)
 endif()
+set(evidence "$ENV{KOBALT_VALIDATION_RUN}")
+set(capture)
+if(NOT evidence STREQUAL "" AND "$ENV{KOBALT_TEST_NAME}" MATCHES "^[A-Za-z0-9_.-]+$")
+    set(ENV{KOBALT_GUARD_EVIDENCE} 1)
+    set(capture ERROR_VARIABLE diagnostics ECHO_ERROR_VARIABLE)
+endif()
 execute_process(
     COMMAND "${CMAKE_COMMAND}" -E env "TMPDIR=${work}" "QT_FORCE_STDERR_LOGGING=1" "KOBALT_STRICT_MAIN_THREAD=${strict}"
             "KOBALT_CHAPTER_MODE=${chapter_mode}"
             "${TEST_EXECUTABLE}" ${TEST_ARGUMENTS}
     WORKING_DIRECTORY "${work}"
     RESULT_VARIABLE result
+    ${capture}
     TIMEOUT ${TEST_TIMEOUT})
+if(capture)
+    set(check "missing")
+    if(diagnostics MATCHES "KOBALT-GUARD-v1 ready")
+        set(check "guard")
+    elseif(EXISTS "${TEST_EXECUTABLE}")
+        # A small unit executable may not link the main-thread guard at all.
+        # A linked guard without its handshake is incomplete evidence.
+        file(STRINGS "${TEST_EXECUTABLE}" marker LIMIT_COUNT 1 REGEX "KOBALT-GUARD-v1 ready")
+        if(NOT marker)
+            set(check "unlinked")
+        endif()
+    endif()
+    set(record "native-v1\t${strict}\t${chapter_mode}\t${check}\t${result}\n")
+    string(REGEX MATCHALL "KOBALT-GUARD-v1 violation [^\r\n]+" violations "${diagnostics}")
+    foreach(event IN LISTS violations)
+        string(REPLACE "KOBALT-GUARD-v1 violation " "" operation "${event}")
+        string(APPEND record "main-thread\t${operation}\n")
+    endforeach()
+    file(WRITE "${evidence}/$ENV{KOBALT_TEST_NAME}/${run}.tsv" "${record}")
+endif()
 file(REMOVE_RECURSE "${work}")
 if(NOT result STREQUAL "0")
     message(FATAL_ERROR "Regression test failed: ${result}")

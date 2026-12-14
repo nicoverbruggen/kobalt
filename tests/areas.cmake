@@ -32,6 +32,7 @@ set(kobalt_test_areas
     "build:^build\\..*$")
 get_property(registered_tests DIRECTORY PROPERTY TESTS)
 foreach(test IN LISTS registered_tests)
+    set_property(TEST ${test} APPEND PROPERTY ENVIRONMENT "KOBALT_TEST_NAME=${test}")
     set(test_area)
     string(REGEX REPLACE "[.](fast|hybrid)$" "" area_name "${test}")
     foreach(entry IN LISTS kobalt_test_areas)

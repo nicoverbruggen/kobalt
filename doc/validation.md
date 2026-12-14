@@ -177,7 +177,7 @@ Each test has one area label in addition to its group and lane labels. An area r
 
 ## Validation guard
 
-The full native suite, the full gallery and Kobo packages take minutes. A pass stays valid until a build-relevant file changes. `cmake/validation-record.cmake` records passes and reports them.
+The full native suite, the full gallery and Kobo packages take minutes. `cmake/validation-record.cmake` checks for compatible evidence before running native tests and tracks completed galleries and Kobo packages.
 
 To run the full native suite and record a pass, run this from the repository root:
 
@@ -185,7 +185,7 @@ To run the full native suite and record a pass, run this from the repository roo
 cmake -DPRESET=mac -P cmake/validation-record.cmake
 ```
 
-- The command builds `mac-tests`, runs `ctest --preset mac` and records the result if it passes. It exits with the status of the step that failed.
+- On a new tree the command builds `mac-tests`, runs `ctest --preset mac` and records the outcome. It exits with the status of the step that failed.
   - Use `-DPRESET=linux` on Linux.
   - Add `-DARGS="-L;model"` to run and record that selection instead.
   - `-DJUNIT=<file>` also writes a JUnit report.
@@ -200,7 +200,13 @@ cmake -DPRESET=mac -P cmake/validation-record.cmake
 - Native passes are specific to their variant mode.
   - Native records distinguish `variants=representative` (the default) from `variants=all` (`KOBALT_TEST_ALL_VARIANTS=1`). Both records can exist for the same tree.
   - A representative pass does not satisfy an all-variant check or block its run.
-  - Old native records without a variant mode prove neither mode.
+  - Native runs live under `build/validation/native/`. The first row of `run.tsv` identifies the revision, source tree, selection, variant coverage, default chapter mode, build cache, CTest configuration and runtime settings. The next row records time, enforcement, CTest exit status, the number of selected tests and the JUnit checksum.
+  - Each test row records its name, functional result, effective chapter mode, observed check, violation count and report checksum. The per-test files list the operations. `functional` covers checks outside the native wrapper. `unlinked` identifies executables without the main-thread guard. A missing report or skipped test leaves coverage unverified.
+  - `KOBALT_STRICT_MAIN_THREAD=1` is the default. A live violation aborts the process. Both `trace` and `0` continue and record violations. The wrapper reports these even when CTest succeeds.
+  - With the same inputs, a strict request evaluates the recorded violations without rerunning clean tests. A recorded violation fails strict evaluation. A functional failure remains a failure under every policy. Only incomplete checks need to run again. Set `KOBALT_REVALIDATE=1` for a deliberate fresh run, for example after fixing an external failure.
+  - The JUnit report includes reused tests after a partial retry. The per-test files retain the enforcement used for each original check.
+  - The guard distinguishes runtime options such as `KOBALT_ANNOTATIONS_SQLITE` and `KOBALT_PAGE_SPLITTER_EXPECT`, including inline assignments. Mutable test lists, repeated runs and external book overrides require fresh evidence. An exported revision uses its own files and source information.
+  - A legacy native pass line does not establish coverage.
 - The tree hash covers tracked files and untracked files that Git does not ignore.
   - It leaves out `doc/`, all other Markdown files, `.claude/` and `build/`.
   - The same content gives the same hash whether it is committed, staged or only in the working tree.
@@ -239,7 +245,8 @@ cmake -DPRESET=mac -P cmake/validation-record.cmake
   - On Kobo, opening attempts only a native status update under the loading view, before input is enabled. It does not save or read back position, percentage or estimates, and it does not retry. Firmware 4.46.23836 and 6.0.279225 status-update disassembly leaves `DateLastRead` untouched. Full native progress writes remain at lifecycle boundaries.
   - KOSync sign-in and account settings wait for their write, so the caller can undo the change when the write fails.
   - Settings queues a changed draft on the profile writer. The reader applies it after the GUI receives confirmation. A failed save keeps the draft open for retry.
-  - Individual reader choices, dictionary choices and bookmark and annotation sort changes still wait under `settings write`. A failed write undoes the change. A failed sort puts back the order on disk.
+  - Individual preferences, including list sort order, take effect in memory. Settings includes confirmed edits in its draft. Outside Settings the profile writer saves changes in the background. A failure keeps the latest changes for retry.
+  - The per-book dictionary choice still waits under `settings write`. A failed write undoes that choice.
   - Annotation lists, the annotation editor and annotation export read saved rows on the main thread when the user opens them. Export destination writes run on a separate thread. Lifecycle handoffs wait for their completion.
   - The settings and annotation exceptions run when the user changes a setting or opens a panel, not on a page turn. The desktop and Android opening checkpoint can run while the user reads; it remains open work.
 

@@ -23,7 +23,7 @@
 #include "app/reader/settings/pages/nitpicks_page.h"
 #include "app/reader/settings/preference_checks.h"
 #include "app/reader/settings/preferences_store.h"
-#include "app/reader/settings/settings_check.h"
+#include "app/reader/settings/settings_draft.h"
 #include "app/reader/settings/pages/system_page.h"
 #include "settings/features.h"
 #include "support/strings.h"
@@ -74,7 +74,7 @@
 #include "app/reader/settings/dialogs/swipe_limits_dialog.h"
 #include "app/reader/settings/dialogs/text_size_dialog.h"
 #include "settings/text_presets.h"
-#include "reading/style_sample_cache.h"
+#include "app/reader/settings/styling_samples.h"
 #include "app/reader/dictionaries/word_list.h"
 #include "app/reader/dictionaries/word_page.h"
 #include "storage/annotation_database.h"
@@ -88,8 +88,6 @@
 #include "render/screen_refresh.h"
 #include "support/main_thread.h"
 #include <QCheckBox>
-#include <array>
-#include <atomic>
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QFrame>
@@ -225,7 +223,7 @@ public:
     bool busy() const override
     {
         return resizeTimer.isActive() || session->busy() || session->preparingNeighbours()
-                || stylingSamplesPending > 0;
+                || stylingSamples.busy();
     }
 
     void setOpeningTiming(const QElapsedTimer &started, const QJsonObject &stages) override;
@@ -385,7 +383,10 @@ private:
 
     bool hasColorSchemes() const { return services.display.colorSchemes && hasColorDisplay(); }
 
-    QString activePalette() const { return hasColorSchemes() ? themeDraft.palette : QString(); }
+    QString activePalette() const
+    {
+        return hasColorSchemes() ? settingsEdit.theme.palette : QString();
+    }
 
     void syncAnnotationAppearance();
 
@@ -534,18 +535,13 @@ private:
     std::unique_ptr<kobalt::reader::Navigation> navigation;
     QVector<QWidget *> topActions;
     SettingsPanel *general = nullptr;
-    SettingsPanel::DraftSnapshot settingsDrafts;
+    SettingsDraft settingsEdit;
     ControlsPage *builtControls() const;
     void openControl(ControlsPage::Row row);
     std::unique_ptr<kobalt::LightControls> light;
     kobalt::LightPanel *lightPopup = nullptr;
 
-    SettingsCheck darkOption, animationOption, hideTabLabelsOption, zenModeOption,
-            softerDividersOption, hideNonlinearOption, inpageFootnotesOption, bionicOption;
     bool hideNativeStatus() const;
-    // The interface text size in Settings, in percent, or 0 for the
-    // platform's size. It is saved with the other settings.
-    int settingsInterfaceTextSize = 0;
     // The size that applies without a choice: 125% with a larger system
     // text size, otherwise 100%.
     int platformTextSizePercent() const;
@@ -555,8 +551,6 @@ private:
     void showTextSizeRows();
     QPointer<kobalt::reader::TextSizeDialog> textSizeDialog;
     QPointer<kobalt::reader::SwipeLimitsDialog> swipeLimitsDialog;
-    // The limits Settings shows, saved when Settings applies.
-    kobalt::swipeLimits::Limits settingsSwipeLimits;
     bool textSizeFromTheming = false;
 
     // Zen mode keeps only Chapters, Search, Annotate and Bookmarks in the reading menu.
@@ -600,10 +594,7 @@ private:
     kobalt::reader::AppearancePreview::Axis appearancePreviewAxis =
             kobalt::reader::AppearancePreview::Axis::None;
     kobalt::ui::PageScrubber *pageScrubber = nullptr;
-    bool restoringDefaults = false, themeReady = false, darkTheme = false;
-    // Settings > Defaults > Restore default presets was confirmed. It applies
-    // when Settings closes.
-    bool restoringPresets = false, restoringBook = false;
+    bool themeReady = false, darkTheme = false;
     // openSettings() selects the first page itself and fits once at its end,
     // so a page change while it runs needs no fit of its own.
     bool openingSettings = false;
@@ -676,17 +667,9 @@ private:
     void closeSearch();
     void openSearch(const QString &query = {}, bool resume = false);
     QPointer<kobalt::ui::ModalOverlay> fontDefaultDialog, settingsSheet;
-    QJsonObject settingsFontFaces;
-    QString settingsDefaultFontFace;
-    InterfaceStyle themeDraft, customTheme;
-    QString settingsMonoFace, settingsStripFace;
-    int settingsUiWeight = 0, settingsStripWeight = 2;
-    void loadThemeSettings();
     // False when the family is too large to stay in memory as an interface font.
-    bool interfaceFontFits(const QString &family) const;
     void openThemingChoice(ThemingPage::Row row);
     void markThemeCustom();
-    QString settingsDictionaryFontFace, settingsDictionaryAlignment;
 
     void syncLocationUnits();
 
@@ -712,8 +695,6 @@ private:
         return preferences.value(secondaryNumberKey).toString(secondaryNumberStyles().first());
     }
 
-    int settingsDictionaryFontSize = 100;
-    QString interfaceTheme() const;
     void applyThemeFonts();
     void applyInterfaceFonts();
     void showSettingsFonts();
@@ -871,7 +852,6 @@ private:
     void saveButtonControls(const QJsonObject &actions);
     // Records settings that already apply and saves them on the writer
     // thread. The UI never waits for the write.
-    void persistAppliedSetting(const QJsonObject &before, const QJsonObject &next);
     void saveMarksSort(const QString &order);
     void showSettingsWriteError();
     void selectPanel(int index);
@@ -915,8 +895,6 @@ private:
     // Full flashes clear the ghosting that partial page turns leave behind.
     // Turns since the last flash, for the Refresh the screen setting.
     RefreshCadence refreshCadence;
-    kobalt::ScreenRefresh screenRefreshMode = kobalt::ScreenRefresh::Smart;
-    kobalt::PageTurnRefreshStrength refreshStrength = kobalt::PageTurnRefreshStrength::Standard;
     QPointer<kobalt::ui::ModalOverlay> refreshPopup, wordScopePopup;
     QPointer<kobalt::ui::ModalOverlay> sleepPopup;
     QPointer<kobalt::reader::SleepGallery> sleepGallery;
@@ -928,22 +906,11 @@ private:
             navigationBarPopup, menuViewPopup, tappableLinksPopup, chapterGroupsPopup,
             annotationInteractionPopup;
     QPointer<kobalt::ui::ModalOverlay> menuGesturePopup;
-    pageNavigation::MenuGesture settingsMenuGesture = pageNavigation::MenuGesture::Tap;
-    bool settingsLandscapeColumns = false, settingsChapterSpread = false;
-    int settingsColumnSpacing = defaultColumnSpacingPercent;
     // `changed` is the styling setting that just changed, as a
     // SettingsPanel::AdvancedText value, or -1. Its samples already show
     // every option, so only the others are drawn again.
     void showAdvancedText(int changed = -1);
-    void renderStylingSamples(int requested);
-    // The latest sample render of each setting. Setting one stops its render.
-    std::array<std::shared_ptr<std::atomic_bool>, 6> stylingSampleRenders;
-    // Includes queued renders until their results reach the GUI thread.
-    int stylingSamplesPending = 0;
-    // Rendered samples of this book, kept until their inputs change, the
-    // size limit removes them or the book closes with this reader.
-    kobalt::StyleSampleCache stylingSampleCache;
-    void cancelStylingSamples();
+    StylingSamples stylingSamples;
     static QString refreshExplanation(kobalt::ScreenRefresh mode);
     static QString refreshLabel(kobalt::ScreenRefresh mode);
     void showScreenRefresh();

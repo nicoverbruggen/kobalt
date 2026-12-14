@@ -231,14 +231,9 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
     };
     // Choose the text weight before the first font is used.
     kobalt::ui::setInterfaceWeight(kobalt::ui::heavierTextSteps);
-    loadThemeSettings();
-    settingsDictionaryFontFace = preferences.value("dictionary_font_face").toString();
-    settingsDictionaryFontSize = preferences.value("dictionary_font_size").toInt(100);
-    settingsDictionaryAlignment = preferences.value("dictionary_alignment").toString("default");
-    for (auto *face : { &themeDraft.mainFace, &settingsMonoFace, &settingsStripFace,
-                        &settingsDictionaryFontFace }) {
-        if (!session->fontFaces().contains(*face))
-            face->clear();
+    settingsEdit.loadTheme(preferences, *session);
+    for (const auto *face : { &settingsEdit.theme.mainFace, &settingsEdit.fonts.monoFace,
+                              &settingsEdit.fonts.stripFace, &settingsEdit.fonts.dictionaryFace }) {
         if (!face->isEmpty())
             registerPickerFonts(*face);
     }
@@ -487,7 +482,7 @@ void Reader::tearDownOverlay()
     // Stop the work whose results land in overlay widgets.
     navigationController.detachPanels();
     annotationOverlays.detach(annotation->menus);
-    cancelStylingSamples();
+    stylingSamples.cancel();
     navigationController.detachControls();
     seekOpen = false;
     ++imageRequest;
@@ -501,12 +496,8 @@ void Reader::tearDownOverlay()
     if (appearancePreview)
         appearancePreview->followPanel(nullptr, {});
     if (general)
-        settingsDrafts = general->detachForRebuild();
+        settingsEdit.detach(*general);
     lightPopup->changed = {};
-    // The checkboxes go, their values stay for the next Settings.
-    for (auto *check : { &hideTabLabelsOption, &softerDividersOption, &hideNonlinearOption,
-                         &inpageFootnotesOption })
-        check->unbind();
     // ~Navigation restores the toolbar buttons that it restyled, so it goes
     // while they are still there.
     navigation.reset();
@@ -630,9 +621,9 @@ QWidget *Reader::buildDictionaryPanel()
                                       services.integrations.keyboard));
     dictionaryPanel->setSafeTop(layout()->contentsMargins().top());
     dictionaryPanel->cardSizeChanged = [this](bool expanded) { rememberReadingCardSize(expanded); };
-    dictionaryPanel->setDefinitionFont(settingsDictionaryFontFace, settingsDictionaryFontSize);
-    dictionaryPanel->setDefinitionAlignment(
-            appearance::dictionaryTextAlignment(settingsDictionaryAlignment));
+    dictionaryPanel->setDefinitionFont(settingsEdit.fonts.dictionaryFace,
+                                       settingsEdit.fonts.dictionarySize);
+    dictionaryPanel->setDefinitionAlignment(settingsEdit.fonts.alignment());
     dictionaryPanel->setWebSearchProvider(preferences.value(websearch::preference).toString());
     dictionaryPanel->setLanguage(session->state().value("language").toString());
     dictionaryPanel->dismissed = [this] { dismissDictionary(); };
@@ -1316,10 +1307,10 @@ QWidget *Reader::buildBookmarkList()
                 *std::exchange(prepared.allWords, nullptr),
                 *std::exchange(prepared.wordPage, nullptr),
                 [this] {
-                    return DictionaryWordController::WordStyle{
-                        bookFace(), settingsDictionaryFontFace, settingsDictionaryFontSize,
-                        appearance::dictionaryTextAlignment(settingsDictionaryAlignment)
-                    };
+                    return DictionaryWordController::WordStyle{ bookFace(),
+                                                                settingsEdit.fonts.dictionaryFace,
+                                                                settingsEdit.fonts.dictionarySize,
+                                                                settingsEdit.fonts.alignment() };
                 },
                 [this] { annotationOverlays.popover.hideIfBuilt(); },
                 [this](const QString &position) { goToPassage(position); });
@@ -1607,8 +1598,8 @@ void Reader::checkForAutomaticUpdate()
     const QString key = QStringLiteral("last_automatic_update_check");
     if (preferences.value(key).toString() == today)
         return;
-    persistAppliedSetting(qt::object({ { key, preferences.value(key) } }),
-                          qt::object({ { key, today } }));
+    preferenceStore.persistApplied(qt::object({ { key, preferences.value(key) } }),
+                                   qt::object({ { key, today } }));
     const auto channel = savedUpdateChannel();
     services.integrations.checkForUpdate(
             channel, UpdateCheckMode::Automatic,
@@ -1628,8 +1619,8 @@ void Reader::buildSettings(QWidget *parent)
     settingsInputs.updateChannel = updatePreferencesFor(
             [this] { return preferences; },
             [this](QString key, QJsonValue value) {
-                persistAppliedSetting(qt::object({ { key, preferences.value(key) } }),
-                                      qt::object({ { key, value } }));
+                preferenceStore.persistApplied(qt::object({ { key, preferences.value(key) } }),
+                                               qt::object({ { key, value } }));
             });
     settingsInputs.keyboard = services.integrations.keyboard;
     settingsInputs.downloadableDictionaries = services.integrations.downloadableDictionaries;
@@ -1659,12 +1650,9 @@ void Reader::buildSettings(QWidget *parent)
     auto *settings =
             takeControl(services.display.preparedControls->settings, parent, settingsInputs);
     general = settings;
-    settings->controlsPage.setDraft(settingsDrafts.controls);
-    settings->stylingPage.setDraft(settingsDrafts.styling);
-    settings->systemPage.setDraft(settingsDrafts.system);
+    settingsEdit.attach(*settings);
     textPresets.attachSettings(*settings);
     progressSync.attachSettings(*settings);
-    settings->nitpicksPage.setDraft(settingsDrafts.nitpicks);
     settingsInputs.bindKosync = [this](KosyncPage &page) { progressSync.attachPage(page); };
     settingsInputs.acknowledgmentsRequested = [this] { openAcknowledgments(); };
     settingsInputs.debugProgressRequested = [this] { showProgressDebug(); };
@@ -1684,9 +1672,14 @@ void Reader::buildSettings(QWidget *parent)
             && !(services.display.devicePreview && services.display.devicePreview()));
     settings->systemPage.showPowerManagement(wifiPowerSaverVisible());
     settings->stylingRequested = [this](SettingsPanel::AdvancedText feature) {
-        renderStylingSamples(int(feature));
+        if (!settingsVisible() || general->currentPage() != SettingsPage::Styling
+            || page->image.isNull())
+            return;
+        registerPickerFonts(QString::fromLatin1(defaultFontFace));
+        stylingSamples.show(*general, feature, *session, page->image.size(), width() > height(),
+                            settingsEdit.darkOption.checked(), settingsEdit.fallbackFaces);
     };
-    settings->stylingHidden = [this] { cancelStylingSamples(); };
+    settings->stylingHidden = [this] { stylingSamples.cancel(); };
     // Every Settings sheet gets the reader's text refresh and stays above
     // the panels; see overlayInventory(). The application event filter already sees
     // its input.
@@ -1727,7 +1720,7 @@ void Reader::buildSettings(QWidget *parent)
         controls.updateButtonControls(buttonControls(), preferences);
     };
     settingsInputs.bindStyling = [this, settings](StylingPage &page) {
-        page.bindContent(hideNonlinearOption, inpageFootnotesOption);
+        page.bindContent(settingsEdit.hideNonlinearOption, settingsEdit.inpageFootnotesOption);
         page.requested = [this, settings](StylingPage::Feature feature) {
             settings->stylingPage.openChoice(*settings, feature, session->alignment());
         };
@@ -1740,16 +1733,18 @@ void Reader::buildSettings(QWidget *parent)
         actions.darkChanged = [this](bool enabled) { applyDarkMode(enabled); };
         actions.boldChanged = [this](bool enabled) { applyBoldReading(enabled); };
         actions.columnsRequested = [this, settings] {
-            settings->showColumns(settingsLandscapeColumns, settingsChapterSpread,
-                                  settingsColumnSpacing,
+            settings->showColumns(settingsEdit.landscapeColumns, settingsEdit.chapterSpread,
+                                  settingsEdit.columnSpacing,
                                   [this](bool landscape, bool chapters, int spacing) {
-                                      settingsLandscapeColumns = landscape;
-                                      settingsChapterSpread = chapters;
-                                      settingsColumnSpacing = spacing;
+                                      settingsEdit.landscapeColumns = landscape;
+                                      settingsEdit.chapterSpread = chapters;
+                                      settingsEdit.columnSpacing = spacing;
                                       showSettingsPage(SettingsPage::Display);
                                   });
         };
-        page.bind(this, { darkOption, animationOption, zenModeOption, bionicOption },
+        page.bind(this,
+                  { settingsEdit.darkOption, settingsEdit.animationOption,
+                    settingsEdit.zenModeOption, settingsEdit.bionicOption },
                   std::move(actions));
     };
     settingsInputs.defaults.newBookTextRequested = [this] { textPresets.openNewBookText(); };
@@ -1757,13 +1752,13 @@ void Reader::buildSettings(QWidget *parent)
     settingsInputs.defaults.restoreConfirmed = [this](DefaultsPage::Restore which) {
         switch (which) {
         case DefaultsPage::Restore::Book:
-            restoringBook = true;
+            settingsEdit.restoringBook = true;
             break;
         case DefaultsPage::Restore::Appearance:
             restoreAppearanceDraft();
             break;
         case DefaultsPage::Restore::Presets:
-            restoringPresets = true;
+            settingsEdit.restoringPresets = true;
             break;
         }
     };
@@ -1777,18 +1772,18 @@ void Reader::buildSettings(QWidget *parent)
                   [this](bool allBooks) { askCacheEviction(allBooks); });
     };
     settingsInputs.bindTheming = [this](ThemingPage &theming) {
-        theming.bindOptions(hideTabLabelsOption, softerDividersOption,
+        theming.bindOptions(settingsEdit.hideTabLabelsOption, settingsEdit.softerDividersOption,
                             services.display.phoneLayout);
         theming.requested = [this](ThemingPage::Row row) { openThemingChoice(row); };
     };
     settingsInputs.zenDarkChanged = [this](bool on) {
-        darkOption.set(on);
+        settingsEdit.darkOption.set(on);
         applyDarkMode(on);
     };
     // Zen mode's settings page opens the Light panel as the Light tab would.
     settingsInputs.zenLightRequested = [this] { toggleLight(); };
     settingsInputs.zenLeft = [this] {
-        zenModeOption.set(false);
+        settingsEdit.zenModeOption.set(false);
         requestFlash("zen-leave");
     };
     auto &nitpicks = settingsInputs.nitpicks;

@@ -62,7 +62,10 @@ public:
     void mutate(std::function<void(ReaderSession &)> operation);
     void resize(QSize viewport);
     void finishPreview();
-    void beginSettingsApply();
+    appearance::Requested settingsAppearance() const;
+    void applySettings(const appearance::Patch &patch, QSize viewport);
+    void setDarkMode(bool enabled);
+    void applyBoldReading(const QString &mode);
     void finishApply();
 
     bool applyingText() const { return applyingText_; }
@@ -89,7 +92,8 @@ public:
 
     PreviewState previewState() const { return previewState_; }
 
-    void beginSettingsSave() { applyState_ = ApplyState::SavingSettings; }
+    // Returns false if the preview must open before the draft can be saved.
+    bool beginSettingsSave();
 
     bool savingSettings() const { return applyState_ == ApplyState::SavingSettings; }
 

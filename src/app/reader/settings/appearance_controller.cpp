@@ -1,6 +1,7 @@
 #include "appearance_controller.h"
 #include "platform/api/reader_orientation.h"
 #include "reading/reading_book.h"
+#include "reading/rendering_mode.h"
 #include "render/page_content.h"
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
@@ -219,8 +220,48 @@ void AppearanceController::syncLayout()
         applyingText_ = false;
 }
 
-void AppearanceController::beginSettingsApply()
+bool AppearanceController::beginSettingsSave()
 {
+    if (queued() && previewState_ == PreviewState::Opening) {
+        deferApply();
+        return false;
+    }
+    applyState_ = ApplyState::SavingSettings;
+    return true;
+}
+
+void AppearanceController::setDarkMode(bool enabled)
+{
+    session->setDarkMode(enabled);
+    if (preview())
+        preview()->setDarkMode(enabled);
+}
+
+void AppearanceController::applyBoldReading(const QString &mode)
+{
+    const appearance::Patch patch(qt::object({ { "bold_reading", mode } }));
+    session->editAppearance(patch);
+    // Keep an opening preview in the same mode as the book.
+    if (preview())
+        mutate([patch](ReaderSession &draft) { draft.editAppearance(patch); });
+}
+
+appearance::Requested AppearanceController::settingsAppearance() const
+{
+    return edited() && ready() ? preview()->requestedAppearance()
+                               : session->displayedAppearance().settings;
+}
+
+void AppearanceController::applySettings(const appearance::Patch &patch, QSize viewport)
+{
+    const auto requested = settingsAppearance().edited(patch);
+    renderingMode::apply(preferences);
+    const auto rendering = renderingMode::effective(renderingMode::fromPreferences(preferences));
+    session->requestAppearance(requested, viewport,
+                               rendering == renderingMode::Mode::Accurate ? 0
+                                       : rendering == renderingMode::Mode::Hybrid
+                                       ? ReaderSession::hybridChapterMode
+                                       : 1);
     applyingText_ = session->busy();
     beginApply(!session->busy() && edited() && ready() ? Retention::Reuse : Retention::Release);
 }

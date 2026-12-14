@@ -76,7 +76,7 @@ Reader::~Reader()
         general->detachStylingPage();
         general->detachDebug();
     }
-    cancelStylingSamples();
+    stylingSamples.cancel();
     hostLifecycle->finishWrites();
     flushDiagnostics(1000);
     // Member destruction can send events before QObject removes our filters.
@@ -1592,9 +1592,9 @@ void Reader::presentLink(const LinkDetails &details, QRect bounds, ui::PanelTimi
         linkPanel->setCardMode(ReadingCard::availableFor(size(), readingPpi.load()),
                                readingCardsExpanded());
         if (details.kind == kobalt::LinkKind::Footnote) {
-            linkPanel->setTextStyle(
-                    bookFace(), settingsDictionaryFontFace, settingsDictionaryFontSize,
-                    appearance::dictionaryTextAlignment(settingsDictionaryAlignment));
+            linkPanel->setTextStyle(bookFace(), settingsEdit.fonts.dictionaryFace,
+                                    settingsEdit.fonts.dictionarySize,
+                                    settingsEdit.fonts.alignment());
         }
         linkPanel->open(details, bounds.translated(page->mapTo(this, QPoint(0, page->topHeight()))),
                         readingCardArea());
@@ -1657,8 +1657,8 @@ bool Reader::readingCardsExpanded() const
 void Reader::rememberReadingCardSize(bool expanded)
 {
     const QString key = QStringLiteral("reading_cards_expanded");
-    persistAppliedSetting(qt::object({ { key, preferences.value(key) } }),
-                          qt::object({ { key, expanded } }));
+    preferenceStore.persistApplied(qt::object({ { key, preferences.value(key) } }),
+                                   qt::object({ { key, expanded } }));
     syncStatusBoundary();
     requestFlash("reading card resize");
 }

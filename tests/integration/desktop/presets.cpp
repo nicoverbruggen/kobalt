@@ -102,7 +102,22 @@ void DesktopTests::settingsStylingSamples()
         });
     };
 
-    // The first opening lays the sample out on the engine thread.
+    // Closing Settings cancels the queued sample. Its reply must release
+    // the reader without filling the cache for the next opening.
+    QVERIFY(openStyling());
+    auto *reader = fixture.window.readerWindow();
+    QTRY_VERIFY_WITH_TIMEOUT(!reader->automation().busy(), 10000);
+    {
+        const auto gate = holdEngine();
+        const auto unblock = qScopeGuard([gate] { gate->release.release(); });
+        QTRY_VERIFY(gate->entered.load());
+        QVERIFY(fixture.press("settingsWordSpacing"));
+        QVERIFY(!ready());
+        QVERIFY(closeStyling());
+        QVERIFY(reader->automation().busy());
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(!reader->automation().busy(), 10000);
+
     QVERIFY(openStyling());
     QVERIFY(fixture.press("settingsWordSpacing"));
     QVERIFY(!ready());

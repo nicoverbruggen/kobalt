@@ -1171,10 +1171,10 @@ void Reader::showScreenRefresh()
 {
     if (general && general->displayPage.hasRefresh())
         general->displayPage.setRefresh(services.display.canScheduleScreenRefresh(),
-                                        refreshLabel(screenRefreshMode).toUpper());
+                                        refreshLabel(settingsEdit.screenRefreshMode).toUpper());
     if (general && general->nitpicksPage.hasRefreshStrength())
         general->nitpicksPage.showRefreshStrength(services.display.canUseStrongPageTurnRefresh(),
-                                                  refreshStrength
+                                                  settingsEdit.refreshStrength
                                                           == PageTurnRefreshStrength::Strong);
 }
 
@@ -1262,7 +1262,7 @@ void Reader::openScreenRefresh()
     QVector<ChoiceOption> options;
     int current = -1;
     for (const auto mode : kobalt::screenRefreshModes) {
-        if (mode == screenRefreshMode)
+        if (mode == settingsEdit.screenRefreshMode)
             current = options.size();
         options.append({ QString("refresh_" + kobalt::screenRefreshValue(mode)), refreshLabel(mode),
                          refreshExplanation(mode) });
@@ -1273,7 +1273,7 @@ void Reader::openScreenRefresh()
             refreshPopup, "settingsScreenRefresh", strings::get("reader.refresh_the_screen"), {},
             options, current,
             [this](int index) {
-                screenRefreshMode = kobalt::screenRefreshModes[index];
+                settingsEdit.screenRefreshMode = kobalt::screenRefreshModes[index];
                 showScreenRefresh();
                 closePopup(refreshPopup);
             },
@@ -1291,10 +1291,10 @@ void Reader::openPageTurnRefreshStrength()
     openChoicePopup(
             refreshPopup, "settingsPageTurnRefreshStrength",
             strings::get("settings.page_turn_refresh_strength"), {}, options,
-            refreshStrength == PageTurnRefreshStrength::Strong ? 1 : 0,
+            settingsEdit.refreshStrength == PageTurnRefreshStrength::Strong ? 1 : 0,
             [this](int index) {
-                refreshStrength = index == 1 ? PageTurnRefreshStrength::Strong
-                                             : PageTurnRefreshStrength::Standard;
+                settingsEdit.refreshStrength = index == 1 ? PageTurnRefreshStrength::Strong
+                                                          : PageTurnRefreshStrength::Standard;
                 showScreenRefresh();
                 closePopup(refreshPopup);
             },
@@ -1799,9 +1799,9 @@ void Reader::showMenuGesture()
 {
     if (!general->pageIsBuilt(SettingsPage::Nitpicks))
         return;
-    const bool active = settingsSwipeLimits.brightness.limits()
-            || (warmthSupported && settingsSwipeLimits.warmth.limits());
-    general->nitpicksPage.showGesture(menuGestureLabel(settingsMenuGesture), active);
+    const bool active = settingsEdit.limits.brightness.limits()
+            || (warmthSupported && settingsEdit.limits.warmth.limits());
+    general->nitpicksPage.showGesture(menuGestureLabel(settingsEdit.menuGesture), active);
 }
 
 // Settings saves the limits with its other choices when it applies them.
@@ -1817,12 +1817,12 @@ void Reader::openSwipeLimits()
     dialog->cancelled = [dialog] { dialog->deleteLater(); };
     dialog->applied = [this, dialog](const SwipeLimitsDialog::Limits &limits) {
         dialog->deleteLater();
-        settingsSwipeLimits = limits;
+        settingsEdit.limits = limits;
         showMenuGesture();
     };
     dialog->prepareKeypad = [this](QWidget *keypad) { prepareNewWidgets(keypad); };
     prepareNewWidgets(dialog);
-    dialog->open(settingsSwipeLimits);
+    dialog->open(settingsEdit.limits);
     overlays.raisePopups();
 }
 
@@ -1831,7 +1831,7 @@ void Reader::openMenuGesture()
     QVector<ChoiceOption> options;
     int current = 0;
     for (const auto gesture : pageNavigation::menuGestures) {
-        if (gesture == settingsMenuGesture)
+        if (gesture == settingsEdit.menuGesture)
             current = options.size();
         const auto label = gesture == pageNavigation::MenuGesture::Tap
                 ? strings::get("settings.menu_gesture_tap_default")
@@ -1842,7 +1842,7 @@ void Reader::openMenuGesture()
             menuGesturePopup, "settingsMenuGesture", strings::get("settings.menu_gesture"),
             strings::get("settings.menu_gesture_hint"), options, current,
             [this](int index) {
-                settingsMenuGesture = pageNavigation::menuGestures[index];
+                settingsEdit.menuGesture = pageNavigation::menuGestures[index];
                 showMenuGesture();
                 closePopup(menuGesturePopup);
             },
@@ -1883,7 +1883,7 @@ void Reader::openTapZones()
     if (tapZonesPopup)
         return;
     tapZonesPopup = new TapZonesDialog(
-            this, pageNavigation::tapLayout(preferences), settingsMenuGesture,
+            this, pageNavigation::tapLayout(preferences), settingsEdit.menuGesture,
             session->state().value("page_progression_rtl").toBool(),
             [this](tapZones::Layout layout) {
                 auto next = preferences;

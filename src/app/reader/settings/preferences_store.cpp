@@ -5,6 +5,8 @@
 #include "support/qt_compat.h"
 #include "support/save_wait.h"
 #include <QCoreApplication>
+#include "model/sleep_settings.h"
+#include <QRegularExpression>
 #include <QPointer>
 #include <utility>
 
@@ -62,8 +64,40 @@ void PreferencesStore::rememberLayoutBeforeInput(const storage::JsonRead &saved,
         diagnostic("last-appearance-unsaved", {}, DiagnosticSeverity::Error);
 }
 
+// Skip defaults on first save. Log only simple values and choice tokens.
+// Never include the sleep greeting, even when it looks like a choice token.
+void PreferencesStore::logChanges(const QJsonObject &previous, const QJsonObject &next,
+                                  bool defaults)
+{
+    const auto loggable = [](const QJsonValue &value) {
+        static const QRegularExpression token(QStringLiteral("^[a-z0-9_-]{1,32}$"));
+        return value.isBool() || value.isDouble()
+                || (value.isString() && token.match(value.toString()).hasMatch());
+    };
+    const QStringList typed = { QString::fromLatin1(kobalt::sleep::greetingKey) };
+    for (auto it = next.begin(); it != next.end(); ++it) {
+        const auto before = previous.value(it.key());
+        const auto after = it.value();
+        if (before == after)
+            continue;
+        if (before.isUndefined())
+            continue;
+        QJsonObject fields;
+        fields["setting"] = it.key();
+        const bool values = !typed.contains(it.key());
+        if (values && loggable(before))
+            fields["previous"] = before;
+        if (values && loggable(after))
+            fields["value"] = after;
+        if (defaults)
+            fields["restore_defaults"] = true;
+        kobalt::diagnostic("setting-changed", fields, kobalt::DiagnosticSeverity::Activity);
+    }
+}
+
 void PreferencesStore::persistApplied(const QJsonObject &before, const QJsonObject &next)
 {
+    logChanges(before, next);
     for (auto it = next.begin(); it != next.end(); ++it)
         current[it.key()] = it.value();
     if (discarded)

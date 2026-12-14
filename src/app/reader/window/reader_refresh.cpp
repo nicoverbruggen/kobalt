@@ -125,11 +125,11 @@ void Reader::refresh()
     // draws dimmed, which reads as a gray flash on e-ink. applyDarkMode
     // ignores a tap in that time and the next refresh restores the box.
     const bool darkEnabled = !session->temporaryTypography();
-    if (!restoringDefaults)
-        darkOption.set(dark);
+    if (!settingsEdit.restoringDefaults)
+        settingsEdit.darkOption.set(dark);
     if (settings) {
         settings->displayPage.setDarkEnabled(darkEnabled);
-        settings->zenPage.setDarkMode(darkOption.checked(), darkEnabled);
+        settings->zenPage.setDarkMode(settingsEdit.darkOption.checked(), darkEnabled);
     }
     lightPopup->setDarkModeShortcut(services.hardware.lightAvailable(), dark, darkEnabled);
     if (recordedOpening && !progressSync.started())

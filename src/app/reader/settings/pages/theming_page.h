@@ -47,10 +47,14 @@ public:
 
     struct Fonts
     {
-        QString mainFace, monoFace, stripFace, dictionaryFace, bookFace;
-        int dictionarySize;
-        QString dictionaryAlignment;
-        int uiWeight, stripWeight;
+        QString monoFace, stripFace, dictionaryFace;
+        int dictionarySize = 100;
+        QString dictionaryAlignment = QStringLiteral("default");
+        int uiWeight = 0, stripWeight = 2;
+
+        static Fonts load(const QJsonObject &preferences, const QStringList &available);
+        void applyToPreferences(QJsonObject &next) const;
+        Qt::Alignment alignment() const;
     };
 
     void build(QWidget *page, bool colorDisplay, bool colorSchemes);
@@ -60,7 +64,7 @@ public:
     QWidget *textSizeAnchor() const;
     int groupBottom(const QWidget *row, int bottom) const;
     void setTheme(const InterfaceStyle &style, Display display);
-    void showFonts(const Fonts &fonts,
+    void showFonts(const Fonts &fonts, const QString &mainFace, const QString &dictionaryDefault,
                    const std::function<void(ui::CaptionButton *, const QString &)> &sample);
 
     static QString dictionaryAlignmentLabel(const QString &alignment);

@@ -15,6 +15,8 @@ public:
     storage::JsonRead load(const QJsonObject &bookLayout);
     void rememberLayoutBeforeInput(const storage::JsonRead &saved, const QJsonObject &state);
 
+    static void logChanges(const QJsonObject &previous, const QJsonObject &next,
+                           bool defaults = false);
     // Keep an applied change for this session even if saving it fails.
     void persistApplied(const QJsonObject &before, const QJsonObject &next);
     // A changed Settings draft completes on the GUI thread after the write.

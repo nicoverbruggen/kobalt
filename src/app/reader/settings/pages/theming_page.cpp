@@ -2,6 +2,7 @@
 #include "app/reader/settings/settings_check.h"
 #include "app/reader/settings/settings_rows.h"
 #include "assets/font_catalog.h"
+#include "settings/preferences.h"
 #include "support/strings.h"
 #include "ui/controls/buttons/caption_button.h"
 #include "ui/controls/icons.h"
@@ -335,10 +336,45 @@ void ThemingPage::populateWeights(ui::RadioList *choices, const QString &name,
     }
 }
 
-void ThemingPage::showFonts(const Fonts &fonts,
+ThemingPage::Fonts ThemingPage::Fonts::load(const QJsonObject &preferences,
+                                            const QStringList &available)
+{
+    Fonts fonts;
+    const auto face = [&](const char *key) {
+        const auto family = preferences.value(key).toString();
+        return available.contains(family) ? family : QString();
+    };
+    fonts.monoFace = face("ui_mono_font_face");
+    fonts.stripFace = face("header_footer_font_face");
+    fonts.dictionaryFace = face("dictionary_font_face");
+    fonts.dictionarySize = preferences.value("dictionary_font_size").toInt(fonts.dictionarySize);
+    fonts.dictionaryAlignment =
+            preferences.value("dictionary_alignment").toString(fonts.dictionaryAlignment);
+    fonts.uiWeight = preferences.value("ui_added_weight").toInt(fonts.uiWeight);
+    fonts.stripWeight = preferences.value("header_footer_added_weight").toInt(fonts.stripWeight);
+    return fonts;
+}
+
+void ThemingPage::Fonts::applyToPreferences(QJsonObject &next) const
+{
+    next["ui_mono_font_face"] = monoFace;
+    next["header_footer_font_face"] = stripFace;
+    next["dictionary_font_face"] = dictionaryFace;
+    next["dictionary_font_size"] = dictionarySize;
+    next["dictionary_alignment"] = dictionaryAlignment;
+    next["ui_added_weight"] = uiWeight;
+    next["header_footer_added_weight"] = stripWeight;
+}
+
+Qt::Alignment ThemingPage::Fonts::alignment() const
+{
+    return appearance::dictionaryTextAlignment(dictionaryAlignment);
+}
+
+void ThemingPage::showFonts(const Fonts &fonts, const QString &mainFace,
+                            const QString &dictionaryDefault,
                             const std::function<void(ui::CaptionButton *, const QString &)> &sample)
 {
-    const auto dictionaryDefault = fonts.bookFace;
     const auto dictionaryFace =
             fonts.dictionaryFace.isEmpty() ? dictionaryDefault : fonts.dictionaryFace;
     dictionaryFontButton->setCaption((fonts.dictionaryFace.isEmpty()
@@ -352,9 +388,8 @@ void ThemingPage::showFonts(const Fonts &fonts,
             dictionaryAlignmentLabel(fonts.dictionaryAlignment).toUpper());
     setTextWeights(fonts.uiWeight, fonts.stripWeight);
     uiFontButton->setCaption(
-            (fonts.mainFace.isEmpty()
-                     ? strings::get("settings.font_default_value").arg("IBM Plex Sans")
-                     : fontDisplayName(fonts.mainFace))
+            (mainFace.isEmpty() ? strings::get("settings.font_default_value").arg("IBM Plex Sans")
+                                : fontDisplayName(mainFace))
                     .toUpper());
     uiMonoFontButton->setCaption(
             (fonts.monoFace.isEmpty()
@@ -367,8 +402,7 @@ void ThemingPage::showFonts(const Fonts &fonts,
                                .arg(fontDisplayName(ui::defaultHeaderFooterFontFamily()))
                      : fontDisplayName(fonts.stripFace))
                     .toUpper());
-    sample(uiFontButton,
-           fonts.mainFace.isEmpty() ? QStringLiteral("IBM Plex Sans") : fonts.mainFace);
+    sample(uiFontButton, mainFace.isEmpty() ? QStringLiteral("IBM Plex Sans") : mainFace);
     sample(uiMonoFontButton,
            fonts.monoFace.isEmpty() ? QStringLiteral("IBM Plex Mono") : fonts.monoFace);
     sample(headerFooterFontButton,

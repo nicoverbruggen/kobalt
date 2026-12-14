@@ -65,17 +65,8 @@ Reader::~Reader()
     // callbacks now; removing this Reader's own event filters does not stop them.
     if (appearancePreview)
         appearancePreview->followPanel(nullptr, {});
-    if (general) {
-        general->stylingHidden = {};
-        general->detachNitpicks();
-        general->hidden = {};
-        general->detachSystemPage();
-        general->detachThemingPage();
-        general->detachControlsPage();
-        general->detachDisplay();
-        general->detachStylingPage();
-        general->detachDebug();
-    }
+    if (general)
+        general->disconnectReaderCallbacks();
     stylingSamples.cancel();
     hostLifecycle->finishWrites();
     flushDiagnostics(1000);

@@ -412,20 +412,25 @@ SettingsPanel::DraftSnapshot SettingsPanel::detachForRebuild()
     detached = true;
     disconnect(pageConnection);
     fittedPages.clear();
+    drafts.system = systemPage.draft();
+    drafts.controls = controlsPage.draft();
+    drafts.styling = stylingPage.draft();
+    drafts.nitpicks = nitpicksPage.draft();
+    disconnectReaderCallbacks();
+    return drafts;
+}
+
+void SettingsPanel::disconnectReaderCallbacks()
+{
     stylingHidden = {};
     hidden = {};
-    drafts.system = systemPage.draft();
     detachSystemPage();
-    drafts.controls = controlsPage.draft();
     detachThemingPage();
     detachControlsPage();
     detachDisplay();
-    drafts.styling = stylingPage.draft();
     detachStylingPage();
-    drafts.nitpicks = nitpicksPage.draft();
     detachNitpicks();
     detachDebug();
-    return drafts;
 }
 
 bool SettingsPanel::pageIsBuilt(SettingsPage page) const

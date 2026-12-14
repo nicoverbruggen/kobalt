@@ -137,6 +137,7 @@ public:
     };
 
     DraftSnapshot detachForRebuild();
+    void disconnectReaderCallbacks();
     SettingsPage currentPage() const;
     void selectPage(SettingsPage page);
     void forEachBuiltPage(const std::function<void(SettingsPage)> &visit) const;

@@ -892,7 +892,6 @@ private:
     // shows that layout from the next turn; its time ends at the build.
     qint64 layoutReadyMilliseconds_ = -1;
     quint64 layoutStarts_ = 0;
-    bool switchingMode_ = false;
     void beginRenderProgress(RenderReason reason);
     void clearRenderProgress();
     void loadImages();
@@ -992,7 +991,9 @@ private:
     DocumentSearchService searchService{ *this };
 
     void applyChapterMarks(const QJsonObject &marks);
-    void request(bool appearanceChange = false, RenderReason reason = RenderReason::Appearance);
+    enum class RequestKind { Navigation, Reflow, ModeChange };
+    void request(RequestKind kind = RequestKind::Navigation,
+                 RenderReason reason = RenderReason::Appearance);
     void dispatch(bool pageTurn = false, std::function<void()> afterFrame = {});
 };
 } // namespace kobalt

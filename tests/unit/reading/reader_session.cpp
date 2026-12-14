@@ -405,6 +405,23 @@ static void hybridFontEdits(const QString &path, quint16 port)
     compare();
     if (!wordLookupFinished)
         lookup.exec();
+
+    // A style edit requested during a mode switch starts its own layout clock.
+    const auto starts = hybrid.layoutStarts();
+    bool edited = false;
+    hybrid.renderProgressChanged = [&] {
+        if (edited)
+            return;
+        edited = true;
+        require(hybrid.layoutStarts() == starts, "Switching modes retimed the existing layout");
+        require(hybrid.style(hybrid.fontSize() + 1, hybrid.spacing()),
+                "Cannot edit during a mode switch");
+    };
+    hybrid.requestAppearance(hybrid.requestedAppearance(), {}, 1);
+    hybrid.renderProgressChanged = {};
+    require(edited && hybrid.layoutStarts() == starts + 1,
+            "The nested edit did not start a layout");
+    rendered(hybrid);
     renderingMode::setBuildQuietMilliseconds(quiet);
     renderingMode::setOverride(-1);
 }

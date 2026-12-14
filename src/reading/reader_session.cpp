@@ -472,7 +472,7 @@ void ReaderSession::openPreview(const ReaderSession &source, QSize size,
                         guard->desired = result.state;
                         if (edited && guard->layoutReady_) {
                             requested.replaceIn(guard->desired);
-                            guard->request(true);
+                            guard->request(RequestKind::Reflow);
                         }
                         finished(result.error);
                         if (guard) {
@@ -493,7 +493,7 @@ bool ReaderSession::setVerticalMargins(int margin)
     if (margin != topMargin() || margin != bottomMargin()) {
         desired["top_margin_pixels"] = margin;
         desired["bottom_margin_pixels"] = margin;
-        request(true);
+        request(RequestKind::Reflow);
     }
     return true;
 }
@@ -604,10 +604,10 @@ void ReaderSession::requestAppearance(const appearance::Requested &settings, QSi
                                               : RenderReason::Appearance);
         // Only the chapter mode changes: Hybrid shows the whole book that its
         // build laid out.
-        switchingMode_ = next == desired && !resized;
+        const auto kind =
+                next == desired && !resized ? RequestKind::ModeChange : RequestKind::Reflow;
         desired = next;
-        request(true, reason);
-        switchingMode_ = false;
+        request(kind, reason);
     }
 }
 
@@ -640,7 +640,7 @@ bool ReaderSession::style(int pixels, int spacing, const QString &face, int marg
     next["text_alignment"] = alignment;
     if (next != desired) {
         desired = next;
-        request(true);
+        request(RequestKind::Reflow);
     }
     return true;
 }
@@ -652,7 +652,7 @@ void ReaderSession::setDarkMode(bool enabled)
     if (desired.value("dark_mode").toBool(false) == enabled)
         return;
     desired["dark_mode"] = enabled;
-    request(true);
+    request(RequestKind::Reflow);
 }
 
 bool ReaderSession::setThickness(int steps)
@@ -662,7 +662,7 @@ bool ReaderSession::setThickness(int steps)
         return false;
     if (steps != thickness()) {
         desired["weight_steps"] = steps;
-        request(true);
+        request(RequestKind::Reflow);
     }
     return true;
 }
@@ -679,7 +679,7 @@ bool ReaderSession::setWeight(int steps)
         return false;
     if (steps != weight()) {
         desired[axis.available() ? "font_weight" : "weight_steps"] = steps;
-        request(true);
+        request(RequestKind::Reflow);
     }
     return true;
 }
@@ -692,7 +692,7 @@ bool ReaderSession::setOpticalSize(double points)
         return false;
     if (points != opticalSize()) {
         desired["font_optical_size"] = points;
-        request(true);
+        request(RequestKind::Reflow);
     }
     return true;
 }
@@ -703,7 +703,7 @@ bool ReaderSession::setBookBeautifier(bool enabled)
         return false;
     for (const auto *key : appearance::beautifierKeys)
         desired[key] = enabled;
-    request(true);
+    request(RequestKind::Reflow);
     return true;
 }
 
@@ -715,7 +715,7 @@ bool ReaderSession::setHyphenation(const QString &mode)
         return false;
     if (mode != hyphenation()) {
         desired["hyphenation"] = mode;
-        request(true);
+        request(RequestKind::Reflow);
     }
     return true;
 }
@@ -1286,7 +1286,7 @@ void ReaderSession::resize(QSize size)
         fullDocumentPending_ = false;
         desiredChapterMode = 1;
     }
-    request(true, RenderReason::PageLayout);
+    request(RequestKind::Reflow, RenderReason::PageLayout);
 }
 
 int ReaderSession::firstMainPage() const
@@ -1526,8 +1526,9 @@ void ReaderSession::clearRenderProgress()
         renderProgressChanged();
 }
 
-void ReaderSession::request(bool appearanceChange, RenderReason reason)
+void ReaderSession::request(RequestKind kind, RenderReason reason)
 {
+    const bool appearanceChange = kind != RequestKind::Navigation;
     if (openingPreview_ && appearanceChange) {
         int choice = 0;
         if (desiredSize == openingPreview_->size) {
@@ -1555,7 +1556,7 @@ void ReaderSession::request(bool appearanceChange, RenderReason reason)
         layoutReady_ = false;
         scheduler.invalidateLayout();
         // Hybrid's switch to the whole book keeps the layout it has timed.
-        if (!switchingMode_) {
+        if (kind == RequestKind::Reflow) {
             layoutClock_.start();
             layoutReadyMilliseconds_ = -1;
             ++layoutStarts_;

@@ -1,5 +1,7 @@
 # Settings
 
+Closing Settings saves the draft, including choices confirmed in a popup. Some controls, such as dark mode, also update the reader immediately. Outside Settings, Kobalt saves confirmed changes in the background. If a save fails, Kobalt shows an error and keeps the changes for retry.
+
 System starts with System Integration, which contains Open books automatically in Kobalt and, on Kobo and Tolino, Standalone Mode.
 
 - Feature Visibility follows it. Do not show book cover while opening is under Nitpicks and is off by default. Select it to use the Kobalt logo while opening and reopening books. This global choice also applies to the built-in reader handoff screen. Sleep screens keep their own settings.

@@ -102,13 +102,9 @@ Reader::Reader(std::unique_ptr<kobalt::ReadingBook> openedBook,
                 [this](AppearanceController::Dismissal reason, bool returnToReading) {
                     dismissAppearance(reason, returnToReading);
                 },
-                [this](const QJsonObject &next, PreferencesWritten done) {
-                    writePreferences(next, std::move(done));
-                } }),
+                [this](const QJsonObject &next) { applyPreferences(next); } }),
       textPresets(*this, *book, appearanceEdit, preferences, services.integrations.keyboard,
-                  { [this](const QJsonObject &next, PreferencesWritten done) {
-                       writePreferences(next, std::move(done));
-                   },
+                  { [this](const QJsonObject &next) { applyPreferences(next); },
                     [this] { refresh(); },
                     [this] {
                         if (menu && menu->isVisible())

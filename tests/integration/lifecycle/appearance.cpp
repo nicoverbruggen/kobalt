@@ -511,7 +511,7 @@ void ReaderLifecycleTests::appearanceSettingsRetainsDraft()
 void ReaderLifecycleTests::appearanceWriteFailureRetainsDraft_data()
 {
     QTest::addColumn<bool>("exit");
-    QTest::newRow("navigation-retry") << false;
+    QTest::newRow("sleep-retry") << false;
     QTest::newRow("exit-retry") << true;
 }
 
@@ -528,7 +528,6 @@ void ReaderLifecycleTests::appearanceWriteFailureRetainsDraft()
     canvas.show();
     QVERIFY(QTest::qWaitForWindowExposed(&canvas));
     QTRY_VERIFY(!host.session()->busy());
-    const auto original = host.session()->state();
     QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, nativeSize.height() / 2)));
     auto *layout = host.window()->findChild<QPushButton *>("navigationLayout");
     QVERIFY(layout);
@@ -546,7 +545,8 @@ void ReaderLifecycleTests::appearanceWriteFailureRetainsDraft()
     auto *landscape = host.window()->findChild<QPushButton *>("orientation2");
     QVERIFY(portrait);
     QVERIFY(landscape);
-    QVERIFY(click(canvas, landscape->isChecked() ? portrait : landscape));
+    const int orientation = landscape->isChecked() ? 1 : 2;
+    QVERIFY(click(canvas, orientation == 1 ? portrait : landscape));
     QTRY_VERIFY(!inspectReader(host)["preview_busy"].toBool());
     QTRY_VERIFY(host.window()->readyForPresentation());
     const QString path = testPaths().preferences();
@@ -583,39 +583,32 @@ void ReaderLifecycleTests::appearanceWriteFailureRetainsDraft()
 
     auto *search = host.window()->findChild<QPushButton *>("readingMenuSearchOpen");
     QVERIFY(search);
-    // Leaving Layout waits for the settings write, which fails here.
+    // Leaving Layout applies the draft before reporting the failed write.
     QVERIFY(click(canvas, search));
-    auto *error = host.window()->findChild<QLabel *>("previewLabel");
-    QVERIFY(error);
-    QTRY_VERIFY(error->isVisible() && !error->text().isEmpty());
-    QVERIFY(inspectReader(host)["preview_ready"].toBool());
-    QCOMPARE(inspectReader(host)["preview_settings"].toObject(), draft);
-    QCOMPARE(host.session()->state()["margin_pixels"], original["margin_pixels"]);
-    QVERIFY(!panelVisible(host.window(), "search"));
-    QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("settingsWriteErrorConfirm")));
+    QTRY_VERIFY(panelVisible(host.window(), "search") && !host.session()->busy());
+    QCOMPARE(host.session()->state()["margin_pixels"], draft["margin_pixels"]);
+    auto confirm = [&] {
+        return host.window()->findChild<QPushButton *>("settingsWriteErrorConfirm");
+    };
+    QTRY_VERIFY(confirm() && confirm()->isVisible());
+    QVERIFY(click(canvas, confirm()));
     QTRY_VERIFY(!host.window()->findChild<QWidget *>("settingsWriteError"));
     if (exit) {
         host.window()->close();
-        QVERIFY(!host.idle());
-        QVERIFY(host.window()->isEnabled());
-        QVERIFY(inspectReader(host)["preview_ready"].toBool());
-        auto *confirm = host.window()->findChild<QPushButton *>("settingsWriteErrorConfirm");
-        QTRY_VERIFY((confirm = host.window()->findChild<QPushButton *>("settingsWriteErrorConfirm"))
-                    && confirm->isVisible());
-        QVERIFY(click(canvas, confirm));
-        QTRY_VERIFY(!host.window()->findChild<QWidget *>("settingsWriteError"));
-    }
-    QVERIFY(QDir(path).removeRecursively());
-    if (exit) {
-        QVERIFY(click(canvas, layout));
+        QTRY_VERIFY(host.window() && host.window()->findChild<QPushButton *>("closeSaveRetry"));
+        QVERIFY(!confirm());
+        QVERIFY(QDir(path).removeRecursively());
+        host.window()->findChild<QPushButton *>("closeSaveRetry")->click();
         QTRY_VERIFY_WITH_TIMEOUT(host.idle(), 10000);
         host.open(fixture(), nativeSize);
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
     } else {
-        QVERIFY(click(canvas, search));
-        QTRY_VERIFY_WITH_TIMEOUT(panelVisible(host.window(), "search") && !host.session()->busy(),
-                                 10000);
+        QVERIFY(QDir(path).removeRecursively());
+        host.window()->sleepReader();
+        QTRY_VERIFY(!host.window()->pendingStorageSave());
+        host.window()->wakeReader();
     }
+    QTRY_COMPARE(storage::readJson(path).value("orientation").toInt(), orientation);
     QCOMPARE(host.session()->state()["margin_pixels"], draft["margin_pixels"]);
 }
 

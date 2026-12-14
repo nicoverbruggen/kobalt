@@ -300,16 +300,12 @@ void TextPresetsController::attachSection(TextPresetSection &section)
     presetSection->toggled = [this] {
         auto next = preferences;
         next[textpresets::rowKey] = !presetSection->isOpen();
-        callbacks.writePreferences(next, [this](const QJsonObject &applied, bool saved) {
-            if (!saved)
-                return;
-            preferences = applied;
-            sync();
-            // While the preview opens, refresh skips the appearance controls and their layout.
-            if (appearanceEdit.previewState() == AppearanceController::PreviewState::Opening)
-                callbacks.fitVisibleAppearance();
-            callbacks.refresh();
-        });
+        callbacks.applyPreferences(next);
+        sync();
+        // While the preview opens, refresh skips the appearance controls and their layout.
+        if (appearanceEdit.previewState() == AppearanceController::PreviewState::Opening)
+            callbacks.fitVisibleAppearance();
+        callbacks.refresh();
     };
     presetSection->chosen = [this](const QString &id) { applyPreset(id); };
     presetSection->held = [this](const QString &id) { showActions(id); };
@@ -406,24 +402,16 @@ void TextPresetsController::savePresets(QJsonObject next, const QVector<Preset> 
                                         std::function<void()> saved)
 {
     textpresets::store(next, presets);
-    callbacks.writePreferences(
-            next, [this, presets, saved = std::move(saved)](const QJsonObject &applied, bool ok) {
-                if (!ok) {
-                    appearanceEdit.setError(strings::get("text_presets.could_not_save"));
-                    callbacks.refresh();
-                    return;
-                }
-                preferences = applied;
-                if (saved)
-                    saved();
-                drawTiles(presets);
-                sync();
-                if (general && general->isVisible()) {
-                    showSettings();
-                    callbacks.fitSettings();
-                }
-                callbacks.refresh();
-            });
+    callbacks.applyPreferences(next);
+    if (saved)
+        saved();
+    drawTiles(presets);
+    sync();
+    if (general && general->isVisible()) {
+        showSettings();
+        callbacks.fitSettings();
+    }
+    callbacks.refresh();
 }
 
 void TextPresetsController::updatePreset(const QString &id)
@@ -958,13 +946,9 @@ void TextPresetsController::openNewBookText()
         next[textpresets::newBookKey] = value;
         // Older builds read only the inheritance switch.
         next[appearance::inheritTextLayoutKey] = value != "book";
-        callbacks.writePreferences(next, [this](const QJsonObject &applied, bool saved) {
-            if (saved) {
-                preferences = applied;
-                showSettings();
-            }
-            closeGallery();
-        });
+        callbacks.applyPreferences(next);
+        showSettings();
+        closeGallery();
     };
     textPresetGallery->pageChanged = [this] { renderGallery(); };
     for (auto *widget : textPresetGallery->findChildren<QWidget *>())

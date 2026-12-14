@@ -299,24 +299,8 @@ void AppearanceController::finishPreview()
     const auto rotation = orientation->settings();
     for (auto it = rotation.begin(); it != rotation.end(); ++it)
         next[it.key()] = it.value();
-    if (next == preferences) {
-        finishPreviewWrite(next, true);
-        return;
-    }
-    callbacks.writePreferences(next, [this](const QJsonObject &applied, bool saved) {
-        finishPreviewWrite(applied, saved);
-    });
-}
-
-void AppearanceController::finishPreviewWrite(const QJsonObject &next, bool saved)
-{
-    if (!saved) {
-        cancelNavigation();
-        setError(strings::get("reader.could_not_save_reader_settings"));
-        callbacks.refresh();
-        return;
-    }
-    preferences = next;
+    if (next != preferences)
+        callbacks.applyPreferences(next);
     clearError();
     const QSize viewport = callbacks.viewport();
     if (ready())

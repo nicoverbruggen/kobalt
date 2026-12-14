@@ -806,7 +806,7 @@ private:
     void openSleepChoice(const QString &name, const QString &optionPrefix, const QString &heading,
                          const QVector<SleepOption> &options, int current,
                          std::function<void(int)> chosen, const QString &description = {});
-    void saveSleepPreferences(const QJsonObject &next, storage::RecordWriter::Done done = {});
+    void applySleepPreferences(const QJsonObject &next);
     void closeSleepScreen();
 
     // One row of a choice pop-up.
@@ -822,7 +822,6 @@ private:
                          const QVector<ChoiceOption> &options, int current,
                          std::function<void(int)> chosen, bool focus = true);
     void closePopup(QPointer<kobalt::ui::ModalOverlay> &slot);
-    void savePreferences(const QJsonObject &next, storage::RecordWriter::Done done = {});
     void openTapZones();
     void openLongPressDuration();
     void openPageNavigation();
@@ -843,13 +842,10 @@ private:
     void applyAutomaticOpening(bool enabled);
     void applyStandaloneMode(bool enabled);
     void applySettings();
-    using PreferencesWritten = std::function<void(const QJsonObject &, bool)>;
-    void writePreferences(const QJsonObject &next, PreferencesWritten done);
+    void applyPreferences(const QJsonObject &next);
     void finishSettingsWrite(const QJsonObject &next, bool saved);
     pageButtons::Buttons buttonControls() const;
     void saveButtonControls(const QJsonObject &actions);
-    // Records settings that already apply and saves them on the writer
-    // thread. The UI never waits for the write.
     void saveMarksSort(const QString &order);
     void showSettingsWriteError();
     void selectPanel(int index);
@@ -1024,8 +1020,14 @@ private:
     void recoverSleepSave();
     QPointer<kobalt::ui::ChoiceModal> closeSaveError;
     KosyncController progressSync{ *this, *book, preferences };
-    PreferencesStore preferenceStore{ book->paths(), preferences,
-                                      [this] { showSettingsWriteError(); } };
+    PreferencesStore preferenceStore{
+        book->paths(), preferences,
+        [this] {
+            if (!closing() && !exitPending())
+                showSettingsWriteError();
+        },
+        [this] { return settingsVisible() && !appearanceEdit.savingSettings(); }
+    };
     std::unique_ptr<HostLifecycleController> hostLifecycle;
     void saveSoon();
     void describe(QJsonObject &state);

@@ -20,6 +20,7 @@ void swipeChoices(Fixture &fixture, const QString &name)
     auto *hold = fixture.widget("readingPage")->findChild<QTimer *>("readingPageHoldTimer");
     QVERIFY(hold);
     QCOMPARE(hold->interval(), 500);
+    const auto initial = storage::readJson(fixture.paths.preferences());
     int previous = 500;
     for (const int duration : { 750, 1000, 1500, 500 }) {
         QVERIFY(revealSettingsOption(fixture, "settingsLongPress"));
@@ -33,10 +34,8 @@ void swipeChoices(Fixture &fixture, const QString &name)
         QVERIFY(fixture.press(qPrintable(QString("settingsLongPress_%1").arg(duration))));
         QTRY_VERIFY(!fixture.visible("settingsLongPressPopup"));
         QCOMPARE(hold->interval(), duration);
-        QCOMPARE(storage::readJson(fixture.paths.preferences())
-                         .value("long_press_duration_ms")
-                         .toInt(),
-                 duration);
+        QCOMPARE(storage::readJson(fixture.paths.preferences()).value("long_press_duration_ms"),
+                 initial.value("long_press_duration_ms"));
         previous = duration;
     }
     QVERIFY(revealSettingsOption(fixture, "settingsPageNavigation"));
@@ -63,10 +62,10 @@ void swipeChoices(Fixture &fixture, const QString &name)
     QVERIFY(fixture.press("settingsPageNavigation"));
     QVERIFY(fixture.press("reverseSwipeDirection"));
     QVERIFY(fixture.visible("settingsPageNavigationPopup"));
-    QTRY_VERIFY(
-            storage::readJson(fixture.paths.preferences()).value("reverse_page_swipes").toBool());
-    QCOMPARE(storage::readJson(fixture.paths.preferences()).value("page_navigation").toString(),
-             QString("taps_only"));
+    QCOMPARE(storage::readJson(fixture.paths.preferences()).value("reverse_page_swipes"),
+             initial.value("reverse_page_swipes"));
+    QCOMPARE(storage::readJson(fixture.paths.preferences()).value("page_navigation"),
+             initial.value("page_navigation"));
     QVERIFY(fixture.widget("navigation_taps_only")->property("checked").toBool());
     QVERIFY(fixture.widget("reverseSwipeDirection")->property("checked").toBool());
     if (!name.isEmpty())
@@ -76,6 +75,13 @@ void swipeChoices(Fixture &fixture, const QString &name)
     QVERIFY(fixture.press("settingsPageNavigation"));
     QVERIFY(fixture.widget("reverseSwipeDirection")->property("checked").toBool());
     QVERIFY(fixture.press("reverseSwipeDirection"));
+    QVERIFY(!fixture.widget("reverseSwipeDirection")->property("checked").toBool());
+    QVERIFY(fixture.press("navigation_swipes_only"));
+    QTRY_VERIFY(!fixture.widget("settingsPageNavigationPopup"));
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QCOMPARE(storage::readJson(fixture.paths.preferences()).value("long_press_duration_ms").toInt(),
+             500);
     QTRY_VERIFY(!storage::readJson(fixture.paths.preferences())
                          .value("reverse_page_swipes")
                          .toBool(true));
@@ -312,10 +318,10 @@ void chapterGroups(Fixture &fixture, const QString &name)
         QVERIFY(capture(fixture, name + "-chapter-groups-preference"));
     QVERIFY(fixture.press("settingsChapterGroups_all"));
     QTRY_VERIFY(!fixture.visible("settingsChapterGroupsPopup"));
-    QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("chapter_groups").toString(),
-                 QString("all"));
     QCOMPARE(groups->caption(), strings::get("settings.chapter_groups_all").toUpper());
     QVERIFY(fixture.press("settingsClose"));
+    QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("chapter_groups").toString(),
+                 QString("all"));
     QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("navigationChapters"));
@@ -351,9 +357,9 @@ void chapterGroups(Fixture &fixture, const QString &name)
     QTRY_VERIFY(fixture.visible("settingsChapterGroupsPopup"));
     QVERIFY(fixture.press("settingsChapterGroups_off"));
     QTRY_VERIFY(!fixture.visible("settingsChapterGroupsPopup"));
+    QVERIFY(fixture.press("settingsClose"));
     QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("chapter_groups").toString(),
                  QString("off"));
-    QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("navigationChapters"));

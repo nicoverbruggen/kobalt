@@ -2,6 +2,7 @@
 #include "storage/reader_storage.h"
 #include "storage/record_writer.h"
 #include <QObject>
+#include <QSet>
 #include <functional>
 
 namespace kobalt::reader {
@@ -10,7 +11,7 @@ class PreferencesStore final : public QObject
 {
 public:
     PreferencesStore(const storage::Paths &paths, QJsonObject &current,
-                     std::function<void()> showError);
+                     std::function<void()> showError, std::function<bool()> inSettings);
 
     storage::JsonRead load(const QJsonObject &bookLayout);
     void rememberLayoutBeforeInput(const storage::JsonRead &saved, const QJsonObject &state);
@@ -22,16 +23,18 @@ public:
     // A changed Settings draft completes on the GUI thread after the write.
     void saveDraft(const QJsonObject &next, const QJsonObject &state,
                    std::function<void(const QJsonObject &, bool)> done);
-    // Individual choices still apply or roll back before the caller returns.
-    void saveBeforeApply(const QJsonObject &next, const QJsonObject &state,
-                         std::function<void(bool)> done);
+    void apply(const QJsonObject &next, const QJsonObject &state);
+    void retryApplied();
+
+    bool hasFailedApplied() const { return failedApplied; }
+
     void markActivityWelcomeSeen();
 
     // Close waits for the GUI acknowledgement, even after the writer is idle.
-    bool appliedWritesPending() const { return pending > 0; }
+    bool appliedWritesPending() const { return writing; }
 
     // A saving handoff can overtake a submitted draft. The panel can no longer offer Retry.
-    void drainDraft() { drainingDraft = true; }
+    void drainDraft();
 
     bool hasFailedDraft() const { return bool(failedDraft); }
 
@@ -43,19 +46,30 @@ public:
     bool discardQueued();
 
 private:
-    void writeChange(const QJsonObject &before, const QJsonObject &next,
-                     std::function<void(bool)> done);
-    void changeSettled();
-    void postDraft(const QJsonObject &before, const QJsonObject &next,
-                   std::function<void(bool)> done, int attempt = 1);
+    struct Changes
+    {
+        QJsonObject before, after;
+        QSet<QString> keys;
+        void add(const QJsonObject &from, const QJsonObject &to);
+
+        bool empty() const { return before == after; }
+    };
+
+    void queue(const QJsonObject &before, const QJsonObject &after);
+    void submit();
+    void post(const Changes &changes, std::function<void(bool)> done, int attempt = 1);
+    // Keep a separate delta for each side of the Settings close boundary.
+    Changes queued, deferred, draft, afterDraft;
+    std::function<void(bool)> draftDone;
     const QString path;
     QJsonObject &current;
     const std::function<void()> showError;
-    int pending = 0;
+    const std::function<bool()> inSettings;
+    bool writing = false, failedApplied = false;
     bool discarded = false;
     bool drainingDraft = false;
     bool lostDraft = false;
-    std::function<void(bool)> failedDraft;
+    std::function<void()> failedDraft;
     storage::RecordWriter writer{ storage::RecordWriter::Delivery::All };
 };
 } // namespace kobalt::reader

@@ -453,8 +453,7 @@ void DesktopTests::annotations()
                  QString("newest"));
     QTRY_VERIFY(!fixture.widget("marksSortPopup"));
     if (!dark && !pickerExport) {
-        // A newer choice fails. The lists must return to the last
-        // persisted order, and the unsupported file must stay intact.
+        // The new order stays active without replacing an unsupported file.
         const auto path = fixture.paths.preferences();
         const auto saved = storage::readJson(path);
         const QJsonObject unsupported{ { "schema", 999 } };
@@ -472,8 +471,11 @@ void DesktopTests::annotations()
     QVERIFY(fixture.press("readingMenuBookmarks"));
     QVERIFY(bookmarksTab->isChecked());
     QVERIFY(fixture.press("marksSort"));
-    QVERIFY(qobject_cast<QAbstractButton *>(fixture.widget("marksSort_newest"))->isChecked());
+    const auto selectedSort = !dark && !pickerExport ? "marksSort_oldest" : "marksSort_newest";
+    QVERIFY(qobject_cast<QAbstractButton *>(fixture.widget(selectedSort))->isChecked());
     QVERIFY(fixture.press("marksSort_newest"));
+    QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("marks_sort").toString(),
+                 QString("newest"));
     QVERIFY(fixture.press("annotationsTab"));
     QTRY_VERIFY(fixture.visible("annotationRemove0"));
     QVERIFY(fixture.press("annotationRemove0"));

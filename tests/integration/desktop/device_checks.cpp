@@ -566,12 +566,10 @@ void buttonMapping(Fixture &fixture, const QString &name, bool volume)
     QVERIFY(fixture.press(qPrintable("buttonDiagram_" + buttons.first().id)));
     QVERIFY(fixture.press("buttonChoose_none"));
     QVERIFY(fixture.press("settingsButtonControlsDone"));
-    QTRY_COMPARE(storage::readJson(fixture.paths.preferences())
-                         .value(pageButtons::preferenceKey)
-                         .toObject()
-                         .value(buttons.first().id)
-                         .toString(),
-                 QString("none"));
+    QVERIFY(!storage::readJson(fixture.paths.preferences())
+                     .value(pageButtons::preferenceKey)
+                     .toObject()
+                     .contains(buttons.first().id));
     QTRY_COMPARE(entry->caption(),
                  (strings::get("buttons.none") + " / " + strings::get("buttons.next")).toUpper());
     QCOMPARE(storage::readJson(fixture.paths.preferences())
@@ -585,11 +583,11 @@ void buttonMapping(Fixture &fixture, const QString &name, bool volume)
         QVERIFY(fixture.press("settingsButtonControls"));
         QVERIFY(fixture.press("invertLandscapeButtons"));
         QVERIFY(fixture.press("settingsButtonControlsDone"));
-        QTRY_VERIFY(storage::readJson(fixture.paths.preferences())
-                            .value(pageButtons::preferenceKey)
-                            .toObject()
-                            .value(pageButtons::invertLandscapeKey)
-                            .toBool());
+        QVERIFY(!storage::readJson(fixture.paths.preferences())
+                         .value(pageButtons::preferenceKey)
+                         .toObject()
+                         .value(pageButtons::invertLandscapeKey)
+                         .toBool());
         QTRY_VERIFY(!fixture.widget("settingsButtonControlsPopup"));
         QVERIFY(fixture.press("settingsButtonControls"));
         auto *saved = qobject_cast<QCheckBox *>(fixture.widget("invertLandscapeButtons"));
@@ -598,6 +596,12 @@ void buttonMapping(Fixture &fixture, const QString &name, bool volume)
         QVERIFY(fixture.press("settingsButtonControlsDone"));
     }
     QVERIFY(fixture.press("settingsClose"));
+    QTRY_COMPARE(storage::readJson(fixture.paths.preferences())
+                         .value(pageButtons::preferenceKey)
+                         .toObject()
+                         .value(buttons.first().id)
+                         .toString(),
+                 QString("none"));
 }
 
 void checkAndroidBrightness(int preset, bool dark, bool supportsWarmth, bool screenshots)

@@ -38,11 +38,10 @@ class SettingsPanel;
 class TextPresetsController final : public QObject
 {
 public:
-    using Written = std::function<void(const QJsonObject &, bool)>;
 
     struct Callbacks
     {
-        std::function<void(const QJsonObject &, Written)> writePreferences;
+        std::function<void(const QJsonObject &)> applyPreferences;
         std::function<void()> refresh;
         std::function<void()> fitVisibleAppearance;
         std::function<void()> fitSettings;

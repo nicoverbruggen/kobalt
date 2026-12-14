@@ -624,10 +624,11 @@ void DesktopTests::settingsKeepPendingLibrarySort()
     QVERIFY(fixture.press("settingsDarkMode"));
     QTRY_VERIFY(ui::darkTheme(fixture.window.readerWindow()));
     QVERIFY(!storage::readJson(path).value("dark_mode").toBool());
+    QVERIFY(fixture.press("settingsClose"));
+    QVERIFY(fixture.window.readerWindow()->pendingStorageSave());
     release.release();
     QTRY_VERIFY(storage::readJson(path).value("dark_mode").toBool());
     QCOMPARE(savedSort(), QString("author"));
-    QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel"));
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     fixture.window.readerWindow()->close();

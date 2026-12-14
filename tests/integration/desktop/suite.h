@@ -261,6 +261,7 @@ private slots:
     void settings_data();
     void settings();
     void settingsCloseFonts();
+    void settingsWriterOrdering();
     void settingsWriterResponsive();
     void settingsWriterPrivacy_data();
     void settingsWriterPrivacy();

@@ -51,8 +51,10 @@ void DesktopTests::standbyWaitsForQueuedWrites()
             {});
     if (write == "setting") {
         QVERIFY(fixture.press("settingsDarkMode"));
-        // The cell shows its tick first; the mode and its write follow.
         QTRY_VERIFY(ui::darkTheme(fixture.widget("settingsDarkMode")));
+        QVERIFY(!storage::readJson(fixture.paths.preferences()).value("dark_mode").toBool());
+        QVERIFY(fixture.press("settingsClose"));
+        QVERIFY(reader->pendingStorageSave());
     } else {
         QVERIFY(fixture.selectWord(page, point));
         QTRY_VERIFY(fixture.visible("dictionary"));
@@ -120,6 +122,9 @@ void DesktopTests::sleepRandomStatusSelection()
     QVERIFY(fixture.press("sleepGalleryClose"));
     QTRY_VERIFY(!fixture.widget("sleepGallery"));
     QCOMPARE(setting->caption(), strings::get("sleep.design_custom").toUpper());
+    QVERIFY(sleep::design(storage::readJson(fixture.paths.preferences())) != sleep::Design::Custom);
+    QVERIFY(fixture.press("settingsClose"));
+    QTRY_VERIFY(!fixture.visible("settingsPanel"));
     const auto saved = storage::readJson(fixture.paths.preferences());
     QCOMPARE(sleep::design(saved), sleep::Design::Custom);
     const auto custom = sleep::custom(saved);
@@ -130,6 +135,10 @@ void DesktopTests::sleepRandomStatusSelection()
     QCOMPARE(custom.off.backdrop, sleep::Mode::Wallpaper);
     QVERIFY(custom.off.wallpaper.isEmpty());
 
+    QVERIFY(fixture.press("readingPage"));
+    QVERIFY(fixture.press("readingMenuSettings"));
+    QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(revealSettingsOption(fixture, "settingsSleepScreen"));
     QVERIFY(fixture.press("settingsSleepScreen"));
     QTRY_VERIFY(fixture.visible("sleepGallery"));
     QVERIFY(openCustom());

@@ -1550,8 +1550,9 @@ void textPresetsTour(Fixture &fixture, const Scene &scene, bool screenshots)
         QTRY_COMPARE(fixture.widget("textPresetToggle")->accessibleDescription(),
                      QString("Evening"));
         QVERIFY(!fixture.visible("textPresetUpdate"));
+        QTRY_COMPARE(textpresets::load(storage::readJson(fixture.paths.preferences())).size(),
+                     textpresets::examples().size() + 1);
         const auto saved = textpresets::load(storage::readJson(fixture.paths.preferences()));
-        QCOMPARE(saved.size(), textpresets::examples().size() + 1);
         QCOMPARE(saved.first().name, QString("Evening"));
         QCOMPARE(saved.first().halfPoints, 23);
     }

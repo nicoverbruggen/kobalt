@@ -271,8 +271,7 @@ void DesktopTests::quickAnnotations()
                     ->isChecked());
     QVERIFY(fixture.press("settingsAnnotationInteraction_quick"));
     QTRY_VERIFY(!fixture.visible("settingsAnnotationInteractionPopup"));
-    QCOMPARE(storage::readJson(fixture.paths.preferences()).value("annotation_interaction"),
-             QJsonValue("quick"));
+    QVERIFY(!storage::readJson(fixture.paths.preferences()).contains("annotation_interaction"));
     if (zen) {
         QVERIFY(fixture.press("settingsDisplay"));
         QTRY_VERIFY(fixture.visible("settingsZenMode"));
@@ -280,6 +279,8 @@ void DesktopTests::quickAnnotations()
     }
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel"));
+    QCOMPARE(storage::readJson(fixture.paths.preferences()).value("annotation_interaction"),
+             QJsonValue("quick"));
     if (!fixture.visible("readingMenuSettings"))
         QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.visible("readingMenuSettings"));

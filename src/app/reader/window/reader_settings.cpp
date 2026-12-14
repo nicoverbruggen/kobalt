@@ -289,24 +289,13 @@ void Reader::saveChrome(kobalt::headerfooter::Preset preset,
     next[kobalt::headerfooter::presetKey] = kobalt::headerfooter::presetValue(preset);
     if (custom)
         next[kobalt::headerfooter::customKey] = kobalt::headerfooter::toJson(*custom);
-    const auto finish = [this, saved = std::move(saved)](const QJsonObject &applied, bool ok) {
-        if (!ok) {
-            syncChromeControls();
-            appearanceEdit.setError(strings::get("reader.could_not_save_reader_settings"));
-            refresh();
-            return;
-        }
-        preferences = applied;
-        appearanceEdit.clearError();
-        loadChrome();
-        refresh();
-        if (saved && headerFooterView->isVisible())
-            saved();
-    };
-    if (next == preferences)
-        finish(next, true);
-    else
-        writePreferences(next, finish);
+    if (next != preferences)
+        applyPreferences(next);
+    appearanceEdit.clearError();
+    loadChrome();
+    refresh();
+    if (saved && headerFooterView->isVisible())
+        saved();
 }
 
 void Reader::syncChromeControls()
@@ -675,24 +664,14 @@ void Reader::saveMarksSort(const QString &order)
         return;
     auto next = preferences;
     next["marks_sort"] = order;
-    // A failed save puts back the order that is on disk.
-    savePreferences(next, [this](bool saved) {
-        if (saved)
-            return;
-        const auto restored = preferences.value("marks_sort").toString("position");
-        if (bookmarkList.built())
-            bookmarkList->setSortOrder(restored);
-        dictionaryWords.setSortOrder(restored);
-    });
+    applyPreferences(next);
 }
 
-void Reader::writePreferences(const QJsonObject &next, PreferencesWritten done)
+void Reader::applyPreferences(const QJsonObject &next)
 {
-    preferenceStore.saveBeforeApply(next, session->state(), [&](bool saved) {
-        if (saved)
-            PreferencesStore::logChanges(preferences, next, settingsEdit.restoringDefaults);
-        done(next, saved);
-    });
+    preferenceStore.apply(next, session->state());
+    if (general)
+        general->clearMessage();
 }
 
 void Reader::applySettings()
@@ -756,12 +735,6 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
 {
     if (!saved) {
         showSettingsWriteError();
-        settingsEdit.bionicOption.set(
-                session->requestedAppearance().fields().value("bold_reading").toString("off")
-                == "bold");
-        auto controls = general->controlsPage.draft();
-        controls.minimalAnnotation = minimalAnnotationMode();
-        general->controlsPage.setDraft(controls);
         general->showMessage(strings::get("reader.could_not_save_reader_settings"));
         appearanceEdit.cancelSettingsSave();
         if (exitPending())
@@ -885,21 +858,9 @@ void Reader::applyBoldReading(bool enabled)
     const auto mode = enabled ? QStringLiteral("bold") : QStringLiteral("off");
     auto next = preferences;
     next["bold_reading"] = mode;
-    writePreferences(next, [this, mode](const QJsonObject &applied, bool saved) {
-        if (!saved) {
-            settingsEdit.bionicOption.set(
-                    session->requestedAppearance().fields().value("bold_reading").toString("off")
-                    == "bold");
-            return;
-        }
-        preferences = applied;
-        // The mode can apply after a text size rebuild that left Settings unbuilt.
-        if (general) {
-            general->clearMessage();
-        }
-        appearanceEdit.applyBoldReading(mode);
-        refresh();
-    });
+    applyPreferences(next);
+    appearanceEdit.applyBoldReading(mode);
+    refresh();
 }
 
 void Reader::applyAutomaticOpening(bool enabled)

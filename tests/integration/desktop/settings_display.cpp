@@ -193,8 +193,8 @@ void DesktopTests::settingsModesFeedback()
     QVERIFY(settled());
     painters.clear();
     QVERIFY(fixture.click(bold));
-    QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("bold_reading").toString(),
-                 QString("bold"));
+    QTRY_COMPARE(fixture.state().value("bold_reading").toString(), QString("bold"));
+    QVERIFY(storage::readJson(fixture.paths.preferences()).value("bold_reading") != "bold");
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     const QRegion pending = painted;
     QVERIFY(settled());
@@ -230,13 +230,11 @@ void DesktopTests::settingsModesRotation()
     QTRY_VERIFY(fixture.visible("readingMenuSettings"));
     QVERIFY(fixture.press("readingMenuSettings"));
     QTRY_VERIFY(fixture.visible("settingsModes"));
-    const auto boldSaved = [&fixture] {
-        return storage::readJson(fixture.paths.preferences()).value("bold_reading").toString();
-    };
+    const auto boldMode = [&fixture] { return fixture.state().value("bold_reading").toString(); };
     auto *cell = qobject_cast<QCheckBox *>(fixture.widget("settingsBionicReading"));
     QVERIFY(dynamic_cast<reader::ModeCell *>(cell));
     QVERIFY(fixture.click(cell));
-    QTRY_COMPARE(boldSaved(), QString("bold"));
+    QTRY_COMPARE(boldMode(), QString("bold"));
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     selectPreview(fixture, 4);
     QTRY_VERIFY(!fixture.visible("settingsModes"));
@@ -245,7 +243,7 @@ void DesktopTests::settingsModesRotation()
     QVERIFY(row->isChecked());
     QVERIFY(revealSettingsOption(fixture, "settingsBionicReading"));
     QVERIFY(fixture.click(row));
-    QTRY_COMPARE(boldSaved(), QString("off"));
+    QTRY_COMPARE(boldMode(), QString("off"));
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     selectPreview(fixture, 1);
     QTRY_VERIFY(fixture.visible("settingsModes"));

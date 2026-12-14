@@ -248,6 +248,7 @@ void Reader::sleepReader(bool externalScreenVisible)
     if (viewingImage)
         imageViewer->closeImage(false); // The sleep frame will clear the image.
     book->retryFailedReadingSave();
+    preferenceStore.retryApplied();
     if (orientation) {
         orientation->freeze();
     }

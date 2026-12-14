@@ -1,3 +1,4 @@
+#include "app/reader/settings/preferences_store.h"
 #include "ui/controls/buttons/caption_button.h"
 #include "ui/controls/labels/sample_label.h"
 #include "suite.h"
@@ -46,10 +47,8 @@ void DesktopTests::settings()
         QTRY_VERIFY(fixture.visible("settingsSessionTimeoutPopup"));
         QVERIFY(fixture.press(qPrintable(QString("settingsSessionTimeout_%1").arg(minutes))));
         QTRY_VERIFY(!fixture.visible("settingsSessionTimeoutPopup"));
-        QTRY_COMPARE(storage::readJson(fixture.paths.preferences())
-                             .value("session_timeout_minutes")
-                             .toInt(-1),
-                     minutes);
+        QCOMPARE(storage::readJson(fixture.paths.preferences()).value("session_timeout_minutes"),
+                 preferences.value("session_timeout_minutes"));
         QTRY_COMPARE(timeout->caption(),
                      strings::get(qPrintable(QString("settings.session_timeout_%1").arg(minutes)))
                              .toUpper());
@@ -84,8 +83,7 @@ void DesktopTests::settings()
     QCOMPARE(timeFormat->caption(), strings::get("settings.time_remaining_approximate").toUpper());
     QVERIFY(!storage::readJson(fixture.paths.preferences()).contains("time_remaining_format"));
 
-    // Text for new books saves at once, like the other popup choices,
-    // and keeps the old inheritance switch for older builds.
+    // Text for new books keeps the inheritance switch for older builds.
     QVERIFY(fixture.press("settingsBack"));
     QVERIFY(fixture.press("settingsDefaults"));
     QVERIFY(revealSettingsOption(fixture, "settingsTextForNewBooks"));
@@ -95,12 +93,14 @@ void DesktopTests::settings()
     auto *choices = fixture.widget("textPresetGrid");
     QVERIFY(fixture.click(choices, QPoint(choices->width() / 4, choices->height() / 6)));
     QTRY_VERIFY(!fixture.visible("textPresetGallery"));
-    QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("new_book_text"),
-                 QJsonValue("book"));
+    QCOMPARE(storage::readJson(fixture.paths.preferences()).value("new_book_text"),
+             preferences.value("new_book_text"));
     QCOMPARE(
             dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsTextForNewBooks"))->caption(),
             strings::get("settings.new_book_book_default"));
     const QJsonObject expected{ { "time_remaining_format", "approximate" },
+                                { "new_book_text", "book" },
+                                { "session_timeout_minutes", 15 },
                                 { "inherit_text_layout", false } };
     // Settings are a draft until the panel closes.
     QVERIFY(fixture.press("settingsClose"));
@@ -169,6 +169,105 @@ void DesktopTests::settings()
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QTRY_COMPARE(fixture.state().value("word_spacing").toInt(), spacing);
     QTRY_COMPARE(fixture.state().value("hide_nonlinear_fragments"), QJsonValue(!previous));
+}
+
+// A blocked writer can accept reversals, a newer edit and a pending Settings close.
+void DesktopTests::settingsWriterOrdering()
+{
+    QTemporaryDir directory;
+    storage::Paths paths{ directory.path() };
+    QJsonObject live{ { "dark_mode", false }, { "zen_stats", false } };
+    QVERIFY(storage::writeJson(paths.preferences(), live));
+    int errors = 0;
+    bool editing = false;
+    reader::PreferencesStore store(paths, live, [&] { ++errors; }, [&] { return editing; });
+    const auto set = [&](QString key, bool value) {
+        store.persistApplied({ { key, live.value(key) } }, { { key, value } });
+        QCOMPARE(live.value(key), QJsonValue(value));
+    };
+    QSemaphore gate;
+    storage::RecordWriter blocker;
+    const auto release = qScopeGuard([&] { gate.release(); });
+    blocker.post([&] { return gate.tryAcquire(1, 5000); }, {});
+    set("dark_mode", true);
+    set("dark_mode", false);
+    set("zen_stats", true);
+    QVERIFY(store.appliedWritesPending());
+    gate.release();
+    QTRY_VERIFY(!store.appliedWritesPending());
+    auto saved = storage::readJson(paths.preferences());
+    QCOMPARE(saved.value("dark_mode"), QJsonValue(false));
+    QCOMPARE(saved.value("zen_stats"), QJsonValue(true));
+    {
+        BlockedFile blocked(paths.preferences());
+        QVERIFY(blocked.active());
+        set("dark_mode", true);
+        QTRY_COMPARE(errors, 1);
+        QVERIFY(store.hasFailedApplied() && live.value("dark_mode").toBool());
+        QVERIFY(blocked.restore());
+    }
+    set("zen_stats", false);
+    QTRY_VERIFY(!store.appliedWritesPending());
+    saved = storage::readJson(paths.preferences());
+    QCOMPARE(saved.value("dark_mode"), QJsonValue(true));
+    QCOMPARE(saved.value("zen_stats"), QJsonValue(false));
+    editing = true;
+    set("dark_mode", false);
+    QVERIFY(!store.appliedWritesPending());
+    QCOMPARE(storage::readJson(paths.preferences()), saved);
+    editing = false;
+    bool closed = false;
+    store.saveDraft(live, {}, [&](const QJsonObject &values, bool ok) {
+        QVERIFY(ok);
+        live = values;
+        closed = true;
+    });
+    set("zen_stats", true);
+    QTRY_VERIFY(closed && !store.appliedWritesPending());
+    QCOMPARE(live.value("zen_stats"), QJsonValue(true));
+    saved = storage::readJson(paths.preferences());
+    QCOMPARE(saved.value("dark_mode"), QJsonValue(false));
+    QCOMPARE(saved.value("zen_stats"), QJsonValue(true));
+
+    // Exercise both a queued draft and one already in the writer.
+    for (bool queued : { true, false }) {
+        blocker.post([&] { return gate.tryAcquire(1, 5000); }, {});
+        if (queued)
+            set("zen_stats", false);
+        auto draft = live;
+        draft["dark_mode"] = true;
+        draft["marks_sort"] = "newest";
+        closed = false;
+        store.saveDraft(draft, {}, [&](const QJsonObject &values, bool ok) {
+            QVERIFY(ok);
+            live = values;
+            closed = true;
+        });
+        store.persistApplied({ { "marks_sort", live.value("marks_sort") } },
+                             { { "marks_sort", queued ? "oldest" : "position" } });
+        set("dark_mode", true);
+        set("dark_mode", false);
+        gate.release();
+        QTRY_VERIFY(closed && !store.appliedWritesPending());
+        saved = storage::readJson(paths.preferences());
+        QCOMPARE(live.value("dark_mode"), QJsonValue(false));
+        QCOMPARE(saved.value("dark_mode"), live.value("dark_mode"));
+        QCOMPARE(live.value("marks_sort").toString(),
+                 queued ? QString("oldest") : QString("position"));
+        QCOMPARE(saved.value("marks_sort"), live.value("marks_sort"));
+    }
+
+    BlockedFile blocked(paths.preferences());
+    QVERIFY(blocked.active());
+    set("dark_mode", true);
+    set("zen_stats", true);
+    store.drainDraft();
+    QTRY_VERIFY(store.hasFailedDraft());
+    QVERIFY(blocked.restore());
+    store.abandonFailedDraft();
+    QVERIFY(store.draftLost());
+    QVERIFY(!store.appliedWritesPending());
+    QCOMPARE(storage::readJson(paths.preferences()), saved);
 }
 
 // Closing Settings must let the GUI dispatch events while the profile writer is busy.

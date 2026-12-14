@@ -631,6 +631,7 @@ void HostLifecycleController::pauseExit(Phase next)
 void HostLifecycleController::saveAndClose(quint64 request)
 {
     book->stopReading(true);
+    writes.preferences.retryApplied();
     window.setEnabled(false);
     attempt.stage.start();
     attempt.checkpointSaved = false;
@@ -660,6 +661,10 @@ void HostLifecycleController::saveExit(quint64 request)
         || writes.bookmarks.saving() || writes.highlights.saving() || book->savesPending()
         || (writes.exporter && writes.exporter->writing())) {
         saveWait.after([this, request] { saveExit(request); });
+        return;
+    }
+    if (writes.preferences.hasFailedApplied()) {
+        failExit(request, {}, SaveErrorOptions::Cause::Settings);
         return;
     }
     if (writes.bookmarks.hasFailedSave() || writes.highlights.hasFailedSave()) {

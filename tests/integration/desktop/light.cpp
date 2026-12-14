@@ -429,7 +429,7 @@ void DesktopTests::lightDarkModeShortcut()
         QTRY_VERIFY(dark->isEnabled());
         QVERIFY(dark->isChecked());
         QCOMPARE(qobject_cast<QCheckBox *>(fixture.widget("lightDarkMode"))->isChecked(), true);
-        QTRY_VERIFY(storage::readJson(fixture.paths.preferences()).value("dark_mode").toBool());
+        QVERIFY(!storage::readJson(fixture.paths.preferences()).value("dark_mode").toBool());
         QVERIFY(fixture.press("settingsDarkMode"));
         QTRY_VERIFY(!fixture.state().value("dark_mode").toBool());
         QTRY_VERIFY(dark->isEnabled());

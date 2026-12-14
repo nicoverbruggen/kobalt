@@ -33,7 +33,6 @@ public:
         Seek
     };
     enum class Dismissal { Applied, FailedPreview };
-    using Written = std::function<void(const QJsonObject &, bool)>;
 
     struct Callbacks
     {
@@ -42,7 +41,7 @@ public:
         std::function<void()> refresh, syncPreview, resumeApply, updateHeader;
         std::function<void(Dismissal, bool)> dismiss;
         // Completes before returning. A failed write keeps the draft open for retry.
-        std::function<void(const QJsonObject &, Written)> writePreferences;
+        std::function<void(const QJsonObject &)> applyPreferences;
     };
 
     AppearanceController(ReadingBook &book, ReaderOrientation *orientation,
@@ -161,7 +160,6 @@ private:
     void requestPage(ReaderSession &settings, ReaderSession::PreviewPage kind, int cropTop,
                      int inset);
     void resetPreview();
-    void finishPreviewWrite(const QJsonObject &next, bool saved);
     void beginApply(Retention retention = Retention::Release);
     void completeApply(bool successful, bool exiting);
 

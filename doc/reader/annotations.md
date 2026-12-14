@@ -121,7 +121,7 @@
 - The menu has no section headings. It uses a fine grid, with a thin divider between rows.
 - Color swatches come first when available, as unlabeled circles centered in their row; their names are their accessible names.
   - Shaded, Solid and Dotted samples follow in one row, without labels; their names are their accessible names. Each style stays on paper, and a small checkmark beside the sample marks the selected choice. The mark choices remain available on grayscale displays.
-- Actions stay below the choices: Mark text, Add note and Clear selection for a draft, Apply changes, Add note or Edit note, and Discard while a saved highlight is adjusted, or Apply changes, Add note, Adjust and Delete for a saved highlight without a note.
+- Actions stay below the choices: Mark text, Add note and Clear selection for a draft, Apply changes, Add note or Edit note, and Discard while a saved highlight is adjusted, or Apply changes, Add note, Adjust, Look up and Delete for a saved highlight without a note.
   - Every menu keeps one order and leaves out what does not apply: save, note, color, adjust, look up, follow link, then the action that discards. Add note or Edit note while adjusting applies the new range first, then opens the note.
   - The dictionary action is called Look up in every menu. Four actions share one row when their labels fit, and form two rows otherwise. There is no Dismiss button; tap outside the menu or press Escape to close it.
   - Action cells place their icons above full labels at the same text size as the style samples. The selected style is checked.
@@ -135,7 +135,8 @@
 - Open Bookmarks and choose Annotations to see each saved passage once, with its excerpt and page or page range.
   - A highlight with a note shows up to two lines of it below the excerpt, after a note icon. Tap a row to go to its start. The row's remove button asks before deleting.
   - Bookmarks and Annotations use the interface font for labels and the selected reading font for excerpts, at the same size as Search results.
-- In annotation mode, hold a saved passage for its actions. Without a note, the menu shows the appearance pickers and Apply changes, Add note, Adjust and Delete. With a note, the menu shows up to three lines of the note and one row of actions: Edit note, Color, Adjust and Delete. Grayscale displays name the second action Style.
+- In annotation mode, hold a saved passage for its actions. Without a note, the menu shows the appearance pickers and Apply changes, Add note, Adjust, Look up and Delete. With a note, the menu shows up to three lines of the note and Edit note, Color, Adjust, Look up and Delete. Grayscale displays name the second action Style.
+  - Look up opens the dictionary for the entire saved passage. It keeps the highlight and note unchanged and discards any unsaved color or style choice. In Quick annotation mode with Immediately save highlight on, hold a word to save it, then hold it again and tap Look up.
 - Color opens the pickers in the same menu, with Apply changes and Discard. Discard returns to the note and abandons unsaved appearance changes. Apply changes saves the chosen color and style together and dismisses the menu. Closing the menu abandons unsaved appearance changes. A failed change keeps the previous saved appearance.
 - Adjust explicitly enters annotation mode and loads the saved range as an outlined draft with handles. Apply changes saves the adjusted range with the same ID. Close or Discard drops the adjustment and keeps the saved original.
 - New highlights and range edits cannot overlap another saved highlight. A rejected save keeps the selection and saved passages unchanged. Legacy overlapping highlights remain readable. Switching away from a failed complete draft offers save and discard actions; tapping outside keeps the draft.
@@ -154,8 +155,8 @@
 - Settings > Controls > Annotations > Highlighting chooses how highlighting starts.
   - Toggleable annotation mode is the default and works as described above. Quick annotation mode hides the Annotate button and the On and Off indicator, and ignores the two-finger tap, right-click and navigation-bar Annotate shortcuts.
   - In Quick annotation mode, hold a word and drag to extend the selection. Use the same handle controls as in highlight mode to extend it across pages.
-  - By default, releasing opens the menu with the color and style choices and Mark text, Add note, Look up and Clear selection. When the selection touches a link, Follow link is added; five actions use rows of three.
-  - The selection keeps its black outline, as in highlight mode. Holding a saved highlight opens its actions. Look up leaves annotation mode, keeps the selection and opens the dictionary, as an ordinary lookup does.
+  - By default, releasing opens the menu with the color and style choices and Mark text, Add note, Look up and Clear selection. When the selection touches a link, Follow link is added. Five actions use three buttons in the first row and two in the second.
+  - The selection keeps its black outline, as in highlight mode. Look up leaves annotation mode and opens the dictionary. A new selection keeps its handles. Holding a saved highlight and choosing Look up uses the saved passage without handles.
   - The other actions and a tap outside the menu end the selection.
   - Annotation mode lasts only as long as one selection, its menu, the note editor or the delete confirmation, so link taps, edge light gestures and other reading input work as usual between selections.
   - Changing the setting while a selection is open ends it.

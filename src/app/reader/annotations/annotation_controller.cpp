@@ -35,7 +35,7 @@ void AnnotationController::MenuRequests::detach()
 }
 
 std::function<void(AnnotationGeometry)>
-AnnotationController::MenuRequests::whenLocated(std::function<void(QRect)> present)
+AnnotationController::MenuRequests::whenLocated(std::function<void(SavedLocation)> present)
 {
     QPointer<MenuRequests> guard(this);
     return [guard, generation = draft.generation(), owner = overlay,
@@ -45,7 +45,7 @@ AnnotationController::MenuRequests::whenLocated(std::function<void(QRect)> prese
         QRect bounds;
         for (const auto &rect : geometry.rectangles)
             bounds = bounds.united(rect);
-        present(bounds);
+        present({ bounds, geometry.vertical });
     };
 }
 
@@ -245,16 +245,20 @@ void AnnotationController::edit(const Highlight &item)
     showAppearance(item);
 }
 
-void AnnotationController::locateSaved(const QString &id, std::function<void(QRect)> present)
+void AnnotationController::locateSaved(const QString &id,
+                                       std::function<void(SavedLocation)> present)
 {
     for (const auto &item : highlights.highlights()) {
         if (item.id != id)
             continue;
         session.annotationGeometry(
                 item.start, item.end,
-                menus.whenLocated([this, present = std::move(present)](QRect bounds) {
+                menus.whenLocated([this, start = item.start, end = item.end,
+                                   present = std::move(present)](SavedLocation location) {
+                    location.range.start = start;
+                    location.range.end = end;
                     if (callbacks.interactive())
-                        present(bounds);
+                        present(location);
                 }));
         return;
     }

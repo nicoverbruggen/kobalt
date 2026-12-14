@@ -58,6 +58,13 @@ public:
 
     bool saving() const { return pending; }
 
+    struct SavedLocation
+    {
+        QRect bounds;
+        bool vertical = false;
+        TextRange range = {};
+    };
+
     // The draft can survive replacement of the overlay that requested its menu.
     class MenuRequests final : public QObject
     {
@@ -78,7 +85,8 @@ public:
         }
 
         void detach();
-        std::function<void(AnnotationGeometry)> whenLocated(std::function<void(QRect)> present);
+        std::function<void(AnnotationGeometry)>
+        whenLocated(std::function<void(SavedLocation)> present);
 
     private:
         const AnnotationDraft &draft;
@@ -147,7 +155,7 @@ public:
     void finishDrag(bool cancelled);
     void moveEndToAdjacentPage(int direction);
     void frameReady();
-    void locateSaved(const QString &id, std::function<void(QRect)> present);
+    void locateSaved(const QString &id, std::function<void(SavedLocation)> present);
     void requestPageEdges();
     const AnnotationPageEdges *pageEdges() const;
 

@@ -1744,13 +1744,21 @@ void Reader::restoreBrowserLookup()
     if (!restoringBrowserLookup || !isVisible() || session->busy() || resizeTimer.isActive())
         return;
     restoringBrowserLookup = false;
-    annotation->draft.refreshGeometry(dictionaryWords.forCurrentVisit([this] {
+    const auto reposition = [this] {
         if (dictionaryPanel.hidden())
             return;
-        updateLookupBounds();
         dictionaryPanel->setCardMode(ReadingCard::availableFor(size(), readingPpi.load()),
                                      readingCardsExpanded());
         dictionaryPanel->reposition(lookupBounds, readingCardArea(), lookupVertical);
+    };
+    // A saved highlight already supplied its bounds and has no selection handles.
+    if (!annotation->hasSelection()) {
+        reposition();
+        return;
+    }
+    annotation->draft.refreshGeometry(dictionaryWords.forCurrentVisit([this, reposition] {
+        updateLookupBounds();
+        reposition();
         paintAnnotationDraft();
     }));
 }
@@ -1767,6 +1775,11 @@ void Reader::updateLookupBounds()
 
 void Reader::lookupSelection()
 {
+    lookupRange(annotation->draft.range(), [this] { updateLookupBounds(); });
+}
+
+void Reader::lookupRange(const TextRange &range, std::function<void()> locate)
+{
     DictionaryWordController::SelectionActions actions;
     actions.hidden = [this] { return lifecycleHidden; };
     actions.suspended = [this] { return services.lifecycle.suspended(); };
@@ -1774,13 +1787,13 @@ void Reader::lookupSelection()
         updateOrientationBlock();
         updateLinkReturn();
     };
-    actions.locate = [this] { updateLookupBounds(); };
+    actions.locate = std::move(locate);
     actions.present = [this](ui::PanelTiming &timing) {
         showDictionaryVisit();
         timing.finish(dictionaryPanel.built());
         syncAnnotationControls();
     };
-    dictionaryWords.lookupSelection(annotation->draft.range(), std::move(actions));
+    dictionaryWords.lookupSelection(range, std::move(actions));
 }
 
 QDateTime Reader::localDateTime() const

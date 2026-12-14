@@ -25,7 +25,6 @@
 #include "storage/annotation_export.h"
 
 #include <QHBoxLayout>
-#include <QGridLayout>
 #include "support/qt_compat.h"
 #include <QVBoxLayout>
 #include <QtMath>
@@ -384,7 +383,8 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
                    int(metrics::links::actionHeight));
     // Load failures can open this menu with no actions: then there is no strip.
     const bool compact = selectionMenu && !menuActions.isEmpty() && menuActions.size() <= 6;
-    QGridLayout *buttons = nullptr;
+    QVBoxLayout *buttonRows = nullptr;
+    QHBoxLayout *buttons = nullptr;
     int columns = menuActions.size();
     if (compact) {
         int labelWidth = 0;
@@ -397,7 +397,7 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
                     + 2 * int(metrics::control::border);
         };
         // Four actions share one row when their labels fit, and two rows
-        // otherwise. Five or six use rows of three.
+        // otherwise. Five or six use up to three buttons per row.
         if (columns > 4)
             columns = 3;
         else if (columns == 4 && stripWidth(4) > width() - 2 * int(metrics::notice::sideClearance))
@@ -405,13 +405,20 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
         desiredWidth = qMax(desiredWidth, stripWidth(columns));
         auto *strip = new QWidget(card);
         strip->setFixedHeight(ui::px(104) * ((menuActions.size() + columns - 1) / columns));
-        buttons = new QGridLayout(strip);
-        buttons->setContentsMargins(0, 0, 0, 0);
-        buttons->setSpacing(0);
+        buttonRows = new QVBoxLayout(strip);
+        buttonRows->setContentsMargins(0, 0, 0, 0);
+        buttonRows->setSpacing(0);
         rows->addWidget(strip);
     }
-    for (const auto &action : menuActions) {
+    for (int index = 0; index < menuActions.size(); ++index) {
+        const auto &action = menuActions[index];
         if (compact) {
+            // Each row fills the card, including the last two of five actions.
+            if (index % columns == 0) {
+                buttons = new QHBoxLayout;
+                buttons->setSpacing(0);
+                buttonRows->addLayout(buttons);
+            }
             auto *button =
                     new ui::CaptionButton(ui::CaptionButton::Presentation::ToolbarAction, card);
             button->setText(action.label);
@@ -422,15 +429,14 @@ void Reader::annotationActionsFor(const QVector<AnnotationAction> &actions, QRec
             button->setIconAboveLabel(true);
             button->setChevron(false);
             ui::Edges edges(Qt::TopEdge);
-            if ((buttons->count() + 1) % columns != 0)
+            if ((index + 1) % columns != 0 && index + 1 < menuActions.size())
                 edges |= Qt::RightEdge;
             button->setRule(edges);
             ui::buttonIcon(button, action.icon);
             ui::setLook(button,
                         ui::looks::font(ui::px(23)).unedged().padded(0).fixedHeight(ui::px(104)));
             connect(button, &QPushButton::clicked, this, action.run);
-            const int index = buttons->count();
-            buttons->addWidget(button, index / columns, index % columns);
+            buttons->addWidget(button, 1);
         } else {
             auto *button = ui::makeCaptionButton(card, rows, action.name.toLatin1().constData(),
                                                  action.label, action.run);
@@ -1242,14 +1248,28 @@ void Reader::showSavedAnnotation(const QString &id, QRect anchor, bool navigate)
 {
     if (!features::enabled(preferences, features::Annotations))
         return;
-    annotation->locateSaved(id, [this, id, anchor, navigate](QRect bounds) {
-        if (!bounds.isEmpty())
-            bounds.translate(page->mapTo(this, QPoint(0, page->topHeight())));
-        showSavedAnnotationAt(id, bounds.isEmpty() ? anchor : bounds, navigate);
+    annotation->locateSaved(id, [this, id, anchor, navigate](SavedLocation location) {
+        if (location.bounds.isEmpty())
+            location.bounds = anchor;
+        else
+            location.bounds.translate(page->mapTo(this, QPoint(0, page->topHeight())));
+        showSavedAnnotationAt(id, location, navigate);
     });
 }
 
-void Reader::showSavedAnnotationAt(const QString &id, QRect anchor, bool navigate)
+Reader::AnnotationAction Reader::savedLookupAction(SavedLocation location)
+{
+    return { "selectionLookup", ui::ControlIcon::Dictionary, strings::get("annotations.look_up"),
+             [this, location] {
+                 clearAnnotationDraft();
+                 lookupRange(location.range, [this, location] {
+                     lookupBounds = location.bounds;
+                     lookupVertical = location.vertical;
+                 });
+             } };
+}
+
+void Reader::showSavedAnnotationAt(const QString &id, SavedLocation location, bool navigate)
 {
     if (!features::enabled(preferences, features::Annotations))
         return;
@@ -1260,11 +1280,12 @@ void Reader::showSavedAnnotationAt(const QString &id, QRect anchor, bool navigat
     if (!item)
         return;
     if (!hasHighlightNote(*item)) {
-        showSavedAppearance(id, anchor, navigate, false);
+        showSavedAppearance(id, location, navigate, false);
         return;
     }
     // A highlight with a note shows the note and its actions. Its color and
     // style wait behind Color.
+    const auto anchor = location.bounds;
     Highlight detail;
     if (!highlights->detail(id, &detail)) {
         annotationActionsFor({}, anchor);
@@ -1276,13 +1297,16 @@ void Reader::showSavedAnnotationAt(const QString &id, QRect anchor, bool navigat
                 [this, id] { openNoteEditor(id); } },
               { "annotationAppearance", ui::ControlIcon::Styling,
                 strings::get(hasColorDisplay() ? "annotations.color" : "annotations.style"),
-                [this, id, anchor, navigate] { showSavedAppearance(id, anchor, navigate, true); } },
+                [this, id, location, navigate] {
+                    showSavedAppearance(id, location, navigate, true);
+                } },
               { "annotationEdit", ui::ControlIcon::EditHighlight, strings::get("annotations.edit"),
                 [this, id, navigate, anchor] {
                     annotationOverlays.popover.hideIfBuilt();
                     annotationActionAnchor = anchor;
                     editAnnotation(id, navigate);
                 } },
+              savedLookupAction(location),
               { "annotationRemove", ui::ControlIcon::RemoveHighlight,
                 strings::get("annotations.remove"),
                 [this, id] {
@@ -1292,8 +1316,10 @@ void Reader::showSavedAnnotationAt(const QString &id, QRect anchor, bool navigat
             anchor, AnnotationMenu::Selection, {}, {}, {}, {}, detail.note);
 }
 
-void Reader::showSavedAppearance(const QString &id, QRect anchor, bool navigate, bool colorStep)
+void Reader::showSavedAppearance(const QString &id, SavedLocation location, bool navigate,
+                                 bool colorStep)
 {
+    const auto anchor = location.bounds;
     for (const auto &item : highlights->highlights()) {
         if (item.id == id) {
             annotation->showAppearance(item);
@@ -1325,9 +1351,10 @@ void Reader::showSavedAppearance(const QString &id, QRect anchor, bool navigate,
     };
     if (colorStep) {
         // Discard leaves the choices unsaved and returns to the note.
-        actions.append(
-                { "annotationDiscard", ui::ControlIcon::Undo, strings::get("annotations.discard"),
-                  [this, id, anchor, navigate] { showSavedAnnotationAt(id, anchor, navigate); } });
+        actions.append({ "annotationDiscard", ui::ControlIcon::Undo,
+                         strings::get("annotations.discard"), [this, id, location, navigate] {
+                             showSavedAnnotationAt(id, location, navigate);
+                         } });
     } else {
         actions.append({ "annotationAddNote", ui::ControlIcon::Note,
                          strings::get("annotations.add_note"),
@@ -1340,6 +1367,7 @@ void Reader::showSavedAppearance(const QString &id, QRect anchor, bool navigate,
                              editAnnotation(id, navigate);
                              annotation->useForEdit(appearance);
                          } });
+        actions.append(savedLookupAction(location));
         actions.append({ "annotationRemove", ui::ControlIcon::RemoveHighlight,
                          strings::get("annotations.remove"), [this, id] {
                              annotationOverlays.popover.hideIfBuilt();

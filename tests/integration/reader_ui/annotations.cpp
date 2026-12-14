@@ -264,7 +264,11 @@ void ReaderUiTests::annotationMenuCallbacks()
     AnnotationGeometry geometry;
     geometry.rectangles = { QRect(10, 20, 50, 20), QRect(20, 40, 60, 10) };
     QList<QRect> opened;
-    const auto show = [&](QRect bounds) { opened.append(bounds); };
+    geometry.vertical = true;
+    const auto show = [&](reader::AnnotationController::SavedLocation location) {
+        QVERIFY(location.vertical);
+        opened.append(location.bounds);
+    };
     int reopens = 0;
     std::function<void(AnnotationGeometry)> afterDestruction;
     {

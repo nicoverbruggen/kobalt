@@ -350,11 +350,13 @@ private:
     void syncMarkupRequest();
     void finishAnnotationPresentation();
     void editAnnotation(const QString &id, bool navigate = true);
-    void showSavedAnnotationAt(const QString &id, QRect anchor, bool navigate);
+    using SavedLocation = AnnotationController::SavedLocation;
+    void showSavedAnnotationAt(const QString &id, SavedLocation location, bool navigate);
     // The color and style choices of a saved highlight. `colorStep` comes
     // from a noted highlight's Color action and offers Discard instead of the
     // highlight's other actions.
-    void showSavedAppearance(const QString &id, QRect anchor, bool navigate, bool colorStep);
+    void showSavedAppearance(const QString &id, SavedLocation location, bool navigate,
+                             bool colorStep);
     void openNoteEditor(const QString &id);
     // Tells the Kobo refresh that a finger drags a selection or a handle.
     void setAnnotationDragRefresh(bool dragging);
@@ -373,6 +375,7 @@ private:
         std::function<void()> run;
     };
 
+    AnnotationAction savedLookupAction(SavedLocation location);
     enum class AnnotationMenu { Selection, PageActions };
     void annotationActionsFor(const QVector<AnnotationAction> &actions, QRect anchor,
                               AnnotationMenu menu = AnnotationMenu::Selection,
@@ -770,6 +773,7 @@ private:
     void dismissDictionary();
     void updateLookupBounds();
     void lookupSelection();
+    void lookupRange(const TextRange &range, std::function<void()> locate);
     void showDictionaryVisit(bool record = true);
     void restoreBrowserLookup();
     QRect readingCardArea() const;

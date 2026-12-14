@@ -105,18 +105,32 @@ void DesktopTests::annotationNotes()
     QTRY_VERIFY(retryEditor.isNull());
     QTRY_COMPARE(storedNote(), note);
 
-    // A noted highlight shows its note and one row of actions.
+    // The second row looks up the passage or removes the highlight.
     QVERIFY(fixture.selectWord(page, word));
     QTRY_VERIFY(fixture.visible("annotationEditNote"));
     QVERIFY(fixture.visible("annotationAppearance") && fixture.visible("annotationEdit")
             && fixture.visible("annotationRemove"));
     QVERIFY(!fixture.visible("annotationPalette") && !fixture.visible("annotationStyles"));
     QCOMPARE(qobject_cast<QLabel *>(fixture.widget("annotationNoteText"))->text(), note);
-    const auto top = [&](const char *name) {
-        return fixture.widget(name)->mapTo(&fixture.window, QPoint()).y();
-    };
-    for (const auto *name : { "annotationAppearance", "annotationEdit", "annotationRemove" })
+    const auto top = [&](const char *name) { return fixture.widget(name)->y(); };
+    for (const auto *name : { "annotationAppearance", "annotationEdit" })
         QCOMPARE(top(name), top("annotationEditNote"));
+    QVERIFY(fixture.visible("selectionLookup"));
+    QVERIFY(top("selectionLookup") > top("annotationEditNote"));
+    QCOMPARE(top("selectionLookup"), top("annotationRemove"));
+    QCOMPARE(fixture.widget("selectionLookup")->geometry().left(),
+             fixture.widget("annotationEditNote")->geometry().left());
+    QCOMPARE(fixture.widget("annotationRemove")->geometry().right(),
+             fixture.widget("annotationEdit")->geometry().right());
+    const auto noted = fixture.stored("highlights.json", "highlights");
+    QVERIFY(fixture.press("selectionLookup"));
+    QTRY_VERIFY(fixture.visible("dictionary"));
+    QCOMPARE(labelText(fixture, "dictionaryWord"),
+             noted.first().toObject().value("text").toString());
+    QVERIFY(fixture.dismissDictionary());
+    QCOMPARE(fixture.stored("highlights.json", "highlights"), noted);
+    QVERIFY(fixture.selectWord(page, word));
+    QTRY_VERIFY(fixture.visible("annotationAppearance"));
 
     // Color opens the choices. Discard drops them and returns to the note.
     QVERIFY(fixture.press("annotationAppearance"));
@@ -425,6 +439,21 @@ void DesktopTests::annotationImmediatelySaveHighlight()
     QCOMPARE(automatic.value("color"), manual.value("color"));
     QCOMPARE(automatic.value("style"), manual.value("style"));
 
+    // Lookup uses the whole saved passage without applying a pending style change.
+    QVERIFY(fixture.selectWord(page, later));
+    QTRY_VERIFY(fixture.visible("selectionLookup"));
+    QVERIFY(fixture.press("annotationStyle_underline"));
+    QVERIFY(fixture.press("selectionLookup"));
+    QTRY_VERIFY(fixture.visible("dictionary"));
+    QCOMPARE(fixture.widget("dictionary")->accessibleName(),
+             strings::get("dictionary_panel.definition_for")
+                     .arg(automatic.value("text").toString().simplified()));
+    QVERIFY(!fixture.visible("annotationPopover"));
+    QVERIFY(fixture.dismissDictionary());
+    QTRY_COMPARE(annotate->isChecked(), !quick);
+    QVERIFY(page->annotationHandleRect(false).isEmpty());
+    QCOMPARE(highlights(), saved);
+
     QVERIFY(fixture.selectWord(page, later));
     QTRY_VERIFY(fixture.visible("annotationEdit"));
     QVERIFY(fixture.press("annotationEdit"));
@@ -436,6 +465,22 @@ void DesktopTests::annotationImmediatelySaveHighlight()
     QCOMPARE(highlights(), saved);
     QVERIFY(fixture.press("annotationCancel"));
     QCOMPARE(highlights(), saved);
+
+    // A single held word also saves immediately, with lookup on the next hold.
+    const auto single = fixture.wordPoint(3);
+    QVERIFY(single.x() >= 0);
+    QVERIFY(fixture.selectWord(page, single));
+    QTRY_COMPARE(highlights().size(), 3);
+    QTRY_COMPARE(annotate->isChecked(), !quick);
+    const auto words = highlights();
+    QVERIFY(fixture.selectWord(page, single));
+    QTRY_VERIFY(fixture.visible("selectionLookup"));
+    QVERIFY(fixture.press("selectionLookup"));
+    QTRY_VERIFY(fixture.visible("dictionary"));
+    QCOMPARE(labelText(fixture, "dictionaryWord"),
+             words.last().toObject().value("text").toString());
+    QVERIFY(fixture.dismissDictionary());
+    QCOMPARE(highlights(), words);
 }
 
 void DesktopTests::annotationSelection_data()

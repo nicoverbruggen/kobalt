@@ -1091,8 +1091,7 @@ void ReaderLifecycleTests::appearanceRetryCooldown()
     QVERIFY(QDir().rmdir(preferences));
     QVERIFY(QFile::rename(backup, preferences));
     // Background progress must not bypass the appearance retry policy.
-    QJsonObject snapshot;
-    QVERIFY(host.book()->checkpoint(&snapshot, true));
+    QCOMPARE(host.book()->queueCheckpoint().value("top_margin_pixels"), expectedMargin);
     QTRY_VERIFY(!host.book()->savesPending());
     for (int i = 0; i < 6; ++i)
         turn(i % 2 ? -1 : 1);

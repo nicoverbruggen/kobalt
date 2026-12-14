@@ -229,13 +229,13 @@ void flushSleepCheckpoint(BookmarkSession &bookmarks, HighlightSession &highligh
 QJsonObject ReadingBook::queueCheckpoint()
 {
     QJsonObject snapshot;
-    checkpoint(&snapshot, true);
+    persistence.checkpoint(&snapshot, true, positionSaveEpoch);
     return snapshot;
 }
 
-bool ReadingBook::checkpoint(QJsonObject *snapshot, bool background)
+bool ReadingBook::checkpoint(QJsonObject *snapshot)
 {
-    return persistence.checkpoint(snapshot, background, positionSaveEpoch);
+    return persistence.checkpoint(snapshot, false, positionSaveEpoch);
 }
 
 bool ReadingBook::Persistence::checkpoint(QJsonObject *snapshot, bool background, quint64 epoch)

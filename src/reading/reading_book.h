@@ -182,11 +182,11 @@ public:
                                  bool wholeVolume = false);
     NativeSaveResult nativeSaveResult() const;
 
-    // A background checkpoint is queued on the book's writer thread and
-    // returns at once; a failure is reported through onCheckpointFailed. A
-    // synchronous checkpoint first drops a queued one and waits for a running
-    // one, so an older position cannot replace it.
-    bool checkpoint(QJsonObject *snapshot, bool background = false);
+    // A synchronous checkpoint supersedes queued work and waits for a running
+    // write so an older position cannot replace it.
+    bool checkpoint(QJsonObject *snapshot);
+    // Returns the current snapshot even if persistence is deferred or unchanged.
+    // Background write failures reach onCheckpointFailed.
     QJsonObject queueCheckpoint();
     // Save the final immutable snapshot and acknowledge history without blocking
     // the GUI. A false result retains the book's state for another attempt.

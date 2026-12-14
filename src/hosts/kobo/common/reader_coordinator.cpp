@@ -181,6 +181,12 @@ bool ReaderCoordinator::benchmarkCommand(const QString &identity, int command, i
 ReaderCoordinator::ReadingRun::ReadingRun() = default;
 ReaderCoordinator::ReadingRun::~ReadingRun() = default;
 
+bool ReaderCoordinator::readerOwnsPowerScreen() const
+{
+    // A detached reader can still owe a save. Home draws its privacy screen.
+    return run.reader && !busy && !heldSave && !BrowserHandoff::activeFor(run.reader);
+}
+
 ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, CoordinatorBindings bindings,
                                      QObject *parent)
     : QObject(parent),
@@ -218,8 +224,9 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
     // busy covers the whole opening, also before and after its engine jobs.
     // A fallback or error dialog also sets busy, but waits for the user.
     lifecycle->openingWorkPending = [this] { return busy && !run.fallbackAlert; };
-    lifecycle->openingSaveParked = [this] {
-        return sleepingOpening && sleepingOpening->openingSaveParked();
+    lifecycle->readerSaveParked = [this] {
+        return heldSave && heldSave == run.reader && !disposingForUsb
+                && heldSave->openingSaveParked();
     };
     lifecycle->sleepWorkBlocker = [this]() -> const char * {
         if (homeSleep->waitingForFonts())
@@ -242,10 +249,9 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         authorization->setBlocked(true);
         timer.stop();
         // Hide a retry notice from the previous wake before capturing Home.
-        if (sleepingOpening && !lifecycle->storageBlocked())
-            sleepingOpening->setOpeningSaveState(OpeningSaveState::Sleeping);
-        const bool browser = run.reader && BrowserHandoff::activeFor(run.reader);
-        const bool homeOwnsSleep = busy || !run.reader || browser;
+        if (heldSave && !lifecycle->storageBlocked())
+            heldSave->setOpeningSaveState(OpeningSaveState::Sleeping);
+        const bool homeOwnsSleep = !readerOwnsPowerScreen();
         // The page of a reader that is not shown yet is empty. It goes
         // before the capture of Nickel's screen below.
         if (busy && readerPage)
@@ -258,7 +264,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         if (busy) {
             if (!lifecycle->draining)
                 disposeForTransition([] { });
-        } else if (run.reader) {
+        } else if (run.reader && !heldSave) {
             // The browser owns the screen while this reader is already
             // hidden. Keep its saved position without creating a sleep cover.
             if (BrowserHandoff::activeFor(run.reader))
@@ -270,7 +276,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         }
     };
     lifecycle->sleepViewReady = [this] {
-        if (run.reader && !busy && !BrowserHandoff::activeFor(run.reader))
+        if (readerOwnsPowerScreen())
             run.reader->sleepViewReady();
         // Preparation may finish disposing between the sleep and view signals.
         // Present a prepared Home frame independently of the remaining reader.
@@ -278,20 +284,20 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
     };
     lifecycle->beforeWake = [this] {
         homeSleep->clearFrame();
-        if (run.reader && !busy) {
+        if (run.reader && !busy && !heldSave) {
             run.reader->prepareWake();
         }
     };
     lifecycle->cancelWake = [this] {
-        if (run.reader && !busy) {
+        if (run.reader && !busy && !heldSave) {
             run.reader->cancelWake();
         }
     };
     lifecycle->wake = [this] {
         homeSleep->pauseBookUpdates(false);
         homeSleep->clear();
-        if (sleepingOpening) {
-            sleepingOpening->setOpeningSaveState(OpeningSaveState::Awake);
+        if (heldSave) {
+            heldSave->setOpeningSaveState(OpeningSaveState::Awake);
             return;
         }
         if (lifecycle->draining || busy) {
@@ -324,8 +330,8 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         disposeForTransition(std::move(ready), false, true);
     };
     lifecycle->usbCancelled = [this] {
-        if (sleepingOpening && (lifecycle->sleepRequested() || NativeLifecycle::suspended()))
-            sleepingOpening->setOpeningSaveState(OpeningSaveState::Sleeping);
+        if (heldSave && (lifecycle->sleepRequested() || NativeLifecycle::suspended()))
+            heldSave->setOpeningSaveState(OpeningSaveState::Sleeping);
         // finishWake resumes an awake reader once Nickel's views are clear.
     };
     lifecycle->storageReleased = [this] {
@@ -357,8 +363,7 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         }
         // The reader hides after handing its sleep frame to Nickel, but still
         // owns this book and the clean backdrop needed for power-off.
-        const bool readerOwnsScreen = run.reader && !busy && !BrowserHandoff::activeFor(run.reader);
-        if (readerOwnsScreen)
+        if (readerOwnsPowerScreen())
             homeSleep->preparePowerOff(run.reader->powerScreenSnapshot());
         else if (bindings_.enabled())
             homeSleep->prepareHomeScreen(true, busy || run.reader ? run.identity : QString());
@@ -378,11 +383,11 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         cleanupCallbacks.append(std::move(ready));
         if (disposingForUsb)
             return; // The USB drain already owns the files and the continuation.
-        if (sleepingOpening) {
+        if (heldSave && busy) {
             // The original disposal already owns the reader and its completion.
-            sleepingOpening->setOpeningSaveState(mode == NativeLifecycle::Shutdown::BatteryLow
-                                                         ? OpeningSaveState::LowBatteryShutdown
-                                                         : OpeningSaveState::Required);
+            heldSave->setOpeningSaveState(mode == NativeLifecycle::Shutdown::BatteryLow
+                                                  ? OpeningSaveState::LowBatteryShutdown
+                                                  : OpeningSaveState::Required);
         } else if (run.reader && !busy) {
             run.reader->showShutdownNotice(mode == NativeLifecycle::Shutdown::Reboot);
             // The lifecycle deadline ends the wait, so a failed save never

@@ -94,7 +94,7 @@ public:
     // True while a book opens, from the request until the reader is shown.
     // canSuspend then answers false. A dialog that waits for the user is not
     // opening work.
-    std::function<bool()> openingWorkPending, openingSaveParked;
+    std::function<bool()> openingWorkPending, readerSaveParked;
     std::function<void()> usbCancelled;
     static void finishSleepView();
     std::function<void(std::function<void()>)> prepareUsb;

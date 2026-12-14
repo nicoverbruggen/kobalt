@@ -608,8 +608,26 @@ private slots:
                     owner.clear();
                 }
             }
-            // A verified private snapshot retains anonymous statistics after restart.
+            // Revocation forgets the snapshot. Nickel can still select this
+            // private book while its failed local save waits for Retry.
             QJsonObject preferences;
+            sleep::setDesign(preferences, sleep::Design::Stock);
+            QVERIFY(storage::writePreferences(paths.preferences(), preferences));
+            owner.refreshBook();
+            QTRY_VERIFY(owner.bookReady("private"));
+            owner.forget();
+            owner.pauseBookUpdates(true);
+            QVERIFY(owner.prepareHomeScreen(false, "private"));
+            owner.present();
+            auto *hidden = power.findChild<QWidget *>("sleepFrame");
+            QVERIFY(hidden);
+            const auto neutral = sleep::privateSnapshot(window.size(), preferences);
+            QCOMPARE(hidden->grab().toImage().convertToFormat(QImage::Format_RGB32),
+                     reader::sleepDesignImage(neutral.image, neutral, 67,
+                                              reader::SleepStatus::Charging));
+            owner.clear();
+            owner.pauseBookUpdates(false);
+            // A verified private snapshot retains anonymous statistics after restart.
             sleep::setDesign(preferences, sleep::Design::Ring);
             QVERIFY(storage::writePreferences(paths.preferences(), preferences));
             sleep::Snapshot progress;

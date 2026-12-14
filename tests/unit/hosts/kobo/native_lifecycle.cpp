@@ -478,12 +478,12 @@ int main(int argc, char **argv)
         require(kobalt::NativeLifecycle::canSuspend(), "Finished save held sleep awake");
         wake();
     }
-    // A failed opening save can wait in memory only while Nickel owns sleep.
+    // A failed reader save can wait in memory only while Nickel owns sleep.
     {
         opening = lifecycle.draining = true;
         bool parked = false, writerBusy = false;
         int wakeups = 0;
-        lifecycle.openingSaveParked = [&] { return parked; };
+        lifecycle.readerSaveParked = [&] { return parked; };
         lifecycle.sleepWorkBlocker = [&] { return writerBusy ? "reader-save" : nullptr; };
         lifecycle.wake = [&] { ++wakeups; };
         power->asleep = power->visible = true;
@@ -495,8 +495,11 @@ int main(int argc, char **argv)
         require(!kobalt::NativeLifecycle::canSuspend(), "A parked opening hid an active writer");
         writerBusy = false;
         opening = false;
+        parked = false;
         require(!kobalt::NativeLifecycle::canSuspend(),
-                "A different cleanup borrowed the opening save exception");
+                "A different cleanup borrowed the parked save exception");
+        parked = true;
+        require(kobalt::NativeLifecycle::canSuspend(), "A parked revoked book held Nickel awake");
         opening = true;
         require(kobalt::NativeLifecycle::canSuspend(), "An idle failed save kept Nickel awake");
         power->asleep = power->visible = false;
@@ -517,7 +520,7 @@ int main(int argc, char **argv)
         require(wakeups == 1 && !kobalt::NativeLifecycle::canSuspend(),
                 "A genuine wake must deliver the paused opening once and restore the standby gate");
         lifecycle.draining = false;
-        lifecycle.openingSaveParked = {};
+        lifecycle.readerSaveParked = {};
         lifecycle.sleepWorkBlocker = {};
         lifecycle.wake = {};
     }

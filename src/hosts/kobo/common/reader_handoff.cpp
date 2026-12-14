@@ -43,11 +43,15 @@ void ReaderCoordinator::disposeForTransition(std::function<void()> finished, boo
     disposingForUsb = usb;
     saveBeforeUsb = usb && !busy;
     lifecycle->draining = true;
-    if (busy && run.reader && nativeAllowed && !lifecycle->storageBlocked()
-        && !lifecycle->shuttingDown()
-        && (lifecycle->sleepRequested() || NativeLifecycle::deviceSleeping())) {
-        sleepingOpening = run.reader;
-        sleepingOpening->setOpeningSaveState(OpeningSaveState::Sleeping);
+    if (run.reader && !usb && !lifecycle->storageBlocked() && !lifecycle->shuttingDown()) {
+        const bool asleep = lifecycle->sleepRequested() || NativeLifecycle::deviceSleeping();
+        // A revoked reader can already be waiting for Retry when sleep starts.
+        const bool revoked = !busy && !nativeAllowed;
+        if (revoked || (busy && nativeAllowed && asleep)) {
+            heldSave = run.reader;
+            if (asleep)
+                heldSave->setOpeningSaveState(OpeningSaveState::Sleeping);
+        }
     }
     const QString finalStatus = busy ? "cancelled" : "closed";
     ++generation;
@@ -82,8 +86,8 @@ void ReaderCoordinator::finishDisposal(const QString &finalStatus, bool nativeAl
             if (!saved && !usb)
                 kobalt::diagnostic("reader-disposed-unsaved", {},
                                    kobalt::DiagnosticSeverity::Error);
-            if (reader == guard->sleepingOpening)
-                guard->sleepingOpening.clear();
+            if (reader == guard->heldSave)
+                guard->heldSave.clear();
             guard->releaseReaderPage();
             delete reader.data();
             if (guard)

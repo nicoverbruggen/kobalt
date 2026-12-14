@@ -214,8 +214,8 @@ void ReaderLifecycleTests::revokedNativeDrainRetainsLocalSave_data()
     QTest::addColumn<QString>("scenario");
     for (const auto *scenario :
          { "pending-write", "close-error-visible", "close-during-disposal-retry",
-           "shutdown-during-disposal-retry", "shutdown-with-persistent-failure",
-           "shutdown-during-disposal-write" })
+           "sleep-during-disposal-retry", "shutdown-during-sleep", "shutdown-during-disposal-retry",
+           "shutdown-with-persistent-failure", "shutdown-during-disposal-write" })
         QTest::newRow(scenario) << QString::fromLatin1(scenario);
 }
 
@@ -326,6 +326,20 @@ void ReaderLifecycleTests::revokedNativeDrainRetainsLocalSave()
             lateDismissal();
             QVERIFY(panelVisible(host.window(), "closeSaveQuit"));
         }
+        if (scenario == "sleep-during-disposal-retry" || scenario == "shutdown-during-sleep") {
+            QVERIFY(host.window()->isWindow());
+            QVERIFY(panelVisible(host.window(), "closeSaveQuit"));
+            host.window()->setOpeningSaveState(OpeningSaveState::Sleeping);
+            host.window()->sleepViewReady();
+            QVERIFY(!host.window()->isVisible());
+            QVERIFY(host.window()->openingSaveParked());
+            if (!shutdown) {
+                host.window()->setOpeningSaveState(OpeningSaveState::Awake);
+                QTRY_VERIFY(panelVisible(host.window(), "closeSaveQuit"));
+                QVERIFY(!host.window()->openingSaveParked());
+            }
+            QCOMPARE(localReplies, 0);
+        }
         if (scenario == "close-during-disposal-retry") {
             // Home must not hand the book back while disposal owns Retry.
             QSignalSpy closed(&host, &ReaderFixture::closed);
@@ -341,7 +355,7 @@ void ReaderLifecycleTests::revokedNativeDrainRetainsLocalSave()
     QCOMPARE(localReplies, 0);
     QCOMPARE(host.progress->finishAttempts, 1);
     if (shutdown && !inFlight) {
-        QVERIFY(panelVisible(host.window(), "closeSaveQuit"));
+        QCOMPARE(panelVisible(host.window(), "closeSaveQuit"), scenario != "shutdown-during-sleep");
         QVERIFY(storedPosition() != position);
     } else if (!shutdown) {
         QVERIFY(click(canvas, host.window()->findChild<QPushButton *>("closeSaveRetry")));

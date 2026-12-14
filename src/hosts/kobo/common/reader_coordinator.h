@@ -183,12 +183,12 @@ private:
         qint64 progressPainted = -1000;
     } run;
 
-    // A cancelled opening can retain its reader and failed checkpoint until unlock.
     bool disposingForUsb = false;
     // A shown book saves for a bounded time before USB. An opening book or a
     // drain that was already closing the book releases at once.
     bool saveBeforeUsb = false;
-    QPointer<kobalt::ReaderWindow> sleepingOpening;
+    // A cancelled opening or a revoked book can retain a failed local save until unlock.
+    QPointer<kobalt::ReaderWindow> heldSave;
 
     unsigned generation = 0;
     bool busy = false;
@@ -213,6 +213,7 @@ private:
     std::shared_ptr<kobalt::ReadingHistory::Profile> historyProfile;
     HomeNavigation homeNavigation;
     void finishHomeNavigation();
+    bool readerOwnsPowerScreen() const;
 
     void status(const QString &value, const QString &reason = {});
     void hideLoading();

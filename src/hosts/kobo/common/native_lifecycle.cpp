@@ -562,10 +562,10 @@ const char *NativeLifecycle::standbyBlocker()
         return "engine";
     const bool opening = active->openingWorkPending && active->openingWorkPending();
     if (opening || active->draining) {
-        // A failed save can retain its opening reader until unlock. It has
-        // no work to run in standby, but every other drain must finish.
-        if (!opening || !active->draining || !active->asleep || active->storageBlocked()
-            || active->removalPending || !active->openingSaveParked || !active->openingSaveParked()
+        // A cancelled opening or a revoked reader can wait for Retry until unlock.
+        // Every other drain must finish before standby.
+        if (!active->draining || !active->asleep || active->storageBlocked()
+            || active->removalPending || !active->readerSaveParked || !active->readerSaveParked()
             || !deviceSleeping())
             return opening ? "book-opening" : "storage-drain";
     }

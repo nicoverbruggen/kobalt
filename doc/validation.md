@@ -203,7 +203,7 @@ cmake -DPRESET=mac -P cmake/validation-record.cmake
   - Native runs live under `build/validation/native/`. The first row of `run.tsv` identifies the revision, source tree, selection, variant coverage, default chapter mode, build cache, CTest configuration and runtime settings. The next row records time, enforcement, CTest exit status, the number of selected tests and the JUnit checksum.
   - Each test row records its name, functional result, effective chapter mode, observed check, violation count and report checksum. The per-test files list the operations. `functional` covers checks outside the native wrapper. `unlinked` identifies executables without the main-thread guard. A missing report or skipped test leaves coverage unverified.
   - `KOBALT_STRICT_MAIN_THREAD=1` is the default. A live violation aborts the process. Both `trace` and `0` continue and record violations. The wrapper reports these even when CTest succeeds.
-  - With the same inputs, a strict request evaluates the recorded violations without rerunning clean tests. A recorded violation fails strict evaluation. A functional failure remains a failure under every policy. Only incomplete checks need to run again. Set `KOBALT_REVALIDATE=1` for a deliberate fresh run, for example after fixing an external failure.
+  - With the same inputs, a strict request evaluates the recorded violations without rerunning clean tests. A recorded violation fails strict evaluation. A functional failure remains a failure under every policy. Only incomplete checks need to run again. A relaxed request reruns tests interrupted by a strict guard abort with the original execution options. Set `KOBALT_REVALIDATE=1` for a deliberate fresh run, for example after fixing an external failure.
   - The JUnit report includes reused tests after a partial retry. The per-test files retain the enforcement used for each original check.
   - The guard distinguishes runtime options such as `KOBALT_ANNOTATIONS_SQLITE` and `KOBALT_PAGE_SPLITTER_EXPECT`, including inline assignments. Mutable test lists, repeated runs and external book overrides require fresh evidence. An exported revision uses its own files and source information.
   - A legacy native pass line does not establish coverage.
@@ -213,7 +213,7 @@ cmake -DPRESET=mac -P cmake/validation-record.cmake
   - If a file changes while the run is in progress, the run is not recorded.
 - Records stay in `build/validation/` of the worktree that ran.
 
-- Check whether the current tree passed with `cmake -DMODE=check -DRUN=ctest:mac -P cmake/validation-record.cmake`.
+- Check whether the current tree passed with `cmake -DMODE=check -DRUN=ctest:mac -P cmake/validation-record.cmake`. To check a selection, pass the same `-DARGS` as the original run.
   - Prefix that command with `KOBALT_TEST_ALL_VARIANTS=1` to check release coverage.
   - Other run names are `gallery:mac`, `kobo:qt5` and the other Kobo targets.
   - `-DMODE=hash` prints the tree hash.

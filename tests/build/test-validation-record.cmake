@@ -16,11 +16,18 @@ unset(ENV{KOBALT_ANNOTATIONS_SQLITE})
 unset(ENV{KOBALT_NESTING_PROBE})
 unset(ENV{KOBALT_PAGE_SPLITTER_EXPECT})
 set(ENV{KOBALT_STRICT_MAIN_THREAD} 1)
+file(WRITE "${root}/child.cmake" [=[
+message("KOBALT-GUARD-v1 violation fixture-edit")
+if("$ENV{KOBALT_STRICT_MAIN_THREAD}" STREQUAL "1")
+    message(FATAL_ERROR "Strict guard interrupted the fixture")
+endif()
+]=])
 file(WRITE "${root}/fixture.cmake" [=[
 message("KOBALT-GUARD-v1 ready")
 file(APPEND "${CMAKE_CURRENT_LIST_DIR}/build/$ENV{KOBALT_TEST_NAME}.calls" "ran\n")
 if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/build/violate")
-    message("KOBALT-GUARD-v1 violation fixture-edit")
+    execute_process(COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_LIST_DIR}/child.cmake"
+        COMMAND_ERROR_IS_FATAL ANY)
 endif()
 ]=])
 file(WRITE "${root}/.gitignore" "build/\n")
@@ -157,6 +164,24 @@ foreach(mode IN ITEMS trace 0)
     endif()
     guard(0 "KOBALT_STRICT_MAIN_THREAD=trace ctest --preset mac" TRUE)
 endforeach()
+# Strict termination leaves the functional result unknown. A relaxed
+# request must finish that test under the same execution options.
+set(ENV{KOBALT_STRICT_MAIN_THREAD} 1)
+set(selection "-R;^fixture$;--timeout;17;-V")
+execute_process(COMMAND "${CMAKE_COMMAND}" -DPRESET=mac "-DARGS=${selection}" -P "${script}"
+    RESULT_VARIABLE status OUTPUT_QUIET ERROR_QUIET)
+if(status EQUAL 0)
+    message(FATAL_ERROR "Strict live violation passed")
+endif()
+set(ENV{KOBALT_STRICT_MAIN_THREAD} 0)
+execute_process(COMMAND "${CMAKE_COMMAND}" -DPRESET=mac "-DARGS=${selection}" -P "${script}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error)
+if(NOT status EQUAL 0 OR NOT output MATCHES "Test timeout computed to be: 17")
+    message(FATAL_ERROR "Interrupted test did not finish with its timeout: ${output}${error}")
+endif()
+execute_process(COMMAND "${CMAKE_COMMAND}" -DMODE=check -DRUN=ctest:mac "-DARGS=${selection}" -P "${script}"
+    COMMAND_ERROR_IS_FATAL ANY)
+set(ENV{KOBALT_STRICT_MAIN_THREAD} 1)
 file(REMOVE "${root}/build/violate")
 # A failed suite must not publish a pass for the changed tree.
 file(APPEND "${root}/CMakeLists.txt" "\nadd_test(NAME failure COMMAND \"${CMAKE_COMMAND}\" -E false)\n")
@@ -190,7 +215,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.29)
 endif()
 # A source export inside build must never inherit the enclosing worktree.
 set(export "${root}/build/export")
-file(COPY "${root}/cmake" "${root}/fixture.cmake" "${root}/CMakeLists.txt" "${root}/CMakePresets.json" DESTINATION "${export}")
+file(COPY "${root}/cmake" "${root}/fixture.cmake" "${root}/child.cmake" "${root}/CMakeLists.txt" "${root}/CMakePresets.json" DESTINATION "${export}")
 file(WRITE "${export}/source-info.json" "{\"commit\":\"1234567890123456789012345678901234567890\"}")
 execute_process(COMMAND "${CMAKE_COMMAND}" --preset mac WORKING_DIRECTORY "${export}" OUTPUT_QUIET COMMAND_ERROR_IS_FATAL ANY)
 set(script "${export}/cmake/validation-record.cmake")

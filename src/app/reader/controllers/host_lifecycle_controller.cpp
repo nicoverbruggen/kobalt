@@ -269,28 +269,34 @@ void HostLifecycleController::releaseUsbWrites(std::function<void()> finished)
 
 void HostLifecycleController::saveTransition(quint64 request, const QString &location,
                                              const QString &error, bool mapped,
-                                             std::function<void()> finished, int failures)
+                                             std::function<void()> finished, int failures,
+                                             bool retriedAnnotations)
 {
     if (request != closeRequest)
         return;
     const QPointer<HostLifecycleController> guard(this);
-    const auto again = [this, request, location, error, mapped, finished](int failures) {
+    const auto again = [this, request, location, error, mapped,
+                        finished](int failures, bool retriedAnnotations = false) {
         auto *timer = new QTimer(&window);
         timer->setObjectName("transitionSaveRetry");
         timer->setSingleShot(true);
         timer->setTimerType(Qt::PreciseTimer);
         connect(timer, &QTimer::timeout, this,
-                [this, timer, request, location, error, mapped, finished, failures] {
+                [this, timer, request, location, error, mapped, finished, failures,
+                 retriedAnnotations] {
                     timer->deleteLater();
-                    saveTransition(request, location, error, mapped, finished, failures);
+                    saveTransition(request, location, error, mapped, finished, failures,
+                                   retriedAnnotations);
                 });
         timer->start(100);
     };
     // Waiting for an active operation does not spend or renew its retry budget.
     if (pendingStorageSave()) {
-        saveWait.after([this, request, location, error, mapped, finished, failures] {
-            saveTransition(request, location, error, mapped, finished, failures);
-        });
+        saveWait.after(
+                [this, request, location, error, mapped, finished, failures, retriedAnnotations] {
+                    saveTransition(request, location, error, mapped, finished, failures,
+                                   retriedAnnotations);
+                });
         return;
     }
     if (writes.preferences.hasFailedDraft()) {
@@ -311,6 +317,11 @@ void HostLifecycleController::saveTransition(quint64 request, const QString &loc
         // A failed Settings edit must not skip the book and native checkpoints.
         writes.preferences.abandonFailedDraft();
     }
+    // A successful last annotation retry must still checkpoint the book.
+    const bool annotationsFailed =
+            writes.bookmarks.hasFailedSave() || writes.highlights.hasFailedSave();
+    if (retriedAnnotations && annotationsFailed)
+        ++failures;
     if (failures >= 3) {
         failedTransitionSave = true;
         kobalt::diagnostic("shutdown-save-failed", { { "attempts", failures } },
@@ -328,10 +339,10 @@ void HostLifecycleController::saveTransition(quint64 request, const QString &loc
         return;
     }
     const auto retry = [again, failures] { again(failures + 1); };
-    if (writes.bookmarks.hasFailedSave() || writes.highlights.hasFailedSave()) {
+    if (annotationsFailed) {
         writes.bookmarks.retryFailedSave();
         writes.highlights.retryFailedSave();
-        retry();
+        again(failures, true);
         return;
     }
     book->checkpointForClose([this, guard, request, location, error, mapped, finished,

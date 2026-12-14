@@ -193,7 +193,8 @@ private:
     void flushExit(quint64 request);
     void finishExitSaved(quint64 request);
     void saveTransition(quint64 request, const QString &location, const QString &error, bool mapped,
-                        std::function<void()> finished, int failures = 0);
+                        std::function<void()> finished, int failures = 0,
+                        bool retriedAnnotations = false);
     static constexpr int disposalSaveAttempts = 3;
     void finishStorageData(int failures = 0, bool retriedAnnotations = false);
     void completeDisposal(bool saved);

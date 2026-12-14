@@ -119,7 +119,7 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
 
 - A confirmed USB connection first saves the open book: the position, reading time, Nickel's progress and queued bookmarks and highlights.
   - In Standalone Mode the Library saves only Kobalt’s records. USB can replace an open Retry prompt with a new save. If power-off starts during the USB save, it waits for the same save.
-  - Kobalt gives this save at most three seconds. A save that fails gets the usual attempts and no Retry dialog. When the save ends or the time is up, Kobalt drops the saves that have not started.
+  - Kobalt gives this save at most three seconds. If the last bookmark or highlight retry succeeds, Kobalt still saves the reading position before handing over storage. A save that fails gets the usual attempts and no Retry dialog. When the save ends or the time is up, Kobalt drops the saves that have not started.
   - A write or annotation export already using storage must finish and its files must close before Nickel can export storage. If the three seconds pass, recent changes can be lost.
   - A book that is still opening releases without the final save. For books opened through Nickel, Kobalt also skips the final save if it is already releasing the book or if Nickel starts USB without asking. Reopen the book from the library afterwards.
 

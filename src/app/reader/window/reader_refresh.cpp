@@ -592,9 +592,7 @@ void Reader::syncReadingControls()
             pageScrubber->cancel();
     }
     const bool chapterBar = session->state().contains("book_fraction");
-    QVector<QPair<int, QString>> chapters;
-    for (const auto &chapter : session->chapters())
-        chapters.append({ chapter.page, chapter.title });
+    const auto chapters = session->chapters();
     // The turn may adopt Hybrid's whole-book layout. Keep the open Navigate
     // panel until it can show the new reading page in whole-book coordinates.
     const bool keepNavigation = seekOpen && !chapterBar && !session->busy() && !resizePending
@@ -611,16 +609,21 @@ void Reader::syncReadingControls()
         pageScrubber->setBook(int(before), 1 + int(before) + int(after), {},
                               session->image().size());
         QVector<int> chapterPages;
+        chapterPages.reserve(chapters.size());
         for (const auto &chapter : chapters)
-            chapterPages.append(chapter.first);
+            chapterPages.append(chapter.page);
         pageScrubber->setChapterPosition(session->contentsSelection().current, chapters.size(),
                                          session->chapterTitle(), session->mainPercent(),
                                          session->bookPage(), session->bookPages(), chapterPages,
                                          currentPrintedPage());
     } else {
-        pageScrubber->setBook(session->page(), session->pages(), chapters, session->image().size(),
-                              session->firstMainPage(), session->lastMainPage(),
-                              secondaryNumberStyle());
+        QVector<QPair<int, QString>> chapterLinks;
+        chapterLinks.reserve(chapters.size());
+        for (const auto &chapter : chapters)
+            chapterLinks.append({ chapter.page, chapter.title });
+        pageScrubber->setBook(session->page(), session->pages(), chapterLinks,
+                              session->image().size(), session->firstMainPage(),
+                              session->lastMainPage(), secondaryNumberStyle());
     }
     pageScrubber->setEnabled(!session->busy());
     const auto chapter = session->chapterTitle().isEmpty() ? strings::get("reader.contents")

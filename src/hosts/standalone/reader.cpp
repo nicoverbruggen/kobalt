@@ -14,6 +14,7 @@
 #include "publication/local_resources.h"
 #include <QDir>
 #include <QBuffer>
+#include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QFile>
@@ -150,10 +151,37 @@ void ReaderController::open(const QString &path, QSize pixels, QString sourceKey
     begin(std::move(request));
 }
 
+struct ReaderController::InspectedBook
+{
+    QString identity;
+    std::shared_ptr<const InspectedSource> source;
+    storage::JsonRead state;
+    QJsonObject preferences;
+};
+
+static storage::JsonRead openingState(const storage::Paths &paths, const QString &identity,
+                                      const QString &path)
+{
+    QDir().mkpath(paths.directory);
+    auto stored = storage::readBookState(paths, identity);
+    if (stored.status != storage::ReadStatus::Missing)
+        return stored;
+
+    // Import a matching Android prototype checkpoint only after the EPUB
+    // passes inspection. New checkpoints use the identity-based record.
+    const auto previous = QFileInfo(paths.directory).absolutePath() + "/state/"
+            + QFileInfo(path).completeBaseName() + ".json";
+    if (storage::readJsonFile(previous).object.value("book").toString() == identity) {
+        stored = storage::readBookState(paths, identity, previous);
+        if (stored.status == storage::ReadStatus::Missing)
+            stored.status = storage::ReadStatus::Invalid;
+    }
+    return stored;
+}
+
 void ReaderController::begin(BookOpen book)
 {
     const auto &path = book.path;
-    auto pixels = book.pixels;
     restartAtStart = book.restartAtStart;
     currentSourceKey = std::move(book.sourceKey);
     openingPosition = std::move(book.position);
@@ -183,42 +211,53 @@ void ReaderController::begin(BookOpen book)
     }
     current = path;
     lease = std::make_shared<SourceLease>();
-    source = native::openLocalPublication(path);
-    if (!source) {
+    QPointer<ReaderController> guard(this);
+    const auto id = identity(path);
+    ReaderSession::inspectStandalone(
+            current, lease,
+            [guard, book = std::move(book), paths = paths, lease = lease,
+             id](std::shared_ptr<const InspectedSource> source) {
+                InspectedBook input{ id, std::move(source), {}, {} };
+                if (input.source && !lease->revoked()) {
+                    input.state = openingState(paths, id, book.path);
+                    if (!lease->revoked()
+                        && (input.state.status == storage::ReadStatus::Ok
+                            || input.state.status == storage::ReadStatus::Missing))
+                        input.preferences = storage::readPreferences(paths.preferences()).object;
+                }
+                qt::invoke(
+                        QCoreApplication::instance(),
+                        [guard, book, lease, input] {
+                            if (guard && guard->phase == Phase::Opening && guard->lease == lease
+                                && !lease->revoked())
+                                guard->openInspected(book, input);
+                        },
+                        Qt::QueuedConnection);
+            });
+}
+
+void ReaderController::openInspected(BookOpen book, InspectedBook input)
+{
+    mainthread::AllowBlocking allow("library opening");
+    const auto &path = book.path;
+    auto pixels = book.pixels;
+    if (!input.source) {
         emit failed(tr("This file could not be opened as an unprotected EPUB."));
         retire();
         return;
     }
-    const auto identity = this->identity(path);
-    QDir().mkpath(paths.directory);
-    const auto statePath = paths.bookState(identity);
-    const auto stored = storage::readBookState(paths, identity);
-    if (stored.status != storage::ReadStatus::Ok && stored.status != storage::ReadStatus::Missing) {
+    if (input.state.status != storage::ReadStatus::Ok
+        && input.state.status != storage::ReadStatus::Missing) {
         emit failed(strings::get("error.saved_data_unavailable"));
         retire();
         return;
     }
-    auto saved = stored.object;
-    // Keep checkpoints from the Android prototype when the file identity
-    // matches. New checkpoints use the shared identity-based storage naming.
-    if (stored.status == storage::ReadStatus::Missing) {
-        const auto previous = QFileInfo(paths.directory).absolutePath() + "/state/"
-                + QFileInfo(path).completeBaseName() + ".json";
-        const auto legacy = storage::readJsonFile(previous);
-        if (legacy.object.value("book").toString() == identity) {
-            const auto imported = storage::readBookState(paths, identity, previous);
-            if (imported.status != storage::ReadStatus::Ok) {
-                emit failed(strings::get("error.saved_data_unavailable"));
-                retire();
-                return;
-            }
-            saved = imported.object;
-        }
-    }
+    const auto &identity = input.identity;
+    const auto statePath = paths.bookState(identity);
+    auto saved = std::move(input.state.object);
     if (saved.value("book").toString() != identity)
         saved = {};
-    const auto settings = appearance::readerPreferences(
-            storage::readPreferences(paths.preferences()).object, saved);
+    const auto settings = appearance::readerPreferences(input.preferences, saved);
     renderingMode::apply(settings);
     saved["dark_mode"] = settings.value("dark_mode").toBool(false);
     saved["bold_reading"] = settings.value("bold_reading").toString("off");
@@ -246,7 +285,10 @@ void ReaderController::begin(BookOpen book)
     kept.reset();
     keptPath.clear();
     QPointer<ReaderController> guard(this);
-    OpenRequest request{ identity, path, viewport, saved, {}, lease, source->resources(lease) };
+    OpenRequest request{
+        identity, path, viewport, saved, {}, lease, localResourceFactory(path, lease)
+    };
+    request.inspected = std::move(input.source);
     request.dictionariesPath = userDictionaryDirectory;
     request.documentCachePath = documentCacheDirectory;
     request.positions = hostPositions;
@@ -520,7 +562,6 @@ void ReaderController::release()
     ReaderSession::drain([guard] {
         if (!guard)
             return;
-        guard->source.reset();
         releaseResourceConnections([guard] {
             if (!guard)
                 return;

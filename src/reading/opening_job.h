@@ -1,12 +1,22 @@
 #pragma once
 #include "reader_session.h"
 #include "publication/publication.h"
+#include <QDateTime>
 #include <QElapsedTimer>
 #include <QFile>
 
 // Internal to ReaderSession::open. The session fills an OpeningJob on the GUI
 // thread and runs it on the engine worker. Nothing here touches the session.
 namespace kobalt {
+struct InspectedSource
+{
+    Publication publication;
+    QString path;
+    QDateTime modified;
+    qint64 size;
+    quint64 leaseGeneration;
+};
+
 // Everything one opening needs, copied on the GUI thread before the job starts.
 struct OpeningJob
 {
@@ -19,6 +29,7 @@ struct OpeningJob
     bool needPackagePath = false;
     std::shared_ptr<SourceLease> lease;
     ResourceFactory factory;
+    std::shared_ptr<const InspectedSource> inspected;
     PositionCodec positions;
     QString systemFont, documentCachePath, userStyleSheetPath;
     bool captureThumbnail = false;

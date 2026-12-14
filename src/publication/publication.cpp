@@ -1,5 +1,6 @@
 #include "zip_directory.h"
 #include "support/strings.h"
+#include "support/diagnostics.h"
 #include "publication.h"
 #include "zip_resource.h"
 #include <QXmlStreamReader>
@@ -359,6 +360,8 @@ bool Publication::inspect(const QByteArray &source, QString *error, OpeningResul
 
 bool Publication::inspect(QIODevice &source, QString *error, OpeningResult *result)
 {
+    if (diagnosticsActive())
+        diagnostic("publication-inspect");
     if (result)
         *result = {};
     names_.clear();

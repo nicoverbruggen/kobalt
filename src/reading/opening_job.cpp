@@ -137,6 +137,25 @@ OpeningResult OpeningJob::interrupted() const
                                  strings::key("error.opening_interrupted"));
 }
 
+static bool inspectArchive(const OpeningJob &job, OpeningState &state)
+{
+    if (!job.inspected)
+        return state.publication.inspect(state.file, nullptr, &state.outcome);
+
+    // The host prepared the viewport on the GUI thread between worker jobs.
+    // Refuse to use that directory for a different file or opening attempt.
+    const auto &prior = *job.inspected;
+    const QFileInfo current(state.file);
+    if (job.inspected->leaseGeneration != job.lease->generation() || prior.path != job.path
+        || prior.size != current.size() || prior.modified != current.lastModified()) {
+        state.outcome = OpeningResult::failed(OpeningFailureKind::Io,
+                                              strings::key("error.cannot_read_the_publication"));
+        return false;
+    }
+    state.publication = job.inspected->publication;
+    return true;
+}
+
 void inspectSource(OpeningJob &job, OpeningState &state)
 {
     auto &file = state.file;
@@ -149,10 +168,9 @@ void inspectSource(OpeningJob &job, OpeningState &state)
     else if (!file.open(QIODevice::ReadOnly))
         state.outcome = OpeningResult::failed(OpeningFailureKind::Io,
                                               strings::key("error.cannot_read_the_publication"));
-    else if (!state.publication.inspect(
-                     file, nullptr,
-                     &state.outcome)) { /* The inspector supplies the typed failure. */
-    } else if (!file.seek(0))
+    else if (!inspectArchive(job, state))
+        return;
+    else if (!file.seek(0))
         state.outcome = OpeningResult::failed(OpeningFailureKind::Io,
                                               strings::key("error.cannot_read_the_publication"));
     else {

@@ -5,6 +5,8 @@
 #include <QMap>
 
 namespace kobalt {
+struct InspectedSource;
+
 // Prepared by the host after its eligibility and source-open checks. The
 // factory runs on the engine worker and owns values, never borrowed handles.
 // Path is a materialized local archive used for revision/legacy hash checks.
@@ -47,5 +49,7 @@ struct OpenRequest
     bool keepPosition = false;
     // Only the standalone last-book record needs a thumbnail.
     bool captureThumbnail = false;
+    // Standalone must establish eligibility before importing saved state.
+    std::shared_ptr<const InspectedSource> inspected{};
 };
 } // namespace kobalt

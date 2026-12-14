@@ -44,6 +44,7 @@ On Kobo, Kobalt requests a full-screen refresh for the first reading page, inclu
   - The progress bar moves in three steps, because each change costs an e-ink refresh: the text is read, the pages are laid out, and the reader is built. A book that takes longer than two seconds also fills the current step in a few parts. The full bar shows before the page replaces it.
   - The status line starts with “Preparing your book”.
   - Confirmed reuse of a retained book or a parsed-book cache changes it to “Reopening your book”. After four seconds, either path shows “This may take a while”. The delay does not restart when reuse is confirmed.
+  - The standalone opening worker checks the EPUB before the reader loads or imports saved book data. It reuses the ZIP directory for the rest of that opening. Reloading starts a new check, even when the reader keeps the parsed book.
   - Standalone reuses the shelf image for the last-book record when possible. Otherwise the engine prepares a thumbnail for that record. Opening a book from Nickel in integrated mode skips this step. Sleep screens still use the selected sleep settings.
 
 - Kobalt warns only when the displayed page paints text or an image with unsupported writing-mode formatting.

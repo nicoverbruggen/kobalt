@@ -325,6 +325,7 @@ private slots:
     void desktopProfileReset();
     void desktopControls();
     void sameProcessReadersDoNotRecoverEachOther();
+    void standaloneInspection();
     void standaloneReopensParsedBook();
     void standaloneInterruptedProgress();
     void directOpeningWaitsForPaint();

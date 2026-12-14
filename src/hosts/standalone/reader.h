@@ -6,7 +6,6 @@
 #include "app/reader_window.h"
 #include "storage/reader_storage.h"
 #include "storage/reading_history.h"
-#include "publication/publication_endpoint.h"
 #include <QPointer>
 
 namespace kobalt {
@@ -133,7 +132,6 @@ private:
     std::function<QString(const QString &path)> identityOf;
     QString identity(const QString &path) const;
     ReaderOrientation orientation;
-    std::unique_ptr<native::PublicationEndpoint> source;
     std::unique_ptr<ReaderSession> opening;
     // The engine session a reload keeps for the reopening of the same book.
     std::unique_ptr<ReaderSession> kept;
@@ -141,6 +139,8 @@ private:
     QPointer<ReaderWindow> window_;
     std::shared_ptr<SourceLease> lease;
     void begin(BookOpen request);
+    struct InspectedBook;
+    void openInspected(BookOpen book, InspectedBook input);
     std::shared_ptr<reader::PreparedControls> preparedControls;
     ReaderHostServices windowServices(QSize pixels) const;
     // Moves unusable saved data aside. Until the storage works, books do not open.

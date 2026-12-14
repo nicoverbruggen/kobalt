@@ -53,6 +53,88 @@ void DesktopTests::sameProcessReadersDoNotRecoverEachOther()
     QCOMPARE(live, 1);
 }
 
+void DesktopTests::standaloneInspection()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    storage::Paths paths{ directory.filePath("profile") };
+    standalone::ReaderController controller(
+            paths, fixtureFonts(), fixturePlaceholder(),
+            [] { return desktop::readerHostServices(); }, [](Qt::ScreenOrientation) {});
+    std::atomic_int inspections{ 0 }, onGui{ 0 };
+    initializeDiagnostics(directory.path());
+    pauseDiagnostics(false);
+    setDiagnosticObserver([&](const QJsonObject &event) {
+        if (event.value("event").toString() == "publication-inspect") {
+            ++inspections;
+            if (QThread::currentThread() == qApp->thread())
+                ++onGui;
+        }
+    });
+    const auto drain = qScopeGuard([&] {
+        controller.close();
+        if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
+            QTest::qFail("Reader did not drain", __FILE__, __LINE__);
+        setDiagnosticObserver({});
+        pauseDiagnostics(true);
+    });
+    QSignalSpy opened(&controller, &standalone::ReaderController::opened);
+    QSignalSpy failed(&controller, &standalone::ReaderController::failed);
+    const auto path = directory.filePath("broken.epub");
+    const auto id = QUrl::fromLocalFile(path).toString();
+    const auto state = paths.bookState(id);
+    QVERIFY(QDir().mkpath(QFileInfo(state).absolutePath()));
+    QFile corrupt(state);
+    QVERIFY(corrupt.open(QIODevice::WriteOnly));
+    QCOMPARE(corrupt.write("{"), 1);
+    corrupt.close();
+    const QSize size(600, 800);
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        if (attempt == 1) {
+            QFile malformed(path);
+            QVERIFY(malformed.open(QIODevice::WriteOnly));
+            QCOMPARE(malformed.write("invalid"), 7);
+        } else if (attempt == 2) {
+            QVERIFY(QFile::remove(path));
+            auto files = test::lookupBook();
+            files["META-INF/license.lcpl"] = "{}";
+            QVERIFY(writeBook(directory.path(), "broken.epub", files));
+        }
+        controller.open(path, size);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.takeFirst().first().toString(),
+                 QStringLiteral("This file could not be opened as an unprotected EPUB."));
+        QCOMPARE(inspections.load(), attempt);
+        QVERIFY(corrupt.open(QIODevice::ReadOnly));
+        QCOMPARE(corrupt.readAll(), QByteArray("{"));
+        corrupt.close();
+    }
+    QVERIFY(QFile::remove(state));
+    QVERIFY(QDir().mkpath(directory.filePath("state")));
+    QFile legacy(directory.filePath("state/broken.json"));
+    QVERIFY(legacy.open(QIODevice::WriteOnly));
+    QVERIFY(legacy.write(QJsonDocument(QJsonObject{ { "book", id } }).toJson()) > 0);
+    legacy.close();
+    controller.open(path, size);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);
+    QCOMPARE(failed.count(), 1);
+    QCOMPARE(inspections.load(), 3);
+    QVERIFY(legacy.exists() && !QFileInfo::exists(state));
+    QCOMPARE(storage::readBookState(paths, id).status, storage::ReadStatus::Missing);
+
+    connect(&controller, &standalone::ReaderController::opened, &controller,
+            [&] { controller.window()->show(); });
+    controller.open(book, size);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QCOMPARE(inspections.load(), 4);
+    QTRY_VERIFY(controller.window()->canReload());
+    QVERIFY(controller.reload(size));
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
+    QCOMPARE(inspections.load(), 5);
+    QCOMPARE(onGui.load(), 0);
+}
+
 // Checks that a standalone host with a parsed-book folder saves the book
 // when the reader closes and that the next opening builds the whole book
 // from there. The menu shows the hourglass while the book is laid out,

@@ -2,6 +2,7 @@
 #include "publication/publication.h"
 #include "hosts/kobo/common/local_book_path.h"
 #include "check.h"
+#include "zip_fixture.h"
 #include "support/qt_compat.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -9,77 +10,8 @@
 #include <QFileInfo>
 #include <QNetworkReply>
 #include <QTemporaryDir>
-#include <QtEndian>
-#include <zlib.h>
 using namespace kobalt;
-
-namespace {
-void u16(QByteArray &bytes, quint16 value)
-{
-    value = qToLittleEndian(value);
-    bytes.append(reinterpret_cast<const char *>(&value), 2);
-}
-
-void u32(QByteArray &bytes, quint32 value)
-{
-    value = qToLittleEndian(value);
-    bytes.append(reinterpret_cast<const char *>(&value), 4);
-}
-
-QByteArray zip(const QMap<QString, QByteArray> &files, bool badCrc = false)
-{
-    QByteArray bytes, directory;
-    QList<QPair<QByteArray, QByteArray>> entries;
-    for (auto it = files.cbegin(); it != files.cend(); ++it)
-        entries.append({ it.key().toUtf8(), it.value() });
-    for (const auto &entry : entries) {
-        const auto offset = bytes.size();
-        const auto crc = crc32(0, reinterpret_cast<const Bytef *>(entry.second.constData()),
-                               entry.second.size())
-                ^ (badCrc && entry.first == "later.xhtml" ? 1U : 0U);
-        u32(bytes, 0x04034b50);
-        u16(bytes, 20);
-        u16(bytes, 0);
-        u16(bytes, 0);
-        u32(bytes, 0);
-        u32(bytes, crc);
-        u32(bytes, entry.second.size());
-        u32(bytes, entry.second.size());
-        u16(bytes, entry.first.size());
-        u16(bytes, 0);
-        bytes += entry.first;
-        bytes += entry.second;
-        u32(directory, 0x02014b50);
-        u16(directory, 20);
-        u16(directory, 20);
-        u16(directory, 0);
-        u16(directory, 0);
-        u32(directory, 0);
-        u32(directory, crc);
-        u32(directory, entry.second.size());
-        u32(directory, entry.second.size());
-        u16(directory, entry.first.size());
-        u16(directory, 0);
-        u16(directory, 0);
-        u16(directory, 0);
-        u16(directory, 0);
-        u32(directory, 0);
-        u32(directory, offset);
-        directory += entry.first;
-    }
-    const auto offset = bytes.size();
-    bytes += directory;
-    u32(bytes, 0x06054b50);
-    u16(bytes, 0);
-    u16(bytes, 0);
-    u16(bytes, entries.size());
-    u16(bytes, entries.size());
-    u32(bytes, directory.size());
-    u32(bytes, offset);
-    u16(bytes, 0);
-    return bytes;
-}
-} // namespace
+using test::zipFixture::zip;
 
 int main(int argc, char **argv)
 {
@@ -138,7 +70,7 @@ int main(int argc, char **argv)
     auto save = [&](bool badCrc = false) {
         archive.reset();
         QFile file(path);
-        const auto bytes = zip(files, badCrc);
+        const auto bytes = zip(files, badCrc ? QStringLiteral("later.xhtml") : QString());
         require(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size(),
                 "write fixture");
         file.close();

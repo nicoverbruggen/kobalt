@@ -5,6 +5,7 @@
 #include "support/diagnostics.h"
 #include "support/qt_compat.h"
 #include "check.h"
+#include "zip_fixture.h"
 #include "reader_inputs.h"
 #include <QCryptographicHash>
 #include <QCoreApplication>
@@ -22,78 +23,12 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QUrl>
-#include <QtEndian>
-#include <zlib.h>
 #include <cstring>
 #include <vector>
 using namespace kobalt;
+using test::zipFixture::zip;
 
 namespace {
-void u16(QByteArray &bytes, quint16 value)
-{
-    value = qToLittleEndian(value);
-    bytes.append(reinterpret_cast<const char *>(&value), 2);
-}
-
-void u32(QByteArray &bytes, quint32 value)
-{
-    value = qToLittleEndian(value);
-    bytes.append(reinterpret_cast<const char *>(&value), 4);
-}
-
-QByteArray zip(const QMap<QString, QByteArray> &files)
-{
-    QByteArray bytes, directory;
-    QList<QPair<QByteArray, QByteArray>> entries;
-    for (auto it = files.cbegin(); it != files.cend(); ++it)
-        entries.append({ it.key().toUtf8(), it.value() });
-    for (const auto &entry : entries) {
-        const auto offset = bytes.size();
-        const auto crc = crc32(0, reinterpret_cast<const Bytef *>(entry.second.constData()),
-                               entry.second.size());
-        u32(bytes, 0x04034b50);
-        u16(bytes, 20);
-        u16(bytes, 0);
-        u16(bytes, 0);
-        u32(bytes, 0);
-        u32(bytes, crc);
-        u32(bytes, entry.second.size());
-        u32(bytes, entry.second.size());
-        u16(bytes, entry.first.size());
-        u16(bytes, 0);
-        bytes += entry.first;
-        bytes += entry.second;
-        u32(directory, 0x02014b50);
-        u16(directory, 20);
-        u16(directory, 20);
-        u16(directory, 0);
-        u16(directory, 0);
-        u32(directory, 0);
-        u32(directory, crc);
-        u32(directory, entry.second.size());
-        u32(directory, entry.second.size());
-        u16(directory, entry.first.size());
-        u16(directory, 0);
-        u16(directory, 0);
-        u16(directory, 0);
-        u16(directory, 0);
-        u32(directory, 0);
-        u32(directory, offset);
-        directory += entry.first;
-    }
-    const auto offset = bytes.size();
-    bytes += directory;
-    u32(bytes, 0x06054b50);
-    u16(bytes, 0);
-    u16(bytes, 0);
-    u16(bytes, entries.size());
-    u16(bytes, entries.size());
-    u32(bytes, directory.size());
-    u32(bytes, offset);
-    u16(bytes, 0);
-    return bytes;
-}
-
 struct Counters
 {
     int opened = 0, requested = 0, aborted = 0, replies = 0, destroyed = 0;

@@ -511,13 +511,16 @@ void ReaderLifecycleTests::appearanceSettingsRetainsDraft()
 void ReaderLifecycleTests::appearanceWriteFailureRetainsDraft_data()
 {
     QTest::addColumn<bool>("exit");
-    QTest::newRow("sleep-retry") << false;
-    QTest::newRow("exit-retry") << true;
+    QTest::addColumn<bool>("discard");
+    QTest::newRow("sleep-retry") << false << false;
+    QTest::newRow("exit-retry") << true << false;
+    QTest::newRow("exit-discard") << true << true;
 }
 
 void ReaderLifecycleTests::appearanceWriteFailureRetainsDraft()
 {
     QFETCH(bool, exit);
+    QFETCH(bool, discard);
     ReaderFixture host(testPaths(), testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
@@ -597,6 +600,18 @@ void ReaderLifecycleTests::appearanceWriteFailureRetainsDraft()
         host.window()->close();
         QTRY_VERIFY(host.window() && host.window()->findChild<QPushButton *>("closeSaveRetry"));
         QVERIFY(!confirm());
+        QVERIFY(!host.window()->findChild<QPushButton *>("closeSaveQuit"));
+        if (discard) {
+            const auto identity = host.book()->identity();
+            const auto position = host.session()->state().value("position");
+            host.window()->findChild<QPushButton *>("closeSaveRetry")->click();
+            QTRY_VERIFY(host.window()->findChild<QPushButton *>("closeSaveQuit"));
+            host.window()->findChild<QPushButton *>("closeSaveQuit")->click();
+            QTRY_VERIFY_WITH_TIMEOUT(host.idle(), 10000);
+            QCOMPARE(storage::readBookState(testPaths(), identity).object.value("position"),
+                     position);
+            return;
+        }
         QVERIFY(QDir(path).removeRecursively());
         host.window()->findChild<QPushButton *>("closeSaveRetry")->click();
         QTRY_VERIFY_WITH_TIMEOUT(host.idle(), 10000);

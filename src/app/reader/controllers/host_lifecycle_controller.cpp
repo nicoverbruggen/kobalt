@@ -663,10 +663,6 @@ void HostLifecycleController::saveExit(quint64 request)
         saveWait.after([this, request] { saveExit(request); });
         return;
     }
-    if (writes.preferences.hasFailedApplied()) {
-        failExit(request, {}, SaveErrorOptions::Cause::Settings);
-        return;
-    }
     if (writes.bookmarks.hasFailedSave() || writes.highlights.hasFailedSave()) {
         failExit(request, strings::get("annotations.change_not_saved"));
         return;
@@ -682,6 +678,12 @@ void HostLifecycleController::saveExit(quint64 request)
                    { { "elapsed_ms", double(checkpointTimer.elapsed()) }, { "saved", saved } });
         attempt.timing.add("checkpoint", attempt.stage);
         attempt.stage.restart();
+        // Try to save the book even if a preference write failed. The user
+        // can then quit after a failed retry without losing a saved position.
+        if (writes.preferences.hasFailedApplied()) {
+            failExit(request, {}, SaveErrorOptions::Cause::Settings);
+            return;
+        }
         if (!saved) {
             failExit(request);
             return;
@@ -833,7 +835,7 @@ void HostLifecycleController::failExit(quint64 request, const QString &error,
         if (cause == SaveErrorOptions::Cause::TimedOut && attempt.checkpointSaved
             && !localStorageSavePending())
             options.quit = SaveErrorOptions::Quit::CloseNow;
-        else if (cause == SaveErrorOptions::Cause::Failed && attempt.retried)
+        else if (cause != SaveErrorOptions::Cause::TimedOut && attempt.retried)
             options.quit = SaveErrorOptions::Quit::Discard;
     }
     auto answer = [this, request = closeRequest](SaveError::Answer choice) {
